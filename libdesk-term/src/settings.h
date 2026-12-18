@@ -11,11 +11,6 @@
 
 namespace term {
 
-  enum class Theme : std::uint8_t { System, Light, Dark, Amoled };
-  // The built-in theme an id names in terminal.toml ("system", "light", "dark", "amoled").
-  [[nodiscard]] std::optional<Theme> builtinTheme(std::string_view id);
-  // A theme id is a built-in name or a package folder name: [a-z0-9][a-z0-9_-]*, at most 64 bytes.
-  [[nodiscard]] bool isThemeId(std::string_view id);
   enum class CursorShape : std::uint8_t { Block, Bar, Underline };
   enum class StartDir : std::uint8_t { Home, Current };
   enum class Bell : std::uint8_t { Flash, Sound, Off };
@@ -68,36 +63,6 @@ namespace term {
     int line = 0; // 1-based; 0 when the error has no position
     bool operator==(const SettingsError&) const = default;
   };
-
-  // 0xRRGGBB colours a theme author picks for one scheme.
-  struct ThemeAnchorSet {
-    std::uint32_t surface = 0;
-    std::uint32_t text = 0;
-    std::uint32_t accent = 0;
-    std::optional<std::array<std::uint32_t, 16>> palette; // ANSI 0-15; derived from the anchors when absent
-    bool operator==(const ThemeAnchorSet&) const = default;
-  };
-
-  // <XDG_DATA_HOME>/andromeda/themes/<id>/theme.toml. Light and dark twins are both required.
-  struct ThemePackage {
-    std::string name;
-    ThemeAnchorSet light;
-    ThemeAnchorSet dark;
-    std::string font;  // empty: the user's font
-    struct Shader {
-      std::string source; // scene.glsl beside theme.toml
-      bool operator==(const Shader&) const = default;
-    };
-    struct Picture {
-      std::string path;       // background.<png|jpg|jpeg|webp|jxl|avif> beside theme.toml
-      std::int64_t stamp = 0; // file mtime, so an edited picture reloads
-      bool operator==(const Picture&) const = default;
-    };
-    std::variant<std::monostate, Shader, Picture> backdrop; // drawn behind the whole window
-    bool operator==(const ThemePackage&) const = default;
-  };
-
-  [[nodiscard]] std::variant<ThemePackage, SettingsError> parseThemePackage(std::string_view text);
 
   [[nodiscard]] std::variant<Settings, SettingsError> parseSettings(std::string_view text);
   // The TOML for `settings`. Keys and tables of `previous` this version does not know stay.

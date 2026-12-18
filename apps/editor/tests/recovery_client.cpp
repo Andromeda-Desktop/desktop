@@ -1,9 +1,11 @@
 #include "core/deferred_call.h"
 #include "session.h"
+#include "syntax.h"
 #include "ui/text/document_input.h"
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -17,6 +19,21 @@ using namespace std::chrono_literals;
 namespace {
   void check(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+  }
+
+  // An outliner the test holds: it waits until released, then answers, or times out like a parse past its deadline.
+  std::atomic<bool> outlinerHeld{true}, outlinerTimesOut{false};
+  std::optional<Page::Symbols> heldOutline(std::string_view, std::string_view) {
+    while (outlinerHeld) std::this_thread::sleep_for(1ms);
+    if (outlinerTimesOut) return std::nullopt;
+    return Page::Symbols{{"held",0}};
+  }
+
+  // These scenarios compare saved text with typed text; the save transforms have their own checks.
+  EditorSettings plainText() {
+    EditorSettings plain;
+    plain.finalNewline=false;
+    return plain;
   }
 
   template<class Predicate>
@@ -36,6 +53,7 @@ namespace {
     const auto statePath=std::filesystem::current_path()/".wait-test-state";
     StateStore store(statePath);
     auto session=std::make_shared<Session>(statePath/"drafts",store);
+    session->setSettings(plainText());
     bool finished=false;
     session->finish=[&]{finished=true;};
     std::function<void(Session::Answer)> respond;
@@ -82,33 +100,65 @@ int main(int argc, char** argv) {
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");
   state.load();
-  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state);
+  if (std::string_view(argv[1])=="outline-busy") {
+    auto held=std::make_shared<Session>(Path(argv[2])/"drafts",state,&heldOutline);
+    const auto doc=Path(argv[2])/"doc.py";
+    std::ofstream(doc)<<"class A:\n    pass\n";
+    held->open(doc);
+    until([&]{return !!held->active();});
+    const auto t=held->active();
+    bool written=false;
+    held->write(t,Path(argv[2])/"copy.py",std::nullopt,true,[&](bool ok){written=ok;});
+    until([&]{return written;});
+    check(t->symbolVersion!=t->buffer->revision(),"a file opens and saves while its outline is still parsing");
+    outlinerHeld=false;
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.size()==1,"the outline arrives after the tab");
+    outlinerTimesOut=true;
+    held->setLanguage(t,"Plain text");
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.empty(),"an outline out of time is empty, not the previous language's");
+    outlinerTimesOut=false;
+    held->create();
+    held->focus(t);
+    until([&]{return t->symbolVersion==t->buffer->revision() && !t->symbols.empty();});
+    held->create();
+    held->focus(t);
+    check(t->symbolVersion==t->buffer->revision(),"an outline that finished is not parsed again on focus");
+    bool done=false;
+    held->finish=[&]{done=true;};
+    if (!held->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state,&editor::outline);
+  session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
   if (std::string_view(argv[1])=="outline") {
     session->create();
     const auto doc=session->active();
-    const std::string source="# Old\n    def old():\n";
+    session->setLanguage(doc,"Python");
+    const std::string source="class Old:\n    def old():\n";
     check(doc->buffer->replace({},source,doc->view),"populate outline");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols[1].second==10,"indented symbol offsets");
+    check(doc->symbols.size()==2 && doc->symbols[1].second==15,"indented symbol offsets");
     const auto stale=doc->symbolVersion;
-    const std::string renamed="## Renamed\n   async def new():\n";
+    const std::string renamed="class Renamed:\n   async def new():\n";
     check(doc->buffer->replace({0,source.size()},renamed,doc->view),"rename symbols");
     session->edit(doc);
     doc->split=doc->secondary=true;
     doc->view={6,3};
     doc->other={1,2};
-    session->gotoSymbol(doc,stale,10);
+    session->gotoSymbol(doc,stale,15);
     check(doc->other==Selection{1,2},"reject stale outline callbacks");
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols.front().first=="## Renamed" &&
-          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==14,
+    check(doc->symbols.size()==2 && doc->symbols.front().first=="class Renamed:" &&
+          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==18,
           "edited symbols replace the old offset map");
     check(doc->other==Selection{1,2} && doc->view==Selection{6,3},"indexing preserves both selections");
-    session->gotoSymbol(doc,doc->symbolVersion,14);
-    check(doc->other==Selection{14,14} && doc->view==Selection{6,3},"symbol opens in focused split");
-    const auto bulk=std::string(1'000'000,'a')+"\n# outside budget\n";
+    session->gotoSymbol(doc,doc->symbolVersion,18);
+    check(doc->other==Selection{18,18} && doc->view==Selection{6,3},"symbol opens in focused split");
+    const auto bulk=std::string(1'000'000,'a')+"\nclass Outside:\n    pass\n";
     check(doc->buffer->replace({0,renamed.size()},bulk,doc->other),"large edit");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
@@ -288,8 +338,8 @@ int main(int argc, char** argv) {
     check(asked==second && !finished,"the next modified tab asks after an answer");
     answer(Session::Answer::Save);
     until([&]{return finished;});
-    check(text(file)=="original" && text(dir/"b.txt")=="two bee" && drafts(journals).empty(),
-          "the window closes once every answer is given");
+    check(text(file)=="original" && text(dir/"b.txt")=="two bee","the window closes once every answer is given");
+    until([&]{return drafts(journals).empty();});
     return 0;
   }
   if (mode=="discarded" || mode=="kept") {
@@ -331,6 +381,7 @@ int main(int argc, char** argv) {
     first->split=first->secondary=true;
     first->other={7,8};
     first->otherViewport=desk::text::Viewport{1,32};
+    session->setLanguage(first,"Python");
     session->open(file.parent_path()/"next.md");
     until([&]{return session->tabs().size()==2;});
     session->active()->view={6,6};
@@ -346,10 +397,30 @@ int main(int argc, char** argv) {
     check(first->split && first->secondary && first->other==Selection{7,8} &&
           first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
           "independent split focus, selections and viewports");
+    until([&]{return first->symbolVersion==first->buffer->revision();});
+    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:",
+          "restored language outlines the restored tab");
     const auto second=session->tabs()[1];
     check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
           !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");
     check(drafts(file.parent_path()/"drafts").empty(),"clean session metadata is not a text autosave");
+    return 0;
+  }
+  if (std::string_view(argv[1])=="restore-open") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto opened=session->active();
+    session->restore();
+    until([&]{return session->tabs().size()>=2;});
+    check(session->tabs().size()==2 && std::ranges::count(session->tabs(),opened)==1 && session->active()==opened,
+          "a file opened while the session restores keeps one tab");
+    session->setLanguage(opened,"Python");
+    check(opened->buffer->replace({0,0},"\n",opened->view),"edit before save");
+    session->edit(opened);
+    bool saved=false;
+    session->write(opened,file,opened->original,false,[&](bool ok){ saved=ok; });
+    until([&]{return saved && opened->symbolVersion==opened->buffer->revision();});
+    check(opened->language=="Python" && opened->symbols.size()==1,"a save keeps the picked language");
     return 0;
   }
   if (std::string_view(argv[1])=="edit") {
@@ -361,14 +432,140 @@ int main(int argc, char** argv) {
     t->view={6,2};
     input.onEdit([&]{ t->other=input.selection(); session->edit(t); });
     input.textInputApplyEdit({.commitText="\n你好",.hasCommitText=true});
-    check(t->modified && t->status()=="Saving draft…","edit not marked safe before acknowledgement");
+    check(t->modified && t->status(false)=="Saving draft…","edit not marked safe before acknowledgement");
     until([&]{ return t->saving; });
     check(state.flush(),"stale metadata persisted before final edit");
     input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
-    until([&]{ return !t->saving && t->status()=="Draft saved"; });
+    until([&]{ return !t->saving && t->status(false)=="Draft saved"; });
     std::puts("checkpoint");
     std::fflush(stdout);
     for (;;) std::this_thread::sleep_for(1s);
+  }
+  if (std::string_view(argv[1])=="autosave") {
+    const auto work=Path(argv[2])/"work";
+    std::filesystem::create_directories(work);
+    const auto doc=work/"doc.txt";
+    std::ofstream(doc)<<"original";
+    EditorSettings settings;
+    settings.autosave=true;
+    settings.trimTrailing=true;
+    session->setSettings(settings);
+    const auto mixed=work/"mixed.txt";
+    std::ofstream(mixed,std::ios::binary)<<"a \r\nb\t\nc";
+    session->open(mixed);
+    until([&]{return !!session->active();});
+    const auto m=session->active();
+    check(m->ending=="Mixed" && m->buffer->replace({0,0},"x",m->view),"edit a file of mixed endings");
+    session->edit(m);
+    session->write(m,mixed,m->original);
+    until([&]{return !m->saving;});
+    std::ifstream saved(mixed,std::ios::binary);
+    check(std::string(std::istreambuf_iterator<char>(saved),{})=="xa\r\nb\nc\n","a save trims a file of mixed endings and keeps each ending");
+    session->close(m);
+    until([&]{return session->tabs().empty();});
+    session->open(doc);
+    until([&]{return !!session->active();});
+    const auto t=session->active();
+    const auto retype=[&](const std::string& text) {
+      check(t->buffer->replace({0,t->buffer->text().size()},text,t->view),"replace the text");
+      session->edit(t);
+    };
+    const auto settled=[&]{return t->autosave==Autosave::Idle && !t->saving && !t->modified;};
+    const auto onDisk=[&]{return load(doc)->text;};
+
+    retype("edited  ");
+    check(t->autosave==Autosave::Armed && t->autosaveTimer.active(),"an edit arms the timer");
+    check(onDisk()=="original","nothing is written before the timer runs");
+    until(settled);
+    check(onDisk()=="edited  " && t->buffer->text().read()=="edited  ","autosave leaves the typed text untransformed");
+
+    int prompted=0;
+    session->conflict=[&](Session::Tab, Path, std::optional<Version>) { ++prompted; };
+    session->create();
+    const auto front=session->active();
+    retype("second");
+    std::ofstream(doc)<<"external";
+    until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
+    check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
+    check(session->active()==front && prompted==0 && t->notice==conflictNotice(false),
+          "a conflict in a background tab keeps the focused tab and waits in its banner");
+    session->close(front);
+    until([&]{return session->tabs().size()==1;});
+    session->focus(t);
+    t->notice.clear();
+    const auto caption=[&]{ return t->status(session->settings().autosave); };
+    check(caption()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
+    settings.autosave=false;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Conflict && caption()!="Autosave paused",
+          "with autosave off the caption does not say it is paused");
+    settings.autosave=true;
+    session->setSettings(settings);
+    check(caption()=="Autosave paused" && !t->autosaveTimer.active(),"turning autosave back on stays paused");
+    retype("third");
+    check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
+    session->write(t,doc,t->external);
+    until([&]{return !t->saving;});
+    check(settled() && t->conflictPath.empty() && onDisk()=="third\n","the user's choice leaves the conflict");
+
+    retype("fourth");
+    until([&]{return t->persisted==t->sequence && !t->saving;});
+    check(t->autosave==Autosave::Armed,"the draft checkpoint comes before the autosave");
+    const auto timeout=std::chrono::steady_clock::now()+8s;
+    while (t->autosave!=Autosave::Writing) {
+      check(std::chrono::steady_clock::now()<timeout,"autosave never started");
+      TimerManager::instance().tick();
+      std::this_thread::sleep_for(2ms);
+    }
+    retype("fourth, then more");
+    check(t->autosave==Autosave::Writing && t->writing && !t->autosaveTimer.active(),"an edit while writing waits for the write");
+    until(settled);
+    check(onDisk()=="fourth, then more","the edit made while writing is written too");
+
+    if (geteuid()!=0) {
+      std::filesystem::permissions(work,std::filesystem::perms::owner_read|std::filesystem::perms::owner_exec);
+      retype("unwritable");
+      until([&]{return t->autosave==Autosave::Failed && !t->saving;});
+      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more","a failed write keeps the draft and says so");
+      std::filesystem::permissions(work,std::filesystem::perms::owner_all);
+      retype("writable again");
+      check(t->autosave==Autosave::Armed,"the next edit re-arms after a failure");
+      until(settled);
+      check(onDisk()=="writable again","autosave retries on the next edit");
+    }
+
+    retype("off soon");
+    check(t->autosave==Autosave::Armed,"armed before the setting changes");
+    settings.autosave=false;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"turning the setting off disarms");
+    settings.autosave=true;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Armed,"turning it on arms tabs with unsaved edits");
+
+    session->create();
+    const auto draft=session->active();
+    check(draft!=t && draft->buffer->replace({},"untitled",draft->view),"populate an untitled draft");
+    session->edit(draft);
+    check(draft->autosave==Autosave::Idle && !draft->autosaveTimer.active(),"an untitled draft is never autosaved");
+
+    session->prompting(t,true);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"an open prompt disarms");
+    retype("while asking");
+    check(t->autosave==Autosave::Idle,"no autosave while a prompt is open");
+    session->prompting(t,false);
+    check(t->autosave==Autosave::Armed,"closing the prompt re-arms a tab with unsaved edits");
+
+    const auto before=onDisk();
+    session->close(t);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"closing a tab leaves no live timer");
+    until([&]{return session->tabs().size()==1;});
+    check(onDisk()==before,"closing does not write the file");
+    bool closed=false;
+    session->finish=[&]{closed=true;};
+    if (!session->allowExit()) until([&]{return closed;});
+    check(!draft->autosaveTimer.active(),"leaving the app leaves no live timer");
+    return 0;
   }
   if (std::string_view(argv[1])=="conflict") {
     session->open(file);
@@ -411,9 +608,10 @@ int main(int argc, char** argv) {
     session->write(t,file,t->original);
     until([&]{return !t->saving;});
     check(!t->external && t->conflictPath==file && !std::filesystem::exists(file),"deleted files stay deleted");
-    session->write(t,file,std::nullopt);
+    session->saveChosen(t,file);
     until([&]{return !t->saving;});
-    check(!t->modified && t->conflictPath.empty() && load(file)->text=="proposed!","explicit recreation only");
+    check(!t->modified && t->conflictPath.empty() && load(file)->text=="proposed!",
+          "Save as with the deleted file's own name recreates it");
     bool closed=false;
     session->finish=[&]{closed=true;};
     if (!session->allowExit()) until([&]{return closed;});
@@ -422,7 +620,7 @@ int main(int argc, char** argv) {
   session->restore();
   until([&]{return !!session->active();});
   const auto t=session->active();
-  check(t->path==file && t->modified && t->status()=="Draft saved" && t->view==Selection{6,2} &&
+  check(t->path==file && t->modified && t->status(false)=="Draft saved" && t->view==Selection{6,2} &&
         t->secondary && t->split && t->other==Selection{16,16},
         "newer journal, not stale app metadata, owns both selections and split focus");
   check(t->buffer->text().read()=="original\n你好!","latest revision survived");

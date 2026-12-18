@@ -329,7 +329,6 @@ namespace {
     }
 
     if (type != "Application"
-        || entry.noDisplay
         || entry.hidden
         || entry.name.empty()
         || !shouldShowOnCurrentDesktop(onlyShowIn, notShowIn)) {
@@ -491,6 +490,11 @@ namespace {
       return *m_entries;
     }
 
+    const std::vector<DesktopEntry>& windowEntries() {
+      refreshIfNeeded();
+      return *m_windowEntries;
+    }
+
     // Worker-thread-safe shared snapshot. Deliberately non-refreshing:
     // freshness stays driven by the main thread's poll/reload path; this only
     // synchronizes against the reload swap.
@@ -543,6 +547,7 @@ namespace {
   private:
     struct Scan {
       std::shared_ptr<const std::vector<DesktopEntry>> entries;
+      std::shared_ptr<const std::vector<DesktopEntry>> windowEntries;
       std::vector<fs::path> dirs;
     };
 
@@ -558,7 +563,12 @@ namespace {
       m_dirty = false;
       const auto scan = [language = m_language] {
         Scan out;
-        out.entries = std::make_shared<const std::vector<DesktopEntry>>(scanApplicationDirectories(language, &out.dirs));
+        auto all = scanApplicationDirectories(language, &out.dirs);
+        std::vector<DesktopEntry> listed;
+        listed.reserve(all.size());
+        std::ranges::copy_if(all, std::back_inserter(listed), [](const DesktopEntry& e) { return !e.noDisplay; });
+        out.entries = std::make_shared<const std::vector<DesktopEntry>>(std::move(listed));
+        out.windowEntries = std::make_shared<const std::vector<DesktopEntry>>(std::move(all));
         return out;
       };
       if (m_version == 0) {
@@ -578,6 +588,7 @@ namespace {
         std::scoped_lock lock(m_entriesMutex);
         m_entries = std::move(scan.entries);
       }
+      m_windowEntries = std::move(scan.windowEntries);
       rebuildWatches(scan.dirs);
       m_dirty = m_dirty || computeSourceSignature() != m_sourceSignature;
       ++m_version;
@@ -654,6 +665,7 @@ namespace {
     }
 
     std::shared_ptr<const std::vector<DesktopEntry>> m_entries = std::make_shared<std::vector<DesktopEntry>>();
+    std::shared_ptr<const std::vector<DesktopEntry>> m_windowEntries = std::make_shared<std::vector<DesktopEntry>>();
     mutable std::mutex m_entriesMutex; // guards the m_entries swap against entriesSnapshot() readers
     std::uint64_t m_version = 0;
     DirectoryWatcher* m_dirs = nullptr;
@@ -686,6 +698,8 @@ std::vector<DesktopEntry> scanDesktopEntries(std::string_view language) {
 }
 
 const std::vector<DesktopEntry>& desktopEntries() { return cache().entries(); }
+
+const std::vector<DesktopEntry>& windowDesktopEntries() { return cache().windowEntries(); }
 
 std::shared_ptr<const std::vector<DesktopEntry>> desktopEntriesSnapshot() { return cache().entriesSnapshot(); }
 

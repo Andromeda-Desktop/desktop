@@ -354,7 +354,7 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
     windowTitle = title;
     appId = current->appId;
     if (m_appName) {
-      const auto entry = app_identity::findDesktopEntry(appId, desktopEntries());
+      const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
       title = entry.has_value() && !entry->name.empty() ? entry->name : appId;
     }
     if (title.empty()) {
@@ -466,7 +466,7 @@ std::string ActiveWindowWidget::resolveIconPath(const std::string& appId) {
     return internal->iconPath;
   }
 
-  if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries());
+  if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
       entry.has_value() && !entry->icon.empty()) {
     const int iconTargetSize = static_cast<int>(std::round(48.0F * m_contentScale));
     const std::string& resolved = m_iconResolver.resolve(entry->icon, iconTargetSize);

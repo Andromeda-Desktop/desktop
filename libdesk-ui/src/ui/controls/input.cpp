@@ -18,6 +18,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
 #include "render/text/glyph_registry.h"
+#include "ui/controls/box.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -637,6 +638,97 @@ void Input::setHangWraps(bool hang) {
     return;
   }
   m_label->setHangWraps(hang);
+  markTextContentChanged();
+}
+
+void Input::setTabWidth(int columns) {
+  columns = std::max(0, columns);
+  if (m_label == nullptr || m_label->font().tabWidth == columns) {
+    return;
+  }
+  m_label->setTabWidth(columns);
+  markTextContentChanged();
+}
+
+void Input::setLineSpacing(float factor) {
+  factor = std::max(0.0F, factor);
+  if (m_label == nullptr || m_label->font().lineSpacing == factor) {
+    return;
+  }
+  m_label->setLineSpacing(factor);
+  markTextContentChanged();
+}
+
+float Input::paddingForTextWidth(float fieldWidth, float textWidth) noexcept {
+  return std::max(0.0F, (fieldWidth - textWidth) * 0.5F - kTextInnerInset);
+}
+
+void Input::setUnderlays(std::vector<Underlay> rects) {
+  const float fieldWidth = width();
+  const float fieldHeight = height();
+  std::erase_if(rects, [&](Underlay& rect) {
+    const float left = std::max(rect.x, 0.0F);
+    const float top = std::max(rect.y, 0.0F);
+    const float right = std::min(rect.x + rect.width, fieldWidth);
+    const float bottom = std::min(rect.y + rect.height, fieldHeight);
+    rect.x = left;
+    rect.y = top;
+    rect.width = right - left;
+    rect.height = bottom - top;
+    return rect.width <= 0.0F || rect.height <= 0.0F;
+  });
+  if (rects.empty() && m_underlays.empty()) {
+    return;
+  }
+  while (m_underlays.size() > rects.size()) {
+    (void)removeChild(m_underlays.back());
+    m_underlays.pop_back();
+  }
+  while (m_underlays.size() < rects.size()) {
+    auto box = std::make_unique<Box>();
+    box->setHitTestVisible(false);
+    m_underlays.push_back(static_cast<Box*>(insertChildAt(1, std::move(box))));
+  }
+  for (std::size_t i = 0; i < rects.size(); ++i) {
+    const Underlay& rect = rects[i];
+    Box* box = m_underlays[i];
+    box->setPosition(rect.x, rect.y);
+    box->setFrameSize(rect.width, rect.height);
+    box->setRadius(rect.radius);
+    box->setFill(rect.fill);
+  }
+  markPaintDirty();
+}
+
+void Input::setFontFeatures(std::string features) {
+  if (m_label == nullptr || m_label->font().features == features) {
+    return;
+  }
+  m_label->setFontFeatures(std::move(features));
+  markTextContentChanged();
+}
+
+void Input::setSelectionColor(std::optional<ColorSpec> color) {
+  if (m_selectionColor == color) {
+    return;
+  }
+  m_selectionColor = std::move(color);
+  applyVisualState();
+}
+
+void Input::setShowWhitespace(ShowWhitespace mode) {
+  if (m_label == nullptr || m_label->font().showWhitespace == mode) {
+    return;
+  }
+  m_label->setShowWhitespace(mode);
+  markTextContentChanged();
+}
+
+void Input::setWhitespaceInk(std::uint32_t rgba) {
+  if (m_label == nullptr || m_label->font().whitespaceInk == rgba) {
+    return;
+  }
+  m_label->setWhitespaceInk(rgba);
   markTextContentChanged();
 }
 
@@ -1830,12 +1922,14 @@ void Input::applyVisualState() {
   }
 
   auto selectionStyle = m_selectionRect->style();
-  selectionStyle.fill = resolved(this, ColorRole::Accent);
+  selectionStyle.fill = m_selectionColor ? resolveColorSpec(*m_selectionColor, this) : resolved(this, ColorRole::Accent);
   selectionStyle.fillMode = FillMode::Solid;
   selectionStyle.radius = 2.0F;
   m_selectionRect->setStyle(selectionStyle);
+  m_selectionRect->setOpacity(selectionOpacity());
   for (auto* rect : m_selectionLineRects) {
     rect->setStyle(selectionStyle);
+    rect->setOpacity(selectionOpacity());
   }
 
   auto cursorStyle = m_cursor->style();
@@ -2876,7 +2970,7 @@ void Input::syncSelectionLineRects(std::size_t count) {
   while (m_selectionLineRects.size() < count) {
     auto rect = std::make_unique<RectNode>();
     rect->setStyle(m_selectionRect != nullptr ? m_selectionRect->style() : RoundedRectStyle{});
-    rect->setOpacity(0.3F);
+    rect->setOpacity(selectionOpacity());
     rect->setVisible(false);
     auto* rectPtr = static_cast<RectNode*>(m_textViewport->insertChildAt(0, std::move(rect)));
     m_selectionLineRects.push_back(rectPtr);

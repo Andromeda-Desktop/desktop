@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class Glyph;
@@ -82,6 +83,8 @@ public:
   void setOnEnter(std::function<void()> callback);
   void setOnLeave(std::function<void()> callback);
   void setHoverSuppressed(bool suppressed);
+  // Runs when the button gains or loses input focus, with the new state.
+  void setOnFocusChange(std::function<void(bool focused)> callback) { m_onFocusChange = std::move(callback); }
   // Hover and pressed keep the label color but draw no background or border: the owner shows the state itself.
   void setStateFillless(bool fillless);
   // Mixes the background 8 % * amount toward the label color; the owner drives amount 0..1 (a card hover).
@@ -165,6 +168,7 @@ private:
   std::function<void(float, float)> m_onPointerMotion;
   std::function<void()> m_onEnter;
   std::function<void()> m_onLeave;
+  std::function<void(bool)> m_onFocusChange;
   ButtonVariant m_variant = ButtonVariant::Default;
   ButtonPalette m_palette;
   std::optional<ButtonPalette> m_customPalette;

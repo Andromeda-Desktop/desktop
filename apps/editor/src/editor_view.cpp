@@ -1,7 +1,11 @@
 #include "editor.h"
 #include "languages.h"
+#include "prefs_window.h"
 #include "syntax.h"
+#include "text_style.h"
+#include "typing.h"
 
+#include "app/prefs_inspector.h"
 #include "core/deferred_call.h"
 #include "ui/builders.h"
 #include "render/render_target.h"
@@ -43,6 +47,30 @@ namespace editor {
       auto n = std::min<std::size_t>(text.size(), 64 * 1024);
       while (!text.boundary(n)) --n;
       return text.read(0,n) + (n == text.size() ? "" : "\n\n*Preview clipped*");
+    }
+
+    // The typing edit of a key at `view`, as a replacement of document bytes. A caret more than 64 KB into its line
+    // (minified text) or a selection that large is typed plainly.
+    std::optional<desk::text::DocumentInput::Replacement> typed(const desk::text::DocumentInput::EditKey& key,
+                                                                const Snapshot& text, Selection view,
+                                                                const EditorSettings& settings,
+                                                                const ResolvedIndent& indent) {
+      using Kind = desk::text::DocumentInput::EditKey::Kind;
+      constexpr std::size_t kReach = 64 * 1024;
+      const auto lineStart = text.lineStart(text.lineAt(view.start()));
+      if (view.start() - lineStart > kReach || view.end() - view.start() > kReach) return std::nullopt;
+      const auto before = text.read(lineStart, view.start() - lineStart);
+      const auto selected = text.read(view.start(), view.end() - view.start());
+      const auto after = text.read(view.end(), 8);
+      const TypingRule rule{.indentNewLines = settings.indentNewLines, .closePairs = settings.closePairs,
+                            .style = indent.style, .width = indent.width};
+      const auto edit = typingEdit(key.kind == Kind::Enter ? TypingKey::Enter
+                                   : key.kind == Kind::Backspace ? TypingKey::Backspace : TypingKey::Text,
+                                   key.text, {before, selected, after}, rule);
+      if (!edit) return std::nullopt;
+      const auto first = view.start() - edit->eraseBefore;
+      return desk::text::DocumentInput::Replacement{{first, view.end() + edit->eraseAfter}, edit->text,
+                                                    {first + edit->anchor, first + edit->caret}};
     }
 
     std::string position(const Snapshot& text, const Selection view,bool terse=false) {
@@ -113,9 +141,9 @@ namespace editor {
       auto list = std::make_unique<SelectionList>(s);
       Node* selected = nullptr;
       for (const auto& tab : m_session->tabs()) {
-        auto row = listRow(s, {.symbol=tab->language=="Markdown" ? "markdown" :
+        auto row = listRow(s, {.symbol=!tab->conflictPath.empty() ? "alert-circle" : tab->language=="Markdown" ? "markdown" :
             (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
-            .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(), .selected=tab==t},
+            .symbolDanger=tab->failed || !tab->conflictPath.empty(), .name=tab->title(), .status=tab->status(m_settings.autosave), .selected=tab==t},
             [this,tab]{ remember(); m_session->focus(tab); });
         row->setActions({{.glyph="x", .tooltip="Close document",
                           .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});
@@ -338,10 +366,14 @@ namespace editor {
       if (selected<=0 || static_cast<std::size_t>(selected)>labels.size() || m_session->active()!=t) return;
       const auto& pick=labels[static_cast<std::size_t>(selected-1)];
       if (slot==1) {
-        t->proseFont=pick=="Markdown · UI font";
-        t->language=t->proseFont ? "Markdown" : pick;
+        const bool interfaceFont=pick=="Markdown · UI font";
+        if (interfaceFont || pick=="Markdown") t->proseFont=interfaceFont;
+        else t->proseFont.reset();
+        m_session->setLanguage(t,interfaceFont ? "Markdown" : pick);
       }
-      if (slot==2) t->indent=pick=="Tabs" ? 0 : pick.front()-'0';
+      if (slot==2)
+        m_session->pickIndent(t,pick=="Tabs" ? IndentRule{IndentStyle::Tabs,t->indent.width}
+                                             : IndentRule{IndentStyle::Spaces,pick.front()-'0'});
       if (slot==3) {
         const auto encoding=selected==3 ? Encoding::Utf16LE : selected==4 ? Encoding::Utf16BE : Encoding::Utf8;
         const bool mark=selected!=1;
@@ -354,6 +386,58 @@ namespace editor {
       if (slot==4 && t->ending=="Mixed") t->notice="Mixed line endings are preserved. Conversion is unavailable.";
       else if (slot==4 && t->ending!=pick) { t->ending=pick; m_session->edit(t); }
       redraw();
+    });
+  }
+
+  void Editor::textPopover(const Node* anchor) {
+    if (!m_window || !anchor) return;
+    constexpr float width=300.0F;
+    const float pad=Tokens::spaceP12, gap=Tokens::spaceP8;
+    const float height=pad*2+gap*2+1+Tokens::sizeRow*6+Style::cardPadding*2+4;
+    m_window->openPopover(anchor,width,height,[this,pad,gap,width](float s)->std::unique_ptr<Node> {
+      using Inspector=PrefsInspector;
+      const auto& now=m_settings;
+      const auto toggle=[this](bool value,std::function<void(EditorSettings&,bool)> set) {
+        return Inspector::toggle(value,[this,set=std::move(set)](bool on) {
+          change([&](EditorSettings& x) { set(x,on); });
+          DeferredCall::callLaterIfAlive(m_session,[this]{ if (m_window) m_window->refreshPopover(); });
+        });
+      };
+      Inspector::Group group{.pane=Inspector::kMain};
+      group.rows.push_back({.label="Text size",.control=Inspector::stepper(now.size,SettingsLimits::kFontSizeMin,
+          SettingsLimits::kFontSizeMax," px",[this](int v) {
+            change([v](EditorSettings& x) { x.size=v; });
+            DeferredCall::callLaterIfAlive(m_session,[this]{ if (m_window) m_window->refreshPopover(); });
+          })});
+      group.rows.push_back({.label="Wrap lines",.control=toggle(now.wrap,[](EditorSettings& x,bool on) { x.wrap=on; })});
+      group.rows.push_back({.label="Line numbers",
+          .control=toggle(now.lineNumbers,[](EditorSettings& x,bool on) { x.lineNumbers=on; })});
+      group.rows.push_back({.label="Show spaces and tabs",.control=toggle(now.whitespace!=ShowWhitespace::None,
+          [](EditorSettings& x,bool on) { x.whitespace=on ? ShowWhitespace::All : ShowWhitespace::None; })});
+      group.rows.push_back({.label="Limit line width",
+          .control=toggle(now.limitWidth,[](EditorSettings& x,bool on) { x.limitWidth=on; })});
+      const float inner=width-2*pad;
+      auto box=ui::column({.align=FlexAlign::Stretch,.gap=gap*s,.padding=pad*s});
+      box->addChild(Inspector::card(group,s,inner*s));
+      box->addChild(ui::separator({.color=colorSpecFromRole(ColorRole::Separator)}));
+      auto line=ui::row({.align=FlexAlign::Center,.gap=Tokens::spaceP12*s,.paddingH=Tokens::spaceP12*s,
+                         .minHeight=Tokens::sizeRow*s,.width=inner*s});
+      line->addChild(ui::label({.text="Preferences…",.fontSize=Tokens::typeBody.size*s,
+                                .color=colorSpecFromRole(ColorRole::Label1),.flexGrow=1.0F}));
+      if (const auto* command=commands().find("app.preferences"); command && command->shortcut)
+        line->addChild(keycaps(*command->shortcut,s));
+      box->addChild(ui::inputArea({.cursorShape=::CursorShape::Pointer,.width=inner*s,.height=Tokens::sizeRow*s,
+          .onClick=[this](const InputArea::PointerData&) {
+            DeferredCall::callLaterIfAlive(m_session,[this]{
+              if (!m_window) return;
+              m_window->closePopover();
+              commands().run("app.preferences");
+            });
+          }},std::move(line)));
+      return box;
+    },AppPopover::Side::Above,[this](bool open) {
+      m_textOpen=open;
+      if (m_textButton) m_textButton->setSelected(open);
     });
   }
 
@@ -414,10 +498,11 @@ namespace editor {
     const auto language=m_terseChip && t->language=="Markdown" ? "MD" :
                         m_terseChip && t->language=="Plain text" ? "Text" : t->language;
     const std::string labels[]{position(t->buffer->text(),t->activeView(),m_terseChip),language,
-        t->indent==0 ? "Tabs" : std::to_string(t->indent)+(m_terseChip ? "sp" : " spaces"),
+        t->indent.style==IndentStyle::Tabs ? "Tabs" : std::to_string(t->indent.width)+(m_terseChip ? "sp" : " spaces"),
         t->encoding==Encoding::Utf16LE ? "UTF-16 LE" : t->encoding==Encoding::Utf16BE ? "UTF-16 BE" :
-        t->bom ? "UTF-8 BOM" : "UTF-8",t->ending};
-    constexpr const char* titles[]{"Go to line","Language","Indentation","Encoding","Line ending"};
+        t->bom ? "UTF-8 BOM" : "UTF-8",t->ending,"Aa"};
+    constexpr const char* titles[]{"Go to line","Language","Indentation","Encoding","Line ending","Text and view"};
+    constexpr std::size_t textSlot=5;
     for (std::size_t i=0;i<std::size(labels);++i) {
       if (i) row->addChild(ui::box({.fill=colorSpecFromRole(ColorRole::Separator),.width=s,.height=Style::spaceMd*s}));
       auto palette=Button::defaultPalette(ButtonVariant::Ghost);
@@ -425,7 +510,11 @@ namespace editor {
       auto button=ui::button({.out=i==0 ? &m_position : nullptr,.text=labels[i],.fontSize=font,
           .controlHeight=Style::controlHeightSm*s,.variant=ButtonVariant::Ghost,.customPalette=palette,.tooltip=titles[i],
           .paddingV=0.0F,.paddingH=inner,.radius=Tokens::radiusPill});
-      button->setOnClick([this,i,source=button.get()] {
+      if (i==textSlot) {
+        m_textButton=button.get();
+        button->setSelected(m_textOpen);
+        button->setOnClick([this,source=button.get()] { textPopover(source); });
+      } else button->setOnClick([this,i,source=button.get()] {
         float x=0,y=0;
         Node::absolutePosition(source,x,y);
         metadata(i,x,y);
@@ -446,69 +535,47 @@ namespace editor {
       field->reveal(initial,frame);
     if (secondary) m_second=input;
     else m_primary=input;
-    const bool prose=t->language=="Markdown" && t->proseFont;
-    const auto fontSize=(prose ? Tokens::typeBody.size : Tokens::typeMono.size)*s;
-    const auto family=prose ? std::string{} : std::string(Tokens::fontMono);
-    field->setFontFamily(family);
-    field->setHangWraps(true);
-    field->setFontSize(fontSize);
-    const auto gutterWidth=std::min(width/5,Tokens::sizeControlM*s);
+    const auto& settings=m_settings;
+    const auto style=textStyle(settings,m_scheme,*t,s);
+    const auto gutterWidth=settings.lineNumbers ? std::min(width/5,Tokens::sizeControlM*s) : 0.0F;
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
-    field->setSize(width-gutterWidth,height);
+    auto* surface=m_window->surface();
+    ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
+    const auto advance=characterAdvance(style,measure);
+    const auto layout=fieldLayout(style,settings,advance,width,gutterWidth);
+    field->setSize(width-layout.spacer,height);
     field->setFlexGrow(1.0F);
-    field->setMarkup(syntax(t->language,!prose,[this,input]{
+    styleField(*field,style,settings,*t,[this,input]{
       if (!m_window) return;
       input->refreshMarkup();
       m_window->invalidate();
-    }));
-    auto gutter=ui::node({.width=gutterWidth,.hitTestVisible=false,.clipChildren=true});
-    {
-      std::vector<Label*> numbers;
-      const auto count=static_cast<std::size_t>(std::min(160.0F, std::max(1.0F,height/(Tokens::typeMono.size*s)+2)));
-      for (std::size_t i=0;i<count;++i) {
-        auto label=ui::label({.fontSize=Tokens::typeMono.size*s, .fontFamily=std::string(Tokens::fontMono),
-             .color=colorSpecFromRole(ColorRole::Label2),.width=gutterWidth,.height=Tokens::typeMono.line*s,
-             .maxLines=1, .textAlign=TextAlign::End, .visible=false});
-        numbers.push_back(label.get());
-        gutter->addChild(std::move(label));
-      }
-      field->onViewport([this,t,input,secondary,gutterWidth,numbers=std::move(numbers)] {
-        rememberPane(t,input,secondary);
-        const auto& text=t->buffer->text();
-        auto* surface=m_window->surface();
-        ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-        const auto first=text.lineAt(input->firstByte());
-        const auto end=input->firstByte()+input->value().size();
-        const auto view=input->selection();
-        const auto current=text.lineAt(view.caret);
-        std::size_t used=0;
-        for (auto line=first;line<text.lines() && line<=first+160 && used<numbers.size();++line) {
-          const auto offset=text.lineStart(line);
-          if (offset>end) break;
-          const auto stop=input->visibleAt(offset);
-          if (!stop) continue;
-          auto* label=numbers[used++];
-          label->setText(std::to_string(line+1));
-          label->setVisible(true);
-          label->setLineHeight(stop->height);
-          label->measure(measure);
-          label->setPosition(std::max(0.0F,gutterWidth-label->width()),stop->y);
-          label->setColor(colorSpecFromRole(line==current ? ColorRole::AccentText : ColorRole::Label2));
-        }
-        for (;used<numbers.size();++used) numbers[used]->setVisible(false);
-        if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
-          m_position->setText(position(text,view,m_terseChip));
-        if (m_built==t && secondary==m_secondary) refreshChip();
-      });
-    }
-    group->addChild(ui::node({.width=gutterWidth}));
+    });
+    field->setHorizontalPadding(layout.padding);
+    auto numbers=fieldChrome(style,settings,layout,advance,gutterWidth,height);
+    field->onViewport([this,t,input,secondary,update=std::move(numbers.update)] {
+      rememberPane(t,input,secondary);
+      const auto& text=t->buffer->text();
+      auto* surface=m_window->surface();
+      ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
+      update(*input,*t->buffer,renderer);
+      const auto view=input->selection();
+      if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
+        m_position->setText(position(text,view,m_terseChip));
+      if (m_built==t && secondary==m_secondary) refreshChip();
+    });
+    auto gutter=std::move(numbers.node);
+    group->addChild(ui::node({.width=layout.spacer}));
     field->onCommand([this,t,input](auto k,auto mods){
       if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent==0 ? std::string("\t") : std::string(static_cast<std::size_t>(t->indent),' ');
+        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
+                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
         input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
         return true;
       }
       return commands().handleKey(k,mods);
+    });
+    field->setEditFilter([this,t](const auto& key,const Snapshot& text,Selection view){
+      return typed(key,text,view,m_settings,t->indent);
     });
     field->setOnFocusGain([this,t,input,secondary]{
       if (m_built!=t || m_linePreview) return;
@@ -545,6 +612,7 @@ namespace editor {
     group->addChild(std::move(field));
     gutter->setParticipatesInLayout(false);
     gutter->setSize(gutterWidth,height);
+    gutter->setPosition(layout.gutterX,0.0F);
     group->addChild(std::move(gutter));
     return group;
   }
@@ -555,6 +623,7 @@ namespace editor {
     m_prompt=nullptr;
     m_primary=m_second=nullptr;
     m_chip=nullptr;
+    m_textButton=nullptr;
     m_position=nullptr;
     m_preview=nullptr;
     auto t=m_built=m_session->active();
@@ -628,14 +697,11 @@ namespace editor {
     area->addChild(pane(t,false,paneWidth,height));
     if (t->comparison) {
       auto disk=std::make_unique<desk::text::DocumentInput>(t->comparison,t->view,true);
-      disk->setFontFamily(std::string(Tokens::fontMono));
-      disk->setHangWraps(true);
-      disk->setFontSize(Tokens::typeMono.size*s);
-      disk->setMarkup(syntax(t->language,true,[this,view=disk.get()]{
+      styleField(*disk,textStyle(m_settings,m_scheme,*t,s),m_settings,*t,[this,view=disk.get()]{
         if (!m_window) return;
         view->refreshMarkup();
         m_window->invalidate();
-      }));
+      });
       disk->setSize(paneWidth,height);
       disk->setFlexGrow(1.0F);
       area->addChild(std::move(disk));

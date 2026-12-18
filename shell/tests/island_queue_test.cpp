@@ -341,11 +341,17 @@ namespace {
   }
 
   void testRecordingRestsCompactOnlyInALane() {
-    // timed, call, lane: a recording keeps its card in a bar row, so nothing ticks there.
-    TEST_CHECK(!activityRestsCompact(true, false, false));
-    TEST_CHECK(activityRestsCompact(true, false, true));
-    TEST_CHECK(activityRestsCompact(true, true, false));
-    TEST_CHECK(!activityRestsCompact(false, true, true));
+    // timed, call, lane, status: a recording keeps its card in a bar row, so nothing ticks there.
+    TEST_CHECK(!activityRestsCompact(true, false, false, false));
+    TEST_CHECK(activityRestsCompact(true, false, true, false));
+    TEST_CHECK(activityRestsCompact(true, true, false, false));
+    TEST_CHECK(!activityRestsCompact(false, true, true, false));
+  }
+
+  void testStatusRestsCompactInEveryBar() {
+    // A paused job never takes the island over as a card, in a row or a lane.
+    TEST_CHECK(activityRestsCompact(false, false, false, true));
+    TEST_CHECK(activityRestsCompact(false, false, true, true));
   }
 
 } // namespace
@@ -361,5 +367,6 @@ int main() {
   testDroppedOsdDrainsTheQueue();
   testHeldBannerKeepsTheIsland();
   testRecordingRestsCompactOnlyInALane();
+  testStatusRestsCompactInEveryBar();
   return 0;
 }

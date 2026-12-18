@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <future>
 #include <map>
 #include <mutex>
 #include <span>
@@ -73,12 +74,13 @@ namespace {
     return name.empty() ? kNone : grammarIndex(name);
   }
 
-  // What a vocabulary name paints. Keep leaves the colour under it; a style adds to the styles under it. Slice C's
-  // schemes replace this table.
-  enum class Ink : std::uint8_t { Text, Comment, String, Number, Accent, Inserted, Deleted, Keep };
+  // What a vocabulary name paints. Keep leaves the colour under it; a style adds to the styles under it.
+  enum class Ink : std::uint8_t { Text, Comment, String, Number, Accent, Type, Inserted, Deleted, Keep };
   enum Style : std::uint8_t { Bold = 1, Italic = 2, Strike = 4 };
+  // The built-in themes' colour of each ink (Text paints nothing), and the ANSI slot a package gives it.
   constexpr std::array inkRoles{ColorRole::Label2, ColorRole::Success, ColorRole::Warning, ColorRole::AccentText,
-                                ColorRole::Success, ColorRole::DangerText};
+                                ColorRole::AccentText, ColorRole::Success, ColorRole::DangerText};
+  constexpr std::array<std::size_t, inkRoles.size()> inkAnsi{8, 2, 3, 4, 6, 2, 1};
   struct Slot {
     std::string_view name;
     Ink ink;
@@ -90,8 +92,8 @@ namespace {
       Slot{"boolean", Ink::Number}, Slot{"constant", Ink::Number}, Slot{"constant.builtin", Ink::Number},
       Slot{"keyword", Ink::Accent}, Slot{"operator", Ink::Text}, Slot{"punctuation", Ink::Text},
       Slot{"punctuation.bracket", Ink::Text}, Slot{"punctuation.delimiter", Ink::Text},
-      Slot{"punctuation.special", Ink::Text}, Slot{"type", Ink::Accent}, Slot{"type.builtin", Ink::Accent},
-      Slot{"constructor", Ink::Accent}, Slot{"module", Ink::Accent}, Slot{"function", Ink::Accent},
+      Slot{"punctuation.special", Ink::Text}, Slot{"type", Ink::Type}, Slot{"type.builtin", Ink::Type},
+      Slot{"constructor", Ink::Type}, Slot{"module", Ink::Accent}, Slot{"function", Ink::Accent},
       Slot{"function.builtin", Ink::Accent}, Slot{"function.method", Ink::Accent},
       Slot{"function.macro", Ink::Accent}, Slot{"variable", Ink::Text}, Slot{"variable.builtin", Ink::Accent},
       Slot{"variable.parameter", Ink::Text}, Slot{"property", Ink::Accent}, Slot{"label", Ink::Accent},
@@ -103,8 +105,7 @@ namespace {
       Slot{"diff.delta", Ink::Accent}};
   constexpr std::uint16_t kNoSlot = 0xffff;
 
-  std::string colorTag(ColorRole which) {
-    const auto c = colorForRole(which);
+  std::string colorTag(const Color& c) {
     auto channel = [](float value) { return std::clamp(std::lround(value * 255), 0L, 255L); };
     return std::format(" foreground=\"#{:02x}{:02x}{:02x}{:02x}\"", channel(c.r), channel(c.g), channel(c.b),
                        channel(c.a));
@@ -122,11 +123,18 @@ namespace {
             static_cast<std::uint32_t>(text.size() - (text.rfind('\n') + 1))};
   }
 
-  // Resolve ink roles on the UI thread; the worker never consults mutable theme state.
+  // Resolve inks on the UI thread; the worker never consults mutable theme state.
   using Tags = std::array<std::string, inkRoles.size()>;
-  Tags tags() {
+  Tags tags(const desk::themes::ThemeSpec& scheme) {
     Tags colors;
-    std::ranges::transform(inkRoles, colors.begin(), colorTag);
+    if (std::holds_alternative<desk::themes::ThemePackage>(scheme)) {
+      const auto palette = desk::themes::themePalette(scheme);
+      std::ranges::transform(inkAnsi, colors.begin(), [&](std::size_t slot) { return colorTag(palette.ansi[slot]); });
+      return colors;
+    }
+    const auto theme = std::get<desk::themes::Theme>(scheme);
+    std::ranges::transform(inkRoles, colors.begin(),
+                           [theme](ColorRole role) { return colorTag(desk::themes::themeColor(theme, role)); });
     return colors;
   }
 
@@ -134,7 +142,7 @@ namespace {
   // thread share it, each with its own cursor.
   class Query {
   public:
-    enum class Kind : std::uint8_t { Highlights, Injections };
+    enum class Kind : std::uint8_t { Highlights, Injections, Outline };
 
     Query(const TSLanguage* language, std::string_view source, Kind kind) {
       std::uint32_t offset = 0;
@@ -153,7 +161,8 @@ namespace {
         m_slots.push_back(slot == kVocabulary.end() ? kNoSlot
                                                     : static_cast<std::uint16_t>(slot - kVocabulary.begin()));
         const bool known = kind == Kind::Highlights ? slot != kVocabulary.end()
-                                                    : name == "injection.content" || name == "injection.language";
+                           : kind == Kind::Injections ? name == "injection.content" || name == "injection.language"
+                                                      : name == "item" || name == "name";
         if (!known && !name.starts_with('_') && m_error.empty())
           m_error = std::format("@{} is not in the vocabulary", name);
       }
@@ -298,8 +307,34 @@ namespace {
     std::once_flag once;
     std::atomic<bool> ready{false};
     Queries queries;
+    std::once_flag outlineOnce; // apart from the highlights: neither waits on the other's compile
+    std::unique_ptr<Query> outline;
+    std::atomic<bool> outlineReady{false};
   };
   std::array<Compiled, grammars.size()> compiled;
+
+  bool hasOutline(std::size_t index) {
+    const auto* source = std::ranges::find(editor::queries::queries, grammars[index].language,
+                                           &editor::queries::Queries::language);
+    return source != std::end(editor::queries::queries) && !source->outline.empty();
+  }
+
+  // Null when the language has no outline.scm or it does not compile (logged once).
+  const Query* outlineQuery(std::size_t index) {
+    auto& entry = compiled[index];
+    std::call_once(entry.outlineOnce, [&] {
+      const auto& grammar = grammars[index];
+      if (hasOutline(index)) {
+        const auto* source = std::ranges::find(editor::queries::queries, grammar.language,
+                                               &editor::queries::Queries::language);
+        auto query = std::make_unique<Query>(grammar.parser(), source->outline, Query::Kind::Outline);
+        if (query->error().empty()) entry.outline = std::move(query);
+        else kLog.warn("{} has no outline: outline.scm: {}", grammar.language, query->error());
+      }
+      entry.outlineReady = true;
+    });
+    return entry.outline.get();
+  }
 
   const Queries& queriesFor(std::size_t index) {
     auto& entry = compiled[index];
@@ -398,6 +433,22 @@ namespace {
     if (next.end_byte > next.start_byte) out.push_back(next);
   }
 
+  // The one edit that turns `before` into `after`: the bytes between their common prefix and suffix.
+  TSInputEdit textEdit(std::string_view before, std::string_view after) {
+    const auto n = std::min(before.size(), after.size());
+    std::size_t start = 0, tail = 0;
+    while (start < n && after[start] == before[start]) ++start;
+    while (start && start < after.size() && (after[start] & 0xc0) == 0x80) --start;
+    while (tail < n - start && after[after.size() - tail - 1] == before[before.size() - tail - 1]) ++tail;
+    while (tail && (after[after.size() - tail] & 0xc0) == 0x80) --tail;
+    return {.start_byte = static_cast<std::uint32_t>(start),
+            .old_end_byte = static_cast<std::uint32_t>(before.size() - tail),
+            .new_end_byte = static_cast<std::uint32_t>(after.size() - tail),
+            .start_point = point(after.substr(0, start)),
+            .old_end_point = point(before.substr(0, before.size() - tail)),
+            .new_end_point = point(after.substr(0, after.size() - tail))};
+  }
+
   // Parses `bytes` in one host grammar plus the layers its injections name, and paints them in one order.
   class Highlighter {
   public:
@@ -451,19 +502,7 @@ namespace {
     }
 
     void edit(std::string_view bytes) {
-      const auto n = std::min(m_previous.size(), bytes.size());
-      std::size_t start = 0, tail = 0;
-      while (start < n && bytes[start] == m_previous[start]) ++start;
-      while (start && start < bytes.size() && (bytes[start] & 0xc0) == 0x80) --start;
-      while (tail < n - start && bytes[bytes.size() - tail - 1] == m_previous[m_previous.size() - tail - 1]) ++tail;
-      while (tail && (bytes[bytes.size() - tail] & 0xc0) == 0x80) --tail;
-      const TSInputEdit change{
-          .start_byte = static_cast<std::uint32_t>(start),
-          .old_end_byte = static_cast<std::uint32_t>(m_previous.size() - tail),
-          .new_end_byte = static_cast<std::uint32_t>(bytes.size() - tail),
-          .start_point = point(bytes.substr(0, start)),
-          .old_end_point = point(std::string_view(m_previous).substr(0, m_previous.size() - tail)),
-          .new_end_point = point(bytes.substr(0, bytes.size() - tail))};
+      const auto change = textEdit(m_previous, bytes);
       ts_tree_edit(m_tree.get(), &change);
     }
 
@@ -688,6 +727,19 @@ namespace {
     std::vector<Hit> hits;
     std::string staleText, staleMarkup, failed;
     Tags colors, staleColors;
+    desk::themes::ThemeSpec scheme = desk::themes::Theme::System;
+    // A package's colours derive from its anchors: kept until the desktop switches between light and dark.
+    std::optional<Tags> packageTags;
+    bool packageLight = false;
+
+    Tags palette() {
+      if (!std::holds_alternative<desk::themes::ThemePackage>(scheme)) return tags(scheme);
+      if (!packageTags || packageLight != isResolvedLightTheme()) {
+        packageLight = isResolvedLightTheme();
+        packageTags = tags(scheme);
+      }
+      return *packageTags;
+    }
     std::uint8_t styles = Bold | Italic | Strike;
     bool busy = false;
 
@@ -718,7 +770,7 @@ namespace {
 
     std::string draw(std::string_view text) {
       if (text.empty() || text.size() > 16384) return {};
-      const auto paletteTags = tags();
+      const auto paletteTags = palette();
       if (text == cached && paletteTags == colors) return markup;
       if (busy || text == failed) return stale(text, paletteTags);
       // Queries compile on the worker: the first page of a language never waits for them here.
@@ -760,12 +812,14 @@ namespace {
 }
 
 namespace editor {
-  desk::text::DocumentInput::Markup syntax(std::string_view language, bool fixedPitch, std::function<void()> ready) {
+  desk::text::DocumentInput::Markup syntax(std::string_view language, bool fixedPitch, std::function<void()> ready,
+                                           desk::themes::ThemeSpec scheme) {
     const auto index = grammarIndex(language);
     if (index == kNone) return {};
     if (::ready(index) && !queriesFor(index).highlights) return {};
     auto state = std::make_shared<Decoration>();
     state->index = index;
+    state->scheme = std::move(scheme);
     if (!fixedPitch) state->styles = Strike;
     state->parser = std::make_shared<Highlighter>(index);
     state->ready = std::move(ready);
@@ -781,6 +835,77 @@ namespace editor {
     if (!hits) return std::unexpected("parse did not finish");
     std::vector<Highlight> out;
     for (const auto& hit : *hits) out.push_back({hit.start, hit.end, kVocabulary[hit.slot].name});
+    return out;
+  }
+
+  std::optional<Outline> outline(std::string_view language, std::string_view text) {
+    constexpr std::size_t maxSymbols = 512, maxLabel = 256;
+    const auto index = grammarIndex(language);
+    if (index == kNone) return Outline{};
+    if (!hasOutline(index)) return Outline{};
+    // The first outline of a language compiles its query (C++: ~100 ms) while the text parses.
+    std::future<const Query*> compiling;
+    if (!compiled[index].outlineReady) compiling = std::async(std::launch::async, outlineQuery, index);
+    // The last document outlined keeps its tree: the next outline of it after an edit reparses only the change
+    // (1 MB of C++: ~7 ms, against ~400 ms from scratch). One tree, whichever document was last.
+    struct Last {
+      std::mutex lock;
+      Parser parser{ts_parser_new()};
+      std::size_t index = kNone;
+      std::string text;
+      Tree tree{nullptr, ts_tree_delete};
+    };
+    static Last last;
+    const std::scoped_lock hold(last.lock);
+    if (last.index != index) {
+      last.tree.reset();
+      if (!ts_parser_set_language(last.parser.get(), grammars[index].parser())) {
+        last.index = kNone;
+        return Outline{};
+      }
+      last.index = index;
+    }
+    if (last.tree) {
+      const auto change = textEdit(last.text, text);
+      ts_tree_edit(last.tree.get(), &change);
+    }
+    Tree parsed(parse(last.parser.get(), last.tree.get(), text, Clock::now() + std::chrono::seconds(5), false),
+                ts_tree_delete);
+    last.tree = std::move(parsed);
+    if (!last.tree) return std::nullopt;
+    last.text = text;
+    const auto* query = compiling.valid() ? compiling.get() : outlineQuery(index);
+    if (query == nullptr) return Outline{};
+    const auto& tree = last.tree;
+    std::uint32_t nameCapture = UINT32_MAX;
+    for (std::uint32_t i = 0; i < ts_query_capture_count(query->get()); ++i)
+      if (query->captureName(i) == "name") nameCapture = i;
+    const std::unique_ptr<TSQueryCursor, decltype(&ts_query_cursor_delete)> cursor(ts_query_cursor_new(),
+                                                                                   ts_query_cursor_delete);
+    ts_query_cursor_exec(cursor.get(), query->get(), ts_tree_root_node(tree.get()));
+    std::map<std::size_t, std::string> lines; // by the line's first non-blank: one row per line, in text order
+    TSQueryMatch match;
+    std::uint32_t captured;
+    // Captures come in text order, so the first maxSymbols lines found are the ones kept and the rest go unvisited.
+    while (lines.size() < maxSymbols && ts_query_cursor_next_capture(cursor.get(), &match, &captured)) {
+      const auto& name = match.captures[captured];
+      if (name.index != nameCapture || !query->accepts(match, text)) continue;
+      const std::size_t at = std::min<std::size_t>(ts_node_start_byte(name.node), text.size());
+      const auto before = text.substr(0, at).rfind('\n');
+      auto first = before == std::string_view::npos ? 0 : before + 1;
+      while (first < at && (text[first] == ' ' || text[first] == '\t')) ++first;
+      if (lines.contains(first)) continue;
+      auto line = text.substr(first, text.find('\n', first) - first);
+      if (line.ends_with('\r')) line.remove_suffix(1);
+      if (line.size() > maxLabel) {
+        auto cut = maxLabel;
+        while (cut > 0 && (static_cast<unsigned char>(line[cut]) & 0xc0) == 0x80) --cut;
+        line = line.substr(0, cut);
+      }
+      lines.emplace(first, line);
+    }
+    Outline out;
+    for (auto& [offset, label] : lines) out.emplace_back(std::move(label), offset);
     return out;
   }
 }

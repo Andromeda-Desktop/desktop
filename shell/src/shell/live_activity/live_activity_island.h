@@ -9,6 +9,7 @@
 #include "shell/chrome_leaving.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
+#include "shell/live_activity/island_privacy_rows.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
@@ -75,7 +76,8 @@ struct LiveActivity {
   // the card.
   std::optional<std::chrono::steady_clock::time_point> since;
   // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
-  enum class Compact : std::uint8_t { Call, Recording };
+  // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
+  enum class Compact : std::uint8_t { Call, Recording, Status };
   Compact compact = Compact::Call;
   // Shows over a fullscreen window: a ringing call.
   bool overFullscreen = false;
@@ -122,6 +124,14 @@ public:
       std::function<PipeWireService*()> pipewire, std::function<MprisService*()> mpris, NotificationManager* notifications,
       OpenCallback open
   );
+  // What the privacy card can name and end: phones in Link remote control, and the shell's own screen recorder.
+  struct PrivacyActions {
+    std::function<std::vector<island_privacy::Viewer>()> remoteViewers;
+    std::function<void(const std::string& deviceId)> stopRemote;
+    std::function<bool()> recording;
+    std::function<void()> stopRecording;
+  };
+  void setPrivacyActions(PrivacyActions actions) { m_privacyActions = std::move(actions); }
   // Album art download, audio levels for the media bars, and the next event of the idle hover face.
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
@@ -170,8 +180,8 @@ private:
     float radius = 0.0F;
   };
 
-  enum class Face : std::uint8_t { Rest, HoverMedia, HoverIdle, Osd, Banner, Live };
-  static constexpr std::size_t kFaceCount = 6;
+  enum class Face : std::uint8_t { Rest, HoverMedia, HoverIdle, Osd, Banner, Live, Privacy };
+  static constexpr std::size_t kFaceCount = 7;
   using MorphDriver = IslandMorphDriver<Face, Rect, AnimationManager::Id>;
   using Morph = MorphDriver::Morph;
 
@@ -208,15 +218,9 @@ private:
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
-    LiquidAppearance restAppearance;
-    LiquidAppearance cardAppearance;
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
-    // (rowGlass). The banner peeks are created last, so they draw under both. Null elsewhere. After `dsk`, so
-    // destroyed first.
-    std::array<std::unique_ptr<DskShapeClient>, 2> peekShapes;
-    std::size_t peekCount = 0; // peek shapes that draw glass now
-    std::array<DskSurfaceClient::Value, 2> peekClip{}; // last clip sent to each drawing peek
+    // (rowGlass). Null elsewhere. After `dsk`, so destroyed first.
     std::unique_ptr<DskShapeClient> pillShape;
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
@@ -266,6 +270,7 @@ private:
     Node* hoverArtPlaceholder = nullptr;
     Label* hoverTitle = nullptr;
     Label* hoverArtist = nullptr;
+    Button* hoverStatus = nullptr; // a resting status's glyph on the music card; opens the activity
     Button* prev = nullptr;
     Button* playPause = nullptr;
     Button* next = nullptr;
@@ -307,6 +312,18 @@ private:
     bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
+    bool privacyOpen = false; // a tap on the privacy dots opened the card of who captures
+    bool onPrivacyDots = false; // the pointer rests on the dots: the hover face waits, so the dots stay to be tapped
+    std::vector<island_privacy::Row> privacyRows;
+    struct PrivacySlot {
+      Node* row = nullptr;
+      Flex* iconBg = nullptr;
+      Glyph* icon = nullptr;
+      Label* title = nullptr;
+      Label* detail = nullptr;
+      Button* stop = nullptr;
+    };
+    std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
     float reveal = 1.0F; // 0..1 from `from` to `to`
     float osdProgress = 0.0F;
@@ -403,7 +420,6 @@ private:
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  void onBackdrop(Instance& inst, Face face, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
@@ -462,6 +478,12 @@ private:
   void hoverLeave(Instance& inst);
   // Closes the hover card now, without the collapse delay.
   void endHover(Instance& inst);
+  // The rest pill's divider and privacy dots, as a tap target at least a control wide, in scene coordinates.
+  [[nodiscard]] std::vector<island_privacy::Row> privacyRowsNow();
+  [[nodiscard]] bool hitsPrivacyDots(const Instance& inst, float sceneX, float sceneY) const;
+  std::unique_ptr<Node> privacyFace(Instance& inst);
+  void layoutPrivacy(Instance& inst, Renderer& renderer);
+  void stopPrivacyRow(Instance& inst, std::size_t index);
   void loadArt(Instance& inst, Renderer& renderer, const std::string& artUrl);
   void syncBars();
   void stepBars(Instance& inst, float deltaMs);
@@ -471,6 +493,7 @@ private:
   [[nodiscard]] static bool rowGlass(const Instance& inst);
   // The activity rests as a compact face (LiveActivity::since and compact) on this island.
   [[nodiscard]] bool compactActivity(const Instance& inst) const;
+  [[nodiscard]] bool restingStatus(const Instance& inst) const;
   // Runs the 1 s elapsed-time refresh while any island shows a compact activity; on every activity or island change.
   void syncElapsedTimer();
   // The lane pill as a sheet's source, so the sheet sits beside the bar at the island's top; nullopt in a bar row.
@@ -482,8 +505,6 @@ private:
   // `grow`: the target is larger than the last one, so the morph runs on the expand spring.
   void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
   void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
-  // Up to two queued banners peek under the banner card, each 8 px lower and 4 % smaller (concept C P8).
-  void syncPeeks(Instance& inst);
   [[nodiscard]] bool restUnderFullscreen(const Instance& inst) const;
   [[nodiscard]] bool fullscreenOn(const Instance& inst) const;
   [[nodiscard]] bool everyIslandFullscreen() const;
@@ -512,6 +533,7 @@ private:
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
   std::function<PipeWireService*()> m_pipewire;
+  PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;
   std::string m_date;
   NotificationManager* m_notifications = nullptr;

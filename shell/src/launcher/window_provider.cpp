@@ -38,7 +38,7 @@ namespace {
       result.iconPath = internal->iconPath;
       return;
     }
-    if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries());
+    if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
         entry.has_value() && !entry->icon.empty()) {
       result.iconName = entry->icon;
       return;

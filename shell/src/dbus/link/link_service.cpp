@@ -590,6 +590,23 @@ void LinkService::mirror(const std::string& deviceId) {
   }
 }
 
+std::vector<std::pair<std::string, std::string>> LinkService::remoteControlDevices() const {
+  std::vector<std::pair<std::string, std::string>> devices;
+  for (const auto& [id, info] : m_info) {
+    if (info.remoteControl) {
+      devices.emplace_back(id, deviceName(id));
+    }
+  }
+  return devices;
+}
+
+void LinkService::stopRemoteControl(const std::string& deviceId) {
+  m_link->callMethodAsync("StopRemoteControl")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, std::string("stopped on the desktop"))
+      .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("StopRemoteControl", error); });
+}
+
 void LinkService::setLocalSendVisible(bool visible) {
   m_link->callMethodAsync("SetLocalSendVisible")
       .onInterface(kLinkInterface)

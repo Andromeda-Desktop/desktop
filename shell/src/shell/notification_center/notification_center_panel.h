@@ -46,7 +46,6 @@ public:
   [[nodiscard]] float preferredHeight() const override { return scaled(4096.0F); }
   [[nodiscard]] bool fitsContentHeight() const noexcept override { return true; }
   [[nodiscard]] bool padsContent() const noexcept override { return true; }
-  [[nodiscard]] bool usesAdaptiveGlass() const override { return true; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;
   [[nodiscard]] PanelPlacement panelPlacement() const noexcept override { return PanelPlacement::Floating; }
   // auto: it hangs under the bell like the tray drawer (user, 2026-11-19); a call without a click anchors top centre.

@@ -227,6 +227,8 @@ public:
   bool requestSize(std::uint32_t width, std::uint32_t height);
   // Saves the current geometry under the old key, then remembers size and state under this one.
   void setStateKey(std::string stateKey);
+  // Config::contentFollowsSize, for an owner that sets the content builder after the window was added.
+  void setContentFollowsSize(bool follows) noexcept { m_config.contentFollowsSize = follows; }
   [[nodiscard]] bool hasSheet() const noexcept { return static_cast<bool>(m_sheetBuilder); }
   // Expires when this window is destroyed; deferred work for this window passes it to callLaterIfAlive.
   [[nodiscard]] std::weak_ptr<const void> aliveToken() const noexcept { return m_alive; }

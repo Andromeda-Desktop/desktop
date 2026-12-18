@@ -11,8 +11,12 @@ namespace {
   constexpr Logger kLog("app-commands");
 
   // Shift turns "z" into "Z"; a chord written as Ctrl+Shift+Z must match either keysym.
+  std::uint32_t normalized(std::uint32_t sym) {
+    return xkb_keysym_to_lower(sym == XKB_KEY_ISO_Left_Tab ? static_cast<std::uint32_t>(XKB_KEY_Tab) : sym);
+  }
+
   bool chordMatches(const KeyChord& chord, std::uint32_t sym, std::uint32_t modifiers) {
-    return chord.modifiers == modifiers && xkb_keysym_to_lower(chord.sym) == xkb_keysym_to_lower(sym);
+    return chord.modifiers == modifiers && normalized(chord.sym) == normalized(sym);
   }
 
   bool holds(const AppCommand& command, std::uint32_t sym, std::uint32_t modifiers) {
@@ -29,6 +33,11 @@ namespace {
 
 void CommandTable::add(AppCommand command) {
   remove(command.id);
+  m_defaults.insert_or_assign(command.id, Chords{command.shortcut, command.alternate});
+  if (const auto chosen = m_overrides.find(command.id); chosen != m_overrides.end()) {
+    command.shortcut = chosen->second;
+    command.alternate.reset();
+  }
   for (std::optional<KeyChord>* slot : {&command.shortcut, &command.alternate}) {
     if (!slot->has_value()) {
       continue;
@@ -48,6 +57,53 @@ void CommandTable::add(AppCommand command) {
 
 void CommandTable::remove(std::string_view id) {
   std::erase_if(m_commands, [&](const AppCommand& c) { return c.id == id; });
+}
+
+const AppCommand* CommandTable::holder(const KeyChord& chord) const {
+  const auto it = std::ranges::find_if(m_commands, [&](const AppCommand& c) { return holds(c, chord.sym, chord.modifiers); });
+  return it == m_commands.end() ? nullptr : &*it;
+}
+
+bool CommandTable::setShortcut(std::string_view id, std::optional<KeyChord> chord) {
+  if (chord.has_value()) {
+    const AppCommand* other = holder(*chord);
+    if (other != nullptr && other->id != id) {
+      return false;
+    }
+  }
+  m_overrides.insert_or_assign(std::string(id), chord);
+  const auto it = std::ranges::find_if(m_commands, [&](const AppCommand& c) { return c.id == id; });
+  if (it != m_commands.end()) {
+    it->shortcut = chord;
+    it->alternate.reset();
+  }
+  return true;
+}
+
+void CommandTable::resetShortcut(std::string_view id) {
+  if (const auto chosen = m_overrides.find(id); chosen != m_overrides.end()) {
+    m_overrides.erase(chosen);
+  }
+  const auto it = std::ranges::find_if(m_commands, [&](const AppCommand& c) { return c.id == id; });
+  const auto original = m_defaults.find(id);
+  if (it == m_commands.end() || original == m_defaults.end()) {
+    return;
+  }
+  it->shortcut.reset();
+  it->alternate.reset();
+  const auto restore = [&](const std::optional<KeyChord>& chord, std::optional<KeyChord>& slot) {
+    if (!chord.has_value()) {
+      return;
+    }
+    const AppCommand* other = holder(*chord);
+    if (other == nullptr || other == &*it) {
+      slot = chord;
+    } else {
+      kLog.warn("default shortcut {} of {} is held by {}; left unbound", keyChordToString(*chord), it->id, other->id);
+    }
+  };
+  restore(original->second.first, it->shortcut);
+  restore(original->second.second, it->alternate);
 }
 
 const AppCommand* CommandTable::find(std::string_view id) const {

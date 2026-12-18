@@ -1856,7 +1856,8 @@ void PipeWireService::rebuildState() {
     return it->second.get();
   };
 
-  auto addCapture = [&nextPrivacy](PrivacyCaptureKind kind, std::uint32_t nodeId, std::string appName) {
+  auto addCapture = [&nextPrivacy](PrivacyCaptureKind kind, const NodeData& node) {
+    std::string appName = privacyAppName(node);
     if (appName.empty()) {
       return false;
     }
@@ -1869,8 +1870,9 @@ void PipeWireService::rebuildState() {
     nextPrivacy.captures.push_back(
         PrivacyCapture{
             .kind = kind,
-            .nodeId = nodeId,
+            .nodeId = node.id,
             .appName = std::move(appName),
+            .processId = node.processId,
         }
     );
     return true;
@@ -1880,7 +1882,7 @@ void PipeWireService::rebuildState() {
     if (node == nullptr || !isAudioCaptureConsumer(*node)) {
       return false;
     }
-    return addCapture(PrivacyCaptureKind::Microphone, node->id, privacyAppName(*node));
+    return addCapture(PrivacyCaptureKind::Microphone, *node);
   };
 
   for (const auto& [id, nd] : m_nodes) {
@@ -1969,7 +1971,7 @@ void PipeWireService::rebuildState() {
       continue;
     }
 
-    addCapture(*kind, consumer->id, privacyAppName(*consumer));
+    addCapture(*kind, *consumer);
   }
 
   for (const auto& [nodeId, node] : m_nodes) {

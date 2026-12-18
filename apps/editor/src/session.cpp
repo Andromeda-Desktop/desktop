@@ -1,5 +1,6 @@
 #include "session.h"
 #include "languages.h"
+#include "save_transform.h"
 
 #include <cmath>
 #include <cstdio>
@@ -21,36 +22,43 @@ namespace editor {
     using Tab=Session::Tab;
     using Json=nlohmann::json;
     using Viewport=desk::text::Viewport;
-    Page::Symbols outline(const Snapshot& text) {
-      constexpr std::size_t maxBytes=1'000'000, maxSymbols=512;
+    // The first megabyte of `text`; on a worker.
+    std::optional<Page::Symbols> outline(Session::Outliner outliner,const std::string& language,const Snapshot& text) {
+      if (!outliner) return Page::Symbols{};
+      constexpr std::size_t maxBytes=1'000'000;
       auto count=std::min(text.size(),maxBytes);
       while (!text.boundary(count)) --count;
-      const auto raw=text.read(0,count);
-      const std::string_view source(raw);
-      Page::Symbols found;
-      for (std::size_t off=0;off<source.size() && found.size()<maxSymbols;) {
-        const auto end=source.find('\n',off);
-        if (end==std::string_view::npos && count!=text.size()) break;
-        auto line=source.substr(off,end-off);
-        const auto first=line.find_first_not_of(" \t");
-        if (first!=std::string_view::npos && line.size()-first<=256) {
-          line.remove_prefix(first);
-          const auto hashes=line.find_first_not_of('#');
-          if ((hashes>0 && hashes<=6 && hashes<line.size() && line[hashes]==' ') ||
-              line.starts_with("class ") || line.starts_with("def ") || line.starts_with("async def ") ||
-              line.starts_with("fn ") || line.starts_with("struct ") || line.starts_with("function ") ||
-              (line.contains('(') && line.ends_with('{'))) found.emplace_back(line,off+first);
-        }
-        if (end==std::string_view::npos) break;
-        off=end+1;
-      }
-      return found;
+      return outliner(language,text.read(0,count));
     }
 
+    // On the file-op thread, which also writes drafts and saves: no parsing here; queueOutline outlines the tab once
+    // it is in the session.
     void indexDocument(const Tab& page, std::string raw) {
       page->buffer=std::make_shared<desk::text::Document>(std::move(raw));
-      page->symbols=outline(page->buffer->text());
-      page->symbolVersion=page->buffer->revision();
+      page->symbolVersion=Page::kNoOutline;
+    }
+
+    // Worker thread: the file-derived inputs of the indentation chain. `.editorconfig` is read only when it is on.
+    void gatherIndent(Page& page,const Path& path) {
+      constexpr std::size_t headBytes=64*1024;
+      const auto text=page.buffer->text();
+      auto count=std::min(text.size(),headBytes);
+      while (!text.boundary(count)) --count;
+      page.detected=detectIndent(text.read(0,count));
+      page.editorconfig=path.empty() ? EditorConfig{} : editorConfigFor(path);
+    }
+
+    std::optional<IndentRule> indentPickOf(const Json& entry) {
+      const auto it=entry.find("indentPick");
+      if (it==entry.end() || !it->is_object()) return std::nullopt;
+      const auto style=it->find("style");
+      const auto width=it->find("width");
+      if (style==it->end() || width==it->end() || !style->is_string() || !width->is_number_integer()) return std::nullopt;
+      const auto name=style->get<std::string>();
+      const auto columns=width->get<long long>();
+      if ((name!="tabs" && name!="spaces") || columns<SettingsLimits::kIndentWidthMin ||
+          columns>SettingsLimits::kIndentWidthMax) return std::nullopt;
+      return IndentRule{name=="tabs" ? IndentStyle::Tabs : IndentStyle::Spaces,static_cast<int>(columns)};
     }
 
     bool projectPath(const Path& root,const Path& path) {
@@ -177,13 +185,19 @@ namespace editor {
     for (const auto& item:wait.m_targets) open(item.first);
   }
 
-  std::string Page::status() const {
+  std::string conflictNotice(bool deleted) {
+    return deleted ? "File deleted on disk. Your edits are still here."
+                   : "File changed on disk. Compare both copies before replacing it.";
+  }
+
+  std::string Page::status(bool autosaving) const {
     if (!requested.empty()) {
       if (saving) return "Saving…";
       if (modified || !explicitlySaved || path!=requested) return "Save to accept";
     }
     if (failed) return "Draft not saved";
     if (readOnly) return "Read-only";
+    if (paused(autosaving)) return "Autosave paused";
     if (!modified) return path.empty() ? "New draft" : "Saved";
     return persisted == sequence ? "Draft saved" : "Saving draft…";
   }
@@ -195,7 +209,77 @@ namespace editor {
   void Session::focus(Tab tab) {
     if (!contains(tab)) return;
     m_active = std::move(tab);
+    if (std::exchange(m_active->outlineLate,false)) {
+      m_active->symbolVersion=Page::kNoOutline;
+      queueOutline(m_active);
+    }
     warning.clear();
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::refreshIndent(Page& page) const {
+    page.indent=resolveIndent(m_settings,page.language,page.indentPick,page.editorconfig,page.detected);
+  }
+
+  void Session::setSettings(EditorSettings settings) {
+    if (settings==m_settings) return;
+    const bool autosaving=m_settings.autosave;
+    m_settings=std::move(settings);
+    for (const auto& t : m_tabs) refreshIndent(*t);
+    if (autosaving!=m_settings.autosave) {
+      for (const auto& t : m_tabs) {
+        if (!m_settings.autosave) autosaveEvent(t,AutosaveEvent::SettingOff);
+        else if (t->modified) autosaveEvent(t,AutosaveEvent::Edit);
+      }
+    }
+    if (redraw) redraw();
+  }
+
+  Eligibility Session::wantsAutosave(const Page& page) const {
+    const bool saveable=!page.path.empty() && !page.readOnly && page.chunk==0 && page.original.bytes<=kEditableBytes;
+    return m_settings.autosave && !m_wait && saveable && page.prompts==0 && page.modified && !page.closePending &&
+           !page.discarded ? Eligibility::Yes : Eligibility::No;
+  }
+
+  // The only place a tab's autosave state changes; the timer runs exactly while the state is Armed.
+  std::optional<Autosave> Session::autosaveEvent(const Tab& tab,AutosaveEvent event) {
+    const auto next=step(tab->autosave,event,wantsAutosave(*tab));
+    if (!next) return std::nullopt;
+    tab->autosave=*next;
+    if (*next==Autosave::Armed) {
+      tab->autosaveTimer.start(kAutosaveDelay,[self=weak_from_this(),page=std::weak_ptr<Page>(tab)] {
+        if (const auto s=self.lock()) if (const auto p=page.lock()) s->autosaveFired(p);
+      });
+    } else tab->autosaveTimer.stop();
+    return next;
+  }
+
+  void Session::autosaveFired(const Tab& tab) {
+    if (!contains(tab) || autosaveEvent(tab,AutosaveEvent::TimerFired)!=Autosave::Writing) return;
+    write(tab,tab->path,tab->original,false,{},false);
+  }
+
+  void Session::prompting(const Tab& tab,bool open) {
+    if (!contains(tab)) return;
+    if (open) ++tab->prompts;
+    else if (tab->prompts) --tab->prompts;
+    else return;
+    if (open || tab->modified) autosaveEvent(tab,AutosaveEvent::Edit);
+  }
+
+  void Session::setLanguage(const Tab& tab,std::string language) {
+    tab->language=std::move(language);
+    tab->symbolVersion=Page::kNoOutline;
+    queueOutline(tab);
+    refreshIndent(*tab);
+    viewChanged();
+    if (redraw) redraw();
+  }
+
+  void Session::pickIndent(const Tab& tab,std::optional<IndentRule> rule) {
+    tab->indentPick=rule;
+    refreshIndent(*tab);
     viewChanged();
     if (redraw) redraw();
   }
@@ -204,6 +288,8 @@ namespace editor {
     if (m_wait) return;
     auto tab = std::make_shared<Page>();
     tab->journal = draftPath(m_folder);
+    tab->ending = m_settings.newLineEnding==LineEnding::Crlf ? "CRLF" : "LF";
+    refreshIndent(*tab);
     m_tabs.push_back(tab);
     focus(tab);
   }
@@ -221,12 +307,17 @@ namespace editor {
     Json views=Json::array();
     for (const auto& t : m_tabs) {
       if (t->path.empty() && !t->modified) continue;
-      views.push_back({{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
-                       {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
-                       {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
-                       {"indent",t->indent},{"prose",t->proseFont},{"language",t->language},
-                       {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
-                       {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}});
+      Json view={{"path",t->path.string()},{"active",t==m_active},{"chunk",t->chunk},
+                 {"tag",t->original.tag},{"identity",t->original.identity},{"digest",t->original.digest},
+                 {"split",t->split},{"secondary",t->secondary},{"preview",t->preview},
+                 {"language",t->language},
+                 {"dirty",t->modified},{"sequence",t->sequence},{"journal",t->journal.filename().string()},
+                 {"primary",position(t->view,t->viewport)},{"other",position(t->other,t->otherViewport)}};
+      if (t->proseFont) view["prose"]=*t->proseFont;
+      if (t->indentPick)
+        view["indentPick"]={{"style",t->indentPick->style==IndentStyle::Tabs ? "tabs" : "spaces"},
+                            {"width",t->indentPick->width}};
+      views.push_back(std::move(view));
     }
     // The existing app state store owns durability and retries for the index. Never persist text here.
     m_store.set("/editor/views",std::move(views));
@@ -238,7 +329,7 @@ namespace editor {
     const auto views=m_store.get("/editor/views",Json::array());
     auto restored=std::make_shared<std::vector<Tab>>();
     auto active=std::make_shared<Tab>();
-    andromeda::runFileOpAsync([folder=m_folder,views,restored,active] {
+    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen] {
       bool ok=views.is_array();
       std::vector<Tab> recovered;
       for (const auto& journal : drafts(folder)) {
@@ -258,8 +349,8 @@ namespace editor {
         t->other=draft->other;
         t->sequence=t->persisted=draft->sequence;
         t->buffer=std::make_shared<desk::text::Document>(std::move(draft->text));
-        t->symbols=outline(t->buffer->text());
-        t->symbolVersion=t->buffer->revision();
+        t->symbolVersion=Page::kNoOutline;
+        if (!t->path.empty()) gatherIndent(*t,t->path);
         t->modified=true;
         t->notice="Draft recovered. The original file is unchanged.";
         recovered.push_back(t);
@@ -268,6 +359,7 @@ namespace editor {
       if (views.is_array()) for (const auto& entry : views) {
         if (restored->size()>=64) {ok=false;break;}
         try {
+          if (!reopen && !entry.value("dirty",false)) continue;
           const Path path=entry.at("path").get<std::string>();
           if (!path.empty() && (!path.is_absolute() || path.string().find('\0')!=std::string::npos)) {
             ok=false;
@@ -304,6 +396,7 @@ namespace editor {
             tab->encoding=raw->encoding;
             tab->language=language(path,raw->text);
             indexDocument(tab,std::move(raw->text));
+            gatherIndent(*tab,path);
             restored->push_back(tab);
             if (entry.value("active",false)) *active=tab;
             if (tab->original.identity!=entry.value("identity","") || tab->original.digest!=entry.value("digest","") ||
@@ -315,9 +408,9 @@ namespace editor {
           tab->split=entry.value("split",false);
           tab->secondary=tab->split && entry.value("secondary",false);
           tab->preview=!tab->split && entry.value("preview",false);
-          tab->proseFont=entry.value("prose",false);
+          if (entry.contains("prose")) tab->proseFont=entry.at("prose").get<bool>();
           tab->language=entry.value("language",tab->language);
-          tab->indent=std::clamp(entry.value("indent",2),0,8);
+          tab->indentPick=indentPickOf(entry);
           restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
           restorePosition(entry.at("other"),tab->buffer->text(),tab->other,tab->otherViewport);
         } catch (const Json::exception&) {ok=false;}
@@ -327,7 +420,18 @@ namespace editor {
     },[self=weak_from_this(),restored,active](bool ok){
       if (auto s=self.lock()) {
         s->m_restoring=false;
-        for (auto& tab:*restored) s->m_tabs.push_back(std::move(tab));
+        // A file opened while the session loaded keeps one tab: a recovered draft replaces its clean copy.
+        for (auto& tab:*restored) {
+          s->refreshIndent(*tab);
+          s->queueOutline(tab);
+          const auto same=tab->path.empty() ? s->m_tabs.end()
+                                            : std::ranges::find_if(s->m_tabs,[&](const auto& t){return t->path==tab->path;});
+          if (same==s->m_tabs.end()) s->m_tabs.push_back(std::move(tab));
+          else if (tab->modified && !(*same)->modified) {
+            if (s->m_active==*same) s->m_active=tab;
+            *same=std::move(tab);
+          } else if (tab->modified) s->m_tabs.push_back(std::move(tab));
+        }
         if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
         if (!ok) s->warning="Some session files could not be restored. Drafts were not removed.";
         if (s->redraw) s->redraw();
@@ -374,18 +478,22 @@ namespace editor {
       const auto revision=t->buffer->revision();
       if (revision==t->symbolVersion) return;
       t->indexing=true;
-      BlockingPool::instance().run<Page::Symbols>(weak,[text=t->buffer->text()]{return outline(text);},
-          [self,weak,revision](Page::Symbols symbols) {
+      BlockingPool::instance().run<std::optional<Page::Symbols>>(weak,
+          [outliner=s->m_outliner,language=t->language,text=t->buffer->text()]{return outline(outliner,language,text);},
+          [self,weak,revision,language=t->language](std::optional<Page::Symbols> symbols) {
         const auto owner=self.lock();
         const auto doc=weak.lock();
         if (!owner || !doc || !owner->contains(doc)) return;
         doc->indexing=false;
-        if (doc->buffer->revision()!=revision) {
+        if (doc->buffer->revision()!=revision || doc->language!=language) {
           if (!doc->outlineTimer.active()) owner->queueOutline(doc);
           return;
         }
+        // Out of time: an empty outline rather than one of another language or revision; the next edit, or showing the
+        // tab again, tries again.
+        doc->outlineLate=!symbols;
         doc->symbolVersion=revision;
-        doc->symbols=std::move(symbols);
+        doc->symbols=symbols ? std::move(*symbols) : Page::Symbols{};
         if (owner->m_active==doc && owner->outlineChanged) owner->outlineChanged();
       });
     });
@@ -409,7 +517,9 @@ namespace editor {
       if (waiting && *result && (**result).readOnly) *result=std::unexpected(Failure::Denied);
       if (!*result) return false;
       auto& raw = (**result).text;
+      data->language=language(path,std::string_view(raw).substr(0,256));
       indexDocument(data,std::move(raw));
+      gatherIndent(*data,path);
       return true;
     }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
       auto s = self.lock();
@@ -448,23 +558,33 @@ namespace editor {
         tab->symbolVersion=data->symbolVersion;
         tab->other={};
       }
+      tab->detected=data->detected;
+      tab->editorconfig=data->editorconfig;
       tab->readOnly = loaded.readOnly;
       tab->bom = loaded.bom;
       tab->encoding = loaded.encoding;
       tab->ending = loaded.ending;
-      tab->language = language(path, tab->buffer->text().read(0, 256));
+      tab->language = data->language;
+      s->refreshIndent(*tab);
       tab->view = {};
       tab->activeView()={loaded.cursor,loaded.cursor};
       tab->viewport.reset();
       tab->otherViewport.reset();
       tab->chunk = loaded.offset/kChunkBytes;
       if (!into) s->m_tabs.push_back(tab);
+      s->queueOutline(tab);
       s->focus(tab);
     });
   }
 
   void Session::edit(const Tab& tab) {
     if (!contains(tab) || tab->readOnly) return;
+    mark(tab);
+    autosaveEvent(tab,AutosaveEvent::Edit);
+    if (update) update();
+  }
+
+  void Session::mark(const Tab& tab) {
     viewChanged();
     ++tab->sequence;
     if (tab->buffer->revision()!=tab->symbolVersion) queueOutline(tab);
@@ -474,7 +594,22 @@ namespace editor {
     if (!m_wait) tab->debounce.start(std::chrono::milliseconds(350), [self = weak_from_this(), page = std::weak_ptr<Page>(tab)] {
       if (const auto s = self.lock()) if (const auto p = page.lock()) s->flush(p);
     });
-    if (update) update();
+  }
+
+  // The save transforms edit the buffer as one undo step before the text is captured, so the file equals the buffer.
+  bool Session::trimForSave(const Tab& tab) {
+    const SaveOptions wanted=saveOptions(m_settings,tab->editorconfig);
+    if ((!wanted.trimTrailing && !wanted.finalNewline) || tab->readOnly || tab->chunk) return false;
+    const auto& text=tab->buffer->text();
+    if (!text.size()) return false;
+    const auto edits=wanted.trimTrailing ? saveEdits(text.read(),wanted)
+                                          : saveEdits(text.read(text.size()-1),wanted,text.size()-1);
+    auto& view=tab->activeView();
+    if (!applyEdits(*tab->buffer,edits,view)) return false;
+    if (auto& frame=tab->activeViewport()) frame->first=mapOffset(edits,frame->first);
+    tab->rebasePeer();
+    mark(tab);
+    return true;
   }
 
   void Session::flush(const Tab& tab) {
@@ -491,7 +626,8 @@ namespace editor {
       if (ok) tab->persisted = rev;
       tab->failed = !ok;
       if (auto queued=std::exchange(tab->pending,{})) {
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done),
+                 queued->transform);
         return;
       }
       if (!ok && !tab->discarded) {
@@ -507,7 +643,7 @@ namespace editor {
     });
   }
 
-  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite, Done done) {
+  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite, Done done, bool transform) {
     if (!contains(tab) || tab->discarded || path.empty() || (tab->readOnly && path == tab->path)) {
       if (done) done(false);
       return;
@@ -519,11 +655,16 @@ namespace editor {
       return;
     }
     if (tab->saving) {
-      if (tab->pending) done=both(std::move(tab->pending->done),std::move(done));
-      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite,std::move(done)};
+      if (tab->pending) {
+        done=both(std::move(tab->pending->done),std::move(done));
+        transform=transform || tab->pending->transform;
+      }
+      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite,std::move(done),transform};
       return;
     }
     if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
+    if (transform && trimForSave(tab) && redraw) redraw();
+    if (tab->autosave!=Autosave::Writing) autosaveEvent(tab,AutosaveEvent::WriteStarted);
     const auto rev = tab->sequence;
     tab->debounce.stop();
     tab->saving = true;
@@ -532,20 +673,29 @@ namespace editor {
     auto result = std::make_shared<Result<Version>>();
     auto current = std::make_shared<std::optional<Version>>();
     auto retained=std::make_shared<Path>();
-    andromeda::runFileOpAsync([path, prior, overwrite, draft = tab->capture(), result, current,retained] {
+    auto config=std::make_shared<EditorConfig>();
+    andromeda::runFileOpAsync([path, prior, overwrite, draft = tab->capture(), result, current,retained,config] {
       *result = overwrite ? saveAs(path, draft, retained.get()) : save(path, draft, prior, retained.get());
       if (!*result) *current = version(path).value_or(Version{});
+      else *config = editorConfigFor(path);
       return result->has_value();
-    }, [self = weak_from_this(), tab, path, rev, result, current,retained](bool ok) {
+    }, [self = weak_from_this(), tab, path, rev, result, current,retained,config](bool ok) {
       auto s = self.lock();
       if (!s) return;
       tab->saving = false;
       tab->writing = false;
       auto finished = std::exchange(tab->settled,{});
       if (ok) {
+        const bool replaced = tab->autosave == Autosave::Conflict;
+        if (path!=tab->path) {
+          tab->language = language(path, tab->buffer->text().read(0, 256));
+          tab->symbolVersion = Page::kNoOutline;
+          s->queueOutline(tab);
+        }
         tab->path = path;
         tab->explicitlySaved=true;
-        tab->language = language(path, tab->buffer->text().read(0, 256));
+        tab->editorconfig = std::move(*config);
+        s->refreshIndent(*tab);
         tab->original = **result;
         tab->readOnly = false;
         tab->modified = rev != tab->sequence;
@@ -554,6 +704,7 @@ namespace editor {
         tab->conflictPath.clear();
         tab->external.reset();
         tab->comparison.reset();
+        s->autosaveEvent(tab,replaced ? AutosaveEvent::ConflictResolved : AutosaveEvent::WriteDone);
         if (!tab->modified && !s->m_wait) {
           tab->persisted = rev;
           // Never let an old cleanup retire the first checkpoint after a successful save.
@@ -569,11 +720,14 @@ namespace editor {
         tab->explicitlySaved=false;
         s->m_exit = false;
         const auto error = result->error();
-        if (error == Failure::Changed || error == Failure::Missing) {
+        const bool changed = error == Failure::Changed || error == Failure::Missing;
+        s->autosaveEvent(tab,changed ? AutosaveEvent::ExternalChange : AutosaveEvent::WriteFailed);
+        if (changed) {
           if (tab->conflictPath!=path || tab->external!=*current) tab->comparison.reset();
           tab->conflictPath=path;
           tab->external=error==Failure::Changed ? *current : std::nullopt;
-          if (s->conflict) s->conflict(tab, path, error == Failure::Changed ? *current : std::nullopt);
+          if (s->conflict && tab==s->m_active) s->conflict(tab, path, tab->external);
+          else tab->notice=conflictNotice(!tab->external);
         } else if (error==Failure::Retained) {
           tab->notice="Concurrent save. Check both the document and the retained copy: "+retained->string();
         } else if (error==Failure::Invalid) tab->notice="Cannot encode the document within the supported file size and format.";
@@ -582,7 +736,8 @@ namespace editor {
       auto queued=std::exchange(tab->pending,{});
       if (ok && queued) {
         if (queued->path==path) queued->prior=tab->original;
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done),
+                 queued->transform);
       } else {
         if (queued) finished=both(std::move(finished),std::move(queued->done));
         if (tab->modified) s->flush(tab);
@@ -592,6 +747,12 @@ namespace editor {
       if (finished) finished(ok && !tab->modified);
       s->drain();
     });
+  }
+
+  void Session::saveChosen(const Tab& tab, Path path, Done done) {
+    const bool deleted=tab->conflictPath==path && !tab->external;
+    if (tab->path==path && !deleted) write(tab,std::move(path),tab->original,false,std::move(done));
+    else write(tab,std::move(path),std::nullopt,true,std::move(done));
   }
 
   void Session::compare(const Tab& tab) {
@@ -688,7 +849,9 @@ namespace editor {
         tab->bom=loaded->bom;
         tab->encoding=loaded->encoding;
         tab->language=language(path,loaded->text);
-        indexDocument(tab,std::move(loaded->text));
+        tab->buffer=std::make_shared<desk::text::Document>(std::move(loaded->text));
+        tab->symbolVersion=Page::kNoOutline; // outlined only when the review opens it
+        gatherIndent(*tab,path);
         scan({tab,path,tab->buffer->text(),{},false});
       }
       return resolved(dir);
@@ -710,8 +873,10 @@ namespace editor {
     if (!entry.opened) {
       if (std::ranges::any_of(m_tabs,[&](const auto& t){return t->path==entry.path;})) return;
       entry.tab->journal=draftPath(m_folder);
+      refreshIndent(*entry.tab);
       m_tabs.push_back(entry.tab);
       entry.opened=true;
+      queueOutline(entry.tab);
     }
     entry.tab->activeView()=entry.hits[hit];
     entry.tab->activeViewport().reset();
@@ -737,6 +902,7 @@ namespace editor {
       auto& tab=entry.tab;
       if (!entry.opened) {
         tab->journal=draftPath(m_folder);
+        refreshIndent(*tab);
         m_tabs.push_back(tab);
       }
       if (tab->buffer->replaceMany(entry.hits,plan->replacement,tab->activeView())) {
@@ -775,6 +941,7 @@ namespace editor {
   void Session::close(const Tab& tab) {
     if (!contains(tab)) return;
     tab->closePending=true;
+    autosaveEvent(tab,AutosaveEvent::Close);
     flush(tab);
     drain();
   }
@@ -796,9 +963,12 @@ namespace editor {
 
   void Session::ask(const Tab& tab, std::function<void()> next) {
     focus(tab);
+    prompting(tab,true);
     confirm(tab,[self=weak_from_this(),tab,next=std::move(next)](Answer answer) {
       const auto asked=self.lock();
-      if (!asked || answer==Answer::Cancel) return;
+      if (!asked) return;
+      asked->prompting(tab,false);
+      if (answer==Answer::Cancel) return;
       asked->afterWrite(tab,[self,tab,next,answer] {
         const auto idle=self.lock();
         if (!idle || !idle->contains(tab)) return;
@@ -847,7 +1017,10 @@ namespace editor {
 
   bool Session::allowExit() {
     m_exit = true;
-    for (const auto& tab : m_tabs) flush(tab);
+    for (const auto& tab : m_tabs) {
+      autosaveEvent(tab,AutosaveEvent::Close);
+      flush(tab);
+    }
     for (const auto& tab : m_tabs) if (tab->saving) return false;
     m_exit = false;
     if (m_wait) for (const auto& tab:m_tabs) m_wait->complete(tab->requested,tab.get());

@@ -17,6 +17,7 @@
 #include "shell/settings/speaker_sound.h"
 #include "system/keyboard_backlight_service.h"
 #include "system/crash_report.h"
+#include "capture/screen_recorder.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
@@ -589,7 +590,7 @@ void Application::initInputDispatch() {
           if (std::ranges::find(running, appId) != running.end()) {
             continue;
           }
-          if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries()); entry.has_value()) {
+          if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
             (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
           }
         }
@@ -880,7 +881,7 @@ void Application::initPanelManagerAndPanels() {
     });
     launcherPanel->setWindowCounter([this](const std::string& entryPath) {
       std::size_t windows = 0;
-      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), desktopEntries())) {
+      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), windowDesktopEntries())) {
         if (run.entry.path == entryPath) {
           windows += m_compositorPlatform.windowsForApp(run.runningLower, run.runningLower).size();
         }
@@ -1127,6 +1128,31 @@ void Application::initNotificationAndOsd() {
   });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });
   m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &m_calendarService);
+  m_liveActivity.setPrivacyActions({
+      .remoteViewers =
+          [this] {
+            std::vector<island_privacy::Viewer> viewers;
+            if (m_linkService != nullptr) {
+              for (auto& [id, name] : m_linkService->remoteControlDevices()) {
+                viewers.push_back({.deviceId = std::move(id), .name = std::move(name)});
+              }
+            }
+            return viewers;
+          },
+      .stopRemote =
+          [this](const std::string& deviceId) {
+            if (m_linkService != nullptr) {
+              m_linkService->stopRemoteControl(deviceId);
+            }
+          },
+      .recording = [this] { return m_screenRecorder != nullptr && m_screenRecorder->active(); },
+      .stopRecording =
+          [this] {
+            if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+              (void)m_screenRecorder->toggle();
+            }
+          },
+  });
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
   m_osdOverlay.setIsland(
       [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
@@ -1145,7 +1171,7 @@ void Application::initNotificationAndOsd() {
       if (std::ranges::contains(running, appId)) {
         continue;
       }
-      if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries()); entry.has_value()) {
+      if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
         (void)desktop_entry_launch::launchEntry(*entry);
       }
     }

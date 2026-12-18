@@ -1,23 +1,45 @@
 #pragma once
 
+#include "app/config_file.h"
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
+#include "core/files/directory_watcher.h"
 #include "session.h"
 #include "ui/text/document_input.h"
+#include "ui/themes/theme_store.h"
+
+#include <optional>
+#include <set>
 
 class MarkdownView;
 class Button;
 
 namespace editor {
+  class PrefsWindow;
+
   class Editor final : public DeskApp {
   public:
     static constexpr const char* id = "dev.andromeda.TextEditor";
     explicit Editor(WaitRequest* wait=nullptr);
+    ~Editor() override;
 
   private:
     using Tab = Session::Tab;
     enum class Panel { None, Find, Replace, Quick, Commands, Keys };
     void startup() override;
+    // Settings: the file's text is the one store. change() is the only writer; apply() pushes the result everywhere.
+    void loadSettings();
+    void change(const std::function<void(EditorSettings&)>& edit);
+    void apply();
+    void applyLook();
+    void applyKeys();
+    [[nodiscard]] ColorSpec mainFill() const;
+    void zoom(int step);
+    void openSettingsFile();
+    void openThemesFolder();
+    [[nodiscard]] bool inPreferences() const;
+    void openPreferences(const std::string& token);
+    void textPopover(const Node* anchor);
     void open(const std::vector<std::string>& uris, const std::string& token) override;
     AppWindow& createWindow() override;
     void windowClosed(AppWindow&) override;
@@ -50,6 +72,18 @@ namespace editor {
     std::vector<std::pair<std::string, std::function<void()>>> choices();
 
     WaitRequest* m_wait;
+    DirectoryWatcher m_dirs; // the settings and theme folders; before the members that watch it
+    ConfigFile m_config{"editor", m_dirs};
+    desk::themes::ThemeStore m_themes{m_dirs};
+    EditorSettings m_settings;
+    desk::themes::ThemeSpec m_scheme = desk::themes::Theme::System;
+    std::optional<SettingsError> m_settingsError;
+    std::set<std::string> m_keyed; // the commands whose shortcut the settings set
+    Signal<>::ScopedConnection m_configChanged, m_themesChanged, m_paletteChanged;
+    AppWindow* m_prefsWindow = nullptr;
+    std::unique_ptr<PrefsWindow> m_prefs;
+    Button* m_textButton = nullptr;
+    bool m_textOpen = false;
     std::shared_ptr<Session> m_session;
     std::unique_ptr<desk::FileChooser> m_chooser;
     AppWindow* m_window = nullptr;

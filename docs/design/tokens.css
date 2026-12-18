@@ -384,9 +384,6 @@
   --component-terminal-theme-tile-aspect: 0.55px;
   --component-terminal-window-tile-aspect: 0.28px;
   --component-terminal-window-tile-sidebar: 0.3px;
-  --component-terminal-prefs-column: 360.0px;
-  --component-terminal-prefs-column-wide: 440.0px;
-  --component-terminal-prefs-wide-from: 1000.0px;
   --component-terminal-cursor-blink-timeout-ms: 10000ms;
   --component-terminal-bell-interval-ms: 150ms;
   --component-terminal-scene-ink-contrast: 4.5px;
@@ -403,6 +400,9 @@
   --component-terminal-palette-rows: 8px;
   --component-terminal-palette-narrow: 400.0px;
   --component-terminal-palette-off-opacity: 0.38px;
+  --component-prefs-column: 360.0px;
+  --component-prefs-column-wide: 440.0px;
+  --component-prefs-wide-from: 1000.0px;
   --component-split-focus-ring: 1.5px;
   --component-split-stroke: 0.5px;
   --component-split-rest-shadow: 0.5px;

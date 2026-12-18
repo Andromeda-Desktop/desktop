@@ -2490,7 +2490,7 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
   }
 
   std::vector<std::string> running = m_platform.runningAppIds(topFilter);
-  const auto resolvedRunning = app_identity::resolveRunningApps(running, desktopEntries());
+  const auto resolvedRunning = app_identity::resolveRunningApps(running, windowDesktopEntries());
 
   std::vector<TaskModel> nextTasks;
   std::unordered_set<std::uintptr_t> processedHandles;
@@ -3462,7 +3462,7 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
     entryWorkingDir = menuEntry->workingDir;
     entryTerminal = menuEntry->terminal;
   } else {
-    const auto& entriesIndex = desktopEntries();
+    const auto& entriesIndex = windowDesktopEntries();
     for (const auto& entry : entriesIndex) {
       if (entry.idLower == task.idLower
           || entry.idLower == task.appIdLower
@@ -3950,7 +3950,7 @@ TaskbarWidget::ModelComparison TaskbarWidget::compareModels(
 
 void TaskbarWidget::buildDesktopIconIndex() {
   m_appIconsByLower.clear();
-  const auto& entries = desktopEntries();
+  const auto& entries = windowDesktopEntries();
   for (const auto& entry : entries) {
     if (entry.icon.empty()) {
       continue;
@@ -3989,7 +3989,7 @@ ResolvedIcon TaskbarWidget::resolveIcon(const std::string& appId, const std::str
   }
 
   if (appId.starts_with("steam_app_")) {
-    if (const auto entry = app_identity::findDesktopEntry(appId, desktopEntries());
+    if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
         entry.has_value() && !entry->icon.empty()) {
       if (ResolvedIcon steamIcon = resolveIconName(entry->icon); !steamIcon.path.empty()) {
         return steamIcon;

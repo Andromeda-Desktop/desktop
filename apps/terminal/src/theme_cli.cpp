@@ -3,7 +3,7 @@
 #include "protocols/async_file_writer.h"
 
 #include "settings_store.h"
-#include "theme_store.h"
+#include "ui/themes/theme_store.h"
 #include "ui/contrast.h"
 #include "ui/palette.h"
 #include "ui/theme_palette.h"
@@ -26,7 +26,7 @@ namespace term {
 )";
 
     std::filesystem::path folderOf(std::string_view id) {
-      return id.find('/') != std::string_view::npos ? std::filesystem::path(id) : themesDir() / id;
+      return id.find('/') != std::string_view::npos ? std::filesystem::path(id) : themes::themesDir() / id;
     }
 
     std::uint32_t rgb(const Color& c) {
@@ -40,15 +40,15 @@ namespace term {
     }
 
     // The package, or nullopt after printing why not.
-    std::optional<ThemePackage> load(std::string_view id) {
+    std::optional<themes::ThemePackage> load(std::string_view id) {
       const std::filesystem::path folder = folderOf(id);
       std::error_code ec;
       if (!std::filesystem::is_directory(folder, ec)) {
         std::fprintf(stderr, "%s: no such theme folder\n", folder.c_str());
         return std::nullopt;
       }
-      ThemeEntry entry = readThemeFolder(folder);
-      if (const auto* invalid = std::get_if<ThemeEntry::Invalid>(&entry.state)) {
+      themes::ThemeEntry entry = themes::readThemeFolder(folder);
+      if (const auto* invalid = std::get_if<themes::ThemeEntry::Invalid>(&entry.state)) {
         const std::string file = (folder / "theme.toml").string();
         if (invalid->error.line > 0) {
           std::fprintf(stderr, "%s:%d: %s\n", file.c_str(), invalid->error.line, invalid->error.message.c_str());
@@ -57,16 +57,16 @@ namespace term {
         }
         return std::nullopt;
       }
-      return std::get<ThemeEntry::Valid>(std::move(entry.state)).package;
+      return std::get<themes::ThemeEntry::Valid>(std::move(entry.state)).package;
     }
 
     int create(std::string_view id) {
-      if (!isThemeId(id) || builtinTheme(id)) {
+      if (!themes::isThemeId(id) || themes::builtinTheme(id)) {
         std::fprintf(stderr, "%.*s: use a-z, 0-9, - and _, and not a built-in theme name\n", static_cast<int>(id.size()),
                      id.data());
         return 2;
       }
-      const std::filesystem::path folder = themesDir() / id;
+      const std::filesystem::path folder = themes::themesDir() / id;
       std::error_code ec;
       if (std::filesystem::exists(folder, ec)) {
         std::fprintf(stderr, "%s: exists\n", folder.c_str());
@@ -86,7 +86,7 @@ namespace term {
       return 0;
     }
 
-    int preview(const ThemePackage& theme) {
+    int preview(const themes::ThemePackage& theme) {
       for (const auto& [name, anchors] : {std::pair{"light", theme.light}, std::pair{"dark", theme.dark}}) {
         const ThemePalette p = deriveThemePalette({color(anchors.surface), color(anchors.text), color(anchors.accent)});
         std::printf("[%s] view #%06x\n", name, rgb(p.view));
@@ -100,22 +100,23 @@ namespace term {
           line(std::format("ansi{}", i), p.ansi[i]);
         }
       }
-      const char* backdrop = std::holds_alternative<ThemePackage::Shader>(theme.backdrop)    ? "scene.glsl"
-                             : std::holds_alternative<ThemePackage::Picture>(theme.backdrop) ? "picture"
-                                                                                             : "none";
+      const char* backdrop = std::holds_alternative<themes::ThemePackage::Shader>(theme.backdrop)    ? "scene.glsl"
+                             : std::holds_alternative<themes::ThemePackage::Picture>(theme.backdrop) ? "picture"
+                                                                                                     : "none";
       std::printf("backdrop %s\n", backdrop);
       return 0;
     }
 
     int apply(std::string_view id) {
       if (id.find('/') != std::string_view::npos) {
-        std::fprintf(stderr, "apply takes a theme id: install the folder under %s first\n", themesDir().c_str());
+        std::fprintf(stderr, "apply takes a theme id: install the folder under %s first\n", themes::themesDir().c_str());
         return 2;
       }
       if (!load(id)) {
         return 1;
       }
-      SettingsStore store;
+      DirectoryWatcher watcher;
+      SettingsStore store(watcher);
       if (const auto* invalid = std::get_if<SettingsStore::Invalid>(&store.fileState())) {
         std::fprintf(stderr, "%s:%d: %s (fix it first; it was not changed)\n", store.path().c_str(), invalid->error.line,
                      invalid->error.message.c_str());
@@ -146,7 +147,7 @@ Use the terminal's theme CLI ({0} theme ...):
 - `{0} theme validate <id>` must pass; it prints file:line: message on an error.
 - `{0} theme preview <id>` prints the derived palettes and contrast ratios.
 - `{0} theme apply <id>` uses it; the window changes at once. Then ask me if I want changes.)",
-                       cli, themesDir().string());
+                       cli, themes::themesDir().string());
   }
 
   std::optional<int> runThemeCli(int argc, char* argv[]) {

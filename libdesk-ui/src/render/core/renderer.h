@@ -36,6 +36,10 @@ enum class FontWeight : int {
   return sizePx >= 20.0F ? 0.0F : -0.0223F + 0.185F * std::exp(-0.1745F * sizePx);
 }
 
+// Which spaces and tabs a text draws as visible marks (a centred dot per space, an arrow per tab); None draws
+// nothing extra. The marks are drawn over the text's own layout: advances, carets and wrapping never change.
+enum class ShowWhitespace : std::uint8_t { None, Trailing, All };
+
 // Font selection for a run of text. An empty family means the renderer-global
 // family (shell.font_family). `features` is an OpenType feature list in Pango's
 // font-features syntax (e.g. "tnum"); empty applies the font defaults.
@@ -51,6 +55,13 @@ struct TextFont {
   std::uint32_t gradientTo = 0;
   // Wrapped text: a paragraph's continuation rows start under its leading whitespace (code views).
   bool hangWraps = false;
+  // Columns a tab character spans, in advances of a space of this font; 0 = Pango's default of 8.
+  int tabWidth = 0;
+  // Pango's line-height factor (1.2 = 20% taller rows); 0 = Pango's default.
+  float lineSpacing = 0.0F;
+  ShowWhitespace showWhitespace = ShowWhitespace::None;
+  // Ink of the whitespace marks, packed 0xRRGGBBAA like gradientFrom; 0 = the draw colour at 40% alpha.
+  std::uint32_t whitespaceInk = 0;
 
   bool operator==(const TextFont&) const = default;
 };

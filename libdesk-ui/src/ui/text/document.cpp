@@ -195,7 +195,7 @@ namespace desk::text {
     const bool continues = merge != Merge::None && merge == m_merge && !m_undo.empty() && m_redo.empty() &&
         now - m_stamp <= std::chrono::seconds(1) &&
         (merge == Merge::Typing ? range.start() == m_tail : backward || range.start() == m_tail);
-    m_reverse=false;
+    m_last={{range,{range.start(),range.start()+utf8.size()}}};
     if (continues) {
       auto& change = m_undo.back().changes.front();
       if (merge == Merge::Typing) {
@@ -224,10 +224,13 @@ namespace desk::text {
   bool Document::replaceMany(std::vector<Selection>& ranges, std::string_view utf8, Selection& view) {
     if (ranges.empty() || !valid(utf8)) return false;
     std::size_t last=0;
+    bool same=true;
     for (const auto& range : ranges) {
       if (range.start()<last || !m_text.boundary(range.start()) || !m_text.boundary(range.end())) return false;
       last=range.end();
+      same=same && range.end()-range.start()==utf8.size() && m_text.read(range.start(),utf8.size())==utf8;
     }
+    if (same) return false;
     auto next=m_text.m_root;
     const auto replacement=build(std::string(utf8));
     for (auto i=ranges.rbegin();i!=ranges.rend();++i) {
@@ -235,7 +238,6 @@ namespace desk::text {
       auto after=split(tail,i->end()-i->start()).second;
       next=join(join(before,replacement),after);
     }
-    m_reverse=false;
     m_merge=Merge::None;
     m_undo.push_back({m_text,view,{}});
     if (m_undo.size()>kHistory) m_undo.pop_front();
@@ -249,6 +251,7 @@ namespace desk::text {
       m_undo.back().changes.push_back({range,{caret-utf8.size(),caret}});
       range={caret,caret};
     }
+    m_last=m_undo.back().changes;
     view=ranges.back();
     ++m_revision;
     return true;
@@ -256,7 +259,9 @@ namespace desk::text {
 
   bool Document::restore(std::deque<Entry>& source, std::deque<Entry>& target, Selection& view) {
     if (source.empty()) return false;
-    m_reverse=&source==&m_undo;
+    m_last=source.back().changes;
+    if (&source==&m_undo)
+      for (auto& change : m_last) std::swap(change.before,change.after);
     m_merge=Merge::None;
     target.push_back({m_text,view,std::move(source.back().changes)});
     m_text = std::move(source.back().text);
@@ -267,13 +272,10 @@ namespace desk::text {
   }
 
   Selection Document::rebase(Selection previous) const {
-    const auto& history=m_reverse ? m_redo : m_undo;
-    if (history.empty()) return previous;
+    if (m_last.empty()) return previous;
     const auto project=[&](std::size_t position) {
       std::size_t oldEnd=0,newEnd=0;
-      for (const auto& change : history.back().changes) {
-        const auto from=m_reverse ? change.after : change.before;
-        const auto to=m_reverse ? change.before : change.after;
+      for (const auto& [from,to] : m_last) {
         if (position<from.start()) break;
         if (position==from.start() && from.start()!=from.end()) return to.start();
         if (position<=from.end()) return to.end();

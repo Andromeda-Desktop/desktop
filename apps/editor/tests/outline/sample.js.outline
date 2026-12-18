@@ -1,0 +1,7 @@
+export function load(path) {
+function* ids() { yield 1; }
+class View {
+constructor() {}
+render() { return null; }
+const handler = (event) => event;
+var legacy = function () {};

@@ -1,0 +1,5 @@
+class Store:
+def __init__(self):
+def size(self):
+async def fetch(url):
+def inner():

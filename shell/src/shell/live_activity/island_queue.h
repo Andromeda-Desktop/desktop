@@ -9,9 +9,9 @@
 #include <vector>
 
 // A timed activity rests compact (its glyph and elapsed time, ticking each second): a call in any bar, a recording only
-// in a bar lane.
-[[nodiscard]] constexpr bool activityRestsCompact(bool timed, bool call, bool lane) noexcept {
-  return timed && (call || lane);
+// in a bar lane. A status (a paused job) rests compact everywhere: its glyph beside the clock.
+[[nodiscard]] constexpr bool activityRestsCompact(bool timed, bool call, bool lane, bool status) noexcept {
+  return status || (timed && (call || lane));
 }
 
 // A live activity hides the banner, except a timed call that sits compact (not hovered, not restless).
@@ -22,7 +22,7 @@
 // What the island shows, and the two timers that end it. An OSD outranks everything; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are newest first: a new banner takes the island
 // at once, unless it is normal and a critical one shows, or a held banner (the user is replying to it) keeps the
-// island; the one it covers waits at the queue front (the island draws the first queued ones as peeks behind it). A
+// island; the one it covers waits, unseen, at the queue front. A
 // normal banner is covered only by a newer normal one: ending a normal banner releases the older normal banners behind
 // it (they stay in the notification center), while newer banners that arrived behind a held banner wait their turn;
 // ending a critical one releases none. A waiting critical banner shows before the normal ones.

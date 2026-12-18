@@ -1,0 +1,4 @@
+body { margin: 0; }
+@media (max-width: 600px) {
+.card { padding: 4px; }
+@keyframes fade { from { opacity: 0; } }

@@ -1,8 +1,7 @@
 #pragma once
 
+#include "app/prefs_inspector.h"
 #include "settings_store.h"
-#include "render/scene/input_area.h"
-#include "ui/controls/scroll_view.h"
 
 #include <array>
 #include <cstdint>
@@ -16,18 +15,14 @@
 #include <vector>
 
 class AppWindow;
-class Flex;
-class Input;
 class Node;
 class Renderer;
 struct KeyboardEvent;
 
 namespace term {
 
-  class SlideSlot;
-
-  // The Preferences window: a live preview of the current settings fills the window; every setting sits in one
-  // searchable column beside it, with the shortcut list as its one sub-page. Every control writes the preferences
+  // The Preferences window: a PrefsInspector with a live preview of the current settings; every setting sits in its
+  // one searchable column, with the shortcut list as its one sub-page. Every control writes the preferences
   // file at once; the file's changes (also hand edits) rebuild the preview and the column.
   class PrefsWindow {
   public:
@@ -45,26 +40,10 @@ namespace term {
     PrefsWindow& operator=(const PrefsWindow&) = delete;
 
   private:
-    enum class Pane : std::uint8_t { Main, Keyboard };
-    // How the column's new content replaces the old (rulebook P12 page slide, P13 content fade).
-    enum class Transition : std::uint8_t { None, Fade, Forward, Back };
-    struct Row {
-      std::string label;
-      std::string detail; // a second line under the label; empty for none
-      std::function<std::unique_ptr<Node>(float scale, float width)> control; // width: the card's inner width
-      bool wide = false; // the control fills the card; no label column
-      std::function<void()> onClick; // the whole row is the hit area, one control row high
-      enum class Tone : std::uint8_t { Plain, Warning, Danger };
-      Tone detailTone = Tone::Plain; // Warning and Danger put an alert glyph before the detail
-    };
-    struct Group {
-      Pane pane;
-      std::string title; // empty: no heading
-      std::vector<Row> rows;
-      bool bare = false;        // the rows sit on the window, not in a card (tile grids)
-      bool themeErrors = false; // the theme and import error cards follow this group
-      std::string footer;       // a line under the card; empty for none
-    };
+    using Row = PrefsInspector::Row;
+    using Group = PrefsInspector::Group;
+    // The sub-page with the shortcut list.
+    static constexpr const char* kKeyboardPane = "keyboard";
     // Agent chat: the hook in each agent's user config, as `andromeda-term-hook status` reports it.
     enum class Hook : std::uint8_t { Missing, Installed, Stale, Foreign };
     enum class HookChange : std::uint8_t { Install, Uninstall };
@@ -104,17 +83,13 @@ namespace term {
     [[nodiscard]] Row hookRow(std::size_t agent, std::string label) const;
 
     [[nodiscard]] std::vector<Group> groups() const;
-    [[nodiscard]] std::unique_ptr<Node> buildColumn(float width, float height);
+    // The error cards above the column (the settings file) and under the theme tiles (the import, the packages).
+    [[nodiscard]] std::vector<PrefsInspector::Notice> fileNotices() const;
+    [[nodiscard]] std::vector<PrefsInspector::Notice> themeNotices() const;
+    [[nodiscard]] std::function<void()> opener(std::filesystem::path path) const;
     [[nodiscard]] std::unique_ptr<Node> preview(Renderer& renderer, float scale, float width, float height) const;
     [[nodiscard]] std::unique_ptr<Node> themeTiles(float scale, float width);
     [[nodiscard]] std::unique_ptr<Node> materialTiles(float scale, float width);
-    // The selected tile's swatch with the accent check badge at its bottom-right corner.
-    [[nodiscard]] static std::unique_ptr<Node> checked(std::unique_ptr<Node> swatch, bool on, float scale);
-    // A clickable choice tile: the swatch (tileW x tileH, ringed and checked when on) over its name.
-    [[nodiscard]] static std::unique_ptr<Node> tile(std::unique_ptr<Flex> swatch, std::string_view name, bool on, float scale,
-                                                    float tileW, float tileH, bool ownRing,
-                                                    std::function<void(const InputArea::PointerData&)> pick);
-    [[nodiscard]] std::unique_ptr<Flex> card(const Group& group, float scale, float width) const;
     // Shortcut capture on the Keyboard pane: Recording waits for a chord for the action; Replacing holds a chord
     // another action uses until the same chord comes again.
     struct Idle {};
@@ -130,32 +105,16 @@ namespace term {
     void setCapture(Capture next);
     bool captureKey(const KeyboardEvent& event);
     void change(const std::function<void(Settings&)>& edit);
-    void showPane(Pane pane);
-    void setQuery(std::string query);
-    void refill(Transition transition = Transition::None);
 
     AppWindow& m_window;
     SettingsStore& m_store;
     ThemeActions m_actions;
     struct ImportError {
       std::string folder;
-      SettingsError error;
+      themes::ThemeError error;
     };
     std::optional<ImportError> m_importError; // the last import, when it failed
-    Pane m_pane = Pane::Main;
     Capture m_capture;
-    std::string m_query;
-    Input* m_search = nullptr;
-    ScrollViewState m_scroll;
-    // refill() swaps the content of both slots; the search field above the column keeps its focus.
-    SlideSlot* m_previewSlot = nullptr;
-    SlideSlot* m_slot = nullptr;
-    std::string m_previewTheme; // the theme the preview shows: a change crossfades the preview
-    std::optional<std::pair<float, float>> m_ringAt; // the theme selection ring's last place in the tile grid
-    float m_previewWidth = 0.0F;
-    float m_previewHeight = 0.0F;
-    float m_slotWidth = 0.0F;
-    float m_slotHeight = 0.0F;
     std::vector<std::string> m_monoFonts; // families with fixed-width faces, sorted
     std::vector<std::string> m_shells;    // /etc/shells entries that exist
     Signal<>::ScopedConnection m_storeChanged;
@@ -163,6 +122,7 @@ namespace term {
     ClaudeHook m_claude = ClaudeHook::Checking;
     HookEnv m_hookEnv;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+    PrefsInspector m_inspector; // last: it reads the members above once the window builds its content
   };
 
 } // namespace term

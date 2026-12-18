@@ -1,0 +1,15 @@
+struct Delta {};
+int alpha() { return 1; }
+beta(int x)
+namespace space {
+T gamma(T value) {
+int prototype(int);
+class Widget {
+Widget();
+~Widget();
+void draw() const;
+int& count();
+int size() const { return 0; }
+using Ids = std::vector<int>;
+void space::Widget::draw() const {
+enum class Mode { On, Off };

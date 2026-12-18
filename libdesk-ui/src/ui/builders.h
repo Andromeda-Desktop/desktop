@@ -633,6 +633,9 @@ namespace ui {
     std::optional<std::string> value = std::nullopt;
     std::optional<float> flexGrow = std::nullopt;
     bool clearButton = false;
+    // The rulebook 11 focus ring around the capsule while the field has keyboard focus; the parent leaves 4 px on every
+    // side and does not clip it.
+    bool focusRing = false;
     std::function<void(const std::string&)> onChange = nullptr;
     std::function<void(const std::string&)> onSubmit = nullptr;
     std::function<bool(std::uint32_t, std::uint32_t)> onKeyEvent = nullptr;

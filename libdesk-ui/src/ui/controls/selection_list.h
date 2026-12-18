@@ -27,6 +27,9 @@ public:
   // A removed row (or group) is no longer the selected, hovered or opening row.
   std::unique_ptr<Node> removeChild(Node* child) override;
 
+  // Runs when the hover pane moves to a row, or leaves the list (nullptr): the owner shows what belongs to the hovered row.
+  void setOnHoverRow(std::function<void(Node* row)> callback) { m_onHoverRow = std::move(callback); }
+
   // nullptr hides the tint. `animate` false jumps (first build, reduced motion is handled by the springs).
   void setSelected(Node* child, bool animate, std::function<void()> onCross = {});
   // The tint's fill; nullopt takes the desktop accent tint. An app with its own theme passes that theme's tint.
@@ -69,6 +72,7 @@ private:
   bool m_bottomMoving = false;
   bool m_pendingTravel = false;
   std::function<void()> m_onCross;
+  std::function<void(Node*)> m_onHoverRow;
   AnimationManager::Id m_topAnim = 0;
   AnimationManager::Id m_bottomAnim = 0;
 };

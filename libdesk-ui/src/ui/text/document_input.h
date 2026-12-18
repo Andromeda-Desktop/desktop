@@ -4,6 +4,11 @@
 #include "ui/text/document.h"
 
 namespace desk::text {
+  // The bracket of `page` just before `caret` (else the one at it) and its partner, as byte offsets into `page`.
+  // The partner is the first one of the same pair, counting nesting, in the page; nullopt when `caret` touches no
+  // bracket or the bracket has no partner in `page`. One linear scan from the caret.
+  [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> matchBracket(std::string_view page, std::size_t caret);
+
   // Keep the existing shaped, accessible, text-input-v3 field bounded to a window of the document.
   class DocumentInput final : public Input {
   public:
@@ -15,6 +20,22 @@ namespace desk::text {
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
+    // What the user typed: one printable ASCII character (`text`), Enter, or Backspace without Ctrl/Alt/Super.
+    struct EditKey {
+      enum class Kind : std::uint8_t { Text, Enter, Backspace } kind = Kind::Text;
+      std::string text;
+    };
+    // Replace `range` (document bytes, inside the loaded page) by `text` and leave the selection `after` (document bytes
+    // after the replacement). The edit and the keystroke are one undo step.
+    struct Replacement {
+      Selection range;
+      std::string text;
+      Selection after;
+    };
+    // Called with the document and the selection before the key's own effect, outside composition. An answer replaces
+    // the key's effect; nullopt (or a range outside the loaded page) leaves the key to the field.
+    using EditFilter = std::function<std::optional<Replacement>(const EditKey&, const Snapshot&, Selection)>;
+    void setEditFilter(EditFilter filter) { m_filter = std::move(filter); }
     bool history(bool redo);
     bool selectNext();
     // Load the page after (or before) the current one without touching the selection. The next key or edit returns to it.
@@ -28,6 +49,10 @@ namespace desk::text {
       return byte<m_start ? std::nullopt : visibleStop(byte-m_start);
     }
     void textInputApplyEdit(const TextInputEdit& edit) override;
+    // Document byte offsets of the bracket at or just before the caret and its partner, searched only in the loaded
+    // page; nullopt when there is none, a partner lies outside the page, or the caret is not in the page (a window
+    // scrolled away, a composing preedit).
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> matchingBrackets() const;
 
   private:
     std::string displayMarkup(std::string_view text) override;
@@ -43,6 +68,8 @@ namespace desk::text {
     std::function<void()> m_viewport;
     void changed(std::string_view value);
     bool key(std::uint32_t symbol, std::uint32_t modifiers);
+    bool filtered(const EditKey& key);
+    EditFilter m_filter;
     std::shared_ptr<Document> m_document;
     std::uint64_t m_loaded = 0;
     std::size_t m_start = 0;

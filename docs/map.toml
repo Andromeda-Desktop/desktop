@@ -760,6 +760,14 @@ test = "libdesk-ui/tests"
 build = "shell"
 
 [[feature]]
+name = "libdesk-ui: colour-scheme theme packages (Terminal, Editor)"
+keywords = ["theme", "theme package", "colour scheme", "color scheme", "theme store"]
+module = "terminal"
+entry = ["libdesk-ui/src/ui/themes/theme_package.cpp", "libdesk-ui/src/ui/themes/theme_store.cpp", "libdesk-ui/themes"]
+test = "apps/terminal/tests/theme_store_test.cpp"
+build = "terminal"
+
+[[feature]]
 name = "libdesk-ui: render scene and context"
 keywords = ["render", "scene", "render context", "gl", "opengl", "render target", "text", "font"]
 module = "shell"

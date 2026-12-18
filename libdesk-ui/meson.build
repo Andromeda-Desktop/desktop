@@ -59,6 +59,7 @@ _desk_ui_inc = [
   include_directories('third_party/wuffs', is_system: true),
 ]
 desk_ui_assets_dir = meson.current_source_dir() / 'assets'
+desk_ui_themes_dir = meson.current_source_dir() / 'themes'
 # The meson sandbox lets another project name these files only as File objects from here.
 desk_ui_asset_desktop_entries = files(
   'assets/dev.noctalia.Noctalia.desktop',
@@ -125,6 +126,7 @@ _system_deps = [
   dependency('gio-2.0'),
   dependency('gio-unix-2.0'), # GDesktopAppInfo: app icons by desktop id (ui/app_icon.cpp)
   dependency('nlohmann_json'),
+  dependency('tomlplusplus').partial_dependency(includes: true), # header-only: no library to link
   dependency('zlib'),
   cpp.find_library('dl', required: false),
 ]
@@ -404,6 +406,8 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/drag_drop_controller.cpp',
   'src/ui/contrast.cpp',
   'src/ui/theme_palette.cpp',
+  'src/ui/themes/theme_package.cpp',
+  'src/ui/themes/theme_store.cpp',
   'src/ui/palette.cpp',
   'src/ui/popup_chrome.cpp',
   'src/ui/scroll_into_view.cpp',

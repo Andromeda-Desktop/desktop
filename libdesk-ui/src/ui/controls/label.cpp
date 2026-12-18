@@ -125,6 +125,36 @@ void Label::setHangWraps(bool hang) {
   dropMeasureCache();
 }
 
+void Label::setTabWidth(int columns) {
+  columns = std::max(0, columns);
+  if (m_textNode->font().tabWidth == columns) {
+    return;
+  }
+  m_textNode->setTabWidth(columns);
+  dropMeasureCache();
+}
+
+void Label::setLineSpacing(float factor) {
+  factor = std::max(0.0F, factor);
+  if (m_textNode->font().lineSpacing == factor) {
+    return;
+  }
+  m_textNode->setLineSpacing(factor);
+  dropMeasureCache();
+}
+
+void Label::setShowWhitespace(ShowWhitespace mode) {
+  if (m_textNode->font().showWhitespace == mode) {
+    return;
+  }
+  m_textNode->setShowWhitespace(mode);
+  dropMeasureCache();
+}
+
+void Label::setWhitespaceInk(std::uint32_t rgba) {
+  m_textNode->setWhitespaceInk(rgba);
+}
+
 void Label::setTracking(std::optional<float> em) {
   m_textNode->setTracking(em);
   dropMeasureCache();

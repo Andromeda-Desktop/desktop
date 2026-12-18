@@ -79,6 +79,8 @@ desk_app_lib = static_library('desk_app',
     'src/app/app_clipboard.cpp',
     'src/app/desk_app.cpp',
     'src/app/state_store.cpp',
+    'src/app/config_file.cpp',
+    'src/app/prefs_inspector.cpp',
   ),
   dependencies: _deps,
   include_directories: _inc,
@@ -167,6 +169,9 @@ executable('andromeda-appd', 'src/appd/appd_main.cpp',
   install_rpath: _apps_dir,
   install_tag: 'libdesk',
 )
+# The colour-scheme packages every app lists (libdesk-ui ui/themes): <datadir>/andromeda/themes.
+install_subdir(_ui_sp.get_variable('desk_ui_themes_dir'), install_dir: get_option('datadir') / 'andromeda',
+  install_tag: 'libdesk')
 configure_file(
   input: 'data/andromeda-appd.service.in',
   output: 'andromeda-appd.service',
@@ -193,7 +198,7 @@ if is_wayland
   )
 endif
 
-foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header']
+foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.

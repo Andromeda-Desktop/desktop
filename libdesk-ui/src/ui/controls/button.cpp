@@ -247,9 +247,19 @@ Button::Button() {
     }
   });
   area->setFocusable(true);
-  area->setOnFocusGain([this] { applyVisualState(); });
+  area->setOnFocusGain([this] {
+    applyVisualState();
+    if (m_onFocusChange) {
+      m_onFocusChange(true);
+    }
+  });
   area->setOnFocusVisibleChange([this] { applyVisualState(); });
-  area->setOnFocusLoss([this] { applyVisualState(); });
+  area->setOnFocusLoss([this] {
+    applyVisualState();
+    if (m_onFocusChange) {
+      m_onFocusChange(false);
+    }
+  });
   area->setOnKeyDown([this](const InputArea::KeyData& key) {
     if (!key.pressed || !m_enabled || !m_onClick) {
       return;

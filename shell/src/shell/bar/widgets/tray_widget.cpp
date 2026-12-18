@@ -940,7 +940,7 @@ bool TrayWidget::isPinnedItem(const TrayItemInfo& item) const {
 
 void TrayWidget::buildDesktopIconIndex() {
   m_appIcons.clear();
-  const auto& entries = desktopEntries();
+  const auto& entries = windowDesktopEntries();
   for (const auto& entry : entries) {
     if (entry.id.empty()) {
       continue;

@@ -140,6 +140,10 @@ public:
   // One line of `text` as 8-bit coverage, shaped as draw() shapes it (see TextAlphaRaster).
   [[nodiscard]] TextAlphaRaster
   rasterizeAlpha(float contentScale, std::string_view text, float fontSize, const TextFont& font);
+  // The whitespace marks draw() overlays on one line of `text` (font.showWhitespace) as coverage over the line's
+  // logical box, same frame as rasterizeAlpha; empty when none is shown.
+  [[nodiscard]] TextAlphaRaster
+  rasterizeWhitespaceMarks(float contentScale, std::string_view text, float fontSize, const TextFont& font);
 
   // `blur` > 0 draws the text's coverage blurred by that radius (logical px), as a soft shadow.
   void draw(
@@ -218,6 +222,10 @@ private:
 
   struct CacheEntry {
     std::vector<Tile> tiles;
+    // Whitespace marks (TextFont::showWhitespace) as alpha coverage in the surface's frame: bands of the surface, each
+    // markWidth wide. Empty when no mark is shown. Drawn with the mark ink, over the glyphs.
+    std::vector<Tile> markTiles;
+    int markWidth = 0;
     int pixelWidth = 0;   // total raster surface pixel width
     int pixelHeight = 0;  // total raster surface pixel height (sum of tiles)
     float baselinePx = 0; // baseline from top of full layout, in raster pixels
@@ -236,10 +244,13 @@ private:
   using MetricsMap = std::unordered_map<MetricsKey, TextMetrics, MetricsKeyHash>;
   using ShapedMap = std::unordered_map<MetricsKey, Shaped, MetricsKeyHash>;
   using FontMetricsMap = std::unordered_map<FontMetricsKey, TextMetrics, FontMetricsKeyHash>;
+  using SpaceAdvanceMap = std::unordered_map<FontMetricsKey, int, FontMetricsKeyHash>;
 
   // Font description for `font` at a raster pixel size; an empty family resolves to
   // the active family. Caller owns it (pango_font_description_free).
   PangoFontDescription* newFontDescription(const TextFont& font, float rasterSize, float opsz) const;
+  // The advance of a space of `font` in Pango units, measured once per font and size.
+  int spaceAdvance(float contentScale, float fontSize, const TextFont& font) const;
   // Build a PangoLayout at the given scaled size. Caller owns the layout (g_object_unref).
   PangoLayout* buildLayout(
       float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
@@ -260,6 +271,13 @@ private:
       float contentScale, const Shaped& shaped, const Color& color, bool tinted, float strokePx, const TextFont& font,
       CacheEntry& entry, bool atlas = false, int blurPx = 0
   );
+  // Rasterizes the marks of `shaped` (font.showWhitespace) into entry.markTiles. `originX`/`originY` place the
+  // layout's top-left in the entry's pxWidth x pxHeight surface.
+  void rasterizeMarks(
+      const Shaped& shaped, const TextFont& font, int pxWidth, int pxHeight, int originX, int originY, CacheEntry& entry
+  );
+  // The backend's texture size limit, queried once.
+  int textureLimit();
   // Fills entry with quads into `atlas`; false when a glyph cannot come from it (no Cairo font, unknown glyph).
   bool buildAtlasQuads(TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry);
   [[nodiscard]] const TextGlyphAtlas& atlasOf(const CacheEntry& entry) const noexcept {
@@ -299,6 +317,7 @@ private:
 
   MetricsMap m_metricsCache;
   mutable FontMetricsMap m_fontMetricsCache;
+  mutable SpaceAdvanceMap m_spaceAdvanceCache;
   float m_textScale = 1.0F;
   bool m_caching = true;
   std::list<CacheEntry> m_transient;

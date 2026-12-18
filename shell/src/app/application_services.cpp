@@ -313,6 +313,40 @@ void Application::syncLiveActivity() {
     });
     return;
   }
+  // A resident notice (x-andromeda-resident, a paused job) rests in the island until its sender closes it.
+  const auto& notices = m_notificationManager.all();
+  if (const auto resident = std::ranges::find_if(notices.rbegin(), notices.rend(), &Notification::resident);
+      resident != notices.rend()) {
+    const auto glyphFor = [](const std::string& key) {
+      return key == "resume" ? "player-play" : key == "stop" ? "player-stop" : "check";
+    };
+    LiveActivity activity{
+        .glyph = "player-pause",
+        .title = resident->summary,
+        .subtitle = resident->body,
+        .open = [this](wl_output* output) {
+          m_panelManager.openPanel("notification-center", PanelOpenRequest{.output = output});
+        },
+        .compact = LiveActivity::Compact::Status,
+    };
+    const auto invoke = [this, id = resident->id](std::string key) {
+      return [this, id, key = std::move(key)] { (void)m_notificationManager.invokeAction(id, key, false); };
+    };
+    const std::vector<std::string>& actions = resident->actions;
+    if (actions.size() >= 2) {
+      activity.actionGlyph = glyphFor(actions[0]);
+      activity.action = invoke(actions[0]);
+    }
+    if (actions.size() >= 4) {
+      activity.secondaryGlyph = activity.actionGlyph;
+      activity.secondaryAction = activity.action;
+      activity.actionGlyph = glyphFor(actions[2]);
+      activity.action = invoke(actions[2]);
+      activity.actionDestructive = actions[2] == "stop";
+    }
+    m_liveActivity.setActivity(std::move(activity));
+    return;
+  }
   if (m_powerConfigService != nullptr && m_powerConfigService->state().scheduledUsec > 0) {
     const PowerConfigState& power = m_powerConfigService->state();
     const auto at = static_cast<std::int64_t>(power.scheduledUsec / 1000000U);
@@ -393,6 +427,7 @@ void Application::scheduleNotificationShellRefresh() {
   m_notificationShellRefreshScheduled = true;
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_notificationShellRefreshScheduled = false;
+    syncLiveActivity();
     m_bar.refresh();
     m_liveActivity.refresh();
     m_dock.refresh();
@@ -2446,6 +2481,7 @@ void Application::initSessionBusServices() {
       m_linkService = std::make_unique<LinkService>(*m_bus, m_notificationManager, m_clipboardService, m_soundPlayer);
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
+        m_liveActivity.refresh();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
         }

@@ -277,7 +277,7 @@ pub fn stop(app_slice: &Path, cgroup: &str) -> std::io::Result<()> {
     fs::write(app_slice.join(cgroup).join(PAUSED).join("cgroup.kill"), "1")
 }
 
-fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
+pub fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
     text.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok()
 }
 

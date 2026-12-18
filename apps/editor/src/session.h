@@ -2,9 +2,16 @@
 
 #include "core/timer_manager.h"
 #include "app/state_store.h"
+#include "autosave.h"
+#include "editorconfig.h"
+#include "indentation.h"
+#include "settings.h"
 #include "storage.h"
 
+#include <cstdint>
 #include <map>
+#include <optional>
+#include <string_view>
 
 namespace editor {
   using Done=std::function<void(bool saved)>;
@@ -28,20 +35,34 @@ namespace editor {
     std::uint64_t sequence = 0, persisted = 0;
     std::uintmax_t chunk = 0;
     bool modified = false, readOnly = false, bom = false, saving = false, failed = false;
-    bool preview = false, split = false, proseFont = false;
-    int indent = 2;
+    bool preview = false, split = false;
+    std::optional<bool> proseFont; // a Markdown tab's own pick of the interface font; empty: the setting decides
+    std::optional<IndentRule> indentPick, detected;
+    EditorConfig editorconfig;
+    ResolvedIndent indent;
     using Symbols=std::vector<std::pair<std::string,std::size_t>>;
     Symbols symbols;
     Timer outlineTimer;
     bool indexing=false;
+    bool outlineLate=false; // the last outline ran out of time: showing the tab again retries it
+    static constexpr std::uint64_t kNoOutline=UINT64_MAX; // a symbolVersion no revision has: outline it again
     std::uint64_t symbolVersion=0;
-    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; };
+    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; bool transform=true; };
     std::optional<Save> pending;
     Timer debounce;
+    Autosave autosave=Autosave::Idle;
+    Timer autosaveTimer; // runs only in Autosave::Armed
+    unsigned prompts=0;  // save sheets and confirmations open for this tab
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
     [[nodiscard]] std::string title() const { return path.empty() ? "Untitled" : path.filename().string(); }
-    [[nodiscard]] std::string status() const;
+    // Autosave waits for the user's choice after another program changed the file; a Conflict with autosave off is
+    // kept for when it turns back on, but nothing is paused.
+    [[nodiscard]] bool paused(bool autosaving) const { return autosaving && autosave==Autosave::Conflict; }
+    [[nodiscard]] std::string status(bool autosaving) const;
   };
+
+  // The banner of a tab whose file another program changed or deleted.
+  [[nodiscard]] std::string conflictNotice(bool deleted);
 
   class WaitRequest {
   public:
@@ -58,8 +79,16 @@ namespace editor {
   class Session : public std::enable_shared_from_this<Session> {
   public:
     using Tab = std::shared_ptr<Page>;
-    Session(Path directory,StateStore& state) : m_folder(std::move(directory)),m_store(state) {}
+    // A document's outline for its language, on a worker; nullopt: out of time, keep the last one. Null: no outline.
+    using Outliner=std::optional<Page::Symbols>(*)(std::string_view language,std::string_view text);
+    Session(Path directory,StateStore& state,Outliner outliner=nullptr)
+        : m_folder(std::move(directory)),m_store(state),m_outliner(outliner) {}
     void viewChanged();
+    void setSettings(EditorSettings settings);
+    [[nodiscard]] const EditorSettings& settings() const { return m_settings; }
+    // The tab's language, or its indentation rule (nullopt drops the pick); both re-resolve the indentation.
+    void setLanguage(const Tab& tab, std::string language);
+    void pickIndent(const Tab& tab, std::optional<IndentRule> rule);
     void restore();
     void startWait(WaitRequest& wait);
     struct Project {
@@ -94,8 +123,16 @@ namespace editor {
     void create();
     void focus(Tab tab);
     void edit(const Tab& tab);
-    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {});
+    // `transform`: apply the save transforms first; autosave leaves them to the user's own save, so the line being
+    // typed keeps its trailing space.
+    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {},
+               bool transform = true);
+    // A path the user picked in the save sheet: its own file keeps the changed-on-disk check, unless that file was
+    // deleted; any other path, or the deleted file, is created or replaced.
+    void saveChosen(const Tab& tab, Path path, Done done = {});
     void close(const Tab& tab);
+    // A save sheet or confirmation opens (true) or closes (false) for the tab; autosave waits while one is open.
+    void prompting(const Tab& tab, bool open);
     void requestClose(const Tab& tab);
     bool requestExit();
     bool allowExit();
@@ -103,6 +140,8 @@ namespace editor {
     std::function<void(Tab, std::function<void(Answer)>)> confirm;
     std::function<void(Tab, Done)> chooseSave;
     std::function<void()> redraw, update, finish;
+    // A write to the focused tab found the file changed (nullopt: deleted); a background tab gets conflictNotice and
+    // keeps its place until the user opens it.
     std::function<void(Tab, Path, std::optional<Version>)> conflict;
     std::string warning;
     [[nodiscard]] const std::vector<Tab>& tabs() const { return m_tabs; }
@@ -120,8 +159,16 @@ namespace editor {
     void continueExit();
     bool contains(const Tab& tab) const;
     void saveView();
+    void refreshIndent(Page& page) const;
+    void mark(const Tab& tab);
+    bool trimForSave(const Tab& tab);
+    [[nodiscard]] Eligibility wantsAutosave(const Page& page) const;
+    std::optional<Autosave> autosaveEvent(const Tab& tab, AutosaveEvent event);
+    void autosaveFired(const Tab& tab);
+    EditorSettings m_settings;
     Path m_folder;
     StateStore& m_store;
+    Outliner m_outliner;
     Timer m_viewTimer;
     bool m_restoring=false;
     WaitRequest* m_wait=nullptr;

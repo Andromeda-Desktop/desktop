@@ -49,7 +49,8 @@ namespace {
   // tagged items, each ended by NUL: "argv <item>" and "shell-env <NAME=value>" (the shell launch), "env <NAME=value>"
   // (the base environment every session gets).
   int printDefaultLaunch() {
-    const term::SettingsStore store;
+    DirectoryWatcher watcher;
+    const term::SettingsStore store(watcher);
     const term::ShellLaunch launch = term::shellLaunch(store.shell());
     std::vector<std::string> items;
     for (const std::string& a : launch.argv) items.push_back("argv " + a);

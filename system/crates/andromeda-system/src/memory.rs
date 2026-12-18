@@ -13,7 +13,7 @@ use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{Connection, interface};
 
-use crate::manager;
+use crate::{guard, jobs, manager};
 use andromeda_rt::logged::Logged;
 
 pub const PATH: &str = "/org/andromeda/System1/Memory";
@@ -22,6 +22,7 @@ const PSI: &str = "/proc/pressure/memory";
 /// Stall per 1 s window: medium 70 ms, critical 150 ms (docs/system-health.md §3.2).
 const MEDIUM_US: u64 = 70_000;
 const CRITICAL_US: u64 = 150_000;
+const STALL_RAM_LINE: f64 = guard::WATCH_LINE;
 
 #[derive(Clone, PartialEq)]
 pub struct MemoryData {
@@ -44,7 +45,7 @@ pub struct Memory {
 
 #[interface(name = "org.andromeda.System1.Memory")]
 impl Memory {
-    /// normal, medium (some stall >= 70 ms per 1 s) or critical (>= 150 ms per 1 s).
+    /// normal, medium (some stall >= 70 ms per 1 s) or critical (>= 150 ms per 1 s), each only while RAM is 80 % used.
     #[zbus(property)]
     fn level(&self) -> String {
         self.data.level.clone()
@@ -138,14 +139,25 @@ pub fn parse_psi(text: &str) -> (f64, f64) {
     (avg10("some "), avg10("full "))
 }
 
-fn available_bytes() -> u64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|t| {
-            let line = t.lines().find(|l| l.starts_with("MemAvailable:"))?;
-            line.split_ascii_whitespace().nth(1)?.parse::<u64>().ok()
-        })
-        .map_or(0, |kb| kb * 1024)
+/// (`MemAvailable` in bytes, used share of RAM) from /proc/meminfo; unreadable counts as full, so PSI alone decides.
+fn ram(meminfo: &str) -> (u64, f64) {
+    let available = jobs::meminfo_kb(meminfo, "MemAvailable:").map_or(0, |kb| kb * 1024);
+    let used = jobs::pressure(meminfo, false).map_or(1.0, |p| p.ram_used);
+    (available, used)
+}
+
+/// A stall counts only while RAM is short: a cgroup's own `memory.high` stalls its tasks, and PSI counts that
+/// system-wide, with RAM to spare (.agent/memory-guard/2-level-gate.md).
+fn level(stalled_critical: bool, stalled_medium: bool, ram_used: f64) -> &'static str {
+    if ram_used < STALL_RAM_LINE {
+        "normal"
+    } else if stalled_critical {
+        "critical"
+    } else if stalled_medium {
+        "medium"
+    } else {
+        "normal"
+    }
 }
 
 /// A PSI trigger fd that becomes ready (POLLPRI) at most once per window while the stall exceeds `stall_us`.
@@ -212,20 +224,13 @@ async fn follow(conn: &Connection) -> Result<()> {
     loop {
         let now = Instant::now();
         let recent = |t: Option<Instant>| t.is_some_and(|t| now - t < quiet);
-        let level = if recent(last_critical) {
-            "critical"
-        } else if recent(last_medium) {
-            "medium"
-        } else {
-            "normal"
-        };
-        let next = manager::next_sample(&mut watched, AREA, period, level != "normal");
+        let (stalled_critical, stalled_medium) = (recent(last_critical), recent(last_medium));
+        let (available_bytes, ram_used) = ram(&tokio::fs::read_to_string("/proc/meminfo").await.unwrap_or_default());
+        let level = level(stalled_critical, stalled_medium, ram_used);
+        // While a stall lasts the timer runs, so RAM crossing the line is seen between trigger events.
+        let next = manager::next_sample(&mut watched, AREA, period, stalled_critical || stalled_medium);
         let (some_avg10, full_avg10) = parse_psi(&tokio::fs::read_to_string(PSI).await.unwrap_or_default());
-        update(
-            conn,
-            MemoryData { level: level.to_owned(), some_avg10, full_avg10, available_bytes: available_bytes() },
-        )
-        .await?;
+        update(conn, MemoryData { level: level.to_owned(), some_avg10, full_avg10, available_bytes }).await?;
         tokio::select! {
             event = fired.recv() => match event {
                 Some(Fired::Medium) => last_medium = Some(Instant::now()),
@@ -239,7 +244,18 @@ async fn follow(conn: &Connection) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_psi;
+    use super::{level, parse_psi, ram};
+
+    #[test]
+    fn a_stall_with_ram_to_spare_is_normal() {
+        let spare = ram("MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n").1;
+        let short = ram("MemTotal: 1000 kB\nMemAvailable: 150 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n").1;
+        assert_eq!(level(true, true, spare), "normal");
+        assert_eq!(level(true, true, short), "critical");
+        assert_eq!(level(false, true, short), "medium");
+        assert_eq!(level(false, false, short), "normal");
+        assert_eq!(level(true, false, ram("").1), "critical");
+    }
 
     #[test]
     fn psi_avg10_of_both_lines() {

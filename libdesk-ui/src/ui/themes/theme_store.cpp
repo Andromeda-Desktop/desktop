@@ -1,15 +1,15 @@
-#include "theme_store.h"
+#include "ui/themes/theme_store.h"
 
 #include "core/log.h"
 #include "core/sys/sys.h"
-
-#include <gio/gio.h>
+#include "protocols/xdg_dirs.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
-namespace term {
+namespace desk::themes {
 
   namespace {
 
@@ -66,7 +66,7 @@ namespace term {
       ThemeEntry entry{.id = folder.filename().string(), .state = {}};
       const ThemePackage* lastGood = lastGoodOf(previous, entry.id);
       auto invalid = [&](std::string message, int line = 0) {
-        return ThemeEntry::Invalid{SettingsError{std::move(message), line},
+        return ThemeEntry::Invalid{ThemeError{std::move(message), line},
                                    lastGood != nullptr ? std::optional(*lastGood) : std::nullopt};
       };
       if (!isThemeId(entry.id)) {
@@ -79,7 +79,7 @@ namespace term {
         std::ostringstream bytes;
         bytes << in.rdbuf();
         auto parsed = parseThemePackage(bytes.str());
-        if (auto* error = std::get_if<SettingsError>(&parsed)) {
+        if (auto* error = std::get_if<ThemeError>(&parsed)) {
           entry.state = invalid(std::move(error->message), error->line);
         } else if (auto package = std::get<ThemePackage>(std::move(parsed)); auto backdropError = readBackdrop(folder, package)) {
           entry.state = invalid(std::move(*backdropError));
@@ -109,12 +109,12 @@ namespace term {
     return entries;
   }
 
-  std::filesystem::path themesDir() { return std::filesystem::path(g_get_user_data_dir()) / "andromeda" / "themes"; }
+  std::filesystem::path themesDir() { return std::filesystem::path(xdg::dataHome()) / "andromeda" / "themes"; }
 
   ThemeEntry readThemeFolder(const std::filesystem::path& folder) { return readEntry(folder, {}); }
 
-  std::variant<std::string, SettingsError> importThemeFolder(const std::filesystem::path& source,
-                                                             const std::filesystem::path& dir) {
+  std::variant<std::string, ThemeError> importThemeFolder(const std::filesystem::path& source,
+                                                          const std::filesystem::path& dir) {
     std::string base;
     for (const char c : source.filename().string()) {
       const char lower = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
@@ -141,8 +141,8 @@ namespace term {
     // Staged beside the themes folder, not in it: the store lists every folder in it.
     std::filesystem::create_directories(dir, ec);
     std::string pattern = (dir.parent_path() / ".theme-import-XXXXXX").string();
-    if (g_mkdtemp(pattern.data()) == nullptr) {
-      return SettingsError{"cannot create a folder next to " + dir.string()};
+    if (mkdtemp(pattern.data()) == nullptr) {
+      return ThemeError{"cannot create a folder next to " + dir.string()};
     }
     const std::filesystem::path staging(pattern);
     const std::filesystem::path package = staging / id;
@@ -153,30 +153,30 @@ namespace term {
         std::filesystem::copy_file(source / name, package / name, ec);
         if (ec) {
           std::filesystem::remove_all(staging, ec);
-          return SettingsError{std::string("cannot copy ") + name};
+          return ThemeError{std::string("cannot copy ") + name};
         }
       }
     }
-    std::variant<std::string, SettingsError> result = id;
+    std::variant<std::string, ThemeError> result = id;
     if (auto entry = readThemeFolder(package); auto* invalid = std::get_if<ThemeEntry::Invalid>(&entry.state)) {
       result = invalid->error;
     } else {
       std::filesystem::rename(package, dir / id, ec);
       if (ec) {
-        result = SettingsError{"cannot move the theme into " + dir.string() + ": " + ec.message()};
+        result = ThemeError{"cannot move the theme into " + dir.string() + ": " + ec.message()};
       }
     }
     std::filesystem::remove_all(staging, ec);
     return result;
   }
 
-  // The user's packages, then the valid packages the system ships (<XDG_DATA_DIRS>/andromeda/terminal/themes, or
+  // The user's packages, then the valid packages the system ships (<XDG_DATA_DIRS>/andromeda/themes, or
   // Resources/themes in a macOS bundle) under an id the user has not taken: a user copy of a shipped theme replaces it.
   std::vector<ThemeEntry> ThemeStore::scan(const std::vector<ThemeEntry>& previous) const {
     std::vector<ThemeEntry> entries = scanThemes(m_dir, previous);
     std::vector<std::filesystem::path> shippedDirs;
-    for (const gchar* const* dir = g_get_system_data_dirs(); *dir != nullptr; ++dir) {
-      shippedDirs.push_back(std::filesystem::path(*dir) / "andromeda" / "terminal" / "themes");
+    for (const std::string& dir : xdg::dataDirs()) {
+      shippedDirs.push_back(std::filesystem::path(dir) / "andromeda" / "themes");
     }
     if (const std::filesystem::path exe = sys::executablePath(); !exe.empty()) {
       shippedDirs.push_back(exe.parent_path().parent_path() / "Resources" / "themes");
@@ -193,7 +193,7 @@ namespace term {
     return entries;
   }
 
-  ThemeStore::ThemeStore() : m_dir(themesDir()) {
+  ThemeStore::ThemeStore(DirectoryWatcher& watcher) : m_watcher(watcher), m_dir(themesDir()) {
     std::error_code ec;
     std::filesystem::create_directories(m_dir, ec);
     m_entries = scan({});
@@ -217,7 +217,7 @@ namespace term {
     m_changed.emit();
   }
 
-  // One monitor on the themes folder and one per package folder: GIO monitors are not recursive.
+  // One watch on the themes folder and one per package folder: inotify watches are not recursive.
   void ThemeStore::watch() {
     std::vector<std::filesystem::path> folders{m_dir};
     std::error_code ec;
@@ -226,45 +226,38 @@ namespace term {
         folders.push_back(item.path());
       }
     }
-    std::erase_if(m_monitors, [&](const Watch& w) {
+    std::erase_if(m_watches, [&](const Watch& w) {
       if (std::ranges::find(folders, w.folder) != folders.end()) {
         return false;
       }
-      g_file_monitor_cancel(w.monitor);
-      g_signal_handlers_disconnect_by_data(w.monitor, this);
-      // The monitor may be the one emitting this event: drop it after the emission.
-      g_idle_add_once([](gpointer monitor) { g_object_unref(monitor); }, w.monitor);
+      m_watcher.unwatch(w.id);
       return true;
     });
     for (const auto& folder : folders) {
-      if (std::ranges::find(m_monitors, folder, &Watch::folder) != m_monitors.end()) {
+      if (std::ranges::find(m_watches, folder, &Watch::folder) != m_watches.end()) {
         continue;
       }
-      GFile* file = g_file_new_for_path(folder.c_str());
-      GFileMonitor* monitor = g_file_monitor_directory(file, G_FILE_MONITOR_WATCH_MOVES, nullptr, nullptr);
-      g_object_unref(file);
-      if (monitor == nullptr) {
+      // A plain write sends Changed per chunk, then Written: read once, at the end.
+      const DirectoryWatcher::WatchId id = m_watcher.watch(
+          folder,
+          [this](DirectoryWatcher::Event event, const std::string&, const std::string&) {
+            if (event != DirectoryWatcher::Event::Changed) {
+              reload();
+            }
+          },
+          folder == m_dir ? DirectoryWatcher::Follow::Path : DirectoryWatcher::Follow::Inode);
+      if (id < 0) {
         kLog.warn("cannot watch {}", folder.string());
         continue;
       }
-      g_signal_connect(monitor, "changed",
-                       G_CALLBACK(+[](GFileMonitor*, GFile*, GFile*, GFileMonitorEvent event, gpointer self) {
-                         // A plain write sends CHANGED per chunk, then CHANGES_DONE_HINT: read once, at the end.
-                         if (event != G_FILE_MONITOR_EVENT_CHANGED && event != G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED) {
-                           static_cast<ThemeStore*>(self)->reload();
-                         }
-                       }),
-                       this);
-      m_monitors.push_back({folder, monitor});
+      m_watches.push_back({folder, id});
     }
   }
 
   ThemeStore::~ThemeStore() {
-    for (const Watch& w : m_monitors) {
-      g_file_monitor_cancel(w.monitor);
-      g_signal_handlers_disconnect_by_data(w.monitor, this);
-      g_object_unref(w.monitor);
+    for (const Watch& w : m_watches) {
+      m_watcher.unwatch(w.id);
     }
   }
 
-} // namespace term
+} // namespace desk::themes

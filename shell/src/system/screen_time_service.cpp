@@ -129,7 +129,7 @@ namespace {
       }
     }
 
-    const auto entry = app_identity::findDesktopEntry(baseKey, desktopEntries());
+    const auto entry = app_identity::findDesktopEntry(baseKey, windowDesktopEntries());
     if (!entry.has_value()) {
       return false;
     }
@@ -181,7 +181,7 @@ namespace {
     }
 
     std::string baseKey = canonicalAppKey(appKey);
-    if (const auto entry = app_identity::findDesktopEntry(baseKey, desktopEntries()); entry.has_value()) {
+    if (const auto entry = app_identity::findDesktopEntry(baseKey, windowDesktopEntries()); entry.has_value()) {
       if (!entry->name.empty()) {
         return entry->name;
       }
@@ -190,7 +190,7 @@ namespace {
       }
     }
 
-    const auto entry = app_identity::resolveRunningDesktopEntry(baseKey, desktopEntries());
+    const auto entry = app_identity::resolveRunningDesktopEntry(baseKey, windowDesktopEntries());
     if (!entry.name.empty()) {
       return entry.name;
     }

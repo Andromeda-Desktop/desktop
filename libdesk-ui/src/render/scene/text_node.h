@@ -6,6 +6,7 @@
 #include "render/scene/node.h"
 #include "util/secure_wipe.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,6 +85,42 @@ public:
       return;
     }
     m_font.hangWraps = hang;
+    markContentDirty();
+  }
+
+  void setTabWidth(int columns) {
+    columns = std::max(0, columns);
+    if (m_font.tabWidth == columns) {
+      return;
+    }
+    m_font.tabWidth = columns;
+    markContentDirty();
+  }
+
+  // Pango's line-height factor; 0 = the font's default.
+  void setLineSpacing(float factor) {
+    factor = std::max(0.0F, factor);
+    if (m_font.lineSpacing == factor) {
+      return;
+    }
+    m_font.lineSpacing = factor;
+    markContentDirty();
+  }
+
+  void setShowWhitespace(ShowWhitespace mode) {
+    if (m_font.showWhitespace == mode) {
+      return;
+    }
+    m_font.showWhitespace = mode;
+    markContentDirty();
+  }
+
+  // Ink of the whitespace marks, packed 0xRRGGBBAA; 0 = the text color at 40% alpha.
+  void setWhitespaceInk(std::uint32_t rgba) {
+    if (m_font.whitespaceInk == rgba) {
+      return;
+    }
+    m_font.whitespaceInk = rgba;
     markContentDirty();
   }
 

@@ -41,6 +41,8 @@ struct LinkDeviceInfo {
   std::string mic;
   // ready, asking or on; empty while the phone cannot send its sound.
   std::string sound;
+  // The phone shows and drives this desktop's screen.
+  bool remoteControl = false;
 };
 
 // A phone's own settings, from phones with system control: -1 or empty where the phone does not say.
@@ -162,6 +164,10 @@ public:
   void browse(const std::string& deviceId);
   /// Opens the Link app on its Mirror page, which shows the current phone's screen.
   void mirror(const std::string& deviceId);
+  // Phones in remote control of this desktop as (id, name), and ending it; the daemon then ends link-session's
+  // screen capture.
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>> remoteControlDevices() const;
+  void stopRemoteControl(const std::string& deviceId);
   // Opens the files here and passes the descriptors, since the sandboxed daemon cannot read the user's files. Returns
   // the paths that could not be opened.
   std::vector<std::string> sendFiles(const std::string& deviceId, const std::vector<std::string>& paths);

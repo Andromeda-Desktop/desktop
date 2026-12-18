@@ -224,7 +224,9 @@ void InputArea::dispatchEnter(float localX, float localY) {
   m_hovered = true;
   resetScrollAccumulators();
   if (m_onEnter) {
-    m_onEnter({.localX = localX, .localY = localY});
+    PointerData data{.localX = localX, .localY = localY};
+    Node::mapToScene(this, localX, localY, data.sceneX, data.sceneY);
+    m_onEnter(data);
   }
 }
 

@@ -39,7 +39,7 @@ namespace shell::dock {
 
   std::string currentActiveEntryIdLower(const CompositorPlatform& platform) {
     if (const auto active = platform.activeToplevel(); active.has_value()) {
-      return StringUtils::toLower(app_identity::resolveRunningDesktopEntry(active->appId, desktopEntries()).id);
+      return StringUtils::toLower(app_identity::resolveRunningDesktopEntry(active->appId, windowDesktopEntries()).id);
     }
     return {};
   }
@@ -114,7 +114,7 @@ namespace shell::dock {
 
     const auto runningIds =
         deps.config.showRunning ? deps.platform.runningAppIds(snapshot.filterOutput) : std::vector<std::string>{};
-    const auto resolvedRunning = app_identity::resolveRunningApps(runningIds, desktopEntries(), deps.pinnedEntries);
+    const auto resolvedRunning = app_identity::resolveRunningApps(runningIds, windowDesktopEntries(), deps.pinnedEntries);
 
     std::unordered_map<std::string, std::string> compositorIdByEntryId;
     compositorIdByEntryId.reserve(resolvedRunning.size());

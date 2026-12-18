@@ -84,7 +84,9 @@ struct Notification {
   std::optional<std::string> desktopEntry;
   // x-andromeda-settings-page hint: the default action opens this Settings page.
   std::optional<std::string> settingsPage;
-  std::optional<std::string> group;    // hint x-andromeda-group "<source>/<app>"; absent = group by app name
+  // x-andromeda-resident hint: an ongoing state; after a normal-length banner it rests in the centre island until closed.
+  bool resident = false;
+  std::optional<std::string> group;   // hint x-andromeda-group "<source>/<app>"; absent = group by app name
   TimePoint receivedTime;              // add/replace time used for duplicate burst suppression
   std::optional<TimePoint> expiryTime; // absent = never expires
   /// Wall-clock receive time (history UI, persistence). Optional for pre-migration / corrupt rows.

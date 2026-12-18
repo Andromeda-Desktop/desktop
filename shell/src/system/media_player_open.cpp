@@ -37,7 +37,7 @@ namespace media_player_open {
   ) {
     // Chromium browsers send no DesktopEntry; their bus name holds the app name.
     const std::string hint = desktopEntry.empty() ? busNameApp(busName) : desktopEntry;
-    const auto entry = hint.empty() ? std::nullopt : app_identity::findDesktopEntry(hint, desktopEntries());
+    const auto entry = hint.empty() ? std::nullopt : app_identity::findDesktopEntry(hint, windowDesktopEntries());
     // The shell focuses the window itself: a player's own Raise has no user input behind it, so the compositor only
     // marks it urgent.
     if (platform != nullptr && !hint.empty()) {
