@@ -189,6 +189,23 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return size > 0.0 ? size : 10.0;
   }
 
+  // The height of a layout's first row without line spacing, in Pango units.
+  int firstRowHeight(PangoLayout* layout) {
+    PangoRectangle logical;
+    pango_layout_line_get_extents(pango_layout_get_line_readonly(layout, 0), nullptr, &logical);
+    return logical.height;
+  }
+
+  // Pango spaces rows by the font's metrics height, which is not the row's own height on every Pango version (16 against
+  // 17 px in 1.57), so the factor is rescaled to make each row `factor` times its natural height.
+  void applyLineSpacing(PangoLayout* layout, float factor) {
+    int metricsHeight = 0;
+    pango_layout_line_get_height(pango_layout_get_line_readonly(layout, 0), &metricsHeight);
+    const int rowHeight = firstRowHeight(layout);
+    const double ratio = metricsHeight > 0 && rowHeight > 0 ? static_cast<double>(rowHeight) / metricsHeight : 1.0;
+    pango_layout_set_line_spacing(layout, static_cast<float>(static_cast<double>(factor) * ratio));
+  }
+
   // Coverage of the marks into `cr` (opaque black source): a dot per space, a line with an arrowhead per tab.
   void paintWhitespaceMarks(cairo_t* cr, const std::vector<WhitespaceMark>& marks, double em) {
     constexpr double kRise = 0.30;
@@ -875,7 +892,7 @@ PangoLayout* CairoTextRenderer::buildLayout(
   }
 
   if (font.lineSpacing > 0.0F) {
-    pango_layout_set_line_spacing(layout, font.lineSpacing);
+    applyLineSpacing(layout, font.lineSpacing);
   }
 
   PangoAlignment pangoAlign = PANGO_ALIGN_LEFT;
@@ -1044,9 +1061,7 @@ CairoTextRenderer::Shaped CairoTextRenderer::shape(
     pango_layout_set_indent(layout, -runs[i].hang);
     // Pango spaces a layout's lines after the first, so a block's first line takes the factor's extra here.
     if (i > 0 && font.lineSpacing > 0.0F && pango_layout_get_line_count(layout) > 0) {
-      int lineHeight = 0;
-      pango_layout_line_get_height(pango_layout_get_line_readonly(layout, 0), &lineHeight);
-      y += static_cast<int>(std::lround(static_cast<double>(font.lineSpacing - 1.0F) * lineHeight));
+      y += static_cast<int>(std::lround(static_cast<double>(font.lineSpacing - 1.0F) * firstRowHeight(layout)));
     }
     shaped.blocks.push_back(Shaped::Block{layout, begin, y});
     PangoRectangle logical;
