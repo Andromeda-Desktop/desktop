@@ -632,7 +632,7 @@ namespace andromeda {
         || origin.workspace != m_launchWorkspace->workspace
         || !m_launchScratchpad.empty()
         || m_server->sessionLocked()
-        || origin.sessionGeneration != m_server->sessionActivityGeneration()
+        || origin.sessionTicket != m_server->sessionActivityTicket()
         || !reply
         || !reply->awaitingResult()) {
       return false;
@@ -674,7 +674,7 @@ namespace andromeda {
     m_launchWorkspaceId.clear();
     if (auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
       if (const auto reply = watch->reply.lock()) {
-        reply->publish(false, m_server->sessionActivityGeneration());
+        reply->publish(false, m_server->sessionActivityTicket());
       }
     }
     if (clearToken) {

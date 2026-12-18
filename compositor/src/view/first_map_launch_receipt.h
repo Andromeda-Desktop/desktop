@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/latest_request.h"
 #include "util/tracked.h"
 
 #include <chrono>
@@ -35,8 +36,8 @@ namespace andromeda {
       Ref<Source> source;
       Ref<Workspace> workspace;
       Ref<Output> output;
-      uint64_t workspaceActivation = 0;
-      uint64_t sessionGeneration = 0;
+      LatestRequest::Ticket workspaceActivation;
+      LatestRequest::Ticket sessionTicket;
       Clock::time_point deadline;
     };
     struct Map {
@@ -44,7 +45,7 @@ namespace andromeda {
       bool usedOrdinaryLaunchOrigin = false;
       bool visibleAndFocused = false;
       bool sessionUnlocked = false;
-      uint64_t sessionGeneration = 0;
+      LatestRequest::Ticket sessionTicket;
       const Workspace* workspace = nullptr;
       const Output* output = nullptr;
     };
@@ -54,22 +55,22 @@ namespace andromeda {
     FirstMapLaunchReceipt& operator=(const FirstMapLaunchReceipt&) = delete;
     FirstMapLaunchReceipt(FirstMapLaunchReceipt&& other) noexcept : m_origin(std::exchange(other.m_origin, std::nullopt)) {}
 
-    [[nodiscard]] bool validOrigin(Clock::time_point now, uint64_t sessionGeneration) const {
-      return m_origin && originCurrent(*m_origin, now, sessionGeneration);
+    [[nodiscard]] bool validOrigin(Clock::time_point now, LatestRequest::Ticket sessionTicket) const {
+      return m_origin && originCurrent(*m_origin, now, sessionTicket);
     }
 
     [[nodiscard]] bool consume(const Map& map, Clock::time_point now) {
       auto origin = std::exchange(m_origin, std::nullopt);
-      return origin && originCurrent(*origin, now, map.sessionGeneration)
+      return origin && originCurrent(*origin, now, map.sessionTicket)
           && map.firstMap && map.usedOrdinaryLaunchOrigin && map.visibleAndFocused && map.sessionUnlocked
           && origin->workspace == map.workspace && origin->output == map.output;
     }
 
   private:
-    static bool originCurrent(const Origin& origin, Clock::time_point now, uint64_t sessionGeneration) {
-      return sessionGeneration == origin.sessionGeneration && now < origin.deadline
+    static bool originCurrent(const Origin& origin, Clock::time_point now, LatestRequest::Ticket sessionTicket) {
+      return sessionTicket == origin.sessionTicket && now < origin.deadline
           && origin.source && origin.source->mapped() && origin.workspace && origin.output
-          && origin.workspace->active() && origin.workspace->activationGeneration() == origin.workspaceActivation
+          && origin.workspace->active() && origin.workspace->activationCurrent(origin.workspaceActivation)
           && origin.source->workspace() == origin.workspace.get() && origin.source->currentOutput() == origin.output.get();
     }
 
@@ -93,29 +94,29 @@ namespace andromeda {
       return true;
     }
     [[nodiscard]] bool awaitingResult() const { return m_state == State::Watching; }
-    void publish(bool accepted, uint64_t sessionGeneration, std::function<bool()> stillPlaced = {}) {
+    void publish(bool accepted, LatestRequest::Ticket sessionTicket, std::function<bool()> stillPlaced = {}) {
       if (m_state == State::Watching) {
         m_state = State::Ready;
         m_result = accepted;
-        m_sessionGeneration = sessionGeneration;
+        m_sessionTicket = sessionTicket;
         m_stillPlaced = std::move(stillPlaced);
       }
     }
     // The broker drains this from its own dispatch after View state settles.
     // A lock or other session transition after map invalidates a positive.
-    [[nodiscard]] std::optional<bool> take(uint64_t sessionGeneration) {
+    [[nodiscard]] std::optional<bool> take(LatestRequest::Ticket sessionTicket) {
       if (m_state != State::Ready) {
         return std::nullopt;
       }
       m_state = State::Taken;
       auto stillPlaced = std::move(m_stillPlaced);
-      return m_result && m_sessionGeneration == sessionGeneration && (!stillPlaced || stillPlaced());
+      return m_result && m_sessionTicket == sessionTicket && (!stillPlaced || stillPlaced());
     }
 
   private:
     enum class State { Unused, Watching, Ready, Taken };
     State m_state = State::Unused;
-    uint64_t m_sessionGeneration = 0;
+    LatestRequest::Ticket m_sessionTicket;
     bool m_result = false;
     std::function<bool()> m_stillPlaced;
   };

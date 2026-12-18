@@ -96,11 +96,11 @@ namespace andromeda {
     void setDocumentOpenProvider(
         std::function<uint32_t(wl_client&, wlr_surface*, std::string_view, std::string_view)> offer,
         std::function<bool(wlr_surface*, std::string_view, const std::shared_ptr<FirstMapPlacementReply>&)> watch,
-        std::function<uint64_t()> sessionGeneration
+        std::function<LatestRequest::Ticket()> sessionTicket
     ) {
       m_documentOffer = std::move(offer);
       m_watchDocument = std::move(watch);
-      m_documentSessionGeneration = std::move(sessionGeneration);
+      m_documentSessionGeneration = std::move(sessionTicket);
     }
 
 
@@ -365,7 +365,7 @@ namespace andromeda {
     std::unordered_map<std::string, Surface*> m_documentRegistrations;
     std::function<uint32_t(wl_client&, wlr_surface*, std::string_view, std::string_view)> m_documentOffer;
     std::function<bool(wlr_surface*, std::string_view, const std::shared_ptr<FirstMapPlacementReply>&)> m_watchDocument;
-    std::function<uint64_t()> m_documentSessionGeneration;
+    std::function<LatestRequest::Ticket()> m_documentSessionGeneration;
 
     size_t m_secureCount = 0;
     struct SecureCopy {

@@ -218,7 +218,7 @@ namespace andromeda {
       return true;
     }
     invalidateUtilityShortcut();
-    ++m_sessionActivityGeneration;
+    m_sessionActivityEpoch.advance();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;

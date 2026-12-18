@@ -329,13 +329,13 @@ namespace andromeda {
     const bool launchRuleOverride = m_launchPlacementPending
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
     if (guardedOpening) {
-      const auto generation = m_server->sessionActivityGeneration();
+      const auto sessionTicket = m_server->sessionActivityTicket();
       const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
       const bool hasFullscreen = destination != nullptr
           && std::ranges::any_of(destination->allViews(), [this](const View* other) {
                return other != this && other->layoutFullscreen();
              });
-      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), generation)
+      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
           || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
           || openingParented() || requestedFullscreen() || scheduledFullscreen()
           || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
@@ -346,7 +346,7 @@ namespace andromeda {
         clearLaunchPlacement(true, true);
         setOnActiveWorkspace(false);
         if (receipt) {
-          if (const auto reply = receipt->reply.lock()) reply->publish(false, generation);
+          if (const auto reply = receipt->reply.lock()) reply->publish(false, sessionTicket);
         }
         return;
       }
@@ -521,7 +521,7 @@ namespace andromeda {
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
     const bool guardedOriginCurrent = !guardedOpening
         || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
-        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityGeneration()));
+        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
     if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent) {
       m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
@@ -651,7 +651,7 @@ namespace andromeda {
         // or activation request. A lock or rule override is not an ACK.
         const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
         const auto* output = currentOutput();
-        const auto generation = m_server->sessionActivityGeneration();
+        const auto sessionTicket = m_server->sessionActivityTicket();
         const bool accepted = receipt->receipt.consume(
             {
                 .firstMap = firstMap,
@@ -659,23 +659,23 @@ namespace andromeda {
                 .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
                     && output != nullptr && output->wlr()->enabled,
                 .sessionUnlocked = !m_server->sessionLocked(),
-                .sessionGeneration = generation,
+                .sessionTicket = sessionTicket,
                 .workspace = workspace(),
                 .output = output,
             },
             FirstMapReceipt::Clock::now()
         );
         if (accepted && workspace() != nullptr) {
-          const auto activation = workspace()->activationGeneration();
-          reply->publish(true, generation,
+          const auto activation = workspace()->activationTicket();
+          reply->publish(true, sessionTicket,
               [target = Ref<View>(this), space = Ref<Workspace>(workspace()),
                output = Ref<Output>(currentOutput()), activation] {
                 return target && space && output && target->mapped() && target->onActiveWorkspace()
                     && target->activated() && target->workspace() == space.get() && target->currentOutput() == output.get()
-                    && space->active() && space->activationGeneration() == activation && output->wlr()->enabled;
+                    && space->active() && space->activationCurrent(activation) && output->wlr()->enabled;
               });
         } else {
-          reply->publish(false, generation);
+          reply->publish(false, sessionTicket);
         }
       }
     }

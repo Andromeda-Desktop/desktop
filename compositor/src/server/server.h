@@ -414,7 +414,7 @@ namespace andromeda {
     [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
     [[nodiscard]] SessionActivity activity() const { return m_activity; }
     // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
-    [[nodiscard]] uint64_t sessionActivityGeneration() const { return m_sessionActivityGeneration; }
+    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
       return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
@@ -1160,7 +1160,7 @@ namespace andromeda {
     std::optional<AppliedBackdrop> m_appliedBackdrop;
     SessionActivity m_activity = SessionActivity::Active;
     RequestEpoch m_activationLockEpoch;
-    uint64_t m_sessionActivityGeneration = 0;
+    RequestEpoch m_sessionActivityEpoch;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();

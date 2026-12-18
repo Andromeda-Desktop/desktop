@@ -8,6 +8,7 @@ class LatestRequest {
 public:
   struct Ticket {
     std::uint64_t id = 0;
+    bool operator==(const Ticket&) const = default;
   };
 
   [[nodiscard]] Ticket begin() noexcept { return Ticket{++m_current}; }
