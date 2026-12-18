@@ -57,6 +57,9 @@ public:
   DskSurfaceClient& operator=(const DskSurfaceClient&) = delete;
 
   void watchFrame(bool contentCard, std::function<void(int)> changed);
+  // Protocol version 31: marks the toplevel as needing attention at once, with no focus, raise or workspace change.
+  // False on an older compositor.
+  bool requestAttention();
   // Only on a mapped root of an installed Player with compositor support.
   [[nodiscard]] bool registerDocumentReceiver(std::function<void(std::string)> reply);
   enum class DocumentOffer : uint32_t { Rejected = 0, GuardedFresh = 2 };

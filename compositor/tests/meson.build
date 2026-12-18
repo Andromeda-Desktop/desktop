@@ -378,6 +378,8 @@ unmap_client = executable(
   'unmap-client',
   [
     'harness/clients/unmap_client.cpp',
+    dsk_surface_client_h,
+    dsk_surface_client_c,
     xdg_shell_client_h,
     xdg_shell_client_c,
     xdg_activation_client_h,

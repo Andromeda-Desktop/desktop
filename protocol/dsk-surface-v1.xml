@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="30">
+  <interface name="dsk_surface_manager_v1" version="31">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,9 +44,9 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="30">
+  <interface name="dsk_surface_v1" version="31">
     <description summary="shape, elevation and animations of one surface">
-      Except for watch_frame, requests are double-buffered and apply on the next wl_surface.commit,
+      Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
     </description>
 
@@ -458,6 +458,15 @@
     <event name="document_placement" since="30">
       <arg name="accepted" type="uint" summary="1 means exact placement observed, 0 is terminal refusal"/>
     </event>
+    <request name="request_attention" since="31">
+      <description summary="mark this toplevel as needing attention, never moving focus">
+        Takes effect at once, not on commit. The compositor sets the window's
+        demands-attention state, which taskbars and docks show, and clears it
+        when the window gets focus. It never focuses, raises or unminimizes the
+        window and never switches workspace, whatever the focus-on-activate
+        settings say. Other roles and a window that already has focus ignore it.
+      </description>
+    </request>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">

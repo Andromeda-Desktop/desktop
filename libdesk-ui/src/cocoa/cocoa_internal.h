@@ -102,6 +102,7 @@ public:
   [[nodiscard]] std::string requestActivationToken(const Surface& surface, const std::string& appId) const override;
   void activateSurface(const Surface& surface, const std::string& token) const override;
   void requestAttentionTokenAsync(const Surface& surface, std::function<void(std::string token)> done) const override;
+  void requestAttention(const Surface& surface) const override;
 
   bool setDropTarget(const Surface& surface, std::vector<std::string> acceptedTypes, DropTarget target) override;
   void clearDropTarget(const Surface& surface) override;

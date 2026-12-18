@@ -93,6 +93,14 @@ DskSurfaceClient::~DskSurfaceClient() {
   dsk_surface_v1_destroy(m_surface);
 }
 
+bool DskSurfaceClient::requestAttention() {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_REQUEST_ATTENTION_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_request_attention(m_surface);
+  return true;
+}
+
 bool DskSurfaceClient::registerDocumentReceiver(std::function<void(std::string)> reply) {
   if (!reply || m_documentRegistration
       || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_REGISTER_DOCUMENT_RECEIVER_SINCE_VERSION) return false;

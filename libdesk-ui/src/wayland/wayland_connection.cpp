@@ -19,6 +19,7 @@
 #include "presentation-time-client-protocol.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
+#include "wayland/dsk_surface_client.h"
 #include "wayland/popup_surface.h"
 #include "wayland/subsurface.h"
 #include "wayland/toplevel_surface.h"
@@ -1518,6 +1519,13 @@ void WaylandConnection::activateSurface(const Surface& surface, const std::strin
   activateSurface(wlSurfaceOf(surface), token);
 }
 
+void WaylandConnection::requestAttention(const Surface& surface) const {
+  WaylandSurface* owner = WaylandSurface::fromWl(wlSurfaceOf(surface));
+  if (DskSurfaceClient* dsk = owner != nullptr ? owner->dsk() : nullptr; dsk != nullptr) {
+    dsk->requestAttention();
+  }
+}
+
 void WaylandConnection::requestAttentionTokenAsync(
     const Surface& surface, std::function<void(std::string token)> done
 ) const {
@@ -1740,7 +1748,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 30U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 31U))
     );
     return;
   }

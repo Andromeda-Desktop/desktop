@@ -11,7 +11,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 30;
+    constexpr int kVersion = 31;
     constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -74,6 +74,7 @@ namespace andromeda {
       .register_document_receiver = handleRegisterDocumentReceiver,
       .offer_document_open = handleOfferDocumentOpen,
       .observe_document_open = handleObserveDocumentOpen,
+      .request_attention = handleRequestAttention,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -184,6 +185,13 @@ namespace andromeda {
       dsk_surface_v1_send_document_placement(state->resource, answer.value_or(false) ? 1u : 0u);
     }
     return 0;
+  }
+
+  void DskSurfaceManager::handleRequestAttention(wl_client*, wl_resource* resource) {
+    auto* state = fromResource(resource);
+    if (state != nullptr && state->manager->m_attentionHandler) {
+      state->manager->m_attentionHandler(state->surface);
+    }
   }
 
   void DskSurfaceManager::handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard) {

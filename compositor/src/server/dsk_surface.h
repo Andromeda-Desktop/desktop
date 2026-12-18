@@ -89,6 +89,8 @@ namespace andromeda {
     // Called when a surface's committed secure flag changes, and with false when its dsk_surface_v1 goes while the
     // surface lives.
     void setSecureHandler(std::function<void(wlr_surface*, bool)> handler) { m_secureHandler = std::move(handler); }
+    // dsk_surface_v1.request_attention (v31): `surface` is the one the client extended.
+    void setAttentionHandler(std::function<void(wlr_surface*)> handler) { m_attentionHandler = std::move(handler); }
     void setDocumentReceiverPolicy(std::function<bool(wlr_surface*)> policy) {
       m_documentReceiverPolicy = std::move(policy);
     }
@@ -287,6 +289,7 @@ namespace andromeda {
     static void handleRegisterDocumentReceiver(wl_client*, wl_resource* resource);
     static void handleOfferDocumentOpen(wl_client*, wl_resource*, const char*, const char*);
     static void handleObserveDocumentOpen(wl_client*, wl_resource*, const char*);
+    static void handleRequestAttention(wl_client*, wl_resource* resource);
     static int pollDocumentPlacement(void*);
 
     static void handleSetBackdropProbe(wl_client* client, wl_resource* resource, uint32_t enabled);
@@ -361,6 +364,7 @@ namespace andromeda {
     std::function<void(wl_client*, wlr_surface*, const wlr_box&)> m_launchFromHandler;
     std::function<void(wlr_surface*, std::string_view, const wlr_box&)> m_windowIconHandler;
     std::function<void(wlr_surface*, bool)> m_secureHandler;
+    std::function<void(wlr_surface*)> m_attentionHandler;
     std::function<bool(wlr_surface*)> m_documentReceiverPolicy;
     std::unordered_map<std::string, Surface*> m_documentRegistrations;
     std::function<uint32_t(wl_client&, wlr_surface*, std::string_view, std::string_view)> m_documentOffer;
