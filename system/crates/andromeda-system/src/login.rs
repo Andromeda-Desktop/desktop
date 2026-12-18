@@ -508,7 +508,7 @@ impl Login {
     ) -> Result<()> {
         let action = PowerAction::parse(&action)?;
         if let Ok(who) = caller(conn, &header).await {
-            let comm = std::fs::read_to_string(format!("/proc/{}/comm", who.pid)).unwrap_or_default();
+            let comm = tokio::fs::read_to_string(format!("/proc/{}/comm", who.pid)).await.unwrap_or_default();
             log::info!("login: {action:?} requested by pid {} ({}) uid {}", who.pid, comm.trim(), who.uid);
         }
         let (uid, flags) = authorize_power(conn, &header, action, interactive, skip_inhibitors).await?;
