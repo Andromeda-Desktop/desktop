@@ -19,6 +19,13 @@ namespace {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
   }
 
+  // These scenarios compare saved text with typed text; the save transforms have their own checks.
+  EditorSettings plainText() {
+    EditorSettings plain;
+    plain.finalNewline=false;
+    return plain;
+  }
+
   template<class Predicate>
   void until(Predicate done) {
     const auto timeout=std::chrono::steady_clock::now()+8s;
@@ -36,6 +43,7 @@ namespace {
     const auto statePath=std::filesystem::current_path()/".wait-test-state";
     StateStore store(statePath);
     auto session=std::make_shared<Session>(statePath/"drafts",store);
+    session->setSettings(plainText());
     bool finished=false;
     session->finish=[&]{finished=true;};
     std::function<void(Session::Answer)> respond;
@@ -83,6 +91,7 @@ int main(int argc, char** argv) {
   StateStore state(Path(argv[2])/"state.json");
   state.load();
   auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state);
+  session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
   if (std::string_view(argv[1])=="outline") {
     session->create();
@@ -369,6 +378,100 @@ int main(int argc, char** argv) {
     std::puts("checkpoint");
     std::fflush(stdout);
     for (;;) std::this_thread::sleep_for(1s);
+  }
+  if (std::string_view(argv[1])=="autosave") {
+    const auto work=Path(argv[2])/"work";
+    std::filesystem::create_directories(work);
+    const auto doc=work/"doc.txt";
+    std::ofstream(doc)<<"original";
+    EditorSettings settings;
+    settings.autosave=true;
+    settings.trimTrailing=true;
+    session->setSettings(settings);
+    session->open(doc);
+    until([&]{return !!session->active();});
+    const auto t=session->active();
+    const auto retype=[&](const std::string& text) {
+      check(t->buffer->replace({0,t->buffer->text().size()},text,t->view),"replace the text");
+      session->edit(t);
+    };
+    const auto settled=[&]{return t->autosave==Autosave::Idle && !t->saving && !t->modified;};
+    const auto onDisk=[&]{return load(doc)->text;};
+
+    retype("edited  ");
+    check(t->autosave==Autosave::Armed && t->autosaveTimer.active(),"an edit arms the timer");
+    check(onDisk()=="original","nothing is written before the timer runs");
+    until(settled);
+    check(onDisk()=="edited\n" && t->buffer->text().read()=="edited\n","autosave writes the transformed buffer");
+
+    retype("second");
+    std::ofstream(doc)<<"external";
+    until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
+    check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
+    retype("third");
+    check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
+    session->write(t,doc,t->external);
+    until([&]{return !t->saving;});
+    check(settled() && t->conflictPath.empty() && onDisk()=="third\n","the user's choice leaves the conflict");
+
+    retype("fourth");
+    until([&]{return t->persisted==t->sequence && !t->saving;});
+    check(t->autosave==Autosave::Armed,"the draft checkpoint comes before the autosave");
+    const auto timeout=std::chrono::steady_clock::now()+8s;
+    while (t->autosave!=Autosave::Writing) {
+      check(std::chrono::steady_clock::now()<timeout,"autosave never started");
+      TimerManager::instance().tick();
+      std::this_thread::sleep_for(2ms);
+    }
+    retype("fourth, then more");
+    check(t->autosave==Autosave::Writing && t->writing && !t->autosaveTimer.active(),"an edit while writing waits for the write");
+    until(settled);
+    check(onDisk()=="fourth, then more\n","the edit made while writing is written too");
+
+    if (geteuid()!=0) {
+      std::filesystem::permissions(work,std::filesystem::perms::owner_read|std::filesystem::perms::owner_exec);
+      retype("unwritable");
+      until([&]{return t->autosave==Autosave::Failed && !t->saving;});
+      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more\n","a failed write keeps the draft and says so");
+      std::filesystem::permissions(work,std::filesystem::perms::owner_all);
+      retype("writable again");
+      check(t->autosave==Autosave::Armed,"the next edit re-arms after a failure");
+      until(settled);
+      check(onDisk()=="writable again\n","autosave retries on the next edit");
+    }
+
+    retype("off soon");
+    check(t->autosave==Autosave::Armed,"armed before the setting changes");
+    settings.autosave=false;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"turning the setting off disarms");
+    settings.autosave=true;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Armed,"turning it on arms tabs with unsaved edits");
+
+    session->create();
+    const auto draft=session->active();
+    check(draft!=t && draft->buffer->replace({},"untitled",draft->view),"populate an untitled draft");
+    session->edit(draft);
+    check(draft->autosave==Autosave::Idle && !draft->autosaveTimer.active(),"an untitled draft is never autosaved");
+
+    session->prompting(t,true);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"an open prompt disarms");
+    retype("while asking");
+    check(t->autosave==Autosave::Idle,"no autosave while a prompt is open");
+    session->prompting(t,false);
+    check(t->autosave==Autosave::Armed,"closing the prompt re-arms a tab with unsaved edits");
+
+    const auto before=onDisk();
+    session->close(t);
+    check(t->autosave==Autosave::Idle && !t->autosaveTimer.active(),"closing a tab leaves no live timer");
+    until([&]{return session->tabs().size()==1;});
+    check(onDisk()==before,"closing does not write the file");
+    bool closed=false;
+    session->finish=[&]{closed=true;};
+    if (!session->allowExit()) until([&]{return closed;});
+    check(!draft->autosaveTimer.active(),"leaving the app leaves no live timer");
+    return 0;
   }
   if (std::string_view(argv[1])=="conflict") {
     session->open(file);

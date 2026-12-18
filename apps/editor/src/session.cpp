@@ -1,5 +1,6 @@
 #include "session.h"
 #include "languages.h"
+#include "save_transform.h"
 
 #include <cmath>
 #include <cstdio>
@@ -229,9 +230,48 @@ namespace editor {
 
   void Session::setSettings(EditorSettings settings) {
     if (settings==m_settings) return;
+    const bool autosaving=m_settings.autosave;
     m_settings=std::move(settings);
     for (const auto& t : m_tabs) refreshIndent(*t);
+    if (autosaving!=m_settings.autosave) {
+      for (const auto& t : m_tabs) {
+        if (!m_settings.autosave) autosaveEvent(t,AutosaveEvent::SettingOff);
+        else if (t->modified) autosaveEvent(t,AutosaveEvent::Edit);
+      }
+    }
     if (redraw) redraw();
+  }
+
+  Eligibility Session::wantsAutosave(const Page& page) const {
+    const bool saveable=!page.path.empty() && !page.readOnly && page.chunk==0 && page.original.bytes<=kEditableBytes;
+    return m_settings.autosave && !m_wait && saveable && page.prompts==0 && page.modified && !page.closePending &&
+           !page.discarded ? Eligibility::Yes : Eligibility::No;
+  }
+
+  // The only place a tab's autosave state changes; the timer runs exactly while the state is Armed.
+  std::optional<Autosave> Session::autosaveEvent(const Tab& tab,AutosaveEvent event) {
+    const auto next=step(tab->autosave,event,wantsAutosave(*tab));
+    if (!next) return std::nullopt;
+    tab->autosave=*next;
+    if (*next==Autosave::Armed) {
+      tab->autosaveTimer.start(kAutosaveDelay,[self=weak_from_this(),page=std::weak_ptr<Page>(tab)] {
+        if (const auto s=self.lock()) if (const auto p=page.lock()) s->autosaveFired(p);
+      });
+    } else tab->autosaveTimer.stop();
+    return next;
+  }
+
+  void Session::autosaveFired(const Tab& tab) {
+    if (!contains(tab) || autosaveEvent(tab,AutosaveEvent::TimerFired)!=Autosave::Writing) return;
+    write(tab,tab->path,tab->original);
+  }
+
+  void Session::prompting(const Tab& tab,bool open) {
+    if (!contains(tab)) return;
+    if (open) ++tab->prompts;
+    else if (tab->prompts) --tab->prompts;
+    else return;
+    if (open || tab->modified) autosaveEvent(tab,AutosaveEvent::Edit);
   }
 
   void Session::setLanguage(const Tab& tab,std::string language) {
@@ -530,6 +570,12 @@ namespace editor {
 
   void Session::edit(const Tab& tab) {
     if (!contains(tab) || tab->readOnly) return;
+    mark(tab);
+    autosaveEvent(tab,AutosaveEvent::Edit);
+    if (update) update();
+  }
+
+  void Session::mark(const Tab& tab) {
     viewChanged();
     ++tab->sequence;
     if (tab->buffer->revision()!=tab->symbolVersion) queueOutline(tab);
@@ -539,7 +585,22 @@ namespace editor {
     if (!m_wait) tab->debounce.start(std::chrono::milliseconds(350), [self = weak_from_this(), page = std::weak_ptr<Page>(tab)] {
       if (const auto s = self.lock()) if (const auto p = page.lock()) s->flush(p);
     });
-    if (update) update();
+  }
+
+  // The save transforms edit the buffer as one undo step before the text is captured, so the file equals the buffer.
+  bool Session::trimForSave(const Tab& tab) {
+    const SaveOptions wanted=saveOptions(m_settings,tab->editorconfig);
+    if ((!wanted.trimTrailing && !wanted.finalNewline) || tab->readOnly || tab->chunk || tab->ending=="Mixed") return false;
+    const auto& text=tab->buffer->text();
+    if (!text.size()) return false;
+    const auto edits=wanted.trimTrailing ? saveEdits(text.read(),wanted)
+                                          : saveEdits(text.read(text.size()-1),wanted,text.size()-1);
+    auto& view=tab->activeView();
+    if (!applyEdits(*tab->buffer,edits,view)) return false;
+    if (auto& frame=tab->activeViewport()) frame->first=mapOffset(edits,frame->first);
+    tab->rebasePeer();
+    mark(tab);
+    return true;
   }
 
   void Session::flush(const Tab& tab) {
@@ -589,6 +650,8 @@ namespace editor {
       return;
     }
     if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
+    if (trimForSave(tab) && redraw) redraw();
+    if (tab->autosave!=Autosave::Writing) autosaveEvent(tab,AutosaveEvent::WriteStarted);
     const auto rev = tab->sequence;
     tab->debounce.stop();
     tab->saving = true;
@@ -610,6 +673,7 @@ namespace editor {
       tab->writing = false;
       auto finished = std::exchange(tab->settled,{});
       if (ok) {
+        const bool replaced = tab->autosave == Autosave::Conflict;
         tab->path = path;
         tab->explicitlySaved=true;
         tab->language = language(path, tab->buffer->text().read(0, 256));
@@ -623,6 +687,7 @@ namespace editor {
         tab->conflictPath.clear();
         tab->external.reset();
         tab->comparison.reset();
+        s->autosaveEvent(tab,replaced ? AutosaveEvent::ConflictResolved : AutosaveEvent::WriteDone);
         if (!tab->modified && !s->m_wait) {
           tab->persisted = rev;
           // Never let an old cleanup retire the first checkpoint after a successful save.
@@ -638,7 +703,9 @@ namespace editor {
         tab->explicitlySaved=false;
         s->m_exit = false;
         const auto error = result->error();
-        if (error == Failure::Changed || error == Failure::Missing) {
+        const bool changed = error == Failure::Changed || error == Failure::Missing;
+        s->autosaveEvent(tab,changed ? AutosaveEvent::ExternalChange : AutosaveEvent::WriteFailed);
+        if (changed) {
           if (tab->conflictPath!=path || tab->external!=*current) tab->comparison.reset();
           tab->conflictPath=path;
           tab->external=error==Failure::Changed ? *current : std::nullopt;
@@ -847,6 +914,7 @@ namespace editor {
   void Session::close(const Tab& tab) {
     if (!contains(tab)) return;
     tab->closePending=true;
+    autosaveEvent(tab,AutosaveEvent::Close);
     flush(tab);
     drain();
   }
@@ -868,9 +936,12 @@ namespace editor {
 
   void Session::ask(const Tab& tab, std::function<void()> next) {
     focus(tab);
+    prompting(tab,true);
     confirm(tab,[self=weak_from_this(),tab,next=std::move(next)](Answer answer) {
       const auto asked=self.lock();
-      if (!asked || answer==Answer::Cancel) return;
+      if (!asked) return;
+      asked->prompting(tab,false);
+      if (answer==Answer::Cancel) return;
       asked->afterWrite(tab,[self,tab,next,answer] {
         const auto idle=self.lock();
         if (!idle || !idle->contains(tab)) return;
@@ -919,7 +990,10 @@ namespace editor {
 
   bool Session::allowExit() {
     m_exit = true;
-    for (const auto& tab : m_tabs) flush(tab);
+    for (const auto& tab : m_tabs) {
+      autosaveEvent(tab,AutosaveEvent::Close);
+      flush(tab);
+    }
     for (const auto& tab : m_tabs) if (tab->saving) return false;
     m_exit = false;
     if (m_wait) for (const auto& tab:m_tabs) m_wait->complete(tab->requested,tab.get());

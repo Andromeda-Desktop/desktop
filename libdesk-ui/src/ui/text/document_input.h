@@ -20,6 +20,22 @@ namespace desk::text {
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
+    // What the user typed: one printable ASCII character (`text`), Enter, or Backspace without Ctrl/Alt/Super.
+    struct EditKey {
+      enum class Kind : std::uint8_t { Text, Enter, Backspace } kind = Kind::Text;
+      std::string text;
+    };
+    // Replace `range` (document bytes, inside the loaded page) by `text` and leave the selection `after` (document bytes
+    // after the replacement). The edit and the keystroke are one undo step.
+    struct Replacement {
+      Selection range;
+      std::string text;
+      Selection after;
+    };
+    // Called with the document and the selection before the key's own effect, outside composition. An answer replaces
+    // the key's effect; nullopt (or a range outside the loaded page) leaves the key to the field.
+    using EditFilter = std::function<std::optional<Replacement>(const EditKey&, const Snapshot&, Selection)>;
+    void setEditFilter(EditFilter filter) { m_filter = std::move(filter); }
     bool history(bool redo);
     bool selectNext();
     // Load the page after (or before) the current one without touching the selection. The next key or edit returns to it.
@@ -52,6 +68,8 @@ namespace desk::text {
     std::function<void()> m_viewport;
     void changed(std::string_view value);
     bool key(std::uint32_t symbol, std::uint32_t modifiers);
+    bool filtered(const EditKey& key);
+    EditFilter m_filter;
     std::shared_ptr<Document> m_document;
     std::uint64_t m_loaded = 0;
     std::size_t m_start = 0;

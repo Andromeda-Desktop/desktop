@@ -3,6 +3,7 @@
 #include "prefs_window.h"
 #include "syntax.h"
 #include "text_style.h"
+#include "typing.h"
 
 #include "app/prefs_inspector.h"
 #include "core/deferred_call.h"
@@ -46,6 +47,30 @@ namespace editor {
       auto n = std::min<std::size_t>(text.size(), 64 * 1024);
       while (!text.boundary(n)) --n;
       return text.read(0,n) + (n == text.size() ? "" : "\n\n*Preview clipped*");
+    }
+
+    // The typing edit of a key at `view`, as a replacement of document bytes. A caret more than 64 KB into its line
+    // (minified text) or a selection that large is typed plainly.
+    std::optional<desk::text::DocumentInput::Replacement> typed(const desk::text::DocumentInput::EditKey& key,
+                                                                const Snapshot& text, Selection view,
+                                                                const EditorSettings& settings,
+                                                                const ResolvedIndent& indent) {
+      using Kind = desk::text::DocumentInput::EditKey::Kind;
+      constexpr std::size_t kReach = 64 * 1024;
+      const auto lineStart = text.lineStart(text.lineAt(view.start()));
+      if (view.start() - lineStart > kReach || view.end() - view.start() > kReach) return std::nullopt;
+      const auto before = text.read(lineStart, view.start() - lineStart);
+      const auto selected = text.read(view.start(), view.end() - view.start());
+      const auto after = text.read(view.end(), 8);
+      const TypingRule rule{.indentNewLines = settings.indentNewLines, .closePairs = settings.closePairs,
+                            .style = indent.style, .width = indent.width};
+      const auto edit = typingEdit(key.kind == Kind::Enter ? TypingKey::Enter
+                                   : key.kind == Kind::Backspace ? TypingKey::Backspace : TypingKey::Text,
+                                   key.text, {before, selected, after}, rule);
+      if (!edit) return std::nullopt;
+      const auto first = view.start() - edit->eraseBefore;
+      return desk::text::DocumentInput::Replacement{{first, view.end() + edit->eraseAfter}, edit->text,
+                                                    {first + edit->anchor, first + edit->caret}};
     }
 
     std::string position(const Snapshot& text, const Selection view,bool terse=false) {
@@ -548,6 +573,9 @@ namespace editor {
         return true;
       }
       return commands().handleKey(k,mods);
+    });
+    field->setEditFilter([this,t](const auto& key,const Snapshot& text,Selection view){
+      return typed(key,text,view,m_settings,t->indent);
     });
     field->setOnFocusGain([this,t,input,secondary]{
       if (m_built!=t || m_linePreview) return;

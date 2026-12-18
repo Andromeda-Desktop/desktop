@@ -9,12 +9,18 @@ warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic',
 desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
 toml = dependency('tomlplusplus').partial_dependency(includes: true) # header-only: no library to link
 model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp',
-  'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp', dependencies: [desk, toml],
-  cpp_args: warnings)
+  'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp',
+  'src/typing.cpp', 'src/autosave.cpp', 'src/save_transform.cpp', dependencies: [desk, toml], cpp_args: warnings)
+test('editor_autosave', executable('autosave_test', 'tests/autosave_test.cpp', link_with: model,
+  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+test('editor_save_transform', executable('save_transform_test', 'tests/save_transform_test.cpp', link_with: model,
+  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,
+  include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
 test('editor_languages', executable('languages_test', 'tests/languages_test.cpp', link_with: model,
@@ -74,4 +80,4 @@ configure_file(input: 'data/dev.andromeda.TextEditor.service.in', output: 'dev.a
 
 client = executable('recovery_client', 'tests/recovery_client.cpp', link_with: model,
    include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings)
-test('editor_recovery', find_program('python3'), args: [files('tests/recovery_test.py'), client])
+test('editor_recovery', find_program('python3'), args: [files('tests/recovery_test.py'), client], timeout: 120)

@@ -172,6 +172,47 @@ namespace {
           "typing 300 characters is one undo step");
   }
 
+  void editFilter() {
+    auto doc = std::make_shared<Document>("ab");
+    DocumentInput input(doc, {1,1});
+    std::size_t calls = 0, seen = 0;
+    DocumentInput::EditKey::Kind last = DocumentInput::EditKey::Kind::Backspace;
+    input.onEdit([&] { ++calls; });
+    input.setEditFilter([&](const DocumentInput::EditKey& key, const Snapshot& text, Selection view)
+                            -> std::optional<DocumentInput::Replacement> {
+      ++seen;
+      last = key.kind;
+      if (key.kind == DocumentInput::EditKey::Kind::Text && key.text == "(") {
+        check(text.read() == "ab" && view == Selection{1,1}, "the filter sees the document and the selection");
+        return DocumentInput::Replacement{{1,1}, "()", {2,2}};
+      }
+      if (key.kind == DocumentInput::EditKey::Kind::Enter)
+        return DocumentInput::Replacement{{1,1}, "\n  ", {4,4}};
+      return std::nullopt;
+    });
+    input.inputArea()->dispatchKey('(', '(', 0, true);
+    check(doc->text().read() == "a()b" && input.selection() == Selection{2,2} && calls == 1,
+          "the filter's text and caret replace the key");
+    input.inputArea()->dispatchKey('x', 'x', 0, true);
+    check(doc->text().read() == "a(x)b" && last == DocumentInput::EditKey::Kind::Text, "an unanswered key types normally");
+    check(input.history(false) && input.history(false) && doc->text().read() == "ab" && !input.history(false),
+          "the filter's edit is one undo step apart from the typing around it");
+    check(input.selection() == Selection{1,1}, "undo restores the selection before the key");
+    input.reveal({1,1});
+    input.inputArea()->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    check(doc->text().read() == "a\n  b" && input.selection() == Selection{4,4}, "Enter is filtered");
+    check(input.history(false) && doc->text().read() == "ab", "Enter and its indent undo together");
+    const auto before = seen;
+    input.inputArea()->dispatchKey('(', '(', KeyMod::Ctrl, true);
+    check(seen == before, "a chord is not typing");
+    input.history(false);
+    check(doc->text().read() == "ab", "back to the original text");
+    input.setEditFilter({});
+    input.reveal({1,1});
+    input.inputArea()->dispatchKey('(', '(', 0, true);
+    check(doc->text().read() == "a(b", "without a filter the key types as before");
+  }
+
   void scrolledAway() {
     auto doc = std::make_shared<Document>(std::string(40000, 'a'));
     DocumentInput input(doc, {10,20});
@@ -251,5 +292,6 @@ int main() {
   splitPositions();
   typingRuns();
   typingInput();
+  editFilter();
   scrolledAway();
 }

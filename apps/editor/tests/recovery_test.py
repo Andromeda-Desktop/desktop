@@ -36,6 +36,9 @@ for check in ("project","outline","closes","unreadable"):
     with TemporaryDirectory() as folder:
         run([sys.argv[1],check,folder],check=True,timeout=12)
 
+with TemporaryDirectory() as folder:
+    run([sys.argv[1],"autosave",folder],check=True,timeout=40)
+
 for check in ("close-save","close-window"):
     with TemporaryDirectory() as folder:
         Path(folder, "original.txt").write_bytes(b"original")

@@ -309,11 +309,13 @@ namespace editor {
     remember();
     auto t = target ? target : m_session->active();
     if (save && !t) return;
+    if (save) m_session->prompting(t, true);
     m_window->exportHandle([this, weak = std::weak_ptr<Session>(m_session), t, save, done](const std::string& parent) {
       if (weak.expired()) return;
       auto picked = [weak, t, save, done](std::optional<Path> path) {
         auto session = weak.lock();
         if (!session) return;
+        if (save) session->prompting(t, false);
         if (!path) {
           if (done) done(false);
           return;

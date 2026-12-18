@@ -4,6 +4,7 @@
 #include "core/input/key_modifiers.h"
 
 #include <stdexcept>
+#include <utility>
 #include <cmath>
 #include <glib.h>
 #include "core/text_clipboard.h"
@@ -199,7 +200,37 @@ namespace desk::text {
     if (m_readOnly) return;
     if (!composing()) returnToSelection();
     if (!composing()) m_before = selection();
+    if (m_filter && edit.hasCommitText && !edit.hasDelete && !edit.hasPreedit && !edit.submit &&
+        edit.commitText.size() == 1 && edit.commitText[0] >= 0x21 && edit.commitText[0] <= 0x7e &&
+        filtered({EditKey::Kind::Text, edit.commitText})) return;
     Input::textInputApplyEdit(edit);
+  }
+
+  bool DocumentInput::filtered(const EditKey& key) {
+    if (!m_filter || m_readOnly || composing() || m_away || m_loaded != m_document->revision()) return false;
+    const auto view = selection();
+    const auto pageEnd = m_start + m_page.size();
+    if (view.start() < m_start || view.end() > pageEnd) return false;
+    const auto& text = m_document->text();
+    const auto edit = m_filter(key, text, view);
+    if (!edit) return false;
+    const auto first = edit->range.start(), last = edit->range.end();
+    if (first < m_start || last > pageEnd || !text.boundary(first) || !text.boundary(last)) return false;
+    m_before = view;
+    m_matches.clear();
+    selectRange(first - m_start, last - m_start);
+    const auto revision = m_document->revision();
+    const auto notify = std::exchange(m_changed, nullptr);
+    Input::textInputApplyEdit({.commitText = edit->text, .hasCommitText = true});
+    m_changed = notify;
+    const auto after = edit->after;
+    if (std::max(after.anchor, after.caret) <= m_start + m_page.size() && std::min(after.anchor, after.caret) >= m_start) {
+      selectRange(after.anchor - m_start, after.caret - m_start);
+      revealCursorAfterLayout();
+      m_before = selection();
+    } else reveal(after);
+    if (m_document->revision() != revision && m_changed) m_changed();
+    return true;
   }
 
   void DocumentInput::changed(std::string_view next) {
@@ -305,6 +336,11 @@ namespace desk::text {
          || (caret() == m_page.size() && m_before.caret < text.size() &&
              (KeySymbol::isDown(sym) || KeySymbol::isRight(sym) || KeySymbol::isDelete(sym))))) {
       reveal(m_before);
+    }
+    if (m_filter && !m_readOnly && !composing() && (mods & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super)) == 0) {
+      if (KeySymbol::isEnter(sym)) return filtered({EditKey::Kind::Enter, {}});
+      if (KeySymbol::isBackspace(sym)) return filtered({EditKey::Kind::Backspace, {}});
+      if (sym >= 0x21 && sym <= 0x7e) return filtered({EditKey::Kind::Text, std::string(1, static_cast<char>(sym))});
     }
     if (!m_readOnly) return false;
     return !(KeySymbol::isLeft(sym) || KeySymbol::isRight(sym) || KeySymbol::isUp(sym) || KeySymbol::isDown(sym)

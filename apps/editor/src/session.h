@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "app/state_store.h"
+#include "autosave.h"
 #include "editorconfig.h"
 #include "indentation.h"
 #include "settings.h"
@@ -44,6 +45,9 @@ namespace editor {
     struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; };
     std::optional<Save> pending;
     Timer debounce;
+    Autosave autosave=Autosave::Idle;
+    Timer autosaveTimer; // runs only in Autosave::Armed
+    unsigned prompts=0;  // save sheets and confirmations open for this tab
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
     [[nodiscard]] std::string title() const { return path.empty() ? "Untitled" : path.filename().string(); }
     [[nodiscard]] std::string status() const;
@@ -107,6 +111,8 @@ namespace editor {
     void edit(const Tab& tab);
     void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {});
     void close(const Tab& tab);
+    // A save sheet or confirmation opens (true) or closes (false) for the tab; autosave waits while one is open.
+    void prompting(const Tab& tab, bool open);
     void requestClose(const Tab& tab);
     bool requestExit();
     bool allowExit();
@@ -132,6 +138,11 @@ namespace editor {
     bool contains(const Tab& tab) const;
     void saveView();
     void refreshIndent(Page& page) const;
+    void mark(const Tab& tab);
+    bool trimForSave(const Tab& tab);
+    [[nodiscard]] Eligibility wantsAutosave(const Page& page) const;
+    std::optional<Autosave> autosaveEvent(const Tab& tab, AutosaveEvent event);
+    void autosaveFired(const Tab& tab);
     EditorSettings m_settings;
     Path m_folder;
     StateStore& m_store;
