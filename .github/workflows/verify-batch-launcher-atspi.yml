@@ -13,13 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify the unchanged integration batch and standalone test
         run: |
-          test "$(git rev-parse HEAD^)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-batch-launcher-atspi.yml
-          echo "Batch product tree $(git rev-parse HEAD^^{tree})"
+          base=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/verify-batch-launcher-atspi.yml
+          echo "Batch product tree $(git rev-parse "$base^{tree}")"
       - name: Build the Ubuntu 26.04 fixture image with AT-SPI packages
         run: |
           set -euo pipefail
@@ -57,7 +58,11 @@ jobs:
           tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
           tools/build.sh ninja -j4 -C compositor/build-debug andromeda
           tools/build.sh meson setup -Ddebug=false -Doptimization=0 shell/build-debug shell
-          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          test -x shell/build-debug/andromeda-shell
+          test -s shell/build-debug/andromeda-shell.so
+          ldd shell/build-debug/andromeda-shell.so > /tmp/module-ldd
+          if grep -F 'not found' /tmp/module-ldd; then exit 1; fi
           BUILD
       - name: Run only the unmodified launcher AT-SPI test
         run: |
