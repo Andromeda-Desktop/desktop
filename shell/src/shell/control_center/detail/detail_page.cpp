@@ -304,7 +304,8 @@ namespace control_center {
   Flex* DetailPage::addDeviceGroup(std::string_view header) {
     Flex* card = addGroup(header);
     card->setRadius(deviceCardRadius(contentScale()));
-    card->setFill(colorSpecFromRole(ColorRole::Fill1));
+    card->setFill(colorSpecFromRole(ColorRole::GlassCard));
+    card->setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F * contentScale());
     return card;
   }
 

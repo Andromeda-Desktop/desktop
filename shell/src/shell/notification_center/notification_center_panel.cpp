@@ -42,11 +42,11 @@ namespace {
     });
   }
 
-  // Cards and the back cards of a stack: fill_2 with a hairline edge, so stacked cards read as separate cards on glass.
+  // Cards and the back cards of a stack: glass_card with its hairline, so stacked cards read as separate cards on glass.
   void styleCard(Flex& card, float scale) {
-    card.setFill(colorSpecFromRole(ColorRole::Fill2));
+    card.setFill(colorSpecFromRole(ColorRole::GlassCard));
     card.setRadius(Style::scaledRadius(Tokens::radiusR16, scale));
-    card.setBorder(colorSpecFromRole(ColorRole::Separator), scale);
+    card.setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F * scale);
   }
 
   std::unique_ptr<Button> plainPill(std::string text, float scale, std::function<void()> onClick,
