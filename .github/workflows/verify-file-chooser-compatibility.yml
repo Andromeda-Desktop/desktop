@@ -1,0 +1,241 @@
+name: Pinned FileChooser instance and native portal lifetime verification
+on:
+  push:
+    branches: [ci/file-chooser-compat-aa46aa2f]
+    paths: [.github/workflows/verify-file-chooser-compatibility.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal:
+    name: Pinned candidate private-bus A/B and real mapped portal restart
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact candidate and prepare disposable clients
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = aa46aa2f40d342628376cd0782465978e872c8b6
+          test "$(git rev-parse HEAD^^{tree})" = 8a6915072a825017c4dc0d8cfa32cb560ab0b0f2
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/verify-file-chooser-compatibility.yml libdesk-app/meson.build libdesk-app/src/app/file_chooser.cpp libdesk-app/tests/file_chooser_test.cpp)"
+          sha256sum --check <<'HASHES'
+          25bfca4258908fb69defe1d40bdaef20f2d27f7c20e47f5b126f608e5c630ea5  libdesk-app/src/app/file_chooser.cpp
+          fb790c80a998d246547239af8501da3489424e1035fc6563eb61f029f448748a  libdesk-app/tests/file_chooser_test.cpp
+          f13279bae6fa5a9bd20d5307d2a9a4ffe8e2cd78c3691ec049500636c48d3988  libdesk-app/meson.build
+          HASHES
+          echo "Exact candidate workflow-overlay tree $(git rev-parse HEAD^{tree}) based on aa46aa2f"
+          cat > portal-overlap.py <<'PY'
+          import sys, os, time, json, subprocess
+          from pathlib import Path
+          from gi.repository import Gio, GLib
+          import signal
+          mode=sys.argv[1]
+          counts=Path(os.environ["OUT"])
+          docs=Path(os.environ["HOME"])/"docs"
+          clientflags=Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+          def client():
+              return Gio.DBusConnection.new_for_address_sync(os.environ["DBUS_SESSION_BUS_ADDRESS"],clientflags,None,None)
+          def windows():
+              rows=json.loads(subprocess.check_output([os.environ["ANDROMEDA"],"windows","--json"],text=True))
+              def walk(x):
+                  if isinstance(x,list):
+                      for v in x: yield from walk(v)
+                  if isinstance(x,dict):
+                      if x.get("app_id")=="dev.andromeda.Files.Picker" and x.get("w",0)>0: yield x
+                      for v in x.values(): yield from walk(v)
+              return list(walk(rows))
+          def until(f,label):
+              t=time.monotonic()+10
+              while time.monotonic()<t:
+                  while GLib.MainContext.default().iteration(False): pass
+                  if f(): return
+                  time.sleep(.05)
+              raise RuntimeError("failed "+label)
+          def request(c,key):
+              opts={"handle_token":GLib.Variant("s",key),"current_name":GLib.Variant("s",key+".txt"), "current_folder":GLib.Variant("ay",bytes(docs)+b"\0")}
+              response=[]
+              path=c.call_sync("org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop","org.freedesktop.portal.FileChooser","SaveFile",GLib.Variant("(ssa{sv})",("",key,opts)),GLib.VariantType.new("(o)"),Gio.DBusCallFlags.NONE,8000,None).unpack()[0]
+              c.signal_subscribe(None,"org.freedesktop.portal.Request","Response",path,None,Gio.DBusSignalFlags.NONE,lambda *a:response.append(a[5].unpack()))
+              return path,response
+          def action(name):
+              subprocess.run(["gdbus","call","--session","-d","dev.andromeda.Files.Picker","-o","/dev/andromeda/Files/Picker","-m","org.freedesktop.Application.ActivateAction",name,"@av []","@a{sv} {}"],check=True,stdout=subprocess.DEVNULL)
+          a,b=client(),client()
+          pa,ra=request(a,"first")
+          until(lambda:len(windows())==1,"first mapped window")
+          pb,rb=request(b,"second")
+          until(lambda:len(windows())==2,"second independent mapped window")
+          if mode=="frontend_loss":
+              os.kill(int(os.environ["FRONTEND_PID"]),signal.SIGTERM)
+              until(lambda:not windows(),"both windows retired on frontend exit")
+              assert not list(docs.iterdir()),"unexpected file side effect"
+              print("PASS two mapped requests retired on frontend exit; no file created")
+          else:
+              if mode=="caller_loss": a.close_sync(None)
+              elif mode=="close":
+                  a.call_sync("org.freedesktop.portal.Desktop",pa,"org.freedesktop.portal.Request","Close",None,None,Gio.DBusCallFlags.NONE,3000,None)
+              else: raise ValueError("unknown mode")
+              until(lambda:len(windows())==1,"only first window retired")
+              assert not rb,"unrelated request answered early"
+              action("picker.accept")
+              until(lambda:bool(rb) and not windows(),"second request returned and unmapped")
+              assert rb[0][0]==0 and rb[0][1].get("uris")==[(docs/"second.txt").as_uri()], "incorrect surviving URI"
+              assert not list(docs.iterdir()),"chooser wrote caller document"
+              print("PASS",mode,"retired only its mapped request; surviving chooser returned exact URI")
+          PY
+          cat > portal-parent.py <<'PY'
+          import os
+          from pathlib import Path
+          import gi
+          gi.require_version("Gtk","4.0")
+          from gi.repository import Gtk,Gio,GLib
+          app=Gtk.Application(application_id="org.example.NativePortalParent",flags=Gio.ApplicationFlags.NON_UNIQUE)
+          app.hold()
+          def activate(a):
+              w=Gtk.ApplicationWindow(application=a,title="Portal lifecycle parent")
+              w.present()
+              dialog=Gtk.FileDialog(initial_folder=Gio.File.new_for_path(os.path.join(os.environ["HOME"],"docs")))
+              def done(d,result,*rest):
+                  try: d.save_finish(result)
+                  except GLib.Error: print("CANCELED",flush=True)
+                  else: print("ACCEPTED",flush=True)
+              def remove():
+                  if not Path(os.environ["PORTAL_DESTROY_MARK"]).exists(): return True
+                  w.destroy()
+                  print("PARENT_CLOSED",flush=True)
+                  return False
+              def start():
+                  dialog.save(w,None,done,None)
+                  GLib.timeout_add(50,remove)
+                  return False
+              GLib.timeout_add(450,start)
+          app.connect("activate",activate)
+          app.run([])
+          PY
+          cat > portal-edge.sh <<'BASH'
+          set -euo pipefail
+          source tests/e2e/lib.sh
+          boot_headless 1
+          mkdir -p "$RUNTIME/home/docs" "$RUNTIME/portals" "$RUNTIME/home/.config/xdg-desktop-portal"
+          cp apps/files/data/andromeda-files.portal "$RUNTIME/portals/"
+          printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=andromeda-files\n' > "$RUNTIME/home/.config/xdg-desktop-portal/andromeda-portals.conf"
+          e=(DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" XDG_CONFIG_HOME="$RUNTIME/home/.config" XDG_DATA_HOME="$RUNTIME/home/.local/share" XDG_STATE_HOME="$RUNTIME/home/.local/state" XDG_CURRENT_DESKTOP=andromeda GTK_A11Y=none)
+          spawn env "${e[@]}" "$ROOT/apps/files/build/andromeda-files" --picker >"$OUT/picker.log" 2>&1
+          p=/usr/lib/xdg-desktop-portal
+          [[ -x $p ]] || p=/usr/libexec/xdg-desktop-portal
+          spawn env "${e[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$p" >"$OUT/frontend.log" 2>&1
+          front=$!
+          owned() { DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" gdbus introspect --session --dest "$1" --object-path /org/freedesktop/portal/desktop >/dev/null 2>&1; }
+          poll_for 8 owned org.freedesktop.impl.portal.desktop.andromeda.Files
+          poll_for 8 owned org.freedesktop.portal.Desktop
+          failed=0
+          for scenario in close caller_loss parent_only frontend_loss; do
+            if [[ $scenario == parent_only ]]; then
+              spawn env "${e[@]}" GDK_DEBUG=portals PORTAL_DESTROY_MARK="$RUNTIME/close-parent" python3 /src/portal-parent.py >"$OUT/parent.log" 2>&1
+              gtkpid=$!
+              count() { run "$ANDROMEDA" windows --json | jq -e --argjson expect "$1" '[..|objects|select(.app_id? == "dev.andromeda.Files.Picker" and (.w // 0)>0)] | length==$expect' >/dev/null; }
+              if poll_for 10 count 1 && touch "$RUNTIME/close-parent" && poll_for 5 grep -q PARENT_CLOSED "$OUT/parent.log" && poll_for 10 count 0 && kill -0 "$gtkpid"; then
+                echo 'PASS GTK parent destroyed with live requester; dialog unmapped'
+              else echo 'FAIL GTK parent-only closure' ; failed=1; fi
+              kill "$gtkpid" 2>/dev/null || true; wait "$gtkpid" 2>/dev/null || true
+            elif ! run env "${e[@]}" ANDROMEDA="$ANDROMEDA" FRONTEND_PID="$front" OUT="$OUT" python3 /src/portal-overlap.py "$scenario"; then
+              echo "FAIL $scenario"; failed=1
+            fi
+          done
+          if [[ $failed == 0 ]]; then
+            wait "$front" 2>/dev/null || true
+            spawn env "${e[@]}" XDG_DESKTOP_PORTAL_DIR="$RUNTIME/portals" "$p" >"$OUT/frontend-restarted.log" 2>&1
+            front=$!
+            poll_for 8 owned org.freedesktop.portal.Desktop
+            run env "${e[@]}" ANDROMEDA="$ANDROMEDA" FRONTEND_PID="$front" OUT="$OUT" python3 /src/portal-overlap.py close
+            echo 'PASS restarted real frontend mapped two new requests; scoped Close and surviving Save still work'
+          fi
+          test "$failed" = 0
+          BASH
+          bash -n portal-edge.sh
+          python3 -m py_compile portal-overlap.py portal-parent.py
+      - name: Prepare headless renderer and Ubuntu 26.04 toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-files-launch-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xdg-desktop-portal xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build and replay the exact C++ FileChooser against a private session bus
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --network none -e HOME=/tmp -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -eu -o pipefail <<'CHECK'
+          candidate="$PWD/libdesk-app/src/app/file_chooser.cpp"
+          git config --global --add safe.directory /src
+          out=$(mktemp -d)
+          git show HEAD^:libdesk-app/src/app/file_chooser.cpp > "$out/baseline.cpp"
+          build() {
+            local impl=$1 binary=$2
+            c++ -std=c++23 -O0 -g0 -Wall -Wextra -Wshadow -Wno-missing-field-initializers -ffunction-sections -fdata-sections -pthread -Wl,--gc-sections \
+              -Ilibdesk-app/src -Ilibdesk-system/src -Ilibdesk-system -Ilibdesk-ui/src -Ilibdesk-ui \
+              $(pkg-config --cflags sdbus-c++) \
+              "$impl" libdesk-app/tests/file_chooser_test.cpp libdesk-system/src/dbus/name_owner_watch.cpp \
+              libdesk-system/src/dbus/session_bus.cpp libdesk-ui/src/core/deferred_call.cpp \
+              libdesk-ui/src/core/log_platform.cpp libdesk-ui/src/core/sys/sys_linux.cpp protocol/log.cpp \
+              protocol/async_file_writer.cpp protocol/os_posix.cpp $(pkg-config --libs sdbus-c++) -o "$binary"
+          }
+          build "$out/baseline.cpp" "$out/baseline"
+          build "$candidate" "$out/candidate"
+          config="$PWD/libdesk-app/tests/isolated-bus.conf"
+          if dbus-run-session --config-file="$config" -- "$out/baseline" >"$out/baseline.log" 2>&1; then
+            cat "$out/baseline.log"
+            echo 'Negative control unexpectedly passed'
+            exit 1
+          fi
+          cat "$out/baseline.log"
+          grep -F 'FAIL queued stale result is dropped and current user Cancel completes once' "$out/baseline.log"
+          grep -F 'FAIL queued old-owner event does not cancel work sent to the replacement frontend' "$out/baseline.log"
+          for run in 1 2 3; do
+            echo "Candidate replay $run"
+            dbus-run-session --config-file="$config" -- "$out/candidate"
+          done
+          CHECK
+      - name: Build production Files, compositor and real-bus tests
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -euo pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files picker_portal_dbus_test print_portal_dbus_test picker_targets_test pdf_save_test
+          BUILD
+      - name: Run chooser and print over a disposable D-Bus with filesystem fixtures
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$PWD:/src" -w /src --network none andromeda-files-launch-verify bash -eu -o pipefail -c 'meson test -C apps/files/build --no-rebuild --print-errorlogs picker_portal_dbus print_portal_dbus picker_targets pdf_save | tee /tmp/portal-tests.log; grep -Eq "^Ok:[[:space:]]+4[[:space:]]*$" /tmp/portal-tests.log'
+      - name: Exercise parallel public portal requests and genuine window teardown
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf --network none -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -w /src andromeda-files-launch-verify bash -c 'export OUT=/tmp/portal-edge; timeout -k 5s 210s bash portal-edge.sh'
