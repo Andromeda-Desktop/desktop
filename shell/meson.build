@@ -1086,6 +1086,7 @@ _noctalia_compile_definitions = [
 
 _noctalia_cpp_args = [
   '-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow',
+  '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
 # Production sources and generated protocols compile once. The shell links the

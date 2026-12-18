@@ -762,4 +762,5 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
     }
   });
   syncFills();
+  return true;
 }
