@@ -74,6 +74,10 @@ public:
   void setTabWidth(int columns);
   // Row height as a factor of the font's (1.2 = 20% taller); 0 = the default.
   void setLineSpacing(float factor);
+  // OpenType features of the text in Pango's font-features syntax ("liga 0, calt 0"); empty = the font's defaults.
+  void setFontFeatures(std::string features);
+  // The selection's fill, drawn solid behind the text, in place of the desktop accent tint; nullopt returns to it.
+  void setSelectionColor(std::optional<ColorSpec> color);
   // Draws spaces and tabs as visible marks; advances and carets do not change.
   void setShowWhitespace(ShowWhitespace mode);
   // Ink of the whitespace marks, packed 0xRRGGBBAA; 0 = the text color at 40% alpha.
@@ -200,6 +204,8 @@ private:
   void resetPreedit() noexcept;
   bool deleteSurroundingText(std::uint32_t beforeLength, std::uint32_t afterLength);
   void applyVisualState();
+  // The accent tint is drawn translucent; a scheme's selection colour is already mixed with its view colour.
+  [[nodiscard]] float selectionOpacity() const noexcept { return m_selectionColor ? 1.0F : 0.3F; }
   void onPaletteToneChanged() override { applyVisualState(); }
   void updateDisplayText();
   void requestCaretUpdate();
@@ -358,6 +364,7 @@ private:
   ColorRole m_surfaceRole = ColorRole::Fill2;
   std::optional<Color> m_textOverride;
   std::optional<Color> m_placeholderOverride;
+  std::optional<ColorSpec> m_selectionColor;
   float m_surfaceOpacity = 1.0F;
   float m_frameRadius = Tokens::radiusR8;
   bool m_enabled = true;

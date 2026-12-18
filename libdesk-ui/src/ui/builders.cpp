@@ -1,5 +1,8 @@
 #include "ui/builders.h"
 
+#include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
+
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -1126,10 +1129,27 @@ namespace ui {
 
       void setInput(Input* input) noexcept { m_input = input; }
 
+      // Rulebook 11: the ring shows while the field has focus and the last input was the keyboard's.
+      void showFocusRing() {
+        auto ring = std::make_unique<Flex>();
+        ring->setParticipatesInLayout(false);
+        ring->setBorder(focusRingColorSpec(), Style::focusRingWidth);
+        ring->setVisible(false);
+        m_ring = static_cast<Flex*>(addChild(std::move(ring)));
+        m_input->setOnFocusGain([this] { syncRing(); });
+        m_input->setOnFocusLoss([this] { syncRing(); });
+        m_input->inputArea()->setOnFocusVisibleChange([this] { syncRing(); });
+      }
+
     protected:
       void doLayout(Renderer& renderer) override {
         fit(renderer.textScale());
         Flex::doLayout(renderer);
+        placeRing();
+      }
+      void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+        Flex::doArrange(renderer, rect);
+        placeRing();
       }
       LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
         fit(renderer.textScale());
@@ -1137,6 +1157,26 @@ namespace ui {
       }
 
     private:
+      void syncRing() {
+        const bool on = m_input->inputArea()->focused() && InputDispatcher::focusVisible();
+        if (m_ring->visible() == on) {
+          return;
+        }
+        m_ring->setVisible(on);
+        markLayoutDirty();
+      }
+
+      // Concentric outward: the gap, then the ring.
+      void placeRing() {
+        if (m_ring == nullptr || !m_ring->visible()) {
+          return;
+        }
+        const float out = Style::focusRingGap + Style::focusRingWidth;
+        m_ring->setPosition(-out, -out);
+        m_ring->setSize(width() + 2.0F * out, height() + 2.0F * out);
+        m_ring->setRadius(radius() + out);
+      }
+
       void fit(float textScale) {
         const float base = m_height.value_or(textScale >= Tokens::typeRulesTextScaleXl ? Tokens::sizeControlL
                                                                                          : Tokens::sizeControlM);
@@ -1160,6 +1200,7 @@ namespace ui {
       float m_scale;
       float m_endSize;
       Input* m_input = nullptr;
+      Flex* m_ring = nullptr;
       float m_applied = 0.0F;
     };
 
@@ -1194,6 +1235,9 @@ namespace ui {
     }
     for (auto& node : props.trailing) {
       capsule->addChild(std::move(node));
+    }
+    if (props.focusRing) {
+      capsule->showFocusRing();
     }
     return capsule;
   }

@@ -430,20 +430,11 @@ namespace editor {
                                                        if (auto it = x.languages.find(name); it != x.languages.end()) it->second.width = v;
                                                      });
                                                    })(s, w));
-             const float size = Tokens::sizeControlS * s;
-             auto cross = ui::glyph({.glyph = "x",
-                                     .glyphSize = Tokens::sizeSymbolInline * s,
-                                     .color = colorSpecFromRole(ColorRole::Label3)});
-             box->addChild(ui::inputArea({.cursorShape = ::CursorShape::Pointer,
-                                          .width = size,
-                                          .height = size,
-                                          .onClick = [self, name](const InputArea::PointerData&) {
-                                            self->change([&](EditorSettings& x) { x.languages.erase(name); });
-                                          }},
-                                         ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = size, .height = size},
-                                                 std::move(cross))));
              return box;
-           }});
+           },
+           .reveal = {.glyph = "x",
+                      .tooltip = "Remove " + name,
+                      .onClick = [self, name] { self->change([&](EditorSettings& x) { x.languages.erase(name); }); }}});
     }
     group.rows.push_back(
         {.label = "Add language",

@@ -49,10 +49,16 @@ void SelectionList::hoverMoved(InputArea* area) {
   if (top != nullptr && top != m_tint && top->participatesInLayout()) {
     m_hovered = row != nullptr ? row : top;
     placeHover(true);
+    if (m_onHoverRow) {
+      m_onHoverRow(m_hovered);
+    }
     return;
   }
   m_hovered = nullptr;
   m_hover.fadeOut();
+  if (m_onHoverRow) {
+    m_onHoverRow(nullptr);
+  }
 }
 
 std::unique_ptr<Node> SelectionList::removeChild(Node* child) {
@@ -64,6 +70,9 @@ std::unique_ptr<Node> SelectionList::removeChild(Node* child) {
     if (node == child) {
       m_hovered = nullptr;
       m_hover.fadeOut();
+      if (m_onHoverRow) {
+        m_onHoverRow(nullptr);
+      }
       break;
     }
   }

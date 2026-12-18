@@ -10,7 +10,9 @@
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/pinned.h"
+#include "ui/controls/selection_list.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -19,9 +21,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <format>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
+#include <vector>
 
 // A clipped slot whose children sit at their layout place plus a slide offset; a child out of the layout keeps the
 // place it had in it. An outgoing page stays in the slot out of the layout until its spring ends.
@@ -87,6 +92,91 @@ namespace {
     return out;
   }
 
+  // A row of a hover list: an InputArea behind its content gives the plain parts of the row a hover of their own.
+  class HoverRow final : public Flex {
+  public:
+    explicit HoverRow(std::unique_ptr<Node> content) {
+      setDirection(FlexDirection::Vertical);
+      setAlign(FlexAlign::Stretch);
+      auto area = std::make_unique<InputArea>();
+      area->setParticipatesInLayout(false);
+      area->setZIndex(-1);
+      m_area = static_cast<InputArea*>(addChild(std::move(area)));
+      addChild(std::move(content));
+    }
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      Flex::doLayout(renderer);
+      fitArea();
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      Flex::doArrange(renderer, rect);
+      fitArea();
+    }
+
+  private:
+    void fitArea() {
+      m_area->setPosition(0.0F, 0.0F);
+      m_area->setSize(width(), height());
+    }
+
+    InputArea* m_area = nullptr;
+  };
+
+  void escapeInto(std::string& out, std::string_view text) {
+    for (const char c : text) {
+      switch (c) {
+        case '&': out += "&amp;"; break;
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        default: out += c;
+      }
+    }
+  }
+
+  std::string spanOpen(std::string_view attribute, const Color& c) {
+    const auto byte = [](float v) { return static_cast<unsigned>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    return std::format("{}=\"#{:02x}{:02x}{:02x}\"", attribute, byte(c.r), byte(c.g), byte(c.b));
+  }
+
+  // Pango markup with every occurrence of `query` (ASCII case-insensitive) on the search-hit mark: accent at 24 % behind
+  // label_1 text (rulebook 9.7). Empty when `text` has no hit. The colours are read now, so a refill follows a scheme change.
+  std::string hitMarkup(std::string_view text, std::string_view query) {
+    if (query.empty()) {
+      return {};
+    }
+    const std::string haystack = lower(text);
+    const std::string needle = lower(query);
+    if (!haystack.contains(needle)) {
+      return {};
+    }
+    const std::string open = std::format("<span {} bgalpha=\"24%\" {}>", spanOpen("background", colorForRole(ColorRole::Accent)),
+                                         spanOpen("foreground", colorForRole(ColorRole::Label1)));
+    std::string out;
+    std::size_t from = 0;
+    for (std::size_t at = haystack.find(needle); at != std::string::npos; at = haystack.find(needle, from)) {
+      escapeInto(out, text.substr(from, at - from));
+      out += open;
+      escapeInto(out, text.substr(at, needle.size()));
+      out += "</span>";
+      from = at + needle.size();
+    }
+    escapeInto(out, text.substr(from));
+    return out;
+  }
+
+  // A row's text: plain, or with the search hits marked.
+  std::unique_ptr<Label> rowText(const std::string& text, std::string_view query, float fontSize, ColorRole role,
+                                 std::optional<float> flexGrow = std::nullopt) {
+    const std::string markup = hitMarkup(text, query);
+    return ui::label({.text = markup.empty() ? text : markup,
+                      .fontSize = fontSize,
+                      .color = colorSpecFromRole(role),
+                      .flexGrow = flexGrow,
+                      .configure = [markup = !markup.empty()](Label& label) { label.setUseMarkup(markup); }});
+  }
+
 } // namespace
 
 std::vector<std::string> PrefsInspector::monoFamilies() {
@@ -120,14 +210,14 @@ PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(wind
     }
     const auto mods = event.modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt | KeyMod::Super);
     if (mods == KeyMod::Ctrl && (event.unshifted == 'f' || event.unshifted == 'F')) {
-      m_window.input().setFocus(m_search->inputArea());
+      m_window.input().setKeyboardFocus(m_search->inputArea());
       return true;
     }
     const auto* focused = m_window.input().focusedArea();
     if ((focused == nullptr ||
          (!focused->capturesAllKeys() && !focused->handlesKeys() && focused->textInputClient() == nullptr)) &&
         isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)) {
-      m_window.input().setFocus(m_search->inputArea());
+      m_window.input().setKeyboardFocus(m_search->inputArea());
     }
     return false; // AppWindow dispatches the same key to the newly focused field.
   });
@@ -154,13 +244,16 @@ PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(wind
         .height = Tokens::sizeControlL,
         .scale = s,
         .value = m_query,
+        .clearButton = true,
+        .focusRing = true,
         .onChange = [this](const std::string& text) { setQuery(text); },
     });
     auto searchRow = ui::column({.align = FlexAlign::Stretch, .paddingH = padH}, std::move(search));
-    searchRow->setPadding(0.0F, padH, Tokens::spaceP8 * s, padH);
+    const float ringRoom = Style::focusRingGap + Style::focusRingWidth;
+    searchRow->setPadding(ringRoom, padH, Tokens::spaceP8 * s, padH);
     column->addChild(std::move(searchRow));
     m_slotWidth = columnW;
-    m_slotHeight = std::max(0.0F, height - (Tokens::sizeControlL + Tokens::spaceP8) * s);
+    m_slotHeight = std::max(0.0F, height - (Tokens::sizeControlL + Tokens::spaceP8) * s - ringRoom);
     auto slot = slideSlot(m_slotWidth, m_slotHeight);
     m_slot = slot.get();
     slot->addChild(buildColumn(m_slotWidth, m_slotHeight));
@@ -350,28 +443,62 @@ PrefsInspector::Control PrefsInspector::select(std::vector<std::string> options,
   };
 }
 
-std::unique_ptr<Flex> PrefsInspector::card(const Group& group, float s, float width) {
+std::unique_ptr<Flex> PrefsInspector::card(const Group& group, float s, float width, std::string_view query) {
   const float padH = Tokens::spaceP12 * s;
   auto box = ui::column({.align = FlexAlign::Stretch, .width = width});
   box->setCardStyle(s);
+
+  // A card with a reveal row slides one hover pane between its rows (the design system's SelectionList), over the
+  // card's inner width; its rows then need an InputArea to be hovered at all.
+  const bool hover = std::ranges::any_of(group.rows, [](const Row& row) { return static_cast<bool>(row.reveal.onClick); });
+  Flex* rows = box.get();
+  struct Reveal {
+    Node* row = nullptr;
+    Button* button = nullptr;
+    bool focused = false;
+    AnimationManager::Id anim = 0;
+  };
+  auto reveals = std::make_shared<std::vector<Reveal>>();
+  auto hovered = std::make_shared<Node*>(nullptr);
+  const auto showReveal = [reveals, hovered](std::size_t index) {
+    Reveal& reveal = (*reveals)[index];
+    const float target = reveal.focused || *hovered == reveal.row ? 1.0F : 0.0F;
+    Button* button = reveal.button;
+    AnimationManager* animations = button->animationManager();
+    if (animations == nullptr) {
+      button->setOpacity(target);
+      return;
+    }
+    reveal.anim = animations->drive(reveal.anim, button->opacity(), target,
+                                    Style::spring(target > 0.0F ? Tokens::springFade : Tokens::springFadeOut),
+                                    [button](float v) { button->setOpacity(v); }, {}, button);
+  };
+  if (hover) {
+    auto list = std::make_unique<SelectionList>(s);
+    list->setOnHoverRow([reveals, hovered, showReveal](Node* row) {
+      *hovered = row;
+      for (std::size_t i = 0; i < reveals->size(); ++i) {
+        showReveal(i);
+      }
+    });
+    rows = list.get();
+    box->addChild(std::move(list));
+  }
+
   for (std::size_t i = 0; i < group.rows.size(); ++i) {
     const Row& row = group.rows[i];
     if (i > 0) {
-      box->addChild(ui::separator({.color = colorSpecFromRole(ColorRole::Separator)}));
+      rows->addChild(ui::separator({.color = colorSpecFromRole(ColorRole::Separator)}));
     }
     const float inner = width - (padH + Style::cardPadding * s) * 2.0F;
     if (row.wide) {
-      box->addChild(ui::column({.align = FlexAlign::Start, .paddingV = padH, .paddingH = padH}, row.control(s, inner)));
+      rows->addChild(ui::column({.align = FlexAlign::Start, .paddingV = padH, .paddingH = padH}, row.control(s, inner)));
       continue;
     }
     auto text = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
-    text->addChild(ui::label({.text = row.label,
-                              .fontSize = Tokens::typeBody.size * s,
-                              .color = colorSpecFromRole(ColorRole::Label1)}));
+    text->addChild(rowText(row.label, query, Tokens::typeBody.size * s, ColorRole::Label1));
     if (!row.detail.empty() && row.detailTone == Row::Tone::Plain) {
-      text->addChild(ui::label({.text = row.detail,
-                                .fontSize = Tokens::typeFootnote.size * s,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
+      text->addChild(rowText(row.detail, query, Tokens::typeFootnote.size * s, ColorRole::Label2));
     } else if (!row.detail.empty()) {
       const bool warning = row.detailTone == Row::Tone::Warning;
       // Fill takes the text column's width, so the growing label wraps beside the row's controls.
@@ -379,29 +506,57 @@ std::unique_ptr<Flex> PrefsInspector::card(const Group& group, float s, float wi
                              ui::glyph({.glyph = warning ? "alert-triangle" : "alert-circle",
                                         .glyphSize = Tokens::sizeSymbolInline * s,
                                         .color = colorSpecFromRole(warning ? ColorRole::Warning : ColorRole::DangerText)}),
-                             ui::label({.text = row.detail,
-                                        .fontSize = Tokens::typeFootnote.size * s,
-                                        .color = colorSpecFromRole(ColorRole::Label2),
-                                        .flexGrow = 1.0F})));
+                             rowText(row.detail, query, Tokens::typeFootnote.size * s, ColorRole::Label2, 1.0F)));
     }
     // An InputArea does not stretch its child: a clickable row gets the card's inner width itself.
     const float rowW = width - Style::cardPadding * s * 2.0F;
+    auto end = row.control(s, inner);
+    if (row.reveal.onClick) {
+      const std::size_t index = reveals->size();
+      Button* button = nullptr;
+      const float size = Tokens::sizeControlS * s;
+      auto cross = ui::button({.out = &button,
+                               .glyph = row.reveal.glyph,
+                               .glyphSize = Tokens::sizeSymbolInline * s,
+                               .variant = ButtonVariant::Ghost,
+                               .tooltip = row.reveal.tooltip,
+                               .minWidth = size,
+                               .minHeight = size,
+                               .padding = 0.0F,
+                               .radius = size / 2.0F,
+                               .opacity = 0.0F,
+                               .onClick = row.reveal.onClick});
+      reveals->push_back({.button = button});
+      button->setOnFocusChange([reveals, showReveal, index](bool focused) {
+        (*reveals)[index].focused = focused;
+        showReveal(index);
+      });
+      end = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s}, std::move(end), std::move(cross));
+    }
     auto line = ui::row({.align = FlexAlign::Center,
                          .gap = Tokens::spaceP12 * s,
                          .paddingV = Tokens::spaceP8 * s,
                          .paddingH = padH,
                          .minHeight = Tokens::sizeRow * s,
                          .width = row.onClick ? std::optional(rowW) : std::nullopt},
-                        std::move(text), row.control(s, inner));
-    if (!row.onClick) {
-      box->addChild(std::move(line));
+                        std::move(text), std::move(end));
+    if (!row.onClick && !hover) {
+      rows->addChild(std::move(line));
       continue;
     }
-    box->addChild(ui::inputArea({.cursorShape = ::CursorShape::Pointer,
-                                 .width = rowW,
-                                 .height = Tokens::sizeRow * s,
-                                 .onClick = [click = row.onClick](const InputArea::PointerData&) { click(); }},
-                                std::move(line)));
+    Node* wrapper = nullptr;
+    if (row.onClick) {
+      wrapper = rows->addChild(ui::inputArea({.cursorShape = ::CursorShape::Pointer,
+                                              .width = rowW,
+                                              .height = Tokens::sizeRow * s,
+                                              .onClick = [click = row.onClick](const InputArea::PointerData&) { click(); }},
+                                             std::move(line)));
+    } else {
+      wrapper = rows->addChild(std::make_unique<HoverRow>(std::move(line)));
+    }
+    if (row.reveal.onClick) {
+      reveals->back().row = wrapper;
+    }
   }
   return box;
 }
@@ -481,7 +636,7 @@ std::unique_ptr<Node> PrefsInspector::buildColumn(float width, float height) {
         content->addChild(row.control(s, cardWidth));
       }
     } else {
-      content->addChild(card(group, s, cardWidth));
+      content->addChild(card(group, s, cardWidth, m_query));
     }
     for (const Notice& notice : group.notices) {
       errorCard(notice);

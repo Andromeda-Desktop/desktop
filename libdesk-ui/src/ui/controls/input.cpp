@@ -700,6 +700,22 @@ void Input::setUnderlays(std::vector<Underlay> rects) {
   markPaintDirty();
 }
 
+void Input::setFontFeatures(std::string features) {
+  if (m_label == nullptr || m_label->font().features == features) {
+    return;
+  }
+  m_label->setFontFeatures(std::move(features));
+  markTextContentChanged();
+}
+
+void Input::setSelectionColor(std::optional<ColorSpec> color) {
+  if (m_selectionColor == color) {
+    return;
+  }
+  m_selectionColor = std::move(color);
+  applyVisualState();
+}
+
 void Input::setShowWhitespace(ShowWhitespace mode) {
   if (m_label == nullptr || m_label->font().showWhitespace == mode) {
     return;
@@ -1906,12 +1922,14 @@ void Input::applyVisualState() {
   }
 
   auto selectionStyle = m_selectionRect->style();
-  selectionStyle.fill = resolved(this, ColorRole::Accent);
+  selectionStyle.fill = m_selectionColor ? resolveColorSpec(*m_selectionColor, this) : resolved(this, ColorRole::Accent);
   selectionStyle.fillMode = FillMode::Solid;
   selectionStyle.radius = 2.0F;
   m_selectionRect->setStyle(selectionStyle);
+  m_selectionRect->setOpacity(selectionOpacity());
   for (auto* rect : m_selectionLineRects) {
     rect->setStyle(selectionStyle);
+    rect->setOpacity(selectionOpacity());
   }
 
   auto cursorStyle = m_cursor->style();
@@ -2952,7 +2970,7 @@ void Input::syncSelectionLineRects(std::size_t count) {
   while (m_selectionLineRects.size() < count) {
     auto rect = std::make_unique<RectNode>();
     rect->setStyle(m_selectionRect != nullptr ? m_selectionRect->style() : RoundedRectStyle{});
-    rect->setOpacity(0.3F);
+    rect->setOpacity(selectionOpacity());
     rect->setVisible(false);
     auto* rectPtr = static_cast<RectNode*>(m_textViewport->insertChildAt(0, std::move(rect)));
     m_selectionLineRects.push_back(rectPtr);

@@ -41,6 +41,14 @@ public:
     enum class Tone : std::uint8_t { Plain, Warning, Danger };
     Tone detailTone = Tone::Plain; // Warning and Danger put an alert glyph before the detail
     std::string keywords;          // searched like the label, never shown: what the control says (a chord, a choice)
+    // A ghost icon button after the control, seen while the row is hovered or the button holds keyboard focus; it keeps
+    // its place and stays reachable by Tab. A card with such a row also slides the hover pane between its rows.
+    struct Reveal {
+      std::string glyph;
+      std::string tooltip;
+      std::function<void()> onClick;
+    };
+    Reveal reveal;
   };
   // An error card: the alert symbol, the title and the detail, and the way out at the end.
   struct Notice {
@@ -100,8 +108,10 @@ public:
   [[nodiscard]] static Control select(std::vector<std::string> options, std::size_t selected,
                                       std::function<void(std::size_t)> onChange);
 
-  // The group's rows as the column draws them: one card, `width` wide. For a popover with the same rows.
-  [[nodiscard]] static std::unique_ptr<Flex> card(const Group& group, float scale, float width);
+  // The group's rows as the column draws them: one card, `width` wide. For a popover with the same rows. A non-empty
+  // `query` marks its hits in the labels and details.
+  [[nodiscard]] static std::unique_ptr<Flex> card(const Group& group, float scale, float width,
+                                                  std::string_view query = {});
 
   // The installed font families with fixed-width faces, sorted without regard to case.
   [[nodiscard]] static std::vector<std::string> monoFamilies();

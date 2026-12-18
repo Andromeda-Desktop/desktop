@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace editor {
   namespace {
@@ -18,6 +20,7 @@ namespace editor {
     constexpr float kThemedGuideAlpha = 0.2F;
     constexpr float kThemedWhitespaceAlpha = 0.6F;
     constexpr float kAdvanceSample = 16.0F;
+    constexpr std::string_view kNoLigatures = "liga 0, calt 0";
 
     float spacingFactor(LineSpacing spacing) {
       switch (spacing) {
@@ -90,6 +93,9 @@ namespace editor {
     field.setShowWhitespace(whitespaceMode(settings.whitespace));
     field.setWhitespaceInk(style.whitespaceInk);
     field.setLines(settings.wrap ? Input::Lines::Wrap : Input::Lines::NoWrap);
+    field.setFontFeatures(settings.ligatures || style.prose ? std::string{} : std::string{kNoLigatures});
+    if (style.themed) field.setSelectionColor(fixedColorSpec(style.palette.selection));
+    else field.setSelectionColor(std::nullopt);
     if (style.themed) field.setTextColorOverride(style.palette.label1, style.palette.label2);
     else field.setTextColorOverride(std::nullopt, std::nullopt);
     field.setMarkup(syntax(page.language, !style.prose, std::move(ready), style.scheme));
