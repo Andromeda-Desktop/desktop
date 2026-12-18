@@ -1,19 +1,151 @@
 #include "shell/shelf/held_files.h"
+#include "core/files/directory_watcher.h"
 #include "platform/drop_target.h"
+#include "protocols/async_file_writer.h"
+#include "shell/shelf/shelf_store.h"
 #include "tests/test_check.h"
+#include "tests/test_deferred.h"
 
 #include <filesystem>
 #include <fstream>
 #include <sys/wait.h>
 #include <unistd.h>
 
+namespace {
+  using namespace shelf;
+  namespace fs = std::filesystem;
+
+  std::string utf16le(const std::string& ascii, bool bom) {
+    std::string out = bom ? "\xFF\xFE" : "";
+    for (const char c : ascii) {
+      out += c;
+      out += '\0';
+    }
+    return out;
+  }
+
+  std::string reply(const Payload& payload, const std::string& mime) {
+    std::string bytes;
+    bool answered = false;
+    payload.later(mime, [&](const std::string& data) {
+      bytes = data;
+      answered = true;
+    });
+    TEST_CHECK(runDeferredUntil([&] { return answered; }));
+    TEST_CHECK(bytes == payload.data(mime));
+    return bytes;
+  }
+
+  void storeTests() {
+    char home[] = "/tmp/shelf-store-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
+    std::string notice;
+    {
+      DirectoryWatcher dirs;
+      Store store([&](std::string text, std::function<void()>) { notice = std::move(text); }, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      const auto count = [&] { return store.files().entries().size(); };
+      const auto landed = [&](std::size_t n) {
+        TEST_CHECK(runDeferredUntil([&] { return count() == n; }));
+      };
+      const auto entry = [&](std::size_t i) -> const Detail& { return store.detail(store.files().entries()[i].path); };
+      const auto refused = [&](const std::string& mime, const std::string& bytes, const std::string& why) {
+        notice.clear();
+        store.paste(mime, bytes);
+        TEST_CHECK(runDeferredUntil([&] { return !notice.empty(); }));
+        TEST_CHECK(notice == why);
+      };
+
+      TEST_CHECK(Store::acceptedTypes().front() == uri::kUriListMime && Store::acceptedTypes().back() == "text/html");
+
+      store.paste(uri::kUriListMime, "# from a browser\r\nhttps://www.example.com/a?x=1\r\nhttp://news.example.org/b\r\n");
+      landed(2);
+      TEST_CHECK(entry(0).kind == Kind::Link && entry(0).url == "https://www.example.com/a?x=1");
+      TEST_CHECK(entry(0).title == "www.example.com" && entry(1).title == "news.example.org");
+      const auto linkFile = store.files().entries()[0].path;
+      TEST_CHECK(linkFile.extension() == ".desktop" && linkFile.filename().native().starts_with("Shelf-"));
+      TEST_CHECK(describe(linkFile, true).url == entry(0).url && describe(linkFile, false).kind == Kind::File);
+
+      store.paste("text/x-moz-url", utf16le("https://example.com/p\nExample Page", true));
+      landed(3);
+      TEST_CHECK(entry(0).kind == Kind::Link && entry(0).url == "https://example.com/p" && entry(0).title == "Example Page");
+
+      store.paste("text/plain", "  https://rust-lang.org/\n");
+      landed(4);
+      TEST_CHECK(entry(0).kind == Kind::Link && entry(0).title == "rust-lang.org");
+
+      store.paste("text/html", "<meta charset='utf-8'><a href=\"https://example.com/x?a=1&amp;b=2\">  Read\n the <b>docs</b> a;b \\ c</a>");
+      landed(5);
+      TEST_CHECK(entry(0).kind == Kind::Link && entry(0).url == "https://example.com/x?a=1&b=2");
+      TEST_CHECK(entry(0).title == "Read the docs a;b \\ c");
+
+      store.paste("text/html", "<p>Fish &amp; chips &lt;3 &#39;hi&#39; &#x263A;</p><script>evil()</script><p>second&nbsp;line</p>");
+      landed(6);
+      TEST_CHECK(entry(0).kind == Kind::Text);
+      TEST_CHECK(entry(0).text == "Fish & chips <3 'hi' \xE2\x98\xBA\n\nsecond line");
+
+      store.paste("text/plain;charset=utf-8", "h\xC3\xA9llo w\xC3\xB6rld\nsecond\nthird\nfourth\nfifth\n\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");
+      landed(7);
+      TEST_CHECK(entry(0).kind == Kind::Text && entry(0).characters == 41);
+      TEST_CHECK(entry(0).text == "h\xC3\xA9llo w\xC3\xB6rld\nsecond\nthird\nfourth");
+      const auto textFile = store.files().entries()[0].path;
+
+      const fs::path mine = base / "mine.txt";
+      std::ofstream(mine) << "my own notes";
+      store.paste(uri::kUriListMime, uri::fileUri(mine.native()) + "\r\n" + uri::fileUri(base.native()) + "\r\n");
+      landed(9);
+      TEST_CHECK(store.files().entries()[0].path == mine);
+      TEST_CHECK(runDeferredUntil([&] { return entry(0).bytes == 12 && entry(1).directory; }));
+      TEST_CHECK(entry(0).kind == Kind::File && entry(1).kind == Kind::File);
+      TEST_CHECK(store.detail("/not/held").kind == Kind::File);
+
+      refused(uri::kUriListMime, "ftp://example.com/file\r\n", "Only web links and local files can be held");
+      refused(uri::kUriListMime, "https://example.com/\r\n" + uri::fileUri(mine.native()) + "\r\n",
+              "Only web links and local files can be held");
+      refused("text/plain", std::string(4 * 1024 * 1024 + 1, 'a'), "Text is over 4 MB");
+      refused("text/html", "<script>x</script>", "Couldn't hold this drop");
+      TEST_CHECK(count() == 9);
+
+      const auto ids = store.files().ids();
+      const auto at = [&](std::size_t i) { return std::vector<Id>{ids[i]}; };
+      const auto files = store.payload({ids[0], ids[1]});
+      TEST_CHECK(files.mimes == std::vector<std::string>{uri::kUriListMime});
+      TEST_CHECK(files.data(uri::kUriListMime) == uri::fileUri(mine.native()) + "\r\n" + uri::fileUri(base.native()) + "\r\n");
+
+      const auto text = store.payload(at(2));
+      TEST_CHECK((text.mimes == std::vector<std::string>{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", uri::kUriListMime}));
+      TEST_CHECK(text.data("UTF8_STRING") == "h\xC3\xA9llo w\xC3\xB6rld\nsecond\nthird\nfourth\nfifth\n\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");
+      TEST_CHECK(text.data(uri::kUriListMime) == uri::fileUri(textFile.native()) + "\r\n");
+      TEST_CHECK(reply(text, "text/plain") == text.data("text/plain;charset=utf-8"));
+
+      const auto link = store.payload(at(4));
+      TEST_CHECK((link.mimes == std::vector<std::string>{uri::kUriListMime, "text/x-moz-url", "text/plain;charset=utf-8"}));
+      TEST_CHECK(link.data(uri::kUriListMime) == "https://example.com/x?a=1&b=2\r\n");
+      TEST_CHECK(link.data("text/plain;charset=utf-8") == "https://example.com/x?a=1&b=2");
+      TEST_CHECK(link.data("text/x-moz-url") == utf16le("https://example.com/x?a=1&b=2\nRead the docs a;b \\ c", false));
+      TEST_CHECK(reply(link, "text/x-moz-url") == link.data("text/x-moz-url"));
+
+      const auto mix = store.payload({ids[0], ids[2], ids[4]});
+      TEST_CHECK((mix.mimes == std::vector<std::string>{uri::kUriListMime, "text/plain;charset=utf-8", "text/plain"}));
+      TEST_CHECK(mix.data(uri::kUriListMime) == uri::fileUri(mine.native()) + "\r\n" + uri::fileUri(textFile.native())
+                                                    + "\r\nhttps://example.com/x?a=1&b=2\r\n");
+      TEST_CHECK(mix.data("text/plain") == text.data("text/plain") + "\nhttps://example.com/x?a=1&b=2");
+      TEST_CHECK(store.payload({}).mimes.empty());
+    }
+    bool drained = false;
+    andromeda::runFileOpAsync([] { return true; }, [&](bool) { drained = true; });
+    TEST_CHECK(runDeferredUntil([&] { return drained; }));
+    fs::remove_all(base);
+  }
+}
+
 int main() {
   using namespace shelf;
   namespace fs = std::filesystem;
-  TEST_CHECK(needsPayload("# browser\r\nhttps://example.com/image.png\r\n"));
-  TEST_CHECK(!needsPayload("file:///tmp/local\r\nhttps://example.com/image.png\r\n"));
-  TEST_CHECK(!needsPayload("file:///tmp/missing\r\n"));
-  TEST_CHECK(!needsPayload("# no files\r\n"));
   HeldFiles files;
   TEST_CHECK(files.park({"/a", "/b", "/c"}, 1).empty());
   TEST_CHECK(files.uris(files.ids()) == "file:///a\r\nfile:///b\r\nfile:///c\r\n");
@@ -138,4 +270,5 @@ int main() {
   (void)HeldFiles::read(config, storage, &trusted);
   TEST_CHECK(trusted);
   fs::remove_all(root);
+  storeTests();
 }

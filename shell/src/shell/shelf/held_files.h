@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -74,10 +75,57 @@ namespace shelf {
     Undo finish(HeldFiles&, bool performed, bool finished, std::uint32_t action, Time);
   };
 
-  bool needsPayload(std::string_view list);
+  enum class Kind { File, Link, Text };
+  // What a held path is and the facts a card shows; computed off the UI thread and cached by the Store.
+  struct Detail {
+    Kind kind = Kind::File;
+    std::string url, title, text;
+    std::size_t characters = 0;
+    std::uintmax_t bytes = 0;
+    bool directory = false;
+  };
+  // Worker thread. Only a Shelf capture (`capture`) can be a Link (.desktop, Type=Link, http(s) URL) or Text (.txt).
+  Detail describe(const std::filesystem::path&, bool capture);
+
+  constexpr std::size_t kMaxUrl = 2048;
+  constexpr std::size_t kMaxTitle = 512;
+  constexpr std::size_t kPreviewBytes = 256;
+  inline constexpr char kLinkMime[] = "application/x-desktop";
+  inline constexpr char kMozUrlMime[] = "text/x-moz-url";
+  inline constexpr char kHtmlMime[] = "text/html";
+  inline constexpr char kPlainMime[] = "text/plain";
+  inline constexpr char kPlainUtf8Mime[] = "text/plain;charset=utf-8";
+  inline constexpr char kUtf8StringMime[] = "UTF8_STRING";
+
+  bool isWebUrl(std::string_view);
+  // One capture to import: `mime` selects the file suffix, `bytes` is the file content.
+  struct Piece {
+    std::string mime;
+    std::string bytes;
+  };
+  // Web and text drops (every drop except local files and images) as the captures they become; empty with `refusal`
+  // set when nothing can be held. Bounded by byteLimit(mime).
+  std::vector<Piece> intake(std::string_view mime, std::string_view bytes, std::string& refusal);
+
+  struct Source {
+    Kind kind = Kind::File;
+    std::filesystem::path path;
+    std::string url, title;
+  };
+  struct Payload {
+    std::vector<std::string> mimes;
+    // Bytes of one offered type, built when asked; reads a text capture from disk.
+    std::function<std::string(const std::string& mime)> data;
+    // The same bytes without blocking the caller: a text capture is read on the BlockingPool.
+    std::function<void(const std::string& mime, std::function<void(const std::string&)> reply)> later;
+  };
+  Payload payloadOf(std::vector<Source>);
+
   bool validPath(const std::filesystem::path&);
   std::size_t byteLimit(std::string_view);
-  std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time);
+  // `full` is set when the quota or the capture count is why nothing was imported.
+  std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time,
+                                    bool* full = nullptr);
   // Stage links are an ownership journal for raw captures already on disk.
   void recoverImports(const std::filesystem::path&, const HeldFiles&);
   bool settleImport(const std::filesystem::path&, const Capture&);
