@@ -1,0 +1,118 @@
+# Scratch-only verification of unchanged native fixtures; serial cases run on one disposable runner.
+name: Isolated exact-batch Files views and Shelf browse
+on:
+  push:
+    branches: [ci/isolated-files-shelf-ed8c1ecf]
+    paths: [.github/workflows/verify-isolated-files-shelf-ed8c1ecf.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check exact pinned integration source and unchanged native fixtures
+        run: |
+          set -euo pipefail
+          product=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git rev-parse HEAD^)" = "$product"
+          test "$(git diff --name-only "$product" HEAD)" = .github/workflows/verify-isolated-files-shelf-ed8c1ecf.yml
+          test "$(git rev-parse HEAD:tests/e2e/files_views.sh)" = c2bf162ef40bf87f2fe013cef058ba03bbcff0e0
+          test "$(git rev-parse HEAD:tests/e2e/shelf_expanded_browse.sh)" = 267d8410057eb08049b37d9ed637e5e26a41eb89
+          test ! -e apps/files/build/andromeda-files
+          git log "$product" -1 --format="product-source=%H product-tree=%T"
+          bash -n tests/e2e/files_views.sh
+          bash -n tests/e2e/shelf_expanded_browse.sh
+      - name: Build Ubuntu 26.04 toolchain
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps tesseract-ocr tesseract-ocr-eng librsvg2-bin
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build the exact compositor, Shell, Files and indexer
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify \
+            bash -eu -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 indexer/build indexer
+          tools/build.sh ninja -j4 -C indexer/build andromeda-index andromeda-index-extract
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files
+          test -x apps/files/build/andromeda-files
+          ldd apps/files/build/andromeda-files > /tmp/files-deps
+          ! grep -F 'not found' /tmp/files-deps
+          BUILD
+      - name: Replay three independent sessions per fixture serially
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eu -o pipefail <<'NATIVE'
+          status=0
+          run_case() {
+            local scenario=$1 attempt=$2 rc=0 log path
+            path="/tmp/audit-$scenario-$attempt"
+            log="$path/driver.log"
+            mkdir -p "$path"
+            OUT="$path" timeout --kill-after=8s 140s bash "tests/e2e/$scenario.sh" >"$log" 2>&1 || rc=$?
+            echo "isolation $scenario attempt=$attempt exit=$rc"
+            if [[ -e "$path/files.log" ]]; then
+              grep -Eo 'anim [A-Za-z0-9_. -]+ [0-9]+ frames [0-9.]+ms (max [0-9.]+ms )?missed [0-9]+|anim files\.(page|columns)[^/]{0,85}missed [0-9]+' "$path/files.log" | tail -16 || true
+              if grep -q 'view columns' "$path/files.log"; then echo "files views reached columns"; fi
+              if grep -q 'anim .*missed [1-9]' "$path/files.log"; then echo "files measured dropped-frame marker"; fi
+            fi
+            if [[ "$rc" -ne 0 ]]; then
+              if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then echo "bounded fixture deadline reached"; fi
+              if grep -Fq 'the Files window did not map' "$log"; then echo "files mapping failed"; fi
+              if grep -Fq 'an animation missed frames' "$log"; then echo "files animation missed frames"; fi
+              if grep -Fq 'Index offline was reported as no hits' "$log"; then echo "shelf expected offline label absent by fixture deadline"; fi
+              if grep -Fq 'Online empty result was not distinguished' "$log"; then echo "shelf expected online-empty label absent by fixture deadline"; fi
+              if grep -Fq 'Replacing a pending query' "$log"; then echo "shelf pending-query replacement did not reach the expected result"; fi
+              if grep -Eq 'GTK did not receive|compositor did not start the native Shelf drag' "$log"; then echo "shelf native transfer failed"; fi
+              if grep -Fq 'Retry did not return' "$log"; then echo "shelf indexed Retry failed to return"; fi
+              if [[ -r "$path/noctalia.log" ]]; then
+                awk '/^shelf status / { state="other"; if (/No matches in indexed locations$/) state="empty"; if (/Indexed search unavailable$/) state="unavailable"; if (/Searching indexed locations/) state="searching"; if (/Search names and contents in indexed locations$/) state="neutral"; if (state != prev) { s[++n] = state; prev=state } } END { for (i=n-15>1?n-15:1;i<=n;i++) printf("shelf last status transition %s\n",s[i]); }' "$path/noctalia.log"
+              fi
+              status=1
+            else
+              grep -E '^pass files_views$|^PASS Shelf index timeout recovers from a live but incomplete reply$|^PASS expanded Shelf browses, searches and drags without launching Files$' "$log" || true
+            fi
+          }
+          for attempt in 1 2 3; do run_case files_views "$attempt"; done
+          for attempt in 1 2 3; do run_case shelf_expanded_browse "$attempt"; done
+          exit "$status"
+          NATIVE
