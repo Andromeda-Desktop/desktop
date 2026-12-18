@@ -845,30 +845,9 @@ namespace andromeda {
     }
   }
 
-  void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot, const wlr_box& slot) {
-    if (snapshot == kInvalidCloseSnapshot) {
-      return;
-    }
-    if (config().animation.holdsClosedTile()) {
+  void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot) {
+    if (snapshot != kInvalidCloseSnapshot && config().animation.holdsClosedTile()) {
       m_heldCloseSnapshots.push_back(snapshot);
-      return;
-    }
-    if (slot.width > 0 && slot.height > 0) {
-      m_closingTiles.push_back({.id = snapshot, .slot = slot, .from = slot, .to = slot, .current = slot});
-    }
-  }
-
-  void Workspace::presentLeaver(LayoutMotion::Leaver& leaver, const wlr_box& box) {
-    leaver.current = box;
-    const wlr_box local{box.x - leaver.slot.x, box.y - leaver.slot.y, box.width, box.height};
-    m_group->server()->followCloseSnapshot(leaver.id, local, leaver.anchor);
-  }
-
-  void Workspace::releaseLeavers(bool fadeOut) {
-    for (const LayoutMotion::Leaver& leaver : std::exchange(m_motion.leavers, {})) {
-      if (m_group != nullptr) {
-        m_group->server()->releaseCloseSnapshot(leaver.id, fadeOut);
-      }
     }
   }
 
@@ -1447,25 +1426,6 @@ namespace andromeda {
     for (const LayoutMotion::ViewEntry& entry : views) {
       yielding.push_back({.from = entry.from, .to = entry.to});
     }
-    // A closed tile whose space established members take leaves as that slide in reverse: its snapshot shrinks to the
-    // far side of its slot, the edge it shares with the takers travelling with theirs. Otherwise it runs windows_out.
-    const bool customClose = effectRegistry().animationEffect(AnimationEvent::WindowsOut) != nullptr;
-    std::vector<MotionBox> taking;
-    taking.reserve(yielding.size());
-    for (const MotionBox& box : yielding) {
-      taking.push_back({.from = box.to, .to = box.from});
-    }
-    for (LayoutMotion::Leaver& closing : std::exchange(m_closingTiles, {})) {
-      if (!animateMove || wait || customClose || !m_group->server()->closeSnapshotAlive(closing.id)) {
-        continue;
-      }
-      if (const std::optional<SlideIn> slide = slideInFrom(closing.slot, taking, usable)) {
-        closing.to = slide->from;
-        closing.anchor = slide->anchor;
-        presentLeaver(closing, closing.from);
-        m_motion.leavers.push_back(closing);
-      }
-    }
     const bool customOpen = effectRegistry().animationEffect(AnimationEvent::WindowsIn) != nullptr;
     std::vector<View*> openingViews;
     for (const Member& member : members) {
@@ -1568,19 +1528,6 @@ namespace andromeda {
                  && entry.from.height > 0
                  && (entry.to.width > entry.from.width || entry.to.height > entry.from.height);
            });
-    // A closed tile still shrinking follows the new takers from where it is; one no taker reaches any more fades out.
-    std::erase_if(m_motion.leavers, [&](LayoutMotion::Leaver& leaver) {
-      const std::optional<SlideIn> slide = slideInFrom(leaver.slot, taking, usable);
-      if (!slide) {
-        m_group->server()->releaseCloseSnapshot(leaver.id, true);
-        return true;
-      }
-      leaver.from = leaver.current;
-      leaver.to = slide->from;
-      leaver.anchor = slide->anchor;
-      presentLeaver(leaver, leaver.from);
-      return false;
-    });
     // A reflow that lands while a grow already waits keeps that wait's deadline, so repeated actions cannot postpone it.
     const bool keepsGrowDeadline =
         growsFromRest && m_motion.startsAfterWait && m_motion.wait == LayoutMotion::Wait::Timing;
@@ -1727,7 +1674,7 @@ namespace andromeda {
       static_cast<void>(m_motion.size.finishSpringTail(resize));
     }
     const bool running = m_motion.progress.animating() || m_motion.size.animating();
-    const bool needsFinalPresentation = !running && (!m_motion.views.empty() || !m_motion.leavers.empty());
+    const bool needsFinalPresentation = !running && !m_motion.views.empty();
     if (!positionTicked && !sizeTicked && !needsFinalPresentation) {
       return false;
     }
@@ -1742,9 +1689,6 @@ namespace andromeda {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
         entry.view->presentTiledBox(interpolateBox(entry.from, entry.to, position, size));
       }
-    }
-    for (LayoutMotion::Leaver& leaver : m_motion.leavers) {
-      presentLeaver(leaver, interpolateBox(leaver.from, leaver.to, position, size));
     }
     if (running) {
       // Within kFinalSizeLeadPx of rest the clients get their final sizes, so they redraw while the tail settles.
@@ -1761,7 +1705,6 @@ namespace andromeda {
       }
       return true;
     }
-    releaseLeavers(false);
 
     std::vector<LayoutMotion::ViewEntry> views = std::move(m_motion.views);
     m_motion.views.clear();
@@ -1781,7 +1724,6 @@ namespace andromeda {
     m_motion.wait = LayoutMotion::Wait::None;
     m_motion.startsAfterWait = false;
     releaseHeldCloseSnapshots();
-    releaseLeavers(true);
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
     m_motion.size.snap(1.0);
@@ -1828,8 +1770,6 @@ namespace andromeda {
       }
     }
     m_trackedCloseSnapshots.clear();
-    releaseLeavers(false);
-    m_closingTiles.clear();
   }
 
   void Workspace::releaseLayoutMotion(View* view) {

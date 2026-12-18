@@ -181,9 +181,8 @@ namespace andromeda {
     void layoutDetach(View* view, bool animate = false);
     // Returns a tile that was minimized to `slot` when the layout can still place it there, else attaches it as usual.
     void layoutShow(View* view, const TileSlot* slot);
-    // A closed tile's snapshot, from `slot` in layout coordinates: held until the tiles filling its space have redrawn
-    // at their new sizes, or carried out of the slot by the layout motion of the next arrange.
-    void holdCloseSnapshot(CloseSnapshotId snapshot, const wlr_box& slot);
+    // Keeps a closed tile's held snapshot until the tiles filling its space have redrawn at their new sizes.
+    void holdCloseSnapshot(CloseSnapshotId snapshot);
     void arrange(bool animate = true);
     // Record that the layout is stale instead of rebuilding it now. The work runs once, before the next frame, however
     // many times this is called in between: a touchpad swipe marks on every motion event, and unrelated paths reached
@@ -422,24 +421,8 @@ namespace andromeda {
       std::vector<Opener> openers;
       std::vector<const View*> frozen;
       std::vector<ViewEntry> views;
-      // A closed tile's snapshot leaving its slot as the open slide in reverse: cropped from `from` to a zero-thickness
-      // box on the timelines of `views`.
-      struct Leaver {
-        CloseSnapshotId id = kInvalidCloseSnapshot;
-        wlr_box slot{};
-        wlr_box from{};
-        wlr_box to{};
-        wlr_box current{};
-        MotionAnchor anchor{};
-      };
-      std::vector<Leaver> leavers;
     };
     LayoutMotion m_motion;
-    // Closed tiles whose slot the next arrange hands to the members taking their space.
-    std::vector<LayoutMotion::Leaver> m_closingTiles;
-    void presentLeaver(LayoutMotion::Leaver& leaver, const wlr_box& box);
-    // `fadeOut` for leavers cut off mid-slide, which would otherwise vanish half shrunk.
-    void releaseLeavers(bool fadeOut);
     struct TrackedCloseSnapshot {
       CloseSnapshotId id = kInvalidCloseSnapshot;
       wlr_box canvas{};

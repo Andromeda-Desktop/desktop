@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # With the shipped animation settings, a new tile slides in edge to edge with the real client tile that makes room for
-# it, and slides back out when it closes, in master, dwindle and scrolling. Frame by frame on the frozen clock: the
+# it, and fades out where it is when it closes, in master, dwindle and scrolling. Frame by frame on the frozen clock: the
 # opener's visible width changes over many frames instead of appearing at once, its edge stays with its neighbour's
 # (no overlap, no gap opening between them), and a neighbour whose shared edge travels moves over many frames too. Its client redraws at the new size within a frame or two;
-# that buffer must not show at its final width while the tile's box is still moving.
+# that buffer must not show at its final width while the tile's box is still moving. A closed tile is never carried
+# off at full strength by the neighbour taking its space, which still grows over many frames.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
@@ -104,6 +105,33 @@ watch() {
   fi
 }
 
+watch_close() {
+  local what=$1 first=$2
+  local reds=() rl rr bl br frame=0 strong=0
+  read -r rl rr bl br <<< "$first"
+  local red_before=$rr
+  for _ in $(seq 30); do
+    sleep 0.03 # real time: lets the clients answer the frame's configures before the next clock step
+    "$ANDROMEDA" clock-advance 16 > /dev/null
+    frame=$((frame + 1))
+    read -r rl rr bl br < <(sample)
+    ((br > bl)) && strong=$frame
+    reds+=("$rr")
+  done
+  "$ANDROMEDA" clock-advance 2000 > /dev/null
+  "$ANDROMEDA" settle > /dev/null
+  read -r rl rr bl br < <(sample)
+  if ((strong > 3)); then
+    echo "$what: the closed tile still showed at full strength $strong frames after the close instead of fading"
+    exit 1
+  fi
+  local red_final=$rr
+  local red_travel=$((red_before > red_final ? red_before - red_final : red_final - red_before))
+  if ((red_travel >= 100)); then
+    assert_moves "$what: its neighbour" "$red_before" "$red_final" "${reds[@]}"
+  fi
+}
+
 run_layout() {
   local mode=$1
   "$ANDROMEDA" msg "workspace-set-layout:$mode" > /dev/null
@@ -120,7 +148,7 @@ run_layout() {
 
   first=$(sample)
   "$ANDROMEDA" msg "window-close:$(jq -r .id <<< "$opener")" > /dev/null
-  watch "$mode close" "$first"
+  watch_close "$mode close" "$first"
 
   "$ANDROMEDA" msg "window-close:$(jq -r .id <<< "$("$ANDROMEDA" windows --json | jq -c --arg t "$mode-survivor" '.[] | select(.title == $t)')")" > /dev/null
   "$ANDROMEDA" clock-advance 2000 > /dev/null
@@ -131,4 +159,4 @@ run_layout() {
 run_layout master
 run_layout dwindle
 run_layout scrolling
-echo "new tiles slid in and out edge to edge with their neighbours in master, dwindle and scrolling"
+echo "new tiles slid in edge to edge with their neighbours and faded out in place in master, dwindle and scrolling"
