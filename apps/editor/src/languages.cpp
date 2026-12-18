@@ -43,26 +43,26 @@ namespace editor {
 
     constexpr std::array<Language, 21> table{{
         {"Plain text", txt, {}, {}},
-        {"Markdown", markdown, {}, {}},
-        {"C", c, {}, {}},
-        {"C++", cpp, {}, {}},
-        {"CSS", css, {}, {}},
+        {"Markdown", markdown, {}, {}, "<!-- ", " -->"},
+        {"C", c, {}, {}, "// "},
+        {"C++", cpp, {}, {}, "// "},
+        {"CSS", css, {}, {}, "/* ", " */"},
         {"Diff", diff, {}, {}},
-        {"Go", go, {}, {}},
-        {"HTML", html, {}, {}},
-        {"INI", ini, iniNames, {}},
-        {"JavaScript", javascript, {}, javascriptRun},
+        {"Go", go, {}, {}, "// "},
+        {"HTML", html, {}, {}, "<!-- ", " -->"},
+        {"INI", ini, iniNames, {}, "# "},
+        {"JavaScript", javascript, {}, javascriptRun, "// "},
         {"JSON", json, {}, {}},
         {"Log", log, {}, {}},
-        {"Lua", lua, {}, luaRun},
-        {"Makefile", make, makeNames, makeRun},
-        {"Python", python, {}, pythonRun},
-        {"Rust", rust, {}, {}},
-        {"Shell", shell, shellNames, shellRun},
-        {"TOML", toml, tomlNames, {}},
-        {"TSX", tsx, {}, {}},
-        {"TypeScript", typescript, {}, {}},
-        {"YAML", yaml, {}, {}},
+        {"Lua", lua, {}, luaRun, "-- "},
+        {"Makefile", make, makeNames, makeRun, "# "},
+        {"Python", python, {}, pythonRun, "# "},
+        {"Rust", rust, {}, {}, "// "},
+        {"Shell", shell, shellNames, shellRun, "# "},
+        {"TOML", toml, tomlNames, {}, "# "},
+        {"TSX", tsx, {}, {}, "// "},
+        {"TypeScript", typescript, {}, {}, "// "},
+        {"YAML", yaml, {}, {}, "# "},
     }};
 
     bool has(Names names, std::string_view name) { return std::ranges::find(names, name) != names.end(); }
@@ -92,6 +92,11 @@ namespace editor {
   }
 
   std::span<const Language> languages() { return table; }
+
+  const Language& languageNamed(std::string_view name) {
+    const auto it = std::ranges::find(table, name, &Language::name);
+    return it == table.end() ? table.front() : *it;
+  }
 
   std::string_view detectLanguage(const std::filesystem::path& path, std::string_view head) {
     const auto name = path.filename().string();

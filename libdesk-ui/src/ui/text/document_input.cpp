@@ -255,6 +255,13 @@ namespace desk::text {
     m_anchor.reset();
     if (m_matches.size()>1 && m_matches.back()==m_before && m_before.start()>=m_start &&
         m_before.end()<=m_start+m_page.size()) {
+      if (next==m_page) {
+        // The same text over every match: no edit, but each match ends as a caret, as after a real one.
+        for (auto& match : m_matches) match={match.end(),match.end()};
+        m_before=m_matches.back();
+        reveal(m_before);
+        return;
+      }
       const auto a=m_before.start()-m_start;
       const auto b=m_before.end()-m_start;
       const auto tail=m_page.size()-b;

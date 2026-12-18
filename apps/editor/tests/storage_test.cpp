@@ -1,3 +1,4 @@
+#include "languages.h"
 #include "lines.h"
 #include "search.h"
 #include "storage.h"
@@ -223,6 +224,19 @@ namespace {
     check(!editLine(doc,view,-1,"// "),"no move above the first line");
     check(editLine(doc,view,0,"// ") && doc.text().read()=="// bbb\naaa\nccc" &&
           editLine(doc,view,0,"// ") && doc.text().read()=="bbb\naaa\nccc","toggle the comment");
+    view={2,2};
+    check(editLine(doc,view,0,"# ") && doc.text().read()=="# bbb\naaa\nccc" && view==Selection{4,4} &&
+          editLine(doc,view,0,"# ") && doc.text().read()=="bbb\naaa\nccc" && view==Selection{2,2},
+          "a comment toggle keeps the caret on its character");
+    view={5,5};
+    check(editLine(doc,view,0,"<!-- "," -->") && doc.text().read()=="bbb\n<!-- aaa -->\nccc" &&
+          editLine(doc,view,0,"<!-- "," -->") && doc.text().read()=="bbb\naaa\nccc","a block comment wraps the line");
+    desk::text::Document hand("#x\r\n");
+    Selection at{0,0};
+    check(editLine(hand,at,0,"# ") && hand.text().read()=="x\r\n","uncomment a marker written without its space");
+    check(!editLine(doc,view,0,""),"a language without comments leaves the line");
+    check(languageNamed("Shell").commentOpen=="# " && languageNamed("Lua").commentOpen=="-- " &&
+          languageNamed("JSON").commentOpen.empty(),"each language comments its own way");
   }
 
   std::string filler(std::size_t bytes) {

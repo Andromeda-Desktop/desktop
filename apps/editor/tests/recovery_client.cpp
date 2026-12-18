@@ -5,6 +5,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -18,6 +19,14 @@ using namespace std::chrono_literals;
 namespace {
   void check(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+  }
+
+  // An outliner the test holds: it waits until released, then answers, or times out like a parse past its deadline.
+  std::atomic<bool> outlinerHeld{true}, outlinerTimesOut{false};
+  std::optional<Page::Symbols> heldOutline(std::string_view, std::string_view) {
+    while (outlinerHeld) std::this_thread::sleep_for(1ms);
+    if (outlinerTimesOut) return std::nullopt;
+    return Page::Symbols{{"held",0}};
   }
 
   // These scenarios compare saved text with typed text; the save transforms have their own checks.
@@ -91,6 +100,29 @@ int main(int argc, char** argv) {
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");
   state.load();
+  if (std::string_view(argv[1])=="outline-busy") {
+    auto held=std::make_shared<Session>(Path(argv[2])/"drafts",state,&heldOutline);
+    const auto doc=Path(argv[2])/"doc.py";
+    std::ofstream(doc)<<"class A:\n    pass\n";
+    held->open(doc);
+    until([&]{return !!held->active();});
+    const auto t=held->active();
+    bool written=false;
+    held->write(t,Path(argv[2])/"copy.py",std::nullopt,true,[&](bool ok){written=ok;});
+    until([&]{return written;});
+    check(t->symbolVersion!=t->buffer->revision(),"a file opens and saves while its outline is still parsing");
+    outlinerHeld=false;
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.size()==1,"the outline arrives after the tab");
+    outlinerTimesOut=true;
+    held->setLanguage(t,"Plain text");
+    until([&]{return t->symbolVersion==t->buffer->revision();});
+    check(t->symbols.empty(),"an outline out of time is empty, not the previous language's");
+    bool done=false;
+    held->finish=[&]{done=true;};
+    if (!held->allowExit()) until([&]{return done;});
+    return 0;
+  }
   auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state,&editor::outline);
   session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
@@ -299,8 +331,8 @@ int main(int argc, char** argv) {
     check(asked==second && !finished,"the next modified tab asks after an answer");
     answer(Session::Answer::Save);
     until([&]{return finished;});
-    check(text(file)=="original" && text(dir/"b.txt")=="two bee" && drafts(journals).empty(),
-          "the window closes once every answer is given");
+    check(text(file)=="original" && text(dir/"b.txt")=="two bee","the window closes once every answer is given");
+    until([&]{return drafts(journals).empty();});
     return 0;
   }
   if (mode=="discarded" || mode=="kept") {
@@ -358,8 +390,9 @@ int main(int argc, char** argv) {
     check(first->split && first->secondary && first->other==Selection{7,8} &&
           first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
           "independent split focus, selections and viewports");
-    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:" &&
-          first->symbolVersion==first->buffer->revision(),"restored language outlines the restored tab");
+    until([&]{return first->symbolVersion==first->buffer->revision();});
+    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:",
+          "restored language outlines the restored tab");
     const auto second=session->tabs()[1];
     check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
           !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");
@@ -392,11 +425,11 @@ int main(int argc, char** argv) {
     t->view={6,2};
     input.onEdit([&]{ t->other=input.selection(); session->edit(t); });
     input.textInputApplyEdit({.commitText="\n你好",.hasCommitText=true});
-    check(t->modified && t->status()=="Saving draft…","edit not marked safe before acknowledgement");
+    check(t->modified && t->status(false)=="Saving draft…","edit not marked safe before acknowledgement");
     until([&]{ return t->saving; });
     check(state.flush(),"stale metadata persisted before final edit");
     input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
-    until([&]{ return !t->saving && t->status()=="Draft saved"; });
+    until([&]{ return !t->saving && t->status(false)=="Draft saved"; });
     std::puts("checkpoint");
     std::fflush(stdout);
     for (;;) std::this_thread::sleep_for(1s);
@@ -431,7 +464,15 @@ int main(int argc, char** argv) {
     until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
     check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
     t->notice.clear();
-    check(t->status()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
+    const auto caption=[&]{ return t->status(session->settings().autosave); };
+    check(caption()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
+    settings.autosave=false;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Conflict && caption()!="Autosave paused",
+          "with autosave off the caption does not say it is paused");
+    settings.autosave=true;
+    session->setSettings(settings);
+    check(caption()=="Autosave paused" && !t->autosaveTimer.active(),"turning autosave back on stays paused");
     retype("third");
     check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
     session->write(t,doc,t->external);
@@ -550,7 +591,7 @@ int main(int argc, char** argv) {
   session->restore();
   until([&]{return !!session->active();});
   const auto t=session->active();
-  check(t->path==file && t->modified && t->status()=="Draft saved" && t->view==Selection{6,2} &&
+  check(t->path==file && t->modified && t->status(false)=="Draft saved" && t->view==Selection{6,2} &&
         t->secondary && t->split && t->other==Selection{16,16},
         "newer journal, not stale app metadata, owns both selections and split focus");
   check(t->buffer->text().read()=="original\n你好!","latest revision survived");

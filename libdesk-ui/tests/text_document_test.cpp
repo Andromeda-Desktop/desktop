@@ -96,9 +96,21 @@ namespace {
     check(doc->text().read()=="你好! 你好! first","extra carets persist");
     check(field.history(false) && doc->text().read()=="你好 你好 first","undo both carets");
     check(field.history(false) && doc->text().read()=="first first first","undo both replacements");
+    auto again=std::make_shared<Document>("first first first");
+    DocumentInput carets(again,{1,1});
+    check(carets.selectNext() && carets.selectNext() && carets.selection()==Selection{6,11},"select two matches");
+    const auto typedAt=again->revision();
+    carets.textInputApplyEdit({.commitText="first",.hasCommitText=true});
+    check(again->revision()==typedAt && carets.selection()==Selection{11,11},"the same text over the matches is no edit");
+    carets.textInputApplyEdit({.commitText="!",.hasCommitText=true});
+    check(again->text().read()=="first! first! first","both carets stay after the same text");
     std::vector<Selection> invalid{{0,5},{4,8}};
     Selection cursor{};
     check(!doc->replaceMany(invalid,"bad",cursor) && doc->text().read()=="first first first","atomic refusal");
+    std::vector<Selection> unchanged{{0,5},{12,17}};
+    const auto revision=doc->revision();
+    check(!doc->replaceMany(unchanged,"first",cursor) && doc->revision()==revision,
+          "replacing every match with itself is no edit");
   }
 
   void splitPositions() {
@@ -111,6 +123,26 @@ namespace {
     check(document.undo(first) && document.rebase(other)==Selection{18,13},"undo reprojects second view");
     check(document.redo(first) && document.rebase({18,13})==other,"redo reprojects second view");
     check(document.replace({0,0},"🙂",first) && document.rebase(other)==Selection{17,12},"insert before peer selection");
+
+    Document typed("abcdefghij");
+    Selection caret{}, peer{3,3};
+    for (const char* key : {"x","y","z"}) {
+      check(typed.replace(caret,key,caret,Document::Merge::Typing),"type a key");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{6,6} && typed.text().read(6,1)=="d","keys typed in one undo step move the peer once each");
+    for (int i=0;i<2;++i) {
+      check(typed.replace({caret.caret-1,caret.caret},"",caret,Document::Merge::Deleting),"backspace");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{4,4} && typed.text().read(4,1)=="d","backspaces in one undo step move the peer once each");
+    for (int i=0;i<2;++i) {
+      check(typed.replace({caret.caret,caret.caret+1},"",caret,Document::Merge::Deleting),"delete");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{2,2} && typed.text().read(2,1)=="d","deletes in one undo step move the peer once each");
+    check(typed.undo(caret) && typed.rebase(peer)==Selection{6,6} && typed.text().read(6,1)=="d",
+          "undo of a merged step moves the peer back");
   }
 
   void acrossPages() {
