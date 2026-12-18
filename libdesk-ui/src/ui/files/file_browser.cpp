@@ -3875,6 +3875,7 @@ void FileBrowser::selectAll() {
       m_selected.insert(row->name);
     }
   }
+  kLog.debug("selected {} of {}", m_selected.size(), m_rows.size());
   rebindPages();
   refreshChrome();
   notifyChanged();
