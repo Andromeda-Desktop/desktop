@@ -87,12 +87,13 @@ echo "pass hidden"
 run "$ANDROMEDA" settle > /dev/null
 m=$(mark); run "$POINTER" 1280 720 move $(at "item note.txt") click 272 > /dev/null
 wait_log "$m" "cursor note.txt selected 1" || fail "a click did not select note.txt"
-m=$(mark); keys tap 57
-wait_log "$m" "quick look show" || fail "Space did not open Quick Look"
-poll_for 5 grep -q "ShowFile file://.*note.txt" "$OUT/previewer.log" || fail "Quick Look did not reach the previewer"
+# Space toggles Quick Look: the previewer sees one ShowFile(toggle=true) per press for the same URI.
+toggles() { [[ $(grep -c "^ShowFile file://.*/note.txt True$" "$OUT/previewer.log" 2> /dev/null || true) == "$1" ]]; }
+keys tap 57
+poll_for 5 toggles 1 || fail "Space did not open Quick Look"
 # The previewer is its own window (NautilusPreviewer): Escape goes to it; in Files a second Space closes it.
-m=$(mark); keys tap 57
-wait_log "$m" "quick look close" || fail "a second Space did not close Quick Look"
+keys tap 57
+poll_for 5 toggles 2 || fail "a second Space did not close Quick Look"
 m=$(mark); keys mod alt tap 28 mod none
 wait_log "$m" "get info 1 items" || fail "Alt+Enter did not open Get Info"
 keys tap 1
