@@ -70,6 +70,7 @@ namespace noctalia::bar {
       }
       const std::string source = sourceLabel(context);
       const std::string line = action.commandLine();
+      context.userInput = true;
       const IpcService::InvocationScope scope(*m_ipc, std::move(context));
       const std::string response = m_ipc->execute(line);
       if (response.starts_with("error:")) {

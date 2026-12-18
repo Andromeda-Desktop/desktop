@@ -232,6 +232,8 @@ private:
   void initLockScreenAndSession();
   void initInputDispatch();
   void initPanelManagerAndPanels();
+  // `userInput` is the user's own click or key press: an open Activity window then comes forward.
+  void openActivityWindow(const std::string& rowKey, bool userInput);
   void initNotificationAndOsd();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();

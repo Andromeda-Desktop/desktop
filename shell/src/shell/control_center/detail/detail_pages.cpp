@@ -79,7 +79,7 @@ namespace control_center {
 
     std::string tr(const char* key) { return i18n::tr(key); }
 
-    void openSettings(std::string page) { PanelManager::instance().openSettingsWindow(std::move(page)); }
+    void openSettings(std::string page) { PanelManager::instance().openSettingsWindow(std::move(page), true); }
 
     std::string percent(float value) { return std::format("{}%", static_cast<int>(std::lround(value * 100.0F))); }
 
@@ -3158,6 +3158,7 @@ namespace control_center {
   std::vector<DetailPage::FooterButton> SystemDetailPage::footerButtons() {
     return {{tr("control-center.detail.system.activity"), [this] {
       if (m_ipc != nullptr) {
+        const IpcService::InvocationScope scope(*m_ipc, IpcInvocationContext{.userInput = true});
         (void)m_ipc->execute("activity-open");
       }
     }}};

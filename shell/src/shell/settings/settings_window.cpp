@@ -464,17 +464,20 @@ bool SettingsWindow::hasPendingInteraction() const {
       || (m_enrollSheet != nullptr && m_enrollSheet->isOpen());
 }
 
-void SettingsWindow::toggle(std::string context, wl_output* output) {
+void SettingsWindow::toggle(std::string context, wl_output* output, const std::string& activationToken) {
   if (context.empty() && isOpen() && m_surface->hasRootKeyboardFocus() && !m_surface->state().fullscreen
       && output != nullptr && m_wayland->outputForSurface(m_surface->wlSurface()) == output
       && !hasPendingInteraction()) {
     close();
     return;
   }
-  open(std::move(context));
+  open(std::move(context), activationToken);
 }
 
-void SettingsWindow::open(std::string context) {
+void SettingsWindow::open(std::string context, const std::string& activationToken) {
+  if (isOpen() && !activationToken.empty()) {
+    m_wayland->activateSurface(m_surface->wlSurface(), activationToken);
+  }
   // A link to another Settings page must not replace a live confirmation or draft.
   if (isOpen() && !context.empty() && hasPendingInteraction()) {
     return;

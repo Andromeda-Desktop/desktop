@@ -74,6 +74,8 @@ struct PanelOpenRequest {
   std::function<void()> commitTracker;
   // A deferred focus probe supplies placement only, never an invocation origin.
   wl_output* probedOutput = nullptr;
+  // The user's own click or key press asked for this: an app window that is already open comes forward.
+  bool userInput = false;
 };
 
 class PanelManager : public PopupGrabHost {
@@ -91,27 +93,34 @@ public:
 
   void initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext);
 
-  // Optional: invoked from shell UI (e.g. control center) to spawn the standalone settings toplevel.
-  void setOpenSettingsWindowCallback(std::function<void(std::string)> callback);
-  // Opens `panelId` in an app window instead of a panel surface; `toggle` closes an open window.
+  // Optional: invoked from shell UI (e.g. control center) to spawn the standalone settings toplevel. A non-empty
+  // token is the user's click: an open Settings window comes forward with it.
+  void setOpenSettingsWindowCallback(std::function<void(std::string context, std::string token)> callback);
+  void setSettingsWindowOpenProbe(std::function<bool()> probe) { m_settingsWindowOpen = std::move(probe); }
+  // Opens `panelId` in an app window instead of a panel surface; `toggle` closes an open window. A non-empty token
+  // is the user's click: a window that is already open comes forward with it.
   void setWindowPanel(
-      std::string panelId, std::function<void(bool toggle, wl_output* output)> open, std::function<void()> close
+      std::string panelId, std::function<void(bool toggle, wl_output* output, std::string token)> open,
+      std::function<void()> close, std::function<bool()> isOpen
   ) {
-    m_windowPanels[std::move(panelId)] = WindowPanel{.open = std::move(open), .close = std::move(close)};
+    m_windowPanels[std::move(panelId)] =
+        WindowPanel{.open = std::move(open), .close = std::move(close), .isOpen = std::move(isOpen)};
   }
   void setOpenWidgetSettingsCallback(std::function<void(std::string barName, std::string widgetName)> callback);
   // Returns false when the plugin is unknown, disabled, or exposes no settings.
   void setOpenPluginSettingsCallback(std::function<bool(std::string pluginId)> callback);
   void setCloseSettingsWindowCallback(std::function<void()> callback);
-  void setToggleSettingsWindowCallback(std::function<void(std::string, wl_output*)> callback);
+  void setToggleSettingsWindowCallback(std::function<void(std::string context, wl_output*, std::string token)> callback);
   void setCloseDesktopWidgetsEditorCallback(std::function<void()> callback);
-  void openSettingsWindow(std::string context = "");
+  // `userInput` is the user's own click or key press: an open Settings window then comes forward, un-minimized and
+  // on its workspace. Without it (IPC, plugins, services) an open window stays where it is.
+  void openSettingsWindow(std::string context = "", bool userInput = false);
   // Closes any open panel, then opens the settings window at the plugin's settings.
   // False when the settings window is unavailable, or the plugin is unknown, disabled, or
   // exposes no settings.
   [[nodiscard]] bool openPluginSettings(const std::string& pluginId);
   void closeSettingsWindow();
-  void toggleSettingsWindow(std::string context = "", wl_output* output = nullptr);
+  void toggleSettingsWindow(std::string context = "", wl_output* output = nullptr, bool userInput = false);
   void setAttachedPanelGeometryCallback(
       std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)> callback
   );
@@ -192,6 +201,12 @@ public:
   popupParentContextForPanel(std::string_view panelId) const noexcept;
   // An activation token for a launch from the panel, so the launched app's window comes forward; empty without one.
   void requestActivationToken(std::string_view panelId, std::function<void(const std::string& token)> done) const;
+  // A token for the click, touch or key press handled now, from the surface that took it, so the compositor lets an
+  // app window of this shell come forward. `done` gets "" without xdg-activation.
+  void requestUserActivationToken(std::function<void(std::string token)> done) const;
+  // Runs `open` with the user's activation token when `userInput` asked for a window that is `windowOpen`, else at
+  // once with "". The window itself decides what a token does: it only brings an existing window forward.
+  void openWindowFromInput(bool userInput, bool windowOpen, std::function<void(std::string token)> open) const;
   // A pressSerial of 0 is a keyboard or assistive activation: the panel's latest input serial backs the token.
   void requestActivationTokenForPress(
       std::string_view panelId, std::uint32_t pressSerial, std::function<void(std::string token)> done
@@ -396,16 +411,19 @@ private:
   CompositorPlatform* m_platform = nullptr;
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;
-  std::function<void(std::string)> m_openSettingsWindow;
+  std::function<void(std::string, std::string)> m_openSettingsWindow;
+  std::function<bool()> m_settingsWindowOpen;
   struct WindowPanel {
-    std::function<void(bool, wl_output*)> open;
+    std::function<void(bool, wl_output*, std::string)> open;
     std::function<void()> close;
+    std::function<bool()> isOpen;
   };
   std::unordered_map<std::string, WindowPanel> m_windowPanels;
+  void openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const;
   std::function<void(std::string, std::string)> m_openWidgetSettings;
   std::function<bool(std::string)> m_openPluginSettings;
   std::function<void()> m_closeSettingsWindow;
-  std::function<void(std::string, wl_output*)> m_toggleSettingsWindow;
+  std::function<void(std::string, wl_output*, std::string)> m_toggleSettingsWindow;
   std::function<void()> m_closeDesktopWidgetsEditor;
   std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)>
       m_attachedPanelGeometryCallback;

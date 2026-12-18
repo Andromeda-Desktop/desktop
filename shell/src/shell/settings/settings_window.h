@@ -121,8 +121,10 @@ public:
       UPowerService* upower, IdleManager* idleManager, CompositorPlatform* platform, AccountsService* accounts = nullptr
   );
 
-  void open(std::string context = "");
-  void toggle(std::string context, wl_output* output);
+  // A token from the user's own click or key press brings an open window forward (un-minimized, on its workspace). Without
+  // one an open window only routes to the page and stays where it is.
+  void open(std::string context = "", const std::string& activationToken = {});
+  void toggle(std::string context, wl_output* output, const std::string& activationToken = {});
   // Another caller changed the speaker sound: read the status again on the Sound page.
   void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);

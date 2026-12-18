@@ -878,7 +878,8 @@ void Application::initIpc() {
         if (m_activityMonitor == nullptr) {
           return "error: no session bus\n";
         }
-        m_activityWindow.open(StringUtils::trim(args));
+        const auto& context = m_ipcService.invocationContext();
+        openActivityWindow(StringUtils::trim(args), context.has_value() && context->userInput);
         return "ok\n";
       },
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}

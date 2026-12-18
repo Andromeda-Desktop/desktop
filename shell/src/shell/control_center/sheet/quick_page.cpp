@@ -1139,7 +1139,7 @@ std::unique_ptr<Flex> QuickPage::makeFooter() {
   iconButton(m_editButton, "pencil", [this] { setEditing(true); });
   m_editButton->setTooltip(i18n::tr("control-center.quick.edit-tooltip"));
   Button* settings = nullptr;
-  iconButton(settings, "settings", [] { PanelManager::instance().openSettingsWindow(); });
+  iconButton(settings, "settings", [] { PanelManager::instance().openSettingsWindow({}, true); });
   settings->setTooltip(i18n::tr("control-center.quick.settings-tooltip"));
   Button* power = nullptr;
   iconButton(power, "shutdown", [this] {

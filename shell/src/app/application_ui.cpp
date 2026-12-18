@@ -280,7 +280,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   );
   m_settingsWindow.setBatteryAppsSources(
       [this] { return ensureActivityMonitor(); }, &m_activityDetails, &m_screenTimeService,
-      [this](const std::string& key) { m_activityWindow.open(key); }
+      [this](const std::string& key) { openActivityWindow(key, true); }
   );
   m_settingsWindow.setFileWatcher(&m_fileWatcher);
   m_settingsWindow.setPluginManager(&m_pluginManager);
@@ -289,7 +289,7 @@ void Application::initUiRenderSurfacesAndSettings() {
       [this]() -> std::optional<std::size_t> {
         return m_backgroundActivityMonitor != nullptr ? m_backgroundActivityMonitor->flaggedCount() : std::nullopt;
       },
-      [this] { m_activityWindow.open({}); }
+      [this] { openActivityWindow({}, true); }
   );
   m_settingsWindow.setAsyncTextureCache(&m_asyncTextureCache);
   m_settingsWindow.setOpenDesktopWidgetEditor([this] {
@@ -678,21 +678,28 @@ void Application::initInputDispatch() {
   });
 }
 
+void Application::openActivityWindow(const std::string& rowKey, bool userInput) {
+  m_panelManager.openWindowFromInput(userInput, m_activityWindow.isOpen(), [this, rowKey](std::string token) {
+    m_activityWindow.open(rowKey, token);
+  });
+}
+
 void Application::initPanelManagerAndPanels() {
   // Panel manager must be before bar so widgets can access PanelManager::instance()
   m_panelManager.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
-  m_panelManager.setOpenSettingsWindowCallback([this](std::string context) {
-    m_settingsWindow.open(std::move(context));
+  m_panelManager.setOpenSettingsWindowCallback([this](std::string context, std::string token) {
+    m_settingsWindow.open(std::move(context), token);
   });
+  m_panelManager.setSettingsWindowOpenProbe([this] { return m_settingsWindow.isOpen(); });
   m_wayland.setSettingsShortcutCallback([this] { return m_settingsWindow.shortcutSurface(); });
   m_wayland.setActivityShortcutCallback([this] { return m_activityWindow.shortcutSurface(); });
   m_wayland.setWallpaperShortcutCallback([this] { return m_wallpaperWindow.shortcutSurface(); });
   m_panelManager.setCloseSettingsWindowCallback([this] { m_settingsWindow.close(); });
-  m_panelManager.setToggleSettingsWindowCallback([this](std::string context, wl_output* output) {
+  m_panelManager.setToggleSettingsWindowCallback([this](std::string context, wl_output* output, std::string token) {
     if (output == nullptr) {
       output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
     }
-    m_settingsWindow.toggle(std::move(context), output);
+    m_settingsWindow.toggle(std::move(context), output, token);
   });
   m_panelManager.setCloseDesktopWidgetsEditorCallback([this] {
     if (m_desktopWidgetsController.isEditing()) {
@@ -701,7 +708,9 @@ void Application::initPanelManagerAndPanels() {
   });
   m_settingsWindow.setOpenWallpaperPanel([this] {
     wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_wallpaperWindow.open(output);
+    m_panelManager.openWindowFromInput(true, m_wallpaperWindow.isOpen(), [this, output](std::string token) {
+      m_wallpaperWindow.open(output, token);
+    });
   });
   m_settingsWindow.setCalendarService(&m_calendarService);
   m_calendarService.setCredentialChangeCallback([this] {
@@ -953,16 +962,16 @@ void Application::initPanelManagerAndPanels() {
           &m_wayland, &m_configService, &m_thumbnailService, &m_wallpaperScanner, &m_themeService
       )
   );
-  m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output) {
+  m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output, std::string token) {
     if (output == nullptr) {
       output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
     }
     if (toggle) {
-      m_wallpaperWindow.toggle(output);
+      m_wallpaperWindow.toggle(output, token);
     } else {
-      m_wallpaperWindow.open(output);
+      m_wallpaperWindow.open(output, token);
     }
-  }, [this] { m_wallpaperWindow.close(); });
+  }, [this] { m_wallpaperWindow.close(); }, [this] { return m_wallpaperWindow.isOpen(); });
   m_panelManager.registerPanel("tray-drawer", std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService));
   auto polkitPanel = std::make_unique<PolkitPanel>(&m_configService, [this] {
                                  return m_polkitAgent.get();

@@ -173,6 +173,7 @@ namespace {
             .hasAnchorPosition = true,
             .context = context,
             .sourceBarName = sourceBarName,
+            .userInput = true,
         }
     );
   }
