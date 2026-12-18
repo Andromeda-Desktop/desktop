@@ -664,24 +664,8 @@ void LiveActivityIsland::ensureSurfaces() {
         // the pill.
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
-          inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-            onBackdrop(*raw, Face::Rest, sample);
-          });
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
-        inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-          if (!laneGlass(*raw)) {
-            onBackdrop(*raw, raw->morph.shown(), sample);
-          }
-        });
-      }
-      if (!inst->dsk->hasShapeLuminance()) {
-        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) {
-          if (laneGlass(*raw) && raw->morph.shown() != Face::Rest) {
-            onBackdrop(*raw, Face::Rest, {value, value, value});
-          }
-          onBackdrop(*raw, raw->morph.shown(), {value, value, value});
-        });
       }
     }
     inst->liveWidth = std::min(inst->width, static_cast<float>(kExpandedWidth));
@@ -745,9 +729,6 @@ void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool
   instance->arrivalTimer.stop();
   instance->paletteConn.disconnect();
   instance->glassConn.disconnect();
-  if (instance->dsk != nullptr) {
-    instance->dsk->setBackdropProbe(false);
-  }
   if (instance->surface != nullptr) {
     instance->surface->setConfigureCallback({});
     instance->surface->setPrepareFrameCallback({});
@@ -1018,7 +999,10 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
 }
 
 bool LiveActivityIsland::hidesBanner(const Instance& inst) const {
-  return activityHidesBanner(m_activity.has_value(), compactActivity(inst), inst.hovered, inst.space.restless);
+  // A music hover over a resting status shows the music, not the activity.
+  return activityHidesBanner(
+      m_activity.has_value(), compactActivity(inst), inst.hovered && !inst.hoverMedia, inst.space.restless
+  );
 }
 
 bool LiveActivityIsland::bannerCovered() const {
@@ -1036,6 +1020,7 @@ void LiveActivityIsland::updateFace(Instance& inst) {
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   if (inst.hoverMedia && (mpris == nullptr || !mpris->activePlayer().has_value())) {
     inst.hoverMedia = false;
+    inst.hovered = inst.hovered && !restingStatus(inst);
   }
   const Face face = desiredFace(inst);
   if (face != Face::Rest && !m_underEditor) {
@@ -1077,11 +1062,13 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
   const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
   const bool compactCall = compactActivity(inst);
-  // The date pill has no hover face; an expanded activity is already the card.
-  if (m_activity.has_value() ? !compactCall : !playing) {
+  // The date pill has no hover face; an expanded activity is already the card. A resting status keeps its pill and
+  // its glyph tappable: hovering shows the music card, if any, with the status glyph in it.
+  const bool status = restingStatus(inst);
+  if (m_activity.has_value() && !status ? !compactCall : !playing) {
     return;
   }
-  inst.hoverMedia = !m_activity.has_value();
+  inst.hoverMedia = !m_activity.has_value() || status;
   inst.hovered = true;
   updateFace(inst);
   apply(m_queue.setActivity(bannerCovered()));
@@ -1239,6 +1226,10 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
 bool LiveActivityIsland::laneGlass(const Instance& inst) { return inst.pillShape != nullptr; }
 
 bool LiveActivityIsland::rowGlass(const Instance& inst) { return inst.pillShape == nullptr && inst.cardShape != nullptr; }
+
+bool LiveActivityIsland::restingStatus(const Instance& inst) const {
+  return compactActivity(inst) && m_activity->compact == LiveActivity::Compact::Status;
+}
 
 bool LiveActivityIsland::compactActivity(const Instance& inst) const {
   return m_activity.has_value()
@@ -1804,6 +1795,15 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       ),
       ui::row(
           {.align = FlexAlign::Center, .gap = kHoverButtonGap},
+          mediaButton(
+              &inst.hoverStatus, "player-pause", false,
+              [this, instPtr] {
+                if (restingStatus(*instPtr) && m_activity->open) {
+                  endHover(*instPtr);
+                  m_activity->open(instPtr->output);
+                }
+              }
+          ),
           mediaButton(&inst.prev, "media-prev", false, control(&MprisService::previous)),
           mediaButton(&inst.playPause, "media-play", true, control(&MprisService::playPause)),
           mediaButton(&inst.next, "media-next", false, control(&MprisService::next))
@@ -2033,7 +2033,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 endBanner();
               }
             }
-            if (!fromBanner && compactActivity(*instPtr)
+            if (!fromBanner && instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
                 && (inLane(*instPtr) || m_activity->compact == LiveActivity::Compact::Status)) {
               if (m_activity->open) {
                 m_activity->open(instPtr->output);
@@ -2109,42 +2109,27 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
   }
 }
 
-void LiveActivityIsland::onBackdrop(Instance& inst, Face face, glass::BackdropSample sample) {
-  // Only the resting pill is small glass that flips with its backdrop; a card (banner, OSD, activity) is large glass
-  // and keeps the scheme tone, as Apple's menus and sheets do.
-  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || face != Face::Rest || restHidden(inst)
-      || inst.space.restless) {
-    return;
-  }
-  if (inst.restAppearance.sample(sample)) {
-    syncAppearance(inst);
-    inst.surface->requestRedraw();
-  }
-}
-
+// The centre island grows from pill to card in place, so it never flips with its backdrop: every face keeps the scheme
+// tone (Apple's Dynamic Island keeps one colour); only the compositor's density adapts.
 void LiveActivityIsland::syncAppearance(Instance& inst) {
   const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
   inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
-  if (!adaptiveLiquid(inst.compositorTint)) {
-    inst.restAppearance.reset();
-  }
   const Face face = inst.morph.shown();
   const LiquidAppearance scheme;
-  const auto& cardAppearance = face == Face::Rest ? inst.restAppearance : scheme;
-  inst.restAppearance.apply(*inst.material);
+  scheme.apply(*inst.material);
   scheme.apply(*inst.tint);
-  const auto send = [&](auto& target, const LiquidAppearance& appearance, const Node* root) {
-    appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
+  const auto send = [&](auto& target, const Node* root) {
+    scheme.send(target, *inst.dsk, liquid, inst.compositorTint, root);
     setSoftRim(target, *inst.dsk, true);
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
     const Node* cardRoot = face == Face::Rest ? inst.material : inst.tint;
-    send(*inst.dsk, cardAppearance, cardRoot);
+    send(*inst.dsk, cardRoot);
     if (inst.cardShape != nullptr) {
       if (inst.pillShape != nullptr) {
-        send(*inst.pillShape, inst.restAppearance, inst.material);
+        send(*inst.pillShape, inst.material);
       }
-      send(*inst.cardShape, cardAppearance, cardRoot);
+      send(*inst.cardShape, cardRoot);
     }
   }
 }
@@ -2202,14 +2187,14 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     part.fromOpacity = part.node->visible() ? part.node->opacity() : 0.0F;
     part.fromScale = part.node->scale();
   }
-  inst.mediaGroup->setVisible(playing && !compactCall);
+  const bool resting = compactCall && m_activity->compact == LiveActivity::Compact::Status;
+  inst.mediaGroup->setVisible(playing && (!compactCall || resting));
   if (playing) {
     // A stopped player keeps its title and its width, so the media part leaves as it was drawn.
     inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
     inst.mediaTitle->setMaxWidth(kRestMaxWidth);
   }
-  // A status rests as its glyph beside the clock; a timed activity puts its elapsed time in the clock's place.
-  const bool resting = compactCall && m_activity->compact == LiveActivity::Compact::Status;
+  // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
   const bool recording = timed && m_activity->compact == LiveActivity::Compact::Recording;
   inst.callGlyph->setVisible(compactCall && !recording);
@@ -2218,7 +2203,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.callGlyph->setColor(colorSpecFromRole(resting ? ColorRole::Warning : ColorRole::Success));
   }
   inst.recordDot->setVisible(recording);
-  const bool clock = !playing || resting;
+  const bool clock = !playing;
   inst.date->setVisible(lane ? clock || timed : clock && !timed);
   inst.time->setVisible(!lane);
   inst.clockRow->setVisible(inst.date->visible() || inst.time->visible());
@@ -2334,7 +2319,14 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.hoverArtist->setText(byline);
   inst.hoverArtist->setVisible(!byline.empty());
   inst.playPause->setGlyph(playing ? "media-pause" : "media-play");
-  const float textMax = std::max(60.0F, inst.liveWidth - hoverFixed());
+  inst.hoverStatus->setVisible(resting);
+  if (resting) {
+    inst.hoverStatus->setGlyph(m_activity->glyph);
+    inst.hoverStatus->setGlyphColor(colorSpecFromRole(ColorRole::Warning));
+  }
+  const float textMax = std::max(
+      60.0F, inst.liveWidth - hoverFixed() - (resting ? kHoverButton + kHoverButtonGap : 0.0F)
+  );
   inst.hoverTitle->setMaxWidth(textMax);
   inst.hoverArtist->setMaxWidth(textMax);
   inst.hoverTitle->layout(renderer);
@@ -2792,13 +2784,6 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // A faded-out pill draws nothing at all; syncBarShapes and barsDrawn stop its loops (restHidden).
   inst.sceneRoot->setVisible(!restHidden(inst));
-  if (inst.dsk != nullptr) {
-    const Face face = inst.morph.shown();
-    inst.dsk->setBackdropProbe(
-        adaptiveLiquid(inst.compositorTint) && shown > 0.01F && !restHidden(inst)
-        && (face == Face::Rest || face == Face::Banner || face == Face::Osd || (lane && !inst.space.restless))
-    );
-  }
   if (lane) {
     syncLanePill(inst, shown > 0.01F && !restHidden(inst));
   }

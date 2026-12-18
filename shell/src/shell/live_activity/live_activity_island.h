@@ -204,7 +204,6 @@ private:
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
-    LiquidAppearance restAppearance; // the resting pill's; every other face keeps the scheme tone
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
     // (rowGlass). Null elsewhere. After `dsk`, so destroyed first.
@@ -257,6 +256,7 @@ private:
     Node* hoverArtPlaceholder = nullptr;
     Label* hoverTitle = nullptr;
     Label* hoverArtist = nullptr;
+    Button* hoverStatus = nullptr; // a resting status's glyph on the music card; opens the activity
     Button* prev = nullptr;
     Button* playPause = nullptr;
     Button* next = nullptr;
@@ -392,7 +392,6 @@ private:
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  void onBackdrop(Instance& inst, Face face, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
@@ -460,6 +459,7 @@ private:
   [[nodiscard]] static bool rowGlass(const Instance& inst);
   // The activity rests as a compact face (LiveActivity::since and compact) on this island.
   [[nodiscard]] bool compactActivity(const Instance& inst) const;
+  [[nodiscard]] bool restingStatus(const Instance& inst) const;
   // Runs the 1 s elapsed-time refresh while any island shows a compact activity; on every activity or island change.
   void syncElapsedTimer();
   // The lane pill as a sheet's source, so the sheet sits beside the bar at the island's top; nullopt in a bar row.
