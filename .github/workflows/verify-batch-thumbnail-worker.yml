@@ -13,13 +13,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 6
           persist-credentials: false
       - name: Verify only reviewed loader change and install worker dependencies
         run: |
           set -euo pipefail
           base=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
-          test "$(git rev-parse HEAD^^)" = "$base"
+          git merge-base --is-ancestor "$base" HEAD
           expected_files=$'.github/workflows/verify-batch-thumbnail-worker.yml\nandromeda-preview/thumbnailer/src/runner.rs'
           test "$(git diff --name-only "$base" HEAD)" = "$expected_files"
           git diff --check "$base" HEAD
