@@ -262,17 +262,17 @@ int main() {
   std::unique_ptr<Scene> current;
   for (int seed = 0; seed < kSeeds; ++seed) {
     std::mt19937 rng(static_cast<std::uint32_t>(seed));
-    // The last seed's scene stays alive so this root gets a new address: the first frame draws in full.
     auto fresh = std::make_unique<Scene>();
     build(rng, *fresh);
     current = std::move(fresh);
     Scene& scene = *current;
+    partial.forgetPixels(); // as Surface::setSceneRoot does for a new root
     render(context, partial, scene.root);
     for (int step = 0; step < kEdits; ++step) {
       edit(rng, scene);
       const std::vector<std::uint8_t> got = render(context, partial, scene.root);
-      // A new root draws in full; the old one stays alive so the new one cannot reuse its address.
       std::unique_ptr<Scene> next = makeScene(seed, step + 1);
+      full.forgetPixels();
       const std::vector<std::uint8_t> want = render(context, full, next->root);
       reference = std::move(next);
       for (std::size_t i = 0; i < got.size(); ++i) {
