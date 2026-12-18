@@ -163,8 +163,8 @@ namespace editor {
 
   std::unique_ptr<Node> PrefsWindow::schemeTiles(float s, float width) {
     const auto choices = desk::themes::themeChoices(*m_host.themes);
-    const std::size_t perRow = width / s >= Tokens::componentPrefsColumnWide - Tokens::spaceP32 ? 4 : 3;
-    const float gap = Tokens::spaceP8 * s;
+    const std::size_t perRow = 3;
+    const float gap = Tokens::spaceP12 * s;
     const float tileW = std::floor((width - gap * static_cast<float>(perRow - 1)) / static_cast<float>(perRow));
     const float tileH = std::round(tileW * Tokens::componentTerminalThemeTileAspect);
     const std::string& current = m_host.settings().scheme;
@@ -178,7 +178,7 @@ namespace editor {
                                 .width = tileW,
                                 .height = tileH});
       // The widest sample line is 12 monospace columns of about 0.6 em.
-      const float codeSize = std::min(Tokens::typeFootnote.size * s, (tileW - 2.0F * Tokens::spaceP8 * s) / 7.6F);
+      const float codeSize = std::min(Tokens::typeCaption.size * s, (tileW - 2.0F * Tokens::spaceP8 * s) / 7.6F);
       const auto line = [&](std::vector<std::pair<std::string, Color>> runs) {
         auto text = ui::row({.gap = 0.0F});
         for (auto& [part, color] : runs) {

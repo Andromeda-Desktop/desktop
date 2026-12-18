@@ -110,6 +110,7 @@ std::vector<std::string> PrefsInspector::monoFamilies() {
 }
 
 PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(window), m_config(std::move(config)) {
+  m_window.setContentFollowsSize(true); // the column and the preview are laid out at fixed widths
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
     if (m_config.firstKey && m_config.firstKey(event)) {
       return true;
