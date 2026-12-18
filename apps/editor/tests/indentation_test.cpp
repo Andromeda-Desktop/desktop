@@ -46,6 +46,10 @@ namespace {
     yes("d/**/a.c", "d/e/a.c");
     yes("d/**/a.c", "d/e/f/a.c");
     no("d/**/a.c", "e/a.c");
+    yes("d/**/a.c", "d/a.c");
+    yes("**/test/*.py", "test/x.py");
+    yes("**/test/*.py", "src/test/x.py");
+    no("d/**/a.c", "da.c");
     yes("x/a**z", "x/a/b/z");
     yes("x/a**z", "x/az");
     yes("a*z", "abcz");

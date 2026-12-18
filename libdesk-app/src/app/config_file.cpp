@@ -11,16 +11,20 @@ namespace {
 
   constexpr Logger kLog("config");
 
+  // Empty without a home: a shared folder such as /tmp would let another user plant the settings.
   std::filesystem::path configPath(const std::string& name) {
     const std::string config = xdg::configHome();
-    const std::filesystem::path base = config.empty() ? std::filesystem::path("/tmp") : std::filesystem::path(config);
-    return base / "andromeda" / (name + ".toml");
+    return config.empty() ? std::filesystem::path() : std::filesystem::path(config) / "andromeda" / (name + ".toml");
   }
 
 } // namespace
 
 ConfigFile::ConfigFile(std::string name, DirectoryWatcher& watcher)
     : m_path(configPath(name)), m_watcher(watcher) {
+  if (m_path.empty()) {
+    kLog.warn("no home folder: {} settings stay in memory", name);
+    return;
+  }
   std::error_code ec;
   std::filesystem::create_directories(m_path.parent_path(), ec);
   load();
@@ -68,7 +72,7 @@ void ConfigFile::onEvent(DirectoryWatcher::Event event, const std::string& name,
 
 void ConfigFile::load() {
   // An event from one of our own writes: the newest text is already in place.
-  if (m_pendingWrites > 0) {
+  if (m_pendingWrites > 0 || m_path.empty()) {
     return;
   }
   std::ifstream in(m_path, std::ios::binary);
@@ -92,6 +96,11 @@ void ConfigFile::load() {
 }
 
 void ConfigFile::write(std::string text) {
+  if (m_path.empty()) {
+    m_text = std::move(text);
+    m_exists = true;
+    return;
+  }
   ++m_pendingWrites;
   andromeda::writeFileAsync(m_path, text, {}, [this, alive = std::weak_ptr<void>(m_alive)](bool ok) {
     if (alive.expired()) {

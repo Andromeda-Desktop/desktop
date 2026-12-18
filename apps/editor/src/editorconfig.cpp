@@ -342,9 +342,26 @@ namespace editor {
       }
 
       void star(std::size_t& i) {
+        const std::size_t start = i;
         const bool deep = i + 1 < glob_.size() && glob_[i + 1] == '*';
         while (i < glob_.size() && glob_[i] == '*') {
           ++i;
+        }
+        // `**/` after a slash or at the start also matches no folder at all, as editorconfig-core's (/|/.*/).
+        if (deep && (start == 0 || glob_[start - 1] == '/') && i < glob_.size() && glob_[i] == '/') {
+          ++i;
+          const std::size_t skip = emit({Op::Kind::Split});
+          ops_[skip].a = skip + 1;
+          const std::size_t loop = emit({Op::Kind::Split});
+          ops_[loop].a = loop + 1;
+          emit({Op::Kind::AnyChar});
+          Op back{Op::Kind::Jmp};
+          back.a = loop;
+          emit(back);
+          ops_[loop].b = ops_.size();
+          emit({Op::Kind::Char, '/'});
+          ops_[skip].b = ops_.size();
+          return;
         }
         const std::size_t loop = emit({Op::Kind::Split});
         ops_[loop].a = loop + 1;
