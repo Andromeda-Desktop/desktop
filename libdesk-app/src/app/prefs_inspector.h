@@ -164,5 +164,6 @@ private:
   float m_previewHeight = 0.0F;
   float m_slotWidth = 0.0F;
   float m_slotHeight = 0.0F;
+  bool m_refillQueued = false;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

@@ -268,8 +268,13 @@ PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(wind
 PrefsInspector::~PrefsInspector() = default;
 
 void PrefsInspector::scheduleRefill() {
+  if (m_refillQueued) {
+    return;
+  }
+  m_refillQueued = true;
   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
     if (!alive.expired()) {
+      m_refillQueued = false;
       refill();
     }
   });

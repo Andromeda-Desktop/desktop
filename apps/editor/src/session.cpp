@@ -208,6 +208,7 @@ namespace editor {
     }
     if (failed) return "Draft not saved";
     if (readOnly) return "Read-only";
+    if (autosave==Autosave::Conflict) return "Autosave paused";
     if (!modified) return path.empty() ? "New draft" : "Saved";
     return persisted == sequence ? "Draft saved" : "Saving draft…";
   }
@@ -263,7 +264,7 @@ namespace editor {
 
   void Session::autosaveFired(const Tab& tab) {
     if (!contains(tab) || autosaveEvent(tab,AutosaveEvent::TimerFired)!=Autosave::Writing) return;
-    write(tab,tab->path,tab->original);
+    write(tab,tab->path,tab->original,false,{},false);
   }
 
   void Session::prompting(const Tab& tab,bool open) {
@@ -617,7 +618,8 @@ namespace editor {
       if (ok) tab->persisted = rev;
       tab->failed = !ok;
       if (auto queued=std::exchange(tab->pending,{})) {
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done),
+                 queued->transform);
         return;
       }
       if (!ok && !tab->discarded) {
@@ -633,7 +635,7 @@ namespace editor {
     });
   }
 
-  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite, Done done) {
+  void Session::write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite, Done done, bool transform) {
     if (!contains(tab) || tab->discarded || path.empty() || (tab->readOnly && path == tab->path)) {
       if (done) done(false);
       return;
@@ -645,12 +647,15 @@ namespace editor {
       return;
     }
     if (tab->saving) {
-      if (tab->pending) done=both(std::move(tab->pending->done),std::move(done));
-      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite,std::move(done)};
+      if (tab->pending) {
+        done=both(std::move(tab->pending->done),std::move(done));
+        transform=transform || tab->pending->transform;
+      }
+      tab->pending=Page::Save{std::move(path),std::move(prior),overwrite,std::move(done),transform};
       return;
     }
     if (m_wait && path==tab->requested && prior && prior->tag.empty()) prior.reset();
-    if (trimForSave(tab) && redraw) redraw();
+    if (transform && trimForSave(tab) && redraw) redraw();
     if (tab->autosave!=Autosave::Writing) autosaveEvent(tab,AutosaveEvent::WriteStarted);
     const auto rev = tab->sequence;
     tab->debounce.stop();
@@ -718,7 +723,8 @@ namespace editor {
       auto queued=std::exchange(tab->pending,{});
       if (ok && queued) {
         if (queued->path==path) queued->prior=tab->original;
-        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done));
+        s->write(tab,std::move(queued->path),std::move(queued->prior),queued->overwrite,std::move(queued->done),
+                 queued->transform);
       } else {
         if (queued) finished=both(std::move(finished),std::move(queued->done));
         if (tab->modified) s->flush(tab);

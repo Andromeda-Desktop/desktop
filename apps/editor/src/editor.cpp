@@ -86,12 +86,14 @@ namespace editor {
   void Editor::applyKeys() {
     auto& table = commands();
     for (const auto& [command, chord] : m_settings.keys) table.setShortcut(command, std::nullopt);
-    for (const auto& command : m_keyed) {
-      if (!m_settings.keys.contains(command)) table.resetShortcut(command);
-    }
+    for (const auto& command : m_keyed) table.setShortcut(command, std::nullopt);
     for (const auto& [command, chord] : m_settings.keys) {
       if (chord && !table.setShortcut(command, chord))
         kLog.warn("{}: {} is taken by another command", command, keyChordDisplayLabel(*chord));
+    }
+    // After the user's chords: a default whose chord the user gave another command stays unbound.
+    for (const auto& command : m_keyed) {
+      if (!m_settings.keys.contains(command)) table.resetShortcut(command);
     }
     m_keyed.clear();
     for (const auto& entry : m_settings.keys) m_keyed.insert(entry.first);
@@ -99,6 +101,7 @@ namespace editor {
 
   void Editor::applyLook() {
     m_scheme = desk::themes::resolveTheme(m_settings.scheme, m_themes);
+    if (m_prefs) m_prefs->refresh();
     if (m_window) {
       m_window->setMainFill(mainFill());
       redraw();
@@ -284,10 +287,10 @@ namespace editor {
       if (recent.size()>10) recent.resize(10);
       state().set("/recent",recent);
     }
-    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
+    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed || t->autosave==Autosave::Conflict ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
                                  .state=t->status(), .danger=t->failed});
     else m_window->setCaption({});
-    if (m_prefs) m_prefs->refresh();
+    if (m_prefs) m_prefs->documentChanged();
     const auto status=t ? t->status() : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;

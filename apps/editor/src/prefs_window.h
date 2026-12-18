@@ -7,6 +7,7 @@
 #include "ui/themes/theme_store.h"
 
 #include <filesystem>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -20,6 +21,9 @@ class Node;
 class RenderContext;
 class Renderer;
 struct KeyboardEvent;
+namespace desk::text {
+  class DocumentInput;
+}
 
 namespace editor {
 
@@ -47,9 +51,12 @@ namespace editor {
     PrefsWindow(const PrefsWindow&) = delete;
     PrefsWindow& operator=(const PrefsWindow&) = delete;
 
-    // The settings, the document or the file's error changed: rebuild the preview and the column after the running
+    // The settings, the scheme or the file's error changed: rebuild the preview and the column after the running
     // callback returns.
     void refresh() { m_inspector.scheduleRefill(); }
+    // The active document was switched, edited or re-indented: a rebuild only when what the window says about it
+    // changed; an edit alone reloads the preview's text.
+    void documentChanged();
 
   private:
     using Row = PrefsInspector::Row;
@@ -82,6 +89,10 @@ namespace editor {
     Host m_host;
     Capture m_capture;
     std::vector<std::string> m_monoFonts;
+    [[nodiscard]] std::string documentKey() const;
+    desk::text::DocumentInput* m_previewInput = nullptr; // the newest preview's field; replaced on every refill
+    std::string m_documentKey;
+    std::uint64_t m_previewRevision = 0;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     PrefsInspector m_inspector; // last: it reads the members above once the window builds its content
   };

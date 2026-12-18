@@ -42,7 +42,7 @@ namespace editor {
     Timer outlineTimer;
     bool indexing=false;
     std::uint64_t symbolVersion=0;
-    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; };
+    struct Save { Path path; std::optional<Version> prior; bool overwrite=false; Done done; bool transform=true; };
     std::optional<Save> pending;
     Timer debounce;
     Autosave autosave=Autosave::Idle;
@@ -109,7 +109,10 @@ namespace editor {
     void create();
     void focus(Tab tab);
     void edit(const Tab& tab);
-    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {});
+    // `transform`: apply the save transforms first; autosave leaves them to the user's own save, so the line being
+    // typed keeps its trailing space.
+    void write(const Tab& tab, Path path, std::optional<Version> prior, bool overwrite = false, Done done = {},
+               bool transform = true);
     void close(const Tab& tab);
     // A save sheet or confirmation opens (true) or closes (false) for the tab; autosave waits while one is open.
     void prompting(const Tab& tab, bool open);

@@ -402,12 +402,14 @@ int main(int argc, char** argv) {
     check(t->autosave==Autosave::Armed && t->autosaveTimer.active(),"an edit arms the timer");
     check(onDisk()=="original","nothing is written before the timer runs");
     until(settled);
-    check(onDisk()=="edited\n" && t->buffer->text().read()=="edited\n","autosave writes the transformed buffer");
+    check(onDisk()=="edited  " && t->buffer->text().read()=="edited  ","autosave leaves the typed text untransformed");
 
     retype("second");
     std::ofstream(doc)<<"external";
     until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
     check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
+    t->notice.clear();
+    check(t->status()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
     retype("third");
     check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
     session->write(t,doc,t->external);
@@ -426,18 +428,18 @@ int main(int argc, char** argv) {
     retype("fourth, then more");
     check(t->autosave==Autosave::Writing && t->writing && !t->autosaveTimer.active(),"an edit while writing waits for the write");
     until(settled);
-    check(onDisk()=="fourth, then more\n","the edit made while writing is written too");
+    check(onDisk()=="fourth, then more","the edit made while writing is written too");
 
     if (geteuid()!=0) {
       std::filesystem::permissions(work,std::filesystem::perms::owner_read|std::filesystem::perms::owner_exec);
       retype("unwritable");
       until([&]{return t->autosave==Autosave::Failed && !t->saving;});
-      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more\n","a failed write keeps the draft and says so");
+      check(t->modified && !t->notice.empty() && onDisk()=="fourth, then more","a failed write keeps the draft and says so");
       std::filesystem::permissions(work,std::filesystem::perms::owner_all);
       retype("writable again");
       check(t->autosave==Autosave::Armed,"the next edit re-arms after a failure");
       until(settled);
-      check(onDisk()=="writable again\n","autosave retries on the next edit");
+      check(onDisk()=="writable again","autosave retries on the next edit");
     }
 
     retype("off soon");
