@@ -1531,6 +1531,8 @@ void LiveActivityIsland::finishReveal(Instance& inst) {
   if (inst.morph.shown() != Face::Banner && inst.dragOffset != 0.0F && !inst.dragSpring) {
     applyBannerOffset(inst, 0.0F);
   }
+  // A settled Rest hands its media bars to the compositor loop now; prepareFrame runs only on the next content change.
+  syncBarShapes(inst);
 }
 
 void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool needsLayout) {
