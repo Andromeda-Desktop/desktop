@@ -103,6 +103,7 @@ struct PrivacyCapture {
   PrivacyCaptureKind kind = PrivacyCaptureKind::Microphone;
   std::uint32_t nodeId = 0;
   std::string appName;
+  std::uint32_t processId = 0;
 
   bool operator==(const PrivacyCapture&) const = default;
 };

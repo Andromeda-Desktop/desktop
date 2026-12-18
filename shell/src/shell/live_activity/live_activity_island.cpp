@@ -53,7 +53,9 @@
 #include <cmath>
 #include <ctime>
 #include <format>
+#include <limits>
 #include <string>
+#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -510,6 +512,11 @@ std::function<void()> LiveActivityIsland::refresher() {
 
 void LiveActivityIsland::refreshNow() {
   ensureSurfaces();
+  const std::vector<island_privacy::Row> privacy = privacyRowsNow();
+  for (auto& inst : m_instances) {
+    inst->privacyRows = privacy;
+    inst->privacyOpen = inst->privacyOpen && !privacy.empty();
+  }
   if (!coversAllOutputs() && m_osd.has_value()) {
     // An output without an island cannot show the OSD; the OSD overlay shows the next one.
     apply(m_queue.endOsd());
@@ -527,6 +534,40 @@ void LiveActivityIsland::refreshNow() {
 }
 
 void LiveActivityIsland::onOutputChange() { refreshNow(); }
+
+std::vector<island_privacy::Row> LiveActivityIsland::privacyRowsNow() {
+  PipeWireService* pipewire = m_pipewire ? m_pipewire() : nullptr;
+  if (pipewire == nullptr || m_config == nullptr) {
+    return {};
+  }
+  const ShellConfig::PrivacyConfig& privacy = m_config->config().shell.privacy;
+  m_micFilter.update("shell.privacy.mic_filter_regex", privacy.micFilterRegex);
+  m_camFilter.update("shell.privacy.cam_filter_regex", privacy.camFilterRegex);
+  m_screenFilter.update("shell.privacy.screen_filter_regex", privacy.screenFilterRegex);
+  std::vector<island_privacy::Capture> captures;
+  for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
+    island_privacy::Kind kind = island_privacy::Microphone;
+    bool filtered = false;
+    switch (capture.kind) {
+    case PrivacyCaptureKind::Microphone: filtered = m_micFilter.matches(capture.appName); break;
+    case PrivacyCaptureKind::Camera:
+      kind = island_privacy::Camera;
+      filtered = m_camFilter.matches(capture.appName);
+      break;
+    case PrivacyCaptureKind::Screen:
+      kind = island_privacy::Screen;
+      filtered = m_screenFilter.matches(capture.appName);
+      break;
+    }
+    if (!filtered) {
+      captures.push_back({.kind = kind, .appName = capture.appName, .processId = capture.processId});
+    }
+  }
+  const std::vector<island_privacy::Viewer> viewers =
+      m_privacyActions.remoteViewers ? m_privacyActions.remoteViewers() : std::vector<island_privacy::Viewer>{};
+  const bool recording = m_privacyActions.recording && m_privacyActions.recording();
+  return island_privacy::rows(captures, viewers, static_cast<std::uint32_t>(::getpid()), recording);
+}
 
 void LiveActivityIsland::ensureSurfaces() {
   if (m_wayland == nullptr || m_renderContext == nullptr || !m_spaceProvider) {
@@ -914,6 +955,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
   case Face::HoverMedia:
   case Face::Banner:
   case Face::Live:
+  case Face::Privacy:
     // The card sizes to its content: 240..360 wide, 56 or more high on the 4 grid; a 56 card is a capsule.
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], kMinCardWidth, inst.liveWidth);
     h = std::max(kMinCardHeight, inst.faceHeight[static_cast<std::size_t>(face)]);
@@ -1002,6 +1044,9 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
   if (m_banner.has_value()) {
     return Face::Banner;
   }
+  if (inst.privacyOpen) {
+    return Face::Privacy;
+  }
   if (inst.hovered) {
     return inst.hoverMedia ? Face::HoverMedia : Face::HoverIdle;
   }
@@ -1086,7 +1131,8 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
 
 void LiveActivityIsland::endHover(Instance& inst) {
   inst.collapse.stop();
-  if (!std::exchange(inst.hovered, false)) {
+  const bool hovered = std::exchange(inst.hovered, false);
+  if (!std::exchange(inst.privacyOpen, false) && !hovered) {
     return;
   }
   updateFace(inst);
@@ -1094,11 +1140,12 @@ void LiveActivityIsland::endHover(Instance& inst) {
 }
 
 void LiveActivityIsland::hoverLeave(Instance& inst) {
-  if (!inst.hovered) {
+  if (!inst.hovered && !inst.privacyOpen) {
     return;
   }
   inst.collapse.start(kCollapseDelay, [this, &inst] {
     inst.hovered = false;
+    inst.privacyOpen = false;
     updateFace(inst);
     apply(m_queue.setActivity(bannerCovered()));
   });
@@ -1129,7 +1176,40 @@ namespace {
     }
     return {x, y};
   }
+
+  // Whether a tap at the scene point lands on the visible `parts` of the rest pill: their bounds, grown to at least a
+  // small control, since a dot or glyph alone is smaller than a finger.
+  bool hitsRestParts(const Node* root, std::initializer_list<const Node*> parts, float sceneX, float sceneY) {
+    float left = std::numeric_limits<float>::max();
+    float top = std::numeric_limits<float>::max();
+    float right = std::numeric_limits<float>::lowest();
+    float bottom = std::numeric_limits<float>::lowest();
+    for (const Node* part : parts) {
+      if (!part->visible()) {
+        continue;
+      }
+      const auto [x, y] = scenePlace(part, root);
+      left = std::min(left, x);
+      top = std::min(top, y);
+      right = std::max(right, x + part->width());
+      bottom = std::max(bottom, y + part->height());
+    }
+    if (left > right) {
+      return false;
+    }
+    const float half = Tokens::sizeControlS * 0.5F;
+    const float halfW = std::max((right - left) * 0.5F, half);
+    const float halfH = std::max((bottom - top) * 0.5F, half);
+    return std::abs(sceneX - (left + right) * 0.5F) <= halfW && std::abs(sceneY - (top + bottom) * 0.5F) <= halfH;
+  }
 } // namespace
+
+bool LiveActivityIsland::hitsPrivacyDots(const Instance& inst, float sceneX, float sceneY) const {
+  return inst.morph.shown() == Face::Rest && !inst.privacyRows.empty()
+      && hitsRestParts(
+             inst.sceneRoot.get(), {inst.divider, inst.micDot, inst.cameraDot, inst.screenDot}, sceneX, sceneY
+      );
+}
 
 struct LiveActivityIsland::MorphHost {
   LiveActivityIsland& self;
@@ -1867,6 +1947,10 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.faceNode[static_cast<std::size_t>(Face::HoverIdle)] = hoverIdle.get();
   tint->addChild(std::move(hoverIdle));
 
+  auto privacy = privacyFace(inst);
+  inst.faceNode[static_cast<std::size_t>(Face::Privacy)] = privacy.get();
+  tint->addChild(std::move(privacy));
+
   // OSD face.
   auto osd = ui::row(
       {.align = FlexAlign::Center,
@@ -2015,8 +2099,17 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
             }
           },
       .onClick =
-          [this, instPtr](const InputArea::PointerData&) {
+          [this, instPtr](const InputArea::PointerData& d) {
             if (std::exchange(instPtr->dragMoved, false)) {
+              return;
+            }
+            if (instPtr->morph.shown() == Face::Privacy) {
+              endHover(*instPtr);
+              return;
+            }
+            if (hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY)) {
+              instPtr->privacyOpen = true;
+              updateFace(*instPtr);
               return;
             }
             if (instPtr->morph.shown() == Face::Live) {
@@ -2043,8 +2136,11 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 endBanner();
               }
             }
+            // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.
             if (!fromBanner && instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
-                && (inLane(*instPtr) || m_activity->compact == LiveActivity::Compact::Status)) {
+                && (inLane(*instPtr)
+                    || (m_activity->compact == LiveActivity::Compact::Status
+                        && hitsRestParts(instPtr->sceneRoot.get(), {instPtr->callGlyph}, d.sceneX, d.sceneY)))) {
               if (m_activity->open) {
                 m_activity->open(instPtr->output);
               }
@@ -2160,29 +2256,13 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   ));
   inst.ring->setBorder(inst.space.border, islandStrokeWidth(inst.space.borderWidth));
 
-  bool mic = false;
-  bool camera = false;
-  bool screen = false;
-  PipeWireService* pipewire = m_pipewire ? m_pipewire() : nullptr;
-  if (pipewire != nullptr && m_config != nullptr) {
-    const ShellConfig::PrivacyConfig& privacy = m_config->config().shell.privacy;
-    m_micFilter.update("shell.privacy.mic_filter_regex", privacy.micFilterRegex);
-    m_camFilter.update("shell.privacy.cam_filter_regex", privacy.camFilterRegex);
-    m_screenFilter.update("shell.privacy.screen_filter_regex", privacy.screenFilterRegex);
-    for (const auto& capture : pipewire->privacyState().captures) {
-      switch (capture.kind) {
-      case PrivacyCaptureKind::Microphone:
-        mic = mic || !m_micFilter.matches(capture.appName);
-        break;
-      case PrivacyCaptureKind::Camera:
-        camera = camera || !m_camFilter.matches(capture.appName);
-        break;
-      case PrivacyCaptureKind::Screen:
-        screen = screen || !m_screenFilter.matches(capture.appName);
-        break;
-      }
-    }
+  std::uint8_t captured = 0;
+  for (const island_privacy::Row& row : inst.privacyRows) {
+    captured |= row.kinds;
   }
+  const bool mic = (captured & island_privacy::Microphone) != 0;
+  const bool camera = (captured & island_privacy::Camera) != 0;
+  const bool screen = (captured & island_privacy::Screen) != 0;
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
   const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
@@ -2525,6 +2605,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.faceHeight[static_cast<std::size_t>(Face::Banner)] =
         ceil4(2.0F * kBannerPad + Tokens::typeCaption.line + Tokens::typeHeadline.line + body + actions);
   }
+
+  layoutPrivacy(inst, renderer);
 
   for (std::size_t i = 1; i < kFaceCount; ++i) {
     const Rect r = cardRect(inst, static_cast<Face>(i));
@@ -2943,6 +3025,143 @@ void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity
 
 // Banner swipe (island_banner_swipe.h): up or right, by pointer or two-finger scroll. An up dismissal settles on the
 // collapse spring, a sideways one on page, both with the release velocity; anything else springs back.
+namespace {
+  constexpr const float& kPrivacyRow = Tokens::spaceP32;
+  constexpr const float& kPrivacyRowGap = Tokens::spaceP8;
+
+  ColorRole privacyRole(std::uint8_t kinds) {
+    return island_privacy::leading(kinds) == island_privacy::Screen ? ColorRole::Danger : ColorRole::Accent;
+  }
+
+  const char* privacyGlyph(std::uint8_t kinds) {
+    switch (island_privacy::leading(kinds)) {
+    case island_privacy::Screen: return "screen-share";
+    case island_privacy::Camera: return "camera";
+    case island_privacy::Microphone: return "microphone";
+    }
+    return "microphone";
+  }
+
+  std::string privacyUses(std::uint8_t kinds) {
+    std::string out;
+    for (const auto& [kind, key] : {std::pair{island_privacy::Screen, "live-activity.privacy-screen"},
+                                    std::pair{island_privacy::Camera, "live-activity.privacy-camera"},
+                                    std::pair{island_privacy::Microphone, "live-activity.privacy-microphone"}}) {
+      if ((kinds & kind) != 0) {
+        out += out.empty() ? i18n::tr(key) : " · " + i18n::tr(key);
+      }
+    }
+    return out;
+  }
+} // namespace
+
+std::unique_ptr<Node> LiveActivityIsland::privacyFace(Instance& inst) {
+  auto face = ui::column(
+      {.align = FlexAlign::Stretch, .gap = kPrivacyRowGap, .paddingV = kBannerPad, .paddingH = kBannerPad, .width = inst.width}
+  );
+  for (std::size_t i = 0; i < inst.privacySlots.size(); ++i) {
+    Instance::PrivacySlot& slot = inst.privacySlots[i];
+    auto row = ui::row(
+        {.align = FlexAlign::Center, .gap = Tokens::componentIslandGroupGap, .height = kPrivacyRow, .visible = false},
+        ui::row(
+            {
+                .out = &slot.iconBg,
+                .align = FlexAlign::Center,
+                .justify = FlexJustify::Center,
+                .fill = colorSpecFromRole(ColorRole::Accent),
+                .radius = kPrivacyRow * 0.5F,
+                .width = kPrivacyRow,
+                .height = kPrivacyRow,
+            },
+            ui::glyph({
+                .out = &slot.icon,
+                .glyphSize = Tokens::componentIslandIcon,
+                .color = colorSpecFromRole(ColorRole::OnAccent),
+            })
+        ),
+        ui::column(
+            {.align = FlexAlign::Stretch, .flexGrow = 1.0F},
+            ui::label({
+                .out = &slot.title,
+                .fontSize = Tokens::typeHeadline.size,
+                .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
+                .color = liveLabel(),
+                .maxLines = 1,
+            }),
+            ui::label({
+                .out = &slot.detail,
+                .fontSize = Tokens::typeFootnote.size,
+                .color = liveLabel2(),
+                .maxLines = 1,
+            })
+        ),
+        ui::button({
+            .out = &slot.stop,
+            .text = i18n::tr("live-activity.privacy-stop"),
+            .fontSize = Tokens::typeFootnote.size,
+            .variant = ButtonVariant::Default,
+            .radius = kActionHeight * 0.5F,
+            .height = kActionHeight,
+            .onClick = [this, instPtr = &inst, i] { stopPrivacyRow(*instPtr, i); },
+        })
+    );
+    slot.title->setLineHeight(Tokens::typeHeadline.line);
+    slot.detail->setLineHeight(Tokens::typeFootnote.line);
+    slot.stop->setCustomPalette(livePalette(true));
+    slot.row = row.get();
+    face->addChild(std::move(row));
+  }
+  return face;
+}
+
+void LiveActivityIsland::layoutPrivacy(Instance& inst, Renderer& renderer) {
+  const std::size_t shown = std::min(inst.privacyRows.size(), inst.privacySlots.size());
+  for (std::size_t i = 0; i < inst.privacySlots.size(); ++i) {
+    Instance::PrivacySlot& slot = inst.privacySlots[i];
+    slot.row->setVisible(i < shown);
+    if (i >= shown) {
+      continue;
+    }
+    const island_privacy::Row& row = inst.privacyRows[i];
+    slot.iconBg->setFill(colorSpecFromRole(privacyRole(row.kinds)));
+    slot.icon->setGlyph(privacyGlyph(row.kinds));
+    switch (row.owner) {
+    case island_privacy::Owner::App:
+    case island_privacy::Owner::LinkPhone: slot.title->setText(row.title); break;
+    case island_privacy::Owner::Recorder: slot.title->setText(i18n::tr("live-activity.recording")); break;
+    case island_privacy::Owner::More:
+      slot.title->setText(i18n::tr("live-activity.privacy-more", "count", std::to_string(row.more)));
+      break;
+    }
+    const std::string uses = privacyUses(row.kinds);
+    slot.detail->setText(row.owner == island_privacy::Owner::LinkPhone ? "Link · " + uses : uses);
+    slot.stop->setVisible(row.stoppable());
+    slot.stop->layout(renderer);
+    const float textW = inst.liveWidth - 2.0F * kBannerPad - kPrivacyRow - Tokens::componentIslandGroupGap
+        - (row.stoppable() ? slot.stop->width() + Tokens::componentIslandGroupGap : 0.0F);
+    for (Label* label : {slot.title, slot.detail}) {
+      label->setMaxWidth(std::max(0.0F, textW));
+      label->layout(renderer);
+    }
+  }
+  inst.faceWidth[static_cast<std::size_t>(Face::Privacy)] = inst.liveWidth;
+  const auto n = static_cast<float>(std::max<std::size_t>(shown, 1));
+  inst.faceHeight[static_cast<std::size_t>(Face::Privacy)] =
+      std::min(maxCardHeight(), ceil4(2.0F * kBannerPad + n * kPrivacyRow + (n - 1.0F) * kPrivacyRowGap));
+}
+
+void LiveActivityIsland::stopPrivacyRow(Instance& inst, std::size_t index) {
+  if (index >= inst.privacyRows.size()) {
+    return;
+  }
+  const island_privacy::Row& row = inst.privacyRows[index];
+  if (row.owner == island_privacy::Owner::LinkPhone && m_privacyActions.stopRemote) {
+    m_privacyActions.stopRemote(row.deviceId);
+  } else if (row.owner == island_privacy::Owner::Recorder && m_privacyActions.stopRecording) {
+    m_privacyActions.stopRecording();
+  }
+}
+
 std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
   auto row = ui::row({.align = FlexAlign::Center, .gap = kActionGap});
   for (std::size_t i = 0; i < inst.bannerActions.size(); ++i) {

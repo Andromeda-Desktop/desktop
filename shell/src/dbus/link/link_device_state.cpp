@@ -29,6 +29,9 @@ void LinkService::applyDeviceState(const std::map<std::string, sdbus::Variant>& 
         if (const auto sound = fields.find("sound"); sound != fields.end()) {
           info.sound = sound->second.get<std::string>();
         }
+        if (const auto remote = fields.find("remote_control"); remote != fields.end()) {
+          info.remoteControl = remote->second.get<bool>();
+        }
       }
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed DeviceInfo: {}", e.what());

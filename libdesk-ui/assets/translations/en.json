@@ -1761,7 +1761,12 @@
     "files-undo": "Undoing",
     "files-undo-plural": "Undoing",
     "files-failed": "A file operation failed",
-    "files-app": "Files"
+    "files-app": "Files",
+    "privacy-screen": "Screen",
+    "privacy-camera": "Camera",
+    "privacy-microphone": "Microphone",
+    "privacy-more": "{count} more apps",
+    "privacy-stop": "Stop"
   },
   "location": {
     "errors": {

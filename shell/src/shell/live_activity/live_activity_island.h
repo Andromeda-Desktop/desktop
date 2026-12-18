@@ -9,6 +9,7 @@
 #include "shell/chrome_leaving.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
+#include "shell/live_activity/island_privacy_rows.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
@@ -123,6 +124,14 @@ public:
       std::function<PipeWireService*()> pipewire, std::function<MprisService*()> mpris, NotificationManager* notifications,
       OpenCallback open
   );
+  // What the privacy card can name and end: phones in Link remote control, and the shell's own screen recorder.
+  struct PrivacyActions {
+    std::function<std::vector<island_privacy::Viewer>()> remoteViewers;
+    std::function<void(const std::string& deviceId)> stopRemote;
+    std::function<bool()> recording;
+    std::function<void()> stopRecording;
+  };
+  void setPrivacyActions(PrivacyActions actions) { m_privacyActions = std::move(actions); }
   // Album art download, audio levels for the media bars, and the next event of the idle hover face.
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
@@ -169,8 +178,8 @@ private:
     float radius = 0.0F;
   };
 
-  enum class Face : std::uint8_t { Rest, HoverMedia, HoverIdle, Osd, Banner, Live };
-  static constexpr std::size_t kFaceCount = 6;
+  enum class Face : std::uint8_t { Rest, HoverMedia, HoverIdle, Osd, Banner, Live, Privacy };
+  static constexpr std::size_t kFaceCount = 7;
   using MorphDriver = IslandMorphDriver<Face, Rect, AnimationManager::Id>;
   using Morph = MorphDriver::Morph;
 
@@ -301,6 +310,17 @@ private:
     bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
+    bool privacyOpen = false; // a tap on the privacy dots opened the card of who captures
+    std::vector<island_privacy::Row> privacyRows;
+    struct PrivacySlot {
+      Node* row = nullptr;
+      Flex* iconBg = nullptr;
+      Glyph* icon = nullptr;
+      Label* title = nullptr;
+      Label* detail = nullptr;
+      Button* stop = nullptr;
+    };
+    std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
     float reveal = 1.0F; // 0..1 from `from` to `to`
     float osdProgress = 0.0F;
@@ -455,6 +475,12 @@ private:
   void hoverLeave(Instance& inst);
   // Closes the hover card now, without the collapse delay.
   void endHover(Instance& inst);
+  // The rest pill's divider and privacy dots, as a tap target at least a control wide, in scene coordinates.
+  [[nodiscard]] std::vector<island_privacy::Row> privacyRowsNow();
+  [[nodiscard]] bool hitsPrivacyDots(const Instance& inst, float sceneX, float sceneY) const;
+  std::unique_ptr<Node> privacyFace(Instance& inst);
+  void layoutPrivacy(Instance& inst, Renderer& renderer);
+  void stopPrivacyRow(Instance& inst, std::size_t index);
   void loadArt(Instance& inst, Renderer& renderer, const std::string& artUrl);
   void syncBars();
   void stepBars(Instance& inst, float deltaMs);
@@ -504,6 +530,7 @@ private:
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
   std::function<PipeWireService*()> m_pipewire;
+  PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;
   std::string m_date;
   NotificationManager* m_notifications = nullptr;

@@ -1353,6 +1353,7 @@ if build_tests
     'island_morph',
     'island_lane_layout',
     'island_banner_swipe',
+    'island_privacy_rows',
     'latest_request_model',
     'osd_reveal',
     'input_area',
