@@ -1,0 +1,122 @@
+# Disposable CI only: run one user-reported test on each fresh GitHub-hosted VM.
+name: Isolate pr-batch wakeups and fake-sleep readiness
+on:
+  push:
+    branches: [ci/pr-batch-isolated-wake-lock-ed8c1ecf]
+    paths: [.github/workflows/verify-pr-batch-isolated-wake-lock.yml]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    name: Isolate ${{ matrix.test }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 52
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [shell_wakeups, lock_sleep_ready]
+    env:
+      BATCH_TEST: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Pin published integration revision, discard carrier
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git rev-parse HEAD^)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-pr-batch-isolated-wake-lock.yml
+          git checkout --detach "$expected"
+          git diff --exit-code --quiet HEAD --
+          test "$(git rev-parse HEAD:tests/e2e/shell_wakeups.sh)" = d33cc0a6bbcbc6464b507fe938f5c1a24c771bd1
+          test "$(git rev-parse HEAD:tests/e2e/lock_sleep_ready.sh)" = ea751a7efebfc49db4ac77495a7f0d2f764af6cd
+          git log -1 --format='product=%H tree=%T'
+          bash -n "tests/e2e/$BATCH_TEST.sh"
+      - name: Set up private software compositor toolchain
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          # Use the same public AWS mirror as the verified Shelf jobs.
+          builder=$(mktemp "$PWD/tools/.files-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-batch-isolation - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard \
+            pipewire pipewire-bin pipewire-pulse pulseaudio-utils wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core \
+            python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps coreutils gawk libglib2.0-bin
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+
+      - name: Build exact compositor and Shell, without running any other tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -i --user "$(id -u):$(id -g)" --security-opt no-new-privileges --cap-drop ALL \
+            -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-batch-isolation \
+            bash -euo pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data \
+            --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled \
+            -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          BUILD
+      - name: Run only the selected test, with a private bus and no host devices
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/batch-proof"
+          status=0
+          # The mock login1 service in lock_sleep_ready never connects to or suspends the host.
+          timeout -k 10s 180s docker run --rm --init --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges --device /dev/udmabuf --user "$(id -u):$(id -g)" \
+            -e CI=1 -e HOME=/tmp -e WLR_RENDERER_FORCE_SOFTWARE=1 -e "BATCH_TEST=$BATCH_TEST" \
+            -e "OUT=/proof/$BATCH_TEST" -v "$PWD:/src:ro" -v "$RUNNER_TEMP/batch-proof:/proof" -w /src \
+            andromeda-batch-isolation bash -euc '
+              [[ $EUID -ne 0 && -e /.dockerenv && ! -e /dev/snd && ! -e /dev/rfkill ]]
+              for dep in gdbus dbus-daemon busctl pgrep; do command -v "$dep"; done
+              python3 -c "import dbus, gi"
+              case "$BATCH_TEST" in shell_wakeups|lock_sleep_ready) ;; *) exit 2 ;; esac
+              unset MAX_WAKEUPS DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS WAYLAND_DISPLAY NESTED_PARENT
+              exec bash "tests/e2e/$BATCH_TEST.sh"
+            ' 2>&1 | tee "$RUNNER_TEMP/batch-proof/$BATCH_TEST-console.log" || status=$?
+          if [[ $BATCH_TEST == shell_wakeups ]]; then
+            for file in "$RUNNER_TEMP"/batch-proof/shell_wakeups/{result.txt,profile-idle.txt,profile-media.txt}; do
+              if [[ -f $file ]]; then printf '\n--- %s ---\n' "${file##*/}"; tail -n 60 "$file"; fi
+            done
+          else
+            dir="$RUNNER_TEMP/batch-proof/lock_sleep_ready"
+            for file in "$dir"/{noctalia,andromeda,mock}.log; do
+              if [[ -f $file ]]; then printf '\n--- %s ---\n' "${file##*/}"; grep -Eai 'sleep|lock|mock|traceback|error|fail|warning' "$file" | tail -n 70 || true; fi
+            done
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: exact-pr-batch-${{ matrix.test }}
+          path: ${{ runner.temp }}/batch-proof/
