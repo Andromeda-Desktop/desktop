@@ -2863,9 +2863,6 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   while (m_pieceShapes.size() < pieces.size()) {
     auto shape = std::make_unique<DskShapeClient>(*m_dsk);
-    if (m_pieceShapes.empty() && (m_activePanelId == "launcher" || m_activePanelId == "control-center")) {
-      shape->setOnLuminance([this](glass::BackdropSample sample) { onCompactBackdrop(sample); });
-    }
     m_pieceShapes.push_back(std::move(shape));
     m_pieceClips.push_back({});
   }
@@ -2900,14 +2897,9 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
-  if (m_activePanelId == "launcher" || m_activePanelId == "control-center") {
-    // Pieces report their own backdrop when the compositor measures shapes; a sheet without pieces uses the surface's.
-    m_dsk->setOnLuminance([this](float value) {
-      if (!m_dsk->hasShapeLuminance() || !piecesActive()) {
-        onCompactBackdrop({value, value, value});
-      }
-    });
-  }
+  // One sheet is one glass group: an adaptive panel's tone and tint follow the backdrop behind all of it (the surface's
+  // area-weighted luminance), on every tab, so the pieces turn together and a tab switch keeps the measurement.
+  m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
@@ -2955,6 +2947,11 @@ void PanelManager::sendSheetTint(bool animate) {
     return;
   }
   syncGlassPieces(true);
+  // An adaptive sheet without pieces carries the same measured material as its pieces would.
+  if (m_compactProbe && !piecesActive() && compositorTint() && !Style::reduceTransparency()) {
+    m_compactAppearance.sendTint(*m_dsk, m_compactAppearance.material().tint, m_sceneRoot.get());
+    return;
+  }
   const DskSurfaceClient::Value tint = glassTintValue(
       materialRole(), compositorTint() ? sheetTintAlpha() : 0.0F, m_sceneRoot.get()
   );

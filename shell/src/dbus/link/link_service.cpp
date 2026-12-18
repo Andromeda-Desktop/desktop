@@ -125,8 +125,9 @@ LinkService::LinkService(
         notify();
       });
   m_link->uponSignal("PairingFailed").onInterface(kLinkInterface).call([this](const std::string& reason) {
-    // No window of ours is open: the failure is the echo of cancelPairing(), which already cleared the state.
-    if (!m_pairing.has_value()) {
+    // No window of ours is open: the failure is the echo of cancelPairing(), which already cleared the state. The
+    // window's close may arrive first and read as expired; the attempt's reason replaces that.
+    if (!m_pairing.has_value() && !(m_outcome.has_value() && m_outcome->expired)) {
       return;
     }
     m_pairing.reset();
@@ -325,8 +326,9 @@ void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties)
   }
   if (const auto it = properties.find("Pairing"); it != properties.end()) {
     try {
-      if (!it->second.get<bool>()) {
+      if (!it->second.get<bool>() && m_pairing.has_value()) {
         m_pairing.reset();
+        m_outcome = LinkPairingOutcome{.paired = false, .expired = true};
       }
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed Pairing: {}", e.what());
@@ -1218,7 +1220,7 @@ void LinkService::registerIpc(IpcService& ipc) {
       return "open " + m_pairing->code + " " + m_pairing->uri + "\n";
     }
     if (m_outcome.has_value()) {
-      return (m_outcome->paired ? "paired " : "failed ") + m_outcome->detail + "\n";
+      return m_outcome->expired ? std::string("expired\n") : (m_outcome->paired ? "paired " : "failed ") + m_outcome->detail + "\n";
     }
     return "none\n";
   });

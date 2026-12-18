@@ -4,7 +4,8 @@
 # Unlocked, the shell's sleep_ready ends the hold at once. A lock client that locks during the sleep ends it once its
 # frames are presented ("session is locked" before "ready for sleep" in the compositor log). With neither, the
 # compositor locks behind the blank 1 s before the budget (1.2 s) ends, then sends SleepReady. Locked, the hold
-# ends at once. Each SleepReady comes with Activity "sleeping-locked", except after the shell's sleep_ready.
+# ends at once. Each SleepReady comes with Activity "sleeping-locked", except after the shell's sleep_ready. The
+# output powers off before each SleepReady, since the sleep hooks may hold the frozen session, and on at each resume.
 set -euo pipefail
 source "$ANDROMEDA_REPO/../tests/headless.sh"
 
@@ -81,12 +82,22 @@ XDG_RUNTIME_DIR=$RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 DESKTOP_CLIENT_SHELL_VERS
 PIDS+=($!)
 await 1 grep -c "^ready$" "$RUNTIME_DIR/shell.log"
 
+readonly OFF="output 'HEADLESS-1': powered off"
+readonly ON="output 'HEADLESS-1': applied mode="
+# Waits for the output to power on once per resume so far.
+resumes=$(grep -c "$ON" "$RUNTIME_DIR/compositor.log" || true)
+await_on() {
+  resumes=$((resumes + 1))
+  await "$resumes" grep -c "$ON" "$RUNTIME_DIR/compositor.log"
+}
 sleep_signal() {
   busctl --address="$SYSTEM_BUS" call org.andromeda.System1 /org/andromeda/System1/Login test.Login Sleep b "$1"
 }
-# The ms of the Nth SleepReady.
+# The ms of the Nth SleepReady, after the Nth power-off.
 ready_ms() {
   await "$1" grep -c '^ready ' "$RUNTIME_DIR/system1.log"
+  awk -v n="$1" -v off="$OFF" 'index($0, off) { offs++ } /ready for sleep/ && ++readies == n { exit !(offs == n) }' \
+    "$RUNTIME_DIR/compositor.log" || fail "SleepReady $1 before the output powered off"
   grep '^ready ' "$RUNTIME_DIR/system1.log" | sed -n "${1}p" | cut -d' ' -f2
 }
 
@@ -97,6 +108,7 @@ ms=$(ready_ms 1)
 ((ms < 150)) || fail "SleepReady came ${ms} ms after sleep_ready's sleep, not at once"
 [[ $(activity) == 's "sleeping"' ]] || fail "sleep_ready changed Activity to '$(activity)'"
 sleep_signal false
+await_on
 await 's "active"' activity
 
 sleep_signal true
@@ -112,6 +124,7 @@ awk '/session is locked/ { locked = NR } /ready for sleep/ { ready = NR } END { 
   "$RUNTIME_DIR/compositor.log" || fail "SleepReady before the lock client's frames were presented"
 [[ $(activity) == 's "sleeping-locked"' ]] || fail "SleepReady while Activity is '$(activity)'"
 sleep_signal false
+await_on
 await 's "locked"' activity
 echo unlock >&"$lock_fd"
 await 1 grep -c '^unlocked$' "$RUNTIME_DIR/lock.log"
@@ -122,6 +135,7 @@ ms=$(ready_ms 3)
 ((ms >= 150)) || fail "SleepReady came ${ms} ms into an unlocked sleep without sleep_ready, before the late lock"
 [[ $(activity) == 's "sleeping-locked"' ]] || fail "SleepReady while Activity is '$(activity)'"
 sleep_signal false
+await_on
 await 's "locked"' activity
 
 sleep_signal true
@@ -129,5 +143,6 @@ ms=$(ready_ms 4)
 ((ms < 150)) || fail "a locked session's SleepReady came after ${ms} ms"
 [[ $(activity) == 's "sleeping-locked"' ]] || fail "SleepReady while Activity is '$(activity)'"
 sleep_signal false
+await_on
 
 echo "SleepReady: at once after sleep_ready, after a lock client's presented lock, after the late lock, at once when locked"

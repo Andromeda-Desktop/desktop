@@ -2,8 +2,8 @@
 
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_display.h"
-#include "dbus/network/enterprise_credentials.h"
 #include "i18n/i18n.h"
+#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
@@ -84,41 +84,18 @@ namespace settings {
 
     void addJoinRow(Flex& card, const AccessPointInfo& ap, const SettingsWifiContext& ctx) {
       const float scale = ctx.scale;
-      const bool enterprise = ap.isEnterprise();
       if (ctx.joinRowShown) {
         ctx.joinRowShown();
       }
-      // 802.1X: PEAP with MSCHAPv2 inside and the system CA store, the eduroam and Windows-domain default.
-      auto join = [network = ctx.network, ap, enterprise, identity = ctx.identity, close = ctx.setJoinSsid,
+      auto join = [network = ctx.network, ap, close = ctx.setJoinSsid,
                    fail = ctx.setJoinError](const std::string& secret) {
         if (secret.empty()) {
           fail(i18n::tr("settings.wifi.password-required"));
           return;
         }
-        if (enterprise) {
-          network_enterprise::EnterpriseCredentials credentials;
-          credentials.identity = identity();
-          credentials.password = security::SecureBuffer(std::string_view(secret));
-          if (network_enterprise::validate(credentials) != network_enterprise::Validation::Ok) {
-            fail(i18n::tr("settings.wifi.identity-required"));
-            return;
-          }
-          network->activateEnterpriseAccessPoint(ap, credentials);
-        } else {
-          network->activateAccessPoint(ap, secret);
-        }
+        network->activateAccessPoint(ap, secret);
         close({});
       };
-      if (enterprise) {
-        auto who = row(scale);
-        who->addChild(ui::input({
-            .value = ctx.identity(),
-            .placeholder = i18n::tr("settings.wifi.identity"),
-            .flexGrow = 1.0F,
-            .onChange = ctx.setIdentity,
-        }));
-        card.addChild(std::move(who));
-      }
       auto r = row(scale);
       r->addChild(ui::input({
           .value = ctx.password(),
@@ -141,6 +118,23 @@ namespace settings {
       }
     }
 
+    // The 802.1X sheet under the network's row, when it is open for that network.
+    void addSignInRow(Flex& card, const AccessPointInfo& ap, const SettingsWifiContext& ctx) {
+      if (ctx.signIn == nullptr || !ctx.signIn->isOpen() || ctx.signIn->ssid() != ap.ssid) {
+        return;
+      }
+      if (ctx.signInShown) {
+        ctx.signInShown();
+      }
+      const float scale = ctx.scale;
+      auto sheet = ui::column({.align = FlexAlign::Stretch,
+                               .paddingV = Style::spaceSm * scale,
+                               .paddingH = Style::spaceLg * scale,
+                               .fillWidth = true});
+      sheet->addChild(ctx.signIn->build({.scale = scale, .surfaceOpacity = 1.0F}));
+      card.addChild(std::move(sheet));
+    }
+
     void addLists(Flex& content, const SettingsWifiContext& ctx) {
       const float scale = ctx.scale;
       const NetworkState& state = ctx.network->state();
@@ -160,11 +154,19 @@ namespace settings {
           r->addChild(ui::label({.text = ap.ssid, .fontSize = Style::fontSizeBody * scale,
                                    .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .flexGrow = 1.0F}));
           addNetworkTrail(*r, ap, scale);
+          const bool signIn = network_sign_in::EnterpriseSignIn::needsSheet(*ctx.network, ap);
           r->addChild(plainButton(i18n::tr("settings.wifi.join"), ButtonVariant::Ghost, scale,
-                                    [network = ctx.network, ap] { network->activateAccessPoint(ap); }));
+                                    [network = ctx.network, ap, signIn, openSignIn = ctx.openSignIn] {
+                                      if (signIn) {
+                                        openSignIn(ap);
+                                      } else {
+                                        network->activateAccessPoint(ap);
+                                      }
+                                    }));
           r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
                                    [open = ctx.openDetail, ssid = ap.ssid] { open("wifi:" + ssid); }));
           card->addChild(std::move(r));
+          addSignInRow(*card, ap, ctx);
         }
       }
 
@@ -189,15 +191,17 @@ namespace settings {
                                  .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .flexGrow = 1.0F}));
         addNetworkTrail(*r, ap, scale);
         const bool asksPassword = ap.requiresCredentials();
-        if (ap.isEnterprise()
-            && (!ctx.network->supportsEnterprise() || !network_enterprise::passwordAuthUsable(ap.keyManagement))) {
+        const bool signIn = network_sign_in::EnterpriseSignIn::needsSheet(*ctx.network, ap);
+        if (ap.isEnterprise() && !signIn) {
           card->addChild(std::move(r));
           continue;
         }
         r->addChild(plainButton(
             i18n::tr("settings.wifi.join"), ButtonVariant::Ghost, scale,
-            [network = ctx.network, ap, asksPassword, open = ctx.setJoinSsid] {
-              if (asksPassword) {
+            [network = ctx.network, ap, asksPassword, signIn, open = ctx.setJoinSsid, openSignIn = ctx.openSignIn] {
+              if (signIn) {
+                openSignIn(ap);
+              } else if (asksPassword) {
                 open(ap.ssid);
               } else {
                 network->activateAccessPoint(ap);
@@ -205,7 +209,9 @@ namespace settings {
             }
         ));
         card->addChild(std::move(r));
-        if (ctx.joinSsid == ap.ssid) {
+        if (signIn) {
+          addSignInRow(*card, ap, ctx);
+        } else if (ctx.joinSsid == ap.ssid) {
           addJoinRow(*card, ap, ctx);
         }
       }

@@ -7,7 +7,9 @@
 #include "core/files/media_info.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "file_icon_node.h"
 #include "i18n/i18n.h"
+#include "open_with_menu.h"
 #include "portal_sheets.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
@@ -38,33 +40,6 @@ namespace {
   constexpr float kKeyWidth = 88.0F;    // mockup .kv span:first-child
   constexpr float kPreviewIcon = 96.0F;
 
-  // A file icon bound at the first layout, when the renderer is there.
-  class IconNode final : public Node {
-  public:
-    IconNode(FileInfo info, fs::path path, ThumbnailService* thumbnails, float size)
-        : m_info(std::move(info)), m_path(std::move(path)), m_thumbnails(thumbnails) {
-      m_icon = static_cast<FileIcon*>(addChild(std::make_unique<FileIcon>(size)));
-      setSize(size, size);
-    }
-
-  protected:
-    void doLayout(Renderer& renderer) override {
-      if (!m_bound) {
-        m_icon->bind(renderer, m_info, m_path, m_thumbnails);
-        m_bound = true;
-      }
-      m_icon->layout(renderer);
-    }
-
-  private:
-    FileInfo m_info;
-    fs::path m_path;
-    ThumbnailService* m_thumbnails;
-    FileIcon* m_icon = nullptr;
-    bool m_bound = false;
-  };
-
-
   std::int64_t birthNs(const fs::path& path) {
     struct statx st{};
     if (::statx(AT_FDCWD, path.c_str(), 0, STATX_BTIME, &st) != 0 || (st.stx_mask & STATX_BTIME) == 0) {
@@ -87,6 +62,7 @@ struct DetailsPane::Facts {
   std::vector<std::string> tags;
   std::vector<TagDef> tagDefs;
   std::optional<preview::TextCard> card;
+  std::optional<open_with::DefaultApp> app; // what opens the selected file
 
   static Facts read(fs::path folder, std::vector<fs::path> selection) {
     Facts f{.folder = std::move(folder), .selection = std::move(selection)};
@@ -112,6 +88,9 @@ struct DetailsPane::Facts {
       }
     } else if (f.info) {
       const std::string& type = f.info->contentType;
+      if (!f.selection.empty()) {
+        f.app = open_with::defaultApp(type);
+      }
       if (type.starts_with("image/") || type.starts_with("video/") || type.starts_with("audio/")) {
         f.media = readMediaInfo(path);
       } else if (S_ISREG(f.info->mode) && preview::kindForContentType(type) == preview::FileKind::Text) {
@@ -162,6 +141,14 @@ void DetailsPane::update(const fs::path& folder, std::vector<fs::path> selection
   }
 }
 
+void DetailsPane::refresh() {
+  if (m_reading) {
+    m_readAgain = true;
+    return;
+  }
+  read();
+}
+
 void DetailsPane::read() {
   // One reader at a time: a held arrow key reads the newest selection once the current read is in, and a hung
   // network mount blocks one thread, not one per key press. The old content stays until the new facts are read.
@@ -177,8 +164,12 @@ void DetailsPane::read() {
       }
       m_reading = false;
       if (facts->folder != m_folder || facts->selection != m_selection) {
+        m_readAgain = false;
         read(); // the selection moved on while this one was read
         return;
+      }
+      if (std::exchange(m_readAgain, false)) {
+        read(); // a refresh() came in during the read: its facts may be stale
       }
       m_facts = facts;
       fill();
@@ -229,7 +220,7 @@ void DetailsPane::fill() {
                             .height = kPreviewHeight * s});
     if (info) {
       kLog.debug("details {} icon", path.filename().string());
-      card->addChild(std::make_unique<IconNode>(*info, path, m_thumbnails, kPreviewIcon * s));
+      card->addChild(std::make_unique<FileIconNode>(*info, path, m_thumbnails, kPreviewIcon * s));
     }
     m_root->addChild(std::move(card));
   };
@@ -267,6 +258,17 @@ void DetailsPane::fill() {
     }
     names->addChild(text(detail, Style::fontSizeCaption * s, FontWeight::Medium, ColorRole::Label2, 2));
     m_root->addChild(std::move(names));
+    if (info && !info->isDir && !m_selection.empty() && m_actions.openWithMenu) {
+      auto row = ui::row({.align = FlexAlign::Center, .minHeight = Tokens::sizeControlS * s});
+      row->addChild(ui::label({.text = i18n::tr("files.details.opens-with"), .fontSize = Style::fontSizeCaption * s,
+                               .color = colorSpecFromRole(ColorRole::Label2), .minWidth = kKeyWidth * s,
+                               .maxWidth = kKeyWidth * s}));
+      const float room = (kPaneWidth - 2.0F * Tokens::spaceP16 - kKeyWidth) * s - std::max(1.0F, 0.5F * s);
+      row->addChild(open_with::popupButton(f.app, s, room, [this, path](float x, float y) {
+        m_actions.openWithMenu(path, x, y);
+      }));
+      m_root->addChild(std::move(row));
+    }
     const MediaInfo& media = f.media;
     if (media.size) {
       kv(i18n::tr("files.details.dimensions"), std::format("{} × {}", media.size->first, media.size->second));

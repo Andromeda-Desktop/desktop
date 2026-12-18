@@ -1,0 +1,66 @@
+# A TOML document
+# <- @comment
+title = "TOML \u00e9xample"
+# <- @property
+#     ^ @operator
+#       ^ @string
+#              ^ @string.escape
+"quoted key" = 1
+# <- @property
+#     ^ @property
+#            ^ @operator
+#              ^ @number
+
+[owner]
+# <- @punctuation.bracket
+# ^ @type
+#     ^ @punctuation.bracket
+name = 'Tom'
+# <- @property
+# <- !@type
+#      ^ @string
+dob = 1979-05-27T07:32:00-08:00
+#     ^ @string.special
+day = 1979-05-27
+#     ^ @string.special
+time = 07:32:00
+#      ^ @string.special
+
+[servers.alpha."x y"]
+#  ^ @type
+#       ^ @punctuation.delimiter
+#          ^ @type
+#                ^ @type
+ip = "10.0.0.1"
+# <- @property
+#    ^ @string
+enabled = true
+#         ^ @boolean
+#         ^ !@string
+ports = [ 8000, 0x1F, 3.14, -inf ]
+#       ^ @punctuation.bracket
+#         ^ @number
+#                ^ @number
+#                        ^ @number
+#                              ^ @number
+#                                ^ @punctuation.bracket
+temp = { cpu = 79.5, case = 72.0 }
+#      ^ @punctuation.bracket
+#        ^ @property
+#        ^ !@type
+#                ^ @number
+#                  ^ @punctuation.delimiter
+#                     ^ @property
+a.b.c = "dotted"
+# <- @property
+# ^ @property
+#   ^ @property
+#     ^ @operator
+#         ^ @string
+
+[[products]]
+# <- @punctuation.bracket
+#  ^ @type
+#         ^ @punctuation.bracket
+name = "Hammer" # trailing
+#                ^ @comment

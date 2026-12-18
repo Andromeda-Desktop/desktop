@@ -113,15 +113,16 @@ public:
 
   // Damage of recent frames for buffer-age repaint, and the buffer size it belongs to.
   [[nodiscard]] DamageHistory& damageHistory() noexcept { return m_damageHistory; }
-  // True when the buffer size or the scene root changed since the last call: the old pixels are not tracked.
-  [[nodiscard]] bool takeDamageReset(const void* sceneRoot) noexcept {
-    const bool changed =
-        m_damageWidth != m_bufferWidth || m_damageHeight != m_bufferHeight || m_damageRoot != sceneRoot;
+  // True when the buffer size changed or the pixels were forgotten since the last call: the old pixels are not tracked.
+  [[nodiscard]] bool takeDamageReset() noexcept {
+    const bool changed = m_damageWidth != m_bufferWidth || m_damageHeight != m_bufferHeight;
     m_damageWidth = m_bufferWidth;
     m_damageHeight = m_bufferHeight;
-    m_damageRoot = sceneRoot;
     return changed;
   }
+  // The next frame repaints everything. Whoever replaces the scene root calls it: the old tree's pixels have no nodes
+  // left to damage them, and a new root can sit at the freed one's address.
+  void forgetPixels() noexcept { m_damageWidth = 0; }
   // True when the wallpaper mask (set, cleared, moved or a new image: WallpaperMaskDrawParams::revision) differs from
   // the last frame's.
   [[nodiscard]] bool takeWallpaperMaskChange(const WallpaperMaskDrawParams* mask) {
@@ -137,7 +138,7 @@ public:
   // EGL may present a back buffer fetched before a resize at its old size; the next frame must repaint fully.
   void markStaleSizeSwap() noexcept {
     m_staleSizeSwap = true;
-    m_damageWidth = 0;
+    forgetPixels();
   }
   [[nodiscard]] bool takeStaleSizeSwap() noexcept { return std::exchange(m_staleSizeSwap, false); }
 
@@ -153,7 +154,6 @@ private:
   DamageHistory m_damageHistory;
   std::uint32_t m_damageWidth = 0;
   std::uint32_t m_damageHeight = 0;
-  const void* m_damageRoot = nullptr;
   bool m_staleSizeSwap = false;
   std::optional<WallpaperMaskDrawParams> m_wallpaperMask;
   std::uint32_t m_bufferWidth = 0;

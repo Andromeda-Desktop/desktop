@@ -510,6 +510,7 @@ struct wlr_scene_output {
     struct {
         double x, y;
         float reach;
+        float strength;
     } glass_light;
     float hdr_white_point[3];
     bool hdr_white_point_active;
@@ -1134,6 +1135,9 @@ void wlr_scene_blur_set_liquid_shape(struct wlr_scene_blur* blur, const struct w
 void wlr_scene_blur_set_liquid_shape_exact(
     struct wlr_scene_blur* blur, const struct wlr_fbox* box, float radius, float rotation
 );
+// The whole pixels that hold an exact shape turned `rotation` radians about its centre; an edge within float noise of a
+// whole pixel takes that pixel, so the bounds of a still shape never change.
+struct wlr_box wlr_scene_exact_shape_bounds(const struct wlr_fbox* box, double rotation);
 // Shown px per surface px of the glass's surface, 1 = unscaled: the rim and band scale with the surface's own drawing.
 void wlr_scene_blur_set_content_scale(struct wlr_scene_blur* blur, float scale);
 // Draws up to 4 node-local shapes as one glass: their SDFs join by a smooth union within `reach` logical px, and the

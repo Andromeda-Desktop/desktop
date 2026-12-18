@@ -1,14 +1,11 @@
 #include "ui/app_icon.h"
 
-#include "render/core/renderer.h"
-#include "ui/controls/image.h"
+#include "system/icon_resolver.h"
 
-#include <array>
-#include <cmath>
 #include <filesystem>
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
-#include <vector>
+#include <mutex>
 
 namespace fs = std::filesystem;
 
@@ -16,36 +13,16 @@ std::string iconFileFor(const std::string& icon) {
   if (icon.empty()) {
     return {};
   }
-  std::error_code ec;
   if (icon.starts_with('/')) {
+    std::error_code ec;
     return fs::exists(icon, ec) ? icon : std::string();
   }
-  // The sizes a 24-48 px row looks sharp with at 1x-2x, then any scalable art, then pixmaps.
-  std::vector<fs::path> roots;
-  if (const char* home = g_get_user_data_dir()) {
-    roots.emplace_back(fs::path(home) / "icons");
-  }
-  for (const gchar* const* dir = g_get_system_data_dirs(); dir != nullptr && *dir != nullptr; ++dir) {
-    roots.emplace_back(fs::path(*dir) / "icons");
-  }
-  static constexpr std::array kSizes{"scalable", "96x96", "64x64", "128x128", "48x48", "256x256", "32x32"};
-  for (const fs::path& root : roots) {
-    for (const char* size : kSizes) {
-      for (const char* ext : {".svg", ".png"}) {
-        const fs::path file = root / "hicolor" / size / "apps" / (icon + ext);
-        if (fs::exists(file, ec)) {
-          return file.string();
-        }
-      }
-    }
-  }
-  for (const char* ext : {".svg", ".png", ".xpm"}) {
-    const fs::path file = fs::path("/usr/share/pixmaps") / (icon + ext);
-    if (fs::exists(file, ec)) {
-      return file.string();
-    }
-  }
-  return {};
+  // The user's icon theme and its parents, then hicolor and pixmaps; sized for a 48 px row at 2x.
+  static constexpr int kTargetSize = 96;
+  static std::mutex mutex;
+  static IconResolver resolver(true);
+  std::scoped_lock lock(mutex);
+  return resolver.resolve(icon, kTargetSize);
 }
 
 std::string appInfoIconFile(GAppInfo* info) {
@@ -81,20 +58,4 @@ std::string appIconFile(const std::string& appId) {
   std::string file = appInfoIconFile(G_APP_INFO(info));
   g_object_unref(info);
   return file;
-}
-
-AppIconNode::AppIconNode(std::string path, float size) : m_path(std::move(path)), m_size(size) {
-  m_image = static_cast<Image*>(addChild(std::make_unique<Image>()));
-  m_image->setSize(size, size);
-  setSize(size, size);
-}
-
-void AppIconNode::doLayout(Renderer& renderer) {
-  const int px = static_cast<int>(std::ceil(m_size * renderer.renderScale()));
-  if (px != m_loadedPx && !m_path.empty()) {
-    m_image->setSourceFile(renderer, m_path, px);
-    m_loadedPx = px;
-  }
-  m_image->setSize(m_size, m_size);
-  m_image->layout(renderer);
 }

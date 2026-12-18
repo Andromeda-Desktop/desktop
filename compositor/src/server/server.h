@@ -673,6 +673,7 @@ namespace andromeda {
     void sleepReady();
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
+    void darkenForSleep(bool dark);
     void unlockSession();
     // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
     [[nodiscard]] bool sessionUnlockAllowed() const {
@@ -881,6 +882,8 @@ namespace andromeda {
     void scheduleLidHoldReconcile();
     static void onLidHoldReconcileIdle(void* data);
     void reconcileLidHold();
+    // Tells the screen activity recorder whether any display is lit.
+    void syncScreenActivity();
     void lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended);
     // A libinput suspend keeps the hold; a lid switch that has not come back kLidResumeGraceMs after the session resumes
     // releases it.

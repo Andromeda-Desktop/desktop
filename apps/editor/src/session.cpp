@@ -1,4 +1,5 @@
 #include "session.h"
+#include "languages.h"
 
 #include <cmath>
 #include <cstdio>
@@ -9,16 +10,7 @@
 
 namespace editor {
   namespace {
-    std::string language(const Path& path) {
-      const auto ext = path.extension();
-      if (ext == ".md" || ext == ".markdown") return "Markdown";
-      if (ext == ".cpp" || ext == ".hpp" || ext == ".cc") return "C++";
-      if (ext == ".c" || ext == ".h") return "C";
-      if (ext == ".py") return "Python";
-      if (ext == ".rs") return "Rust";
-      if (ext == ".log") return "Log";
-      return "Plain text";
-    }
+    std::string language(const Path& path, std::string_view head) { return std::string(detectLanguage(path, head)); }
 
     Done both(Done first,Done second) {
       if (!first) return second;
@@ -256,7 +248,7 @@ namespace editor {
         t->journal=journal;
         t->path=draft->path;
         t->original=draft->original;
-        t->language=language(t->path);
+        t->language=language(t->path,draft->text.read(0,256));
         t->bom=draft->bom;
         t->encoding=draft->encoding;
         t->ending=draft->ending;
@@ -310,7 +302,7 @@ namespace editor {
             tab->ending=raw->ending;
             tab->bom=raw->bom;
             tab->encoding=raw->encoding;
-            tab->language=language(path);
+            tab->language=language(path,raw->text);
             indexDocument(tab,std::move(raw->text));
             restored->push_back(tab);
             if (entry.value("active",false)) *active=tab;
@@ -460,7 +452,7 @@ namespace editor {
       tab->bom = loaded.bom;
       tab->encoding = loaded.encoding;
       tab->ending = loaded.ending;
-      tab->language = language(path);
+      tab->language = language(path, tab->buffer->text().read(0, 256));
       tab->view = {};
       tab->activeView()={loaded.cursor,loaded.cursor};
       tab->viewport.reset();
@@ -553,7 +545,7 @@ namespace editor {
       if (ok) {
         tab->path = path;
         tab->explicitlySaved=true;
-        tab->language = language(path);
+        tab->language = language(path, tab->buffer->text().read(0, 256));
         tab->original = **result;
         tab->readOnly = false;
         tab->modified = rev != tab->sequence;
@@ -695,7 +687,7 @@ namespace editor {
         tab->ending=loaded->ending;
         tab->bom=loaded->bom;
         tab->encoding=loaded->encoding;
-        tab->language=language(path);
+        tab->language=language(path,loaded->text);
         indexDocument(tab,std::move(loaded->text));
         scan({tab,path,tab->buffer->text(),{},false});
       }

@@ -1285,7 +1285,7 @@ namespace andromeda {
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
-          [this] { lockBehindBlank(); }
+          [this] { lockBehindBlank(); }, [this] { darkenForSleep(true); }
       );
     }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
@@ -1899,6 +1899,7 @@ namespace andromeda {
   void Server::onPrepareForSleep(bool sleeping) {
     applyActivity(sleeping ? SessionEvent::Sleep : SessionEvent::Resume);
     if (!sleeping) {
+      darkenForSleep(false);
       for (const auto& output : m_outputs) {
         output->noteResume();
       }

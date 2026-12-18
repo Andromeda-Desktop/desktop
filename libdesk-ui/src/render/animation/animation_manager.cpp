@@ -27,6 +27,7 @@ namespace {
         {"open", &Tokens::springOpen},       {"close", &Tokens::springClose}, {"morph", &Tokens::springMorph},
         {"collapse", &Tokens::springCollapse}, {"page", &Tokens::springPage}, {"follow", &Tokens::springFollow},
         {"release", &Tokens::springRelease}, {"fade", &Tokens::springFade},   {"fade_out", &Tokens::springFadeOut},
+        {"adapt", &Tokens::springAdapt},
     };
     for (const auto& [name, token] : springs) {
       if (std::fabs(spring.stiffness - token->stiffness) < 0.05 && std::fabs(spring.damping - token->damping) < 0.005) {

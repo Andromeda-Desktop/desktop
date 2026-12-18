@@ -109,6 +109,9 @@ struct LinkPairingOutcome {
   bool paired = false;
   // The new device's name when paired, else the daemon's reason.
   std::string detail;
+  // Our window closed with no result; a new code waits for the user, so a phone still holding the old one is
+  // never checked against a code it never saw.
+  bool expired = false;
 };
 
 // Client of andromeda-linkd (org.andromeda.Link1): paired devices, the pairing window, shares, and phone notifications.

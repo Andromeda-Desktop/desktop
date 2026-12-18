@@ -979,6 +979,8 @@ namespace andromeda {
       }
     } else {
       kLog.info("lid opened");
+      // Opening the lid is the user coming back: it wakes the screens like a key press.
+      notifyInputActivity();
       if (!config().events.lidOpen.empty()) {
         spawn(config().events.lidOpen.c_str(), "events.lid_open");
       }

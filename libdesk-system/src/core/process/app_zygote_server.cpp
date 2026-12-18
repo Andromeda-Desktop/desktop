@@ -23,6 +23,7 @@
 #include <deque>
 #include <fstream>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -103,6 +104,11 @@ namespace process::zygote {
     // A preload that logs starts the log writer; a fork keeps only the calling thread.
     stopLogWriter();
     const int expectedThreads = g_pangoWorkerFunc != nullptr ? 2 : 1;
+    // A joined thread stays in /proc/self/task until the kernel releases it, which takes longer on a loaded system.
+    const auto settle = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (threadCount() > expectedThreads && std::chrono::steady_clock::now() < settle) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     if (threadCount() != expectedThreads) {
       std::fprintf(stderr, "zygote: preload left threads running: %s\n", otherThreadNames().c_str());
       throw UnsafePreload{};
@@ -165,18 +171,20 @@ namespace process::zygote {
         continue;
       }
       auto* request = message ? std::get_if<Request>(&*message) : nullptr;
-      if (request == nullptr || !accept(*request) || std::chrono::steady_clock::now() > request->deadline) {
+      // A replaced zygote refuses before it exits, so the caller starts the app itself instead of dropping the launch.
+      const bool replaced = request != nullptr && selfReplaced();
+      if (request == nullptr || replaced || !accept(*request) || std::chrono::steady_clock::now() > request->deadline) {
         const std::int32_t refused = -1;
         if (request != nullptr) {
           record(request->id, refused);
         }
         send(conn, &refused, sizeof(refused), MSG_NOSIGNAL);
         close(conn);
+        if (replaced) {
+          std::fprintf(stderr, "zygote: replaced by an upgrade; exiting\n");
+          std::exit(0);
+        }
         continue;
-      }
-      if (selfReplaced()) {
-        std::fprintf(stderr, "zygote: replaced by an upgrade; exiting\n");
-        std::exit(0);
       }
       // The child waits for EOF on gate until the pidfd is open: it cannot exit (and be reaped) before then.
       std::array<int, 2> gate{-1, -1};

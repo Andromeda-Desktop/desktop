@@ -25,8 +25,12 @@ namespace andromeda {
     constexpr std::uint64_t kLateLeadUs = 1'000'000;
   } // namespace
 
-  SleepWatch::SleepWatch(wl_event_loop* loop, std::function<void(bool)> sleeping, std::function<void()> late)
-      : m_sleeping(std::move(sleeping)), m_late(std::move(late)), m_bus(loop, bus::Kind::System) {
+  SleepWatch::SleepWatch(
+      wl_event_loop* loop, std::function<void(bool)> sleeping, std::function<void()> late,
+      std::function<void()> released
+  )
+      : m_sleeping(std::move(sleeping)), m_late(std::move(late)), m_released(std::move(released)),
+        m_bus(loop, bus::Kind::System) {
     if (m_bus.get() == nullptr) {
       kLog.warn("no system bus: the watchdog stays armed across sleep");
     }
@@ -82,6 +86,7 @@ namespace andromeda {
     }
     m_hold = Hold::Released;
     wl_event_source_timer_update(m_lateTimer, 0);
+    m_released();
     kLog.info("ready for sleep");
     // A sleep that never resumes leaves the stdio buffer unwritten: this line and the ones before it must reach the
     // file now, so the log shows how far the session got.

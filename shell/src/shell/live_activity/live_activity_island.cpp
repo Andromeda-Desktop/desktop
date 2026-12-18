@@ -2181,6 +2181,11 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
   }
   const Face face = inst.morph.shown();
   const bool adaptiveCard = face == Face::Banner || face == Face::Osd;
+  // A card grows out of the pill over the same backdrop: it opens in the pill's measured look, not the scheme's, and
+  // its own sample refines it.
+  if (adaptiveCard && laneGlass(inst) && !inst.cardAppearance.measured() && inst.restAppearance.measured()) {
+    inst.cardAppearance = inst.restAppearance;
+  }
   const LiquidAppearance scheme;
   const auto& restAppearance = laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
   const auto& cardAppearance = face == Face::Rest ? restAppearance : adaptiveCard ? inst.cardAppearance : scheme;

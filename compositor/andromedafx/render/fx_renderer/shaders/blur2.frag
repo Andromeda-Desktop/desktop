@@ -131,7 +131,7 @@ uniform vec2 liquid_rotation;
 uniform float liquid_radius;
 // Render px per logical px.
 uniform float liquid_scale;
-uniform vec3 light;
+uniform vec4 light;
 // Merged glass: liquid_count >= 2 shapes (x, y, w, h render px) join by a smooth union over liquid_merge px; the union
 // is the coverage.
 uniform int liquid_count;
@@ -156,7 +156,7 @@ vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
 float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
 float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
-float pointer_near(vec2 p, vec3 light);
+float pointer_near(vec2 p, vec4 light);
 float smooth_union(float a, float b, float k);
 
 float liquid_distance(vec2 point) {

@@ -36,6 +36,7 @@ _deps = [
   dependency('sdbus-c++'),
   dependency('libsystemd'),
   dependency('gio-2.0'),
+  dependency('gio-unix-2.0'), # GDesktopAppInfo: the types an app declares, its generic name
 ]
 
 # Loaded on first use (core/lazy_library.h): compile flags only, plus LAZY_SONAME_<macro> with the soname of the
@@ -79,6 +80,7 @@ _sources = files(
   'src/dbus/bluetooth/bluetooth_agent.cpp',
   'src/dbus/bluetooth/bluetooth_service.cpp',
   'src/dbus/bluetooth/bluetooth_uuid_names.cpp',
+  'src/system/default_apps.cpp',
   'src/system/index_client.cpp',
   'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',

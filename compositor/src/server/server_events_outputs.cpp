@@ -607,9 +607,10 @@ namespace andromeda {
 
   void Server::restoreDisplayLayout() {
     const std::optional<std::vector<SavedOutput>> live = liveDisplayLayout();
-    // A DPMS-off output refuses mode, scale and transform changes: the wake schedules the restore again.
+    // A DPMS-off output refuses mode, scale and transform changes: the wake schedules the restore again. A panel
+    // under a closed lid keeps those keys until the lid opens, which restores again.
     if (!live || m_displayLayouts == nullptr
-        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->dpmsOff(); })) {
+        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->dpmsOff() && !output->lidDark(); })) {
       return;
     }
     std::vector<std::string> names;
@@ -644,6 +645,12 @@ namespace andromeda {
           heldEnables.push_back({.name = output.name, .enabled = *output.enabled});
         }
         output.enabled.reset();
+      }
+      if ((*target)->lidDark()) {
+        output.mode.reset();
+        output.scale.reset();
+        output.transform.reset();
+        output.adaptiveSync.reset();
       }
       if (wlr_output& wlr = *(*target)->wlr();
           output.mode && !wl_list_empty(&wlr.modes) && listedMode(wlr, *output.mode) == nullptr) {
@@ -1163,13 +1170,17 @@ namespace andromeda {
         if (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON) {
           self->scheduleDisplayLayoutRestore();
         }
-        if (self->m_screenActivity != nullptr) {
-          const bool anyOn =
-              std::ranges::any_of(self->m_outputs, [](const auto& o) { return o->desktopEnabled() && !o->dpmsOff(); });
-          self->m_screenActivity->setScreenOn(anyOn);
-        }
+        self->syncScreenActivity();
         return;
       }
+    }
+  }
+
+  void Server::syncScreenActivity() {
+    if (m_screenActivity != nullptr) {
+      m_screenActivity->setScreenOn(
+          std::ranges::any_of(m_outputs, [](const auto& o) { return o->desktopEnabled() && !o->dpmsOff(); })
+      );
     }
   }
 
@@ -1328,6 +1339,29 @@ namespace andromeda {
         (void)applyOutputManagerConfig(QueuedOutputEnable{m_outputs[i].get(), true, true}, false);
         return;
       }
+    }
+    // A panel under a closed lid stays on the desktop but dark, unless another display mirrors it.
+    bool darkChanged = false;
+    bool lit = false;
+    for (size_t i = 0; i < outputs.size(); ++i) {
+      Output& output = *m_outputs[i];
+      const bool mirrored = std::ranges::any_of(m_outputs, [&output](const auto& other) {
+        return other->mirrorSource() == &output;
+      });
+      const bool shown = outputs[i].desktopEnabled || outputs[i].mirroring;
+      const bool dark = outputs[i].builtIn && lidClosed && shown && !mirrored;
+      const bool wasDark = output.lidDark();
+      const bool wasOff = output.dpmsOff();
+      (void)output.setLidDark(dark);
+      darkChanged = darkChanged || output.dpmsOff() != wasOff;
+      lit = lit || (wasDark && !output.lidDark());
+    }
+    if (darkChanged) {
+      syncScreenActivity();
+    }
+    if (lit) {
+      // The restore skipped the panel's mode, scale and transform while it was dark.
+      scheduleDisplayLayoutRestore();
     }
     std::vector<std::string> held;
     for (const auto& output : m_outputs) {

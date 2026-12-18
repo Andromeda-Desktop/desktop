@@ -117,11 +117,11 @@ int main(int argc, char** argv) {
   }
 
   // The server runs in a fresh process, as andromeda-appd does: a forked child's log never starts a writer thread.
-  if (argc == 3 && std::string_view(argv[1]) == "--serve") {
+  if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--serve") {
     const std::filesystem::path dir = argv[2];
     const auto exe = std::filesystem::read_symlink("/proc/self/exe");
     runChild(process::zygote::serve(
-        "test.zygote",
+        argc == 4 ? argv[3] : "test.zygote",
         [&] {
           CairoTextRenderer::preloadFonts({dir / "fonts"});
           kLog.info("preloaded"); // appd's i18n preload logs too
@@ -207,6 +207,28 @@ int main(int argc, char** argv) {
   expect(process::zygote::launch("test.mute", {.argv = {self.string()}}).outcome == Unknown,
          "a launch with no reply and no status was not reported as unknown");
   waitpid(mute, nullptr, 0);
+
+  // An upgrade replaced the zygote's program: it refuses the launch and exits, so the caller starts the app itself
+  // instead of dropping the click.
+  const auto replacedExe = dir / "replaced-zygote";
+  std::filesystem::copy_file(self, replacedExe);
+  const pid_t replaced = fork();
+  if (replaced == 0) {
+    execl(replacedExe.c_str(), replacedExe.c_str(), "--serve", dir.c_str(), "test.replaced", nullptr);
+    _exit(127);
+  }
+  const std::string replacedSocket = process::zygote::socketPath("test.replaced").string();
+  expect(waitFor([&] { return std::filesystem::exists(replacedSocket); }), "replaced zygote socket never appeared");
+  std::filesystem::remove(replacedExe);
+  const auto replacedResult = dir / "result-replaced";
+  expect(process::zygote::launch("test.replaced", {.argv = {replacedExe.string(), replacedResult.string()}}).outcome
+             == Refused,
+         "a replaced zygote did not refuse the launch");
+  int replacedStatus = -1;
+  expect(waitpid(replaced, &replacedStatus, 0) == replaced && WIFEXITED(replacedStatus)
+             && WEXITSTATUS(replacedStatus) == 0,
+         "a replaced zygote did not exit after refusing");
+  expect(!std::filesystem::exists(replacedResult), "a replaced zygote started a child");
 
   close(silent);
   kill(server, SIGTERM);

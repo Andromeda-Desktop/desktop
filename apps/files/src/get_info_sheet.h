@@ -32,6 +32,11 @@ public:
     m_restore = std::move(restore);
   }
   void setOpen(std::function<void(const std::filesystem::path& version)> open) { m_open = std::move(open); }
+  // Opens the Always Open With rows for `file` at a scene point; `changed` runs when a pick changed the default app.
+  // Set: a single file shows "Opens with" as a pop-up button.
+  using OpenWithMenu = std::function<void(const std::filesystem::path& file, float sceneX, float sceneY,
+                                           std::function<void()> changed)>;
+  void setOpenWithMenu(OpenWithMenu menu) { m_openWithMenu = std::move(menu); }
 
   // A permission or owner change: FileOps1 makes it, else (another user's items, a new owner) the root helper.
   struct ModeChange {
@@ -109,6 +114,7 @@ private:
   std::optional<AdminChange> m_admin; // set: the error offers "Change as Administrator…"
   std::function<void(const std::filesystem::path&, const std::filesystem::path&)> m_restore;
   std::function<void(const std::filesystem::path&)> m_open;
+  OpenWithMenu m_openWithMenu;
   AdminSink m_adminSink;
   std::vector<Version> m_versions;
   Sum m_sha;

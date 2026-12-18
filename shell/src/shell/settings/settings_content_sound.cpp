@@ -33,6 +33,9 @@ namespace settings {
             nodes.push_back({.node = &n, .pickId = n.id, .current = n.id == state.defaultSourceId});
           }
         }
+        for (const AudioPort& port : state.otherProfileInputs) {
+          nodes.push_back({.port = &port});
+        }
       }
 
       Flex* card = addSection(content, i18n::tr(output ? "settings.sound.output" : "settings.sound.input"), nullptr, scale);
@@ -51,7 +54,7 @@ namespace settings {
           r->addChild(symbol("check", Tokens::sizeSymbol * scale, ColorRole::AccentText));
         } else {
           r->addChild(plainButton(i18n::tr("settings.sound.use"), ButtonVariant::Ghost, scale, [audio, output, id = choice.pickId, port = choice.portId()] {
-            if (output) {
+            if (output || id == 0) {
               (void)audio->requestDefaultDevice(id, port);
             } else {
               audio->setDefaultSource(id);
@@ -302,6 +305,7 @@ namespace settings {
     for (const auto& node : state.sources) {
       out += std::format("{}{},", node.id, node.muted ? "m" : "");
     }
+    out += otherProfileSignature(state);
     out += '|';
     for (const auto& node : state.programOutputs) {
       out += std::format("{}{},", node.id, node.muted ? "m" : "");

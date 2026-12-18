@@ -8,4 +8,5 @@ Terminal=false
 DBusActivatable=true
 StartupNotify=true
 Categories=Graphics;Viewer;Office;
+Keywords=pdf;document;reader;
 MimeType=application/pdf;

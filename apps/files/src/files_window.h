@@ -210,6 +210,11 @@ public:
   void shareByEmail();
   // The Share rows as a menu at a scene point (the details pane Share button).
   void showShareMenu(float sceneX, float sceneY);
+  // The Always Open With rows for `file` under a button; `changed` runs after a pick wrote the default.
+  void showAlwaysOpenWithMenu(const std::filesystem::path& file, float sceneX, float sceneY, std::function<void()> changed);
+  void setDefaultApp(const std::filesystem::path& file, const std::string& id, std::function<void()> changed);
+  // The Open With sheet; `alwaysUse` presets its "Always use" switch.
+  void presentOpenWith(std::vector<std::filesystem::path> paths, bool alwaysUse);
   void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
   // Send to <phone> in the Gallery: the connected paired phone, else the first paired one.
   [[nodiscard]] std::optional<LinkShare::Device> galleryPhone() const;

@@ -294,16 +294,25 @@ public:
   void moveDragGhost(float sceneX, float sceneY);
   void clearDragGhost();
   // A context menu at a point in window (scene) coordinates; `activated` gets the entry id, after the menu closed.
-  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button };
+  // Pointer and PopupButton: the menu's top-left at the point (a pop-up button passes its bottom-left).
+  // Button: the menu centred below the point.
+  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button, PopupButton };
   void openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin = ContextMenuOrigin::Pointer);
   [[nodiscard]] bool contextMenuOpen() const noexcept;
   // A popover at `side` of `anchor` (a node of this window), `width` x `height` logical px before ui scale.
+  // `sourceOpen` shows the open state on the control that opened it (rulebook 7, source hand-off): true once the
+  // popover is open, false when it closes.
+  using SourceOpen = std::function<void(bool open)>;
   void openPopover(const Node* anchor, float width, float height, std::function<std::unique_ptr<Node>(float scale)> content,
-                   AppPopover::Side side = AppPopover::Side::Below);
+                   AppPopover::Side side = AppPopover::Side::Below, SourceOpen sourceOpen = {});
+  // The same against a box in scene coordinates (part of a node, such as a bar without its padding).
+  void openPopover(LayoutRect anchor, float width, float height, std::function<std::unique_ptr<Node>(float scale)> content,
+                   AppPopover::Side side = AppPopover::Side::Below, SourceOpen sourceOpen = {});
   void refreshPopover();
   // The open popover takes a new anchor and size in place (same grab), then builds its content again.
   void resizePopover(const Node* anchor, float width, float height);
+  void resizePopover(LayoutRect anchor, float width, float height);
   void invalidatePopover(); // its nodes changed in place: relayout and repaint, no rebuild
   void closePopover();
   [[nodiscard]] bool popoverOpen() const noexcept;
@@ -511,6 +520,7 @@ private:
   std::unique_ptr<ContextMenuPopup> m_menu;
   std::unique_ptr<class SelectDropdownPopup> m_select;
   std::unique_ptr<AppPopover> m_popover;
+  SourceOpen m_popoverSource; // set while the popover is open
   AnimationManager m_animations;
   InputDispatcher m_input;
   bool m_rebuild = true;

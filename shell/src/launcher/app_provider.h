@@ -25,6 +25,7 @@ public:
   [[nodiscard]] bool trackUsage() const override { return true; }
 
   void initialize() override;
+  void onLauncherOpened() override;
 
   [[nodiscard]] std::vector<LauncherCategory> categories() const override;
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
@@ -41,4 +42,7 @@ private:
   CompositorPlatform* m_platform = nullptr;
   mutable std::vector<DesktopEntry> m_entries;
   mutable std::uint64_t m_entriesVersion = 0;
+  // Desktop ids ("x.desktop") of the default apps, read again each time the launcher opens.
+  mutable std::vector<std::string> m_defaultApps;
+  mutable bool m_defaultAppsStale = true;
 };

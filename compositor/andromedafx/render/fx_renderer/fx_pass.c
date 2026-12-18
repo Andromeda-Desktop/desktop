@@ -2479,7 +2479,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     const float effects_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
     glUniform2f(shader->effects.liquid_rotation, cosf(effects_rotation), sinf(effects_rotation));
     glUniform1f(shader->effects.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
-    glUniform3fv(shader->effects.light, 1, fx_options->light);
+    glUniform4fv(shader->effects.light, 1, fx_options->light);
     set_liquid_merge(shader->effects.liquid_count, shader->effects.liquid_shapes, shader->effects.liquid_radii,
                      shader->effects.liquid_merge, shader->effects.liquid_size, &fx_options->merge);
     glUniform2f(shader->effects.liquid_texel, 1.0f / (float)texture->wlr_texture.width,
@@ -3625,7 +3625,7 @@ static void render_blur_composite(
     const float glass_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
     glUniform2f(shader->glass.liquid_rotation, cosf(glass_rotation), sinf(glass_rotation));
     glUniform1f(shader->glass.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
-    glUniform3fv(shader->glass.light, 1, fx_options->light);
+    glUniform4fv(shader->glass.light, 1, fx_options->light);
     set_liquid_merge(shader->glass.liquid_count, shader->glass.liquid_shapes, shader->glass.liquid_radii,
                      shader->glass.liquid_merge, shader->glass.liquid_size, &fx_options->merge);
     glUniform2f(shader->glass.liquid_texel, 1.0f / (float)width, 1.0f / (float)height);

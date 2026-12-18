@@ -91,6 +91,7 @@ namespace control_center {
     struct FooterButton {
       std::string text;
       std::function<void()> onClick;
+      std::string glyph; // a symbol before the text; none when empty
     };
 
     void setOnBack(std::function<void()> onBack) { m_onBack = std::move(onBack); }
@@ -107,6 +108,8 @@ namespace control_center {
     [[nodiscard]] virtual std::vector<FooterButton> footerButtons() = 0;
     // Live values that do not change the structure (toggle position).
     virtual void sync() {}
+    // Runs right after sync() with the renderer, for what needs it (uploading pixels to an Image).
+    virtual void syncWithRenderer(Renderer& renderer) { (void)renderer; }
     // A node above the list that survives rebuilds (a search field); null for none.
     virtual std::unique_ptr<Node> createTop() { return nullptr; }
     // True while a structure change alone must wait (typed text); requestRebuild() still rebuilds.

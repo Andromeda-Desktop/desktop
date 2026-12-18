@@ -1,4 +1,5 @@
 #include "player_app.h"
+#include "track_names.h"
 #include "track_panel.h"
 
 #include "app/file_chooser.h"
@@ -42,6 +43,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <glib.h>
@@ -70,6 +72,29 @@ namespace {
     }
     return uri;
   }
+
+  // The content: fills what the window gives it and places its children on every layout pass, so the video pane and
+  // the controls follow an interactive resize, which only relayouts the scene.
+  class Stage final : public Node {
+  public:
+    using Place = std::function<void(float width, float height)>;
+    void setPlace(Place place) { m_place = std::move(place); }
+
+  protected:
+    LayoutSize doMeasure(Renderer& /*renderer*/, const LayoutConstraints& constraints) override {
+      return constraints.constrain(LayoutSize{.width = constraints.hasMaxWidth ? constraints.maxWidth : width(),
+                                              .height = constraints.hasMaxHeight ? constraints.maxHeight : height()});
+    }
+    void doLayout(Renderer& renderer) override {
+      if (m_place) {
+        m_place(width(), height());
+      }
+      Node::doLayout(renderer);
+    }
+
+  private:
+    Place m_place;
+  };
 } // namespace
 
 PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
@@ -79,19 +104,14 @@ PlayerApp::PlayerApp() : DeskApp({.id = kAppId, .name = "Player"}) {
 
 PlayerApp::~PlayerApp() {
   releaseInhibitor();
-  // The album images hold textures of m_artCache: the windows go before it, the video before its windows.
+  // The video goes before its windows.
   m_video.reset();
   destroyWindows();
-  loop().removeSource(&m_artCache);
 }
 
 void PlayerApp::startup() {
   commands().setGroupTitle("Playback", i18n::tr("player.menu.playback"));
   loop().addSource(&m_mpv);
-  m_artCache.initialize(&loop().gl());
-  m_artCache.setMakeCurrentCallback([this] { (void)loop().renderContext().backend().makeCurrentNoSurface(); });
-  m_artCache.releaseUnusedOn(loop().renderContext().unusedCacheRelease());
-  loop().addSource(&m_artCache);
   m_mpv.setChangedCallback([this](bool seeked) { onPlayerChanged(seeked); });
 #if defined(__APPLE__)
   m_media = std::make_unique<MediaSessionMacos>(m_mpv);
@@ -842,66 +862,105 @@ void PlayerApp::restoreSubtitleStyle() {
 
 void PlayerApp::openTracks() {
   const auto& state = m_mpv.state();
-  if (m_window == nullptr || m_tracksButton == nullptr || state.idle) {
+  if (m_window == nullptr || m_tracksButton == nullptr || m_controlsBar == nullptr || state.idle) {
     return;
   }
   using Kind = MpvPlayer::TrackKind;
   using Track = MpvPlayer::Track;
   constexpr std::int32_t kOff = -1;
-  constexpr std::int32_t kAdd = -2;
-  std::vector<ContextMenuControlEntry> entries;
-  std::vector<std::pair<Kind, std::int64_t>> choices;
-  const auto append = [&](Kind kind, bool external) {
-    for (const Track& track : state.tracks) {
-      if (track.kind != kind || track.external != external) {
-        continue;
+  const auto note = [](const TrackName& name) -> std::string {
+    switch (name.note) {
+    case TrackName::Note::None: return {};
+    case TrackName::Note::Text: return name.text;
+    case TrackName::Note::Forced: return i18n::tr("player.tracks.forced");
+    case TrackName::Note::Sdh: return i18n::tr("player.tracks.sdh");
+    case TrackName::Note::Channels:
+      switch (name.channels) {
+      case 1: return i18n::tr("player.tracks.mono");
+      case 2: return i18n::tr("player.tracks.stereo");
+      case 6: return "5.1";
+      case 8: return "7.1";
+      default: return i18n::tr("player.tracks.channels", "count", name.channels);
       }
+    }
+    return {};
+  };
+  TrackPanel::Lists lists;
+  std::vector<std::pair<Kind, std::int64_t>> choices;
+  const auto append = [&](std::vector<ContextMenuControlEntry>& rows, Kind kind) {
+    std::vector<Track> list;
+    for (const bool external : {false, true}) {
+      std::ranges::copy_if(state.tracks, std::back_inserter(list),
+                           [&](const Track& t) { return t.kind == kind && t.external == external; });
+    }
+    const std::vector<TrackName> names = nameTracks(list);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      const Track& track = list[i];
+      const TrackName& name = names[i];
       choices.emplace_back(kind, track.id);
-      entries.push_back({.id = static_cast<std::int32_t>(choices.size()),
-                         .label = track.title.empty() ? i18n::tr("player.tracks.number", "id", track.id) : track.title,
-                         .shortcut = external ? i18n::tr("player.tracks.external") : track.language,
-                         .checkmark = true, .toggleState = track.selected ? 1 : 0});
+      std::string label = name.label.empty() ? i18n::tr("player.tracks.number", "id", track.id) : name.label;
+      if (name.number != 0) {
+        label = i18n::tr("player.tracks.numbered", "name", label, "id", name.number);
+      }
+      rows.push_back({.id = static_cast<std::int32_t>(choices.size()), .label = std::move(label),
+                      .shortcut = note(name), .checkmark = true, .toggleState = track.selected ? 1 : 0});
     }
   };
   const bool subOn = std::ranges::any_of(state.tracks, [](const Track& t) {
     return t.kind == Kind::Subtitle && t.selected;
   });
-  entries.push_back({.label = i18n::tr("player.tracks.subtitles"), .header = true});
-  entries.push_back({.id = kOff, .label = i18n::tr("player.subtitles-off"), .checkmark = true, .toggleState = subOn ? 0 : 1});
-  append(Kind::Subtitle, false);
-  append(Kind::Subtitle, true);
-  entries.push_back({.id = kAdd, .label = i18n::tr("player.tracks.add"), .glyph = "folder"});
-  entries.push_back({.id = TrackPanel::kAppearance, .label = i18n::tr("player.appearance.title"), .shortcut = "›",
-                     .glyph = "badge-cc"});
-  if (std::ranges::contains(state.tracks, Kind::Audio, &Track::kind)) {
-    entries.push_back({.separator = true});
-    entries.push_back({.label = i18n::tr("player.tracks.audio"), .header = true});
-    append(Kind::Audio, false);
-    append(Kind::Audio, true);
-  }
+  lists.subtitles.push_back({.id = kOff, .label = i18n::tr("player.subtitles-off"), .checkmark = true,
+                             .toggleState = subOn ? 0 : 1});
+  append(lists.subtitles, Kind::Subtitle);
+  std::vector<ContextMenuControlEntry> audio;
+  append(audio, Kind::Audio);
   if (m_window == videoHost()) {
     showControls();
   }
+  // The menu stands 8 over the controls with its end on theirs: the capsule, or the bar inside its padding.
+  const auto anchor = [this] {
+    const float s = m_window->uiScale();
+    LayoutRect rect{.width = m_controlsBar->width(), .height = m_controlsBar->height()};
+    Node::absolutePosition(m_controlsBar, rect.x, rect.y);
+    if (!m_immersive) {
+      rect.x += Style::spaceMd * s;
+      rect.width = std::max(0.0F, rect.width - 2.0F * Style::spaceMd * s);
+    }
+    return rect;
+  };
+  const float s = m_window->uiScale();
+  const LayoutRect content = m_window->contentRect();
+  lists.layout = TrackPanel::layoutFor(audio.size(), content.width / s);
+  if (lists.layout != TrackPanel::Layout::SubtitlesOnly) {
+    lists.audio = std::move(audio);
+  }
+  const LayoutRect bar = anchor();
+  TrackPanel::fit(lists, (bar.y - content.y) / s - 2.0F * Tokens::spaceP8);
+  const float width = TrackPanel::panelWidth(lists.layout, TrackPanel::Page::Tracks);
+  const float height = TrackPanel::panelHeight(lists, TrackPanel::Page::Tracks);
   const auto ticket = state.media.ticket();
-  const float tracksHeight = ContextMenuControl::preferredHeight(entries, 12);
+  auto page = std::make_shared<TrackPanel::Page>(TrackPanel::Page::Tracks);
   auto direction = std::make_shared<int>(0);
-  const auto pick = [this, direction, tracksHeight, ticket, choices = std::move(choices)](std::int32_t id) {
-    DeferredCall::callLaterIfAlive(m_alive, [this, id, direction, tracksHeight, ticket, choices] {
+  const auto pick = [this, page, direction, layout = lists.layout, height, anchor, ticket,
+                     choices = std::move(choices)](std::int32_t id) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, id, page, direction, layout, height, anchor, ticket, choices] {
       if (m_window == nullptr || !m_window->popoverOpen()) {
         return;
       }
-      if (!m_mpv.state().media.current(ticket) || m_mpv.state().idle || m_tracksButton == nullptr) {
+      if (!m_mpv.state().media.current(ticket) || m_mpv.state().idle || m_tracksButton == nullptr
+          || m_controlsBar == nullptr) {
         m_window->closePopover();
         return;
       }
       if (id == TrackPanel::kAppearance || id == TrackPanel::kBack) {
+        *page = id == TrackPanel::kAppearance ? TrackPanel::Page::Appearance : TrackPanel::Page::Tracks;
         *direction = id == TrackPanel::kAppearance ? 1 : -1;
-        m_window->resizePopover(m_tracksButton, Tokens::componentMenuMaxWidth,
-                                *direction > 0 ? TrackPanel::pageHeight() : tracksHeight);
+        m_window->resizePopover(anchor(), TrackPanel::panelWidth(layout, *page),
+                                *page == TrackPanel::Page::Tracks ? height : TrackPanel::panelHeight({}, *page));
         return;
       }
       m_window->closePopover();
-      if (id == kAdd) {
+      if (id == TrackPanel::kAdd) {
         chooseSubtitle();
       } else if (id == kOff) {
         m_mpv.selectTrack(Kind::Subtitle, 0);
@@ -922,10 +981,16 @@ void PlayerApp::openTracks() {
     m_window->invalidatePopover();
     return true;
   };
-  m_window->openPopover(m_tracksButton, Tokens::componentMenuMaxWidth, tracksHeight,
-      [this, direction, entries = std::move(entries), pick, apply](float scale) {
-        return std::make_unique<TrackPanel>(scale, *direction, entries, m_mpv.subtitleStyle(),
+  // A rebuild (resize, theme) slides the page in only once, when it changed.
+  m_window->openPopover(bar, width, height,
+      [this, page, direction, lists = std::move(lists), pick, apply](float scale) {
+        return std::make_unique<TrackPanel>(scale, *page, std::exchange(*direction, 0), lists, m_mpv.subtitleStyle(),
                                             m_mpv.subtitleBoxSupported(), pick, apply);
+      },
+      AppPopover::Side::Above, [this](bool open) {
+        if (m_tracksButton != nullptr) {
+          m_tracksButton->setHoveredVisual(open);
+        }
       });
 }
 
@@ -1228,7 +1293,7 @@ std::unique_ptr<Node> PlayerApp::buildArt(Renderer& renderer, const std::filesys
   }
   auto image = ui::image({.fit = ImageFit::Cover, .radius = Style::scaledRadiusSm(s), .width = size, .height = size});
   // Decoded off the loop thread once; later rebuilds take the resident texture.
-  (void)image->setSourceFileAsync(renderer, m_artCache, path.string(), static_cast<int>(size), true);
+  (void)image->load(renderer, path.string(), {.targetSize = static_cast<int>(size), .mipmap = true});
   box->addChild(std::move(image));
   return box;
 }
@@ -1805,6 +1870,7 @@ std::unique_ptr<Node> PlayerApp::buildCapsule(float scale, float width, float he
                            .fontSize = text, .fontFeatures = "tnum", .width = Tokens::sizeControlL * scale}));
   row->addChild(ui::node({.flexGrow = 1.0F}));
   add(&m_tracksButton, "badge-cc", i18n::tr("player.tracks.title"), [this] { openTracks(); }, i18n::tr("player.transport.tracks"));
+  m_tracksButton->setHoveredVisual(m_window->popoverOpen()); // the Tracks menu is the Player's one popover
   add(&m_chaptersButton, "list", i18n::tr("player.transport.chapters"), [this] { openChapters(); }, {}, st.canSeek() && !st.chapters.empty());
   add(&m_moreButton, "adjustments", i18n::tr("player.transport.more"), [this] { openPlayback(); });
   add(nullptr, "picture-in-picture", i18n::tr("player.commands.view-pip"), [this] { commands().run("view.pip"); });
@@ -1827,7 +1893,9 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       showControls();
     }
   }
-  auto content = ui::node({.width = width, .height = height});
+  auto content = std::make_unique<Stage>();
+  content->setSize(width, height);
+  content->setFlexGrow(1.0F);
   const float barHeight = Tokens::sizeRowTwo * s;
   m_paneReservesBar = paneReservesBar();
   const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
@@ -1881,15 +1949,34 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
                                .color = colorSpecFromRole(ColorRole::Label2)}));
     pane->addChild(std::move(empty));
   }
+  const auto place = [&content, area = area.get(), pane = pane.get(), reservesBar = m_paneReservesBar, barHeight,
+                      edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
+    content->setPlace([=](float w, float h) {
+      const float paneH = reservesBar ? std::max(0.0F, h - barHeight) : h;
+      area->setSize(w, paneH);
+      pane->setSize(w, paneH);
+      if (controls == nullptr) {
+        return;
+      }
+      if (capsule) {
+        controls->setPosition((w - controls->width()) / 2.0F, h - edge - controls->height());
+      } else {
+        controls->setPosition(0.0F, h - barHeight);
+        controls->setSize(w, barHeight);
+      }
+    });
+  };
   area->addChild(std::move(pane));
   content->addChild(std::move(area));
   m_controlsBar = nullptr;
   if (st.idle) {
+    place(nullptr, false);
     return content;
   }
 
   if (m_immersive) {
     content->addChild(buildCapsule(s, width, height));
+    place(m_controlsBar, true);
     return content;
   }
   auto bar = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,
@@ -1939,6 +2026,7 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       .tooltip = i18n::tr("player.tracks.title"),
       .onClick = [this] { openTracks(); },
   }));
+  m_tracksButton->setHoveredVisual(m_window->popoverOpen()); // the Tracks menu is the Player's one popover
   bar->addChild(ui::button({
       .glyph = std::string(m_pip != nullptr ? "picture-in-picture-off" : "picture-in-picture"),
       .glyphSize = 18.0F * s,
@@ -1951,6 +2039,7 @@ std::unique_ptr<Node> PlayerApp::buildContent(Renderer& renderer, float width, f
       .variant = ButtonVariant::Ghost,
       .onClick = [this] { m_window->toggleFullscreen(); },
   }));
+  place(bar.get(), false);
   content->addChild(std::move(bar));
   return content;
 }

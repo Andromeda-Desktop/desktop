@@ -764,7 +764,8 @@ std::unique_ptr<Flex> QuickPage::create() {
   brightnessIcon->setJustify(FlexJustify::Center);
   brightnessIcon->setGlyph("sun");
   brightnessIcon->setGlyphSize(iconGlyph);
-  brightnessIcon->setControlHeight(Tokens::componentMixerRow * s);
+  // Glyph-high, so the icon-only button squares to the glyph and the track starts where the volume row's does.
+  brightnessIcon->setControlHeight(iconGlyph);
   brightnessIcon->setMinWidth(iconGlyph);
   brightnessIcon->setPadding(0.0F);
   brightnessIcon->setOnClick([this] {
@@ -773,7 +774,10 @@ std::unique_ptr<Flex> QuickPage::create() {
     }
   });
   const float iconOutset = Tokens::componentMixerIconGap * 0.5F * s;
-  brightnessIcon->inputArea()->setHitTestOutset({.left = iconOutset, .top = 0.0F, .right = iconOutset, .bottom = 0.0F});
+  const float rowOutset = (Tokens::componentMixerRow - Tokens::componentTileDropGlyph) * 0.5F * s;
+  brightnessIcon->inputArea()->setHitTestOutset(
+      {.left = iconOutset, .top = rowOutset, .right = iconOutset, .bottom = rowOutset}
+  );
   brightnessIcon->inputArea()->setFocusable(false);
   m_brightnessIcon = brightnessIcon.get();
   auto brightnessValue = makeLabel(m_brightnessValue, Tokens::typeHeadline, s, ColorRole::Label2);

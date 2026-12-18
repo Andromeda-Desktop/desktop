@@ -7,20 +7,53 @@ if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
 endif
 warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
-model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp', dependencies: desk, cpp_args: warnings)
+model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp',
+  'src/languages.cpp', dependencies: desk, cpp_args: warnings)
 test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
+test('editor_languages', executable('languages_test', 'tests/languages_test.cpp', link_with: model,
+  include_directories: include_directories('src'), cpp_args: warnings))
 
 app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 tree_sitter = dependency('tree-sitter', version: '>=0.25')
 grammar_deps = []
-foreach lang : ['c', 'cpp', 'python', 'rust']
-  grammar_deps += subproject('tree-sitter-' + lang).get_variable('grammar_dep')
+grammar = {}
+foreach lang : ['c', 'cpp', 'python', 'rust', 'json', 'toml', 'yaml', 'bash', 'javascript', 'typescript', 'html',
+                'css', 'markdown', 'go', 'lua', 'make', 'diff', 'ini']
+  grammar += {lang: subproject('tree-sitter-' + lang)}
+  grammar_deps += grammar[lang].get_variable('grammar_dep')
 endforeach
+fs = import('fs')
+# The editor's own queries (queries/<id>/), base language first; the last matching pattern on a node wins.
+query_args = []
+query_files = []
+foreach entry : [
+    ['C', ['c']], ['C++', ['c', 'cpp']], ['Python', ['python']], ['Rust', ['rust']], ['JSON', ['json']],
+    ['TOML', ['toml']], ['YAML', ['yaml']], ['Shell', ['bash']], ['JavaScript', ['ecma', 'jsx', 'javascript']],
+    ['TypeScript', ['ecma', 'typescript']], ['TSX', ['ecma', 'jsx', 'typescript']], ['HTML', ['html']],
+    ['CSS', ['css']], ['Markdown', ['markdown']], ['Markdown inline', ['markdown_inline']], ['Go', ['go']],
+    ['Lua', ['lua']], ['Makefile', ['make']], ['Diff', ['diff']], ['INI', ['ini']]]
+  query_args += ['--lang', entry[0]]
+  foreach kind : ['highlights', 'injections']
+    query_args += '--' + kind
+    foreach id : entry[1]
+      if fs.exists('queries' / id / kind + '.scm')
+        query_args += files('queries' / id / kind + '.scm')
+        query_files += files('queries' / id / kind + '.scm')
+      endif
+    endforeach
+  endforeach
+endforeach
+highlight_queries = custom_target('highlight_queries', output: 'highlight_queries.h', depend_files: query_files,
+  command: [find_program('python3'), files('tools/gen-queries.py'), '@OUTPUT@', query_args])
 syntax_deps = [desk, tree_sitter, grammar_deps]
-syntax = static_library('syntax', 'src/syntax.cpp', dependencies: syntax_deps, cpp_args: warnings)
+syntax = static_library('syntax', 'src/syntax.cpp', highlight_queries, link_with: model, dependencies: syntax_deps,
+  cpp_args: warnings)
 test('editor_syntax', executable('syntax_test', 'tests/syntax_test.cpp', link_with: syntax,
   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings))
+test('editor_highlight', executable('highlight_test', 'tests/highlight_test.cpp', link_with: syntax,
+  include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
+  args: meson.current_source_dir() / 'tests' / 'highlight')
 module = shared_library('andromeda-editor',
   'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp',
   link_with: [model,syntax], dependencies: syntax_deps, cpp_args: warnings,

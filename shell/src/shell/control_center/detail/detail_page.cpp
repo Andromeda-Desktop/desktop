@@ -119,6 +119,10 @@ namespace control_center {
       auto button = std::make_unique<Button>();
       button->setVariant(ButtonVariant::Ghost);
       button->setText(item.text);
+      if (!item.glyph.empty()) {
+        button->setGlyph(item.glyph);
+        button->setGlyphSize(Tokens::sizeSymbol * s);
+      }
       button->setFontSize(Tokens::typeFootnote.size * s);
       button->setControlHeight(Tokens::componentButtonHeightS * s);
       button->setRadius(Style::scaledRadius(Tokens::componentButtonRadius, s));
@@ -138,7 +142,8 @@ namespace control_center {
     LayoutConstraints constraints;
     constraints.setExactWidth(width);
     const float top = m_top != nullptr && m_top->visible() ? m_top->measure(renderer, constraints).height + m_root->gap() : 0.0F;
-    return top + m_content->measure(renderer, constraints).height + m_root->gap() + m_footer->measure(renderer, constraints).height;
+    const float footer = m_footer->visible() ? m_root->gap() + m_footer->measure(renderer, constraints).height : 0.0F;
+    return top + m_content->measure(renderer, constraints).height + footer;
   }
 
   bool DetailPage::handleKey(std::uint32_t sym, std::uint32_t /*modifiers*/, bool pressed, bool preedit) {
@@ -184,7 +189,7 @@ namespace control_center {
     PanelManager::instance().requestLayout();
   }
 
-  void DetailPage::doUpdate(Renderer& /*renderer*/) {
+  void DetailPage::doUpdate(Renderer& renderer) {
     if (m_content == nullptr) {
       return;
     }
@@ -204,6 +209,7 @@ namespace control_center {
     }
     m_syncingSliders = false;
     sync();
+    syncWithRenderer(renderer);
   }
 
   void DetailPage::doLayout(Renderer& renderer, float contentWidth, float bodyHeight) {

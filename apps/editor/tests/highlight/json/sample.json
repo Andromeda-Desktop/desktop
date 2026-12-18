@@ -1,0 +1,47 @@
+{
+  "name": "andromeda",
+// ^ @property
+// ^ !@string
+//      ^ @punctuation.delimiter
+//          ^ @string
+//          ^ !@property
+  "version": 12,
+// ^ @property
+//            ^ @number
+//             ^ @punctuation.delimiter
+  "ratio": -1.5e-3,
+//          ^ @number
+//               ^ @number
+  "enabled": true,
+//           ^ @boolean
+//           ^ !@string
+  "disabled": false,
+//             ^ @boolean
+  "missing": null,
+//           ^ @constant.builtin
+//           ^ !@boolean
+  "path": "C:\\dir\n",
+//         ^ @string
+//           ^ @string.escape
+//                ^ @string.escape
+  "esc\"aped": "x",
+//   ^ @property
+//    ^ @string.escape
+//             ^ @string
+  "list": [1, "two", false, null],
+//        ^ @punctuation.bracket
+//         ^ @number
+//          ^ @punctuation.delimiter
+//            ^ @string
+//                    ^ @boolean
+//                           ^ @constant.builtin
+//                              ^ @punctuation.bracket
+  "nested": {
+//          ^ @punctuation.bracket
+    "key": {"inner": [ ]}
+//   ^ @property
+//   ^ !@string
+//           ^ @property
+//                   ^ @punctuation.bracket
+  }
+}

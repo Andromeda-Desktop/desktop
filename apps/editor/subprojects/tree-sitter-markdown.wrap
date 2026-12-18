@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-markdown-0.5.4
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-markdown/archive/refs/tags/v0.5.4.tar.gz
+source_filename = tree-sitter-markdown-0.5.4.tar.gz
+source_hash = 481ce2c1cce7b1130bc8455c186052bd0fa461f1ff488666994c6a3da7fca2ac
+patch_directory = tree-sitter-markdown

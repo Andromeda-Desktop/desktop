@@ -3,6 +3,7 @@
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/detail/detail_pages.h"
+#include "shell/control_center/detail/wifi_scan_page.h"
 #include "shell/control_center/sheet/sheet_page.h"
 #include "shell/panel/panel.h"
 #include "ui/controls/scroll_view.h"
@@ -105,6 +106,8 @@ private:
     DetailWifi,
     DetailWifiNetwork,
     DetailWifiOther,
+    DetailWifiSignIn,
+    DetailWifiScan,
     DetailWifiShare,
     DetailHotspot,
     DetailBluetooth,
@@ -136,6 +139,8 @@ private:
       {TabId::DetailWifi, "detail-wifi", "control-center.network.wifi", "wifi"},
       {TabId::DetailWifiNetwork, "detail-wifi-network", "control-center.detail.wifi.details-title", "wifi"},
       {TabId::DetailWifiOther, "detail-wifi-other", "control-center.detail.wifi.other-title", "wifi"},
+      {TabId::DetailWifiSignIn, "detail-wifi-sign-in", "control-center.sign-in.title-fallback", "wifi"},
+      {TabId::DetailWifiScan, "detail-wifi-scan", "control-center.scan.title", "scan"},
       {TabId::DetailWifiShare, "detail-wifi-share", "control-center.detail.wifi.share", "qrcode"},
       {TabId::DetailHotspot, "detail-hotspot", "control-center.detail.hotspot.title", "access-point"},
       {TabId::DetailBluetooth, "detail-bluetooth", "control-center.tabs.bluetooth", "bluetooth"},

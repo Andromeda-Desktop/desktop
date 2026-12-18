@@ -1,0 +1,106 @@
+@charset "utf-8";
+/* <- @keyword */
+/*       ^ @string */
+@import url("base.css") screen;
+/* <- @keyword */
+/*      ^ @function */
+/*          ^ @string */
+:root {
+/* <- @punctuation.delimiter */
+ /* <- @attribute */
+  --accent: #3b82f6;
+/*^ @variable */
+/*^ !@property */
+/*          ^ @constant */
+  --gap: 8px;
+/*^ @variable */
+/*       ^ @number */
+}
+/* <- @punctuation.bracket */
+/* A comment */
+/* ^ @comment */
+body, .card > a:hover, #logo::before, input[type="text"] {
+/* <- @tag */
+/*    ^ @punctuation.delimiter */
+/*     ^ @type */
+/*          ^ @operator */
+/*            ^ @tag */
+/*              ^ @attribute */
+/*                     ^ @punctuation.delimiter */
+/*                      ^ @type */
+/*                            ^ @attribute */
+/*                                    ^ @tag */
+/*                                          ^ @attribute */
+/*                                               ^ @string */
+  font: 16px/1.5 "Inter", sans-serif;
+/*^ @property */
+/*      ^ @number */
+/*        ^ @number */
+/*           ^ @number */
+/*               ^ @string */
+  aspect-ratio: 16 / 9;
+/*^ @property */
+/*                 ^ @operator */
+/*                   ^ @number */
+  margin: -0.5em auto 0 calc(var(--gap) * 2);
+/*^ @property */
+/*         ^ @number */
+/*            ^ @number */
+/*                      ^ @function */
+/*                           ^ @function */
+/*                               ^ @variable */
+/*                                      ^ @operator */
+/*                                        ^ @number */
+  color: rgba(0, 0, 0, 0.8);
+/*       ^ @function */
+/*                     ^ @number */
+  background: var(--accent) url(img.png);
+/*^ @property */
+/*            ^ @function */
+/*                ^ @variable */
+/*                          ^ @function */
+  width: calc(100% - 2rem) !important;
+/*            ^ @number */
+/*                 ^ @operator */
+/*                         ^ @keyword */
+}
+@media (min-width: 640px) and (prefers-color-scheme: dark) {
+/* <- @keyword */
+/*      ^ @property */
+/*                 ^ @number */
+/*                        ^ @keyword */
+/*                             ^ @property */
+  .card:not(.flat) { padding: 1rem; }
+/*      ^ @attribute */
+/*           ^ @type */
+/*                   ^ @property */
+/*                            ^ @number */
+}
+@keyframes fade {
+/* <- @keyword */
+/*         ^ @label */
+  from { opacity: 0; }
+/*^ @keyword */
+/*       ^ @property */
+  50% { opacity: .5; }
+/*^ @number */
+/*               ^ @number */
+  to { opacity: 1; }
+/*^ @keyword */
+}
+@font-face { font-family: "X"; src: local("X"); }
+/* <- @keyword */
+/*           ^ @property */
+/*                        ^ @string */
+/*                                  ^ @function */
+a[href^="https"] { content: "\201C"; }
+/*^ @attribute */
+/*    ^ @operator */
+/*      ^ @string */
+/*                           ^ @string.escape */
+.a { &:hover { color: red; } }
+/*   ^ @tag */
+/*     ^ @attribute */
+* { box-sizing: border-box; }
+/* <- @tag */
+/*  ^ @property */

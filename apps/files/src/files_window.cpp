@@ -7,6 +7,8 @@
 #include "protocols/xdg_dirs.h"
 #include "server_url.h"
 #include "app_chooser_sheet.h"
+#include "open_with_menu.h"
+#include "system/default_apps.h"
 #include "conflict_sheet.h"
 #include "connect_sheet.h"
 #include "vault_sheet.h"
@@ -1118,6 +1120,9 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
                                      .open = [this] { openSelection(); },
                                      .openWith = [this] { openWith(); },
                                      .share = [this](float x, float y) { showShareMenu(x, y); },
+                                     .openWithMenu = [this](const fs::path& file, float x, float y) {
+                                       showAlwaysOpenWithMenu(file, x, y, {});
+                                     },
                                      .changed = [this] { m_window.invalidate(); },
                                  });
     }
@@ -2332,8 +2337,12 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     shareTo(command.substr(std::string_view("share.device:").size()));
   } else if (command == "share.email") {
     shareByEmail();
-  } else if (command.starts_with("open.app:")) {
-    launchWith(command.substr(std::string_view("open.app:").size()), paths);
+  } else if (command.starts_with(open_with::kOpenAppCommand)) {
+    launchWith(command.substr(open_with::kOpenAppCommand.size()), paths);
+  } else if (command.starts_with(open_with::kDefaultAppCommand)) {
+    setDefaultApp(paths.front(), command.substr(open_with::kDefaultAppCommand.size()), {});
+  } else if (command == open_with::kAlwaysOtherCommand) {
+    presentOpenWith(paths, true);
   } else if (command.starts_with("service:")) {
     const std::size_t i = std::stoul(command.substr(std::string_view("service:").size()));
     if (i < m_serviceActions.size()) {
@@ -2355,43 +2364,73 @@ ContextMenuControlEntry FilesWindow::shareEntry(std::vector<std::string>& ids) {
 }
 
 ContextMenuControlEntry FilesWindow::openWithEntry(const std::vector<fs::path>& paths, std::vector<std::string>& ids) {
-  // Open With ›: the apps for the first item's type, the default first (Finder), then the full chooser.
-  constexpr std::size_t kMaxApps = 8;
+  // Open With ›: the apps for the first item's type, the default first and marked, Always Open With ›, then the chooser.
   ContextMenuControlEntry entry{.label = i18n::tr("files.menu.open-with"), .hasSubmenu = true};
   const auto info = statFile(paths.front());
-  if (info && !info->contentType.empty()) {
-    std::string def;
-    if (GAppInfo* d = g_app_info_get_default_for_type(info->contentType.c_str(), FALSE)) {
-      def = g_app_info_get_id(d) != nullptr ? g_app_info_get_id(d) : "";
-      g_object_unref(d);
-    }
-    std::vector<std::pair<std::string, std::string>> apps; // desktop id, name
-    GList* list = g_app_info_get_all_for_type(info->contentType.c_str());
-    for (GList* l = list; l != nullptr; l = l->next) {
-      auto* app = G_APP_INFO(l->data);
-      const char* id = g_app_info_get_id(app);
-      const char* name = g_app_info_get_display_name(app);
-      if (id != nullptr && name != nullptr && g_app_info_should_show(app) &&
-          std::ranges::none_of(apps, [&](const auto& a) { return a.second == name; })) {
-        apps.emplace_back(id, name);
-      }
-    }
-    g_list_free_full(list, g_object_unref);
-    std::ranges::stable_partition(apps, [&](const auto& a) { return a.first == def; });
-    apps.resize(std::min(apps.size(), kMaxApps));
-    for (const auto& [id, name] : apps) {
-      std::string bare = id.ends_with(".desktop") ? id.substr(0, id.size() - 8) : id;
-      ids.push_back("open.app:" + bare);
-      entry.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = name,
-                                .shortcut = id == def ? i18n::tr("files.menu.default") : std::string()});
-    }
+  const std::string type = info ? info->contentType.str() : std::string();
+  if (!type.empty()) {
+    entry.children = open_with::openRows(type, ids);
     if (!entry.children.empty()) {
       entry.children.push_back({.separator = true});
     }
+    entry.children.push_back({.label = i18n::tr("files.menu.always-open-with"), .hasSubmenu = true,
+                              .children = open_with::alwaysRows(type, ids)});
   }
   ids.emplace_back("file.open-with");
   entry.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = i18n::tr("files.menu.other-app")});
   return entry;
+}
+
+void FilesWindow::showAlwaysOpenWithMenu(const fs::path& file, float sceneX, float sceneY, std::function<void()> changed) {
+  const auto info = statFile(file);
+  const std::string type = info ? info->contentType.str() : std::string();
+  std::vector<std::string> ids;
+  std::vector<ContextMenuControlEntry> rows;
+  if (!type.empty()) {
+    rows = open_with::alwaysRows(type, ids);
+  } else {
+    ids.emplace_back(open_with::kAlwaysOtherCommand);
+    rows.push_back({.id = 1, .label = i18n::tr("files.menu.other-app")});
+  }
+  m_window.openContextMenu(
+      rows, sceneX, sceneY,
+      [this, ids, file, changed = std::move(changed), alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
+        if (alive.expired() || id <= 0 || static_cast<std::size_t>(id) > ids.size()) {
+          return;
+        }
+        const std::string& command = ids[static_cast<std::size_t>(id) - 1];
+        if (command.starts_with(open_with::kDefaultAppCommand)) {
+          setDefaultApp(file, command.substr(open_with::kDefaultAppCommand.size()), changed);
+        } else if (command == open_with::kAlwaysOtherCommand) {
+          presentOpenWith({file}, true);
+        }
+      },
+      AppWindow::ContextMenuOrigin::PopupButton);
+}
+
+void FilesWindow::setDefaultApp(const fs::path& file, const std::string& id, std::function<void()> changed) {
+  const auto info = statFile(file);
+  if (!info || info->contentType.empty()) {
+    return;
+  }
+  const std::string type = info->contentType.str();
+  default_apps::setDefaultFor(type, id + ".desktop",
+                              [this, type, alive = std::weak_ptr<bool>(m_alive), changed = std::move(changed)](
+                                  bool ok, const fs::path& failedPath) {
+                                if (alive.expired()) {
+                                  return;
+                                }
+                                if (!ok) {
+                                  kLog.warn("default app for {}: could not write {}", type, failedPath.string());
+                                  showToast(i18n::tr("files.toast.cant-set-default-app", "kind", open_with::kindNoun(type)), false);
+                                }
+                                if (m_details) {
+                                  m_details->refresh();
+                                }
+                                if (changed) {
+                                  changed();
+                                }
+                              });
 }
 
 void FilesWindow::showShareMenu(float sceneX, float sceneY) {
@@ -3147,6 +3186,11 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
       startJob("restore", 1, [&](FileOpsClient& ops, auto done) { ops.copy({version}, folder, done); });
     });
   });
+  if (paths.size() == 1) {
+    info->setOpenWithMenu([this](const fs::path& file, float x, float y, std::function<void()> changed) {
+      showAlwaysOpenWithMenu(file, x, y, std::move(changed));
+    });
+  }
   info->setOpen([this](const fs::path& version) {
     GError* error = nullptr;
     if (!app_launch::openUri(uriFor(version), tokenFor(m_app.loop().wayland(), m_window.wlSurface()), &error)) {
@@ -4173,7 +4217,13 @@ void FilesWindow::openWith() {
   if (!canOpenWith()) {
     return;
   }
-  const auto paths = selectedPaths();
+  presentOpenWith(selectedPaths(), false);
+}
+
+void FilesWindow::presentOpenWith(std::vector<fs::path> paths, bool alwaysUse) {
+  if (paths.empty()) {
+    return;
+  }
   const auto info = statFile(paths.front());
   AppChooserPortal::ChooseRequest request{.appId = {}, .parentWindow = {}, .choices = {}, .lastChoice = {},
                                           .contentType = info ? info->contentType.str() : std::string(),
@@ -4192,7 +4242,10 @@ void FilesWindow::openWith() {
           }
         });
       },
-      [this] { m_window.requestRebuild(); });
+      [this] { m_window.requestRebuild(); },
+      [this](Input& input) { m_window.input().setFocus(input.inputArea()); });
+  m_openWith->setFile(paths, &m_app.thumbnails());
+  m_openWith->setAlwaysUse(alwaysUse);
   m_window.presentSheet([sheet = m_openWith](float scale) { return sheet->build(scale); },
                         [sheet = std::weak_ptr<AppChooserSheet>(m_openWith)] {
                           if (const auto live = sheet.lock()) {

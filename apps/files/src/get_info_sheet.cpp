@@ -7,6 +7,7 @@
 #include "core/text_clipboard.h"
 #include "files/file_ops_client.h"
 #include "i18n/i18n.h"
+#include "open_with_menu.h"
 #include "permission_access.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -106,16 +107,6 @@ namespace {
     }
     std::ranges::sort(out, {}, &std::pair<std::uint32_t, std::string>::second);
     return out;
-  }
-
-  std::string defaultApp(const std::string& contentType) {
-    GAppInfo* app = g_app_info_get_default_for_type(contentType.c_str(), FALSE);
-    if (app == nullptr) {
-      return i18n::tr("files.getinfo.none");
-    }
-    std::string name = g_app_info_get_display_name(app);
-    g_object_unref(app);
-    return name;
   }
 
   std::string normalizedHex(std::string text) {
@@ -482,9 +473,17 @@ std::unique_ptr<Node> GetInfoSheet::buildGeneral(float s) {
     auto kind = field(i18n::tr("files.getinfo.kind"), s);
     kind->addChild(value(info ? fileKindLabel(*info) : i18n::tr("files.getinfo.unknown"), s));
     box->addChild(std::move(kind));
-    if (info && !info->isDir) {
-      auto open = field(i18n::tr("files.getinfo.open-with"), s);
-      open->addChild(value(defaultApp(info->contentType), s));
+    if (info && !info->isDir && m_openWithMenu) {
+      auto open = field(i18n::tr("files.getinfo.opens-with"), s);
+      const float room = (Tokens::componentDialogWidth - 2.0F * Tokens::componentDialogPadding - kFieldLabel - Tokens::spaceP12) * s;
+      open->addChild(open_with::popupButton(
+          open_with::defaultApp(info->contentType), s, room, [this, path = m_items.front().path](float x, float y) {
+            m_openWithMenu(path, x, y, [this, alive = std::weak_ptr<bool>(m_alive)] {
+              if (!alive.expired()) {
+                later(m_rebuild);
+              }
+            });
+          }));
       box->addChild(std::move(open));
     }
   }

@@ -366,6 +366,9 @@ damping = 1.00
 [spring.fade_out]  # response 0.10 s, bounce 0: opacity, colour, blur out
 stiffness = 3947.8
 damping = 1.00
+[spring.adapt]     # response 0.40 s, bounce 0: adaptive glass changes tone (ink and tint cross together)
+stiffness = 246.7
+damping = 1.00
 
 [motion]  # rulebook 7.4 / 7.7
 content_gate = 0.35      # content fades in after this fraction of the shape's travel
@@ -443,6 +446,23 @@ size_small = 96.0    # Hotspot: the code beside the network name
 padding_small = 12.0
 gap_small = 16.0     # code to text
 
+[component.scan]  # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
+camera_height = 256.0
+camera_top = "#3a4350ff"    # the view before the first frame, top
+camera_bottom = "#1d232bff" # ... and bottom
+mark = 36.0                 # one corner mark of the viewfinder
+mark_stroke = 4.0
+mark_radius = 12.0          # the mark's outer corner
+mark_inset_v = 48.0         # mark to the view's top and bottom edge
+mark_inset_h = 82.0         # mark to the view's left and right edge
+mark_color = "#ffffffe6"
+hit_height = 64.0           # the found-network card over the view
+hit_padding = 16.0
+hit_gap = 12.0              # symbol to text
+hit_fill = "#ffffffe6"
+hit_ink = "#16161cff"
+hit_sub = "#55555cff"
+
 [component.tile]
 height = 56.0
 radius = "= component.sheet.radius - component.sheet.padding"
@@ -450,9 +470,9 @@ padding = 12.0
 gap = 12.0           # R4: round icon to text
 drop_glyph = 20.0    # concept C drop icon
 
-[component.tray]  # concept C drawer: one row of round glass items
-item = "= component.round_icon.size"
-icon = 24.0
+[component.tray]  # concept C drawer: one row of round glass items, each the size of the bar island they pour from
+item = "= component.island.height"
+icon = "= component.island.icon"
 gap = 8.0
 columns = 5
 pour_scale = 0.6  # items grow in from this scale, 0.3 of the way from the chevron and 16 above (proto overlays.js tray)
@@ -596,6 +616,7 @@ group_gap = 24.0
 table_header = 32.0
 status_dot = 6.0     # state dot beside a row subtitle (printer status)
 app_icon = 32.0      # app icon leading a two-line group header (Global Shortcuts cards)
+danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at this alpha
 
 [component.sidebar]
 width = 240.0

@@ -50,6 +50,7 @@ namespace andromeda {
     case Curve::SpringEffects: token = &Tokens::springFade; break;
     case Curve::EaseFast:
     case Curve::SpringEffectsFast: token = &Tokens::springFadeOut; break;
+    case Curve::SpringAdapt: token = &Tokens::springAdapt; break;
     default: break;
     }
     return {.damping = token->damping, .stiffness = token->stiffness};

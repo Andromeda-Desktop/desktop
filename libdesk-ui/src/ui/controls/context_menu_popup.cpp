@@ -47,8 +47,12 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   const float menuHeight = ContextMenuControl::preferredHeight(request.entries, maxVisible, contentScale);
   float menuWidth = request.menuWidth;
   if (menuWidth <= 0.0F) {
+    // Text measures at the scale it draws at: the parent's. An app window does not know its output, so the
+    // output's scale is only the fallback.
     float measureScale = 1.0F;
-    if (const auto out = m_display.outputInfo(request.parent.output); out.has_value()) {
+    if (request.parent.surface != nullptr) {
+      measureScale = request.parent.surface->effectiveBufferScale();
+    } else if (const auto out = m_display.outputInfo(request.parent.output); out.has_value()) {
       measureScale = out->scale;
     }
     ScaledRenderer measureRenderer(m_renderContext, measureScale);
@@ -95,10 +99,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
       .height = chrome.surfaceHeight,
       .anchor = resolvedPlacement.anchor,
       .gravity = resolvedPlacement.gravity,
-      .constraintAdjustment = PopupConstraint::SlideX
-          | PopupConstraint::SlideY
-          | PopupConstraint::FlipX
-          | PopupConstraint::FlipY,
+      .constraintAdjustment = resolvedPlacement.constraintAdjustment,
       .offsetX = resolvedPlacement.offsetX,
       .offsetY = resolvedPlacement.offsetY,
       .serial = request.inputSerial.value_or(m_display.lastInputSerial()),

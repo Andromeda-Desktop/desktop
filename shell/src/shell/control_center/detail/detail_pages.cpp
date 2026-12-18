@@ -268,6 +268,9 @@ namespace control_center {
                        m_hotspot != nullptr ? std::format("{}:{}:{}", static_cast<int>(m_hotspot->state()),
                                                           m_hotspot->lastError(), m_hotspot->turnsOffWifi())
                                             : std::string());
+    if (state.joinFailure.has_value()) {
+      key += std::format("|{}:{}", state.joinFailure->ssid, static_cast<int>(state.joinFailure->kind));
+    }
     if (state.wirelessEnabled) {
       for (const AccessPointInfo& ap : m_network->accessPoints()) {
         key += std::format("|{}:{}:{}:{}:{}", ap.ssid, network_display::wifiSignalBand(ap.strength), ap.secured,
@@ -408,16 +411,17 @@ namespace control_center {
       DetailRow row;
       row.glyph = network_display::wifiGlyphForSignal(ap.strength);
       row.title = ap.ssid;
-      if (ap.isEnterprise()) {
-        row.secondary = tr("control-center.detail.wifi.needs-settings");
+      const bool signIn = network_sign_in::EnterpriseSignIn::needsSheet(*m_network, ap);
+      if (signIn) {
+        row.secondary = tr("control-center.detail.wifi.sign-in");
       }
       if (ap.secured) {
         row.trailingGlyphs.push_back("lock");
       }
-      row.onClick = [this, ap, saved] {
+      row.onClick = [this, ap, saved, signIn] {
         m_error.clear();
-        if (ap.isEnterprise()) {
-          openSettings("wifi");
+        if (signIn) {
+          m_openSignIn(ap);
           return;
         }
         if (ap.requiresCredentials() && !saved) {
@@ -498,6 +502,7 @@ namespace control_center {
 
   std::vector<DetailPage::FooterButton> WifiDetailPage::footerButtons() {
     std::vector<FooterButton> buttons;
+    buttons.push_back({tr("control-center.detail.wifi.join-with-qr"), m_openScan, "scan"});
     if (m_network != nullptr && m_network->supportsHiddenJoin()) {
       buttons.push_back({tr("control-center.detail.wifi.other-network"), m_openOtherNetwork});
     }
@@ -668,6 +673,63 @@ namespace control_center {
     m_joinButton->setEnabled(canJoin());
     column->addChild(std::move(actions));
     addBlock(std::move(column));
+  }
+
+  // ---- Wi-Fi sign in ----
+
+  WifiSignInDetailPage::WifiSignInDetailPage(INetworkService* network, std::function<void()> back)
+      : m_network(network),
+        m_signIn(network, {.changed = [this] { requestRebuild(); }, .cancel = back, .joined = back}) {}
+
+  bool WifiSignInDetailPage::available() const { return m_network != nullptr && m_network->available(); }
+
+  void WifiSignInDetailPage::open(const AccessPointInfo& ap) {
+    m_signIn.open(ap);
+    requestRebuild();
+  }
+
+  void WifiSignInDetailPage::open(const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+    m_signIn.open(ap, prefill);
+    requestRebuild();
+  }
+
+  void WifiSignInDetailPage::setActive(bool active) {
+    if (!active) {
+      m_signIn.close();
+    }
+  }
+
+  std::string WifiSignInDetailPage::headerTitle() const {
+    if (!m_signIn.isOpen()) {
+      return tr("control-center.sign-in.title-fallback");
+    }
+    return i18n::tr("control-center.sign-in.title", "ssid", m_signIn.ssid());
+  }
+
+  std::string WifiSignInDetailPage::headerSubtitle() const { return m_signIn.isOpen() ? m_signIn.subtitle() : std::string{}; }
+
+  std::string WifiSignInDetailPage::structureKey() const {
+    return std::format("{}|{}", available(), m_signIn.isOpen() ? m_signIn.structureKey() : std::string{});
+  }
+
+  void WifiSignInDetailPage::releaseControls() { m_signIn.releaseControls(); }
+
+  void WifiSignInDetailPage::build() {
+    m_signIn.releaseControls();
+    if (!available()) {
+      addEmpty("wifi-off", tr("control-center.detail.wifi.unavailable"), tr("control-center.detail.wifi.unavailable-body"));
+      return;
+    }
+    if (m_signIn.isOpen()) {
+      addBlock(m_signIn.build({.scale = contentScale(), .surfaceOpacity = panelCardOpacity()}));
+    }
+  }
+
+  void WifiSignInDetailPage::sync() {
+    m_signIn.update();
+    if (Input* target = m_signIn.takeFocusTarget(); target != nullptr) {
+      PanelManager::instance().inputDispatcher().setFocus(target->inputArea());
+    }
   }
 
   // ---- Wi-Fi network details ----
@@ -1665,6 +1727,7 @@ namespace control_center {
     for (const AudioNode& n : state.sources) {
       key += std::format("|i{}:{}:{}:{}", n.id, n.name, n.description, n.available);
     }
+    key += otherProfileSignature(state);
     for (const AudioNode& n : state.programOutputs) {
       key += std::format("|p{}:{}:{}:{}:{}:{}", n.id, n.applicationName, n.iconName, n.applicationId, n.applicationBinary, audioDeviceLabel(n));
       key += std::format(":{}:{}", n.routePinned, n.routeSinkId);
@@ -1742,7 +1805,7 @@ namespace control_center {
     const auto& state = m_audio->state();
     const auto& nodes = input ? state.sources : state.sinks;
     const auto target = std::ranges::find(nodes, id, &AudioNode::id);
-    if (target == nodes.end() || (!target->available && port.index < 0)) {
+    if (id != 0 && (target == nodes.end() || (!target->available && port.index < 0))) {
       return;
     }
     auto& change = input ? m_input : m_output;
@@ -1752,7 +1815,7 @@ namespace control_center {
     change.timer.stop();
     change.target = id;
     change.port = port;
-    change.name = target->name;
+    change.name = id != 0 ? target->name : std::string{};
     if (m_audio->requestDefaultDevice(id, port)) {
       change.timer.start(kPendingTimeout, [] { PanelManager::instance().refresh(); });
     }
@@ -1766,6 +1829,11 @@ namespace control_center {
     const auto& state = m_audio->state();
     const auto settle = [&state](Switch& change, const auto& nodes, std::uint32_t current) {
       if (change.target == 0) {
+        // Another profile's port leaves its list once the card switched profile.
+        const auto& other = &nodes == &state.sources ? state.otherProfileInputs : state.otherProfileOutputs;
+        if (change.port.index >= 0 && std::ranges::find(other, change.port, &AudioPort::id) == other.end()) {
+          change = {};
+        }
         return;
       }
       const auto it = std::ranges::find(nodes, change.target, &AudioNode::id);
@@ -1824,10 +1892,9 @@ namespace control_center {
     const std::size_t shownOutputs = m_showAllOutputs ? outputs.size() : std::min(outputs.size(), kCollapsedRows);
     for (std::size_t i = 0; i < shownOutputs; ++i) {
       const SinkChoice& choice = outputs[i];
-      const auto& node = *choice.node;
-      const bool bluetooth = node.name.starts_with("bluez_output.");
+      const bool bluetooth = choice.node != nullptr && choice.node->name.starts_with("bluez_output.");
       DetailRow row;
-      const auto& type = choice.port ? choice.port->type : node.portType;
+      const auto& type = choice.port ? choice.port->type : choice.node->portType;
       row.glyph = bluetooth || type == "headphones" || type == "headset" ? "headphones"
           : type == "hdmi" || type == "displayport" ? "device-desktop" : "volume";
       row.title = choice.label();
@@ -1835,7 +1902,7 @@ namespace control_center {
         row.secondary = tr("control-center.detail.sound.missing");
       } else if (bluetooth) {
         row.secondary = tr("control-center.tabs.bluetooth");
-        if (node.portConnected) {
+        if (choice.node->portConnected) {
           row.secondary += " · " + tr("control-center.detail.bluetooth.status-connected");
         } else if (!choice.current) {
           row.secondary += " · " + tr("control-center.bluetooth.sections.available");
@@ -1881,7 +1948,7 @@ namespace control_center {
       addSliderRow(*inputs, {.glyph = "microphone", .compact = true,
                              .value = level(source->id, true),
                              .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
-    } else if (std::ranges::none_of(state.sources, &AudioNode::available)) {
+    } else if (std::ranges::none_of(state.sources, &AudioNode::available) && state.otherProfileInputs.empty()) {
       DetailRow row;
       row.title = tr("control-center.detail.sound.no-input");
       addRow(*inputs, row);
@@ -1890,6 +1957,14 @@ namespace control_center {
       if (n.available && !n.isDefault) {
         addInput(n);
       }
+    }
+    for (const AudioPort& port : state.otherProfileInputs) {
+      DetailRow row;
+      row.glyph = "microphone";
+      row.title = port.label;
+      row.indicator = &m_devices.emplace_back(Device{0, true, false, {}, port.id}).indicator;
+      row.onClick = [this, id = port.id] { switchDevice(0, true, id); };
+      addRow(*inputs, row)->setTooltip(row.title);
     }
     addEffectsRows(*inputs, EffectsList::Input);
 

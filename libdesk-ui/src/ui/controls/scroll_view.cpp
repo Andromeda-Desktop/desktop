@@ -4,6 +4,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/scene/rect_node.h"
 #include "ui/controls/scrollbar.h"
 #include "ui/palette.h"
@@ -94,6 +95,7 @@ ScrollView::ScrollView() {
     if (!scrollable() || (data.axis != scrollAxis(m_orientation) && !wheelPages)) {
       return false;
     }
+    m_pointerScroll = true;
 
     if (m_pageStep > 0.0F) {
       // One page per gesture burst; the rest of the burst is ignored.
@@ -108,7 +110,7 @@ ScrollView::ScrollView() {
     }
     const float delta = data.scrollDelta(m_scrollWheelStep);
     if (data.axisSource == AxisSource::Finger) {
-      setScrollOffset(m_scrollOffset + delta);
+      jumpTo(m_scrollOffset + delta);
     } else {
       scrollBy(delta);
     }
@@ -125,7 +127,10 @@ ScrollView::ScrollView() {
   m_content->setPaintContained(true);
 
   auto scrollbar = std::make_unique<Scrollbar>();
-  scrollbar->setOnScrollChanged([this](float offset) { setScrollOffset(offset); });
+  scrollbar->setOnScrollChanged([this](float offset) {
+    m_pointerScroll = true;
+    jumpTo(offset);
+  });
   m_scrollbar = static_cast<Scrollbar*>(addChild(std::move(scrollbar)));
 
   applyPalette();
@@ -155,6 +160,11 @@ void ScrollView::updateTouchScrollAxis() {
 }
 
 void ScrollView::setScrollOffset(float offset) {
+  m_pointerScroll = false;
+  jumpTo(offset);
+}
+
+void ScrollView::jumpTo(float offset) {
   stopScrollAnimation();
   applyScrollOffsetValue(clampOffset(offset));
 }
@@ -176,6 +186,7 @@ void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
   }
   if (!token) token = std::make_shared<const ScrollView*>(this);
   *token = this;
+  m_pointerScroll = false;
   m_hoverToken = token;
   const float band = std::min(Tokens::spaceP32 * m_contentScale, height() * 0.5F);
   if (band <= 0.0F) return;
@@ -238,6 +249,7 @@ void ScrollView::animateScrollTo(float target, float velocityPxPerS) {
 
 void ScrollView::dragBegin(float position) {
   stopScrollAnimation();
+  m_pointerScroll = true;
   m_dragging = true;
   m_dragStartPosition = position;
   m_dragStartOffset = m_scrollOffset;
@@ -275,7 +287,10 @@ void ScrollView::dragMove(float position) {
 
 void ScrollView::setPaging(float step) { m_pageStep = std::max(step, 0.0F); }
 
-void ScrollView::scrollToPage(std::size_t page) { springToPage(std::min(page, pageCount() - 1), 0.0F); }
+void ScrollView::scrollToPage(std::size_t page) {
+  m_pointerScroll = false;
+  springToPage(std::min(page, pageCount() - 1), 0.0F);
+}
 
 void ScrollView::releaseDrag() {
   if (!m_dragging) {
@@ -355,6 +370,9 @@ void ScrollView::applyScrollOffsetValue(float offset, bool allowOverscroll) {
   }
   applyScrollOffset();
   markPaintDirty();
+  if (InputDispatcher* input = m_pointerScroll ? InputDispatcher::owning(this) : nullptr) {
+    input->syncPointerHover();
+  }
   if (m_onScrollChanged) {
     m_onScrollChanged(m_scrollOffset);
   }

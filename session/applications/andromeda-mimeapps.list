@@ -1,7 +1,22 @@
-# Andromeda's own apps open folders, images (Photos = the Files Gallery), PDFs, audio and video in an Andromeda session (XDG_CURRENT_DESKTOP=andromeda).
-# The user's ~/.config/mimeapps.list wins over it.
+# Andromeda's own apps open folders, text and source files, images (Photos = the Files Gallery), PDFs, audio and video in an Andromeda session (XDG_CURRENT_DESKTOP=andromeda).
+# The user's ~/.config/mimeapps.list wins over it. text/html stays with the browser.
 [Default Applications]
 inode/directory=dev.andromeda.Files.desktop
+text/plain=dev.andromeda.TextEditor.desktop
+text/markdown=dev.andromeda.TextEditor.desktop
+text/css=dev.andromeda.TextEditor.desktop
+text/x-c=dev.andromeda.TextEditor.desktop
+text/x-csrc=dev.andromeda.TextEditor.desktop
+text/x-chdr=dev.andromeda.TextEditor.desktop
+text/x-c++src=dev.andromeda.TextEditor.desktop
+text/x-c++hdr=dev.andromeda.TextEditor.desktop
+text/x-java=dev.andromeda.TextEditor.desktop
+text/x-go=dev.andromeda.TextEditor.desktop
+text/x-python=dev.andromeda.TextEditor.desktop
+text/x-rust=dev.andromeda.TextEditor.desktop
+text/x-shellscript=dev.andromeda.TextEditor.desktop
+application/json=dev.andromeda.TextEditor.desktop
+application/xml=dev.andromeda.TextEditor.desktop
 application/pdf=dev.andromeda.Viewer.desktop
 image/png=dev.andromeda.Photos.desktop
 image/jpeg=dev.andromeda.Photos.desktop

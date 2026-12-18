@@ -478,7 +478,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   // changed; an unchanged mask is redrawn inside each repainted rect.
   // ANDROMEDA_FULL_REDRAW turns damage tracking off, to rule it out when a surface shows stale pixels.
   static const bool forceFull = (std::getenv("ANDROMEDA_FULL_REDRAW") ? std::getenv("ANDROMEDA_FULL_REDRAW") : std::getenv("NOCTALIA_FULL_REDRAW")) != nullptr;
-  const bool damageReset = target.takeDamageReset(sceneRoot);
+  const bool damageReset = target.takeDamageReset();
   const bool maskChanged = target.takeWallpaperMaskChange(wallpaperMask);
   // Why this frame repaints everything (ANDROMEDA_PROFILE frame stats); the first reason found wins.
   const char* fullReason = forceFull ? "env"
@@ -504,7 +504,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
 
   if (!m_backend->beginFrame(target)) {
     // Collected damage is lost with this frame: make the next one a full repaint.
-    (void)target.takeDamageReset(nullptr);
+    target.forgetPixels();
     return false;
   }
   const float renderScale = target.contentScale();

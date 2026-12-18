@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "languages.h"
 #include "syntax.h"
 
 #include "core/deferred_call.h"
@@ -6,6 +7,8 @@
 #include "render/render_target.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/selection_list.h"
+#include "ui/controls/status_row.h"
 #include "ui/style.h"
 
 #include <charconv>
@@ -25,6 +28,14 @@ namespace editor {
       return ui::button({.text=std::move(title), .fontSize=Tokens::typeBody.size * scale, .selected=selected,
                         .contentAlign=ButtonContentAlign::Start,
                         .variant=selected ? ButtonVariant::Tonal : ButtonVariant::Ghost, .onClick=std::move(action)});
+    }
+
+    std::unique_ptr<StatusRow> listRow(float scale, StatusRow::Data data, std::function<void()> action) {
+      auto row = std::make_unique<StatusRow>(scale);
+      row->setOneLine(data.status.empty());
+      row->setData(data);
+      row->setOnClick(std::move(action));
+      return row;
     }
 
     std::string previewSource(const Snapshot& text) {
@@ -99,39 +110,48 @@ namespace editor {
                                   .color=colorSpecFromRole(ColorRole::Label2), .flexGrow=1.0F}));
       if (!m_wait) header->addChild(actionButton("","plus","file.new"));
       rows->addChild(std::move(header));
+      auto list = std::make_unique<SelectionList>(s);
+      Node* selected = nullptr;
       for (const auto& tab : m_session->tabs()) {
-        auto row = ui::row({.align=FlexAlign::Center, .gap=Style::spaceXs*s, .padding=gap,
-            .fill=tab==t ? std::optional(colorSpecFromRole(ColorRole::Accent,0.24F)) : std::nullopt,
-            .radius=Style::scaledRadiusMd(s)});
-        row->addChild(ui::glyph({.glyph=tab->language=="Markdown" ? "markdown" :
-            (tab->language=="C++" || tab->language=="C") ? "file-code" : "file-text",
-            .glyphSize=Tokens::sizeSymbol*s, .color=colorSpecFromRole(tab==t ? ColorRole::AccentText : ColorRole::Label1)}));
-        auto body = ui::column({.align=FlexAlign::Stretch, .flexGrow=1.0F,
-            .onClick=[this,tab]{ remember(); m_session->focus(tab); }});
-        body->addChild(ui::label({.text=tab->title(), .fontSize=Tokens::typeBody.size*s, .maxLines=1}));
-        body->addChild(ui::label({.text=tab->status(), .fontSize=Tokens::typeFootnote.size*s,
-            .color=colorSpecFromRole(tab->failed ? ColorRole::DangerText : ColorRole::Label2), .maxLines=1}));
-        row->addChild(std::move(body));
-        row->addChild(ui::button({.glyph="x", .variant=ButtonVariant::Ghost, .tooltip="Close document",
-                                  .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}));
-        rows->addChild(std::move(row));
+        auto row = listRow(s, {.symbol=tab->language=="Markdown" ? "markdown" :
+            (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
+            .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(), .selected=tab==t},
+            [this,tab]{ remember(); m_session->focus(tab); });
+        row->setActions({{.glyph="x", .tooltip="Close document",
+                          .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});
+        if (tab==t) selected=row.get();
+        list->addChild(std::move(row));
       }
+      list->setSelected(selected,false);
+      rows->addChild(std::move(list));
     } else if (m_sidebar == 1) {
       rows->addChild(actionButton("Choose folder…","folder-open","file.project"));
       if (auto project=m_session->project) {
         const auto root=project->root;
+        auto list = std::make_unique<SelectionList>(s);
+        Node* selected = nullptr;
         if (project->limited) rows->addChild(ui::label({.text="Partial listing. Choose a smaller folder to search.",.maxWidth=width-2*gap}));
         else if (project->pending) rows->addChild(ui::label({.text="Reading folder…",.maxWidth=width-2*gap}));
-        else rows->addChild(item(root.filename().string(),s,[this,root]{ remember(); m_session->chooseProject(root); }));
-        for (const auto& path : project->files)
-          rows->addChild(item(path.lexically_relative(root).string(),s,[this,path,root]{
-            remember();
-            m_session->open(path,0,{},root);
-          },t && path==t->path));
+        else list->addChild(listRow(s,{.symbol="folder",.name=root.filename().string()},
+                                    [this,root]{ remember(); m_session->chooseProject(root); }));
+        for (const auto& path : project->files) {
+          const bool open=t && path==t->path;
+          auto row=listRow(s,{.symbol="file-text",.name=path.lexically_relative(root).string(),.selected=open},
+                           [this,path,root]{ remember(); m_session->open(path,0,{},root); });
+          if (open) selected=row.get();
+          list->addChild(std::move(row));
+        }
+        list->setSelected(selected,false);
+        rows->addChild(std::move(list));
       }
     } else if (m_sidebar == 2) {
-      if (t && t->symbolVersion==t->buffer->revision()) for (const auto& [label, offset] : t->symbols)
-        rows->addChild(item(label,s,[this,t,offset,revision=t->symbolVersion]{ m_session->gotoSymbol(t,revision,offset); }));
+      if (t && t->symbolVersion==t->buffer->revision()) {
+        auto list = std::make_unique<SelectionList>(s);
+        for (const auto& [label, offset] : t->symbols)
+          list->addChild(listRow(s,{.symbol="hash",.name=label},
+                                 [this,t,offset,revision=t->symbolVersion]{ m_session->gotoSymbol(t,revision,offset); }));
+        rows->addChild(std::move(list));
+      }
     } else {
       rows->addChild(ui::input({.value=m_substitute,.placeholder="Replace with",
         .onChange=[this](const std::string& query){m_substitute=query;},
@@ -167,10 +187,11 @@ namespace editor {
             m_session->applyReview();
           }));
         }
+        auto matches = std::make_unique<SelectionList>(s);
         for (std::size_t i=0;i<plan->files.size();++i) {
           const auto& file=plan->files[i];
           const auto label=plan->folder && project ? file.path.lexically_relative(project->root).string() : file.tab->title();
-          rows->addChild(ui::label({.text=std::format("{} ({})",label,file.hits.size()),
+          matches->addChild(ui::label({.text=std::format("{} ({})",label,file.hits.size()),
             .fontSize=Tokens::typeFootnote.size*s,.maxWidth=width-2*gap,.maxLines=1}));
           for (std::size_t j=0;j<std::min<std::size_t>(file.hits.size(),3);++j) {
             const auto line=file.before.lineAt(file.hits[j].start());
@@ -179,12 +200,13 @@ namespace editor {
             while (!file.before.boundary(end)) --end;
             auto sample=file.before.read(start,end-start);
             if (sample.ends_with('\n')) sample.pop_back();
-            rows->addChild(item(std::format("{}  {}",line+1,sample),s,[this,plan,i,j]{
+            matches->addChild(listRow(s,{.symbol="search",.name=std::format("{}  {}",line+1,sample)},[this,plan,i,j]{
               remember();
               if (m_session->reviewPlan==plan) m_session->selectMatch(i,j);
             }));
           }
         }
+        rows->addChild(std::move(matches));
       } else if (plan) rows->addChild(ui::label({.text=plan->pending ? "Searching…" : "Cannot preview the full search. Narrow the scope.",
                                                 .maxWidth=width-2*gap}));
     }
@@ -300,8 +322,13 @@ namespace editor {
     if (!t) return;
     remember();
     if (slot==0) { commands().run("go.line"); return; }
+    std::vector<std::string> names;
+    for (const auto& language : languages()) {
+      names.emplace_back(language.name);
+      if (language.name=="Markdown") names.emplace_back("Markdown · UI font");
+    }
     const std::vector<std::vector<std::string>> lists{
-      {}, {"Plain text","Markdown","Markdown · UI font","Python","C","C++","Rust","Log"}, {"2 spaces","4 spaces","8 spaces","Tabs"},
+      {}, std::move(names), {"2 spaces","4 spaces","8 spaces","Tabs"},
       {"UTF-8","UTF-8 with BOM","UTF-16 LE","UTF-16 BE"}, {"LF","CRLF","CR"}};
     const auto labels=lists.at(slot);
     std::vector<ContextMenuControlEntry> items;
@@ -425,27 +452,16 @@ namespace editor {
     field->setFontFamily(family);
     field->setFontSize(fontSize);
     const auto gutterWidth=std::min(width/5,Tokens::sizeControlM*s);
-    const bool code=t->language!="Plain text" && t->language!="Markdown";
     auto group=ui::row({.align=FlexAlign::Stretch,.clipChildren=true,.width=width,.flexGrow=1.0F});
-    float inset=0;
-    if (!code) {
-      auto* surface=m_window->surface();
-      ScaledRenderer metrics(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-      const std::string sample(t->language=="Markdown" ? 68 : 72,'0');
-      const float measure=metrics.measureText(sample,fontSize,{.family=family}).width;
-      if (measure>0) inset=std::max(0.0F,(width-measure)*0.5F-Style::spaceMd*s);
-    }
-    if (inset>0) group->addChild(ui::node({.width=inset}));
-    field->setSize(width-(code ? gutterWidth : inset*2),height);
+    field->setSize(width-gutterWidth,height);
     field->setFlexGrow(1.0F);
-    std::unique_ptr<Node> gutter;
-    if (code) {
-      field->setMarkup(syntax(t->language,[this,input]{
-        if (!m_window) return;
-        input->refreshMarkup();
-        m_window->invalidate();
-      }));
-      gutter=ui::node({.width=gutterWidth,.hitTestVisible=false,.clipChildren=true});
+    field->setMarkup(syntax(t->language,!prose,[this,input]{
+      if (!m_window) return;
+      input->refreshMarkup();
+      m_window->invalidate();
+    }));
+    auto gutter=ui::node({.width=gutterWidth,.hitTestVisible=false,.clipChildren=true});
+    {
       std::vector<Label*> numbers;
       const auto count=static_cast<std::size_t>(std::min(160.0F, std::max(1.0F,height/(Tokens::typeMono.size*s)+2)));
       for (std::size_t i=0;i<count;++i) {
@@ -483,17 +499,8 @@ namespace editor {
           m_position->setText(position(text,view,m_terseChip));
         if (m_built==t && secondary==m_secondary) refreshChip();
       });
-      group->addChild(ui::node({.width=gutterWidth}));
-
     }
-    if (!code) field->onViewport([this,t,input,secondary]{
-      rememberPane(t,input,secondary);
-      if (!m_position || m_built!=t || secondary!=m_secondary) return;
-      const auto view=input->selection();
-      const auto& text=t->buffer->text();
-      if (!input->composing() && text.boundary(view.caret)) m_position->setText(position(text,view,m_terseChip));
-      refreshChip();
-    });
+    group->addChild(ui::node({.width=gutterWidth}));
     field->onCommand([this,t,input](auto k,auto mods){
       if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
         const auto indent=t->indent==0 ? std::string("\t") : std::string(static_cast<std::size_t>(t->indent),' ');
@@ -535,12 +542,9 @@ namespace editor {
       });
     });
     group->addChild(std::move(field));
-    if (inset>0) group->addChild(ui::node({.width=inset}));
-    if (gutter) {
-      gutter->setParticipatesInLayout(false);
-      gutter->setSize(gutterWidth,height);
-      group->addChild(std::move(gutter));
-    }
+    gutter->setParticipatesInLayout(false);
+    gutter->setSize(gutterWidth,height);
+    group->addChild(std::move(gutter));
     return group;
   }
 
@@ -625,7 +629,7 @@ namespace editor {
       auto disk=std::make_unique<desk::text::DocumentInput>(t->comparison,t->view,true);
       disk->setFontFamily(std::string(Tokens::fontMono));
       disk->setFontSize(Tokens::typeMono.size*s);
-      disk->setMarkup(syntax(t->language,[this,view=disk.get()]{
+      disk->setMarkup(syntax(t->language,true,[this,view=disk.get()]{
         if (!m_window) return;
         view->refreshMarkup();
         m_window->invalidate();

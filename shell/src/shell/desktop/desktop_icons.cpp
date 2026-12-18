@@ -16,9 +16,11 @@
 #include "render/scene/node.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/panel/panel_manager.h"
+#include "system/default_apps.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
+#include "ui/app_icon.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/context_menu.h"
@@ -47,6 +49,7 @@
 #include <unistd.h>
 #include <nlohmann/json.hpp>
 #include <sdbus-c++/sdbus-c++.h>
+#include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -90,8 +93,50 @@ namespace {
     Properties,
     DeletePermanently,
     OpenWithFirst = 100, // + index into the app list of the menu
+    AlwaysFirst = 200,   // + the same index, in the "Always Open With" submenu
   };
   constexpr std::size_t kOpenWithMax = 4;
+
+  std::string handlerIconFile(const std::string& desktopId) {
+    GDesktopAppInfo* app = g_desktop_app_info_new(desktopId.c_str());
+    if (app == nullptr) {
+      return {};
+    }
+    std::string file = appInfoIconFile(G_APP_INFO(app));
+    g_object_unref(app);
+    return file;
+  }
+
+  // The heading of the "Always Open With" submenu: what the pick changes.
+  std::string alwaysScopeLabel(const std::string& contentType) {
+    using default_apps::Category;
+    if (const auto kind = default_apps::kindOf(contentType)) {
+      switch (*kind) {
+      case Category::WebBrowser:
+        return i18n::tr("desktop-icons.always-scope-web-browser");
+      case Category::Mail:
+        return i18n::tr("desktop-icons.always-scope-mail");
+      case Category::FileManager:
+        return i18n::tr("desktop-icons.always-scope-file-manager");
+      case Category::Terminal:
+        return i18n::tr("desktop-icons.always-scope-terminal");
+      case Category::TextEditor:
+        return i18n::tr("desktop-icons.always-scope-text-editor");
+      case Category::ImageViewer:
+        return i18n::tr("desktop-icons.always-scope-image-viewer");
+      case Category::VideoPlayer:
+        return i18n::tr("desktop-icons.always-scope-video-player");
+      case Category::MusicPlayer:
+        return i18n::tr("desktop-icons.always-scope-music-player");
+      case Category::PdfViewer:
+        return i18n::tr("desktop-icons.always-scope-pdf-viewer");
+      }
+    }
+    gchar* description = g_content_type_get_description(contentType.c_str());
+    const std::string type = description != nullptr ? description : contentType;
+    g_free(description);
+    return i18n::tr("desktop-icons.always-scope-type", "type", type);
+  }
 
   // Freedesktop icon names for a MIME type: "image/png" -> "image-png", then the "image-x-generic" family icon.
   std::vector<std::string> mimeIconNames(const FileInfo& info) {
@@ -1776,25 +1821,30 @@ void DesktopIcons::confirmDelete() {
 void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   const bool single = selection().size() == 1 && !m_cells[selection().front()].stack;
   std::vector<ContextMenuControlEntry> entries{{.id = Open, .label = i18n::tr("desktop-icons.open")}};
-  // Open With: the apps registered for the file's type, the default first (menus flatten submenus into captions).
-  std::vector<GAppInfo*> apps;
+  // Open With: the apps that can open the file's type, the default first and marked, each with its icon; then the
+  // "Always Open With" submenu that makes one of them the default for the file's kind.
+  std::vector<default_apps::Handler> apps;
   const FileInfo& info = *m_cells[index].info;
-  if (single && !info.name.ends_with(".desktop") && !info.contentType.empty()) {
-    GList* list = g_app_info_get_all_for_type(info.contentType.c_str());
-    for (GList* it = list; it != nullptr && apps.size() < kOpenWithMax; it = it->next) {
-      auto* app = G_APP_INFO(it->data);
-      if (g_app_info_should_show(app)) {
-        apps.push_back(G_APP_INFO(g_object_ref(app)));
-      }
+  const std::string contentType = info.contentType;
+  if (single && !info.name.ends_with(".desktop") && !contentType.empty()) {
+    apps = default_apps::handlersFor(contentType);
+    if (apps.size() > kOpenWithMax) {
+      apps.resize(kOpenWithMax);
     }
-    g_list_free_full(list, g_object_unref);
   }
   if (!apps.empty()) {
     entries.push_back({.label = i18n::tr("desktop-icons.open-with"), .header = true});
+    ContextMenuControlEntry always{.label = i18n::tr("desktop-icons.always-open-with"), .hasSubmenu = true};
+    always.children.push_back({.label = alwaysScopeLabel(contentType), .header = true});
     for (std::size_t i = 0; i < apps.size(); ++i) {
-      entries.push_back({.id = static_cast<std::int32_t>(OpenWithFirst + i), .label = g_app_info_get_name(apps[i]),
-                         .indentLevel = 1});
+      const default_apps::Handler& app = apps[i];
+      entries.push_back({.id = static_cast<std::int32_t>(OpenWithFirst + i), .label = app.name,
+                         .shortcut = app.isDefault ? i18n::tr("desktop-icons.default") : std::string(),
+                         .indentLevel = 1, .iconFile = handlerIconFile(app.id)});
+      always.children.push_back({.id = static_cast<std::int32_t>(AlwaysFirst + i), .label = app.name,
+                                 .checkmark = true, .toggleState = app.isDefault ? 1 : 0});
     }
+    entries.push_back(std::move(always));
   }
   entries.push_back({.separator = true});
   entries.push_back({.id = Cut, .label = i18n::tr("desktop-icons.cut")});
@@ -1811,15 +1861,21 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
   m_menu->setShadowConfig(m_config->config().shell.shadow);
-  auto openWith = std::shared_ptr<std::vector<GAppInfo*>>(new std::vector<GAppInfo*>(std::move(apps)), [](auto* list) {
-    for (GAppInfo* app : *list) {
-      g_object_unref(app);
-    }
-    delete list;
-  });
-  m_menu->setOnActivate([this, openWith, folder = pathOf(info)](const ContextMenuControlEntry& entry) {
-    if (entry.id >= OpenWithFirst && static_cast<std::size_t>(entry.id - OpenWithFirst) < openWith->size()) {
-      openWithApp((*openWith)[static_cast<std::size_t>(entry.id - OpenWithFirst)], selectedPaths());
+  m_menu->setOnActivate([this, openWith = std::move(apps), contentType, folder = pathOf(info)](
+                            const ContextMenuControlEntry& entry) {
+    if (entry.id >= AlwaysFirst && static_cast<std::size_t>(entry.id - AlwaysFirst) < openWith.size()) {
+      const default_apps::Handler& app = openWith[static_cast<std::size_t>(entry.id - AlwaysFirst)];
+      default_apps::setDefaultFor(contentType, app.id, [id = app.id](bool ok, const std::filesystem::path& failed) {
+        if (!ok) {
+          kLog.warn("making {} the default failed: cannot write {}", id, failed.string());
+        }
+      });
+    } else if (entry.id >= OpenWithFirst && static_cast<std::size_t>(entry.id - OpenWithFirst) < openWith.size()) {
+      GDesktopAppInfo* app = g_desktop_app_info_new(openWith[static_cast<std::size_t>(entry.id - OpenWithFirst)].id.c_str());
+      if (app != nullptr) {
+        openWithApp(G_APP_INFO(app), selectedPaths());
+        g_object_unref(app);
+      }
     } else if (entry.id == Cut || entry.id == Copy) {
       copyToClipboard(selectedPaths(), entry.id == Cut);
     } else if (entry.id == Paste) {

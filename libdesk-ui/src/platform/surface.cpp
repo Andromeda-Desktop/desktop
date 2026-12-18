@@ -442,6 +442,7 @@ void Surface::setSceneRoot(Node* root) {
   if (m_sceneRoot != nullptr) {
     a11y::removeRoot(m_sceneRoot);
   }
+  m_renderTarget.forgetPixels();
   m_sceneRoot = root;
   if (m_sceneRoot == nullptr) {
     return;

@@ -478,6 +478,22 @@ test = ""
 build = "shell"
 
 [[feature]]
+name = "wifi: enterprise (802.1X) sign-in sheet"
+keywords = ["enterprise wifi", "802.1x", "eap", "peap", "ttls", "eap-tls", "sign in sheet", "eduroam", "wifi certificate"]
+module = "shell"
+entry = ["shell/src/shell/network/enterprise_sign_in.cpp", "shell/src/shell/network/enterprise_failure.cpp", "shell/src/shell/network/enterprise_certificate.cpp"]
+test = "enterprise_failure"
+build = "shell"
+
+[[feature]]
+name = "wifi: join with QR (camera or picture)"
+keywords = ["join with qr", "qr scan", "scan qr", "wifi qr", "wifi code", "scan wifi code", "camera preview", "qr camera"]
+module = "shell"
+entry = ["shell/src/shell/network/qr_scan.cpp", "shell/src/shell/control_center/detail/wifi_scan_page.cpp"]
+test = "qr_scan"
+build = "shell"
+
+[[feature]]
 name = "settings page: notification filter"
 keywords = ["notification filter", "notification settings", "notification rules"]
 module = "shell"

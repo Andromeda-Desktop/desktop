@@ -1,6 +1,7 @@
 #include "pipewire/audio_route_selection.h"
 
 #include <print>
+#include <spa/param/profile.h>
 #include <spa/param/route.h>
 #include <spa/pod/builder.h>
 #include <spa/pod/iter.h>
@@ -229,6 +230,117 @@ int main() {
       std::println(stderr, "audio_route_selection_test: do not hide HDMI on unknown or present");
       return 1;
     }
+  }
+
+  // UCM split profiles (Intel HDA HiFi): Speaker and Headphones never share a profile.
+  using Profile = PipeWireService::DeviceProfileData;
+  spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+  const auto parsedProfile = parseAudioProfile(static_cast<const spa_pod*>(spa_pod_builder_add_object(
+      &builder, SPA_TYPE_OBJECT_ParamProfile, SPA_PARAM_EnumProfile,
+      SPA_PARAM_PROFILE_index, SPA_POD_Int(2),
+      SPA_PARAM_PROFILE_priority, SPA_POD_Int(10300),
+      SPA_PARAM_PROFILE_available, SPA_POD_Id(SPA_PARAM_AVAILABILITY_yes))));
+  if (!parsedProfile || parsedProfile->index != 2 || parsedProfile->priority != 10300
+      || parsedProfile->available != SPA_PARAM_AVAILABILITY_yes) {
+    std::println(stderr, "audio_route_selection_test: cannot decode a card profile");
+    return 1;
+  }
+  std::vector<Profile> hifi{
+      {.index = 0, .priority = 0, .available = SPA_PARAM_AVAILABILITY_yes},
+      {.index = 1, .priority = 10400, .available = SPA_PARAM_AVAILABILITY_yes},
+      {.index = 2, .priority = 10300, .available = SPA_PARAM_AVAILABILITY_yes},
+      {.index = 3, .priority = 10300, .available = SPA_PARAM_AVAILABILITY_yes},
+      {.index = 4, .priority = 10200, .available = SPA_PARAM_AVAILABILITY_yes},
+  };
+  const auto port = [](std::int32_t index, std::uint32_t direction, const char* label, std::vector<std::int32_t> in) {
+    return Route{.index = index, .direction = direction, .available = SPA_PARAM_AVAILABILITY_unknown,
+                 .portType = label, .label = label, .profiles = std::move(in)};
+  };
+  std::vector<Route> cardPorts{
+      port(10, SPA_DIRECTION_OUTPUT, "Headphones", {1, 3}),
+      port(11, SPA_DIRECTION_OUTPUT, "Speaker", {2, 4}),
+      port(12, SPA_DIRECTION_INPUT, "Headset", {1, 2}),
+      port(13, SPA_DIRECTION_INPUT, "Mic1", {1, 2, 3, 4}),
+      port(14, SPA_DIRECTION_INPUT, "Mic2", {3, 4}),
+      port(15, SPA_DIRECTION_OUTPUT, "HDMI1", {1, 2, 3, 4}),
+  };
+  cardPorts[5].available = SPA_PARAM_AVAILABILITY_no;
+  const auto routeOf = [](std::int32_t index, std::int32_t device, std::uint32_t direction, std::int32_t profile) {
+    return Route{.index = index, .device = device, .direction = direction, .profile = profile};
+  };
+  std::vector<Route> onJack{
+      routeOf(10, 0, SPA_DIRECTION_OUTPUT, 1), routeOf(15, 1, SPA_DIRECTION_OUTPUT, 1),
+      routeOf(12, 2, SPA_DIRECTION_INPUT, 1), routeOf(13, 3, SPA_DIRECTION_INPUT, 1),
+  };
+  const auto other = [&](std::uint32_t direction) {
+    std::vector<AudioPort> out;
+    appendOtherProfilePorts(out, 9, direction, onJack, cardPorts, hifi);
+    return out;
+  };
+  auto outputs = other(SPA_DIRECTION_OUTPUT);
+  if (outputs.size() != 1 || outputs[0].label != "Speaker" || outputs[0].id != AudioPortId{9, -1, 2, 11}) {
+    std::println(stderr, "audio_route_selection_test: Speaker must be offered in the profile that keeps the headset mic");
+    return 1;
+  }
+  const auto inputs = other(SPA_DIRECTION_INPUT);
+  if (inputs.size() != 1 || inputs[0].id != AudioPortId{9, -1, 3, 14}) {
+    std::println(stderr, "audio_route_selection_test: Mic2 must be offered in the profile that keeps the headphones");
+    return 1;
+  }
+  hifi[2].available = SPA_PARAM_AVAILABILITY_no;
+  if (other(SPA_DIRECTION_OUTPUT).at(0).id.profile != 4) {
+    std::println(stderr, "audio_route_selection_test: an unavailable profile must not be picked");
+    return 1;
+  }
+  hifi[4].available = SPA_PARAM_AVAILABILITY_no;
+  if (!other(SPA_DIRECTION_OUTPUT).empty()) {
+    std::println(stderr, "audio_route_selection_test: a port without an available profile is no row");
+    return 1;
+  }
+  hifi[2].available = SPA_PARAM_AVAILABILITY_yes;
+  if (![&] {
+        std::vector<AudioPort> out;
+        appendOtherProfilePorts(out, 9, SPA_DIRECTION_OUTPUT, {}, cardPorts, hifi);
+        return out.empty();
+      }()) {
+    std::println(stderr, "audio_route_selection_test: a card without an active profile offers no other profile");
+    return 1;
+  }
+
+  AudioState split;
+  split.sinks = {AudioNode{.id = 40, .name = "hw_headphones", .deviceId = 9}};
+  split.defaultSinkId = 40;
+  split.otherProfileOutputs = other(SPA_DIRECTION_OUTPUT);
+  const auto splitRows = sinkChoices(split);
+  if (splitRows.size() != 2 || splitRows[1].node != nullptr || splitRows[1].pickId != 0 || splitRows[1].current
+      || !splitRows[1].available() || splitRows[1].label() != "Speaker" || splitRows[1].portId().profile != 2) {
+    std::println(stderr, "audio_route_selection_test: the Speaker of another profile must be a pickable output row");
+    return 1;
+  }
+
+  const AudioPortId speakerPick = splitRows[1].portId();
+  if (otherProfilePortRoute(speakerPick, SPA_DIRECTION_OUTPUT, onJack) != nullptr) {
+    std::println(stderr, "audio_route_selection_test: the old profile must not count as switched");
+    return 1;
+  }
+  const std::vector<Route> onSpeaker{routeOf(15, 1, SPA_DIRECTION_OUTPUT, 2), routeOf(11, 5, SPA_DIRECTION_OUTPUT, 2)};
+  const auto* landed = otherProfilePortRoute(speakerPick, SPA_DIRECTION_OUTPUT, onSpeaker);
+  if (landed == nullptr || landed->device != 5
+      || otherProfilePortRoute(speakerPick, SPA_DIRECTION_INPUT, onSpeaker) != nullptr) {
+    std::println(stderr, "audio_route_selection_test: the switched profile must name the Speaker's device");
+    return 1;
+  }
+
+  spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+  const auto* profileRequest = buildProfileRequest(builder, 2);
+  int profileIndex = -1;
+  bool profileSave = true;
+  if (!profileRequest || spa_pod_parse_object(
+          profileRequest, SPA_TYPE_OBJECT_ParamProfile, nullptr, SPA_PARAM_PROFILE_index, SPA_POD_Int(&profileIndex),
+          SPA_PARAM_PROFILE_save, SPA_POD_Bool(&profileSave)
+      ) < 0 || profileIndex != 2 || profileSave) {
+    std::println(stderr, "audio_route_selection_test: a profile request names the profile and leaves jack switching on");
+    return 1;
   }
 
   return ok ? 0 : 1;

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- <- @punctuation.bracket -->
+  <!-- <- @keyword -->
+<!--      ^ @constant -->
+<html lang="en">
+<!-- <- @punctuation.bracket -->
+ <!-- <- @tag -->
+<!--  ^ @attribute -->
+<!--      ^ @operator -->
+<!--       ^ @string -->
+<!--        ^ @string -->
+<!--           ^ @punctuation.bracket -->
+<head>
+ <!-- <- @tag -->
+  <meta charset="utf-8">
+   <!-- <- @tag -->
+<!--    ^ @attribute -->
+<!--            ^ @string -->
+  <title>Sample &amp; page</title>
+   <!-- <- @tag -->
+<!--            ^ @string.escape -->
+<!--                      ^ @punctuation.bracket -->
+<!--                        ^ @tag -->
+  <!-- A comment -->
+  <!-- <- @comment -->
+<!--     ^ @comment -->
+  <style>
+   <!-- <- @tag -->
+    .card > a:hover { color: #fff; margin: 0 auto !important; }
+<!-- ^ @type -->
+<!--      ^ @operator -->
+<!--        ^ @tag -->
+<!--          ^ @attribute -->
+<!--                  ^ @property -->
+<!--                         ^ @constant -->
+<!--                               ^ @property -->
+<!--                                       ^ @number -->
+<!--                                              ^ @keyword -->
+    @media (max-width: 600px) { body { font: 16px/1.5 "Inter", sans-serif; } }
+<!--^ @keyword -->
+<!--        ^ @property -->
+<!--                   ^ @number -->
+<!--                      ^ @number -->
+<!--                            ^ @tag -->
+<!--                                   ^ @property -->
+<!--                                         ^ @number -->
+<!--                                                  ^ @string -->
+  </style>
+<!--^ @tag -->
+  <script type="module">
+   <!-- <- @tag -->
+<!--      ^ @attribute -->
+    import { run } from "./app.js";
+<!--^ @keyword -->
+<!--         ^ @variable -->
+<!--                    ^ @string -->
+    const items = [1, 2, 3];
+<!--^ @keyword -->
+<!--      ^ @variable -->
+<!--               ^ @number -->
+    run(`items: ${items.length}`);
+<!--^ @function -->
+<!--    ^ @string -->
+<!--            ^ @punctuation.special -->
+<!--                    ^ @property -->
+  </script>
+<!--^ @tag -->
+  <script type="application/json">{"name": "x", "n": 1}</script>
+<!--                               ^ @property -->
+<!--                                                 ^ @number -->
+</head>
+  <!-- <- @tag -->
+<body class="home" onclick="save(1)">
+ <!-- <- @tag -->
+<!--  ^ @attribute -->
+<!--        ^ @string -->
+<!--               ^ @attribute -->
+<!--                        ^ @function -->
+<!--                             ^ @number -->
+  <h1 id="top">Hello</h1>
+   <!-- <- @tag -->
+<!--  ^ @attribute -->
+<!--      ^ @string -->
+  <img src='a.png' alt=x />
+   <!-- <- @tag -->
+<!--       ^ @string -->
+<!--                   ^ @string -->
+<!--                     ^ @punctuation.bracket -->
+  <input type="checkbox" checked disabled>
+<!--                     ^ @attribute -->
+<!--                             ^ @attribute -->
+  <p>Fish &amp; chips&nbsp;&#169;</p>
+<!--      ^ @string.escape -->
+<!--                 ^ @string.escape -->
+<!--                       ^ @string.escape -->
+</body>
+  <!-- <- @tag -->
+</html>
+  <!-- <- @tag -->

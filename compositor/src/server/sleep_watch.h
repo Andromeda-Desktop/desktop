@@ -16,14 +16,18 @@ namespace andromeda {
 
   // Holds each sleep until the session is ready for it: through System1 (Login.HoldSleep; System1 holds the only
   // logind delay), or without System1 through an own logind delay lock. `sleeping(true)` runs before the system
-  // sleeps; ready() ends the hold. When the hold budget has 1 s left, `late()` runs and the hold ends.
+  // sleeps; ready() ends the hold, running `released()` first. When the hold budget has 1 s left, `late()` runs and
+  // the hold ends.
   // A sleep starts only through the relay that holds it, but ends through either: System1 can leave the bus across a
   // resume before it relays logind's end, and a missed end keeps the session in its sleep phase, refusing every
   // unlock. When System1 leaves or comes back, or the bus reopens, during a sleep, logind's PreparingForSleep says
   // whether the sleep is already over. Without a system bus it does nothing.
   class SleepWatch {
   public:
-    SleepWatch(wl_event_loop* loop, std::function<void(bool sleeping)> sleeping, std::function<void()> late);
+    SleepWatch(
+        wl_event_loop* loop, std::function<void(bool sleeping)> sleeping, std::function<void()> late,
+        std::function<void()> released
+    );
     ~SleepWatch();
 
     SleepWatch(const SleepWatch&) = delete;
@@ -58,6 +62,7 @@ namespace andromeda {
 
     std::function<void(bool)> m_sleeping;
     std::function<void()> m_late;
+    std::function<void()> m_released;
     bus::Client m_bus;
     sd_bus_slot* m_holdSlot = nullptr;
     sd_bus_slot* m_inhibitSlot = nullptr;

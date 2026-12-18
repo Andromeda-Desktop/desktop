@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-yaml-0.7.2
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-yaml/archive/refs/tags/v0.7.2.tar.gz
+source_filename = tree-sitter-yaml-0.7.2.tar.gz
+source_hash = aeaff5731bb8b66c7054c8aed33cd5edea5f4cd2ac71654f3f6c2ba2073d8fac
+patch_directory = tree-sitter-yaml

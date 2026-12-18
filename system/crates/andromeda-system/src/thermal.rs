@@ -74,6 +74,19 @@ pub fn zone_state(temp: f64, trips: &[(String, f64)]) -> (String, f64) {
     (state.to_owned(), next)
 }
 
+/// The hottest CPU package sensor under `sys` (`/sys`): Intel's `x86_pkg_temp` zone, AMD's `k10temp` or `zenpower`
+/// Tctl. None when the machine has neither.
+pub fn cpu_package_c(sys: &Path) -> Option<f64> {
+    let dirs = |sub: &str| std::fs::read_dir(sys.join(sub)).into_iter().flatten().flatten().map(|e| e.path());
+    let zones = dirs("class/thermal")
+        .filter(|d| read_trimmed(&d.join("type")).as_deref() == Some("x86_pkg_temp"))
+        .filter_map(|d| millidegrees(&d.join("temp")));
+    let hwmons = dirs("class/hwmon")
+        .filter(|d| matches!(read_trimmed(&d.join("name")).as_deref(), Some("k10temp" | "zenpower")))
+        .filter_map(|d| millidegrees(&d.join("temp1_input")));
+    zones.chain(hwmons).reduce(f64::max)
+}
+
 fn read_zones() -> Vec<Zone> {
     let Ok(entries) = std::fs::read_dir(ZONES) else { return Vec::new() };
     let mut zones: Vec<(String, Zone)> = entries
@@ -250,7 +263,25 @@ pub async fn run(conn: Connection) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_zone_event, mcast_group_id, zone_state};
+    use super::{cpu_package_c, is_zone_event, mcast_group_id, zone_state};
+
+    #[test]
+    fn cpu_package_reads_intel_and_amd_sensors_only() {
+        let sys = std::env::temp_dir().join(format!("thermal-cpu-{}", std::process::id()));
+        let put = |dir: &str, name: &str, v: &str| {
+            std::fs::create_dir_all(sys.join(dir)).unwrap();
+            std::fs::write(sys.join(dir).join(name), v).unwrap();
+        };
+        put("class/thermal/thermal_zone0", "type", "acpitz\n");
+        put("class/thermal/thermal_zone0", "temp", "99000\n");
+        assert_eq!(cpu_package_c(&sys), None);
+        put("class/thermal/thermal_zone1", "type", "x86_pkg_temp\n");
+        put("class/thermal/thermal_zone1", "temp", "71500\n");
+        put("class/hwmon/hwmon0", "name", "k10temp\n");
+        put("class/hwmon/hwmon0", "temp1_input", "64000\n");
+        assert_eq!(cpu_package_c(&sys), Some(71.5));
+        std::fs::remove_dir_all(&sys).unwrap();
+    }
 
     #[test]
     fn only_zone_and_trip_events_wake_the_reader() {

@@ -326,6 +326,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/time/time_format.cpp',
   'src/time/time_locale.cpp',
   'src/ui/app_icon_colorization.cpp',
+  'src/ui/app_icon_node.cpp',
   'src/ui/builders.cpp',
   'src/ui/controls/alert.cpp',
   'src/ui/controls/box.cpp',
@@ -424,7 +425,8 @@ if host_machine.system() == 'darwin'
       'src/core/freedesktop_thumbnails_none.cpp', 'src/a11y/a11y_roots_none.cpp')
 elif host_machine.system() == 'linux'
   _sys_sources = files('src/core/sys/sys_linux.cpp', 'src/core/files/directory_watcher.cpp',
-      'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp')
+      'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp',
+      'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp', 'src/system/icon_theme_poll_source.cpp')
 else
   error('no OS layer for ' + host_machine.system())
 endif

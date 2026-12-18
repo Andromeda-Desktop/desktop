@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="29">
+  <interface name="dsk_surface_manager_v1" version="30">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="29">
+  <interface name="dsk_surface_v1" version="30">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -109,6 +109,7 @@
       <entry name="spring_release" value="13" since="3" summary="tokens spring.release"/>
       <entry name="spring_effects" value="14" since="3" summary="tokens spring.fade"/>
       <entry name="spring_effects_fast" value="15" since="3" summary="tokens spring.fade_out"/>
+      <entry name="spring_adapt" value="16" since="30" summary="tokens spring.adapt"/>
     </enum>
 
     <enum name="reason">

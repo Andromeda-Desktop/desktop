@@ -1,0 +1,6 @@
+[wrap-file]
+directory = tree-sitter-lua-0.5.0
+source_url = https://github.com/tree-sitter-grammars/tree-sitter-lua/archive/refs/tags/v0.5.0.tar.gz
+source_filename = tree-sitter-lua-0.5.0.tar.gz
+source_hash = cf01b93f4b61b96a6d27942cf28eeda4cbce7d503c3bef773a8930b3d778a2d9
+patch_directory = tree-sitter-lua

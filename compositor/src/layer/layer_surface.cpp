@@ -10,6 +10,8 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
+#include <algorithm>
+
 #include "config/resolve.h"
 #include "design_tokens.h"
 #include "core/dirty.h"
@@ -21,6 +23,7 @@ extern "C" {
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "view/popup.h"
+#include "workspace/workspace.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -1016,37 +1019,105 @@ namespace andromeda {
         m_heldDensitySample.reset();
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
-      sendLuminance();
     }
     constexpr int kBackdropRecheckMs = 16;
-    return pending ? kBackdropRecheckMs : 0;
+    const int dueMs = area > 0.0 ? sendLuminance(sampled) : 0;
+    const int recheckMs = pending ? kBackdropRecheckMs : 0;
+    return dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
   }
 
-  void LayerSurface::sendLuminance() {
+  int LayerSurface::sendLuminance(bool sampled) {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state == nullptr || !state->probe) {
-      return;
+      return 0;
     }
-    if (!m_sentLuminance || std::abs(*m_sentLuminance - m_backdropLuminance) >= glass::kAdaptDeadband) {
-      m_sentLuminance = m_backdropLuminance;
+    const auto now = std::chrono::steady_clock::now();
+    // The glass or what lies behind it is in motion (its own dsk motion, as for the density, or a workspace slide).
+    const Output* out = output();
+    const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    const bool sliding = state->motion.settling() || (group != nullptr && group->slideActive());
+    const Workspace* landing = group != nullptr && group->slideSettling() ? group->active() : nullptr;
+    if (sampled && group != nullptr && group->active() != nullptr) {
+      m_sampledOn = group->active()->id();
+    }
+    if (landing != nullptr && m_landingSent != landing->id()) {
+      m_landingSent = landing->id();
+      m_sampledOn.clear();
+      if (const auto it = m_remembered.find(landing->id()); it != m_remembered.end()) {
+        const Remembered& remembered = it->second;
+        if (remembered.luminance && m_luminance.sent != remembered.luminance) {
+          m_luminance.deliver(*remembered.luminance, *remembered.luminance);
+          dsk->sendLuminance(m_layerSurface->surface, *remembered.luminance);
+        }
+        for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
+          auto& probe = m_shapeProbes[i];
+          const auto shape = std::ranges::find(remembered.shapes, probe.identity, &std::pair<uint64_t, fx_backdrop_luminance>::first);
+          const auto& sent = probe.stream.sent;
+          if (shape == remembered.shapes.end()
+              || (sent && sent->median == shape->second.median && sent->darkest == shape->second.darkest
+                  && sent->brightest == shape->second.brightest)) {
+            continue;
+          }
+          probe.stream.deliver(shape->second, shape->second.median);
+          dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
+                                  shape->second.median, shape->second.darkest, shape->second.brightest);
+        }
+      }
+    }
+    if (!sliding) {
+      m_landingSent.clear();
+    }
+    int dueMs = 0;
+    const auto nearValue = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
+    if (adapt::due(m_luminance, m_backdropLuminance, m_backdropLuminance, nearValue, sliding, now, dueMs)) {
+      m_luminance.deliver(m_backdropLuminance, m_backdropLuminance);
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
     }
+    const auto nearSample = [](const fx_backdrop_luminance& a, const fx_backdrop_luminance& b) {
+      return std::abs(a.median - b.median) < glass::kAdaptDeadband
+          && std::abs(a.darkest - b.darkest) < glass::kAdaptDeadband
+          && std::abs(a.brightest - b.brightest) < glass::kAdaptDeadband;
+    };
     for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
       auto& probe = m_shapeProbes[i];
       const auto& sample = m_nodeLuminance[probe.node];
       if (!sample || m_nodeArea[probe.node] <= 0) {
         continue;
       }
-      if (probe.sent && std::abs(probe.sent->median - sample->median) < glass::kAdaptDeadband
-          && std::abs(probe.sent->darkest - sample->darkest) < glass::kAdaptDeadband
-          && std::abs(probe.sent->brightest - sample->brightest) < glass::kAdaptDeadband) {
+      if (!adapt::due(probe.stream, *sample, sample->median, nearSample, sliding, now, dueMs)) {
         continue;
       }
-      probe.sent = sample;
+      probe.stream.deliver(*sample, sample->median);
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                               sample->median, sample->darkest, sample->brightest);
     }
+    // With nothing moving and no flip held, the sent values are what the glass shows over this workspace, once a sample
+    // of it came in after the slide's first frame; a still backdrop brings no further sample.
+    const bool flipHeld = m_luminance.flip
+        || std::ranges::any_of(m_shapeProbes, [](const ShapeProbe& probe) { return probe.stream.flip.has_value(); });
+    if (!sliding && !flipHeld && group != nullptr && group->active() != nullptr && m_sampledOn == group->active()->id()) {
+      // Workspaces that are gone leave their entries; drop them once the map outgrows the group.
+      if (m_remembered.size() > group->workspaceCount() * 2) {
+        std::erase_if(m_remembered, [group](const auto& entry) {
+          for (std::size_t i = 0; i < group->workspaceCount(); ++i) {
+            if (group->workspaceAt(i)->id() == entry.first) {
+              return false;
+            }
+          }
+          return true;
+        });
+      }
+      Remembered& remembered = m_remembered[group->active()->id()];
+      remembered.luminance = m_luminance.sent;
+      remembered.shapes.clear();
+      for (const auto& probe : m_shapeProbes) {
+        if (probe.stream.sent) {
+          remembered.shapes.emplace_back(probe.identity, *probe.stream.sent);
+        }
+      }
+    }
+    return dueMs;
   }
 
   void LayerSurface::densityChanged(bool glides) {
@@ -1441,7 +1512,7 @@ namespace andromeda {
       const auto identity = state->shapes[m_shapeMaterials[i].source]->identity;
       const auto node = mergedInto[i].value_or(i);
       if (target.identity != identity || target.node != node) {
-        target = {.identity = identity, .node = node, .sent = std::nullopt};
+        target = {.identity = identity, .node = node, .stream = {}};
         // A reused blur node can still have the previous shape's readback in flight.
         if (i < m_nodeLuminance.size()) {
           m_nodeLuminance[i].reset();
@@ -1455,7 +1526,7 @@ namespace andromeda {
       m_nodeArea[0] = nodeBox.width * nodeBox.height;
     }
     if (!probe) {
-      m_sentLuminance.reset();
+      m_luminance = {};
     } else if (!options.enabled.value_or(false) && state->probeRect && clip) {
       // Clip the probe without changing the surface's drawing or input. First bound the
       // client rectangle in local space, using wide arithmetic for the far edges.
@@ -1531,8 +1602,8 @@ namespace andromeda {
       );
     }
     // A glass that already samples may see no new sample after the probe turns on.
-    if (probe && !m_sentLuminance && m_density.measured()) {
-      sendLuminance();
+    if (probe && !m_luminance.sent && m_density.measured()) {
+      sendLuminance(false);
     }
     for (auto& covered : glassOcclusion) {
       pixman_region32_fini(&covered);
@@ -1655,7 +1726,7 @@ namespace andromeda {
     }
     m_density.reset();
     m_shapeProbes.clear();
-    m_sentLuminance.reset();
+    m_luminance = {};
     m_fade.snap(1.0);
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);

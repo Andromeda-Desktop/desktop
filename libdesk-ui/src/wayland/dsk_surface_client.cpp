@@ -24,11 +24,10 @@ namespace {
     }
     using Property = DskSurfaceClient::Property;
     const auto& motion = MotionService::instance();
+    // A tone flip crosses from the old tint on the ink's spring (spring.adapt, LiquidAppearance::apply), so glass and
+    // labels turn together.
     if (sent && sent->first != tone && motion.enabled() && !motion.reduced() && value[3] < 1.0) {
-      auto start = value;
-      start[3] = std::min(1.0, value[3] + 0.08);
-      target.set(Property::Tint, start);
-      target.animate(Property::Tint, DskSurfaceClient::Curve::EaseFast, value);
+      target.animate(Property::Tint, DskSurfaceClient::Curve::SpringAdapt, value);
     } else {
       target.set(Property::Tint, value);
     }
@@ -288,6 +287,9 @@ bool DskSurfaceClient::setClipFrom(wl_surface* source, const Value& rect) {
 }
 
 DskSurfaceClient::Curve DskSurfaceClient::compatCurve(Curve curve, uint32_t version) {
+  if (curve == Curve::SpringAdapt && version < 30) {
+    curve = Curve::SpringEffects;
+  }
   if (version >= 3 || static_cast<uint32_t>(curve) < static_cast<uint32_t>(Curve::SpringOpen)) {
     return curve;
   }
@@ -498,6 +500,7 @@ void DskShapeClient::animate(Property property, Curve curve, const Value& to, Ds
   if (onDone) {
     m_pending.emplace(serial, std::move(onDone));
   }
+  curve = DskSurfaceClient::compatCurve(curve, dsk_shape_v1_get_version(m_shape));
   dsk_shape_v1_animate(
       m_shape, serial, static_cast<uint32_t>(property), static_cast<uint32_t>(curve), fixed(to[0]), fixed(to[1]),
       fixed(to[2]), fixed(to[3])

@@ -12,8 +12,9 @@ class Node;
 // menu material with any content. Outside clicks and Escape close it.
 class AppPopover final : public DialogPopupHost {
 public:
-  // Below: under the anchor, right edges lined up. Beside: right of the anchor, bottom edges lined up.
-  enum class Side : std::uint8_t { Below, Beside };
+  // Below: under the anchor, right edges lined up. Beside: right of the anchor, bottom edges lined up. Above: 8 over
+  // the anchor, right edges lined up; it grows upward, so a resize keeps its bottom (§9.9 popover offset).
+  enum class Side : std::uint8_t { Below, Beside, Above };
 
   struct KeyHandler {
     virtual ~KeyHandler() = default;
@@ -42,7 +43,8 @@ public:
   void close() { destroyPopup(); }
   // Builds the content again (the jobs list changed); keeps the popover open.
   void refresh();
-  // The anchor moved or the content changed size: the open popover follows, keeping its grab.
+  // The anchor moved or the content changed size: the open popover follows, keeping its grab, and builds its content
+  // again once.
   void resize(std::int32_t anchorX, std::int32_t anchorY, std::int32_t anchorWidth, std::int32_t anchorHeight,
               float width, float height);
   void setOnClosed(std::function<void()> closed) { m_closed = std::move(closed); }
@@ -58,9 +60,11 @@ protected:
   void cancelToFacade() override {}
   [[nodiscard]] InputArea* initialFocusArea() override { return nullptr; }
   [[nodiscard]] float computePadding(float /*scale*/) const override { return 0.0F; }
-  // The card's right edge lines up with the control's (the positioner anchors bottom-right, gravity bottom-left).
+  // The card's right edge lines up with the control's; above it, the card's bottom (not its shadow's) keeps the gap.
   [[nodiscard]] popup_chrome::Attachment chromeAttachment() const override {
-    return {.horizontal = popup_chrome::HorizontalAttachment::Right, .vertical = popup_chrome::VerticalAttachment::Center};
+    return {.horizontal = popup_chrome::HorizontalAttachment::Right,
+            .vertical = m_request.side == Side::Above ? popup_chrome::VerticalAttachment::Bottom
+                                                      : popup_chrome::VerticalAttachment::Center};
   }
   void onSheetClose() override;
   bool preDispatchKeyboard(const KeyboardEvent& event) override;

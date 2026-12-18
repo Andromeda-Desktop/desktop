@@ -26,6 +26,10 @@ public:
     std::string title;
     bool selected;
     bool external;
+    std::string file; // an external track's file name
+    bool forced = false;
+    bool hearingImpaired = false;
+    int channels = 0; // as the container states it; 0 when unknown
   };
 
   struct SubtitleStyle {
@@ -34,7 +38,11 @@ public:
     Font font = Font::Default;
     int size = 100;
     Edge edge = Edge::Default;
+    // Percent of the screen height above (below when negative) the track's own position. mpv keeps about 6% below
+    // text subtitles: lower than kLowest would push them off the screen.
     int lift = 0;
+    static constexpr int kLowest = -5;
+    static constexpr int kHighest = 40;
     [[nodiscard]] const char* family() const;
     bool operator==(const SubtitleStyle&) const = default;
   };

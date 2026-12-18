@@ -1,8 +1,10 @@
 #pragma once
 
 #include "render/animation/animation_manager.h"
+#include "render/scene/hover_tracker.h"
 #include "ui/palette.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/lens_track.h"
 
 #include <cstddef>
 #include <functional>
@@ -14,10 +16,16 @@ class Box;
 
 // A vertical list with one accent tint behind the selected child (rulebook §9.7). On a change the tint travels: its
 // leading edge on spring.snap, its trailing edge on spring.trail; `onCross` runs once at half the travel, where the
-// label weight crosses to the new row (motion P1).
-class SelectionList final : public Flex {
+// label weight crosses to the new row (motion P1). A fill_1 pane slides to the hovered row the same way (rulebook §6
+// hover, §4 fill ladder) and fades out when the pointer leaves the list; rows inside draw no hover fill of their own.
+// The hovered row is the innermost StatusRow under the pointer, so rows inside a grouped child get the pane one by one.
+class SelectionList final : public Flex, public HoverTracker {
 public:
   explicit SelectionList(float scale);
+
+  void hoverMoved(InputArea* area) override;
+  // A removed row (or group) is no longer the selected, hovered or opening row.
+  std::unique_ptr<Node> removeChild(Node* child) override;
 
   // nullptr hides the tint. `animate` false jumps (first build, reduced motion is handled by the springs).
   void setSelected(Node* child, bool animate, std::function<void()> onCross = {});
@@ -39,6 +47,7 @@ protected:
 
 private:
   void place();
+  void placeHover(bool animate);
   void travel(AnimationManager& animations, float top, float bottom);
   void apply();
 
@@ -46,6 +55,9 @@ private:
   Box* m_tint = nullptr;
   std::optional<ColorSpec> m_fill;
   Node* m_selected = nullptr;
+  LensTrack m_hover;
+  bool m_hoverAttached = false;
+  Node* m_hovered = nullptr; // the row the hover pane is on or travelling to
   Node* m_inserting = nullptr; // the row that is opening, and its rest height
   float m_insertHeight = 0.0F;
   float m_top = 0.0F;

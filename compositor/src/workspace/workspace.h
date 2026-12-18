@@ -497,6 +497,8 @@ namespace andromeda {
     void flushArrange();
 
     [[nodiscard]] bool slideActive() const { return m_slide.active(); }
+    // The slide runs to a decided end: active() is already the workspace it lands on.
+    [[nodiscard]] bool slideSettling() const { return m_slide.phase() == decltype(m_slide)::Phase::Settling; }
     // The running slide can show this workspace: its source, its target, or a neighbour during a swipe.
     [[nodiscard]] bool slideShows(const Workspace* workspace) const {
       const Slide* slide = m_slide.data();

@@ -22,6 +22,8 @@ public:
     std::function<void()> open; // unset: the pane shows no buttons
     std::function<void()> openWith;
     std::function<void(float sceneX, float sceneY)> share; // set: a Share button opens the Share rows there
+    // Set: a file shows "Opens with" and its pop-up button opens the Always Open With rows there.
+    std::function<void(const std::filesystem::path& file, float sceneX, float sceneY)> openWithMenu;
     std::function<void()> changed; // the pane's content changed outside a rebuild: redraw
   };
 
@@ -34,6 +36,8 @@ public:
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
   void update(const std::filesystem::path& folder, std::vector<std::filesystem::path> selection, bool showHidden);
   void detach() { m_root = nullptr; }
+  // Reads the facts again for the same selection (the default app changed).
+  void refresh();
 
 private:
   // What the pane shows, read off the UI thread: stat, folder count and free space, media header, tags.
@@ -50,5 +54,6 @@ private:
   std::vector<std::filesystem::path> m_selection;
   std::shared_ptr<const Facts> m_facts; // for m_folder and m_selection once read; else the last one shown
   bool m_reading = false;
+  bool m_readAgain = false; // refresh() came while a read ran
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

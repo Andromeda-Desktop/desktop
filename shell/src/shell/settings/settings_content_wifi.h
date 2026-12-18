@@ -1,10 +1,16 @@
 #pragma once
 
+#include "dbus/network/network_types.h"
+
 #include <functional>
 #include <string>
 
 class Flex;
 class INetworkService;
+
+namespace network_sign_in {
+  class EnterpriseSignIn;
+}
 
 namespace settings {
 
@@ -14,19 +20,21 @@ namespace settings {
     // "wifi:<ssid>" while a network's detail page is open, else empty.
     std::string detail;
     std::string joinSsid;
-    // Why the last Join did nothing, e.g. a missing user name.
+    // Why the last Join did nothing, e.g. a missing password.
     std::string joinError;
     // Reads the typed text at click time: typing does not rebuild the row.
     std::function<std::string()> password;
-    // The 802.1X user name, for an enterprise network.
-    std::function<std::string()> identity;
+    // The 802.1X sign-in sheet; open for one network at a time, or null when none was ever opened.
+    network_sign_in::EnterpriseSignIn* signIn = nullptr;
     std::function<void(std::string)> openDetail;
     std::function<void(std::string)> setJoinSsid;
     std::function<void(std::string)> setPassword;
-    std::function<void(std::string)> setIdentity;
     std::function<void(std::string)> setJoinError;
+    std::function<void(const AccessPointInfo&)> openSignIn;
     // Called when the build draws the password row for joinSsid.
     std::function<void()> joinRowShown;
+    // Called when the build draws the sign-in sheet.
+    std::function<void()> signInShown;
     std::function<void()> back;
   };
 

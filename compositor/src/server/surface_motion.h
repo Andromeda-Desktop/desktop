@@ -20,7 +20,8 @@ namespace andromeda {
     // Values match dsk_surface_v1.curve.
     enum class Curve : uint8_t {
       None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose,
-      SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast
+      SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast,
+      SpringAdapt
     };
     enum class Reason : uint8_t { Finished, Retargeted, Cancelled };
     // Values match dsk_shape_v1.wave.

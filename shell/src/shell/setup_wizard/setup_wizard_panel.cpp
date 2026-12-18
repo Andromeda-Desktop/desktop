@@ -20,7 +20,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/panel/panel_manager.h"
-#include "system/default_apps.h"
+#include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/display_manager.h"
 #include "system/index_client.h"
@@ -1327,11 +1327,10 @@ void SetupWizardPanel::syncPhone() {
     m_pairingRequested = false;
   } else if (outcome.has_value()) {
     m_phoneState = PhoneState::Failed;
-    m_phoneDetail = outcome->detail;
+    m_phoneDetail = outcome->expired ? i18n::tr("setup-wizard.phone-expired") : outcome->detail;
     m_pairingRequested = false;
   } else if (!m_pairingRequested || std::chrono::steady_clock::now() - m_pairingRequestedAt > kPairingReplyWait) {
-    // No window open: the first visit, the daemon closed an expired one, or the request went unanswered; open a
-    // fresh code.
+    // No window open: the first visit, or the request went unanswered; open a fresh code.
     startPairing();
   }
 }

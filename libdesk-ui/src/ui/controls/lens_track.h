@@ -60,6 +60,13 @@ public:
     if (m_lens == nullptr) {
       return;
     }
+    // A pane fading out is caught where it is and travels on from there.
+    if (m_fadingOut) {
+      m_fadingOut = false;
+      m_animations->cancel(m_fadeId);
+      m_fadeId = 0;
+      setOpacity(1.0F);
+    }
     // A follow may have left the pane part-transparent; only a running fade owns the opacity.
     if (m_fadeId == 0 && opacity() != 1.0F) {
       setOpacity(1.0F);
@@ -148,8 +155,31 @@ public:
   [[nodiscard]] float end() const noexcept { return m_end; }
   [[nodiscard]] float opacity() const noexcept { return m_lens != nullptr ? m_lens->opacity() : 0.0F; }
 
+  // Fades the pane out on spring.fade_out where it stands, then hides it; a moveTo before the end takes it back.
+  void fadeOut() {
+    if (m_lens == nullptr || !m_shown || m_fadingOut) {
+      return;
+    }
+    if (m_animations == nullptr) {
+      hide();
+      return;
+    }
+    cancel();
+    m_fadingOut = true;
+    m_fadeId = m_animations->drive(
+        0, opacity(), 0.0F, Style::spring(Tokens::springFadeOut), [this](float v) { setOpacity(v); },
+        [this] {
+          m_fadeId = 0;
+          m_fadingOut = false;
+          hide();
+        },
+        m_lens
+    );
+  }
+
   void hide() {
     cancel();
+    m_fadingOut = false;
     m_shown = false;
     if (m_lens != nullptr) {
       m_lens->setVisible(false);
@@ -210,6 +240,7 @@ private:
   bool m_vertical = false;
   float m_scale = 1.0F;
   bool m_shown = false;
+  bool m_fadingOut = false; // m_fadeId runs a fadeOut, not a fade-in
   float m_start = 0.0F;
   float m_end = 0.0F;
   float m_targetStart = 0.0F;
