@@ -1,0 +1,81 @@
+name: Isolated launcher AT-SPI regression
+on:
+  push:
+    branches: [ci/batch-atspi-ed8c1ecf]
+    paths: [.github/workflows/verify-batch-launcher-atspi.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher-a11y:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the unchanged integration batch and standalone test
+        run: |
+          test "$(git rev-parse HEAD^)" = ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/verify-batch-launcher-atspi.yml
+          echo "Batch product tree $(git rev-parse HEAD^^{tree})"
+      - name: Build the Ubuntu 26.04 fixture image with AT-SPI packages
+        run: |
+          set -euo pipefail
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.standalone-a11y-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-atspi-standalone - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
+            libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq foot \
+            libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core fonts-noto-color-emoji \
+            python3-gi python3-dbus at-spi2-core gir1.2-atspi-2.0 xkb-data systemd procps
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" native-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M native-test
+          DOCKER
+      - name: Build and verify the exact product binaries
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-atspi-standalone bash -eu -o pipefail <<'BUILD'
+          test -r /usr/share/defaults/at-spi2/accessibility.conf
+          dpkg-query -W at-spi2-core gir1.2-atspi-2.0 foot
+          python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell
+          BUILD
+      - name: Run only the unmodified launcher AT-SPI test
+        run: |
+          mkdir -p /tmp/andromeda-atspi-proof
+          docker run --rm -i --user "$(id -u):$(id -g)" --network none --device /dev/udmabuf -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -v "$PWD:/src" -v /tmp/andromeda-atspi-proof:/proof -w /src andromeda-atspi-standalone bash -eu -o pipefail <<'TEST'
+          export OUT=/proof
+          rc=0
+          timeout -k 5s 120s bash tests/e2e/a11y_launcher_tree.sh > "$OUT/test.log" 2>&1 || rc=$?
+          for file in test.log at-spi.log atspi-tree.txt noctalia.log andromeda.log unnamed.txt; do
+            if [[ -f "$OUT/$file" ]]; then
+              printf '\n--- %s ---\n' "$file"
+              tail -n 110 "$OUT/$file"
+            fi
+          done
+          exit "$rc"
+          TEST
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: standalone-launcher-atspi
+          path: /tmp/andromeda-atspi-proof
