@@ -53,9 +53,15 @@ namespace {
     return condition;
   }
 
-  // Storage jobs run on the SharedWorker; state is read once every job has delivered.
+  // The key lookup and the storage jobs run on worker threads; the state is read once the clipboard has left Opening
+  // and every job has delivered.
   ClipboardPersistenceState settledState(ClipboardService& clipboard) {
-    (void)expect(runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); }), "storage jobs did not settle");
+    (void)expect(
+        runDeferredUntil([&clipboard] {
+          return clipboard.persistenceState() != ClipboardPersistenceState::Opening && !clipboard.persistenceBusy();
+        }),
+        "storage did not settle"
+    );
     return clipboard.persistenceState();
   }
 
@@ -217,10 +223,6 @@ namespace {
     std::filesystem::permissions(path, requested, std::filesystem::perm_options::replace);
   }
 
-  bool dispatchCompletion(security::SecretStore& /*store*/) {
-    return expect(runDeferredOnce(std::chrono::seconds(2)), "timed out waiting for SecretStore completion");
-  }
-
   std::string readFile(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -279,8 +281,6 @@ namespace {
       ClipboardStorageHarness harness(store);
       ClipboardService& clipboard = harness.clipboard();
       harness.configure(StorageKeySource::SecretService);
-      ok = dispatchCompletion(store) && ok;
-      ok = dispatchCompletion(store) && ok;
       ok = expect(
                settledState(clipboard) == ClipboardPersistenceState::Ready, "migration did not reach ready state"
            )
@@ -305,7 +305,6 @@ namespace {
       ClipboardStorageHarness harness(store);
       ClipboardService& clipboard = harness.clipboard();
       harness.configure(StorageKeySource::SecretService);
-      ok = dispatchCompletion(store) && ok;
       ok = expect(
                settledState(clipboard) == ClipboardPersistenceState::Ready,
                "encrypted reload did not reach ready state"
@@ -336,12 +335,9 @@ namespace {
     ClipboardService& clipboard = harness.clipboard();
     harness.configure(StorageKeySource::SecretService);
 
-    bool ok = dispatchCompletion(store);
-    ok = expect(
-             settledState(clipboard) == ClipboardPersistenceState::Unavailable,
-             "unavailable provider state was not exposed"
-         )
-        && ok;
+    bool ok = expect(
+        settledState(clipboard) == ClipboardPersistenceState::Unavailable, "unavailable provider state was not exposed"
+    );
     ok = expect(fake->storeCount() == 0, "a key was stored while the provider was unavailable") && ok;
     ok = expect(readFile(manifest) == manifestBefore, "legacy manifest changed without a keyring") && ok;
     ok = expect(readFile(payload) == payloadBefore, "legacy payload changed without a keyring") && ok;
@@ -349,9 +345,6 @@ namespace {
 
     fake->setLookupStatus(std::nullopt);
     clipboard.retryPersistence();
-    ok = dispatchCompletion(store) && ok;
-    ok = dispatchCompletion(store) && ok;
-    ok = dispatchCompletion(store) && ok;
     ok = expect(
              settledState(clipboard) == ClipboardPersistenceState::Ready,
              "retry did not migrate after the provider became available"
@@ -381,12 +374,9 @@ namespace {
     ClipboardService& clipboard = harness.clipboard();
     harness.configure(StorageKeySource::SecretService);
 
-    bool ok = dispatchCompletion(store);
-    ok = expect(
-             settledState(clipboard) == ClipboardPersistenceState::MissingKey,
-             "missing encrypted-history key was not exposed"
-         )
-        && ok;
+    bool ok = expect(
+        settledState(clipboard) == ClipboardPersistenceState::MissingKey, "missing encrypted-history key was not exposed"
+    );
     ok = expect(fake->storeCount() == 0, "missing encrypted-history key was silently replaced") && ok;
     ok = expect(readFile(manifest) == before, "encrypted history changed when its key was missing") && ok;
     return ok;
@@ -420,12 +410,9 @@ namespace {
     ClipboardService& clipboard = harness.clipboard();
     harness.configure(StorageKeySource::SecretService);
 
-    bool ok = dispatchCompletion(store);
-    ok = expect(
-             settledState(clipboard) == ClipboardPersistenceState::MissingKey,
-             "recovery fixture did not expose its missing key"
-         )
-        && ok;
+    bool ok = expect(
+        settledState(clipboard) == ClipboardPersistenceState::MissingKey, "recovery fixture did not expose its missing key"
+    );
     ok = expect(clearForRecovery(clipboard), "failed to clear encrypted clipboard storage") && ok;
     ok = expect(!fs::exists(manifest), "recovery left the encrypted manifest behind") && ok;
     ok = expect(!fs::exists(encryptedPayload), "recovery left an encrypted payload behind") && ok;
