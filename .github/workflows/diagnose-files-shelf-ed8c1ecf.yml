@@ -1,0 +1,259 @@
+# Scratch-only verification of unchanged native fixtures; serial cases run on one disposable runner.
+name: Exact batch Files and Shelf native diagnostics
+on:
+  push:
+    branches: [ci/diagnose-files-shelf-ed8c1ecf]
+    paths: [.github/workflows/diagnose-files-shelf-ed8c1ecf.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check exact pinned integration source and unchanged native fixtures
+        run: |
+          set -euo pipefail
+          product=ed8c1ecf00319aafcbc1558d65a03e74c41a92b6
+          test "$(git rev-parse HEAD^)" = "$product"
+          test "$(git rev-parse "$product^{tree}")" = f8dda1d69b46a8de04230e844c73aa5bf33c9959
+          test "$(git diff --name-only "$product" HEAD)" = .github/workflows/diagnose-files-shelf-ed8c1ecf.yml
+          test "$(git rev-parse HEAD:tests/e2e/files_views.sh)" = c2bf162ef40bf87f2fe013cef058ba03bbcff0e0
+          test "$(git rev-parse HEAD:tests/e2e/shelf_expanded_browse.sh)" = 267d8410057eb08049b37d9ed637e5e26a41eb89
+          test ! -e apps/files/build/andromeda-files
+          git log "$product" -1 --format="product-source=%H product-tree=%T"
+          bash -n tests/e2e/files_views.sh
+          bash -n tests/e2e/shelf_expanded_browse.sh
+      - name: Build Ubuntu 26.04 toolchain
+        run: |
+          sudo modprobe udmabuf 2>/dev/null || {
+            sudo apt-get -o Acquire::Retries=5 update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe udmabuf
+          }
+          sudo chgrp "$(id -g)" /dev/udmabuf
+          sudo chmod 660 /dev/udmabuf
+          builder=$(mktemp "$PWD/tools/.shelf-ubuntu-builder-XXXXXX.sh")
+          trap 'rm -f "$builder"' EXIT
+          sed -e 's|^BASE=ubuntu:\$VERSION$|BASE=public.ecr.aws/lts/ubuntu:$VERSION|' \
+              -e '/^\[\[ -z .*CI.*ghcr.io\/andromeda-desktop\/desktop-ci/d' tools/ubuntu-build.sh > "$builder"
+          grep -Fxq 'BASE=public.ecr.aws/lts/ubuntu:$VERSION' "$builder"
+          ! grep -q 'BASE=ghcr.io' "$builder"
+          for attempt in 1 2 3; do
+            if UBUNTU_IMAGE_ONLY=1 bash "$builder" 26.04; then break; fi
+            test "$attempt" -lt 3 || exit 1
+            sleep 15
+          done
+          docker build --build-arg CI_UID="$(id -u)" --build-arg CI_GID="$(id -g)" -t andromeda-shelf-verify - <<'DOCKER'
+          FROM andromeda-build:ubuntu-26.04
+          RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends libei-dev libxcb-xtest0-dev libsqlite3-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard pipewire pipewire-bin wireplumber libgl1-mesa-dri mesa-vulkan-drivers fonts-noto-core python3-pil python3-dbus python3-gi gir1.2-gtk-4.0 xkb-data systemd procps tesseract-ocr tesseract-ocr-eng librsvg2-bin
+          ARG CI_UID
+          ARG CI_GID
+          RUN groupadd -o -g "$CI_GID" shelf-test && useradd -o -u "$CI_UID" -g "$CI_GID" -d /tmp -M shelf-test
+          DOCKER
+      - name: Build the exact compositor, Shell, Files and indexer
+        run: |
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -e CXXFLAGS=-g0 -e CFLAGS=-g0 -v "$PWD:/src" -w /src andromeda-shelf-verify \
+            bash -eu -o pipefail <<'BUILD'
+          git config --global --add safe.directory /src
+          install -D compositor/examples/config.toml /src/test-installed-data/andromeda/config.toml
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled -Dtest_ipc=enabled \
+            -Dbindir=/src/shell/build-debug -Ddatadir=/src/test-installed-data --force-fallback-for=wlroots-0.20,libliftoff \
+            -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build-debug compositor
+          tools/build.sh ninja -j4 -C compositor/build-debug andromeda tests/desktop-client tests/pointer-client
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 -Dtests=enabled shell/build-debug shell
+          tools/build.sh ninja -j4 -C shell/build-debug andromeda-shell andromeda-shell.so
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 indexer/build indexer
+          tools/build.sh ninja -j4 -C indexer/build andromeda-index andromeda-index-extract
+          tools/build-libghostty.sh
+          tools/build.sh meson setup -Ddebug=false -Doptimization=0 apps/files/build apps/files
+          tools/build.sh ninja -j4 -C apps/files/build andromeda-files
+          test -x apps/files/build/andromeda-files
+          ldd apps/files/build/andromeda-files > /tmp/files-deps
+          ! grep -F 'not found' /tmp/files-deps
+          BUILD
+      - name: Replay serial baseline and fixture-only comparison
+        run: |
+          mkdir -p audit-evidence
+          base64 -d > audit-evidence/shelf-phase.patch <<'PATCH'
+          LS0tIGEvdGVzdHMvZTJlL3NoZWxmX2V4cGFuZGVkX2Jyb3dzZS5zaAorKysgYi90ZXN0cy9lMmUvc2hlbGZfZXhwYW5kZWRf
+          YnJvd3NlLnNoCkBAIC0zOSwxNyArMzksNDIgQEAKICAgbG9nPSRPVVQvbm9jdGFsaWEubG9nCiAgIGZyZXNoKCkgeyB0YWls
+          IC1uICIrJHNpbmNlIiAiJGxvZyI7IH0KICAgcmVzZXRfbG9nKCkgeyBzaW5jZT0kKCgkKHdjIC1sIDwgIiRsb2ciKSArIDEp
+          KTsgfQotICBjb250cm9sKCkgeyBhd2sgLXYga2V5PSIkMSIgIlwkMSA9PSBcInNoZWxmXCIgJiYgXCQyID09IFwiY29udHJv
+          bFwiICYmIFwkMyA9PSBrZXkgeyBwcmludCBcJDQsIFwkNSB9IiAiJGxvZyIgfCB0YWlsIC0xOyB9Ci0gIHJlc3VsdCgpIHsg
+          ZnJlc2ggfCBhd2sgLXYga2V5PSIkMSIgIlwkMSA9PSBcInNoZWxmXCIgJiYgXCQyID09IFwicmVzdWx0XCIgJiYgXCQzID09
+          IGtleSB7IHByaW50IFwkNCwgXCQ1IH0iIHwgdGFpbCAtMTsgfQorICAjIEdlb21ldHJ5IGFycml2ZXMgaW4gbGF5b3V0IGJs
+          b2Nrcy4gTmV2ZXIgcmV1c2UgYSBjb250cm9sIG9yIHN0YXR1cyBmcm9tIGEgc3VwZXJzZWRlZCBibG9jay4KKyAgbGF5b3V0
+          X3NpbmNlPTEKKyAgbGF0ZXN0X2xheW91dCgpIHsKKyAgICBhd2sgLXYgZnJvbT0iJDEiICIKKyAgICAgIFwkMSA9PSBcInNo
+          ZWxmXCIgJiYgXCQyID09IFwib3JpZ2luXCIgeworICAgICAgICBpZiAoY29tcGxldGUpIGxhc3QgPSBmcmFtZQorICAgICAg
+          ICBmcmFtZSA9IFwiXCI7IHN0YXJ0ID0gTlI7IGNvbXBsZXRlID0gMAorICAgICAgfQorICAgICAgc3RhcnQgPj0gZnJvbSB7
+          CisgICAgICAgIGZyYW1lID0gZnJhbWUgXCQwIFwiXFxuXCIKKyAgICAgICAgaWYgKFwkMSA9PSBcInNoZWxmXCIgJiYgXCQy
+          ID09IFwicmVzdWx0c1wiKSBjb21wbGV0ZSA9IDEKKyAgICAgIH0KKyAgICAgIEVORCB7IHByaW50ZiBcIiVzXCIsIChjb21w
+          bGV0ZSA/IGZyYW1lIDogbGFzdCkgfQorICAgICIgIiRsb2ciCisgIH0KKyAgZnJlc2hfbGF5b3V0KCkgeyBsYXRlc3RfbGF5
+          b3V0ICIkc2luY2UiOyB9CisgIHZpc2libGVfbGF5b3V0KCkgeyBzaG93biAmJiBsYXllciA+L2Rldi9udWxsICYmIGxhdGVz
+          dF9sYXlvdXQgIiRsYXlvdXRfc2luY2UiOyB9CisgIGNvbnRyb2xfZnJvbV9sYXlvdXQoKSB7CisgICAgYXdrIC12IGtleT0i
+          JDEiICJcJDEgPT0gXCJzaGVsZlwiICYmIFwkMiA9PSBcImNvbnRyb2xcIiAmJiBcJDMgPT0ga2V5IHsgcHJpbnQgXCQ0LCBc
+          JDUgfSIKKyAgfQorICBjb250cm9sKCkgeyB2aXNpYmxlX2xheW91dCB8IGNvbnRyb2xfZnJvbV9sYXlvdXQgIiQxIjsgfQor
+          ICByZXN1bHQoKSB7IGZyZXNoX2xheW91dCB8IGF3ayAtdiBrZXk9IiQxIiAiXCQxID09IFwic2hlbGZcIiAmJiBcJDIgPT0g
+          XCJyZXN1bHRcIiAmJiBcJDMgPT0ga2V5IHsgcHJpbnQgXCQ0LCBcJDUgfSI7IH0KICAgc2VlbigpIHsgdGVzdCAtbiAiJChy
+          ZXN1bHQgIiQxIikiOyB9Ci0gIHJhbmtlZCgpIHsgZnJlc2ggfCBhd2sgLXYga2V5PSJmaWxlOi8vJEgvJDEiICJcJDEgPT0g
+          XCJzaGVsZlwiICYmIFwkMiA9PSBcImluZGV4ZWRcIiAmJiBcJDMgPT0ga2V5IHsgcHJpbnQgXCQ0LCBcJDUsIFwkNiB9IiB8
+          IHRhaWwgLTE7IH0KKyAgcmFua2VkKCkgeyBmcmVzaF9sYXlvdXQgfCBhd2sgLXYga2V5PSJmaWxlOi8vJEgvJDEiICJcJDEg
+          PT0gXCJzaGVsZlwiICYmIFwkMiA9PSBcImluZGV4ZWRcIiAmJiBcJDMgPT0ga2V5IHsgcHJpbnQgXCQ0LCBcJDUsIFwkNiB9
+          IjsgfQogICBpbmRleGVkKCkgeyB0ZXN0IC1uICIkKHJhbmtlZCAiJDEiKSI7IH0KLSAgc2hlbGZfc3RhdHVzKCkgeyBmcmVz
+          aCB8IGdyZXAgLUZ4cSAic2hlbGYgc3RhdHVzICQqIjsgfQorICBzaGVsZl9zdGF0dXMoKSB7IGZyZXNoX2xheW91dCB8IGdy
+          ZXAgLUZ4ICJzaGVsZiBzdGF0dXMgJCoiID4vZGV2L251bGw7IH0KKyAgc3RhdHVzX2luX3BoYXNlKCkgeyBmcmVzaCB8IGdy
+          ZXAgLUZ4ICJzaGVsZiBzdGF0dXMgJCoiID4vZGV2L251bGw7IH0KKyAgZXhwZWN0X2Fic2VudCgpIHsKKyAgICBsb2NhbCB3
+          aGF0PSQxOyBzaGlmdAorICAgIGlmICIkQCI7IHRoZW4gZWNobyAiRkFJTDogJHdoYXQiOyBleGl0IDE7IGZpCisgIH0KICAg
+          Y29vcmRzKCkgeyBbWyAtbiAkKGNvbnRyb2wgIiQxIikgXV07IH0KICAgcXVlcnkoKSB7IHB0ciBtb2QgY29udHJvbCB0YXAg
+          MzMgdGFwIDMwIG1vZCBub25lICIkQCI7IH0KICAgSU5WT0lDRT0odGFwIDIzIHRhcCA0OSB0YXAgNDcgdGFwIDI0IHRhcCAy
+          MyB0YXAgNDYgdGFwIDE4KQogICBOT19NQVRDSD0odGFwIDQ0IHRhcCA0NCB0YXAgNDQgdGFwIDQ0IHRhcCA0NCB0YXAgNDQp
+          Ci0gIGxvYWRlZCgpIHsgZnJlc2ggfCBncmVwIC1FICJzaGVsZiByZXN1bHRzICQxICQyIFswLTldKyBbMS05XVswLTldKiQi
+          ID4vZGV2L251bGw7IH0KKyAgbG9hZGVkKCkgeyBmcmVzaF9sYXlvdXQgfCBncmVwIC1FICJzaGVsZiByZXN1bHRzICQxICQy
+          IFswLTldKyBbMS05XVswLTldKiQiID4vZGV2L251bGw7IH0KICAgc2hvd24oKSB7IFtbICQoIiROT0NUQUxJQSIgbXNnIHBh
+          bmVsLXN0YXRlKSA9PSBzaGVsZiogXV07IH0KICAgY2xvc2VkKCkgeyBbWyAkKCIkTk9DVEFMSUEiIG1zZyBwYW5lbC1zdGF0
+          ZSkgPT0gbm9uZSBdXTsgfQogICBsYXllcigpIHsKQEAgLTYwLDkgKzg1LDEzIEBACiAgIH0KICAgY2xpY2soKSB7IHB0ciBt
+          b3ZlICIkMSIgIiQyIiBjbGljayAyNzI7IH0KICAgcHJlc3NfY29udHJvbCgpIHsKLSAgICBsb2NhbCB4IHkKLSAgICByZWFk
+          IC1yIHggeSA8PDwgIiQoY29udHJvbCAiJDEiKSIKLSAgICByZWFkIC1yIHggeSA8PDwgIiQocG9pbnQgIiR4IiAiJHkiKSIK
+          KyAgICBsb2NhbCB4IHkgc25hcHNob3Qgc2VsZWN0ZWQKKyAgICBjdXJyZW50X2NvbnRyb2woKSB7CisgICAgICBzbmFwc2hv
+          dD0kKHZpc2libGVfbGF5b3V0KSAmJiBzZWxlY3RlZD0kKGNvbnRyb2xfZnJvbV9sYXlvdXQgIiQxIiA8PDwgIiRzbmFwc2hv
+          dCIpICYmIFtbIC1uICRzZWxlY3RlZCBdXQorICAgIH0KKyAgICB3YWl0X2ZvciAiU2hlbGYgY29udHJvbCAkMSBkaWQgbm90
+          IGJlY29tZSB2aXNpYmxlIiBjdXJyZW50X2NvbnRyb2wgIiQxIgorICAgIHJlYWQgLXIgeCB5IDw8PCAiJHNlbGVjdGVkIgor
+          ICAgIHJlYWQgLXIgeCB5IDw8PCAiJChzaGVsZl9tYXBwZWRfcG9pbnQgL2Rldi9zdGRpbiAiJHgiICIkeSIgPDw8ICIkc25h
+          cHNob3QiKSIKICAgICBjbGljayAiJHgiICIkeSIKICAgfQogICBwcmVzc19yZXN1bHQoKSB7CkBAIC05MCw5ICsxMTksOSBA
+          QAogICAgICAgIHN5ID49IHRvcCArIDEwICYmIGZ5IDwgdG9wICsgdmlld19oIC0gOCAmJgogICAgICAgIHN4ID49IGxlZnQg
+          JiYgc3ggPCBsZWZ0ICsgdmlld193ICYmIGZ4ID49IGxlZnQgJiYgZnggPCBsZWZ0ICsgdmlld193ICkpCiAgIH0KLSAgaGVs
+          ZF92aXNpYmxlKCkgeyBmcmVzaCB8IGdyZXAgLUVxICJec2hlbGYgdHJheS1sYXlvdXQgMSAxICI7IH0KKyAgaGVsZF92aXNp
+          YmxlKCkgeyBmcmVzaF9sYXlvdXQgfCBncmVwIC1FICJec2hlbGYgdHJheS1sYXlvdXQgMSAxICIgPi9kZXYvbnVsbDsgfQog
+          ICB0YXJnZXQoKSB7ICIkQU5EUk9NRURBIiB3aW5kb3dzIC0tanNvbiB8IGpxIC1jZSAiWy4uIHwgb2JqZWN0cyB8IHNlbGVj
+          dCgudGl0bGU/ID09IFwic2hlbGYtYnJvd3NlLXRhcmdldFwiKV1bMF0iOyB9Ci0gIHRpbGUxMDQoKSB7IGZyZXNoIHwgZ3Jl
+          cCAtRXEgIl5zaGVsZiB0aWxlIFswLTkuXSsgMTA0XC4wJCI7IH0KKyAgdGlsZTEwNCgpIHsgZnJlc2hfbGF5b3V0IHwgZ3Jl
+          cCAtRSAiXnNoZWxmIHRpbGUgWzAtOS5dKyAxMDRcLjAkIiA+L2Rldi9udWxsOyB9CiAgIG5vX2ZpbGVzKCkgewogICAgICIk
+          QU5EUk9NRURBIiB3aW5kb3dzIC0tanNvbiB8IGpxIC1lICJhbGwoLi4gfCBvYmplY3RzOyAuYXBwX2lkPyAhPSBcImRldi5h
+          bmRyb21lZGEuRmlsZXNcIikiID4vZGV2L251bGwKICAgfQpAQCAtMTQxLDYgKzE3MCw3IEBACiAgICAgbm9fZmlsZXMKICAg
+          fQogICBlbnRlcl9zaGVsZigpIHsKKyAgICBsYXlvdXRfc2luY2U9JCgoJCh3YyAtbCA8ICIkbG9nIikgKyAxKSkKICAgICBw
+          dHIgbW9kIGxvZ28gdGFwIDUyIG1vZCBub25lCiAgICAgd2FpdF9mb3IgIlN1cGVyKy4gZGlkIG5vdCBvcGVuIFNoZWxmIiBz
+          aG93bgogICAgIHNldHRsZV9zaGVsbApAQCAtMTQ4LDcgKzE3OCw3IEBACiAgICAgc2V0dGxlX3NoZWxsCiAgIH0KICAgaGVh
+          ZGVyX3NlYXJjaCgpIHsKLSAgICBmcmVzaCB8IGF3ayAtdiBsbz0iJDEiIC12IGhpPSIkMiIgIgorICAgIGZyZXNoX2xheW91
+          dCB8IGF3ayAtdiBsbz0iJDEiIC12IGhpPSIkMiIgIgogICAgICAgXCQxID09IFwic2hlbGZcIiAmJiBcJDIgPT0gXCJzZWFy
+          Y2gtcGlsbFwiIHsKICAgICAgICAgaWYgKFwkMyA+PSBsbyAmJiBcJDMgPD0gaGkgJiYgXCQ0ID4gMCAmJgogICAgICAgICAg
+          ICAgMiAqIFwkNSA+PSBcJDQgLSAxICYmIDIgKiBcJDUgPD0gXCQ0ICsgMSAmJgpAQCAtMjk2LDcgKzMyNiw4IEBACiAgIHB0
+          ciAiJHtJTlZPSUNFW0BdfSIKICAgd2FpdF9mb3IgIkxvY2FsIHNlYXJjaCBkaWQgbm90IGxpbWl0IHRvIHRoZSBvbmUgRG93
+          bmxvYWRzIG1hdGNoIiBsb2FkZWQgZXhwYW5kZWQgMQogICBzZWVuIGludm9pY2UudHh0Ci0gICEgc2VlbiBtaW51dGVzLnR4
+          dAorICBzZXR0bGVfc2hlbGwKKyAgZXhwZWN0X2Fic2VudCAiTG9jYWwgc2NvcGUgc2hvd2VkIGFuIGluZGV4ZWQtb25seSBt
+          YXRjaCIgc2VlbiBtaW51dGVzLnR4dAogICByZXNldF9sb2cKICAgcHJlc3NfY29udHJvbCBzY29wZS1wYwogICB3YWl0X2Zv
+          ciAiVGhpcyBQQyBtaXNzZWQgRG93bmxvYWRzIGludm9pY2UiIGluZGV4ZWQgRG93bmxvYWRzL2ludm9pY2UudHh0CkBAIC0z
+          MTQsMTIgKzM0NSwxOSBAQAogICByZXNldF9sb2cKICAgcXVlcnkgIiR7Tk9fTUFUQ0hbQF19IgogICB3YWl0X2ZvciAiT25s
+          aW5lIGVtcHR5IHJlc3VsdCB3YXMgbm90IGRpc3Rpbmd1aXNoZWQgZnJvbSB1bmF2YWlsYWJsZSIgc2hlbGZfc3RhdHVzICJO
+          byBtYXRjaGVzIGluIGluZGV4ZWQgbG9jYXRpb25zIgotICAhIGluZGV4ZWQgRG9jdW1lbnRzL2ludm9pY2UudHh0CisgIHNl
+          dHRsZV9zaGVsbAorICBleHBlY3RfYWJzZW50ICJPbmxpbmUgZW1wdHkgcXVlcnkga2VwdCBhbiBvbGQgaW52b2ljZSByZXN1
+          bHQiIGluZGV4ZWQgRG9jdW1lbnRzL2ludm9pY2UudHh0CisgICMgRXN0YWJsaXNoIGEgbmV1dHJhbCBmcmFtZSBiZWZvcmUg
+          dGhlIHJhcGlkIGVkaXQgc28gYSByZXBhaW50IG9mIHRoZSBwcmV2aW91cyBlbXB0eSByZXN1bHQgaXMgbm90IGEgbmV3IGFu
+          c3dlci4KKyAgcmVzZXRfbG9nCisgIHF1ZXJ5IHRhcCAxNAorICB3YWl0X2ZvciAiQ2xlYXIgZGlkIG5vdCBzZXR0bGUgb24g
+          bmV1dHJhbCBpbmRleGVkIHN0YXR1cyIgc2hlbGZfc3RhdHVzICJTZWFyY2ggbmFtZXMgYW5kIGNvbnRlbnRzIGluIGluZGV4
+          ZWQgbG9jYXRpb25zIgorICBzZXR0bGVfc2hlbGwKICAgcmVzZXRfbG9nCiAgICMgUmVwbGFjZSBhIHBlbmRpbmcgZWRpdCBy
+          YXBpZGx5LiBPbmx5IHRoZSBmaW5hbCBncmlkIG1heSByZWFwcGVhci4KICAgcXVlcnkgIiR7Tk9fTUFUQ0hbQF19IiBtb2Qg
+          Y29udHJvbCB0YXAgMzAgbW9kIG5vbmUgIiR7SU5WT0lDRVtAXX0iCiAgIHdhaXRfZm9yICJSZXBsYWNpbmcgYSBwZW5kaW5n
+          IHF1ZXJ5IGxvc3QgdGhlIGZyZXNoIGFuc3dlciIgaW5kZXhlZCBEb2N1bWVudHMvbWludXRlcy50eHQKLSAgISBzaGVsZl9z
+          dGF0dXMgIk5vIG1hdGNoZXMgaW4gaW5kZXhlZCBsb2NhdGlvbnMiCisgIHNldHRsZV9zaGVsbAorICBleHBlY3RfYWJzZW50
+          ICJSZXBsYWNpbmcgdGhlIHF1ZXJ5IGxlZnQgdGhlIGZpbmFsIHZpZXcgYXQgTm8gbWF0Y2hlcyIgc2hlbGZfc3RhdHVzICJO
+          byBtYXRjaGVzIGluIGluZGV4ZWQgbG9jYXRpb25zIgogCiAgICMgUHJlc2VydmUgYW4gaW4tc2Vzc2lvbiBzZWFyY2ggYWNy
+          b3NzIGNvbGxhcHNlIGFuZCByZS1leHBhbmQuCiAgIHJlc2V0X2xvZwpAQCAtMzM1LDEyICszNzMsMjkgQEAKICAgd2FpdF9m
+          b3IgIk5ldyBzZXNzaW9uIGRpZCBub3QgcmVvcGVuIEJyb3dzZSIgbG9hZGVkIGV4cGFuZGVkIDEwNwogICByZXNldF9sb2cK
+          ICAgcHJlc3NfY29udHJvbCBzY29wZS1wYwotICBraWxsICIkaW5kZXhfcGlkIgorICB3YWl0X2ZvciAiTmV3IHNlc3Npb24g
+          ZGlkIG5vdCByZWFjaCBuZXV0cmFsIGluZGV4ZWQgc2VhcmNoIiBzaGVsZl9zdGF0dXMgIlNlYXJjaCBuYW1lcyBhbmQgY29u
+          dGVudHMgaW4gaW5kZXhlZCBsb2NhdGlvbnMiCisgIHNldHRsZV9zaGVsbAorICB0ZXN0ICIkKHJlYWRsaW5rIC1mICIvcHJv
+          Yy8kaW5kZXhfcGlkL2V4ZSIpIiA9ICIkKHJlYWRsaW5rIC1mICIkSU5ERVgiKSIKKyAga2lsbCAtVEVSTSAiJGluZGV4X3Bp
+          ZCIKICAgd2FpdCAiJGluZGV4X3BpZCIgfHwgdHJ1ZQorICBweXRob24zIC1JIC0gIiRSVU5USU1FL2FuZHJvbWVkYS1pbmRl
+          eC5zb2NrIiA8PCAiUFlfT0ZGTElORSIKK2ltcG9ydCBlcnJubywgc29ja2V0LCBzeXMKK3dpdGggc29ja2V0LnNvY2tldChz
+          b2NrZXQuQUZfVU5JWCwgc29ja2V0LlNPQ0tfU1RSRUFNKSBhcyBjb25uOgorICAgIGNvbm4uc2V0dGltZW91dCgxKQorICAg
+          IHRyeToKKyAgICAgICAgY29ubi5jb25uZWN0KHN5cy5hcmd2WzFdKQorICAgIGV4Y2VwdCBPU0Vycm9yIGFzIGVycm9yOgor
+          ICAgICAgICBpZiBlcnJvci5lcnJubyBub3QgaW4gKGVycm5vLkVOT0VOVCwgZXJybm8uRUNPTk5SRUZVU0VEKToKKyAgICAg
+          ICAgICAgIHJhaXNlCisgICAgZWxzZToKKyAgICAgICAgcmFpc2UgUnVudGltZUVycm9yKCJ0ZXN0IGluZGV4ZXIgc3RpbGwg
+          bGlzdGVuaW5nIGFmdGVyIGV4aXQiKQorUFlfT0ZGTElORQorICByZXNldF9sb2cKICAgcXVlcnkgIiR7SU5WT0lDRVtAXX0i
+          Ci0gIHdhaXRfZm9yICJJbmRleCBvZmZsaW5lIHdhcyByZXBvcnRlZCBhcyBubyBoaXRzIiBzaGVsZl9zdGF0dXMgIkluZGV4
+          ZWQgc2VhcmNoIHVuYXZhaWxhYmxlIgotICAhIHNoZWxmX3N0YXR1cyAiTm8gbWF0Y2hlcyBpbiBpbmRleGVkIGxvY2F0aW9u
+          cyIKLSAgISBpbmRleGVkIERvY3VtZW50cy9pbnZvaWNlLnR4dAorICB3YWl0X2ZvciAiT2ZmbGluZSBpbmRleGVkIHNlYXJj
+          aCBkaWQgbm90IHJlcG9ydCB1bmF2YWlsYWJsZSIgc2hlbGZfc3RhdHVzICJJbmRleGVkIHNlYXJjaCB1bmF2YWlsYWJsZSIK
+          KyAgc2V0dGxlX3NoZWxsCisgIGV4cGVjdF9hYnNlbnQgIk9mZmxpbmUgcXVlcnkgcmVwb3J0ZWQgYW4gb25saW5lLWVtcHR5
+          IHJlc3VsdCBhZnRlciB0aGUgbmV1dHJhbCBsYXlvdXQiIHN0YXR1c19pbl9waGFzZSAiTm8gbWF0Y2hlcyBpbiBpbmRleGVk
+          IGxvY2F0aW9ucyIKKyAgZXhwZWN0X2Fic2VudCAiT2ZmbGluZSBxdWVyeSBrZXB0IGFuIG9sZCBpbnZvaWNlIHJlc3VsdCIg
+          aW5kZXhlZCBEb2N1bWVudHMvaW52b2ljZS50eHQKICAgcmVzZXRfbG9nCiAgIHByZXNzX2NvbnRyb2wgc2NvcGUtbG9jYWwK
+          ICAgd2FpdF9mb3IgIkluZGV4IG9mZmxpbmUgZGlzYWJsZWQgbG9jYWwgZm9sZGVyIHNlYXJjaCIgbG9hZGVkIGV4cGFuZGVk
+          IDEKQEAgLTM1OCw3ICs0MTMsOCBAQAogICByZXNldF9sb2cKICAgcHJlc3NfY29udHJvbCByZXRyeS1pbmRleAogICB3YWl0
+          X2ZvciAiUmV0cnkgZGlkIG5vdCByZXR1cm4gYSByZXN1bHQgb3ZlciBhIGZyZXNoIHNvY2tldCIgaW5kZXhlZCBEb2N1bWVu
+          dHMvaW52b2ljZS50eHQKLSAgISBpbmRleGVkIERvY3VtZW50cy9taW51dGVzLnR4dAorICBzZXR0bGVfc2hlbGwKKyAgZXhw
+          ZWN0X2Fic2VudCAiUmV0cnkgZGlzcGxheWVkIGEgc3RhbGUgY29udGVudCByZXN1bHQiIGluZGV4ZWQgRG9jdW1lbnRzL21p
+          bnV0ZXMudHh0CiAgIGtpbGwgIiRzdGFsbGVkX2luZGV4X3BpZCIgfHwgdHJ1ZQogICB3YWl0ICIkc3RhbGxlZF9pbmRleF9w
+          aWQiIHx8IHRydWUKICAgZWNobyAiUEFTUyBTaGVsZiBpbmRleCB0aW1lb3V0IHJlY292ZXJzIGZyb20gYSBsaXZlIGJ1dCBp
+          bmNvbXBsZXRlIHJlcGx5Igo=
+          PATCH
+          printf '%s\n' '1260554d6091d83c45ad18075a36964fa233bb1524562005b671a76c7445a73f  audit-evidence/shelf-phase.patch' | sha256sum -c -
+          docker run --rm -i --user "$(id -u):$(id -g)" --device /dev/udmabuf \
+            --security-opt seccomp=unconfined -e HOME=/tmp -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 \
+            -v "$PWD:/src" -w /src andromeda-shelf-verify bash -eu -o pipefail <<'NATIVE'
+          git config --global --add safe.directory /src
+          error_probe=/tmp/audit-err-hook.sh
+          cat > "$error_probe" <<'PROBE'
+          set -E
+          audit_err() {
+            local rc=$1 line=$2 cmd=$3
+            case "$cmd" in
+              *'locat'*|*view*|*anim*|*scope*|*status*|*indexed*|*wait*|*compact*|*height*|*seen*|*drag*) ;;
+              *) cmd="non-assertion command" ;;
+            esac
+            printf 'audit-err line=%s rc=%s command=%s\n' "$line" "$rc" "$cmd" >&2
+          }
+          trap 'audit_err "$?" "$LINENO" "$BASH_COMMAND"' ERR
+          PROBE
+          result=0
+          run_case() {
+            local id=$1 script=$2 rc=0 work="/tmp/audit-$1" evidence="/src/audit-evidence/$1.txt"
+            mkdir -p "$work"
+            OUT="$work" BASH_ENV="$error_probe" timeout --kill-after=8s 150s bash "tests/e2e/$script.sh" >"$work/driver.log" 2>&1 || rc=$?
+            {
+              printf '%s\n' "case=$id exit=$rc"
+              grep -E '^FAIL: |^PASS |^pass files_views$|^audit-err line=[0-9]+ rc=[0-9]+ command=' "$work/driver.log" | tail -24 | sed -E 's@/tmp/[A-Za-z0-9._/-]+@<fixture-path>@g' || true
+              if [[ -r "$work/files.log" ]]; then
+                grep -Eo 'anim [A-Za-z0-9_.-]+#[0-9]+ frames [0-9]+ p99_cpu_ms [0-9.]+ missed [0-9]+ discarded [0-9]+|motion files\.(page|columns) [A-Za-z0-9_.-]+|view (icons|gallery|list|columns)' "$work/files.log" | tail -50 || true
+              fi
+              if [[ -r "$work/noctalia.log" ]]; then
+                awk '/^shelf status / {
+                  status="other"
+                  if (/Search names and contents in indexed locations$/) status="neutral"
+                  else if (/Searching indexed locations/) status="searching"
+                  else if (/No matches in indexed locations$/) status="no-matches"
+                  else if (/Indexed search unavailable$/) status="unavailable"
+                  if (status != last) print "shelf-status line=" NR " " status
+                  last=status
+                }' "$work/noctalia.log" | tail -25 || true
+                grep -E '^shelf browser [0-9]+ [01] [01] [0-9]+$|^shelf results (compact|expanded) [0-9]+ [0-9]+ [0-9]+$|^shelf outgoing-drag active$' "$work/noctalia.log" | awk '$0!=last { print; last=$0 }' | tail -30 || true
+              fi
+            } | tee "$evidence"
+            if [[ "$rc" -ne 0 ]]; then result=1; fi
+          }
+          run_case files-1 files_views
+          run_case files-2 files_views
+          run_case shelf-baseline shelf_expanded_browse
+          git apply --check --whitespace=error-all audit-evidence/shelf-phase.patch
+          git apply audit-evidence/shelf-phase.patch
+          test "$(git hash-object tests/e2e/shelf_expanded_browse.sh)" = a0fac7dcf7f6a6bfcd9212e57d584a90529194e3
+          test "$(git diff --name-only HEAD)" = tests/e2e/shelf_expanded_browse.sh
+          bash -n tests/e2e/shelf_expanded_browse.sh
+          run_case shelf-fresh-phase shelf_expanded_browse
+          exit "$result"
+          NATIVE
+      - name: Preserve restricted fixture diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: exact-ed8c1ecf-native-diagnostics
+          path: audit-evidence/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
