@@ -1113,7 +1113,7 @@ namespace andromeda {
           auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
           return view != nullptr && view->rootSurface() == root && bindDocumentOpenPlacement(token, *view, reply);
         },
-        [this] { return sessionActivityGeneration(); }
+        [this] { return sessionActivityTicket(); }
     );
     m_dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
       // A surface that maps with this commit is not mapped yet, but its layer node is already placed.

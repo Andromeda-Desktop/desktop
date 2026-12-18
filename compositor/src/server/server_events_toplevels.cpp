@@ -77,11 +77,11 @@ namespace andromeda {
         const FirstMapLaunchReceipt<View, Workspace, Output>::Origin& origin, const Server& server
     ) {
       return !server.sessionLocked()
-          && origin.sessionGeneration == server.sessionActivityGeneration()
+          && origin.sessionTicket == server.sessionActivityTicket()
           && origin.deadline > std::chrono::steady_clock::now()
           && origin.source && origin.source->mapped() && origin.source->activated()
           && origin.workspace && origin.workspace->active()
-          && origin.workspace->activationGeneration() == origin.workspaceActivation
+          && origin.workspace->activationCurrent(origin.workspaceActivation)
           && origin.output && origin.source->workspace() == origin.workspace.get()
           && origin.source->currentOutput() == origin.output.get();
     }
@@ -403,7 +403,7 @@ namespace andromeda {
     // different target. Non-guarded activations never enter this check.
     if (watch != nullptr && watch->documentOpenMarked && !documentOpenTargetCurrent(target, event->surface, *token)) {
       if (const auto reply = watch->documentReply.lock()) {
-        reply->publish(false, self->sessionActivityGeneration());
+        reply->publish(false, self->sessionActivityTicket());
       }
       return;
     }
@@ -703,8 +703,8 @@ namespace andromeda {
             .source = source,
             .workspace = launchWorkspace,
             .output = launchWorkspace->group()->output(),
-            .workspaceActivation = launchWorkspace->activationGeneration(),
-            .sessionGeneration = sessionActivityGeneration(),
+            .workspaceActivation = launchWorkspace->activationTicket(),
+            .sessionTicket = sessionActivityTicket(),
             .deadline = watch->createdAt + std::chrono::milliseconds(token->activation->token_timeout_msec),
         });
       }
@@ -963,7 +963,7 @@ namespace andromeda {
     const std::string tokenName = watch->tokenName;
     const bool opened = !watch->openTarget.empty();
     if (const auto reply = watch->documentReply.lock(); reply && server != nullptr) {
-      reply->publish(false, server->sessionActivityGeneration());
+      reply->publish(false, server->sessionActivityTicket());
     }
     watch->launchWorkspace.reset();
     wl_list_remove(&watch->destroy.link);

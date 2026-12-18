@@ -6,7 +6,7 @@
 using namespace andromeda::document_open;
 
 namespace {
-  constexpr Origin here{.workspaceGeneration = 12, .outputGeneration = 20, .activationGeneration = 2};
+  constexpr Origin here{.workspaceGeneration = 12, .outputGeneration = 20, .activation = {2}};
   constexpr Host remote{
       .rootGeneration = 1, .placementGeneration = 4, .workspaceGeneration = 11, .outputGeneration = 20,
       .eligible = true,
@@ -55,7 +55,7 @@ ANDROMEDA_TEST(rejectsIncompleteAmbiguousAndUnknownRosters) {
 
 ANDROMEDA_TEST(rejectsReassignedOriginAndSameLocationHostReplacement) {
   auto changed = here;
-  ++changed.activationGeneration;
+  changed.activation = {here.activation.id + 1};
   CHECK(resolve(Grant::Verified, here, changed, remoteRequest, remoteRoster).choice == Choice::Cancel);
   changed = here;
   ++changed.outputGeneration;

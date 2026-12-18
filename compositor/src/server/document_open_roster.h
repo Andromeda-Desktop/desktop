@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/latest_request.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +26,7 @@ namespace andromeda::document_open {
   struct Origin {
     uint64_t workspaceGeneration = 0;
     uint64_t outputGeneration = 0;
-    uint64_t activationGeneration = 0;
+    LatestRequest::Ticket activation;
     bool operator==(const Origin&) const = default;
   };
 

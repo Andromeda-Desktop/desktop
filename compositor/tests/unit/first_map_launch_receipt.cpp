@@ -10,9 +10,10 @@ namespace {
   struct Display : Trackable {};
   struct Space : Trackable {
     bool selected = true;
-    uint64_t generation = 2;
+    RequestEpoch activation;
     bool active() const { return selected; }
-    uint64_t activationGeneration() const { return generation; }
+    LatestRequest::Ticket activationTicket() const { return activation.ticket(); }
+    bool activationCurrent(LatestRequest::Ticket ticket) const { return activation.current(ticket); }
   };
   struct FileWindow : Trackable {
     bool onScreen = true;
@@ -23,6 +24,8 @@ namespace {
     Display* currentOutput() const { return display; }
   };
   using Receipt = FirstMapLaunchReceipt<FileWindow, Space, Display>;
+
+  constexpr LatestRequest::Ticket sessionTicket{7};
 
   struct Fixture {
     Display output;
@@ -35,12 +38,12 @@ namespace {
     }
 
     Receipt::Origin origin() {
-      return {&source, &workspace, &output, workspace.activationGeneration(), 7, minted + 2s};
+      return {&source, &workspace, &output, workspace.activationTicket(), sessionTicket, minted + 2s};
     }
     Receipt::Map landed() {
       return {
         .firstMap = true, .usedOrdinaryLaunchOrigin = true, .visibleAndFocused = true, .sessionUnlocked = true,
-        .sessionGeneration = 7, .workspace = &workspace, .output = &output,
+        .sessionTicket = sessionTicket, .workspace = &workspace, .output = &output,
       };
     }
   };
@@ -86,10 +89,10 @@ ANDROMEDA_TEST(expiryAndWorkspaceChangesFailClosed) {
 
   Receipt interrupted(f.origin());
   f.workspace.selected = false;
-  ++f.workspace.generation;
+  f.workspace.activation.advance();
   CHECK(!Receipt(f.origin()).consume(f.landed(), f.minted));
   f.workspace.selected = true;
-  ++f.workspace.generation;
+  f.workspace.activation.advance();
   CHECK(!interrupted.consume(f.landed(), f.minted));
 }
 
@@ -120,28 +123,28 @@ ANDROMEDA_TEST(sourceAndDestinationLifetimesStayBound) {
 ANDROMEDA_TEST(unlockDoesNotRevivePriorMapProof) {
   Fixture f;
   auto later = f.landed();
-  later.sessionGeneration += 2;
+  later.sessionTicket = {sessionTicket.id + 2};
   CHECK(!Receipt(f.origin()).consume(later, f.minted));
 
   FirstMapPlacementReply afterMap;
   CHECK(afterMap.arm());
-  afterMap.publish(true, f.origin().sessionGeneration);
-  CHECK(afterMap.take(later.sessionGeneration) == false);
-  CHECK(!afterMap.take(f.origin().sessionGeneration));
+  afterMap.publish(true, f.origin().sessionTicket);
+  CHECK(afterMap.take(later.sessionTicket) == false);
+  CHECK(!afterMap.take(f.origin().sessionTicket));
 }
 
 ANDROMEDA_TEST(cancellationIsTerminalAndMailboxCannotFollowAnotherRoot) {
   FirstMapPlacementReply reply;
-  CHECK(!reply.take(7));
+  CHECK(!reply.take(sessionTicket));
   CHECK(!reply.awaitingResult());
   CHECK(reply.arm());
   CHECK(reply.awaitingResult());
   CHECK(!reply.arm());
-  reply.publish(false, 7);
+  reply.publish(false, sessionTicket);
   CHECK(!reply.awaitingResult());
-  reply.publish(true, 7);
-  CHECK(reply.take(7) == false);
-  CHECK(!reply.take(7));
+  reply.publish(true, sessionTicket);
+  CHECK(reply.take(sessionTicket) == false);
+  CHECK(!reply.take(sessionTicket));
   CHECK(!reply.arm());
 }
 
@@ -149,11 +152,11 @@ ANDROMEDA_TEST(delayedReplyRechecksPlacement) {
   bool samePlacement = true;
   FirstMapPlacementReply receipt;
   CHECK(receipt.arm());
-  receipt.publish(true, 7, [&samePlacement] { return samePlacement; });
+  receipt.publish(true, sessionTicket, [&samePlacement] { return samePlacement; });
   samePlacement = false;
-  CHECK(receipt.take(7) == false);
+  CHECK(receipt.take(sessionTicket) == false);
   samePlacement = true;
-  CHECK(!receipt.take(7));
+  CHECK(!receipt.take(sessionTicket));
 }
 
 ANDROMEDA_TEST(guardedRootLeavesBothRestoreRecordsForOrdinaryRecovery) {
