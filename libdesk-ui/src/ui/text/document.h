@@ -67,7 +67,8 @@ namespace desk::text {
       Selection view;
       std::vector<Change> changes;
     };
-    bool m_reverse=false;
+    // The last transaction alone, old range to new range, even when it joined an earlier undo step.
+    std::vector<Change> m_last;
     Merge m_merge = Merge::None;
     std::size_t m_tail = 0;
     std::chrono::steady_clock::time_point m_stamp;

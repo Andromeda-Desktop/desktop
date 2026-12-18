@@ -111,6 +111,26 @@ namespace {
     check(document.undo(first) && document.rebase(other)==Selection{18,13},"undo reprojects second view");
     check(document.redo(first) && document.rebase({18,13})==other,"redo reprojects second view");
     check(document.replace({0,0},"🙂",first) && document.rebase(other)==Selection{17,12},"insert before peer selection");
+
+    Document typed("abcdefghij");
+    Selection caret{}, peer{3,3};
+    for (const char* key : {"x","y","z"}) {
+      check(typed.replace(caret,key,caret,Document::Merge::Typing),"type a key");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{6,6} && typed.text().read(6,1)=="d","keys typed in one undo step move the peer once each");
+    for (int i=0;i<2;++i) {
+      check(typed.replace({caret.caret-1,caret.caret},"",caret,Document::Merge::Deleting),"backspace");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{4,4} && typed.text().read(4,1)=="d","backspaces in one undo step move the peer once each");
+    for (int i=0;i<2;++i) {
+      check(typed.replace({caret.caret,caret.caret+1},"",caret,Document::Merge::Deleting),"delete");
+      peer=typed.rebase(peer);
+    }
+    check(peer==Selection{2,2} && typed.text().read(2,1)=="d","deletes in one undo step move the peer once each");
+    check(typed.undo(caret) && typed.rebase(peer)==Selection{6,6} && typed.text().read(6,1)=="d",
+          "undo of a merged step moves the peer back");
   }
 
   void acrossPages() {
