@@ -26,11 +26,12 @@ with TemporaryDirectory() as folder:
     run([sys.argv[1], "conflict", folder], check=True, timeout=12)
 
 with TemporaryDirectory() as folder:
-    Path(folder, "original.txt").write_bytes(b"original")
+    Path(folder, "original.txt").write_bytes(b"class A:\n pass\n")
     Path(folder, "next.md").write_bytes(b"before")
     run([sys.argv[1], "save-views", folder], check=True, timeout=12)
     Path(folder, "next.md").write_bytes(b"new")
     run([sys.argv[1], "restore-views", folder], check=True, timeout=12)
+    run([sys.argv[1], "restore-open", folder], check=True, timeout=12)
 
 for check in ("project","outline","closes","unreadable"):
     with TemporaryDirectory() as folder:

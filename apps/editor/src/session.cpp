@@ -401,7 +401,10 @@ namespace editor {
           tab->secondary=tab->split && entry.value("secondary",false);
           tab->preview=!tab->split && entry.value("preview",false);
           if (entry.contains("prose")) tab->proseFont=entry.at("prose").get<bool>();
-          tab->language=entry.value("language",tab->language);
+          if (auto picked=entry.value("language",tab->language); picked!=tab->language) {
+            tab->language=std::move(picked);
+            tab->symbols=outline(outliner,tab->language,tab->buffer->text()).value_or(Page::Symbols{});
+          }
           tab->indentPick=indentPickOf(entry);
           restorePosition(entry.at("primary"),tab->buffer->text(),tab->view,tab->viewport);
           restorePosition(entry.at("other"),tab->buffer->text(),tab->other,tab->otherViewport);
@@ -412,9 +415,16 @@ namespace editor {
     },[self=weak_from_this(),restored,active](bool ok){
       if (auto s=self.lock()) {
         s->m_restoring=false;
+        // A file opened while the session loaded keeps one tab: a recovered draft replaces its clean copy.
         for (auto& tab:*restored) {
           s->refreshIndent(*tab);
-          s->m_tabs.push_back(std::move(tab));
+          const auto same=tab->path.empty() ? s->m_tabs.end()
+                                            : std::ranges::find_if(s->m_tabs,[&](const auto& t){return t->path==tab->path;});
+          if (same==s->m_tabs.end()) s->m_tabs.push_back(std::move(tab));
+          else if (tab->modified && !(*same)->modified) {
+            if (s->m_active==*same) s->m_active=tab;
+            *same=std::move(tab);
+          } else if (tab->modified) s->m_tabs.push_back(std::move(tab));
         }
         if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
         if (!ok) s->warning="Some session files could not be restored. Drafts were not removed.";
@@ -668,9 +678,13 @@ namespace editor {
       auto finished = std::exchange(tab->settled,{});
       if (ok) {
         const bool replaced = tab->autosave == Autosave::Conflict;
+        if (path!=tab->path) {
+          tab->language = language(path, tab->buffer->text().read(0, 256));
+          tab->symbolVersion = Page::kNoOutline;
+          s->queueOutline(tab);
+        }
         tab->path = path;
         tab->explicitlySaved=true;
-        tab->language = language(path, tab->buffer->text().read(0, 256));
         tab->editorconfig = std::move(*config);
         s->refreshIndent(*tab);
         tab->original = **result;

@@ -342,6 +342,7 @@ int main(int argc, char** argv) {
     first->split=first->secondary=true;
     first->other={7,8};
     first->otherViewport=desk::text::Viewport{1,32};
+    session->setLanguage(first,"Python");
     session->open(file.parent_path()/"next.md");
     until([&]{return session->tabs().size()==2;});
     session->active()->view={6,6};
@@ -357,10 +358,29 @@ int main(int argc, char** argv) {
     check(first->split && first->secondary && first->other==Selection{7,8} &&
           first->viewport==desk::text::Viewport{0,94} && first->otherViewport==desk::text::Viewport{1,32},
           "independent split focus, selections and viewports");
+    check(first->language=="Python" && first->symbols.size()==1 && first->symbols[0].first=="class A:" &&
+          first->symbolVersion==first->buffer->revision(),"restored language outlines the restored tab");
     const auto second=session->tabs()[1];
     check(second->view==Selection{} && !second->modified && second->buffer->text().read()=="new" &&
           !second->notice.empty(),"load latest disk bytes instead of stale selection for changed file");
     check(drafts(file.parent_path()/"drafts").empty(),"clean session metadata is not a text autosave");
+    return 0;
+  }
+  if (std::string_view(argv[1])=="restore-open") {
+    session->open(file);
+    until([&]{return !!session->active();});
+    const auto opened=session->active();
+    session->restore();
+    until([&]{return session->tabs().size()>=2;});
+    check(session->tabs().size()==2 && std::ranges::count(session->tabs(),opened)==1 && session->active()==opened,
+          "a file opened while the session restores keeps one tab");
+    session->setLanguage(opened,"Python");
+    check(opened->buffer->replace({0,0},"\n",opened->view),"edit before save");
+    session->edit(opened);
+    bool saved=false;
+    session->write(opened,file,opened->original,false,[&](bool ok){ saved=ok; });
+    until([&]{return saved && opened->symbolVersion==opened->buffer->revision();});
+    check(opened->language=="Python" && opened->symbols.size()==1,"a save keeps the picked language");
     return 0;
   }
   if (std::string_view(argv[1])=="edit") {
