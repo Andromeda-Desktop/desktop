@@ -215,12 +215,10 @@ void LauncherPanel::warmModeText() {
                     ) -> void {
     RenderContext* context = PanelManager::instance().renderContext();
     if (m_textWarmup.empty() || context == nullptr) {
-      if (noctalia::profiling::enabled()) {
-        kLog.info(
-            "text warm-up: {} layouts in {:.0f} ms, {} ticks waited for a frame", progress->items,
-            progress->watch.elapsedMs(), progress->waited
-        );
-      }
+      kLog.info(
+          "text warm-up done: {} layouts in {:.0f} ms, {} ticks waited for a frame", progress->items,
+          progress->watch.elapsedMs(), progress->waited
+      );
       m_textWarmup.clear();
       return;
     }
