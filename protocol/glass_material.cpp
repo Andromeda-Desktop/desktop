@@ -4,10 +4,10 @@ namespace glass {
 
   namespace {
   // Over a low-contrast backdrop each style's glass moves at least this fraction of its gap to opaque, in its own
-  // colour, by Style: {light glass, dark glass}. Dark glass takes a light step only, so it keeps its slider's look; light
-  // glass over black thickens to read as light (Liquid about 65 % white, dark ink near 7:1).
+  // colour, by Style: {light glass, dark glass}. Light glass over black thickens to read as light, dark glass over white
+  // to read as dark (Liquid about 65 % white or black, ink near 7:1).
   // Clear is always dark glass; its full step keeps white ink at 3:1 over white, cyan and yellow backdrops.
-  constexpr float kDenseOverlay[4][2] = {{0.6F, 0.2F}, {0.6F, 0.25F}, {0.6F, 0.45F}, {0.3F, 0.45F}};
+  constexpr float kDenseOverlay[4][2] = {{0.6F, 0.6F}, {0.6F, 0.6F}, {0.6F, 0.6F}, {0.3F, 0.45F}};
   // Clarity 0 blurs at full size, 1 not at all: Frosted stops at 0.7 (a 30 % blur); Liquid spans 0.85 (Soft) to 0.45
   // (Strong): every Liquid surface keeps a real blur, like Apple's Regular glass.
   constexpr float kLiquidClarity[2] = {0.85F, 0.45F};
