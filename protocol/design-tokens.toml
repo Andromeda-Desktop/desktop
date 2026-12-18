@@ -642,9 +642,6 @@ find_hit_radius = 2.0  # current-hit ring corner, inside the ring
 theme_tile_aspect = 0.55  # Preferences theme tile: height / width
 window_tile_aspect = 0.28  # Preferences Solid / Glass tile: height / width
 window_tile_sidebar = 0.3  # the sidebar's share of the window drawn in that tile
-prefs_column = 360.0  # Preferences settings column beside the live preview (design-terminal-prefs A)
-prefs_column_wide = 440.0  # that column from prefs_wide_from window width
-prefs_wide_from = 1000.0
 cursor_blink_timeout_ms = 10000  # the cursor stops blinking this long after the last key or focus
 bell_interval_ms = 150  # at most one bell per this time, so a stream of BEL rings once
 scene_ink_contrast = 4.5  # an ANSI colour tints scene text only at this contrast on the plain view (rulebook label_2 floor)
@@ -661,6 +658,11 @@ palette_header = 24.0  # the palette's "Sessions", "Recent" and "N more" lines
 palette_rows = 8  # palette results shown at once; the rest scroll
 palette_narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
 palette_off_opacity = 0.38  # a palette row that cannot run now
+
+[component.prefs]  # the Preferences inspector of Terminal and the Text Editor (libdesk-app PrefsInspector)
+column = 360.0  # the settings column beside the live preview (design-terminal-prefs A)
+column_wide = 440.0  # that column from wide_from window width
+wide_from = 1000.0
 
 [component.split]  # split panes in Terminal and Viewer (design-split handoff.yaml)
 focus_ring = 1.5  # accent ring on the focused split card

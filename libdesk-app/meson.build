@@ -78,6 +78,8 @@ desk_app_lib = static_library('desk_app',
     'src/app/app_clipboard.cpp',
     'src/app/desk_app.cpp',
     'src/app/state_store.cpp',
+    'src/app/config_file.cpp',
+    'src/app/prefs_inspector.cpp',
   ),
   dependencies: _deps,
   include_directories: _inc,
@@ -187,7 +189,7 @@ executable('desk-app-sample', 'examples/sample_app.cpp',
 )
 
 _dbus_run_session = find_program('dbus-run-session')
-foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header']
+foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.

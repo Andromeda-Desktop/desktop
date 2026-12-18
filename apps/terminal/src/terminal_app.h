@@ -56,7 +56,7 @@ namespace term {
     std::array<std::unique_ptr<agent::Host>, agent::kKindCount> m_agents; // made on first use
     agent::Host& agentHost(agent::Kind kind);
     ThumbnailService m_thumbnails; // outlives the windows: their views release thumbnails
-    DirectoryWatcher m_dirs;       // the theme packages' folders; before m_settings, which unwatches on destruction
+    DirectoryWatcher m_dirs;       // the settings and theme folders; before m_settings, which unwatches on destruction
     SettingsStore m_settings;
     AppWindow* m_prefsWindow = nullptr;
     std::unique_ptr<PrefsWindow> m_prefs;

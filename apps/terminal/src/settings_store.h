@@ -1,15 +1,13 @@
 #pragma once
 
+#include "app/config_file.h"
 #include "settings.h"
 #include "ui/signal.h"
 #include "ui/themes/theme_store.h"
 
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <variant>
-
-typedef struct _GFileMonitor GFileMonitor;
 
 namespace term {
 
@@ -29,7 +27,7 @@ namespace term {
     };
     using FileState = std::variant<Missing, Loaded, Invalid>;
 
-    // The watcher serves the theme packages; it must outlive the store.
+    // The watcher serves the settings file and the theme packages; it must outlive the store.
     explicit SettingsStore(DirectoryWatcher& watcher);
     ~SettingsStore();
     SettingsStore(const SettingsStore&) = delete;
@@ -39,7 +37,7 @@ namespace term {
     [[nodiscard]] const FileState& fileState() const noexcept { return m_state; }
     // The shell setting, or defaultShell() when it is empty.
     [[nodiscard]] std::string shell() const { return m_settings.shell.empty() ? defaultShell() : m_settings.shell; }
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_file.path(); }
     // Writes the file at once; listeners run before it returns.
     void update(const Settings& settings);
     [[nodiscard]] const desk::themes::ThemeStore& themes() const noexcept { return m_themes; }
@@ -50,14 +48,11 @@ namespace term {
     void load();
     void set(Settings settings, FileState state);
 
-    std::filesystem::path m_path;
+    ConfigFile m_file;
     Settings m_settings;
     FileState m_state;
-    std::string m_bytes; // the file as last read or written: an event with the same bytes changes nothing
-    GFileMonitor* m_monitor = nullptr;
-    int m_pendingWrites = 0; // writes not yet on disk; file events wait for the last one
-    std::shared_ptr<char> m_alive = std::make_shared<char>();
     Signal<> m_changed;
+    Signal<>::ScopedConnection m_fileChanged = m_file.changed().connect([this] { load(); });
     desk::themes::ThemeStore m_themes;
     Signal<>::ScopedConnection m_themesChanged = m_themes.changed().connect([this] { m_changed.emit(); });
   };
