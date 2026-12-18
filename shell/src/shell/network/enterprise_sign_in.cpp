@@ -691,8 +691,10 @@ namespace network_sign_in {
     auto options = ui::column({.align = FlexAlign::Stretch,
                                .paddingV = Tokens::componentListCardPadding * s,
                                .paddingH = Tokens::componentListRowInset * s,
-                               .fill = colorSpecFromRole(ColorRole::Fill1, look.surfaceOpacity),
-                               .radius = Style::scaledRadius(Tokens::componentListCardRadius, s)});
+                               .fill = colorSpecFromRole(ColorRole::GlassCard, look.surfaceOpacity),
+                               .radius = Style::scaledRadius(Tokens::componentListCardRadius, s),
+                               .border = colorSpecFromRole(ColorRole::GlassCardEdge, look.surfaceOpacity),
+                               .borderWidth = 0.5F * s});
     auto header = ui::row({.align = FlexAlign::Center,
                            .gap = Tokens::spaceP8 * s,
                            .minHeight = Tokens::componentFieldHeight * s,

@@ -121,9 +121,9 @@ namespace {
     return ui::column({
         .align = FlexAlign::Stretch,
         .padding = Tokens::spaceP4 * scale,
-        .fill = colorSpecFromRole(ColorRole::Fill1),
+        .fill = colorSpecFromRole(ColorRole::GlassCard),
         .radius = Style::scaledRadius(Tokens::radiusR12, scale),
-        .border = colorSpecFromRole(ColorRole::Stroke),
+        .border = colorSpecFromRole(ColorRole::GlassCardEdge),
         .borderWidth = 0.5F * scale,
     });
   }
