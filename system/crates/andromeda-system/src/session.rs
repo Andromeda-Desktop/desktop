@@ -1268,9 +1268,12 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
             &["resume", "Resume", "stop", "Stop"],
         )
     };
-    // A paused job's notice stays until the user answers it.
+    // A paused job's notice stays until the user answers it; after its banner it rests in the centre island.
     let urgency: u8 = if stopped { 1 } else { 2 };
-    let hints = HashMap::from([("urgency", urgency.into()), ("x-andromeda-rule", GUARD_RULE.into())]);
+    let mut hints = HashMap::from([("urgency", urgency.into()), ("x-andromeda-rule", GUARD_RULE.into())]);
+    if !stopped {
+        hints.insert("x-andromeda-resident", true.into());
+    }
     let n = notify::Notice {
         app: "Andromeda",
         replaces,

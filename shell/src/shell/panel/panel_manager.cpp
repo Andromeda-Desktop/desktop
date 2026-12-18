@@ -447,7 +447,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
     }
   });
   m_glassToneConn = Style::glassChanged().connect([this] {
-    if (m_sceneRoot != nullptr && !m_compactProbe) {
+    if (m_sceneRoot != nullptr) {
       applyIslandTone(*m_sceneRoot);
     }
     if (isOpen()) {
@@ -1877,8 +1877,6 @@ void PanelManager::destroyPanel() {
   m_pieceOpacity.clear();
   m_pieceRest.clear();
   m_piecesShown = false;
-  m_compactProbe = false;
-  m_compactAppearance.reset();
   m_dsk = nullptr;
   m_sheetElevated = false;
   m_restClip = {};
@@ -2757,18 +2755,6 @@ bool PanelManager::piecesActive() const {
 
 void PanelManager::syncGlassPieces(bool material) {
   const bool active = piecesActive() && m_sceneRoot != nullptr;
-  const bool probe = m_sceneRoot != nullptr && m_activePanel != nullptr && !m_lifecycle.closing()
-      && m_activePanel->usesAdaptiveGlass() && adaptiveLiquid(compositorTint());
-  if (probe != m_compactProbe && m_dsk != nullptr) {
-    m_compactProbe = m_dsk->setBackdropProbe(probe) && probe;
-    material = true;
-  }
-  if (!m_compactProbe) {
-    m_compactAppearance.reset();
-  }
-  if (m_sceneRoot != nullptr) {
-    m_compactAppearance.apply(*m_sceneRoot);
-  }
   if (active != m_piecesShown) {
     m_piecesShown = active;
     // The sheet chrome (fill, hairline, shadow) shows only while the panel has no pieces.
@@ -2882,7 +2868,8 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      m_compactAppearance.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
+      // A sheet is large glass: it keeps the scheme tone over any backdrop; only its density adapts.
+      LiquidAppearance{}.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
     }
   }
 }
@@ -2892,27 +2879,12 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
-  // One sheet is one glass group: an adaptive panel's tone and tint follow the backdrop behind all of it (the surface's
-  // area-weighted luminance), on every tab, so the pieces turn together and a tab switch keeps the measurement.
-  m_dsk->setOnLuminance([this](float value) { onCompactBackdrop({value, value, value}); });
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
     sendIslandGlass(*m_dsk, *m_dsk, true);
   }
   sendSheetTint();
-}
-
-void PanelManager::onCompactBackdrop(glass::BackdropSample sample) {
-  if (m_compactProbe && m_activePanel != nullptr && m_activePanel->usesAdaptiveGlass()
-      && adaptiveLiquid(compositorTint()) && !m_lifecycle.closing() && m_compactAppearance.sample(sample)) {
-    if (piecesActive()) {
-      syncGlassPieces(true);
-    } else {
-      sendSheetTint();
-    }
-    m_surface->requestRedraw();
-  }
 }
 
 void PanelManager::onGlassDensity(float density) {
@@ -2942,11 +2914,6 @@ void PanelManager::sendSheetTint(bool animate) {
     return;
   }
   syncGlassPieces(true);
-  // An adaptive sheet without pieces carries the same measured material as its pieces would.
-  if (m_compactProbe && !piecesActive() && compositorTint() && !Style::reduceTransparency()) {
-    m_compactAppearance.sendTint(*m_dsk, m_compactAppearance.material().tint, m_sceneRoot.get());
-    return;
-  }
   const DskSurfaceClient::Value tint = glassTintValue(
       materialRole(), compositorTint() ? sheetTintAlpha() : 0.0F, m_sceneRoot.get()
   );

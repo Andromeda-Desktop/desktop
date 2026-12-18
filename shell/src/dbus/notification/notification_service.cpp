@@ -442,6 +442,7 @@ namespace notification_dbus {
             .desktopEntry = notifyDesktopEntryFromHints(hints),
             .group = notifyGroupFromHints(hints),
             .settingsPage = notifySettingsPageFromHints(hints),
+            .resident = notifyBoolHint(hints, "x-andromeda-resident"),
         }
     );
     if (!encoded.empty()) {

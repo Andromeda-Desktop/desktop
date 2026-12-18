@@ -372,7 +372,8 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
         .imageData = n.hideContent ? std::nullopt : n.imageData,
         .actions = shown == nullptr || shown->showActions ? namedActions(n, 3) : decltype(namedActions(n, 3)){},
-        .timeoutMs = n.timeout,
+        // A resident notice lives on as an island activity, so its banner leaves like a normal one.
+        .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
         .critical = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
     };
@@ -435,7 +436,6 @@ void LiveActivityIsland::apply(Queue::Step step) {
   if (step.changed) {
     updateAllFaces();
     for (auto& inst : m_instances) {
-      syncPeeks(*inst);
       syncBannerClose(*inst);
       inst->surface->requestLayout();
     }
@@ -660,11 +660,8 @@ void LiveActivityIsland::ensureSurfaces() {
         }
       });
       if (inst->dsk->hasShapes()) {
-        // Glass shapes stack in creation order, first lowest: the deepest peek first, the card over the peeks; the
-        // media bars' flat shapes, created later, draw over the pill.
-        for (auto peek = inst->peekShapes.rbegin(); peek != inst->peekShapes.rend(); ++peek) {
-          *peek = std::make_unique<DskShapeClient>(*inst->dsk);
-        }
+        // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
+        // the pill.
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
           inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
@@ -673,7 +670,7 @@ void LiveActivityIsland::ensureSurfaces() {
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
         inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-          if (!laneGlass(*raw) || raw->morph.shown() != Face::Rest) {
+          if (!laneGlass(*raw)) {
             onBackdrop(*raw, raw->morph.shown(), sample);
           }
         });
@@ -1226,7 +1223,6 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
     inst.dsk->setElevation(DskSurfaceClient::Elevation::None);
   }
   inst.dskTarget = r;
-  syncPeeks(inst);
   // A jump while a morph runs (surface size or margin change) ends that morph: the shell settles on the new rect.
   if (jump && !inst.morph.settled()) {
     MorphHost host{*this, inst};
@@ -1246,13 +1242,18 @@ bool LiveActivityIsland::rowGlass(const Instance& inst) { return inst.pillShape 
 
 bool LiveActivityIsland::compactActivity(const Instance& inst) const {
   return m_activity.has_value()
-      && activityRestsCompact(m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call, inLane(inst));
+      && activityRestsCompact(
+             m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call, inLane(inst),
+             m_activity->compact == LiveActivity::Compact::Status
+      );
 }
 
 void LiveActivityIsland::syncElapsedTimer() {
   // The elapsed time ticks only where a face shows it: a compact face, or the status of a timed activity.
   const bool timedStatus = m_activity.has_value() && m_activity->since.has_value() && m_activity->subtitle.empty();
-  if (timedStatus || std::ranges::any_of(m_instances, [this](const auto& inst) { return compactActivity(*inst); })) {
+  const bool timedCompact = m_activity.has_value() && m_activity->since.has_value()
+      && std::ranges::any_of(m_instances, [this](const auto& inst) { return compactActivity(*inst); });
+  if (timedStatus || timedCompact) {
     if (!m_callTimer.active()) {
       m_callTimer.startRepeating(std::chrono::seconds(1), [this] { refresh(); });
     }
@@ -1433,48 +1434,6 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
   }
   // A shape sends no `started`: the mirror starts with the request, a frame before the compositor.
   inst.morph.started(host, generation, monotonicMs(), continueMirror);
-}
-
-void LiveActivityIsland::syncPeeks(Instance& inst) {
-  if (inst.peekShapes[0] == nullptr) {
-    return;
-  }
-  const bool banner = inst.morph.shown() == Face::Banner && m_queue.mode() == Queue::Mode::Banner;
-  const std::size_t count = banner ? std::min(inst.peekShapes.size(), m_queue.queued().size()) : 0U;
-  const double k = inst.scale;
-  const Rect r = faceRect(inst, Face::Banner);
-  for (std::size_t i = 0; i < inst.peekShapes.size(); ++i) {
-    DskShapeClient& peek = *inst.peekShapes[i];
-    if (i >= count) {
-      if (i < inst.peekCount) {
-        peek.set(DskSurfaceClient::Property::Clip, {});
-      }
-      continue;
-    }
-    const auto step = static_cast<float>(i + 1);
-    const float scale = 1.0F - (1.0F - Tokens::componentNotificationStackScale) * step;
-    const float w = r.w * scale;
-    const float h = r.h * scale;
-    // Scaled about its bottom centre, then lowered one offset per step.
-    const float bottom = r.y + r.h + Tokens::componentNotificationStackOffset * step;
-    const DskSurfaceClient::Value clip{(r.x + (r.w - w) * 0.5F) * k, (bottom - h) * k, w * k, h * k};
-    const DskSurfaceClient::Value radius{r.radius * scale * k, 0.0, 0.0, 0.0};
-    if (i < inst.peekCount && inst.peekClip[i] == clip) {
-      continue;
-    }
-    inst.peekClip[i] = clip;
-    if (i >= inst.peekCount) {
-      // A new peek starts as the card it was and moves down into place.
-      peek.set(DskSurfaceClient::Property::Clip, {r.x * k, r.y * k, r.w * k, r.h * k});
-      peek.set(DskSurfaceClient::Property::Radius, {r.radius * k, 0.0, 0.0, 0.0});
-    }
-    peek.animate(DskSurfaceClient::Property::Clip, DskSurfaceClient::Curve::SpringStandard, clip);
-    peek.animate(DskSurfaceClient::Property::Radius, DskSurfaceClient::Curve::SpringStandard, radius);
-  }
-  if (count != inst.peekCount) {
-    inst.peekCount = count;
-    inst.surface->requestRedraw();
-  }
 }
 
 bool LiveActivityIsland::mirrored(const Instance& inst) { return inst.dsk != nullptr && MotionService::instance().enabled(); }
@@ -2074,7 +2033,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 endBanner();
               }
             }
-            if (!fromBanner && inLane(*instPtr) && compactActivity(*instPtr)) {
+            if (!fromBanner && compactActivity(*instPtr)
+                && (inLane(*instPtr) || m_activity->compact == LiveActivity::Compact::Status)) {
               if (m_activity->open) {
                 m_activity->open(instPtr->output);
               }
@@ -2150,13 +2110,13 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
 }
 
 void LiveActivityIsland::onBackdrop(Instance& inst, Face face, glass::BackdropSample sample) {
-  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint)
-      || (face != Face::Rest && face != Face::Banner && face != Face::Osd)
-      || (face == Face::Rest && (restHidden(inst) || inst.space.restless))) {
+  // Only the resting pill is small glass that flips with its backdrop; a card (banner, OSD, activity) is large glass
+  // and keeps the scheme tone, as Apple's menus and sheets do.
+  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || face != Face::Rest || restHidden(inst)
+      || inst.space.restless) {
     return;
   }
-  auto& appearance = face == Face::Rest && laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
-  if (appearance.sample(sample)) {
+  if (inst.restAppearance.sample(sample)) {
     syncAppearance(inst);
     inst.surface->requestRedraw();
   }
@@ -2167,20 +2127,12 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
   inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
   if (!adaptiveLiquid(inst.compositorTint)) {
     inst.restAppearance.reset();
-    inst.cardAppearance.reset();
   }
   const Face face = inst.morph.shown();
-  const bool adaptiveCard = face == Face::Banner || face == Face::Osd;
-  // A card grows out of the pill over the same backdrop: it opens in the pill's measured look, not the scheme's, and
-  // its own sample refines it.
-  if (adaptiveCard && laneGlass(inst) && !inst.cardAppearance.measured() && inst.restAppearance.measured()) {
-    inst.cardAppearance = inst.restAppearance;
-  }
   const LiquidAppearance scheme;
-  const auto& restAppearance = laneGlass(inst) ? inst.restAppearance : inst.cardAppearance;
-  const auto& cardAppearance = face == Face::Rest ? restAppearance : adaptiveCard ? inst.cardAppearance : scheme;
-  restAppearance.apply(*inst.material);
-  (adaptiveCard ? inst.cardAppearance : scheme).apply(*inst.tint);
+  const auto& cardAppearance = face == Face::Rest ? inst.restAppearance : scheme;
+  inst.restAppearance.apply(*inst.material);
+  scheme.apply(*inst.tint);
   const auto send = [&](auto& target, const LiquidAppearance& appearance, const Node* root) {
     appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
     setSoftRim(target, *inst.dsk, true);
@@ -2193,9 +2145,6 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
         send(*inst.pillShape, inst.restAppearance, inst.material);
       }
       send(*inst.cardShape, cardAppearance, cardRoot);
-      for (const auto& peek : inst.peekShapes) {
-        send(*peek, adaptiveCard ? inst.cardAppearance : scheme, inst.tint);
-      }
     }
   }
 }
@@ -2259,25 +2208,33 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
     inst.mediaTitle->setMaxWidth(kRestMaxWidth);
   }
-  const bool recording = compactCall && m_activity->compact == LiveActivity::Compact::Recording;
+  // A status rests as its glyph beside the clock; a timed activity puts its elapsed time in the clock's place.
+  const bool resting = compactCall && m_activity->compact == LiveActivity::Compact::Status;
+  const bool timed = compactCall && !resting;
+  const bool recording = timed && m_activity->compact == LiveActivity::Compact::Recording;
   inst.callGlyph->setVisible(compactCall && !recording);
+  if (compactCall && !recording) {
+    inst.callGlyph->setGlyph(resting ? m_activity->glyph : "phone-call");
+    inst.callGlyph->setColor(colorSpecFromRole(resting ? ColorRole::Warning : ColorRole::Success));
+  }
   inst.recordDot->setVisible(recording);
-  inst.date->setVisible(lane ? !playing || compactCall : !playing && !compactCall);
+  const bool clock = !playing || resting;
+  inst.date->setVisible(lane ? clock || timed : clock && !timed);
   inst.time->setVisible(!lane);
   inst.clockRow->setVisible(inst.date->visible() || inst.time->visible());
   // In the lane the elapsed time takes the activity's colour: green for a call, red for a recording.
   inst.date->setColor(colorSpecFromRole(
-      !lane || !compactCall ? ColorRole::Label1
-          : recording       ? ColorRole::Danger
-                            : ColorRole::Success
+      !lane || !timed ? ColorRole::Label1
+          : recording ? ColorRole::Danger
+                      : ColorRole::Success
   ));
-  inst.weekday->setVisible(lane && !playing && !compactCall);
+  inst.weekday->setVisible(lane && clock && !timed);
   if (lane) {
     inst.weekday->setText(laneDateText("%a"));
-    inst.date->setText(compactCall ? stackedElapsedText(*m_activity->since) : laneDateText("%-d"));
+    inst.date->setText(timed ? stackedElapsedText(*m_activity->since) : laneDateText("%-d"));
   } else {
     inst.date->setText(dateText() + " ");
-    inst.time->setText(compactCall ? elapsedText(*m_activity->since) : clockTime());
+    inst.time->setText(timed ? elapsedText(*m_activity->since) : clockTime());
   }
   inst.divider->setVisible(mic || camera || screen);
   inst.micDot->setVisible(mic);
@@ -2552,7 +2509,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerTime->layout(renderer);
     inst.bannerApp->setMaxWidth(std::max(0.0F, inst.liveWidth - fixed - inst.bannerTime->width() - kCaptionGap));
     inst.bannerApp->layout(renderer);
-    // Concept C: a banner is always the expanded width, so stacked banners and their peeks line up.
+    // Concept C: a banner is always the expanded width.
     const float w = inst.liveWidth;
     inst.faceWidth[static_cast<std::size_t>(Face::Banner)] = w;
     inst.bannerTitle->setMaxWidth(w - fixed);
@@ -3103,8 +3060,8 @@ float LiveActivityIsland::bannerLimit(const Instance& inst) const {
 void LiveActivityIsland::applyBannerOffset(Instance& inst, float offset) {
   inst.dragOffset = offset;
   const bool horizontal = inst.dragAxis == BannerSwipeAxis::Horizontal;
-  // proto: a row's banner peeks stay while the card follows the finger up, so the card moves inside the surface (its
-  // top edge is the output's); sideways the card leaves the surface, so the whole surface moves.
+  // proto: up, a row's card moves inside the surface (its top edge is the output's); sideways the card leaves the
+  // surface, so the whole surface moves.
   const bool cardOnly = !horizontal && rowGlass(inst) && inst.morph.shown() == Face::Banner;
   const double surfaceOffset = cardOnly ? 0.0 : static_cast<double>(offset);
   inst.dsk->set(

@@ -74,7 +74,8 @@ struct LiveActivity {
   // the card.
   std::optional<std::chrono::steady_clock::time_point> since;
   // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
-  enum class Compact : std::uint8_t { Call, Recording };
+  // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
+  enum class Compact : std::uint8_t { Call, Recording, Status };
   Compact compact = Compact::Call;
   // Shows over a fullscreen window: a ringing call.
   bool overFullscreen = false;
@@ -203,15 +204,10 @@ private:
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
-    LiquidAppearance restAppearance;
-    LiquidAppearance cardAppearance;
+    LiquidAppearance restAppearance; // the resting pill's; every other face keeps the scheme tone
     // On our compositor the island glass is shapes and the surface clip spans the surface: in a bar lane the pill and
     // the card are two shapes, so the pill stays beside its card; in a row one card shape morphs between the faces
-    // (rowGlass). The banner peeks are created last, so they draw under both. Null elsewhere. After `dsk`, so
-    // destroyed first.
-    std::array<std::unique_ptr<DskShapeClient>, 2> peekShapes;
-    std::size_t peekCount = 0; // peek shapes that draw glass now
-    std::array<DskSurfaceClient::Value, 2> peekClip{}; // last clip sent to each drawing peek
+    // (rowGlass). Null elsewhere. After `dsk`, so destroyed first.
     std::unique_ptr<DskShapeClient> pillShape;
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
@@ -475,8 +471,6 @@ private:
   // `grow`: the target is larger than the last one, so the morph runs on the expand spring.
   void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
   void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
-  // Up to two queued banners peek under the banner card, each 8 px lower and 4 % smaller (concept C P8).
-  void syncPeeks(Instance& inst);
   [[nodiscard]] bool restUnderFullscreen(const Instance& inst) const;
   [[nodiscard]] bool fullscreenOn(const Instance& inst) const;
   [[nodiscard]] bool everyIslandFullscreen() const;

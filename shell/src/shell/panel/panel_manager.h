@@ -327,7 +327,6 @@ private:
   [[nodiscard]] ColorSpec detachedFill() const;
   [[nodiscard]] ColorSpec detachedBorder(float backgroundOpacity) const;
   void bindBackdrop();
-  void onCompactBackdrop(glass::BackdropSample sample);
   // Fades m_glassDark to the compositor's density (cards follow it); instant skips the cross-fade.
   void updateGlassDensity(bool instant = false);
   // True when the compositor draws this sheet's tint (dsk v9); the sheet then paints no material fill.
@@ -445,8 +444,6 @@ private:
   bool m_morphFromBottomBar = false;
   std::optional<float> m_islandBackgroundOpacity;
   bool m_densityMeasured = false;
-  bool m_compactProbe = false;
-  LiquidAppearance m_compactAppearance;
   float m_densityTarget = 0.0F; // dsk_surface_v1.density
   float m_glassDark = 0.0F;     // 0..1, the shown density, see updateGlassDensity
   AnimationManager::Id m_glassDarkAnimation = 0;
