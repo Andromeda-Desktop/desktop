@@ -1793,6 +1793,10 @@ void PanelManager::deactivateOutsideClickHandlers() {
   m_focusGrabPopupSurfaces.clear();
 }
 
+bool PanelManager::mayRestoreInputRegion() const {
+  return !m_outgoingDragInputSuspended && !(m_activePanelId == "shelf" && m_lifecycle.closing());
+}
+
 void PanelManager::closePanel(bool animateClose) {
   if (m_lifecycle.initializing()) {
     m_lifecycle.apply(panel_lifecycle::Requested<PendingOpen>{panel_lifecycle::CloseRequest{animateClose}});
@@ -4485,8 +4489,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (availH > 0 && (m_panelFillHeight || m_panelVisualHeight > static_cast<std::uint32_t>(availH))) {
       m_panelVisualHeight = static_cast<std::uint32_t>(availH);
     }
-    // A late configure must not restore a closing Shelf's pointer region.
-    if (m_surface != nullptr && !m_outgoingDragInputSuspended && !(m_activePanelId == "shelf" && m_lifecycle.closing())) {
+    if (m_surface != nullptr && mayRestoreInputRegion()) {
       m_surface->setInputRegion({InputRect{
           m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(m_panelVisualHeight)
       }});
@@ -4640,7 +4643,7 @@ void PanelManager::applyModeCardRect(InputRect rect) {
   m_panelInsetY = rect.y;
   m_panelVisualWidth = static_cast<std::uint32_t>(rect.width);
   m_panelVisualHeight = static_cast<std::uint32_t>(rect.height);
-  if (m_surface != nullptr && !m_outgoingDragInputSuspended) m_surface->setInputRegion({rect});
+  if (m_surface != nullptr && mayRestoreInputRegion()) m_surface->setInputRegion({rect});
   if (m_panelOutputInputRect) {
     *m_panelOutputInputRect = {static_cast<int>(m_panelSurfaceOrigin[0]) + rect.x,
                               static_cast<int>(m_panelSurfaceOrigin[1]) + rect.y, rect.width, rect.height};
@@ -4783,7 +4786,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   m_panelInsetY = m_contentFit.slotInsetY + offset;
 
   // Everything outside the scene that describes the panel's body follows the card.
-  if (m_surface != nullptr && !m_outgoingDragInputSuspended) {
+  if (m_surface != nullptr && mayRestoreInputRegion()) {
     m_surface->setInputRegion(
         {InputRect{m_panelInsetX, m_panelInsetY, static_cast<int>(m_panelVisualWidth), static_cast<int>(height)}}
     );

@@ -430,6 +430,8 @@ private:
   };
   std::unordered_map<std::string, WindowPanel> m_windowPanels;
   void openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const;
+  // A geometry update may set the panel's pointer region: not during an outgoing drag, nor on a closing Shelf.
+  [[nodiscard]] bool mayRestoreInputRegion() const;
   std::function<void(std::string, std::string)> m_openWidgetSettings;
   std::function<bool(std::string)> m_openPluginSettings;
   std::function<void()> m_closeSettingsWindow;
