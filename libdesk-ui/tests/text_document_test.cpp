@@ -203,7 +203,45 @@ namespace {
   }
 }
 
+void brackets() {
+  using Pair = std::optional<std::pair<std::size_t, std::size_t>>;
+  using desk::text::matchBracket;
+  const std::string nested = "f(a(b)c)[x]{y}";
+  check(matchBracket(nested, 2) == Pair{{1, 7}} && matchBracket(nested, 1) == Pair{{1, 7}}, "opener, caret before it");
+  check(matchBracket(nested, 8) == Pair{{7, 1}}, "closer, caret after it");
+  check(matchBracket(nested, 4) == Pair{{3, 5}} && matchBracket(nested, 6) == Pair{{5, 3}}, "inner pair");
+  check(matchBracket(nested, 7) == Pair{{7, 1}}, "the closer at the caret when no bracket precedes it");
+  check(matchBracket(nested, 9) == Pair{{8, 10}} && matchBracket(nested, 10) == Pair{{10, 8}}, "square pair");
+  check(matchBracket("a(b]c)", 2) == Pair{{1, 5}}, "other bracket kinds do not nest");
+  check(matchBracket("a(b", 2) == std::nullopt && matchBracket("a)b", 2) == std::nullopt, "no partner in page");
+  check(matchBracket("ab cd", 2) == std::nullopt && matchBracket("", 0) == std::nullopt, "no bracket at caret");
+  check(matchBracket("(a)", 0) == Pair{{0, 2}} && matchBracket("(a)", 3) == Pair{{2, 0}}, "page edges");
+  check(matchBracket("(a)", 9) == std::nullopt, "caret outside page");
+  check(matchBracket("(你)", 4) == Pair{{4, 0}}, "multi-byte text between");
+  check(matchBracket(")(", 1) == std::nullopt, "wrong order has no partner");
+
+  auto doc = std::make_shared<Document>("x (a [b] c) y");
+  DocumentInput input(doc, {3, 3});
+  check(input.matchingBrackets() == Pair{{2, 10}}, "the opener before the caret");
+  input.reveal({11, 11});
+  check(input.matchingBrackets() == Pair{{10, 2}}, "the closer before the caret");
+  input.reveal({0, 0});
+  check(input.matchingBrackets() == std::nullopt, "caret away from brackets");
+
+  const auto filler = std::string(20000, 'a');
+  auto big = std::make_shared<Document>("(" + filler + ")" + filler + "(" + filler + ")");
+  DocumentInput page(big, {1, 1});
+  check(page.matchingBrackets() == std::nullopt, "partner beyond the page is not found");
+  DocumentInput far(big, {filler.size() + 2, filler.size() + 2});
+  check(far.matchingBrackets() == std::nullopt, "closer whose opener is beyond the page");
+  auto small = std::make_shared<Document>(std::string(9000, 'a') + "(b)");
+  DocumentInput tail(small, {9003, 9003});
+  const auto tailMatch = tail.matchingBrackets();
+  check(tailMatch && tailMatch->first == 9002 && tailMatch->second == 9000, "offsets are document offsets, not page offsets");
+}
+
 int main() {
+  brackets();
   indexing();
   differential();
   inputMethod();

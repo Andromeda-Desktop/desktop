@@ -313,6 +313,136 @@ namespace {
     }
     return 0;
   }
+
+  // Line spacing scales the row height; carets, text height and stacked rows follow the same layout.
+  int lineSpacingCase(CairoTextRenderer& renderer) {
+    constexpr std::string_view text = "one\ntwo\nthree";
+    constexpr float factor = 1.5F;
+    TextFont plain{FontWeight::Normal};
+    plain.family = "monospace";
+    for (const bool hang : {false, true}) {
+      for (const float width : {1000.0F, 0.0F}) {
+        plain.hangWraps = hang;
+        TextFont spaced = plain;
+        spaced.lineSpacing = factor;
+        const auto base = stopsOf(renderer, text, width, plain);
+        const auto tall = stopsOf(renderer, text, width, spaced);
+        const std::size_t third = text.find("three");
+        const auto baseMetrics = renderer.measure(1.0F, text, 13.0F, plain, width);
+        const auto tallMetrics = renderer.measure(1.0F, text, 13.0F, spaced, width);
+        const float baseHeight = baseMetrics.bottom - baseMetrics.top;
+        const float tallHeight = tallMetrics.bottom - tallMetrics.top;
+        const std::size_t second = text.find("two");
+        const float pitch = base[third].y - base[second].y;
+        // Pango scales the pitch between rows and leaves the first row where it was.
+        if (std::abs(tallHeight - (baseHeight + 2.0F * (factor - 1.0F) * pitch)) > 1.0F
+            || std::abs(tall[second].y - base[second].y * factor) > 1.0F
+            || std::abs(tall[third].y - base[third].y * factor) > 1.0F
+            || std::abs(tall[third].height - base[third].height) > 0.5F) {
+          std::println(
+              stderr,
+              "cairo_text_renderer_test: FAIL: lineSpacing {} hang {} width {}: height {} -> {}, third caret y {} -> {}, "
+              "caret height {} -> {}",
+              factor, hang, width, baseHeight, tallHeight, base[third].y, tall[third].y, base[third].height,
+              tall[third].height
+          );
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
+
+  // The summed coverage of `raster` in the columns [from, to) of the text's frame (x from the text origin).
+  long markInk(const TextAlphaRaster& raster, float from, float to) {
+    long sum = 0;
+    for (int y = 0; y < raster.height; ++y) {
+      for (int x = 0; x < raster.width; ++x) {
+        const float at = static_cast<float>(x) + raster.left * raster.scale;
+        if (at >= from - 0.01F && at < to - 0.01F) {
+          sum += raster.alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(raster.width) + static_cast<std::size_t>(x)];
+        }
+      }
+    }
+    return sum;
+  }
+
+  // Shown whitespace never moves text (any font), and its marks fill the cells of the spaces and tabs they stand for.
+  int showWhitespaceCase(CairoTextRenderer& renderer) {
+    constexpr std::string_view text = "a b\tc";
+    for (const char* family : {"monospace", "Inter"}) {
+      TextFont none{FontWeight::Normal};
+      none.family = family;
+      TextFont all = none;
+      all.showWhitespace = ShowWhitespace::All;
+      TextFont trailing = none;
+      trailing.showWhitespace = ShowWhitespace::Trailing;
+      for (const bool hang : {false, true}) {
+        for (const float width : {1000.0F, 20.0F}) {
+          none.hangWraps = all.hangWraps = trailing.hangWraps = hang;
+          const auto base = renderer.measure(1.0F, text, 13.0F, none, width);
+          const auto plain = stopsOf(renderer, text, width, none);
+          for (const TextFont* font : {&all, &trailing}) {
+            const auto metrics = renderer.measure(1.0F, text, 13.0F, *font, width);
+            const auto stops = stopsOf(renderer, text, width, *font);
+            bool same = metrics.width == base.width && metrics.lineCount == base.lineCount
+                && metrics.top == base.top && metrics.bottom == base.bottom && stops.size() == plain.size();
+            for (std::size_t i = 0; same && i < stops.size(); ++i) {
+              same = stops[i].x == plain[i].x && stops[i].y == plain[i].y && stops[i].height == plain[i].height;
+            }
+            if (!same) {
+              std::println(
+                  stderr, "cairo_text_renderer_test: FAIL: {} showing whitespace ({}) hang {} width {} moved text",
+                  family, static_cast<int>(font->showWhitespace), hang, width
+              );
+              return 1;
+            }
+          }
+        }
+      }
+
+      const auto stops = stopsOf(renderer, text, 1000.0F, none);
+      const auto cell = [&](const std::vector<TextCursorStop>& at, std::size_t byte) {
+        return std::pair{at[byte].x, at[byte + 1].x};
+      };
+      const auto ink = [&](const TextAlphaRaster& raster, const std::vector<TextCursorStop>& at, std::size_t byte) {
+        const auto [from, to] = cell(at, byte);
+        return markInk(raster, from, to);
+      };
+      if (renderer.rasterizeWhitespaceMarks(1.0F, text, 13.0F, none).width != 0) {
+        std::println(stderr, "cairo_text_renderer_test: FAIL: {} marks drawn with whitespace hidden", family);
+        return 1;
+      }
+      // a=0 ' '=1 b=2 '\t'=3 c=4
+      const auto everything = renderer.rasterizeWhitespaceMarks(1.0F, text, 13.0F, all);
+      if (ink(everything, stops, 1) <= 0 || ink(everything, stops, 3) <= 0 || ink(everything, stops, 0) != 0
+          || ink(everything, stops, 2) != 0 || ink(everything, stops, 4) != 0) {
+        std::println(
+            stderr, "cairo_text_renderer_test: FAIL: {} marks do not fill the space and tab cells (ink {} {} {} {} {})",
+            family, ink(everything, stops, 0), ink(everything, stops, 1), ink(everything, stops, 2),
+            ink(everything, stops, 3), ink(everything, stops, 4)
+        );
+        return 1;
+      }
+      if (renderer.rasterizeWhitespaceMarks(1.0F, text, 13.0F, trailing).width != 0) {
+        std::println(stderr, "cairo_text_renderer_test: FAIL: {} trailing marks drawn without a trailing run", family);
+        return 1;
+      }
+
+      // a=0 ' '=1 b=2 ' '=3 '\t'=4: only the run after `b` is trailing.
+      constexpr std::string_view tail = "a b \t";
+      const auto tailStops = stopsOf(renderer, tail, 1000.0F, none);
+      const auto end = renderer.rasterizeWhitespaceMarks(1.0F, tail, 13.0F, trailing);
+      if (ink(end, tailStops, 3) <= 0 || ink(end, tailStops, 4) <= 0 || ink(end, tailStops, 0) != 0
+          || ink(end, tailStops, 1) != 0 || ink(end, tailStops, 2) != 0) {
+        std::println(
+            stderr, "cairo_text_renderer_test: FAIL: {} trailing marks are not limited to the trailing run", family
+        );
+        return 1;
+      }
+    }
+    return 0;
+  }
 }  // namespace
 
 int main() {
@@ -335,6 +465,12 @@ int main() {
     return rc;
   }
   if (const int rc = tabWidthCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = lineSpacingCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = showWhitespaceCase(renderer); rc != 0) {
     return rc;
   }
   return wrappingBoundaryCase(renderer);

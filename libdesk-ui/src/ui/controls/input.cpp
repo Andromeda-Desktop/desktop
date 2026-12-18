@@ -649,6 +649,31 @@ void Input::setTabWidth(int columns) {
   markTextContentChanged();
 }
 
+void Input::setLineSpacing(float factor) {
+  factor = std::max(0.0F, factor);
+  if (m_label == nullptr || m_label->font().lineSpacing == factor) {
+    return;
+  }
+  m_label->setLineSpacing(factor);
+  markTextContentChanged();
+}
+
+void Input::setShowWhitespace(ShowWhitespace mode) {
+  if (m_label == nullptr || m_label->font().showWhitespace == mode) {
+    return;
+  }
+  m_label->setShowWhitespace(mode);
+  markTextContentChanged();
+}
+
+void Input::setWhitespaceInk(std::uint32_t rgba) {
+  if (m_label == nullptr || m_label->font().whitespaceInk == rgba) {
+    return;
+  }
+  m_label->setWhitespaceInk(rgba);
+  markTextContentChanged();
+}
+
 void Input::setMinLayoutWidth(float width) {
   const float next = std::max(0.0F, width);
   if (m_minLayoutWidth == next) {

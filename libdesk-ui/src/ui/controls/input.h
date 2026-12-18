@@ -71,6 +71,12 @@ public:
   void setHangWraps(bool hang);
   // A tab character spans this many space advances; 0 = the default of 8.
   void setTabWidth(int columns);
+  // Row height as a factor of the font's (1.2 = 20% taller); 0 = the default.
+  void setLineSpacing(float factor);
+  // Draws spaces and tabs as visible marks; advances and carets do not change.
+  void setShowWhitespace(ShowWhitespace mode);
+  // Ink of the whitespace marks, packed 0xRRGGBBAA; 0 = the text color at 40% alpha.
+  void setWhitespaceInk(std::uint32_t rgba);
   void setMinLayoutWidth(float width);
   void setTextAlign(TextAlign align);
   void setOnChange(std::function<void(const std::string&)> callback);

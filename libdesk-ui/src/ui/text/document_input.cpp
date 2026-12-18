@@ -14,6 +14,36 @@ namespace desk::text {
     constexpr std::size_t kPageLines = 120;
   }
 
+  std::optional<std::pair<std::size_t, std::size_t>> matchBracket(std::string_view page, std::size_t caret) {
+    if (caret > page.size()) return std::nullopt;
+    const auto partner = [&](std::size_t at) -> std::optional<std::size_t> {
+      const char c = page[at];
+      constexpr std::string_view openers = "([{";
+      constexpr std::string_view closers = ")]}";
+      const auto open = openers.find(c);
+      const auto close = closers.find(c);
+      if (open != std::string_view::npos) {
+        int depth = 0;
+        for (auto i = at; i < page.size(); ++i) {
+          if (page[i] == c) ++depth;
+          else if (page[i] == closers[open] && --depth == 0) return i;
+        }
+      } else if (close != std::string_view::npos) {
+        int depth = 0;
+        for (auto i = at + 1; i-- > 0;) {
+          if (page[i] == c) ++depth;
+          else if (page[i] == openers[close] && --depth == 0) return i;
+        }
+      }
+      return std::nullopt;
+    };
+    for (const auto at : {caret - 1, caret}) {
+      if (at >= page.size()) continue;
+      if (const auto other = partner(at)) return std::pair{at, *other};
+    }
+    return std::nullopt;
+  }
+
   DocumentInput::DocumentInput(std::shared_ptr<Document> document, Selection view, bool readOnly)
       : m_document(std::move(document)), m_readOnly(readOnly) {
     if (!m_document) throw std::invalid_argument("Missing document");
@@ -135,6 +165,13 @@ namespace desk::text {
     const auto anchor=m_start+selectionAnchor();
     const auto outside=m_anchor && std::clamp(*m_anchor,m_start,m_start+m_page.size())==anchor;
     return {outside ? *m_anchor : anchor,m_start+caret()};
+  }
+
+  std::optional<std::pair<std::size_t, std::size_t>> DocumentInput::matchingBrackets() const {
+    if (composing() || m_away || value() != m_page) return std::nullopt;
+    const auto match = matchBracket(m_page, caret());
+    if (!match) return std::nullopt;
+    return std::pair{m_start + match->first, m_start + match->second};
   }
 
   std::string DocumentInput::selectedText() const {

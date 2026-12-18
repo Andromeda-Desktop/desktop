@@ -22,6 +22,7 @@
 #include <functional>
 #include <hb-ot.h>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <pango/pango-attributes.h>
 #include <pango/pangocairo.h>
@@ -94,7 +95,135 @@ void setGrayscaleFontOptions(PangoContext* context) {
     hashCombine(seed, std::hash<std::uint64_t>{}((std::uint64_t{font.gradientFrom} << 32U) | font.gradientTo));
     hashCombine(seed, std::hash<bool>{}(font.hangWraps));
     hashCombine(seed, std::hash<int>{}(font.tabWidth));
+    hashCombine(seed, std::hash<float>{}(font.lineSpacing));
+    hashCombine(seed, std::hash<int>{}(static_cast<int>(font.showWhitespace)));
+    hashCombine(seed, std::hash<std::uint32_t>{}(font.whitespaceInk));
     return seed;
+  }
+
+  // The fields that only decide whitespace marks: no measurement depends on them.
+  void dropMarkFields(TextFont& font) {
+    font.showWhitespace = ShowWhitespace::None;
+    font.whitespaceInk = 0;
+  }
+
+  // A shown space or tab: its cell and baseline in the text's layout pixels.
+  struct WhitespaceMark {
+    bool tab = false;
+    bool rtl = false;
+    float x0 = 0.0F;
+    float x1 = 0.0F;
+    float baseline = 0.0F;
+  };
+
+  // The marks of one layout (its top at `yPango` in the text): every space and tab for All, each line's trailing run
+  // for Trailing. Positions come from the layout's own runs, so a mark never moves text.
+  void collectWhitespaceMarks(PangoLayout* layout, int yPango, ShowWhitespace mode, std::vector<WhitespaceMark>& out) {
+    if (mode == ShowWhitespace::None) {
+      return;
+    }
+    const char* text = pango_layout_get_text(layout);
+    const std::string_view view(text);
+    std::vector<bool> shown(view.size(), false);
+    const auto isBlank = [&](std::size_t i) { return view[i] == ' ' || view[i] == '\t'; };
+    if (mode == ShowWhitespace::All) {
+      for (std::size_t i = 0; i < view.size(); ++i) {
+        shown[i] = isBlank(i);
+      }
+    } else {
+      std::size_t lineStart = 0;
+      while (lineStart <= view.size()) {
+        std::size_t lineEnd = view.find_first_of("\r\n", lineStart);
+        if (lineEnd == std::string_view::npos) {
+          lineEnd = view.size();
+        }
+        for (std::size_t i = lineEnd; i > lineStart && isBlank(i - 1); --i) {
+          shown[i - 1] = true;
+        }
+        lineStart = lineEnd + 1;
+      }
+    }
+    PangoLayoutIter* iter = pango_layout_get_iter(layout);
+    do {
+      const PangoLayoutRun* run = pango_layout_iter_get_run_readonly(iter);
+      if (run == nullptr) {
+        continue;
+      }
+      PangoRectangle extents;
+      pango_layout_iter_get_run_extents(iter, nullptr, &extents);
+      const int base = run->item->offset;
+      const int length = run->item->length;
+      const float baseline = static_cast<float>(pango_layout_iter_get_baseline(iter) + yPango) / PANGO_SCALE;
+      for (int byte = base; byte < base + length; ++byte) {
+        if (!shown[static_cast<std::size_t>(byte)]) {
+          continue;
+        }
+        int from = 0;
+        int to = 0;
+        pango_glyph_string_index_to_x(
+            run->glyphs, const_cast<char*>(text + base), length, const_cast<PangoAnalysis*>(&run->item->analysis),
+            byte - base, FALSE, &from
+        );
+        pango_glyph_string_index_to_x(
+            run->glyphs, const_cast<char*>(text + base), length, const_cast<PangoAnalysis*>(&run->item->analysis),
+            byte - base, TRUE, &to
+        );
+        out.push_back(WhitespaceMark{
+            .tab = view[static_cast<std::size_t>(byte)] == '\t',
+            .rtl = (run->item->analysis.level & 1U) != 0U,
+            .x0 = static_cast<float>(extents.x + std::min(from, to)) / PANGO_SCALE,
+            .x1 = static_cast<float>(extents.x + std::max(from, to)) / PANGO_SCALE,
+            .baseline = baseline,
+        });
+      }
+    } while (pango_layout_iter_next_run(iter));
+    pango_layout_iter_free(iter);
+  }
+
+  // The font size of a layout in pixels.
+  double layoutEmPx(PangoLayout* layout) {
+    const PangoFontDescription* desc = pango_layout_get_font_description(layout);
+    const double size = desc != nullptr ? static_cast<double>(pango_font_description_get_size(desc)) / PANGO_SCALE : 0.0;
+    return size > 0.0 ? size : 10.0;
+  }
+
+  // Coverage of the marks into `cr` (opaque black source): a dot per space, a line with an arrowhead per tab.
+  void paintWhitespaceMarks(cairo_t* cr, const std::vector<WhitespaceMark>& marks, double em) {
+    constexpr double kRise = 0.30;
+    const double lineWidth = std::max(1.0, em * 0.06);
+    const double radius = std::max(0.8, em * 0.07);
+    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
+    cairo_set_line_width(cr, lineWidth);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER);
+    for (const WhitespaceMark& mark : marks) {
+      const double y = static_cast<double>(mark.baseline) - em * kRise;
+      const double x0 = mark.x0;
+      const double x1 = mark.x1;
+      if (!mark.tab) {
+        cairo_new_path(cr);
+        cairo_arc(cr, (x0 + x1) / 2.0, y, radius, 0.0, 2.0 * std::numbers::pi);
+        cairo_fill(cr);
+        continue;
+      }
+      const double inset = std::min(em * 0.15, (x1 - x0) * 0.2);
+      const double tail = mark.rtl ? x1 - inset : x0 + inset;
+      const double tip = mark.rtl ? x0 + inset : x1 - inset;
+      const double span = std::abs(tip - tail);
+      if (span < lineWidth * 2.0) {
+        continue;
+      }
+      const double dir = mark.rtl ? -1.0 : 1.0;
+      const double head = std::min(em * 0.22, span * 0.5);
+      cairo_new_path(cr);
+      cairo_move_to(cr, tail, y);
+      cairo_line_to(cr, tip, y);
+      cairo_stroke(cr);
+      cairo_move_to(cr, tip - dir * head, y - head);
+      cairo_line_to(cr, tip, y);
+      cairo_line_to(cr, tip - dir * head, y + head);
+      cairo_stroke(cr);
+    }
   }
 
   // Pack rgb into the top 24 bits; alpha is always forced to 0xFF so that
@@ -520,9 +649,11 @@ void CairoTextRenderer::releaseTransient() {
     return;
   }
   for (auto& entry : m_transient) {
-    for (auto& tile : entry.tiles) {
-      if (m_textureManager != nullptr) {
-        m_textureManager->unload(tile.texture);
+    for (auto* tiles : {&entry.tiles, &entry.markTiles}) {
+      for (auto& tile : *tiles) {
+        if (m_textureManager != nullptr) {
+          m_textureManager->unload(tile.texture);
+        }
       }
     }
   }
@@ -634,6 +765,8 @@ int CairoTextRenderer::spaceAdvance(float contentScale, float fontSize, const Te
   FontMetricsKey key;
   key.font = font;
   key.font.tabWidth = 0;
+  key.font.lineSpacing = 0.0F;
+  dropMarkFields(key.font);
   key.sizeBits = sizeKey(fontSize);
   key.scaleBits = scaleKey(contentScale);
   if (auto it = m_spaceAdvanceCache.find(key); it != m_spaceAdvanceCache.end()) {
@@ -737,6 +870,10 @@ PangoLayout* CairoTextRenderer::buildLayout(
       pango_layout_set_tabs(layout, tabs);
       pango_tab_array_free(tabs);
     }
+  }
+
+  if (font.lineSpacing > 0.0F) {
+    pango_layout_set_line_spacing(layout, font.lineSpacing);
   }
 
   PangoAlignment pangoAlign = PANGO_ALIGN_LEFT;
@@ -1208,20 +1345,22 @@ void CairoTextRenderer::rasterizeLayout(
   // fractional baseline (hint metrics off).
   const int baselinePango = pango_layout_get_baseline(layout);
   entry.baselinePx = static_cast<float>(baselinePango / PANGO_SCALE + extraTopPx);
+  // Marks are their own coverage texture, so both the glyph quads and the Cairo tiles take them the same way. Blurred
+  // (shadow) text shows none, and sensitive text keeps no copy of its whitespace.
+  const auto addMarks = [&] {
+    if (font.showWhitespace != ShowWhitespace::None && blurPx == 0 && m_caching) {
+      rasterizeMarks(shaped, font, pxWidth, pxHeight, extraLeftPx - blockLeftPx, extraTopPx, entry);
+    }
+  };
   if (atlas && buildAtlasQuads(tinted ? m_atlas : m_colorAtlas, shaped, extraLeftPx - blockLeftPx, extraTopPx, entry)) {
     entry.pixelWidth = pxWidth;
     entry.pixelHeight = pxHeight;
     entry.metrics = metricsFromLayout(contentScale, shaped);
+    addMarks();
     return;
   }
 
-  if (m_glMaxTextureSize <= 0 && m_backend != nullptr) {
-    m_glMaxTextureSize = m_backend->maxTextureSize();
-  }
-  if (m_glMaxTextureSize <= 0) {
-    m_glMaxTextureSize = 2048; // conservative fallback
-  }
-  const int maxTex = m_glMaxTextureSize;
+  const int maxTex = textureLimit();
 
   // Width > the backend texture limit is rare (would need a single line wider
   // than the max). We clip rather than horizontally tile; horizontal tiling
@@ -1452,6 +1591,125 @@ void CairoTextRenderer::rasterizeLayout(
   }
 
   entry.metrics = metricsFromLayout(contentScale, shaped);
+  addMarks();
+}
+
+int CairoTextRenderer::textureLimit() {
+  if (m_glMaxTextureSize <= 0 && m_backend != nullptr) {
+    m_glMaxTextureSize = m_backend->maxTextureSize();
+  }
+  if (m_glMaxTextureSize <= 0) {
+    m_glMaxTextureSize = 2048; // conservative fallback
+  }
+  return m_glMaxTextureSize;
+}
+
+void CairoTextRenderer::rasterizeMarks(
+    const Shaped& shaped, const TextFont& font, int pxWidth, int pxHeight, int originX, int originY, CacheEntry& entry
+) {
+  if (m_textureManager == nullptr) {
+    return;
+  }
+  std::vector<WhitespaceMark> marks;
+  for (const auto& block : shaped.blocks) {
+    collectWhitespaceMarks(block.layout, block.y, font.showWhitespace, marks);
+  }
+  if (marks.empty()) {
+    return;
+  }
+  const double em = layoutEmPx(shaped.blocks.front().layout);
+  const int maxTex = textureLimit();
+  const int width = std::min(pxWidth, maxTex);
+  const double reach = em; // a mark's ink stays within this of its baseline row
+  std::vector<unsigned char> tight;
+  for (int top = 0; top < pxHeight; top += maxTex) {
+    const int height = std::min(maxTex, pxHeight - top);
+    const bool any = std::ranges::any_of(marks, [&](const WhitespaceMark& mark) {
+      const double y = static_cast<double>(mark.baseline) + originY;
+      return y + reach >= top && y - reach <= top + height;
+    });
+    if (!any) {
+      continue;
+    }
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, width, height);
+    cairo_t* cr = cairo_create(surface);
+    cairo_translate(cr, originX, originY - top);
+    paintWhitespaceMarks(cr, marks, em);
+    cairo_destroy(cr);
+    cairo_surface_flush(surface);
+    const int stride = cairo_image_surface_get_stride(surface);
+    const unsigned char* data = cairo_image_surface_get_data(surface);
+    tight.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    for (int y = 0; y < height; ++y) {
+      std::memcpy(
+          tight.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width),
+          data + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(width)
+      );
+    }
+    cairo_surface_destroy(surface);
+    TextureHandle texture =
+        m_textureManager->loadFromPixels(tight.data(), width, height, TextureDataFormat::Alpha, TextureFilter::Linear);
+    if (texture.id == 0) {
+      for (auto& tile : entry.markTiles) {
+        m_textureManager->unload(tile.texture);
+        entry.bytes -= static_cast<std::size_t>(width) * static_cast<std::size_t>(tile.pixelHeight);
+      }
+      entry.markTiles.clear();
+      return;
+    }
+    Tile tile;
+    tile.texture = texture;
+    tile.pixelHeight = height;
+    tile.pixelYOffset = top;
+    entry.markTiles.push_back(tile);
+    entry.bytes += static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+  }
+  entry.markWidth = width;
+}
+
+TextAlphaRaster CairoTextRenderer::rasterizeWhitespaceMarks(
+    float contentScale, std::string_view text, float fontSize, const TextFont& font
+) {
+  fontSize *= m_textScale;
+  TextAlphaRaster out;
+  if (text.empty() || fontSize <= 0.0F || contentScale <= 0.0F || font.showWhitespace == ShowWhitespace::None) {
+    return out;
+  }
+  maybeSyncFontConfig();
+  PangoLayout* layout =
+      buildLayout(contentScale, text, fontSize, font, 0.0F, 1, TextAlign::Start, TextEllipsize::End, false);
+  std::vector<WhitespaceMark> marks;
+  collectWhitespaceMarks(layout, 0, font.showWhitespace, marks);
+  PangoRectangle logical;
+  pango_layout_get_pixel_extents(layout, nullptr, &logical);
+  const double em = layoutEmPx(layout);
+  const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
+  g_object_unref(layout);
+  if (marks.empty()) {
+    return out;
+  }
+  out.width = std::max(1, logical.width);
+  out.height = std::max(1, logical.height);
+  cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, out.width, out.height);
+  cairo_t* cr = cairo_create(surface);
+  cairo_translate(cr, -logical.x, -logical.y);
+  paintWhitespaceMarks(cr, marks, em);
+  cairo_destroy(cr);
+  cairo_surface_flush(surface);
+  const int stride = cairo_image_surface_get_stride(surface);
+  const unsigned char* data = cairo_image_surface_get_data(surface);
+  out.alpha.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
+  for (int y = 0; y < out.height; ++y) {
+    std::memcpy(
+        out.alpha.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width),
+        data + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(out.width)
+    );
+  }
+  cairo_surface_destroy(surface);
+  out.scale = contentScale;
+  out.left = static_cast<float>(logical.x) / contentScale;
+  out.top = static_cast<float>(logical.y - baselinePx) / contentScale;
+  return out;
 }
 
 // ── Cache management ────────────────────────────────────────────────────────
@@ -1536,8 +1794,10 @@ bool CairoTextRenderer::buildAtlasQuads(
 
 void CairoTextRenderer::releaseEntry(CacheKey& key, CacheEntry& entry, bool unload) noexcept {
   if (unload && m_textureManager != nullptr) {
-    for (auto& tile : entry.tiles) {
-      m_textureManager->unload(tile.texture);
+    for (auto* tiles : {&entry.tiles, &entry.markTiles}) {
+      for (auto& tile : *tiles) {
+        m_textureManager->unload(tile.texture);
+      }
     }
   }
   util::secureWipe(key.text);
@@ -1738,6 +1998,35 @@ void CairoTextRenderer::draw(
     baseWorld.m[7] = snapToBufferPixel(baseWorld.m[7], contentScale);
   }
 
+  const auto drawMarks = [&] {
+    if (entry->markTiles.empty()) {
+      return;
+    }
+    Color ink = color;
+    if (font.whitespaceInk != 0) {
+      ink = rgbaHex(font.whitespaceInk);
+      ink.a *= color.a;
+    } else {
+      ink.a = color.a * 0.4F;
+    }
+    const float markW = static_cast<float>(entry->markWidth) * invScale;
+    for (const auto& tile : entry->markTiles) {
+      m_backend->drawGlyph(
+          RenderGlyphDraw{
+              .texture = tile.texture.id,
+              .surfaceWidth = surfaceWidth,
+              .surfaceHeight = surfaceHeight,
+              .width = markW,
+              .height = static_cast<float>(tile.pixelHeight) * invScale,
+              .opacity = 1.0F,
+              .tint = ink,
+              .tinted = true,
+              .transform = baseWorld * Mat3::translation(0.0F, static_cast<float>(tile.pixelYOffset) * invScale),
+          }
+      );
+    }
+  };
+
   if (atlasInk) {
     m_runPositions.resize(entry->quadPositions.size());
     for (std::size_t i = 0; i + 1 < m_runPositions.size(); i += 2) {
@@ -1758,6 +2047,7 @@ void CairoTextRenderer::draw(
             .color = entry->ink == CacheEntry::Ink::ColorAtlas,
         }
     );
+    drawMarks();
     return;
   }
 
@@ -1799,4 +2089,5 @@ void CairoTextRenderer::draw(
       );
     }
   }
+  drawMarks();
 }

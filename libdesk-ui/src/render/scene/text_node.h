@@ -97,6 +97,33 @@ public:
     markContentDirty();
   }
 
+  // Pango's line-height factor; 0 = the font's default.
+  void setLineSpacing(float factor) {
+    factor = std::max(0.0F, factor);
+    if (m_font.lineSpacing == factor) {
+      return;
+    }
+    m_font.lineSpacing = factor;
+    markContentDirty();
+  }
+
+  void setShowWhitespace(ShowWhitespace mode) {
+    if (m_font.showWhitespace == mode) {
+      return;
+    }
+    m_font.showWhitespace = mode;
+    markContentDirty();
+  }
+
+  // Ink of the whitespace marks, packed 0xRRGGBBAA; 0 = the text color at 40% alpha.
+  void setWhitespaceInk(std::uint32_t rgba) {
+    if (m_font.whitespaceInk == rgba) {
+      return;
+    }
+    m_font.whitespaceInk = rgba;
+    markContentDirty();
+  }
+
   // Extra font axes ("wdth=75"); empty = the font's defaults.
   void setVariations(std::string variations) {
     if (m_font.variations == variations) {

@@ -4,6 +4,11 @@
 #include "ui/text/document.h"
 
 namespace desk::text {
+  // The bracket of `page` just before `caret` (else the one at it) and its partner, as byte offsets into `page`.
+  // The partner is the first one of the same pair, counting nesting, in the page; nullopt when `caret` touches no
+  // bracket or the bracket has no partner in `page`. One linear scan from the caret.
+  [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> matchBracket(std::string_view page, std::size_t caret);
+
   // Keep the existing shaped, accessible, text-input-v3 field bounded to a window of the document.
   class DocumentInput final : public Input {
   public:
@@ -28,6 +33,10 @@ namespace desk::text {
       return byte<m_start ? std::nullopt : visibleStop(byte-m_start);
     }
     void textInputApplyEdit(const TextInputEdit& edit) override;
+    // Document byte offsets of the bracket at or just before the caret and its partner, searched only in the loaded
+    // page; nullopt when there is none, a partner lies outside the page, or the caret is not in the page (a window
+    // scrolled away, a composing preedit).
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> matchingBrackets() const;
 
   private:
     std::string displayMarkup(std::string_view text) override;
