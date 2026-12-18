@@ -1,0 +1,3 @@
+type Server struct {
+func (s *Server) Start() error {
+func main() {

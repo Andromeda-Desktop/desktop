@@ -1,0 +1,7 @@
+title = "x"
+
+[server]
+port = 80
+
+[[plugins]]
+name = "a"

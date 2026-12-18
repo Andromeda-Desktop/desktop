@@ -1,5 +1,6 @@
 #include "core/deferred_call.h"
 #include "session.h"
+#include "syntax.h"
 #include "ui/text/document_input.h"
 
 #include <unistd.h>
@@ -90,34 +91,35 @@ int main(int argc, char** argv) {
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");
   state.load();
-  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state);
+  auto session=std::make_shared<Session>(Path(argv[2])/"drafts",state,&editor::outline);
   session->setSettings(plainText());
   const auto file=Path(argv[2])/"original.txt";
   if (std::string_view(argv[1])=="outline") {
     session->create();
     const auto doc=session->active();
-    const std::string source="# Old\n    def old():\n";
+    session->setLanguage(doc,"Python");
+    const std::string source="class Old:\n    def old():\n";
     check(doc->buffer->replace({},source,doc->view),"populate outline");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols[1].second==10,"indented symbol offsets");
+    check(doc->symbols.size()==2 && doc->symbols[1].second==15,"indented symbol offsets");
     const auto stale=doc->symbolVersion;
-    const std::string renamed="## Renamed\n   async def new():\n";
+    const std::string renamed="class Renamed:\n   async def new():\n";
     check(doc->buffer->replace({0,source.size()},renamed,doc->view),"rename symbols");
     session->edit(doc);
     doc->split=doc->secondary=true;
     doc->view={6,3};
     doc->other={1,2};
-    session->gotoSymbol(doc,stale,10);
+    session->gotoSymbol(doc,stale,15);
     check(doc->other==Selection{1,2},"reject stale outline callbacks");
     until([&]{return doc->symbolVersion==doc->buffer->revision();});
-    check(doc->symbols.size()==2 && doc->symbols.front().first=="## Renamed" &&
-          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==14,
+    check(doc->symbols.size()==2 && doc->symbols.front().first=="class Renamed:" &&
+          doc->symbols.back().first=="async def new():" && doc->symbols.back().second==18,
           "edited symbols replace the old offset map");
     check(doc->other==Selection{1,2} && doc->view==Selection{6,3},"indexing preserves both selections");
-    session->gotoSymbol(doc,doc->symbolVersion,14);
-    check(doc->other==Selection{14,14} && doc->view==Selection{6,3},"symbol opens in focused split");
-    const auto bulk=std::string(1'000'000,'a')+"\n# outside budget\n";
+    session->gotoSymbol(doc,doc->symbolVersion,18);
+    check(doc->other==Selection{18,18} && doc->view==Selection{6,3},"symbol opens in focused split");
+    const auto bulk=std::string(1'000'000,'a')+"\nclass Outside:\n    pass\n";
     check(doc->buffer->replace({0,renamed.size()},bulk,doc->other),"large edit");
     session->edit(doc);
     until([&]{return doc->symbolVersion==doc->buffer->revision();});

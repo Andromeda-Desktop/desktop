@@ -2,6 +2,7 @@
 #include "lines.h"
 #include "prefs_window.h"
 #include "search.h"
+#include "syntax.h"
 #include "text_style.h"
 #include <utility>
 
@@ -178,7 +179,7 @@ namespace editor {
                          .contentCard=true, .moreMenu=true, .sidebarToggle=true, .contentFollowsSize=true});
     m_window = &w;
     w.setMainFill(mainFill());
-    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state());
+    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline);
     m_session->setSettings(m_settings);
     m_session->redraw = [this] { redraw(); };
     m_session->update = [this] { update(); };
