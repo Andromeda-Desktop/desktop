@@ -68,12 +68,13 @@ namespace control_center {
     // One corner of the viewfinder: the quadrant of a bordered square that holds its outer rounded corner.
     std::unique_ptr<Flex> cornerMark(bool right, bool bottom, float scale) {
       const float side = Tokens::componentScanMark * scale;
+      const float ringSide = side + side;
       auto ring = ui::column({
           .radius = Style::scaledRadius(Tokens::componentScanMarkRadius, scale),
           .border = fixedColorSpec(rgbaHex(Tokens::componentScanMarkColor)),
           .borderWidth = Tokens::componentScanMarkStroke * scale,
-          .width = 2.0F * side,
-          .height = 2.0F * side,
+          .width = ringSide,
+          .height = ringSide,
           .participatesInLayout = false,
       });
       ring->setPosition(right ? -side : 0.0F, bottom ? -side : 0.0F);
