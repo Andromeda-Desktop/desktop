@@ -185,14 +185,14 @@ namespace editor {
     for (const auto& item:wait.m_targets) open(item.first);
   }
 
-  std::string Page::status() const {
+  std::string Page::status(bool autosaving) const {
     if (!requested.empty()) {
       if (saving) return "Saving…";
       if (modified || !explicitlySaved || path!=requested) return "Save to accept";
     }
     if (failed) return "Draft not saved";
     if (readOnly) return "Read-only";
-    if (autosave==Autosave::Conflict) return "Autosave paused";
+    if (paused(autosaving)) return "Autosave paused";
     if (!modified) return path.empty() ? "New draft" : "Saved";
     return persisted == sequence ? "Draft saved" : "Saving draft…";
   }

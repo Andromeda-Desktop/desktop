@@ -143,7 +143,7 @@ namespace editor {
       for (const auto& tab : m_session->tabs()) {
         auto row = listRow(s, {.symbol=tab->language=="Markdown" ? "markdown" :
             (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
-            .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(), .selected=tab==t},
+            .symbolDanger=tab->failed, .name=tab->title(), .status=tab->status(m_settings.autosave), .selected=tab==t},
             [this,tab]{ remember(); m_session->focus(tab); });
         row->setActions({{.glyph="x", .tooltip="Close document",
                           .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});

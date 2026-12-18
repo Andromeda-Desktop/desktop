@@ -299,8 +299,8 @@ int main(int argc, char** argv) {
     check(asked==second && !finished,"the next modified tab asks after an answer");
     answer(Session::Answer::Save);
     until([&]{return finished;});
-    check(text(file)=="original" && text(dir/"b.txt")=="two bee" && drafts(journals).empty(),
-          "the window closes once every answer is given");
+    check(text(file)=="original" && text(dir/"b.txt")=="two bee","the window closes once every answer is given");
+    until([&]{return drafts(journals).empty();});
     return 0;
   }
   if (mode=="discarded" || mode=="kept") {
@@ -392,11 +392,11 @@ int main(int argc, char** argv) {
     t->view={6,2};
     input.onEdit([&]{ t->other=input.selection(); session->edit(t); });
     input.textInputApplyEdit({.commitText="\n你好",.hasCommitText=true});
-    check(t->modified && t->status()=="Saving draft…","edit not marked safe before acknowledgement");
+    check(t->modified && t->status(false)=="Saving draft…","edit not marked safe before acknowledgement");
     until([&]{ return t->saving; });
     check(state.flush(),"stale metadata persisted before final edit");
     input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
-    until([&]{ return !t->saving && t->status()=="Draft saved"; });
+    until([&]{ return !t->saving && t->status(false)=="Draft saved"; });
     std::puts("checkpoint");
     std::fflush(stdout);
     for (;;) std::this_thread::sleep_for(1s);
@@ -431,7 +431,15 @@ int main(int argc, char** argv) {
     until([&]{return t->autosave==Autosave::Conflict && !t->saving;});
     check(onDisk()=="external" && !t->conflictPath.empty() && t->modified,"a changed file is never overwritten by autosave");
     t->notice.clear();
-    check(t->status()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
+    const auto caption=[&]{ return t->status(session->settings().autosave); };
+    check(caption()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
+    settings.autosave=false;
+    session->setSettings(settings);
+    check(t->autosave==Autosave::Conflict && caption()!="Autosave paused",
+          "with autosave off the caption does not say it is paused");
+    settings.autosave=true;
+    session->setSettings(settings);
+    check(caption()=="Autosave paused" && !t->autosaveTimer.active(),"turning autosave back on stays paused");
     retype("third");
     check(t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),"an edit in conflict does not arm");
     session->write(t,doc,t->external);
@@ -550,7 +558,7 @@ int main(int argc, char** argv) {
   session->restore();
   until([&]{return !!session->active();});
   const auto t=session->active();
-  check(t->path==file && t->modified && t->status()=="Draft saved" && t->view==Selection{6,2} &&
+  check(t->path==file && t->modified && t->status(false)=="Draft saved" && t->view==Selection{6,2} &&
         t->secondary && t->split && t->other==Selection{16,16},
         "newer journal, not stale app metadata, owns both selections and split focus");
   check(t->buffer->text().read()=="original\n你好!","latest revision survived");

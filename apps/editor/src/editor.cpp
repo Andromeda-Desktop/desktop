@@ -289,11 +289,11 @@ namespace editor {
       if (recent.size()>10) recent.resize(10);
       state().set("/recent",recent);
     }
-    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed || t->autosave==Autosave::Conflict ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
-                                 .state=t->status(), .danger=t->failed});
+    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed || t->paused(m_settings.autosave) ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
+                                 .state=t->status(m_settings.autosave), .danger=t->failed});
     else m_window->setCaption({});
     if (m_prefs) m_prefs->documentChanged();
-    const auto status=t ? t->status() : std::string{};
+    const auto status=t ? t->status(m_settings.autosave) : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;
       DeferredCall::callLaterIfAlive(m_session,[this]{ if (m_window) m_window->rebuildSidebar(); });
