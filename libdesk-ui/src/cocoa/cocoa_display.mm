@@ -591,11 +591,6 @@ void CocoaDisplay::requestAttention(const Surface& /*surface*/) const {
   [NSApp requestUserAttention:NSInformationalRequest];
 }
 
-void CocoaDisplay::requestAttentionTokenAsync(const Surface& /*surface*/, std::function<void(std::string token)> done) const {
-  [NSApp requestUserAttention:NSInformationalRequest];
-  done({});
-}
-
 bool CocoaDisplay::setDropTarget(const Surface& surface, std::vector<std::string> acceptedTypes, DropTarget target) {
   auto* cocoa = dynamic_cast<CocoaSurface*>(const_cast<Surface*>(&surface));
   if (cocoa == nullptr || cocoa->view() == nil) {

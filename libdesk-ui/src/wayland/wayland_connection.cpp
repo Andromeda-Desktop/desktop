@@ -1105,10 +1105,6 @@ void WaylandConnection::requestActivationTokenFromPress(
   requestTokenAsync(surface, {}, pressSerial, std::move(done));
 }
 
-void WaylandConnection::requestAttentionTokenAsync(wl_surface* surface, std::function<void(std::string token)> done) const {
-  requestTokenAsync(surface, {}, std::nullopt, std::move(done));
-}
-
 void WaylandConnection::activateSurface(wl_surface* surface) {
   if (m_xdgActivation == nullptr || surface == nullptr) {
     return;
@@ -1524,12 +1520,6 @@ void WaylandConnection::requestAttention(const Surface& surface) const {
   if (DskSurfaceClient* dsk = owner != nullptr ? owner->dsk() : nullptr; dsk != nullptr) {
     dsk->requestAttention();
   }
-}
-
-void WaylandConnection::requestAttentionTokenAsync(
-    const Surface& surface, std::function<void(std::string token)> done
-) const {
-  requestAttentionTokenAsync(wlSurfaceOf(surface), std::move(done));
 }
 
 wl_output* WaylandConnection::wlOutput(OutputId id) const noexcept {

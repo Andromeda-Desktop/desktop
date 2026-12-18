@@ -28,8 +28,6 @@ public:
   bool initialize(OutputId output, const ToplevelSurfaceConfig& config) override;
   bool initialize(wl_output* output, const ToplevelSurfaceConfig& config);
 
-  // Socket and other source-less opens must not reuse stale input serials.
-  void requestAttention();
   [[nodiscard]] bool hasRootKeyboardFocus() const noexcept;
   void setClosedCallback(std::function<void()> callback) override;
   [[nodiscard]] bool closePending() const noexcept override { return m_deferredClose.pending(); }

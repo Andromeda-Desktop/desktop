@@ -131,8 +131,6 @@ public:
   // Marks surface's window as needing attention (a dock or taskbar highlights it). Never focuses, raises or changes
   // workspace, whatever the user's focus settings; does nothing when the window system cannot.
   virtual void requestAttention(const Surface& surface) const = 0;
-  // A token that marks the window as needing attention instead of focusing it. done runs from the event loop.
-  virtual void requestAttentionTokenAsync(const Surface& surface, std::function<void(std::string token)> done) const = 0;
 
   // acceptedTypes: best first, shared by every drop target of this display. False when the window system has no
   // drag and drop. A second call for the same surface replaces its target.

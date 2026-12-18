@@ -287,9 +287,6 @@ public:
       wl_surface* surface, std::uint32_t pressSerial, std::function<void(std::string token)> done
   ) const;
   void activateSurface(wl_surface* surface);
-  // A token with no input serial: activating with it is untrusted, so the compositor marks the window as needing
-  // attention instead of focusing it (unless the user lets every activation focus). `done` as above.
-  void requestAttentionTokenAsync(wl_surface* surface, std::function<void(std::string token)> done) const;
 
   [[nodiscard]] wl_output* lastPointerOutput() const noexcept;
   [[nodiscard]] wl_surface* lastPointerSurface() const noexcept;
@@ -323,7 +320,6 @@ public:
   void ringBell(const Surface& surface) const override;
   [[nodiscard]] std::string requestActivationToken(const Surface& surface, const std::string& appId) const override;
   void activateSurface(const Surface& surface, const std::string& token) const override;
-  void requestAttentionTokenAsync(const Surface& surface, std::function<void(std::string token)> done) const override;
   void requestAttention(const Surface& surface) const override;
 
   void registerSurfaceOutput(wl_surface* surface, wl_output* output);
