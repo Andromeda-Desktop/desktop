@@ -186,11 +186,21 @@ bool PanelProvider::activate(const LauncherResult& result) {
 
   // Preserve the launcher's output and source bar across its close, then defer
   // the toggle so that close cannot immediately undo the selected panel's open.
-  DeferredCall::callLater([panelManager, panelId = std::move(panelId), context = std::move(context), output,
-                           sourceBarName = std::move(sourceBarName)] {
-    panelManager->togglePanel(
-        panelId, PanelOpenRequest{.output = output, .context = context, .sourceBarName = sourceBarName}
-    );
-  });
+  // An open app window (Wallpaper) gets its token from the pick now, while the launcher surface is alive.
+  const bool windowOpen = panelManager->windowPanelOpen(panelId);
+  panelManager->openWindowFromInput(
+      true, windowOpen,
+      [panelManager, panelId = std::move(panelId), context = std::move(context), output,
+       sourceBarName = std::move(sourceBarName)](std::string token) {
+        DeferredCall::callLater([panelManager, panelId, context, output, sourceBarName, token = std::move(token)] {
+          panelManager->togglePanel(
+              panelId, PanelOpenRequest{
+                           .output = output, .context = context, .sourceBarName = sourceBarName,
+                           .activationToken = token
+                       }
+          );
+        });
+      }
+  );
   return true;
 }

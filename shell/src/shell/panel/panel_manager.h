@@ -76,6 +76,9 @@ struct PanelOpenRequest {
   wl_output* probedOutput = nullptr;
   // The user's own click or key press asked for this: an app window that is already open comes forward.
   bool userInput = false;
+  // A token already minted from that input (see PanelManager::openWindowFromInput) for a caller whose open runs
+  // after its source surface is gone. It replaces the request `userInput` would make.
+  std::string activationToken;
 };
 
 class PanelManager : public PopupGrabHost {
@@ -114,7 +117,11 @@ public:
   void setCloseDesktopWidgetsEditorCallback(std::function<void()> callback);
   // `userInput` is the user's own click or key press: an open Settings window then comes forward, un-minimized and
   // on its workspace. Without it (IPC, plugins, services) an open window stays where it is.
-  void openSettingsWindow(std::string context = "", bool userInput = false);
+  // A non-empty `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
+  void openSettingsWindow(std::string context = "", bool userInput = false, std::string activationToken = {});
+  [[nodiscard]] bool settingsWindowOpen() const { return m_settingsWindowOpen && m_settingsWindowOpen(); }
+  // True when `panelId` opens in an app window (Wallpaper) that is open now.
+  [[nodiscard]] bool windowPanelOpen(const std::string& panelId) const;
   // Closes any open panel, then opens the settings window at the plugin's settings.
   // False when the settings window is unavailable, or the plugin is unknown, disabled, or
   // exposes no settings.

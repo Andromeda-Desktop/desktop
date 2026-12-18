@@ -489,23 +489,31 @@ void PanelManager::setCloseDesktopWidgetsEditorCallback(std::function<void()> ca
   m_closeDesktopWidgetsEditor = std::move(callback);
 }
 
-void PanelManager::openSettingsWindow(std::string context, bool userInput) {
+void PanelManager::openSettingsWindow(std::string context, bool userInput, std::string activationToken) {
   const auto open = [this, context = std::move(context)](std::string token) {
     if (m_openSettingsWindow) {
       m_openSettingsWindow(context, std::move(token));
     }
   };
   // The token request names the panel's surface, so it goes out before the panel closes.
-  const bool bringForward = userInput && m_settingsWindowOpen && m_settingsWindowOpen();
-  if (bringForward) {
+  const bool request = activationToken.empty() && userInput && settingsWindowOpen();
+  if (request) {
     requestUserActivationToken(open);
   }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (!bringForward) {
-    open({});
+  if (!request) {
+    open(std::move(activationToken));
   }
+}
+
+bool PanelManager::windowPanelOpen(const std::string& panelId) const {
+  auto window = m_windowPanels.find(panelId);
+  if (const auto alias = m_panelAliases.find(panelId); alias != m_panelAliases.end()) {
+    window = m_windowPanels.find(alias->second.first);
+  }
+  return window != m_windowPanels.end() && window->second.isOpen && window->second.isOpen();
 }
 
 bool PanelManager::openPluginSettings(const std::string& pluginId) {
@@ -2526,6 +2534,10 @@ void PanelManager::openWindowFromInput(
 }
 
 void PanelManager::openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const {
+  if (!request.activationToken.empty()) {
+    window.open(toggle, request.output, request.activationToken);
+    return;
+  }
   openWindowFromInput(
       request.userInput, window.isOpen && window.isOpen(),
       [open = window.open, toggle, output = request.output](std::string token) {
@@ -4853,6 +4865,11 @@ std::vector<std::string> PanelManager::availablePanelIds() const {
   ids.reserve(m_panels.size());
   for (const auto& entry : m_panels) {
     ids.push_back(entry.first);
+  }
+  for (const auto& entry : m_windowPanels) {
+    if (!m_panels.contains(entry.first)) {
+      ids.push_back(entry.first);
+    }
   }
   m_persistentHost.appendPanelIds(ids);
   return ids;

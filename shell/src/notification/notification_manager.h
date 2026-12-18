@@ -125,8 +125,9 @@ public:
     m_portalActionCallback = std::move(action);
     m_portalReplyCallback = std::move(reply);
   }
-  // Opens a Settings page for a notification's x-andromeda-settings-page hint.
-  void setSettingsPageCallback(std::function<void(const std::string& page)> callback) {
+  // Opens a Settings page for a notification's x-andromeda-settings-page hint. The token is the user's click on
+  // the notification; it is empty for an action invoked over IPC or D-Bus.
+  void setSettingsPageCallback(std::function<void(const std::string& page, const std::string& token)> callback) {
     m_settingsPageCallback = std::move(callback);
   }
   // Actions on internally generated notifications are handled in-process: there is no D-Bus client
@@ -317,7 +318,7 @@ private:
   ActionInvokeCallback m_actionInvokeCallback;
   ActionInvokeCallback m_portalActionCallback;
   ReplyCallback m_portalReplyCallback;
-  std::function<void(const std::string&)> m_settingsPageCallback;
+  std::function<void(const std::string&, const std::string&)> m_settingsPageCallback;
   std::vector<ActionInvokeCallback> m_internalActionCallbacks;
   CloseCallback m_closeCallback;
   std::vector<CloseCallback> m_closeObservers;

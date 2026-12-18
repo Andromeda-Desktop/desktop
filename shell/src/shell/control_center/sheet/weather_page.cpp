@@ -266,7 +266,7 @@ void WeatherPage::buildMessage(
         .minHeight = Tokens::sizeControlS * scale,
         .paddingH = Tokens::spaceP8 * scale,
         .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-        .onClick = [] { PanelManager::instance().openSettingsWindow("location"); },
+        .onClick = [] { PanelManager::instance().openSettingsWindow("location", true); },
     }));
   }
   if (m_title != nullptr) {

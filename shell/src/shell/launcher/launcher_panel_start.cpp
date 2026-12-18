@@ -313,8 +313,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
     }
   }));
   row->addChild(iconButton(nullptr, "settings", i18n::tr("launcher.start.settings"), [] {
-    PanelManager::instance().close();
-    PanelManager::instance().openSettingsWindow();
+    PanelManager::instance().openSettingsWindow({}, true);
   }));
   row->addChild(iconButton(nullptr, "power", i18n::tr("launcher.start.power"), [this] { showSessionActions(); }));
   footer->addChild(std::move(row));

@@ -266,7 +266,9 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
   m_settingsWindow.setSystemHealthProvider([this] { return m_systemHealthService.get(); });
-  m_notificationManager.setSettingsPageCallback([this](const std::string& page) { m_panelManager.openSettingsWindow(page); });
+  m_notificationManager.setSettingsPageCallback([this](const std::string& page, const std::string& token) {
+    m_panelManager.openSettingsWindow(page, false, token);
+  });
   m_settingsWindow.setSoftwareUpdateSources(
       [this] { return softwareUpdateService(); },
       [this] {
