@@ -1531,6 +1531,12 @@ void LiveActivityIsland::finishReveal(Instance& inst) {
   if (inst.morph.shown() != Face::Banner && inst.dragOffset != 0.0F && !inst.dragSpring) {
     applyBannerOffset(inst, 0.0F);
   }
+  // The inner Rest layout can finish while the outer clip morph still owns the bars. Run one prepare after
+  // the last transition, so settled fake bars return to the compositor instead of keeping client ticks alive.
+  if (inst.morph.settled() && inst.morph.shown() == Face::Rest && inst.restChangeId == 0 && inst.dsk != nullptr
+      && inst.dsk->hasShapes() && inst.mediaGroup != nullptr && inst.mediaGroup->visible() && !inst.barShapeKey) {
+    inst.surface->requestUpdateOnly();
+  }
 }
 
 void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool needsLayout) {
