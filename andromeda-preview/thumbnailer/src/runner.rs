@@ -416,6 +416,13 @@ fn seccomp_fd() -> Result<OwnedFd, String> {
     Ok(OwnedFd::from(reader))
 }
 
+/// Ubuntu/Debian's x86-64 ELF interpreter lives under /usr/lib64, while Arch can provide it directly in
+/// /usr/lib. Point /lib64 inside the sandbox at the loader in the already-mounted, read-only /usr tree.
+#[cfg(target_arch = "x86_64")]
+fn sandbox_lib64_target(usr: &Path) -> &'static str {
+    if usr.join("lib64/ld-linux-x86-64.so.2").is_file() { "usr/lib64" } else { "usr/lib" }
+}
+
 /// The thumbnailer sees /usr, fonts, a private /tmp, its input read-only and its work directory; no network,
 /// no other home files, no D-Bus or Wayland socket, and a seccomp filter. The scope puts it in background.slice.
 ///
@@ -439,7 +446,11 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
     c.args(["--seccomp", &SECCOMP_FD.to_string()]);
     c.args(["--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp"]);
     c.args(["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"]);
-    c.args(["--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/sbin"]);
+    #[cfg(target_arch = "x86_64")]
+    let lib64 = sandbox_lib64_target(Path::new("/usr"));
+    #[cfg(not(target_arch = "x86_64"))]
+    let lib64 = "usr/lib";
+    c.args(["--symlink", lib64, "/lib64", "--symlink", "usr/bin", "/sbin"]);
     for dir in ["/etc/fonts", "/etc/ld.so.cache", "/var/cache/fontconfig"] {
         c.args(["--ro-bind-try", dir, dir]);
     }
@@ -453,6 +464,27 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn sandbox_lib64_target_follows_the_loader_not_just_the_directory() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let usr = root.path();
+        let loader = "ld-linux-x86-64.so.2";
+        assert_eq!(sandbox_lib64_target(usr), "usr/lib");
+
+        std::fs::create_dir(usr.join("lib")).unwrap();
+        std::fs::create_dir(usr.join("lib64")).unwrap();
+        std::fs::write(usr.join("lib").join(loader), []).unwrap();
+        let loader64 = usr.join("lib64").join(loader);
+        symlink("../lib/loader", &loader64).unwrap();
+        assert_eq!(sandbox_lib64_target(usr), "usr/lib"); // broken lib64 link: fallback
+
+        std::fs::write(usr.join("lib/loader"), []).unwrap();
+        assert_eq!(sandbox_lib64_target(usr), "usr/lib64"); // distro lib64 link resolves
+    }
 
     fn runner(dir: &Path) -> Runner {
         Runner { root: dir.join("cache"), registry: Registry::default(), sandbox: Sandbox::Bwrap, timeout: Duration::from_secs(20) }
