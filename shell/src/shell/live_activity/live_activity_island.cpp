@@ -1177,30 +1177,30 @@ namespace {
     return {x, y};
   }
 
-  // Whether a tap at the scene point lands on the visible `parts` of the rest pill: their bounds, grown to at least a
-  // small control, since a dot or glyph alone is smaller than a finger.
+  // Whether a pointer at scene x in the rest pill is over its visible `parts`: their span, grown to at least a small
+  // control since a dot or glyph alone is narrower than a finger, over the pill's whole height (the pill takes input
+  // only inside itself).
   bool hitsRestParts(const Node* root, std::initializer_list<const Node*> parts, float sceneX, float sceneY) {
+    float pointX = 0.0F;
+    float pointY = 0.0F;
+    if (!Node::mapFromScene(root, sceneX, sceneY, pointX, pointY)) {
+      return false;
+    }
     float left = std::numeric_limits<float>::max();
-    float top = std::numeric_limits<float>::max();
     float right = std::numeric_limits<float>::lowest();
-    float bottom = std::numeric_limits<float>::lowest();
     for (const Node* part : parts) {
       if (!part->visible()) {
         continue;
       }
-      const auto [x, y] = scenePlace(part, root);
+      const float x = scenePlace(part, root).first;
       left = std::min(left, x);
-      top = std::min(top, y);
       right = std::max(right, x + part->width());
-      bottom = std::max(bottom, y + part->height());
     }
     if (left > right) {
       return false;
     }
-    const float half = Tokens::sizeControlS * 0.5F;
-    const float halfW = std::max((right - left) * 0.5F, half);
-    const float halfH = std::max((bottom - top) * 0.5F, half);
-    return std::abs(sceneX - (left + right) * 0.5F) <= halfW && std::abs(sceneY - (top + bottom) * 0.5F) <= halfH;
+    const float halfW = std::max((right - left) * 0.5F, Tokens::sizeControlS * 0.5F);
+    return std::abs(pointX - (left + right) * 0.5F) <= halfW;
   }
 } // namespace
 
@@ -2082,16 +2082,27 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   ring->setHitTestVisible(false);
   auto restArea = ui::inputArea({
       .onEnter =
-          [this, instPtr](const InputArea::PointerData&) {
-            hoverEnter(*instPtr);
+          [this, instPtr](const InputArea::PointerData& d) {
+            instPtr->onPrivacyDots = hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY);
+            if (!instPtr->onPrivacyDots) {
+              hoverEnter(*instPtr);
+            }
             setBannerHover(*instPtr, true);
           },
       .onLeave =
           [this, instPtr] {
+            instPtr->onPrivacyDots = false;
             hoverLeave(*instPtr);
             setBannerHover(*instPtr, false);
           },
-      .onMotion = [this, instPtr](const InputArea::PointerData& d) { bannerDragMove(*instPtr, d.sceneX, d.sceneY); },
+      .onMotion =
+          [this, instPtr](const InputArea::PointerData& d) {
+            if (instPtr->onPrivacyDots && !hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY)) {
+              instPtr->onPrivacyDots = false;
+              hoverEnter(*instPtr);
+            }
+            bannerDragMove(*instPtr, d.sceneX, d.sceneY);
+          },
       .onPress =
           [this, instPtr](const InputArea::PointerData& d) {
             if (d.button == BTN_LEFT) {

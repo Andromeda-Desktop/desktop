@@ -311,6 +311,7 @@ private:
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
     bool privacyOpen = false; // a tap on the privacy dots opened the card of who captures
+    bool onPrivacyDots = false; // the pointer rests on the dots: the hover face waits, so the dots stay to be tapped
     std::vector<island_privacy::Row> privacyRows;
     struct PrivacySlot {
       Node* row = nullptr;
