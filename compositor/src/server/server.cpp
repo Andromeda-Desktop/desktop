@@ -1098,6 +1098,13 @@ namespace andromeda {
     m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_display);
     m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_display);
     m_dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
+    m_dskSurfaces->setAttentionHandler([this](wlr_surface* root) {
+      View* view = root != nullptr ? View::fromSurface(root) : nullptr;
+      if (!sessionLocked() && view != nullptr && view->rootSurface() == root && view->toplevel() != nullptr
+          && view->mapped() && !view->activated()) {
+        view->setUrgent(true);
+      }
+    });
     m_dskSurfaces->setDocumentReceiverPolicy([this](wlr_surface* root) {
       const auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
       return !sessionLocked() && view != nullptr && view->rootSurface() == root
