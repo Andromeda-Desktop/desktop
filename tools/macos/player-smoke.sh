@@ -26,7 +26,7 @@ fail() {
   exit 1
 }
 logged() { grep -qF -- "$1" "$log"; }
-pcm_grows() { [ "$(stat -f %z "$out/audio.wav" 2>/dev/null || echo 0)" -gt 200000 ]; }
+pcm_grows() { [ "$(wc -c < "$out/audio.wav" 2>/dev/null || echo 0)" -gt 200000 ]; }
 
 clips=$(mktemp -d)
 for tone in 440 880; do
