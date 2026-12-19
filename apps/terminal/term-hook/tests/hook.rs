@@ -43,7 +43,7 @@ struct Setup {
     items: BTreeMap<u64, ChatBody>,
 }
 
-/// Starts a holder at `$XDG_RUNTIME_DIR/andromeda/ptyd-1.sock` and spawns `script` as a viewer; `$H` is the hook,
+/// Starts a holder at `$ANDROMEDA_PTYD_SOCKET` and spawns `script` as a viewer; `$H` is the hook,
 /// `$F` the fixtures folder, and the current folder the temporary folder.
 fn setup(script: &str) -> Setup {
     let dir = tempfile::tempdir().unwrap();
@@ -65,7 +65,7 @@ fn setup(script: &str) -> Setup {
         argv: vec!["sh".into(), "-c".into(), format!("{script}; sleep 30")],
         env: vec![
             "PATH=/usr/bin:/bin".into(),
-            format!("XDG_RUNTIME_DIR={}", dir.path().display()),
+            format!("ANDROMEDA_PTYD_SOCKET={}", dir.path().join("andromeda/ptyd-1.sock").display()),
             format!("H={}", env!("CARGO_BIN_EXE_andromeda-term-hook")),
             format!("F={fixtures}"),
         ],
