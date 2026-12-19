@@ -16,9 +16,9 @@ with_noctalia '
 
   pid=$(pgrep -f "^$NOCTALIA\$" | head -1)
   wakeups() { cat /proc/"$pid"/task/*/status | awk "/^voluntary_ctxt_switches/ {s += \$2} END {print s}"; }
-  # Startup work ends with the panel prewarm, which waits for the launcher to close.
+  # Startup work ends with the panel prewarm, which waits for the launcher to close, and the launcher text warm-up, which starts 3 s after startup.
   WAIT_S=15 wait_for "the panel prewarm did not finish" grep -q "panel prewarm done" "$OUT/noctalia.log"
-  sleep 2 # real time: the launcher icon prefetch runs 1 s after a panel closes
+  WAIT_S=20 wait_for "the launcher text warm-up did not finish" grep -q "text warm-up done" "$OUT/noctalia.log"
   before=$(wakeups)
   sleep 5 # real time: idle measurement window
   idle=$(( ($(wakeups) - before) / 5 ))

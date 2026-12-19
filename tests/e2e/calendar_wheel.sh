@@ -10,6 +10,7 @@ tesseract --list-langs 2>/dev/null | grep -qx eng || { echo "SKIP: missing Engli
 OUT=${OUT:-$(pwd)/artifacts/calendar-wheel}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
+export AGENDA_OCR=$ROOT/tests/e2e/calendar_output_ocr.py
 export LC_ALL=C TZ=UTC
 boot_headless 1
 
@@ -61,18 +62,17 @@ with_noctalia '
   sheet_has() {
     local x y width height crop region=${3:-month}
     read -r x y width height _ < <(calendar_rect)
-    grim -g "$x,$y ${width}x$height" "$OUT/$1.png"
+    stable_grim -g "$x,$y ${width}x$height" "$OUT/$1.png" || return 1
     if [[ $region == month ]]; then
       # Crop the month heading so OCR does not try to segment the grid as paragraphs.
       magick "$OUT/$1.png" -crop "$((width * 2 / 3))x40+9+10" +repage -colorspace gray -normalize \
         -resize 350% -bordercolor white -border 12 "$OUT/$1-month.png"
       tesseract "$OUT/$1-month.png" "$OUT/$1-month" --psm 6 2>/dev/null
     else
-      # The event text is dark on glass. Normalize it separately from the heading.
-      crop="$((width - 45))x130+8+$((height - 139))"
-      magick "$OUT/$1.png" -crop "$crop" +repage -colorspace gray -threshold 35% \
-        -resize 350% -bordercolor white -border 12 "$OUT/$1-agenda.png"
-      tesseract "$OUT/$1-agenda.png" "$OUT/$1-agenda" --psm 6 2>/dev/null
+      # Past events draw dimmed and the glass tone follows the backdrop: read the agenda ink, not a fixed gray level.
+      python3 "$AGENDA_OCR" "$OUT/$1.png" "$OUT/$1" || return 1
+      tesseract "$OUT/$1-agenda.png" stdout --psm 6 > "$OUT/$1-agenda.txt" 2>/dev/null || return 1
+      tesseract "$OUT/$1-agenda-tight.png" stdout --psm 6 >> "$OUT/$1-agenda.txt" 2>/dev/null || return 1
     fi
     grep -Fiq "$2" "$OUT/$1-$region.txt"
   }

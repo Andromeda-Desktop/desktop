@@ -103,7 +103,8 @@ with_noctalia '
   capture_sheet() {
     local x y width height
     read -r x y width height < <(calendar_rect)
-    grim -g "$x,$y ${width}x$height" "$OUT/$1.png" >/dev/null || return 1
+    # The agenda scroll and the glass fades settle on springs: a frame taken before they stop differs by a pixel.
+    stable_grim -g "$x,$y ${width}x$height" "$OUT/$1.png" >/dev/null || return 1
     printf "%d\n" "$width"
   }
   sheet_has() {
