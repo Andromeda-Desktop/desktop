@@ -85,9 +85,7 @@ static bool test_hdr_capture(struct fixture* fixture, uint32_t format) {
 int main(void) {
   struct fixture fixture;
   if (!fixture_init(&fixture)) {
-    fprintf(stderr, "SKIP: no FP16-capable DRM render node\n");
-    fixture_finish(&fixture);
-    return 77;
+    return fixture_unavailable(&fixture);
   }
   const uint32_t formats[] = {DRM_FORMAT_ABGR8888, DRM_FORMAT_XRGB2101010, DRM_FORMAT_XBGR2101010};
   bool ok = true;

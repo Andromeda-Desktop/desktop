@@ -3573,9 +3573,7 @@ int main(int argc, char* argv[]) {
 
   struct fixture fixture;
   if (!fixture_init(&fixture)) {
-    fprintf(stderr, "SKIP: no FP16-capable DRM render node\n");
-    fixture_finish(&fixture);
-    return 77;
+    return fixture_unavailable(&fixture);
   }
 
   if (strcmp(argv[1], "shm-slot-busy") == 0) {

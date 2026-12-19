@@ -2651,6 +2651,7 @@ static bool test_glass_transmission(struct fixture* fixture) {
       if (rendered != NULL) {
         uint8_t pixel[4] = {0};
         ok &= fixture_read_pixel(fixture, rendered, TEST_WIDTH / 2, TEST_HEIGHT / 2, pixel);
+        // Empty glass preserves its transmission. The shell tests contrast at the ink itself.
         const float expected = 255 * y * (0.87f - 0.17f * y);
         if (fabsf(pixel[0] - expected) > 2) {
           fprintf(stderr, "FAIL: linear=%d input=%.2f expected=%.1f actual=%d\n", linear, y, expected, pixel[0]);
@@ -4265,9 +4266,7 @@ int main(int argc, char* argv[]) {
   }
   struct fixture fixture;
   if (!fixture_init(&fixture)) {
-    fprintf(stderr, "SKIP: no FP16-capable DRM render node\n");
-    fixture_finish(&fixture);
-    return 77;
+    return fixture_unavailable(&fixture);
   }
   bool ok;
   if (strcmp(argv[1], "workspace-reveal") == 0) {

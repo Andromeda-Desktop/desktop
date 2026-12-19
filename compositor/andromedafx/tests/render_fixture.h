@@ -41,6 +41,8 @@ struct fixture {
   struct wlr_allocator* allocator;
   struct wlr_output* output;
   int drm_fd;
+  // A GPU render node opened but the FX renderer did not start: a broken shader, not a missing GPU.
+  bool renderer_failed;
 };
 
 static bool check(bool condition, const char* message) {
@@ -57,6 +59,7 @@ static bool fixture_try_device(struct fixture* fixture, const char* path) {
   }
 
   struct wlr_renderer* renderer = fx_renderer_create_with_drm_fd(drm_fd);
+  fixture->renderer_failed |= renderer == NULL;
   if (renderer == NULL || !renderer->features.output_color_transform) {
     if (renderer != NULL) {
       wlr_renderer_destroy(renderer);
@@ -119,6 +122,17 @@ create_output:
   }
   fx_renderer_set_allocator(fixture->renderer, fixture->allocator);
   return true;
+}
+
+static void fixture_finish(struct fixture* fixture);
+
+// The exit status when fixture_init fails: skip (77) without a usable GPU, fail when the renderer itself broke.
+static int fixture_unavailable(struct fixture* fixture) {
+  const bool broken = fixture->renderer_failed;
+  fprintf(stderr, broken ? "FAIL: the FX renderer did not start on the GPU (shader compile or link error above)\n"
+                         : "SKIP: no FP16-capable DRM render node\n");
+  fixture_finish(fixture);
+  return broken ? EXIT_FAILURE : 77;
 }
 
 static void fixture_finish(struct fixture* fixture) {
