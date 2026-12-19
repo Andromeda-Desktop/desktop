@@ -189,6 +189,21 @@ int main() {
       expect(textInk->hasShadow() && textInk->shadowBlur() > 0.0F, "glass text has a blurred halo");
       expect(glyphInk->hasShadow() && glyphInk->shadowBlur() > 0.0F, "glass glyphs have a blurred halo");
     }
+    for (float tint : {0.0F, 0.5F, 1.0F}) {
+      Style::setGlass({.liquidTint = tint}, true);
+      const auto curve = glass::transmission(tint, true);
+      for (auto role : {ColorRole::Label1, ColorRole::Label2}) {
+        static_cast<Label*>(text)->setColor(colorSpecFromRole(role));
+        expect(textInk->shadowColor().a < 0.1F && glyphInk->shadowColor().a < 0.1F,
+               "a bright page keeps glass label and icon shadows faint");
+        const float backing = curve.a - curve.b;
+        const float ink = std::lerp(backing, textInk->color().r, textInk->color().a);
+        const auto luminance = [](float v) { return relativeLuminance(rgba(v, v, v, 1.0F)); };
+        expect((luminance(ink) + 0.05F) / (luminance(backing) + 0.05F) >= 4.5F,
+               "Increase Contrast supports glass labels on white even outside the ink shadow");
+      }
+    }
+    Style::setGlass({}, true);
     appearance.sample({0.5F, 0.5F, 0.5F});
     appearance.apply(island);
     const float plainShadow = textInk->shadowColor().a;

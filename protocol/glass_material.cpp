@@ -13,9 +13,9 @@ namespace glass {
   }
   } // namespace
 
-  const float kHaloRadius = 0.30F;
-  const float kGlassLabel2 = 0.75F;
-  const float kHaloOpacity[2] = {0.72F, 1.0F};
+  const float kHaloRadius = 0.115F;
+  const float kGlassLabel2 = 0.95F;
+  const float kHaloOpacity[2] = {0.0F, 0.08F};
 
   float shadowStrength(float darkest, float brightest) noexcept {
     const float detail = std::clamp((brightest - darkest) * 3.0F, 0.0F, 1.0F);
@@ -23,12 +23,11 @@ namespace glass {
   }
 
   Transmission transmission(float tint, bool increaseContrast) noexcept {
-    // Ratio over white a - b: 0.86 (Clearer), 0.70 at the default (the reference photos), 0.44 (Darker, about the
-    // old frosted density). a > 2b keeps the output rising with the backdrop, so detail never inverts.
+    // a > 2b keeps the transmitted light increasing across the entire backdrop range.
     if (increaseContrast) {
-      return {at(tint, 0.66F, 0.58F, 0.50F), 0.12F};
+      return {at(tint, 0.54F, 0.50F, 0.46F), 0.12F};
     }
-    return {at(tint, 0.95F, 0.87F, 0.78F), at(tint, 0.09F, 0.17F, 0.34F)};
+    return {at(tint, 0.95F, 0.87F, 0.78F), at(tint, 0.09F, 0.09F, 0.34F)};
   }
   const float kMergeReach = 24.0F;
   const float kPointerLightReach = 128.0F;

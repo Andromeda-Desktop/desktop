@@ -2,6 +2,7 @@
 
 #include "design_tokens.h"
 #include "render/scene/node.h"
+#include "ui/controls/ink_shadow.h"
 #include "ui/palette.h"
 
 #include <algorithm>
@@ -86,6 +87,13 @@ namespace Style {
 
   bool compositorDrawsTint() noexcept { return g_compositorBlur && !g_glass.reduceTransparency; }
 
+  float glassInkOpacity(float strength) noexcept {
+    const auto curve = glass::transmission(g_glass.liquidTint);
+    const float lit = strength * (curve.a - curve.b * strength);
+    const float knee = Tokens::blurInkCeiling - Tokens::blurInkKnee;
+    const float t = std::clamp((lit - knee) / Tokens::blurInkKnee, 0.0F, 1.0F);
+    return std::lerp(glass::kHaloOpacity[0], glass::kHaloOpacity[1], t * t * (3.0F - 2.0F * t));
+  }
 
   bool reduceTransparency() noexcept { return g_glass.reduceTransparency; }
 

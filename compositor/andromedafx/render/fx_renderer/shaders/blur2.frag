@@ -148,14 +148,15 @@ vec2 rounded_rect_normal_at(
     vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
 vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
-vec3 glass_highlight(vec4 color, float specular);
+vec3 glass_highlight(vec4 color, vec2 specular, float light);
+float glass_transmit(float y, vec2 curve);
 float liquid_band(vec2 size, float liquid, float scale);
 float lens_shift(float t);
 vec2 lens_mirror(vec2 uv);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
 float glass_shade(float on, float d, float band, float scale, vec2 normal, bool soft);
-float glass_specular(
+vec2 glass_specular(
     float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
 );
 float pointer_near(vec2 p, vec4 light);
@@ -227,7 +228,8 @@ vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, s
 void main() {
   vec2 texcoord = v_texcoord;
 #if COMPOSITE && GLASS
-  float specular = 0.0;
+  vec2 specular = vec2(0.0);
+  float light_level = 0.0;
   float shade = 0.0;
   float lens_weight = 0.0;
   vec2 lens_uv = texcoord;
@@ -290,7 +292,8 @@ void main() {
 #if GLASS
   if (transmission.x > 0.0 && color_alpha > 0.0) {
     float y = dot(color.rgb / color_alpha, vec3(0.2126, 0.7152, 0.0722));
-    color.rgb *= transmission.x - transmission.y * clamp(y, 0.0, 1.0);
+    light_level = y;
+    color.rgb *= glass_transmit(y, transmission);
   }
 #endif
   if (linear == TRANSFER_FUNCTION_GAMMA22 && color_alpha != 0.0) {
@@ -309,7 +312,7 @@ void main() {
     color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
   }
   color.rgb *= 1.0 - shade;
-  color.rgb = glass_highlight(color, specular);
+  color.rgb = glass_highlight(color, specular, light_level);
 #endif
 #if CORNERS
   float quad_corner_alpha = corner_alpha(

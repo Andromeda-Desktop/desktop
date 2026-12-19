@@ -2259,6 +2259,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
       || fx_options->liquid_exact_clip
       || fx_options->liquid > 0.0f
       || fx_options->rim > 0.0f
+      || fx_options->transmission[0] > 0.0f
       || fx_options->liquid_rotation != 0.0f;
   // A non-empty sample box selects the clamp variant. Everything else runs
   // the same fetch as before the clamp existed, so a driver only ever sees

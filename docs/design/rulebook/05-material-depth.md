@@ -16,32 +16,35 @@ Glass never sits under text you read for longer than a glance. A window sidebar 
 
 Shell glass (every shell surface and compositor chrome, both schemes; glass::material) is one clear material with no
 colour fill. It darkens the blurred backdrop per pixel, `out = in * (a - b * luma(in))` in encoded sRGB
-(glass::transmission): white keeps 0.70x at the default Tint, black 0.87x, so dark content stays visible and white
-pages turn grey. The Tint slider spans 0.86x (Clearer) to 0.44x (Darker) over white. Blur is light (Blur slider,
-default liquid_blur 0.375): text behind the glass becomes soft bands, larger shapes stay recognisable. The lens
+(glass::transmission). At default Tint the transmission ratio falls from 0.87 near black to 0.78 over white.
+Over white the Tint slider spans 0.86 (Clearer) to 0.44 (Darker). The face retains this range between glyphs
+and across empty space. At the default liquid_blur of 0.375, text behind the glass becomes soft bands and
+larger shapes stay recognisable. The lens
 (Lens slider) bends the backdrop across the bezel; one material family, the lens deepens with the piece: sheets 0.65,
 islands and tiles 0.55, menus and tooltips 0.4 at the default.
 
 Edges are light, not an outline: a hairline contour shade all round (rim_shade, half on the lit side), a specular line
 one hairline inside it, lit by the key light on the curves and softly along straight edges, its colour 35 % the
-refracted backdrop (sky edges bluish, sunset amber), and the bezel darkening with its slope (bezel_shade). Over white
-the dark contour carries the shape, over black the light line. Edge reflection off removes the specular line only.
+refracted backdrop (sky edges bluish, sunset amber), and a faint darkening with the bezel's slope (bezel_shade 0.06,
+never a dark band). Over white the thin contour carries the shape, over black the light line. The bezel is at most
+lens.band (0.15) of the short side, so small round controls bend only their outer edge. Edge reflection off removes the specular line only.
 
 Window glass (app windows that ask for glass, overview cards, server-side frames; glass::windowMaterial) keeps the
 scheme: a light or dark tint over a frosted blur, scheme ink.
 
 ### 5.3 Readable glass
 
-Ink on shell glass is white in both schemes: label_1 opaque, label_2 at least 0.75 alpha (glass::kGlassLabel2), so
-secondary lines stay near-white. Every label and glyph on glass carries a soft dark halo, blurred 0.30 x the font size
-(glass::kHaloRadius), its opacity 0.72 to 1 x the ink alpha by the surface's shadow strength. The compositor samples
-the backdrop under each glass shape; the strength is its brightest spot, raised to 1 by detail (3 x brightest minus
-darkest, glass::shadowStrength), smoothed with a deadband so video does not pulse it. A plain light page and a text
-page both get the full halo; a dark calm wallpaper almost none. Pass: label_1 against the ring round it reaches 4.5:1
-over a white page, a text page and a colour wallpaper, in both schemes (measured 4.74:1 white, 8.81:1 colour).
-label_2 over white measures 2.6:1: secondary lines are not held to 4.5:1 on glass (deviations.md).
+Shell glass keeps white ink in both schemes. Primary labels are opaque and secondary labels have at least
+0.95 alpha before explicit fades. Letters and symbols have a faint, soft shadow confined to the cached
+stroke mask. The exposed glass and rim stay independent of the content.
 
-Increase Contrast darkens the glass further (0.54x to 0.38x over white). Reduce Transparency replaces every material
+The compositor samples brightness and detail under the glass. The shell smooths this signal and estimates
+the transmitted brightness at the selected Tint. The local shadow fades in over blur.ink_knee and reaches
+8% opacity at blur.ink_ceiling. The glass has no brightness cap. This keeps bright surfaces light at the cost
+of lower text contrast on white (see deviations.md).
+
+Increase Contrast darkens the glass further (0.42x to 0.34x over white). Check both label roles at 4.5:1
+against the glass face over white across the Tint range. Reduce Transparency replaces every material
 with its solid scheme fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c) and scheme ink.
 
 Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
@@ -51,8 +54,8 @@ hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 o
 is the only shell ink that flips; ink on glass never does.
 
 One material: every glass piece (bar islands, dock, control center capsules, round drops, footer buttons) uses the
-same clear glass. No backdrop, piece size or scheme changes its transmission or ink; the backdrop sets only the halo
-and shadow strength, the kind only the lens depth.
+same clear glass. Piece size and scheme preserve transmission and ink. The backdrop controls shadow strength
+and the kind sets lens depth.
 
 No glass on glass: a control inside a glass piece takes a translucent fill or highlight from its parent, never its own
 blur or lens.

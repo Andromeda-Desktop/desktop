@@ -88,9 +88,12 @@ float lens_cover(float t, float lens) { return min(1.6 * lens, 1.0) * smoothstep
 // smeared into streaks.
 vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
 
-vec3 glass_highlight(vec4 color, float specular) {
+float glass_transmit(float y, vec2 curve) { return curve.x - curve.y * clamp(y, 0.0, 1.0); }
+
+vec3 glass_highlight(vec4 color, vec2 specular, float light) {
   vec3 reflected = mix(vec3(color.a), color.rgb, 0.35);
-  return color.rgb + specular * reflected * (color.a - color.rgb);
+  float strength = mix(specular.x, specular.y, smoothstep(0.5, 0.9, light));
+  return color.rgb + strength * reflected * (color.a - color.rgb);
 }
 
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend) {
@@ -180,7 +183,7 @@ float glass_shade(float on, float d, float band, float scale, vec2 normal, bool 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing; liquid glass keeps only the rim and the bezel's Fresnel.
 // px is the screen footprint of d (its gradient length), so the liquid highlight's outer edge is box-filtered.
-float glass_specular(
+vec2 glass_specular(
     float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
 ) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
@@ -188,12 +191,15 @@ float glass_specular(
     // Corners peak sharply; straight edges keep their ambient level, so the light runs round the whole silhouette.
     float key = liquid_key_lit(normal);
     float facing = max(key * key, min(key, TOKEN_LENS_LIQUID_RIM_EDGE)) + TOKEN_LENS_RIM_POINTER_BOOST * near;
-    // The specular line sits one hairline inside the edge: the outer hairline keeps the contour shade (glass_shade),
-    // so over white the highlight never merges with the backdrop and cuts into the silhouette.
-    float inset = d + 0.5 + TOKEN_LENS_RIM_WIDTH * scale;
+    // A bright backdrop brings the reflection to the silhouette along the top and bottom arcs.
+    float width = TOKEN_LENS_RIM_WIDTH * scale;
+    float surface = clamp(1.0 + (d + 0.5 * px) / max(width, px), 0.0, 1.0);
+    float horizontal = normal.y * normal.y;
+    float outer = horizontal * (surface + 0.35 * glow * glow);
+    float inset = d + 0.5 + width;
     // Box coverage of the highlight's outer edge, half a pixel past the last lit pixel centre.
     float inside = clamp(0.5 - (inset - 0.5) / max(px, 0.5), 0.0, 1.0);
-    float line = clamp(1.0 + inset / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0) * inside;
+    float line = clamp(1.0 + inset / width, 0.0, 1.0) * inside;
     float fade = smoothstep(0.0, 1.0, 1.0 + inset / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale)) * inside;
     float edge = max(line, 0.5 * fade);
     glow = clamp(1.0 + 2.0 * inset / band, 0.0, 1.0) * inside;
@@ -202,9 +208,11 @@ float glass_specular(
     // The lit corners also catch a crescent across the outer half of the bezel; the dim straight edges do not.
     float lit = min(facing, 1.0);
     float highlight = 0.8 * edge * lit + 0.3 * glow * glow * lit * lit;
-    return shine * mix(highlight, 1.0, x * x * x * x * x);
+    float inset_light = mix(highlight, 1.0, x * x * x * x * x);
+    return shine * vec2(inset_light, min(1.0, outer + (1.0 - horizontal) * inset_light));
   }
-  return shine * (0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft)) * rim_facing(normal, near, soft);
+  float soft_light = 0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft);
+  return vec2(shine * soft_light * rim_facing(normal, near, soft));
 }
 
 #ifdef CORNER_FLARES

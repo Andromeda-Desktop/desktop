@@ -52,6 +52,7 @@ namespace glass {
   extern const float kHaloRadius;
   // Least alpha of label_2 ink on glass: secondary lines stay near-white, as in the reference photos.
   extern const float kGlassLabel2;
+  // Opacity limits for the coverage mask under white ink.
   extern const float kHaloOpacity[2];
   // Glass shapes of one surface with the same material join by a smooth union within this many logical px, so shapes
   // that move together merge and split like one liquid (gaps under about half of it bridge).
