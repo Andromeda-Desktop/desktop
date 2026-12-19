@@ -10,7 +10,7 @@ if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --deep --sign "$MACOS_SIGN_IDENTITY" "$app"
   for bundle in "$@"; do
     requirement=$(codesign -d -r- "$bundle" 2>&1)
-    [[ $requirement == *"certificate leaf"* ]] || { echo "sign.sh: $bundle has no certificate requirement: $requirement" >&2; exit 1; }
+    [[ $requirement == *"designated => identifier"*" and certificate "* ]] || { echo "sign.sh: $bundle has no certificate requirement: $requirement" >&2; exit 1; }
   done
   echo "sign.sh: $name signed by Andromeda's certificate"
 elif command -v rcodesign > /dev/null; then
