@@ -1,7 +1,10 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
+#include "render/scene/glyph_node.h"
 #include "render/scene/rect_node.h"
 #include "ui/controls/box.h"
+#include "ui/controls/glyph.h"
+#include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "wayland/glass_surface.h"
 
@@ -68,40 +71,30 @@ int main() {
   Box* ink1 = static_cast<Box*>(glassRoot.addChild(labelBox()));
   Box* ink2 = static_cast<Box*>(glassRoot.addChild(labelBox(ColorRole::Label2)));
   const Color tokenInk2 = ink2->style().fill;
-  glassRoot.setInkLift(0.0F);
-  expect(ink1->style().fill.a == 1.0F, "label_1 on glass is opaque");
-  expect(ink1->style().fill.r == light.label1.r, "label_1 on glass keeps its colour");
-  expect(ink2->style().fill.a > tokenInk2.a, "label_2 on glass is denser than its token");
-  glassRoot.setInkLift(std::nullopt);
-  expect(ink1->style().fill == light.label1, "a root that leaves glass returns label_1 to its token");
-
-  // A window glass fill thickens with its root's lift and keeps its alpha off glass.
-  ColorSpec windowFill = colorSpecFromRole(ColorRole::SolidRegular, 0.5F);
-  windowFill.dense = 0.6F;
+  const ColorSpec windowFill = colorSpecFromRole(ColorRole::SolidRegular, 0.5F);
   Box* sheet = static_cast<Box*>(glassRoot.addChild(std::make_unique<Box>()));
   sheet->setFill(windowFill);
   const float baseAlpha = sheet->style().fill.a;
-  glassRoot.setInkLift(1.0F);
-  const float liftedAlpha = sheet->style().fill.a;
-  expect(std::abs(liftedAlpha - baseAlpha / 0.5F * glass::denser(0.5F, 1.0F, 0.6F)) < 1e-4F,
-         "a dense fill at full lift takes glass::denser of its alpha");
-  expect(liftedAlpha > baseAlpha, "a dense fill at full lift is denser than off glass");
-  glassRoot.setInkLift(0.0F);
-  expect(sheet->style().fill.a == baseAlpha, "a dense fill at zero lift keeps its alpha");
-  glassRoot.setInkLift(std::nullopt);
-  expect(sheet->style().fill.a == baseAlpha, "a dense fill off glass keeps its alpha");
+  for (const float strength : {0.0F, 1.0F}) {
+    glassRoot.setHaloStrength(strength);
+    expect(ink1->style().fill == light.label1, "a halo strength leaves label_1 at its token");
+    expect(ink2->style().fill == tokenInk2, "a halo strength leaves label_2 at its token");
+    expect(sheet->style().fill.a == baseAlpha, "a halo strength leaves a window fill at its alpha");
+  }
+  glassRoot.setHaloStrength(std::nullopt);
+  expect(!glassRoot.haloStrength().has_value(), "a root with no halo strength has none");
 
   // A caller may empty a box of every child, its own background included.
   Box* emptied = static_cast<Box*>(glassRoot.addChild(labelBox()));
   while (!emptied->children().empty()) {
     (void)emptied->removeChild(emptied->children().back().get());
   }
-  glassRoot.setInkLift(0.0F);
+  glassRoot.setHaloStrength(0.0F);
   const auto* background =
       emptied->children().empty() ? nullptr : dynamic_cast<const RectNode*>(emptied->children().front().get());
   expect(background != nullptr && background->style().fill == emptied->style().fill,
          "an emptied box draws its fill again on the next repaint");
-  glassRoot.setInkLift(std::nullopt);
+  glassRoot.setHaloStrength(std::nullopt);
 
   // Model: random fades, reversals, snaps and ticks. Invariants in every reachable state: the fill lies between the
   // dark and light label_1; a fade or a reversal never jumps the fill; a settled subtree has its tone's exact colour.
@@ -152,43 +145,63 @@ int main() {
   }
   expect(!fadeRoot.paletteToneFade().has_value(), "a fade settles");
 
-  Style::setGlass(glass::Settings{}, true);
-  LiquidAppearance appearance;
-  expect(appearance.paletteTone() == PaletteTone::Scheme, "compact Liquid starts in the scheme");
-  PaletteTone compact = PaletteTone::Scheme;
-  for (int step = 0; step < 1000; ++step) {
-    if (random() % 17 == 0) {
-      appearance.reset();
-      compact = PaletteTone::Scheme;
-    }
-    const float mean = static_cast<float>(random() % 257) / 256.0F;
-    const float darkest = mean * 0.5F;
-    const float brightest = (mean + 1.0F) * 0.5F;
-    if (compact == PaletteTone::Scheme) {
-      compact = mean < 0.45F ? PaletteTone::Dark : PaletteTone::Light;
-    } else if (mean <= 0.42F) {
-      compact = PaletteTone::Dark;
-    } else if (mean >= 0.48F) {
-      compact = PaletteTone::Light;
-    }
-    appearance.sample({mean, darkest, brightest});
-    expect(appearance.paletteTone() == compact, "compact Liquid keeps its polarity within the deadband");
-    expect(!appearance.sample({mean, darkest, brightest}), "a repeated backdrop sample leaves a settled appearance");
-    const auto material = appearance.material();
-    const auto tint = colorForRole(materialRole(), compact);
-    const Color ink = colorForRole(ColorRole::Label1, compact);
-    for (const float gray : {darkest, brightest}) {
-      const Color over = rgba(
-          std::lerp(gray, tint.r, material.tint), std::lerp(gray, tint.g, material.tint),
-          std::lerp(gray, tint.b, material.tint), 1.0F
-      );
-      const Color visibleInk = rgba(
-          std::lerp(over.r, ink.r, ink.a), std::lerp(over.g, ink.g, ink.a), std::lerp(over.b, ink.b, ink.a), 1.0F
-      );
-      expect(contrastRatio(visibleInk, over) >= 4.5, "compact Liquid's primary ink reads over the measured range");
-    }
+  Node haloRoot;
+  haloRoot.setAnimationManager(&animations);
+  haloRoot.glideHaloStrength(0.0F, spring);
+  expect(haloRoot.haloStrength() == 0.0F, "the first halo strength applies at once");
+  haloRoot.glideHaloStrength(1.0F, spring);
+  expect(haloRoot.haloStrength() == 0.0F, "a later halo strength starts from the shown one");
+  advance(16);
+  expect(haloRoot.haloStrength().value_or(-1.0F) >= 0.0F && haloRoot.haloStrength().value_or(2.0F) <= 1.0F,
+         "a halo glide stays between its ends");
+  for (int i = 0; i < 200 && haloRoot.haloStrength() != 1.0F; ++i) {
+    advance(16);
   }
-  expect(!appearance.sample({-1.0F, 0.0F, 1.0F}), "compact Liquid ignores invalid samples");
+  expect(haloRoot.haloStrength() == 1.0F, "a halo glide settles on its target");
+  haloRoot.glideHaloStrength(0.0F, spring);
+  advance(16);
+  haloRoot.setHaloStrength(0.5F);
+  for (int i = 0; i < 20; ++i) {
+    advance(16);
+  }
+  expect(haloRoot.haloStrength() == 0.5F, "setting a halo strength ends a running glide");
+
+  for (const auto& scheme : {light, dark}) {
+    setPalette(scheme);
+    Node app;
+    auto* content = static_cast<Box*>(app.addChild(labelBox()));
+    Style::setGlass(glass::Settings{}, true);
+    LiquidAppearance appearance;
+    Node island;
+    auto* label = static_cast<Box*>(island.addChild(labelBox()));
+    auto* text = island.addChild(std::make_unique<Label>());
+    auto* icon = island.addChild(std::make_unique<Glyph>());
+    const auto* textInk = static_cast<TextNode*>(text->children().front().get());
+    const auto* glyphInk = static_cast<GlyphNode*>(icon->children().front().get());
+    for (const float y : {0.0F, 0.5F, 1.0F}) {
+      appearance.sample({y, y, y});
+      appearance.apply(island);
+      expect(appearance.paletteTone() == glassTone(glass::Kind::Shape), "glass keeps its tone through every backdrop");
+      expect(appearance.material().tint == 0.0F, "a probe cannot add a glass fill");
+      expect(label->style().fill.r == 1.0F && label->style().fill.a == 1.0F, "primary ink is opaque white");
+      expect(!appearance.sample({y, y, y}), "a repeated sample leaves a settled appearance");
+      expect(content->style().fill == scheme.label1, "glass sampling leaves app content in its scheme");
+      expect(textInk->hasShadow() && textInk->shadowBlur() > 0.0F, "glass text has a blurred halo");
+      expect(glyphInk->hasShadow() && glyphInk->shadowBlur() > 0.0F, "glass glyphs have a blurred halo");
+    }
+    appearance.sample({0.5F, 0.5F, 0.5F});
+    appearance.apply(island);
+    const float plainShadow = textInk->shadowColor().a;
+    appearance.sample({0.5F, 0.0F, 1.0F});
+    appearance.apply(island);
+    expect(textInk->shadowColor().a > plainShadow, "busy detail strengthens the text halo");
+    app.addChild(island.removeChild(text));
+    app.addChild(island.removeChild(icon));
+    expect(!textInk->hasShadow() && !glyphInk->hasShadow(), "moving to app content removes both halos");
+    expect(!appearance.sample({-1.0F, 0.0F, 1.0F}), "glass ignores invalid samples");
+    Style::setGlass({.reduceTransparency = true}, true);
+    expect(glassTone(glass::Kind::Shape) == PaletteTone::Scheme, "opaque surfaces retain scheme ink");
+  }
 
   return g_ok ? 0 : 1;
 }

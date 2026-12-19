@@ -164,17 +164,14 @@ struct fx_render_texture_options {
   bool soft_rim; // replace the sharp hairline with only the wider reflection
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
-  // Glass body look before the tint: {saturation gain, dim}; 0 = none. Saturation 1 + gain, brightness 1 - dim.
-  float vibrancy[2];
+  // Encoded RGB multiplier a - b * luma, disabled when a is zero.
+  float transmission[2];
   // Backdrop pre-mix toward the tint colour: rgb, a = amount 0 to 1 (glass density over a same-tone backdrop).
   float tint_mix[4];
   // Sharp backdrop for the liquid lens, same size and orientation as texture; NULL = no lens.
   struct wlr_texture* lens_texture;
   // The blur's colour grade, given to the sharp lens layer too so bezel and body meet without a step; NULL = none.
   const struct blur_data* lens_grade;
-  // The texture holds only what lies behind the shape: the bezel's bend reflects at the shape's edge instead of
-  // reading outside it, where neighbouring glass may already be drawn.
-  bool bend_inside;
   // A blur's sharp source, same size and orientation as texture, mixed under it by source_mix (0 to 1).
   struct wlr_texture* source_texture;
   float source_mix;
@@ -252,7 +249,7 @@ struct fx_backdrop_probe;
 struct fx_render_blur_pass_options {
   struct fx_render_texture_options tex_options;
   struct fx_framebuffer* current_buffer;
-  struct blur_data* blur_data;
+  const struct blur_data* blur_data;
   bool use_optimized_blur;
   float ignore_alpha; // 0.0 = blur whole box; >0 = skip pixels with mask alpha < value
   float blur_strength;
@@ -264,7 +261,7 @@ struct fx_render_blur_pass_options {
   float rim;    // 0 to 1, see fx_render_texture_options.rim
   bool soft_rim;
   float lens;   // 0 to 1, see fx_render_texture_options.lens
-  float vibrancy[2]; // see fx_render_texture_options.vibrancy
+  float transmission[2];
   float tint_mix[4]; // see fx_render_texture_options.tint_mix
   struct wlr_box liquid_box;
   float liquid_frac[4]; // see fx_render_texture_options.liquid_frac
@@ -369,7 +366,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
  * False, with nothing shared, inside a capture or an animation, or when the blur or the copy fails.
  */
 bool fx_render_pass_begin_shared_blur(
-    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, struct blur_data* blur_data, float strength,
+    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, const struct blur_data* blur_data, float strength,
     pixman_region32_t* lens_region
 );
 void fx_render_pass_end_shared_blur(struct fx_gles_render_pass* pass);

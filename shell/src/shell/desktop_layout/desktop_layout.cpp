@@ -403,11 +403,6 @@ namespace desktop_layout {
           now.workspaceModes.push_back(key);
         }
       }
-      for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
-        if (compositor->customized(key)) {
-          now.glass.emplace_back(std::string(key), compositor->value(key));
-        }
-      }
     }
     return now;
   }
@@ -483,11 +478,6 @@ namespace desktop_layout {
     for (const auto& [key, value] : compositorParts(*p)) {
       out.emplace_back(settings::compositorSettingPath(key), std::string(value));
     }
-    // Windows opens with Frosted glass at 84 %; the glass kind stays the one island glass.
-    if (preset == "windows") {
-      out.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string("frosted"));
-      out.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string("0.84"));
-    }
     return out;
   }
 
@@ -504,10 +494,6 @@ namespace desktop_layout {
     const BarRow* row = now.bars.empty() ? nullptr : currentRow(now.bars.front());
     if (row != nullptr && row != rowFor(preset)) {
       std::ranges::move(rowPaths(now.bars.front().name), std::back_inserter(out));
-      if (row == rowFor("windows")) {
-        out.push_back(settings::compositorSettingPath("appearance.glass_style"));
-        out.push_back(settings::compositorSettingPath("appearance.glass"));
-      }
     }
     if (!hasDesktopIcons(preset)) {
       out.push_back(Path{"desktop_icons", "start_corner"});
@@ -530,22 +516,13 @@ namespace desktop_layout {
           .paths = rowPaths(now.bars.front().name),
       });
     }
-    const bool inWindows = row == rowFor("windows");
-    const bool toWindows = preset == "windows";
-    if (inWindows != toWindows) {
-      OverrideStash glass{
-          .op = toWindows ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
+    // A previous Windows layout may still hold a user's customised window tint.
+    if (row == rowFor("windows") && preset != "windows") {
+      out.push_back(OverrideStash{
+          .op = OverrideStash::Op::Restore,
           .owner = "desktop_layout_glass",
-      };
-      if (toWindows) {
-        for (const auto& [key, value] : now.glass) {
-          glass.outside.emplace_back(settings::compositorSettingPath(key), value);
-        }
-      } else {
-        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string{});
-        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string{});
-      }
-      out.push_back(std::move(glass));
+          .outside = {{settings::compositorSettingPath("appearance.glass"), std::string{}}},
+      });
     }
     return out;
   }

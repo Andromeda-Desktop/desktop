@@ -342,9 +342,6 @@ namespace andromeda {
         surfaceRegion != nullptr ? &region : nullptr, m_cardFrame.has_value()
     );
     pixman_region32_fini(&region);
-    // Only a client with a dsk surface draws its tint from the density; other windows keep theirs.
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    m_decoration.setDensityProbe(dsk != nullptr && rootSurface() != nullptr && dsk->state(rootSurface()) != nullptr);
   }
 
   int View::pollBackdrop() {
@@ -352,12 +349,7 @@ namespace andromeda {
     if (dsk == nullptr || rootSurface() == nullptr) {
       return 0;
     }
-    const int recheckMs = m_decoration.pollDensity(rootSurface(), *dsk);
-    // A density glide of the shape glass moves its tint over a still window.
-    if (m_decoration.shapeDensityAnimating()) {
-      scheduleFrame();
-    }
-    return recheckMs;
+    return m_decoration.pollShapeBackdrop(rootSurface(), *dsk);
   }
 
   void View::updateShadow() {

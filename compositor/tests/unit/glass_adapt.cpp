@@ -7,169 +7,105 @@
 #include <cmath>
 #include <random>
 
-// Every kind, style, tone, tint and density: the density never lowers the tint and keeps the slider order.
-ANDROMEDA_TEST(densityKeepsSliderOrderAndLegibilityFloor) {
-  constexpr int kSteps = 20;
+ANDROMEDA_TEST(shellGlassHasOneBlurAndNoSchemeDependency) {
+  const auto island = glass::material(glass::Kind::Shape, {}, false);
+  CHECK(std::abs(island.blurStrength - 0.30F) < 1e-5F);
+  CHECK(glass::material(glass::Kind::Sheet, {}, false).level > island.level);
+  CHECK(glass::popover({}, false).level < island.level);
   for (const auto kind : {glass::Kind::Shape, glass::Kind::Sheet, glass::Kind::Menu, glass::Kind::Tooltip}) {
-    for (const auto style : {glass::Style::Frosted, glass::Style::Liquid, glass::Style::Clear, glass::Style::Tinted}) {
-      for (const bool light : {true, false}) {
-        const float dense = glass::denseLift(kind, style, light);
-        const int tone = light ? 0 : 1;
-        const bool liquidShape = style == glass::Style::Liquid && kind == glass::Kind::Shape;
-        const float lowest = style == glass::Style::Clear || liquidShape ? glass::kClearTint
-            : style == glass::Style::Tinted                              ? glass::kTintedTint[tone]
-                                                                         : glass::kLowestTint[tone];
-        for (int d = 0; d <= kSteps; ++d) {
-          const float density = static_cast<float>(d) / kSteps;
-          float previous = -1.0F;
-          for (int i = 0; i <= kSteps; ++i) {
-            const float tint = std::lerp(lowest, 0.99F, static_cast<float>(i) / kSteps);
-            const float out = glass::denser(tint, density, dense);
-            CHECK(out >= tint);
-            CHECK(out <= 1.0F);
-            CHECK(out > previous);
-            previous = out;
-          }
-        }
-      }
+    for (const bool light : {false, true}) {
+      const auto m = glass::material(kind, {}, light);
+      CHECK_EQ(m.blurStrength, island.blurStrength);
+      CHECK_EQ(glass::material(kind, {.lens = 1.0F}, light).level, 1.0F);
+      CHECK(m == glass::material(kind, {}, !light));
     }
   }
 }
 
-// Under Clear an app window blurs by the Clear Blur slider, the only one Clear shows; the hidden Frosted Blur is ignored.
-ANDROMEDA_TEST(clearWindowBlurFollowsClearSlider) {
-  for (const float hidden : {0.0F, 1.0F}) {
-    glass::Settings sharp{.style = glass::Style::Clear, .frost = hidden, .liquidBlur = 0.0F};
-    glass::Settings soft{.style = glass::Style::Clear, .frost = hidden, .liquidBlur = 1.0F};
-    const float sharpBlur = glass::material(glass::Kind::Sheet, glass::windowSettings(sharp), false).blurStrength;
-    const float softBlur = glass::material(glass::Kind::Sheet, glass::windowSettings(soft), false).blurStrength;
-    CHECK(sharpBlur < 0.5F);
-    CHECK(softBlur > sharpBlur);
+ANDROMEDA_TEST(windowBlurIsIndependentOfShellBlur) {
+  for (const bool light : {false, true}) {
+    for (const float shellBlur : {0.0F, 1.0F}) {
+      const auto soft = glass::windowMaterial({.frost = 0.0F, .liquidBlur = shellBlur}, light);
+      const auto strong = glass::windowMaterial({.frost = 1.0F, .liquidBlur = shellBlur}, light);
+      CHECK(soft.blurStrength < 0.5F);
+      CHECK(strong.blurStrength > soft.blurStrength);
+      CHECK(soft.tint > 0.0F);
+    }
   }
 }
 
-namespace {
-  using Ms = std::chrono::milliseconds;
-
-  bool nearValue(float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; }
-
-  // Offers `value` at `ms`; on delivery the client runs compactTone as the shell does. Returns whether it went.
-  bool offer(adapt::Stream<float>& stream, glass::Tone& client, float value, int ms, bool sliding, int& dueMs) {
-    if (!adapt::due(stream, value, value, nearValue, sliding, adapt::Clock::time_point{} + Ms(ms), dueMs)) {
-      return false;
-    }
-    stream.deliver(value, value);
-    client = glass::compactTone(client, adapt::onWire(value));
-    return true;
-  }
-} // namespace
-
-// Random backdrops (drift, ramps, one-sample spikes, jumps around the tone band), probe samples 80-120 ms apart, frame
-// polls between them, rechecks when asked, and slides: the stream always knows the client's tone, a flip goes only after
-// every sample for a full hold pointed to it and no later than the first look after that, a move that keeps the tone
-// never waits, and nothing goes during a slide.
-ANDROMEDA_TEST(adaptHoldTracksClientToneAndFlipsOnTime) {
+ANDROMEDA_TEST(backdropSamplesSettleAfterMotion) {
   std::mt19937 rng(20261217);
-  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
-  for (int run = 0; run < 3000; ++run) {
-    adapt::Stream<float> stream;
-    glass::Tone client = glass::Tone::Scheme;
-    float value = 0.3F + 0.3F * unit(rng);
-    float target = value;
-    std::optional<float> spikeReturn;
-    std::optional<glass::Tone> crossTo; // every sample since crossSince pointed the client to this tone
-    int crossSince = 0;
-    bool sliding = false;
-    int nowMs = 0;
-    int nextSample = 0;
-    int dueAt = -1;
-    for (int step = 0; step < 300; ++step) {
-      const int nextFrame = nowMs + 16;
-      int at = std::min(nextSample, nextFrame);
-      if (dueAt >= 0) {
-        at = std::min(at, dueAt);
+  adapt::Stream<float> stream;
+  const auto near = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
+  for (int i = 0; i < 10000; ++i) {
+    if (rng() % 50 == 0) {
+      stream = {};
+    }
+    const float value = static_cast<float>(rng() % 257) / 256.0F;
+    const bool sliding = rng() % 2 == 0;
+    int due = 0;
+    const bool send = adapt::due(stream, value, near, sliding, due);
+    if (send) {
+      CHECK(!stream.sent || !sliding);
+      stream.sent = value;
+    }
+    CHECK(stream.sent.has_value());
+    CHECK(near(*stream.sent, value) || (sliding && due > 0));
+    CHECK(!adapt::due(stream, *stream.sent, near, false, due));
+  }
+}
+
+ANDROMEDA_TEST(detailStrengthensTheHaloWithoutChangingTransmission) {
+  CHECK(glass::shadowStrength(0.2F, 0.6F) > glass::shadowStrength(0.6F, 0.6F));
+  CHECK(glass::shadowStrength(0.6F, 0.6F) > glass::shadowStrength(0.0F, 0.0F));
+  CHECK(glass::shadowStrength(1.0F, 1.0F) == 1.0F);
+}
+
+ANDROMEDA_TEST(shellGlassHasNoColourFill) {
+  for (const auto kind : {glass::Kind::Shape, glass::Kind::Sheet, glass::Kind::Menu, glass::Kind::Tooltip}) {
+    for (const bool light : {true, false}) {
+      for (const float slider : {0.0F, 0.5F, 1.0F}) {
+        const auto m = glass::material(kind, {.liquidTint = slider}, light);
+        CHECK_EQ(m.tint, 0.0F);
       }
-      nowMs = at;
-      if (nowMs == nextSample) {
-        nextSample += 80 + static_cast<int>(unit(rng) * 40.0F);
-        const float mode = unit(rng);
-        if (spikeReturn) {
-          value = *spikeReturn;
-          spikeReturn.reset();
-        } else if (mode < 0.15F) {
-          spikeReturn = value;
-          value = value < 0.45F ? 0.5F + 0.4F * unit(rng) : 0.4F * unit(rng);
-        } else if (mode < 0.25F) {
-          value = 0.3F + 0.3F * unit(rng);
-        } else if (mode < 0.35F) {
-          target = 0.3F + 0.3F * unit(rng);
-        } else {
-          value = std::clamp(value + (target - value) * 0.3F + 0.02F * (unit(rng) - 0.5F), 0.0F, 1.0F);
-        }
-        if (unit(rng) < 0.03F) {
-          sliding = !sliding;
-        }
-      }
-      const glass::Tone before = client;
-      const glass::Tone to = glass::compactTone(client, adapt::onWire(value));
-      if (to == client) {
-        crossTo.reset();
-      } else if (crossTo != to) {
-        crossTo = to;
-        crossSince = nowMs;
-      }
-      int dueMs = 0;
-      const bool first = !stream.sent;
-      const bool went = offer(stream, client, value, nowMs, sliding, dueMs);
-      dueAt = dueMs > 0 ? nowMs + dueMs : -1;
-      CHECK(stream.tone == client);
-      CHECK(!went || first || !sliding);
-      if (went && !first && client != before) {
-        CHECK(crossTo == client);
-        CHECK(nowMs - crossSince >= glass::kAdaptFlipHoldMs);
-      }
-      if (client != before || first) {
-        crossTo.reset();
-      }
-      if (!sliding && crossTo && nowMs - crossSince >= glass::kAdaptFlipHoldMs) {
-        CHECK(false);
-      }
-      if (!sliding && !crossTo) {
-        CHECK(nearValue(*stream.sent, value));
-      }
+      CHECK_EQ(glass::material(kind, {.reduceTransparency = true}, light).tint, 1.0F);
     }
   }
 }
 
-// Islands over one backdrop that brightens through the band flip together, kAdaptFlipHoldMs after the backdrop crossed,
-// though one last saw 0.441 and the other 0.453, and though the backdrop is still brightening when they flip.
-ANDROMEDA_TEST(adaptHoldFlipsNeighboursTogetherDuringARamp) {
-  adapt::Stream<float> a;
-  adapt::Stream<float> b;
-  glass::Tone toneA = glass::Tone::Scheme;
-  glass::Tone toneB = glass::Tone::Scheme;
-  int dueMs = 0;
-  CHECK(offer(a, toneA, 0.40F, 0, false, dueMs));
-  CHECK(offer(b, toneB, 0.40F, 0, false, dueMs));
-  CHECK(offer(a, toneA, 0.441F, 100, false, dueMs));
-  CHECK(offer(b, toneB, 0.453F, 100, false, dueMs));
-  CHECK(toneA == glass::Tone::Dark);
-  CHECK(toneB == glass::Tone::Dark);
-  int flippedA = -1;
-  int flippedB = -1;
-  for (int ms = 200; ms <= 1000; ms += 16) {
-    const float ramp = std::min(0.47F + 0.0004F * static_cast<float>(ms - 200), 0.80F);
-    if (offer(a, toneA, ramp, ms, false, dueMs) && toneA == glass::Tone::Light && flippedA < 0) {
-      flippedA = ms;
-    }
-    if (offer(b, toneB, ramp, ms, false, dueMs) && toneB == glass::Tone::Light && flippedB < 0) {
-      flippedB = ms;
+ANDROMEDA_TEST(glassTransmissionMatchesTheReferenceAtTheDefaultAndSpansClearToDense) {
+  const auto at = [](float slider, float y, bool contrast = false) {
+    const auto curve = glass::transmission(slider, contrast);
+    return curve.a - curve.b * y;
+  };
+  CHECK(at(0.5F, 0.1F) >= 0.80F && at(0.5F, 0.1F) <= 0.90F);
+  CHECK(at(0.5F, 1.0F) >= 0.65F && at(0.5F, 1.0F) <= 0.78F);
+  CHECK(at(0.0F, 1.0F) >= 0.85F);
+  CHECK(at(1.0F, 1.0F) <= 0.50F);
+  for (const float slider : {0.0F, 0.5F, 1.0F}) {
+    CHECK(at(slider, 1.0F, true) < at(slider, 1.0F));
+  }
+  for (int i = 0; i <= 100; ++i) {
+    const float slider = static_cast<float>(i) / 100.0F;
+    CHECK(at(slider, 1.0F) <= at(std::max(slider - 0.01F, 0.0F), 1.0F));
+  }
+}
+
+ANDROMEDA_TEST(glassTransmissionPreservesDetailAcrossTheSlider) {
+  for (int i = 0; i <= 200; ++i) {
+    const auto curve = glass::transmission(static_cast<float>(i % 101) / 100.0F, i > 100);
+    const auto ratio = [&](float y) { return curve.a - curve.b * y; };
+    CHECK(ratio(0.0F) > ratio(1.0F));
+    float previous = -1.0F;
+    for (int j = 0; j <= 255; ++j) {
+      const float input = static_cast<float>(j) / 255.0F;
+      const float output = input * ratio(input);
+      CHECK(output > previous);
+      CHECK(output <= input);
+      previous = output;
     }
   }
-  const int crossed = 200 + 16 * 2; // the first frame at or above 0.48
-  CHECK_EQ(flippedA, flippedB);
-  CHECK(flippedA >= crossed + glass::kAdaptFlipHoldMs);
-  CHECK(flippedA < crossed + glass::kAdaptFlipHoldMs + 16);
 }
 
 int main() { return RUN_TESTS(); }

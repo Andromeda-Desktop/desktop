@@ -47,23 +47,21 @@ namespace andromeda {
       return 0;
     }
     if (m_blur.pollBackdrop(&luminance)) {
-      const bool light = config().appearance.scheme == ColorScheme::Light;
-      const float target = glass::adaptDensity(light, light ? luminance.lower : luminance.upper);
-      m_shadow.setBackdropLuminance(luminance.mean);
+      const float target = glass::shadowStrength(luminance.lower, luminance.upper);
       // Jitter inside the deadband is ignored, as on shell glass, so the panel does not pulse over video.
-      if (std::abs(target - m_densityTarget) > glass::kAdaptDeadband || target == 0.0F || target == 1.0F) {
-        m_densityTarget = target;
+      if (std::abs(target - m_shadowTarget) > glass::kAdaptDeadband || target == 0.0F || target == 1.0F) {
+        m_shadowTarget = target;
       }
     }
     constexpr int kBackdropRecheckMs = 16;
-    if (m_density != m_densityTarget) {
-      // Glides at kAdaptFadeMs per full density change, one step per recheck.
+    if (m_shadowStrength != m_shadowTarget) {
+      // Glides at kAdaptFadeMs per full strength change, one step per recheck.
       constexpr float kStep = static_cast<float>(kBackdropRecheckMs) / static_cast<float>(glass::kAdaptFadeMs);
-      m_density = m_density < m_densityTarget ? std::min(m_density + kStep, m_densityTarget)
-                                              : std::max(m_density - kStep, m_densityTarget);
-      place(m_box, m_radius, m_opacity);
+      m_shadowStrength = m_shadowStrength < m_shadowTarget ? std::min(m_shadowStrength + kStep, m_shadowTarget)
+                                                           : std::max(m_shadowStrength - kStep, m_shadowTarget);
+      m_shadow.setBackdropLuminance(1.0F - m_shadowStrength);
     }
-    return m_blur.backdropPending() || m_density != m_densityTarget ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPending() || m_shadowStrength != m_shadowTarget ? kBackdropRecheckMs : 0;
   }
 
   void GlassPanel::place(const wlr_box& box, int radius, float opacity) {
@@ -101,9 +99,8 @@ namespace andromeda {
     m_blur.setClarity(material.clarity);
     m_blur.setAlpha(opacity);
     m_blur.setBackdropSampling(!m_useScrim);
-    // Glass draws its tint inside the blur, raised by the backdrop density; a scrim is a flat rect over a plain blur.
     const auto tint = rgba(schemePlane(shape ? scheme.tintRegular : scheme.tintThick, light), 1.0F);
-    m_blur.setTintMix({tint[0], tint[1], tint[2]}, m_useScrim ? 0.0F : glass::denser(material.tint, m_density, material.dense));
+    m_blur.setTintMix({tint[0], tint[1], tint[2]}, m_useScrim ? 0.0F : material.tint);
     m_blur.update(m_tree, nullptr, box, box, corners, nullptr, {.enabled = true, .optimized = m_bottomOnly, .always = true});
 
     wlr_scene_node_set_enabled(&m_tint->node, m_useScrim);

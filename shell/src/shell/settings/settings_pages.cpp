@@ -167,7 +167,7 @@ namespace settings {
         "shell.screenshot.freeze_screen",
         "shell.clipboard_enabled",
         "theme.shell_mode", "shell.corner_radius_scale", "shell.lang",
-        "andromeda.appearance.glass_style", "andromeda.appearance.liquid_tint", "andromeda.appearance.liquid",
+        "andromeda.appearance.liquid_tint", "andromeda.appearance.liquid",
         "andromeda.appearance.liquid_blur", "andromeda.appearance.glass", "andromeda.appearance.frost",
         "andromeda.appearance.edge_reflection", "shell.settings_window_translucent", 
         "theme-overrides.corner.window", "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",

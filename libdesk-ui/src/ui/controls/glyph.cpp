@@ -1,4 +1,5 @@
 #include "ui/controls/glyph.h"
+#include "ui/controls/ink_shadow.h"
 
 #include "render/core/renderer.h"
 #include "render/scene/glyph_node.h"
@@ -42,6 +43,7 @@ void Glyph::setGlyphSize(float size) {
   m_logicalFontSize = size;
   m_glyphNode->setFontSize(size);
   dropMeasureCache();
+  applyPalette();
 }
 
 void Glyph::setColor(const ColorSpec& color) {
@@ -64,14 +66,12 @@ void Glyph::setShadow(const Color& color, float offsetX, float offsetY) {
 
 void Glyph::clearShadow() {
   m_shadowColor.reset();
-  m_glyphNode->clearShadow();
+  applyPalette();
 }
 
 void Glyph::applyPalette() {
   m_glyphNode->setColor(resolveColorSpec(m_color, this));
-  if (m_shadowColor.has_value()) {
-    m_glyphNode->setShadow(resolveColorSpec(*m_shadowColor, this), m_shadowOffsetX, m_shadowOffsetY);
-  }
+  applyInkShadow(*m_glyphNode, *this, m_shadowColor, m_shadowOffsetX, m_shadowOffsetY);
 }
 
 void Glyph::doLayout(Renderer& renderer) { measure(renderer); }

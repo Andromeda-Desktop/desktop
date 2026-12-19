@@ -392,10 +392,10 @@ void Surface::setPresence(SurfacePresence presence) {
   }
 }
 
-void Surface::setGlassDensity(float density) {
-  const bool first = !m_glassDensity.has_value();
-  m_glassDensity = density;
-  applyGlassDensity(first);
+void Surface::setGlassShadow(float strength) {
+  const bool first = !m_glassShadow.has_value();
+  m_glassShadow = strength;
+  applyGlassShadow(first);
 }
 
 void Surface::setGlassBackdrop(GlassBackdrop backdrop) {
@@ -403,35 +403,24 @@ void Surface::setGlassBackdrop(GlassBackdrop backdrop) {
     return;
   }
   m_glassBackdrop = backdrop;
-  applyGlassDensity(false);
+  applyGlassShadow(false);
 }
 
-void Surface::applyGlassDensity(bool instant) {
-  std::optional<float> density;
+void Surface::applyGlassShadow(bool instant) {
+  std::optional<float> strength;
   switch (m_glassBackdrop) {
-  case GlassBackdrop::Compositor: density = m_glassDensity; break;
-  case GlassBackdrop::Own: density = 0.0F; break;
+  case GlassBackdrop::Compositor: strength = m_glassShadow; break;
+  case GlassBackdrop::Own: strength = 0.0F; break;
   }
-  if (m_sceneRoot == nullptr || !density.has_value()) {
+  if (m_sceneRoot == nullptr || !strength.has_value()) {
     return;
   }
-  // The setter holds only the root, the animation's owner: the root's destructor cancels it.
-  Node* root = m_sceneRoot;
-  // 1/32 steps: each step re-resolves every label and fill of the window.
-  const auto lift = [root](float v) { root->setInkLift(std::round(std::clamp(v, 0.0F, 1.0F) * 32.0F) / 32.0F); };
-  const float target = *density;
-  if (instant || m_animationManager == nullptr || !root->inkLift().has_value()) {
-    if (m_animationManager != nullptr) {
-      m_animationManager->cancel(m_glassLiftAnimation);
-    }
-    m_glassLiftAnimation = 0;
-    lift(target);
+  if (instant) {
+    m_sceneRoot->setHaloStrength(*strength);
     return;
   }
   // Rulebook 7.4: a material change cross-fades on the fade spring.
-  m_glassLiftAnimation = m_animationManager->drive(
-      m_glassLiftAnimation, *root->inkLift(), target, Style::spring(Tokens::springFade), lift, {}, root
-  );
+  m_sceneRoot->glideHaloStrength(*strength, Style::spring(Tokens::springFade));
 }
 
 void Surface::setSceneRoot(Node* root) {
@@ -447,7 +436,7 @@ void Surface::setSceneRoot(Node* root) {
   if (m_sceneRoot == nullptr) {
     return;
   }
-  applyGlassDensity(true);
+  applyGlassShadow(true);
   a11y::addRoot(m_sceneRoot, [this] {
     if (!m_accessibleTitle.empty()) {
       return m_accessibleTitle;

@@ -60,18 +60,9 @@ float rounded_rect_distance(
   return rounded_rect_distance_at(gl_FragCoord.xy, size, position, radius_tl, radius_tr, radius_bl, radius_br);
 }
 
-// Specular rim band in render px: 16 to 64 logical px, at most a quarter of the short side.
-float rim_band(vec2 size, float liquid, float scale) {
-  return min(min(size.x, size.y) * 0.25, (16.0 + 48.0 * liquid) * scale);
-}
-
-// Lens band in render px. Frosted (liquid 0): the rim band. Liquid: a bezel of up to TOKEN_LENS_BAND_MAX logical px,
-// at most TOKEN_LENS_BAND of the short side, so a capsule bends across its height while its light stays on the rim.
 float liquid_band(vec2 size, float liquid, float scale) {
-  if (liquid <= 0.0) {
-    return rim_band(size, liquid, scale);
-  }
-  return min(min(size.x, size.y) * TOKEN_LENS_BAND, TOKEN_LENS_BAND_MAX * (1.0 + 2.0 * liquid) / 3.0 * scale);
+  float cap = liquid <= 0.0 ? 16.0 : TOKEN_LENS_BAND_MAX * (1.0 + 2.0 * liquid) / 3.0;
+  return min(min(size.x, size.y) * TOKEN_LENS_BAND, cap * scale);
 }
 
 float bezel_slope(float t) { return 1.5 * t * t; }
@@ -97,16 +88,9 @@ float lens_cover(float t, float lens) { return min(1.6 * lens, 1.0) * smoothstep
 // smeared into streaks.
 vec2 lens_mirror(vec2 uv) { return 1.0 - abs(1.0 - abs(uv)); }
 
-// The outward bend (px) of a bezel pixel at signed distance d, reflected 1.5 px inside the shape's edge where it would
-// reach it, so the filtered sample at the fold never touches the edge texel (the shape's own anti-aliased shadow). The
-// fold is rounded over 4 px, so it reads as the curve of the bezel, not a mirror line.
-// The bend is scaled so the edge pixel mirrors at most one band in: the rim shows what lies under the bezel, not a
-// mirror of the face's content.
-float lens_bend_inside(float d, float bend) {
-  bend /= lens_shift(1.0);
-  float inside = -2.0 * d - bend - 3.0;
-  float h = max(4.0 - abs(bend - inside), 0.0) / 4.0;
-  return min(bend, inside) - h * h;
+vec3 glass_highlight(vec4 color, float specular) {
+  vec3 reflected = mix(vec3(color.a), color.rgb, 0.35);
+  return color.rgb + specular * reflected * (color.a - color.rgb);
 }
 
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend) {
@@ -178,27 +162,41 @@ float rim_facing(vec2 normal, float near, bool soft) {
   return min(0.1 + keys + TOKEN_LENS_RIM_POINTER_BOOST * near, 1.2);
 }
 
-// How much the rim line of refracting glass (on = 1) darkens a bezel pixel: TOKEN_LENS_RIM_SHADE where no key light
-// faces the edge, none where one does; the pointer light is left out, so its glint stays bright.
-float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
+// How much refracting glass (on = 1) darkens a bezel pixel at signed distance d in a band `band` px wide: the outer
+// hairline by TOKEN_LENS_RIM_SHADE all round (half where the key light faces it), and the whole curve by its slope
+// (TOKEN_LENS_BEZEL_SHADE). A ratio, so the contour shows over a bright backdrop and vanishes over black; the pointer
+// light is left out, so its glint stays bright.
+float glass_shade(float on, float d, float band, float scale, vec2 normal, bool soft) {
   if (soft) {
     return 0.0;
   }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
-  float lit = liquid_key_lit(normal);
-  return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(lit, 1.0));
+  float lit = min(liquid_key_lit(normal), 1.0);
+  float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0)) / bezel_slope(1.0);
+  float curve = TOKEN_LENS_BEZEL_SHADE * slope * (1.0 - 0.6 * lit);
+  return on * max(TOKEN_LENS_RIM_SHADE * line * (1.0 - 0.5 * lit), curve);
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing; liquid glass keeps only the rim and the bezel's Fresnel.
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid) {
+// px is the screen footprint of d (its gradient length), so the liquid highlight's outer edge is box-filtered.
+float glass_specular(
+    float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
+) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
+    // Corners peak sharply; straight edges keep their ambient level, so the light runs round the whole silhouette.
     float key = liquid_key_lit(normal);
-    float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
-    float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
-    float fade = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale));
+    float facing = max(key * key, min(key, TOKEN_LENS_LIQUID_RIM_EDGE)) + TOKEN_LENS_RIM_POINTER_BOOST * near;
+    // The specular line sits one hairline inside the edge: the outer hairline keeps the contour shade (glass_shade),
+    // so over white the highlight never merges with the backdrop and cuts into the silhouette.
+    float inset = d + 0.5 + TOKEN_LENS_RIM_WIDTH * scale;
+    // Box coverage of the highlight's outer edge, half a pixel past the last lit pixel centre.
+    float inside = clamp(0.5 - (inset - 0.5) / max(px, 0.5), 0.0, 1.0);
+    float line = clamp(1.0 + inset / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0) * inside;
+    float fade = smoothstep(0.0, 1.0, 1.0 + inset / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale)) * inside;
     float edge = max(line, 0.5 * fade);
+    glow = clamp(1.0 + 2.0 * inset / band, 0.0, 1.0) * inside;
     float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0));
     float x = 1.0 - inversesqrt(1.0 + slope * slope);
     // The lit corners also catch a crescent across the outer half of the bezel; the dim straight edges do not.

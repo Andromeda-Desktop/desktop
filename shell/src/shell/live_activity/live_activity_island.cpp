@@ -709,11 +709,6 @@ void LiveActivityIsland::ensureSurfaces() {
     }
     inst->surface->setInputRegion({});
     if (inst->dsk = inst->surface->dsk(); inst->dsk != nullptr) {
-      inst->dsk->setOnDensity([raw = inst.get()](float density) {
-        if (raw->sceneRoot != nullptr) {
-          raw->sceneRoot->setInkLift(std::round(density * 32.0F) / 32.0F);
-        }
-      });
       if (inst->dsk->hasShapes()) {
         // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
         // the pill.
@@ -2271,7 +2266,6 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
   appearance.apply(*inst.tint);
   const auto send = [&](auto& target, const Node* root) {
     appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
-    setSoftRim(target, *inst.dsk, true);
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
     const Node* cardRoot = face == Face::Rest ? inst.material : inst.tint;

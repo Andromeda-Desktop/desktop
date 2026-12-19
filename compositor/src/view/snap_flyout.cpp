@@ -143,8 +143,8 @@ namespace andromeda {
   }
 
   void SnapFlyout::retargetZones(bool animate) {
-    const bool light = config().appearance.scheme == ColorScheme::Light;
-    const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
+    // Zones sit on the flyout's glass, so they take its fills: the dark set unless Reduce Transparency makes it light.
+    const auto& scheme = configGlassLight(glass::Kind::Shape) ? Tokens::schemeLight : Tokens::schemeDark;
     const bool springs = animate && config().animation.enabled;
     size_t index = 0;
     for (const Mini& mini : m_minis) {

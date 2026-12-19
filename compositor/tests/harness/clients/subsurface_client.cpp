@@ -15,7 +15,6 @@
 // `c` commits the child's current buffer again, without a parent commit. Each prints child-hidden, child-detached,
 // child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed or child-committed once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
-// DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
 // CHILD_BELOW places the child below a transparent parent, as a video player places its video. DSK_SHAPE="x y w h r g b a"
 // gives the parent one dsk_shape_v1 glass shape with that clip and tint.
@@ -339,8 +338,7 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
-          : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
+      const uint32_t bound = std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
           wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, bound)
       );
@@ -354,10 +352,7 @@ namespace {
       .done = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
       .clip_mapped = [](void*, dsk_surface_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
       .backdrop = [](void*, dsk_surface_v1*, uint32_t) {},
-      .density = [](void*, dsk_surface_v1*, wl_fixed_t density) {
-        std::println("dsk-density {:.2f}", wl_fixed_to_double(density));
-        std::fflush(stdout);
-      },
+      .shadow_strength = [](void*, dsk_surface_v1*, wl_fixed_t) {},
       .presence = [](void*, dsk_surface_v1*, uint32_t) {},
       .backdrop_luminance = [](void*, dsk_surface_v1*, wl_fixed_t) {},
       .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
@@ -445,9 +440,9 @@ int main(int argc, char** argv) {
   }
   dsk_surface_v1* parentDsk = nullptr;
   const char* frame = std::getenv("DSK_FRAME");
-  if (std::getenv("DSK_DENSITY") != nullptr || frame != nullptr) {
+  if (frame != nullptr) {
     if (state.dskManager == nullptr) {
-      std::println(stderr, "subsurface-client: DSK_DENSITY and DSK_FRAME need dsk_surface_manager_v1");
+      std::println(stderr, "subsurface-client: DSK_FRAME needs dsk_surface_manager_v1");
       return EXIT_FAILURE;
     }
     parentDsk = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);

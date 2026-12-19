@@ -4,6 +4,7 @@
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
 #include "render_fixture.h"
+#include "design_tokens.glsl"
 #include "andromedafx/render/effect.h"
 #include "andromedafx/render/frame_stats.h"
 #include "andromedafx/render/pass.h"
@@ -2266,6 +2267,43 @@ static struct wlr_buffer* render_transformed(
   return rendered;
 }
 
+// The buffer pixels of the middle row that a blurred black/white edge leaves grey, at `scale`.
+static bool blur_scale_spread(struct fixture* fixture, float scale, int* spread) {
+  const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
+  const int logical = (int)(TEST_WIDTH / scale);
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_rect_create(&scene->tree, logical, logical, black);
+  struct wlr_scene_rect* right = wlr_scene_rect_create(&scene->tree, logical / 2, logical, white);
+  wlr_scene_node_set_position(&right->node, logical / 2, 0);
+  wlr_scene_blur_create(&scene->tree, logical, logical);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_buffer* rendered = render_transformed(fixture, scene_output, scale, WL_OUTPUT_TRANSFORM_NORMAL);
+  static uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = check(rendered != NULL, "scene renders")
+      && check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels), "pixel readback");
+  *spread = 0;
+  for (int x = 0; ok && x < TEST_WIDTH; x++) {
+    const uint8_t green = pixels[((TEST_HEIGHT / 2) * TEST_WIDTH + x) * 4 + 1];
+    *spread += green > 12 && green < 243;
+  }
+  if (rendered != NULL) {
+    wlr_buffer_unlock(rendered);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+// The blur is sized in logical px: at scale 2 it spreads an edge over twice the buffer pixels it does at scale 1.
+static bool test_blur_scale(struct fixture* fixture) {
+  int one = 0, two = 0;
+  if (!blur_scale_spread(fixture, 1.0f, &one) || !blur_scale_spread(fixture, 2.0f, &two)) {
+    return false;
+  }
+  fprintf(stderr, "  grey buffer px: scale 1 %d, scale 2 %d\n", one, two);
+  return check(one >= 2 && two * 10 >= one * 17, "scale 2 blurs as far in logical px as scale 1");
+}
+
 // Reads the buffer pixel holding logical point (x, y) at scale 2 on a square output.
 static bool read_logical(
     struct fixture* fixture, struct wlr_buffer* buffer, enum wl_output_transform transform, float x, float y,
@@ -2587,6 +2625,43 @@ static bool faded_blur_case(struct fixture* fixture, float tint) {
   }
   wlr_output_state_finish(&state);
   wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+static bool test_glass_transmission(struct fixture* fixture) {
+  bool ok = true;
+  for (int linear = 0; linear <= 1; ++linear) {
+    for (int i = 0; i < 3; ++i) {
+      const float y = (float[]){0.23f, 0.78f, 1.0f}[i];
+      struct wlr_scene* scene = wlr_scene_create();
+      struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+      if (linear) {
+        const uint16_t ramp[2] = {0, 65535};
+        output->gamma_lut_color_transform = wlr_color_transform_init_lut_3x1d(2, ramp, ramp, ramp);
+        ok &= check(output->gamma_lut_color_transform != NULL, "create identity gamma ramp");
+      }
+      wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, (float[]){y, y, y, 1});
+      struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+      wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+      wlr_scene_set_glass_transmission(scene, 0.87f, 0.17f);
+      wlr_scene_blur_set_liquid(blur, 0.55f);
+      struct wlr_output_state state;
+      struct wlr_buffer* rendered = fixture_render_scene(fixture, output, &state);
+      ok &= check(rendered != NULL, "render glass");
+      if (rendered != NULL) {
+        uint8_t pixel[4] = {0};
+        ok &= fixture_read_pixel(fixture, rendered, TEST_WIDTH / 2, TEST_HEIGHT / 2, pixel);
+        const float expected = 255 * y * (0.87f - 0.17f * y);
+        if (fabsf(pixel[0] - expected) > 2) {
+          fprintf(stderr, "FAIL: linear=%d input=%.2f expected=%.1f actual=%d\n", linear, y, expected, pixel[0]);
+          ok = false;
+        }
+        wlr_buffer_unlock(rendered);
+      }
+      wlr_output_state_finish(&state);
+      wlr_scene_node_destroy(&scene->tree.node);
+    }
+  }
   return ok;
 }
 
@@ -4156,10 +4231,37 @@ static bool test_output_effects(struct fixture* fixture) {
 
 #include "workspace_reveal.h"
 
+static bool test_lens_reach(void) {
+  for (int step = 4; step <= 32; ++step) {
+    const float scale = step / 8.0f;
+    for (int side = 56; side <= 136; side += 80) {
+      for (int level = 1; level <= 20; ++level) {
+        const float liquid = level / 20.0f;
+        const double band = scale * fmin(side * TOKEN_LENS_BAND, TOKEN_LENS_BAND_MAX * (1 + 2 * liquid) / 3);
+        const int reach = fx_lens_reach(side * scale, liquid, 0, scale);
+        for (int i = 0; i <= 100; ++i) {
+          const double t = i / 100.0;
+          const double angle = atan(1.5 * t * t);
+          const double refracted = asin(sin(angle) / TOKEN_LENS_IOR);
+          const double depth = TOKEN_LENS_DEPTH + 1.5 - 0.5 * t * t * t;
+          const double displacement = band * liquid * depth * tan(angle - refracted);
+          if (!check(displacement + 1 <= reach + 1e-5, "outward bend and bilinear footprint fit the blur padding")) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
 int main(int argc, char* argv[]) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s CASE\n", argv[0]);
     return EXIT_FAILURE;
+  }
+  if (strcmp(argv[1], "lens-reach") == 0) {
+    return test_lens_reach() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   struct fixture fixture;
   if (!fixture_init(&fixture)) {
@@ -4238,6 +4340,8 @@ int main(int argc, char* argv[]) {
     ok = test_backdrop_probe(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {
     ok = test_backdrop_probe_batch(&fixture);
+  } else if (strcmp(argv[1], "glass-transmission") == 0) {
+    ok = test_glass_transmission(&fixture);
   } else if (strcmp(argv[1], "faded-blur") == 0) {
     ok = test_faded_blur(&fixture);
   } else if (strcmp(argv[1], "shared-blur") == 0) {
@@ -4278,6 +4382,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_rotated_probe(&fixture);
   } else if (strcmp(argv[1], "glass-turned-output-probe") == 0) {
     ok = test_glass_turned_output_probe(&fixture);
+  } else if (strcmp(argv[1], "blur-scale") == 0) {
+    ok = test_blur_scale(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {

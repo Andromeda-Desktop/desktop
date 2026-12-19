@@ -24,7 +24,7 @@ export RUNTIME WALLS SCHEME SCHEME_OUT=$OUT/$SCHEME
 with_noctalia '
   settle() { "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null; sleep 0.8; }
   close_all() {
-    for p in launcher clipboard control-center; do "$NOCTALIA" msg panel-close "$p" > /dev/null 2>&1 || true; done
+    for p in launcher clipboard control-center calendar; do "$NOCTALIA" msg panel-close "$p" > /dev/null 2>&1 || true; done
     settle
   }
   foot -o main.font=monospace:size=11 sh -c "cat $RUNTIME/text.txt; exec sleep 900" > /dev/null 2>&1 &
@@ -42,7 +42,7 @@ with_noctalia '
       "$NOCTALIA" msg panel-open clipboard > /dev/null; settle; grim "$tag-clipboard.png"; close_all
       "$NOCTALIA" msg panel-open control-center > /dev/null; settle; grim "$tag-cc.png"; close_all
       "$NOCTALIA" msg panel-open control-center session > /dev/null; settle; grim "$tag-power.png"; close_all
-      "$NOCTALIA" msg panel-open control-center calendar > /dev/null; settle; grim "$tag-calendar.png"; close_all
+      "$NOCTALIA" msg panel-open calendar > /dev/null; settle; grim "$tag-calendar.png"; close_all
       "$NOCTALIA" msg notification-show "Glass check $wall $glass" "Body text over the backdrop to read" > /dev/null
       settle; grim "$tag-toast.png"
     done

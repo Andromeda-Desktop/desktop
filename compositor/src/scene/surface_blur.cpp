@@ -85,7 +85,6 @@ namespace andromeda {
   static glass::Settings configGlassSettings() {
     const Config::Appearance& a = config().appearance;
     return {
-        .style = static_cast<glass::Style>(a.glassStyle),
         .tint = static_cast<float>(a.glass),
         .frost = static_cast<float>(a.frost),
         .edgeReflection = a.edgeReflection,
@@ -102,20 +101,18 @@ namespace andromeda {
 
   glass::Material configPopoverGlass() { return glass::popover(configGlassSettings(), false); }
 
-  bool configGlassLight(glass::Kind kind) {
-    return glass::tone(kind, configGlassSettings().style) == glass::Tone::Scheme
-        && config().appearance.scheme == ColorScheme::Light;
+  bool configGlassLight(glass::Kind) {
+    return config().appearance.reduceTransparency && config().appearance.scheme == ColorScheme::Light;
   }
 
   glass::Material configWindowGlass() { return configWindowGlass(false); }
 
   glass::Material configWindowGlass(bool light) {
-    return glass::material(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()), light);
+    return glass::windowMaterial(configGlassSettings(), light);
   }
 
   bool configWindowGlassLight() {
-    return glass::tone(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()).style) == glass::Tone::Scheme
-        && config().appearance.scheme == ColorScheme::Light;
+    return config().appearance.scheme == ColorScheme::Light;
   }
 
   bool surfaceTransparent(wlr_surface* surface, const wlr_box& surfaceBox) {

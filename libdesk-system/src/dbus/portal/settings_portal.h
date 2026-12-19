@@ -72,7 +72,7 @@ public:
     std::uint32_t glassStyle = 0;
     std::uint32_t edgeReflection = 1;
     double liquidTint = 0.15;
-    double liquidBlur = 0.1;
+    double liquidBlur = 0.125;
     std::string buttonLayout = ":minimize,maximize,close";
     bool operator==(const Values&) const = default;
   };

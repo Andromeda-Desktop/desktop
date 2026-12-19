@@ -1,3 +1,4 @@
+#extension GL_OES_standard_derivatives : enable
 #define SOURCE % d
 #define EFFECTS % d
 #define SAMPLE_CLAMP % d
@@ -33,8 +34,8 @@ uniform int target_tf;
 uniform bool map_hdr_to_sdr;
 // The colour mixed toward the tint colour (rgb) by a: glass density over its backdrop, or a fill folded into a buffer.
 uniform vec4 tint_mix;
-// Glass body (saturation and dim) applied to the colour before the tint; identity = none.
-uniform mat3 vibrancy;
+// The split face omits EFFECTS but still needs the work buffer's transfer function.
+uniform vec3 transmission;
 // Share of source_tex (a blur's sharp source, same size and orientation) under the texture, 0 = off.
 uniform sampler2D source_tex;
 uniform float source_mix;
@@ -73,8 +74,6 @@ uniform sampler2D lens_tex;
 // lens_grade_tf names the linear-light encoding of the texture; identity = none.
 uniform mat4 lens_grade;
 uniform int lens_grade_tf;
-// The texture holds only what lies behind the shape: the bend reflects at the edge (lens_bend_inside).
-uniform bool bend_inside;
 // UV step of one framebuffer pixel; the y sign follows the texture orientation.
 uniform vec2 liquid_texel;
 // The shape whose edge gets the rim; liquid_radius < 0 = the quad's own corners.
@@ -220,15 +219,16 @@ vec2 rounded_rect_normal_at(
     vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
 vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
-float rim_band(vec2 size, float liquid, float scale);
+vec3 glass_highlight(vec4 color, float specular);
 float liquid_band(vec2 size, float liquid, float scale);
 float lens_shift(float t);
 vec2 lens_mirror(vec2 uv);
-float lens_bend_inside(float d, float bend);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
+float glass_shade(float on, float d, float band, float scale, vec2 normal, bool soft);
+float glass_specular(
+    float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
+);
 float pointer_near(vec2 p, vec4 light);
 float smooth_union(float a, float b, float k);
 
@@ -318,13 +318,15 @@ void main() {
   float lens_weight = 0.0;
   vec2 lens_uv = uv;
   vec2 lens_bend = vec2(0.0);
-  float shine = max(liquid, rim);
-  if (shine > 0.0) {
+  // Lens (liquid) bends and shades the bezel; only Edge reflection (rim) lights it.
+  float shine = rim;
+  if (liquid > 0.0 || shine > 0.0) {
     // t = 1 at the edge, 0 at the band's inner end.
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
     vec2 lp = liquid_frame(p);
     float d = liquid_distance(lp);
+    float px = length(vec2(dFdx(d), dFdy(d)));
     // Past the rim band there is no refraction and no rim: skip the four extra distance evaluations.
     if (d > -band) {
       vec2 normal = liquid_unframe(liquid_normal(lp));
@@ -333,16 +335,15 @@ void main() {
       float shift = lens_shift(t) * band;
       // The sharp layer bends outward; lens_bend sets the colour fringe.
       lens_uv = lens_mirror(uv + normal * (shift * liquid) * liquid_texel);
-      float bend = bend_inside ? lens_bend_inside(d, shift * liquid) : shift * liquid;
-      uv = lens_mirror(uv + normal * bend * liquid_texel);
+      uv = lens_uv;
       lens_bend = -normal * (shift * lens) * liquid_texel;
       lens_weight = lens_cover(t, lens);
       // Specular: a reflection, not an outline: a bright line on the outermost pixels over a soft inner glow
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, soft_rim, liquid);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
+      specular = glass_specular(shine, d, px, band, liquid_scale, normal, near, soft_rim, liquid);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, band, liquid_scale, normal, soft_rim);
     }
   }
 #endif
@@ -356,16 +357,30 @@ void main() {
     base = mix(base, lens_graded(lens_sample(lens_tex, lens_uv, lens_bend)), lens_weight);
   }
 #endif
+  if (transmission.x > 0.0 && base.a > 0.0) {
+    vec3 rgb = max(base.rgb / base.a, vec3(0.0));
+    int tf = int(transmission.z);
+    if (tf == TRANSFER_FUNCTION_GAMMA22) {
+      rgb = linear_color_to_gamma22(rgb);
+    } else if (tf == TRANSFER_FUNCTION_SRGB) {
+      rgb = linear_color_to_srgb(rgb);
+    }
+    float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb *= transmission.x - transmission.y * clamp(y, 0.0, 1.0);
+    if (tf == TRANSFER_FUNCTION_GAMMA22) {
+      rgb = pow(rgb, vec3(2.2));
+    } else if (tf == TRANSFER_FUNCTION_SRGB) {
+      rgb = srgb_color_to_linear(rgb);
+    }
+    base.rgb = rgb * base.a;
+  }
   vec4 color = convert_color(base);
-  // A neutral grade must preserve negative scRGB channels until output conversion.
-  if (vibrancy != mat3(1.0) || tint_mix.a != 0.0) {
-    color.rgb = max(vibrancy * color.rgb, 0.0);
+  if (tint_mix.a != 0.0) {
     color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
   }
 #if EFFECTS
   color.rgb *= 1.0 - shade;
-  // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
-  color.rgb += specular * (color.a - color.rgb);
+  color.rgb = glass_highlight(color, specular);
   float quad_corner_alpha = corner_alpha(
       size - 0.5, position + 0.25, false, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );

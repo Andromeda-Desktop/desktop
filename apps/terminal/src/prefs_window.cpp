@@ -909,7 +909,7 @@ namespace term {
                                                 GradientStop{0.45F, wall(ColorRole::TermMagenta)},
                                                 GradientStop{0.75F, wall(ColorRole::TermYellow)},
                                                 GradientStop{1.0F, wall(ColorRole::TermCyan)}};
-    const float tint = Style::glassMaterial(glass::Kind::Sheet).tint;
+    const float tint = Style::windowGlassFill().alpha;
     const float r = Style::scaledRadiusSm(s);
     const float bar = std::max(2.0F, std::round(Tokens::spaceP4 * s * 0.75F));
     const auto stroke = [&](float w, float alpha) {

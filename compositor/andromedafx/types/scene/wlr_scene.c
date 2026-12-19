@@ -1179,6 +1179,8 @@ static void scale_region(pixman_region32_t* region, float scale, bool round_up) 
 struct render_data {
   enum wl_output_transform transform;
   float scale;
+  // The scene's blur in this output's buffer px (blur_data_at_scale).
+  struct blur_data blur_data;
   struct wlr_box logical;
   int trans_width, trans_height;
   // Physical translation into a capture, applied after output scaling/rotation.
@@ -1549,7 +1551,7 @@ static bool blur_node_is_glass(const struct wlr_scene_blur* blur) {
   return blur->liquid > 0.0f || blur->rim > 0.0f || blur->tint_mix[3] > 0.0f;
 }
 
-static bool blur_node_draws(const struct wlr_scene_blur* blur, struct blur_data* scene_blur_data) {
+static bool blur_node_draws(const struct wlr_scene_blur* blur, const struct blur_data* scene_blur_data) {
   if (blur->probe_only) {
     return blur->backdrop_sampling;
   }
@@ -1571,10 +1573,7 @@ static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
                        scale * blur->content_scale);
 }
 
-// Adds the visible part of every enabled blur node that samples the optimized cache: the cache must be right only
-// where they sample it (pending is grown by the reach when marked); a blurred bezel reflects at its shape's edge
-// (lens_bend_inside), so it reads none outside. A node hidden under an opaque window (a bar island under fullscreen
-// video) needs no cache until it shows again.
+// A visible bezel also consumes cached backdrop outside its node.
 static void scene_blur_cache_consumers(struct wlr_scene_node* node, int x, int y, pixman_region32_t* out) {
   if (!node->enabled) {
     return;
@@ -1587,23 +1586,32 @@ static void scene_blur_cache_consumers(struct wlr_scene_node* node, int x, int y
   } else if (node->type == WLR_SCENE_NODE_BLUR) {
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
     if (blur->should_only_blur_bottom_layer || blur->adaptive) {
-      pixman_region32_union(out, out, &node->visible);
+      pixman_region32_t samples;
+      pixman_region32_init(&samples);
+      wlr_region_expand(&samples, &node->visible, scene_blur_lens_reach(blur, 1.0f));
+      pixman_region32_union(out, out, &samples);
+      pixman_region32_fini(&samples);
     }
   }
 }
 
-// How far, in layout pixels, a change reaches into the cache: the blur kernel is in buffer pixels.
+// How far, in layout pixels, a change reaches into the cache on any output.
 static int scene_blur_reach_at(struct wlr_scene* scene, float strength) {
   struct blur_data applied = blur_data_apply_strength(&scene->blur_data, strength);
   int reach = blur_data_calc_size(&applied);
-  float scale = 1.0f;
   struct wlr_scene_output* scene_output;
   wl_list_for_each(scene_output, &scene->outputs, link) {
-    if (scene_output->output->scale < scale) {
-      scale = scene_output->output->scale;
+    const float scale = scene_output->output->scale;
+    if (scale > 0.0f) {
+      struct blur_data scaled = blur_data_at_scale(&scene->blur_data, scale);
+      applied = blur_data_apply_strength(&scaled, strength);
+      const int output_reach = (int)ceilf(blur_data_calc_size(&applied) / scale);
+      if (output_reach > reach) {
+        reach = output_reach;
+      }
     }
   }
-  return scale > 0.0f ? (int)ceilf(reach / scale) : reach;
+  return reach;
 }
 
 static int scene_blur_reach(struct wlr_scene* scene) { return scene_blur_reach_at(scene, 1.0f); }
@@ -3253,12 +3261,12 @@ void wlr_scene_set_blur_data(
   scene_node_update(&scene->tree.node, NULL);
 }
 
-void wlr_scene_set_glass_vibrancy(struct wlr_scene* scene, float saturation_gain, float dim) {
-  if (scene->glass_vibrancy[0] == saturation_gain && scene->glass_vibrancy[1] == dim) {
+void wlr_scene_set_glass_transmission(struct wlr_scene* scene, float a, float b) {
+  if (scene->glass_transmission[0] == a && scene->glass_transmission[1] == b) {
     return;
   }
-  scene->glass_vibrancy[0] = saturation_gain;
-  scene->glass_vibrancy[1] = dim;
+  scene->glass_transmission[0] = a;
+  scene->glass_transmission[1] = b;
   scene_node_update(&scene->tree.node, NULL);
 }
 
@@ -4841,7 +4849,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
                  .clip_box = &dst_box,
                  .discard_transparent = false,
                  .clipped_region = {0}},
-            .blur_data = &scene->blur_data,
+            .blur_data = &data->blur_data,
             .blur_strength = 1.0f,
         };
         bool result = false;
@@ -4852,7 +4860,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           if (!whole) {
             pixman_region32_t reach;
             pixman_region32_init(&reach);
-            wlr_region_expand(&reach, &clip, blur_data_calc_size(&scene->blur_data));
+            wlr_region_expand(&reach, &clip, blur_data_calc_size(&data->blur_data));
             pixman_region32_intersect(&source_region, &source_region, &reach);
             pixman_region32_fini(&reach);
           }
@@ -4906,7 +4914,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
   case WLR_SCENE_NODE_BLUR:;
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
     // A strength with no blur pass left draws nothing, unless the node is glass (fx_render_pass_add_blur).
-    if (!blur_node_draws(blur, &scene->blur_data)) {
+    if (!blur_node_draws(blur, &data->blur_data)) {
       break;
     }
 
@@ -4946,7 +4954,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
             },
         .use_optimized_blur = blur_samples_cache(blur),
         .fade_from_source = blur_draws_opaque(blur),
-        .blur_data = &scene->blur_data,
+        .blur_data = &data->blur_data,
         .ignore_alpha = mask != NULL ? blur->ignore_alpha : 0.0f,
         .blur_strength = blur->strength,
         .blur_full_strength = blur->full_strength,
@@ -4954,8 +4962,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .rim = blur->rim,
         .soft_rim = blur->soft_rim,
         .lens = blur->lens,
-        .vibrancy = {blur->liquid > 0.0f ? scene->glass_vibrancy[0] : 0.0f,
-                     blur->liquid > 0.0f ? scene->glass_vibrancy[1] : 0.0f},
+        .transmission = {blur->liquid > 0.0f ? scene->glass_transmission[0] : 0.0f,
+                         blur->liquid > 0.0f ? scene->glass_transmission[1] : 0.0f},
         .tint_mix = {blur->tint_mix[0], blur->tint_mix[1], blur->tint_mix[2], blur->tint_mix[3]},
         .liquid_box =
             wlr_box_empty(&blur->liquid_box)
@@ -5340,7 +5348,7 @@ static bool blur_entry_shareable(
     return false;
   }
   const struct wlr_scene_blur* blur = wlr_scene_blur_from_node(entry->node);
-  struct blur_data applied = blur_data_apply_strength(&data->output->scene->blur_data, blur->strength);
+  struct blur_data applied = blur_data_apply_strength(&data->blur_data, blur->strength);
   return !blur_samples_cache(blur) && is_scene_blur_enabled(&applied);
 }
 
@@ -5375,8 +5383,9 @@ static int begin_shared_blur_run(
     pixman_region32_init(&region);
     entry_render_region(&entries[k], data, &region);
     const struct wlr_scene_blur* blur = wlr_scene_blur_from_node(entries[k].node);
-    // A blurred bezel reflects at its shape's edge, so the run blurs only the shapes; the sharp lens copy reads the
-    // liquid box and the lens reach, as fx_render_pass_add_blur's own copy does.
+    if (blur->liquid > 0.0f) {
+      wlr_region_expand(&region, &region, scene_blur_lens_reach(wlr_scene_blur_from_node(entries[k].node), data->scale));
+    }
     if (blur->lens > 0.0f && blur_node_is_glass(blur) && pixman_region32_not_empty(&region)) {
       const int node_x = entries[k].x - data->logical.x;
       const int node_y = entries[k].y - data->logical.y;
@@ -5396,7 +5405,7 @@ static int begin_shared_blur_run(
   }
   const bool shared = pixman_region32_not_empty(&clip)
       && fx_render_pass_begin_shared_blur(
-                          fx_get_render_pass(data->render_pass), &clip, &data->output->scene->blur_data, strength, &lens
+                          fx_get_render_pass(data->render_pass), &clip, &data->blur_data, strength, &lens
       );
   pixman_region32_fini(&clip);
   pixman_region32_fini(&lens);
@@ -6398,6 +6407,10 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
 
   if (force_update || state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED)) {
     scene_output_update_geometry(scene_output, force_update);
+  }
+  // The cache's blur size follows the output scale (blur_data_at_scale).
+  if (state->committed & WLR_OUTPUT_STATE_SCALE) {
+    mark_all_optimized_blur_nodes_dirty(&scene_output->scene->tree.node);
   }
 
   if (scene_output->scene->debug_damage_option == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT
@@ -7452,7 +7465,7 @@ static bool scene_output_try_overlay(
   }
 
   // Only entries above may hide the bottom entry; an ancestor clip must not.
-  const int reach = (int)ceilf(blur_data_calc_size(&scene_output->scene->blur_data) / data->scale);
+  const int reach = (int)ceilf(blur_data_calc_size(&data->blur_data) / data->scale);
   pixman_region32_t hidden;
   pixman_region32_init_rect(&hidden, entry->x, entry->y, width, height);
   pixman_region32_subtract(&hidden, &hidden, &entry->node->visible);
@@ -7681,8 +7694,6 @@ static bool should_blur_node_extend_damage(
       break;
     }
     const int lens_reach = scene_blur_lens_reach(blur_node, data->scale);
-    // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer), so damage
-    // grows by it: a partial redraw (the pointer) must not bend in last frame's composite of the glass's own content.
     *sample_size = lens_reach;
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
@@ -7699,11 +7710,8 @@ static bool should_blur_node_extend_damage(
     return false;
   }
 
-  // The blur reads its kernel around the shape; the sharp lens layer reads the lens reach.
-  const int kernel = blur_data_calc_size(blur_data);
-  if (kernel > *sample_size) {
-    *sample_size = kernel;
-  }
+  // The blur kernel is centred on the displaced sample.
+  *sample_size += blur_data_calc_size(blur_data);
   return is_scene_blur_enabled(blur_data);
 }
 
@@ -8255,6 +8263,7 @@ static bool scene_output_build_state(
 
   render_data.logical.width = render_data.trans_width / render_data.scale;
   render_data.logical.height = render_data.trans_height / render_data.scale;
+  render_data.blur_data = blur_data_at_scale(&scene_output->scene->blur_data, render_data.scale);
 
   struct render_list_constructor_data list_con = {
       .box = render_data.logical,
@@ -8670,7 +8679,7 @@ static bool scene_output_build_state(
     for (int i = list_len - 1; i >= 0; i--) {
       struct render_list_entry* entry = &list_data[i];
       struct wlr_scene_node* node = entry->node;
-      struct blur_data blur_data = scene_output->scene->blur_data;
+      struct blur_data blur_data = render_data.blur_data;
       int sample_size = 0;
       if (!should_blur_node_extend_damage(node, fx_pass, &blur_data, &render_data, &sample_size)) {
         continue;

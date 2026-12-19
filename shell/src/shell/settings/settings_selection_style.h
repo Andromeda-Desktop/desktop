@@ -134,7 +134,7 @@ namespace settings {
       return FrameColors{
           .tileFill = clearColorSpec(),
           .tileGlyph = colorSpecFromRole(ColorRole::Label2),
-          // A light lift, not a second veil: the window tint already sets the glass density.
+          // A light lift, not a second veil: the window tint already sets the glass body.
           .cardFill = colorSpecFromRole(ColorRole::Fill2),
           .cardBorder = colorSpecFromRole(ColorRole::LensEdge),
           .avatarFill = colorSpecFromRole(ColorRole::Accent),

@@ -1435,9 +1435,7 @@ ColorSpec AppWindow::sidebarGlass(const ColorSpec& glassFill) const {
   }
   Color glass = colorForRole(panelMaterialRole(), *tone);
   glass.a *= glassFill.alpha;
-  ColorSpec spec = fixedColorSpec(stacked(plane, glass));
-  spec.dense = glassFill.dense;
-  return spec;
+  return fixedColorSpec(stacked(plane, glass));
 }
 
 void AppWindow::invalidate() {
@@ -2088,12 +2086,10 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   if (m_scene && m_sceneMeasured != m_scene) {
     measureScene();
   }
-  const auto sceneFill = [this, &glassFill](float alpha) {
+  const auto sceneFill = [this](float alpha) {
     Color tint = m_scene->surface;
     tint.a = alpha;
-    ColorSpec spec = fixedColorSpec(tint);
-    spec.dense = glassFill.dense;
-    return spec;
+    return fixedColorSpec(tint);
   };
   if (!m_scene && !m_config.transparentContent && !m_contentCards) {
     main->setFill(glassContent() ? glassFill : m_mainFill.value_or(colorSpecFromRole(ColorRole::SolidRegular)));

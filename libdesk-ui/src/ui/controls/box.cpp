@@ -125,7 +125,9 @@ std::unique_ptr<Node> Box::removeChild(Node* child) {
 void Box::resolveGlassFill() {
   if (m_glassKind.has_value()) {
     const ColorRole role = *m_glassKind == glass::Kind::Shape ? materialRole() : panelMaterialRole();
-    m_fill = colorSpecFromRole(role, Style::glassMaterial(*m_glassKind, paletteTone()).tint);
+    m_fill = *m_glassKind == glass::Kind::Sheet && paletteTone() == PaletteTone::Scheme
+        ? Style::windowGlassFill()
+        : colorSpecFromRole(role, Style::glassMaterial(*m_glassKind, paletteTone()).tint);
   }
 }
 

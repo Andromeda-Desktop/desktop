@@ -253,9 +253,12 @@ band_max = 24.0
 rim_width = 1.0
 # The specular rim fades from the edge to nothing over this many logical px (smoothstep): a glow, not a drawn line.
 rim_falloff = 3.0
-# The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
-# backdrop.
+# The outer hairline darkens the backdrop by this fraction all round (half where the key light faces it), with the
+# liquid specular line one hairline inside it: over white the contour holds the silhouette, over black it vanishes.
 rim_shade = 0.12
+# Across the bezel the glass darkens with its slope (light leaving the curve at a steep angle), from the flat face to
+# this fraction at the edge, 40 % of it where the key light faces: over white the darker curve shows the volume.
+bezel_shade = 0.22
 # The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
 # the key and fill lights keep a continuous line and read as curves, not a cut.
 rim_ambient = 0.375
@@ -269,8 +272,8 @@ soft_rim_spread = 30.0
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
 dispersion = 0.04
-# Liquid rim light: the key and fill light the corners that face them; a straight edge toward the key keeps this much
-# light, the other straight edges liquid_rim_ambient, so the rim reads as light on a curve, not an even border.
+# Liquid rim light: the key and fill light the corners that face them (sharp peaks); a straight edge toward the key
+# keeps this much light, the other straight edges liquid_rim_ambient, so the light runs round the whole silhouette.
 liquid_rim_edge = 0.45
 liquid_rim_ambient = 0.3
 # The liquid rim's glow fades over this many logical px inside the hairline: a thin specular line.

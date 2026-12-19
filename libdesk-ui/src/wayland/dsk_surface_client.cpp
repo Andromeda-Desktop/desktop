@@ -14,45 +14,6 @@
 namespace {
   wl_fixed_t fixed(double value) { return wl_fixed_from_double(value); }
 
-  template <typename Target>
-  void updateAdaptiveTint(
-      Target& target, DskSurfaceClient::AdaptiveTint& sent, glass::Tone tone, const DskSurfaceClient::Value& value
-  ) {
-    const auto next = std::pair{tone, value};
-    if (sent == next) {
-      return;
-    }
-    using Property = DskSurfaceClient::Property;
-    const auto& motion = MotionService::instance();
-    // A tone flip crosses from the old tint on the ink's spring (spring.adapt, LiquidAppearance::apply), so glass and
-    // labels turn together.
-    if (sent && sent->first != tone && motion.enabled() && !motion.reduced() && value[3] < 1.0) {
-      target.animate(Property::Tint, DskSurfaceClient::Curve::SpringAdapt, value);
-    } else {
-      target.set(Property::Tint, value);
-    }
-    sent = next;
-  }
-
-  template <typename Target>
-  void stageAdaptiveTint(Target& target, DskSurfaceClient::AdaptiveTint& sent, wl_surface* surface,
-                         glass::Tone tone, const DskSurfaceClient::Value& value) {
-    if (auto* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
-      if (sent == std::pair{tone, value}) {
-        owner->stageGlassTint(&target, {});
-      } else {
-        owner->stageGlassTint(&target, [&target, &sent, tone, value] { updateAdaptiveTint(target, sent, tone, value); });
-      }
-    } else {
-      updateAdaptiveTint(target, sent, tone, value);
-    }
-  }
-
-  void cancelAdaptiveTint(wl_surface* surface, const void* target) {
-    if (auto* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
-      owner->stageGlassTint(target, {});
-    }
-  }
 
   void noteUncommitted(wl_surface* surface) {
     if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
@@ -72,7 +33,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .done = handleDone,
     .clip_mapped = handleClipMapped,
     .backdrop = handleBackdrop,
-    .density = handleDensity,
+    .shadow_strength = handleShadowStrength,
     .presence = handlePresence,
     .backdrop_luminance = handleBackdropLuminance,
     .shape_luminance = handleShapeLuminance,
@@ -89,7 +50,6 @@ DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* 
 }
 
 DskSurfaceClient::~DskSurfaceClient() {
-  cancelAdaptiveTint(m_wlSurface, this);
   dsk_surface_v1_destroy(m_surface);
 }
 
@@ -187,10 +147,6 @@ void DskSurfaceClient::noteClip(bool set) {
 }
 
 void DskSurfaceClient::set(Property property, const Value& value) {
-  if (property == Property::Tint) {
-    cancelAdaptiveTint(m_wlSurface, this);
-    m_adaptiveTint.reset();
-  }
   if (property == Property::Clip) {
     noteClip(value[2] > 0.0 && value[3] > 0.0);
   }
@@ -198,10 +154,6 @@ void DskSurfaceClient::set(Property property, const Value& value) {
       m_surface, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
   noteUncommitted(m_wlSurface);
-}
-
-void DskSurfaceClient::setAdaptiveTint(glass::Tone tone, const Value& value) {
-  stageAdaptiveTint(*this, m_adaptiveTint, m_wlSurface, tone, value);
 }
 
 bool DskSurfaceClient::setSecure(bool secure) {
@@ -410,10 +362,6 @@ DskSurfaceClient::Curve DskSurfaceClient::effectiveCurve(Curve curve) const {
 void DskSurfaceClient::animate(
     Property property, Curve curve, const Value& to, DoneCallback onDone, StartedCallback onStarted
 ) {
-  if (property == Property::Tint) {
-    cancelAdaptiveTint(m_wlSurface, this);
-    m_adaptiveTint.reset();
-  }
   // Rulebook 7.8: animations off make every change instant; reduced motion keeps only the opacity crossfade.
   const auto& motion = MotionService::instance();
   if (!motion.enabled() || (motion.reduced() && property != Property::Opacity)) {
@@ -460,11 +408,11 @@ void DskSurfaceClient::handleClipMapped(
 
 void DskSurfaceClient::handleBackdrop(void* /*data*/, dsk_surface_v1* /*surface*/, uint32_t /*tone*/) {}
 
-void DskSurfaceClient::handleDensity(void* data, dsk_surface_v1* /*surface*/, int32_t density) {
+void DskSurfaceClient::handleShadowStrength(void* data, dsk_surface_v1* /*surface*/, int32_t strength) {
   auto* self = static_cast<DskSurfaceClient*>(data);
-  self->m_density = static_cast<float>(wl_fixed_to_double(density));
-  if (self->m_onDensity) {
-    self->m_onDensity(self->m_density);
+  self->m_shadowStrength = static_cast<float>(wl_fixed_to_double(strength));
+  if (self->m_onShadowStrength) {
+    self->m_onShadowStrength(self->m_shadowStrength);
   }
 }
 
@@ -520,23 +468,14 @@ DskShapeClient::DskShapeClient(const DskSurfaceClient& surface)
 }
 
 DskShapeClient::~DskShapeClient() {
-  cancelAdaptiveTint(m_wlSurface, this);
   dsk_shape_v1_destroy(m_shape);
 }
 
 void DskShapeClient::set(Property property, const Value& value) {
-  if (property == Property::Tint) {
-    cancelAdaptiveTint(m_wlSurface, this);
-    m_adaptiveTint.reset();
-  }
   dsk_shape_v1_set(
       m_shape, static_cast<uint32_t>(property), fixed(value[0]), fixed(value[1]), fixed(value[2]), fixed(value[3])
   );
   noteUncommitted(m_wlSurface);
-}
-
-void DskShapeClient::setAdaptiveTint(glass::Tone tone, const Value& value) {
-  stageAdaptiveTint(*this, m_adaptiveTint, m_wlSurface, tone, value);
 }
 
 bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint32_t seed, const Value& high) {
@@ -555,10 +494,6 @@ bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint3
 }
 
 void DskShapeClient::animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone) {
-  if (property == Property::Tint) {
-    cancelAdaptiveTint(m_wlSurface, this);
-    m_adaptiveTint.reset();
-  }
   // Rulebook 7.8, as DskSurfaceClient::animate.
   const auto& motion = MotionService::instance();
   if (!motion.enabled() || (motion.reduced() && property != Property::Opacity)) {

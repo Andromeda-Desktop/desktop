@@ -3324,7 +3324,7 @@ namespace noctalia::config::schema {
             &ShellConfig::settingsWindowTranslucent, "settings_window_translucent",
             RowSpec{
                 .section = "appearance",
-                .group = "glass",
+                .group = "window-glass",
                 .label = "shell.settings-window-translucent",
                 .tags = "settings window background alpha transparency translucent opacity",
             }

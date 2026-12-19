@@ -153,7 +153,11 @@ namespace andromeda {
   }
 
   void SurfaceShadow::setBackdropLuminance(float luminance) {
-    m_backdrop = std::clamp(luminance, 0.0F, 1.0F);
+    const float next = std::clamp(luminance, 0.0F, 1.0F);
+    if (m_backdrop == next) {
+      return;
+    }
+    m_backdrop = next;
     setAlpha(m_alpha);
   }
 

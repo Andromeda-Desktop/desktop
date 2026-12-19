@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A backdrop change inside the backdrop probe's 100 ms interval still reaches liquid glass: the glass samples again
-# once the interval ends, so glass that maps before the wallpaper takes the density of the new backdrop.
+# once the interval ends, so glass that maps before a white surface under it later reports the strength of the new backdrop.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -33,16 +33,13 @@ layer_command() {
 layer_command color white FFFFFFFF
 layer_command blur-region area 100 50 100 50
 layer_command dsk-set liquid 6 1 1 0 0
-layer_command dsk-set light-tint 8 1 1 1 0.5
-await_lines "$LAYER_LOG" "dsk-density 1.00" 1 0.005
+layer_command dsk-set tint 8 1 1 1 0.5
+await_lines "$LAYER_LOG" "dsk-shadow 0.00" 1 0.005
 # A white bottom-layer surface under the glass a few ms after the first sample, inside the probe interval; nothing
 # redraws the glass after it.
 layer_command source white-under 100 50
-for _ in $(seq 60); do
-  awk '$1 == "dsk-density" && $2 < 0.9 { found = 1 } END { exit !found }' "$LAYER_LOG" && break
-  sleep 0.1
-done
-if ! awk '$1 == "dsk-density" && $2 < 0.9 { found = 1 } END { exit !found }' "$LAYER_LOG"; then
-  echo "light glass kept full density after a white surface mapped under it inside the probe interval"
+white_reported() { awk '$1 == "dsk-shadow" && $2 >= 0.35 { found = 1 } END { exit !found }' "$LAYER_LOG"; }
+if ! await_until 60 0.1 white_reported; then
+  echo "glass kept reporting black after a white surface mapped under it inside the probe interval: $(grep dsk-shadow "$LAYER_LOG" | tr '\n' ' ')"
   exit 1
 fi

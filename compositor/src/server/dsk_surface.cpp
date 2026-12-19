@@ -215,18 +215,18 @@ namespace andromeda {
     dsk_surface_v1_send_frame_radius(state->resource, static_cast<uint32_t>(radius));
   }
 
-  void DskSurfaceManager::sendDensity(wlr_surface* surface, float density) const {
+  void DskSurfaceManager::sendShadowStrength(wlr_surface* surface, float strength) const {
     wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
     if (addon == nullptr) {
       return;
     }
     Surface* state = wl_container_of(addon, state, addon);
-    if (state->current.density == density
-        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_DENSITY_SINCE_VERSION) {
+    if (state->current.shadowStrength == strength
+        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_SHADOW_STRENGTH_SINCE_VERSION) {
       return;
     }
-    state->current.density = density;
-    dsk_surface_v1_send_density(state->resource, wl_fixed_from_double(density));
+    state->current.shadowStrength = strength;
+    dsk_surface_v1_send_shadow_strength(state->resource, wl_fixed_from_double(strength));
   }
 
   void DskSurfaceManager::sendLuminance(wlr_surface* surface, float luminance) const {

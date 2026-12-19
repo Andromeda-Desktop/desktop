@@ -101,11 +101,6 @@ namespace {
   // Settings › Desktop Layout: compositor keys go over IPC, so only the shell's own keys reach the config here.
   void pick(ConfigService& config, std::string_view preset, std::map<std::string, std::string>& compositor) {
     desktop_layout::Snapshot now = desktop_layout::snapshot(config.config(), nullptr);
-    for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
-      if (const auto it = compositor.find(std::string(key)); it != compositor.end()) {
-        now.glass.emplace_back(it->first, it->second);
-      }
-    }
     std::vector<desktop_layout::Write> writes;
     std::vector<std::pair<std::string, std::string>> compositorWrites;
     for (auto& write : desktop_layout::writes(preset, now)) {
@@ -197,7 +192,7 @@ int main() {
               got == expected[std::string(preset)],
               std::format("after {}\n  got  {}\n  want {}", history, got, expected[std::string(preset)])
           );
-          const std::string wantGlass = preset == "windows" ? "frosted/0.84" : "liquid/0.35";
+          const std::string wantGlass = "liquid/0.35";
           const std::string gotGlass = glassState(compositor);
           expect(
               gotGlass == wantGlass,
@@ -223,7 +218,7 @@ int main() {
     std::map<std::string, std::string> compositor;
     expect(config.setOverrides(own), "own bar writes");
     pick(config, "windows", compositor);
-    expect(glassState(compositor) == "frosted/0.84", "no own glass: windows sets frosted/0.84");
+    expect(glassState(compositor) == "-/-", "Windows leaves unset glass keys absent");
     pick(config, preset, compositor);
     expect(
         !compositor.contains("appearance.glass_style") && !compositor.contains("appearance.glass"),
@@ -238,7 +233,7 @@ int main() {
     std::map<std::string, std::string> compositor{{"appearance.glass_style", "liquid"}};
     expect(config.setOverrides(own), "own bar writes");
     pick(config, "windows", compositor);
-    expect(glassState(compositor) == "frosted/0.84", "partial own glass: windows sets frosted/0.84");
+    expect(glassState(compositor) == "liquid/-", "Windows preserves partial glass preferences");
     pick(config, "andromeda", compositor);
     expect(
         glassState(compositor) == "liquid/-",

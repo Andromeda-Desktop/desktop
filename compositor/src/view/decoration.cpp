@@ -224,31 +224,6 @@ namespace andromeda {
 
   void ViewDecoration::hideBlur() {
     m_blur.hide();
-    setDensityProbe(false);
-  }
-
-  namespace {
-    // Window glass as GlassDensity reads it: the client draws a tint of the glass tone at the Sheet alpha.
-    DskGlass windowDensityGlass() {
-      const bool light = configWindowGlassLight();
-      const glass::Material material = configWindowGlass(light);
-      const float tone = light ? 1.0F : 0.0F;
-      return {
-          .liquid = material.level, .rim = material.rim, .lens = material.lens, .dense = material.dense,
-          .clarity = material.clarity, .tint = {tone, tone, tone, material.tint},
-      };
-    }
-  } // namespace
-
-  void ViewDecoration::setDensityProbe(bool on) {
-    if (on == m_densityProbe) {
-      return;
-    }
-    m_densityProbe = on;
-    m_blur.setBackdropSampling(on);
-    if (!on) {
-      m_density.reset();
-    }
   }
 
   void ViewDecoration::updateShapeGlass(
@@ -268,65 +243,42 @@ namespace andromeda {
         drawDskShape(m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha);
     m_shapeShown = m_shapeGlass.active();
     if (captureGlassTree != nullptr) {
-      // The window alone, as a capture shows it: no transition fade, and the live glass measures the density.
+      // The window alone, as a capture shows it: no transition fade, and the live glass measures the backdrop.
       m_captureShapeGlass.setLive(true);
       drawDskShape(m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F);
       m_captureShapeGlass.setBackdropSampling(false);
     } else {
       m_captureShapeGlass.hide();
     }
-    m_shapeDensity.retint(m_shapeStyle);
     applyShapeTint();
   }
 
   void ViewDecoration::applyShapeTint() {
     const auto& tint = m_shapeStyle.tint;
-    const float amount = m_shapeDensity.amount(tint[3], m_shapeStyle.dense);
-    m_shapeGlass.setTintMix({tint[0], tint[1], tint[2]}, amount);
-    m_captureShapeGlass.setTintMix({tint[0], tint[1], tint[2]}, amount);
+    m_shapeGlass.setTintMix({tint[0], tint[1], tint[2]}, tint[3]);
+    m_captureShapeGlass.setTintMix({tint[0], tint[1], tint[2]}, tint[3]);
   }
 
   void ViewDecoration::hideShapeGlass() {
     m_shapeGlass.hide();
     m_captureShapeGlass.hide();
     m_shapeShown = false;
-    m_shapeDensity.reset();
+    m_shapeShadow.reset();
   }
 
-  bool ViewDecoration::tickShapeDensity(double nowMsec) {
-    if (!m_shapeDensity.tick(nowMsec)) {
-      return false;
-    }
-    applyShapeTint();
-    return true;
-  }
-
-  int ViewDecoration::pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk) {
-    constexpr int kBackdropRecheckMs = 16;
-    fx_backdrop_luminance sample{};
-    if (m_shapeShown) {
-      if (m_shapeGlass.pollBackdrop(&sample)) {
-        m_shapeDensity.sample(m_shapeStyle, sample.lower, sample.upper);
-        applyShapeTint();
-      }
-      if (m_shapeDensity.measured()) {
-        dsk.sendDensity(surface, m_shapeDensity.target());
-      }
-      return m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
-    }
-    if (!m_densityProbe) {
+  int ViewDecoration::pollShapeBackdrop(wlr_surface* surface, const DskSurfaceManager& dsk) {
+    if (!m_shapeShown) {
       return 0;
     }
-    const DskGlass glass = windowDensityGlass();
-    if (m_blur.pollBackdrop(&sample)) {
-      m_density.sample(glass, sample.lower, sample.upper);
-    } else {
-      m_density.retint(glass);
+    constexpr int kBackdropRecheckMs = 16;
+    fx_backdrop_luminance sample{};
+    if (m_shapeGlass.pollBackdrop(&sample)) {
+      m_shapeShadow.sample(glass::shadowStrength(sample.lower, sample.upper));
     }
-    if (m_density.measured()) {
-      dsk.sendDensity(surface, m_density.target());
+    if (m_shapeShadow.measured()) {
+      dsk.sendShadowStrength(surface, m_shapeShadow.target());
     }
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
   }
 
   // Shadow

@@ -161,7 +161,7 @@ struct tex_shader {
   GLint target_tf;
   GLint map_hdr_to_sdr;
   GLint tint_mix;
-  GLint vibrancy;
+  GLint transmission;
   GLint source_tex;
   GLint source_mix;
   GLint pos_attrib;
@@ -186,7 +186,6 @@ struct tex_shader {
     GLint lens_tex;
     GLint lens_grade;
     GLint lens_grade_tf;
-    GLint bend_inside;
     GLint liquid_texel;
     GLint liquid_size;
     GLint liquid_position;
@@ -298,7 +297,7 @@ struct blur2_composite_shader {
     GLint liquid;
     GLint rim;
     GLint soft_rim;
-    GLint vibrancy;
+    GLint transmission;
     GLint lens;
     GLint lens_tex;
     GLint tint_mix;

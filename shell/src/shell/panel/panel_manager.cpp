@@ -440,7 +440,6 @@ namespace {
 void PanelManager::initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext) {
   m_glassPaletteConn = paletteChanged().connect([this] {
     if (isOpen()) {
-      updateGlassDensity();
       if (m_dsk != nullptr && m_dsk->hasLiquidProperty()) {
         sendSheetGlass();
       }
@@ -452,7 +451,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
       applyIslandTone(*m_sceneRoot);
     }
     if (isOpen()) {
-      updateGlassDensity();
+      syncSheetFill();
       sendSheetTint();
       sendSheetStroke();
     }
@@ -1985,9 +1984,6 @@ void PanelManager::destroyPanel() {
   m_dsk = nullptr;
   m_sheetElevated = false;
   m_restClip = {};
-  m_densityMeasured = false;
-  m_glassDark = 0.0F;
-  m_glassDarkAnimation = 0;
   m_scaleFrom.reset();
   m_morphExtend = false;
   // Settled belongs to this panel's island morph; the next panel may open with the scale, pieces or a fade.
@@ -2925,7 +2921,7 @@ ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
 }
 
 ColorSpec PanelManager::detachedFill() const {
-  // The compositor draws the tint and its density (dsk v9); without it the sheet paints the slider tint.
+  // The compositor draws the tint (dsk v9); without it the sheet paints the slider tint.
   return compositorTint() || piecesActive() ? clearColorSpec() : colorSpecFromRole(materialRole(), sheetTintAlpha());
 }
 
@@ -3048,7 +3044,7 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      // A sheet is large glass: it keeps the scheme tone over any backdrop; only its density adapts.
+      // A sheet is large glass: it keeps the scheme tone over any backdrop; only its shadows adapt.
       LiquidAppearance{}.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
     }
   }
@@ -3058,21 +3054,12 @@ void PanelManager::bindBackdrop() {
   if (m_dsk == nullptr) {
     return;
   }
-  m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
     sendSheetGlass();
   }
   sendSheetTint();
-}
-
-void PanelManager::onGlassDensity(float density) {
-  m_densityTarget = density;
-  // The first measurement lands 1-2 frames after the sheet maps, inside the open motion: apply it at once.
-  const bool first = !m_densityMeasured;
-  m_densityMeasured = true;
-  updateGlassDensity(first);
 }
 
 bool PanelManager::compositorTint() const {
@@ -3093,7 +3080,7 @@ bool PanelManager::contentGlass() const {
 }
 
 glass::Material PanelManager::sheetMaterial() const {
-  return contentGlass() ? Style::contentGlass() : Style::islandGlass();
+  return sheetGlass(contentGlass());
 }
 
 void PanelManager::sendSheetGlass() { ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass()); }
@@ -3114,42 +3101,13 @@ void PanelManager::sendSheetTint(bool animate) {
   }
 }
 
-float PanelManager::densityCardOpacity(float opacity) const {
-  // Light cards are black fill_1 (4 %) x opacity: on the denser white sheet they need up to 8 % to stay visible.
-  return !m_attachedToBar && sheetLight() ? std::lerp(opacity, 2.0F, m_glassDark) : opacity;
-}
-
-void PanelManager::updateGlassDensity(bool instant) {
-  // The compositor decides the density (dsk_surface_v1.density) and thickens the tint; the cards follow it.
-  const float target = Style::reduceTransparency() ? 0.0F : m_densityTarget;
-  const auto apply = [this](float v) {
-    m_glassDark = std::clamp(v, 0.0F, 1.0F);
-    if (m_sceneRoot != nullptr) {
-      // 1/32 steps: each step re-resolves every label of the sheet.
-      m_sceneRoot->setInkLift(std::round(m_glassDark * 32.0F) / 32.0F);
-    }
-    if (!m_attachedToBar && m_bgNode != nullptr) {
-      static_cast<Box*>(m_bgNode)->setFill(detachedFill());
-      if (m_activePanel != nullptr) {
-        m_activePanel->setPanelCardOpacity(
-            densityCardOpacity(shell::panel_surface::cardOpacity(m_config, detachedBackgroundOpacity()))
-        );
-      }
-    }
-  };
-  if (m_glassDarkAnimation == 0 && m_glassDark == target) {
-    // Same tone: re-resolve the blended colors, e.g. after a palette change.
-    apply(m_glassDark);
-  } else if (instant || m_sceneRoot == nullptr || !MotionService::instance().enabled()) {
-    m_animations.cancel(m_glassDarkAnimation);
-    m_glassDarkAnimation = 0;
-    apply(target);
-  } else {
-    // Rulebook 7.4: a material change cross-fades on the fade spring.
-    m_glassDarkAnimation = m_animations.drive(
-        m_glassDarkAnimation, m_glassDark, target, Style::spring(Tokens::springFade), apply,
-        [this] { m_glassDarkAnimation = 0; }, m_sceneRoot.get()
-    );
+void PanelManager::syncSheetFill() {
+  if (m_attachedToBar || m_bgNode == nullptr) {
+    return;
+  }
+  static_cast<Box*>(m_bgNode)->setFill(detachedFill());
+  if (m_activePanel != nullptr) {
+    m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, detachedBackgroundOpacity()));
   }
 }
 
@@ -3240,8 +3198,8 @@ bool PanelManager::startDetachedMorph() {
   startContentGate();
   m_morphSourceRadius = std::min(r[2], r[3]) * 0.5F;
   m_dsk->set(Property::Radius, {m_morphSourceRadius, 0.0, 0.0, 0.0});
-  // The shape fades in while it grows, the mirror of the return; opaque from frame 1, the denser sheet glass covered
-  // the island as an empty pill.
+  // The shape fades in while it grows, the mirror of the return; opaque from frame 1, the sheet glass covered the
+  // island as an empty pill.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   if (!m_gestureTracker.expired()) {
     // The finger drives it: bind once the compositor reports where the island sits in this surface.
@@ -3535,7 +3493,7 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
     fadePiecesIn(fade == ScaleOpenFade::GatedPieces);
     return true;
   }
-  // The compositor adds the glass density in the frame it samples the backdrop, so the open starts at once.
+  // The compositor draws the glass in the frame it samples the backdrop, so the open starts at once.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Opacity, opacityCurve(false), {1.0, 0.0, 0.0, 0.0});
   return true;
@@ -4118,7 +4076,6 @@ void PanelManager::sendBodyCard() {
   card.material = sheetMaterial();
   card.material.tint = compositorTint() ? sheetTintAlpha() : 0.0F;
   card.node = m_sceneRoot.get();
-  card.onDensity = [this](float density) { onGlassDensity(density); };
   m_surface->setGlassCards({&card, 1});
 }
 
@@ -4236,12 +4193,11 @@ void PanelManager::onConfigReloaded() {
   }
   const float panelBackgroundOpacity =
       m_attachedToBar ? m_attachedBackgroundOpacity : detachedBackgroundOpacity();
-  m_activePanel->setPanelCardOpacity(densityCardOpacity(shell::panel_surface::cardOpacity(m_config, panelBackgroundOpacity)));
+  m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, panelBackgroundOpacity));
   if (!m_attachedToBar && m_bgNode != nullptr) {
     auto* bg = static_cast<Box*>(m_bgNode);
     bg->setPanelStyle(m_config->config().shell.panel.borders);
     bg->setFill(detachedFill());
-    updateGlassDensity();
     if (m_config->config().shell.panel.borders) {
       bg->setBorder(
           detachedBorder(panelBackgroundOpacity),
@@ -4284,7 +4240,7 @@ void PanelManager::onConfigReloaded() {
     if (std::abs(newOpacity - m_attachedBackgroundOpacity) >= 0.001F) {
       m_attachedBackgroundOpacity = newOpacity;
       sendSheetTint();
-      m_activePanel->setPanelCardOpacity(densityCardOpacity(shell::panel_surface::cardOpacity(m_config, m_attachedBackgroundOpacity)));
+      m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, m_attachedBackgroundOpacity));
       changed = true;
     }
   }
@@ -4388,7 +4344,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     m_activePanel->setAnimationManager(&m_animations);
     const float panelBackgroundOpacity =
         m_attachedToBar ? m_attachedBackgroundOpacity : detachedBackgroundOpacity();
-    m_activePanel->setPanelCardOpacity(densityCardOpacity(shell::panel_surface::cardOpacity(m_config, panelBackgroundOpacity)));
+    m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, panelBackgroundOpacity));
     {
       noctalia::profiling::ScopedTimer t(kLog, "panel: create");
       m_activePanel->create();

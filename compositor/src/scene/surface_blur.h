@@ -57,7 +57,7 @@ namespace andromeda {
   [[nodiscard]] glass::Material configPopoverGlass();
   // The glass of `kind` takes the light scheme: its tone follows the scheme (Clear glass is always dark, glass::tone).
   [[nodiscard]] bool configGlassLight(glass::Kind kind);
-  // The material of app windows and their overview cards (glass::windowSettings).
+  // The material of app windows and their overview cards (glass::windowMaterial).
   [[nodiscard]] glass::Material configWindowGlass();
   // `light`: the light curve, for window glass that takes the light scheme (configWindowGlassLight).
   [[nodiscard]] glass::Material configWindowGlass(bool light);
@@ -109,7 +109,7 @@ namespace andromeda {
     static wlr_box rotatedBounds(const wlr_fbox& box, double rotation);
     // Shown px per surface px (a surface scale motion): the rim and band shrink with the surface's own border.
     void setContentScale(float scale);
-    // Mixes the backdrop toward rgb by amount, 0 to 1 (glass density).
+    // Mixes the backdrop toward rgb by amount, 0 to 1 (the declared glass tint).
     void setTintMix(const std::array<float, 3>& rgb, float amount);
     // Shapes (parent tree coords, radius in the same px) drawn as one glass whose shapes join within `reach` px; the
     // clip box passed to update() must be their bounding box. Fewer than 2 shapes draw each shape alone.

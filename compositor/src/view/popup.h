@@ -17,7 +17,7 @@ namespace andromeda {
   class Server;
 
   // A shell popup (`server` given) draws the glass shape it declares over dsk_surface_v1, like a layer surface: true
-  // rounded corners, its tint raised by the backdrop density. Other popups draw their client blur region.
+  // rounded corners, and tell it the shadow strength of its backdrop. Other popups draw their client blur region.
   class Popup : public Animatable {
   public:
     explicit Popup(
@@ -56,7 +56,7 @@ namespace andromeda {
     // Draws the shape glass, else the client blur region.
     void updateGlass();
     int pollBackdrop();
-    void densityChanged(bool glides);
+    void shadowStrengthChanged(bool glides);
     void handleCommit();
     void unconstrain();
     void handleReposition();
@@ -69,7 +69,7 @@ namespace andromeda {
     Server* m_server = nullptr;
     SurfaceBlur m_blur;
     DskGlass m_glass;
-    GlassDensity m_density;
+    BackdropShadow m_shadow;
 
     wl_listener m_commit{};
     wl_listener m_reposition{};

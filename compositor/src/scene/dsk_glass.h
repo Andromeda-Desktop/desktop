@@ -9,16 +9,14 @@
 
 namespace andromeda {
 
-  // The glass a client declares over dsk_surface_v1: Liquid [refraction, rim, lens, dense], Blur and Tint.
+  // The glass a client declares over dsk_surface_v1: Liquid [refraction, rim], Blur and Tint.
   struct DskGlass {
     float liquid = 0.0F;
     float rim = 0.0F;
     float lens = 0.0F;
-    // glass::Material::dense: how far the density raises the tint.
-    float dense = 0.0F;
     // 0 blurs at full size, 1 not at all.
     float clarity = 0.0F;
-    // Straight rgba; the compositor draws it over the blur, raised by the density.
+    // Straight rgba; the compositor draws it over the blur.
     std::array<float, 4> tint{};
     // dsk_surface_v1.property.soft_rim: one wide edge reflection, no hairline and no rim shade.
     bool softRim = false;
@@ -38,35 +36,25 @@ namespace andromeda {
       wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
   );
 
-  // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.
-  // Light glass (dark ink) answers its darkest backdrop spot, dark glass its brightest.
-  class GlassDensity {
+  // The shadow strength of a glass surface (glass::shadowStrength of its backdrop), gliding over glass::kAdaptFadeMs.
+  class BackdropShadow {
   public:
-    // A new backdrop sample. True when the density starts a glide: the owner schedules a frame.
-    bool sample(const DskGlass& glass, float darkest, float brightest);
-    // The tint changed: its tone can move the target. True when a glide starts.
-    bool retint(const DskGlass& glass);
+    // A new measured strength (glass::shadowStrength of the backdrop). True when it starts a glide: the owner
+    // schedules a frame.
+    bool sample(float strength);
     // Back to no sample, as before the first map.
     void reset();
-    bool tick(double nowMsec) { return m_density.tick(nowMsec); }
-    [[nodiscard]] bool animating() const { return m_density.animating(); }
+    bool tick(double nowMsec) { return m_shadow.tick(nowMsec); }
+    [[nodiscard]] bool animating() const { return m_shadow.animating(); }
     [[nodiscard]] float target() const { return m_target; }
+    [[nodiscard]] float current() const { return static_cast<float>(m_shadow.current()); }
     // A backdrop sample has arrived since the last reset.
-    [[nodiscard]] bool measured() const { return m_backdrop.has_value(); }
-    // The tint alpha drawn over the blur for a tint of alpha `alpha`.
-    [[nodiscard]] float amount(float alpha, float dense) const;
+    [[nodiscard]] bool measured() const { return m_measured; }
 
   private:
-    struct Backdrop {
-      float darkest = 0.5F;
-      float brightest = 0.5F;
-    };
-    bool apply(const DskGlass& glass);
-
-    std::optional<Backdrop> m_backdrop;
-    AnimatedValue m_density{0.0};
+    AnimatedValue m_shadow{0.0};
     float m_target = 0.0F;
-    bool m_light = false;
+    bool m_measured = false;
   };
 
 } // namespace andromeda

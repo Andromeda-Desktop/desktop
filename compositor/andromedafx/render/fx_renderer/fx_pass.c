@@ -83,19 +83,6 @@ bool fx_render_pass_init_offscreen_buffers(struct wlr_render_pass* render_pass, 
   return true;
 }
 
-// The glass body matrix of vibrancy {saturation gain, dim} (fx_render_texture_options.vibrancy); {0, 0} = identity.
-static void set_vibrancy(GLint location, const float vibrancy[2]) {
-  const float s = 1.0f + vibrancy[0];
-  const float k = 1.0f - vibrancy[1];
-  const float luma[3] = {0.2126f, 0.7152f, 0.0722f};
-  float m[9];
-  for (int col = 0; col < 3; ++col) {
-    for (int row = 0; row < 3; ++row) {
-      m[col * 3 + row] = k * ((1.0f - s) * luma[col] + (row == col ? s : 0.0f));
-    }
-  }
-  glUniformMatrix3fv(location, 1, GL_FALSE, m);
-}
 
 // Returns the DRM format that offscreen effect buffers should use for the
 // current pass.
@@ -2135,7 +2122,8 @@ static int blur_lens_reach(const struct fx_render_blur_pass_options* fx_options,
   if (wlr_box_empty(shape)) {
     return 0;
   }
-  return fx_lens_reach(fminf((float)shape->width, (float)shape->height), fx_options->liquid, fx_options->lens,
+  return fx_lens_reach(fminf(shape->width + fx_options->liquid_frac[2], shape->height + fx_options->liquid_frac[3]),
+                       fx_options->liquid, fx_options->lens,
                        fx_options->liquid_scale);
 }
 
@@ -2429,7 +2417,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
       shader->tint_mix, fx_options->tint_mix[0], fx_options->tint_mix[1], fx_options->tint_mix[2],
       fx_options->tint_mix[3]
   );
-  set_vibrancy(shader->vibrancy, fx_options->vibrancy);
+  glUniform3f(shader->transmission, fx_options->transmission[0], fx_options->transmission[1], linear_sdr_tf(pass));
   // Unit 3: units 0 to 2 hold the source, the colour LUT and the lens.
   const bool source = fx_options->source_texture != NULL && fx_options->source_mix > 0.0f;
   glUniform1i(shader->source_tex, 3);
@@ -2492,7 +2480,6 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     blur_grade_matrix(lens ? fx_options->lens_grade : NULL, grade);
     glUniformMatrix4fv(shader->effects.lens_grade, 1, GL_FALSE, grade);
     glUniform1i(shader->effects.lens_grade_tf, linear_sdr_tf(pass));
-    glUniform1i(shader->effects.bend_inside, fx_options->bend_inside);
     if (lens) {
       struct fx_texture* lens_texture = fx_get_texture(fx_options->lens_texture);
       glActiveTexture(GL_TEXTURE2);
@@ -3115,7 +3102,7 @@ static void render_blur_segments(
   struct fx_render_texture_options* tex_options = &fx_options->tex_options;
   struct wlr_render_texture_options* options = &tex_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
-  struct blur_data* blur_data = fx_options->blur_data;
+  const struct blur_data* blur_data = fx_options->blur_data;
 
   TRACY_BOTH_ZONES_START(renderer);
   push_fx_debug(renderer);
@@ -3380,6 +3367,12 @@ static struct fx_framebuffer* strength_blur(
 ) {
   struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
   struct wlr_box box = fx_options->tex_options.base.dst_box;
+  struct wlr_box shape;
+  const int reach = blur_lens_reach(fx_options, &shape);
+  box.x -= reach;
+  box.y -= reach;
+  box.width += 2 * reach;
+  box.height += 2 * reach;
   const struct wlr_box output = {0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height};
   if (fx_options->blur_data == NULL || !wlr_box_intersection(&box, &box, &output)) {
     return NULL;
@@ -3514,13 +3507,13 @@ blur_composite_is_copy(const struct fx_gles_render_pass* pass, const struct fx_r
 // blending and the clip.
 static void render_blur_composite(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct fx_framebuffer* level,
-    struct fx_texture* texture, struct blur_data* blur_data, bool glass, struct wlr_texture* lens_texture
+    struct fx_texture* texture, const struct blur_data* blur_data, bool glass, struct wlr_texture* lens_texture
 ) {
   const struct fx_render_texture_options* tex_options = &fx_options->tex_options;
   const struct wlr_render_texture_options* options = &tex_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
 
-  const bool effects = blur_data_should_parameters_blur_effects(blur_data);
+  const bool effects = fx_options->transmission[0] > 0.0f || blur_data_should_parameters_blur_effects(blur_data);
   // The glass variants always carry the corner uniforms, as the tex draw they replace does.
   const bool corners = glass || fx_options->liquid_exact_clip
       || !fx_corner_fradii_is_empty(&tex_options->corners) || clipped_fregion_is_valid(&fx_options->clipped_region);
@@ -3615,7 +3608,7 @@ static void render_blur_composite(
     glUniform1f(shader->glass.liquid, fx_options->liquid);
     glUniform1f(shader->glass.rim, fx_options->rim);
     glUniform1i(shader->glass.soft_rim, fx_options->soft_rim);
-    set_vibrancy(shader->glass.vibrancy, fx_options->vibrancy);
+    glUniform2fv(shader->glass.transmission, 1, fx_options->transmission);
     const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
     const struct wlr_box liquid_box = liquid_shape ? fx_options->liquid_box : *clip_box;
     const float* lfrac = liquid_shape ? fx_options->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
@@ -3796,8 +3789,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       if (fx_options->tex_options.base.clip != NULL) {
         pixman_region32_intersect(&reads, &reads, fx_options->tex_options.base.clip);
       }
-      // The blur reads its kernel around the clip; the sharp copies read the lens reach around the box.
-      wlr_region_expand(&reads, &reads, blur_data_calc_size(&applied));
+      wlr_region_expand(&reads, &reads, lens_reach + blur_data_calc_size(&applied));
       const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
       pixman_region32_union_rect(&reads, &reads, box->x - lens_reach, box->y - lens_reach,
                                  box->width + 2 * lens_reach, box->height + 2 * lens_reach);
@@ -3806,11 +3798,10 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
     sharp = blur_options.current_buffer;
     if (sharp_glass) {
-      // The live target cannot be sampled while it is drawn into: copy the node's rectangle, and the lens reach
-      // only for the lens layer, which samples this copy too.
+      // The live target cannot be sampled while it is drawn into.
       buffer = ensure_offscreen_buffer(pass, &target_buffers(pass)->lens_source, true);
       const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
-      const int reach = fx_options->lens > 0.0f ? lens_reach : 0;
+      const int reach = lens_reach;
       pixman_region32_t region;
       pixman_region32_init_rect(&region, box->x - reach, box->y - reach, box->width + 2 * reach,
                                 box->height + 2 * reach);
@@ -3820,7 +3811,14 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       pixman_region32_fini(&region);
       fx_framebuffer_bind(pass->buffer);
     } else {
+      pixman_region32_t samples;
+      pixman_region32_init(&samples);
+      if (lens_reach > 0) {
+        wlr_region_expand(&samples, blur_options.tex_options.base.clip, lens_reach);
+        blur_options.tex_options.base.clip = &samples;
+      }
       buffer = get_main_buffer_blur(pass, &blur_options, fuse ? &final_upsample : NULL, NULL);
+      pixman_region32_fini(&samples);
     }
   } else {
     buffer = fbos->optimized_blur_buffer;
@@ -3935,7 +3933,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     tex_options->rim = fx_options->rim;
     tex_options->soft_rim = fx_options->soft_rim;
     tex_options->lens = fx_options->lens;
-    memcpy(tex_options->vibrancy, fx_options->vibrancy, sizeof(tex_options->vibrancy));
+    memcpy(tex_options->transmission, fx_options->transmission, sizeof(tex_options->transmission));
     memcpy(tex_options->tint_mix, fx_options->tint_mix, sizeof(tex_options->tint_mix));
     tex_options->liquid_box = fx_options->liquid_box;
     memcpy(tex_options->liquid_frac, fx_options->liquid_frac, sizeof(tex_options->liquid_frac));
@@ -3949,7 +3947,6 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     tex_options->lens_texture = lens;
     // The bezel takes the body's grade: none over the sharp copy, else the blur's at this strength.
     tex_options->lens_grade = sharp_glass ? NULL : &applied;
-    tex_options->bend_inside = true;
     // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
     const float* alpha = tex_options->base.alpha;
     const float opaque = 1.0f;
@@ -3978,7 +3975,6 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
     tex_options->lens_texture = NULL;
     tex_options->lens_grade = NULL;
-    tex_options->bend_inside = false;
   }
   if (lens != NULL && lens != wlr_texture) {
     wlr_texture_destroy(lens);
@@ -3997,7 +3993,7 @@ finish:
 }
 
 bool fx_render_pass_begin_shared_blur(
-    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, struct blur_data* blur_data, float strength,
+    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, const struct blur_data* blur_data, float strength,
     pixman_region32_t* lens_region
 ) {
   fx_render_pass_end_shared_blur(pass);

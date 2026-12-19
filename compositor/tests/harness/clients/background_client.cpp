@@ -203,7 +203,7 @@ namespace {
       .done = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
       .clip_mapped = [](void*, dsk_surface_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
       .backdrop = [](void*, dsk_surface_v1*, uint32_t) {},
-      .density = [](void*, dsk_surface_v1*, wl_fixed_t) {},
+      .shadow_strength = [](void*, dsk_surface_v1*, wl_fixed_t) {},
       .presence = [](void* label, dsk_surface_v1*, uint32_t presence) {
         std::println("{} {}", static_cast<const char*>(label), presence);
         std::fflush(stdout);

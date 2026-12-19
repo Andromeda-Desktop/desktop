@@ -111,7 +111,7 @@ void Appearance::readKeys(bool backend) {
       {kNamespace, "color-scheme"}, {kNamespace, "accent-color"}, {kNamespace, "reduced-motion"}, {kNamespace, "contrast"},
       {kAndromeda, "ui-scale"},     {kAndromeda, "text-scale"},     {kAndromeda, "corner-radius-scale"}, {kAndromeda, "glass"},
       {kAndromeda, "frost"},        {kAndromeda, "liquid"},       {kAndromeda, "reduce-transparency"}, {kAndromeda, "compositor-blur"},
-      {kAndromeda, "glass-style"},  {kAndromeda, "edge-reflection"}, {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
+      {kAndromeda, "edge-reflection"}, {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
       {kAndromeda, "language"},     {kAndromeda, "pure-black"},
   };
   for (const auto& [ns, key] : keys) {
@@ -220,17 +220,14 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     return true;
   }
   if (ns == kAndromeda
-      && (key == "reduce-transparency" || key == "compositor-blur" || key == "glass-style" || key == "edge-reflection"
+      && (key == "reduce-transparency" || key == "compositor-blur" || key == "edge-reflection"
           || key == "pure-black")) {
     if (!value.containsValueOfType<std::uint32_t>()) {
       return false;
     }
     const std::uint32_t raw = value.get<std::uint32_t>();
     const bool on = raw == 1;
-    if (key == "glass-style") {
-      m_glass.style = raw <= static_cast<std::uint32_t>(glass::Style::Tinted) ? static_cast<glass::Style>(raw)
-                                                                            : glass::Style::Tinted;
-    } else if (key == "edge-reflection") {
+    if (key == "edge-reflection") {
       m_glass.edgeReflection = on;
     } else if (key == "reduce-transparency") {
       m_glass.reduceTransparency = on;

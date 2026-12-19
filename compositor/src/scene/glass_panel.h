@@ -15,7 +15,7 @@ struct wlr_scene_tree;
 
 namespace andromeda {
   // A compositor-drawn glass popover (rulebook 9.9): E3 shadow, live backdrop blur with the material's rim and lens
-  // level, the scheme's thick tint at the slider's density, and a hairline stroke. The scene owns its nodes.
+  // level, the scheme's thick tint at the slider's level, and a hairline stroke. The scene owns its nodes.
   class GlassPanel {
   public:
     GlassPanel(wlr_scene_tree* parent, glass::Kind kind);
@@ -30,7 +30,7 @@ namespace andromeda {
     void setScrim(const std::array<float, 4>& color);
     // Samples only the bottom layer's cached blur (blur.optimized), not a live blur of everything below.
     void setBottomLayerOnly(bool bottomOnly);
-    // Reads a finished backdrop sample and moves the tint density toward it (glass::adaptDensity). Returns the ms
+    // Reads a finished backdrop sample and eases the shadow strength toward it (glass::shadowStrength). Returns the ms
     // until it needs a new poll (a GPU sample pending), or 0.
     int pollBackdrop();
 
@@ -47,7 +47,7 @@ namespace andromeda {
     wlr_box m_box{};
     int m_radius = 0;
     float m_opacity = 1.0F;
-    float m_density = 0.0F;
-    float m_densityTarget = 0.0F;
+    float m_shadowStrength = 0.0F;
+    float m_shadowTarget = 0.0F;
   };
 } // namespace andromeda

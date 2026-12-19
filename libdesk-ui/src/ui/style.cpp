@@ -86,7 +86,6 @@ namespace Style {
 
   bool compositorDrawsTint() noexcept { return g_compositorBlur && !g_glass.reduceTransparency; }
 
-  glass::Style glassStyle() noexcept { return g_glass.style; }
 
   bool reduceTransparency() noexcept { return g_glass.reduceTransparency; }
 
@@ -109,17 +108,15 @@ namespace Style {
     return material;
   }
 
-  glass::Material contentGlass() noexcept { return glass::content(g_glass, lightTone(glassTone(glass::Kind::Shape))); }
+  glass::Material contentGlass() noexcept { return glassMaterial(glass::Kind::Sheet); }
 
   glass::Material popoverMaterial() noexcept {
     return glass::popover(g_glass, lightTone(glassTone(glass::Kind::Shape)));
   }
 
   ColorSpec windowGlassFill(std::optional<float> alpha) noexcept {
-    const glass::Material material = glass::material(glass::Kind::Sheet, glass::windowSettings(g_glass), isLightPalette());
-    ColorSpec fill = colorSpecFromRole(panelMaterialRole(), alpha.value_or(material.tint));
-    fill.dense = material.dense;
-    return fill;
+    const glass::Material material = glass::windowMaterial(g_glass, isLightPalette());
+    return colorSpecFromRole(panelMaterialRole(), alpha.value_or(material.tint));
   }
 
   float glassTint(glass::Kind kind, float opacity) noexcept {

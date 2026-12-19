@@ -69,24 +69,19 @@ namespace andromeda {
         const pixman_region32_t* clientRegion = nullptr, bool frameClip = false
     );
     void hideBlur();
-    // Glass density for a window whose client draws its own tint and takes the density event (it has a dsk surface):
-    // the backdrop is probed only while on.
-    void setDensityProbe(bool on);
-    // Sends `surface` a new density target when a backdrop sample moves it. Returns the recheck delay in ms, 0 idle.
-    int pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk);
+    // Sends `surface` the shadow strength of the backdrop behind its glass shape when a sample moves it. Returns the
+    // recheck delay in ms, 0 idle.
+    int pollShapeBackdrop(wlr_surface* surface, const DskSurfaceManager& dsk);
     void setBlurLive(bool live) { m_blur.setLive(live); }
     // The client's dsk glass shape over its own content (its first dsk_shape_v1), drawn in `glassTree`: between the
     // sub-surfaces below the root surface (a video) and the surface, so it blurs them. surfaceBox: the root surface's
-    // box in glassTree coordinates. Hidden when `state` declares no shape. The shape then owns the surface's density.
+    // box in glassTree coordinates. Hidden when `state` declares no shape. The shape then owns the surface's shadow strength.
     // captureGlassTree, when set, is the same place in the window's capture scene, which gets a copy of the glass.
     void updateShapeGlass(
         wlr_scene_tree* glassTree, wlr_scene_tree* captureGlassTree, wlr_surface* surface,
         const DskSurfaceManager::State* state, const wlr_box& surfaceBox
     );
     void hideShapeGlass();
-    // Advances the shape's density glide; true while it moves.
-    bool tickShapeDensity(double nowMsec);
-    [[nodiscard]] bool shapeDensityAnimating() const { return m_shapeDensity.animating(); }
     [[nodiscard]] bool shapeGlassShown() const { return m_shapeShown; }
     // A frozen copy of the shown shape glass in `parent` (a close snapshot).
     void copyShapeGlassInto(wlr_scene_tree* parent) const { m_shapeGlass.copyInto(parent); }
@@ -129,12 +124,10 @@ namespace andromeda {
     int m_borderPadding = 0;
     std::optional<bool> m_ruleShadow;
     SurfaceBlur m_blur;
-    GlassDensity m_density;
-    bool m_densityProbe = false;
     SurfaceBlur m_shapeGlass;
     SurfaceBlur m_captureShapeGlass;
     DskGlass m_shapeStyle;
-    GlassDensity m_shapeDensity;
+    BackdropShadow m_shapeShadow;
     bool m_shapeShown = false;
     // The window's transition alpha (setAlpha's blurAlpha), which the shape glass fades with.
     float m_shapeAlpha = 1.0F;
