@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Glass legibility matrix: every glass surface over light, dark and colourful wallpapers, at Clear, Tinted and Frosted.
+# Glass legibility matrix: every glass surface over light, dark and colourful wallpapers, at the shell glass Tint
+# slider's Clearer, default and Darker ends (appearance.liquid_tint; window glass stays at its default).
 # Usage: SCHEME=light|dark tests/e2e/glass_matrix.sh. Shots: $OUT/<scheme>/<wall>-g<glass>-<surface>.png, and one board
 # per surface: $OUT/board-<scheme>-<surface>.png (rows = wallpapers, columns = glass steps).
 set -euo pipefail
@@ -18,7 +19,7 @@ magick -size 1280x720 -seed 7 plasma:'#ff3b6b-#2b7bff' -blur 0x8 -modulate 100,1
 seq 1 200 | awk '{printf "%04d  The quick brown fox jumps over the lazy dog %s\n", $1, $1 * 7}' > "$RUNTIME/text.txt"
 
 boot_headless 1
-printf '\n[appearance]\nscheme = "%s"\nglass = 0.5\n' "$SCHEME" >> "$RUNTIME/andromeda.toml"
+printf '\n[appearance]\nscheme = "%s"\nliquid_tint = 0.5\n' "$SCHEME" >> "$RUNTIME/andromeda.toml"
 printf '\n[theme]\nmode = "%s"\n' "$SCHEME" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 export RUNTIME WALLS SCHEME SCHEME_OUT=$OUT/$SCHEME
 with_noctalia '
@@ -32,7 +33,7 @@ with_noctalia '
   for wall in light dark colour; do
     "$NOCTALIA" msg wallpaper-set "$WALLS/$wall.png" > /dev/null
     for glass in 0.0 0.5 1.0; do
-      sed -i "s/^glass = .*/glass = $glass/" "$RUNTIME/andromeda.toml"
+      sed -i "s/^liquid_tint = .*/liquid_tint = $glass/" "$RUNTIME/andromeda.toml"
       "$ANDROMEDA" msg config-reload > /dev/null
       settle
       tag=$SCHEME_OUT/$wall-g$glass
