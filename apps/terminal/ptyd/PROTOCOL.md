@@ -5,7 +5,9 @@ as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.
 
 ## Transport
 
-- Unix stream socket `$XDG_RUNTIME_DIR/andromeda/ptyd-1.sock`, mode 0600 (`$ANDROMEDA_PTYD_SOCKET` overrides it).
+- Unix stream socket `$XDG_RUNTIME_DIR/andromeda/ptyd-1.sock`, mode 0600 (`$ANDROMEDA_PTYD_SOCKET` overrides it). On
+  macOS the folder is the per-user temporary folder (`confstr(_CS_DARWIN_USER_TEMP_DIR)`) instead of `$XDG_RUNTIME_DIR`,
+  and a client that finds no socket starts the app's bundled `andromeda-ptyd --socket PATH --launch TERMINAL`.
 - Frame: `u32` length (type byte + payload), `u8` type, payload. Length 0 or over 64 MiB (`MAX_FRAME`) is an error.
 - Integers are little-endian. `f32` is its IEEE bits as `u32`. `str` and `bytes` are a `u32` length and the bytes;
   a `str` must be UTF-8. `strs` and other lists are a `u32` count and the items.
