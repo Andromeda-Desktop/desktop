@@ -45,11 +45,15 @@ FFMPEG_FLAGS = ["--enable-shared", "--disable-static", "--disable-programs", "--
                 "--disable-avdevice", "--disable-autodetect", "--enable-pthreads", "--enable-videotoolbox",
                 "--enable-audiotoolbox", "--enable-libdav1d", "--enable-zlib"]
 # The Player draws through the render API on its own ANGLE context (plain-gl); its Cocoa code owns the window.
-# cocoa only compiles osdep/utils-mac.c, which coreaudio calls; its Swift, window and media-key features stay off.
 # mpv defaults to b_lundef=false, which on Darwin defers a missing symbol to dlopen in the Player.
 MPV_FLAGS = ["-Dgpl=false", "-Dlibmpv=true", "-Dcplayer=false", "-Dbuild-date=false", "-Dtests=false",
-             "-Dauto_features=disabled", "-Db_lundef=true", "-Dcocoa=enabled", "-Dgl=enabled", "-Dplain-gl=enabled",
-             "-Dcoreaudio=enabled", "-Diconv=enabled", "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
+             "-Dauto_features=disabled", "-Db_lundef=true", "-Dgl=enabled", "-Dplain-gl=enabled", "-Dcoreaudio=enabled",
+             "-Diconv=enabled", "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
+# mpv compiles osdep/utils-mac.c (plain CoreFoundation) only with cocoa, which needs its Swift build, yet the
+# CoreAudio output calls it: (file, text, replacement), each text found exactly once.
+MPV_PATCHES = [("meson.build", "                     'audio/out/ao_coreaudio_utils.c')\nendif\n",
+                "                     'audio/out/ao_coreaudio_utils.c')\n"
+                "    if not features['cocoa']\n        sources += files('osdep/utils-mac.c')\n    endif\nendif\n")]
 # A formula's licence covers its programs too; by dylib name before the first dot, the licence of that library
 # alone, checked in its source.
 LIBRARY_LICENCE = {
@@ -265,6 +269,13 @@ def build_media(dest, cross):
         print("ffmpeg", os.path.basename(src), "(source, LGPL)")
 
         src, build = extract_source(*MPV[:2], tmp), os.path.join(tmp, "mpv-build")
+        for name, text, replacement in MPV_PATCHES:
+            with open(os.path.join(src, name)) as f:
+                content = f.read()
+            if content.count(text) != 1:
+                sys.exit(f"mpv: patch text not found exactly once in {name}")
+            with open(os.path.join(src, name), "w") as f:
+                f.write(content.replace(text, replacement))
         before = set(dylibs(os.path.join(dest, "lib")))
         run(["meson", "setup", build, src, "--cross-file", cross, "--prefix", dest, "--libdir", "lib",
              "--buildtype=release", f"-Dpkg_config_path={dest}/lib/pkgconfig", *MPV_FLAGS],
@@ -274,7 +285,9 @@ def build_media(dest, cross):
                 sys.exit("mpv: config.h does not show HAVE_GPL 0")
         run(["meson", "install", "-C", build], os.path.join(tmp, "mpv-install.log"), env=env)
         origins |= record("mpv", f"mpv ({MPV[2]}), built -Dgpl=false\nsource: {MPV[0]} sha256 {MPV[1]}\n"
-                          f"meson: {' '.join(MPV_FLAGS)}", licence_files(src),
+                          f"meson: {' '.join(MPV_FLAGS)}\n"
+                          f"modified: {', '.join(name for name, _, _ in MPV_PATCHES)} also compiles osdep/utils-mac.c "
+                          "for the CoreAudio output without cocoa", licence_files(src),
                           sorted(set(dylibs(os.path.join(dest, "lib"))) - before), MPV[2], f"{MPV[0]} sha256 {MPV[1]}",
                           dest)
         print("mpv", os.path.basename(src), "(source, LGPL)")
@@ -285,7 +298,7 @@ def build_media(dest, cross):
 def media(infos, cross):
     """Builds FFmpeg and mpv once per recipe (pins, flags and the bottles they link) and merges them into PREFIX."""
     bottles = {name: bottle_of(infos[name])["sha256"] for name in closure(infos, MEDIA_ROOTS)}
-    recipe = json.dumps([FFMPEG, MPV, FFMPEG_FLAGS, MPV_FLAGS, TARGET, sorted(bottles.items())])
+    recipe = json.dumps([FFMPEG, MPV, FFMPEG_FLAGS, MPV_FLAGS, MPV_PATCHES, TARGET, sorted(bottles.items())])
     dest = os.path.join(os.path.dirname(PREFIX), "media", hashlib.sha256(recipe.encode()).hexdigest()[:16])
     if not os.path.exists(os.path.join(dest, "origins.json")):
         shutil.rmtree(dest, ignore_errors=True)
