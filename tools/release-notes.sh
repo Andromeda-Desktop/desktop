@@ -12,23 +12,20 @@ cat <<EOF
 - Arch: \`sudo pacman -Syu andromeda-$app-git\`
 - Ubuntu, Debian, Kali: \`sudo apt update && sudo apt install andromeda-$app\`
 EOF
-if [[ $app == terminal ]]; then
+if [[ $app == terminal || $app == player ]]; then
+  name=${app^}
   cat <<EOF
 
 **macOS** (Apple silicon, macOS 26 or later). Install or update from the Terminal app:
 
 \`\`\`
-curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Andromeda-Desktop/desktop}/main/tools/macos/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Andromeda-Desktop/desktop}/main/tools/macos/install.sh | sh -s $app
 \`\`\`
 
-Or download [Andromeda-Terminal-$version-macos-arm64.zip]($releases/download/terminal-v$version/Andromeda-Terminal-$version-macos-arm64.zip) and drag **Andromeda Terminal** to Applications.
+Or download [Andromeda-$name-$version-macos-arm64.zip]($releases/download/$app-v$version/Andromeda-$name-$version-macos-arm64.zip) and drag **Andromeda $name** to Applications.
 The app is not notarized, so macOS blocks a downloaded copy on first launch: open **System Settings > Privacy & Security** and click **Open Anyway**.
 EOF
-elif [[ $app == player ]]; then
-  cat <<EOF
-
-**macOS** (Apple silicon, macOS 26 or later). Download [Andromeda-Player-$version-macos-arm64.zip]($releases/download/player-v$version/Andromeda-Player-$version-macos-arm64.zip) and drag **Andromeda Player** to Applications.
-The app is not notarized, so macOS blocks a downloaded copy on first launch: open **System Settings > Privacy & Security** and click **Open Anyway**.
-It ships FFmpeg and mpv under the LGPL; their sources and notices are listed in the app's Contents/Resources/licenses.
-EOF
+  if [[ $app == player ]]; then
+    echo "It ships FFmpeg and mpv under the LGPL; their sources and notices are listed in the app's Contents/Resources/licenses."
+  fi
 fi

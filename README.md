@@ -87,11 +87,20 @@ just dev-nested   # opens a test desktop in a window
 
 `just package` builds the Arch packages into `pkg/`. `tools/ubuntu-deb.sh` builds the Ubuntu packages in a container (`tools/ubuntu-deb.sh testing` for Debian).
 
-## Terminal on macOS
+## Apps on macOS
 
-Download [Andromeda-Terminal-macos-arm64.zip](https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Terminal-macos-arm64.zip)
-(Apple silicon, macOS 26 or later), open it and drag **Andromeda Terminal** to Applications. The app is not notarized:
-on first launch macOS blocks it. Open **System Settings > Privacy & Security** and click **Open Anyway**.
+Terminal, Player and Link run on Apple silicon Macs with macOS 26 or later. Install or update the ones you want from
+the Terminal app (name any of `terminal`, `player`, `link`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Andromeda-Desktop/desktop/main/tools/macos/install.sh | sh -s terminal player link
+```
+
+Or download [Terminal](https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Terminal-macos-arm64.zip),
+[Player](https://github.com/Andromeda-Desktop/desktop/releases/latest/download/Andromeda-Player-macos-arm64.zip) or
+[Link](https://github.com/Andromeda-Desktop/link/releases/latest/download/Andromeda-Link-macos-arm64.zip), open the zip
+and drag the app to Applications. The apps are not notarized: on first launch macOS blocks a downloaded copy. Open
+**System Settings > Privacy & Security** and click **Open Anyway**.
 
 ## Phone app
 
