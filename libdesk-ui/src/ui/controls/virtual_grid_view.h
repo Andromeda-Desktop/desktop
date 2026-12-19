@@ -134,7 +134,7 @@ public:
   void setMinCellWidth(float width);    // Used when columns == 0.
   // Auto columns keep minCellWidth wide and pack from the leading edge; the rest of the row stays empty.
   void setFixedCellWidth(bool fixed);
-  // Columns of the last layout (auto or fixed); keyboard navigation moves by this many per row.
+  // Columns of the last layout (auto or fixed); keyboard navigation moves by this many per row. Strip mode: 1.
   [[nodiscard]] std::size_t layoutColumns() const noexcept { return m_layoutColumns; }
   void setCellHeight(float height);     // Required unless squareCells is set.
   void setSquareCells(bool square);     // Cell height tracks cell width.
@@ -182,6 +182,12 @@ public:
   // and a click activates on release. rows 0 = one vertically scrolling grid.
   void setPaged(std::size_t rows, float pageGap);
   [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
+  // Strip mode: one row of fixed minCellWidth cells scrolling horizontally and freely, `columnGap` apart; only the
+  // cells near the viewport are bound. Sections, rubber band and paging do not apply; the last of setStrip and
+  // setPaged wins. The view is one cell (plus padding and a shown scrollbar) tall, and in RTL starts at the leading
+  // edge when the mode is set.
+  void setStrip(bool strip);
+  [[nodiscard]] bool strip() const noexcept { return m_strip; }
   [[nodiscard]] std::size_t currentPage() const noexcept;
   void scrollToPage(std::size_t page);
   // Called after a layout or scroll when the current page or the page count changes.
@@ -285,6 +291,8 @@ private:
   // Hides the hovered item's tooltip after an adapter-consumed press, until the hover target changes.
   bool m_tooltipSuppressed = false;
 
+  bool m_strip = false;
+  bool m_stripScrollToEnd = false;
   std::size_t m_pageRows = 0;
   float m_pageGap = 0.0F;
   float m_pageStride = 0.0F; // viewport width + page gap, from the last layout

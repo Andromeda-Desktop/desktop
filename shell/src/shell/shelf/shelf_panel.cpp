@@ -71,20 +71,80 @@ namespace shelf {
       FileIcon* art = nullptr;
       std::shared_ptr<const FileInfo> boundArt;
       Glyph* file = nullptr;
-      Glyph* remove = nullptr;
       Image* photo = nullptr;
+      Box* ring = nullptr;
+      Box* check = nullptr;
     };
+
+    struct Card final : Node {
+      fs::path binding;
+      Box* back = nullptr;
+      Box* well = nullptr;
+      Image* photo = nullptr;
+      Glyph* symbol = nullptr;
+      Box* site = nullptr;
+      Label* letter = nullptr;
+      Label* snippet = nullptr;
+      Box* chip = nullptr;
+      Label* chipText = nullptr;
+      Label* name = nullptr;
+      Label* sub = nullptr;
+      Box* ring = nullptr;
+      Box* check = nullptr;
+      Box* remove = nullptr;
+    };
+
+    std::unique_ptr<Box> badge(Box** out, ColorRole fill, const char* glyph, ColorRole ink, float s) {
+      const float side = Tokens::sizeSymbolL * s;
+      auto box = ui::box({.out = out, .fill = colorSpecFromRole(fill), .radius = side * 0.5F,
+                          .width = side, .height = side, .visible = false});
+      auto mark = ui::glyph({.glyph = glyph, .glyphSize = Tokens::sizeSymbolInline * s, .color = colorSpecFromRole(ink),
+                             .width = side, .height = side});
+      box->addChild(std::move(mark));
+      return box;
+    }
+
+    // Rulebook 9.7 thumbnail grid: a 2 px label_1 ring at a 2 px gap and an accent check badge at inset 8.
+    void placeSelection(Box* ring, Box* check, float w, float h, float radius, bool selected, float s) {
+      const float gap = (2.0F + Tokens::spaceP2) * s;
+      ring->setPosition(-gap, -gap);
+      ring->setSize(w + gap * 2.0F, h + gap * 2.0F);
+      ring->setRadius(radius + gap);
+      ring->setVisible(selected);
+      check->setPosition(Tokens::spaceP8 * s, Tokens::spaceP8 * s);
+      check->setVisible(selected);
+    }
+
+    Payload filePayload(const fs::path& path) { return payloadOf({Source{.kind = Kind::File, .path = path}}); }
+
+    std::string sizeText(std::uintmax_t bytes) {
+      auto* text = g_format_size(bytes);
+      std::string out(text);
+      g_free(text);
+      return out;
+    }
+
+    std::string hostOf(const std::string& url) {
+      auto rest = std::string_view(url);
+      if (const auto scheme = rest.find("://"); scheme != std::string_view::npos) rest.remove_prefix(scheme + 3);
+      rest = rest.substr(0, rest.find_first_of("/?#"));
+      if (const auto at = rest.rfind('@'); at != std::string_view::npos) rest.remove_prefix(at + 1);
+      if (rest.starts_with("www.")) rest.remove_prefix(4);
+      return std::string(rest.substr(0, rest.rfind(':') == std::string_view::npos || rest.starts_with('[') ? rest.size() : rest.rfind(':')));
+    }
   }
 
   class ShelfPanel::Adapter final : public VirtualGridAdapter {
   public:
-    Adapter(ShelfPanel& panel, bool held) : owner(panel), tray(held) {}
-    const Paths& paths() const { return tray ? owner.m_held : owner.m_listing.paths; }
+    explicit Adapter(ShelfPanel& panel) : owner(panel) {}
+    const Paths& paths() const { return owner.m_listing.paths; }
     std::size_t itemCount() const override { return paths().size(); }
     std::unique_ptr<Node> createTile() override {
       auto cell = std::make_unique<Tile>();
       const float s = owner.contentScale();
-      const bool expandedTile = !tray && owner.m_expanded;
+      const bool expandedTile = owner.m_expanded;
+      cell->addChild(ui::box({.out = &cell->ring, .border = colorSpecFromRole(ColorRole::Label1),
+                              .borderWidth = 2.0F * s, .visible = false}));
       cell->addChild(ui::box({.out = &cell->highlight, .radius = Style::scaledRadius(Tokens::radiusR12, s)}));
       cell->addChild(ui::glyph({.out = &cell->file, .glyph = "file",
                                 .glyphSize = (expandedTile ? Tokens::componentShelfBrowseIcon : Tokens::componentShelfFileGlyph) * s,
@@ -107,14 +167,13 @@ namespace shelf {
                                   .ellipsize = TextEllipsize::Start}));
         cell->where->setTextAlign(TextAlign::Center);
       }
-      cell->addChild(ui::glyph({.out = &cell->remove, .glyph = "circle-x-filled", .glyphSize = Tokens::sizeSymbol * s,
-                                .color = colorSpecFromRole(ColorRole::Label1), .visible = false}));
+      cell->addChild(badge(&cell->check, ColorRole::Accent, "check", ColorRole::OnAccent, s));
       return cell;
     }
     void bindTile(Node& tile, std::size_t i, bool selected, bool hover) override {
       auto& cell = static_cast<Tile&>(tile);
       const auto& path = paths()[i];
-      const auto name = tray ? path.filename().string() : owner.m_listing.name(i);
+      const auto name = owner.m_listing.name(i);
       const float s = owner.contentScale();
       const float w = tile.width(), h = tile.height();
       const bool expandedTile = cell.where != nullptr;
@@ -131,39 +190,23 @@ namespace shelf {
         cell.previewWell->setPosition(cardInset, cardInset);
         cell.art->setPosition((w - Tokens::componentShelfBrowseIcon * s) * 0.5F, cardInset + (previewHeight - Tokens::componentShelfBrowseIcon * s) * 0.5F);
       }
+      const float radius = Style::scaledRadius(Tokens::radiusR12, s);
       cell.highlight->setSize(w, h);
-      cell.highlight->setFill(colorSpecFromRole(ColorRole::Accent,
-          selected ? Tokens::componentShelfCellSelected : (hover ? Tokens::componentShelfCellHover : 0.0F)));
-      if (expandedTile && !selected && !hover) cell.highlight->setFill(colorSpecFromRole(ColorRole::Fill1));
-      cell.highlight->setBorder(colorSpecFromRole(expandedTile && !selected ? ColorRole::Stroke : ColorRole::Accent,
-          selected ? Tokens::componentShelfCellSelectedBorder : (expandedTile ? 1.0F : 0.0F)), s);
+      cell.highlight->setFill(colorSpecFromRole(hover ? ColorRole::Fill2 : ColorRole::Fill1, hover || expandedTile ? 1.0F : 0.0F));
+      cell.highlight->setBorder(colorSpecFromRole(ColorRole::Stroke, expandedTile ? 1.0F : 0.0F), expandedTile ? s : 0.0F);
+      placeSelection(cell.ring, cell.check, w, h, radius, selected, s);
       cell.file->setSize(side, side);
       cell.file->setPosition(x, expandedTile ? cardInset + (previewHeight - side) * 0.5F : Tokens::spaceP8 * s);
       cell.photo->setSize(expandedTile ? previewContentSize : side, expandedTile ? previewContentSize : side);
       cell.photo->setPosition(expandedTile ? (w - previewContentSize) * 0.5F : x,
                              expandedTile ? cardInset + (previewHeight - previewContentSize) * 0.5F : Tokens::spaceP8 * s);
-      cell.file->setGlyph(!tray && owner.m_listing.isDirectory(i) ? "folder" : "file");
+      cell.file->setGlyph(owner.m_listing.isDirectory(i) ? "folder" : "file");
       if (cell.binding != path) {
         cell.binding = path;
         cell.boundArt.reset();
         if (cell.art != nullptr) cell.art->setVisible(false);
         cell.photo->setVisible(false);
         cell.file->setVisible(true);
-        // A pooled cell may have been halfway through another tile's spring.
-        if (tray) {
-          auto* motion = cell.animationManager();
-          if (motion) motion->cancelForOwner(&cell);
-          cell.setTranslation(0.0F, 0.0F);
-          if (motion && owner.m_reflow) {
-            const auto previous = owner.m_previous.find(path);
-            const bool inserting = previous == owner.m_previous.end();
-            const float dx = inserting ? 0.0F : previous->second.first - cell.x();
-            const float dy = inserting ? Tokens::spaceP24 * s : previous->second.second - cell.y();
-            cell.setTranslation(dx, dy);
-            motion->animateSpatial(1.0F, 0.0F, Style::spring(Tokens::springMove),
-                [node = &cell, dx, dy](float t) { node->setTranslation(dx * t, dy * t); }, {}, &cell);
-          }
-        }
       }
       cell.name->setText(name);
       if (expandedTile) {
@@ -180,9 +223,6 @@ namespace shelf {
         cell.name->setMaxWidth(std::max(1.0F, w - Tokens::spaceP8 * s));
         cell.name->setPosition(Tokens::spaceP4 * s, h - Tokens::spaceP24 * s);
       }
-      cell.remove->setSize(Tokens::sizeControlS * s, Tokens::sizeControlS * s);
-      cell.remove->setPosition(w - Tokens::sizeControlS * s, 0);
-      cell.remove->setVisible(tray && hover);
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = showLocation ? name + ", " + displayPath(path.parent_path(), false) : name,
                           .actionName = "Open"});
       // Scroll and hover rebind pooled tiles outside the panel's layout pass.
@@ -202,21 +242,185 @@ namespace shelf {
       label.setMaxWidth(width);
       label.setText(owner.m_listing.groups.at(i));
     }
+    std::string itemTooltip(std::size_t i) const override {
+      if (i >= paths().size()) return {};
+      if (owner.m_expanded) return displayPath(paths()[i], false);
+      return owner.m_listing.name(i);
+    }
+    bool onPointerPress(std::size_t i, float, float, float, float) override {
+      pressed = paths()[i];
+      owner.choose(false, i, false);
+      return true;
+    }
+    void onPointerCancel() override { pressed.clear(); }
+    PointerReleaseResult onPointerRelease(std::optional<std::size_t> i) override {
+      const bool valid = i && *i < paths().size() && paths()[*i] == pressed && !owner.m_store.draggingOut();
+      pressed.clear();
+      if (!valid) return {};
+      return {.activateIndex = i};
+    }
+    void onActivate(std::size_t i) override {
+      if (i >= paths().size()) return;
+      if (owner.m_listing.isDirectory(i)) owner.goBrowse(paths()[i]);
+      else owner.open(paths()[i]);
+    }
+  private:
+    static float scaledTextHeight(float s) { return (2.0F * Tokens::spaceP24) * s; }
+    ShelfPanel& owner;
+    fs::path pressed;
+  };
+
+  class ShelfPanel::Held final : public VirtualGridAdapter {
+  public:
+    explicit Held(ShelfPanel& panel) : owner(panel) {}
+    std::size_t itemCount() const override { return owner.m_held.size(); }
+    std::unique_ptr<Node> createTile() override {
+      auto card = std::make_unique<Card>();
+      const float s = owner.contentScale();
+      const auto weight = [](const auto& type) { return static_cast<FontWeight>(Style::glassWeight(type.weight)); };
+      card->addChild(ui::box({.out = &card->ring, .border = colorSpecFromRole(ColorRole::Label1),
+                              .borderWidth = 2.0F * s, .visible = false}));
+      card->addChild(ui::box({.out = &card->back, .fill = colorSpecFromRole(ColorRole::Fill1),
+                              .radius = Style::scaledRadius(Tokens::radiusR16, s)}));
+      card->addChild(ui::box({.out = &card->well, .fill = colorSpecFromRole(ColorRole::Fill2),
+                              .radius = Style::scaledRadius(Tokens::radiusR8, s)}));
+      card->addChild(ui::image({.out = &card->photo, .fit = ImageFit::Cover,
+                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .visible = false}));
+      card->addChild(ui::glyph({.out = &card->symbol, .glyph = "file", .glyphSize = Tokens::componentShelfGlyph * s,
+                                .color = colorSpecFromRole(ColorRole::Label2)}));
+      const float site = Tokens::componentShelfGlyph * s;
+      card->addChild(ui::box({.out = &card->site, .fill = colorSpecFromRole(ColorRole::Accent),
+                              .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = site, .height = site,
+                              .visible = false}));
+      card->site->addChild(ui::label({.out = &card->letter, .fontSize = Tokens::typeHeadline.size * s,
+                                      .fontWeight = FontWeight::Bold, .color = colorSpecFromRole(ColorRole::OnAccent),
+                                      .width = site, .maxLines = 1, .textAlign = TextAlign::Center}));
+      card->addChild(ui::label({.out = &card->snippet, .fontSize = Tokens::typeCaption.size * s,
+                                .fontWeight = FontWeight::Normal, .color = colorSpecFromRole(ColorRole::Label1),
+                                .maxLines = 3, .ellipsize = TextEllipsize::End, .visible = false}));
+      card->addChild(ui::box({.out = &card->chip, .fill = colorSpecFromRole(ColorRole::Shadow, 0.55F),
+                              .radius = Style::scaledRadius(Tokens::radiusR4, s), .visible = false}));
+      card->chip->addChild(ui::label({.out = &card->chipText, .fontSize = Tokens::typeCaption.size * s,
+                                      .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::OnAccent),
+                                      .maxLines = 1}));
+      card->addChild(ui::label({.out = &card->name, .fontSize = Tokens::typeFootnote.size * s,
+                                .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1),
+                                .maxLines = 1, .ellipsize = TextEllipsize::End}));
+      card->addChild(ui::label({.out = &card->sub, .fontSize = Tokens::typeCaption.size * s,
+                                .fontWeight = weight(Tokens::typeCaption), .color = colorSpecFromRole(ColorRole::Label2),
+                                .maxLines = 1, .ellipsize = TextEllipsize::End}));
+      card->addChild(badge(&card->check, ColorRole::Accent, "check", ColorRole::OnAccent, s));
+      card->addChild(badge(&card->remove, ColorRole::Label1, "x", ColorRole::View, s));
+      return card;
+    }
+    void bindTile(Node& tile, std::size_t i, bool selected, bool hover) override {
+      auto& card = static_cast<Card&>(tile);
+      const auto& path = owner.m_held[i];
+      const auto& detail = owner.m_store.detail(path);
+      const float s = owner.contentScale();
+      const float w = tile.width(), h = tile.height();
+      const float inset = Tokens::spaceP8 * s;
+      const float wellH = std::max(1.0F, h - Tokens::componentShelfCardText * s - 2.0F * inset);
+      const float radius = Style::scaledRadius(Tokens::radiusR16, s);
+      card.back->setSize(w, h);
+      card.back->setFill(colorSpecFromRole(hover ? ColorRole::Fill2 : ColorRole::Fill1));
+      card.well->setPosition(inset, inset);
+      card.well->setSize(w - inset * 2.0F, wellH);
+      card.photo->setPosition(inset, inset);
+      card.photo->setSize(w - inset * 2.0F, wellH);
+      const bool text = detail.kind == Kind::Text;
+      const bool link = detail.kind == Kind::Link;
+      card.well->setFill(colorSpecFromRole(text ? ColorRole::View : ColorRole::Fill2));
+      card.well->setBorder(colorSpecFromRole(ColorRole::Stroke, text ? 1.0F : 0.0F), text ? 0.5F * s : 0.0F);
+      if (card.binding != path) {
+        card.binding = path;
+        card.photo->setVisible(false);
+        auto* motion = card.animationManager();
+        if (motion) motion->cancelForOwner(&card);
+        card.setTranslation(0.0F, 0.0F);
+        if (motion && owner.m_reflow) {
+          const auto previous = owner.m_previous.find(path);
+          const bool inserting = previous == owner.m_previous.end();
+          const float dx = inserting ? 0.0F : previous->second.first - card.x();
+          const float dy = inserting ? Tokens::spaceP24 * s : previous->second.second - card.y();
+          card.setTranslation(dx, dy);
+          motion->animateSpatial(1.0F, 0.0F, Style::spring(Tokens::springMove),
+              [node = &card, dx, dy](float t) { node->setTranslation(dx * t, dy * t); }, {}, &card);
+        }
+      }
+      card.symbol->setGlyph(detail.directory ? "folder" : "file");
+      card.symbol->setSize(Tokens::componentShelfGlyph * s, Tokens::componentShelfGlyph * s);
+      card.symbol->setPosition((w - card.symbol->width()) * 0.5F, inset + (wellH - card.symbol->height()) * 0.5F);
+      card.symbol->setVisible(!text && !link && !card.photo->visible());
+      const auto host = link ? hostOf(detail.url) : std::string{};
+      card.site->setVisible(link);
+      if (link) {
+        card.site->setPosition((w - card.site->width()) * 0.5F, inset + (wellH - card.site->height()) * 0.5F);
+        const auto letter = host.empty() ? std::string("?") : std::string(1, g_ascii_toupper(host.front()));
+        card.letter->setText(letter);
+        card.letter->setPosition(0.0F, (card.site->height() - Tokens::typeHeadline.line * s) * 0.5F);
+      }
+      card.snippet->setVisible(text);
+      if (text) {
+        const float padX = Tokens::spaceP8 * s, padY = Tokens::spaceP4 * s;
+        card.snippet->setMaxWidth(std::max(1.0F, w - 2.0F * (inset + padX)));
+        card.snippet->setText(detail.text);
+        card.snippet->setPosition(inset + padX, inset + padY);
+      }
+      std::string chip;
+      if (detail.kind == Kind::File && !detail.directory) {
+        auto ext = path.extension().string();
+        if (ext.size() > 1 && ext.size() <= 5) {
+          chip = ext.substr(1);
+          for (auto& c : chip) c = g_ascii_toupper(c);
+        }
+      }
+      card.chipText->setText(chip);
+      card.chip->setVisible(!chip.empty() && card.photo->visible());
+      const auto name = link ? (detail.title.empty() ? host : detail.title)
+                      : text ? std::string("Text") : path.filename().string();
+      const auto sub = link ? host
+                     : text ? std::to_string(detail.characters) + (detail.characters == 1 ? " character" : " characters")
+                     : detail.directory ? std::string("Folder") : sizeText(detail.bytes);
+      const float textX = inset;
+      const float textW = std::max(1.0F, w - 2.0F * inset);
+      card.name->setText(name);
+      card.name->setMaxWidth(textW);
+      card.name->setPosition(textX, inset + wellH + inset);
+      card.sub->setText(sub);
+      card.sub->setMaxWidth(textW);
+      card.sub->setPosition(textX, inset + wellH + inset + Tokens::typeFootnote.line * s);
+      placeSelection(card.ring, card.check, w, h, radius, selected, s);
+      const float side = card.remove->width();
+      card.remove->setPosition(w - side + Tokens::spaceP4 * s, -Tokens::spaceP4 * s);
+      card.remove->setVisible(hover && !owner.m_store.draggingOut());
+      tile.setAccessible({.role = AccessibleRole::ListItem, .name = name + ", " + sub,
+                          .actionName = link ? "Open link" : text ? "Copy" : "Open"});
+      if (owner.m_open && !std::exchange(owner.m_queued, true)) {
+        DeferredCall::callLaterIfAlive(owner.m_alive, [this] {
+          owner.m_queued = false;
+          if (owner.m_open) PanelManager::instance().requestUpdateOnly();
+        });
+      }
+    }
     bool overlayHitTest(std::size_t, float x, float y, float w, float) const override {
-      return tray && x >= w - owner.scaled(Tokens::sizeControlS) && y < owner.scaled(Tokens::sizeControlS);
+      const float side = owner.scaled(Tokens::sizeSymbolL);
+      return x >= w - side && y < side;
     }
     std::string overlayTooltip(std::size_t) const override { return "Remove from Shelf"; }
     std::string itemTooltip(std::size_t i) const override {
-      if (i >= paths().size()) return {};
-      if (!tray && owner.m_expanded) return displayPath(paths()[i], false);
-      return tray ? paths()[i].filename().string() : owner.m_listing.name(i);
+      if (i >= owner.m_held.size()) return {};
+      const auto& detail = owner.m_store.detail(owner.m_held[i]);
+      if (detail.kind == Kind::Link) return detail.url;
+      if (detail.kind == Kind::Text) return "Click to copy";
+      return displayPath(owner.m_held[i], false);
     }
     bool onPointerPress(std::size_t i, float x, float y, float w, float h) override {
       remove = overlayHitTest(i, x, y, w, h);
       if (remove) owner.m_press.reset();
-      pressed = paths()[i];
-      parked = tray ? owner.m_ids[i] : 0;
-      owner.choose(tray, i, false);
+      pressed = owner.m_held[i];
+      parked = owner.m_ids[i];
+      owner.choose(true, i, false);
       return true;
     }
     bool onPointerDrag(std::optional<std::size_t>, float, float, float, float) override {
@@ -225,23 +429,18 @@ namespace shelf {
     }
     void onPointerCancel() override { pressed.clear(); remove = false; }
     PointerReleaseResult onPointerRelease(std::optional<std::size_t> i) override {
-      const bool valid = i && *i < paths().size() && paths()[*i] == pressed && !owner.m_transfer &&
-                         (!tray || owner.m_ids[*i] == parked);
+      const bool valid = i && *i < owner.m_held.size() && owner.m_held[*i] == pressed && !owner.m_store.draggingOut() &&
+                         owner.m_ids[*i] == parked;
       pressed.clear();
       if (!valid) return {};
       if (!remove) return {.activateIndex = i};
       DeferredCall::callLaterIfAlive(owner.m_alive, [this, id = parked] { owner.m_store.remove({id}); });
       return {};
     }
-    void onActivate(std::size_t i) override {
-      if (i >= paths().size()) return;
-      if (!tray && owner.m_listing.isDirectory(i)) owner.goBrowse(paths()[i]);
-      else owner.open(paths()[i]);
-    }
+    void onActivate(std::size_t i) override { owner.activateHeld(i); }
   private:
-    static float scaledTextHeight(float s) { return (2.0F * Tokens::spaceP24) * s; }
     ShelfPanel& owner;
-    bool tray, remove = false;
+    bool remove = false;
     Id parked = 0;
     fs::path pressed;
   };
@@ -252,7 +451,7 @@ namespace shelf {
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
         m_store([this](auto text, auto undo) { m_undoReceipt = m_toast.show(std::move(text), std::move(undo)); },
                 [this] { changed(); }), m_edge(m_store, connection, config, context, dock),
-        m_parked(std::make_unique<Adapter>(*this, true)), m_results(std::make_unique<Adapter>(*this, false)) {}
+        m_parked(std::make_unique<Held>(*this)), m_results(std::make_unique<Adapter>(*this)) {}
 
   ShelfPanel::~ShelfPanel() {
     m_alive.reset();
@@ -278,7 +477,6 @@ namespace shelf {
       m_browseResume.reset();
       m_transition.reset();
       m_undoReceipt = 0;
-      if (m_transfer) m_transfer->ids.clear();
       m_last = {};
       m_browseLocations = {};
       m_compactView.reset();
@@ -368,36 +566,67 @@ namespace shelf {
       heading->addChild(makeExpand());
       body->addChild(std::move(heading));
     }
-    auto row = ui::row({.out = &m_header, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
-    row->addChild(ui::label({.text = m_expanded ? "Held files" : "Shelf", .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label1)}));
-    row->addChild(ui::button({.out = &m_bundle, .text = "Drag all", .glyph = "stack-2", .fontSize = Tokens::typeBody.size * s,
-                             .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Tonal, .tooltip = "Drag all parked files"}));
-    row->addChild(ui::spacer());
-    row->addChild(ui::button({.text = "Clear", .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
-                              .variant = ButtonVariant::Ghost, .onClick = [this] { m_store.remove(m_ids); }}));
-    if (!m_expanded) body->addChild(std::move(row));
+    m_count = nullptr;
+    m_bundle = nullptr;
+    m_clear = nullptr;
+    m_dropZone = nullptr;
+    m_onShelfButton = nullptr;
+    if (!m_expanded) {
+      auto row = ui::row({.out = &m_header, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
+      row->addChild(ui::label({.text = "Shelf", .fontSize = Tokens::typeHeadline.size * s, .fontWeight = FontWeight::SemiBold,
+                               .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+      row->addChild(ui::label({.out = &m_count, .fontSize = Tokens::typeFootnote.size * s,
+                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+      row->addChild(ui::spacer());
+      row->addChild(ui::button({.out = &m_bundle, .text = "Drag all", .glyph = "stack-2", .fontSize = Tokens::typeBody.size * s,
+                               .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Tonal,
+                               .tooltip = "Drag everything on the Shelf"}));
+      row->addChild(ui::button({.out = &m_clear, .text = "Clear", .fontSize = Tokens::typeBody.size * s,
+                                .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Ghost,
+                                .onClick = [this] { m_store.remove(m_ids); }}));
+      body->addChild(std::move(row));
+    }
     auto grid = [&](bool held) {
+      const bool cards = held || m_expanded;
       return ui::virtualGridView({
           .out = held ? &m_tray : &m_grid, .contentScale = s,
-          .columns = !held && m_expanded ? 0U : 4U, .minCellWidth = Tokens::componentShelfBrowseTileWidth * s,
-          .cellHeight = (!held && m_expanded ? Tokens::componentShelfBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
-          .squareCells = held || !m_expanded,
-          .columnGap = Tokens::spaceP4 * s, .rowGap = Tokens::spaceP4 * s, .overscanRows = 0,
-          .adapter = held ? m_parked.get() : m_results.get(), .flexGrow = held ? 0 : 1,
-          .configure = [held, s](VirtualGridView& view) {
+          .columns = cards ? 0U : 4U,
+          .minCellWidth = (held ? (m_expanded ? Tokens::componentShelfBrowseCardWidth : Tokens::componentShelfCardWidth)
+                                : Tokens::componentShelfBrowseTileWidth) * s,
+          .cellHeight = (held ? Tokens::componentShelfCardHeight
+                              : m_expanded ? Tokens::componentShelfBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
+          .squareCells = !cards,
+          .columnGap = (held ? Tokens::spaceP8 : Tokens::spaceP4) * s, .rowGap = (held ? Tokens::spaceP8 : Tokens::spaceP4) * s,
+          .overscanRows = 0,
+          .strip = held && !m_expanded,
+          .adapter = held ? static_cast<VirtualGridAdapter*>(m_parked.get()) : m_results.get(),
+          .flexGrow = held && !m_expanded ? 0 : 1,
+          .configure = [s](VirtualGridView& view) {
             view.setFillWidth(true);
             view.focusArea()->setFocusable(true);
-            if (held) {
-              // The grid measures from constraints (not a size assigned before
-              // layout). Reserve one scrollable tray row ahead of the tabs.
-              const float row = Tokens::componentShelfCellHeight * s;
-              view.setMinHeight(row);
-              view.setMaxHeight(row);
-            }
+            // The selection ring and remove badge sit outside a cell; keep them inside the clip at every edge.
+            const float ring = (2.0F + Tokens::spaceP2) * s;
+            view.scrollView().setViewportPaddingH(ring);
+            view.scrollView().setViewportPaddingV(ring);
           },
       });
     };
-    if (!m_expanded) body->addChild(grid(true));
+    if (!m_expanded) {
+      body->addChild(grid(true));
+      auto zone = ui::column({.out = &m_dropZone, .align = FlexAlign::Center, .justify = FlexJustify::Center,
+                              .gap = Tokens::spaceP4 * s, .radius = Style::scaledRadius(Tokens::radiusR16, s),
+                              .fillWidth = true});
+      zone->setMinHeight(Tokens::componentShelfCardHeight * s);
+      zone->setMaxHeight(Tokens::componentShelfCardHeight * s);
+      zone->addChild(ui::glyph({.glyph = "inbox", .glyphSize = Tokens::sizeSymbolL * s,
+                                .color = colorSpecFromRole(ColorRole::Label2)}));
+      zone->addChild(ui::label({.text = "Drop files, links or text", .fontSize = Tokens::typeBody.size * s,
+                                .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+      zone->addChild(ui::label({.text = "or paste with Ctrl V", .fontSize = Tokens::typeFootnote.size * s,
+                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+      body->addChild(std::move(zone));
+      syncDropZone(false);
+    }
     body->addChild(ui::segmented({
         .out = &m_tabs, .options = std::vector<ui::SegmentedOption>{{"Recent"}, {"Downloads"}, {"Screenshots"}},
         .fontSize = Tokens::typeBody.size * s, .scale = s, .equalSegmentWidths = true,
@@ -415,6 +644,11 @@ namespace shelf {
                               .variant = ButtonVariant::Tonal, .onClick = [this] { openPlacesMenu(); }}));
     path->addChild(ui::row({.out = &m_crumbs, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
                             .clipChildren = true, .flexGrow = 1}));
+    if (m_expanded) {
+      path->addChild(ui::button({.out = &m_more, .glyph = "external-link", .controlHeight = Tokens::componentButtonHeightM * s,
+                                .variant = ButtonVariant::Ghost, .tooltip = "Open in Files",
+                                .onClick = [this] { showAll(); }}));
+    }
     m_pathRow->setVisible(m_expanded);
     if (!m_expanded) body->addChild(std::move(path));
     if (!m_expanded) {
@@ -453,6 +687,10 @@ namespace shelf {
                                 .padding = Tokens::spaceP8 * s, .fill = colorSpecFromRole(ColorRole::Fill1),
                                 .radius = Style::scaledRadius(Tokens::radiusR12, s), .minWidth = Tokens::componentShelfRailWidth * s,
                                 .maxWidth = Tokens::componentShelfRailWidth * s, .visible = false});
+      places->addChild(ui::button({.out = &m_onShelfButton, .text = "On Shelf", .glyph = "inbox",
+                                   .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
+                                   .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost,
+                                   .onClick = [this] { showOnShelf(true); }}));
       places->addChild(ui::label({.text = "Places", .fontSize = Tokens::typeCaption.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
       for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
@@ -478,18 +716,19 @@ namespace shelf {
                                     .variant = ButtonVariant::Ghost, .visible = false,
                                     .onClick = [this] { requestIndexed(); }}));
       results->addChild(grid(false));
+      results->addChild(grid(true));
       content->addChild(std::move(results));
       body->addChild(std::move(content));
-      body->addChild(std::move(row));
-      body->addChild(grid(true));
     }
-    auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
-    if (!m_expanded) footer->addChild(makeExpand());
-    footer->addChild(ui::spacer());
-    footer->addChild(ui::button({.out = &m_more, .text = "Open in Files", .glyph = "external-link",
-                                .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
-                                .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
-    body->addChild(std::move(footer));
+    if (!m_expanded) {
+      auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
+      footer->addChild(makeExpand());
+      footer->addChild(ui::spacer());
+      footer->addChild(ui::button({.out = &m_more, .text = "Open in Files", .glyph = "external-link",
+                                  .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
+                                  .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
+      body->addChild(std::move(footer));
+    }
     setRoot(std::move(body));
   }
 
@@ -507,7 +746,8 @@ namespace shelf {
     auto transition = std::exchange(m_transition, std::nullopt);
     m_press.reset();
     m_store.validate();
-    m_inTray = !m_store.files().entries().empty();
+    // Browse hides the held row until On Shelf is chosen, so the keyboard starts on the folder grid there.
+    m_inTray = !m_expanded && !m_store.files().entries().empty();
     m_selectedIndex = 0;
     syncHeld();
     if (transition && m_expanded && context == kExpandedContext) {
@@ -541,14 +781,16 @@ namespace shelf {
       dnd->setTarget(m_target, {
           .motion = [this](float x, float y) {
             if (m_tray->visible() && m_tray->containsScene(x, y)) m_tray->scrollView().dragHover(m_hover, x, y);
-            else if (m_grid->containsScene(x, y)) m_grid->scrollView().dragHover(m_hover, x, y);
+            else if (m_grid->visible() && m_grid->containsScene(x, y)) m_grid->scrollView().dragHover(m_hover, x, y);
             else m_hover.reset();
-            return m_store.canReceive() ? DragAndDrop::Copy : DragAndDrop::None;
+            const bool receive = m_store.canReceive();
+            if (receive != m_dropArmed) armDrop(receive);
+            return receive ? DragAndDrop::Copy : DragAndDrop::None;
           },
-          .leave = [this] { m_hover.reset(); },
+          .leave = [this] { m_hover.reset(); armDrop(false); },
       });
       auto receiver = m_store.receiver([](float, float) { return true; });
-      receiver.released = [this] { m_hover.reset(); };
+      receiver.released = [this] { m_hover.reset(); armDrop(false); };
       dnd->setReceiver(m_target, std::move(receiver));
     }
   }
@@ -556,6 +798,8 @@ namespace shelf {
   void ShelfPanel::onClose() {
     m_open = false;
     m_expanded = false;
+    m_onShelf = false;
+    m_dropArmed = false;
     m_transitionPending = false;
     m_expandRequest.cancel();
     m_searchIndexed = false;
@@ -608,11 +852,82 @@ namespace shelf {
     m_held.clear();
     m_ids = std::move(next);
     for (const auto& item : m_store.files().entries()) m_held.push_back(item.path);
-    m_header->setVisible(!m_ids.empty());
-    m_tray->setVisible(!m_ids.empty());
-    m_bundle->setText(std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " file" : " files"));
+    const bool any = !m_ids.empty();
+    const auto count = std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " item" : " items");
+    if (m_expanded) {
+      m_onShelfButton->setText(any ? "On Shelf · " + std::to_string(m_ids.size()) : "On Shelf");
+      m_tray->setVisible(m_onShelf);
+      if (m_onShelf) syncResultsHeading();
+    } else {
+      m_count->setText(count);
+      m_count->setVisible(any);
+      m_bundle->setVisible(any);
+      m_clear->setVisible(any);
+      m_tray->setVisible(any);
+      m_dropZone->setVisible(!any);
+    }
     m_tray->notifyDataChanged();
-    choose(m_inTray && !m_ids.empty(), m_selectedIndex, focusTray && m_ids.empty());
+    choose(m_inTray && any, m_selectedIndex, focusTray && !any);
+  }
+
+  void ShelfPanel::armDrop(bool armed) {
+    if (m_onShelfButton != nullptr) m_onShelfButton->setSelected(armed || m_onShelf);
+    syncDropZone(armed);
+    if (m_open) PanelManager::instance().requestUpdateOnly();
+  }
+
+  void ShelfPanel::syncDropZone(bool armed) {
+    m_dropArmed = armed;
+    if (m_dropZone == nullptr) return;
+    const float s = contentScale();
+    m_dropZone->setFill(colorSpecFromRole(ColorRole::Accent, armed ? 0.10F : 0.0F));
+    m_dropZone->setBorder(colorSpecFromRole(armed ? ColorRole::Accent : ColorRole::Label3), (armed ? 2.0F : 1.5F) * s);
+    m_dropZone->setBorderDash(armed ? 0.0F : Tokens::componentShelfDropDash * s, Tokens::componentShelfDropGap * s);
+  }
+
+  void ShelfPanel::showOnShelf(bool show) {
+    if (!m_expanded) return;
+    m_onShelf = show;
+    m_onShelfButton->setSelected(show);
+    m_tray->setVisible(show);
+    m_grid->setVisible(!show);
+    m_scopeRow->setVisible(!show);
+    m_back->setVisible(!show);
+    m_parent->setVisible(!show);
+    m_crumbs->setVisible(!show);
+    m_status->setVisible(!show && !m_status->text().empty());
+    syncResultsHeading();
+    choose(show && !m_ids.empty(), 0, true);
+    PanelManager::instance().requestLayout();
+  }
+
+  void ShelfPanel::copySelection() {
+    auto* dnd = m_wayland.dragAndDrop();
+    const auto& paths = m_inTray ? m_held : m_listing.paths;
+    if (!dnd || m_selectedIndex >= paths.size()) return;
+    const auto kind = m_inTray ? m_store.detail(paths[m_selectedIndex]).kind : Kind::File;
+    auto payload = m_inTray ? m_store.payload({m_ids[m_selectedIndex]}) : filePayload(paths[m_selectedIndex]);
+    if (payload.mimes.empty() ||
+        !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data),
+                                                         .dataLater = std::move(payload.later)})) {
+      m_toast.show(kind == Kind::Text ? "Couldn't copy the text" : kind == Kind::Link ? "Couldn't copy the link" : "Couldn't copy file");
+      return;
+    }
+    if (kind == Kind::Text) m_toast.show("Copied");
+    else if (kind == Kind::Link) m_toast.show("Link copied");
+  }
+
+  void ShelfPanel::activateHeld(std::size_t index) {
+    if (index >= m_held.size()) return;
+    const auto& detail = m_store.detail(m_held[index]);
+    if (detail.kind == Kind::Link) {
+      if (!net::openInBrowser(detail.url)) m_toast.show("Couldn't open the link");
+      else PanelManager::instance().closePanelById("shelf");
+    } else if (detail.kind == Kind::Text) {
+      copySelection();
+    } else {
+      open(m_held[index]);
+    }
   }
 
   void ShelfPanel::select(Tab tab) {
@@ -690,14 +1005,47 @@ namespace shelf {
     if (!m_open) return;
     (void)m_thumbnails.uploadPending(renderer.textureManager());
     std::vector<std::string> next;
-    for (auto* view : {m_tray, m_grid}) {
-      if (!view->visible()) continue;
-      const auto& paths = view == m_tray ? m_held : m_listing.paths;
+    const auto claim = [&](const std::string& path) {
+      if (std::ranges::contains(next, path)) return true;
+      if (next.size() == kMaxPreviews) return false;
+      next.push_back(path);
+      if (!std::ranges::contains(m_visible, path)) (void)m_thumbnails.acquire(path, kPixels);
+      return true;
+    };
+    if (m_tray->visible()) {
+      for (std::size_t i = 0; i < m_held.size(); ++i) {
+        auto* card = static_cast<Card*>(m_tray->nodeForIndex(i));
+        if (!card) continue;
+        const auto& detail = m_store.detail(m_held[i]);
+        const bool file = detail.kind == Kind::File && !detail.directory;
+        const auto path = m_held[i].string();
+        const auto handle = file && claim(path) ? m_thumbnails.peek(path, kPixels) : TextureHandle{};
+        const bool photo = handle.id.valid();
+        card->photo->setVisible(photo);
+        if (photo) card->photo->setExternalTexture(renderer, handle);
+        card->symbol->setVisible(detail.kind == Kind::File && !photo);
+        card->chip->setVisible(photo && !card->chipText->text().empty());
+        if (card->chip->visible()) {
+          const float s = contentScale();
+          const float pad = Tokens::spaceP4 * s;
+          card->chipText->measure(renderer);
+          const float chipW = card->chipText->width() + 2.0F * pad;
+          const float chipH = Tokens::typeCaption.line * s;
+          card->chip->setSize(chipW, chipH);
+          card->chip->setPosition(card->photo->x() + pad, card->photo->y() + card->photo->height() - chipH - pad);
+          card->chipText->setPosition(pad, 0.0F);
+        }
+      }
+    }
+    {
+      auto* view = m_grid;
+      const auto& paths = m_listing.paths;
       const float offset = view->scrollView().scrollOffset();
-      for (const auto i : view->indicesInRect(0, offset, view->width(), offset + view->height())) {
+      for (const auto i : view->visible() ? view->indicesInRect(0, offset, view->width(), offset + view->height())
+                                          : std::vector<std::size_t>{}) {
         auto* tile = static_cast<Tile*>(view->nodeForIndex(i));
         if (!tile || i >= paths.size()) continue;
-        const auto info = view == m_grid && i < m_listing.infos.size() ? m_listing.infos[i] : nullptr;
+        const auto info = i < m_listing.infos.size() ? m_listing.infos[i] : nullptr;
         const auto showFallback = [&](bool show) {
           tile->file->setVisible(show && !info);
           if (tile->art != nullptr) {
@@ -708,20 +1056,16 @@ namespace shelf {
             }
           }
         };
-        if (view == m_grid && m_listing.isDirectory(i)) {
+        if (m_listing.isDirectory(i)) {
           showFallback(true);
           tile->photo->setVisible(false);
           continue;
         }
         auto path = paths[i].string();
-        if (!std::ranges::contains(next, path)) {
-          if (next.size() == kMaxPreviews) {
-            tile->photo->setVisible(false);
-            showFallback(true);
-            continue;
-          }
-          next.push_back(path);
-          if (!std::ranges::contains(m_visible, path)) (void)m_thumbnails.acquire(path, kPixels);
+        if (!claim(path)) {
+          tile->photo->setVisible(false);
+          showFallback(true);
+          continue;
         }
         const auto handle = m_thumbnails.peek(path, kPixels);
         showFallback(!handle.id);
@@ -801,6 +1145,7 @@ namespace shelf {
                    m_searchPill->width(), m_searchPill->height(), m_searchPill->radius(),
                    pillX, pillY + m_searchPill->height() / 2.0F, collapseX, collapseY + m_expand->height() / 2.0F);
       if (m_browseRail) {
+        control("on-shelf", m_onShelfButton);
         control("place-home", m_placeButtons[0]);
         control("place-downloads", m_placeButtons[1]);
         control("place-recent", m_placeButtons[2]);
@@ -867,7 +1212,7 @@ namespace shelf {
 
   void ShelfPanel::clearPress() {
     m_press.reset();
-    m_dragData.clear();
+    m_dragPayload = {};
     m_dragIds.clear();
     m_hover.reset();
     m_parked->onPointerCancel();
@@ -902,6 +1247,12 @@ namespace shelf {
 
   void ShelfPanel::syncResultsHeading() {
     if (!m_expanded || m_resultsTitle == nullptr || m_resultsCount == nullptr) return;
+    if (m_onShelf) {
+      m_resultsTitle->setText(m_ids.empty() ? "Nothing on the Shelf" : "On Shelf");
+      m_resultsCount->setVisible(!m_ids.empty());
+      m_resultsCount->setText(std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " item" : " items"));
+      return;
+    }
     const auto folderLabel = m_browseDirectory.empty() ? std::string("Recent")
           : m_browseDirectory == fs::path(g_get_home_dir()) ? std::string("Home") : displayPath(m_browseDirectory.filename());
     m_resultsTitle->setText(m_query.empty() ? (m_searchIndexed ? "This PC" : folderLabel) : "Results for “" + m_query + "”");
@@ -959,7 +1310,7 @@ namespace shelf {
   }
 
   void ShelfPanel::choosePlace(std::size_t place) {
-    if (!m_open || !m_expanded || m_transfer) return;
+    if (!m_open || !m_expanded || m_store.draggingOut()) return;
     switch (place) {
       case 0: goBrowse(fs::path(g_get_home_dir())); break;
       case 1: m_tab = Tab::Downloads; goBrowse(folder(m_tab, {})); break;
@@ -970,14 +1321,18 @@ namespace shelf {
   }
 
   void ShelfPanel::openPlacesMenu() {
-    if (!m_open || !m_expanded || m_transfer || m_placesMenu == nullptr) return;
+    if (!m_open || !m_expanded || m_store.draggingOut() || m_placesMenu == nullptr) return;
+    constexpr std::int32_t kOnShelf = -2;
     std::vector<ContextMenuControlEntry> entries;
+    entries.push_back({.id = kOnShelf, .label = m_ids.empty() ? "On Shelf" : "On Shelf · " + std::to_string(m_ids.size()), .glyph = "inbox"});
     for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
       entries.push_back({.id = static_cast<std::int32_t>(i), .label = kPlaceNames[i], .glyph = kPlaceGlyphs[i]});
     }
     PanelManager::instance().openPanelMenu(std::move(entries), *m_placesMenu, scaled(Tokens::componentShelfRailWidth + Tokens::spaceP24),
         [this, alive = std::weak_ptr(m_alive), surface = m_target](std::int32_t place) {
-          if (!alive.expired() && surface == m_target && place >= 0) choosePlace(static_cast<std::size_t>(place));
+          if (alive.expired() || surface != m_target) return;
+          if (place == kOnShelf) showOnShelf(true);
+          else if (place >= 0) choosePlace(static_cast<std::size_t>(place));
         });
   }
 
@@ -989,7 +1344,7 @@ namespace shelf {
   }
 
   bool ShelfPanel::setExpanded(bool expanded) {
-    if (!m_open || !m_store.enabled() || m_transfer || m_transitionPending || m_expanded == expanded) return false;
+    if (!m_open || !m_store.enabled() || m_store.draggingOut() || m_transitionPending || m_expanded == expanded) return false;
     auto* output = PanelManager::instance().attachedPanelOutput();
     const auto* info = output != nullptr ? m_wayland.findOutputByWl(output) : nullptr;
     if (info == nullptr) return false;
@@ -1002,7 +1357,7 @@ namespace shelf {
       if (!m_expandRequest.current(ticket)) return;
       m_transitionPending = false;
       auto& manager = PanelManager::instance();
-      if (!m_open || !m_store.enabled() || m_transfer || manager.wlSurface() != active ||
+      if (!m_open || !m_store.enabled() || m_store.draggingOut() || manager.wlSurface() != active ||
           manager.attachedPanelOutput() != output || m_wayland.findOutputByWl(output) == nullptr ||
           !manager.isOpenPanel("shelf")) return;
       auto anchor = manager.activePanelRect();
@@ -1074,13 +1429,14 @@ namespace shelf {
   }
 
   void ShelfPanel::goBrowse(fs::path dir, bool resetSearch, bool rememberBack) {
-    if (!m_open || !m_expanded || m_transfer) return;
+    if (!m_open || !m_expanded || m_store.draggingOut()) return;
     if (!dir.empty() && !validPath(dir)) return;
     dir = dir.lexically_normal();
     if (rememberBack && dir != m_browseDirectory) {
       if (m_backHistory.size() == 64) m_backHistory.erase(m_backHistory.begin());
       m_backHistory.push_back(m_browseDirectory);
     }
+    if (m_onShelf) showOnShelf(false);
     m_browseDirectory = std::move(dir);
     if (m_browseDirectory.empty()) m_tab = Tab::Recent;
     m_browseLocations[static_cast<std::size_t>(m_tab)] = m_browseDirectory;
@@ -1115,7 +1471,7 @@ namespace shelf {
   }
 
   void ShelfPanel::setSearchScope(bool indexed) {
-    if (!m_open || !m_expanded || m_transfer || m_searchIndexed == indexed) return;
+    if (!m_open || !m_expanded || m_store.draggingOut() || m_searchIndexed == indexed) return;
     m_searchIndexed = indexed;
     if (indexed) {
       m_browseView.reset();
@@ -1142,7 +1498,7 @@ namespace shelf {
   }
 
   void ShelfPanel::requestIndexed() {
-    if (!m_open || !m_expanded || !m_searchIndexed || m_transfer) return;
+    if (!m_open || !m_expanded || !m_searchIndexed || m_store.draggingOut()) return;
     invalidateSearch();
     clearPress();
     display({});
@@ -1213,7 +1569,7 @@ namespace shelf {
   }
 
   bool ShelfPanel::handleGlobalKey(std::uint32_t key, std::uint32_t mods, bool pressed, bool preedit) {
-    if (!pressed || preedit || !m_open || !m_store.enabled() || m_transfer) return false;
+    if (!pressed || preedit || !m_open || !m_store.enabled() || m_store.draggingOut()) return false;
     auto& manager = PanelManager::instance();
     auto* focused = manager.inputDispatcher().focusedArea();
     if (KeySymbol::isEscape(key)) {
@@ -1240,12 +1596,19 @@ namespace shelf {
     auto* dnd = m_wayland.dragAndDrop();
     if (mods == KeyMod::Ctrl && key == XKB_KEY_z) return m_toast.undo(m_undoReceipt);
     if (mods == KeyMod::Ctrl && key == XKB_KEY_v && dnd) {
+      const auto& types = Store::acceptedTypes();
       if (dnd->ownsSelection()) {
-        m_store.paste(dnd->ownedSelectionData(uri::kUriListMime));
+        dnd->readOwnedSelection(types, [this, alive = std::weak_ptr(m_alive)](const std::string& mime, std::string bytes) {
+          if (!alive.expired() && !mime.empty() && !bytes.empty()) m_store.paste(mime, std::move(bytes));
+        });
       } else {
-        dnd->readSelection({uri::kUriListMime}, [this, alive = std::weak_ptr(m_alive), seq = m_sequence](const auto&, auto bytes) {
-          if (!alive.expired() && m_open && seq == m_sequence) m_store.paste(std::move(bytes));
-        }, byteLimit(uri::kUriListMime));
+        std::size_t limit = 0;
+        for (const auto& mime : types) limit = std::max(limit, byteLimit(mime));
+        dnd->readSelection(types, [this, alive = std::weak_ptr(m_alive), seq = m_sequence](const auto& mime, auto bytes) {
+          if (alive.expired() || !m_open || seq != m_sequence) return;
+          if (mime.empty()) m_toast.show("Nothing to paste");
+          else m_store.paste(mime, std::move(bytes));
+        }, limit + 1);
       }
       return true;
     }
@@ -1253,16 +1616,14 @@ namespace shelf {
     const auto& paths = m_inTray ? m_held : m_listing.paths;
     if (m_selectedIndex >= paths.size()) return false;
     const bool directory = !m_inTray && m_listing.isDirectory(m_selectedIndex);
-    if (mods == KeyMod::Ctrl && key == XKB_KEY_c && dnd && !directory) {
-      const auto data = uri::joinUriList({uri::fileUri(paths[m_selectedIndex].string())});
-      if (!dnd->setSelection(m_wayland.lastInputSerial(), {
-          .mimeTypes = {uri::kUriListMime}, .data = [data](const auto&) { return data; },
-      })) m_toast.show("Couldn't copy file");
+    if (mods == KeyMod::Ctrl && key == XKB_KEY_c && !directory) {
+      copySelection();
       return true;
     }
     if (mods) return false;
     if (KeySymbol::isEnter(key)) {
-      if (directory) goBrowse(paths[m_selectedIndex]);
+      if (m_inTray) activateHeld(m_selectedIndex);
+      else if (directory) goBrowse(paths[m_selectedIndex]);
       else open(paths[m_selectedIndex]);
     } else if (KeySymbol::isSpace(key) && !directory) {
       if (!m_preview || !m_preview->show(uri::fileUri(paths[m_selectedIndex].string()), "", true)) {
@@ -1276,54 +1637,39 @@ namespace shelf {
     else if (KeySymbol::isUp(key) || KeySymbol::isDown(key)) {
       const bool down = KeySymbol::isDown(key);
       auto* grid = m_inTray ? m_tray : m_grid;
-      const std::size_t columns = std::max<std::size_t>(1, m_grid->layoutColumns());
-      // The held tray is above the results when compact and below them when expanded.
+      // Compact: the held row sits above the results. Browse shows one of them at a time.
       if (auto next = grid->indexInNextRow(m_selectedIndex, down ? 1 : -1)) choose(m_inTray, *next, true);
-      else if (!m_inTray && down == m_expanded && !m_ids.empty()) {
-        const auto column = std::min(m_selectedIndex % columns, 3UZ);
-        choose(true, m_expanded ? column : (m_ids.size() - 1) / 4 * 4 + column, true);
-      } else if (m_inTray && down != m_expanded && !m_listing.paths.empty()) {
-        const auto column = m_selectedIndex % 4;
-        choose(false, m_expanded ? (m_listing.paths.size() - 1) / columns * columns + column : std::min(column, columns - 1), true);
-      }
+      else if (!m_expanded && !m_inTray && !down && !m_ids.empty()) choose(true, 0, true);
+      else if (!m_expanded && m_inTray && down && !m_listing.paths.empty()) choose(false, 0, true);
     } else return false;
     return true;
   }
 
   void ShelfPanel::onDrag(const ShellWaylandConnection::ShelfDrag& event) {
-    if (m_transfer && ((event.own && !event.ended) || m_transfer->drag == event.id)) {
-      if (event.ended) {
-        m_transfer->release(event.id, event.dropped, event.alt);
-      } else if (m_transfer->drag != event.id) {
-        m_transfer->drag = event.id;
-        static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
-        if (trace) std::fprintf(stderr, "shelf outgoing-drag active\n");
-      }
-      return;
-    }
+    if (m_store.outgoing(event.id, event.own, event.ended, event.dropped, event.alt)) return;
     m_edge.drag(event);
   }
 
   bool ShelfPanel::interceptPointerEvent(const PointerEvent& event, float, float) {
-    if (!m_open || !m_store.enabled() || m_transfer) return false;
+    if (!m_open || !m_store.enabled() || m_store.draggingOut()) return false;
     if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
       m_press.reset();
       if (!event.pressed) return false;
       m_dragIds.clear();
-      m_dragData.clear();
+      m_dragPayload = {};
       const auto sx = static_cast<float>(event.sx), sy = static_cast<float>(event.sy);
       float x = 0, y = 0;
-      if (m_header->visible() && Node::mapFromScene(m_bundle, sx, sy, x, y) &&
+      if (m_bundle != nullptr && m_bundle->visible() && Node::mapFromScene(m_bundle, sx, sy, x, y) &&
           x >= 0 && y >= 0 && x < m_bundle->width() && y < m_bundle->height()) {
         m_dragIds = m_ids;
       } else if (auto i = m_tray->indexAtScene(sx, sy); m_tray->visible() && i && *i < m_ids.size()) {
         m_dragIds = {m_ids[*i]};
-      } else if (auto row = m_grid->indexAtScene(sx, sy); row && *row < m_listing.paths.size() &&
+      } else if (auto row = m_grid->indexAtScene(sx, sy); m_grid->visible() && row && *row < m_listing.paths.size() &&
                  !m_listing.isDirectory(*row)) {
-        m_dragData = uri::joinUriList({uri::fileUri(m_listing.paths[*row].string())});
+        m_dragPayload = filePayload(m_listing.paths[*row]);
       } else return false;
-      if (!m_dragIds.empty()) m_dragData = m_store.files().uris(m_dragIds);
-      if (!m_dragData.empty()) m_press = event;
+      if (!m_dragIds.empty()) m_dragPayload = m_store.payload(m_dragIds);
+      if (!m_dragPayload.mimes.empty()) m_press = event;
     } else if (event.type == PointerEvent::Type::Motion && m_press &&
                std::hypot(event.sx - m_press->sx, event.sy - m_press->sy) >= scaled(Style::dragStartThreshold)) {
       beginDrag();
@@ -1333,53 +1679,25 @@ namespace shelf {
     return false;
   }
 
-  void ShelfPanel::prepareIcon(RenderContext& context) {
-    const int size = static_cast<int>(std::ceil(scaled(Tokens::spaceP64)));
-    auto icon = std::make_unique<DragIconSurface>(m_wayland, size, size, std::max(1, int(std::ceil(contentScale()))));
-    icon->setRenderContext(&context);
-    m_face = ui::node({});
-    m_face->setSize(static_cast<float>(size), static_cast<float>(size));
-    auto faces = m_dragIds.size() > 1 ? m_store.fan() : std::vector<std::string>{""};
-    icon->setPrepareFrameCallback([this, &context, raw = icon.get(), faces = std::move(faces), size](bool, bool) {
-      if (!m_face || !m_face->children().empty()) return;
-      context.makeCurrent(raw->renderTarget());
-      auto fan = DragIconSurface::fileFan(raw->renderTarget().renderer(), faces, static_cast<float>(size));
-      fan->setScale(1.04F);
-      m_face->addChild(std::move(fan));
-    });
-    icon->setSceneRoot(m_face.get());
-    if (icon->initialize()) m_icon = std::move(icon);
-  }
-
   void ShelfPanel::beginDrag() {
     auto& manager = PanelManager::instance();
     auto* dnd = m_wayland.dragAndDrop();
     if (!dnd || dnd->dragging() || !manager.wlSurface() || !m_press) return;
-    if (auto* context = manager.renderContext()) prepareIcon(*context);
-    m_transfer = std::make_shared<Transfer>();
-    m_transfer->ids = std::move(m_dragIds);
-    m_store.draggingOut = true;
-    auto* origin = manager.wlSurface();
-    auto receipt = [this, alive = std::weak_ptr(m_alive), transfer = m_transfer](bool performed, bool finished, std::uint32_t action) {
-      if (alive.expired() || transfer != m_transfer) return;
-      m_store.finish(*transfer, performed, finished, action);
-      DeferredCall::callLaterIfAlive(m_alive, [this, transfer] {
-        if (transfer != m_transfer) return;
-        m_transfer.reset();
-        m_store.draggingOut = false;
-        m_icon.reset();
-        m_face.reset();
-        m_edge.sync();
-        PanelManager::instance().closePanelById("shelf");
-      });
-    };
-    if (dnd->startDrag(origin, m_press->serial, {
-        .mimeTypes = {uri::kUriListMime}, .data = [data = std::move(m_dragData)](const auto&) { return data; },
-        .actions = DragAndDrop::Copy, .icon = m_icon ? m_icon->wlSurface() : nullptr, .receipt = receipt,
-    })) {
-      manager.suspendInputForOutgoingDrag(origin);
-    } else {
-      receipt(false, false, DragAndDrop::None);
+    if (auto* context = manager.renderContext()) {
+      m_icon = DragIconSurface::fan(m_wayland, *context, static_cast<std::uint32_t>(std::ceil(scaled(Tokens::spaceP64))),
+                                    std::max(1, int(std::ceil(contentScale()))),
+                                    m_dragIds.size() > 1 ? m_store.fan() : std::vector<std::string>{});
     }
+    auto* origin = manager.wlSurface();
+    const bool started = m_store.dragOut(
+        *dnd, origin, m_press->serial, std::move(m_dragIds), std::exchange(m_dragPayload, {}),
+        m_icon ? m_icon->wlSurface() : nullptr, [this, alive = std::weak_ptr(m_alive)] {
+          if (alive.expired()) return;
+          m_icon.reset();
+          m_edge.sync();
+          PanelManager::instance().closePanelById("shelf");
+        });
+    if (started) manager.suspendInputForOutgoingDrag(origin);
+    else m_icon.reset();
   }
 }

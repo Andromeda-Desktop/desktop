@@ -307,6 +307,14 @@ void Flex::setBorder(const ColorSpec& color, float width) {
 
 void Flex::setBorder(const Color& color, float width) { setBorder(fixedColorSpec(color), width); }
 
+void Flex::setBorderDash(float dash, float gap) {
+  ensureBackground();
+  auto style = m_background->style();
+  style.borderDash = dash;
+  style.borderGap = gap;
+  m_background->setStyle(style);
+}
+
 void Flex::clearBorder() {
   m_border = clearColorSpec();
   if (m_background != nullptr) {

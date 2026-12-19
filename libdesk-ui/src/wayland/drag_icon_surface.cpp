@@ -1,6 +1,8 @@
 #include "wayland/drag_icon_surface.h"
 
 #include "wayland/wayland_connection.h"
+#include "render/render_context.h"
+#include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/image.h"
@@ -12,7 +14,10 @@ DragIconSurface::DragIconSurface(WaylandConnection& connection, std::uint32_t wi
                                  std::int32_t bufferScale)
     : WaylandSurface(connection), m_width(width), m_height(height), m_scale(bufferScale) {}
 
-DragIconSurface::~DragIconSurface() { m_connection.unregisterSurface(m_surface); }
+DragIconSurface::~DragIconSurface() {
+  if (m_root) setSceneRoot(nullptr);
+  m_connection.unregisterSurface(m_surface);
+}
 
 bool DragIconSurface::initialize() {
   if (m_connection.compositor() == nullptr || m_width == 0 || m_height == 0 || !createWlSurface()) {
@@ -22,6 +27,26 @@ bool DragIconSurface::initialize() {
   setRunning(true);
   onConfigure(m_width, m_height);
   return true;
+}
+
+std::unique_ptr<DragIconSurface> DragIconSurface::fan(WaylandConnection& connection, RenderContext& context,
+                                                     std::uint32_t side, std::int32_t bufferScale,
+                                                     std::vector<std::string> previews) {
+  auto icon = std::make_unique<DragIconSurface>(connection, side, side, bufferScale);
+  if (previews.empty()) previews.emplace_back();
+  icon->setRenderContext(&context);
+  icon->m_root = ui::node({});
+  icon->m_root->setSize(static_cast<float>(side), static_cast<float>(side));
+  icon->setPrepareFrameCallback([raw = icon.get(), &context, previews = std::move(previews), side](bool, bool) {
+    if (!raw->m_root->children().empty()) return;
+    context.makeCurrent(raw->renderTarget());
+    auto face = fileFan(raw->renderTarget().renderer(), previews, static_cast<float>(side));
+    face->setScale(1.04F);
+    raw->m_root->addChild(std::move(face));
+  });
+  icon->setSceneRoot(icon->m_root.get());
+  if (!icon->initialize()) return nullptr;
+  return icon;
 }
 
 std::unique_ptr<Node> DragIconSurface::fileFan(Renderer& renderer, const std::vector<std::string>& previews, float side) {

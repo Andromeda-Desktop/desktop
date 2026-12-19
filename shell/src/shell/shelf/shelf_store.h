@@ -4,6 +4,7 @@
 #include "shell/shelf/held_files.h"
 #include "wayland/drag_and_drop.h"
 #include <map>
+#include <set>
 
 namespace shelf {
   class Store {
@@ -19,20 +20,38 @@ namespace shelf {
     void remember(std::string output, bool right, double position);
     [[nodiscard]] DragAndDrop::Receiver receiver(std::function<bool(float, float)> contains,
                                                  std::function<void(bool)> settled = {});
-    void paste(std::string bytes);
-    bool draggingOut = false;
-    [[nodiscard]] bool canReceive() const { return enabled() && !draggingOut; }
+    void paste(std::string mime, std::string bytes);
+    // The receiver's types, best first; also what a clipboard paste reads.
+    [[nodiscard]] static const std::vector<std::string>& acceptedTypes();
+    // What a held path is and the facts its card shows; File with no facts until the first pass over it finishes.
+    [[nodiscard]] const Detail& detail(const std::filesystem::path& path) const;
+    [[nodiscard]] Payload payload(const std::vector<Id>& ids) const;
+    // Drags ids out of origin; settled runs once the drop is over and the held items reflect it.
+    // ids are the held items it carries (none for a listing file), payload what it offers.
+    bool dragOut(DragAndDrop& dnd, wl_surface* origin, std::uint32_t serial, std::vector<Id> ids, Payload payload,
+                 wl_surface* icon, std::function<void()> settled);
+    // A seat drag event; true when it belongs to the drag out.
+    bool outgoing(std::uint32_t id, bool own, bool ended, bool dropped, bool alt);
+    [[nodiscard]] bool draggingOut() const { return m_out != nullptr; }
+    [[nodiscard]] bool canReceive() const { return enabled() && !draggingOut(); }
     [[nodiscard]] const std::vector<std::string>& fan() const { return m_fan; }
     [[nodiscard]] std::uint64_t fanRevision() const { return m_fanRevision; }
     void remove(const std::vector<Id>& ids);
-    void finish(Transfer& transfer, bool performed, bool finished, std::uint32_t action);
   private:
+    std::shared_ptr<Transfer> m_out;
     void complete(Undo removed);
     void changed();
     void flush(std::function<void(bool)> done = {});
     void accept(std::string mime, std::string bytes, std::function<void(bool)> done,
                 std::function<void()> fallback = {});
     void syncWatches();
+    void describeHeld();
+    struct Import;
+    void importPieces(std::string mime, std::string bytes, std::shared_ptr<Import> result,
+                      std::function<void(bool)> finish);
+    std::map<std::filesystem::path, Detail> m_details;
+    std::set<std::filesystem::path> m_describing;
+    std::shared_ptr<bool> m_drop;
     DirectoryWatcher* m_dirs = nullptr;
     std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_watches;
     bool m_syncQueued = false;

@@ -1,5 +1,6 @@
 #include "ui/controls/virtual_grid_view.h"
 
+#include "core/input/pointer_axis.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/box.h"
@@ -68,6 +69,14 @@ VirtualGridView::VirtualGridView() {
   scroll->setViewportPaddingH(0.0F);
   scroll->setViewportPaddingV(0.0F);
   scroll->setOnScrollChanged([this](float offset) { onScrollChanged(offset); });
+  scroll->setAxisFilter([this](const InputArea::PointerData& data) {
+    if (!m_strip || data.axis != PointerAxis::Vertical || data.axisSource == AxisSource::Finger
+        || !m_scroll->scrollable()) {
+      return false;
+    }
+    m_scroll->scrollBy(data.scrollDelta(Style::scrollWheelStep));
+    return true;
+  });
   m_scroll = static_cast<ScrollView*>(addChild(std::move(scroll)));
 
   auto canvas = std::make_unique<Canvas>();
@@ -294,7 +303,7 @@ std::optional<std::size_t> VirtualGridView::indexAtRowCol(std::size_t row, std::
 }
 
 std::optional<std::size_t> VirtualGridView::indexInNextRow(std::size_t index, int rowDelta) const {
-  if (index >= m_itemCount || m_layoutColumns == 0 || m_sectionFirstRow.size() != m_sectionStarts.size()) {
+  if (m_strip || index >= m_itemCount || m_layoutColumns == 0 || m_sectionFirstRow.size() != m_sectionStarts.size()) {
     return std::nullopt;
   }
   const auto [row, col] = rowColOf(index);
@@ -366,6 +375,11 @@ void VirtualGridView::setOnSelectionChanged(std::function<void(std::optional<std
 
 void VirtualGridView::setPaged(std::size_t rows, float pageGap) {
   pageGap = std::max(0.0F, pageGap);
+  if (rows > 0 && m_strip) {
+    m_strip = false;
+    m_stripScrollToEnd = false;
+    setFillHeight(true);
+  }
   if (m_pageRows == rows && m_pageGap == pageGap) {
     return;
   }
@@ -380,6 +394,29 @@ void VirtualGridView::setPaged(std::size_t rows, float pageGap) {
     m_pageStride = 0.0F;
     m_pageCount = 1;
   }
+  std::ranges::fill(m_slotBoundIndex, std::nullopt);
+  markLayoutDirty();
+}
+
+void VirtualGridView::setStrip(bool strip) {
+  if (m_strip == strip) {
+    return;
+  }
+  m_strip = strip;
+  m_stripScrollToEnd = strip && Style::rtl();
+  if (strip && m_pageRows > 0) {
+    m_pageRows = 0;
+    m_pageGap = 0.0F;
+    m_pageStride = 0.0F;
+    m_pageCount = 1;
+    m_reportedPage.reset();
+    m_reportedPageCount = 0;
+    m_pendingPage.reset();
+    m_scroll->setPaging(0.0F);
+    m_scroll->setScrollbarVisible(true);
+  }
+  m_scroll->setOrientation(strip ? ScrollOrientation::Horizontal : ScrollOrientation::Vertical);
+  setFillHeight(!strip);
   std::ranges::fill(m_slotBoundIndex, std::nullopt);
   markLayoutDirty();
 }
@@ -415,6 +452,12 @@ void VirtualGridView::notifyPageChanged() {
 }
 
 void VirtualGridView::cellOrigin(std::size_t index, float& x, float& y) const noexcept {
+  if (m_strip) {
+    const float lead = static_cast<float>(index) * (m_cellWidth + m_columnGap);
+    x = Style::rtl() ? m_virtualWidth - m_cellWidth - lead : lead;
+    y = 0.0F;
+    return;
+  }
   if (m_pageRows == 0) {
     const auto [row, col] = rowColOf(index);
     x = static_cast<float>(visualCol(col)) * (m_cellWidth + m_columnGap);
@@ -452,6 +495,28 @@ std::vector<std::size_t> VirtualGridView::indicesInRect(float x0, float y0, floa
   }
   const auto [left, right] = std::minmax(x0, x1);
   const auto [top, bottom] = std::minmax(y0, y1);
+  if (m_strip) {
+    if (m_itemCount == 0 || top >= m_cellHeightResolved || bottom <= 0.0F) {
+      return out;
+    }
+    const float stride = m_cellWidth + m_columnGap;
+    const float leadRight = Style::rtl() ? m_virtualWidth - left : right;
+    if (leadRight < 0.0F) {
+      return out;
+    }
+    const float leadLeft = Style::rtl() ? m_virtualWidth - right : left;
+    const auto first = static_cast<std::size_t>(std::floor(std::max(0.0F, leadLeft) / stride));
+    const auto last = std::min(static_cast<std::size_t>(std::floor(leadRight / stride)), m_itemCount - 1);
+    for (std::size_t index = first; index <= last; ++index) {
+      float x = 0.0F;
+      float y = 0.0F;
+      cellOrigin(index, x, y);
+      if (x < right && x + m_cellWidth > left) {
+        out.push_back(index);
+      }
+    }
+    return out;
+  }
   if (m_rowCount == 0) {
     return out;
   }
@@ -498,6 +563,13 @@ void VirtualGridView::setBandRect(std::optional<LayoutRect> rect) {
 }
 
 std::size_t VirtualGridView::pageItemStride() const noexcept {
+  if (m_strip) {
+    const float stride = m_cellWidth + m_columnGap;
+    if (m_scroll == nullptr || stride <= 0.0F) {
+      return 1;
+    }
+    return std::max<std::size_t>(1, static_cast<std::size_t>(std::floor(m_scroll->contentViewportWidth() / stride)));
+  }
   if (m_pageRows > 0) {
     return std::max<std::size_t>(1, m_layoutColumns * m_pageRows);
   }
@@ -541,6 +613,13 @@ void VirtualGridView::doLayout(Renderer& renderer) {
 
   auto resolveMetrics = [this](float availableW) {
     GridMetrics metrics;
+    if (m_strip) {
+      metrics.cellW = m_minCellWidth;
+      metrics.cellH = m_squareCells ? metrics.cellW : m_cellHeight;
+      metrics.rowCount = m_itemCount;
+      metrics.virtualHeight = m_itemCount == 0 ? 0.0F : metrics.cellH;
+      return metrics;
+    }
     metrics.columns = m_columns > 0
         ? std::max<std::size_t>(1, m_columns)
         : std::max<std::size_t>(
@@ -565,9 +644,10 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   };
 
   const bool paged = m_pageRows > 0;
+  const bool strip = m_strip;
   float viewportW = innerW;
   GridMetrics metrics = resolveMetrics(viewportW);
-  if (!paged && (m_scroll->reservesScrollbarGutter() || metrics.virtualHeight > viewportH + 0.5F)) {
+  if (!paged && !strip && (m_scroll->reservesScrollbarGutter() || metrics.virtualHeight > viewportH + 0.5F)) {
     viewportW = std::max(0.0F, innerW - scrollbarGutter);
     metrics = resolveMetrics(viewportW);
   }
@@ -592,12 +672,17 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     virtualHeight = rowsF * cellH + (rowsF - 1.0F) * m_rowGap;
     m_scroll->setPaging(m_pageStride);
   }
+  if (strip) {
+    const auto itemsF = static_cast<float>(m_itemCount);
+    const float stripW = m_itemCount == 0 ? 0.0F : itemsF * cellW + (itemsF - 1.0F) * m_columnGap;
+    virtualWidth = std::max(stripW, viewportW);
+  }
 
   m_layoutColumns = columns;
   m_cellWidth = cellW;
   m_cellHeightResolved = cellH;
   m_rowCount = rowCount;
-  if (!paged) {
+  if (!paged && !strip) {
     (void)layoutSections(columns); // the second resolveMetrics pass may have used another column count
   }
   m_virtualWidth = virtualWidth;
@@ -605,8 +690,13 @@ void VirtualGridView::doLayout(Renderer& renderer) {
 
   // The canvas fills at least the viewport, so a press below the last row still reaches the input overlay
   // (rubber band, click to clear).
-  m_canvasHeight = paged ? virtualHeight : std::max(virtualHeight, viewportH);
+  m_canvasHeight = paged || strip ? virtualHeight : std::max(virtualHeight, viewportH);
   m_canvas->setVirtualSize(virtualWidth, m_canvasHeight);
+
+  if (strip && m_stripScrollToEnd && m_itemCount > 0 && viewportW > 0.0F) {
+    m_stripScrollToEnd = false;
+    m_scroll->requestScrollToOffset(std::max(0.0F, virtualWidth - viewportW));
+  }
 
   // Apply any pending scrollToIndex now that we know cell geometry. Keep the
   // current viewport stable when the target row is already fully visible; this
@@ -617,6 +707,18 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     if (paged) {
       if (m_pendingScrollIndex < m_itemCount && m_pendingScrollIndex / (columns * m_pageRows) != currentPage()) {
         m_pendingPage = m_pendingScrollIndex / (columns * m_pageRows);
+      }
+    } else if (strip) {
+      if (m_pendingScrollIndex < m_itemCount) {
+        float cellX = 0.0F;
+        float cellY = 0.0F;
+        cellOrigin(m_pendingScrollIndex, cellX, cellY);
+        const float visibleLeft = m_scroll->scrollOffset();
+        if (cellX < visibleLeft) {
+          m_scroll->requestScrollToOffset(cellX);
+        } else if (cellX + cellW > visibleLeft + viewportW) {
+          m_scroll->requestScrollToOffset(cellX + cellW - viewportW);
+        }
       }
     } else if (m_pendingScrollIndex < m_itemCount && columns > 0) {
       const std::size_t row = rowColOf(m_pendingScrollIndex).first;
@@ -656,6 +758,15 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     const auto lastPage = static_cast<std::size_t>(std::floor((offset + std::max(0.0F, viewportW - 1.0F)) / m_pageStride));
     firstRow = std::min(firstPage * m_pageRows, rowCount - 1);
     lastRow = std::min((lastPage + 1) * m_pageRows - 1, rowCount - 1);
+  } else if (strip && rowCount > 0) {
+    // Rows are single items here. The window is mirrored to leading-edge coordinates in RTL.
+    const float stride = cellW + m_columnGap;
+    const float offset = std::max(0.0F, scrollY);
+    const float lead = Style::rtl() ? std::max(0.0F, virtualWidth - offset - viewportW) : offset;
+    const auto first = std::min(static_cast<std::size_t>(std::floor(lead / stride)), rowCount - 1);
+    const auto last = static_cast<std::size_t>(std::floor((lead + viewportW) / stride));
+    firstRow = first - std::min(first, m_overscanRows);
+    lastRow = std::min(last + m_overscanRows, rowCount - 1);
   } else if (!paged && rowStride > 0.0F && rowCount > 0) {
     const auto top = static_cast<long>(rowAtY(std::max(0.0F, scrollY)));
     const auto bottom = static_cast<long>(rowAtY(std::max(0.0F, scrollY + viewportH)));
@@ -664,7 +775,12 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         std::min<long>(bottom + static_cast<long>(m_overscanRows), static_cast<long>(rowCount) - 1));
   }
   const std::size_t visibleRowCount = (rowCount == 0 || lastRow < firstRow) ? 0 : (lastRow - firstRow + 1);
-  const std::size_t desiredPoolSize = visibleRowCount * columns;
+  std::size_t desiredPoolSize = visibleRowCount * columns;
+  if (strip) {
+    // A fixed ceiling for the window, so the slot of an index never changes while it stays visible.
+    const auto fitting = static_cast<std::size_t>(std::ceil(viewportW / (cellW + m_columnGap)));
+    desiredPoolSize = std::max(visibleRowCount, std::min(m_itemCount, fitting + 1 + 2 * m_overscanRows));
+  }
 
   // Step 3: grow the pool if needed. Pool is row-major (poolRows * columns)
   // so we can address slots by `row % poolRows` and keep tiles bound to the
@@ -732,7 +848,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         if (slot >= m_pool.size()) {
           continue;
         }
-        const auto hit = paged ? std::optional(row * columns + col) : indexAtRowCol(row, col);
+        const auto hit = paged || strip ? std::optional(row * columns + col) : indexAtRowCol(row, col);
         if (!hit.has_value() || *hit >= m_itemCount) {
           continue;
         }
@@ -804,7 +920,7 @@ void VirtualGridView::doLayout(Renderer& renderer) {
 
   // Section headers over the visible rows, one pooled node each.
   std::size_t headersUsed = 0;
-  if (!paged && m_sectionHeaderH > 0.0F && visibleRowCount > 0) {
+  if (!paged && !strip && m_sectionHeaderH > 0.0F && visibleRowCount > 0) {
     for (std::size_t k = sectionOfRow(firstRow); k <= sectionOfRow(lastRow); ++k) {
       if (headersUsed == m_headerPool.size()) {
         auto header = m_adapter->createSectionHeader();
@@ -851,6 +967,16 @@ LayoutSize VirtualGridView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
   const float w = constraints.hasExactWidth() ? constraints.maxWidth
       : constraints.hasMaxWidth               ? constraints.maxWidth
                                               : 0.0F;
+  if (m_strip) {
+    const float cellH = m_squareCells ? m_minCellWidth : m_cellHeight;
+    const auto items = m_adapter != nullptr ? m_adapter->itemCount() : std::size_t{0};
+    const auto itemsF = static_cast<float>(items);
+    const float stripW = items == 0 ? 0.0F : itemsF * m_minCellWidth + (itemsF - 1.0F) * m_columnGap;
+    const float availableW = std::max(0.0F, w - m_scroll->viewportPaddingLeft() - m_scroll->viewportPaddingRight());
+    const float bar = m_scroll->scrollbarVisible() && stripW > availableW + 0.5F ? m_scroll->scrollbarGutter() : 0.0F;
+    return LayoutSize{
+        .width = w, .height = std::max(cellH + m_scroll->viewportPaddingV() * 2.0F + bar, minHeight())};
+  }
   float h = constraints.hasExactHeight() ? constraints.maxHeight
       : constraints.hasMaxHeight         ? constraints.maxHeight
                                          : 0.0F;
@@ -985,7 +1111,7 @@ void VirtualGridView::onPointerPress(float localX, float localY) {
     m_swipePressViewX = localX - m_scroll->scrollOffset();
   }
   if (!idx.has_value()) {
-    if (m_adapter != nullptr && m_pageRows == 0 && m_adapter->onEmptyPointerPress(localX, localY)) {
+    if (m_adapter != nullptr && m_pageRows == 0 && !m_strip && m_adapter->onEmptyPointerPress(localX, localY)) {
       m_adapterPointerCapture = true;
       m_pressLocalX = localX;
       m_pressLocalY = localY;
@@ -1109,6 +1235,17 @@ std::optional<std::size_t> VirtualGridView::indexAt(float localX, float localY) 
     return std::nullopt;
   }
   const float colStride = m_cellWidth + m_columnGap;
+  if (m_strip) {
+    const float lead = Style::rtl() ? m_virtualWidth - localX : localX;
+    if (lead < 0.0F || localY < 0.0F || localY > m_cellHeightResolved) {
+      return std::nullopt;
+    }
+    const auto index = static_cast<std::size_t>(std::floor(lead / colStride));
+    if (index >= m_itemCount || lead - static_cast<float>(index) * colStride > m_cellWidth) {
+      return std::nullopt;
+    }
+    return index;
+  }
   const float rowStride = m_cellHeightResolved + m_rowGap;
   if (localX < 0.0F || localY < 0.0F || colStride <= 0.0F || rowStride <= 0.0F) {
     return std::nullopt;

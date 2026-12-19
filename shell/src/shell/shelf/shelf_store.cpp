@@ -8,6 +8,8 @@
 #include "util/file_utils.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <glib.h>
 #include <set>
@@ -26,13 +28,50 @@ namespace shelf {
       }
       return ids;
     }
-    struct Import {
-      Paths paths;
-      std::vector<Capture> captures;
-      std::optional<Capture> capture;
-      bool usePayload = false;
+    constexpr const char* kRefused = "Couldn't hold this drop";
+    constexpr const char* kOnlyWeb = "Only web links and local files can be held";
+    constexpr const char* kFull = "Shelf storage is full";
+    using Details = std::map<fs::path, Detail>;
+
+    const char* overLimit(std::string_view mime) {
+      if (mime.starts_with("image/")) return "Image is over 32 MB";
+      return mime == uri::kUriListMime ? kRefused : "Text is over 4 MB";
+    }
+
+    Details describeAll(const std::vector<std::pair<fs::path, bool>>& paths) {
+      Details details;
+      for (const auto& [path, capture] : paths) details.emplace(path, describe(path, capture));
+      return details;
+    }
+
+    std::vector<std::pair<fs::path, bool>> describable(const HeldFiles& files, const Details& known,
+                                                       const std::set<fs::path>& busy) {
+      std::vector<std::pair<fs::path, bool>> todo;
+      std::set<fs::path> owned;
+      for (const auto& capture : files.captures()) owned.insert(capture.path);
+      for (const auto& entry : files.entries()) {
+        if (!known.contains(entry.path) && !busy.contains(entry.path)) {
+          todo.emplace_back(entry.path, owned.contains(entry.path));
+        }
+      }
+      return todo;
+    }
+
+    struct Loaded {
+      HeldFiles files;
+      bool changed = false;
+      Details details;
     };
   }
+
+  struct Store::Import {
+    Paths paths;
+    std::vector<Capture> captures;
+    std::vector<Capture> imported;
+    Details details;
+    std::string refusal;
+    bool web = false;
+  };
 
   Store::Store(Notice notice, std::function<void()> changed)
       : m_notice(std::move(notice)), m_changed(std::move(changed)) {}
@@ -45,7 +84,7 @@ namespace shelf {
 
   void Store::start(DirectoryWatcher& dirs) {
     m_dirs = &dirs;
-    BlockingPool::instance().run<std::pair<HeldFiles, bool>>(
+    BlockingPool::instance().run<Loaded>(
       m_alive, [] {
         bool trusted = false;
         auto files = HeldFiles::read(state(), payloads(), &trusted);
@@ -53,11 +92,13 @@ namespace shelf {
         auto removed = files.remove(missing(files.entries()), std::time(nullptr));
         const auto expired = purge(payloads(), files.captures(), std::time(nullptr));
         files.forget(expired);
-        return std::pair{std::move(files), !removed.empty() || !expired.empty()};
-      }, [this](auto result) {
-        m_files = std::move(result.first);
+        auto details = describeAll(describable(files, {}, {}));
+        return Loaded{std::move(files), !removed.empty() || !expired.empty(), std::move(details)};
+      }, [this](Loaded result) {
+        m_files = std::move(result.files);
+        m_details = std::move(result.details);
         m_ready = true;
-        if (result.second) changed();
+        if (result.changed) changed();
         else { syncWatches(); updateFan(); scheduleExpiry(); m_changed(); }
       });
   }
@@ -90,7 +131,10 @@ namespace shelf {
 
   void Store::setLocked(bool locked) {
     m_locked = locked;
-    if (locked) ++m_epoch;
+    if (!locked) return;
+    ++m_epoch;
+    // A drop that lands after the lock must not take items out of the next session's view.
+    if (m_out) m_out->ids.clear();
   }
 
   void Store::validate() {
@@ -116,45 +160,91 @@ namespace shelf {
     changed();
   }
 
+  const std::vector<std::string>& Store::acceptedTypes() {
+    static const std::vector<std::string> types{uri::kUriListMime, "image/png", "image/jpeg", "image/webp",
+                                                kMozUrlMime, kPlainUtf8Mime, kPlainMime, kUtf8StringMime, kHtmlMime};
+    return types;
+  }
+
+  const Detail& Store::detail(const fs::path& path) const {
+    static const Detail none;
+    const auto it = m_details.find(path);
+    return it == m_details.end() ? none : it->second;
+  }
+
+  Payload Store::payload(const std::vector<Id>& ids) const {
+    std::vector<Source> items;
+    for (const Id id : ids) {
+      const auto held = std::ranges::find(m_files.entries(), id, &Held::id);
+      if (held == m_files.entries().end()) continue;
+      const auto& facts = detail(held->path);
+      items.push_back({facts.kind, held->path, facts.url, facts.title});
+    }
+    return payloadOf(std::move(items));
+  }
+
   DragAndDrop::Receiver Store::receiver(std::function<bool(float, float)> contains, std::function<void(bool)> settled) {
     return {
-        .accepted = {uri::kUriListMime, "image/png", "image/jpeg", "image/webp",
-                     "text/plain;charset=utf-8", "text/plain", "UTF8_STRING"},
+        .accepted = acceptedTypes(),
         .contains = std::move(contains),
-        .limit = byteLimit,
+        .limit = [](std::string_view mime) { const auto limit = byteLimit(mime); return limit == 0 ? limit : limit + 1; },
         .begin = [this, alive = std::weak_ptr(m_alive)] {
-          return [this, alive, epoch = alive.expired() ? 0 : m_epoch]
+          const auto drop = std::make_shared<bool>(false);
+          m_drop = drop;
+          const auto listed = std::make_shared<std::string>();
+          return [this, alive, drop, listed, epoch = alive.expired() ? 0 : m_epoch]
                  (std::string mime, std::string data, std::function<void(bool)> done, std::function<void()> fallback) {
+            *drop = true;
             if (alive.expired() || !canReceive() || epoch != m_epoch) return done(false);
+            if (mime == uri::kUriListMime) {
+              *listed = data;
+              if (fallback) fallback = [drop, next = std::move(fallback)] { *drop = false; next(); };
+            } else if (!listed->empty() && (mime == kPlainMime || mime == kPlainUtf8Mime || mime == kUtf8StringMime)) {
+              mime = uri::kUriListMime;
+              data = std::move(*listed);
+              fallback = {};
+            }
             accept(std::move(mime), std::move(data), std::move(done), std::move(fallback));
           };
         },
-        .settled = std::move(settled),
+        .settled = [this, alive = std::weak_ptr(m_alive), settled = std::move(settled)](bool ok) {
+          if (!alive.expired()) {
+            const auto drop = std::exchange(m_drop, nullptr);
+            if (!ok && enabled() && !(drop && *drop)) m_notice(kRefused, {});
+          }
+          if (settled) settled(ok);
+        },
+        .tooLarge = [this, alive = std::weak_ptr(m_alive)](std::string_view mime) {
+          if (alive.expired() || !enabled()) return;
+          if (m_drop) *m_drop = true;
+          m_notice(overLimit(mime), {});
+        },
     };
   }
 
-  void Store::paste(std::string bytes) {
-    accept(uri::kUriListMime, std::move(bytes), [](bool) {});
+  void Store::paste(std::string mime, std::string bytes) {
+    accept(std::move(mime), std::move(bytes), [](bool) {});
   }
 
   void Store::accept(std::string mime, std::string bytes, std::function<void(bool)> done,
                      std::function<void()> fallback) {
-    if (!enabled() || bytes.empty() || bytes.size() > byteLimit(mime)) {
-      if (enabled()) m_notice("No local files to hold", {});
+    if (!enabled()) return done(false);
+    const auto limit = byteLimit(mime);
+    if (limit == 0 || bytes.empty() || bytes.size() > limit) {
+      m_notice(limit != 0 && !bytes.empty() ? overLimit(mime) : kRefused, {});
       return done(false);
     }
     const auto result = std::make_shared<Import>();
-    auto ready = [this, alive = std::weak_ptr(m_alive), result, epoch = m_epoch, done = std::move(done),
-                  fallback = std::move(fallback)](bool success) {
+    auto ready = [this, alive = std::weak_ptr(m_alive), result, epoch = m_epoch, done = std::move(done)](bool success) {
       if (alive.expired()) return done(false);
-      if (result->capture) m_files.keep(*result->capture, std::time(nullptr));
+      for (const auto& capture : result->imported) m_files.keep(capture, std::time(nullptr));
+      for (auto& [path, facts] : result->details) m_details.insert_or_assign(path, std::move(facts));
       if (!enabled() || epoch != m_epoch) {
-        if (result->capture) changed();
+        if (!result->imported.empty()) changed();
         return done(false);
       }
-      if (result->usePayload && fallback) return fallback();
       if (!success || result->paths.empty()) {
-        m_notice("Couldn't hold this drop", {});
+        m_notice(result->refusal.empty() ? kRefused : result->refusal, {});
         return done(false);
       }
       if (std::ranges::any_of(result->captures, [](const auto& item) { return item.deleting(); })) {
@@ -166,48 +256,137 @@ namespace shelf {
       if (!evicted.empty()) m_notice("Shelf full. Unpinned " + evicted.front().filename().string(), {});
       changed();
       if (!held) m_notice("Some files could not be held", {});
-      if (!held || (!result->capture && result->captures.empty())) return done(held);
+      else if (!result->refusal.empty()) m_notice(result->refusal, {});
+      if (!held || (result->imported.empty() && result->captures.empty())) return done(held);
 
       // Raw drops own bytes, not just a reference. Do not let the source finish before the manifest
       // records the new capture. This bypasses the regular debounce without blocking the shell.
-      const auto capture = result->capture;
-      flush([this, alive, epoch, capture, paths = std::move(result->paths), done = std::move(done)](bool saved) {
+      flush([this, alive, epoch, imported = result->imported, paths = std::move(result->paths),
+             done = std::move(done)](bool saved) {
         if (alive.expired()) return done(false);
-        if (saved && capture) andromeda::runFileOpAsync([capture] { return settleImport(payloads(), *capture); }, {});
+        if (saved && !imported.empty()) {
+          andromeda::runFileOpAsync([imported] {
+            bool settled = true;
+            for (const auto& capture : imported) settled = settleImport(payloads(), capture) && settled;
+            return settled;
+          }, {});
+        }
         done(saved && enabled() && epoch == m_epoch &&
              std::ranges::all_of(paths, [this](const auto& path) { return m_files.has(path); }));
       });
     };
     if (mime == uri::kUriListMime) {
+      const auto list = std::make_shared<std::string>(bytes);
       BlockingPool::instance().run<bool>(
         m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
           auto paths = shell::dock::localPaths(data, true);
-          if (paths.empty()) result->usePayload = needsPayload(data);
+          if (paths.empty()) {
+            const auto urls = uri::parseUriList(data);
+            result->web = !urls.empty() && std::ranges::all_of(urls, [](const auto& url) { return isWebUrl(url); });
+            if (!result->web) result->refusal = kOnlyWeb;
+          }
           if (paths.empty() || paths.size() > kLimit) return false;
           for (const auto& path : paths) {
             std::error_code ec;
             if (!validPath(path) || !fs::exists(fs::symlink_status(path, ec))) return false;
           }
           std::erase_if(captures, [&](const auto& item) { return !std::ranges::contains(paths, item.path); });
+          std::vector<std::pair<fs::path, bool>> facts;
+          for (const auto& path : paths) {
+            facts.emplace_back(path, std::ranges::contains(captures, path, &Capture::path));
+          }
+          result->details = describeAll(facts);
           result->captures = std::move(captures);
           result->paths = std::move(paths);
           return true;
-        }, std::move(ready));
+        }, [this, alive = std::weak_ptr(m_alive), result, list, epoch = m_epoch, ready = std::move(ready),
+            fallback = std::move(fallback)](bool success) {
+          if (!result->web || alive.expired() || !enabled() || epoch != m_epoch) return ready(success);
+          if (fallback) return fallback();
+          importPieces(uri::kUriListMime, std::move(*list), result, ready);
+        });
     } else {
-      andromeda::runFileOpAsync([result, mime = std::move(mime), bytes = std::move(bytes)] {
-        result->capture = importData(payloads(), mime, bytes, std::time(nullptr));
-        if (result->capture) result->paths.push_back(result->capture->path);
-        return result->capture.has_value();
-      }, std::move(ready));
+      importPieces(std::move(mime), std::move(bytes), result, std::move(ready));
     }
+  }
+
+  void Store::importPieces(std::string mime, std::string bytes, std::shared_ptr<Import> result,
+                           std::function<void(bool)> finish) {
+    andromeda::runFileOpAsync([result, mime = std::move(mime), bytes = std::move(bytes)] {
+      std::vector<Piece> pieces;
+      if (mime.starts_with("image/")) pieces.push_back({mime, bytes});
+      else pieces = intake(mime, bytes, result->refusal);
+      for (const auto& piece : pieces) {
+        bool full = false;
+        auto capture = importData(payloads(), piece.mime, piece.bytes, std::time(nullptr), &full);
+        if (!capture) {
+          result->refusal = full ? kFull : kRefused;
+          break;
+        }
+        result->paths.push_back(capture->path);
+        result->details.insert_or_assign(capture->path, describe(capture->path, true));
+        result->imported.push_back(std::move(*capture));
+      }
+      return !result->paths.empty();
+    }, std::move(finish));
+  }
+
+  void Store::describeHeld() {
+    auto todo = describable(m_files, m_details, m_describing);
+    if (todo.empty()) return;
+    for (const auto& [path, capture] : todo) m_describing.insert(path);
+    BlockingPool::instance().run<Details>(
+        m_alive, [todo = std::move(todo)] { return describeAll(todo); }, [this](Details found) {
+          bool added = false;
+          for (auto& [path, facts] : found) {
+            m_describing.erase(path);
+            if (!m_files.has(path)) continue;
+            m_details.insert_or_assign(path, std::move(facts));
+            added = true;
+          }
+          if (added) m_changed();
+        });
   }
 
   void Store::remove(const std::vector<Id>& ids) {
     if (enabled()) complete(m_files.remove(ids, std::time(nullptr)));
   }
 
-  void Store::finish(Transfer& transfer, bool performed, bool finished, std::uint32_t action) {
-    if (enabled()) complete(transfer.finish(m_files, performed, finished, action, std::time(nullptr)));
+  bool Store::dragOut(DragAndDrop& dnd, wl_surface* origin, std::uint32_t serial, std::vector<Id> ids, Payload payload,
+                      wl_surface* icon, std::function<void()> settled) {
+    if (m_out || dnd.dragging() || origin == nullptr || payload.mimes.empty()) return false;
+    auto transfer = m_out = std::make_shared<Transfer>();
+    transfer->ids = std::move(ids);
+    auto receipt = [this, alive = std::weak_ptr(m_alive), transfer, settled = std::move(settled)](
+                       bool performed, bool finished, std::uint32_t action) {
+      if (alive.expired() || transfer != m_out) return;
+      if (enabled()) complete(transfer->finish(m_files, performed, finished, action, std::time(nullptr)));
+      DeferredCall::callLaterIfAlive(m_alive, [this, transfer, settled] {
+        if (transfer != m_out) return;
+        m_out.reset();
+        if (settled) settled();
+      });
+    };
+    if (dnd.startDrag(origin, serial, {
+            .mimeTypes = std::move(payload.mimes), .data = std::move(payload.data), .dataLater = std::move(payload.later),
+            .actions = DragAndDrop::Copy, .icon = icon, .receipt = receipt,
+        })) {
+      return true;
+    }
+    receipt(false, false, DragAndDrop::None);
+    return false;
+  }
+
+  bool Store::outgoing(std::uint32_t id, bool own, bool ended, bool dropped, bool alt) {
+    if (!m_out || !((own && !ended) || m_out->drag == id)) return false;
+    if (ended) {
+      m_out->release(id, dropped, alt);
+    } else if (m_out->drag != id) {
+      m_out->drag = id;
+      static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
+      if (trace) std::fprintf(stderr, "shelf outgoing-drag active\n");
+    }
+    return true;
   }
 
   void Store::complete(Undo removed) {
@@ -268,6 +447,8 @@ namespace shelf {
   }
 
   void Store::changed() {
+    std::erase_if(m_details, [this](const auto& entry) { return !m_files.has(entry.first); });
+    describeHeld();
     scheduleExpiry();
     syncWatches();
     updateFan();

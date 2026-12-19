@@ -48,6 +48,8 @@ public:
     std::function<Commit()> begin;
     std::function<void()> released;
     std::function<void(bool)> settled;
+    // The drop's `mime` data passed limit(mime); the drop then settles as failed.
+    std::function<void(std::string_view mime)> tooLarge;
   };
 
   [[nodiscard]] static std::unique_ptr<DragAndDrop> create(WaylandConnection& connection,
@@ -60,7 +62,6 @@ public:
   void setTarget(wl_surface* surface, Target target);
   void setReceiver(wl_surface* surface, Receiver receiver) { m_receivers[surface] = std::move(receiver); }
   void onSourcePerformed() { m_performed = true; }
-  std::string ownedSelectionData(const std::string& mime) const;
   void clearTarget(wl_surface* surface);
   // The types the target accepts, best first.
   void setAcceptedTypes(std::vector<std::string> types) { m_accepted = std::move(types); }
@@ -69,10 +70,16 @@ public:
   struct Selection {
     std::vector<std::string> mimeTypes;
     std::function<std::string(const std::string& mime)> data;
+    // Used instead of data when set, as Drag::dataLater: for bytes that must not be produced on the main loop.
+    std::function<void(const std::string& mime, std::function<void(const std::string&)> reply)> dataLater;
   };
   bool setSelection(std::uint32_t serial, Selection selection);
   // True while this client owns the clipboard.
   [[nodiscard]] bool ownsSelection() const noexcept { return m_selectionSource != nullptr; }
+  // Our own clipboard as the first of `accepted` it offers; `done` gets the type and bytes ("" and "" when none),
+  // at once or later on the main loop.
+  void readOwnedSelection(const std::vector<std::string>& accepted,
+                          std::function<void(const std::string& mime, std::string bytes)> done) const;
   // The types the current clipboard offers (empty when it is empty or ours).
   [[nodiscard]] std::vector<std::string> selectionTypes() const;
   // Reads the clipboard as the first of `accepted` it offers, off the main thread; `done` runs on the main loop with
