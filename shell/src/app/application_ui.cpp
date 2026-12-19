@@ -681,7 +681,11 @@ void Application::initInputDispatch() {
   });
 }
 
-void Application::openActivityWindow(const std::string& rowKey, bool userInput) {
+void Application::openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken) {
+  if (!activationToken.empty()) {
+    m_activityWindow.open(rowKey, activationToken);
+    return;
+  }
   m_panelManager.openWindowFromInput(userInput, m_activityWindow.isOpen(), [this, rowKey](std::string token) {
     m_activityWindow.open(rowKey, token);
   });

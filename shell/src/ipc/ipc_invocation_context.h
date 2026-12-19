@@ -23,4 +23,7 @@ struct IpcInvocationContext {
   // The user's own click or key press in a shell surface ran the command: an app window it opens that already exists
   // may come forward. Never set for a socket command or one a script or plugin ran.
   bool userInput = false;
+  // The xdg-activation token a socket caller was started with, such as a keybind spawn: an app window the command
+  // opens that already exists comes forward with it. The compositor refuses a stale or forged one.
+  std::string activationToken;
 };

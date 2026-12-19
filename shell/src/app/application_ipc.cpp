@@ -879,7 +879,10 @@ void Application::initIpc() {
           return "error: no session bus\n";
         }
         const auto& context = m_ipcService.invocationContext();
-        openActivityWindow(StringUtils::trim(args), context.has_value() && context->userInput);
+        openActivityWindow(
+            StringUtils::trim(args), context.has_value() && context->userInput,
+            context.has_value() ? context->activationToken : std::string{}
+        );
         return "ok\n";
       },
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}

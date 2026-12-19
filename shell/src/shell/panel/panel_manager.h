@@ -127,7 +127,10 @@ public:
   // exposes no settings.
   [[nodiscard]] bool openPluginSettings(const std::string& pluginId);
   void closeSettingsWindow();
-  void toggleSettingsWindow(std::string context = "", wl_output* output = nullptr, bool userInput = false);
+  // `userInput` and `activationToken` as for openSettingsWindow.
+  void toggleSettingsWindow(
+      std::string context = "", wl_output* output = nullptr, bool userInput = false, std::string activationToken = {}
+  );
   void setAttachedPanelGeometryCallback(
       std::function<void(wl_output*, std::string_view, std::optional<AttachedPanelGeometry>)> callback
   );

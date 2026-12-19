@@ -19,6 +19,7 @@
 namespace {
 
   constexpr char kCallerCwdSeparator = '\x1e';
+  constexpr char kActivationTokenDelimiter = '\x1d';
   std::chrono::seconds replyTimeout(const std::string& command) {
     std::string_view verb = command;
     if (verb.starts_with("--json ")) {
@@ -55,12 +56,18 @@ int IpcClient::send(const std::string& command, bool stream) {
     return 1;
   }
 
-  // Prefix the caller cwd so the daemon resolves relative paths correctly.
   std::string line;
+  // A keybind spawn carries the compositor's token for that key press; an open window the command names comes forward.
+  if (const char* token = std::getenv("XDG_ACTIVATION_TOKEN"); !stream && token != nullptr && token[0] != '\0') {
+    line += kActivationTokenDelimiter;
+    line += token;
+    line += kActivationTokenDelimiter;
+  }
+  // Prefix the caller cwd so the daemon resolves relative paths correctly.
   std::error_code ec;
   const std::filesystem::path cwd = std::filesystem::current_path(ec);
   if (!ec && cwd.is_absolute()) {
-    line = cwd.string();
+    line += cwd.string();
     line += kCallerCwdSeparator;
   }
   line += command;

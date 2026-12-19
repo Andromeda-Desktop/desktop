@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,7 @@ namespace {
   constexpr auto kReadTimeout = std::chrono::milliseconds(100);
   constexpr auto kWriteTimeout = std::chrono::seconds(1);
   constexpr char kCallerCwdSeparator = '\x1e';
+  constexpr char kActivationTokenDelimiter = '\x1d';
   constexpr std::size_t kMaxSubscribers = 32;
   constexpr std::string_view kJsonFlag = "--json ";
 
@@ -53,6 +55,23 @@ namespace {
 
   // The askpass handshake keeps the write side open: its first line is the whole request.
   bool askpassLine(std::string_view data) { return data.starts_with("askpass") && data.contains('\n'); }
+
+  // A wlroots token name; anything else is dropped rather than handed to the compositor.
+  [[nodiscard]] std::string takeActivationTokenPrefix(std::string& line) {
+    constexpr std::size_t kMaxTokenBytes = 128;
+    if (!line.starts_with(kActivationTokenDelimiter)) {
+      return {};
+    }
+    const auto end = line.find(kActivationTokenDelimiter, 1);
+    if (end == std::string::npos) {
+      return {};
+    }
+    std::string token = line.substr(1, end - 1);
+    line.erase(0, end + 1);
+    const bool valid = !token.empty() && token.size() <= kMaxTokenBytes
+        && std::ranges::all_of(token, [](unsigned char c) { return std::isalnum(c) != 0 || c == '-' || c == '_'; });
+    return valid ? token : std::string{};
+  }
 
   [[nodiscard]] std::optional<std::string> parseCallerCwdPrefix(std::string& line) {
     const auto separator = line.find(kCallerCwdSeparator);
@@ -345,6 +364,7 @@ bool IpcService::handleConnection(ipc::Peer& peer) {
     return false;
   }
   std::string command = std::move(read.data);
+  std::string activationToken = takeActivationTokenPrefix(command);
 
   // Legacy external clients may still send one newline-terminated command and
   // keep the socket open while waiting for the response.
@@ -381,8 +401,12 @@ bool IpcService::handleConnection(ipc::Peer& peer) {
   }
 
   // A socket command has no in-process origin, even when the dispatch re-enters from a handler
-  // that pumped the event loop.
-  const InvocationScope socketScope(*this, std::nullopt);
+  // that pumped the event loop. Only the token its caller was started with comes along.
+  const InvocationScope socketScope(
+      *this,
+      activationToken.empty() ? std::nullopt
+                              : std::optional(IpcInvocationContext{.activationToken = std::move(activationToken)})
+  );
   // A nested command (a handler pumped the loop) gets its own reply state; the outer one returns after it.
   std::optional<SocketReply> outer = std::exchange(m_socketReply, SocketReply{.fd = connFd, .json = json});
   std::string reply = execute(command);

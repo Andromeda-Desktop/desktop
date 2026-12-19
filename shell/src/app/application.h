@@ -232,8 +232,9 @@ private:
   void initLockScreenAndSession();
   void initInputDispatch();
   void initPanelManagerAndPanels();
-  // `userInput` is the user's own click or key press: an open Activity window then comes forward.
-  void openActivityWindow(const std::string& rowKey, bool userInput);
+  // `userInput` is the user's own click or key press: an open Activity window then comes forward. A non-empty
+  // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
+  void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
   void initNotificationAndOsd();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();

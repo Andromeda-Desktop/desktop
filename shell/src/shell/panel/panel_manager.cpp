@@ -532,7 +532,9 @@ void PanelManager::closeSettingsWindow() {
   }
 }
 
-void PanelManager::toggleSettingsWindow(std::string context, wl_output* output, bool userInput) {
+void PanelManager::toggleSettingsWindow(
+    std::string context, wl_output* output, bool userInput, std::string activationToken
+) {
   const auto toggle = [this, context = std::move(context), output](std::string token) {
     if (m_toggleSettingsWindow) {
       m_toggleSettingsWindow(context, output, std::move(token));
@@ -540,15 +542,16 @@ void PanelManager::toggleSettingsWindow(std::string context, wl_output* output, 
       m_openSettingsWindow(context, std::move(token));
     }
   };
-  const bool bringForward = userInput && m_settingsWindowOpen && m_settingsWindowOpen();
-  if (bringForward) {
+  // The token request names the panel's surface, so it goes out before the panel closes.
+  const bool request = activationToken.empty() && userInput && settingsWindowOpen();
+  if (request) {
     requestUserActivationToken(toggle);
   }
   if (isOpen() && !m_lifecycle.closing()) {
     closePanel();
   }
-  if (!bringForward) {
-    toggle({});
+  if (!request) {
+    toggle(std::move(activationToken));
   }
 }
 
@@ -4912,7 +4915,7 @@ void PanelManager::registerIpc(IpcService& ipc) {
 
   ipc.bind(
       noctalia::cli::msg::panelToggle,
-      [this, parseOpenArgs, unknownPanelError](const std::string& args) -> std::string {
+      [this, &ipc, parseOpenArgs, unknownPanelError](const std::string& args) -> std::string {
         std::string panelId;
         std::string context;
         if (auto error = parseOpenArgs(args, "panel-toggle", panelId, context)) {
@@ -4922,18 +4925,20 @@ void PanelManager::registerIpc(IpcService& ipc) {
             && !m_windowPanels.contains(panelId)) {
           return unknownPanelError(panelId);
         }
+        const auto& origin = ipc.invocationContext();
+        std::string token = origin ? origin->activationToken : std::string{};
         // Output left unset: openPanel resolves it (focus source, else compositor probe).
-        if (context.empty()) {
+        if (context.empty() && token.empty()) {
           togglePanel(panelId);
         } else {
-          togglePanel(panelId, PanelOpenRequest{.context = context});
+          togglePanel(panelId, PanelOpenRequest{.context = context, .activationToken = std::move(token)});
         }
         return "ok\n";
       }
   );
 
   ipc.bind(
-      noctalia::cli::msg::panelOpen, [this, parseOpenArgs, unknownPanelError](const std::string& args) -> std::string {
+      noctalia::cli::msg::panelOpen, [this, &ipc, parseOpenArgs, unknownPanelError](const std::string& args) -> std::string {
         std::string panelId;
         std::string context;
         if (auto error = parseOpenArgs(args, "panel-open", panelId, context)) {
@@ -4952,8 +4957,12 @@ void PanelManager::registerIpc(IpcService& ipc) {
           return "ok\n";
         }
 
+        const auto& origin = ipc.invocationContext();
         // Output left unset: openPanel resolves it (focus source, else compositor probe).
-        openPanel(panelId, PanelOpenRequest{.context = context});
+        openPanel(
+            panelId,
+            PanelOpenRequest{.context = context, .activationToken = origin ? origin->activationToken : std::string{}}
+        );
         return "ok\n";
       }
   );
@@ -4996,7 +5005,10 @@ void PanelManager::registerIpc(IpcService& ipc) {
 
   ipc.bind(noctalia::cli::msg::settingsOpen, [this, &ipc](const std::string& args) -> std::string {
     const auto& origin = ipc.invocationContext();
-    openSettingsWindow(std::string(StringUtils::trimLeftView(args)), origin && origin->userInput);
+    openSettingsWindow(
+        std::string(StringUtils::trimLeftView(args)), origin && origin->userInput,
+        origin ? origin->activationToken : std::string{}
+    );
     return "ok\n";
   });
 
@@ -5059,7 +5071,8 @@ void PanelManager::registerIpc(IpcService& ipc) {
   ipc.bind(noctalia::cli::msg::settingsToggle, [this, &ipc](const std::string& args) -> std::string {
     const auto& origin = ipc.invocationContext();
     toggleSettingsWindow(
-        std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr, origin && origin->userInput
+        std::string(StringUtils::trimLeftView(args)), origin ? origin->output : nullptr, origin && origin->userInput,
+        origin ? origin->activationToken : std::string{}
     );
     return "ok\n";
   });
