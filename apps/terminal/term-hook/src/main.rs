@@ -54,8 +54,7 @@ impl Holder {
 
 /// None: no ptyd, or one older than version 3.
 fn connect() -> std::io::Result<Option<Holder>> {
-    let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else { return Ok(None) };
-    let path = std::path::Path::new(&dir).join("andromeda/ptyd-1.sock");
+    let Some(path) = andromeda_ptyd::socket_path() else { return Ok(None) };
     let stream = match UnixStream::connect(path) {
         Ok(s) => s,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => return Ok(None),

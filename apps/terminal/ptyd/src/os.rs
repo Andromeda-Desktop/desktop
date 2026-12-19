@@ -43,6 +43,11 @@ mod imp {
         let _ = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 10);
     }
 
+    /// The per-user folder of ptyd's socket (libdesk `sys::userRuntimeDir`).
+    pub fn user_runtime_dir() -> Option<std::path::PathBuf> {
+        std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(Into::into)
+    }
+
     pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
         rustix::net::sockopt::socket_peercred(stream.as_fd())
             .ok()
@@ -228,6 +233,19 @@ mod imp {
         unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
     }
 
+    /// The per-user temporary folder (libdesk `sys::userRuntimeDir`); macOS sets no XDG_RUNTIME_DIR.
+    pub fn user_runtime_dir() -> Option<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let mut dir = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: confstr writes at most dir.len() bytes, NUL included, into dir.
+        let n = unsafe { libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, dir.as_mut_ptr().cast(), dir.len()) };
+        if n == 0 || n > dir.len() {
+            return None;
+        }
+        let path = std::ffi::OsStr::from_bytes(&dir[..n - 1]);
+        Some(std::path::Path::new(path).components().collect())
+    }
+
     pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
         let mut uid: libc::uid_t = 0;
         let mut gid: libc::gid_t = 0;
@@ -245,8 +263,44 @@ mod imp {
         None
     }
 
-    /// Agent chat needs the Linux process tree: every post is refused.
-    pub fn peer_on_tty(_stream: &UnixStream, _tty: u64) -> bool {
+    /// True when the first process with a controlling terminal, from the peer of `stream` up its parents, has
+    /// terminal `tty` (tty_id of a pty slave's st_rdev). Claude Code runs hooks with no controlling terminal.
+    pub fn peer_on_tty(stream: &UnixStream, tty: u64) -> bool {
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: the fd is a connected Unix socket; pid and len are valid out pointers of the sizes given.
+        let rc = unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERPID,
+                (&raw mut pid).cast(),
+                &mut len,
+            )
+        };
+        if rc != 0 || pid <= 0 {
+            return false;
+        }
+        // Bounds the walk should a reused pid form a loop.
+        for _ in 0..64 {
+            let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+            // SAFETY: info is valid for size bytes; proc_pidinfo writes at most that.
+            let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
+            if n != size {
+                return false;
+            }
+            // SAFETY: proc_pidinfo filled the whole struct.
+            let info = unsafe { info.assume_init() };
+            // The kernel reports NODEV for a process without a controlling terminal.
+            if info.e_tdev != u32::MAX {
+                return u64::from(info.e_tdev) == tty;
+            }
+            if info.pbi_ppid <= 1 {
+                return false;
+            }
+            pid = info.pbi_ppid as libc::pid_t;
+        }
         false
     }
 

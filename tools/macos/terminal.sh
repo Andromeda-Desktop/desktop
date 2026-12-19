@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-builds "Andromeda Terminal.app" for arm64 macOS on Linux: terminal, ptyd, agentd, the dylibs they load,
+# Cross-builds "Andromeda Terminal.app" for arm64 macOS on Linux: terminal, ptyd, agentd, the agent hook, the dylibs they load,
 # the data files, and an ad-hoc signature. Out: $OUT (default /var/tmp/andromeda-macos).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,7 +17,7 @@ tools/build.sh ninja -C apps/terminal/build-macos andromeda-terminal
 export MACOSX_DEPLOYMENT_TARGET=26.0 SDKROOT=$sdk GHOSTTY_VT_PREFIX=${ghostty_lib%/lib}
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=clang CC_aarch64_apple_darwin=clang CFLAGS_aarch64_apple_darwin="-isysroot $sdk"
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=-target -C link-arg=arm64-apple-macos26 -C link-arg=-isysroot -C link-arg=$sdk -C link-arg=-fuse-ld=lld"
-for crate in ptyd agentd; do
+for crate in ptyd agentd term-hook; do
   cargo build -q --release --locked --target aarch64-apple-darwin --manifest-path apps/terminal/$crate/Cargo.toml \
     --target-dir /var/tmp/andromeda-macos-cargo
 done
@@ -30,7 +30,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resourc
 macos=$app/Contents/MacOS
 res=$app/Contents/Resources
 cp apps/terminal/build-macos/andromeda-terminal "$macos/"
-cp /var/tmp/andromeda-macos-cargo/aarch64-apple-darwin/release/andromeda-{ptyd,agentd,app-updater} "$macos/"
+cp /var/tmp/andromeda-macos-cargo/aarch64-apple-darwin/release/andromeda-{ptyd,agentd,term-hook,app-updater} "$macos/"
 
 tools/macos/bundle-libdesk.sh "$app" "$ghostty_lib" "$macos/andromeda-terminal" "$macos/andromeda-ptyd" "$macos/andromeda-agentd"
 
