@@ -45,9 +45,11 @@ FFMPEG_FLAGS = ["--enable-shared", "--disable-static", "--disable-programs", "--
                 "--disable-avdevice", "--disable-autodetect", "--enable-pthreads", "--enable-videotoolbox",
                 "--enable-audiotoolbox", "--enable-libdav1d", "--enable-zlib"]
 # The Player draws through the render API on its own ANGLE context (plain-gl); its Cocoa code owns the window.
+# cocoa only compiles osdep/utils-mac.c, which coreaudio calls; its Swift, window and media-key features stay off.
+# mpv defaults to b_lundef=false, which on Darwin defers a missing symbol to dlopen in the Player.
 MPV_FLAGS = ["-Dgpl=false", "-Dlibmpv=true", "-Dcplayer=false", "-Dbuild-date=false", "-Dtests=false",
-             "-Dauto_features=disabled", "-Dgl=enabled", "-Dplain-gl=enabled", "-Dcoreaudio=enabled", "-Diconv=enabled",
-             "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
+             "-Dauto_features=disabled", "-Db_lundef=true", "-Dcocoa=enabled", "-Dgl=enabled", "-Dplain-gl=enabled",
+             "-Dcoreaudio=enabled", "-Diconv=enabled", "-Dzlib=enabled", "-Dlcms2=enabled", "-Dvector=enabled"]
 # A formula's licence covers its programs too; by dylib name before the first dot, the licence of that library
 # alone, checked in its source.
 LIBRARY_LICENCE = {
