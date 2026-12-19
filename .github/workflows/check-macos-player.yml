@@ -9,6 +9,9 @@ on:
       ref: { type: string, required: true }
       version: { description: "Release version YYYY.M.N", type: string, required: true }
       tag: { description: "Release to upload the app to; empty: no upload", type: string, required: false, default: "" }
+    secrets:
+      MACOS_SIGN_P12: { required: false }
+      MACOS_SIGN_PASSWORD: { required: false }
   workflow_dispatch:
   push:
     branches: [main, "ci/**"]
@@ -57,6 +60,10 @@ jobs:
           key: macos-media-${{ steps.deps.outputs.recipe }}
       - name: Stager fixtures
         run: tools/tests/player_macos_test.sh
+      - uses: ./.github/actions/macos-sign
+        with:
+          p12: ${{ secrets.MACOS_SIGN_P12 }}
+          password: ${{ secrets.MACOS_SIGN_PASSWORD }}
       - name: Bundle
         env:
           ANDROMEDA_VERSION: ${{ inputs.version }}

@@ -20,10 +20,5 @@ cp apps/player/build-macos/andromeda-player "$work/"
 llvm-strip -S "$work/andromeda-player"
 python3 tools/stage-macos.py "$work/andromeda-player" "$deps" "$deps/share/licenses/Inventory.json" "$out"
 
-# Signs every Mach-O in the bundle; install-name changes broke their old signatures. A Mac has codesign.
-if command -v rcodesign > /dev/null; then
-  rcodesign sign "$app" 2>&1 | grep -c 'signing Mach-O' | sed 's/^/player.sh: signed Mach-O files: /'
-else
-  codesign --force --deep --sign - "$app"
-fi
+tools/macos/sign.sh "$app"
 echo "player.sh: $app ($(du -sh "$app" | cut -f1))"
