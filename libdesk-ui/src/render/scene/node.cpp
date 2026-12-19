@@ -751,9 +751,19 @@ void Node::layoutLocalPending(Renderer& renderer) {
   }
   if (m_localLayoutDirty) {
     layout(renderer);
+    clearLayoutDirty();
   }
   for (auto& child : m_children) {
     child->layoutLocalPending(renderer);
+  }
+}
+
+void Node::clearLayoutDirty() {
+  m_layoutDirty = false;
+  for (auto& child : m_children) {
+    if (child->m_layoutDirty) {
+      child->clearLayoutDirty();
+    }
   }
 }
 

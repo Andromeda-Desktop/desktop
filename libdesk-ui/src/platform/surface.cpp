@@ -1324,6 +1324,9 @@ void Surface::preparePendingFrame() {
   if (m_sceneRoot != nullptr && m_sceneRoot->localLayoutPending()) {
     m_sceneRoot->layoutLocalPending(m_renderTarget.renderer());
   }
+  if (needsLayout && m_sceneRoot != nullptr) {
+    m_sceneRoot->clearLayoutDirty();
+  }
 }
 
 void Surface::kickFrameLoop() {

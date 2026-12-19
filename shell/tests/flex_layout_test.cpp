@@ -99,6 +99,29 @@ namespace {
     TEST_CHECK(piece->width() == 280.0F);
   }
 
+  // A change after a local layout, before any frame drew it (a held first frame), still asks for another local layout.
+  void changeAfterLocalLayoutLaysOutAgain(StubRenderer& renderer) {
+    auto row = makeRow(FlexJustify::Start, FlexAlign::Start);
+    auto* slot = addBox(*row, 100.0F, 40.0F);
+    slot->setParticipatesInLayout(false);
+    slot->setSize(100.0F, 40.0F);
+    auto* inner = addBox(*slot, 50.0F, 20.0F);
+    auto* leaf = addBox(*inner, 10.0F, 10.0F);
+    row->setSize(300.0F, 100.0F);
+    row->layout(renderer);
+    row->clearDirty();
+
+    leaf->setMinWidth(20.0F);
+    TEST_CHECK(row->localLayoutPending());
+    row->layoutLocalPending(renderer);
+    TEST_CHECK(!row->localLayoutPending());
+
+    leaf->setMinWidth(30.0F);
+    TEST_CHECK(row->localLayoutPending());
+    row->layoutLocalPending(renderer);
+    TEST_CHECK(leaf->width() == 30.0F);
+  }
+
   // A shrinkable child keeps its natural width while the row has room, so the next child follows it; on overflow it
   // gives up exactly the overflow.
   void shrinkTakesOnlyTheOverflow(StubRenderer& renderer) {
@@ -126,6 +149,7 @@ int main() {
   justifyAndAlignCenter(renderer);
   justifyEndColumn(renderer);
   rejoinedChildKeepsRowLayout(renderer);
+  changeAfterLocalLayoutLaysOutAgain(renderer);
   shrinkTakesOnlyTheOverflow(renderer);
   return EXIT_SUCCESS;
 }

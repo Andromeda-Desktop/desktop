@@ -264,6 +264,9 @@ public:
   [[nodiscard]] bool localLayoutPending() const noexcept { return m_localLayoutInSubtree; }
   void layoutLocalPending(Renderer& renderer);
   void clearDirty();
+  // After a finished layout pass: a later markLayoutDirty in the subtree reaches the root (or its local layout
+  // boundary) again, even when the frame that follows is held.
+  void clearLayoutDirty();
 
   // Damage tracking, driven by RenderContext: the node's own pixels changed since the last frame.
   [[nodiscard]] bool selfPaintDirty() const noexcept { return m_selfPaintDirty; }
