@@ -719,8 +719,19 @@ void LiveActivityIsland::ensureSurfaces() {
         // the pill.
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
+          inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
+            onBackdrop(*raw, sample);
+          });
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
+        inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
+          if (!laneGlass(*raw)) {
+            onBackdrop(*raw, sample);
+          }
+        });
+      }
+      if (!inst->dsk->hasShapeLuminance()) {
+        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) { onBackdrop(*raw, {value, value, value}); });
       }
     }
     inst->liveWidth = std::min(inst->width, static_cast<float>(kExpandedWidth));
@@ -784,6 +795,9 @@ void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool
   instance->arrivalTimer.stop();
   instance->paletteConn.disconnect();
   instance->glassConn.disconnect();
+  if (instance->dsk != nullptr) {
+    instance->dsk->setBackdropProbe(false);
+  }
   if (instance->surface != nullptr) {
     instance->surface->setConfigureCallback({});
     instance->surface->setPrepareFrameCallback({});
@@ -2232,17 +2246,31 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
   }
 }
 
-// The centre island grows from pill to card in place, so it never flips with its backdrop: every face keeps the scheme
-// tone (Apple's Dynamic Island keeps one colour); only the compositor's density adapts.
+// The resting pill is small glass and flips with its backdrop like the bar islands. A card grows from the pill in
+// place, so it keeps the tone the pill had (no flip on hover); the probe runs only at rest.
+void LiveActivityIsland::onBackdrop(Instance& inst, glass::BackdropSample sample) {
+  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || inst.morph.shown() != Face::Rest
+      || restHidden(inst) || inst.space.restless) {
+    return;
+  }
+  if (inst.restAppearance.sample(sample)) {
+    syncAppearance(inst);
+    inst.surface->requestRedraw();
+  }
+}
+
 void LiveActivityIsland::syncAppearance(Instance& inst) {
   const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
   inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
+  if (!adaptiveLiquid(inst.compositorTint)) {
+    inst.restAppearance.reset();
+  }
   const Face face = inst.morph.shown();
-  const LiquidAppearance scheme;
-  scheme.apply(*inst.material);
-  scheme.apply(*inst.tint);
+  const LiquidAppearance& appearance = inst.restAppearance;
+  appearance.apply(*inst.material);
+  appearance.apply(*inst.tint);
   const auto send = [&](auto& target, const Node* root) {
-    scheme.send(target, *inst.dsk, liquid, inst.compositorTint, root);
+    appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
     setSoftRim(target, *inst.dsk, true);
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
@@ -2897,6 +2925,12 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // A faded-out pill draws nothing at all; syncBarShapes and barsDrawn stop its loops (restHidden).
   inst.sceneRoot->setVisible(!restHidden(inst));
+  if (inst.dsk != nullptr) {
+    inst.dsk->setBackdropProbe(
+        adaptiveLiquid(inst.compositorTint) && shown > 0.01F && !restHidden(inst) && !inst.space.restless
+        && inst.morph.shown() == Face::Rest
+    );
+  }
   if (lane) {
     syncLanePill(inst, shown > 0.01F && !restHidden(inst));
   }
