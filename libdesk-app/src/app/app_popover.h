@@ -43,10 +43,12 @@ public:
   void close() { destroyPopup(); }
   // Builds the content again (the jobs list changed); keeps the popover open.
   void refresh();
+  // What a resize brings: the same content at another size (a list grew), or other content (another page).
+  enum class Content : std::uint8_t { Same, Replaced };
   // The anchor moved or the content changed size: the open popover follows, keeping its grab, and builds its content
-  // again once.
+  // again once. A new size Morphs the card; Replaced content also crosses the faces (rulebook 7.4).
   void resize(std::int32_t anchorX, std::int32_t anchorY, std::int32_t anchorWidth, std::int32_t anchorHeight,
-              float width, float height);
+              float width, float height, Content content = Content::Same);
   void setOnClosed(std::function<void()> closed) { m_closed = std::move(closed); }
 
   using DialogPopupHost::isOpen;
@@ -68,9 +70,52 @@ protected:
   }
   void onSheetClose() override;
   bool preDispatchKeyboard(const KeyboardEvent& event) override;
+  void buildCard(Node& root) override;
+  [[nodiscard]] popup_motion::Rect cardRect() const override;
+  [[nodiscard]] bool rebuildsOnResize() const override { return false; }
 
 private:
   [[nodiscard]] PopupSurfaceConfig popupConfig() const;
+  [[nodiscard]] PopupSurfaceConfig popupConfig(float width, float height) const;
+  // The card corner that stays put while the card changes size, after any flip by the compositor: Grow starts there
+  // (rulebook P10).
+  struct Corner {
+    bool right = true;
+    bool bottom = false;
+  };
+  [[nodiscard]] Corner fixedCorner() const;
+  [[nodiscard]] std::pair<float, float> fixedPoint(const popup_motion::Rect& card) const;
+  // Morph (rulebook 7.3, 7.4): the card springs to the new size; Replaced content also crosses the faces, the new
+  // one coming in from half the travel.
+  void morphTo(float width, float height, Content content);
+  void crossFaces();
+  void onMorphStep();
+  void settleMorph();
+  void startIncoming();
+  void dropOutgoing();
+  void applyOpenTransform();
+  void clearMotion();
+
+  popup_chrome::CardGlass m_cardGlass;
+  // The card size while it morphs; the surface holds both sizes until it settles.
+  float m_cardWidth = 0.0F;
+  float m_cardHeight = 0.0F;
+  float m_fromWidth = 0.0F;
+  float m_fromHeight = 0.0F;
+  bool m_morphing = false;
+  bool m_incomingStarted = false;
+  AnimationManager::Id m_widthAnim = 0;
+  AnimationManager::Id m_heightAnim = 0;
+  AnimationManager::Id m_outgoingAnim = 0;
+  AnimationManager::Id m_incomingAnim = 0;
+  Node* m_outgoing = nullptr;
+  float m_outgoingWidth = 0.0F;
+  float m_outgoingHeight = 0.0F;
+  popup_motion::Rect m_glassRect{};
+  float m_openScale = 1.0F;
+  float m_openOpacity = 1.0F;
+  AnimationManager::Id m_openScaleAnim = 0;
+  AnimationManager::Id m_openOpacityAnim = 0;
   class Settings final : public UiSettings {
   public:
     float scale = 1.0F;

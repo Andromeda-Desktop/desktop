@@ -312,9 +312,12 @@ public:
   void openPopover(LayoutRect anchor, float width, float height, std::function<std::unique_ptr<Node>(float scale)> content,
                    AppPopover::Side side = AppPopover::Side::Below, SourceOpen sourceOpen = {});
   void refreshPopover();
-  // The open popover takes a new anchor and size in place (same grab), then builds its content again.
-  void resizePopover(const Node* anchor, float width, float height);
-  void resizePopover(LayoutRect anchor, float width, float height);
+  // The open popover takes a new anchor and size in place (same grab), then builds its content again; `content` says
+  // whether that content is the same at another size or another page.
+  void resizePopover(const Node* anchor, float width, float height,
+                     AppPopover::Content content = AppPopover::Content::Same);
+  void resizePopover(LayoutRect anchor, float width, float height,
+                     AppPopover::Content content = AppPopover::Content::Same);
   void invalidatePopover(); // its nodes changed in place: relayout and repaint, no rebuild
   void closePopover();
   [[nodiscard]] bool popoverOpen() const noexcept;

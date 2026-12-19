@@ -182,6 +182,12 @@ protected:
   virtual void runUpdatePhase() {}
   [[nodiscard]] virtual bool preDispatchKeyboard(const KeyboardEvent& /*event*/) { return false; }
   virtual void onSheetClose() {}
+  // The card under the content: sets m_bgNode (and m_panelShadow). Default: the dialog sheet (rulebook 9.10).
+  virtual void buildCard(Node& root);
+  // The card's surface-local rect; a popover mid-Morph returns its animated rect. Default: the content rect.
+  [[nodiscard]] virtual popup_motion::Rect cardRect() const;
+  // A dialog builds its content for the surface size; a popover lays its content out again and keeps it.
+  [[nodiscard]] virtual bool rebuildsOnResize() const { return true; }
 
   // Owned shared state. Subclasses don't manipulate these directly outside
   // of the `populateContent` / `layoutSheet` hooks where appropriate.

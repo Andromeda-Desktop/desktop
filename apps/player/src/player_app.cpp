@@ -1556,7 +1556,8 @@ void PlayerWindow::openTracks() {
         *page = id == TrackPanel::kAppearance ? TrackPanel::Page::Appearance : TrackPanel::Page::Tracks;
         *direction = id == TrackPanel::kAppearance ? 1 : -1;
         m_window->resizePopover(anchor(), TrackPanel::panelWidth(layout, *page),
-                                *page == TrackPanel::Page::Tracks ? height : TrackPanel::panelHeight({}, *page));
+                                *page == TrackPanel::Page::Tracks ? height : TrackPanel::panelHeight({}, *page),
+                                AppPopover::Content::Replaced);
         return;
       }
       m_window->closePopover();
@@ -1581,7 +1582,7 @@ void PlayerWindow::openTracks() {
     m_window->invalidatePopover();
     return true;
   };
-  // A rebuild (resize, theme) slides the page in only once, when it changed.
+  // Only the first build after Back puts the lens on the Appearance row; a later rebuild (theme) starts plain.
   m_window->openPopover(bar, width, height,
       [this, page, direction, lists = std::move(lists), pick, apply](float scale) {
         return std::make_unique<TrackPanel>(scale, *page, std::exchange(*direction, 0), lists, mpv().subtitleStyle(),

@@ -183,6 +183,20 @@ namespace popup_chrome {
     );
   }
 
+  void CardGlass::reshape(const popup_motion::Rect& rect, float originX, float originY, float scale, float opacity) {
+    if (m_surface == nullptr) {
+      return;
+    }
+    m_shape.rect = rect;
+    m_originX = originX;
+    m_originY = originY;
+    if (!m_motion && m_staticShown) {
+      setFullCard();
+      return;
+    }
+    apply(scale, opacity);
+  }
+
   void CardGlass::reset() {
     m_surface = nullptr;
     m_card = nullptr;

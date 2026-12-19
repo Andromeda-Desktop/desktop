@@ -40,7 +40,7 @@ struct ContextMenuPopupPlacement {
 
 struct ContextMenuPopupRequest {
   std::vector<ContextMenuControlEntry> entries;
-  // <= 0 sizes the menu to its widest entry, clamped to [minMenuWidth, maxMenuWidth] (0 = unbounded).
+  // <= 0 sizes the menu to its widest entry, clamped to [minMenuWidth, maxMenuWidth] (0 = the 9.9 token bound).
   float menuWidth = 0.0F;
   float minMenuWidth = 0.0F;
   float maxMenuWidth = 0.0F;

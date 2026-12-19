@@ -241,12 +241,6 @@ void TrackPanel::doLayout(Renderer& renderer) {
   if (m_outline != nullptr && m_outline->visible()) {
     m_outline->arrange(renderer, {.x = m_text->x(), .y = m_text->y(), .width = m_text->width(), .height = m_text->height()});
   }
-  if (m_direction != 0 && animationManager() != nullptr) {
-    const float offset = Tokens::spaceP16 * m_scale * static_cast<float>(Style::rtl() ? -m_direction : m_direction);
-    m_direction = 0;
-    animationManager()->animateSpatial(0.0F, 1.0F, Style::spring(Tokens::springPage),
-        [page = m_page, offset](float progress) { page->setTranslation((1.0F - progress) * offset, 0.0F); }, {}, this);
-  }
 }
 
 std::vector<TrackPanel::List*> TrackPanel::column(Tab tab) {

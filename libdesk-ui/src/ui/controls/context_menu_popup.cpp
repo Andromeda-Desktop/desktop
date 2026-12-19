@@ -63,12 +63,12 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     }
     ScaledRenderer measureRenderer(m_renderContext, measureScale);
     menuWidth = ContextMenuControl::preferredWidth(measureRenderer, request.entries, contentScale);
-    if (request.maxMenuWidth > 0.0F) {
-      menuWidth = std::min(menuWidth, request.maxMenuWidth);
-    }
-    if (request.minMenuWidth > 0.0F) {
-      menuWidth = std::max(menuWidth, request.minMenuWidth);
-    }
+    // Rulebook 9.9: a menu is 160 to 320 wide, from its longest item; longer labels ellipsize.
+    const float maxWidth =
+        request.maxMenuWidth > 0.0F ? request.maxMenuWidth : Tokens::componentMenuMaxWidth * contentScale;
+    const float minWidth =
+        request.minMenuWidth > 0.0F ? request.minMenuWidth : Tokens::componentMenuMinWidth * contentScale;
+    menuWidth = std::max(std::min(menuWidth, maxWidth), minWidth);
   }
   const auto chrome =
       popup_chrome::computeGeometry(menuWidth, menuHeight, m_shadowConfig, Style::popupShadowsEnabled());

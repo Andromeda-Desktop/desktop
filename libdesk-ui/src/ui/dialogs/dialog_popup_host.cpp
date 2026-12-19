@@ -462,8 +462,9 @@ void DialogPopupHost::prepareFrame(bool needsUpdate, bool needsLayout) {
   m_renderContext->makeCurrent(m_surface->renderTarget());
 
   const bool needsSceneBuild = m_sceneRoot == nullptr
-      || static_cast<std::uint32_t>(std::round(m_sceneRoot->width())) != width
-      || static_cast<std::uint32_t>(std::round(m_sceneRoot->height())) != height;
+      || (rebuildsOnResize()
+          && (static_cast<std::uint32_t>(std::round(m_sceneRoot->width())) != width
+              || static_cast<std::uint32_t>(std::round(m_sceneRoot->height())) != height));
   if (needsSceneBuild) {
     buildScene(width, height);
   }
@@ -486,15 +487,7 @@ void DialogPopupHost::buildScene(std::uint32_t width, std::uint32_t height) {
   (void)height;
   m_sceneRoot = ui::node({});
   m_sceneRoot->setAnimationManager(&m_animations);
-  if (Style::popupShadowsEnabled()) {
-    m_panelShadow =
-        popup_chrome::addShadow(*m_sceneRoot, m_chrome, shadowStyle(), Style::scaledRadius(Tokens::componentDialogRadius));
-  }
-
-  auto bg = ui::box({
-      .configure = [](Box& box) { box.setDialogStyle(); },
-  });
-  m_bgNode = static_cast<Box*>(m_sceneRoot->addChild(std::move(bg)));
+  buildCard(*m_sceneRoot);
 
   auto content = ui::node({});
   m_contentNode = content.get();
@@ -533,6 +526,21 @@ void DialogPopupHost::buildScene(std::uint32_t width, std::uint32_t height) {
   });
 }
 
+void DialogPopupHost::buildCard(Node& root) {
+  if (Style::popupShadowsEnabled()) {
+    m_panelShadow =
+        popup_chrome::addShadow(root, m_chrome, shadowStyle(), Style::scaledRadius(Tokens::componentDialogRadius));
+  }
+  auto bg = ui::box({
+      .configure = [](Box& box) { box.setDialogStyle(); },
+  });
+  m_bgNode = static_cast<Box*>(root.addChild(std::move(bg)));
+}
+
+popup_motion::Rect DialogPopupHost::cardRect() const {
+  return {m_chrome.contentX(), m_chrome.contentY(), m_chrome.contentWidth, m_chrome.contentHeight};
+}
+
 void DialogPopupHost::deferWhileAlive(std::function<void()> fn) {
   DeferredCall::callLater([alive = std::weak_ptr<bool>(m_alive), fn = std::move(fn)] {
     if (!alive.expired()) {
@@ -563,10 +571,11 @@ void DialogPopupHost::syncSceneGeometryFromSurface() {
   }
 
   m_sceneRoot->setSize(surfW, surfH);
-  const float panelX = m_chrome.contentX();
-  const float panelY = m_chrome.contentY();
-  const float panelW = m_chrome.contentWidth;
-  const float panelH = m_chrome.contentHeight;
+  const popup_motion::Rect card = cardRect();
+  const float panelX = card.x;
+  const float panelY = card.y;
+  const float panelW = card.width;
+  const float panelH = card.height;
   if (m_panelShadow != nullptr && Style::popupShadowsEnabled()) {
     const auto shadow = shadowStyle();
     const auto offset = shadowDirectionOffset(shadow.direction);
@@ -703,7 +712,8 @@ void DialogPopupHost::markDirtyTail() {
   if (m_sceneRoot == nullptr) {
     return;
   }
-  if (!m_sceneRoot->paintDirty() && !m_sceneRoot->layoutDirty()) {
+  // An animation input started (a lens travel, a press) needs its first frame even when nothing is dirty yet.
+  if (!m_sceneRoot->paintDirty() && !m_sceneRoot->layoutDirty() && !m_animations.hasActive()) {
     return;
   }
   if (m_sceneRoot->layoutDirty()) {

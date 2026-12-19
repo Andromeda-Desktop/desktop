@@ -84,6 +84,9 @@ namespace popup_chrome {
     );
     // Per animation frame: sends only geometry and opacity.
     void apply(float scale, float opacity);
+    // The card takes a new rest `rect` and transform origin (surface-local), keeping its material: a Morph frame or
+    // a surface that changed size under the card.
+    void reshape(const popup_motion::Rect& rect, float originX, float originY, float scale, float opacity);
     void reset();
 
   private:

@@ -553,24 +553,25 @@ void AppWindow::openPopover(LayoutRect anchor, float width, float height,
   }
 }
 
-void AppWindow::resizePopover(const Node* anchor, float width, float height) {
+void AppWindow::resizePopover(const Node* anchor, float width, float height, AppPopover::Content content) {
   if (anchor == nullptr) {
     return;
   }
   float x = 0.0F;
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
-  resizePopover(LayoutRect{.x = x, .y = y, .width = anchor->width(), .height = anchor->height()}, width, height);
+  resizePopover(LayoutRect{.x = x, .y = y, .width = anchor->width(), .height = anchor->height()}, width, height,
+                content);
 }
 
-void AppWindow::resizePopover(LayoutRect anchor, float width, float height) {
+void AppWindow::resizePopover(LayoutRect anchor, float width, float height, AppPopover::Content content) {
   if (m_popover == nullptr || !m_popover->isOpen() || m_surface == nullptr) {
     return;
   }
   const auto margin = static_cast<float>(m_surface->margin());
   m_popover->resize(static_cast<std::int32_t>(anchor.x - margin), static_cast<std::int32_t>(anchor.y - margin),
                     static_cast<std::int32_t>(anchor.width), static_cast<std::int32_t>(anchor.height),
-                    width * m_uiScale, height * m_uiScale);
+                    width * m_uiScale, height * m_uiScale, content);
 }
 
 void AppWindow::refreshPopover() {
