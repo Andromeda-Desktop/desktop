@@ -65,9 +65,53 @@ def prepare(prefix, inventory, private):
 
 
 def permitted(licence):
-    """An SPDX expression the bundle may ship: some OR alternative names no GPL or AGPL (LGPL is fine)."""
-    return licence.strip() not in ("", "NOASSERTION") and any(
-        not re.search(r"(?<!L)GPL", alternative) for alternative in re.split(r"\s+OR\s+", licence))
+    """An SPDX expression the bundle may ship: one way to satisfy it names no GPL or AGPL (LGPL is fine). AND binds
+    tighter than OR; a malformed expression is not permitted."""
+    tokens = re.findall(r"\(|\)|[^\s()]+", licence)
+    at = 0
+
+    def peek():
+        return tokens[at] if at < len(tokens) else None
+
+    def take():
+        nonlocal at
+        at += 1
+        return tokens[at - 1]
+
+    def term():
+        if peek() == "(":
+            take()
+            value = either()
+            if take() != ")":
+                raise ValueError(licence)
+            return value
+        name = take()
+        if name in (None, ")", "AND", "OR", "WITH", "NOASSERTION", "NONE"):
+            raise ValueError(licence)
+        if peek() == "WITH":
+            take()
+            take()
+        return not re.search(r"(?<!L)GPL", name)
+
+    def both():
+        value = term()
+        while peek() == "AND":
+            take()
+            value = term() and value
+        return value
+
+    def either():
+        value = both()
+        while peek() == "OR":
+            take()
+            value = both() or value
+        return value
+
+    try:
+        value = either()
+        return value and at == len(tokens)
+    except (ValueError, IndexError, TypeError):
+        return False
 
 
 def receipt(prefix, inventory, fw, licenses):

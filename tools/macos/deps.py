@@ -19,6 +19,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 ROOTS = ["glib", "cairo", "pango", "harfbuzz", "freetype", "fontconfig", "fribidi", "librsvg", "libxkbcommon",
          "webp", "jpeg-xl", "md4c", "nlohmann-json", "tomlplusplus", "qrencode"]
@@ -118,10 +119,19 @@ def source_licences(src, into):
     """The licence texts at the top of a formula's source archive or in its LICENSES/, extracted into INTO."""
     if not src.get("checksum"):
         return []
-    with tarfile.open(verified(src["url"], src["checksum"])) as tar:
-        parts = {m: m.name.split("/") for m in tar.getmembers() if m.isfile()}
-        members = [m for m, p in parts.items()
-                   if len(p) == 2 and LICENCE_FILE.match(p[1]) or len(p) == 3 and p[1] == "LICENSES"]
+    def wanted(name):
+        p = name.split("/")
+        return len(p) == 2 and LICENCE_FILE.match(p[1]) or len(p) == 3 and p[1] == "LICENSES"
+
+    archive = verified(src["url"], src["checksum"])
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as z:
+            names = [i.filename for i in z.infolist() if not i.is_dir() and wanted(i.filename)]
+            for name in names:
+                z.extract(name, into)
+        return [os.path.join(into, name) for name in names]
+    with tarfile.open(archive) as tar:
+        members = [m for m in tar.getmembers() if m.isfile() and wanted(m.name)]
         tar.extractall(into, members=members, filter="data")
     return [os.path.join(into, m.name) for m in members]
 

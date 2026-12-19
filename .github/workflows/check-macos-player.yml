@@ -58,6 +58,8 @@ jobs:
       - name: Stager fixtures
         run: tools/tests/player_macos_test.sh
       - name: Bundle
+        env:
+          ANDROMEDA_VERSION: ${{ inputs.version }}
         run: tools/macos/player.sh
       - name: Smoke
         run: |
