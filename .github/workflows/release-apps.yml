@@ -101,6 +101,8 @@ jobs:
       contents: write
     secrets:
       RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+      MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+      MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
     with:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ needs.version.outputs.version }}
@@ -114,6 +116,9 @@ jobs:
     uses: ./.github/workflows/check-macos-player.yml
     permissions:
       contents: write
+    secrets:
+      MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+      MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
     with:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ needs.version.outputs.version }}

@@ -11,6 +11,8 @@ on:
       tag: { description: "Release to upload the app to; empty: no upload", type: string, required: false, default: "" }
     secrets:
       RELEASE_GPG_KEY: { required: false }
+      MACOS_SIGN_P12: { required: false }
+      MACOS_SIGN_PASSWORD: { required: false }
   workflow_dispatch:
   push:
     branches: [main, "ci/**"]
@@ -49,6 +51,10 @@ jobs:
       - uses: ./.github/actions/macos-tools
       - name: Dependencies
         run: DARWIN_SDK=$(xcrun --show-sdk-path) STB_INCLUDE=/tmp/stb tools/macos/deps.py
+      - uses: ./.github/actions/macos-sign
+        with:
+          p12: ${{ secrets.MACOS_SIGN_P12 }}
+          password: ${{ secrets.MACOS_SIGN_PASSWORD }}
       - name: Bundle
         env:
           ANDROMEDA_VERSION: ${{ inputs.version }}

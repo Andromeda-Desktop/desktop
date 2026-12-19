@@ -71,10 +71,5 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 
 llvm-strip -S "$macos/andromeda-terminal"
-# Signs every Mach-O in the bundle; install-name changes broke their old signatures. A Mac has codesign.
-if command -v rcodesign > /dev/null; then
-  rcodesign sign "$app" 2>&1 | grep -c 'signing Mach-O' | sed 's/^/terminal.sh: signed Mach-O files: /'
-else
-  codesign --force --deep --sign - "$app"
-fi
+tools/macos/sign.sh "$app"
 echo "terminal.sh: $app ($(du -sh "$app" | cut -f1))"
