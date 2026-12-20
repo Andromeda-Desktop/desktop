@@ -142,6 +142,7 @@ public:
   void setSpeed(double speed);
   void setRepeat(bool repeat);
   void setOutput(const std::string& id);
+  // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
@@ -183,6 +184,7 @@ private:
   static constexpr double kBoxMargin = 6.0;
   double m_defaultSize = 0.0;
   double m_captionBase = -1.0;
+  double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
