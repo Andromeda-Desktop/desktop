@@ -218,6 +218,7 @@ bool MpvPlayer::initialize() {
   if (m_lib->getProperty(m_mpv, "sub-pos", MPV_FORMAT_DOUBLE, &m_captionBase) >= 0) {
     m_captionRequested = m_captionBase;
   }
+  m_lib->getProperty(m_mpv, "sub-margin-y", MPV_FORMAT_DOUBLE, &m_captionMargin);
   const auto readString = [this](const char* name) {
     char* raw = nullptr;
     if (m_lib->getProperty(m_mpv, name, MPV_FORMAT_STRING, &raw) < 0 || raw == nullptr) {
@@ -643,7 +644,9 @@ void MpvPlayer::setSubtitleCeiling(int percent) {
   }
   // mpv places subtitles from 0 (top) to 150 (below the track's own bottom position of 100).
   const double preferred = std::clamp(m_captionBase - m_style.lift, 0.0, 150.0);
-  const double target = m_hasCaptions ? std::min(preferred, static_cast<double>(m_subtitleCeiling)) : m_captionBase;
+  // The text's bottom sits sub-margin-y above the sub-pos line.
+  const double ceiling = m_subtitleCeiling + m_captionMargin * 100.0 / 720.0;
+  const double target = m_hasCaptions ? std::min(preferred, ceiling) : m_captionBase;
   if (target != m_captionRequested) {
     const std::string value = std::format("{}", target);
     if (command({"set", "sub-pos", value.c_str()})) {
