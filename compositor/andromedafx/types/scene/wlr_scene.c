@@ -1195,6 +1195,9 @@ struct render_data {
   pixman_region32_t damage;
   struct render_list_entry* entries;
   int entry_count;
+  struct render_list_entry* fade_base;
+  struct wlr_texture* fade_texture;
+  pixman_region32_t fade_region;
   bool shadow_capture;
   // Rendering an unfiltered effect capture: in-place slots do not run and
   // capture composites use the capture role's history.
@@ -4701,8 +4704,19 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       tex_options.tint_mix[3] = tint_alpha;
     }
 
-    // TODO: Use the base wlr_render_pass_add_texture as a fast-path in the future
-    fx_render_pass_add_texture(fx_pass, &tex_options);
+    if (entry == data->fade_base) {
+      struct fx_render_texture_options mixed = tex_options;
+      mixed.base.clip = &data->fade_region;
+      mixed.source_texture = data->fade_texture;
+      mixed.source_mix = wlr_scene_buffer_from_node(data->entries->node)->opacity;
+      fx_render_pass_add_texture(fx_pass, &mixed);
+    }
+    if (data->fade_base != NULL && (entry == data->fade_base || entry == data->entries)) {
+      pixman_region32_subtract(&render_region, &render_region, &data->fade_region);
+    }
+    if (pixman_region32_not_empty(&render_region)) {
+      fx_render_pass_add_texture(fx_pass, &tex_options);
+    }
 
     struct wlr_scene_output_sample_event sample_event = {
         .output = data->output,
@@ -5764,10 +5778,91 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
   }
 }
 
+static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
+
+static bool plain_output_buffer(struct render_list_entry* entry, const struct render_data* data) {
+  bool opaque;
+  if (!overlay_entry_covers_output(entry, data, &opaque)) {
+    return false;
+  }
+  struct wlr_scene_buffer* b = wlr_scene_buffer_from_node(entry->node);
+  const struct wlr_fbox full = {.width = data->trans_width, .height = data->trans_height};
+  return (entry == data->entries ? b->buffer_is_opaque : opaque)
+      && b->transform == WL_OUTPUT_TRANSFORM_NORMAL
+      && (wlr_fbox_empty(&b->src_box) || wlr_fbox_equal(&b->src_box, &full))
+      && wlr_box_empty(&b->corner_box) && fx_corner_radii_is_empty(&b->corners)
+      && !b->is_single_pixel_buffer && b->tint[3] == 0.0f
+      && b->transfer_function == 0 && !b->has_custom_primaries
+      && (b->primaries == 0 || b->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB)
+      && b->luminances.reference == 0.0f && b->luminance_multiplier == 1.0f && !b->absolute_luminance;
+}
+
+// Outside intervening layers and their sampling reach, the held frame and the live image share one draw.
+static bool prepare_output_fade(struct render_data* data) {
+  struct render_list_entry* top = data->entries;
+  if (data->entry_count < 2 || top->node->type != WLR_SCENE_NODE_BUFFER
+      || wlr_scene_buffer_from_node(top->node)->opacity >= 1.0f || data->overlay_entry != NULL
+      || data->transform != WL_OUTPUT_TRANSFORM_NORMAL || data->hdr || data->transient_effects
+      || data->persistent_visible || data->effect_capture || !plain_output_buffer(top, data)) {
+    return false;
+  }
+  struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
+  struct wlr_scene_buffer* held = wlr_scene_buffer_from_node(top->node);
+  if (pass->has_color_transform || !data->output->scene->calculate_visibility
+      || held->wait_timeline != NULL || held->texture == NULL
+      || outer_animation(top->node, NULL, pass->buffer->renderer) != NULL
+      || fx_get_texture(held->texture)->target != GL_TEXTURE_2D) {
+    return false;
+  }
+  pixman_region32_init(&data->fade_region);
+  entry_render_region(top, data, &data->fade_region);
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  for (int i = 1; i < data->entry_count && pixman_region32_not_empty(&data->fade_region); i++) {
+    struct render_list_entry* entry = &top[i];
+    struct wlr_scene_node* node = entry->node;
+    if (outer_animation(node, NULL, pass->buffer->renderer) != NULL || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+      break;
+    }
+    entry_render_region(entry, data, &region);
+    if (plain_output_buffer(entry, data)) {
+      struct wlr_texture* live =
+          scene_buffer_get_texture(wlr_scene_buffer_from_node(node), data->output->output->renderer);
+      if (live != NULL && live->width == held->texture->width && live->height == held->texture->height
+          && live->width == (uint32_t)data->trans_width && live->height == (uint32_t)data->trans_height) {
+        pixman_region32_intersect(&data->fade_region, &data->fade_region, &region);
+        if (pixman_region32_not_empty(&data->fade_region)) {
+          data->fade_base = entry;
+          data->fade_texture = held->texture;
+        }
+      }
+      break;
+    }
+    if (node->type == WLR_SCENE_NODE_BLUR) {
+      const int reach = blur_data_calc_size(&data->blur_data)
+          + scene_blur_lens_reach(wlr_scene_blur_from_node(node), data->scale);
+      wlr_region_expand(&region, &region, reach);
+    }
+    pixman_region32_subtract(&data->fade_region, &data->fade_region, &region);
+  }
+  pixman_region32_fini(&region);
+  if (data->fade_base == NULL) {
+    pixman_region32_fini(&data->fade_region);
+    return false;
+  }
+  return true;
+}
+
 static void
-render_workspace_scene(const struct wlr_scene_output_state_options* options, const struct render_data* data) {
+render_workspace_scene(const struct wlr_scene_output_state_options* options, struct render_data* data) {
   if (options->workspace_from == NULL) {
+    const bool fade = prepare_output_fade(data);
     render_animated_range(data->entries, data->entry_count - 1, 0, NULL, data);
+    if (fade) {
+      pixman_region32_fini(&data->fade_region);
+      data->fade_base = NULL;
+      data->fade_texture = NULL;
+    }
     return;
   }
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
