@@ -703,23 +703,100 @@ void CocoaSurface::setBlurRegion(const std::vector<InputRect>& rects) {
     clearBlurRegion();
     return;
   }
+  const std::vector<InputRect> region = rects;
+  setBlurMask(^{
+    for (const InputRect& r : region) {
+      NSRectFill(NSMakeRect(r.x, r.y, r.width, r.height));
+    }
+  });
+}
+
+void CocoaSurface::setBlurMask(void (^fill)()) {
   if (m_blur == nil) {
     m_blur = [[NSVisualEffectView alloc] initWithFrame:m_view.frame];
     m_blur.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     m_blur.material = NSVisualEffectMaterialUnderWindowBackground;
     m_blur.state = NSVisualEffectStateActive;
   }
-  const std::vector<InputRect> region = rects;
   m_blur.maskImage = [NSImage imageWithSize:m_view.bounds.size
                                     flipped:YES
                              drawingHandler:^BOOL(NSRect /*dst*/) {
                                [NSColor.blackColor set];
-                               for (const InputRect& r : region) {
-                                 NSRectFill(NSMakeRect(r.x, r.y, r.width, r.height));
-                               }
+                               fill();
                                return YES;
                              }];
   syncBlur();
+}
+
+namespace {
+
+  // The card's outline in the view's top-down coordinates; nil for a card with concave flares.
+  NSBezierPath* glassOutline(const GlassCard& card) {
+    const GlassRect& r = card.rect;
+    const NSRect rect = NSMakeRect(r.x, r.y, r.width, r.height);
+    const CGFloat limit = std::min(r.width, r.height) * 0.5;
+    const auto fit = [limit](float radius) { return std::clamp<CGFloat>(radius, 0.0, limit); };
+    NSBezierPath* path = nil;
+    if (const float* radius = std::get_if<float>(&card.radius)) {
+      path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:fit(*radius) yRadius:fit(*radius)];
+    } else {
+      const Radii& c = std::get<GlassCorners>(card.radius).radii;
+      if (c.tl < 0.0F || c.tr < 0.0F || c.br < 0.0F || c.bl < 0.0F) {
+        return nil;
+      }
+      path = [NSBezierPath bezierPath];
+      [path moveToPoint:NSMakePoint(NSMinX(rect) + fit(c.tl), NSMinY(rect))];
+      [path appendBezierPathWithArcFromPoint:NSMakePoint(NSMaxX(rect), NSMinY(rect))
+                                     toPoint:NSMakePoint(NSMaxX(rect), NSMaxY(rect))
+                                      radius:fit(c.tr)];
+      [path appendBezierPathWithArcFromPoint:NSMakePoint(NSMaxX(rect), NSMaxY(rect))
+                                     toPoint:NSMakePoint(NSMinX(rect), NSMaxY(rect))
+                                      radius:fit(c.br)];
+      [path appendBezierPathWithArcFromPoint:NSMakePoint(NSMinX(rect), NSMaxY(rect))
+                                     toPoint:NSMakePoint(NSMinX(rect), NSMinY(rect))
+                                      radius:fit(c.bl)];
+      [path appendBezierPathWithArcFromPoint:NSMakePoint(NSMinX(rect), NSMinY(rect))
+                                     toPoint:NSMakePoint(NSMaxX(rect), NSMinY(rect))
+                                      radius:fit(c.tl)];
+      [path closePath];
+    }
+    if (card.rotation != 0.0F) {
+      // Clockwise on screen: the mask is drawn top down.
+      NSAffineTransform* turn = [NSAffineTransform transform];
+      [turn translateXBy:NSMidX(rect) yBy:NSMidY(rect)];
+      [turn rotateByRadians:card.rotation];
+      [turn translateXBy:-NSMidX(rect) yBy:-NSMidY(rect)];
+      [path transformUsingAffineTransform:turn];
+    }
+    return path;
+  }
+
+} // namespace
+
+bool CocoaSurface::setGlassCards(std::span<const GlassCard> cards) {
+  if (m_view == nil || cards.empty()) {
+    clearBlurRegion();
+    return false;
+  }
+  NSMutableArray<NSBezierPath*>* outlines = [NSMutableArray arrayWithCapacity:cards.size()];
+  std::vector<InputRect> strips;
+  for (const GlassCard& card : cards) {
+    if (NSBezierPath* outline = glassOutline(card)) {
+      [outlines addObject:outline];
+    } else {
+      const std::vector<InputRect> flared = glassRegion({&card, 1});
+      strips.insert(strips.end(), flared.begin(), flared.end());
+    }
+  }
+  setBlurMask(^{
+    for (NSBezierPath* outline in outlines) {
+      [outline fill];
+    }
+    for (const InputRect& r : strips) {
+      NSRectFill(NSMakeRect(r.x, r.y, r.width, r.height));
+    }
+  });
+  return false;
 }
 
 void CocoaSurface::clearBlurRegion() {
