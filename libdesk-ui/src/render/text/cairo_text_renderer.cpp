@@ -54,6 +54,102 @@ void setGrayscaleFontOptions(PangoContext* context) {
   // Set on a layout whose paragraphs were cut to the line budget (see buildLayout).
   constexpr const char* kCutParagraphsKey = "desk-cut-paragraphs";
 
+  // Byte offsets of the grapheme boundaries of `layout`'s text, the end included.
+  std::vector<int> graphemeBounds(PangoLayout* layout) {
+    const char* text = pango_layout_get_text(layout);
+    int count = 0;
+    const PangoLogAttr* attrs = pango_layout_get_log_attrs_readonly(layout, &count);
+    std::vector<int> bounds;
+    const char* at = text;
+    for (int i = 0; i < count; ++i) {
+      if (attrs[i].is_cursor_position) {
+        bounds.push_back(static_cast<int>(at - text));
+      }
+      if (*at != '\0') {
+        at = g_utf8_next_char(at);
+      }
+    }
+    return bounds;
+  }
+
+  // Start and middle ellipsis cut here: Pango 1.59 leaves a blank glyph's advance beside its own ellipsis in those
+  // modes. Keeps the lines before the budget's last line and fits the rest on that line around one U+2026; false
+  // leaves the layout to Pango (fits already, right-to-left, or a newline in the rest).
+  bool cutAroundEllipsis(PangoLayout* layout, std::string_view text, int maxLines, int maxWidth, bool middle) {
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    if (pango_layout_get_line_count(layout) <= maxLines) {
+      return true;
+    }
+    const auto start = static_cast<std::size_t>(pango_layout_get_line_readonly(layout, maxLines - 1)->start_index);
+    const std::string_view kept = text.substr(0, start);
+    const std::string_view rest = text.substr(start);
+    if (rest.find_first_of("\r\n") != std::string_view::npos ||
+        pango_find_base_dir(rest.data(), static_cast<int>(rest.size())) == PANGO_DIRECTION_RTL) {
+      return false;
+    }
+    PangoLayout* probe = pango_layout_copy(layout);
+    pango_layout_set_width(probe, -1);
+    pango_layout_set_height(probe, -1);
+    constexpr std::string_view kEllipsis = "\u2026";
+    pango_layout_set_text(probe, kEllipsis.data(), static_cast<int>(kEllipsis.size()));
+    int ellipsis = 0;
+    pango_layout_get_size(probe, &ellipsis, nullptr);
+    pango_layout_set_text(probe, rest.data(), static_cast<int>(rest.size()));
+    int whole = 0;
+    pango_layout_get_size(probe, &whole, nullptr);
+    const std::vector<int> bounds = graphemeBounds(probe);
+    const auto xAt = [&](int index) {
+      PangoRectangle pos;
+      pango_layout_index_to_pos(probe, index, &pos);
+      return std::min(pos.x, pos.x + pos.width);
+    };
+    const int room = std::max(0, maxWidth - ellipsis);
+    const int headRoom = middle ? room / 2 : 0;
+    // Last bound whose x fits the head; first bound whose distance to the end fits the tail.
+    std::size_t head = 0;
+    for (std::size_t lo = 0, hi = bounds.size(); lo < hi;) {
+      const std::size_t mid = (lo + hi) / 2;
+      if (xAt(bounds[mid]) <= headRoom) {
+        head = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const int tailRoom = room - xAt(bounds[head]);
+    std::size_t tail = bounds.size() - 1;
+    for (std::size_t lo = head, hi = bounds.size() - 1; lo <= hi;) {
+      const std::size_t mid = (lo + hi) / 2;
+      if (whole - xAt(bounds[mid]) <= tailRoom) {
+        tail = mid;
+        if (mid == 0) break;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    g_object_unref(probe);
+    std::string cut;
+    // Kerning across the cut can still overflow by a pixel: drop a grapheme from the longer side until it fits.
+    for (;;) {
+      cut.assign(kept);
+      cut.append(rest.substr(0, static_cast<std::size_t>(bounds[head])));
+      cut.append(kEllipsis);
+      cut.append(rest.substr(static_cast<std::size_t>(bounds[tail])));
+      pango_layout_set_text(layout, cut.data(), static_cast<int>(cut.size()));
+      if (pango_layout_get_line_count(layout) <= maxLines || (head == 0 && tail + 1 >= bounds.size())) {
+        break;
+      }
+      if (tail + 1 < bounds.size() && (head == 0 || bounds.back() - bounds[tail] >= bounds[head])) {
+        ++tail;
+      } else {
+        --head;
+      }
+    }
+    g_object_set_data(G_OBJECT(layout), kCutParagraphsKey, GINT_TO_POINTER(1));
+    return true;
+  }
+
   // Cache keys can hold text drawn before a password field was masked again; wipe each one as it leaves the cache.
   // extract() keeps the bucket valid: wiping a key in place would change its hash.
   template <typename Map> void wipeAndClear(Map& map) {
@@ -902,6 +998,12 @@ PangoLayout* CairoTextRenderer::buildLayout(
     pangoAlign = PANGO_ALIGN_RIGHT;
   }
   pango_layout_set_alignment(layout, pangoAlign);
+
+  if (pangoEllipsize != PANGO_ELLIPSIZE_END && maxWidthPxScaled > 0.0F && maxLines > 0 && !useMarkup &&
+      !cutAroundEllipsis(layout, text, std::min(maxLines, kHardMaxLines),
+                         static_cast<int>(maxWidthPxScaled * PANGO_SCALE), pangoEllipsize == PANGO_ELLIPSIZE_MIDDLE)) {
+    pango_layout_set_ellipsize(layout, pangoEllipsize);
+  }
 
   // A negative height caps the lines of each paragraph, not of the text: past the budget, the text stops after the
   // last line that fits and ends with an ellipsis, so a multi-line string keeps a one-line label one line.
