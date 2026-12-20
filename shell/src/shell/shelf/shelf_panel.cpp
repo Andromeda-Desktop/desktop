@@ -233,13 +233,19 @@ namespace shelf {
         });
       }
     }
+    // Rulebook 9.7 section header: footnote 600 label_2, 8 above its tiles; the 8 over it keeps the ring of the
+    // previous section's selected tile clear of it.
     std::unique_ptr<Node> createSectionHeader() override {
-      return ui::label({.fontSize = owner.scaled(Tokens::typeCaption.size),
-                        .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1});
+      auto header = std::make_unique<Node>();
+      header->addChild(ui::label({.fontSize = owner.scaled(Tokens::typeFootnote.size), .fontWeight = FontWeight::SemiBold,
+                                  .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+      return header;
     }
     void bindSectionHeader(Node& node, std::size_t i, float width, float) override {
-      auto& label = static_cast<Label&>(node);
-      label.setMaxWidth(width);
+      auto& label = static_cast<Label&>(*node.children().front());
+      const float inset = owner.scaled(Tokens::spaceP4);
+      label.setMaxWidth(std::max(1.0F, width - 2.0F * inset));
+      label.setPosition(inset, owner.scaled(Tokens::spaceP8));
       label.setText(owner.m_listing.groups.at(i));
     }
     std::string itemTooltip(std::size_t i) const override {
@@ -549,7 +555,7 @@ namespace shelf {
       return ui::button({.out = &m_expand, .text = m_expanded ? "Collapse" : "Browse in Shelf",
                          .glyph = m_expanded ? "arrows-minimize" : "arrows-maximize",
                          .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
-                         .variant = ButtonVariant::Tonal,
+                         .variant = m_expanded ? ButtonVariant::Tonal : ButtonVariant::Ghost,
                          .tooltip = m_expanded ? std::optional<std::string>("Collapse Shelf (Esc)") : std::nullopt,
                          .onClick = [this] { setExpanded(!m_expanded); }});
     };
@@ -595,7 +601,7 @@ namespace shelf {
                                 : Tokens::componentShelfBrowseTileWidth) * s,
           .cellHeight = (held ? Tokens::componentShelfCardHeight
                               : m_expanded ? Tokens::componentShelfBrowseTileHeight : Tokens::componentShelfCellHeight) * s,
-          .squareCells = !cards,
+          .squareCells = false,
           .columnGap = (held ? Tokens::spaceP8 : Tokens::spaceP4) * s, .rowGap = (held ? Tokens::spaceP8 : Tokens::spaceP4) * s,
           .overscanRows = 0,
           .strip = held && !m_expanded,
@@ -981,7 +987,7 @@ namespace shelf {
     if (m_retryIndex != nullptr) m_retryIndex->setVisible(false);
     m_status->setText(m_query.empty() ? (m_expanded && !m_browseDirectory.empty() ? "This folder is empty" : "No files yet")
                                      : "No matching files");
-    m_grid->setSections(m_listing.starts, scaled(Tokens::spaceP24));
+    m_grid->setSections(m_listing.starts, scaled(2.0F * Tokens::spaceP8 + Tokens::typeFootnote.line));
     m_grid->notifyDataChanged();
     if (!selected) m_grid->scrollView().setScrollOffset(0);
     if (!m_inTray) choose(false, selected.value_or(0), false);
