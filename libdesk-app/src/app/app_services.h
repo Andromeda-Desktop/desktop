@@ -43,6 +43,8 @@ public:
   [[nodiscard]] virtual SessionBus* bus() = 0;
   // Shows the files (absolute paths), selected, in the desktop's file manager.
   virtual void showInFolder(const std::vector<std::string>& paths) = 0;
+  // Opens the URI in the app with this id (Linux: its desktop id, macOS: its bundle id), else in the default app.
+  virtual void openWith(const std::string& appId, const std::string& uri) = 0;
 };
 
 // singleInstance false: claim() always takes the launch.

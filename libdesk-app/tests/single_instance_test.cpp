@@ -1,4 +1,5 @@
 // Runs under dbus-run-session (meson.build): a private session bus.
+#include "app/app_services.h"
 #include "app/single_instance.h"
 #include "dbus/session_bus.h"
 #include "protocols/bus_names.h"
@@ -197,6 +198,18 @@ int main(int argc, char** argv) {
            "the early check leaves the name free for the app's own claim");
   }
 
+  const std::string url = "http://127.0.0.1:41000/0123456789abcdef/clip%20one.mp4";
+  {
+    const auto services = createAppServices("dev.andromeda.OpenWithCaller", "caller", false, {});
+    services->openWith(kId, url);
+    expect(waitFor([&] {
+             services->processPendingEvents();
+             const std::scoped_lock guard(lock);
+             return opened.size() == 1 && opened.front() == url;
+           }),
+           "openWith delivers the URL to the named app's Open, unchanged");
+  }
+
   expect(SingleInstance(nullptr, kId).claim({}, {}) == SingleInstance::Role::Alone, "no bus runs alone");
 
   // Exercise the method boundary directly: this is not an assertion that a later poll source runs after quit.
@@ -218,7 +231,7 @@ int main(int argc, char** argv) {
     }
     expect(rejected, "explicit rejection is distinguishable from transport failure");
     const std::scoped_lock guard(lock);
-    expect(activations == 2 && actions == 0 && opened.size() == 2, "rejected requests were not adopted");
+    expect(activations == 2 && actions == 0 && opened == std::vector<std::string>{url},"rejected requests were not adopted");
   }
   primaryBus.connection().leaveEventLoop();
   return g_failures == 0 ? 0 : 1;

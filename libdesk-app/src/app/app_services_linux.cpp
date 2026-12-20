@@ -11,10 +11,12 @@
 #include "dbus/session_bus.h"
 #include "dbus/session_bus_poll_source.h"
 #include "system/icon_theme_poll_source.h"
+#include "system/launch_context.h"
 
 #include <cctype>
 #include <dlfcn.h>
 #include <format>
+#include <map>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
@@ -117,12 +119,43 @@ namespace {
           });
     }
 
+    void openWith(const std::string& appId, const std::string& uri) override {
+      if (m_bus == nullptr) {
+        openByDefault(uri);
+        return;
+      }
+      auto& proxy = m_openTargets[appId];
+      if (proxy == nullptr) {
+        proxy = sdbus::createProxy(m_bus->connection(), sdbus::ServiceName{appId},
+                                   sdbus::ObjectPath{SingleInstance::objectPathFor(appId)});
+      }
+      // The call starts a D-Bus activatable app that is not running; an app that is not installed fails it.
+      proxy->callMethodAsync("Open").onInterface("org.freedesktop.Application").withTimeout(kOpenTimeoutUs)
+          .withArguments(std::vector<std::string>{uri}, std::map<std::string, sdbus::Variant>{})
+          .uponReplyInvoke([this, appId, uri](std::optional<sdbus::Error> error) {
+            if (!error) return;
+            kLog.info("{} did not take {} ({}); using the default handler", appId, uri, error->getMessage());
+            openByDefault(uri);
+          });
+    }
+
   private:
+    static constexpr uint64_t kOpenTimeoutUs = 10'000'000;
+
+    static void openByDefault(const std::string& uri) {
+      GError* error = nullptr;
+      if (!app_launch::openUri(uri, [](const std::string&) { return std::string(); }, &error)) {
+        kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
+        g_clear_error(&error);
+      }
+    }
+
     std::string m_name;
     Callbacks m_callbacks;
     std::unique_ptr<SessionBus> m_bus;
     std::unique_ptr<SessionBusPollSource> m_busSource;
     std::unique_ptr<sdbus::IProxy> m_fileManager;
+    std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_openTargets;
     std::unique_ptr<Appearance> m_appearance; // after the bus: it uses it
     std::unique_ptr<AtspiPollSource> m_atspi;
     DirectoryWatcher m_dirs;
