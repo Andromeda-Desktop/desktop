@@ -614,6 +614,7 @@ namespace shelf {
             const float ring = (2.0F + Tokens::spaceP2) * s;
             view.scrollView().setViewportPaddingH(ring);
             view.scrollView().setViewportPaddingV(ring);
+            view.scrollView().setEdgeFade(Tokens::spaceP24 * s);
           },
       });
     };

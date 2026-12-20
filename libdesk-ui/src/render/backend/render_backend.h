@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 struct GalaxyDraw;
@@ -77,6 +78,18 @@ struct RenderImageDraw {
   ImageScrim scrim{};
   // Texture sub-rect (u, v, width, height) the image samples, after the fit mode.
   std::array<float, 4> uvRect{0.0F, 0.0F, 1.0F, 1.0F};
+  // The texture holds premultiplied alpha (a layer), drawn as it is: no tint, scrim or border.
+  bool premultiplied = false;
+  // Vertical alpha ramp in local px: 0 above y0, rising to 1 at y1, 1 until y2, falling to 0 at y3. Off when y1 <= y0
+  // and y3 <= y2.
+  std::array<float, 4> fadeV{0.0F, 0.0F, 0.0F, 0.0F};
+};
+
+// An offscreen layer begun by RenderBackend::beginLayer: draws land in its bottom-left width x height pixels.
+struct RenderLayer {
+  TextureId texture;
+  std::uint32_t textureWidth = 0;
+  std::uint32_t textureHeight = 0;
 };
 
 struct RenderGlyphDraw {
@@ -168,6 +181,13 @@ public:
   createFramebuffer(std::uint32_t width, std::uint32_t height) = 0;
   virtual void bindFramebuffer(const RenderFramebuffer& framebuffer) = 0;
   virtual void bindDefaultFramebuffer() = 0;
+  // Redirects draws to a cleared, transparent layer of at least width x height pixels with its own stencil, no scissor
+  // and no stencil test, until endLayer() restores the framebuffer, viewport, scissor and stencil state of the frame.
+  // Layers do not nest. Empty when the layer cannot be made; then nothing changes.
+  [[nodiscard]] virtual std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) = 0;
+  virtual void endLayer() = 0;
+  // Frees the layer's memory; the next beginLayer() makes it again.
+  virtual void releaseLayer() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
   virtual void setBlendMode(RenderBlendMode mode) = 0;

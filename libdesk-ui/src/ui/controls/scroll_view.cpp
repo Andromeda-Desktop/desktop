@@ -516,6 +516,11 @@ void ScrollView::setViewportPaddingV(float padding) {
   markLayoutDirty();
 }
 
+void ScrollView::setEdgeFade(float length) {
+  m_edgeFade = std::max(0.0F, length);
+  applyScrollOffset();
+}
+
 float ScrollView::scrollbarGutter() const noexcept {
   if (m_scrollbar != nullptr && m_scrollbar->autoHide()) {
     return 0.0F;
@@ -737,6 +742,13 @@ void ScrollView::applyScrollOffset() {
       const float gutter = Style::rtl() && m_scrollbarShown ? scrollbarGutter() : 0.0F;
       m_content->setPosition(viewportPaddingLeft() + gutter, m_viewportPaddingV - m_scrollOffset);
     }
+  }
+  if (m_viewportArea != nullptr) {
+    const bool vertical = m_orientation == ScrollOrientation::Vertical && m_edgeFade > 0.0F;
+    m_viewportArea->setEdgeFade(
+        vertical ? std::min(m_edgeFade, m_scrollOffset) : 0.0F,
+        vertical ? std::min(m_edgeFade, m_maxScrollOffset - m_scrollOffset) : 0.0F
+    );
   }
   if (m_scrollbar != nullptr && m_scrollbarShown) {
     const float viewportExtent = m_orientation == ScrollOrientation::Horizontal ? m_viewportWidth : m_viewportHeight;

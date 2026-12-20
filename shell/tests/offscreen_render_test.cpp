@@ -70,6 +70,36 @@ int main() {
   }
   TEST_CHECK(partial == 0);
   scaled.destroy();
+
+  // Edge fade: an opaque child of a clipping node goes clear toward the faded edges and stays opaque between them.
+  RenderTarget faded;
+  faded.createOffscreen(context);
+  faded.setContentScale(1.0F);
+  faded.setLogicalSize(kSize, 32);
+  faded.resize(kSize, 32);
+  Node fadedRoot;
+  fadedRoot.setSize(kSize, 32);
+  auto viewport = std::make_unique<Node>();
+  viewport->setSize(kSize, 32);
+  viewport->setClipChildren(true);
+  viewport->setEdgeFade(4.0F, 12.0F);
+  auto row = std::make_unique<RectNode>();
+  row->setSize(kSize, 64);
+  row->setStyle({.fill = rgba(0.0F, 1.0F, 0.0F), .noAa = true});
+  viewport->addChild(std::move(row));
+  fadedRoot.addChild(std::move(viewport));
+  std::vector<std::uint8_t> fadedPixels(kSize * 32 * 4);
+  TEST_CHECK(context.renderScene(faded, &fadedRoot));
+  TEST_CHECK(context.readPixels(faded, fadedPixels));
+  const auto alpha = [&fadedPixels](std::uint32_t y) { return int{fadedPixels[(y * kSize + 8) * 4 + 3]}; };
+  TEST_CHECK(alpha(0) < 40);
+  TEST_CHECK(alpha(10) == 255 && alpha(19) == 255);
+  TEST_CHECK(alpha(31) < 20);
+  for (std::uint32_t y = 21; y < 32; ++y) {
+    TEST_CHECK(alpha(y) <= alpha(y - 1));
+  }
+  TEST_CHECK(alpha(26) > 40 && alpha(26) < 215);
+  faded.destroy();
   context.cleanup();
   shared.cleanup();
   return 0;

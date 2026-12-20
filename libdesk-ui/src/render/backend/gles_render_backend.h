@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/backend/gles_framebuffer.h"
 #include "render/backend/gles_texture_manager.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
@@ -60,6 +61,9 @@ public:
   createFramebuffer(std::uint32_t width, std::uint32_t height) override;
   void bindFramebuffer(const RenderFramebuffer& framebuffer) override;
   void bindDefaultFramebuffer() override;
+  [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
+  void endLayer() override;
+  void releaseLayer() override;
   void setViewport(std::uint32_t width, std::uint32_t height) override;
   void clear(Color color) override;
   void setBlendMode(RenderBlendMode mode) override;
@@ -189,4 +193,16 @@ private:
   BlurProgram m_blurProgram;
   ShaderProgram m_fullscreenTextureProgram;
   ShaderProgram m_fullscreenTintProgram;
+  // beginLayer's framebuffer, grown on demand, and the frame state endLayer() puts back.
+  std::unique_ptr<GlesFramebuffer> m_layer;
+  struct LayerReturn {
+    GLint framebuffer = 0;
+    std::uint32_t viewportWidth = 0;
+    std::uint32_t viewportHeight = 0;
+    bool scissorEnabled = false;
+    RenderScissor scissor;
+    bool stencilTest = false;
+    GLint stencilRef = 0;
+  };
+  std::optional<LayerReturn> m_layerReturn;
 };

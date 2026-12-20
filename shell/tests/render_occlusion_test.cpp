@@ -30,6 +30,7 @@ namespace {
     // A small rect beside each card, in the card's parent: edits move it onto the card's corners and edges.
     std::vector<std::pair<RectNode*, const RectNode*>> edgeRects;
     Node* content = nullptr; // scrolled content inside a clipping viewport, as in a list or grid view
+    std::vector<Node*> faded; // clipping nodes whose children fade at the top and bottom edges
     std::vector<RectNode*> contentRects;
   };
 
@@ -114,6 +115,10 @@ namespace {
       if (chance(rng, 0.2F)) {
         group->setOpacity(pick(rng, 0.4F, 1.0F));
       }
+      if (group->clipChildren() && chance(rng, 0.25F)) {
+        group->setEdgeFade(chance(rng, 0.5F) ? pick(rng, 2.0F, 60.0F) : 0.0F, pick(rng, 2.0F, 60.0F));
+        scene.faded.push_back(group.get());
+      }
       if (chance(rng, 0.7F)) {
         addCard(rng, scene, *group);
       }
@@ -125,6 +130,10 @@ namespace {
       auto viewport = std::make_unique<Node>();
       placeRandomly(rng, *viewport);
       viewport->setClipChildren(true);
+      if (chance(rng, 0.5F)) {
+        viewport->setEdgeFade(pick(rng, 0.0F, 96.0F), pick(rng, 4.0F, 96.0F));
+        scene.faded.push_back(viewport.get());
+      }
       auto content = std::make_unique<Node>();
       content->setPosition(0.0F, -viewport->height());
       content->setSize(viewport->width(), viewport->height() * 3.0F);
@@ -149,6 +158,12 @@ namespace {
 
   // One small edit, so the next frame repaints only part of the target.
   void edit(std::mt19937& rng, Scene& scene) {
+    if (!scene.faded.empty() && chance(rng, 0.1F)) {
+      // A scroll reaches or leaves an end: the fade at that edge grows, shrinks or goes.
+      Node* node = scene.faded[std::uniform_int_distribution<std::size_t>(0, scene.faded.size() - 1)(rng)];
+      node->setEdgeFade(chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F), chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F));
+      return;
+    }
     if (scene.content != nullptr && chance(rng, 0.35F)) {
       scene.content->setPosition(0.0F, scene.content->y() + kS * pick(rng, -6.0F, 6.0F));
       return;

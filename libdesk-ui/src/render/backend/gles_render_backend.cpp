@@ -764,6 +764,74 @@ void GlesRenderBackend::bindDefaultFramebuffer() {
   GlesFramebuffer::bindDefault();
 }
 
+std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, std::uint32_t height) {
+  flushBatches();
+  if (m_layerReturn || width == 0 || height == 0) {
+    return std::nullopt;
+  }
+  if (!m_layer || !m_layer->valid() || m_layer->width() < width || m_layer->height() < height) {
+    const std::uint32_t w = std::max(width, m_layer ? m_layer->width() : 0U);
+    const std::uint32_t h = std::max(height, m_layer ? m_layer->height() : 0U);
+    GLint bound = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+    auto layer = std::make_unique<GlesFramebuffer>();
+    const bool made = layer->create(m_textureManager, w, h, true);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(bound));
+    if (!made) {
+      m_layer.reset();
+      return std::nullopt;
+    }
+    m_layer = std::move(layer);
+  }
+  LayerReturn back;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &back.framebuffer);
+  back.viewportWidth = m_viewportWidth;
+  back.viewportHeight = m_viewportHeight;
+  back.scissorEnabled = m_scissorEnabled;
+  back.scissor = m_scissor;
+  back.stencilTest = glIsEnabled(GL_STENCIL_TEST) == GL_TRUE;
+  glGetIntegerv(GL_STENCIL_REF, &back.stencilRef);
+  m_layerReturn = back;
+
+  m_layer->bind();
+  m_viewportValid = false;
+  setViewport(width, height);
+  disableScissor();
+  glDisable(GL_STENCIL_TEST);
+  glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
+  glClear(GL_COLOR_BUFFER_BIT);
+  return RenderLayer{.texture = m_layer->colorTexture(), .textureWidth = m_layer->width(),
+                     .textureHeight = m_layer->height()};
+}
+
+void GlesRenderBackend::endLayer() {
+  flushBatches();
+  if (!m_layerReturn) {
+    return;
+  }
+  const LayerReturn back = *std::exchange(m_layerReturn, std::nullopt);
+  glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(back.framebuffer));
+  m_viewportValid = false;
+  setViewport(back.viewportWidth, back.viewportHeight);
+  if (back.scissorEnabled) {
+    setScissor(back.scissor);
+  } else {
+    disableScissor();
+  }
+  if (back.stencilTest) {
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_EQUAL, back.stencilRef, 0xFF);
+  } else {
+    glDisable(GL_STENCIL_TEST);
+  }
+}
+
+void GlesRenderBackend::releaseLayer() {
+  if (!m_layerReturn) {
+    m_layer.reset();
+  }
+}
+
 void GlesRenderBackend::setViewport(std::uint32_t width, std::uint32_t height) {
   flushBatches();
   if (m_viewportValid && m_viewportWidth == width && m_viewportHeight == height) {
@@ -948,7 +1016,7 @@ void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
   m_imageProgram.draw(
       draw.texture, draw.surfaceWidth, draw.surfaceHeight, draw.width, draw.height, draw.tint, draw.monochromeTint,
       draw.alphaMaskTint, draw.opacity, draw.radius, draw.borderColor, draw.borderWidth, static_cast<int>(draw.fitMode),
-      draw.textureWidth, draw.textureHeight, draw.transform, draw.scrim, draw.uvRect
+      draw.textureWidth, draw.textureHeight, draw.transform, draw.scrim, draw.uvRect, draw.premultiplied, draw.fadeV
   );
 }
 
@@ -1191,6 +1259,8 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 
 void GlesRenderBackend::destroyGpuObjects() {
   m_rectBatch.clear();
+  m_layerReturn.reset();
+  m_layer.reset();
   if (m_gpuTimer) {
     m_gpuTimer->destroy();
     m_gpuTimer.reset();
@@ -1220,6 +1290,11 @@ void GlesRenderBackend::destroyGpuObjects() {
 
 void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_rectBatch.clear();
+  m_layerReturn.reset();
+  if (m_layer) {
+    m_layer->abandon();
+    m_layer.reset();
+  }
   m_gpuTimer.reset();
   m_rectProgram.abandon();
   m_imageProgram.abandon();

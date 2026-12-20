@@ -128,6 +128,13 @@ private:
       float bw, float bh, float clipLeft, float clipTop, float clipRight, float clipBottom, bool hasClip,
       bool ignoreNodeOpacity, bool parentPaintContained
   );
+  // Draws the children of an edge-fading node through a layer composited with the fade. False: not drawn, draw them
+  // directly.
+  bool renderFadedChildren(
+      float renderScale, const Node* node, const Mat3& parentTransform, const Mat3& worldTransform, float parentOpacity,
+      bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
+      const DamageRect& childClip, float boundsTop, float boundsBottom
+  );
   // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
   void drawNodeSelf(
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
@@ -166,6 +173,9 @@ private:
   std::array<RepaintPass, DamageRegion::kMaxRects> m_passes{};
   std::size_t m_passCount = 0;
   int m_roundedClipDepth = 0; // open pushRoundedClip calls in the current renderNode walk
+  bool m_inLayer = false;
+  const Node* m_layerNode = nullptr; // drawn into the open layer: its own draw already went to the target
+  std::chrono::steady_clock::time_point m_lastLayerUse;
   bool m_graphicsResetPending = false;
   GlSharedContext* m_shared = nullptr;
 };

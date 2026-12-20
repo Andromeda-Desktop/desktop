@@ -62,6 +62,8 @@ public:
   void setContentScale(float scale);
   void setViewportPaddingH(float padding);
   void setViewportPaddingV(float padding);
+  // A vertical view fades its content to clear over up to `length` px at an edge with more content past it.
+  void setEdgeFade(float length);
   void setFill(const ColorSpec& fill);
   void setFill(const Color& fill);
   void clearFill();
@@ -151,6 +153,7 @@ private:
   float m_maxContentWidth = 0.0F;
   ContentAlign m_contentAlign = ContentAlign::Centre;
   float m_viewportPaddingV = Style::spaceSm;
+  float m_edgeFade = 0.0F;
   float m_scrollOffset = 0.0F;
   float m_targetScrollOffset = 0.0F;
   float m_maxScrollOffset = 0.0F;

@@ -409,6 +409,17 @@ void Node::setClipChildren(bool clipChildren) {
   markPaintDirty();
 }
 
+void Node::setEdgeFade(float top, float bottom) {
+  top = std::max(0.0F, top);
+  bottom = std::max(0.0F, bottom);
+  if (m_edgeFadeTop == top && m_edgeFadeBottom == bottom) {
+    return;
+  }
+  m_edgeFadeTop = top;
+  m_edgeFadeBottom = bottom;
+  markPaintDirty();
+}
+
 void Node::setClipRadii(const Radii& radii) {
   if (m_clip == radii) {
     return;

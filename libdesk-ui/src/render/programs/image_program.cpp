@@ -77,10 +77,23 @@ uniform vec4 u_scrim_color0;
 uniform vec4 u_scrim_color1;
 uniform vec4 u_scrim_color2;
 uniform vec4 u_scrim_color3;
+uniform int u_premultiplied;
+uniform vec4 u_fade;
 varying vec2 v_texcoord;
 varying vec2 v_local;
 
 // @smooth_corner
+
+float edge_fade() {
+    float f = 1.0;
+    if (u_fade.y > u_fade.x) {
+        f *= smoothstep(u_fade.x, u_fade.y, v_local.y);
+    }
+    if (u_fade.w > u_fade.z) {
+        f *= 1.0 - smoothstep(u_fade.z, u_fade.w, v_local.y);
+    }
+    return f;
+}
 
 float rounded_rect_distance(vec2 centered, vec2 half_size, float radius) {
     return smooth_rounded_box(centered, half_size, radius);
@@ -126,6 +139,10 @@ void main() {
     if (v_texcoord.x < 0.0 || v_texcoord.x > 1.0 || v_texcoord.y < 0.0 || v_texcoord.y > 1.0) {
         texel = vec4(0.0);
     }
+    if (u_premultiplied != 0) {
+        gl_FragColor = texel * (u_opacity * edge_fade() * outer_coverage);
+        return;
+    }
     vec4 fill;
     if (u_monochrome != 0) {
         float coverage = u_alpha_mask != 0 ? texel.a : dot(texel.rgb, vec3(0.299, 0.587, 0.114)) * texel.a;
@@ -138,7 +155,7 @@ void main() {
         vec4 scrim = scrim_fill(clamp(dot(scrim_uv, u_scrim_direction), 0.0, 1.0));
         fill.rgb = mix(fill.rgb, scrim.rgb, clamp(scrim.a, 0.0, 1.0));
     }
-    fill *= vec4(1.0, 1.0, 1.0, u_opacity);
+    fill *= vec4(1.0, 1.0, 1.0, u_opacity * edge_fade());
 
     if (u_border_width <= 0.0 || u_border_color.a <= 0.0) {
         float a = fill.a * outer_coverage;
@@ -196,8 +213,10 @@ void ImageProgram::ensureInitialized() {
   m_scrimColor1Location = glGetUniformLocation(m_program.id(), "u_scrim_color1");
   m_scrimColor2Location = glGetUniformLocation(m_program.id(), "u_scrim_color2");
   m_scrimColor3Location = glGetUniformLocation(m_program.id(), "u_scrim_color3");
+  m_premultipliedLocation = glGetUniformLocation(m_program.id(), "u_premultiplied");
+  m_fadeLocation = glGetUniformLocation(m_program.id(), "u_fade");
 
-  if (m_positionLocation < 0
+  if (m_premultipliedLocation < 0 || m_fadeLocation < 0 ||m_positionLocation < 0
       || m_texCoordLocation < 0
       || m_surfaceSizeLocation < 0
       || m_rectLocation < 0
@@ -248,6 +267,8 @@ void ImageProgram::destroy() {
   m_scrimColor1Location = -1;
   m_scrimColor2Location = -1;
   m_scrimColor3Location = -1;
+  m_premultipliedLocation = -1;
+  m_fadeLocation = -1;
 }
 
 void ImageProgram::abandon() noexcept { m_program.abandon(); }
@@ -256,7 +277,7 @@ void ImageProgram::draw(
     TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height, const Color& tint,
     bool monochromeTint, bool alphaMaskTint, float opacity, float radius, const Color& borderColor, float borderWidth,
     int fitMode, float textureWidth, float textureHeight, const Mat3& transform, const ImageScrim& scrim,
-    const std::array<float, 4>& uvRect
+    const std::array<float, 4>& uvRect, bool premultiplied, const std::array<float, 4>& fadeV
 ) const {
   if (!m_program.isValid() || texture == 0 || width <= 0.0F || height <= 0.0F) {
     return;
@@ -298,6 +319,8 @@ void ImageProgram::draw(
   glUniform4f(m_scrimColor1Location, scrim1.color.r, scrim1.color.g, scrim1.color.b, scrim1.color.a);
   glUniform4f(m_scrimColor2Location, scrim2.color.r, scrim2.color.g, scrim2.color.b, scrim2.color.a);
   glUniform4f(m_scrimColor3Location, scrim3.color.r, scrim3.color.g, scrim3.color.b, scrim3.color.a);
+  glUniform1i(m_premultipliedLocation, premultiplied ? 1 : 0);
+  glUniform4f(m_fadeLocation, fadeV[0], fadeV[1], fadeV[2], fadeV[3]);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
   glUniform1i(m_samplerLocation, 0);

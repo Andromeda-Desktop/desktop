@@ -394,6 +394,9 @@ void RenderContext::expireIdleCaches() {
   }
   m_textRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
+  if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
+    m_backend->releaseLayer();
+  }
   // Entries the last frame used expire later: one more wake-up, then the timer stays off until the next frame.
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
@@ -795,6 +798,9 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
       }
     }
   }
+  if (node->clipChildren() && (node->edgeFadeTop() > 0.0F || node->edgeFadeBottom() > 0.0F)) {
+    return; // faded children are not opaque
+  }
   // The clip only shrinks and blocked passes only grow below here: with no open pass left, no descendant can occlude.
   bool open = false;
   for (std::size_t i = 0; i < m_passCount && !open; ++i) {
@@ -948,7 +954,20 @@ void RenderContext::renderNode(
     drawChildren(TerminalGridNode::kBelowTextZ + 1, kMaxZ);
     return;
   }
-  drawSelf(kTerminalGridAll);
+  if (node != m_layerNode) {
+    drawSelf(kTerminalGridAll);
+  }
+  if (!m_inLayer
+      && !childrenClipped
+      && node->clipChildren()
+      && (node->edgeFadeTop() > 0.0F || node->edgeFadeBottom() > 0.0F)
+      && renderFadedChildren(
+          renderScale, node, parentTransform, worldTransform, parentOpacity, ignoreNodeOpacity, parentPaintContained,
+          sw, sh, bw, bh, DamageRect{childClipLeft, childClipTop, childClipRight, childClipBottom}, boundsTop,
+          boundsBottom
+      )) {
+    return;
+  }
   const std::optional<Radii>& roundClip = node->childClip();
   // Where no repaint pass reaches outside a corner arc, the scissor already gives the rounded clip: no stencil work.
   const auto passesReachCorners = [&] {
@@ -1003,6 +1022,115 @@ void RenderContext::renderNode(
   m_backend->pushRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, ++m_roundedClipDepth);
   drawChildren(kMinZ, kMaxZ);
   m_backend->popRoundedClip(sw, sh, node->width(), node->height(), *roundClip, worldTransform, masks, m_roundedClipDepth--);
+}
+
+bool RenderContext::renderFadedChildren(
+    float renderScale, const Node* node, const Mat3& parentTransform, const Mat3& worldTransform, float parentOpacity,
+    bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
+    const DamageRect& childClip, float boundsTop, float boundsBottom
+) {
+  if (worldTransform.m[1] != 0.0F || worldTransform.m[3] != 0.0F || node->type() == NodeType::TerminalGrid
+      || sw <= 0.0F || sh <= 0.0F) {
+    return false;
+  }
+  const float sx = bw / sw;
+  const float sy = bh / sh;
+  const auto bufferW = static_cast<std::int32_t>(std::ceil(bw));
+  const auto bufferH = static_cast<std::int32_t>(std::ceil(bh));
+  // An even origin in GL rows and columns keeps the layer's 2x2 derivative quads on the target's, so antialiased edges
+  // match a draw straight into the target.
+  std::int32_t x0 = std::clamp(static_cast<std::int32_t>(std::floor(childClip.x0 * sx)), 0, bufferW);
+  const std::int32_t x1 = std::clamp(static_cast<std::int32_t>(std::ceil(childClip.x1 * sx)), 0, bufferW);
+  const std::int32_t y0 = std::clamp(static_cast<std::int32_t>(std::floor(childClip.y0 * sy)), 0, bufferH);
+  std::int32_t y1 = std::clamp(static_cast<std::int32_t>(std::ceil(childClip.y1 * sy)), 0, bufferH);
+  x0 -= x0 % 2;
+  y1 += (bufferH - y1) % 2;
+  if (x1 <= x0 || y1 <= y0) {
+    return true;
+  }
+  const auto layerW = static_cast<std::uint32_t>(x1 - x0);
+  const auto layerH = static_cast<std::uint32_t>(y1 - y0);
+  const float originX = static_cast<float>(x0) / sx;
+  const float originY = static_cast<float>(y0) / sy;
+  const float layerSw = static_cast<float>(layerW) / sx;
+  const float layerSh = static_cast<float>(layerH) / sy;
+
+  // Passes whose occluder paints later skip this subtree, as in drawSelf. The rest move into layer space.
+  const RenderScissor clipScissor = scissorForClip(sw, sh, bw, bh, childClip.x0, childClip.y0, childClip.x1, childClip.y1);
+  std::array<RenderScissor, DamageRegion::kMaxRects> composite{};
+  std::array<RepaintPass, DamageRegion::kMaxRects> inner{};
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < m_passCount; ++i) {
+    const RepaintPass& pass = m_passes[i];
+    if (pass.occluder != nullptr && !pass.occluderReached) {
+      continue;
+    }
+    const RenderScissor s = intersectScissors(clipScissor, pass.scissor);
+    if (s.width <= 0 || s.height <= 0) {
+      continue;
+    }
+    const DamageRect logical{
+        std::max(pass.logical.x0, childClip.x0) - originX, std::max(pass.logical.y0, childClip.y0) - originY,
+        std::min(pass.logical.x1, childClip.x1) - originX, std::min(pass.logical.y1, childClip.y1) - originY
+    };
+    composite[count] = s;
+    inner[count] = {.scissor = {.x = s.x - x0, .y = s.y - (bufferH - y1), .width = s.width, .height = s.height},
+                    .logical = logical};
+    ++count;
+  }
+  if (m_passCount > 0 && count == 0) {
+    return true;
+  }
+  if (m_passCount == 0) {
+    composite[count++] = clipScissor;
+  }
+
+  const std::optional<RenderLayer> layer = m_backend->beginLayer(layerW, layerH);  if (!layer) {
+    return false;
+  }
+  m_lastLayerUse = std::chrono::steady_clock::now();
+  const auto outerPasses = m_passes;
+  const std::size_t outerPassCount = m_passCount;
+  const int outerClipDepth = m_roundedClipDepth;
+  m_passes = inner;
+  m_passCount = outerPassCount == 0 ? 0 : count;
+  m_roundedClipDepth = 0;
+  m_inLayer = true;
+  m_layerNode = node;
+  renderNode(
+      renderScale, node, Mat3::translation(-originX, -originY) * parentTransform, parentOpacity, layerSw, layerSh,
+      static_cast<float>(layerW), static_cast<float>(layerH), 0.0F, 0.0F, layerSw, layerSh, true, ignoreNodeOpacity,
+      parentPaintContained
+  );
+  m_layerNode = nullptr;
+  m_inLayer = false;
+  m_roundedClipDepth = outerClipDepth;
+  m_passes = outerPasses;
+  m_passCount = outerPassCount;
+  m_backend->endLayer();
+
+  const float scaleY = std::abs(worldTransform.m[4]);
+  const float top = boundsTop - originY;
+  const float bottom = boundsBottom - originY;
+  RenderImageDraw draw;
+  draw.texture = layer->texture;
+  draw.surfaceWidth = sw;
+  draw.surfaceHeight = sh;
+  draw.width = layerSw;
+  draw.height = layerSh;
+  draw.transform = Mat3::translation(originX, originY);
+  draw.premultiplied = true;
+  const float texW = static_cast<float>(layer->textureWidth);
+  const float texH = static_cast<float>(layer->textureHeight);
+  // The layer's first row is the bottom of the content: sample it upside down.
+  draw.uvRect = {0.0F, static_cast<float>(layerH) / texH, static_cast<float>(layerW) / texW,
+                 -static_cast<float>(layerH) / texH};
+  draw.fadeV = {top, top + node->edgeFadeTop() * scaleY, bottom - node->edgeFadeBottom() * scaleY, bottom};
+  for (std::size_t i = 0; i < count; ++i) {
+    m_backend->setScissor(composite[i]);
+    m_backend->drawImage(draw);
+  }
+  return true;
 }
 
 void RenderContext::drawNodeSelf(

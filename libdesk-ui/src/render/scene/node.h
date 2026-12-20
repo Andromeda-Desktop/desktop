@@ -133,6 +133,8 @@ public:
   [[nodiscard]] bool clipChildren() const noexcept { return m_clip.has_value(); }
   [[nodiscard]] const std::optional<Radii>& childClip() const noexcept { return m_clip; }
   [[nodiscard]] bool paintContained() const noexcept { return m_paintContained; }
+  [[nodiscard]] float edgeFadeTop() const noexcept { return m_edgeFadeTop; }
+  [[nodiscard]] float edgeFadeBottom() const noexcept { return m_edgeFadeBottom; }
   [[nodiscard]] bool hitTestVisible() const noexcept { return m_hitTestVisible; }
   [[nodiscard]] HitTestOutset hitTestOutset() const noexcept { return m_hitTestOutset; }
   [[nodiscard]] bool sizeAssignedByLayout() const noexcept { return m_sizeAssignedByLayout; }
@@ -180,6 +182,8 @@ public:
   // Promises that every node in this subtree paints within its own bounds (plus a small slack).
   // Lets the renderer skip subtrees entirely outside the active clip.
   void setPaintContained(bool paintContained);
+  // Children of a clipping node fade to clear over this many local px at its top and bottom edges (0 = hard edge).
+  void setEdgeFade(float top, float bottom);
   void setHitTestVisible(bool hitTestVisible);
   void setHitTestOutset(const HitTestOutset& outset);
   void setZIndex(std::int32_t zIndex);
@@ -339,6 +343,8 @@ private:
   std::optional<float> m_glassPiece;
   std::optional<Radii> m_clip; // children clip to this node's box with these corner radii; nullopt = no clip
   bool m_paintContained = false;
+  float m_edgeFadeTop = 0.0F;
+  float m_edgeFadeBottom = 0.0F;
   bool m_excludeSubtreeFromTabOrder = false;
   bool m_hitTestVisible = true;
   HitTestOutset m_hitTestOutset{};
