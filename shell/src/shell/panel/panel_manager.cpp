@@ -3172,6 +3172,7 @@ void PanelManager::startContentGate() {
         },
         {}, m_sceneRoot.get()
     );
+    requestFrameTick();
   });
 }
 
@@ -3342,6 +3343,8 @@ void PanelManager::fadePiecesIn(bool gated) {
           {}, piece
       );
     }
+    // The gate timer fires between frames: an idle surface would leave the pieces hidden until the next input.
+    requestFrameTick();
   };
   if (gated) {
     m_contentGateTimer.start(openContentGate(openSpringToken()), fadeIn);
