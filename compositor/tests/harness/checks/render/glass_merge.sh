@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Two liquid glass shapes with the same material merge into one shape when the gap between them is under
-# glass::kMergeReach: the red tint fills an 8 px gap. A 40 px gap keeps two shapes, and the gap shows the backdrop.
+# glass::kMergeReach: clear glass (refracting glass drops its tint) dims the green backdrop across an 8 px gap. A 40 px
+# gap keeps two shapes, and the gap shows the backdrop.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -48,7 +49,7 @@ glass_shape a 100
 layer_command dsk-new-shape b
 glass_shape b 308
 read -r r g _ < <(gap_pixel 304)
-if (( r < 128 || g > 128 )); then
+if (( r < 24 && g > 235 )); then
   echo "an 8 px gap between two liquid shapes is not merged glass: rgb at 304,100 is $r $g"
   exit 1
 fi
