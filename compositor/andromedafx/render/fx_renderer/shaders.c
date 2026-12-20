@@ -549,11 +549,12 @@ bool link_blur1_program(struct blur_shader* shader) {
 
 // Links one variant of blur2.frag and loads the uniforms every variant shares.
 static bool link_blur2_variant(
-    struct blur2_with_effects_shader* shader, bool effects, bool composite, bool corners, bool flares, bool glass
+    struct blur2_with_effects_shader* shader, bool effects, bool composite, bool corners, bool flares, bool glass,
+    bool interior
 ) {
   GLchar frag_src_part[sizeof(blur2_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
-  snprintf(frag_src_part, sizeof(frag_src_part), blur2_frag_src, effects, composite, corners, glass);
+  snprintf(frag_src_part, sizeof(frag_src_part), blur2_frag_src, effects, composite, corners, glass, !interior);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, corners && flares ? kFlaresDefine : "",
       corners ? corner_alpha_frag_src : ""
@@ -584,7 +585,7 @@ static bool link_blur2_variant(
 
 bool link_blur2_program(struct blur_shader* shader) {
   struct blur2_with_effects_shader variant;
-  if (!link_blur2_variant(&variant, false, false, false, false, false)) {
+  if (!link_blur2_variant(&variant, false, false, false, false, false, false)) {
     return false;
   }
   *shader = variant.base;
@@ -592,13 +593,13 @@ bool link_blur2_program(struct blur_shader* shader) {
 }
 
 bool link_blur2_with_effects_program(struct blur2_with_effects_shader* shader) {
-  return link_blur2_variant(shader, true, false, false, false, false);
+  return link_blur2_variant(shader, true, false, false, false, false, false);
 }
 
 bool link_blur2_composite_program(
-    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass
+    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior
 ) {
-  if (!link_blur2_variant(&shader->blur, effects, true, corners, flares, glass)) {
+  if (!link_blur2_variant(&shader->blur, effects, true, corners, flares, glass, interior)) {
     return false;
   }
   GLuint prog = shader->blur.base.program;
@@ -662,10 +663,10 @@ bool ensure_blur2_composite_program(struct blur2_composite_shader* shader) {
   if (shader->blur.base.program != 0 || v->link_failed) {
     return shader->blur.base.program != 0;
   }
-  if (!link_blur2_composite_program(shader, v->effects, v->corners, v->flares, v->glass)) {
+  if (!link_blur2_composite_program(shader, v->effects, v->corners, v->flares, v->glass, v->interior)) {
     v->link_failed = true;
-    wlr_log(WLR_ERROR, "Could not link blur composite shader (effects %d corners %d flares %d glass %d)", v->effects,
-        v->corners, v->flares, v->glass);
+    wlr_log(WLR_ERROR, "Could not link blur composite shader (effects %d corners %d flares %d glass %d interior %d)",
+        v->effects, v->corners, v->flares, v->glass, v->interior);
     return false;
   }
   return true;

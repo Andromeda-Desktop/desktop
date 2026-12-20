@@ -3,8 +3,10 @@
 #define COMPOSITE % d
 #define CORNERS % d
 #define GLASS % d
+// The glass rim band and outline; 0 draws only the interior past both (render_blur_composite's split).
+#define EDGE % d
 
-#if !defined(EFFECTS) || !defined(COMPOSITE) || !defined(CORNERS) || !defined(GLASS)
+#if !defined(EFFECTS) || !defined(COMPOSITE) || !defined(CORNERS) || !defined(GLASS) || !defined(EDGE)
 #error "Missing shader preamble"
 #endif
 #if GLASS && !(COMPOSITE && CORNERS)
@@ -237,6 +239,7 @@ void main() {
   vec2 lens_bend = vec2(0.0);
   // Lens (liquid) bends and shades the bezel; only Edge reflection (rim) lights it.
   float shine = rim;
+#if EDGE
   if (liquid > 0.0 || shine > 0.0) {
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
@@ -257,6 +260,7 @@ void main() {
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, band, liquid_scale, normal, soft_rim);
     }
   }
+#endif
 #endif
   vec2 uv = texcoord / 2.0;
 
@@ -315,7 +319,7 @@ void main() {
   color.rgb *= 1.0 - shade;
   color.rgb = glass_highlight(color, specular, light_level);
 #endif
-#if CORNERS
+#if CORNERS && EDGE
   float quad_corner_alpha = surface_alpha(
       size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );

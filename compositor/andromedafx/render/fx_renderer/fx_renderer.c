@@ -121,6 +121,8 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_glass_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_flares.blur.base.program);
+  glDeleteProgram(renderer->shaders.blur2_glass_composite_interior.blur.base.program);
+  glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_interior.blur.base.program);
   glDeleteProgram(renderer->effect_light_program);
   pop_fx_debug(renderer);
 }
@@ -692,6 +694,9 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.blur2_glass_composite_flares.variant = (struct blur2_composite_variant){false, true, true, true};
   renderer->shaders.blur2_with_effects_glass_composite.variant = (struct blur2_composite_variant){true, true, false, true};
   renderer->shaders.blur2_with_effects_glass_composite_flares.variant = (struct blur2_composite_variant){true, true, true, true};
+  renderer->shaders.blur2_glass_composite_interior.variant = (struct blur2_composite_variant){false, true, false, true, true};
+  renderer->shaders.blur2_with_effects_glass_composite_interior.variant =
+      (struct blur2_composite_variant){true, true, false, true, true};
 
   return true;
 
@@ -890,6 +895,8 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
       &renderer->shaders.blur2_glass_composite_flares,
       &renderer->shaders.blur2_with_effects_glass_composite,
       &renderer->shaders.blur2_with_effects_glass_composite_flares,
+      &renderer->shaders.blur2_glass_composite_interior,
+      &renderer->shaders.blur2_with_effects_glass_composite_interior,
   };
   for (size_t i = 0; glass_programs && i < sizeof(glass) / sizeof(glass[0]); ++i) {
     ok = ensure_blur2_composite_program(glass[i]) && ok;

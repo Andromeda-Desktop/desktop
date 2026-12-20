@@ -273,6 +273,7 @@ struct blur2_composite_variant {
   bool corners;
   bool flares;
   bool glass;
+  bool interior; // glass only: draws just the part past its rim band and corners (glass_interior)
   bool link_failed;
 };
 
@@ -318,7 +319,7 @@ struct blur2_composite_shader {
 };
 
 bool link_blur2_composite_program(
-    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass
+    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior
 );
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 

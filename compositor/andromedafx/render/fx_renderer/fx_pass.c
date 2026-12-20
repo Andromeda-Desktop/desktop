@@ -2127,59 +2127,106 @@ static int blur_lens_reach(const struct fx_render_blur_pass_options* fx_options,
                        fx_options->liquid_scale);
 }
 
+// The glass a texture or a blur composite draws, as far as its interior depends on it.
+struct glass_interior_shape {
+  float liquid;
+  float rim;
+  const struct fx_corner_fradii* corners;
+  const struct clipped_fregion* clipped_region;
+  int merge_count;
+  float rotation;
+  const struct wlr_box* clip_box;
+  const struct wlr_box* liquid_box;
+  const float* liquid_frac; // the sub-pixel shape's offset from liquid_box, as the shader adds it
+  float liquid_radius;
+  float liquid_scale;
+};
+
 // Glass bends, lenses and lights only its rim band: a fragment farther inside than the band and the corner curves skips
-// every liquid term in tex.frag, so that part draws with the plain shader and the band with effects. Returns false,
-// having drawn nothing, when the texture is no such glass or the clip has no such part.
-static bool
-render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
-  if (pass->buffer->renderer->whole_corner_textures_for_test
-      || (fx_options->liquid <= 0.0f && fx_options->rim <= 0.0f)
-      || corners_flared(&fx_options->corners)
-      || clipped_fregion_is_valid(&fx_options->clipped_region)
-      || fx_options->merge.count >= 2
-      || fx_options->liquid_exact_clip
+// every liquid, lens, rim and corner term. Initializes `plain` to that interior and returns true, or returns false with
+// `plain` untouched when the glass has no such part or its outline is not a plain rounded rectangle.
+static bool glass_interior(pixman_region32_t* plain, const struct glass_interior_shape* glass) {
+  if ((glass->liquid <= 0.0f && glass->rim <= 0.0f)
+      || corners_flared(glass->corners)
+      || clipped_fregion_is_valid(glass->clipped_region)
+      || glass->merge_count >= 2
       // The plain part of a rotated shape's bounds is not inside the shape.
-      || fx_options->liquid_rotation != 0.0f) {
+      || glass->rotation != 0.0f) {
     return false;
   }
-  const struct wlr_render_texture_options* options = &fx_options->base;
-  struct wlr_box dst_box;
-  wlr_render_texture_options_get_dst_box(options, &dst_box);
-  const struct wlr_box* clip_box = wlr_box_empty(fx_options->clip_box) ? &dst_box : fx_options->clip_box;
-  const struct fx_corner_fradii* corners = &fx_options->corners;
+  const struct wlr_box* clip_box = glass->clip_box;
+  const struct fx_corner_fradii* corners = glass->corners;
   const float corner_radius =
       fmaxf(fmaxf(corners->top_left, corners->top_right), fmaxf(corners->bottom_left, corners->bottom_right));
-  const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
-  const struct wlr_box* shape = liquid_shape ? &fx_options->liquid_box : clip_box;
-  const float short_side = fminf((float)shape->width, (float)shape->height);
-  const float scale = fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f;
-  const float band = liquid_band(short_side, fx_options->liquid, scale);
+  const bool liquid_shape = !wlr_box_empty(glass->liquid_box);
+  const struct wlr_box* box = liquid_shape ? glass->liquid_box : clip_box;
+  const float* frac = liquid_shape ? glass->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
+  const float x0 = (float)box->x + frac[0];
+  const float y0 = (float)box->y + frac[1];
+  const float x1 = x0 + (float)box->width + frac[2];
+  const float y1 = y0 + (float)box->height + frac[3];
+  const float short_side = fminf(x1 - x0, y1 - y0);
+  const float scale = glass->liquid_scale > 0.0f ? glass->liquid_scale : 1.0f;
+  const float band = liquid_band(short_side, glass->liquid, scale);
   // rounded_rect_distance_at is exact inside the box inset by its corner extent: minus the distance to the nearest
   // edge, so a fragment inset by the band as well skips the band branch.
-  const float shape_radius = fmaxf(liquid_shape ? fx_options->liquid_radius : corner_radius, 0.0f);
+  const float shape_radius = fmaxf(liquid_shape ? glass->liquid_radius : corner_radius, 0.0f);
   const float extent = fminf(shape_radius * (1.0f + 0.88f * (float)TOKEN_RADIUS_SMOOTHING), short_side * 0.5f);
-  const int inset = (int)ceilf(fmaxf(extent, band)) + 1;
-  if (shape->width <= 2 * inset || shape->height <= 2 * inset) {
+  const float inset = fmaxf(extent, band) + 1.0f;
+  const int left = (int)ceilf(x0 + inset);
+  const int top = (int)ceilf(y0 + inset);
+  const int right = (int)floorf(x1 - inset);
+  const int bottom = (int)floorf(y1 - inset);
+  if (right <= left || bottom <= top) {
     return false;
   }
-  pixman_region32_t plain;
-  pixman_region32_init_rect(
-      &plain, shape->x + inset, shape->y + inset, shape->width - 2 * inset, shape->height - 2 * inset
-  );
+  int k = 0;
   if (liquid_shape && corner_radius > 0.0f) {
     // The quad's own corners on clip_box (corner_alpha gives 1 past `k`, as in render_texture_corner_split).
-    const int k = (int)ceilf(
+    k = (int)ceilf(
         fminf(corner_radius * (1.0f + 0.88f * (float)TOKEN_RADIUS_SMOOTHING),
               fminf(clip_box->width, clip_box->height) * 0.5f) + 1.0f
     );
     // intersect_rect does not validate its rect: a degenerate one leaves a zero-area region that pixman calls non-empty.
     if (clip_box->width <= 2 * k || clip_box->height <= 2 * k) {
-      pixman_region32_fini(&plain);
       return false;
     }
+  }
+  pixman_region32_init_rect(plain, left, top, right - left, bottom - top);
+  if (k > 0) {
     pixman_region32_intersect_rect(
-        &plain, &plain, clip_box->x + k, clip_box->y + k, clip_box->width - 2 * k, clip_box->height - 2 * k
+        plain, plain, clip_box->x + k, clip_box->y + k, clip_box->width - 2 * k, clip_box->height - 2 * k
     );
+  }
+  return true;
+}
+
+// The interior of glass (glass_interior) draws with the plain shader and the band with effects. Returns false, having
+// drawn nothing, when the texture is no such glass or the clip has no such part.
+static bool
+render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
+  if (pass->buffer->renderer->whole_corner_textures_for_test) {
+    return false;
+  }
+  const struct wlr_render_texture_options* options = &fx_options->base;
+  struct wlr_box dst_box;
+  wlr_render_texture_options_get_dst_box(options, &dst_box);
+  const struct glass_interior_shape glass = {
+      .liquid = fx_options->liquid,
+      .rim = fx_options->rim,
+      .corners = &fx_options->corners,
+      .clipped_region = &fx_options->clipped_region,
+      .merge_count = fx_options->merge.count,
+      .rotation = fx_options->liquid_rotation,
+      .clip_box = wlr_box_empty(fx_options->clip_box) ? &dst_box : fx_options->clip_box,
+      .liquid_box = &fx_options->liquid_box,
+      .liquid_frac = fx_options->liquid_frac,
+      .liquid_radius = fx_options->liquid_radius,
+      .liquid_scale = fx_options->liquid_scale,
+  };
+  pixman_region32_t plain;
+  if (!glass_interior(&plain, &glass)) {
+    return false;
   }
   pixman_region32_t clip;
   if (options->clip != NULL) {
@@ -2199,6 +2246,7 @@ render_texture_glass_split(struct fx_gles_render_pass* pass, const struct fx_ren
     part.lens = 0.0f;
     part.lens_texture = NULL;
     part.liquid_box = (struct wlr_box){0};
+    part.liquid_exact_clip = false;
     fx_render_pass_add_texture(pass, &part);
     pixman_region32_subtract(&clip, &clip, &plain);
     if (!pixman_region32_empty(&clip)) {
@@ -3557,99 +3605,144 @@ static void render_blur_composite(
   apply_clip_region(&clip_region, &clipped_region_box, &clipped_region_corners);
   render_pass_mark_updated(pass, &dst_box, &clip_region);
 
-  struct blur_shader* blur = &shader->blur.base;
-  glUseProgram(blur->program);
-
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(texture->target, texture->tex);
-  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-  glUniform1i(blur->tex, 0);
-  glUniform1f(blur->radius, blur_data->radius);
-  // The half-resolution level occupies the top-left of the full-size texture.
-  const int sample_width = width / 2 + width % 2;
-  const int sample_height = height / 2 + height % 2;
-  glUniform4f(
-      blur->sample_bounds, 0.5f / width, 0.5f / height, (sample_width - 0.5f) / width, (sample_height - 0.5f) / height
-  );
-  glUniform2f(blur->halfpixel, 0.5f / (width * 2.0f), 0.5f / (height * 2.0f));
-  if (effects) {
-    glUniform1f(shader->blur.noise, blur_data->noise);
-    glUniform1f(shader->blur.brightness, blur_data->brightness);
-    glUniform1f(shader->blur.contrast, blur_data->contrast);
-    glUniform1f(shader->blur.saturation, blur_data->saturation);
-    glUniform1i(shader->blur.linear, linear_sdr_tf(pass));
+  // The glass interior draws with a variant that skips the rim band and corner terms; the rest with the full one.
+  struct blur2_composite_shader* interior_shader = effects
+      ? &renderer->shaders.blur2_with_effects_glass_composite_interior
+      : &renderer->shaders.blur2_glass_composite_interior;
+  pixman_region32_t interior;
+  pixman_region32_init(&interior);
+  const struct glass_interior_shape interior_shape = {
+      .liquid = fx_options->liquid,
+      .rim = fx_options->rim,
+      .corners = &tex_options->corners,
+      .clipped_region = &fx_options->clipped_region,
+      .merge_count = fx_options->merge.count,
+      .rotation = fx_options->liquid_rotation,
+      .clip_box = clip_box,
+      .liquid_box = &fx_options->liquid_box,
+      .liquid_frac = fx_options->liquid_frac,
+      .liquid_radius = fx_options->liquid_radius,
+      .liquid_scale = fx_options->liquid_scale,
+  };
+  pixman_region32_t plain;
+  if (glass && !renderer->whole_corner_textures_for_test && glass_interior(&plain, &interior_shape)) {
+    if (ensure_blur2_composite_program(interior_shader)) {
+      pixman_region32_intersect(&interior, &plain, &clip_region);
+      pixman_region32_subtract(&clip_region, &clip_region, &interior);
+    }
+    pixman_region32_fini(&plain);
   }
+  const struct {
+    struct blur2_composite_shader* shader;
+    const pixman_region32_t* region;
+  } parts[] = {{interior_shader, &interior}, {shader, &clip_region}};
+  for (size_t part = 0; part < sizeof(parts) / sizeof(parts[0]); ++part) {
+    if (pixman_region32_empty(parts[part].region)) {
+      continue;
+    }
+    shader = parts[part].shader;
+    struct blur_shader* blur = &shader->blur.base;
+    glUseProgram(blur->program);
 
-  glUniform1f(shader->alpha, wlr_render_texture_options_get_alpha(options));
-  // The full-resolution level would share the half-resolution level's format.
-  glUniform1i(shader->clamp_level, level->drm_format != DRM_FORMAT_ABGR16161616F);
-  if (corners) {
-    const float* frac = fx_options->liquid_frac;
-    const bool exact = liquid_outline_clips(
-        fx_options->liquid_exact_clip, &fx_options->liquid_box, clip_box, frac, fx_options->liquid_rotation
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(texture->target, texture->tex);
+    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    glUniform1i(blur->tex, 0);
+    glUniform1f(blur->radius, blur_data->radius);
+    // The half-resolution level occupies the top-left of the full-size texture.
+    const int sample_width = width / 2 + width % 2;
+    const int sample_height = height / 2 + height % 2;
+    glUniform4f(
+        blur->sample_bounds, 0.5f / width, 0.5f / height, (sample_width - 0.5f) / width, (sample_height - 0.5f) / height
     );
-    const struct wlr_box* outline = exact ? &fx_options->liquid_box : clip_box;
-    const float r = fx_options->liquid_radius;
-    const struct fx_corner_fradii exact_corners = {r, r, r, r};
-    glUniform2f(shader->corners.size, outline->width + (exact ? frac[2] : 0.0f),
-                outline->height + (exact ? frac[3] : 0.0f));
-    glUniform2f(shader->corners.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f));
-    glUniform1i(shader->corners.exact_outline, exact);
-    uniform_corner_radii_set(&shader->corners.radius, exact ? &exact_corners : &tex_options->corners);
-    if (shader->corners.flare_across >= 0) {
-      glUniform1i(shader->corners.flare_across, fx_options->flare_across);
+    glUniform2f(blur->halfpixel, 0.5f / (width * 2.0f), 0.5f / (height * 2.0f));
+    if (effects) {
+      glUniform1f(shader->blur.noise, blur_data->noise);
+      glUniform1f(shader->blur.brightness, blur_data->brightness);
+      glUniform1f(shader->blur.contrast, blur_data->contrast);
+      glUniform1f(shader->blur.saturation, blur_data->saturation);
+      glUniform1i(shader->blur.linear, linear_sdr_tf(pass));
     }
 
-    glUniform2f(shader->corners.clip_size, clipped_region_box.width, clipped_region_box.height);
-    glUniform2f(shader->corners.clip_position, clipped_region_box.x, clipped_region_box.y);
-    uniform_corner_radii_set(&shader->corners.clip_radius, &clipped_region_corners);
-  }
-  const bool lens = glass && lens_texture != NULL && fx_options->lens > 0.0f;
-  if (glass) {
-    glUniform1f(shader->glass.liquid, fx_options->liquid);
-    glUniform1f(shader->glass.rim, fx_options->rim);
-    glUniform1i(shader->glass.soft_rim, fx_options->soft_rim);
-    glUniform2fv(shader->glass.transmission, 1, fx_options->transmission);
-    const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
-    const struct wlr_box liquid_box = liquid_shape ? fx_options->liquid_box : *clip_box;
-    const float* lfrac = liquid_shape ? fx_options->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
-    glUniform2f(shader->glass.liquid_size, liquid_box.width + lfrac[2], liquid_box.height + lfrac[3]);
-    glUniform2f(shader->glass.liquid_position, liquid_box.x + lfrac[0], liquid_box.y + lfrac[1]);
-    glUniform1f(shader->glass.liquid_radius, liquid_shape ? fx_options->liquid_radius : -1.0f);
-    const float glass_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
-    glUniform2f(shader->glass.liquid_rotation, cosf(glass_rotation), sinf(glass_rotation));
-    glUniform1f(shader->glass.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
-    glUniform4fv(shader->glass.light, 1, fx_options->light);
-    set_liquid_merge(shader->glass.liquid_count, shader->glass.liquid_shapes, shader->glass.liquid_radii,
-                     shader->glass.liquid_merge, shader->glass.liquid_size, &fx_options->merge);
-    glUniform2f(shader->glass.liquid_texel, 1.0f / (float)width, 1.0f / (float)height);
-    glUniform4f(shader->glass.tint_mix, fx_options->tint_mix[0], fx_options->tint_mix[1], fx_options->tint_mix[2],
-                fx_options->tint_mix[3]);
-    glUniform1f(shader->glass.lens, lens ? fx_options->lens : 0.0f);
-    glUniform1i(shader->glass.lens_tex, 2);
+    glUniform1f(shader->alpha, wlr_render_texture_options_get_alpha(options));
+    // The full-resolution level would share the half-resolution level's format.
+    glUniform1i(shader->clamp_level, level->drm_format != DRM_FORMAT_ABGR16161616F);
+    if (corners) {
+      const float* frac = fx_options->liquid_frac;
+      const bool exact = liquid_outline_clips(
+          fx_options->liquid_exact_clip, &fx_options->liquid_box, clip_box, frac, fx_options->liquid_rotation
+      );
+      const struct wlr_box* outline = exact ? &fx_options->liquid_box : clip_box;
+      const float r = fx_options->liquid_radius;
+      const struct fx_corner_fradii exact_corners = {r, r, r, r};
+      glUniform2f(
+          shader->corners.size, outline->width + (exact ? frac[2] : 0.0f), outline->height + (exact ? frac[3] : 0.0f)
+      );
+      glUniform2f(
+          shader->corners.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f)
+      );
+      glUniform1i(shader->corners.exact_outline, exact);
+      uniform_corner_radii_set(&shader->corners.radius, exact ? &exact_corners : &tex_options->corners);
+      if (shader->corners.flare_across >= 0) {
+        glUniform1i(shader->corners.flare_across, fx_options->flare_across);
+      }
+
+      glUniform2f(shader->corners.clip_size, clipped_region_box.width, clipped_region_box.height);
+      glUniform2f(shader->corners.clip_position, clipped_region_box.x, clipped_region_box.y);
+      uniform_corner_radii_set(&shader->corners.clip_radius, &clipped_region_corners);
+    }
+    const bool lens = glass && shader != interior_shader && lens_texture != NULL && fx_options->lens > 0.0f;
+    if (glass) {
+      glUniform1f(shader->glass.liquid, fx_options->liquid);
+      glUniform1f(shader->glass.rim, fx_options->rim);
+      glUniform1i(shader->glass.soft_rim, fx_options->soft_rim);
+      glUniform2fv(shader->glass.transmission, 1, fx_options->transmission);
+      const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
+      const struct wlr_box liquid_box = liquid_shape ? fx_options->liquid_box : *clip_box;
+      const float* lfrac = liquid_shape ? fx_options->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
+      glUniform2f(shader->glass.liquid_size, liquid_box.width + lfrac[2], liquid_box.height + lfrac[3]);
+      glUniform2f(shader->glass.liquid_position, liquid_box.x + lfrac[0], liquid_box.y + lfrac[1]);
+      glUniform1f(shader->glass.liquid_radius, liquid_shape ? fx_options->liquid_radius : -1.0f);
+      const float glass_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
+      glUniform2f(shader->glass.liquid_rotation, cosf(glass_rotation), sinf(glass_rotation));
+      glUniform1f(shader->glass.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
+      glUniform4fv(shader->glass.light, 1, fx_options->light);
+      set_liquid_merge(
+          shader->glass.liquid_count, shader->glass.liquid_shapes, shader->glass.liquid_radii,
+          shader->glass.liquid_merge, shader->glass.liquid_size, &fx_options->merge
+      );
+      glUniform2f(shader->glass.liquid_texel, 1.0f / (float)width, 1.0f / (float)height);
+      glUniform4f(
+          shader->glass.tint_mix, fx_options->tint_mix[0], fx_options->tint_mix[1], fx_options->tint_mix[2],
+          fx_options->tint_mix[3]
+      );
+      glUniform1f(shader->glass.lens, lens ? fx_options->lens : 0.0f);
+      glUniform1i(shader->glass.lens_tex, 2);
+      if (lens) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, fx_get_texture(lens_texture)->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glActiveTexture(GL_TEXTURE0);
+      }
+    }
+
+    set_proj_matrix(blur->proj, pass->projection_matrix, &dst_box);
+    set_tex_matrix(blur->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
+
+    render(&dst_box, parts[part].region, blur->pos_attrib);
+
     if (lens) {
       glActiveTexture(GL_TEXTURE2);
-      glBindTexture(GL_TEXTURE_2D, fx_get_texture(lens_texture)->tex);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glBindTexture(GL_TEXTURE_2D, 0);
       glActiveTexture(GL_TEXTURE0);
     }
+    glBindTexture(texture->target, 0);
   }
-
-  set_proj_matrix(blur->proj, pass->projection_matrix, &dst_box);
-  set_tex_matrix(blur->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
-
-  render(&dst_box, &clip_region, blur->pos_attrib);
+  pixman_region32_fini(&interior);
   pixman_region32_fini(&clip_region);
-
-  if (lens) {
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
-  }
-  glBindTexture(texture->target, 0);
 
   pop_fx_debug(renderer);
   TRACY_BOTH_ZONES_END;
