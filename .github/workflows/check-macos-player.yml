@@ -12,6 +12,7 @@ on:
     secrets:
       MACOS_SIGN_P12: { required: false }
       MACOS_SIGN_PASSWORD: { required: false }
+      RELEASE_GPG_KEY: { required: false }
   workflow_dispatch:
   push:
     branches: [main, "ci/**"]
@@ -24,6 +25,7 @@ on:
       - tools/stage-macos.py
       - tools/app_definition.py
       - tools/tests/player_macos_test.sh
+      - system/crates/andromeda-app-updater/**
       - .github/actions/macos-tools/**
       - .github/workflows/check-macos-player.yml
 
@@ -88,6 +90,7 @@ jobs:
         if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
           TAG: ${{ inputs.tag }}
         run: |
           zip="/var/tmp/Andromeda-Player-${{ inputs.version }}-macos-arm64.zip"
@@ -96,3 +99,6 @@ jobs:
           # The Latest release (repo) serves a fixed link to the newest Mac build: releases/latest/download/<name>.
           cp "$zip" /var/tmp/Andromeda-Player-macos-arm64.zip
           gh release upload repo -R "$GITHUB_REPOSITORY" --clobber /var/tmp/Andromeda-Player-macos-arm64.zip
+          # The self-update manifest names the tag's zip: a later release cannot change the bytes it points to.
+          tools/mac-manifest.sh repo "$zip" "${{ inputs.version }}" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$zip")" Andromeda-Player-macos-arm64

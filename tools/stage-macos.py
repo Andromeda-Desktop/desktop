@@ -184,14 +184,16 @@ def verify_load_graph(direct, graph, target):
     require(eager | closure([lazy]) == set(graph), "unused library in bundle")
 
 
-def verify(contents, info, target, lock):
+def verify(contents, info, target, lock, helpers=()):
     macos, fw, resources = (contents / name for name in ("MacOS", "Frameworks", "Resources"))
     require({p.name for p in contents.iterdir()} == {"MacOS", "Frameworks", "Resources", "Info.plist"},
             "unexpected bundle content")
     for item in contents.rglob("*"):
         require(not item.is_symlink(), f"unexpected symlink: {item}")
     exe = macos / info["CFBundleExecutable"]
-    require(list(macos.iterdir()) == [exe] and os.access(exe, os.X_OK), "missing or extra launcher")
+    executables = {exe.name, *helpers}
+    require({item.name for item in macos.iterdir()} == executables
+            and all(os.access(macos / name, os.X_OK) for name in executables), "missing or extra executable")
     require(plistlib.loads((contents / "Info.plist").read_bytes()) == info, "application metadata mismatch")
     require({item.name for item in fw.iterdir()} == set(lock), "library inventory mismatch")
     for name in lock:
@@ -235,6 +237,9 @@ def stage(args):
         fw.mkdir()
         shutil.copy(args.launcher, binary)
         binary.chmod(0o755)
+        for helper in args.helper:
+            shutil.copy(helper, binary.parent / helper.name)
+            (binary.parent / helper.name).chmod(0o755)
         lazy = fw / target["lazy"]
         shutil.copyfile(private / "lib" / lazy.name, lazy)
         command("llvm-install-name-tool", "-id", "@rpath/" + lazy.name, lazy)
@@ -245,7 +250,7 @@ def stage(args):
         shutil.copyfile(APPS / "player/translations/en.json", res / "translations/player/en.json")
         command(TOOLS / "macos/icns.py", APPS / "player/data/icons" / (app["id"] + ".svg"), res / "AppIcon.icns")
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        verify(contents, info, target, lock)
+        verify(contents, info, target, lock, [helper.name for helper in args.helper])
         contents.parent.rename(output)
     print(f"Unsigned staging candidate: {output}")
 
@@ -254,6 +259,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("launcher", "prefix", "inventory", "output"):
         parser.add_argument(argument, type=Path)
+    parser.add_argument("--helper", type=Path, action="append", default=[], help="another executable for Contents/MacOS")
     try:
         stage(parser.parse_args())
     except (ValueError, OSError, KeyError, AttributeError, TypeError, configparser.Error, struct.error,

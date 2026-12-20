@@ -45,6 +45,11 @@ for asset in fonts/noctalia-tabler.ttf fonts/lock/JetBrainsMono-Variable.ttf tra
   cmp "$root/libdesk-ui/assets/$asset" "$app/Contents/Resources/assets/$asset"
 done
 test ! -e "$app/Contents/Resources/assets/andromeda-wallpaper.png"
+test ! -e "$app/Contents/MacOS/andromeda-app-updater"
+"${link[@]}" -o andromeda-app-updater main.o
+mkdir helper
+python3 "$root/tools/stage-macos.py" launcher "$prefix" lock.json helper --helper andromeda-app-updater
+test -x "helper/Andromeda Player.app/Contents/MacOS/andromeda-app-updater"
 
 python3 - "$app" <<'PY'
 import pathlib, plistlib, sys

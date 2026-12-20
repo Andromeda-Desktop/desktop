@@ -113,7 +113,11 @@ namespace {
 } // namespace
 
 PlayerApp::PlayerApp(ResolveOpen resolveOpen)
-    : DeskApp({.id = kAppId, .name = "Player"}), m_resolveOpen(std::move(resolveOpen)) {
+    : DeskApp({.id = kAppId,
+               .name = "Player",
+               .updateManifest = "https://github.com/Andromeda-Desktop/desktop/releases/latest/download/"
+                                 "Andromeda-Player-macos-arm64.json"}),
+      m_resolveOpen(std::move(resolveOpen)) {
   acceptDocumentOpens([this](const auto& uris) { return openSelection(uris, {}); });
   i18n::Service::instance().addDomain("player", ANDROMEDA_TRANSLATIONS_DIR);
 }
