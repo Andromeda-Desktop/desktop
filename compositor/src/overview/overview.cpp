@@ -1263,6 +1263,10 @@ namespace andromeda {
     if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
       scratchpad->hideAll();
     }
+    // A peek left showing would keep windows faded behind the overview's cards.
+    if (DesktopShell* shell = m_server->desktopShell()) {
+      shell->endPeek();
+    }
 
     m_active = true;
     m_closing = false;

@@ -293,6 +293,11 @@ namespace andromeda {
     [[nodiscard]] int borderEffectPadding() const { return m_effects.borderPadding(); }
     // Opacity multiplier the overview applies to windows it leaves on screen (pinned ones) while it opens and closes.
     void setOverviewOpacity(float opacity);
+    // Peek (dsk_shell_v1 peek): fades this window out while the shell shows other windows over the desktop, and back in
+    // when the peek ends. A window that is not shown snaps, so it never wakes frames on a hidden workspace.
+    void setPeekHidden(bool hidden);
+    // The window an attached dialog sits in, or nullptr.
+    [[nodiscard]] View* attachedTo() const { return m_attachedTo; }
     [[nodiscard]] wlr_scene_tree* homeTree() const;
     // The toplevel view owning `surface` after walking xdg popup parents, or
     // nullptr when the surface is not under a view (layer surfaces, cursors).
@@ -742,7 +747,11 @@ namespace andromeda {
     // Lay the chrome attachment out around content of that size, which is remembered for later relayouts.
     void layoutChromeAttachment(int contentWidth, int contentHeight);
     [[nodiscard]] float chromeAlpha() const {
-      return (fadeComposited() ? 1.0F : m_fadeAlpha) * m_dragOpacity * m_overviewOpacity;
+      return (fadeComposited() ? 1.0F : m_fadeAlpha) * m_dragOpacity * overlayOpacity();
+    }
+    // The opacity the overview and a peek apply over everything else.
+    [[nodiscard]] float overlayOpacity() const {
+      return m_overviewOpacity * static_cast<float>(m_peekFade.current());
     }
     void applyCornerRadius();
     void reloadBackdropColor() { m_presentation.reloadBackdropColor(); }
@@ -1272,6 +1281,7 @@ namespace andromeda {
     bool m_allowShortcutsInhibit = true;
     float m_dragOpacity = 1.0F;
     float m_overviewOpacity = 1.0F;
+    AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
     std::optional<FloatRestore> m_maximizeRestore;
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
