@@ -119,6 +119,7 @@ jobs:
     secrets:
       MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
       MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+      RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
     with:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ needs.version.outputs.version }}

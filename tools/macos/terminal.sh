@@ -7,22 +7,16 @@ root=$PWD
 out=${OUT:-/var/tmp/andromeda-macos}
 cross=$HOME/.cache/andromeda-mac/cross.ini
 [ -f "$cross" ] || tools/macos/deps.py
-sdk=$(sed -n "s/^cpp = .*'-isysroot', '\([^']*\)'.*/\1/p" "$cross")
 ghostty_lib=$root/libdesk-term/libghostty-vt/prefix-macos/lib
 
 tools/build-libghostty.sh macos
 [ -d apps/terminal/build-macos ] || meson setup apps/terminal/build-macos apps/terminal --cross-file "$cross" -Dplatform=macos --buildtype=release
 tools/build.sh ninja -C apps/terminal/build-macos andromeda-terminal
 
-export MACOSX_DEPLOYMENT_TARGET=26.0 SDKROOT=$sdk GHOSTTY_VT_PREFIX=${ghostty_lib%/lib}
-export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=clang CC_aarch64_apple_darwin=clang CFLAGS_aarch64_apple_darwin="-isysroot $sdk"
-export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=-target -C link-arg=arm64-apple-macos26 -C link-arg=-isysroot -C link-arg=$sdk -C link-arg=-fuse-ld=lld"
 for crate in ptyd agentd term-hook; do
-  cargo build -q --release --locked --target aarch64-apple-darwin --manifest-path apps/terminal/$crate/Cargo.toml \
-    --target-dir /var/tmp/andromeda-macos-cargo
+  GHOSTTY_VT_PREFIX=${ghostty_lib%/lib} tools/macos/cargo.sh --manifest-path apps/terminal/$crate/Cargo.toml
 done
-cargo build -q --release --locked --target aarch64-apple-darwin --manifest-path system/Cargo.toml -p andromeda-app-updater \
-  --target-dir /var/tmp/andromeda-macos-cargo
+tools/macos/cargo.sh --manifest-path system/Cargo.toml -p andromeda-app-updater
 
 app="$out/Andromeda Terminal.app"
 rm -rf "$app"
