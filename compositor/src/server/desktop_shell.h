@@ -67,6 +67,8 @@ namespace andromeda {
     void outputFrozen();
     // The pid of every client bound to dsk_shell_v1 (the shell, the lock screen).
     [[nodiscard]] std::vector<pid_t> clientPids() const;
+    // Ends a peek the shell left showing, as end_peek does. The overview calls it before it takes window opacity.
+    void endPeek();
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.
@@ -88,6 +90,8 @@ namespace andromeda {
     static void handlePresentActivity(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handleRegisterWallpaper(wl_client* client, wl_resource* resource, wl_resource* surface);
     static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
+    static void handlePeek(wl_client* client, wl_resource* resource, const char* identifier);
+    static void handleEndPeek(wl_client* client, wl_resource* resource);
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -102,6 +106,8 @@ namespace andromeda {
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
+    // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
+    void applyPeek();
 
     Server& m_server;
     wl_global* m_global = nullptr;
@@ -114,6 +120,9 @@ namespace andromeda {
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.
     wl_resource* m_freezeOwner = nullptr;
     uint32_t m_freezeSerial = 0;
+    // The windows dsk_shell_v1 peek shows alone, and the shell that asked; a Ref nulls itself when its window unmaps.
+    std::vector<Ref<View>> m_peeked;
+    wl_resource* m_peekOwner = nullptr;
     struct TextInputState {
       bool enabled = false;
       uint32_t purpose = 0;

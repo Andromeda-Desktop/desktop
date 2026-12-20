@@ -138,7 +138,7 @@ namespace andromeda {
     syncTitleBarButtons();
     m_ssdFrame->setMaximized(scheduledMaximized() || floatingMaximized());
     m_ssdFrame->setFocused(m_borderFocusedState);
-    m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * m_overviewOpacity);
+    m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
     m_ssdFrame->setBlurLive(m_server->cursor() != nullptr && m_server->cursor()->isDraggingView(this));
     const wlr_box content =

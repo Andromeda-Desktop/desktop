@@ -87,6 +87,10 @@ public:
   // dsk_shell_v1 version 7: freezeFrame returns false on an older compositor (no frame_frozen comes).
   bool freezeFrame(std::uint32_t serial);
   void thawFrame(std::uint32_t serial);
+  // dsk_shell_v1 version 13: shows the window alone over the desktop until endPeek; repeat to show several. False on an
+  // older compositor.
+  bool peekWindow(const std::string& identifier);
+  void endPeek();
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
   struct ShelfDrag {
     std::uint32_t id = 0;
