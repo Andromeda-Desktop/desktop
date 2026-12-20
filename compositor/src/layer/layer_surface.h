@@ -166,7 +166,7 @@ namespace andromeda {
     struct ShapeProbe {
       uint64_t identity = 0;
       std::size_t node = 0;
-      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `median`
+      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `darkest`
     };
     std::vector<ShapeProbe> m_shapeProbes;
     // The values last sent while each workspace (by id) showed settled behind the glass: a slide toward it sends them

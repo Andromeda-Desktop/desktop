@@ -22,6 +22,7 @@ namespace andromeda {
         .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]),
                  refracting ? 0.0F : unit(tint[3])},
         .softRim = !refracting && motion.value(SurfaceMotion::Property::SoftRim)[0] >= 0.5,
+        .feather = static_cast<float>(std::max(motion.value(SurfaceMotion::Property::Feather)[0], 0.0)),
     };
   }
 
@@ -58,6 +59,7 @@ namespace andromeda {
     blur.setClarity(glass.clarity);
     blur.setRim(glass.rim);
     blur.setSoftRim(glass.softRim);
+    blur.setFeather(glass.feather);
     blur.setLens(glass.lens);
     blur.setBackdropSampling(glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F));
     options.enabled = alpha > 0.0F;

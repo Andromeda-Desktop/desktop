@@ -44,15 +44,16 @@ ANDROMEDA_TEST(backdropSamplesSettleAfterMotion) {
     }
     const float value = static_cast<float>(rng() % 257) / 256.0F;
     const bool sliding = rng() % 2 == 0;
+    const auto now = adapt::Clock::time_point{} + std::chrono::milliseconds(i * 7);
     int due = 0;
-    const bool send = adapt::due(stream, value, near, sliding, due);
+    const bool send = adapt::due(stream, value, value, near, sliding, now, due);
     if (send) {
       CHECK(!stream.sent || !sliding);
-      stream.sent = value;
+      stream.deliver(value, value);
     }
     CHECK(stream.sent.has_value());
-    CHECK(near(*stream.sent, value) || (sliding && due > 0));
-    CHECK(!adapt::due(stream, *stream.sent, near, false, due));
+    CHECK(near(*stream.sent, value) || due > 0);
+    CHECK(!adapt::due(stream, *stream.sent, *stream.sent, near, false, now, due));
   }
 }
 
@@ -80,7 +81,8 @@ ANDROMEDA_TEST(glassTransmissionMatchesTheReferenceAtTheDefaultAndSpansClearToDe
     return curve.a - curve.b * y;
   };
   CHECK(at(0.5F, 0.1F) >= 0.80F && at(0.5F, 0.1F) <= 0.90F);
-  CHECK(at(0.5F, 1.0F) >= 0.65F && at(0.5F, 1.0F) <= 0.78F);
+  // macOS 26's Wi-Fi menu over a white page: 186/255.
+  CHECK(std::abs(at(0.5F, 1.0F) * 255.0F - 186.0F) <= 2.0F);
   CHECK(at(0.0F, 1.0F) >= 0.85F);
   CHECK(at(1.0F, 1.0F) <= 0.50F);
   for (const float slider : {0.0F, 0.5F, 1.0F}) {
@@ -106,6 +108,45 @@ ANDROMEDA_TEST(glassTransmissionPreservesDetailAcrossTheSlider) {
       previous = output;
     }
   }
+}
+
+ANDROMEDA_TEST(inkSplitsOnceThenHoldsInsideTheBand) {
+  using glass::Ink;
+  CHECK(glass::inkOver(std::nullopt, 0.66F) == Ink::White);
+  CHECK(glass::inkOver(std::nullopt, 0.67F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::White, 0.70F) == Ink::White);
+  CHECK(glass::inkOver(Ink::Dark, 0.63F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::White, 0.72F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::Dark, 0.61F) == Ink::White);
+  CHECK(glass::inkOver(Ink::Dark, std::nanf("")) == Ink::Dark);
+  CHECK(glass::inkOver(std::nullopt, -1.0F) == Ink::White);
+}
+
+ANDROMEDA_TEST(anInkFlipReachesTheClientOnlyAfterTheBackdropHoldsIt) {
+  using namespace std::chrono_literals;
+  adapt::Stream<float> stream;
+  const auto near = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
+  const auto t0 = adapt::Clock::time_point{};
+  int due = 0;
+  CHECK(adapt::due(stream, 0.3F, 0.3F, near, false, t0, due));
+  stream.deliver(0.3F, 0.3F);
+  CHECK(stream.ink == glass::Ink::White);
+  CHECK(adapt::due(stream, 0.4F, 0.4F, near, false, t0, due));
+  stream.deliver(0.4F, 0.4F);
+  // One bright probe, then back: nothing flips.
+  due = 0;
+  CHECK(!adapt::due(stream, 0.9F, 0.9F, near, false, t0, due));
+  CHECK(due == glass::kInkFlipHoldMs);
+  CHECK(!adapt::due(stream, 0.4F, 0.4F, near, false, t0 + 50ms, due));
+  CHECK(!stream.flip.has_value());
+  // A backdrop that stays bright flips once the hold has passed, with the latest value.
+  CHECK(!adapt::due(stream, 0.9F, 0.9F, near, false, t0 + 100ms, due));
+  CHECK(!adapt::due(stream, 0.95F, 0.95F, near, false, t0 + 200ms, due));
+  CHECK(adapt::due(stream, 0.95F, 0.95F, near, false, t0 + 250ms, due));
+  stream.deliver(0.95F, 0.95F);
+  CHECK(stream.ink == glass::Ink::Dark);
+  // Within the band the client keeps its ink, so the move goes at once.
+  CHECK(adapt::due(stream, 0.65F, 0.65F, near, false, t0 + 260ms, due));
 }
 
 int main() { return RUN_TESTS(); }

@@ -25,7 +25,8 @@ Labels and fills are black (light) or white (dark) at an opacity, so they work o
 | success | #1a7f37 | #3fb950 | done, connected-and-verified |
 
 **Ink on shell glass is white in both schemes** (§5.3): the label rows above apply to solid planes and window glass;
-on shell glass label_1 is white, label_2 white at 0.95 alpha or more, each with a faint shadow.
+on shell glass label_1 is white, label_2 white at 0.95 alpha or more, each with a faint shadow. The bar islands and
+the centre pill take the light rows (no shadow) over bright backdrops (§5.3).
 
 **Light is not inverted dark.** Light mode does not reuse the dark alpha steps. Light window glass over a mid-tone
 wallpaper reads mid-grey, so light labels sit one step darker (label_2 72 %, label_3 48 %). Nothing on a light

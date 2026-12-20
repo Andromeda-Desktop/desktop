@@ -655,7 +655,8 @@ namespace andromeda {
     for (const SurfaceMotion* shapeMotion : state->shapes) {
       const auto& c = shapeMotion->value(Property::Clip);
       const double shapeLevel = std::clamp(shapeMotion->value(Property::Elevation)[0], 0.0, 2.0);
-      if (c[2] <= 0.0 || c[3] <= 0.0 || shapeLevel < 0.005 || shapeMotion->value(Property::Rotation)[0] != 0.0) {
+      if (c[2] <= 0.0 || c[3] <= 0.0 || shapeLevel < 0.005 || shapeMotion->value(Property::Rotation)[0] != 0.0
+          || shapeMotion->value(Property::Feather)[0] > 0.0) {
         continue;
       }
       if (m_shapeShadows.size() <= shadowCount) {
@@ -1039,7 +1040,7 @@ namespace andromeda {
       if (const auto it = m_remembered.find(landing->id()); it != m_remembered.end()) {
         const Remembered& remembered = it->second;
         if (remembered.luminance && m_luminance.sent != remembered.luminance) {
-          m_luminance.sent = remembered.luminance;
+          m_luminance.deliver(*remembered.luminance, *remembered.luminance);
           dsk->sendLuminance(m_layerSurface->surface, *remembered.luminance);
         }
         for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
@@ -1051,7 +1052,7 @@ namespace andromeda {
                   && sent->brightest == shape->second.brightest)) {
             continue;
           }
-          probe.stream.sent = shape->second;
+          probe.stream.deliver(shape->second, shape->second.darkest);
           dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                                   shape->second.median, shape->second.darkest, shape->second.brightest);
         }
@@ -1061,9 +1062,10 @@ namespace andromeda {
       m_landingSent.clear();
     }
     int dueMs = 0;
+    const auto now = adapt::Clock::now();
     const auto nearValue = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
-    if (adapt::due(m_luminance, m_backdropLuminance, nearValue, sliding, dueMs)) {
-      m_luminance.sent = m_backdropLuminance;
+    if (adapt::due(m_luminance, m_backdropLuminance, m_backdropLuminance, nearValue, sliding, now, dueMs)) {
+      m_luminance.deliver(m_backdropLuminance, m_backdropLuminance);
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
     }
     const auto nearSample = [](const fx_backdrop_luminance& a, const fx_backdrop_luminance& b) {
@@ -1077,10 +1079,10 @@ namespace andromeda {
       if (!sample || m_nodeArea[probe.node] <= 0) {
         continue;
       }
-      if (!adapt::due(probe.stream, *sample, nearSample, sliding, dueMs)) {
+      if (!adapt::due(probe.stream, *sample, sample->darkest, nearSample, sliding, now, dueMs)) {
         continue;
       }
-      probe.stream.sent = *sample;
+      probe.stream.deliver(*sample, sample->darkest);
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                               sample->median, sample->darkest, sample->brightest);
     }
@@ -1493,6 +1495,7 @@ namespace andromeda {
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
     m_blur.setContentScale(static_cast<float>(motionScale));
+    m_blur.setFeather(m_glass.feather * static_cast<float>(motionScale));
     m_blur.setFlareAcross(firstShapeBlur == 1 && !shapes.empty() && shapes.front().flareAcross);
     m_blur.setExactShape(
         firstShapeBlur == 1 && !shapes.empty() && clip ? shapes.front().exact : std::nullopt,
@@ -1582,6 +1585,9 @@ namespace andromeda {
       blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
       blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
       blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
+      blur.setFeather(
+          (own ? m_shapeMaterials[shape].glass.feather : m_glass.feather) * static_cast<float>(motionScale)
+      );
       blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;

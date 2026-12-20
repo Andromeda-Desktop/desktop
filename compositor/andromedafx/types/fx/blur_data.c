@@ -55,13 +55,17 @@ struct blur_data blur_data_apply_strength(const struct blur_data* ref_blur_data,
   return blur_data;
 }
 
+int blur_data_scale_passes(float scale) {
+  return scale <= 0.0f ? 0 : (int)fmax(0.0, ceil(log2(scale) - 0.01));
+}
+
 struct blur_data blur_data_at_scale(const struct blur_data* ref_blur_data, float scale) {
   struct blur_data blur_data = *ref_blur_data;
   if (scale == 1.0f || scale <= 0.0f || !is_scene_blur_enabled(&blur_data)) {
     return blur_data;
   }
   const float size = blur_data_calc_size(ref_blur_data) * scale;
-  blur_data.num_passes += (int)fmax(0.0, ceil(log2(scale) - 0.01));
+  blur_data.num_passes += blur_data_scale_passes(scale);
   blur_data.radius = size / pow(2, blur_data.num_passes + 1);
   return blur_data;
 }

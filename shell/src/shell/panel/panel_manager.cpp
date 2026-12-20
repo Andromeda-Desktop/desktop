@@ -1976,6 +1976,10 @@ void PanelManager::destroyPanel() {
   m_selectPopup.reset();
   m_panelMenu.reset();
   m_sceneRoot.reset();
+  m_backdropShape.reset();
+  m_backdropClip = {};
+  m_backdropRadius = -1.0F;
+  m_backdropOpacity = -1.0F;
   m_pieceShapes.clear();
   m_pieceClips.clear();
   m_pieceOpacity.clear();
@@ -2954,6 +2958,10 @@ void PanelManager::syncGlassPieces(bool material) {
     }
   }
   if (!active) {
+    m_backdropShape.reset();
+    m_backdropClip = {};
+    m_backdropRadius = -1.0F;
+    m_backdropOpacity = -1.0F;
     m_pieceShapes.clear();
     m_pieceClips.clear();
     m_pieceOpacity.clear();
@@ -3013,7 +3021,26 @@ void PanelManager::syncGlassPieces(bool material) {
       m_pieceShapes[0]->set(DskSurfaceClient::Property::Opacity, {0.0, 0.0, 0.0, 0.0});
       m_pieceOpacity[0] = 0.0F;
     }
+    if (m_backdropShape != nullptr && m_backdropOpacity != 0.0F) {
+      m_backdropShape->set(DskSurfaceClient::Property::Opacity, {0.0, 0.0, 0.0, 0.0});
+      m_backdropOpacity = 0.0F;
+    }
     return;
+  }
+  // The compositor draws shapes in creation order, the first lowest: a backdrop created after the pieces would cover
+  // them, so the pieces are made again above a new one.
+  const bool backdrop = m_dsk->hasFeatherProperty() && !Style::reduceTransparency() && !pieces.empty();
+  if (!backdrop && m_backdropShape != nullptr) {
+    m_backdropShape.reset();
+    m_backdropClip = {};
+    m_backdropRadius = -1.0F;
+    m_backdropOpacity = -1.0F;
+  } else if (backdrop && m_backdropShape == nullptr) {
+    m_pieceShapes.clear();
+    m_pieceClips.clear();
+    m_pieceOpacity.clear();
+    m_backdropShape = std::make_unique<DskShapeClient>(*m_dsk);
+    material = true;
   }
   if (pieces.size() != m_pieceShapes.size()) {
     material = true;
@@ -3046,6 +3073,49 @@ void PanelManager::syncGlassPieces(bool material) {
       }
       // A sheet is large glass: it keeps the scheme tone over any backdrop; only its shadows adapt.
       LiquidAppearance{}.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
+    }
+  }
+  if (!backdrop) {
+    return;
+  }
+  const float scale = m_activePanel != nullptr ? m_activePanel->contentScale() : 1.0F;
+  const float margin = static_cast<float>(Tokens::glassBackdropMargin) * scale;
+  double left = pieces[0].clip[0];
+  double top = pieces[0].clip[1];
+  double right = pieces[0].clip[0] + pieces[0].clip[2];
+  double bottom = pieces[0].clip[1] + pieces[0].clip[3];
+  float radius = 0.0F;
+  float opacity = 0.0F;
+  for (const Piece& piece : pieces) {
+    left = std::min(left, piece.clip[0]);
+    top = std::min(top, piece.clip[1]);
+    right = std::max(right, piece.clip[0] + piece.clip[2]);
+    bottom = std::max(bottom, piece.clip[1] + piece.clip[3]);
+    radius = std::max(radius, piece.radius);
+    opacity = std::max(opacity, piece.opacity);
+  }
+  const DskSurfaceClient::Value clip{left - margin, top - margin, right - left + 2.0 * margin, bottom - top + 2.0 * margin};
+  DskShapeClient& shape = *m_backdropShape;
+  if (clip != m_backdropClip || radius != m_backdropRadius) {
+    shape.set(DskSurfaceClient::Property::Clip, clip);
+    shape.set(DskSurfaceClient::Property::Radius, {radius, 0.0, 0.0, 0.0});
+    shape.set(
+        DskSurfaceClient::Property::Feather, {static_cast<double>(Tokens::glassBackdropFeather) * scale, 0.0, 0.0, 0.0}
+    );
+    m_backdropClip = clip;
+    m_backdropRadius = radius;
+  }
+  if (opacity != m_backdropOpacity) {
+    shape.set(DskSurfaceClient::Property::Opacity, {opacity, 0.0, 0.0, 0.0});
+    m_backdropOpacity = opacity;
+  }
+  if (material) {
+    sendIslandBackdrop(shape, *m_dsk);
+    if (m_dsk->hasTintProperty()) {
+      shape.set(DskSurfaceClient::Property::Tint, {0.0, 0.0, 0.0, 0.0});
+    }
+    if (m_dsk->hasSoloProperty()) {
+      shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
     }
   }
 }

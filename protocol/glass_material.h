@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace glass {
 
@@ -41,6 +42,20 @@ namespace glass {
   };
 
 
+  // The ink on a glass shape. White everywhere a probe has not shown a fully bright backdrop; Dark only where the
+  // backdrop's darkest part is bright, so dark ink never lands on a dark patch the clear glass cannot lighten.
+  enum class Ink : std::uint8_t { White, Dark };
+
+  // The ink over a backdrop whose darkest part is `darkest`. The first measurement splits at kInkSplit; a measured ink
+  // holds until darkest leaves kInkBand.
+  [[nodiscard]] Ink inkOver(std::optional<Ink> current, float darkest) noexcept;
+  extern const float kInkSplit;
+  extern const float kInkBand[2];
+  // A backdrop that crosses toward the other ink flips it this long after it first crossed, so a one-probe spike never
+  // flips; the ink then crosses on spring.adapt.
+  inline constexpr int kInkFlipHoldMs = 150;
+
+  // out = in * (a - b * luma), per pixel, in display-encoded values.
   struct Transmission {
     float a;
     float b;

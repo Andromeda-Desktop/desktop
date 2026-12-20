@@ -464,6 +464,11 @@ private:
   std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
   std::vector<DskSurfaceClient::Value> m_pieceClips;
   std::vector<float> m_pieceOpacity;
+  // The soft-edged backdrop blur under the pieces: created before the first piece shape, so it draws lowest.
+  std::unique_ptr<DskShapeClient> m_backdropShape;
+  DskSurfaceClient::Value m_backdropClip{};
+  float m_backdropRadius = -1.0F;
+  float m_backdropOpacity = -1.0F;
   bool m_piecesShown = false;
   BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
   GlassCard m_bodyCard{};                  // Card: rect and corners, surface-local

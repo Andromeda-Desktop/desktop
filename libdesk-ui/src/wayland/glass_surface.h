@@ -67,6 +67,17 @@ void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
 }
 
+// Sends the soft backdrop under island glass pieces to `target`: their own blur (same strength, so the compositor blurs
+// once for all) with no lens, rim or tint; none with reduce transparency.
+template <typename Target>
+void sendIslandBackdrop(Target& target, const DskSurfaceClient& surface) {
+  glass::Material blurOnly = glass::kBlurOnly;
+  const glass::Material pieceGlass = Style::islandGlass();
+  blurOnly.clarity = pieceGlass.clarity;
+  blurOnly.blurStrength = pieceGlass.blurStrength;
+  setGlassMaterial(target, surface, Style::reduceTransparency() ? nullptr : &blurOnly);
+}
+
 // Sends a shell sheet's glass to `target`: menu glass under a content panel, else the thick sheet glass; none with
 // reduce transparency.
 template <typename Target>
@@ -94,25 +105,53 @@ public:
           && sample.darkest <= sample.brightest)) {
       return false;
     }
+    bool changed = false;
     const float next = glass::shadowStrength(sample.darkest, sample.brightest);
-    if (m_shadow && std::abs(next - *m_shadow) < glass::kAdaptDeadband) {
-      return false;
+    if (!m_shadow || std::abs(next - *m_shadow) >= glass::kAdaptDeadband) {
+      m_shadow = next;
+      changed = true;
     }
-    m_shadow = next;
-    return true;
+    const glass::Ink ink = m_flips ? glass::inkOver(m_ink, sample.darkest) : glass::Ink::White;
+    if (ink != m_ink && !(m_keepWhite && m_ink == glass::Ink::White)) {
+      m_fade = m_ink.has_value();
+      m_ink = ink;
+      changed = true;
+    }
+    return changed;
   }
 
-  void reset() { m_shadow.reset(); }
+  void reset() {
+    m_shadow.reset();
+    m_ink.reset();
+    m_fade = false;
+  }
+
+  // Small glass that is always on screen (bar islands, the centre island) flips to dark ink over a bright backdrop;
+  // other glass keeps white ink.
+  void setFlips(bool flips) { m_flips = flips; }
+
+  // While set, a measured white ink never turns dark: an open card that grew over new backdrop only flips toward the
+  // ink that reads everywhere.
+  void keepWhite(bool keep) { m_keepWhite = keep; }
 
   [[nodiscard]] bool measured() const noexcept { return m_shadow.has_value(); }
 
-  [[nodiscard]] PaletteTone paletteTone() const { return glassTone(glass::Kind::Shape); }
+  [[nodiscard]] glass::Ink ink() const noexcept { return m_ink.value_or(glass::Ink::White); }
+
+  [[nodiscard]] PaletteTone paletteTone() const {
+    return ink() == glass::Ink::Dark && !Style::reduceTransparency() ? PaletteTone::Light : glassTone(glass::Kind::Shape);
+  }
 
   [[nodiscard]] glass::Material material() const { return Style::islandGlass(); }
 
+  // A flip between two measured inks fades the ink (spring.adapt); the first measurement sets it at once.
   void apply(Node& node, bool overrideTone = true) const {
-    node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
-    if (overrideTone && m_shadow.has_value()) {
+    if (overrideTone && m_fade) {
+      node.fadePaletteTone(paletteTone(), Style::spring(Tokens::springAdapt));
+    } else {
+      node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
+    }
+    if (overrideTone && m_shadow.has_value() && ink() == glass::Ink::White) {
       node.glideHaloStrength(*m_shadow, Style::spring(Tokens::springFade));
     } else {
       node.setHaloStrength(std::nullopt);
@@ -142,6 +181,10 @@ public:
 
 private:
   std::optional<float> m_shadow;
+  std::optional<glass::Ink> m_ink;
+  bool m_fade = false; // the last ink change left a measured ink
+  bool m_flips = false;
+  bool m_keepWhite = false;
 };
 
 // Sets the tone of a surface root drawn with no glass body (a bare bar): its ink follows the backdrop under it.

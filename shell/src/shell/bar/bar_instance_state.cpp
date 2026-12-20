@@ -611,7 +611,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     });
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
-    instance.islandAppearances.emplace_back();
+    instance.islandAppearances.emplace_back().setFlips(true);
     material = true;
   }
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {

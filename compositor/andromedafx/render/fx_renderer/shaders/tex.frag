@@ -67,6 +67,8 @@ uniform float liquid;
 // Specular rim alone (0 = off) for frosted shapes: the rim draws at max(liquid, rim), refraction only with liquid.
 uniform float rim;
 uniform bool soft_rim;
+// Px over which the composite fades from 0 at the shape's edge to full inside (0 = off).
+uniform float feather;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
 uniform sampler2D lens_tex;
@@ -223,13 +225,15 @@ vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, fl
 vec3 glass_highlight(vec4 color, vec2 specular, float light);
 float glass_transmit(float y, vec2 curve);
 float liquid_band(vec2 size, float liquid, float scale);
-float lens_shift(float t);
+float lens_shift(float t, float band, vec2 size);
 vec2 lens_mirror(vec2 uv);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
+float rim_width(float scale);
+float rim_line(float covered, float inner);
+float glass_shade(float on, float line, vec2 normal, bool soft);
 vec2 glass_specular(
-    float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
+    float shine, float d, float line, float band, float scale, vec2 normal, float near, bool soft, float liquid
 );
 float pointer_near(vec2 p, vec4 light);
 float smooth_union(float a, float b, float k);
@@ -310,6 +314,32 @@ vec2 liquid_unframe(vec2 v) {
   }
   return vec2(liquid_rotation.x * v.x - liquid_rotation.y * v.y, liquid_rotation.y * v.x + liquid_rotation.x * v.y);
 }
+
+// The glass outline's anti-aliased coverage of this fragment with the outline moved `inset` px in: the quad's
+// surface_alpha, and for merged or rotated shapes the liquid outline. The composite multiplies it in at 0; the rim
+// line (rim_line) is the part between 0 and its width.
+float glass_coverage(float inset) {
+  float coverage = surface_alpha(
+      size - 2.0 * inset, position + inset, max(radius_top_left - inset, 0.0), max(radius_top_right - inset, 0.0),
+      max(radius_bottom_left - inset, 0.0), max(radius_bottom_right - inset, 0.0)
+  );
+  if (liquid_count >= 2 || liquid_rotation.y != 0.0) {
+    coverage *= clamp(0.5 - inset - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0);
+  }
+  return coverage;
+}
+
+// The liquid outline is not the quad's (rim_on_liquid in fx_pass.c).
+uniform bool rim_on_liquid;
+
+// The rim line of this fragment (rim_line): along the quad's outline when it is the liquid shape, else along the
+// liquid outline at distance d, which a clip box larger than the shape would leave fully covered.
+float glass_rim_line(float d, float width) {
+  if (rim_on_liquid) {
+    return rim_line(clamp(0.5 - d, 0.0, 1.0), clamp(0.5 - width - d, 0.0, 1.0));
+  }
+  return rim_line(glass_coverage(0.0), glass_coverage(width));
+}
 #endif
 
 void main() {
@@ -329,24 +359,24 @@ void main() {
     vec2 p = gl_FragCoord.xy;
     vec2 lp = liquid_frame(p);
     float d = liquid_distance(lp);
-    float px = length(vec2(dFdx(d), dFdy(d)));
     // Past the rim band there is no refraction and no rim: skip the four extra distance evaluations.
     if (d > -band) {
       vec2 normal = liquid_unframe(liquid_normal(lp));
       float t = clamp(1.0 + d / band, 0.0, 1.0);
-      // Refraction through the bezel: the backdrop is sampled from further out (fx_lens_reach), squeezed toward the rim.
-      float shift = lens_shift(t) * band;
-      // The sharp layer bends outward; lens_bend sets the colour fringe.
-      lens_uv = lens_mirror(uv + normal * (shift * liquid) * liquid_texel);
+      // Refraction through the dome: the backdrop is sampled from further in, so the face magnifies (lens_shift).
+      float shift = lens_shift(t, band, liquid_size);
+      // lens_bend sets the colour fringe.
+      lens_uv = lens_mirror(uv - normal * (shift * liquid) * liquid_texel);
       uv = lens_uv;
-      lens_bend = -normal * (shift * lens) * liquid_texel;
+      lens_bend = normal * (shift * lens) * liquid_texel;
       lens_weight = lens_cover(t, lens);
       // Specular: a reflection, not an outline: a bright line on the outermost pixels over a soft inner glow
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, px, band, liquid_scale, normal, near, soft_rim, liquid);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
+      float line = glass_rim_line(d, rim_width(liquid_scale));
+      specular = glass_specular(shine, d, line, band, liquid_scale, normal, near, soft_rim, liquid);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, line, normal, soft_rim);
     }
   }
 #endif
@@ -399,6 +429,9 @@ void main() {
   float merged_alpha = liquid_count >= 2 || liquid_rotation.y != 0.0
       ? clamp(0.5 - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0)
       : 1.0;
+  if (feather > 0.0) {
+    merged_alpha *= smoothstep(0.0, feather, -liquid_distance(liquid_frame(gl_FragCoord.xy)));
+  }
   gl_FragColor = color * alpha * quad_corner_alpha * clip_corner_alpha * merged_alpha;
 #else
   gl_FragColor = color * alpha;

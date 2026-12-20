@@ -65,17 +65,23 @@ float liquid_band(vec2 size, float liquid, float scale) {
   return min(min(size.x, size.y) * TOKEN_LENS_BAND, cap * scale);
 }
 
-float bezel_slope(float t) { return 1.5 * t * t; }
+// The convex dome's slope at band position t (0 inner end, 1 rim): a circular arc tilting to asin(TOKEN_LENS_DOME).
+float bezel_slope(float t) {
+  float s = TOKEN_LENS_DOME * t;
+  return s * inversesqrt(1.0 - s * s);
+}
 
-// Snell's law and Fresnel reflection use the same cubic bezel slope. The shift (band widths) grows from 0 with zero
-// slope at the band's inner end; sampled outward, the image is squeezed toward the rim and never magnified.
-// fx_lens_reach (fx_pass.c) is its CPU twin at t = 1.
-float lens_shift(float t) {
+// How far inward (px) the dome bends the view at band position t, by Snell's law through TOKEN_LENS_DEPTH band widths
+// of glass. It rises linearly from the inner end, so the face magnifies evenly, and steeply at the rim, which shows
+// the backdrop from further inside. On a capsule the rim's bend would pass the far side; it stops one px inside it, so
+// the lens, colour fringe included, never reads outside its shape (fx_lens_reach).
+float lens_shift(float t, float band, vec2 size) {
   float slope = bezel_slope(t);
-  float height = TOKEN_LENS_DEPTH + 1.5 - slope * t / 3.0;
   float n2 = TOKEN_LENS_IOR * TOKEN_LENS_IOR;
   float ray = sqrt(n2 + (n2 - 1.0) * slope * slope);
-  return height * slope * (n2 - 1.0) / (n2 + ray);
+  float bend = TOKEN_LENS_DEPTH * slope * (n2 - 1.0) / (n2 + ray) * band;
+  float chord = min(size.x, size.y) - (1.0 - t) * band;
+  return clamp(min(bend, chord / (1.0 + TOKEN_LENS_DISPERSION) - 1.0), 0.0, bend);
 }
 
 // How much of the sharp lens image covers the blur at band position t (lens = the Lens strength): only the outer
@@ -120,10 +126,17 @@ float pointer_near(vec2 p, vec4 light) {
   return light.w * exp(-x * x);
 }
 
+// The rim line's share of a pixel's coverage: the composite's coverage of the outline (`covered`) less its coverage of
+// the outline shrunk by the line's width (`inner`), over `covered`. After the composite's coverage alpha a pixel gets
+// the line's area under the outline's own edge filter, so a curve's rim never breaks into dashes.
+// The rim line's width, render px, at `scale` render px per logical px.
+float rim_width(float scale) { return TOKEN_LENS_RIM_WIDTH * scale; }
+
+float rim_line(float covered, float inner) { return covered > 1e-4 ? clamp(1.0 - inner / covered, 0.0, 1.0) : 0.0; }
+
 // The specular rim: a TOKEN_LENS_RIM_WIDTH logical px line at the clip edge (1) over a soft glow that eases to 0
-// TOKEN_LENS_RIM_FALLOFF px inside it (0.5 at the edge); d = signed distance, px.
-float rim_edge(float d, float scale, bool soft) {
-  float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
+// TOKEN_LENS_RIM_FALLOFF px inside it (0.5 at the edge); d = signed distance, line = rim_line of the pixel.
+float rim_edge(float d, float line, float scale, bool soft) {
   float glow = smoothstep(0.0, 1.0, 1.0 + (d + 0.5) / (TOKEN_LENS_RIM_FALLOFF * scale));
   // The soft rim is the glow alone, with no width or offset by angle: either would leave a gap or a bump at the joins.
   return soft ? TOKEN_LENS_SOFT_RIM_GLOW * glow : max(line, 0.5 * glow);
@@ -168,19 +181,18 @@ float rim_facing(vec2 normal, float near, bool soft) {
 // How much the rim line of refracting glass (on = 1) darkens a bezel pixel: TOKEN_LENS_RIM_SHADE where no key light
 // faces the edge, none where one does, so the edge never reads as an outline; the pointer light is left out, so its
 // glint stays bright.
-float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
+float glass_shade(float on, float line, vec2 normal, bool soft) {
   if (soft) {
     return 0.0;
   }
-  float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
   return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(liquid_key_lit(normal), 1.0));
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
 // glow that fills the outer half of the band, lit by rim_facing; liquid glass keeps only the rim and the bezel's Fresnel.
-// px is the screen footprint of d (its gradient length), so the liquid highlight's outer edge is box-filtered.
+// line is the pixel's rim_line, a TOKEN_LENS_RIM_WIDTH logical px line under the outline's own coverage filter.
 vec2 glass_specular(
-    float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
+    float shine, float d, float line, float band, float scale, vec2 normal, float near, bool soft, float liquid
 ) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
@@ -189,17 +201,10 @@ vec2 glass_specular(
     float key = liquid_key_lit(normal);
     float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
     // A bright backdrop brings the reflection to the silhouette along the top and bottom arcs.
-    float width = TOKEN_LENS_RIM_WIDTH * scale;
-    float surface = clamp(1.0 + (d + 0.5 * px) / max(width, px), 0.0, 1.0);
     float horizontal = normal.y * normal.y;
-    float outer = horizontal * (surface + 0.35 * glow * glow);
-    float inset = d + 0.5;
-    // Box coverage of the highlight's outer edge, half a pixel past the last lit pixel centre.
-    float inside = clamp(0.5 - (inset - 0.5) / max(px, 0.5), 0.0, 1.0);
-    float line = clamp(1.0 + inset / width, 0.0, 1.0) * inside;
-    float fade = smoothstep(0.0, 1.0, 1.0 + inset / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale)) * inside;
+    float outer = horizontal * (line + 0.35 * glow * glow);
+    float fade = smoothstep(0.0, 1.0, 1.0 + min(d, 0.0) / (TOKEN_LENS_LIQUID_RIM_FALLOFF * scale));
     float edge = max(line, 0.5 * fade);
-    glow = clamp(1.0 + 2.0 * inset / band, 0.0, 1.0) * inside;
     float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0));
     float x = 1.0 - inversesqrt(1.0 + slope * slope);
     // The lit corners also catch a crescent across the outer half of the bezel; the dim straight edges do not.
@@ -208,7 +213,7 @@ vec2 glass_specular(
     float inset_light = mix(highlight, 1.0, x * x * x * x * x);
     return shine * vec2(inset_light, min(1.0, outer + (1.0 - horizontal) * inset_light));
   }
-  float soft_light = 0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, scale, soft);
+  float soft_light = 0.08 * (1.0 + 4.0 * near) * glow * glow + 0.6 * rim_edge(d, line, scale, soft);
   return vec2(shine * soft_light * rim_facing(normal, near, soft));
 }
 

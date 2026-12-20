@@ -869,10 +869,12 @@ Inter docs, WCAG), checked 2026-11-02.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Light is not inverted dark.</strong> Light mode does not reuse the dark alpha steps. Light glass over a mid-tone
-wallpaper reads mid-grey, so light labels sit one step darker (label_2 72 %, label_3 48 %), cards on glass are
-lighter than the sheet (glass_card), and every glass shape keeps a visible hairline. Nothing on a light sheet is
-pure white except a toggle knob: a white slider level or white row glares.</p>
+<p><strong>Ink on shell glass is white in both schemes</strong> (§5.3): the label rows above apply to solid planes and window glass;
+on shell glass label_1 is white, label_2 white at 0.95 alpha or more, each with a faint shadow. The bar islands and
+the centre pill take the light rows (no shadow) over bright backdrops (§5.3).</p>
+<p><strong>Light is not inverted dark.</strong> Light mode does not reuse the dark alpha steps. Light window glass over a mid-tone
+wallpaper reads mid-grey, so light labels sit one step darker (label_2 72 %, label_3 48 %). Nothing on a light
+sheet is pure white except a toggle knob: a white slider level or white row glares.</p>
 <p><strong>Fill ladder.</strong> Hover moves an item one step up the ladder (none -&gt; fill_1 -&gt; fill_2 -&gt; fill_3); pressed moves two.
 There is no other hover colour.</p>
 <p><strong>Accent rule.</strong> Accent fills: a toggle that is on, a slider fill in a window, an active round icon, a primary
@@ -919,13 +921,13 @@ Increase contrast (§11) applies after this rule.</p>
 </tr>
 <tr>
 <td>float</td>
-<td>regular glass</td>
+<td>shell glass</td>
 <td>E2</td>
 <td>bar islands, dock, center island at rest</td>
 </tr>
 <tr>
 <td>over</td>
-<td>thick glass</td>
+<td>shell glass</td>
 <td>E3</td>
 <td>sheets (launcher, notification center, dialogs), menus, popovers, banners, tooltips, OSD; the control center has no sheet: each tile is its own glass piece (user, 2026-11-18)</td>
 </tr>
@@ -943,65 +945,58 @@ Increase contrast (§11) applies after this rule.</p>
 </tr>
 </tbody>
 </table>
-<p>Glass never sits under text you read for longer than a glance. A window sidebar may use thick glass (short labels).</p>
+<p>Glass never sits under text you read for longer than a glance. A window sidebar may use window glass (short labels).</p>
 <h3 id="ch-5-5-2-glass-recipes">5.2 Glass recipes</h3>
-<table>
-<thead>
-<tr>
-<th>Material</th>
-<th>Light tint</th>
-<th>Dark tint</th>
-<th>Blur</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>regular</td>
-<td>white 34 % (Tinted; slider Clear 20 % to Frosted 84 %, protocol/glass_material.h)</td>
-<td>#38383f 70 %</td>
-<td>dual Kawase 3 passes, radius 6, noise 0.02</td>
-</tr>
-<tr>
-<td>thick</td>
-<td>white 88 %</td>
-<td>#202024 92 %</td>
-<td>same</td>
-</tr>
-<tr>
-<td>light recipe</td>
-<td>saturation 1.8, brightness 1.05, contrast 1.0</td>
-<td>-</td>
-<td></td>
-</tr>
-<tr>
-<td>dark recipe</td>
-<td>-</td>
-<td>saturation 1.25, brightness 1.04 (concept C), contrast 0.95</td>
-<td></td>
-</tr>
-</tbody>
-</table>
-<p>Every glass shape draws: tint, 0.5 px <code>stroke</code> outline (no top edge highlight), then its
-shadow. The compositor draws blur and shadow; the client draws tint and content.</p>
+<p>Shell glass (every shell surface and compositor chrome, both schemes; glass::material) is one clear material with no
+colour fill. It darkens the blurred backdrop per pixel, <code>out = in * (a - b * luma(in))</code> in encoded sRGB
+(glass::transmission). The curve follows the ink on the glass. Under white ink it falls from 0.72 near black to
+0.38 over white at default Tint, and over white the Tint slider spans 0.44 (Clearer) to 0.30 (Darker). Under dark ink
+(5.3) it falls from 0.87 to 0.78 over white (0.86 to 0.71 across the slider). The face retains this range between
+glyphs and across empty space. At the default liquid_blur of 0.375, text behind the glass becomes soft bands and
+larger shapes stay recognisable. The lens
+(Lens slider) is a convex dome: it pulls the backdrop in from the centre, so the face magnifies and the rim shows
+what lies further inside (a warm ring at a pill's end over a dark edge), never what lies outside the shape. One
+material family, the lens deepens with the piece: sheets 0.65, islands and tiles 0.55, menus and tooltips 0.4 at the
+default.</p>
+<p>Edges are light, not an outline: a specular line at the silhouette, lit by the key light on the curves that face it
+and barely along straight edges, its colour 35 % the refracted backdrop (sky edges bluish, sunset amber), and a
+hairline shade (rim_shade) only where no light falls. The light sits on the curves; nothing runs round the shape as a
+border. The dome spans at most lens.band (0.5) of the short side, so a capsule or circle is one dome edge to edge; a
+tall panel keeps lens.band_max and a flat face. Edge reflection off removes the specular line only.</p>
+<p>Window glass (app windows that ask for glass, overview cards, server-side frames; glass::windowMaterial) keeps the
+scheme: a light or dark tint over a frosted blur, scheme ink.</p>
 <h3 id="ch-5-5-3-readable-glass">5.3 Readable glass</h3>
-<p>As the backdrop nears the glass's own tone, the surface's density rises (0..1). It follows the sample that most
-threatens the ink, not the mean: light glass answers its darkest spot, dark glass its brightest. Density raises the tint
-until label_1 reaches 4.5:1 over a white (dark glass) or black (light glass) backdrop (glass::kLegibleAlpha), and
-raises label_2 to 4.5:1 and label_3 to 3:1 ink (glass::kLegibleInk2/3) on that surface. Glass alone cannot carry the
-secondary labels: dark label_2 needs tint .94 over white, and dark label_3 never reaches 3:1. Over a calm wallpaper
-nothing changes. Reduce transparency replaces every
-material with its solid fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c).</p>
+<p>Shell glass takes white ink in both schemes. Primary labels are opaque and secondary labels have at least
+0.95 alpha before explicit fades. Letters and symbols have a faint, soft shadow confined to the cached
+stroke mask. The exposed glass and rim stay independent of the content. Under white ink the glass darkens a white
+backdrop enough for label_1 and label_2 at 4.5:1 at every Tint.</p>
+<p>Small glass that is always on screen flips its ink: the bar islands and the centre island's resting pill. The
+compositor measures the darkest part of the backdrop under each piece (glass::inkOver): the first measurement splits
+at glass::kInkSplit, after that the ink turns dark at the top of glass::kInkBand and white below its bottom, and a flip
+reaches the shell only after the backdrop has held it for glass::kInkFlipHoldMs. Dark ink is the light palette's ink
+with no shadow, on the lighter dark-ink curve (5.2). Ink and glass cross together on spring.adapt (dsk ink property).
+A card or banner opens in the pill's ink and, measured under the card, may turn to white ink but never back while it
+is open. Every other piece (dock, panels, menus, tooltips) keeps white ink.</p>
+<p>The compositor samples brightness and detail under the glass. The shell smooths this signal and estimates
+the transmitted brightness at the selected Tint. The local shadow fades in over blur.ink_knee and reaches
+8% opacity at blur.ink_ceiling.</p>
+<p>Increase Contrast darkens the glass further (0.38x to 0.26x over white under white ink). Check both label roles at
+4.5:1 against the glass face over white across the Tint range. Reduce Transparency replaces every material
+with its solid scheme fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c) and scheme ink.</p>
 <p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
 screen edge: black 32 % -&gt; 12 % at half -&gt; 0 behind white ink, white 45 % -&gt; 15 % -&gt; 0 behind label_1 ink. The
-compositor samples the backdrop under the bar; the ink flips at glass::kAdaptLuminance with glass::kAdaptDeadband
-hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop.</p>
+compositor samples the backdrop under the bar; the ink flips at component.bar_scrim.ink_flip with glass::kAdaptDeadband
+hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop. </p>
 <p>One material: every glass piece (bar islands, dock, control center capsules, round drops, footer buttons) uses the
-same milky tint plus one density layer. Only the backdrop luminance under a piece sets its density; piece size or
-type never changes tint or tone (user, 2026-11-18).</p>
+same clear glass. Piece size and scheme preserve transmission; only the ink (above) picks the curve. The backdrop controls shadow strength
+and the kind sets lens depth.</p>
+<p>No glass on glass: a control inside a glass piece takes a translucent fill or highlight from its parent, never its own
+blur or lens.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
-rgb(20,20,40), dark black. On layer shapes (islands, dock, sheets) opacity follows the backdrop, not the glass scheme: the dark value over
-black, the light value over white, interpolated by the measured mean luminance.</p>
+rgb(20,20,40), dark black. On shell glass (islands, dock, sheets, menus, glass window frames) opacity follows the
+shadow strength (5.3), not the scheme: the light value at strength 0, the dark value at 1, so the shadow deepens with
+the halo over a bright or busy backdrop.</p>
 <table>
 <thead>
 <tr>
@@ -2682,8 +2677,10 @@ countdown ticks without motion. Reduce motion: the sheet and the shake become fa
 <h3 id="ch-9-9-16-control-center">9.16 Control center</h3>
 <p>One thick-glass sheet that Grows out of the right island (P5). The layout of 9.3 stays; this section adds pages,
 detail pages, editing and every state. Mockup: <code>.agent/mockups/cc-v2-final.html</code>.
-No dim or blur layer over the desktop: it stays sharp, as on macOS; each piece keeps text &gt;= 4.5:1 with its own
-density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
+No dim layer over the desktop. Behind the pieces a soft-edged backdrop blur (dsk_surface_v1 <code>feather</code>) reaches
+glass.backdrop_margin past their union: sharp at its edge, it blurs inward through the blur's half- and
+quarter-resolution levels, always lighter than the pieces, so the glass stands out (user, 2026-12-20). Each piece
+keeps text &gt;= 4.5:1 with its own density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
 the name shows on hover. A detail page Grows from its tile at the tile radius; no circle-to-card morph (user,
 2026-11-18).</p>
 <table>
@@ -2990,9 +2987,9 @@ with the island's top, clamped to the output; same content.</p>
 <li><strong>Keyboard:</strong> Tab moves between groups, arrows move inside a group (roving focus), Enter activates, Space toggles,
   Escape closes the topmost transient surface and returns focus to its source. Search is one key away: <code>/</code> in any
   list or Settings, Super for the launcher.</li>
-<li><strong>Increase contrast:</strong> label_2 to 80 %, label_3 to 56 %, stroke 0.5 -&gt; 1 px at 24 %, glass -&gt; thick (float) and
-  solid (over), the lens gains a 1 px label_3 outline.</li>
-<li><strong>Reduce transparency:</strong> solid materials (§5.3). <strong>Reduce motion:</strong> §7.8.</li>
+<li><strong>Increase contrast:</strong> label_2 to 80 %, label_3 to 56 %, stroke 0.5 -&gt; 1 px at 24 %, shell glass darkens to
+  0.38x-0.26x over white under white ink (§5.3), the lens gains a 1 px label_3 outline.</li>
+<li><strong>Reduce transparency:</strong> solid materials and scheme ink (§5.3). <strong>Reduce motion:</strong> §7.8.</li>
 <li><strong>Contrast floor:</strong> text 4.5:1 (label_1, label_2, accent_text on every plane; checked over glass by §5.3); symbols
   and control edges 3:1.</li>
 <li><strong>Screen readers:</strong> every control has a name and a role; the center island announces banners and live activity
@@ -3084,8 +3081,8 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 </ul>
 <h3 id="ch-D-clear-glass-tone-2026-11-18">Clear glass tone (2026-11-18)</h3>
 <ul>
-<li>Shell glass follows the scheme (concept C, user 2026-11-18; replaces the 2026-11-11 dark-glass rule). Clear glass is dark with white content in both schemes: it is almost transparent, so its ink follows the wallpaper, not the scheme (Apple's Clear does the same). Over a bright backdrop it dims only by its overlay (kDenseOverlay 0.25), like Apple's Clear: the wallpaper keeps its colour and white text may fall below 4.5:1 there (user 2026-11-28). Its content draws no shadow.</li>
-<li>Ink on shell glass (2026-11-28, user refs): label_1 draws opaque and label_2 at least 75 % alpha (glass::kGlassInk1/2, palette owner), not the token alpha: Apple's vibrant labels do not let the backdrop through. Off glass the tokens hold.</li>
+<li>One clear shell glass (2026-12-19, user photos of macOS 26; replaces the 2026-11-18 scheme glass and the Frosted, Tinted, Liquid and Clear styles): every shell surface is the same clear glass with white ink in both schemes and no colour fill; it darkens its backdrop per pixel by a ratio (rulebook 5.2). The scheme still sets app windows, window glass and solid planes.</li>
+<li>Ink on shell glass (2026-11-28, user refs): label_1 draws opaque and label_2 at least 75 % alpha (glass::kGlassLabel2, palette owner), not the token alpha: Apple's vibrant labels do not let the backdrop through. Off glass the tokens hold.</li>
 </ul>
 <h3 id="ch-D-lock-screen-own-image-blur-2026-11-11">Lock screen own image blur (2026-11-11)</h3>
 <ul>
@@ -3146,7 +3143,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 notification center (user): it hangs under the bell, its trailing edge on the status island's end (as the tray drawer), not centred under the clock island as in proto flow.html #surface=nc.</li>
 <li>2026-11-19 bar (concept-c.html:147-150): the default lanes now follow the mockup: date and time in the centre island, status island tray, Wi-Fi, Bluetooth, battery, bell | Control Center; no volume, clock or app name in the side islands.</li>
 <li>2026-11-19 window switcher (proto surfaces.js setSurf('switcher'), .s-switch): the product carousel switcher stays (TASK-shell-build "Keep: product carousel window switcher (no change)", user plan 11-18); the proto strip of window shots is not built.</li>
-<li>Glass density (2026-11-28, user; replaces the 2026-11-19 legibility floor): over a backdrop of the content's tone every style adds only its light overlay (protocol/glass_material.cpp kDenseOverlay), so Frosted, Tinted, Liquid and Clear keep their slider's look; text may fall below 4.5:1 there (rulebook 4.2). Clear (white ink on dark glass) has a 3:1 floor (2026-11-28, user): its full step keeps white ink at 3:1 over a white backdrop. The density reads the second brightest or darkest of the 4x2 backdrop samples, so one small spot does not set it. Amended 2026-12-18 (user): Frosted, Liquid and Tinted glass over a backdrop of the content's tone thicken to a 0.6 step in both modes, so label_1 stays near 7:1 (light glass over black, dark glass over white); Clear keeps its 3:1 floor.</li>
 <li>2026-11-19 launcher tab row (user): Emoji and Clipboard modes keep the Clipboard | Emoji | GIFs | Stickers | Symbols tab row under the search field; the proto has none. The user keeps it.</li>
 <li>2026-11-19 stepper (rulebook 9.6 "two icon buttons small (24) in one capsule track, divider 1 x 12"): Settings steppers keep an editable value field between the two buttons, because their values (ms, px, %) need typed input; both dividers are 1 x 12 (component.stepper.divider).</li>
 <li>2026-11-19 overview current-workspace ring (handoff.yaml:13 says 3 px accent; overview.css .ov-ws.cur renders 2 px ink, .hot 3 px accent): the render wins; the shown workspace's card has a 2 px text-primary ring, the accent ring is for a drag target.</li>
@@ -3167,12 +3163,10 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
 <li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>
-<li>2026-11-19 glass style Frosted: panels show the island Frosted glass (Shape, tint 0.70 dark), not the proto near-opaque frosted sheet (styles.css --sheet-tint .97): every shell surface uses the one island glass (user, CLAUDE.md). Clear and Tinted match.</li>
 <li>2026-11-19 settings Bar page More clusters (concept A data.js): Circular avatar, Avatar border and Show file names sit in Panel look, not Where panels open: they change how a panel looks, not where it opens. Where panels open keeps one Placement, Position and Open near clicked widget row per panel, each named after its panel ("Launcher Placement"), not one combined row per panel: the three keys are separate settings with their own visibility rules.</li>
 <li>2026-11-19 settings More options, wide placement (concept-a-wide.html: crumb, title and search fixed above index and content): the index runs the full window height beside the sidebar and the header scrolls with the options, as the header does on every settings page (settings_window_scene.cpp rebuildSettingsContent builds it inside the content scroll). One header pattern for all pages; the index stays fully visible.</li>
 <li>2026-11-19 CC detail header (proto flow.css .dh .back class glass, .sw 44 x 26): the back button is the island glass tint and rim drawn by the shell over the sheet glass (a glass piece cannot sit on a sheet that is not pieces), without its own shadow; the switch is the one toggle, 40 x 24 (component.toggle).</li>
 <li>2026-11-19 settings More index width 184, not 176 (concept-a-wide.html .body 176px): shell text renders about 4 % wider than the browser mockup (Clicks on empty bar: 126 px against 121 px), so at 176 the current row "Position and spacing" (Medium) ellipsized. Longer labels in other languages still ellipsize, as the mockup does.</li>
-<li>2026-11-19 light Tinted glass over a mid-luminance wallpaper (proto styles.css scheme-light.style-tinted --dense .3 always): the compositor adds the dense lift only as the backdrop nears the glass's own tone (adaptDensity), so on wall-colour the light pieces and sheets stay near tint .34 (mockup ~.54). Dark text there still measures ~6.5:1, so the adaptive density stays.</li>
 <li>2026-11-20 bar islands (rulebook P2 press, §9 pressed lens, bar hover pill): an island does not scale on press, and its items show no hover pill and no open-state lens (user: remove the island shrink and the circle inside the island). The opening sheet is the tap feedback.</li>
 <li>2026-11-20 glass pointer light (glass_material.h kPointerLightReach, was 64): reach 128 logical px; the light adds to the rim by distance only (Gaussian, rim_pointer_boost 0.9) and bleeds softly into the band; the hairline keeps its width and the lit side never flips at the edge (user: a thicker line near the pointer read as an unrefined dash).</li>
 <li>2026-11-20 CC glass tile hover: fill_1, not fill_2 (rulebook P3 one step; a glass tile rests clear, and fill_2 read as a milky wash, user).</li>

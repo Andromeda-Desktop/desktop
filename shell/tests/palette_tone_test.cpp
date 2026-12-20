@@ -181,7 +181,7 @@ int main() {
     for (const float y : {0.0F, 0.5F, 1.0F}) {
       appearance.sample({y, y, y});
       appearance.apply(island);
-      expect(appearance.paletteTone() == glassTone(glass::Kind::Shape), "glass keeps its tone through every backdrop");
+      expect(appearance.paletteTone() == glassTone(glass::Kind::Shape), "glass that does not flip keeps white ink");
       expect(appearance.material().tint == 0.0F, "a probe cannot add a glass fill");
       expect(label->style().fill.r == 1.0F && label->style().fill.a == 1.0F, "primary ink is opaque white");
       expect(!appearance.sample({y, y, y}), "a repeated sample leaves a settled appearance");
@@ -214,8 +214,37 @@ int main() {
     app.addChild(island.removeChild(icon));
     expect(!textInk->hasShadow() && !glyphInk->hasShadow(), "moving to app content removes both halos");
     expect(!appearance.sample({-1.0F, 0.0F, 1.0F}), "glass ignores invalid samples");
+
+    LiquidAppearance pill;
+    pill.setFlips(true);
+    Node pillNode;
+    auto* pillText = pillNode.addChild(std::make_unique<Label>());
+    const auto* pillInk = static_cast<TextNode*>(pillText->children().front().get());
+    expect(pill.sample({0.9F, 0.8F, 1.0F}), "a flipping pill measures its first backdrop");
+    pill.apply(pillNode);
+    expect(pill.ink() == glass::Ink::Dark && pill.paletteTone() == PaletteTone::Light,
+           "a pill over a bright backdrop takes dark ink");
+    expect(pillInk->color().r < 0.5F && !pillInk->hasShadow(), "dark ink is dark and has no halo");
+    pill.sample({0.7F, 0.65F, 0.8F});
+    expect(pill.ink() == glass::Ink::Dark, "a backdrop inside the band keeps the ink");
+    pill.sample({0.4F, 0.3F, 0.9F});
+    pill.apply(pillNode);
+    expect(pill.ink() == glass::Ink::White && pill.paletteTone() == glassTone(glass::Kind::Shape),
+           "a dark patch under the pill turns it to white ink");
+    expect(pillInk->color().r > 0.9F && pillInk->hasShadow(), "white ink comes back with its halo");
+
+    pill.sample({0.9F, 0.8F, 1.0F});
+    LiquidAppearance card = pill;
+    card.keepWhite(true);
+    card.sample({0.3F, 0.2F, 0.5F});
+    expect(card.ink() == glass::Ink::White, "an open card may turn to white ink");
+    card.sample({0.9F, 0.8F, 1.0F});
+    expect(card.ink() == glass::Ink::White, "an open card never turns back to dark ink");
+
     Style::setGlass({.reduceTransparency = true}, true);
     expect(glassTone(glass::Kind::Shape) == PaletteTone::Scheme, "opaque surfaces retain scheme ink");
+    pill.sample({0.95F, 0.9F, 1.0F});
+    expect(pill.paletteTone() == PaletteTone::Scheme, "Reduce Transparency keeps scheme ink on a flipping pill");
   }
 
   return g_ok ? 0 : 1;

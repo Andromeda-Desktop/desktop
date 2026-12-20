@@ -23,6 +23,9 @@ int blur_data_calc_size(const struct blur_data* blur_data);
 
 struct blur_data blur_data_apply_strength(const struct blur_data* blur_data, float strength);
 
+// The passes blur_data_at_scale adds at this output scale.
+int blur_data_scale_passes(float scale);
+
 // The scene's blur is in logical px; an output renders it at its scale with the same radius and log2(scale) more passes.
 struct blur_data blur_data_at_scale(const struct blur_data* blur_data, float scale);
 

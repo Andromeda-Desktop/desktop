@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="31">
+  <interface name="dsk_surface_manager_v1" version="32">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="31">
+  <interface name="dsk_surface_v1" version="32">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -86,6 +86,7 @@
       <entry name="corners" value="15" since="23" summary="a, b, c, d = top-left, top-right, bottom-right, bottom-left radius, px, of the glass (blur, rim, tint) of a dsk_shape_v1; when any is not 0 it replaces radius and join a, b there (elevation, fill and stroke keep radius). A negative radius is a concave flare of that size outside the clip: the two of a left or right side flare along that side, any other along its top or bottom edge (join c turns them across). Ignored on a rotated shape"/>
       <entry name="glass" value="16" since="24" summary="a = 1: the surface glass (blur, rim, tint) fills the clip shape, clip and radius, with no blur region; 0 (default): only a blur region turns the surface glass on. The surface draws no glass while no clip is set. Ignored on a dsk_shape_v1"/>
       <entry name="soft_rim" value="17" since="26" summary="a = 1: the glass (blur, rim, tint) draws a soft rim, one wide edge reflection from a broader light with no hairline and no rim shade; 0 (default): the standard rim. The shape and its coverage do not change. Shapes with different values never merge"/>
+      <entry name="feather" value="18" since="32" summary="a = px, surface coordinates, over which the glass (blur) of a dsk_shape_v1 fades from 0 at its clip edge to full inside; 0 (default) is the anti-aliased 1 px edge. Shapes with different values never merge; a feathered shape draws no elevation shadow"/>
     </enum>
 
     <enum name="curve">

@@ -16,44 +16,55 @@ Glass never sits under text you read for longer than a glance. A window sidebar 
 
 Shell glass (every shell surface and compositor chrome, both schemes; glass::material) is one clear material with no
 colour fill. It darkens the blurred backdrop per pixel, `out = in * (a - b * luma(in))` in encoded sRGB
-(glass::transmission). At default Tint the transmission ratio falls from 0.87 near black to 0.78 over white.
-Over white the Tint slider spans 0.86 (Clearer) to 0.44 (Darker). The face retains this range between glyphs
-and across empty space. At the default liquid_blur of 0.375, text behind the glass becomes soft bands and
+(glass::transmission). The curve follows the ink on the glass. Under white ink it falls from 0.72 near black to
+0.38 over white at default Tint, and over white the Tint slider spans 0.44 (Clearer) to 0.30 (Darker). Under dark ink
+(5.3) it falls from 0.87 to 0.78 over white (0.86 to 0.71 across the slider). The face retains this range between
+glyphs and across empty space. At the default liquid_blur of 0.375, text behind the glass becomes soft bands and
 larger shapes stay recognisable. The lens
-(Lens slider) bends the backdrop across the bezel; one material family, the lens deepens with the piece: sheets 0.65,
-islands and tiles 0.55, menus and tooltips 0.4 at the default.
+(Lens slider) is a convex dome: it pulls the backdrop in from the centre, so the face magnifies and the rim shows
+what lies further inside (a warm ring at a pill's end over a dark edge), never what lies outside the shape. One
+material family, the lens deepens with the piece: sheets 0.65, islands and tiles 0.55, menus and tooltips 0.4 at the
+default.
 
 Edges are light, not an outline: a specular line at the silhouette, lit by the key light on the curves that face it
 and barely along straight edges, its colour 35 % the refracted backdrop (sky edges bluish, sunset amber), and a
 hairline shade (rim_shade) only where no light falls. The light sits on the curves; nothing runs round the shape as a
-border. The bezel is at most lens.band (0.25) of the short side. Edge reflection off removes the specular line only.
+border. The dome spans at most lens.band (0.5) of the short side, so a capsule or circle is one dome edge to edge; a
+tall panel keeps lens.band_max and a flat face. Edge reflection off removes the specular line only.
 
 Window glass (app windows that ask for glass, overview cards, server-side frames; glass::windowMaterial) keeps the
 scheme: a light or dark tint over a frosted blur, scheme ink.
 
 ### 5.3 Readable glass
 
-Shell glass keeps white ink in both schemes. Primary labels are opaque and secondary labels have at least
+Shell glass takes white ink in both schemes. Primary labels are opaque and secondary labels have at least
 0.95 alpha before explicit fades. Letters and symbols have a faint, soft shadow confined to the cached
-stroke mask. The exposed glass and rim stay independent of the content.
+stroke mask. The exposed glass and rim stay independent of the content. Under white ink the glass darkens a white
+backdrop enough for label_1 and label_2 at 4.5:1 at every Tint.
+
+Small glass that is always on screen flips its ink: the bar islands and the centre island's resting pill. The
+compositor measures the darkest part of the backdrop under each piece (glass::inkOver): the first measurement splits
+at glass::kInkSplit, after that the ink turns dark at the top of glass::kInkBand and white below its bottom, and a flip
+reaches the shell only after the backdrop has held it for glass::kInkFlipHoldMs. Dark ink is the light palette's ink
+with no shadow, on the lighter dark-ink curve (5.2). Ink and glass cross together on spring.adapt (dsk ink property).
+A card or banner opens in the pill's ink and, measured under the card, may turn to white ink but never back while it
+is open. Every other piece (dock, panels, menus, tooltips) keeps white ink.
 
 The compositor samples brightness and detail under the glass. The shell smooths this signal and estimates
 the transmitted brightness at the selected Tint. The local shadow fades in over blur.ink_knee and reaches
-8% opacity at blur.ink_ceiling. The glass has no brightness cap. This keeps bright surfaces light at the cost
-of lower text contrast on white (see deviations.md).
+8% opacity at blur.ink_ceiling.
 
-Increase Contrast darkens the glass further (0.42x to 0.34x over white). Check both label roles at 4.5:1
-against the glass face over white across the Tint range. Reduce Transparency replaces every material
+Increase Contrast darkens the glass further (0.38x to 0.26x over white under white ink). Check both label roles at
+4.5:1 against the glass face over white across the Tint range. Reduce Transparency replaces every material
 with its solid scheme fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c) and scheme ink.
 
 Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
 screen edge: black 32 % -> 12 % at half -> 0 behind white ink, white 45 % -> 15 % -> 0 behind label_1 ink. The
 compositor samples the backdrop under the bar; the ink flips at component.bar_scrim.ink_flip with glass::kAdaptDeadband
-hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop. Bare text
-is the only shell ink that flips; ink on glass never does.
+hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop. 
 
 One material: every glass piece (bar islands, dock, control center capsules, round drops, footer buttons) uses the
-same clear glass. Piece size and scheme preserve transmission and ink. The backdrop controls shadow strength
+same clear glass. Piece size and scheme preserve transmission; only the ink (above) picks the curve. The backdrop controls shadow strength
 and the kind sets lens depth.
 
 No glass on glass: a control inside a glass piece takes a translucent fill or highlight from its parent, never its own

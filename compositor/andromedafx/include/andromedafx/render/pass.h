@@ -162,6 +162,8 @@ struct fx_render_texture_options {
   // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
   float rim;
   bool soft_rim; // replace the sharp hairline with only the wider reflection
+  // Render px over which the composite fades from 0 at the shape's edge to full inside; 0 = the 1 px anti-aliased edge.
+  float feather;
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
   // Encoded RGB multiplier a - b * luma, disabled when a is zero.
@@ -260,6 +262,10 @@ struct fx_render_blur_pass_options {
   float liquid; // 0 to 1, see fx_render_texture_options.liquid
   float rim;    // 0 to 1, see fx_render_texture_options.rim
   bool soft_rim;
+  // Px over which the node blurs in from the sharp scene at its edge to its deepest feather level (0 = off).
+  float feather;
+  // Render px per logical px of the output: a feather's levels sit past the passes this scale adds to the blur.
+  float feather_scale;
   float lens;   // 0 to 1, see fx_render_texture_options.lens
   float transmission[2];
   float tint_mix[4]; // see fx_render_texture_options.tint_mix
@@ -348,6 +354,12 @@ void fx_render_pass_add_rounded_rect_grad(
 void fx_render_pass_add_box_shadow(
     struct fx_gles_render_pass* pass, const struct fx_render_box_shadow_options* options
 );
+
+/**
+ * Adds to `interior` the part of `box` (render px) that a shape with these corners (smoothed, radius in render px)
+ * covers fully, anti-aliasing included.
+ */
+void fx_rounded_interior(const struct wlr_box* box, float radius, pixman_region32_t* interior);
 
 /**
  * How far, in render px, liquid glass with this short side reads its backdrop outside its shape.

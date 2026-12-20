@@ -106,8 +106,10 @@ countdown ticks without motion. Reduce motion: the sheet and the shake become fa
 
 One thick-glass sheet that Grows out of the right island (P5). The layout of 9.3 stays; this section adds pages,
 detail pages, editing and every state. Mockup: `.agent/mockups/cc-v2-final.html`.
-No dim or blur layer over the desktop: it stays sharp, as on macOS; each piece keeps text >= 4.5:1 with its own
-density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
+No dim layer over the desktop. Behind the pieces a soft-edged backdrop blur (dsk_surface_v1 `feather`) reaches
+glass.backdrop_margin past their union: sharp at its edge, it blurs inward through the blur's half- and
+quarter-resolution levels, always lighter than the pieces, so the glass stands out (user, 2026-12-20). Each piece
+keeps text >= 4.5:1 with its own density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
 the name shows on hover. A detail page Grows from its tile at the tile radius; no circle-to-card morph (user,
 2026-11-18).
 

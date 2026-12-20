@@ -21,7 +21,6 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 
 - One clear shell glass (2026-12-19, user photos of macOS 26; replaces the 2026-11-18 scheme glass and the Frosted, Tinted, Liquid and Clear styles): every shell surface is the same clear glass with white ink in both schemes and no colour fill; it darkens its backdrop per pixel by a ratio (rulebook 5.2). The scheme still sets app windows, window glass and solid planes.
 - Ink on shell glass (2026-11-28, user refs): label_1 draws opaque and label_2 at least 75 % alpha (glass::kGlassLabel2, palette owner), not the token alpha: Apple's vibrant labels do not let the backdrop through. Off glass the tokens hold.
-- Shell glass in normal mode keeps white labels and faint shadows over light backgrounds by user choice (2026-12-19). Both label roles can fall below the 4.5:1 target in rulebook 11. Increase Contrast darkens the glass for readability. Reduce Transparency uses an opaque surface and scheme ink.
 
 ## Lock screen own image blur (2026-11-11)
 

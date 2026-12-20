@@ -34,9 +34,9 @@ public:
   // Values match the protocol enums.
   enum class Property : uint32_t {
     Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass,
-    SoftRim
+    SoftRim, Feather
   };
-  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::SoftRim) + 1;
+  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::Feather) + 1;
   enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast, SpringAdapt };
   // A compositor that binds protocol version < 3 knows only the first seven curves, < 30 not SpringAdapt: use the
   // closest one.
@@ -97,6 +97,8 @@ public:
   [[nodiscard]] bool hasCornersProperty() const;
   // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
   [[nodiscard]] bool hasSoftRimProperty() const;
+  // v32: Property::Feather a = px over which a dsk_shape_v1's glass fades in from its clip edge.
+  [[nodiscard]] bool hasFeatherProperty() const;
   [[nodiscard]] bool hasPopupGlassMotion() const;
   // v24: Property::Glass turns the surface glass on in its clip with no blur region.
   [[nodiscard]] bool hasGlassProperty() const;

@@ -20,6 +20,8 @@ namespace andromeda {
     std::array<float, 4> tint{};
     // dsk_surface_v1.property.soft_rim: one wide edge reflection, no hairline and no rim shade.
     bool softRim = false;
+    // dsk_surface_v1.property.feather: surface px over which the blur fades from 0 at the clip edge to full inside.
+    float feather = 0.0F;
 
     [[nodiscard]] bool seeThrough() const { return liquid > 0.0F || rim > 0.0F; }
     bool operator==(const DskGlass&) const = default;

@@ -22,12 +22,32 @@ namespace glass {
     return std::lerp(std::clamp(brightest, 0.0F, 1.0F), 1.0F, detail);
   }
 
+  const float kInkSplit = 0.67F;
+  const float kInkBand[2] = {0.62F, 0.72F};
+
+  Ink inkOver(std::optional<Ink> current, float darkest) noexcept {
+    if (!(darkest >= 0.0F && darkest <= 1.0F)) {
+      return current.value_or(Ink::White);
+    }
+    if (!current) {
+      return darkest >= kInkSplit ? Ink::Dark : Ink::White;
+    }
+    if (darkest < kInkBand[0]) {
+      return Ink::White;
+    }
+    if (darkest >= kInkBand[1]) {
+      return Ink::Dark;
+    }
+    return *current;
+  }
+
   Transmission transmission(float tint, bool increaseContrast) noexcept {
     // a > 2b keeps the transmitted light increasing across the entire backdrop range.
     if (increaseContrast) {
       return {at(tint, 0.54F, 0.50F, 0.46F), 0.12F};
     }
-    return {at(tint, 0.95F, 0.87F, 0.78F), at(tint, 0.09F, 0.09F, 0.34F)};
+    // The default darkens white to 0.73, macOS 26's Wi-Fi menu over a white page (186/255).
+    return {at(tint, 0.95F, 0.87F, 0.78F), at(tint, 0.09F, 0.14F, 0.34F)};
   }
   const float kMergeReach = 24.0F;
   const float kPointerLightReach = 128.0F;

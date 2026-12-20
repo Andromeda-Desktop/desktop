@@ -21,6 +21,10 @@ struct fx_target_buffers {
   struct fx_framebuffer* in_place_source;
   // Sharp backdrop under liquid shapes, copied per shape rectangle for the lens
   struct fx_framebuffer* lens_source;
+  // The two blur levels a feathered node draws from; allocated when a feathered node first blurs live.
+  struct fx_framebuffer* feather_levels[2];
+  // A feathered node composed at its near level's resolution, which it draws from.
+  struct fx_framebuffer* feather_image;
   struct fx_framebuffer* animation_buffers[FX_ANIMATION_DEPTH];
   struct fx_framebuffer* animation_backdrop;
 };
@@ -80,9 +84,20 @@ struct fx_offscreen_buffers {
     pixman_region32_t valid; // buffer coordinates
   } strength_blurs[4];
   uint64_t strength_blur_clock;
+  // The two downsample levels of optimized_no_blur_buffer a feathered node draws from (blur levels `near` and `far`
+  // at `radius`), inside `valid` while `generation` equals optimized_blur_generation: a feathered node over the cache
+  // costs no blur draws per frame. A partial rebuild removes only its blur reach from `valid`.
+  struct fx_feather_cache {
+    struct fx_framebuffer* buffers[2];
+    uint64_t generation;
+    float radius;
+    int near, far;
+    pixman_region32_t valid; // buffer coordinates
+  } feather_cache;
   // Box shadow shapes drawn once and then copied: the analytic shader takes 4 erf samples per pixel, and a panel of
-  // tiles draws ~0.5 MP of shadow per frame. An entry is filled when its key repeats within two passes, so a shadow that
-  // changes size every frame never fills one. Alpha is not in the key: the copy multiplies it.
+  // tiles draws ~0.5 MP of shadow per frame. An entry is filled when its key repeats within two passes; a shadow that
+  // changes size every frame never fills one and copies a close filled entry scaled (scaled_box_shadow). Alpha is not in
+  // the key: the copy multiplies it.
   struct fx_shadow_cache {
     struct fx_shadow_key {
       int width, height, radius;

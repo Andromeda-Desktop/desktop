@@ -241,14 +241,24 @@ saturation = 1.25
 ink_ceiling = 0.46
 ink_knee = 0.16
 
+# Soft-edged backdrop blur behind a Control Center's glass pieces (dsk_surface_v1 feather): the blur grows this far past
+# the pieces' union and fades in over the feather, so the wallpaper softens toward the panel with no visible edge.
+[glass]
+backdrop_feather = 44
+backdrop_margin = 36
+
 # Liquid glass lens: refractive index of the bezel (Snell's law; crown glass 1.5).
 [lens]
 ior = 1.5
-# Glass slab under the bezel, in bezel widths: a thicker slab bends the backdrop further at the rim.
-depth = 3.5
-# Liquid bezel width, at most this fraction of the short side: the face inside it is flat and shows the backdrop 1:1
-# and sharp, like a water surface; a whole-height lens magnifies and smears it.
-band = 0.25
+# Glass thickness over the dome, in bezel widths: the convex face pulls the backdrop in from the centre, more when
+# thicker, so the middle magnifies and the rim shows what lies further inside.
+depth = 5.0
+# The dome's slope at the rim, as the sine of its tilt (0 flat, toward 1 vertical): its slope s / sqrt(1 - s^2) rises
+# linearly from the centre, so the whole face magnifies evenly and the bend gathers steeply at the rim.
+dome = 0.85
+# Liquid bezel width, at most this fraction of the short side: a capsule or circle is one dome edge to edge; a tall
+# panel keeps band_max and a flat face.
+band = 0.5
 # Liquid bezel width at full Liquid, logical px (a third of it at none): a tall panel (menu, launcher) keeps the bezel
 # of a capsule, so its face stays flat instead of mirroring the backdrop across its body.
 band_max = 24.0

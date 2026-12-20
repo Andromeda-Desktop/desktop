@@ -96,6 +96,8 @@ namespace andromeda {
     void setRim(float rim);
     // One wide edge reflection instead of the hairline and its shade (dsk_surface_v1 soft_rim).
     void setSoftRim(bool soft);
+    // Logical px over which the glass fades from 0 at its edge to full inside; 0 = the 1 px edge (dsk_surface_v1 feather).
+    void setFeather(float feather);
     // Liquid, rim and lens of a glass material, with the standard rim.
     void setMaterial(const glass::Material& material);
     // Lens strength, 0 to 1 (dsk_surface_v1 liquid [2] since v9).
@@ -160,6 +162,7 @@ namespace andromeda {
     float m_clarity = 0.0F;
     float m_rim = 0.0F;
     bool m_softRim = false;
+    float m_feather = 0.0F;
     float m_lens = 0.0F;
     std::array<float, 3> m_tintRgb{};
     float m_tintAmount = 0.0F;

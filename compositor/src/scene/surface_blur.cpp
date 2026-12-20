@@ -145,7 +145,11 @@ namespace andromeda {
     const Config::Appearance::Blur& cfg = config().appearance.blur;
     wlr_box drawBox = nodeBox;
     if (clipBox != nullptr) {
-      if (!wlr_box_intersection(&drawBox, &nodeBox, clipBox) || drawBox.width <= 0 || drawBox.height <= 0) {
+      // A feathered blur fades out past its clip, so it may reach outside the surface: cut there, its fade would end
+      // in a hard edge.
+      const bool within = m_feather > 0.0F ? (drawBox = *clipBox, !wlr_box_empty(clipBox))
+                                           : wlr_box_intersection(&drawBox, &nodeBox, clipBox);
+      if (!within || drawBox.width <= 0 || drawBox.height <= 0) {
         if (m_node != nullptr) {
           wlr_scene_node_set_enabled(&m_node->node, false);
         }
@@ -224,6 +228,7 @@ namespace andromeda {
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
     wlr_scene_blur_set_soft_rim(m_node, m_softRim);
+    wlr_scene_blur_set_feather(m_node, m_feather);
     wlr_scene_blur_set_content_scale(m_node, m_contentScale);
     wlr_scene_blur_set_lens(m_node, m_lens);
     wlr_scene_blur_set_tint_mix(m_node, m_tintRgb.data(), m_tintAmount);
@@ -411,11 +416,19 @@ namespace andromeda {
     }
   }
 
+  void SurfaceBlur::setFeather(float feather) {
+    m_feather = feather;
+    if (m_node != nullptr) {
+      wlr_scene_blur_set_feather(m_node, feather);
+    }
+  }
+
   void SurfaceBlur::setMaterial(const glass::Material& material) {
     setLiquid(material.level);
     setClarity(material.clarity);
     setRim(material.rim);
     setSoftRim(false);
+    setFeather(0.0F);
     setLens(material.lens);
   }
 
@@ -480,6 +493,7 @@ namespace andromeda {
     wlr_scene_blur_set_liquid(copy, m_node->liquid);
     wlr_scene_blur_set_rim(copy, m_node->rim);
     wlr_scene_blur_set_soft_rim(copy, m_node->soft_rim);
+    wlr_scene_blur_set_feather(copy, m_node->feather);
     wlr_scene_blur_set_lens(copy, m_node->lens);
     wlr_scene_blur_set_tint_mix(copy, m_node->tint_mix, m_node->tint_mix[3]);
     wlr_scene_blur_set_liquid_shape(
