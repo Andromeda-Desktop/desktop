@@ -165,19 +165,15 @@ float rim_facing(vec2 normal, float near, bool soft) {
   return min(0.1 + keys + TOKEN_LENS_RIM_POINTER_BOOST * near, 1.2);
 }
 
-// How much refracting glass (on = 1) darkens a bezel pixel at signed distance d in a band `band` px wide: the outer
-// hairline by TOKEN_LENS_RIM_SHADE all round (half where the key light faces it), and the whole curve by its slope
-// (TOKEN_LENS_BEZEL_SHADE). A ratio, so the contour shows over a bright backdrop and vanishes over black; the pointer
-// light is left out, so its glint stays bright.
-float glass_shade(float on, float d, float band, float scale, vec2 normal, bool soft) {
+// How much the rim line of refracting glass (on = 1) darkens a bezel pixel: TOKEN_LENS_RIM_SHADE where no key light
+// faces the edge, none where one does, so the edge never reads as an outline; the pointer light is left out, so its
+// glint stays bright.
+float glass_shade(float on, float d, float scale, vec2 normal, bool soft) {
   if (soft) {
     return 0.0;
   }
   float line = clamp(1.0 + (d + 0.5) / (TOKEN_LENS_RIM_WIDTH * scale), 0.0, 1.0);
-  float lit = min(liquid_key_lit(normal), 1.0);
-  float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0)) / bezel_slope(1.0);
-  float curve = TOKEN_LENS_BEZEL_SHADE * slope * (1.0 - 0.6 * lit);
-  return on * max(TOKEN_LENS_RIM_SHADE * line * (1.0 - 0.5 * lit), curve);
+  return on * TOKEN_LENS_RIM_SHADE * line * (1.0 - min(liquid_key_lit(normal), 1.0));
 }
 
 // The specular light of a bezel pixel at signed distance d (px) in a band `band` px wide: the rim (rim_edge) over a
@@ -188,15 +184,16 @@ vec2 glass_specular(
 ) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
-    // Corners peak sharply; straight edges keep their ambient level, so the light runs round the whole silhouette.
+    // Corners facing a light peak; straight edges keep only the square of their ambient level, so the light sits on
+    // the curves and the rim never runs round the shape as a border.
     float key = liquid_key_lit(normal);
-    float facing = max(key * key, min(key, TOKEN_LENS_LIQUID_RIM_EDGE)) + TOKEN_LENS_RIM_POINTER_BOOST * near;
+    float facing = key * key + TOKEN_LENS_RIM_POINTER_BOOST * near;
     // A bright backdrop brings the reflection to the silhouette along the top and bottom arcs.
     float width = TOKEN_LENS_RIM_WIDTH * scale;
     float surface = clamp(1.0 + (d + 0.5 * px) / max(width, px), 0.0, 1.0);
     float horizontal = normal.y * normal.y;
     float outer = horizontal * (surface + 0.35 * glow * glow);
-    float inset = d + 0.5 + width;
+    float inset = d + 0.5;
     // Box coverage of the highlight's outer edge, half a pixel past the last lit pixel centre.
     float inside = clamp(0.5 - (inset - 0.5) / max(px, 0.5), 0.0, 1.0);
     float line = clamp(1.0 + inset / width, 0.0, 1.0) * inside;

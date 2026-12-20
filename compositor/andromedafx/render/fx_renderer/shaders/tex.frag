@@ -227,7 +227,7 @@ float lens_shift(float t);
 vec2 lens_mirror(vec2 uv);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float band, float scale, vec2 normal, bool soft);
+float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
 vec2 glass_specular(
     float shine, float d, float px, float band, float scale, vec2 normal, float near, bool soft, float liquid
 );
@@ -346,7 +346,7 @@ void main() {
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
       specular = glass_specular(shine, d, px, band, liquid_scale, normal, near, soft_rim, liquid);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, band, liquid_scale, normal, soft_rim);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
     }
   }
 #endif

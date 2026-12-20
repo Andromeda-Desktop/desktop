@@ -23,11 +23,10 @@ larger shapes stay recognisable. The lens
 (Lens slider) bends the backdrop across the bezel; one material family, the lens deepens with the piece: sheets 0.65,
 islands and tiles 0.55, menus and tooltips 0.4 at the default.
 
-Edges are light, not an outline: a hairline contour shade all round (rim_shade, half on the lit side), a specular line
-one hairline inside it, lit by the key light on the curves and softly along straight edges, its colour 35 % the
-refracted backdrop (sky edges bluish, sunset amber), and a faint darkening with the bezel's slope (bezel_shade 0.06,
-never a dark band). Over white the thin contour carries the shape, over black the light line. The bezel is at most
-lens.band (0.15) of the short side, so small round controls bend only their outer edge. Edge reflection off removes the specular line only.
+Edges are light, not an outline: a specular line at the silhouette, lit by the key light on the curves that face it
+and barely along straight edges, its colour 35 % the refracted backdrop (sky edges bluish, sunset amber), and a
+hairline shade (rim_shade) only where no light falls. The light sits on the curves; nothing runs round the shape as a
+border. The bezel is at most lens.band (0.25) of the short side. Edge reflection off removes the specular line only.
 
 Window glass (app windows that ask for glass, overview cards, server-side frames; glass::windowMaterial) keeps the
 scheme: a light or dark tint over a frosted blur, scheme ink.
