@@ -170,6 +170,8 @@ public:
   void setInputRegion(const std::vector<InputRect>& rects) override { m_inputRegion = rects; }
   void setOpaqueRegion(const std::vector<InputRect>& /*rects*/) override {}
   void setBlurRegion(const std::vector<InputRect>& rects) override;
+  // Masks the blur with each card's own outline, antialiased, so the card's edge has blur under it all round.
+  bool setGlassCards(std::span<const GlassCard> cards) override;
   void setOpaque(bool opaque) override;
   void clearBlurRegion() override;
   [[nodiscard]] std::unique_ptr<NativeVideoPlane> createVideoPlane() override;
@@ -196,6 +198,8 @@ protected:
   void destroyView();
   // Keeps the blur view under the surface view, at its frame; call after the view moves or restacks.
   void syncBlur();
+  // Blurs behind the window where `fill` paints, in black, over the view's top-down bounds.
+  void setBlurMask(void (^fill)());
   // Seeds the buffer scale from the screen before the first configure.
   void seedScale(NSScreen* screen);
 
