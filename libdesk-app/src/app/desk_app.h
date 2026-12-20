@@ -104,6 +104,11 @@ public:
   void showInFolder(const std::vector<std::string>& paths) {
     if (m_services != nullptr) m_services->showInFolder(paths);
   }
+  // Opens the URI (a file or an http(s) URL) in the app with this id: its D-Bus name on Linux, its bundle id on macOS.
+  // When that app is not installed, the desktop's default handler opens it.
+  void openWith(const std::string& appId, const std::string& uri) {
+    if (m_services != nullptr) m_services->openWith(appId, uri);
+  }
 
   // A new window that the app owns; it is destroyed after its close, and the app quits after the last one.
   AppWindow& addWindow(AppWindow::Config config);

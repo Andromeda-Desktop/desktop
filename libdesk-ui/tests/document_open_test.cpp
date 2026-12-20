@@ -29,10 +29,14 @@ namespace {
     });
     documents.submit({}, reply);
     documents.submit({paths.front(), ""}, reply);
-    documents.submit({"https://example.org/a"}, reply);
+    documents.submit({"ftp://example.org/a"}, reply);
+    documents.submit({"https://"}, reply);
+    documents.submit({"http://example.org/a b"}, reply);
     documents.submit({"relative.mp4"}, reply);
     documents.submit({std::string("/a\0b", 4)}, reply);
-    check(calls.empty() && replies == std::vector<bool>(5, false), "invalid selection was not rejected as a batch");
+    documents.submit({std::string("http://example.org/a\0b", 22)}, reply);
+    documents.submit({paths.front(), "javascript:alert(1)"}, reply);
+    check(calls.empty() && replies == std::vector<bool>(9, false), "invalid selection was not rejected as a batch");
     replies.clear();
     documents.submit(paths, reply);
     check(calls.empty() && replies.empty(), "cold launch answered before the window was ready");
@@ -45,6 +49,23 @@ namespace {
     documents.submit(paths, reply);
     documents.submit(paths, reply);
     check(calls.size() == 3 && replies == std::vector<bool>(3, true), "repeated Finder opens were collapsed");
+  }
+
+  void webUrls() {
+    DocumentOpen documents;
+    std::vector<Files> calls;
+    std::vector<bool> replies;
+    documents.setHandler([&](const Files& items) {
+      calls.push_back(items);
+      return true;
+    });
+    documents.started();
+    const Files mixed{"http://127.0.0.1:9/token/clip.mp4", paths.front(), "https://example.org/a.mov?x=1"};
+    documents.submit(mixed, [&](bool ok) { replies.push_back(ok); });
+    check(replies == std::vector<bool>{true} && calls.size() == 1, "a web URL was not delivered");
+    check(calls.front().size() == 3 && calls.front()[0] == mixed[0] && calls.front()[2] == mixed[2],
+          "a web URL was changed on the way");
+    check(uri::pathFromFileUri(calls.front()[1]) == paths.front(), "a path beside web URLs was not a file URI");
   }
 
   void launchArgument() {
@@ -145,6 +166,7 @@ namespace {
 
 int main() {
   selections();
+  webUrls();
   launchArgument();
   overlappingOpen();
   failedStartup();

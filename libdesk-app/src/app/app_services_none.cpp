@@ -2,6 +2,7 @@
 #include "ui/palette.h"
 
 void showInFinder(const std::vector<std::string>& paths); // show_in_finder_macos.mm
+void openUriWith(const std::string& bundleId, const std::string& uri); // open_with_macos.mm
 
 namespace {
   // No session services: every launch runs alone, with the default appearance.
@@ -24,6 +25,7 @@ namespace {
     }
     [[nodiscard]] SessionBus* bus() override { return nullptr; }
     void showInFolder(const std::vector<std::string>& paths) override { showInFinder(paths); }
+    void openWith(const std::string& appId, const std::string& uri) override { openUriWith(appId, uri); }
   };
 } // namespace
 

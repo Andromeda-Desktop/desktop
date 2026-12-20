@@ -198,6 +198,26 @@ std::optional<std::string> cocoaReadPasteboard(NSPasteboard* pasteboard, NSStrin
   }
 }
 
+// http(s) links (Link's streamed phone videos) and the file URLs openFiles: does not take; AppKit sends no reply for these.
+- (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
+  if (g_display == nullptr) {
+    return;
+  }
+  std::vector<std::string> items;
+  items.reserve(urls.count);
+  for (NSURL* url in urls) {
+    const char* item = url.isFileURL ? url.fileSystemRepresentation : url.absoluteString.UTF8String;
+    if (item == nullptr) {
+      return;
+    }
+    items.emplace_back(item);
+  }
+  g_display->documentOpen()->submit(std::move(items), [](bool) {});
+  if (g_display != nullptr) {
+    g_display->wake();
+  }
+}
+
 - (BOOL)applicationShouldHandleReopen:(NSApplication*)sender hasVisibleWindows:(BOOL)visible {
   if (!visible && g_display != nullptr) {
     g_display->reopen();

@@ -2,6 +2,7 @@
 
 #include "protocols/uri.h"
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -33,13 +34,21 @@ public:
 
   // AppKit's replyToOpenOrPrint: takes no request ID. Only defer one reply; a second or reentrant
   // delegate call must fail inline, not leave an ambiguous pair of replies to send after startup.
+  // Each item is an absolute path (handed over as a file URI) or an http(s) URL (handed over as it is).
   void submit(std::vector<std::string> paths, Reply reply, Source source = Source::External) {
     if (m_stopped || !m_handler || m_pending || m_dispatching || paths.empty()) {
       reply(false);
       return;
     }
     for (auto& path : paths) {
-      if (!path.starts_with('/') || path.find('\0') != std::string::npos) {
+      if (path.find('\0') != std::string::npos) {
+        reply(false);
+        return;
+      }
+      if (isWebUrl(path)) {
+        continue;
+      }
+      if (!path.starts_with('/')) {
         reply(false);
         return;
       }
@@ -66,6 +75,12 @@ public:
   }
 
 private:
+  static bool isWebUrl(const std::string& item) {
+    const auto host = item.starts_with("https://") ? 8U : item.starts_with("http://") ? 7U : 0U;
+    return host != 0 && item.size() > host
+        && std::ranges::none_of(item, [](unsigned char c) { return c <= ' ' || c == 0x7F; });
+  }
+
   struct Request {
     std::vector<std::string> uris;
     Reply reply;
