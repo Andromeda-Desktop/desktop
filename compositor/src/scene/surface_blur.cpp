@@ -240,7 +240,9 @@ namespace andromeda {
       merge.reach = m_mergeReach;
       for (int i = 0; i < merge.count; ++i) {
         const MergedShape& shape = m_merge[static_cast<std::size_t>(i)];
-        merge.boxes[i] = {shape.box.x - drawBox.x, shape.box.y - drawBox.y, shape.box.width, shape.box.height};
+        merge.boxes[i] = shape.outline;
+        merge.boxes[i].x -= drawBox.x;
+        merge.boxes[i].y -= drawBox.y;
         merge.radii[i] = shape.radius;
       }
     }

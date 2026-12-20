@@ -265,8 +265,8 @@ struct fx_backdrop_probe;
 // Glass shapes one blur node draws as one (wlr_scene_blur_set_liquid_merge).
 struct wlr_scene_blur_merge {
   int count; // < 2: no merge
-  struct wlr_box boxes[4]; // node-local
-  int radii[4];
+  struct wlr_fbox boxes[4]; // node-local
+  float radii[4];
   int reach;
 };
 

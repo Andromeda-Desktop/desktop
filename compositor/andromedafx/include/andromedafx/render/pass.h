@@ -134,7 +134,7 @@ struct fx_gradient {
 // Glass shapes drawn as one: a smooth union with blend reach `reach` (render px).
 struct fx_liquid_merge {
   int count;
-  struct wlr_box boxes[FX_LIQUID_MERGE_MAX];
+  struct wlr_fbox boxes[FX_LIQUID_MERGE_MAX];
   float radii[FX_LIQUID_MERGE_MAX];
   float reach;
 };

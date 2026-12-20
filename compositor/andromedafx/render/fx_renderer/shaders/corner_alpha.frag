@@ -321,3 +321,12 @@ float corner_alpha(
   float result = smoothstep(0.0, 1.0, dist);
   return is_cutout ? result : 1.0 - result;
 }
+
+uniform bool exact_outline;
+
+float surface_alpha(vec2 size, vec2 position, float tl, float tr, float bl, float br) {
+  if (exact_outline) {
+    return clamp(0.5 - rounded_rect_distance(size, position, tl, tr, bl, br), 0.0, 1.0);
+  }
+  return corner_alpha(size - 0.5, position + 0.25, false, tl, tr, bl, br);
+}

@@ -2448,6 +2448,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     glUniform2f(shader->effects.size, outline->width + (exact ? frac[2] : 0.0f),
                 outline->height + (exact ? frac[3] : 0.0f));
     glUniform2f(shader->effects.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f));
+    glUniform1i(shader->effects.exact_outline, exact);
     uniform_corner_radii_set(&shader->effects.radius, &corners);
     if (shader->effects.flare_across >= 0) {
       glUniform1i(shader->effects.flare_across, fx_options->flare_across);
@@ -3595,6 +3596,7 @@ static void render_blur_composite(
     glUniform2f(shader->corners.size, outline->width + (exact ? frac[2] : 0.0f),
                 outline->height + (exact ? frac[3] : 0.0f));
     glUniform2f(shader->corners.position, outline->x + (exact ? frac[0] : 0.0f), outline->y + (exact ? frac[1] : 0.0f));
+    glUniform1i(shader->corners.exact_outline, exact);
     uniform_corner_radii_set(&shader->corners.radius, exact ? &exact_corners : &tex_options->corners);
     if (shader->corners.flare_across >= 0) {
       glUniform1i(shader->corners.flare_across, fx_options->flare_across);

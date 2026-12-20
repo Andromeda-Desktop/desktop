@@ -115,7 +115,8 @@ namespace andromeda {
     // clip box passed to update() must be their bounding box. Fewer than 2 shapes draw each shape alone.
     struct MergedShape {
       wlr_box box;
-      int radius;
+      wlr_fbox outline;
+      float radius;
     };
     void setMerge(const std::vector<MergedShape>& shapes, int reach);
     // Fade of a surface, 0 to 1: it scales the blur size, so a fading surface defocuses its backdrop instead of

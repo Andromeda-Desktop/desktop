@@ -110,6 +110,7 @@ uniform float clip_radius_top_right;
 uniform float clip_radius_bottom_left;
 uniform float clip_radius_bottom_right;
 
+float surface_alpha(vec2 size, vec2 position, float tl, float tr, float bl, float br);
 float corner_alpha(
     vec2 size, vec2 position, bool is_cutout, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
@@ -315,8 +316,8 @@ void main() {
   color.rgb = glass_highlight(color, specular, light_level);
 #endif
 #if CORNERS
-  float quad_corner_alpha = corner_alpha(
-      size - 0.5, position + 0.25, false, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
+  float quad_corner_alpha = surface_alpha(
+      size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );
   float clip_corner_alpha = corner_alpha(
       clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,

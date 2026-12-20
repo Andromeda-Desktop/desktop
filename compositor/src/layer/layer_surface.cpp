@@ -196,16 +196,19 @@ namespace andromeda {
           continue;
         }
         for (const std::size_t member : group) {
-          merges[lead].push_back(
-              {.box = clips[member], .radius = static_cast<int>(std::lround(shapes[member].radius * scale))}
-          );
+          const auto& shape = shapes[member];
+          const auto& box = clips[member];
+          const wlr_fbox outline = shape.exact.value_or(wlr_fbox{
+              double(box.x), double(box.y), double(box.width), double(box.height)
+          });
+          const double radius = shape.exact ? shape.exactRadius : shape.radius;
+          merges[lead].push_back({box, outline, static_cast<float>(radius * scale)});
         }
       }
     }
 
     fx_corner_radii shapeCorners(const RoundedShape& shape, double scale, int slack) {
-      // A rotated shape's clip box bounds it; the shader rounds the exact shape.
-      if (shape.rotation != 0.0) {
+      if (shape.rotation != 0.0 || (shape.exact && shape.exactRadius > 0.0)) {
         return corner_radii_all(0);
       }
       if (shape.corners) {
@@ -1350,6 +1353,12 @@ namespace andromeda {
             bounds.height = bottom - bounds.y;
           }
           shapeClips[i] = bounds;
+        }
+        // Keep the outer coverage pixel when the output rounds a logical edge inward.
+        if (merges[i].size() >= 2 || (shapes[i].exact && shapes[i].exactRadius > 0.0)) {
+          const wlr_box& b = shapeClips[i];
+          const wlr_box expanded{b.x - 1, b.y - 1, b.width + 2, b.height + 2};
+          wlr_box_intersection(&shapeClips[i], &expanded, dskClip ? &*dskClip : &nodeBox);
         }
       }
       if (switcher && shapes.size() > 1) {

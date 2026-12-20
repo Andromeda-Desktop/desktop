@@ -1308,9 +1308,11 @@ static struct wlr_box node_box_to_render(
 }
 
 static struct wlr_fbox node_fbox_to_render(
-    struct wlr_scene_node* node, int x, int y, struct wlr_fbox local, const struct render_data* data
+    int x, int y, struct wlr_fbox local, const struct render_data* data
 ) {
-  struct wlr_fbox box = node_local_to_quad(node, x, y, local, data);
+  // The enclosing damage box snaps to pixels independently of the moving outline.
+  struct wlr_fbox box = {
+      (x + local.x) * data->scale, (y + local.y) * data->scale, local.width * data->scale, local.height * data->scale};
   wlr_fbox_transform(&box, &box, wlr_output_transform_invert(data->transform), data->trans_width, data->trans_height);
   box.x += data->capture_x;
   box.y += data->capture_y;
@@ -4980,7 +4982,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       blur_options.liquid_exact_clip = blur_options.liquid_rotation == 0.0f && blur->liquid_radius > 0.0f
           && (fx_corner_radii_is_empty(&blur->corners) || wlr_box_equal(&blur_options.liquid_box, &dst_box));
       const struct wlr_box* box = &blur_options.liquid_box;
-      const struct wlr_fbox exact = node_fbox_to_render(node, x, y, blur->liquid_exact, data);
+      const struct wlr_fbox exact = node_fbox_to_render(x, y, blur->liquid_exact, data);
       blur_options.liquid_frac[0] = (float)(exact.x - box->x);
       blur_options.liquid_frac[1] = (float)(exact.y - box->y);
       blur_options.liquid_frac[2] = (float)(exact.width - box->width);
@@ -4989,9 +4991,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     blur_options.merge.count = blur->liquid_merge.count;
     blur_options.merge.reach = (float)blur->liquid_merge.reach * data->scale;
     for (int i = 0; i < blur->liquid_merge.count; i++) {
-      const struct wlr_box b = blur->liquid_merge.boxes[i];
-      blur_options.merge.boxes[i] = node_box_to_render(node, x, y, b, data);
-      blur_options.merge.radii[i] = (float)blur->liquid_merge.radii[i] * data->scale;
+      blur_options.merge.boxes[i] = node_fbox_to_render(x, y, blur->liquid_merge.boxes[i], data);
+      blur_options.merge.radii[i] = blur->liquid_merge.radii[i] * data->scale;
     }
     if (data->output->glass_light.reach > 0.0f) {
       struct wlr_box light = {
@@ -5018,7 +5019,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       // A window can reach past the output or lie partly under another: the probe reads only the part shown here.
       // A rotated shape's bounds reach past it: its probe reads the largest upright box inside it.
       const struct wlr_box glass_box = blur_options.liquid_rotation != 0.0f
-          ? rotated_inner_box(node_fbox_to_render(node, x, y, blur->liquid_exact, data), blur_options.liquid_rotation)
+          ? rotated_inner_box(node_fbox_to_render(x, y, blur->liquid_exact, data), blur_options.liquid_rotation)
           : wlr_box_empty(&blur_options.liquid_box) ? dst_box
                                                      : blur_options.liquid_box;
       pixman_region32_t shown;
