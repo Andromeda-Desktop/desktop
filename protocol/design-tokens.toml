@@ -275,10 +275,13 @@ soft_rim_spread = 30.0
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
 dispersion = 0.04
-# Liquid rim light: the key and fill light the corners that face them (sharp peaks); a straight edge toward the key
-# keeps this much light, the other straight edges liquid_rim_ambient, so the light runs round the whole silhouette.
-liquid_rim_edge = 0.45
-liquid_rim_ambient = 0.3
+# Liquid rim light comes from above and below (Apple's): full on the straight top and bottom edges, fading through a
+# curve to nothing where the edge turns vertical. This share of it falls off as the edge tilts (|normal.y| to the power
+# liquid_rim_curve_power); the rest is a thin line on the near-flat top and bottom, its width set by
+# liquid_rim_line_power (higher = narrower).
+liquid_rim_curve = 0.6
+liquid_rim_curve_power = 1.5
+liquid_rim_line_power = 32.0
 # The liquid rim's glow fades over this many logical px inside the hairline: a thin specular line.
 liquid_rim_falloff = 1.5
 

@@ -139,16 +139,12 @@ float hard_key_lit(float l) {
   return max(rim_key_lighting(l), TOKEN_LENS_RIM_AMBIENT);
 }
 
-// Liquid glass is lit at the corners that face the key and fill lights; the straight edges between them keep only
-// TOKEN_LENS_LIQUID_RIM_EDGE (toward the key) or TOKEN_LENS_LIQUID_RIM_AMBIENT, so the rim reads as light on a curve,
-// not as an even border.
+// Liquid glass is lit from above and below: 1 on a straight top or bottom edge, fading smoothly round a curve to 0
+// where the edge turns vertical, so a pill's ends and a circle's sides go dark instead of peaking at 45 degrees.
 float liquid_key_lit(vec2 normal) {
-  vec2 toward_key = min(normal, 0.0);
-  float ambient = mix(TOKEN_LENS_LIQUID_RIM_AMBIENT, TOKEN_LENS_LIQUID_RIM_EDGE, dot(toward_key, toward_key));
-  // cos(2 * angle from the light's diagonal): 1 at the corner that faces it, 0 on a straight edge.
-  float l = dot(normal, vec2(-0.70710678));
-  float corner = max(2.0 * l * l - 1.0, 0.0);
-  return max(ambient, l > 0.0 ? corner : 0.75 * corner);
+  float level = abs(normal.y);
+  float line = pow(level, TOKEN_LENS_LIQUID_RIM_LINE_POWER);
+  return mix(line, pow(level, TOKEN_LENS_LIQUID_RIM_CURVE_POWER), TOKEN_LENS_LIQUID_RIM_CURVE);
 }
 
 float rim_facing(vec2 normal, float near, bool soft) {
@@ -188,9 +184,7 @@ vec2 glass_specular(
 ) {
   float glow = clamp(1.0 + 2.0 * d / band, 0.0, 1.0);
   if (liquid > 0.0 && !soft) {
-    // Corners peak sharply; straight edges keep their ambient level, so the light runs round the whole silhouette.
-    float key = liquid_key_lit(normal);
-    float facing = max(key * key, min(key, TOKEN_LENS_LIQUID_RIM_EDGE)) + TOKEN_LENS_RIM_POINTER_BOOST * near;
+    float facing = liquid_key_lit(normal) + TOKEN_LENS_RIM_POINTER_BOOST * near;
     // A bright backdrop brings the reflection to the silhouette along the top and bottom arcs.
     float width = TOKEN_LENS_RIM_WIDTH * scale;
     float surface = clamp(1.0 + (d + 0.5 * px) / max(width, px), 0.0, 1.0);
@@ -205,7 +199,7 @@ vec2 glass_specular(
     glow = clamp(1.0 + 2.0 * inset / band, 0.0, 1.0) * inside;
     float slope = bezel_slope(clamp(1.0 + d / band, 0.0, 1.0));
     float x = 1.0 - inversesqrt(1.0 + slope * slope);
-    // The lit corners also catch a crescent across the outer half of the bezel; the dim straight edges do not.
+    // The lit top and bottom also catch a crescent across the outer half of the bezel; the dark sides do not.
     float lit = min(facing, 1.0);
     float highlight = 0.8 * edge * lit + 0.3 * glow * glow * lit * lit;
     float inset_light = mix(highlight, 1.0, x * x * x * x * x);
