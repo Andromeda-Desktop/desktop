@@ -50,6 +50,10 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | idle, face enrolled | placeholder, face symbol | "Looking for you…" while the camera scans |
 | idle, no face enrolled | placeholder, fingerprint symbol or none | none |
 | fingerprint ready | placeholder, fingerprint symbol | "Touch the sensor" |
+| fingerprint reading | as fingerprint ready | "Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts |
+| fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
+| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock." |
+| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | as fingerprint ready; the reader is tried again quietly |
 | typing | dots, go button | none |
 | caps lock | as typing | "⇪ Caps Lock is on" |
 | wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
