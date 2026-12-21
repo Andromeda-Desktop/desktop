@@ -158,7 +158,8 @@ namespace network_sign_in {
     }
     const auto& failure = network.state().joinFailure;
     return failure.has_value() && failure->ssid == ap.ssid
-        && (failure->kind == JoinFailureKind::Rejected || failure->kind == JoinFailureKind::BadCertificate);
+        && (failure->kind == JoinFailureKind::Rejected || failure->kind == JoinFailureKind::BadCertificate
+            || failure->kind == JoinFailureKind::UntrustedServer);
   }
 
   bool EnterpriseSignIn::passwordAllowed() const noexcept {
@@ -210,12 +211,16 @@ namespace network_sign_in {
     m_inspectTimer.stop();
     m_joinTimeout.stop();
     m_inspectRequest.cancel();
+    m_serverRequest.cancel();
+    m_server.reset();
     util::secureWipe(m_password);
     util::secureWipe(m_keyPassword);
     m_identity.clear();
     m_anonymous.clear();
     m_domain.clear();
     m_caPath.clear();
+    m_trustedServer.clear();
+    m_trustedName.clear();
     m_clientPath.clear();
     m_mode = Mode::Password;
     m_eap = EapMethod::Peap;
@@ -267,12 +272,12 @@ namespace network_sign_in {
     if (m_joining) {
       return std::nullopt;
     }
+    // The backend's failure is always the latest attempt's (a new attempt clears it) and may land after the sheet's
+    // own guess, so it wins.
     std::optional<JoinFailure> found = m_localFailure;
-    if (!found.has_value()) {
-      const auto& reported = m_network->state().joinFailure;
-      if (reported.has_value() && reported->ssid == m_ap.ssid) {
-        found = reported;
-      }
+    const auto& reported = m_network->state().joinFailure;
+    if (reported.has_value() && reported->ssid == m_ap.ssid) {
+      found = reported;
     }
     if (found.has_value() && m_dismissed.has_value() && *found == *m_dismissed) {
       return std::nullopt;
@@ -283,12 +288,15 @@ namespace network_sign_in {
   std::string EnterpriseSignIn::structureKey() const {
     const auto reported = failure();
     return std::format(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", static_cast<int>(m_mode), static_cast<int>(m_eap),
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", static_cast<int>(m_mode), static_cast<int>(m_eap),
         static_cast<int>(m_phase2), m_optionsOpen, m_joining, m_caPath, m_clientPath,
         reported.has_value() ? std::format("{}.{}", reported->method.has_value() ? static_cast<int>(*reported->method) : -1,
                                            static_cast<int>(reported->kind))
                              : std::string("-"),
-        passwordAllowed(), certificateAllowed()
+        passwordAllowed(), certificateAllowed(),
+        m_server.has_value() ? std::format("{}.{}", static_cast<int>(m_server->state), m_server->chain.anchorSha256)
+                             : std::string("-"),
+        m_trustedName
     );
   }
 
@@ -298,6 +306,7 @@ namespace network_sign_in {
     result.identity = m_identity;
     result.domainSuffixMatch = m_domain;
     result.caCertPath = m_caPath;
+    result.trustedServerCert = m_trustedServer;
     if (m_mode == Mode::Certificate) {
       result.clientCertPath = m_clientPath;
       result.privateKeyPassword = security::SecureBuffer(std::string_view(m_keyPassword));
@@ -407,6 +416,7 @@ namespace network_sign_in {
         return;
       }
     }
+    syncServerView();
     if (structureKey() != m_builtKey) {
       notifyChanged();
     }
@@ -432,6 +442,25 @@ namespace network_sign_in {
       break;
     case Action::ChooseFileAgain:
       chooseFile(m_mode == Mode::Certificate ? FileKind::Client : FileKind::Server);
+      break;
+    case Action::TrustServer: {
+      const auto reported = failure();
+      if (!reported.has_value() || !reported->server.has_value() || !serverTrustable()
+          || m_server->chain != *reported->server) {
+        break;
+      }
+      m_trustedServer = m_server->chain.anchorDer;
+      const std::string name = serverName();
+      m_caPath.clear();
+      if (m_domain.empty()) {
+        m_domain = name.starts_with("*.") ? name.substr(2) : name;
+      }
+      m_trustedName = name.empty() ? m_domain : name;
+      join();
+      break;
+    }
+    case Action::ChooseServerFile:
+      chooseFile(FileKind::Server);
       break;
     case Action::TryAgain:
       join();
@@ -462,6 +491,8 @@ namespace network_sign_in {
         startInspection();
       } else {
         m_caPath = picked->string();
+        m_trustedServer.clear();
+        m_trustedName.clear();
       }
       notifyChanged();
     });
@@ -549,8 +580,121 @@ namespace network_sign_in {
     }
   }
 
+  void EnterpriseSignIn::syncServerView() {
+    const auto reported = failure();
+    if (!reported.has_value() || reported->kind != JoinFailureKind::UntrustedServer || !reported->server.has_value()) {
+      if (m_server.has_value()) {
+        m_serverRequest.cancel();
+        m_server.reset();
+      }
+      return;
+    }
+    const ServerChain& chain = *reported->server;
+    if (m_server.has_value() && m_server->chain == chain) {
+      return;
+    }
+    const LatestRequest::Ticket ticket = m_serverRequest.begin();
+    const bool single = chain.leafDer == chain.anchorDer;
+    m_server = ServerView{.chain = chain, .state = Inspection::Reading, .leaf = std::nullopt, .anchor = std::nullopt,
+                          .pending = single ? 1 : 2};
+    const auto bytesOf = [](const std::vector<std::uint8_t>& der) {
+      return std::string(reinterpret_cast<const char*>(der.data()), der.size());
+    };
+    const std::weak_ptr<const void> alive = m_alive;
+    inspectCertificateBytes(bytesOf(chain.anchorDer), [this, alive, ticket](std::optional<CertificateSummary> summary) {
+      if (!alive.expired()) {
+        onServerInspected(ticket, true, std::move(summary));
+      }
+    });
+    if (!single) {
+      inspectCertificateBytes(bytesOf(chain.leafDer), [this, alive, ticket](std::optional<CertificateSummary> summary) {
+        if (!alive.expired()) {
+          onServerInspected(ticket, false, std::move(summary));
+        }
+      });
+    }
+  }
+
+  void EnterpriseSignIn::onServerInspected(
+      LatestRequest::Ticket ticket, bool anchor, std::optional<CertificateSummary> summary
+  ) {
+    if (!m_serverRequest.current(ticket) || !m_server.has_value()) {
+      return;
+    }
+    if (anchor) {
+      m_server->anchor = summary;
+      if (m_server->chain.leafDer == m_server->chain.anchorDer) {
+        m_server->leaf = std::move(summary);
+      }
+    } else {
+      m_server->leaf = std::move(summary);
+    }
+    if (--m_server->pending > 0) {
+      return;
+    }
+    m_server->state = m_server->anchor.has_value() ? Inspection::Done : Inspection::Unavailable;
+    DeferredCall::callLaterIfAlive(m_alive, [this] { notifyChanged(); });
+  }
+
+  bool EnterpriseSignIn::serverTrustable() const {
+    return m_server.has_value() && m_server->state == Inspection::Done && m_server->anchor.has_value()
+        && m_server->anchor->selfSigned && (!serverName().empty() || !m_domain.empty());
+  }
+
+  std::string EnterpriseSignIn::serverName() const {
+    if (!m_server.has_value() || !m_server->leaf.has_value()) {
+      return {};
+    }
+    const CertificateSummary& leaf = *m_server->leaf;
+    return leaf.dnsNames.empty() ? leaf.subjectCn : leaf.dnsNames.front();
+  }
+
+  std::unique_ptr<Flex> EnterpriseSignIn::buildServerView(float s) const {
+    const auto row = [s](std::string name, std::string value) {
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .minHeight = Tokens::sizeControlS * s});
+      auto caption = text(std::move(name), Tokens::typeBody, s, ColorRole::Label2);
+      line->addChild(std::move(caption));
+      line->addChild(ui::label({.text = std::move(value),
+                                .fontSize = Tokens::typeBody.size * s,
+                                .fontWeight = static_cast<FontWeight>(Style::glassWeight(600)),
+                                .color = colorSpecFromRole(ColorRole::Label1),
+                                .maxLines = 1,
+                                .textAlign = TextAlign::End,
+                                .ellipsize = TextEllipsize::Middle,
+                                .flexGrow = 1.0F}));
+      return line;
+    };
+    const ServerView& view = *m_server;
+    const bool read = view.state == Inspection::Done;
+    auto column = ui::column({.align = FlexAlign::Stretch, .gap = 0.0F, .paddingV = Tokens::spaceP4 * s});
+    column->addChild(row(i18n::tr("control-center.sign-in.server-view-name"), read ? serverName() : std::string{}));
+    column->addChild(row(i18n::tr("control-center.sign-in.server-view-signed-by"),
+                         read ? view.anchor->subjectCn : std::string{}));
+    column->addChild(row(i18n::tr("control-center.sign-in.server-view-valid-until"),
+                         read ? monthYear(view.anchor->notAfter) : std::string{}));
+
+    std::string fingerprint;
+    for (const char ch : view.chain.anchorSha256) {
+      if (!fingerprint.empty() && fingerprint.size() % 3 == 2) {
+        fingerprint += ' ';
+      }
+      fingerprint += static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    auto print = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .paddingV = Tokens::spaceP4 * s});
+    print->addChild(text("SHA-256", Tokens::typeBody, s, ColorRole::Label2));
+    print->addChild(ui::label({.text = std::move(fingerprint),
+                               .fontSize = Tokens::typeMono.size * s,
+                               .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeMono.weight)),
+                               .fontFamily = std::string(Tokens::fontMono),
+                               .color = colorSpecFromRole(ColorRole::Label1),
+                               .maxLines = 6}));
+    column->addChild(std::move(print));
+    return column;
+  }
+
   std::unique_ptr<Flex> EnterpriseSignIn::build(const Look& look) {
     releaseControls();
+    syncServerView();
     const float s = look.scale;
     auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .fillWidth = true});
 
@@ -578,13 +722,22 @@ namespace network_sign_in {
     }
 
     if (const auto reported = failure(); reported.has_value()) {
-      const FailureNote note = describeFailure(*reported, certificateAllowed());
+      FailureNote note = describeFailure(*reported, certificateAllowed());
+      const bool serverChain = reported->kind == JoinFailureKind::UntrustedServer && m_server.has_value();
+      if (serverChain && !serverTrustable()) {
+        std::erase(note.actions, Action::TrustServer);
+        if (m_server->state != Inspection::Reading) {
+          note.titleKey = "control-center.sign-in.failure.untrusted-server-fixed-title";
+          note.bodyKey = "control-center.sign-in.failure.untrusted-server-fixed-body";
+        }
+      }
       auto card = ui::row({.align = FlexAlign::Start,
                            .gap = Tokens::spaceP12 * s,
                            .padding = Tokens::spaceP12 * s,
                            .fill = colorSpecFromRole(ColorRole::Danger, Tokens::componentListDangerWash),
                            .radius = Style::scaledRadius(Tokens::componentListCardRadius, s)});
-      card->addChild(symbol("alert-triangle", Tokens::sizeSymbolL * s, ColorRole::DangerText));
+      card->addChild(symbol(serverChain ? "shield-question" : "alert-triangle", Tokens::sizeSymbolL * s,
+                            ColorRole::DangerText));
       auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s, .flexGrow = 1.0F});
       words->addChild(ui::label({.text = i18n::tr(std::string(note.titleKey)),
                                  .fontSize = Tokens::typeHeadline.size * s,
@@ -595,6 +748,9 @@ namespace network_sign_in {
                                  .fontSize = Tokens::typeFootnote.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2),
                                  .maxLines = 4}));
+      if (serverChain && (m_server->state == Inspection::Reading || serverTrustable())) {
+        words->addChild(buildServerView(s));
+      }
       card->addChild(std::move(words));
       column->addChild(std::move(card));
       if (!note.actions.empty()) {
@@ -774,12 +930,14 @@ namespace network_sign_in {
       std::vector<std::string> serverOptions{i18n::tr("control-center.sign-in.system-store")};
       if (!m_caPath.empty()) {
         serverOptions.push_back(fileName(m_caPath));
+      } else if (!m_trustedServer.empty()) {
+        serverOptions.push_back(m_trustedName);
       }
       options->addChild(optionRow(
           i18n::tr("control-center.sign-in.server-certificate"),
           ui::select({
               .options = std::move(serverOptions),
-              .selectedIndex = m_caPath.empty() ? 0U : 1U,
+              .selectedIndex = m_caPath.empty() && m_trustedServer.empty() ? 0U : 1U,
               .fontSize = Tokens::typeBody.size * s,
               .controlHeight = pickerHeight,
               .actions = {i18n::tr("control-center.sign-in.choose-file")},
@@ -787,8 +945,10 @@ namespace network_sign_in {
               .surfaceOpacity = look.surfaceOpacity,
               .onSelectionChanged =
                   [this](std::size_t index, std::string_view) {
-                    if (index == 0 && !m_caPath.empty()) {
+                    if (index == 0 && (!m_caPath.empty() || !m_trustedServer.empty())) {
                       m_caPath.clear();
+                      m_trustedServer.clear();
+                      m_trustedName.clear();
                       notifyChanged();
                     }
                   },

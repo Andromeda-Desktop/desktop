@@ -62,6 +62,7 @@ enum class InternetReach : std::uint8_t { Unknown, None, Portal, Limited, Full }
 enum class JoinFailureKind : std::uint8_t {
   Rejected,       // The network or its RADIUS server refused the sign-in.
   BadCertificate, // A certificate or private key could not be used.
+  UntrustedServer, // The RADIUS server's certificate failed verification.
   NoAnswer,       // The network did not answer in time.
   NotFound,
   NoAddress, // Joined, but no IP configuration arrived.
@@ -109,12 +110,23 @@ enum class JoinFailureKind : std::uint8_t {
   return JoinFailureKind::Other;
 }
 
+// The certificate chain a RADIUS server showed: its own certificate and the top one, as DER.
+struct ServerChain {
+  std::vector<std::uint8_t> leafDer;
+  std::vector<std::uint8_t> anchorDer;
+  std::string anchorSha256; // Lowercase hex of anchorDer.
+
+  bool operator==(const ServerChain&) const = default;
+};
+
 struct JoinFailure {
   std::string ssid;
   // The EAP method the failed attempt used; empty when it was not an enterprise sign-in made here (a saved profile
   // or a password network), because the profile's own method is not read.
   std::optional<network_enterprise::EapMethod> method;
   JoinFailureKind kind = JoinFailureKind::Other;
+  // Set only for UntrustedServer, when the attempt used the system store so trusting the chain can be offered.
+  std::optional<ServerChain> server;
 
   bool operator==(const JoinFailure&) const = default;
 };

@@ -112,10 +112,12 @@ namespace {
   }
 
   // Body for an activation that started and then failed on the device.
-  std::string connectFailureBody(std::uint32_t deviceReason) {
-    switch (joinFailureKind(deviceReason)) {
+  std::string connectFailureBody(JoinFailureKind kind) {
+    switch (kind) {
     case JoinFailureKind::Rejected:
       return i18n::tr("notifications.internal.network-connect-failed-auth");
+    case JoinFailureKind::UntrustedServer:
+      return i18n::tr("notifications.internal.network-connect-failed-untrusted-server");
     case JoinFailureKind::NoAnswer:
       return i18n::tr("notifications.internal.network-connect-failed-timeout");
     case JoinFailureKind::NotFound:
@@ -594,7 +596,9 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
   }
   JoinAttempt attempt;
   attempt.method = credentials.eap;
-  if (certificate && !storeCertificates(ap.ssid, credentials, attempt)) {
+  attempt.systemStore = credentials.trustedServerCert.empty() && credentials.caCertPath.empty();
+  const bool anyFile = certificate || !credentials.trustedServerCert.empty() || !credentials.caCertPath.empty();
+  if (anyFile && !storeCertificates(ap.ssid, credentials, attempt)) {
     return false;
   }
   return addAndActivateAccessPoint(ap, std::nullopt, &credentials, std::move(attempt));
@@ -635,21 +639,38 @@ bool NetworkManagerService::storeCertificates(
     refresh();
     return false;
   };
-  const auto clientCopy = network_enterprise::storeCertificateCopy(chosen.clientCert);
-  if (!clientCopy.has_value()) {
-    return fail();
-  }
-  attempt.storedFiles.push_back(*clientCopy);
-  stored.clientCert = *clientCopy;
-  if (chosen.privateKey == chosen.clientCert) {
-    stored.privateKey = *clientCopy;
-  } else {
-    const auto keyCopy = network_enterprise::storeCertificateCopy(chosen.privateKey);
-    if (!keyCopy.has_value()) {
+  if (credentials.eap == network_enterprise::EapMethod::Tls) {
+    const auto clientCopy = network_enterprise::storeCertificateCopy(chosen.clientCert);
+    if (!clientCopy.has_value()) {
       return fail();
     }
-    attempt.storedFiles.push_back(*keyCopy);
-    stored.privateKey = *keyCopy;
+    attempt.storedFiles.push_back(*clientCopy);
+    stored.clientCert = *clientCopy;
+    if (chosen.privateKey == chosen.clientCert) {
+      stored.privateKey = *clientCopy;
+    } else {
+      const auto keyCopy = network_enterprise::storeCertificateCopy(chosen.privateKey);
+      if (!keyCopy.has_value()) {
+        return fail();
+      }
+      attempt.storedFiles.push_back(*keyCopy);
+      stored.privateKey = *keyCopy;
+    }
+  }
+  if (!credentials.trustedServerCert.empty()) {
+    const auto caCopy = network_enterprise::storeCertificateBytes(credentials.trustedServerCert);
+    if (!caCopy.has_value()) {
+      return fail();
+    }
+    attempt.storedFiles.push_back(*caCopy);
+    stored.caCert = *caCopy;
+  } else if (!chosen.caCert.empty()) {
+    const auto caCopy = network_enterprise::storeCertificateCopy(chosen.caCert);
+    if (!caCopy.has_value()) {
+      return fail();
+    }
+    attempt.storedFiles.push_back(*caCopy);
+    stored.caCert = *caCopy;
   }
   attempt.storedPaths = std::move(stored);
   return true;
@@ -799,6 +820,7 @@ void NetworkManagerService::watchPendingAccessPointActivation(
     pending->ssid = ssid;
     pending->connectionPath = connectionPath;
     pending->attempt = attempt;
+    pending->attempt.devicePath = devicePath;
     pending->activeProxy = sdbus::createProxy(m_bus.connection(), kNmBusName, sdbus::ObjectPath{activePath});
     pending->deviceProxy = sdbus::createProxy(m_bus.connection(), kNmBusName, sdbus::ObjectPath{devicePath});
 
@@ -890,9 +912,12 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
     kLog.info("ap activation did not complete ssid={} conn={}", ssid, connectionPath);
     if (failureReason.has_value()) {
       kLog.warn("ap activation failed ssid={} device-reason={}", ssid, *failureReason);
-      m_joinFailure = JoinFailure{ssid, attempt.method, joinFailureKind(*failureReason)};
-      m_emitOnNextRefresh = true;
-      notifyConnectFailed(ssid, connectFailureBody(*failureReason));
+      const JoinFailureKind kind = joinFailureKind(*failureReason);
+      if (kind == JoinFailureKind::Rejected && attempt.method.has_value() && !attempt.devicePath.empty()) {
+        publishRejectedJoin(ssid, attempt);
+      } else {
+        publishJoinFailure(JoinFailure{ssid, attempt.method, kind, std::nullopt});
+      }
     }
     discardStoredCertificates(attempt.storedFiles);
     deleteUnsavedConnection(connectionPath, ssid);
@@ -900,7 +925,67 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
   refresh();
 }
 
+void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
+  const std::string body = connectFailureBody(failure.kind);
+  const std::string ssid = failure.ssid;
+  m_joinFailure = std::move(failure);
+  m_emitOnNextRefresh = true;
+  notifyConnectFailed(ssid, body);
+}
+
+void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt) {
+  const std::uint64_t generation = m_joinGeneration[ssid];
+  const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
+  const auto rejected = [this, lifetimeToken, ssid, attempt, generation] {
+    if (lifetimeToken.expired() || m_joinGeneration[ssid] != generation) {
+      return;
+    }
+    publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
+    refresh();
+  };
+  using ChainEntry = sdbus::Struct<std::uint32_t, std::string, std::vector<std::uint8_t>>;
+  try {
+    system1Network()
+        .callMethodAsync("ServerCertificates")
+        .onInterface(kSystem1NetworkInterface)
+        .withArguments(sdbus::ObjectPath{attempt.devicePath})
+        .uponReplyInvoke([this, lifetimeToken, ssid, attempt, generation, rejected](
+                             std::optional<sdbus::Error> err, const std::string& seenSsid, const std::string& verdict,
+                             const std::vector<ChainEntry>& chain
+                         ) {
+          if (lifetimeToken.expired() || m_joinGeneration[ssid] != generation) {
+            return;
+          }
+          if (err.has_value()) {
+            kLog.debug("ServerCertificates failed for ssid={}: {}", ssid, err->what());
+            rejected();
+            return;
+          }
+          if (seenSsid != ssid || verdict.empty() || verdict == "success") {
+            rejected();
+            return;
+          }
+          kLog.info("ssid={} server certificate not accepted: {}", ssid, verdict);
+          JoinFailure failure{ssid, attempt.method, JoinFailureKind::UntrustedServer, std::nullopt};
+          if (attempt.systemStore && !chain.empty()) {
+            const auto byDepth = [](const ChainEntry& a, const ChainEntry& b) {
+              return std::get<0>(a) < std::get<0>(b);
+            };
+            const auto leaf = std::ranges::min_element(chain, byDepth);
+            const auto anchor = std::ranges::max_element(chain, byDepth);
+            failure.server = ServerChain{std::get<2>(*leaf), std::get<2>(*anchor), std::get<1>(*anchor)};
+          }
+          publishJoinFailure(std::move(failure));
+          refresh();
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.debug("ServerCertificates dispatch failed for ssid={}: {}", ssid, e.what());
+    publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
+  }
+}
+
 void NetworkManagerService::clearJoinFailure(const std::string& ssid) {
+  ++m_joinGeneration[ssid];
   if (m_joinFailure.has_value() && m_joinFailure->ssid == ssid) {
     m_joinFailure.reset();
   }

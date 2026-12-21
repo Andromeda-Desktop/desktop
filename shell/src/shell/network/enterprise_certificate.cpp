@@ -56,10 +56,18 @@ namespace network_sign_in {
     summary.email = textOf(root, "email");
     summary.issuerCn = textOf(root, "issuer_cn");
     summary.notAfter = textOf(root, "not_after");
+    if (const auto names = root.find("dns_names"); names != root.end() && names->is_array()) {
+      for (const auto& name : *names) {
+        if (name.is_string()) {
+          summary.dnsNames.push_back(name.get<std::string>());
+        }
+      }
+    }
     summary.hasKey = flagOf(root, "has_key");
     summary.needsPassword = flagOf(root, "needs_password");
     summary.wrongPassword = flagOf(root, "wrong_password");
     summary.isCa = flagOf(root, "is_ca");
+    summary.selfSigned = flagOf(root, "self_signed");
     return summary;
   }
 
@@ -154,6 +162,10 @@ namespace network_sign_in {
           });
         }
     );
+  }
+
+  void inspectCertificateBytes(std::string bytes, std::function<void(std::optional<CertificateSummary>)> done) {
+    runHelper(std::move(bytes), {}, std::move(done));
   }
 
 } // namespace network_sign_in

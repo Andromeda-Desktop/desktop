@@ -72,7 +72,7 @@ const MODIFY_SYSTEM: &str = "org.freedesktop.NetworkManager.settings.modify.syst
 
 /// What an object path argument must name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PathKind {
+pub(crate) enum PathKind {
     Device,
     Connection,
     Active,
@@ -89,7 +89,7 @@ impl PathKind {
 }
 
 /// Accepts `path` only as one of NetworkManager's numbered objects of `kind`.
-fn check_path(path: &str, kind: PathKind) -> Result<()> {
+pub(crate) fn check_path(path: &str, kind: PathKind) -> Result<()> {
     let numbered =
         path.strip_prefix(kind.prefix()).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
     if numbered { Ok(()) } else { Err(Error::InvalidArgs(format!("{path} is no NetworkManager {kind:?} path"))) }

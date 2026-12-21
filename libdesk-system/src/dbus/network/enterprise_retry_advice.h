@@ -16,6 +16,8 @@ namespace network_enterprise {
       TryPeap,
       UseCertificate,
       ChooseFileAgain,
+      TrustServer,      // Pin the server certificate the failure carries.
+      ChooseServerFile, // Pick the file that names the server.
       TryAgain,
       None,
     };
@@ -26,8 +28,10 @@ namespace network_enterprise {
   };
 
   // `tried` is empty when the failed attempt's method is unknown (a saved profile): a rejection then has no better
-  // method to suggest.
-  [[nodiscard]] constexpr RetryAdvice nextMethod(std::optional<EapMethod> tried, JoinFailureKind kind) noexcept {
+  // method to suggest. `hasServerChain`: the failure carries the server's certificate chain, so trusting it can be offered.
+  [[nodiscard]] constexpr RetryAdvice nextMethod(
+      std::optional<EapMethod> tried, JoinFailureKind kind, bool hasServerChain
+  ) noexcept {
     using Action = RetryAdvice::Action;
     switch (kind) {
     case JoinFailureKind::Rejected:
@@ -45,6 +49,8 @@ namespace network_enterprise {
       return {};
     case JoinFailureKind::BadCertificate:
       return {Action::ChooseFileAgain};
+    case JoinFailureKind::UntrustedServer:
+      return {hasServerChain ? Action::TrustServer : Action::ChooseServerFile};
     case JoinFailureKind::NoAnswer:
       return {Action::TryAgain};
     case JoinFailureKind::NotFound:

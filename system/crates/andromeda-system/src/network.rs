@@ -12,7 +12,7 @@ use zbus::object_server::InterfaceRef;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, interface};
 
 use crate::bus::{self, Remote};
-use crate::{manager, nm_control, polkit, wifi};
+use crate::{eap_chain, login, manager, nm_control, polkit, wifi};
 use andromeda_rt::logged::Logged;
 
 pub const PATH: &str = "/org/andromeda/System1/Network";
@@ -49,12 +49,22 @@ pub struct Network {
     data: Mutex<NetworkData>,
     creators: Creators,
     records: Arc<wifi::Records>,
+    eap_chains: eap_chain::Store,
 }
 
 impl Network {
     /// `records`: the file in the `StateDirectory` that lists the access-point interfaces this service made.
     pub fn new(records: PathBuf) -> Self {
-        Self { data: Mutex::default(), creators: Creators::default(), records: Arc::new(wifi::Records::new(records)) }
+        Self {
+            data: Mutex::default(),
+            creators: Creators::default(),
+            records: Arc::new(wifi::Records::new(records)),
+            eap_chains: eap_chain::Store::default(),
+        }
+    }
+
+    pub fn eap_chains(&self) -> eap_chain::Store {
+        self.eap_chains.clone()
     }
 }
 
@@ -226,6 +236,21 @@ async fn remove_ap(conn: &Connection, records: Arc<wifi::Records>, ap: &str) -> 
     Ok(found)
 }
 
+/// Resolves a NetworkManager `device` path to `wpa_supplicant`'s interface object path, if known.
+async fn resolve_wpa_interface(conn: &Connection, device: &str) -> Option<String> {
+    let reply = conn
+        .call_method(Some(NM), device, Some("org.freedesktop.DBus.Properties"), "Get", &(DEVICE_IFACE, "Interface"))
+        .await
+        .ok()?;
+    let ifname = String::try_from(reply.body().deserialize::<OwnedVariant>().ok()?).ok()?;
+    if ifname.is_empty() {
+        return None;
+    }
+    let reply = wpa_call(conn, "GetInterface", &(ifname.as_str(),)).await.ok()?;
+    let wpa_path: OwnedObjectPath = reply.body().deserialize().ok()?;
+    Some(wpa_path.as_str().to_owned())
+}
+
 #[interface(name = "org.andromeda.System1.Network")]
 impl Network {
     /// Whether a hotspot can run beside Wi-Fi interface `client` while it stays connected: the card allows both at
@@ -347,6 +372,25 @@ impl Network {
         #[zbus(connection)] conn: &Connection,
     ) -> std::result::Result<(), nm_control::NmError> {
         nm_control::request_scan(conn, &header, device, options).await
+    }
+
+    /// The last EAP session's SSID, server verification verdict and certificate chain `(depth, sha256, der)` for
+    /// NetworkManager `device`, or empty when none was seen.
+    async fn server_certificates(
+        &self,
+        device: OwnedObjectPath,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> zbus::fdo::Result<(String, String, Vec<(u32, String, Vec<u8>)>)> {
+        login::caller(conn, &header).await.map_err(|e| match e {
+            zbus::fdo::Error::AccessDenied(_) => e,
+            other => zbus::fdo::Error::AccessDenied(other.to_string()),
+        })?;
+        nm_control::check_path(&device, nm_control::PathKind::Device)?;
+        let Some(wpa_iface) = resolve_wpa_interface(conn, &device).await else {
+            return Ok((String::new(), String::new(), Vec::new()));
+        };
+        Ok(self.eap_chains.snapshot(&wpa_iface))
     }
 
     /// unknown, none, portal, limited or full.

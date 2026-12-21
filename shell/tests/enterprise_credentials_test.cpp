@@ -223,10 +223,34 @@ int main() {
     TEST_CHECK(setting.anonymousIdentity == "anonymous@example.edu");
 
     // The profile points at the stored copies, not the chosen files.
-    const network_enterprise::CertificatePaths stored{"/store/a.pem", "/store/b.key"};
+    const network_enterprise::CertificatePaths stored{"/store/a.pem", "/store/b.key", "/store/ca.der"};
     const auto copied = network_enterprise::buildEapSetting(credentials, stored);
     TEST_CHECK(toString(copied.clientCert) == std::string("file:///store/a.pem") + '\0');
     TEST_CHECK(toString(copied.privateKey) == std::string("file:///store/b.key") + '\0');
+    TEST_CHECK(!copied.systemCaCerts);
+    TEST_CHECK(toString(copied.caCert) == std::string("file:///store/ca.der") + '\0');
+  }
+
+  // A trusted server certificate is a CA source on its own: the profile reads its stored copy, never the system store.
+  {
+    auto credentials = validCredentials();
+    credentials.trustedServerCert = {0x30, 0x82, 0x01, 0x0a};
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+    network_enterprise::CertificatePaths stored = network_enterprise::certificatePaths(credentials);
+    TEST_CHECK(stored.caCert.empty());
+    stored.caCert = "/store/server.der";
+    const auto setting = network_enterprise::buildEapSetting(credentials, stored);
+    TEST_CHECK(!setting.systemCaCerts);
+    TEST_CHECK(toString(setting.caCert) == std::string("file:///store/server.der") + '\0');
+    TEST_CHECK(setting.domainSuffixMatch == "example.edu");
+
+    // A password sign-in with a picked CA file also reads a stored copy.
+    auto picked = validCredentials();
+    picked.caCertPath = "/home/user/ca.pem";
+    TEST_CHECK(network_enterprise::certificatePaths(picked).caCert == "/home/user/ca.pem");
+    stored.caCert = "/store/ca.pem";
+    TEST_CHECK(toString(network_enterprise::buildEapSetting(picked, stored).caCert)
+               == std::string("file:///store/ca.pem") + '\0');
   }
 
   // Password methods write no certificate keys.
@@ -274,9 +298,14 @@ int main() {
 
   // Retry advice: the next thing to offer, from what was tried and how it failed.
   using Action = network_enterprise::RetryAdvice::Action;
-  const auto advice = [](std::optional<EapMethod> tried, JoinFailureKind kind) {
-    return network_enterprise::nextMethod(tried, kind).action;
+  const auto advice = [](std::optional<EapMethod> tried, JoinFailureKind kind, bool hasServerChain = false) {
+    return network_enterprise::nextMethod(tried, kind, hasServerChain).action;
   };
+  // A server the system cannot check: trust it when its chain is known, else the picked file is the fix.
+  TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::UntrustedServer, true) == Action::TrustServer);
+  TEST_CHECK(advice(std::nullopt, JoinFailureKind::UntrustedServer, true) == Action::TrustServer);
+  TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::UntrustedServer, false) == Action::ChooseServerFile);
+  TEST_CHECK(advice(EapMethod::Tls, JoinFailureKind::UntrustedServer, false) == Action::ChooseServerFile);
   TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::Rejected) == Action::TryTtls);
   TEST_CHECK(advice(EapMethod::Ttls, JoinFailureKind::Rejected) == Action::UseCertificate);
   TEST_CHECK(advice(EapMethod::Tls, JoinFailureKind::Rejected) == Action::ChooseFileAgain);

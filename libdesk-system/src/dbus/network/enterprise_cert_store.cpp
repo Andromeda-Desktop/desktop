@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fcntl.h>
+#include <span>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <system_error>
@@ -99,6 +100,24 @@ namespace network_enterprise {
       return ext;
     }
 
+    std::optional<std::string> writeToStore(std::string_view content, const std::string& extension) {
+      const std::filesystem::path dir = certStoreDirectory();
+      if (dir.empty()) {
+        kLog.warn("no data directory for the certificate store");
+        return std::nullopt;
+      }
+      const std::string name = randomName();
+      if (name.empty()) {
+        return std::nullopt;
+      }
+      const std::filesystem::path destination = dir / (name + extension);
+      if (!andromeda::writeFileReplacing(destination, content, 0600, 0700)) {
+        kLog.warn("certificate copy failed: {}", destination.string());
+        return std::nullopt;
+      }
+      return destination.string();
+    }
+
   } // namespace
 
   std::filesystem::path certStoreDirectory() {
@@ -110,30 +129,22 @@ namespace network_enterprise {
   }
 
   std::optional<std::string> storeCertificateCopy(std::string_view sourcePath) {
-    const std::filesystem::path dir = certStoreDirectory();
-    if (dir.empty()) {
-      kLog.warn("no data directory for the certificate store");
-      return std::nullopt;
-    }
     std::string content;
     if (!readWholeFile(std::string(sourcePath), content)) {
       util::secureWipe(content);
       kLog.warn("certificate file unreadable: {}", sourcePath);
       return std::nullopt;
     }
-    const std::string name = randomName();
-    if (name.empty()) {
-      util::secureWipe(content);
-      return std::nullopt;
-    }
-    const std::filesystem::path destination = dir / (name + extensionOf(sourcePath));
-    const bool written = andromeda::writeFileReplacing(destination, content, 0600, 0700);
+    auto stored = writeToStore(content, extensionOf(sourcePath));
     util::secureWipe(content);
-    if (!written) {
-      kLog.warn("certificate copy failed: {}", destination.string());
+    return stored;
+  }
+
+  std::optional<std::string> storeCertificateBytes(std::span<const std::uint8_t> bytes) {
+    if (bytes.empty() || bytes.size() > kMaxCertificateBytes) {
       return std::nullopt;
     }
-    return destination.string();
+    return writeToStore(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), ".der");
   }
 
   void removeStoredCertificate(std::string_view path) {

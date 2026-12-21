@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class Button;
 class Flex;
@@ -84,6 +85,15 @@ namespace network_sign_in {
     enum class FocusRequest : std::uint8_t { None, Identity, KeyPassword };
     enum class Inspection : std::uint8_t { None, Reading, Done, Unavailable };
 
+    // What the sheet knows about the server certificate a failed join reports.
+    struct ServerView {
+      ServerChain chain;
+      Inspection state = Inspection::Reading;
+      std::optional<CertificateSummary> leaf;
+      std::optional<CertificateSummary> anchor;
+      int pending = 0;
+    };
+
     [[nodiscard]] bool passwordAllowed() const noexcept;
     [[nodiscard]] bool certificateAllowed() const noexcept;
     [[nodiscard]] network_enterprise::EapMethod method() const noexcept;
@@ -102,6 +112,14 @@ namespace network_sign_in {
     void startInspection();
     void onInspected(LatestRequest::Ticket ticket, std::optional<CertificateSummary> summary);
     void applyInspection();
+    // Reads the server certificates of an UntrustedServer failure that carries a chain; drops the view otherwise.
+    void syncServerView();
+    void onServerInspected(LatestRequest::Ticket ticket, bool anchor, std::optional<CertificateSummary> summary);
+    // The server was read, its top certificate is self-signed and a name to pin it to is known.
+    [[nodiscard]] bool serverTrustable() const;
+    // The inspected server's name: its first DNS name, else its common name.
+    [[nodiscard]] std::string serverName() const;
+    [[nodiscard]] std::unique_ptr<Flex> buildServerView(float scale) const;
     void refreshJoinButton();
     void wipe();
 
@@ -118,6 +136,8 @@ namespace network_sign_in {
     std::string m_anonymous;
     std::string m_domain;
     std::string m_caPath;
+    std::vector<std::uint8_t> m_trustedServer; // DER the user trusted on this sheet; replaces the system store.
+    std::string m_trustedName;                 // The trusted server's name, for the Options select.
     std::string m_clientPath;
     std::string m_keyPassword;
     bool m_identityFromCertificate = false;
@@ -127,6 +147,8 @@ namespace network_sign_in {
     std::optional<CertificateSummary> m_summary;
     LatestRequest m_inspectRequest;
     Timer m_inspectTimer;
+    std::optional<ServerView> m_server;
+    LatestRequest m_serverRequest;
 
     bool m_joining = false;
     bool m_sawResolving = false;

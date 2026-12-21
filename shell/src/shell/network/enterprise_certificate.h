@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace network_sign_in {
 
@@ -19,10 +20,12 @@ namespace network_sign_in {
     std::string email;
     std::string issuerCn;
     std::string notAfter; // YYYY-MM-DD
+    std::vector<std::string> dnsNames;
     bool hasKey = false;
     bool needsPassword = false;
     bool wrongPassword = false;
     bool isCa = false;
+    bool selfSigned = false;
 
     bool operator==(const CertificateSummary&) const = default;
   };
@@ -48,5 +51,9 @@ namespace network_sign_in {
   void inspectCertificate(
       const std::string& path, std::string_view keyPassword, std::function<void(std::optional<CertificateSummary>)> done
   );
+
+  // The same for certificate bytes already in memory (DER or PEM, no password): no file is read. `done` runs once on
+  // the main loop with the summary, or nothing when the helper is missing or failed or the bytes are not a certificate.
+  void inspectCertificateBytes(std::string bytes, std::function<void(std::optional<CertificateSummary>)> done);
 
 } // namespace network_sign_in

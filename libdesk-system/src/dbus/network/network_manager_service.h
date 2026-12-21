@@ -124,6 +124,9 @@ private:
     std::optional<network_enterprise::CertificatePaths> storedPaths;
     // Copies made for this attempt; removed again when it fails.
     std::vector<std::string> storedFiles;
+    // True when neither a CA file nor a trusted server certificate was given: the system store judged the server.
+    bool systemStore = false;
+    std::string devicePath; // The device the attempt ran on; set once it is watched.
   };
   // Copies the chosen certificate files into the private store; on failure records a BadCertificate join failure.
   bool storeCertificates(
@@ -143,6 +146,11 @@ private:
       const std::string& activePath, JoinAttempt attempt
   );
   void clearJoinFailure(const std::string& ssid);
+  // Records the failure and notifies; the caller refreshes.
+  void publishJoinFailure(JoinFailure failure);
+  // A rejected enterprise sign-in may be the server's certificate failing: asks andromeda-system what the supplicant
+  // saw and publishes UntrustedServer or the plain Rejected.
+  void publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt);
   // A join NM refused before the device began: drops the attempt's copies, records the named failure, notifies.
   void failJoinRequest(const std::string& ssid, const JoinAttempt& attempt, const sdbus::Error& err);
   void handlePendingAccessPointActivationState(const std::string& activePath, std::uint32_t state);
@@ -200,6 +208,9 @@ private:
   std::string m_activeApPath;
   NetworkState m_state;
   std::optional<JoinFailure> m_joinFailure; // Copied into every state read.
+  // Counts the attempts begun or ended per ssid, so a late server-certificate reply cannot revive a failure that a
+  // newer attempt cleared.
+  std::unordered_map<std::string, std::uint64_t> m_joinGeneration;
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::vector<std::string> m_savedSsids;

@@ -2,6 +2,7 @@
 #include "tests/test_check.h"
 
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -48,6 +49,19 @@ int main() {
     TEST_CHECK(wrong.has_value() && wrong->wrongPassword);
     const auto ca = parseCertificateSummary(R"({"format":"pem","is_ca":true,"subject_cn":null})");
     TEST_CHECK(ca.has_value() && ca->isCa && ca->subjectCn.empty());
+  }
+  {
+    const auto server = parseCertificateSummary(
+        R"({"format":"der","subject_cn":"radius.campus.edu","issuer_cn":"radius.campus.edu",)"
+        R"("dns_names":["radius.campus.edu","*.campus.edu",7],"self_signed":true})"
+    );
+    TEST_CHECK(server.has_value());
+    TEST_CHECK((server->dnsNames == std::vector<std::string>{"radius.campus.edu", "*.campus.edu"}));
+    TEST_CHECK(server->selfSigned);
+    const auto plain = parseCertificateSummary(kFull);
+    TEST_CHECK(plain.has_value() && plain->dnsNames.empty() && !plain->selfSigned);
+    const auto odd = parseCertificateSummary(R"({"format":"der","dns_names":"host","self_signed":"yes"})");
+    TEST_CHECK(odd.has_value() && odd->dnsNames.empty() && !odd->selfSigned);
   }
   TEST_CHECK(!parseCertificateSummary(R"({"error":"unreadable"})").has_value());
   TEST_CHECK(!parseCertificateSummary(R"({"format":"pem","error":"x"})").has_value());

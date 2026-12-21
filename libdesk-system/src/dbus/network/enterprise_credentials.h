@@ -51,6 +51,8 @@ namespace network_enterprise {
     std::string anonymousIdentity; // Outer identity; omitted from the profile when empty.
     security::SecureBuffer password;
     std::string caCertPath;        // Absolute path; empty means use the system CA store.
+    // DER of the server certificate the user trusted on the sign-in sheet; a CA source in place of caCertPath.
+    std::vector<std::uint8_t> trustedServerCert;
     std::string domainSuffixMatch; // RADIUS server name suffix to require.
     std::string clientCertPath;    // Tls only. Absolute path to the client certificate or a PKCS#12 bundle.
     std::string privateKeyPath;    // Tls only. Absolute path; empty means the key is inside clientCertPath (PKCS#12).
@@ -73,6 +75,7 @@ namespace network_enterprise {
   struct CertificatePaths {
     std::string clientCert;
     std::string privateKey;
+    std::string caCert; // Empty means the system CA store.
 
     bool operator==(const CertificatePaths&) const = default;
   };
@@ -80,7 +83,8 @@ namespace network_enterprise {
   // A PKCS#12 bundle holds certificate and key in one file, so NM gets the same path for both.
   [[nodiscard]] inline CertificatePaths certificatePaths(const EnterpriseCredentials& credentials) {
     return {credentials.clientCertPath,
-            credentials.privateKeyPath.empty() ? credentials.clientCertPath : credentials.privateKeyPath};
+            credentials.privateKeyPath.empty() ? credentials.clientCertPath : credentials.privateKeyPath,
+            credentials.caCertPath};
   }
 
   [[nodiscard]] inline std::string_view eapName(EapMethod method) noexcept {
@@ -200,10 +204,10 @@ namespace network_enterprise {
       setting.phase2Auth = std::string(phase2Name(credentials.phase2));
       setting.password = credentials.password.text();
     }
-    if (credentials.caCertPath.empty()) {
+    if (paths.caCert.empty()) {
       setting.systemCaCerts = true;
     } else {
-      setting.caCert = caCertUriBytes(credentials.caCertPath);
+      setting.caCert = caCertUriBytes(paths.caCert);
     }
     return setting;
   }

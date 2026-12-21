@@ -8,6 +8,7 @@ mod crashes;
 mod diagnostics;
 mod display;
 mod drives;
+mod eap_chain;
 mod engine;
 mod explain;
 mod expr;
@@ -76,12 +77,14 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     plugs::init(state.join("plugs.jsonl"), policy::now_ms() / 1000);
     sleep_stats::forget(&sleep_stats::phases_path());
     let (sleep_tx, sleep_rx) = tokio::sync::mpsc::unbounded_channel();
+    let network = network::Network::new(state.join("hotspot-interfaces"));
+    let eap_chains = network.eap_chains();
     let conn = zbus::connection::Builder::system()
         .serve_at(manager::PATH, zbus::fdo::ObjectManager)
         .serve_at(manager::PATH, manager::Manager::default())
         .serve_at(power::PATH, power::Power::default())
         .serve_at(memory::PATH, memory::Memory::default())
-        .serve_at(network::PATH, network::Network::new(state.join("hotspot-interfaces")))
+        .serve_at(network::PATH, network)
         .serve_at(login::PATH, login::Login { sleep: sleep_tx })
         .serve_at(storage::PATH, storage::Storage::default())
         .serve_at(storage::PATH, drives::Drives)
@@ -106,6 +109,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(power::sample_rapl(conn.clone()));
     tokio::spawn(memory::run(conn.clone()));
     tokio::spawn(network::run(conn.clone()));
+    tokio::spawn(eap_chain::run(conn.clone(), eap_chains));
     tokio::spawn(login::run(conn.clone(), sleep_rx));
     tokio::spawn(storage::run(conn.clone()));
     tokio::spawn(thermal::run(conn.clone()));

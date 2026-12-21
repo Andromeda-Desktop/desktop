@@ -1326,6 +1326,7 @@ if build_tests
     'dock_shelf_press',
     'dock_slide',
     'dock_state',
+    'enterprise_cert_store',
     'enterprise_certificate',
     'enterprise_credentials',
     'enterprise_failure',

@@ -12,7 +12,9 @@ namespace {
   using network_sign_in::actionLabelKey;
   using network_sign_in::describeFailure;
 
-  JoinFailure failed(std::optional<EapMethod> method, JoinFailureKind kind) { return JoinFailure{"campus", method, kind}; }
+  JoinFailure failed(std::optional<EapMethod> method, JoinFailureKind kind) {
+    return JoinFailure{"campus", method, kind, std::nullopt};
+  }
 
 } // namespace
 
@@ -57,6 +59,22 @@ int main() {
     TEST_CHECK(note.titleKey == "control-center.sign-in.failure.no-answer-title");
     TEST_CHECK((note.actions == std::vector<Action>{Action::TryAgain}));
   }
+  // A server no authority vouches for: with its chain the sheet offers to trust it, else only the file.
+  {
+    JoinFailure withChain = failed(EapMethod::Peap, JoinFailureKind::UntrustedServer);
+    withChain.server = ServerChain{{1, 2}, {3, 4}, "ab"};
+    const auto note = describeFailure(withChain, true);
+    TEST_CHECK(note.titleKey == "control-center.sign-in.failure.untrusted-server-title");
+    TEST_CHECK(note.bodyKey == "control-center.sign-in.failure.untrusted-server-body");
+    TEST_CHECK((note.actions == std::vector<Action>{Action::TrustServer, Action::ChooseServerFile}));
+    TEST_CHECK(describeFailure(withChain, false).actions.size() == 2);
+  }
+  {
+    const auto note = describeFailure(failed(EapMethod::Peap, JoinFailureKind::UntrustedServer), true);
+    TEST_CHECK(note.titleKey == "control-center.sign-in.failure.untrusted-server-file-title");
+    TEST_CHECK(note.bodyKey == "control-center.sign-in.failure.untrusted-server-file-body");
+    TEST_CHECK((note.actions == std::vector<Action>{Action::ChooseServerFile}));
+  }
   // Failures a new sign-in cannot fix offer no button.
   for (const auto kind : {JoinFailureKind::NotFound, JoinFailureKind::NoAddress, JoinFailureKind::Other}) {
     TEST_CHECK(describeFailure(failed(EapMethod::Peap, kind), true).actions.empty());
@@ -73,6 +91,8 @@ int main() {
   TEST_CHECK(actionLabelKey(Action::UseCertificate) == "control-center.sign-in.failure.use-certificate");
   TEST_CHECK(actionLabelKey(Action::ChooseFileAgain) == "control-center.sign-in.failure.choose-file-again");
   TEST_CHECK(actionLabelKey(Action::TryAgain) == "control-center.sign-in.failure.try-again");
+  TEST_CHECK(actionLabelKey(Action::TrustServer) == "control-center.sign-in.failure.trust-server");
+  TEST_CHECK(actionLabelKey(Action::ChooseServerFile) == "control-center.sign-in.failure.choose-server-file");
   TEST_CHECK(actionLabelKey(Action::None).empty());
 
   return 0;
