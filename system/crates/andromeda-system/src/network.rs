@@ -241,12 +241,13 @@ async fn resolve_wpa_interface(conn: &Connection, device: &str) -> Option<String
     let reply = conn
         .call_method(Some(NM), device, Some("org.freedesktop.DBus.Properties"), "Get", &(DEVICE_IFACE, "Interface"))
         .await
-        .ok()?;
+        .logged("network: device interface name")?;
     let ifname = String::try_from(reply.body().deserialize::<OwnedVariant>().ok()?).ok()?;
     if ifname.is_empty() {
         return None;
     }
-    let reply = wpa_call(conn, "GetInterface", &(ifname.as_str(),)).await.ok()?;
+    let reply =
+        wpa_call(conn, "GetInterface", &(ifname.as_str(),)).await.logged("network: wpa_supplicant interface")?;
     let wpa_path: OwnedObjectPath = reply.body().deserialize().ok()?;
     Some(wpa_path.as_str().to_owned())
 }
