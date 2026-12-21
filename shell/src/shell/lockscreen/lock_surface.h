@@ -63,6 +63,8 @@ class LockscreenWidgetsHost;
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
+// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
+[[nodiscard]] AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play);
 // The lockscreen.widgets / bottom_slot choice and the widget values (battery, weather) for LockCards.
 void fillLockWidgetData(
     LockCards::Data& data, const LockscreenConfig& lock, const WeatherService* weather, const AuthColumn::Status& status
@@ -133,6 +135,9 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void forceRepaintAfterResume();
+  // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
+  void playGreeting();
+  void finishGreeting();
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -306,6 +311,8 @@ private:
   ClockGlassSync m_clockGlass;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
+  // Times the greeting was asked to play; the auth column plays on each new value.
+  std::uint32_t m_greetingPlay = 0;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;

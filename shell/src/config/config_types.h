@@ -611,6 +611,20 @@ struct LockscreenConfig {
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
+  // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
+  // with an animation at the moments switched on below.
+  bool greeting = false;
+  std::string greetingText = "Hello";
+  // flowing | handwritten | elegant | brush | serif | rounded | clock
+  std::string greetingFont = "flowing";
+  // write | rise | blur | type | shimmer
+  std::string greetingAnimation = "write";
+  // stay: the line stays after it plays; fade: it shows only while it plays.
+  std::string greetingAfter = "stay";
+  // Plays on the login screen, after waking from sleep, and on every other lock.
+  bool greetingOnStartup = true;
+  bool greetingOnWake = true;
+  bool greetingOnLock = false;
   // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
   std::string clockStyle = "classic";
   std::string clockSize;

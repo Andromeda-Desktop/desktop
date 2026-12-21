@@ -1108,6 +1108,9 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     const bool pressed = event.pressed;
     const auto x = static_cast<float>(event.sx);
     const auto y = static_cast<float>(event.sy);
+    if (m_locked && pressed) {
+      finishGreeting();
+    }
     // The inhibitor alert is modal: it takes every press until Cancel or the destructive button.
     if (m_locked && pressed && m_alert.shown()) {
       const LockAlert::Hit hit = m_alert.hitTest(x, y);
@@ -1219,6 +1222,7 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_locked && event.pressed) {
     wakeGlance();
+    finishGreeting();
   }
   if (m_locked
       && event.pressed
@@ -1884,6 +1888,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                                      : "lockscreen.glance-hint-face"
     );
     fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
+    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay));
+    // Typing (on any display) ends a playing greeting at once.
+    if (typing) {
+      andromeda.column.finishGreeting();
+    }
     if (m_authExtras.passwordOnly) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
@@ -1936,6 +1945,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .sh = sh,
       .scale = scale,
       .pointerMoved = m_pointerMoved,
+      .greeting = !state.greetingText.empty(),
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
   };
@@ -2141,6 +2151,29 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
       .motion = lock.clockMotion && !g_clockPowerSaver && MotionService::instance().enabled()
           && !MotionService::instance().reduced(),
   };
+}
+
+AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play) {
+  return {
+      .enabled = lock.greeting,
+      .text = lock.greetingText,
+      .font = lock.greetingFont,
+      .animation = lock.greetingAnimation,
+      .after = lock.greetingAfter,
+      .motion = !g_clockPowerSaver && MotionService::instance().enabled() && !MotionService::instance().reduced(),
+      .play = play,
+  };
+}
+
+void LockSurface::playGreeting() {
+  ++m_greetingPlay;
+  requestLayout();
+}
+
+void LockSurface::finishGreeting() {
+  if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene)) {
+    andromeda->column.finishGreeting();
+  }
 }
 
 void LockSurface::startAndromedaClock() {

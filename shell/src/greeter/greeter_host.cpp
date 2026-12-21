@@ -110,6 +110,12 @@ namespace {
     std::string clockColor;
     std::string clockMaterial;
     bool clockMotion = true;
+    bool greeting = false;
+    std::string greetingText;
+    std::string greetingFont;
+    std::string greetingAnimation;
+    std::string greetingAfter;
+    bool greetingOnStartup = true;
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -147,6 +153,12 @@ namespace {
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
       config.clockMotion = lock->clockMotion;
+      config.greeting = lock->greeting;
+      config.greetingText = lock->greetingText;
+      config.greetingFont = lock->greetingFont;
+      config.greetingAnimation = lock->greetingAnimation;
+      config.greetingAfter = lock->greetingAfter;
+      config.greetingOnStartup = lock->greetingOnStartup;
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
         if (hex.size() != 7 || std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ec != std::errc{}) {
@@ -746,6 +758,17 @@ namespace {
            .motion = clockMotion()},
           m_config.clockInkFrom, m_config.clockInkTo
       );
+      // The greeting plays once per display when the login screen first shows it.
+      fillAuthGreeting(
+          state,
+          {.enabled = m_config.greeting,
+           .text = m_config.greetingText,
+           .font = m_config.greetingFont,
+           .animation = m_config.greetingAnimation,
+           .after = m_config.greetingAfter,
+           .motion = !m_powerSaver,
+           .play = m_config.greetingOnStartup ? 1U : 0U}
+      );
       state.status = m_status;
       if (m_wayland.keyboardLayoutNames().size() > 1) {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
@@ -756,6 +779,7 @@ namespace {
           .sh = h,
           .scale = 1.0F,
           .pointerMoved = m_pointerMoved,
+          .greeting = !state.greetingText.empty(),
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
@@ -822,6 +846,9 @@ namespace {
     void onKey(const KeyboardEvent& event) {
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
+      }
+      for (auto& view : m_views) {
+        view->auth.finishGreeting();
       }
       if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
         submit();

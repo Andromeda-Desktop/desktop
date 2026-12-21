@@ -3137,6 +3137,7 @@
         "location": "Location",
         "lock-screen": "Lock Screen",
         "lock-look": "Look",
+        "lock-greeting": "Greeting",
         "media": "Media",
         "monitor": "System Monitor",
         "monitor-polling": "Poll Intervals",
@@ -4419,6 +4420,52 @@
         "owner-message": {
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
+        },
+        "greeting": {
+          "label": "Greeting",
+          "description": "Your own short text between the clock and the password field, played with an animation"
+        },
+        "greeting-text": {
+          "label": "Greeting Text",
+          "description": "Up to 24 characters on one line"
+        },
+        "greeting-font": {
+          "label": "Greeting Font",
+          "description": "Flowing is a joined, thin pen line",
+          "flowing": "Flowing",
+          "handwritten": "Handwritten",
+          "elegant": "Elegant",
+          "brush": "Brush",
+          "serif": "Serif Italic",
+          "rounded": "Rounded",
+          "clock": "Clock Font"
+        },
+        "greeting-animation": {
+          "label": "Greeting Animation",
+          "description": "Plays once; a key press finishes it at once",
+          "write": "Write",
+          "rise": "Rise",
+          "blur": "Blur In",
+          "type": "Type",
+          "shimmer": "Shimmer"
+        },
+        "greeting-after": {
+          "label": "After the Greeting Plays",
+          "description": "Stay keeps the greeting on the lock screen; Fade Away shows it only while it plays",
+          "stay": "Stay",
+          "fade": "Fade Away"
+        },
+        "greeting-on-startup": {
+          "label": "Play at Startup",
+          "description": "On the login screen"
+        },
+        "greeting-on-wake": {
+          "label": "Play After Sleep",
+          "description": "When the computer wakes from sleep"
+        },
+        "greeting-on-lock": {
+          "label": "Play Every Time It Locks",
+          "description": "Also when you lock the screen or it locks while idle"
         },
         "theme": {
           "andromeda": "Andromeda",
