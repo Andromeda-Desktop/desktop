@@ -400,6 +400,7 @@ void LockScreen::finishUnlock() { endLock(LockLifecycle::Event::UnlockDone); }
 
 void LockScreen::endLock(LockLifecycle::Event event) {
   dropPendingKeys();
+  m_greetingWhenScreenOn = false;
   const bool wasLockedInteractive = m_lifecycle.locked();
   if (event == LockLifecycle::Event::Finished) {
     resetGracePeriod();
@@ -846,10 +847,22 @@ void LockScreen::onSystemResumed() {
   dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
   if (m_lifecycle.locked() && greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })) {
-    for (auto& instance : m_instances) {
-      if (instance.surface != nullptr) {
-        instance.surface->playGreeting();
-      }
+    playGreetingWhenSeen();
+  }
+}
+
+void LockScreen::playGreetingWhenSeen() {
+  // The system resumes before the screen lights (it waits for a key or the touchpad): a greeting started now would
+  // run its course on a dark screen.
+  if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
+    kLog.debug("greeting waits for the screens to come on");
+    m_greetingWhenScreenOn = true;
+    return;
+  }
+  m_greetingWhenScreenOn = false;
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->playGreeting();
     }
   }
 }
@@ -958,6 +971,9 @@ void LockScreen::onOutputPowerChanged() {
   }
   if (!m_compositorPlatform->shouldSuppressLockTransition()) {
     markOutputsWoke();
+    if (m_greetingWhenScreenOn && m_lifecycle.locked()) {
+      playGreetingWhenSeen();
+    }
     return;
   }
   if (isActive() || starting() || deferred()) {
@@ -1220,14 +1236,15 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   // A lock before sleep plays its greeting on wake instead (onSystemResumed).
   const bool greet = self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnLock; })
       && self->m_lifecycle.reason() != LockLifecycle::Relock::Sleep;
+  self->m_greetingWhenScreenOn = false;
   for (auto& instance : self->m_instances) {
     instance.surface->setLockedState(true);
     instance.surface->setOnLogin([self] { self->tryAuthenticate(); });
     instance.surface->setOnFaceRequest([self] { self->requestFace(); });
     instance.surface->startEnterTransition();
-    if (greet) {
-      instance.surface->playGreeting();
-    }
+  }
+  if (greet) {
+    self->playGreetingWhenSeen();
   }
 
   self->armSleepReadyTimeout();
