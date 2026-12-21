@@ -14,6 +14,7 @@
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "server/color_manager.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "server/toplevel_thumbnail.h"
@@ -782,6 +783,12 @@ namespace andromeda {
     m_decoration.setShadowEnabled(shown);
     if (changed) {
       m_server->updateIdleInhibit();
+    }
+    // A peeked window that closes, minimizes or leaves the shown workspace must not leave the others faded out.
+    if (changed && !shown) {
+      if (DesktopShell* shell = m_server->desktopShell()) {
+        shell->viewHidden(this);
+      }
     }
     m_server->scheduleSuspensionSync();
   }

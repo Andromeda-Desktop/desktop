@@ -69,6 +69,9 @@ namespace andromeda {
     [[nodiscard]] std::vector<pid_t> clientPids() const;
     // Ends a peek the shell left showing, as end_peek does. The overview calls it before it takes window opacity.
     void endPeek();
+    // A window stopped showing (unmapped, minimized, on a hidden workspace). A peeked one leaves the peek set, and once
+    // the set is empty the other windows fade back in.
+    void viewHidden(const View* view);
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.

@@ -440,6 +440,16 @@ namespace andromeda {
     applyPeek();
   }
 
+  void DesktopShell::viewHidden(const View* view) {
+    if (m_peekOwner == nullptr) {
+      return;
+    }
+    // An unmapping window has already dropped its Refs, so an empty one counts as that window.
+    if (std::erase_if(m_peeked, [view](const Ref<View>& ref) { return !ref || ref == view; }) != 0) {
+      applyPeek();
+    }
+  }
+
   void DesktopShell::applyPeek() {
     std::erase_if(m_peeked, [](const Ref<View>& ref) { return !ref; });
     const bool peeking = !m_peeked.empty();
