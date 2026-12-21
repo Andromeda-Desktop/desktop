@@ -45,7 +45,14 @@ namespace greeter::config {
         && ink(lockscreen.clockInkFrom)
         && ink(lockscreen.clockInkTo)
         && unit(lockscreen.blurIntensity)
-        && unit(lockscreen.tintIntensity);
+        && unit(lockscreen.tintIntensity)
+        && lockscreen.greetingText.size() <= kGreetingTextBytes
+        && std::ranges::none_of(
+               lockscreen.greetingText, [](char c) { return static_cast<unsigned char>(c) < 0x20U || c == 0x7F; }
+        )
+        && isSafeLockscreenId(lockscreen.greetingFont)
+        && isSafeLockscreenId(lockscreen.greetingAnimation)
+        && (lockscreen.greetingAfter == "stay" || lockscreen.greetingAfter == "fade");
   }
 
   std::optional<GreeterLockscreen> parseLockscreen(const toml::table& root, const std::filesystem::path& path) {
@@ -100,6 +107,12 @@ namespace greeter::config {
     readString("clock_ink_to", lockscreen.clockInkTo);
     readUnit("blur_intensity", lockscreen.blurIntensity);
     readUnit("tint_intensity", lockscreen.tintIntensity);
+    readBool("greeting", lockscreen.greeting);
+    readString("greeting_text", lockscreen.greetingText);
+    readString("greeting_font", lockscreen.greetingFont);
+    readString("greeting_animation", lockscreen.greetingAnimation);
+    readString("greeting_after", lockscreen.greetingAfter);
+    readBool("greeting_on_startup", lockscreen.greetingOnStartup);
     if (!ok || !isValidLockscreen(lockscreen)) {
       kLog.warn("{}: invalid [lockscreen] table (ignored)", path.string());
       return std::nullopt;

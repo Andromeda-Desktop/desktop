@@ -2,6 +2,7 @@
 
 #include "protocols/toml.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -30,7 +31,16 @@ namespace greeter::config {
     std::string clockInkTo;
     double blurIntensity = 0.5; // 0..1
     double tintIntensity = 0.3; // 0..1
+    // The lock screen greeting; the login screen plays it once when greetingOnStartup.
+    bool greeting = false;
+    std::string greetingText;                // one line, at most kGreetingTextBytes
+    std::string greetingFont = "flowing";    // a font id
+    std::string greetingAnimation = "write"; // an animation id
+    std::string greetingAfter = "stay";      // stay | fade
+    bool greetingOnStartup = true;
   };
+  // 24 characters of at most 8 bytes each (a base and its marks).
+  inline constexpr std::size_t kGreetingTextBytes = 192;
   [[nodiscard]] bool isSafeLockscreenId(std::string_view id);
   [[nodiscard]] bool isValidLockscreen(const GreeterLockscreen& lockscreen);
 

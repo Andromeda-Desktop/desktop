@@ -119,6 +119,8 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_clockSeconds->setFontFeatures("tnum");
   m_analog.build(*m_glanceGroup);
   m_flip.build(*m_glanceGroup, animations);
+  m_greeting.build(*m_glanceGroup, animations);
+  m_greetingPlayed = 0;
   m_glanceHint = addLabel(*m_glanceGroup, FontWeight::Medium, true);
 
   m_columnGroup = addGroup(*m_group);
@@ -237,7 +239,17 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
 }
 
 void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
-  layout(renderer, placeAuth({.sw = sw, .sh = sh, .scale = scale, .reasonCard = !m_state.reasonTitle.empty()}), sw, scale);
+  layout(
+      renderer,
+      placeAuth(
+          {.sw = sw,
+           .sh = sh,
+           .scale = scale,
+           .greeting = !m_state.greetingText.empty(),
+           .reasonCard = !m_state.reasonTitle.empty()}
+      ),
+      sw, scale
+  );
 }
 
 void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale) {
@@ -681,6 +693,27 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     // Top-aligned superscript; the line keeps its centre, so the seconds hang off the right edge.
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
+  // Greeting: the clock's ink, centred like the clock or starting where it starts.
+  m_greeting.layout(
+      renderer, place.greeting,
+      {.text = m_state.greetingText,
+       .family = m_state.greetingFamily,
+       .weight = m_state.greetingWeight,
+       .size = m_state.greetingSize * s,
+       .minSize = 40.0F * s,
+       .animation = m_state.greetingAnimation,
+       .fade = m_state.greetingFade,
+       .centred = place.clockCentred,
+       .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : kLabel1,
+       .accent = kAccentText}
+  );
+  if (m_state.greetingPlay != m_greetingPlayed) {
+    m_greetingPlayed = m_state.greetingPlay;
+    if (!place.greeting.empty() && !m_state.greetingText.empty()) {
+      m_greeting.play(m_state.greetingMotion);
+    }
+  }
+
   const float dateLine = Tokens::typeTitle3.line * s;
   m_date->setFontSize(Tokens::typeTitle3.size * s);
   m_date->setLineHeight(dateLine);
@@ -795,6 +828,8 @@ void AuthColumn::applySheet() {
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
 }
+
+void AuthColumn::finishGreeting() { m_greeting.finish(); }
 
 void AuthColumn::playRejected() {
   if (m_animations == nullptr) {

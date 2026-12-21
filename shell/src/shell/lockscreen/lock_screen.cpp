@@ -845,6 +845,21 @@ void LockScreen::onSystemResumed() {
   cancelPendingAfterLocked();
   dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
+  if (m_lifecycle.locked() && greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })) {
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->playGreeting();
+      }
+    }
+  }
+}
+
+bool LockScreen::greetingOn(bool (*when)(const LockscreenConfig&)) const {
+  if (m_configService == nullptr) {
+    return false;
+  }
+  const LockscreenConfig& lock = m_configService->config().lockscreen;
+  return lock.greeting && lock.theme == "andromeda" && when(lock);
 }
 
 void LockScreen::setStatus(AuthColumn::Status status) {
@@ -1202,11 +1217,17 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
+  // A lock before sleep plays its greeting on wake instead (onSystemResumed).
+  const bool greet = self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnLock; })
+      && self->m_lifecycle.reason() != LockLifecycle::Relock::Sleep;
   for (auto& instance : self->m_instances) {
     instance.surface->setLockedState(true);
     instance.surface->setOnLogin([self] { self->tryAuthenticate(); });
     instance.surface->setOnFaceRequest([self] { self->requestFace(); });
     instance.surface->startEnterTransition();
+    if (greet) {
+      instance.surface->playGreeting();
+    }
   }
 
   self->armSleepReadyTimeout();

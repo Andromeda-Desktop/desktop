@@ -215,6 +215,8 @@ private:
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  // lockscreen.greeting is on (Andromeda theme) and `when` picks one of its play moments.
+  [[nodiscard]] bool greetingOn(bool (*when)(const LockscreenConfig&)) const;
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
   [[nodiscard]] bool faceEnabled() const;
