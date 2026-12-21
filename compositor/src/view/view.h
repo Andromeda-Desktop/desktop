@@ -758,7 +758,7 @@ namespace andromeda {
     void refreshConfigChrome();
     void updateBlur();
     void updateBlur(int contentWidth, int contentHeight);
-    // Backdrop probe of the window's glass shape (ViewDecoration::pollShapeBackdrop). Returns the recheck delay in ms.
+    // Backdrop probe for the window glass density (ViewDecoration::pollDensity). Returns the recheck delay in ms.
     int pollBackdrop();
     // The client's dsk glass shape over its own content (ViewDecoration::updateShapeGlass), on every commit and resize.
     void updateShapeGlass();

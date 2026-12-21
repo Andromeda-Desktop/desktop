@@ -539,15 +539,14 @@ namespace shell::dock {
     if (instance.sceneRoot != nullptr) {
       appearance.apply(*instance.sceneRoot);
     }
-    const auto material = Style::contentGlass();
     if (instance.shape != nullptr) {
-      appearance.send(*instance.shape, *instance.dsk, material, liquid, compositorTint, instance.sceneRoot.get());
+      appearance.send(*instance.shape, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
     } else if (instance.dsk != nullptr && instance.dsk->hasLiquidProperty()) {
-      appearance.send(*instance.dsk, *instance.dsk, material, liquid, compositorTint, instance.sceneRoot.get());
+      appearance.send(*instance.dsk, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
     }
     // The compositor draws the tint (dsk v9): the dock paints no material fill.
     const float opacity = compositorTint ? 0.0F
-        : liquid                         ? material.tint
+        : liquid                         ? Style::islandGlass().tint
                                          : Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity);
     instance.panel->setFill(colorSpecFromRole(materialRole(), opacity));
     instance.panel->setBorder(cfg.border, cfg.borderWidth);

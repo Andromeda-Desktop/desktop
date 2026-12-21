@@ -386,9 +386,6 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_with_effects_glass_composite_flares;
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
-    struct blur2_composite_shader blur2_feather_image;
-    struct blur2_composite_shader blur2_feather_draw;
-    struct blur2_composite_shader blur2_with_effects_feather_draw;
   } shaders;
 
   bool animation_shadow_attempted;

@@ -3120,7 +3120,6 @@
         "formats": "Formats",
         "general": "General",
         "glass": "Glass",
-        "window-glass": "Window glass",
         "greeter": "Greeter",
         "grouping": "Grouping",
         "history": "History",
@@ -5825,11 +5824,11 @@
         },
         "appearance-glass": {
           "label": "Tint",
-          "description": "How much colour glass app windows add to the background"
+          "description": "How dense the colour of every glass surface is, from Clear to Frosted"
         },
         "appearance-frost": {
           "label": "Blur",
-          "description": "How much glass app windows blur the background"
+          "description": "How much glass blurs the background, from Light to Full"
         },
         "appearance-glass-style": {
           "label": "Style",
@@ -5847,7 +5846,7 @@
         },
         "appearance-liquid-tint": {
           "label": "Tint",
-          "description": "How much glass darkens the background"
+          "description": "How dense the colour of liquid glass is, from Clear to Frosted"
         },
         "appearance-liquid": {
           "label": "Lens",
@@ -7489,11 +7488,6 @@
       }
     },
     "sliders": {
-      "clearer": "Clearer",
-      "darker": "Darker",
-      "soft": "Soft",
-      "strong": "Strong",
-      "subtle": "Subtle",
       "clear": "Clear",
       "fast": "Fast",
       "frosted": "Frosted",

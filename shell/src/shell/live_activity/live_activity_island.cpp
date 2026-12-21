@@ -655,7 +655,6 @@ void LiveActivityIsland::ensureSurfaces() {
     }
 
     auto inst = std::make_unique<Instance>();
-    inst->restAppearance.setFlips(true);
     inst->output = output.output;
     inst->outputName = output.name;
     inst->space = *space;
@@ -710,24 +709,29 @@ void LiveActivityIsland::ensureSurfaces() {
     }
     inst->surface->setInputRegion({});
     if (inst->dsk = inst->surface->dsk(); inst->dsk != nullptr) {
+      inst->dsk->setOnDensity([raw = inst.get()](float density) {
+        if (raw->sceneRoot != nullptr) {
+          raw->sceneRoot->setInkLift(std::round(density * 32.0F) / 32.0F);
+        }
+      });
       if (inst->dsk->hasShapes()) {
         // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
         // the pill.
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
           inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-            onBackdrop(*raw, sample, false);
+            onBackdrop(*raw, sample);
           });
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
         inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
           if (!laneGlass(*raw)) {
-            onBackdrop(*raw, sample, true);
+            onBackdrop(*raw, sample);
           }
         });
       }
       if (!inst->dsk->hasShapeLuminance()) {
-        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) { onBackdrop(*raw, {value, value, value}, false); });
+        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) { onBackdrop(*raw, {value, value, value}); });
       }
     }
     inst->liveWidth = std::min(inst->width, static_cast<float>(kExpandedWidth));
@@ -2243,24 +2247,13 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
 }
 
 // The resting pill is small glass and flips with its backdrop like the bar islands. A card grows from the pill in
-// place, so it opens in the pill's ink; measured under the card it may turn to white ink (it grew over a darker
-// backdrop) but never back, so its text does not flip while it is read.
-void LiveActivityIsland::onBackdrop(Instance& inst, glass::BackdropSample sample, bool card) {
-  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || restHidden(inst) || inst.space.restless) {
+// place, so it keeps the tone the pill had (no flip on hover); the probe runs only at rest.
+void LiveActivityIsland::onBackdrop(Instance& inst, glass::BackdropSample sample) {
+  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || inst.morph.shown() != Face::Rest
+      || restHidden(inst) || inst.space.restless) {
     return;
   }
-  const bool rest = inst.morph.shown() == Face::Rest;
-  if (rest && inst.pillShape != nullptr && card) {
-    return;
-  }
-  if (!rest && inst.pillShape != nullptr && !card) {
-    return;
-  }
-  LiquidAppearance& appearance = rest ? inst.restAppearance : inst.cardAppearance;
-  if (!rest && !inst.cardMeasuring) {
-    return;
-  }
-  if (appearance.sample(sample)) {
+  if (inst.restAppearance.sample(sample)) {
     syncAppearance(inst);
     inst.surface->requestRedraw();
   }
@@ -2271,28 +2264,21 @@ void LiveActivityIsland::syncAppearance(Instance& inst) {
   inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
   if (!adaptiveLiquid(inst.compositorTint)) {
     inst.restAppearance.reset();
-    inst.cardMeasuring = false;
   }
   const Face face = inst.morph.shown();
-  if (face == Face::Rest) {
-    inst.cardMeasuring = false;
-  } else if (!inst.cardMeasuring) {
-    inst.cardAppearance = inst.restAppearance;
-    inst.cardAppearance.keepWhite(true);
-    inst.cardMeasuring = true;
-  }
-  const LiquidAppearance& appearance = face == Face::Rest ? inst.restAppearance : inst.cardAppearance;
+  const LiquidAppearance& appearance = inst.restAppearance;
   appearance.apply(*inst.material);
   appearance.apply(*inst.tint);
   const auto send = [&](auto& target, const Node* root) {
     appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
+    setSoftRim(target, *inst.dsk, true);
   };
   if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
     const Node* cardRoot = face == Face::Rest ? inst.material : inst.tint;
     send(*inst.dsk, cardRoot);
     if (inst.cardShape != nullptr) {
       if (inst.pillShape != nullptr) {
-        inst.restAppearance.send(*inst.pillShape, *inst.dsk, liquid, inst.compositorTint, inst.material);
+        send(*inst.pillShape, inst.material);
       }
       send(*inst.cardShape, cardRoot);
     }
@@ -2942,6 +2928,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   if (inst.dsk != nullptr) {
     inst.dsk->setBackdropProbe(
         adaptiveLiquid(inst.compositorTint) && shown > 0.01F && !restHidden(inst) && !inst.space.restless
+        && inst.morph.shown() == Face::Rest
     );
   }
   if (lane) {

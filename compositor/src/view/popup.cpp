@@ -64,28 +64,29 @@ namespace andromeda {
         m_blur, *state, *state->shapes.front(), static_cast<wlr_scene_tree*>(m_popup->base->data),
         m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry, options, 1.0F
     );
-    const auto& tint = m_glass.tint;
-    m_blur.setTintMix({tint[0], tint[1], tint[2]}, tint[3]);
+    densityChanged(m_density.retint(m_glass));
     return true;
   }
 
   int Popup::pollBackdrop() {
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
-      shadowStrengthChanged(m_shadow.sample(glass::shadowStrength(sample.lower, sample.upper)));
+      densityChanged(m_density.sample(m_glass, sample.lower, sample.upper));
     }
     constexpr int kBackdropRecheckMs = 16;
     return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
   }
 
-  void Popup::shadowStrengthChanged(bool glides) {
+  void Popup::densityChanged(bool glides) {
     const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
-    if (dsk != nullptr && m_shadow.measured()) {
-      dsk->sendShadowStrength(m_popup->base->surface, m_shadow.target());
+    if (dsk != nullptr && m_density.measured()) {
+      dsk->sendDensity(m_popup->base->surface, m_density.target());
     }
     if (Output* out = parentOutput(); glides && out != nullptr) {
       out->requestFrame();
     }
+    const auto& tint = m_glass.tint;
+    m_blur.setTintMix({tint[0], tint[1], tint[2]}, m_density.amount(tint[3], m_glass.dense));
   }
 
   bool Popup::tickAnimations(double nowMsec) {
@@ -94,14 +95,14 @@ namespace andromeda {
         dsk != nullptr && glassState() != nullptr && dsk->tick(m_popup->base->surface, static_cast<uint32_t>(nowMsec))) {
       updateGlass();
     }
-    if (m_shadow.tick(nowMsec)) {
-      shadowStrengthChanged(false);
+    if (m_density.tick(nowMsec)) {
+      densityChanged(false);
     }
     return hasActiveAnimations();
   }
 
   bool Popup::hasActiveAnimations() const {
-    if (m_shadow.animating()) {
+    if (m_density.animating()) {
       return true;
     }
     const DskSurfaceManager::State* state = glassState();
@@ -187,7 +188,7 @@ namespace andromeda {
   void Popup::onUnmap(wl_listener* listener, void* /*data*/) {
     Popup* self = wl_container_of(listener, self, m_unmap); // NOLINT(modernize-use-auto)
     self->m_blur.hide();
-    self->m_shadow.reset();
+    self->m_density.reset();
     self->m_repositions.clear();
     self->refreshWindowCapture();
   }

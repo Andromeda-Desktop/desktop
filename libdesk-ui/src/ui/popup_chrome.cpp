@@ -97,6 +97,10 @@ namespace popup_chrome {
     surface.setInputRegion({geometry.inputRect()});
   }
 
+  std::function<void(float)> inkLiftOnDensity(Node& root) {
+    return [node = &root](float density) { node->setInkLift(std::round(density * 32.0F) / 32.0F); };
+  }
+
   CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer) {
     return CardShape{
         .rect = {std::round(geometry.contentX()), std::round(geometry.contentY()), std::round(geometry.contentWidth),
@@ -136,17 +140,20 @@ namespace popup_chrome {
     const GlassCard card{
         .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
         .radius = m_shape.radius,
-        .material = Style::popoverMaterial(),
-        .node = m_root,
+        .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
+        .node = m_shape.shellLayer ? m_root : nullptr,
+        .onDensity = m_shape.shellLayer ? inkLiftOnDensity(*m_root) : std::function<void(float)>{},
     };
-    if (m_surface->setGlassCard(card) && !Style::reduceTransparency()) {
+    if (m_surface->setGlassCard(card) && m_shape.shellLayer) {
       m_card->setFill(clearColorSpec());
     }
   }
 
   void CardGlass::clearCard() {
     m_surface->clearGlassCard();
-    m_card->setGlassFill(glass::Kind::Menu);
+    if (m_shape.shellLayer) {
+      m_card->setGlassFill(glass::Kind::Shape);
+    }
   }
 
   void CardGlass::apply(float scale, float opacity) {
@@ -221,6 +228,8 @@ namespace popup_chrome {
   }
 
   Box* addCardBackground(Node& parent, const Geometry& geometry, float contentScale, bool shellLayer) {
+    // App menus are over-plane surfaces: thick glass with a hairline stroke (rulebook 5, 9 menu); shell menus take the
+    // one island glass.
     auto box = ui::box({});
     box->setGlassFill(shellLayer ? glass::Kind::Shape : glass::Kind::Menu);
     box->setBorder(colorSpecFromRole(ColorRole::Stroke), Style::borderWidth);

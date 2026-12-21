@@ -1193,6 +1193,7 @@ namespace andromeda {
         dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
       updateShapeGlass();
     }
+    m_decoration.tickShapeDensity(nowMsec);
     active = shapeGlassAnimating() || active;
     syncAnimationEffects();
     if (!active && mapped() && m_xsurface != nullptr) {
@@ -1235,6 +1236,9 @@ namespace andromeda {
   }
 
   bool View::shapeGlassAnimating() const {
+    if (m_decoration.shapeDensityAnimating()) {
+      return true;
+    }
     const DskSurfaceManager::State* state = shapeGlassState();
     if (state == nullptr) {
       return false;

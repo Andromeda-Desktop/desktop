@@ -69,6 +69,7 @@ public:
     m_uncommittedState = true;
     queueStateCommit();
   }
+  void stageGlassTint(const void* target, std::function<void()> send);
 
 protected:
   virtual bool createWlSurface();
@@ -80,6 +81,7 @@ protected:
   [[nodiscard]] bool frameCallbackPending() const noexcept override { return m_frameCallback != nullptr; }
   void requestFrameCallback() override;
   void cancelFrameCallback() override;
+  void prepareNativeRender() override;
   void commitNative() override;
   [[nodiscard]] bool takeUncommittedState() noexcept override { return std::exchange(m_uncommittedState, false); }
   [[nodiscard]] bool scalesByViewport() const noexcept override;
@@ -100,6 +102,7 @@ private:
   // The one dsk_surface_v1 of m_surface (a second is a protocol error): glass card, secure flag and presence share it.
   std::unique_ptr<DskSurfaceClient> m_dsk;
   bool m_uncommittedState = false;
+  std::unordered_map<const void*, std::function<void()>> m_glassTints;
   // One dsk shape per glass card, with the last value sent per property: an unchanged card sends nothing.
   struct CardShape;
   std::vector<CardShape> m_cardShapes;

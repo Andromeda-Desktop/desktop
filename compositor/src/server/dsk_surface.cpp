@@ -11,8 +11,8 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 32;
-    constexpr uint32_t kPropertyCount = 19;
+    constexpr int kVersion = 31;
+    constexpr uint32_t kPropertyCount = 18;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
 
@@ -27,7 +27,6 @@ namespace andromeda {
     constexpr int kCornersPropertySince = 23;
     constexpr int kGlassPropertySince = 24;
     constexpr int kSoftRimPropertySince = 26;
-    constexpr int kFeatherPropertySince = 32;
 
     bool validProperty(wl_resource* resource, uint32_t property) {
       const int version = wl_resource_get_version(resource);
@@ -42,8 +41,7 @@ namespace andromeda {
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Rotation) || version >= kRotationPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Corners) || version >= kCornersPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::Feather) || version >= kFeatherPropertySince);
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince);
     }
 
     SurfaceMotion::Value toValue(int32_t a, int32_t b, int32_t c, int32_t d) {
@@ -217,18 +215,18 @@ namespace andromeda {
     dsk_surface_v1_send_frame_radius(state->resource, static_cast<uint32_t>(radius));
   }
 
-  void DskSurfaceManager::sendShadowStrength(wlr_surface* surface, float strength) const {
+  void DskSurfaceManager::sendDensity(wlr_surface* surface, float density) const {
     wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
     if (addon == nullptr) {
       return;
     }
     Surface* state = wl_container_of(addon, state, addon);
-    if (state->current.shadowStrength == strength
-        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_SHADOW_STRENGTH_SINCE_VERSION) {
+    if (state->current.density == density
+        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_DENSITY_SINCE_VERSION) {
       return;
     }
-    state->current.shadowStrength = strength;
-    dsk_surface_v1_send_shadow_strength(state->resource, wl_fixed_from_double(strength));
+    state->current.density = density;
+    dsk_surface_v1_send_density(state->resource, wl_fixed_from_double(density));
   }
 
   void DskSurfaceManager::sendLuminance(wlr_surface* surface, float luminance) const {

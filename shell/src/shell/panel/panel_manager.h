@@ -368,12 +368,12 @@ private:
   [[nodiscard]] const Tokens::Spring& openSpringToken() const;
   // Floating panel material: the island's glass for a panel grown from one, else shell.panel transparency.
   [[nodiscard]] float detachedBackgroundOpacity() const;
-  // The detached fill: the material role; the compositor draws the tint.
+  // The detached fill: the material role; the compositor draws the tint and its density.
   [[nodiscard]] ColorSpec detachedFill() const;
   [[nodiscard]] ColorSpec detachedBorder(float backgroundOpacity) const;
   void bindBackdrop();
-  // Resets a detached sheet's fill and card opacity from the glass settings.
-  void syncSheetFill();
+  // Fades m_glassDark to the compositor's density (cards follow it); instant skips the cross-fade.
+  void updateGlassDensity(bool instant = false);
   // True when the compositor draws this sheet's tint (dsk v9); the sheet then paints no material fill.
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
@@ -388,6 +388,7 @@ private:
   // The sheet and its content take the sheet's glass::tone.
   [[nodiscard]] bool piecesActive() const;
   void syncGlassPieces(bool material);
+  [[nodiscard]] float densityCardOpacity(float opacity) const;
   // Attached panels keep the bar-joined radius; floating panels are sheets (component.sheet.radius).
   [[nodiscard]] float panelRadius() const;
   void startAttachedOpenAnimation();
@@ -412,6 +413,7 @@ private:
   void sendBodyCard();
   // applyPanelCompositorBlur again with its last input.
   void reapplyBodyGlass();
+  void onGlassDensity(float density);
   // Positions the background, shadows, and content node around the current card and sets
   // the content size the panel lays out at.
   void placePanelChrome();
@@ -464,11 +466,6 @@ private:
   std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
   std::vector<DskSurfaceClient::Value> m_pieceClips;
   std::vector<float> m_pieceOpacity;
-  // The soft-edged backdrop blur under the pieces: created before the first piece shape, so it draws lowest.
-  std::unique_ptr<DskShapeClient> m_backdropShape;
-  DskSurfaceClient::Value m_backdropClip{};
-  float m_backdropRadius = -1.0F;
-  float m_backdropOpacity = -1.0F;
   bool m_piecesShown = false;
   BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
   GlassCard m_bodyCard{};                  // Card: rect and corners, surface-local
@@ -501,6 +498,10 @@ private:
   std::int32_t m_morphMarginUp = 0;
   bool m_morphFromBottomBar = false;
   std::optional<float> m_islandBackgroundOpacity;
+  bool m_densityMeasured = false;
+  float m_densityTarget = 0.0F; // dsk_surface_v1.density
+  float m_glassDark = 0.0F;     // 0..1, the shown density, see updateGlassDensity
+  AnimationManager::Id m_glassDarkAnimation = 0;
   Signal<>::ScopedConnection m_glassPaletteConn;
   Signal<>::ScopedConnection m_glassToneConn;
   LayerSurface* m_layerSurface = nullptr;

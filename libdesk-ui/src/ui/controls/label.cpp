@@ -1,5 +1,4 @@
 #include "ui/controls/label.h"
-#include "ui/controls/ink_shadow.h"
 #include "util/secure_wipe.h"
 
 #include "core/deferred_call.h"
@@ -100,7 +99,6 @@ void Label::setFontSize(float size) {
   }
   m_textNode->setFontSize(size);
   dropMeasureCache();
-  applyPalette();
 }
 
 void Label::setFontFamily(std::string family) {
@@ -186,7 +184,9 @@ void Label::setColor(const Color& color) { setColor(fixedColorSpec(color)); }
 
 void Label::applyPalette() {
   m_textNode->setColor(resolveColorSpec(m_color, this));
-  applyInkShadow(*m_textNode, *this, m_shadowColor, m_shadowOffsetX, m_shadowOffsetY);
+  if (m_shadowColor.has_value()) {
+    m_textNode->setShadow(resolveColorSpec(*m_shadowColor, this), m_shadowOffsetX, m_shadowOffsetY);
+  }
 }
 
 void Label::setMinWidth(float minWidth) {
@@ -296,7 +296,7 @@ void Label::setShadow(const Color& color, float offsetX, float offsetY) {
 
 void Label::clearShadow() {
   m_shadowColor.reset();
-  applyPalette();
+  m_textNode->clearShadow();
 }
 
 void Label::setAutoScroll(bool enabled) {
