@@ -85,7 +85,13 @@ void FingerprintAuthenticator::setAuthenticatedCallback(AuthenticatedCallback ca
 
 void FingerprintAuthenticator::setStatusCallback(StatusCallback callback) { m_onStatus = std::move(callback); }
 
-void FingerprintAuthenticator::start() { run(m_machine.start()); }
+void FingerprintAuthenticator::start() {
+  m_errorShown = false;
+  m_presentShown = false;
+  run(m_machine.start());
+}
+
+void FingerprintAuthenticator::resetAttempts() { m_machine.resetAttempts(); }
 
 // Release even after verify-disconnected: fprintd also reports libfprint's recoverable TOO_HOT
 // cutoff that way and keeps our claim until Release or until this long-lived connection closes.
@@ -109,10 +115,11 @@ void FingerprintAuthenticator::run(fingerprint_auth::Commands commands) {
     startVerify(attempt);
   }
   const Phase phase = m_machine.phase();
-  if (phase != Phase::RetryWait && phase != Phase::ReclaimWait) {
+  if (phase != Phase::RetryWait && phase != Phase::ReclaimWait && phase != Phase::Cooldown) {
     m_retryTimer.stop();
   } else if (!m_retryTimer.active()) {
-    m_retryTimer.start(kRetryDelay, [this] { run(m_machine.retryDue()); });
+    const auto delay = phase == Phase::Cooldown ? m_machine.cooldownDelay() : kRetryDelay;
+    m_retryTimer.start(delay, [this] { run(m_machine.retryDue()); });
   }
   notifyAvailability();
 }
@@ -167,14 +174,15 @@ bool FingerprintAuthenticator::createDeviceProxy(const std::string& path) {
         if (interfaceName != kDeviceInterface) {
           return;
         }
+        if (!m_bus.isNameOwner(kFprintBusName, m_device->getCurrentlyProcessedMessage().getSender())) {
+          return;
+        }
         const auto it = changed.find("finger-present");
         if (it == changed.end()) {
           return;
         }
         try {
-          if (it->second.get<bool>()) {
-            emitStatus(i18n::tr("auth.fingerprint.present"), false);
-          }
+          handleFingerPresent(it->second.get<bool>());
         } catch (const sdbus::Error&) {
         }
       });
@@ -220,9 +228,12 @@ void FingerprintAuthenticator::startVerify(std::uint64_t attempt) {
           run(m_machine.verifyStartReply(attempt, !e.has_value(), claimLost));
           if (m_machine.phase() == Phase::Verifying) {
             kLog.debug("fingerprint verification started");
-            emitStatus(i18n::tr("auth.fingerprint.ready"), false);
+            // The prompt already says to touch the sensor. A miss stays on screen through the re-arm that follows it.
+            if (!m_errorShown) {
+              clearStatus();
+            }
           } else if (m_machine.phase() == Phase::Idle) {
-            emitStatus({}, false); // issue loading: drop the status message
+            clearStatus(); // issue loading: drop the status message
           }
         });
   } catch (const sdbus::Error& e) {
@@ -262,6 +273,9 @@ void FingerprintAuthenticator::stopVerify() {
 
 // The proxy stays until the next device reply replaces it: this can run inside one of its own reply handlers.
 void FingerprintAuthenticator::releaseDevice() {
+  if (m_device == nullptr) {
+    return;
+  }
   try {
     m_device->callMethodAsync("Release").onInterface(kDeviceInterface).uponReplyInvoke(logReply(kLog, "Release", ReplyFailure::Debug));
     kLog.info("released fingerprint device");
@@ -300,10 +314,13 @@ void FingerprintAuthenticator::handleVerifyStatus(const std::string& result, boo
     return;
   }
 
-  const bool exhausted = m_machine.phase() == Phase::Idle;
+  const bool exhausted = m_machine.lockedOut();
   switch (match) {
   case MatchResult::Invalid:
     kLog.warn("unknown fingerprint verify status: {}", result);
+    if (exhausted) {
+      emitStatus(i18n::tr("auth.fingerprint.too-many-attempts"), true);
+    }
     break;
   case MatchResult::Matched:
     if (m_onAuthenticated) {
@@ -325,17 +342,40 @@ void FingerprintAuthenticator::handleVerifyStatus(const std::string& result, boo
   case MatchResult::RemoveAndRetry:
     emitStatus(i18n::tr("auth.fingerprint.remove-and-retry"), false);
     break;
+  // The reader stopped, not the user: nothing to show. It is tried again after a cooldown, and the prompt keeps the
+  // password as the way in meanwhile.
   case MatchResult::Disconnected:
-    emitStatus(i18n::tr("auth.fingerprint.disconnected"), true);
-    break;
   case MatchResult::UnknownError:
-    emitStatus(i18n::tr(exhausted ? "auth.fingerprint.too-many-attempts" : "auth.fingerprint.error"), true);
+    kLog.info(
+        "fingerprint reader stopped ({}); trying again in {} s", result,
+        std::chrono::duration_cast<std::chrono::seconds>(m_machine.cooldownDelay()).count()
+    );
+    if (m_presentShown) {
+      clearStatus();
+    }
     break;
   }
 }
 
+// fprintd raises finger-present while it reads and drops it when the finger lifts. It only means reading while a
+// verify runs; outside one (a re-arm, a cooldown, too many misses) the touch is not read and shows nothing.
+void FingerprintAuthenticator::handleFingerPresent(bool present) {
+  if (present) {
+    if (m_machine.phase() == Phase::Verifying) {
+      emitStatus(i18n::tr("auth.fingerprint.present"), false);
+      m_presentShown = true;
+    }
+  } else if (m_presentShown) {
+    clearStatus(); // lifted with no verify result: back to the prompt
+  }
+}
+
+void FingerprintAuthenticator::clearStatus() { emitStatus({}, false); }
+
 
 void FingerprintAuthenticator::emitStatus(const std::string& message, bool isError) {
+  m_presentShown = false;
+  m_errorShown = isError;
   if (m_onStatus) {
     m_onStatus(message, isError);
   }

@@ -1213,6 +1213,10 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
 
   self->updatePromptOnSurfaces();
   self->updateIndicatorsOnSurfaces();
+  // A new lock gets a fresh set of fingerprint tries; a wrong password within one lock does not.
+  if (self->m_fingerprint != nullptr) {
+    self->m_fingerprint->resetAttempts();
+  }
   self->startFingerprint();
   if (self->m_face != nullptr) {
     self->m_face->resetAttempts();

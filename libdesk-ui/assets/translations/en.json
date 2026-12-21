@@ -221,7 +221,7 @@
       "remove-and-retry": "Remove your finger and try again",
       "retry": "Please scan your fingerprint again",
       "swipe-too-short": "Swipe was too short, try again",
-      "too-many-attempts": "Fingerprint disabled (too many attempts)"
+      "too-many-attempts": "Too many fingerprint attempts. Enter your password to unlock."
     },
     "pam": {
       "authentication-failed": "Authentication failed",
