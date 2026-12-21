@@ -32,6 +32,7 @@
 #include "time/time_format.h"
 #include "render/animation/motion_service.h"
 #include "shell/auth/auth_clock.h"
+#include "core/input/key_symbols.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/image.h"
@@ -776,6 +777,7 @@ void LockSurface::setLockedState(bool locked) {
     }
     focusPasswordField();
   } else {
+    m_greetingAfterEnter = false;
     m_inputDispatcher.setFocus(nullptr);
   }
   requestUpdate();
@@ -1222,7 +1224,10 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_locked && event.pressed) {
     wakeGlance();
-    finishGreeting();
+    // A modifier still held from the lock shortcut, or a key's repeat, does not end the greeting; a typed key does.
+    if (!event.repeat && !KeySymbol::isModifier(event.sym)) {
+      finishGreeting();
+    }
   }
   if (m_locked
       && event.pressed
@@ -1352,6 +1357,17 @@ void LockSurface::beginEnterAnimation() {
 }
 
 void LockSurface::notifyTransitionStateChanged() {
+  if (m_greetingAfterEnter && !enterTransitionShowing()) {
+    m_greetingAfterEnter = false;
+    // An unlock that ends the transition drops the waiting play.
+    if (m_locked
+        && m_transitionPhase != TransitionPhase::Exiting
+        && m_transitionPhase != TransitionPhase::ExitEndpoint
+        && m_transitionPhase != TransitionPhase::ExitComplete) {
+      ++m_greetingPlay;
+      requestLayout();
+    }
+  }
   if (m_transitionCallback) {
     m_transitionCallback();
   }
@@ -2160,14 +2176,34 @@ AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint3
       .font = lock.greetingFont,
       .animation = lock.greetingAnimation,
       .after = lock.greetingAfter,
-      .motion = !g_clockPowerSaver && MotionService::instance().enabled() && !MotionService::instance().reduced(),
+      // A one-off of a few seconds: power saver, which stills the clock's endless motion, leaves it playing.
+      .motion = MotionService::instance().enabled() && !MotionService::instance().reduced(),
       .play = play,
   };
 }
 
 void LockSurface::playGreeting() {
+  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows.
+  if (enterTransitionShowing()) {
+    m_greetingAfterEnter = true;
+    return;
+  }
+  m_greetingAfterEnter = false;
   ++m_greetingPlay;
   requestLayout();
+}
+
+bool LockSurface::enterTransitionShowing() const noexcept {
+  switch (m_transitionPhase) {
+  case TransitionPhase::Cover:
+  case TransitionPhase::FinalPrime:
+  case TransitionPhase::Entering:
+    return true;
+  case TransitionPhase::Ready:
+    return m_enterTransitionRequested;
+  default:
+    return false;
+  }
 }
 
 void LockSurface::finishGreeting() {

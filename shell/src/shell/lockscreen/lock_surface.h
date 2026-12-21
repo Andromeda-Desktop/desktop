@@ -207,6 +207,7 @@ private:
   void cancelTransitionAnimation();
   void beginEnterAnimation();
   void notifyTransitionStateChanged();
+  [[nodiscard]] bool enterTransitionShowing() const noexcept;
   void invalidateSleepFrame();
   static void handleSleepFrameDone(void* data, wl_callback* callback, std::uint32_t callbackData);
   void applyWallpaperTexture();
@@ -313,6 +314,8 @@ private:
   bool m_pointerMoved = false;
   // Times the greeting was asked to play; the auth column plays on each new value.
   std::uint32_t m_greetingPlay = 0;
+  // A play asked for while the enter transition still covers the column waits for it to end.
+  bool m_greetingAfterEnter = false;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;
