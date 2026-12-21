@@ -170,6 +170,7 @@ namespace andromeda {
     }
     m_overviewOpacity = clamped;
     setFadeAlpha(m_fadeAlpha);
+    syncModalShade();
   }
 
   void View::setPeekHidden(bool hidden) {
@@ -185,6 +186,7 @@ namespace andromeda {
       m_peekFade.snap(target);
     }
     setFadeAlpha(m_fadeAlpha);
+    syncModalShade();
   }
 
   void View::applyEffectiveOpacity() {
@@ -1154,6 +1156,7 @@ namespace andromeda {
     }
     if (m_peekFade.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
+      syncModalShade();
       active = active || m_peekFade.animating();
     }
     if (m_modalShadeAlpha.tick(nowMsec)) {
