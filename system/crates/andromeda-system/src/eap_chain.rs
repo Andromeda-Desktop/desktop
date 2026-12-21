@@ -9,6 +9,7 @@ use zbus::names::BusName;
 use zbus::{Connection, MatchRule, OwnedObjectPath, OwnedVariant};
 
 use crate::bus;
+use andromeda_rt::logged::Logged;
 
 const WPA: &str = "fi.w1.wpa_supplicant1";
 const WPA_IFACE: &str = "fi.w1.wpa_supplicant1.Interface";
@@ -123,8 +124,8 @@ impl Store {
         lock(&self.inner).apply(iface, event)
     }
 
-    pub fn set_ssid(&self, iface: &str, generation: u64, ssid: Vec<u8>) {
-        lock(&self.inner).set_ssid(iface, generation, &ssid);
+    pub fn set_ssid(&self, iface: &str, generation: u64, ssid: &[u8]) {
+        lock(&self.inner).set_ssid(iface, generation, ssid);
     }
 
     pub fn clear(&self) {
@@ -159,15 +160,19 @@ fn parse_certification(mut fields: HashMap<String, OwnedVariant>) -> Option<Even
 }
 
 async fn read_current_ssid(conn: &Connection, owner: &str, iface_path: &str) -> Option<Vec<u8>> {
-    let reply =
-        conn.call_method(Some(owner), iface_path, Some(PROPS_IFACE), "Get", &(WPA_IFACE, "CurrentBSS")).await.ok()?;
+    let reply = conn
+        .call_method(Some(owner), iface_path, Some(PROPS_IFACE), "Get", &(WPA_IFACE, "CurrentBSS"))
+        .await
+        .expected("eap_chain: current BSS")?;
     let bss_var: OwnedVariant = reply.body().deserialize().ok()?;
     let bss_path = OwnedObjectPath::try_from(bss_var).ok()?;
     if bss_path.as_str() == "/" {
         return None;
     }
-    let reply =
-        conn.call_method(Some(owner), bss_path.as_str(), Some(PROPS_IFACE), "Get", &(WPA_BSS, "SSID")).await.ok()?;
+    let reply = conn
+        .call_method(Some(owner), bss_path.as_str(), Some(PROPS_IFACE), "Get", &(WPA_BSS, "SSID"))
+        .await
+        .expected("eap_chain: BSS SSID")?;
     let ssid_var: OwnedVariant = reply.body().deserialize().ok()?;
     Vec::<u8>::try_from(ssid_var).ok()
 }
@@ -194,7 +199,7 @@ fn handle_signal(conn: &Connection, store: &Store, owner: &str, msg: &zbus::Mess
         let owner = owner.to_owned();
         tokio::spawn(async move {
             if let Some(ssid) = read_current_ssid(&conn, &owner, &path).await {
-                store.set_ssid(&path, generation, ssid);
+                store.set_ssid(&path, generation, &ssid);
             }
         });
     }
@@ -229,7 +234,7 @@ async fn follow(conn: &Connection, store: &Store) -> Result<()> {
         .interface(WPA_IFACE)
         .build()?;
     let mut signals = bus::drain(zbus::MessageStream::for_match_rule(rule, conn, None).await?);
-    if dbus.get_name_owner(wpa_name).await.ok().as_ref() != Some(&owner) {
+    if dbus.get_name_owner(wpa_name).await.expected("eap_chain: wpa_supplicant owner").as_ref() != Some(&owner) {
         return Ok(());
     }
     loop {
@@ -277,7 +282,7 @@ mod tests {
         assert_eq!(store.snapshot(IFACE), (String::new(), String::new(), Vec::new()));
 
         let g1 = store.apply(IFACE, eap("started", "")).unwrap();
-        store.set_ssid(IFACE, g1, b"TEC-WiFi".to_vec());
+        store.set_ssid(IFACE, g1, b"TEC-WiFi");
         store.apply(IFACE, cert_event(1, hex('b'), Some(vec![2, 3])));
         store.apply(IFACE, cert_event(0, hex('a'), Some(vec![1])));
         store.apply(IFACE, eap("accept proposed method", "PEAP"));
@@ -303,12 +308,12 @@ mod tests {
     fn newer_verdict_replaces_judged_session() {
         let store = Store::default();
         let g1 = store.apply(IFACE, eap("started", "")).unwrap();
-        store.set_ssid(IFACE, g1, b"A".to_vec());
+        store.set_ssid(IFACE, g1, b"A");
         store.apply(IFACE, eap("remote certificate verification", "certificate has expired"));
         let g2 = store.apply(IFACE, eap("started", "")).unwrap();
         store.apply(IFACE, cert_event(0, hex('d'), Some(vec![4])));
         store.apply(IFACE, eap("remote certificate verification", "success"));
-        store.set_ssid(IFACE, g2, b"B".to_vec());
+        store.set_ssid(IFACE, g2, b"B");
 
         assert_eq!(store.snapshot(IFACE), ("B".to_owned(), "success".to_owned(), vec![(0, hex('d'), vec![4])]));
     }
@@ -356,16 +361,16 @@ mod tests {
         let g1 = store.apply(IFACE, eap("started", "")).unwrap();
         let g2 = store.apply(IFACE, eap("started", "")).unwrap();
 
-        store.set_ssid(IFACE, g1, b"old-ssid".to_vec());
+        store.set_ssid(IFACE, g1, b"old-ssid");
         assert_eq!(store.snapshot(IFACE).0, "");
 
-        store.set_ssid(IFACE, g2, b"new-\xff".to_vec());
+        store.set_ssid(IFACE, g2, b"new-\xff");
         assert_eq!(store.snapshot(IFACE).0, "new-\u{fffd}");
 
         store.clear();
         assert_eq!(store.snapshot(IFACE), (String::new(), String::new(), Vec::new()));
 
-        store.set_ssid(IFACE, g2, b"zombie".to_vec());
+        store.set_ssid(IFACE, g2, b"zombie");
         assert_eq!(store.snapshot(IFACE), (String::new(), String::new(), Vec::new()));
     }
 }
