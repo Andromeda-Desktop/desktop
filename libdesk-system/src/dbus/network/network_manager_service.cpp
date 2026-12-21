@@ -3,6 +3,7 @@
 
 #include "core/log.h"
 #include "dbus/network/enterprise_cert_store.h"
+#include "dbus/network/enterprise_retry_advice.h"
 #include "dbus/network/network_manager_security.h"
 #include "dbus/network/nm_profile.h"
 #include "dbus/network/property_read.h"
@@ -349,7 +350,7 @@ void NetworkManagerService::detach() {
 
   const bool hadSnapshot = m_hasStateSnapshot;
   m_state = {};
-  m_joinFailure.reset();
+  setJoinFailure(std::nullopt);
   m_hasStateSnapshot = false;
   const auto completions = std::exchange(m_pendingWirelessCompletions, {});
   for (const auto& completion : completions) {
@@ -634,7 +635,7 @@ bool NetworkManagerService::storeCertificates(
   const auto fail = [&] {
     discardStoredCertificates(attempt.storedFiles);
     attempt.storedFiles.clear();
-    m_joinFailure = JoinFailure{ssid, credentials.eap, JoinFailureKind::BadCertificate};
+    setJoinFailure(JoinFailure{ssid, credentials.eap, JoinFailureKind::BadCertificate});
     m_emitOnNextRefresh = true;
     refresh();
     return false;
@@ -925,19 +926,24 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
   refresh();
 }
 
+void NetworkManagerService::setJoinFailure(std::optional<JoinFailure> failure) {
+  m_joinFailure = std::move(failure);
+  ++m_joinFailureGeneration;
+}
+
 void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
   const std::string body = connectFailureBody(failure.kind);
   const std::string ssid = failure.ssid;
-  m_joinFailure = std::move(failure);
+  setJoinFailure(std::move(failure));
   m_emitOnNextRefresh = true;
   notifyConnectFailed(ssid, body);
 }
 
 void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt) {
-  const std::uint64_t generation = m_joinGeneration[ssid];
+  const std::uint64_t generation = m_joinFailureGeneration;
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
   const auto rejected = [this, lifetimeToken, ssid, attempt, generation] {
-    if (lifetimeToken.expired() || m_joinGeneration[ssid] != generation) {
+    if (lifetimeToken.expired() || m_joinFailureGeneration != generation) {
       return;
     }
     publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
@@ -953,7 +959,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
                              std::optional<sdbus::Error> err, const std::string& seenSsid, const std::string& verdict,
                              const std::vector<ChainEntry>& chain
                          ) {
-          if (lifetimeToken.expired() || m_joinGeneration[ssid] != generation) {
+          if (lifetimeToken.expired() || m_joinFailureGeneration != generation) {
             return;
           }
           if (err.has_value()) {
@@ -967,7 +973,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
           }
           kLog.info("ssid={} server certificate not accepted: {}", ssid, verdict);
           JoinFailure failure{ssid, attempt.method, JoinFailureKind::UntrustedServer, std::nullopt};
-          if (attempt.systemStore && !chain.empty()) {
+          if (attempt.systemStore && !chain.empty() && network_enterprise::unknownIssuerVerdict(verdict)) {
             const auto byDepth = [](const ChainEntry& a, const ChainEntry& b) {
               return std::get<0>(a) < std::get<0>(b);
             };
@@ -985,9 +991,9 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
 }
 
 void NetworkManagerService::clearJoinFailure(const std::string& ssid) {
-  ++m_joinGeneration[ssid];
+  ++m_joinFailureGeneration;
   if (m_joinFailure.has_value() && m_joinFailure->ssid == ssid) {
-    m_joinFailure.reset();
+    setJoinFailure(std::nullopt);
   }
   if (m_state.joinFailure.has_value() && m_state.joinFailure->ssid == ssid) {
     m_state.joinFailure.reset();
@@ -999,10 +1005,10 @@ void NetworkManagerService::failJoinRequest(
 ) {
   discardStoredCertificates(attempt.storedFiles);
   const std::string& name = err.getName();
-  m_joinFailure = JoinFailure{
+  setJoinFailure(JoinFailure{
       ssid, attempt.method,
       joinFailureKindForRequestError(name, attempt.method == network_enterprise::EapMethod::Tls)
-  };
+  });
   notifyConnectFailed(ssid, connectRequestErrorBody(err));
   m_emitOnNextRefresh = true;
   refresh();
@@ -1515,7 +1521,7 @@ namespace {
       return files;
     }
     constexpr std::string_view kScheme = "file://";
-    for (const char* key : {"client-cert", "private-key"}) {
+    for (const char* key : {"client-cert", "private-key", "ca-cert"}) {
       const auto it = eapIt->second.find(key);
       if (it == eapIt->second.end()) {
         continue;

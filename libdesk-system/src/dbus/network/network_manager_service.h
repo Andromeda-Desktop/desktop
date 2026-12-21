@@ -147,6 +147,7 @@ private:
   );
   void clearJoinFailure(const std::string& ssid);
   // Records the failure and notifies; the caller refreshes.
+  void setJoinFailure(std::optional<JoinFailure> failure);
   void publishJoinFailure(JoinFailure failure);
   // A rejected enterprise sign-in may be the server's certificate failing: asks andromeda-system what the supplicant
   // saw and publishes UntrustedServer or the plain Rejected.
@@ -207,10 +208,9 @@ private:
   std::string m_activeDevicePath;
   std::string m_activeApPath;
   NetworkState m_state;
-  std::optional<JoinFailure> m_joinFailure; // Copied into every state read.
-  // Counts the attempts begun or ended per ssid, so a late server-certificate reply cannot revive a failure that a
-  // newer attempt cleared.
-  std::unordered_map<std::string, std::uint64_t> m_joinGeneration;
+  std::optional<JoinFailure> m_joinFailure; // Copied into every state read; written only by setJoinFailure.
+  // Bumped on every write of m_joinFailure, so a late server-certificate reply cannot replace a newer failure.
+  std::uint64_t m_joinFailureGeneration = 0;
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::vector<std::string> m_savedSsids;

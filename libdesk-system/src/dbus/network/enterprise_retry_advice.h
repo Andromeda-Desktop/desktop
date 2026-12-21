@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace network_enterprise {
 
@@ -59,6 +60,21 @@ namespace network_enterprise {
       break;
     }
     return {};
+  }
+
+  // wpa_supplicant's server-certificate verdict says no trusted authority signs the server (OpenSSL's verify error
+  // text, hyphenated in 3.x), the only refusal that trusting the server's own root can fix. An expired certificate or
+  // a server-name mismatch is refused for another reason.
+  [[nodiscard]] constexpr bool unknownIssuerVerdict(std::string_view verdict) noexcept {
+    for (const std::string_view known :
+         {"self-signed certificate", "self signed certificate", "self-signed certificate in certificate chain",
+          "self signed certificate in certificate chain", "unable to get local issuer certificate",
+          "unable to get issuer certificate", "unable to verify the first certificate"}) {
+      if (verdict == known) {
+        return true;
+      }
+    }
+    return false;
   }
 
 } // namespace network_enterprise

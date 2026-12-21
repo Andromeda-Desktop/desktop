@@ -36,9 +36,17 @@ pub enum Event {
     Certification { depth: u32, cert_hash: String, cert: Option<Vec<u8>> },
 }
 
+/// `current` is the session in progress; `judged` is the latest one that reached a verification verdict, kept so a
+/// retry the connection manager cuts off before its own verdict does not hide why the join failed.
+#[derive(Debug, Default)]
+struct Iface {
+    current: Session,
+    judged: Option<Session>,
+}
+
 #[derive(Debug, Default)]
 struct State {
-    sessions: HashMap<String, Session>,
+    ifaces: HashMap<String, Iface>,
     next_gen: u64,
 }
 
@@ -52,11 +60,21 @@ impl State {
                         self.next_gen = 1;
                     }
                     let generation = self.next_gen;
-                    self.sessions.insert(iface.to_owned(), Session { generation, ..Session::default() });
+                    self.ifaces.entry(iface.to_owned()).or_default().current =
+                        Session { generation, ..Session::default() };
                     Some(generation)
                 }
                 "remote certificate verification" => {
-                    self.sessions.entry(iface.to_owned()).or_default().verdict = parameter;
+                    let entry = self.ifaces.entry(iface.to_owned()).or_default();
+                    entry.current.verdict = parameter;
+                    entry.judged = Some(entry.current.clone());
+                    None
+                }
+                "completion" => {
+                    let entry = self.ifaces.entry(iface.to_owned()).or_default();
+                    if entry.current.verdict.is_empty() {
+                        entry.judged = None;
+                    }
                     None
                 }
                 _ => None,
@@ -66,7 +84,7 @@ impl State {
                 if depth > MAX_DEPTH || der.len() > MAX_DER_BYTES || !is_sha256_hex(&cert_hash) {
                     return None;
                 }
-                let session = self.sessions.entry(iface.to_owned()).or_default();
+                let session = &mut self.ifaces.entry(iface.to_owned()).or_default().current;
                 if !session.certs.contains_key(&depth) && session.certs.len() >= MAX_CERTS {
                     return None;
                 }
@@ -76,16 +94,22 @@ impl State {
         }
     }
 
-    fn set_ssid(&mut self, iface: &str, generation: u64, ssid: Vec<u8>) {
-        if let Some(session) = self.sessions.get_mut(iface)
-            && session.generation == generation
-        {
-            session.ssid = ssid;
+    fn set_ssid(&mut self, iface: &str, generation: u64, ssid: &[u8]) {
+        let Some(entry) = self.ifaces.get_mut(iface) else { return };
+        for session in std::iter::once(&mut entry.current).chain(entry.judged.as_mut()) {
+            if session.generation == generation {
+                session.ssid = ssid.to_vec();
+            }
         }
     }
 
+    fn snapshot(&self, iface: &str) -> Option<&Session> {
+        let entry = self.ifaces.get(iface)?;
+        Some(entry.judged.as_ref().unwrap_or(&entry.current))
+    }
+
     fn clear(&mut self) {
-        self.sessions.clear();
+        self.ifaces.clear();
     }
 }
 
@@ -100,7 +124,7 @@ impl Store {
     }
 
     pub fn set_ssid(&self, iface: &str, generation: u64, ssid: Vec<u8>) {
-        lock(&self.inner).set_ssid(iface, generation, ssid);
+        lock(&self.inner).set_ssid(iface, generation, &ssid);
     }
 
     pub fn clear(&self) {
@@ -109,7 +133,7 @@ impl Store {
 
     pub fn snapshot(&self, iface: &str) -> Snapshot {
         let state = lock(&self.inner);
-        let Some(session) = state.sessions.get(iface) else {
+        let Some(session) = state.snapshot(iface) else {
             return (String::new(), String::new(), Vec::new());
         };
         let ssid = String::from_utf8_lossy(&session.ssid).into_owned();
@@ -267,7 +291,26 @@ mod tests {
 
         let g2 = store.apply(IFACE, eap("started", "")).unwrap();
         assert_ne!(g1, g2);
-        assert_eq!(store.snapshot(IFACE), (String::new(), String::new(), Vec::new()));
+        store.apply(IFACE, cert_event(0, hex('c'), Some(vec![5])));
+        assert_eq!(store.snapshot(IFACE).1, "self-signed certificate in certificate chain", "a cut-off retry keeps it");
+        assert_eq!(store.snapshot(IFACE).2, vec![(0, hex('a'), vec![1]), (1, hex('b'), vec![2, 3])]);
+
+        store.apply(IFACE, eap("completion", "failure"));
+        assert_eq!(store.snapshot(IFACE), (String::new(), String::new(), vec![(0, hex('c'), vec![5])]));
+    }
+
+    #[test]
+    fn newer_verdict_replaces_judged_session() {
+        let store = Store::default();
+        let g1 = store.apply(IFACE, eap("started", "")).unwrap();
+        store.set_ssid(IFACE, g1, b"A".to_vec());
+        store.apply(IFACE, eap("remote certificate verification", "certificate has expired"));
+        let g2 = store.apply(IFACE, eap("started", "")).unwrap();
+        store.apply(IFACE, cert_event(0, hex('d'), Some(vec![4])));
+        store.apply(IFACE, eap("remote certificate verification", "success"));
+        store.set_ssid(IFACE, g2, b"B".to_vec());
+
+        assert_eq!(store.snapshot(IFACE), ("B".to_owned(), "success".to_owned(), vec![(0, hex('d'), vec![4])]));
     }
 
     #[test]

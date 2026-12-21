@@ -306,6 +306,15 @@ int main() {
   TEST_CHECK(advice(std::nullopt, JoinFailureKind::UntrustedServer, true) == Action::TrustServer);
   TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::UntrustedServer, false) == Action::ChooseServerFile);
   TEST_CHECK(advice(EapMethod::Tls, JoinFailureKind::UntrustedServer, false) == Action::ChooseServerFile);
+  // Only an unknown signer is offered for trust; OpenSSL 3 and 1.1 spellings as wpa_supplicant 2.12 reports them.
+  TEST_CHECK(network_enterprise::unknownIssuerVerdict("self-signed certificate in certificate chain"));
+  TEST_CHECK(network_enterprise::unknownIssuerVerdict("self signed certificate in certificate chain"));
+  TEST_CHECK(network_enterprise::unknownIssuerVerdict("self-signed certificate"));
+  TEST_CHECK(network_enterprise::unknownIssuerVerdict("unable to get local issuer certificate"));
+  TEST_CHECK(!network_enterprise::unknownIssuerVerdict("certificate has expired"));
+  TEST_CHECK(!network_enterprise::unknownIssuerVerdict("Domain suffix mismatch"));
+  TEST_CHECK(!network_enterprise::unknownIssuerVerdict("success"));
+  TEST_CHECK(!network_enterprise::unknownIssuerVerdict(""));
   TEST_CHECK(advice(EapMethod::Peap, JoinFailureKind::Rejected) == Action::TryTtls);
   TEST_CHECK(advice(EapMethod::Ttls, JoinFailureKind::Rejected) == Action::UseCertificate);
   TEST_CHECK(advice(EapMethod::Tls, JoinFailureKind::Rejected) == Action::ChooseFileAgain);
