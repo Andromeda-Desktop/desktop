@@ -112,12 +112,12 @@ ANDROMEDA_TEST(glassTransmissionPreservesDetailAcrossTheSlider) {
 
 ANDROMEDA_TEST(inkSplitsOnceThenHoldsInsideTheBand) {
   using glass::Ink;
-  CHECK(glass::inkOver(std::nullopt, 0.66F) == Ink::White);
-  CHECK(glass::inkOver(std::nullopt, 0.67F) == Ink::Dark);
-  CHECK(glass::inkOver(Ink::White, 0.70F) == Ink::White);
-  CHECK(glass::inkOver(Ink::Dark, 0.63F) == Ink::Dark);
-  CHECK(glass::inkOver(Ink::White, 0.72F) == Ink::Dark);
-  CHECK(glass::inkOver(Ink::Dark, 0.61F) == Ink::White);
+  CHECK(glass::inkOver(std::nullopt, 0.44F) == Ink::White);
+  CHECK(glass::inkOver(std::nullopt, 0.45F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::White, 0.47F) == Ink::White);
+  CHECK(glass::inkOver(Ink::Dark, 0.43F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::White, 0.48F) == Ink::Dark);
+  CHECK(glass::inkOver(Ink::Dark, 0.41F) == Ink::White);
   CHECK(glass::inkOver(Ink::Dark, std::nanf("")) == Ink::Dark);
   CHECK(glass::inkOver(std::nullopt, -1.0F) == Ink::White);
 }
@@ -146,7 +146,7 @@ ANDROMEDA_TEST(anInkFlipReachesTheClientOnlyAfterTheBackdropHoldsIt) {
   stream.deliver(0.95F, 0.95F);
   CHECK(stream.ink == glass::Ink::Dark);
   // Within the band the client keeps its ink, so the move goes at once.
-  CHECK(adapt::due(stream, 0.65F, 0.65F, near, false, t0 + 260ms, due));
+  CHECK(adapt::due(stream, 0.46F, 0.46F, near, false, t0 + 260ms, due));
 }
 
 int main() { return RUN_TESTS(); }

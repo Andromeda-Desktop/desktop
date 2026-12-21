@@ -28,6 +28,8 @@ namespace glass {
     float clarity = 0.0F;
     // Blur size, 0 to 1: blurStrength(clarity).
     float blurStrength = 1.0F;
+    // dsk_surface_v1 liquid [3]: how far the tint thickens toward opaque over a bright backdrop (densityOver).
+    float dense = 0.0F;
 
     bool operator==(const Material&) const = default;
   };
@@ -42,13 +44,13 @@ namespace glass {
   };
 
 
-  // The ink on a glass shape. White everywhere a probe has not shown a fully bright backdrop; Dark only where the
-  // backdrop's darkest part is bright, so dark ink never lands on a dark patch the clear glass cannot lighten.
+  // The ink on a glass shape: White over a dark backdrop; Dark over a bright one, on a light tint thick enough for it
+  // over the backdrop's darkest part.
   enum class Ink : std::uint8_t { White, Dark };
 
-  // The ink over a backdrop whose darkest part is `darkest`. The first measurement splits at kInkSplit; a measured ink
-  // holds until darkest leaves kInkBand.
-  [[nodiscard]] Ink inkOver(std::optional<Ink> current, float darkest) noexcept;
+  // The ink over a backdrop whose median luminance is `median`. The first measurement splits at kInkSplit; a measured
+  // ink holds until the median leaves kInkBand.
+  [[nodiscard]] Ink inkOver(std::optional<Ink> current, float median) noexcept;
   extern const float kInkSplit;
   extern const float kInkBand[2];
   // A backdrop that crosses toward the other ink flips it this long after it first crossed, so a one-probe spike never
@@ -64,6 +66,14 @@ namespace glass {
   // How much a backdrop threatens white ink (0 to 1): its brightest spot, raised to 1 by detail. Drives the text halo
   // and the surface shadow.
   [[nodiscard]] float shadowStrength(float darkest, float brightest) noexcept;
+  // Large glass under white ink (sheets, Control Center pieces) thickens its tint with the backdrop: none up to
+  // kDensityLuminance[0] of shadowStrength, full from kDensityLuminance[1], kPanelDense of the way to opaque at full.
+  [[nodiscard]] float densityOver(float strength) noexcept;
+  [[nodiscard]] inline float denser(float alpha, float dense, float density) noexcept {
+    return alpha + (1.0F - alpha) * dense * density;
+  }
+  extern const float kDensityLuminance[2];
+  extern const float kPanelDense;
   extern const float kHaloRadius;
   // Least alpha of label_2 ink on glass: secondary lines stay near-white, as in the reference photos.
   extern const float kGlassLabel2;
@@ -114,7 +124,8 @@ namespace glass {
     const float clarity = std::lerp(a.clarity, b.clarity, t);
     return {
         .tint = std::lerp(a.tint, b.tint, t), .level = std::lerp(a.level, b.level, t), .rim = std::lerp(a.rim, b.rim, t),
-        .lens = std::lerp(a.lens, b.lens, t), .clarity = clarity, .blurStrength = blurStrength(clarity)
+        .lens = std::lerp(a.lens, b.lens, t), .clarity = clarity, .blurStrength = blurStrength(clarity),
+        .dense = std::lerp(a.dense, b.dense, t)
     };
   }
 

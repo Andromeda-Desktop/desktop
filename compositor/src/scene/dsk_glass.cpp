@@ -19,8 +19,8 @@ namespace andromeda {
         .rim = unit(liquid[1]),
         .lens = 0.0F,
         .clarity = unit(blur[0]),
-        .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]),
-                 refracting ? 0.0F : unit(tint[3])},
+        .dense = unit(liquid[3]),
+        .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]), unit(tint[3])},
         .softRim = !refracting && motion.value(SurfaceMotion::Property::SoftRim)[0] >= 0.5,
         .feather = static_cast<float>(std::max(motion.value(SurfaceMotion::Property::Feather)[0], 0.0)),
     };

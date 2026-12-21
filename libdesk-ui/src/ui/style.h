@@ -136,6 +136,8 @@ namespace Style {
   Signal<>& glassChanged();
   // True when the compositor draws the glass tint a surface sends (dsk v9): the client then paints no material fill.
   [[nodiscard]] bool compositorDrawsTint() noexcept;
+  // A backdrop of `luminance` as the glass passes it at the current Tint (glass::transmission).
+  [[nodiscard]] float glassTransmitted(float luminance) noexcept;
   // The one glass mapping (protocols/glass_material.h) for the current slider, scheme and reduce transparency.
   // Shell glass: the tone of glass::tone.
   [[nodiscard]] glass::Material glassMaterial(glass::Kind kind) noexcept;

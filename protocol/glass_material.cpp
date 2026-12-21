@@ -22,20 +22,30 @@ namespace glass {
     return std::lerp(std::clamp(brightest, 0.0F, 1.0F), 1.0F, detail);
   }
 
-  const float kInkSplit = 0.67F;
-  const float kInkBand[2] = {0.62F, 0.72F};
+  const float kDensityLuminance[2] = {0.25F, 0.8F};
+  const float kPanelDense = 0.6F;
 
-  Ink inkOver(std::optional<Ink> current, float darkest) noexcept {
-    if (!(darkest >= 0.0F && darkest <= 1.0F)) {
+  float densityOver(float strength) noexcept {
+    const float x = std::clamp(
+        (strength - kDensityLuminance[0]) / (kDensityLuminance[1] - kDensityLuminance[0]), 0.0F, 1.0F
+    );
+    return x * x * (3.0F - 2.0F * x);
+  }
+
+  const float kInkSplit = 0.45F;
+  const float kInkBand[2] = {0.42F, 0.48F};
+
+  Ink inkOver(std::optional<Ink> current, float median) noexcept {
+    if (!(median >= 0.0F && median <= 1.0F)) {
       return current.value_or(Ink::White);
     }
     if (!current) {
-      return darkest >= kInkSplit ? Ink::Dark : Ink::White;
+      return median >= kInkSplit ? Ink::Dark : Ink::White;
     }
-    if (darkest < kInkBand[0]) {
+    if (median < kInkBand[0]) {
       return Ink::White;
     }
-    if (darkest >= kInkBand[1]) {
+    if (median >= kInkBand[1]) {
       return Ink::Dark;
     }
     return *current;
@@ -69,7 +79,8 @@ namespace glass {
         .level = at(settings.lens, 0.1F, lens, 1.0F),
         .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F,
         .clarity = clarity,
-        .blurStrength = blurStrength(clarity)
+        .blurStrength = blurStrength(clarity),
+        .dense = kind == Kind::Sheet ? kPanelDense : 0.0F
     };
   }
 

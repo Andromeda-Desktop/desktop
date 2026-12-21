@@ -9,14 +9,16 @@
 
 namespace andromeda {
 
-  // The glass a client declares over dsk_surface_v1: Liquid [refraction, rim], Blur and Tint.
+  // The glass a client declares over dsk_surface_v1: Liquid [refraction, rim, lens, dense], Blur and Tint.
   struct DskGlass {
     float liquid = 0.0F;
     float rim = 0.0F;
     float lens = 0.0F;
     // 0 blurs at full size, 1 not at all.
     float clarity = 0.0F;
-    // Straight rgba; the compositor draws it over the blur.
+    // glass::Material::dense: how far the tint thickens over a bright backdrop.
+    float dense = 0.0F;
+    // Straight rgba; the compositor draws it over the blur, thickened by the backdrop density.
     std::array<float, 4> tint{};
     // dsk_surface_v1.property.soft_rim: one wide edge reflection, no hairline and no rim shade.
     bool softRim = false;

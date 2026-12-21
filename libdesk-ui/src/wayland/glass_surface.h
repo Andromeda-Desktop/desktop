@@ -20,9 +20,9 @@
   return content ? Style::popoverMaterial() : Style::contentGlass();
 }
 
-// The dsk_surface_v1 liquid value of a material: {level, rim, lens, 0}.
+// The dsk_surface_v1 liquid value of a material: {level, rim, lens, dense}.
 [[nodiscard]] inline DskSurfaceClient::Value glassLiquid(const glass::Material& material) noexcept {
-  return {material.level, material.rim, material.lens, 0.0};
+  return {material.level, material.rim, material.lens, material.dense};
 }
 
 // The dsk_surface_v1 blur value (v15) of a material: {clarity}.
@@ -111,11 +111,17 @@ public:
       m_shadow = next;
       changed = true;
     }
-    const glass::Ink ink = m_flips ? glass::inkOver(m_ink, sample.darkest) : glass::Ink::White;
+    const glass::Ink ink = m_flips ? glass::inkOver(m_ink, sample.mean) : glass::Ink::White;
     if (ink != m_ink && !(m_keepWhite && m_ink == glass::Ink::White)) {
       m_fade = m_ink.has_value();
       m_ink = ink;
       changed = true;
+    }
+    // Rounded toward worse contrast, so small moves do not keep rewriting the tint.
+    const float darkest = std::floor(sample.darkest * 32.0F) / 32.0F;
+    if (darkest != m_darkest) {
+      m_darkest = darkest;
+      changed = changed || ink == glass::Ink::Dark;
     }
     return changed;
   }
@@ -123,6 +129,7 @@ public:
   void reset() {
     m_shadow.reset();
     m_ink.reset();
+    m_darkest.reset();
     m_fade = false;
   }
 
@@ -142,7 +149,20 @@ public:
     return ink() == glass::Ink::Dark && !Style::reduceTransparency() ? PaletteTone::Light : glassTone(glass::Kind::Shape);
   }
 
-  [[nodiscard]] glass::Material material() const { return Style::islandGlass(); }
+  // Under dark ink the glass takes a light tint, the least that holds label_1 at 5:1 over the backdrop's darkest part
+  // as the glass passes it.
+  [[nodiscard]] glass::Material material() const {
+    glass::Material material = Style::islandGlass();
+    if (ink() == glass::Ink::Dark && m_darkest && !Style::reduceTransparency()) {
+      const float threat = Style::glassTransmitted(*m_darkest);
+      const std::array backdrop{rgba(threat, threat, threat, 1.0F)};
+      material.tint = tintForContrast(
+          colorForRole(ColorRole::Label1, PaletteTone::Light), colorForRole(materialRole(), PaletteTone::Light),
+          backdrop, material.tint, 5.0
+      );
+    }
+    return material;
+  }
 
   // A flip between two measured inks fades the ink (spring.adapt); the first measurement sets it at once.
   void apply(Node& node, bool overrideTone = true) const {
@@ -182,6 +202,7 @@ public:
 private:
   std::optional<float> m_shadow;
   std::optional<glass::Ink> m_ink;
+  std::optional<float> m_darkest;
   bool m_fade = false; // the last ink change left a measured ink
   bool m_flips = false;
   bool m_keepWhite = false;

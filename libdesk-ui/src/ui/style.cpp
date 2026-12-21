@@ -87,9 +87,13 @@ namespace Style {
 
   bool compositorDrawsTint() noexcept { return g_compositorBlur && !g_glass.reduceTransparency; }
 
-  float glassInkOpacity(float strength) noexcept {
+  float glassTransmitted(float luminance) noexcept {
     const auto curve = glass::transmission(g_glass.liquidTint);
-    const float lit = strength * (curve.a - curve.b * strength);
+    return luminance * (curve.a - curve.b * luminance);
+  }
+
+  float glassInkOpacity(float strength) noexcept {
+    const float lit = glassTransmitted(strength);
     const float knee = Tokens::blurInkCeiling - Tokens::blurInkKnee;
     const float t = std::clamp((lit - knee) / Tokens::blurInkKnee, 0.0F, 1.0F);
     return std::lerp(glass::kHaloOpacity[0], glass::kHaloOpacity[1], t * t * (3.0F - 2.0F * t));

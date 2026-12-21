@@ -1052,7 +1052,7 @@ namespace andromeda {
                   && sent->brightest == shape->second.brightest)) {
             continue;
           }
-          probe.stream.deliver(shape->second, shape->second.darkest);
+          probe.stream.deliver(shape->second, shape->second.median);
           dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                                   shape->second.median, shape->second.darkest, shape->second.brightest);
         }
@@ -1079,10 +1079,10 @@ namespace andromeda {
       if (!sample || m_nodeArea[probe.node] <= 0) {
         continue;
       }
-      if (!adapt::due(probe.stream, *sample, sample->darkest, nearSample, sliding, now, dueMs)) {
+      if (!adapt::due(probe.stream, *sample, sample->median, nearSample, sliding, now, dueMs)) {
         continue;
       }
-      probe.stream.deliver(*sample, sample->darkest);
+      probe.stream.deliver(*sample, sample->median);
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                               sample->median, sample->darkest, sample->brightest);
     }
@@ -1129,18 +1129,24 @@ namespace andromeda {
     for (const auto& shape : m_shapeShadows) {
       shape->setBackdropLuminance(strength);
     }
+    applyTint();
   }
 
   void LayerSurface::applyTint() {
+    // The client's tint over the blur, thickened by the backdrop density of glass that asks for it (dense).
+    const float density = m_shadowStrength.measured() ? glass::densityOver(m_shadowStrength.current()) : 0.0F;
     const auto& tint = m_glass.tint;
     const std::array<float, 3> rgb{tint[0], tint[1], tint[2]};
-    m_blur.setTintMix(rgb, tint[3]);
+    const float amount = glass::denser(tint[3], m_glass.dense, density);
+    m_blur.setTintMix(rgb, amount);
     for (std::size_t i = 0; i < m_shapeBlurs.size(); ++i) {
       if (i + 1 < m_shapeMaterials.size()) {
-        const auto& own = m_shapeMaterials[i + 1].glass.tint;
-        m_shapeBlurs[i].setTintMix({own[0], own[1], own[2]}, own[3]);
+        const DskGlass& own = m_shapeMaterials[i + 1].glass;
+        m_shapeBlurs[i].setTintMix(
+            {own.tint[0], own.tint[1], own.tint[2]}, glass::denser(own.tint[3], own.dense, density)
+        );
       } else {
-        m_shapeBlurs[i].setTintMix(rgb, tint[3]);
+        m_shapeBlurs[i].setTintMix(rgb, amount);
       }
     }
   }
@@ -1623,7 +1629,6 @@ namespace andromeda {
       }
       below = node;
     }
-    applyTint();
     applyShadowStrength();
   }
 

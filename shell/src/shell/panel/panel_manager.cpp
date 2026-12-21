@@ -3029,7 +3029,10 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   // The compositor draws shapes in creation order, the first lowest: a backdrop created after the pieces would cover
   // them, so the pieces are made again above a new one.
-  const bool backdrop = m_dsk->hasFeatherProperty() && !Style::reduceTransparency() && !pieces.empty();
+  // The feathered blur around a pieces panel is off until it is redone (.agent/DECISIONS.md).
+  constexpr bool kBackdropBlur = false;
+  const bool backdrop =
+      kBackdropBlur && m_dsk->hasFeatherProperty() && !Style::reduceTransparency() && !pieces.empty();
   if (!backdrop && m_backdropShape != nullptr) {
     m_backdropShape.reset();
     m_backdropClip = {};
@@ -3071,8 +3074,12 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      // A sheet is large glass: it keeps the scheme tone over any backdrop; only its shadows adapt.
-      LiquidAppearance{}.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
+      // A sheet is large glass: it keeps white ink over any backdrop; its tint thickens with the backdrop instead.
+      glass::Material pieceGlass = Style::islandGlass();
+      pieceGlass.dense = glass::kPanelDense;
+      LiquidAppearance{}.send(
+          shape, *m_dsk, pieceGlass, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get()
+      );
     }
   }
   if (!backdrop) {

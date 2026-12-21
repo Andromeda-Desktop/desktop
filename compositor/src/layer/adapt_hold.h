@@ -8,7 +8,7 @@
 #include <optional>
 
 // The backdrop values one adaptive glass client receives (its surface luminance, or one shape's): which reach it, and
-// when. The client runs glass::inkOver over every darkest value it receives; the stream runs the same over what it
+// when. The client runs glass::inkOver over every median it receives; the stream runs the same over what it
 // sent, so it knows the client's ink instead of guessing it from the last value.
 namespace adapt {
 
@@ -27,26 +27,26 @@ namespace adapt {
     };
     std::optional<Flip> flip;
 
-    void deliver(const T& value, float darkest) {
+    void deliver(const T& value, float median) {
       sent = value;
-      ink = glass::inkOver(ink, onWire(darkest));
+      ink = glass::inkOver(ink, onWire(median));
       flip.reset();
     }
   };
 
-  // Whether `next` (whose darkest part is `darkest`) goes to the client now. The first value and a move that keeps the
+  // Whether `next` (whose median luminance is `median`) goes to the client now. The first value and a move that keeps the
   // client's ink go at once (a move within `near` not at all); an ink flip goes glass::kInkFlipHoldMs after the
   // backdrop first crossed toward that ink, with the latest value, so a one-probe spike never flips. Nothing goes while
   // `sliding` (the glass or its backdrop in motion); `dueMs` gets the ms until a held value needs another look. The
   // caller sends `next` and calls deliver() when this returns true.
   template <typename T, typename Near>
-  [[nodiscard]] bool due(Stream<T>& stream, const T& next, float darkest, Near near, bool sliding, Clock::time_point now,
+  [[nodiscard]] bool due(Stream<T>& stream, const T& next, float median, Near near, bool sliding, Clock::time_point now,
                          int& dueMs) {
     constexpr int kSlideRecheckMs = 16;
     if (!stream.sent) {
       return true;
     }
-    const glass::Ink to = glass::inkOver(stream.ink, onWire(darkest));
+    const glass::Ink to = glass::inkOver(stream.ink, onWire(median));
     if (to == stream.ink) {
       stream.flip.reset();
       if (near(*stream.sent, next)) {

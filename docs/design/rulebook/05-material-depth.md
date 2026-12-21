@@ -43,12 +43,15 @@ stroke mask. The exposed glass and rim stay independent of the content. Under wh
 backdrop enough for label_1 and label_2 at 4.5:1 at every Tint.
 
 Small glass that is always on screen flips its ink: the bar islands and the centre island's resting pill. The
-compositor measures the darkest part of the backdrop under each piece (glass::inkOver): the first measurement splits
-at glass::kInkSplit, after that the ink turns dark at the top of glass::kInkBand and white below its bottom, and a flip
-reaches the shell only after the backdrop has held it for glass::kInkFlipHoldMs. Dark ink is the light palette's ink
-with no shadow, on the lighter dark-ink curve (5.2). Ink and glass cross together on spring.adapt (dsk ink property).
+compositor measures the median luminance of the backdrop under each piece (glass::inkOver): the first measurement
+splits at glass::kInkSplit, after that the ink turns dark at the top of glass::kInkBand and white below its bottom, and
+a flip reaches the shell only after the backdrop has held it for glass::kInkFlipHoldMs. Dark ink is the light
+palette's ink with no shadow, on a light tint just thick enough for label_1 at 5:1 over the darkest part of the
+backdrop as the glass passes it. Ink and tint cross together on spring.adapt.
 A card or banner opens in the pill's ink and, measured under the card, may turn to white ink but never back while it
-is open. Every other piece (dock, panels, menus, tooltips) keeps white ink.
+is open. Every other piece (dock, panels, menus, tooltips) keeps white ink. Large glass (sheets and Control Center
+pieces) never flips: its dark tint thickens with the backdrop instead (glass::densityOver, up to glass::kPanelDense of
+the way to opaque over a bright backdrop), gliding on glass::kAdaptFadeMs.
 
 The compositor samples brightness and detail under the glass. The shell smooths this signal and estimates
 the transmitted brightness at the selected Tint. The local shadow fades in over blur.ink_knee and reaches
