@@ -380,7 +380,6 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
       std::max(0.0F, m_content->width() - (m_content->paddingLeft() + m_content->paddingRight()));
   const float bodyWidth = m_tabBodies->width();
   const float bodyHeight = m_tabBodies->height();
-  const float bodyContentHeight = tabContentHeight(bodyHeight);
 
   if (m_contentDismissArea != nullptr) {
     m_contentDismissArea->setPosition(0.0F, 0.0F);
@@ -393,12 +392,12 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
 
   layoutTabContainers(bodyWidth, bodyHeight);
 
-  const auto layoutTab = [this, bodyWidth, bodyContentHeight, &renderer](TabId tabId) {
+  const auto layoutTab = [this, bodyWidth, &renderer](TabId tabId) {
     const std::size_t idx = tabIndex(tabId);
     if (m_tabs[idx] == nullptr || m_tabContainers[idx] == nullptr || !m_tabContainers[idx]->visible()) {
       return;
     }
-    m_tabs[idx]->layout(renderer, bodyWidth, bodyContentHeight);
+    m_tabs[idx]->layout(renderer, bodyWidth, m_tabContainers[idx]->height());
   };
 
   for (const auto& entry : m_strip.entries()) {
@@ -838,7 +837,9 @@ void ControlCenterPanel::layoutTabContainers(float bodyWidth, float bodyHeight) 
       }
       continue;
     }
-    container->setSize(bodyWidth, contentHeight);
+    // A page that slides away keeps its height: the next page's may not hold its content.
+    const bool leaves = tabId != m_activeTab && m_strip.running() && container->height() > 0.0F;
+    container->setSize(bodyWidth, leaves ? container->height() : contentHeight);
 
     float offsetX = 0.0F;
     float opacity = 1.0F;
