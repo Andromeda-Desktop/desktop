@@ -714,6 +714,7 @@ TextureId GlesRenderBackend::finishedOffscreenTexture(RenderTarget& target) {
     return {};
   }
   glFinish();
+  GlesFramebuffer::bindDefault();
   return offscreen->colorTexture();
 }
 
