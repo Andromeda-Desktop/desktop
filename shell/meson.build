@@ -507,6 +507,7 @@ _noctalia_source_paths = [
   'src/pipewire/privacy_filter.cpp',
   'src/pipewire/pipewire_spectrum.cpp',
   'src/pipewire/sound_player.cpp',
+  'src/pipewire/speaker_auto_mute.cpp',
   'src/scripting/luau_host.cpp',
   'src/scripting/plugin_catalog.cpp',
   'src/scripting/plugin_file_cache.cpp',
@@ -1580,6 +1581,14 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('screencopy_connection_isolation', screencopy_connection_isolation_exe)
+
+  speaker_auto_mute_exe = executable('speaker_auto_mute_test',
+    sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
+    include_directories: include_directories('src'),
+    link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
+    override_options: ['b_ndebug=false'],
+  )
+  test('speaker_auto_mute', speaker_auto_mute_exe)
 
   idle_manager_exe = executable('idle_manager_test',
     sources: files('tests/idle_manager_test.cpp') + [_idle_test_server_h],
