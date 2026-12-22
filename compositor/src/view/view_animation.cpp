@@ -184,9 +184,18 @@ namespace andromeda {
       scheduleFrame();
     } else {
       m_peekFade.snap(target);
+      peekFadeSettled();
     }
     setFadeAlpha(m_fadeAlpha);
     syncModalShade();
+  }
+
+  void View::peekFadeSettled() {
+    // A window below full opacity gets a glass node (SurfaceBlur::update); decide again at the fade's end, so a window
+    // back at full opacity drops the node instead of keeping it until its next commit.
+    if (mapped()) {
+      updateBlur();
+    }
   }
 
   void View::applyEffectiveOpacity() {
@@ -1157,6 +1166,9 @@ namespace andromeda {
     if (m_peekFade.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
       syncModalShade();
+      if (!m_peekFade.animating()) {
+        peekFadeSettled();
+      }
       active = active || m_peekFade.animating();
     }
     if (m_modalShadeAlpha.tick(nowMsec)) {
