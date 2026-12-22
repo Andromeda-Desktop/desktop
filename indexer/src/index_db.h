@@ -42,8 +42,9 @@ namespace andromeda::index {
     std::int64_t mtime = 0;
   };
 
-  // The file holds an index of this version over exactly these roots; otherwise it must be built again.
-  [[nodiscard]] bool indexIsCurrent(const std::filesystem::path& file, const std::vector<std::filesystem::path>& roots);
+  // The file holds an index of this version whose first root is `home`; otherwise it must be built again. Other roots
+  // come and go with setRoots().
+  [[nodiscard]] bool indexIsCurrent(const std::filesystem::path& file, const std::filesystem::path& home);
 
   // The file index: one SQLite database in WAL mode. Files form a tree (parent id + name, roots have parent 0 and
   // their absolute path as name), so no full path is stored. Name search scans an in-memory copy of all names
@@ -68,6 +69,9 @@ namespace andromeda::index {
     // Live updates: add a new entry and return its id; change size and time of an entry.
     std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type);
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
+    // Drops the roots not in the list with all below them, and adds the new ones empty: the next sweep fills them.
+    void setRoots(const std::vector<std::filesystem::path>& roots);
+    [[nodiscard]] bool hasChildren(std::int64_t id) const;
     // Makes a folder a Repo or a plain Folder again.
     void setType(std::int64_t id, EntryType type);
     [[nodiscard]] std::vector<FileRow> newestFiles(std::string_view folder, int limit) const;
@@ -109,10 +113,10 @@ namespace andromeda::index {
     // Gives back the page cache of this connection.
     void releaseMemory();
     // Files whose text holds every word of text, best match first, files inside repositories after all others; skips
-    // the paths in excludePaths. With `under` (an absolute folder) only files below it.
+    // the paths in excludePaths. With `under` (an indexed folder) only files below it.
     [[nodiscard]] std::vector<FileRow> queryContent(std::string_view text, int limit,
                                                     const std::vector<std::string>& excludePaths = {},
-                                                    std::string_view under = {}) const;
+                                                    std::optional<std::int64_t> under = std::nullopt) const;
     static constexpr std::int64_t kMaxContentFile = 50LL * 1024 * 1024;
 
   private:

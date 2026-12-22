@@ -15,8 +15,8 @@ namespace andromeda::index {
 
   // Answers name queries on a Unix stream socket, one line per request:
   //   query <limit> <text>\n
-  //   within <limit> <absolute folder>\t<text>\n the same below one folder; the one row "unindexed" when the index does
-  //     not hold that folder.
+  //   within <limit> <absolute folder>\t<text>\n the same below one folder; the one row "unindexed" when the index holds
+  //     nothing below that folder.
   //   newest <limit> <absolute folder>\n lists its visible files by descending mtime.
   // A word kind:<folder|repo|pdf|image|video|audio|doc|sheet|slides> in text keeps rows of that kind; with no other
   // words the answer is the newest entries of that kind. An unknown kind gets the empty line only.

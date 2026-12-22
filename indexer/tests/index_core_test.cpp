@@ -2,6 +2,7 @@
 #include "content_worker.h"
 #include "crawler.h"
 #include "index_db.h"
+#include "live_index.h"
 #include "query_server.h"
 #include "roots.h"
 
@@ -171,6 +172,8 @@ int main() {
           "a folder search finds files below it only");
     check(server.answer("within 20 " + (root / ".hidden").string() + "\treport") == "unindexed\n\n",
           "a folder outside the index says so");
+    check(server.answer("within 20 " + (root / "code/repo-copy").string() + "\treport") == "unindexed\n\n",
+          "a skipped folder says so");
 
     const auto rows = db.queryNames("report", 10);
     check(!rows.empty() && rows.front().name == "Report", "exact name ranks first");
@@ -191,18 +194,18 @@ int main() {
     check(!found(db, "quart", "Quarterly Report.pdf"), "removed tree is gone");
   }
 
-  // An index of another version, or over other folders, is built again.
+  // An index of another version, or of another home, is built again.
   {
     const fs::path file = root / "state/index.db";
-    check(indexIsCurrent(file, {root}), "a fresh index is current");
-    check(!indexIsCurrent(file, {root, "/elsewhere"}), "an index that misses a folder is not current");
+    check(indexIsCurrent(file, root), "a fresh index is current");
+    check(!indexIsCurrent(file, "/elsewhere"), "an index of another home is not current");
     sqlite3* raw = nullptr;
     sqlite3_open(file.c_str(), &raw);
     sqlite3_exec(raw, "PRAGMA user_version = 3;", nullptr, nullptr, nullptr);
     sqlite3_close(raw);
     { const IndexDb db(file); }
-    check(!indexIsCurrent(file, {root}), "an index of an older version is not current, opened or not");
-    check(!indexIsCurrent(root / "state/absent.db", {root}), "a missing index is not current");
+    check(!indexIsCurrent(file, root), "an index of an older version is not current, opened or not");
+    check(!indexIsCurrent(root / "state/absent.db", root), "a missing index is not current");
   }
 
   // Two roots in one index, and which folders become roots.
@@ -215,9 +218,18 @@ int main() {
       crawl(bulk, {home, root / "top/data"});
       bulk.finishBulk();
     }
-    const IndexDb db(root / "state/two.db");
+    IndexDb db(root / "state/two.db");
     const auto letters = db.queryNames("letter", 10);
     check(letters.size() == 2 && letters[0].name == "letter-home.txt", "both roots are searched, home first");
+    // A drive that comes or goes changes its own files only.
+    const auto homeFile = db.idOf((home / "letter-home.txt").string());
+    touch(root / "top/usb/letter-usb.txt");
+    const std::vector<fs::path> now{home, root / "top/usb"};
+    db.setRoots(now);
+    LiveIndex live(db, now);
+    live.sweep();
+    check(found(db, "letter", "letter-usb.txt") && !found(db, "letter", "letter-data.txt"), "a new drive replaces the old");
+    check(homeFile && db.idOf((home / "letter-home.txt").string()) == homeFile, "the home folder's rows stay");
     fs::create_symlink(root / "Documents", root / "top/link");
     const auto roots = searchRoots(home, root / "top");
     check(roots.front() == home && std::ranges::count(roots, home) == 1, "home is the first root, once");

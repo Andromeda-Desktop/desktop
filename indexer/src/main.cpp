@@ -102,13 +102,14 @@ int main(int argc, char** argv) {
       std::perror("andromeda-index: socket");
       return 1;
     }
-    if (!indexIsCurrent(dbPath(), roots) && !crawlInto(dbPath(), roots)) {
+    if (!indexIsCurrent(dbPath(), roots.front()) && !crawlInto(dbPath(), roots)) {
       return 1;
     }
     IndexDb db(dbPath());
     if (!db.ok()) {
       return 1;
     }
+    db.setRoots(roots);
     std::optional<QueryServer> server;
     std::optional<ContentWorker> content;
     if (serve) {

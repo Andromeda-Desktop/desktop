@@ -424,28 +424,49 @@ namespace andromeda::index {
     }
   }
 
-  bool indexIsCurrent(const std::filesystem::path& file, const std::vector<std::filesystem::path>& roots) {
+  bool indexIsCurrent(const std::filesystem::path& file, const std::filesystem::path& home) {
     sqlite3* db = nullptr;
-    std::vector<std::string> held;
+    std::string first;
     int version = 0;
     if (sqlite3_open_v2(file.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) {
       sqlite3_busy_timeout(db, 5000);
       version = schemaVersion(db);
       sqlite3_stmt* stmt = nullptr;
-      sqlite3_prepare_v2(db, "SELECT name FROM files WHERE parent = 0", -1, &stmt, nullptr);
-      while (sqlite3_step(stmt) == SQLITE_ROW) {
-        held.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+      sqlite3_prepare_v2(db, "SELECT name FROM files WHERE parent = 0 ORDER BY id LIMIT 1", -1, &stmt, nullptr);
+      if (sqlite3_step(stmt) == SQLITE_ROW) {
+        first = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
       }
       sqlite3_finalize(stmt);
     }
     sqlite3_close(db);
-    std::vector<std::string> wanted;
-    for (const std::filesystem::path& root : roots) {
-      wanted.push_back(root.string());
+    return version == kSchemaVersion && first == home.string();
+  }
+
+  void IndexDb::setRoots(const std::vector<std::filesystem::path>& roots) {
+    begin();
+    std::vector<std::string> held;
+    for (const Child& root : children(0)) {
+      if (std::ranges::contains(roots, std::filesystem::path(root.name))) {
+        held.push_back(root.name);
+      } else {
+        removeTree(root.id);
+      }
     }
-    std::ranges::sort(held);
-    std::ranges::sort(wanted);
-    return version == kSchemaVersion && held == wanted;
+    for (const std::filesystem::path& root : roots) {
+      if (!std::ranges::contains(held, root.string())) {
+        add(0, root.string(), 0, 0, EntryType::Folder);
+      }
+    }
+    commit();
+  }
+
+  bool IndexDb::hasChildren(std::int64_t id) const {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(m_db, "SELECT 1 FROM files WHERE parent = ?1 LIMIT 1", -1, &stmt, nullptr);
+    sqlite3_bind_int64(stmt, 1, id);
+    const bool found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
   }
 
   std::vector<FileRow> IndexDb::newestFiles(std::string_view folder, int limit) const {
@@ -870,21 +891,31 @@ namespace andromeda::index {
   }
 
   std::vector<FileRow> IndexDb::queryContent(std::string_view text, int limit,
-                                             const std::vector<std::string>& excludePaths, std::string_view under) const {
-    constexpr int kScan = 1000; // the best hits looked at for files outside repositories and below `under`
+                                             const std::vector<std::string>& excludePaths,
+                                             std::optional<std::int64_t> under) const {
+    constexpr int kScan = 1000; // the best hits looked at for files outside repositories; below `under` all hits
     const std::string match = contentMatch(text);
     if (match.empty() || limit <= 0) {
       return {};
     }
     loadNames();
-    const std::string inside = under.empty() || under.ends_with('/') ? std::string(under) : std::string(under) + "/";
+    const NameEntry* top = under ? entryOf(*under) : nullptr;
+    if (under && top == nullptr) {
+      return {};
+    }
+    const auto inside = [&](const NameEntry* entry) {
+      while (entry != nullptr && entry != top && entry->parent != static_cast<std::size_t>(entry - m_entries.data())) {
+        entry = &m_entries[entry->parent];
+      }
+      return entry == top;
+    };
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
                        "SELECT f.id, f.name, f.mtime, f.size FROM content c JOIN files f ON f.id = c.rowid "
                        "WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
                        -1, &stmt, nullptr);
     sqlite3_bind_text(stmt, 1, match.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 2, kScan);
+    sqlite3_bind_int(stmt, 2, under ? -1 : kScan);
     const auto most = static_cast<std::size_t>(limit);
     std::vector<FileRow> rows;
     std::vector<FileRow> inProjects;
@@ -892,7 +923,7 @@ namespace andromeda::index {
       const std::int64_t id = sqlite3_column_int64(stmt, 0);
       const NameEntry* entry = entryOf(id);
       std::vector<FileRow>& list = entry != nullptr && entry->project ? inProjects : rows;
-      if (list.size() >= most) {
+      if (list.size() >= most || (under && !inside(entry))) {
         continue;
       }
       FileRow row{
@@ -902,7 +933,7 @@ namespace andromeda::index {
           .size = sqlite3_column_int64(stmt, 3),
           .type = EntryType::File,
       };
-      if (row.path.starts_with(inside) && std::ranges::find(excludePaths, row.path) == excludePaths.end()) {
+      if (std::ranges::find(excludePaths, row.path) == excludePaths.end()) {
         list.push_back(std::move(row));
       }
     }

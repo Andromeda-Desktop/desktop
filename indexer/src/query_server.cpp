@@ -134,17 +134,16 @@ namespace andromeda::index {
       return "\n";
     }
     auto arg = line.substr(static_cast<std::size_t>(rest - line.data()) + 1);
-    std::string_view under;
     std::optional<std::int64_t> underId;
     if (scoped) {
       const std::size_t tab = arg.find('\t');
       if (tab == std::string_view::npos) {
         return "\n";
       }
-      under = arg.substr(0, tab);
+      underId = m_db.idOf(arg.substr(0, tab));
       arg.remove_prefix(tab + 1);
-      underId = m_db.idOf(under);
-      if (!underId) {
+      // A skipped folder (build output, a linked worktree) has a row and nothing below it, like an empty one.
+      if (!underId || !m_db.hasChildren(*underId)) {
         return "unindexed\n\n";
       }
     }
@@ -180,7 +179,7 @@ namespace andromeda::index {
         >= kMinTextQuery;
     const bool kindHasText = kind != FileKind::Folder && kind != FileKind::Repo && kind != FileKind::Video;
     std::vector<FileRow> content =
-        searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named, under)
+        searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named, underId)
                                   : std::vector<FileRow>{};
     if (kind != FileKind::Any) {
       std::erase_if(content, [kind](const FileRow& row) { return !kindMatches(fileKind(row.name, row.type), kind); });
