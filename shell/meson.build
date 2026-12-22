@@ -1174,6 +1174,17 @@ askpass_exe = executable('andromeda-askpass',
 
 subdir('tools/greeter-apply-appearance')
 
+# The cursor themes in Settings > Mouse and Touchpad: drawn at install, because their files are links and big images.
+_cursor_builder = executable('andromeda-build-cursors',
+  sources: files('cursors/build_cursors.cpp'),
+  dependencies: [librsvg_dep, cairo_dep, gobject_dep],
+  build_by_default: true,
+)
+meson.add_install_script(_cursor_builder, get_option('datadir') / 'icons',
+  files('cursors/Glass.svg', 'cursors/Ink.svg', 'cursors/Nib.svg', 'cursors/Orbit.svg', 'cursors/Outline.svg',
+    'cursors/Pearl.svg'),
+)
+
 install_subdir(_assets_dir,
   install_dir: get_option('datadir') / 'noctalia' / 'assets',
   strip_directory: true,
