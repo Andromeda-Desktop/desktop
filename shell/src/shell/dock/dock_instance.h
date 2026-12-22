@@ -81,6 +81,7 @@ namespace shell::dock {
     // Liquid glass on the dock (dsk_surface_v1 v5); declared after `surface`: destroyed first.
     DskSurfaceClient* dsk = nullptr; // surface's own
     LiquidAppearance liquidAppearance;
+    GlassInk glassInk; // dsk v32: the ink the compositor picked for the dock's glass
     // The dock glass as one dsk shape (v10): the compositor draws its blur, tint, concave join and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};

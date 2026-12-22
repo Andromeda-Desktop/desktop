@@ -233,7 +233,9 @@ namespace shell::dock {
     // has faded the dock out so a transparent buffer does not leave a blur halo.
     const bool visible = dockGlassVisible(instance, cfg);
     if (instance.dsk != nullptr) {
-      instance.dsk->setBackdropProbe(visible && adaptiveLiquid(instance.dsk->hasTintProperty()));
+      instance.dsk->setBackdropProbe(
+          visible && !instance.dsk->hasGlassRoles() && adaptiveLiquid(instance.dsk->hasTintProperty())
+      );
     }
     if (!visible) {
       if (instance.shape != nullptr) {
@@ -294,6 +296,13 @@ namespace shell::dock {
       instance.shape->setOnLuminance([inst = &instance](glass::BackdropSample sample) {
         if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true) && inst->liquidAppearance.sample(sample)) {
           applyPanelPalette(*inst, inst->config);
+          inst->surface->requestRedraw();
+        }
+      });
+      instance.shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
+        inst->glassInk.take(ink);
+        if (inst->sceneRoot != nullptr) {
+          inst->glassInk.show(*inst->sceneRoot, glass::Role::Dock, animate);
           inst->surface->requestRedraw();
         }
       });
@@ -530,6 +539,15 @@ namespace shell::dock {
   void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
     if (instance.panel == nullptr)
       return;
+    if (instance.shape != nullptr && instance.dsk->hasGlassRoles() && cfg.compositorBlur) {
+      instance.shape->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Dock));
+      if (instance.sceneRoot != nullptr) {
+        instance.glassInk.show(*instance.sceneRoot, glass::Role::Dock);
+      }
+      instance.panel->setFill(clearColorSpec());
+      instance.panel->setBorder(cfg.border, cfg.borderWidth);
+      return;
+    }
     const bool liquid = instance.dsk != nullptr && instance.dsk->hasLiquidProperty() && !Style::reduceTransparency();
     const bool compositorTint = liquid && instance.dsk->hasTintProperty() && cfg.compositorBlur && Style::compositorDrawsTint();
     auto& appearance = instance.liquidAppearance;

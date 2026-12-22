@@ -591,6 +591,8 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
         .material = material,
         .node = themedTint ? instance.sceneRoot.get() : nullptr,
         .adaptiveRoot = themedTint ? instance.sceneRoot.get() : nullptr,
+        .role = themedTint ? std::optional(glass::Role::Module) : std::nullopt,
+        .inkRoot = themedTint ? instance.sceneRoot.get() : nullptr,
     });
     instance.widget->setGlassDrawn(themedTint && compositorTint);
     instance.glass.apply(*instance.surface, GlassSurface::Kind::Shape);
