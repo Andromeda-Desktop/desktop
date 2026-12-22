@@ -410,11 +410,8 @@ bool fx_backdrop_probe_poll(struct fx_backdrop_probe* probe, struct fx_backdrop_
       sorted[j] = y;
     }
     luminance->mean = (float)pow(sum / kSamples, 1.0 / 2.2);
-    luminance->darkest = (float)pow(sorted[1], 1.0 / 2.2);
-    luminance->brightest = (float)pow(sorted[kSamples - 2], 1.0 / 2.2);
     luminance->lower = (float)pow(sorted[kSamples / 4], 1.0 / 2.2);
     luminance->upper = (float)pow(sorted[kSamples - 1 - kSamples / 4], 1.0 / 2.2);
-    luminance->median = (float)pow(0.5 * (sorted[kSamples / 2 - 1] + sorted[kSamples / 2]), 1.0 / 2.2);
     for (int i = 0; i < kSamples; i++) {
       luminance->samples[i] = (float)pow(sorted[i], 1.0 / 2.2);
     }

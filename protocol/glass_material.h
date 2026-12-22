@@ -47,19 +47,10 @@ namespace glass {
   // The palette a kind's glass and content take. Dark: dark glass with white content in both schemes.
   enum class Tone : std::uint8_t { Scheme, Dark, Light };
 
-  struct BackdropSample {
-    float mean;
-    float darkest;
-    float brightest;
-  };
-
   // The ink tone over a backdrop of `luminance`. The first measurement (from Scheme) splits at 0.45, so glass that first
   // meets one backdrop picks one tone, whatever the scheme; a measured tone holds until the backdrop leaves 0.42-0.48.
   [[nodiscard]] Tone compactTone(Tone current, float luminance) noexcept;
 
-  // Liquid and Clear glass (refraction > 0) shows the backdrop as a glass body: {saturation gain, dim}, the backdrop
-  // saturated by 1 + gain and darkened by 1 - dim before the tint.
-  extern const float kVibrancy[2];
   // Glass shapes of one surface with the same material join by a smooth union within this many logical px, so shapes
   // that move together merge and split like one liquid (gaps under about half of it bridge).
   extern const float kMergeReach;
@@ -137,10 +128,6 @@ namespace glass {
   // Shell popovers (menus, tooltips, window previews): the island glass; outside Liquid with the menu blur, so the backdrop does not
   // show through their text; the lens bends that blurred backdrop at the bezel.
   [[nodiscard]] Material popover(const Settings& settings, bool light) noexcept;
-
-  // Thick glass under content sheets (rulebook 5.1, 5.2): the sheet's frosted blur, no lens, tint at least tint_thick
-  // (referenceOpacity of a sheet) whatever the style. Liquid stays on the control layer (bar, island, dock, menus).
-  [[nodiscard]] Material content(const Settings& settings, bool light) noexcept;
 
   // `t` of the way from a to b (a sheet that morphs from a shape).
   [[nodiscard]] inline Material mix(const Material& a, const Material& b, float t) noexcept {

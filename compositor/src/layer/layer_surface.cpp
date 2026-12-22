@@ -1161,23 +1161,9 @@ namespace andromeda {
       m_landingSent = landing->id();
       m_sampledOn.clear();
       if (const auto it = m_remembered.find(landing->id()); it != m_remembered.end()) {
-        const Remembered& remembered = it->second;
-        if (remembered.luminance && m_luminance.sent != remembered.luminance) {
-          m_luminance.deliver(*remembered.luminance, *remembered.luminance);
-          dsk->sendLuminance(m_layerSurface->surface, *remembered.luminance);
-        }
-        for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
-          auto& probe = m_shapeProbes[i];
-          const auto shape = std::ranges::find(remembered.shapes, probe.identity, &std::pair<uint64_t, fx_backdrop_luminance>::first);
-          const auto& sent = probe.stream.sent;
-          if (shape == remembered.shapes.end()
-              || (sent && sent->median == shape->second.median && sent->darkest == shape->second.darkest
-                  && sent->brightest == shape->second.brightest)) {
-            continue;
-          }
-          probe.stream.deliver(shape->second, shape->second.median);
-          dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
-                                  shape->second.median, shape->second.darkest, shape->second.brightest);
+        if (m_luminance.sent != it->second) {
+          m_luminance.deliver(it->second, it->second);
+          dsk->sendLuminance(m_layerSurface->surface, it->second);
         }
       }
     }
@@ -1190,29 +1176,10 @@ namespace andromeda {
       m_luminance.deliver(m_backdropLuminance, m_backdropLuminance);
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
     }
-    const auto nearSample = [](const fx_backdrop_luminance& a, const fx_backdrop_luminance& b) {
-      return std::abs(a.median - b.median) < glass::kAdaptDeadband
-          && std::abs(a.darkest - b.darkest) < glass::kAdaptDeadband
-          && std::abs(a.brightest - b.brightest) < glass::kAdaptDeadband;
-    };
-    for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
-      auto& probe = m_shapeProbes[i];
-      const auto& sample = m_nodeLuminance[probe.node];
-      if (!sample || m_nodeArea[probe.node] <= 0) {
-        continue;
-      }
-      if (!adapt::due(probe.stream, *sample, sample->median, nearSample, sliding, now, dueMs)) {
-        continue;
-      }
-      probe.stream.deliver(*sample, sample->median);
-      dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
-                              sample->median, sample->darkest, sample->brightest);
-    }
-    // With nothing moving and no flip held, the sent values are what the glass shows over this workspace, once a sample
+    // With nothing moving and no flip held, the sent value is what the surface shows over this workspace, once a sample
     // of it came in after the slide's first frame; a still backdrop brings no further sample.
-    const bool flipHeld = m_luminance.flip
-        || std::ranges::any_of(m_shapeProbes, [](const ShapeProbe& probe) { return probe.stream.flip.has_value(); });
-    if (!sliding && !flipHeld && group != nullptr && group->active() != nullptr && m_sampledOn == group->active()->id()) {
+    if (!sliding && !m_luminance.flip && m_luminance.sent && group != nullptr && group->active() != nullptr
+        && m_sampledOn == group->active()->id()) {
       // Workspaces that are gone leave their entries; drop them once the map outgrows the group.
       if (m_remembered.size() > group->workspaceCount() * 2) {
         std::erase_if(m_remembered, [group](const auto& entry) {
@@ -1224,14 +1191,7 @@ namespace andromeda {
           return true;
         });
       }
-      Remembered& remembered = m_remembered[group->active()->id()];
-      remembered.luminance = m_luminance.sent;
-      remembered.shapes.clear();
-      for (const auto& probe : m_shapeProbes) {
-        if (probe.stream.sent) {
-          remembered.shapes.emplace_back(probe.identity, *probe.stream.sent);
-        }
-      }
+      m_remembered[group->active()->id()] = *m_luminance.sent;
     }
     return dueMs;
   }
@@ -1369,8 +1329,7 @@ namespace andromeda {
     // dsk_shape_v1 (v10): the client names its glass shapes, so its blur region is not used for glass.
     m_shapeMaterials.clear();
     if (state != nullptr && m_rule.blur.value_or(true)) {
-      for (std::size_t source = 0; source < state->shapes.size(); ++source) {
-        const DskSurfaceManager::ShapeMotion* shape = state->shapes[source];
+      for (const DskSurfaceManager::ShapeMotion* shape : state->shapes) {
         const auto& c = shape->value(SurfaceMotion::Property::Clip);
         // A fill makes a flat shape (applySurfaceMotion): no glass, and the surface keeps its own.
         if (c[2] <= 0.0 || c[3] <= 0.0 || shape->value(SurfaceMotion::Property::Fill)[3] > 0.0) {
@@ -1424,7 +1383,6 @@ namespace andromeda {
         const auto role = readRoleGlass(*shape);
         const DskGlass glass = role ? DskGlass{} : readDskGlass(*state, *shape);
         m_shapeMaterials.push_back(ShapeMaterial{
-            .source = source,
             .identity = shape->identity,
             .node = m_shapeMaterials.size(),
             .glass = glass,
@@ -1644,18 +1602,16 @@ namespace andromeda {
     // nothing; the probe reads the clip box, so the whole surface stands in for a missing clip.
     const bool probe = state != nullptr && state->probe;
     m_blur.setProbe(probe);
-    m_shapeProbes.resize(probe && state->version >= 28 ? m_shapeMaterials.size() : 0);
-    for (std::size_t i = 0; i < m_shapeProbes.size(); ++i) {
-      auto& target = m_shapeProbes[i];
-      const auto identity = state->shapes[m_shapeMaterials[i].source]->identity;
-      const auto node = mergedInto[i].value_or(i);
-      if (target.identity != identity || target.node != node) {
-        target = {.identity = identity, .node = node, .stream = {}};
-        // A reused blur node can still have the previous shape's readback in flight.
-        if (i < m_nodeLuminance.size()) {
-          m_nodeLuminance[i].reset();
-          (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setBackdropSampling(false);
-        }
+    m_nodeShape.resize(m_shapeMaterials.size());
+    for (std::size_t i = 0; i < m_nodeShape.size(); ++i) {
+      if (m_nodeShape[i] == m_shapeMaterials[i].identity) {
+        continue;
+      }
+      m_nodeShape[i] = m_shapeMaterials[i].identity;
+      // A reused blur node can still have the previous shape's readback in flight.
+      if (i < m_nodeLuminance.size()) {
+        m_nodeLuminance[i].reset();
+        (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setBackdropSampling(false);
       }
     }
     m_blur.setBackdropSampling(
@@ -1864,7 +1820,7 @@ namespace andromeda {
     }
     m_density.reset();
     m_inks.reset();
-    m_shapeProbes.clear();
+    m_nodeShape.clear();
     m_luminance = {};
     m_fade.snap(1.0);
     if (Output* out = output()) {

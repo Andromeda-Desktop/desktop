@@ -3166,14 +3166,6 @@ void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim) {
   scene_node_update(&blur->node, NULL);
 }
 
-void wlr_scene_blur_set_soft_rim(struct wlr_scene_blur* blur, bool soft) {
-  if (blur->soft_rim == soft) {
-    return;
-  }
-  blur->soft_rim = soft;
-  scene_node_update(&blur->node, NULL);
-}
-
 void wlr_scene_blur_set_backdrop_sampling(struct wlr_scene_blur* blur, bool enabled) {
   if (blur->backdrop_sampling == enabled) {
     return;
@@ -3281,15 +3273,6 @@ void wlr_scene_set_blur_data(
   buff_data->saturation = saturation;
 
   mark_all_optimized_blur_nodes_dirty(&scene->tree.node);
-  scene_node_update(&scene->tree.node, NULL);
-}
-
-void wlr_scene_set_glass_vibrancy(struct wlr_scene* scene, float saturation_gain, float dim) {
-  if (scene->glass_vibrancy[0] == saturation_gain && scene->glass_vibrancy[1] == dim) {
-    return;
-  }
-  scene->glass_vibrancy[0] = saturation_gain;
-  scene->glass_vibrancy[1] = dim;
   scene_node_update(&scene->tree.node, NULL);
 }
 
@@ -4997,10 +4980,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .glass_up = {data->transform % 2 == 1 ? 1.0f : 0.0f, data->transform % 2 == 1 ? 0.0f : 1.0f},
         .liquid = blur->liquid,
         .rim = blur->rim,
-        .soft_rim = blur->soft_rim,
         .lens = blur->lens,
-        .vibrancy = {blur->liquid > 0.0f ? scene->glass_vibrancy[0] : 0.0f,
-                     blur->liquid > 0.0f ? scene->glass_vibrancy[1] : 0.0f},
         .tint_mix = {blur->tint_mix[0], blur->tint_mix[1], blur->tint_mix[2], blur->tint_mix[3]},
         .liquid_box =
             wlr_box_empty(&blur->liquid_box)

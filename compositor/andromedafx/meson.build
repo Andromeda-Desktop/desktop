@@ -354,7 +354,6 @@ if build_tests
     'blur-pending-flush',
     'corner-split',
     'glass-split',
-    'glass-soft-rim',
     'glass-split-full-corners',
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',

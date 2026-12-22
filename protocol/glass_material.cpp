@@ -26,7 +26,6 @@ namespace glass {
   const float kLegibleInk3[2] = {0.62F, 0.60F};
   const float kGlassInk1 = 1.0F;
   const float kGlassInk2 = 0.75F;
-  const float kVibrancy[2] = {0.0F, 0.0F};
   const float kMergeReach = 24.0F;
   const float kPointerLightReach = 128.0F;
   const float kLowestTint[2] = {0.20F, 0.30F};
@@ -131,19 +130,6 @@ namespace glass {
       m.clarity = menu.clarity;
       m.blurStrength = menu.blurStrength;
     }
-    return m;
-  }
-
-  Material content(const Settings& settings, bool light) noexcept {
-    Settings frosted = settings;
-    frosted.style = Style::Frosted;
-    Material m = material(Kind::Sheet, frosted, light);
-    if (settings.reduceTransparency) {
-      return m;
-    }
-    m.clarity = 0.0F;
-    m.blurStrength = blurStrength(m.clarity);
-    m.tint = std::max(m.tint, referenceOpacity(Kind::Sheet, light));
     return m;
   }
 

@@ -437,7 +437,6 @@ bool link_tex_program(
   shader->target_tf = glGetUniformLocation(prog, "target_tf");
   shader->map_hdr_to_sdr = glGetUniformLocation(prog, "map_hdr_to_sdr");
   shader->tint_mix = glGetUniformLocation(prog, "tint_mix");
-  shader->vibrancy = glGetUniformLocation(prog, "vibrancy");
   shader->source_tex = glGetUniformLocation(prog, "source_tex");
   shader->source_mix = glGetUniformLocation(prog, "source_mix");
   shader->pos_attrib = glGetAttribLocation(prog, "pos");
@@ -466,7 +465,6 @@ bool link_tex_program(
   shader->effects.clip_radius.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
   shader->effects.liquid = glGetUniformLocation(prog, "liquid");
   shader->effects.rim = glGetUniformLocation(prog, "rim");
-  shader->effects.soft_rim = glGetUniformLocation(prog, "soft_rim");
   shader->effects.lens = glGetUniformLocation(prog, "lens");
   shader->effects.lens_tex = glGetUniformLocation(prog, "lens_tex");
   shader->effects.lens_grade = glGetUniformLocation(prog, "lens_grade");
@@ -626,8 +624,6 @@ bool link_blur2_composite_program(
 
   shader->glass.liquid = glGetUniformLocation(prog, "liquid");
   shader->glass.rim = glGetUniformLocation(prog, "rim");
-  shader->glass.soft_rim = glGetUniformLocation(prog, "soft_rim");
-  shader->glass.vibrancy = glGetUniformLocation(prog, "vibrancy");
   shader->glass.lens = glGetUniformLocation(prog, "lens");
   shader->glass.lens_tex = glGetUniformLocation(prog, "lens_tex");
   shader->glass.tint_mix = glGetUniformLocation(prog, "tint_mix");

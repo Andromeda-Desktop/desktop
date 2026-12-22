@@ -243,22 +243,6 @@ namespace andromeda {
     dsk_surface_v1_send_backdrop_luminance(state->resource, wl_fixed_from_double(luminance));
   }
 
-  void DskSurfaceManager::sendShapeLuminance(
-      wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high
-  ) const {
-    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
-    if (addon == nullptr) {
-      return;
-    }
-    Surface* state = wl_container_of(addon, state, addon);
-    if (!state->current.probe || state->current.version < DSK_SURFACE_V1_SHAPE_LUMINANCE_SINCE_VERSION
-        || index >= state->shapes.size() || state->shapes[index]->motion.identity != identity) {
-      return;
-    }
-    dsk_surface_v1_send_shape_luminance(state->resource, state->shapes[index]->resource, wl_fixed_from_double(mean),
-                                        wl_fixed_from_double(low), wl_fixed_from_double(high));
-  }
-
   void DskSurfaceManager::sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const {
     wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
     if (addon == nullptr) {

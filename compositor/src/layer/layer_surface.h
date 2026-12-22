@@ -78,10 +78,9 @@ namespace andromeda {
     // Moves the density toward the tone of the last backdrop sample.
     // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
     void densityChanged(bool glides);
-    // dsk_surface_v1.backdrop_luminance (v21) and shape_luminance (v28) when the probe is on and a value moved a visible
-    // step; a tone flip holds glass::kAdaptFlipHoldMs, and a workspace slide sends at its start what the glass last
-    // showed over the workspace it lands on, then nothing until it ends. Returns the ms until a held change needs
-    // another look, or 0.
+    // dsk_surface_v1.backdrop_luminance (v21) when the probe is on and the value moved a visible step; a tone flip holds
+    // glass::kAdaptFlipHoldMs, and a workspace slide sends at its start what the surface last showed over the workspace
+    // it lands on, then nothing until it ends. Returns the ms until a held change needs another look, or 0.
     int sendLuminance(bool sampled);
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
@@ -159,9 +158,9 @@ namespace andromeda {
     // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;
     std::vector<int> m_nodeArea;
+    std::vector<uint64_t> m_nodeShape; // the identity of the dsk shape each node samples for
     // Per blur node (m_blur, then m_shapeBlurs) material from dsk_shape_v1 (v10); empty = the surface material.
     struct ShapeMaterial {
-      std::size_t source;
       uint64_t identity = 0;
       // The blur node that draws the shape: its own, or its merge leader's.
       std::size_t node = 0;
@@ -177,20 +176,10 @@ namespace andromeda {
     RoleInks m_inks;
     std::string m_inksRecalled; // the workspace whose inks the running slide already took
     std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
-    struct ShapeProbe {
-      uint64_t identity = 0;
-      std::size_t node = 0;
-      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `median`
-    };
-    std::vector<ShapeProbe> m_shapeProbes;
-    // The values last sent while each workspace (by id) showed settled behind the glass: a slide toward it sends them
-    // at its start, so the glass turns with the slide instead of after it.
-    struct Remembered {
-      std::optional<float> luminance;
-      std::vector<std::pair<uint64_t, fx_backdrop_luminance>> shapes; // ShapeProbe identity, sent sample
-    };
-    std::unordered_map<std::string, Remembered> m_remembered;
-    std::string m_landingSent; // the workspace whose remembered values the running slide already sent
+    // The luminance last sent while each workspace (by id) showed settled behind the surface: a slide toward it sends it
+    // at its start, so the client turns with the slide instead of after it.
+    std::unordered_map<std::string, float> m_remembered;
+    std::string m_landingSent; // the workspace whose remembered value the running slide already sent
     std::string m_sampledOn; // the workspace active at the last probe sample, cleared at a slide's first frame
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
     std::vector<float> m_shapeBlurOpacity;

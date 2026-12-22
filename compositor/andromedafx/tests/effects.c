@@ -2464,12 +2464,12 @@ static bool test_backdrop_probe(struct fixture* fixture) {
     const float expected = (float)pow(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2], 1.0 / 2.2);
     struct fx_backdrop_luminance luminance = {-1.0f, -1.0f, -1.0f};
     ok &= backdrop_probe_sample(fixture, probe, c, &luminance);
-    // A flat colour: the darkest and brightest sample equal the mean.
+    // A flat colour: both quartiles equal the mean.
     const float error = fmaxf(fabsf(luminance.mean - expected),
-                              fmaxf(fabsf(luminance.darkest - expected), fabsf(luminance.brightest - expected)));
+                              fmaxf(fabsf(luminance.lower - expected), fabsf(luminance.upper - expected)));
     if (ok && error > 1.5f / 255.0f) {
-      fprintf(stderr, "  colour %zu: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance.mean, luminance.darkest,
-              luminance.brightest, expected);
+      fprintf(stderr, "  colour %zu: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance.mean, luminance.lower,
+              luminance.upper, expected);
       ok = false;
     }
   }
@@ -2530,10 +2530,10 @@ static bool test_backdrop_probe_batch(struct fixture* fixture) {
       }
       const float expected = (float)pow(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2], 1.0 / 2.2);
       const float error = fmaxf(fabsf(luminance[i].mean - expected),
-                                fmaxf(fabsf(luminance[i].darkest - expected), fabsf(luminance[i].brightest - expected)));
+                                fmaxf(fabsf(luminance[i].lower - expected), fabsf(luminance[i].upper - expected)));
       if (error > 1.5f / 255.0f) {
         fprintf(stderr, "  probe %d: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance[i].mean,
-                luminance[i].darkest, luminance[i].brightest, expected);
+                luminance[i].lower, luminance[i].upper, expected);
         ok = false;
       }
     }
@@ -3220,7 +3220,7 @@ static bool test_corner_split(struct fixture* fixture) {
 
 // Liquid glass with lens, rim and tint over a gradient; `shaped` gives the glass its own box inside the quad.
 static bool glass_split_case(
-    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner, bool soft_rim,
+    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner,
     uint8_t out[GLASS_SIZE * GLASS_SIZE][4]
 ) {
   static uint8_t backdrop[GLASS_SIZE * GLASS_SIZE * 4], sharp[GLASS_SIZE * GLASS_SIZE * 4];
@@ -3257,7 +3257,6 @@ static bool glass_split_case(
         .corners = {.top_left = corner, .top_right = corner, .bottom_left = corner, .bottom_right = corner},
         .liquid = liquid,
         .rim = 0.3f,
-        .soft_rim = soft_rim,
         .lens = 0.6f,
         .tint_mix = {0.1f, 0.2f, 0.3f, 0.25f},
         .lens_texture = lens,
@@ -3287,9 +3286,9 @@ static bool test_glass_split(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4], flat[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (int shaped = 0; ok && shaped <= 1; shaped++) {
-    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, false, whole)
-        && glass_split_case(fixture, false, shaped, 0.55f, 6, false, split)
-        && glass_split_case(fixture, true, shaped, 0.0f, 6, false, flat);
+    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, whole)
+        && glass_split_case(fixture, false, shaped, 0.55f, 6, split)
+        && glass_split_case(fixture, true, shaped, 0.0f, 6, flat);
     ok &= check(!ok || memcmp(whole, flat, sizeof(whole)) != 0, "the liquid band bends the backdrop");
     for (int i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; i++) {
       if (memcmp(whole[i], split[i], 4) != 0) {
@@ -3303,26 +3302,6 @@ static bool test_glass_split(struct fixture* fixture) {
     }
   }
   return ok;
-}
-
-// A soft rim changes highlights on the upper and lower edges, but not geometry or the interior.
-static bool test_glass_soft_rim(struct fixture* fixture) {
-  static uint8_t standard[GLASS_SIZE * GLASS_SIZE][4], soft[GLASS_SIZE * GLASS_SIZE][4],
-      split[GLASS_SIZE * GLASS_SIZE][4];
-  if (!glass_split_case(fixture, true, true, 0.55f, 6, false, standard)
-      || !glass_split_case(fixture, true, true, 0.55f, 6, true, soft)
-      || !glass_split_case(fixture, false, true, 0.55f, 6, true, split)) {
-    return false;
-  }
-  bool ok = check(memcmp(soft, split, sizeof(split)) == 0, "the corner split preserves the soft rim");
-  bool changed[2] = {false, false};
-  for (size_t i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; ++i) {
-    ok &= check(soft[i][3] == standard[i][3], "the shape is unchanged");
-    changed[i / GLASS_SIZE >= GLASS_SIZE / 2] |= memcmp(soft[i], standard[i], 3) != 0;
-  }
-  const size_t center = GLASS_SIZE / 2 * (GLASS_SIZE + 1);
-  return ok && check(changed[0] && changed[1], "both halves get a softer rim")
-      && check(memcmp(soft[center], standard[center], 4) == 0, "the flat interior is unchanged");
 }
 
 // A fading popup's exact blur keeps its rounded corners at whole-pixel and sub-pixel sizes, on both blur paths.
@@ -3685,7 +3664,7 @@ static bool test_glass_rotated_probe(struct fixture* fixture) {
   } while (ok && !sampled && wlr_scene_blur_backdrop_pending(blur) && now.tv_sec - start.tv_sec < 5);
   ok &= check(sampled, "the rotated glass takes a backdrop sample");
   if (ok && luminance.mean < 0.9f) {
-    fprintf(stderr, "  rotated probe luminance mean %.3f darkest %.3f\n", luminance.mean, luminance.darkest);
+    fprintf(stderr, "  rotated probe luminance mean %.3f darkest %.3f\n", luminance.mean, luminance.samples[0]);
     ok = false;
   }
   wlr_scene_node_destroy(&scene->tree.node);
@@ -3742,8 +3721,8 @@ static bool test_glass_split_full_corners(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (float corner = 6.0f; ok && corner <= GLASS_SIZE / 2; corner += 0.125f) {
-    ok = glass_split_case(fixture, true, true, 0.55f, corner, false, whole)
-        && glass_split_case(fixture, false, true, 0.55f, corner, false, split);
+    ok = glass_split_case(fixture, true, true, 0.55f, corner, whole)
+        && glass_split_case(fixture, false, true, 0.55f, corner, split);
     if (ok && memcmp(whole, split, sizeof(whole)) != 0) {
       fprintf(stderr, "  corner %.3f: split glass differs from whole\n", corner);
       ok = false;
@@ -4378,8 +4357,6 @@ int main(int argc, char* argv[]) {
     ok = test_corner_split(&fixture);
   } else if (strcmp(argv[1], "glass-split") == 0) {
     ok = test_glass_split(&fixture);
-  } else if (strcmp(argv[1], "glass-soft-rim") == 0) {
-    ok = test_glass_soft_rim(&fixture);
   } else if (strcmp(argv[1], "popup-blur-exact-corners") == 0) {
     ok = test_popup_blur_exact_corners(&fixture);
   } else if (strcmp(argv[1], "glass-exact-whole-pixels") == 0) {

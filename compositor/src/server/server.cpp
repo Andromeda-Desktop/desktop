@@ -1879,7 +1879,6 @@ namespace andromeda {
         clear ? 1.0F : static_cast<float>(blur.brightness), clear ? 1.0F : static_cast<float>(blur.contrast),
         static_cast<float>(blur.saturation)
     );
-    wlr_scene_set_glass_vibrancy(m_scene, glass::kVibrancy[0], glass::kVibrancy[1]);
   }
 
   void Server::updateColorPreferences() {
