@@ -71,7 +71,8 @@ public:
     buildPlaces();
     loadTrash();
   }
-  void searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows);
+  void searchAnswered(const std::filesystem::path& folder, const std::string& text,
+                      const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
   void goTag(const std::string& tag);
   void openTagManager(); // the Tags sheet (mockup §17)

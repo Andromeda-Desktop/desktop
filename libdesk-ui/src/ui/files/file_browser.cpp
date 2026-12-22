@@ -516,7 +516,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         if (const auto mark = m_rowMarks.find(info.name); mark != m_rowMarks.end()) {
           state.mark = mark->second;
         }
-        if (searchingEverywhere()) {
+        if (searchingHost()) {
           state.where = whereLabel(pathOf(info).parent_path());
         }
         state.match = m_filter;
@@ -1105,7 +1105,11 @@ void FileBrowser::setSearchFocused(bool focused) {
 }
 
 bool FileBrowser::searchingEverywhere() const {
-  return m_searchScope == SearchScope::Everywhere && m_host.search && !m_filter.empty();
+  return m_host.search && !m_filter.empty() && (m_searchScope == SearchScope::Everywhere || m_listingId == "this-pc");
+}
+
+bool FileBrowser::searchingHost() const {
+  return m_host.search && !m_filter.empty() && (searchingEverywhere() || !m_listing.has_value());
 }
 
 void FileBrowser::setSearchScope(SearchScope scope) {
@@ -1113,6 +1117,8 @@ void FileBrowser::setSearchScope(SearchScope scope) {
     return;
   }
   m_searchScope = scope;
+  m_searchRows.clear();
+  m_searchText.clear();
   kLog.debug("search scope {}", scope == SearchScope::Everywhere ? "pc" : "folder");
   refreshChips();
   querySearch();
@@ -1129,6 +1135,7 @@ void FileBrowser::setSearchKind(SearchKind kind) {
     return;
   }
   m_searchKind = kind;
+  m_searchText.clear();
   static constexpr std::array kNames{"all", "pdf", "image", "doc", "sheet", "recent"};
   kLog.debug("search kind {}", kNames[static_cast<std::size_t>(kind)]);
   refreshChips();
@@ -1136,26 +1143,42 @@ void FileBrowser::setSearchKind(SearchKind kind) {
   refreshRows();
 }
 
-void FileBrowser::setSearchResults(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows) {
-  if (text != m_filter) {
+void FileBrowser::setSearchResults(const fs::path& folder, const std::string& text,
+                                   std::vector<std::shared_ptr<const FileInfo>> rows) {
+  if (!searchingHost() || text != m_filter || folder != (searchingEverywhere() ? fs::path() : m_location)) {
     return;
   }
   m_searchText = text;
   m_searchRows = std::move(rows);
   kLog.debug("search results {}", m_searchRows.size());
+  refreshRows();
+  refreshChrome();
+}
+
+// Adds the host's rows to the folder's own matches, which show at once; This PC shows the host's rows alone.
+void FileBrowser::addSearchRows() {
   if (searchingEverywhere()) {
-    refreshRows();
-    refreshChrome();
+    m_rows = m_searchRows;
+    return;
+  }
+  std::set<fs::path> shown;
+  for (const auto& row : m_rows) {
+    shown.insert(pathOf(*row));
+  }
+  for (const auto& row : m_searchRows) {
+    if (shown.insert(pathOf(*row)).second) {
+      m_rows.push_back(row);
+    }
   }
 }
 
 void FileBrowser::syncSearchView() {
-  // This PC results are a list with a Where column (mockup §5); the folder's own view comes back after.
+  // Search results are a list with a Where column (mockup §5); the folder's own view comes back after.
   m_searchViewSwitch = true;
-  if (searchingEverywhere() && !m_viewBeforeSearch.has_value()) {
+  if (searchingHost() && !m_viewBeforeSearch.has_value()) {
     m_viewBeforeSearch = m_options.view;
     setView(View::List);
-  } else if (!searchingEverywhere() && m_viewBeforeSearch.has_value()) {
+  } else if (!searchingHost() && m_viewBeforeSearch.has_value()) {
     const View back = *m_viewBeforeSearch;
     m_viewBeforeSearch.reset();
     setView(back);
@@ -1164,11 +1187,11 @@ void FileBrowser::syncSearchView() {
 }
 
 void FileBrowser::querySearch() {
-  if (!searchingEverywhere()) {
+  if (!searchingHost()) {
     return;
   }
   static constexpr std::array<std::string_view, 6> kWords{"", "pdf", "image", "doc", "sheet", ""};
-  m_host.search(m_filter, kWords[static_cast<std::size_t>(m_searchKind)]);
+  m_host.search(searchingEverywhere() ? fs::path() : m_location, m_filter, kWords[static_cast<std::size_t>(m_searchKind)]);
 }
 
 void FileBrowser::showChips() {
@@ -1223,8 +1246,12 @@ void FileBrowser::refreshChips() {
     m_ui->chipNodes.emplace_back(button, button->label() != nullptr ? button->label()->text() : std::string());
   };
   if (m_host.search) {
-    chip("This Folder", m_searchScope == SearchScope::Folder, [this] { setSearchScope(SearchScope::Folder); });
-    chip("This PC", m_searchScope == SearchScope::Everywhere, [this] { setSearchScope(SearchScope::Everywhere); });
+    const bool pcPage = m_listingId == "this-pc";
+    if (!pcPage) { // a list such as Recents is no folder: its chip carries its name
+      chip(m_listing.has_value() ? m_listing->title : "This Folder", m_searchScope == SearchScope::Folder,
+           [this] { setSearchScope(SearchScope::Folder); });
+    }
+    chip("This PC", pcPage || m_searchScope == SearchScope::Everywhere, [this] { setSearchScope(SearchScope::Everywhere); });
     chips->addChild(ui::node({.width = Tokens::spaceP8 * s}));
   }
   static constexpr std::array<std::pair<const char*, SearchKind>, 6> kKinds{
@@ -1257,6 +1284,10 @@ void FileBrowser::setFilter(std::string text) {
     return;
   }
   m_filter = std::move(text);
+  if (m_filter.empty()) {
+    m_searchRows.clear();
+    m_searchText.clear();
+  }
   showChips();
   querySearch();
   const auto start = std::chrono::steady_clock::now();
@@ -2385,7 +2416,7 @@ void FileBrowser::up() {
 }
 
 void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::string> select) {
-  if (m_viewBeforeSearch.has_value()) { // leaving This PC results: the folder view comes back first
+  if (m_viewBeforeSearch.has_value()) { // leaving search results: the folder view comes back first
     m_searchViewSwitch = true;
     const View back = *m_viewBeforeSearch;
     m_viewBeforeSearch.reset();
@@ -2424,6 +2455,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     m_ui->searchField->setPlaceholder("Search " + (m_listing.has_value() ? m_listing->title : m_location.filename().string()));
   }
   m_listingId = m_listing.has_value() ? m_listing->id : std::string();
+  refreshChips();
   m_navigateAt = m_listing.has_value() ? std::chrono::steady_clock::time_point{} : std::chrono::steady_clock::now();
   m_listedLogged = false;
   m_expanded.clear();
@@ -2496,7 +2528,7 @@ void FileBrowser::onRowsPatched(std::span<const std::size_t> rows) {
   const bool kindFilter = m_searchKind != SearchKind::All && (!m_filter.empty() || m_ui->searchFocused);
   const bool grouped = m_group != FileGroupBy::None && m_options.view != View::Columns;
   if (m_model == nullptr || m_model->status() != FileModel::Status::Ready || m_waiting || m_skeletonShown ||
-      m_listing.has_value() || (expandable() && !m_expanded.empty()) || searchingEverywhere() || kindFilter || grouped ||
+      m_listing.has_value() || (expandable() && !m_expanded.empty()) || searchingHost() || kindFilter || grouped ||
       m_rows.size() != m_modelView->rows().size() || m_ui->cur().rows.size() != m_rows.size()) {
     onModelChanged();
     return;
@@ -2837,8 +2869,8 @@ void FileBrowser::refreshRows() {
       }
     }
   }
-  if (searchingEverywhere()) {
-    m_rows = m_searchText == m_filter ? m_searchRows : std::vector<std::shared_ptr<const FileInfo>>{};
+  if (searchingHost()) {
+    addSearchRows();
   }
   if (m_searchKind != SearchKind::All && (!m_filter.empty() || m_ui->searchFocused)) {
     std::erase_if(m_rows, [this](const auto& r) { return !matchesKind(*r, m_searchKind); });
@@ -2860,7 +2892,9 @@ void FileBrowser::refreshRows() {
   Page& page = m_ui->cur();
   page.rows = m_rows;
   const FileModel::Status st = status();
-  page.status = st == FileModel::Status::Denied   ? "denied"
+  const bool answerDue = searchingHost() && m_searchText != m_filter; // "No results" waits for the answer
+  page.status = answerDue && (st == FileModel::Status::Ready || st == FileModel::Status::Loading) ? ""
+      : st == FileModel::Status::Denied           ? "denied"
       : st == FileModel::Status::Missing          ? "missing"
       : st == FileModel::Status::Error            ? "error"
       : st == FileModel::Status::Ready && m_rows.empty() && !(m_listing.has_value() && m_listing->page && m_filter.empty()) ? "empty"
@@ -2892,7 +2926,9 @@ void FileBrowser::refreshRows() {
     page.emptyAction->setVisible(false);
     if (page.status == "empty" && !m_filter.empty()) {
       setEmpty("search", std::format("No results for “{}”", m_filter),
-               searchingEverywhere() ? std::string("Searched This PC.") : std::format("Searched {}.", title()));
+               searchingEverywhere() ? std::string("Searched This PC.")
+               : searchingHost()     ? std::format("Searched {} and the folders inside it.", title())
+                                     : std::format("Searched {}.", title()));
       page.emptyAction->setVisible(m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
@@ -2933,7 +2969,7 @@ void FileBrowser::refreshRows() {
 void FileBrowser::groupRows() {
   Page& page = m_ui->cur();
   std::vector<std::pair<std::size_t, std::string>> groups;
-  if (m_group != FileGroupBy::None && m_options.view != View::Columns && !searchingEverywhere() && !m_rows.empty()) {
+  if (m_group != FileGroupBy::None && m_options.view != View::Columns && !searchingHost() && !m_rows.empty()) {
     GDateTime* now = g_date_time_new_now_local();
     GDateTime* midnight = g_date_time_new_local(g_date_time_get_year(now), g_date_time_get_month(now),
                                                 g_date_time_get_day_of_month(now), 0, 0, 0.0);
@@ -3046,7 +3082,7 @@ void FileBrowser::syncListHeader() {
   Page& page = ui.cur();
   static constexpr std::array kKeys{FileSortKey::Name, FileSortKey::Modified, FileSortKey::Size, FileSortKey::Kind};
   static constexpr std::array kNames{"Name", "Date Modified", "Size", "Kind"};
-  const bool where = searchingEverywhere();
+  const bool where = searchingHost();
   const FileListRow::Columns cols =
       FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns);
   const std::array<float, 4> widths{0.0F, cols.date, cols.size, cols.kind};
@@ -4419,11 +4455,15 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     up();
     return true;
   case XKB_KEY_Escape:
-    if (m_selected.empty()) {
-      return false;
+    if (!m_selected.empty()) {
+      clearSelection();
+      return true;
     }
-    clearSelection();
-    return true;
+    if (!m_filter.empty()) {
+      closeSearch();
+      return true;
+    }
+    return false;
   case XKB_KEY_F5:
     reload();
     return true;

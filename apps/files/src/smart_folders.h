@@ -29,10 +29,12 @@ namespace smart_folders {
   bool save(const std::vector<SmartFolder>& folders);
 
   using Rows = std::vector<std::shared_ptr<const FileInfo>>;
-  // Runs the search: This PC through the index when its daemon runs, else (and for a folder) a walk on a worker thread
-  // (hidden folders skipped, at most kWalkLimit entries). `done` runs on the main loop; rows have absolute names,
-  // newest first. `alive` expired = the caller is gone and `done` does not run.
+  // Runs the search through the index, or as a walk when the index does not answer, does not hold the folder, or the
+  // search is a folder without text. `done` runs on the main loop; rows have absolute names, newest first. `alive`
+  // expired = the caller is gone and `done` does not run.
   void run(const SmartFolder& folder, IndexSearch* index, std::weak_ptr<bool> alive, std::function<void(Rows)> done);
+  // The walk alone, on a worker thread: hidden folders skipped, at most kWalkLimit entries.
+  void walk(const SmartFolder& folder, std::weak_ptr<bool> alive, std::function<void(Rows)> done);
   inline constexpr std::size_t kWalkLimit = 200'000;
   inline constexpr std::size_t kMaxRows = 2'000;
 } // namespace smart_folders

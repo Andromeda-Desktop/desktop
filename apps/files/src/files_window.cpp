@@ -1558,10 +1558,11 @@ void FilesWindow::animateDetails(float target) {
       nullptr);
 }
 
-void FilesWindow::searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows) {
+void FilesWindow::searchAnswered(const fs::path& folder, const std::string& text,
+                                 const std::vector<std::shared_ptr<const FileInfo>>& rows) {
   for (const auto& pane : m_panes) {
     if (pane != nullptr) {
-      pane->setSearchResults(text, rows);
+      pane->setSearchResults(folder, text, rows);
     }
   }
 }
@@ -1572,10 +1573,8 @@ void FilesWindow::makePane(std::size_t index) {
   // pane finds its slot by address: closing the left pane moves the right one to slot 0.
   auto self = std::make_shared<FileBrowser*>(nullptr);
   if (!m_picker.has_value() && IndexSearch::available()) {
-    host.search = [this](const std::string& text, std::string_view kind) {
-      m_app.index().search(text, kind, [app = &m_app](const std::string& t, std::vector<std::shared_ptr<const FileInfo>> rows) {
-        app->searchAnswered(t, std::move(rows));
-      });
+    host.search = [this](const fs::path& folder, const std::string& text, std::string_view kind) {
+      m_app.search(folder, text, kind);
     };
   }
   host.viewFor = [](const fs::path& folder) -> std::optional<FileBrowserViewState> {

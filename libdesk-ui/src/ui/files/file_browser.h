@@ -99,9 +99,10 @@ public:
     std::function<void(Flex& row, float scale)> barActions;
     // Adds the host's circles after the view switch (mockup .ahdr: split, info).
     std::function<void(Flex& row, float scale)> headerButtons;
-    // Set: search offers the This PC scope (FILES-UI-SPEC §15). The host queries its index for `text` with an index
-    // kind word ("" = any, "pdf", "image", "doc", "sheet") and answers with setSearchResults.
-    std::function<void(const std::string& text, std::string_view kind)> search;
+    // Set: search covers the folders inside this one and offers the This PC scope (FILES-UI-SPEC §15). The host looks
+    // for `text` below `folder` (empty = This PC) with an index kind word ("" = any, "pdf", "image", "doc", "sheet")
+    // and answers with setSearchResults.
+    std::function<void(const std::filesystem::path& folder, const std::string& text, std::string_view kind)> search;
     // A pointer press on an item or on empty space in the view (split view: the pane under it becomes active).
     std::function<void()> pressed;
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
@@ -258,8 +259,9 @@ public:
   };
   // The search the header shows now (Save Search); nullopt while no search runs.
   [[nodiscard]] std::optional<SearchState> searchState() const;
-  // The host's index answer for `text`; rows have absolute names. An answer for an older text is dropped.
-  void setSearchResults(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
+  // The host's answer to `search`; rows have absolute names. An answer for an older text or folder is dropped.
+  void setSearchResults(const std::filesystem::path& folder, const std::string& text,
+                        std::vector<std::shared_ptr<const FileInfo>> rows);
   void focusSearch(); // Ctrl+F
   void focusList();
   void reload();
@@ -381,6 +383,8 @@ private:
   void syncSearchMode();
   void closeSearch(); // clears the text and leaves search mode
   [[nodiscard]] bool searchingEverywhere() const;
+  [[nodiscard]] bool searchingHost() const; // the rows come from the host's search: This PC, or a folder and those in it
+  void addSearchRows();
   void refreshChips();
   void showChips();
   void querySearch();
@@ -422,9 +426,9 @@ private:
   std::string m_filter; // the header search text
   SearchScope m_searchScope = SearchScope::Folder;
   SearchKind m_searchKind = SearchKind::All;
-  std::string m_searchText; // the text m_searchRows answer
+  std::string m_searchText; // the text m_searchRows answer; another one than m_filter = the answer is on its way
   std::vector<std::shared_ptr<const FileInfo>> m_searchRows;
-  std::optional<View> m_viewBeforeSearch; // the view This PC results replaced with the list
+  std::optional<View> m_viewBeforeSearch; // the view the search results replaced with the list
   bool m_searchViewSwitch = false;         // setView for search: the host does not save it
   std::string m_pendingGallery;
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved

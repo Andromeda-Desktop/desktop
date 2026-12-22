@@ -82,7 +82,8 @@ public:
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
   void pickFiles(std::string title, std::string acceptLabel,
                  std::function<void(std::vector<std::filesystem::path>)> done, bool directory = false);
-  void searchAnswered(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
+  // A typed search below `folder` (empty = This PC); it replaces the one before and answers every pane that asks it.
+  void search(const std::filesystem::path& folder, const std::string& text, std::string_view kind);
 
 protected:
   void startup() override;
@@ -127,6 +128,7 @@ private:
   std::unique_ptr<EmailPortal> m_emailPortal;
   std::unique_ptr<PrintPortal> m_printPortal;
   IndexSearch m_index;
+  std::shared_ptr<bool> m_searchWalk; // lives as long as its search is the newest: a walk for an older one stops
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<FileManager1> m_fileManager;
   std::unique_ptr<LinkShare> m_linkShare;
