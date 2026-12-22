@@ -1456,11 +1456,16 @@ impl GuardRun {
         let level = self.shared.lock().await.state.value_of("memory.level");
         let critical = matches!(level, Some(Value::Str(level)) if level == "critical");
         let meminfo = tokio::fs::read_to_string("/proc/meminfo").await.unwrap_or_default();
-        let Some(pressure) = jobs::pressure(&meminfo, critical) else {
+        let slice = self.slice.clone();
+        let stall = tokio::task::spawn_blocking(move || jobs::stall(&slice)).await.unwrap_or(0.0);
+        let Some(pressure) = jobs::pressure(&meminfo, critical, stall) else {
             log::warn!("guard: /proc/meminfo has no MemTotal or MemAvailable");
             return false;
         };
-        let near = self.guard.paused().is_some() || critical || pressure.above(guard::WATCH_LINE);
+        let near = self.guard.paused().is_some()
+            || critical
+            || pressure.above(guard::WATCH_LINE)
+            || pressure.stall >= guard::STALL_WATCH_LINE;
         let found = if near || self.tidy { self.scan().await } else { Vec::new() };
         let units: Vec<guard::Unit> = found.iter().map(|j| j.unit.clone()).collect();
         let held = self.guard.paused().is_some();

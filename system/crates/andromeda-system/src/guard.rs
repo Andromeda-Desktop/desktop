@@ -12,6 +12,13 @@ pub const WATCH_LINE: f64 = 0.80;
 pub const STOP_LINE: f64 = 0.88;
 pub const CRITICAL_PAUSE_MS: Ms = 10_000;
 pub const CRITICAL_STOP_MS: Ms = 30_000;
+/// oomd also kills a whole cgroup of `app.slice` once the slice's `full avg10` stays over its limit (60 % by default,
+/// 80 % on `CachyOS`) for 30 s, however much RAM is free: pause and stop both come before the default limit's 30 s end.
+pub const STALL_LINE: f64 = 50.0;
+/// From here the caller looks each second.
+pub const STALL_WATCH_LINE: f64 = 20.0;
+pub const STALL_PAUSE_MS: Ms = 5_000;
+pub const STALL_STOP_MS: Ms = 15_000;
 pub const SETTLE_MS: Ms = 5_000;
 pub const GRACE_MS: Ms = 120_000;
 pub const MIN_UNIT_BYTES: u64 = 100 << 20;
@@ -43,6 +50,9 @@ pub struct Unit {
     pub key: UnitKey,
     pub kind: Kind,
     pub bytes: u64,
+    /// Its cgroup's own `full avg10` is over the watch line: it takes part in a stall of the slice, which adds up the
+    /// stalls of its cgroups (a build at its memory cap, a tab that thrashes).
+    pub stalled: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,11 +61,41 @@ pub struct Pressure {
     pub ram_used: f64,
     pub swap_used: f64,
     pub critical: bool,
+    /// `full avg10` of `app.slice`, 0..=100.
+    pub stall: f64,
 }
 
 impl Pressure {
     pub fn above(self, line: f64) -> bool {
         self.ram_used >= line && self.swap_used >= line
+    }
+
+    pub fn stalled(self) -> bool {
+        self.stall >= STALL_LINE
+    }
+}
+
+/// Since when each condition holds without a break; a pause, a resume and a stop start both again.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+struct Since {
+    critical: Option<Ms>,
+    stalled: Option<Ms>,
+}
+
+impl Since {
+    fn step(self, now: Ms, pressure: Pressure) -> Self {
+        Self {
+            critical: pressure.critical.then(|| self.critical.unwrap_or(now)),
+            stalled: pressure.stalled().then(|| self.stalled.unwrap_or(now)),
+        }
+    }
+
+    fn critical_for(self, now: Ms, ms: Ms) -> bool {
+        self.critical.is_some_and(|since| now - since >= ms)
+    }
+
+    fn stalled_for(self, now: Ms, ms: Ms) -> bool {
+        self.stalled.is_some_and(|since| now - since >= ms)
     }
 }
 
@@ -69,13 +109,13 @@ pub enum Action {
 #[derive(Clone, PartialEq, Debug)]
 enum Mode {
     Watching {
-        critical_since: Option<Ms>,
+        since: Since,
         settle_until: Ms,
     },
-    /// `critical_since`: the start of the critical stretch that runs now, no earlier than the pause.
+    /// `since`: no earlier than the pause.
     Paused {
         unit: Unit,
-        critical_since: Option<Ms>,
+        since: Since,
     },
 }
 
@@ -90,7 +130,11 @@ impl Guard {
     /// A guard holds nothing at start: the caller resumes every paused cgroup it finds that the guard does not hold,
     /// so a restart leaves no job frozen.
     pub fn new() -> Self {
-        Self { mode: Mode::Watching { critical_since: None, settle_until: 0 }, grace: Vec::new() }
+        Self { mode: Self::watching(0), grace: Vec::new() }
+    }
+
+    fn watching(settle_until: Ms) -> Mode {
+        Mode::Watching { since: Since::default(), settle_until }
     }
 
     /// The unit the guard holds paused.
@@ -104,34 +148,41 @@ impl Guard {
     pub fn tick(&mut self, now: Ms, pressure: Pressure, units: &[Unit]) -> Vec<Action> {
         self.grace.retain(|(_, until)| *until > now);
         match self.mode.clone() {
-            Mode::Paused { unit, critical_since } => {
+            Mode::Paused { unit, since } => {
                 let Some(current) = units.iter().find(|u| u.key == unit.key) else {
-                    self.mode = Mode::Watching { critical_since: None, settle_until: now };
+                    self.mode = Self::watching(now);
                     return Vec::new();
                 };
                 // The user focused its window: they came to use it.
                 if current.kind == Kind::Protected {
                     return self.user_resume(now, &unit.key);
                 }
-                let critical_since = if pressure.critical { Some(critical_since.unwrap_or(now)) } else { None };
-                let critical_long = critical_since.is_some_and(|since| now - since >= CRITICAL_STOP_MS);
-                if pressure.above(STOP_LINE) || critical_long {
-                    self.mode = Mode::Watching { critical_since: None, settle_until: now + SETTLE_MS };
+                let since = since.step(now, pressure);
+                if pressure.above(STOP_LINE)
+                    || since.critical_for(now, CRITICAL_STOP_MS)
+                    || (unit.stalled && since.stalled_for(now, STALL_STOP_MS))
+                {
+                    self.mode = Self::watching(now + SETTLE_MS);
                     return vec![Action::Stop(unit.key)];
                 }
-                self.mode = Mode::Paused { unit, critical_since };
+                self.mode = Mode::Paused { unit, since };
                 Vec::new()
             }
-            Mode::Watching { critical_since, settle_until } => {
-                let critical_since = if pressure.critical { Some(critical_since.unwrap_or(now)) } else { None };
-                self.mode = Mode::Watching { critical_since, settle_until };
-                let critical_long = critical_since.is_some_and(|since| now - since >= CRITICAL_PAUSE_MS);
-                let urgent = pressure.above(STOP_LINE);
-                if now < settle_until || !(urgent || pressure.above(PAUSE_LINE) || critical_long) {
+            Mode::Watching { since, settle_until } => {
+                let since = since.step(now, pressure);
+                self.mode = Mode::Watching { since, settle_until };
+                let full = pressure.above(STOP_LINE);
+                let stalled = since.stalled_for(now, STALL_PAUSE_MS);
+                let short = full || pressure.above(PAUSE_LINE) || since.critical_for(now, CRITICAL_PAUSE_MS);
+                if now < settle_until {
                     return Vec::new();
                 }
-                let Some(unit) = self.choose(units, urgent) else { return Vec::new() };
-                self.mode = Mode::Paused { unit: unit.clone(), critical_since: pressure.critical.then_some(now) };
+                // A stall with RAM to spare is ended only by a job that takes part in it; short RAM by any.
+                let long_stall = since.stalled_for(now, STALL_STOP_MS);
+                let in_stall = if stalled { self.choose(units, full || long_stall, true) } else { None };
+                let unit = in_stall.or_else(|| if short { self.choose(units, full, false) } else { None });
+                let Some(unit) = unit else { return Vec::new() };
+                self.mode = Mode::Paused { unit: unit.clone(), since: Since::default().step(now, pressure) };
                 vec![Action::Pause(unit)]
             }
         }
@@ -140,7 +191,7 @@ impl Guard {
     pub fn user_resume(&mut self, now: Ms, key: &UnitKey) -> Vec<Action> {
         match &self.mode {
             Mode::Paused { unit, .. } if unit.key == *key => {
-                self.mode = Mode::Watching { critical_since: None, settle_until: now };
+                self.mode = Self::watching(now);
                 self.grace.push((key.clone(), now + GRACE_MS));
                 vec![Action::Resume(key.clone())]
             }
@@ -151,17 +202,21 @@ impl Guard {
     pub fn user_stop(&mut self, now: Ms, key: &UnitKey) -> Vec<Action> {
         match &self.mode {
             Mode::Paused { unit, .. } if unit.key == *key => {
-                self.mode = Mode::Watching { critical_since: None, settle_until: now + SETTLE_MS };
+                self.mode = Self::watching(now + SETTLE_MS);
                 vec![Action::Stop(key.clone())]
             }
             Mode::Paused { .. } | Mode::Watching { .. } => Vec::new(),
         }
     }
 
-    /// The largest unit of the first kind that has one big enough; a resumed unit only past the stop line.
-    fn choose(&self, units: &[Unit], urgent: bool) -> Option<Unit> {
-        let eligible =
-            |u: &&Unit| u.bytes >= MIN_UNIT_BYTES && (urgent || !self.grace.iter().any(|(k, _)| *k == u.key));
+    /// The largest unit of the first kind that has one big enough; a resumed unit only when `urgent`, and with
+    /// `in_stall` only units that take part in the stall.
+    fn choose(&self, units: &[Unit], urgent: bool, in_stall: bool) -> Option<Unit> {
+        let eligible = |u: &&Unit| {
+            u.bytes >= MIN_UNIT_BYTES
+                && (!in_stall || u.stalled)
+                && (urgent || !self.grace.iter().any(|(k, _)| *k == u.key))
+        };
         let largest = |kinds: &[Kind]| {
             units.iter().filter(|u| kinds.contains(&u.kind)).filter(eligible).max_by_key(|u| u.bytes).cloned()
         };
@@ -203,26 +258,37 @@ mod tests {
             }
             let kind = KINDS[usize::try_from(rng.below(4)).unwrap_or_default()];
             let bytes = SIZES[usize::try_from(rng.below(5)).unwrap_or_default()];
-            units.push(Unit { key: key(pid), kind, bytes });
+            units.push(Unit { key: key(pid), kind, bytes, stalled: rng.below(3) == 0 });
         }
         units
     }
 
-    /// The level comes in stretches of about ten ticks, so the 10 s and 30 s critical lines are reached and missed.
-    fn random_pressure(rng: &mut Rng, critical: &mut bool) -> Pressure {
+    /// The level and the stall come in stretches of about ten ticks, so their pause and stop times are reached and
+    /// missed.
+    fn random_pressure(rng: &mut Rng, critical: &mut bool, stalled: &mut bool) -> Pressure {
         let level = [0.5, 0.84, 0.86, 0.89, 0.95];
         let ram_used = level[usize::try_from(rng.below(5)).unwrap_or_default()];
         let swap_used = level[usize::try_from(rng.below(5)).unwrap_or_default()];
         if rng.below(10) == 0 {
             *critical = !*critical;
         }
-        Pressure { ram_used, swap_used, critical: *critical }
+        if rng.below(10) == 0 {
+            *stalled = !*stalled;
+        }
+        Pressure { ram_used, swap_used, critical: *critical, stall: if *stalled { 85.0 } else { 49.0 } }
     }
 
     /// The unit the spec picks: largest job (foreign session or subtree) of at least 500 MB; else the largest
-    /// foreground unit; else the largest job; each at least 100 MB and, below the stop line, not in grace.
-    fn expected_choice<'a>(units: &'a [Unit], grace: &[(UnitKey, Ms)], urgent: bool) -> Option<&'a Unit> {
-        let ok = |u: &&Unit| u.bytes >= MIN_UNIT_BYTES && (urgent || !grace.iter().any(|(k, _)| *k == u.key));
+    /// foreground unit; else the largest job; each at least 100 MB and, unless urgent, not in grace. With `in_stall`,
+    /// only units that take part in the stall.
+    fn expected_choice<'a>(
+        units: &'a [Unit],
+        grace: &[(UnitKey, Ms)],
+        urgent: bool,
+        in_stall: bool,
+    ) -> Option<&'a Unit> {
+        let free = |u: &Unit| u.bytes >= MIN_UNIT_BYTES && (urgent || !grace.iter().any(|(k, _)| *k == u.key));
+        let ok = |u: &&Unit| free(u) && (u.stalled || !in_stall);
         let jobs = units.iter().filter(|u| matches!(u.kind, Kind::ForeignSession | Kind::Subtree)).filter(ok);
         let job = jobs.max_by_key(|u| u.bytes);
         if job.is_some_and(|u| u.bytes >= FOREGROUND_AFTER_BYTES) {
@@ -240,6 +306,7 @@ mod tests {
         stopped: Vec<UnitKey>,
         settle_until: Ms,
         critical_since: Option<Ms>,
+        stalled_since: Option<Ms>,
     }
 
     impl Model {
@@ -247,6 +314,7 @@ mod tests {
             self.paused = None;
             self.settle_until = settle_until;
             self.critical_since = None;
+            self.stalled_since = None;
         }
 
         fn user(&mut self, now: Ms, target: &UnitKey, stop: bool, out: &[Action]) {
@@ -274,32 +342,41 @@ mod tests {
                 .filter(|(_, at)| at + GRACE_MS > now)
                 .map(|(k, at)| (k.clone(), at + GRACE_MS))
                 .collect();
+            self.critical_since = pressure.critical.then(|| self.critical_since.unwrap_or(now));
+            self.stalled_since = (pressure.stall >= STALL_LINE).then(|| self.stalled_since.unwrap_or(now));
+            let stalled_for = |ms: Ms| self.stalled_since.is_some_and(|s| now - s >= ms);
             let Some(unit) = self.paused.clone() else {
-                self.critical_since = pressure.critical.then(|| self.critical_since.unwrap_or(now));
-                let urgent = pressure.above(STOP_LINE);
-                let due = urgent
-                    || pressure.above(PAUSE_LINE)
-                    || self.critical_since.is_some_and(|s| now - s >= CRITICAL_PAUSE_MS);
-                let expect =
-                    (now >= self.settle_until && due).then(|| expected_choice(units, &grace, urgent)).flatten();
+                let full = pressure.above(STOP_LINE);
+                let short =
+                    pressure.above(PAUSE_LINE) || self.critical_since.is_some_and(|s| now - s >= CRITICAL_PAUSE_MS);
+                let mut expect = None;
+                if now >= self.settle_until && stalled_for(STALL_PAUSE_MS) {
+                    expect = expected_choice(units, &grace, full || stalled_for(STALL_STOP_MS), true);
+                }
+                if now >= self.settle_until && short && expect.is_none() {
+                    expect = expected_choice(units, &grace, full, false);
+                }
                 match (out, expect) {
                     ([Action::Pause(unit)], Some(want)) => {
                         assert_eq!(unit, want, "seed {seed}: wrong unit");
+                        assert!(short || unit.stalled, "seed {seed}: paused a job outside the stall");
                         assert!(
-                            urgent || !grace.iter().any(|(k, _)| *k == unit.key),
+                            full || (unit.stalled && stalled_for(STALL_STOP_MS))
+                                || !grace.iter().any(|(k, _)| *k == unit.key),
                             "seed {seed}: resumed unit paused again below the stop line"
                         );
                         self.paused = Some(unit.clone());
                         self.critical_since = pressure.critical.then_some(now);
+                        self.stalled_since = self.stalled_since.map(|_| now);
                     }
                     ([], None) => {}
                     (out, want) => panic!("seed {seed}: got {out:?}, want pause of {want:?}"),
                 }
                 return;
             };
-            // Critical for 30 s on end, counted from the pause at the earliest.
-            self.critical_since = pressure.critical.then(|| self.critical_since.unwrap_or(now));
-            let critical_long = self.critical_since.is_some_and(|s| now - s >= CRITICAL_STOP_MS);
+            // Critical for 30 s, or for a job of the stall 15 s of it on end, counted from the pause at the earliest.
+            let long = self.critical_since.is_some_and(|s| now - s >= CRITICAL_STOP_MS)
+                || (unit.stalled && stalled_for(STALL_STOP_MS));
             match units.iter().find(|u| u.key == unit.key) {
                 None => {
                     assert!(out.is_empty(), "seed {seed}: acted on a unit that exited: {out:?}");
@@ -310,7 +387,7 @@ mod tests {
                     self.resumed_at.push((unit.key, now));
                     self.release(now);
                 }
-                Some(_) if pressure.above(STOP_LINE) || critical_long => {
+                Some(_) if pressure.above(STOP_LINE) || long => {
                     assert_eq!(out, [Action::Stop(unit.key.clone())], "seed {seed}");
                     self.stopped.push(unit.key);
                     self.release(now + SETTLE_MS);
@@ -328,7 +405,7 @@ mod tests {
             let mut model = Model { seed, ..Model::default() };
             let mut now: Ms = 0;
             let mut units = random_units(&mut rng);
-            let mut critical = false;
+            let (mut critical, mut stalled) = (false, false);
             for _ in 0..120 {
                 now += 500 + 500 * rng.below(8);
                 if rng.below(4) == 0 {
@@ -343,7 +420,7 @@ mod tests {
                     model.user(now, &target, stop, &out);
                     out
                 } else {
-                    let pressure = random_pressure(&mut rng, &mut critical);
+                    let pressure = random_pressure(&mut rng, &mut critical, &mut stalled);
                     let out = guard.tick(now, pressure, &units);
                     model.tick(now, pressure, &units, &out);
                     out
@@ -362,14 +439,14 @@ mod tests {
 
     #[test]
     fn a_build_in_a_tab_is_paused_then_stopped_and_the_shell_never() {
-        let shell = Unit { key: key(1), kind: Kind::Protected, bytes: 8 << 30 };
-        let agent = Unit { key: key(2), kind: Kind::Foreground, bytes: 300 << 20 };
-        let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30 };
+        let shell = Unit { key: key(1), kind: Kind::Protected, bytes: 8 << 30, stalled: false };
+        let agent = Unit { key: key(2), kind: Kind::Foreground, bytes: 300 << 20, stalled: false };
+        let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
         let units = [shell, agent, build.clone()];
         let mut guard = Guard::new();
-        let calm = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false };
-        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false };
-        let full = Pressure { ram_used: 0.89, swap_used: 0.89, critical: false };
+        let calm = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 0.0 };
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, ..calm };
+        let full = Pressure { ram_used: 0.89, swap_used: 0.89, ..calm };
         assert!(guard.tick(1_000, calm, &units).is_empty());
         assert_eq!(guard.tick(2_000, tight, &units), vec![Action::Pause(build.clone())]);
         assert!(guard.tick(3_000, tight, &units).is_empty());
@@ -379,10 +456,10 @@ mod tests {
     /// A job left paused for minutes is not stopped by one critical moment: critical must last 30 s.
     #[test]
     fn a_long_paused_job_is_stopped_only_after_30_s_of_critical() {
-        let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30 };
+        let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
         let units = [build.clone()];
         let mut guard = Guard::new();
-        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false };
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0 };
         let critical = Pressure { critical: true, ..tight };
         assert_eq!(guard.tick(0, tight, &units), vec![Action::Pause(build.clone())]);
         assert!(guard.tick(600_000, critical, &units).is_empty());
@@ -390,5 +467,41 @@ mod tests {
         assert!(guard.tick(602_000, critical, &units).is_empty());
         assert!(guard.tick(631_000, critical, &units).is_empty());
         assert_eq!(guard.tick(632_000, critical, &units), vec![Action::Stop(build.key)]);
+    }
+
+    /// The focused app stalls alone: no other job is paused for it, and one paused for RAM is not stopped for it.
+    #[test]
+    fn a_stall_never_costs_a_job_outside_it() {
+        let app = Unit { key: key(1), kind: Kind::Protected, bytes: 8 << 30, stalled: true };
+        let build = Unit { key: key(2), kind: Kind::ForeignSession, bytes: 9 << 30, stalled: false };
+        let units = [app, build.clone()];
+        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 70.0 };
+        let mut guard = Guard::new();
+        for second in 0..60 {
+            assert!(guard.tick(second * 1_000, stall, &units).is_empty());
+        }
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, ..stall };
+        assert_eq!(guard.tick(60_000, tight, &units), vec![Action::Pause(build)]);
+        for second in 61..120 {
+            assert!(guard.tick(second * 1_000, stall, &units).is_empty());
+        }
+    }
+
+    /// Apps stall while RAM looks free: the stalled job goes, not a larger one elsewhere, before oomd's 30 s are over.
+    #[test]
+    fn a_stall_with_ram_to_spare_takes_the_stalled_job_before_oomd_does() {
+        let agent = Unit { key: key(1), kind: Kind::ForeignSession, bytes: 14 << 30, stalled: false };
+        let build = Unit { key: key(2), kind: Kind::ForeignSession, bytes: 9 << 30, stalled: true };
+        let units = [agent, build.clone()];
+        let mut guard = Guard::new();
+        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 85.6 };
+        let mut acted = Vec::new();
+        for second in 0..30 {
+            acted.extend(guard.tick(second * 1_000, stall, &units).into_iter().map(|a| (second, a)));
+            if acted.len() == 2 {
+                break;
+            }
+        }
+        assert_eq!(acted, vec![(5, Action::Pause(build.clone())), (20, Action::Stop(build.key))]);
     }
 }

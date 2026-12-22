@@ -19,7 +19,7 @@ printf '%%PDF-1.4\n' > "$home/Documents/kiwi-report-scan.pdf"
 export ANDROMEDA_LOG_LEVEL=debug INDEX
 with_noctalia '
   WAIT_S=5
-  "$INDEX" serve > "$OUT/index.log" 2>&1 &
+  "$INDEX" serve "$HOME" > "$OUT/index.log" 2>&1 &
   wait_for "the index daemon did not start" eval "grep -q watching \"$OUT/index.log\""
   wtype -s 3600000 &
 

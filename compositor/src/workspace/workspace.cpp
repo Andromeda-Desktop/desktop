@@ -40,9 +40,6 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("workspace");
 
-    // Logical px: a buffer this much smaller than its box, scaled to cover, is not visible.
-    constexpr double kFinalSizeLeadPx = 2.0;
-
     constexpr uint32_t kWorkspaceCaps = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
         | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE;
 
@@ -628,7 +625,7 @@ namespace andromeda {
       } else if (m_layoutConfig.scrolling.defaultExtentFraction) {
         scrolling->setWidthFraction(column, *m_layoutConfig.scrolling.defaultExtentFraction);
       } else {
-        const wlr_box& geometry = view->geometryBox();
+        const wlr_box& geometry = view->committedContentBox();
         const int primary = scrollingVertical() ? geometry.height : geometry.width;
         if (primary > 0) {
           // A client-chosen first width is one tile and never creates a wide column; wider extents come from
@@ -945,8 +942,11 @@ namespace andromeda {
     }
   } // namespace
 
-  void Workspace::requestFinalTiledSize(View* view, const wlr_box& box) {
-    const View::ClientSize size = tiledClientSize(view, box);
+  void Workspace::requestSlotSize(View* view) {
+    if (!view->mapped() || !view->tiled() || view->scheduledFullscreen() || m_layout->columnOf(view) < 0) {
+      return;
+    }
+    const View::ClientSize size = tiledClientSize(view, tiledTargetBox(view, m_group->output()->usableArea()));
     if (const View::ClientSize scheduled = view->scheduledSize();
         size.width > 0 && size.height > 0 && (scheduled.width != size.width || scheduled.height != size.height)) {
       view->requestTiledSize(size.width, size.height);
@@ -1074,25 +1074,13 @@ namespace andromeda {
     // layout-specific offset, and each view animates or snaps itself.
     applyPositions(animate);
     arrangePhase("positions");
-    // While a member moves, its client draws at the larger of its start and end size on each axis, so its buffer always
-    // covers the box cropped from it. requestFinalTiledSize sends the end size when the motion is done.
-    const bool timedMotion = m_motion.startsAfterWait
-        || (m_motion.wait == LayoutMotion::Wait::None && m_motion.progress.animating());
-    const auto motionClientSize = [&](const View* view, View::ClientSize end) {
-      const auto entry = std::ranges::find_if(m_motion.views, [view](const LayoutMotion::ViewEntry& running) {
-        return running.view == view;
-      });
-      if (!timedMotion || entry == m_motion.views.end()) {
-        return end;
-      }
-      const View::ClientSize start = tiledClientSize(view, entry->from);
-      return View::ClientSize{.width = std::max(start.width, end.width), .height = std::max(start.height, end.height)};
-    };
+    // Clients get their final size as the motion starts, so they lay out once and early. Under the pointer a client is
+    // sent one size at a time: its next commit asks for the box of that moment (requestSlotSize).
+    const Cursor* cursor = m_group->server()->cursor();
+    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
     for (const ResizeRequest& request : resizeRequests) {
-      const View::ClientSize size = motionClientSize(request.view, {.width = request.width, .height = request.height});
-      if (const View::ClientSize scheduled = request.view->scheduledSize();
-          scheduled.width != size.width || scheduled.height != size.height) {
-        request.view->requestTiledSize(size.width, size.height);
+      if (!pointerResize || !request.view->tiledSizeRequestInFlight()) {
+        request.view->requestTiledSize(request.width, request.height);
       }
       syncViewPresentation(request.view);
     }
@@ -1198,7 +1186,7 @@ namespace andromeda {
     // A float that sat fully inside the old area stays fully inside the new one, so a bar that reserves its space
     // after the window mapped (a session start) never hides the window's edge; other floats only stay grabbable.
     const auto keepInside = [&](View* view) {
-      const wlr_box& geo = view->geometryBox();
+      const wlr_box& geo = view->committedContentBox();
       const int x = view->layoutTargetX();
       const int y = view->layoutTargetY();
       const auto inside = [&](const wlr_box& area) {
@@ -1519,28 +1507,13 @@ namespace andromeda {
       return;
     }
 
-    // A fresh motion that grows an established member waits for its client to draw at the larger size first, so the
-    // box never reveals past the buffer it crops; one already running bends at once.
-    const bool growsFromRest = !wait
-        && !m_motion.progress.animating()
-        && std::ranges::any_of(views, [](const LayoutMotion::ViewEntry& entry) {
-             return entry.from.width > 0
-                 && entry.from.height > 0
-                 && (entry.to.width > entry.from.width || entry.to.height > entry.from.height);
-           });
-    // A reflow that lands while a grow already waits keeps that wait's deadline, so repeated actions cannot postpone it.
-    const bool keepsGrowDeadline =
-        growsFromRest && m_motion.startsAfterWait && m_motion.wait == LayoutMotion::Wait::Timing;
-    m_motion.startsAfterWait = growsFromRest;
-    if (wait || growsFromRest) {
+    if (wait) {
       m_motion.views = std::move(views);
       m_motion.progress.snap(0.0);
       m_motion.size.snap(0.0);
       m_motion.progressPhysics = false;
       m_motion.sizePhysics = false;
-      if (!keepsGrowDeadline) {
-        m_motion.wait = LayoutMotion::Wait::Armed;
-      }
+      m_motion.wait = LayoutMotion::Wait::Armed;
     } else {
       // An interrupted motion hands its speed to the next one, so repeated actions bend the motion instead of stopping
       // it and starting again from rest.
@@ -1619,15 +1592,6 @@ namespace andromeda {
     }
 
     m_motion.wait = LayoutMotion::Wait::None;
-    if (std::exchange(m_motion.startsAfterWait, false)) {
-      startLayoutTimelines(0.0, 0.0);
-      // A client that never answered started the motion when the wait ran out, however late this tick came.
-      if (!ready) {
-        m_motion.progress.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
-        m_motion.size.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
-      }
-      return false;
-    }
     // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
@@ -1689,18 +1653,6 @@ namespace andromeda {
       }
     }
     if (running) {
-      // Within kFinalSizeLeadPx of rest the clients get their final sizes, so they redraw while the tail settles.
-      const auto left = [](const AnimatedValue& value, bool physics, const MonotonicEasing& curve) {
-        return physics ? value.remainingBound() : (value.animating() ? 1.0 - curve.value(value.progress()) : 0.0);
-      };
-      if (left(m_motion.progress, m_motion.progressPhysics, m_motion.geometryCurve) * travel < kFinalSizeLeadPx
-          && left(m_motion.size, m_motion.sizePhysics, m_motion.sizeCurve) * resize < kFinalSizeLeadPx) {
-        for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
-          if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-            requestFinalTiledSize(entry.view, entry.to);
-          }
-        }
-      }
       return true;
     }
 
@@ -1708,8 +1660,6 @@ namespace andromeda {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-        // Sent first, so the view holds its final box until its client has drawn at this size.
-        requestFinalTiledSize(entry.view, entry.to);
         entry.view->completeLayoutMotion(entry.to);
       } else {
         entry.view->endLayoutMotion();
@@ -1720,7 +1670,6 @@ namespace andromeda {
 
   void Workspace::endLayoutMotion() {
     m_motion.wait = LayoutMotion::Wait::None;
-    m_motion.startsAfterWait = false;
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
@@ -1729,9 +1678,6 @@ namespace andromeda {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       entry.view->endLayoutMotion();
-      if (entry.view->mapped() && entry.view->tiled() && m_layout->columnOf(entry.view) >= 0) {
-        requestFinalTiledSize(entry.view, entry.to);
-      }
     }
   }
 
@@ -1899,7 +1845,7 @@ namespace andromeda {
           && !view->pinned()
           && !view->currentFullscreen()
           && !view->scheduledFullscreen()) {
-        const wlr_box& geo = view->geometryBox();
+        const wlr_box& geo = view->committedContentBox();
         targets.push_back({view, view->layoutX(), view->layoutY(), geo.width, geo.height});
       }
     }

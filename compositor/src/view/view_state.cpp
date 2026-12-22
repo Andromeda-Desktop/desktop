@@ -966,7 +966,7 @@ namespace andromeda {
     }
 
     const wlr_box usable = floatingUsableArea();
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     // A fullscreen geometry is not a floating size; remembering it would make
     // the next float episode restore output-sized dimensions.
     if (!fullscreen && geo.width > 0 && geo.height > 0) {

@@ -67,7 +67,7 @@ namespace andromeda {
 
     // Window height over width, title bar included.
     double aspect(const View& view) {
-      const wlr_box geometry = view.geometryBox();
+      const wlr_box geometry = view.committedContentBox();
       if (geometry.width <= 0 || geometry.height <= 0) {
         return 0.75;
       }
@@ -107,6 +107,9 @@ namespace andromeda {
       if (source->src_box.width > 0 && source->src_box.height > 0) {
         wlr_scene_buffer_set_source_box(copy, &source->src_box);
       }
+      const wlr_box& fill = source->fill_box;
+      const wlr_box scaledFill{scaled(fill.x), scaled(fill.y), scaled(fill.width), scaled(fill.height)};
+      wlr_scene_buffer_set_fill_box(copy, &scaledFill);
       wlr_scene_buffer_set_transform(copy, source->transform);
       wlr_scene_buffer_copy_color(copy, source);
       wlr_scene_buffer_set_filter_mode(copy, WLR_SCALE_FILTER_BILINEAR);
@@ -321,7 +324,7 @@ namespace andromeda {
       const int thumbW = ratio * cardW > slotH ? static_cast<int>(std::lround(slotH / ratio)) : cardW;
       const int thumbH = std::min(slotH, static_cast<int>(std::lround(cardW * ratio)));
       card.thumb = {card.box.x + (cardW - thumbW) / 2, card.box.y + (slotH - thumbH) / 2, thumbW, thumbH};
-      const wlr_box geometry = view->geometryBox();
+      const wlr_box geometry = view->committedContentBox();
       card.zoom = geometry.width > 0 ? static_cast<double>(thumbW) / geometry.width : 1.0;
       card.tree = wlr_scene_tree_create(picture.content);
       if (card.tree != nullptr) {
@@ -400,7 +403,7 @@ namespace andromeda {
           .view = view,
           .dsk = m_server.dskSurfaces(),
           .parent = card.surfaces,
-          .geometry = view->geometryBox(),
+          .geometry = view->committedContentBox(),
           .zoom = card.zoom,
           .radius = kThumbRadius,
           .roundTop = bar == 0,
@@ -412,7 +415,7 @@ namespace andromeda {
         card.frame = live->makePreview(card.tree);
       }
       if (card.frame != nullptr) {
-        const wlr_box geometry = view->geometryBox();
+        const wlr_box geometry = view->committedContentBox();
         live->syncPreview(*card.frame);
         card.frame->setAlpha(1.0F);
         card.frame->layout({

@@ -14,6 +14,8 @@
   },
   "options": {
     "pointer": "Show Pointer",
+    "sound": "Share Sound",
+    "sound-detail": "Heard through your microphone",
     "remember": "Remember for this app",
     "remember-app": "Remember for {app}",
     "remember-detail": "Next time it starts sharing at once"

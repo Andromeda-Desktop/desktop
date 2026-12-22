@@ -91,11 +91,13 @@ build() {
   arch-meson() { if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi; }
   # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
   _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
+  # The job count of the tools/build.sh slot a local build runs in; ninja's own elsewhere.
+  _compile() { meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do
       arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
-      meson compile -C "build-$app"
+      _compile "build-$app"
     done
     return
   fi
@@ -115,10 +117,10 @@ build() {
   for app in "${_apps[@]}"; do
     arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
   done
-  for part in compositor shell portal preview; do _want $part && meson compile -C build-$part; done
-  _want shell || ! _want greeter || meson compile -C build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
-  [[ -n ${ANDROMEDA_ONLY:-} ]] || meson compile -C build-indexer
-  for app in "${_apps[@]}"; do meson compile -C build-$app; done
+  for part in compositor shell portal preview; do _want $part && _compile build-$part; done
+  _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
+  [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
+  for app in "${_apps[@]}"; do _compile build-$app; done
   [[ -n ${ANDROMEDA_ONLY:-} ]] || echo "$stamp" > meson.stamp
   _want system && CFLAGS="${CFLAGS//-flto=auto/}" CXXFLAGS="${CXXFLAGS//-flto=auto/}" cargo build --frozen --release --manifest-path desktop/system/Cargo.toml --workspace --exclude andromeda-app-updater
   _want greetd && cargo build --frozen --release --manifest-path greetd/Cargo.toml -p greetd
