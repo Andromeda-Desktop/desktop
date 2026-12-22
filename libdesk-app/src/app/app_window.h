@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/app_popover.h"
+#include "app/pane_slide.h"
 #include "core/deferred_close.h"
 #include "core/shown_timer.h"
 #include "ui/controls/context_menu.h"
@@ -226,9 +227,9 @@ public:
   // Runs before the layout that gives the content a new size (px): the window resized or its sidebar toggled. Content that
   // sizes its own parts sets them here, and that one layout places them.
   void setContentSizeCallback(std::function<void(float width, float height)> callback) { m_onContentSize = std::move(callback); }
-  // While the sidebar slides, content made of cards shows them for a pane `shown` px wide; `far` is the pane's width at
-  // the other end of the slide. False: it has no cards now and travels with the pane as it is.
-  void setContentSlide(std::function<bool(float shown, float far)> slide) { m_contentSlide = std::move(slide); }
+  // While the sidebar slides, the content shows itself for a pane `shown` px wide or says how it moves with the pane;
+  // `far` is the pane's width at the other end of the slide. Without one the content travels with the leading edge.
+  void setContentSlide(std::function<PaneContent(float shown, float far)> slide) { m_contentSlide = std::move(slide); }
   // Asks for a new window size (logical px before ui scale). False when the compositor sizes the window: then the
   // size becomes the minimum, so the compositor grows it.
   bool requestSize(std::uint32_t width, std::uint32_t height);
@@ -433,7 +434,7 @@ private:
   std::function<bool()> m_closeGuard;
   std::function<void()> m_onLayout;
   std::function<void(float, float)> m_onContentSize;
-  std::function<bool(float, float)> m_contentSlide;
+  std::function<PaneContent(float, float)> m_contentSlide;
   std::pair<float, float> m_contentSize{};
   bool m_layoutAhead = false; // changes made now are in the layout of this frame
   bool m_sheetAttach = false; // a sheet waits to join the scene without a rebuild

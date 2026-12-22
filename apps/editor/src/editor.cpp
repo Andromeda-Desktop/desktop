@@ -214,6 +214,7 @@ namespace editor {
     w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
     w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
     w.setContentSizeCallback([this](float width, float height) { resizeContent(width, height); });
+    w.setContentSlide([this](float shown, float) { return slideContent(shown); });
     w.setLayoutCallback([this] {
       layoutChip();
       if (std::exchange(m_renumber,false)) {

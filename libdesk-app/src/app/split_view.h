@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/pane_slide.h"
 #include "ui/palette.h"
 #include "ui/split_layout.h"
 
@@ -57,6 +58,10 @@ public:
     std::function<void(std::uint64_t id, DragPhase phase, float sceneX, float sceneY)> drag;
     // Optional: fold the focused item's controls before the title gives way.
     std::function<void(Renderer&, std::uint64_t id, Node&, float available)> fitAccessory;
+    // Optional: while the sidebar slides, lays the lone item out for a slot `shown` px wide. False: it moves as a whole.
+    std::function<bool(float shown)> placeAlone;
+    // The contents sit in the middle of their pane and stay there while it changes width.
+    bool centred = false;
   };
 
   SplitView(AppWindow& window, Callbacks callbacks);
@@ -169,8 +174,8 @@ private:
   // Cells, rings and caption areas at these rects; card.rect stays.
   void applyCellRects(const std::vector<PaneRect>& rects);
   // Draws the cards for a slot `shown` px wide over their layout at m_width; `far`: the slot's width at the other end
-  // of the sidebar's slide. False without cards.
-  bool showWidth(float shown, float far);
+  // of the sidebar's slide. Says how the slot's content moves with its pane.
+  PaneContent showWidth(float shown, float far);
   // Cards follow the tree in place; settle: the contents take their new sizes.
   void relayout(bool settle);
   void paintFocus(bool animate);

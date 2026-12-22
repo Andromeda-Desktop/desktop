@@ -477,7 +477,7 @@ namespace viewer {
       doc.resizePane(width);
     } else {
       if (follows) {
-        doc.followSize(width, height);
+        doc.showWidth(m_window.contentRect().width);
       }
       doc.onLayout(m_set.focused() == id);
     }
@@ -573,6 +573,8 @@ namespace viewer {
             m_docs.at(id)->fitCaption(renderer, caption, width);
           }
         },
+        .placeAlone = [this](float shown) { return active() != nullptr && active()->showWidth(shown); },
+        .centred = true,
     };
   }
 

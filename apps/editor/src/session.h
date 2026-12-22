@@ -146,6 +146,8 @@ namespace editor {
     std::string warning;
     [[nodiscard]] const std::vector<Tab>& tabs() const { return m_tabs; }
     [[nodiscard]] Tab active() const { return m_active; }
+    // The last session's tabs or a file are still being read: no tab does not mean no document yet.
+    [[nodiscard]] bool loading() const { return m_restoring || m_opening > 0; }
 
   private:
     void queueOutline(const Tab& page);
@@ -171,6 +173,7 @@ namespace editor {
     Outliner m_outliner;
     Timer m_viewTimer;
     bool m_restoring=false;
+    std::size_t m_opening=0; // files being read
     WaitRequest* m_wait=nullptr;
     std::vector<Tab> m_tabs;
     Tab m_active;
