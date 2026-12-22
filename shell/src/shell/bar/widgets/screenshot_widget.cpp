@@ -10,6 +10,7 @@
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
+#include "ui/popup_return.h"
 #include "ui/style.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_seat.h"
@@ -205,7 +206,8 @@ void ScreenshotWidget::openCaptureMenu() {
   }
   m_menuPopup->setShadowConfig(m_configService.config().shell.shadow);
   const auto options = outputOptions();
-  m_menuPopup->setOnActivate([this, options](const ContextMenuControlEntry& entry) {
+  m_menuPopup->setOnActivate([this, options, pointerSurface](const ContextMenuControlEntry& entry) {
+    popup_return::endOver(pointerSurface); // the menu on its way out must not be in the picture
     if (entry.id == 1) {
       m_screenshots.captureFullscreenInteractive(m_renderContext, options);
       return;

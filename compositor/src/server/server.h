@@ -29,6 +29,7 @@
 #include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
+#include "view/window_motion.h"
 
 #include <array>
 #include <chrono>
@@ -729,8 +730,11 @@ namespace andromeda {
     [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
     // End a held snapshot; it is reaped at the end of the current animation tick.
     void releaseCloseSnapshot(CloseSnapshotId id);
-    // The snapshot moves and scales into `box` (layout coordinates) as it fades, instead of shrinking in place.
-    void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box);
+    // The snapshot moves and scales into `box` (layout coordinates) and fades as it arrives, instead of shrinking in
+    // place. `speed` is the window's own when it was captured (WindowMotion::speed).
+    void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
+    // Takes the snapshot off the screen and returns what it showed; nullopt once it has finished.
+    [[nodiscard]] std::optional<WindowMotion> takeCloseSnapshot(CloseSnapshotId id);
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
     [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
 
@@ -1192,8 +1196,11 @@ namespace andromeda {
 
       [[nodiscard]] CloseSnapshotId id() const { return m_id; }
       void release() { m_hold = Hold::None; }
-      // Minimize: move, scale and fade into the dock icon box on one spring.close (rulebook P16 Return, proto windows.js).
-      void setTarget(const wlr_box& box);
+      // Minimize: move and scale into the dock icon box on spring.close, and fade once most of the way is done
+      // (rulebook P16 Return).
+      void setTarget(const wlr_box& box, const std::array<double, 4>& speed);
+      // What it shows and hides it for good; nullopt when it already ended.
+      [[nodiscard]] std::optional<WindowMotion> take();
       // Place the captured box at a canvas origin in output-root coordinates, or hide it while its workspace is not
       // showing.
       void present(int canvasX, int canvasY, bool visible);
@@ -1201,12 +1208,15 @@ namespace andromeda {
       [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
       bool tickAnimations(double nowMsec) override;
       [[nodiscard]] bool hasActiveAnimations() const override {
-        return m_hold != Hold::None || m_alpha.animating() || m_slide.animating();
+        return m_hold != Hold::None || m_alpha.animating() || m_slide.animating() || m_travel.animating();
       }
       [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
 
     private:
       void applyPresentation();
+      [[nodiscard]] bool targeted() const;
+      // The target, or the box the close style shrinks to, in the tree's parent coordinates.
+      [[nodiscard]] wlr_box endBox() const;
       void applyShrink(int width, int height);
       void applyFade();
 
@@ -1228,6 +1238,10 @@ namespace andromeda {
       double m_shrinkTo = 1.0;
       // Minimize: the dock icon box in layout coordinates the snapshot moves and scales into.
       std::optional<wlr_box> m_target;
+      // Progress from the captured box to m_target.
+      AnimatedValue m_travel;
+      wlr_box m_shown{}; // the box last presented, in the tree's parent coordinates
+      bool m_taken = false;
       // Each copied buffer with its captured opacity, position and size relative to the content tree.
       struct Buffer {
         wlr_scene_buffer* node = nullptr;
@@ -1236,6 +1250,7 @@ namespace andromeda {
         int y = 0;
         int width = 0;
         int height = 0;
+        wlr_box fill{};
       };
       std::vector<Buffer> m_buffers;
       struct Rect {

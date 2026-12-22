@@ -32,27 +32,41 @@ public:
     m_end = m_targetEnd;
     m_animations = animations;
     m_vertical = vertical;
-    auto shadow = ui::box({.visible = false, .participatesInLayout = false});
-    shadow->setShadow(Tokens::elevationE1.keyBlur * scale, Tokens::elevationE1.keyY * scale);
-    m_shadow = static_cast<Box*>(parent.addChild(std::move(shadow)));
-    auto lens = ui::box({.visible = false, .participatesInLayout = false});
-    m_lens = static_cast<Box*>(parent.addChild(std::move(lens)));
-    if (m_flatFill.has_value()) {
-      m_lens->setFill(*m_flatFill);
-    } else {
-      m_lens->setBorder(colorSpecFromRole(ColorRole::LensEdge), 0.5F * scale);
-      m_lens->setFill(colorSpecFromRole(ColorRole::Lens));
-    }
-    m_shadow->setFill(colorSpecFromRole(
-        ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE1.keyLight : Tokens::elevationE1.keyDark
-    ));
+    m_shadow = static_cast<Box*>(parent.addChild(ui::box({.visible = false, .participatesInLayout = false})));
+    m_lens = static_cast<Box*>(parent.addChild(ui::box({.visible = false, .participatesInLayout = false})));
+    applyStyle();
     if (m_shown) {
       apply();
     }
   }
 
-  // A flat pane: one fill, no edge, no shadow (the workspace capsule). Call before attach().
-  void setFlat(const ColorSpec& fill) { m_flatFill = fill; }
+  // For a parent that attached its lens before it joined a scene: later moves run on `animations`.
+  void setAnimations(AnimationManager* animations) {
+    if (m_animations == animations) {
+      return;
+    }
+    if (m_lens != nullptr) {
+      cancel();
+    }
+    m_animations = animations;
+    m_start = m_targetStart;
+    m_end = m_targetEnd;
+    if (m_shown) {
+      apply();
+    }
+  }
+
+  // A flat pane: one fill, no edge, no shadow (the workspace capsule). Takes effect at attach() or restyle().
+  void setFlat(std::optional<ColorSpec> fill) { m_flatFill = std::move(fill); }
+
+  // For a pane that outlives a scale, theme or setFlat change.
+  void restyle(float scale) {
+    m_scale = scale;
+    applyStyle();
+    if (m_shown) {
+      apply();
+    }
+  }
 
   // Order the lens and its shadow under the track's items.
   void setZIndex(int z) {
@@ -194,6 +208,20 @@ public:
   }
 
 private:
+  void applyStyle() {
+    m_shadow->setShadow(Tokens::elevationE1.keyBlur * m_scale, Tokens::elevationE1.keyY * m_scale);
+    if (m_flatFill.has_value()) {
+      m_lens->setFill(*m_flatFill);
+      m_lens->setBorder(clearColorSpec(), 0.0F);
+    } else {
+      m_lens->setBorder(colorSpecFromRole(ColorRole::LensEdge), 0.5F * m_scale);
+      m_lens->setFill(colorSpecFromRole(ColorRole::Lens));
+    }
+    m_shadow->setFill(colorSpecFromRole(
+        ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE1.keyLight : Tokens::elevationE1.keyDark
+    ));
+  }
+
   void cancel() {
     cancelTravel();
     if (m_animations != nullptr && m_fadeId != 0) {

@@ -3,6 +3,7 @@
 #include "dbus/portal/settings_portal.h"
 #include "dbus/session_bus.h"
 #include "protocols/pure_black.h"
+#include "render/animation/motion_service.h"
 #include "render/scene/node.h"
 #include "i18n/i18n_service.h"
 #include "ui/palette.h"
@@ -139,6 +140,20 @@ int main() {
     ++g_failures;
   }
   expectPureBlack("the batch's pure black");
+
+  const auto& motion = MotionService::instance();
+  portal->setAnimationSpeed(1.5);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [&motion] { return motion.enabled() && motion.speed() == 1.5F; })) {
+    std::println(stderr, "appearance_portal_test: the animation speed is {}, want 1.5", motion.speed());
+    ++g_failures;
+  }
+  portal->setAnimationSpeed(0.0);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [&motion] { return !motion.enabled(); }) || !appearance.holdMotion()) {
+    std::println(stderr, "appearance_portal_test: animations stayed on after the shell turned them off");
+    ++g_failures;
+  }
 
   // A restarted shell counts its generations from 1 again and has set only the scheme so far: the app takes the new
   // scheme and keeps the values the new shell has not set yet.

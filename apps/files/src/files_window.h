@@ -71,7 +71,8 @@ public:
     buildPlaces();
     loadTrash();
   }
-  void searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows);
+  void searchAnswered(const std::filesystem::path& folder, const std::string& text,
+                      const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
   void goTag(const std::string& tag);
   void openTagManager(); // the Tags sheet (mockup §17)
@@ -467,6 +468,8 @@ private:
   std::string m_toast;
   std::function<void()> m_toastAction;
   std::string m_toastActionLabel;
+  void refreshSearches();
+  Timer m_searchTimer;
   Timer m_toastTimer;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.
   static constexpr auto kPillDelay = std::chrono::milliseconds(500);

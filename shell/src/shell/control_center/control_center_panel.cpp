@@ -40,6 +40,8 @@ using namespace control_center;
 namespace {
 
   constexpr auto kMprisRefreshMinInterval = std::chrono::milliseconds(750);
+  // Leaves the first frame of a page alone before the likely next pages are built.
+  constexpr auto kPageBuildSettle = std::chrono::milliseconds(250);
   // Full-height cards need room for rounded-rect AA before the tab viewport clips them.
   constexpr float kTabViewportClipInset = 1.0F;
   // The quick sheet: 360 px of cards plus the panel padding on both sides.
@@ -288,15 +290,6 @@ void ControlCenterPanel::create() {
       .gap = Style::spaceSm * scale,
   });
 
-  for (std::size_t i = 0; i < kTabCount; ++i) {
-    auto actions = m_tabs[i]->createHeaderActions();
-    m_tabHeaderActions[i] = actions.get();
-    if (actions != nullptr) {
-      actions->setVisible(false);
-      m_contentHeaderActions->addChild(std::move(actions));
-    }
-  }
-
   header->addChild(std::move(headerActions));
 
   content->addChild(std::move(header));
@@ -309,15 +302,6 @@ void ControlCenterPanel::create() {
       .flexGrow = 1.0F,
   });
 
-  for (std::size_t i = 0; i < kTabCount; ++i) {
-    auto container = m_tabs[i]->create();
-    container->setFlexGrow(1.0F);
-    container->setParticipatesInLayout(false);
-    container->setVisible(false);
-    m_tabContainers[i] = container.get();
-    m_tabBodies->addChild(std::move(container));
-  }
-
   content->addChild(std::move(bodies));
   rootLayout->addChild(std::move(content));
   setRoot(std::move(rootLayout));
@@ -327,7 +311,53 @@ void ControlCenterPanel::create() {
   }
 
   m_firstOpenAfterCreate = true;
-  selectTab(m_activeTab);
+}
+
+void ControlCenterPanel::buildPage(TabId tab) {
+  const std::size_t idx = tabIndex(tab);
+  if (m_tabContainers[idx] != nullptr || m_tabBodies == nullptr) {
+    return;
+  }
+  if (auto actions = m_tabs[idx]->createHeaderActions(); actions != nullptr) {
+    actions->setVisible(false);
+    m_tabHeaderActions[idx] = static_cast<Flex*>(m_contentHeaderActions->addChild(std::move(actions)));
+  }
+  auto container = m_tabs[idx]->create();
+  container->setFlexGrow(1.0F);
+  container->setParticipatesInLayout(false);
+  container->setVisible(false);
+  m_tabContainers[idx] = static_cast<Flex*>(m_tabBodies->addChild(std::move(container)));
+}
+
+std::optional<ControlCenterPanel::TabId> ControlCenterPanel::likelyPage() const {
+  const auto missing = [this](TabId tab) { return m_tabContainers[tabIndex(tab)] == nullptr; };
+  if (isDetailTab(m_activeTab)) {
+    const TabId back = backTarget(m_activeTab);
+    return missing(back) ? std::optional(back) : std::nullopt;
+  }
+  if (m_activeTab != TabId::Quick || missing(TabId::Quick)) {
+    return std::nullopt;
+  }
+  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
+  for (const auto& meta : kTabs) {
+    if (meta.id != TabId::Quick && missing(meta.id) && quick.pieceFor(meta.key) != nullptr) {
+      return meta.id;
+    }
+  }
+  return std::nullopt;
+}
+
+void ControlCenterPanel::buildLikelyPages() {
+  const std::optional<TabId> page = m_tabBodies != nullptr ? likelyPage() : std::nullopt;
+  if (!page.has_value()) {
+    return;
+  }
+  if (m_animations != nullptr && m_animations->hasActive()) {
+    m_buildTimer.start(kPageBuildSettle, [this] { buildLikelyPages(); });
+    return;
+  }
+  buildPage(*page);
+  m_buildTimer.start(std::chrono::milliseconds(0), [this] { buildLikelyPages(); });
 }
 
 void ControlCenterPanel::onPanelCardOpacityChanged(float opacity) {
@@ -357,14 +387,8 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
     m_contentDismissArea->setFrameSize(m_content->width(), m_content->height());
   }
 
-  if (m_contentHeader != nullptr) {
+  if (m_contentHeader != nullptr && m_contentHeader->participatesInLayout()) {
     m_contentHeader->setSize(contentInnerWidth, 0.0F);
-  }
-
-  for (auto* container : m_tabContainers) {
-    if (container != nullptr && container->visible()) {
-      container->setSize(bodyWidth, bodyContentHeight);
-    }
   }
 
   layoutTabContainers(bodyWidth, bodyHeight);
@@ -377,13 +401,15 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
     m_tabs[idx]->layout(renderer, bodyWidth, bodyContentHeight);
   };
 
-  if (m_tabTransition.has_value()) {
-    layoutTab(m_tabTransition->outgoing);
+  for (const auto& entry : m_strip.entries()) {
+    if (entry.page != m_activeTab) {
+      layoutTab(entry.page);
+    }
   }
   layoutTab(m_activeTab);
-  // Update precedes layout. A newly shown header still has the quick page's
-  // zero-width title there, and a quiet page may never get a second update.
-  runTitleMove();
+  if (m_hop.has_value()) {
+    layoutHopTitle(renderer);
+  }
 }
 
 void ControlCenterPanel::doUpdate(Renderer& renderer) {
@@ -391,6 +417,10 @@ void ControlCenterPanel::doUpdate(Renderer& renderer) {
     selectTab(TabId::Quick);
   }
   const std::size_t activeIdx = tabIndex(m_activeTab);
+  if (m_tabContainers[activeIdx] == nullptr) {
+    // Prewarmed without onOpen().
+    selectTab(m_activeTab);
+  }
   if (m_tabs[activeIdx] != nullptr) {
     m_tabs[activeIdx]->update(renderer);
     if (isDetailTab(m_activeTab)) {
@@ -406,68 +436,207 @@ void ControlCenterPanel::onFrameTick(float deltaMs) {
   }
 }
 
-// The quick page's piece for a detail page: the glass ancestor of the tile title the detail shares.
-static const Node* tilePieceFor(SheetPage* quick, std::string_view detailKey) {
-  const Node* n = quick != nullptr ? quick->sharedTitleFor(detailKey) : nullptr;
-  while (n != nullptr && !n->glassPiece().has_value()) {
-    n = n->parent();
+namespace {
+  // Where layout puts the node in the scene, whatever offset or scale a motion gives it.
+  std::array<float, 2> restPlace(const Node& node) {
+    std::array<float, 2> at{};
+    Node::absolutePosition(node.parent(), at[0], at[1]);
+    return {at[0] + node.x(), at[1] + node.y()};
   }
-  return n;
-}
+} // namespace
 
-bool ControlCenterPanel::beginDetailExit(TabId from) {
-  if (!MotionService::instance().enabled() || m_animations == nullptr) {
+bool ControlCenterPanel::hopDetail(TabId page, bool open) {
+  SheetPage* quick = m_tabs[tabIndex(TabId::Quick)].get();
+  const std::string_view key = open || !m_hop.has_value() ? kTabs[tabIndex(page)].key : m_hop->tileKey;
+  SheetHop face{
+      .piece = [quick, key]() -> const Node* { return quick->pieceFor(key); },
+      .frame = [this](const SheetHop::Frame& frame) { placeHop(frame); },
+      .ended = [this](bool /*open*/) { endHop(); },
+  };
+  if (!PanelManager::instance().hopSheet(open, std::move(face))) {
+    endHop();
     return false;
   }
-  const Node* tile = tilePieceFor(m_tabs[tabIndex(TabId::Quick)].get(), kTabs[tabIndex(from)].key);
-  if (tile == nullptr || !PanelManager::instance().collapseSheetTo(*tile, [this, tile] {
-        if (m_detailExit == DetailExit::Collapsing) {
-          finishDetailExit(tile);
-        }
-      })) {
-    return false;
+  if (!m_hop.has_value()) {
+    m_hop = DetailHop{
+        .page = page,
+        .pageFace = MotionPresence(open ? 0.0F : 1.0F),
+        .tiles = MotionPresence(open ? 1.0F : 0.0F),
+        .tileFace = MotionPresence(open ? 1.0F : 0.0F),
+        .quickAt = restPlace(*m_tabContainers[tabIndex(TabId::Quick)]),
+        .headerAt = restPlace(*m_contentHeader),
+        // A page that still slides fades out where it is.
+        .pageAt = restPlace(*m_tabContainers[tabIndex(page)]),
+    };
+    m_strip.stop(m_animations);
+  } else if (m_hop->page != page) {
+    m_hop->page = page;
+    m_hop->pageFace = MotionPresence(0.0F);
   }
-  m_detailExit = DetailExit::Collapsing;
-  m_detailExitFrom = from;
-  endTitleMove();
-  for (Node* node : {static_cast<Node*>(m_tabContainers[tabIndex(from)]), static_cast<Node*>(m_contentHeader), static_cast<Node*>(m_contentHeaderActions)}) {
-    if (node == nullptr) {
-      continue;
-    }
-    m_animations->animateSpring(
-        node->opacity(), 0.0F, Style::spring(Tokens::springFade),
-        [node](float v) {
-          node->setOpacity(v);
-          PanelManager::instance().requestRedraw();
-        },
-        {}, node
-    );
-  }
-  PanelManager::instance().requestFrameTick();
+  m_hop->tileKey = key;
+  m_hop->pageFace.begin();
+  m_hop->tiles.begin();
+  m_hop->tileFace.begin();
   return true;
 }
 
-// `tile` null: the exit is cut short (another page or a close); the quick page is not shown here.
-void ControlCenterPanel::finishDetailExit(const Node* tile) {
-  m_detailExit = DetailExit::None;
-  for (Node* node : {static_cast<Node*>(m_tabContainers[tabIndex(m_detailExitFrom)]), static_cast<Node*>(m_contentHeader), static_cast<Node*>(m_contentHeaderActions)}) {
-    if (node == nullptr) {
+void ControlCenterPanel::dressHop() {
+  const bool open = m_activeTab != TabId::Quick;
+  // The faces reach past the page that is laid out now; the shape is their only edge.
+  m_content->setClipChildren(false);
+  m_tabBodies->setClipChildren(false);
+  for (const auto& meta : kTabs) {
+    Flex* container = m_tabContainers[tabIndex(meta.id)];
+    if (container == nullptr) {
       continue;
     }
-    if (m_animations != nullptr) {
-      m_animations->cancelForOwner(node);
+    const bool shown = meta.id == TabId::Quick || meta.id == m_hop->page;
+    if (container->visible() && !shown) {
+      restContainer(*container);
     }
-    node->setOpacity(1.0F);
+    container->setVisible(shown);
+    container->setHitTestVisible(meta.id == m_activeTab);
+    container->setZIndex(meta.id == m_hop->page ? 1 : 0);
   }
-  if (tile == nullptr) {
+  m_contentHeader->setVisible(true);
+  m_contentHeader->setParticipatesInLayout(open);
+  m_contentHeader->setHitTestVisible(open);
+  m_contentHeader->setZIndex(1);
+}
+
+void ControlCenterPanel::placeHop(const SheetHop::Frame& frame) {
+  if (!m_hop.has_value() || m_tabBodies == nullptr) {
     return;
   }
-  m_activeTab = TabId::Quick;
-  updateTabChrome(TabId::Quick);
-  finishTabTransition();
-  PanelManager::instance().returnToPiecesAround(*tile);
-  PanelManager::instance().refresh();
-  scheduleMprisRefreshFor(TabId::Quick);
+  DetailHop& hop = *m_hop;
+  SheetPage& quickPage = *m_tabs[tabIndex(TabId::Quick)];
+  Flex& quick = *m_tabContainers[tabIndex(TabId::Quick)];
+  Flex& page = *m_tabContainers[tabIndex(hop.page)];
+  if (m_activeTab != TabId::Quick) {
+    hop.headerAt = restPlace(*m_contentHeader);
+    hop.pageAt = restPlace(page);
+    hop.pageFace.enter(frame.travel, Tokens::motionFaceGate);
+    hop.tiles.leave(frame.travel);
+    hop.tileFace.leave(frame.travel);
+  } else {
+    hop.quickAt = restPlace(quick);
+    hop.pageFace.leave(frame.travel);
+    hop.tiles.enter(frame.travel, Tokens::motionContentGate);
+    hop.tileFace.enter(frame.travel, Tokens::motionReturnFaceGate);
+  }
+
+  const std::array<float, 2> quickRest = restPlace(quick);
+  quick.setTranslation(hop.quickAt[0] - quickRest[0], hop.quickAt[1] - quickRest[1]);
+  quick.setOpacity(hop.tiles.value());
+  if (Node* tile = quickPage.pieceFor(hop.tileKey); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
+    // The tile is part of the sheet around it, which fades at its own gate.
+    tile->setOpacity(hop.tiles.value() > 0.0F ? std::min(1.0F, hop.tileFace.value() / hop.tiles.value()) : 0.0F);
+  }
+
+  // The page keeps the layout it has at full size and is drawn as large as fits the shape.
+  const float scale = std::min(frame.shape[2] / frame.page[2], frame.shape[3] / frame.page[3]);
+  const float left = frame.shape[0] + (frame.shape[2] - frame.page[2] * scale) * 0.5F;
+  const float top = frame.shape[1];
+  const auto fit = [&](Node& node, const std::array<float, 2>& at) {
+    const std::array<float, 2> rest = restPlace(node);
+    node.setTransformOrigin(0.0F, 0.0F);
+    node.setScale(scale);
+    node.setTranslation(
+        left + (at[0] - frame.page[0]) * scale - rest[0], top + (at[1] - frame.page[1]) * scale - rest[1]
+    );
+    node.setOpacity(hop.pageFace.value());
+  };
+  fit(*m_contentHeader, hop.headerAt);
+  fit(page, hop.pageAt);
+  placeHopTitle(frame.grown);
+}
+
+// The title is laid out once, at the header's size, and drawn smaller near the tile.
+void ControlCenterPanel::layoutHopTitle(Renderer& renderer) {
+  DetailHop& hop = *m_hop;
+  if (hop.title == nullptr) {
+    auto title = std::make_unique<Label>();
+    title->setParticipatesInLayout(false);
+    title->setHitTestVisible(false);
+    title->setVisible(false);
+    title->setMaxLines(1);
+    title->setFontSize(Tokens::typeTitle3.size * m_contentScale);
+    title->setLineHeight(Tokens::typeTitle3.line * m_contentScale);
+    title->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)));
+    title->setColor(colorSpecFromRole(ColorRole::Label1));
+    title->setTransformOrigin(0.0F, 0.0F);
+    title->setZIndex(100);
+    hop.title = static_cast<Label*>(m_rootLayout->addChild(std::move(title)));
+  }
+  hop.title->setText(m_contentTitle->text());
+  hop.title->measure(renderer);
+}
+
+void ControlCenterPanel::placeHopTitle(float grown) {
+  DetailHop& hop = *m_hop;
+  Label* source = m_tabs[tabIndex(TabId::Quick)]->sharedTitleFor(hop.tileKey);
+  const bool flies = hop.title != nullptr && source != nullptr && source->parent() != nullptr
+      && source->parent()->visible() && source->width() > 0.0F && m_contentTitle->width() > 0.0F
+      && source->text() == m_contentTitle->text();
+  if (source != nullptr) {
+    source->setOpacity(flies ? 0.0F : 1.0F);
+  }
+  m_contentTitle->setOpacity(flies ? 0.0F : 1.0F);
+  if (hop.title != nullptr) {
+    hop.title->setVisible(flies);
+  }
+  if (!flies) {
+    return;
+  }
+  std::array<float, 2> from{};
+  std::array<float, 2> root{};
+  Node::absolutePosition(source, from[0], from[1]);
+  Node::absolutePosition(m_rootLayout, root[0], root[1]);
+  std::array<float, 2> to = hop.headerAt;
+  for (const Node* node = m_contentTitle; node != m_contentHeader; node = node->parent()) {
+    to[0] += node->x();
+    to[1] += node->y();
+  }
+  const float small = Tokens::typeHeadline.size / Tokens::typeTitle3.size;
+  // Both lines share their middle.
+  from[1] += (Tokens::typeHeadline.line - Tokens::typeTitle3.line * small) * 0.5F * m_contentScale;
+  hop.title->setScale(std::lerp(small, 1.0F, grown));
+  hop.title->setTranslation(std::lerp(from[0], to[0], grown) - root[0], std::lerp(from[1], to[1], grown) - root[1]);
+}
+
+void ControlCenterPanel::restContainer(Flex& container) {
+  container.setPosition(0.0F, 0.0F);
+  container.setTranslation(0.0F, 0.0F);
+  container.setScale(1.0F);
+  container.setOpacity(1.0F);
+  container.setZIndex(0);
+  container.setHitTestVisible(true);
+}
+
+void ControlCenterPanel::endHop() {
+  if (!m_hop.has_value()) {
+    return;
+  }
+  const DetailHop hop = *std::exchange(m_hop, std::nullopt);
+  if (hop.title != nullptr) {
+    (void)m_rootLayout->removeChild(hop.title);
+  }
+  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
+  if (Label* source = quick.sharedTitleFor(hop.tileKey); source != nullptr) {
+    source->setOpacity(1.0F);
+  }
+  if (Node* tile = quick.pieceFor(hop.tileKey); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
+    tile->setOpacity(1.0F);
+  }
+  m_contentTitle->setOpacity(1.0F);
+  m_contentHeader->setParticipatesInLayout(true);
+  restContainer(*m_contentHeader);
+  m_content->setClipChildren(true);
+  m_tabBodies->setClipChildren(true);
+  resetTabContainerTransforms();
+  applyTabContainerVisibility(m_activeTab);
+  updateHeader(m_activeTab);
+  PanelManager::instance().requestLayout();
 }
 
 Panel::OutputPolicy ControlCenterPanel::outputPolicy() const {
@@ -476,11 +645,6 @@ Panel::OutputPolicy ControlCenterPanel::outputPolicy() const {
 }
 
 void ControlCenterPanel::onOpen(std::string_view context) {
-  if (m_detailExit == DetailExit::Collapsing) {
-    // A re-open of the open panel cuts the exit short like selectTab does, so the sheet clip is released too.
-    finishDetailExit(nullptr);
-    PanelManager::instance().cancelSheetCollapse();
-  }
   if (m_dependencies != nullptr) {
     m_dependencies->rescan();
   }
@@ -523,15 +687,15 @@ bool ControlCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifi
 
 
 void ControlCenterPanel::onClose() {
-  if (m_detailExit == DetailExit::Collapsing) {
-    finishDetailExit(nullptr);
-  }
-  endTitleMove();
-  stopTabTransition();
+  m_hop.reset();
+  m_buildTimer.stop();
+  m_strip.stop(m_animations);
   m_activeTab = TabId::Quick;
-  for (auto& tab : m_tabs) {
-    tab->setActive(false);
-    tab->onClose();
+  for (std::size_t i = 0; i < kTabCount; ++i) {
+    if (m_tabContainers[i] != nullptr) {
+      m_tabs[i]->setActive(false);
+      m_tabs[i]->onClose();
+    }
   }
   m_rootLayout = nullptr;
   m_content = nullptr;
@@ -569,9 +733,20 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
   for (const auto& meta : kTabs) {
     const std::size_t idx = tabIndex(meta.id);
     const bool tabEnabled = isTabFeatureAvailable(meta.id);
-    if (m_tabs[idx] != nullptr) {
+    if (m_tabContainers[idx] != nullptr) {
       m_tabs[idx]->setActive(tabEnabled && meta.id == tab);
     }
+  }
+  // On the way back into its tile a detail page keeps its header.
+  if (!m_hop.has_value() || tab != TabId::Quick) {
+    updateHeader(tab);
+  }
+}
+
+void ControlCenterPanel::updateHeader(TabId tab) {
+  for (const auto& meta : kTabs) {
+    const std::size_t idx = tabIndex(meta.id);
+    const bool tabEnabled = isTabFeatureAvailable(meta.id);
     if (meta.id == tab && m_contentTitle != nullptr) {
       const std::string dynamicTitle = m_tabs[idx] != nullptr ? m_tabs[idx]->headerTitle() : std::string{};
       m_contentTitle->setText(!dynamicTitle.empty() ? dynamicTitle : i18n::tr(meta.titleKey));
@@ -645,72 +820,46 @@ void ControlCenterPanel::layoutTabContainers(float bodyWidth, float bodyHeight) 
       continue;
     }
 
+    const auto tabId = static_cast<TabId>(i);
+    if (m_hop.has_value()) {
+      // Layout follows the active face; placeHop puts both where they show.
+      if (tabId == m_activeTab) {
+        container->setSize(bodyWidth, contentHeight);
+        container->setPosition(0.0F, 0.0F);
+      }
+      continue;
+    }
     container->setSize(bodyWidth, contentHeight);
 
     float offsetX = 0.0F;
     float opacity = 1.0F;
-    float scale = 1.0F;
     int z = 0;
-    const auto tabId = static_cast<TabId>(i);
-    if (m_tabTransition.has_value() && m_tabTransition->faces) {
-      // Both faces stay in place inside the sheet clip; each scales about its own center as its opacity moves.
-      // Node has no blur, so face_blur is not applied.
-      const float kFaceScale = Tokens::motionFaceScale;
-      if (tabId == m_tabTransition->outgoing) {
-        const float p = m_tabTransition->progress;
-        opacity = 1.0F - p;
-        scale = 1.0F - (1.0F - kFaceScale) * p;
-      } else if (tabId == m_activeTab) {
-        const float p = m_tabTransition->inProgress;
-        opacity = p;
-        scale = kFaceScale + (1.0F - kFaceScale) * p;
-        z = 1;
-      }
-    } else if (m_tabTransition.has_value() && travel > 0.0F) {
-      const auto direction = static_cast<float>(m_tabTransition->direction);
-      const float p = m_tabTransition->progress;
-      const bool outgoing = tabId == m_tabTransition->outgoing;
-      const bool incoming = tabId == m_activeTab;
-      if (m_tabTransition->deeper) {
+    const auto entry = std::ranges::find(m_strip.entries(), tabId, &PageStrip<TabId>::Entry::page);
+    if (entry != m_strip.entries().end() && travel > 0.0F) {
+      const float offset = m_strip.offset(*entry);
+      if (!m_stripDeeper) {
+        offsetX = offset * travel;
+      } else if (offset >= 0.0F) {
         // The detail page is the upper layer; the sheet is glass, so the lower page fades out under it.
-        const bool forward = direction > 0.0F;
-        const bool upper = forward ? incoming : outgoing;
-        const float shown = forward ? p : 1.0F - p;
-        if (upper && (incoming || outgoing)) {
-          offsetX = bodyWidth * (1.0F - shown);
-          z = 1;
-        } else if (incoming || outgoing) {
-          offsetX = -kParallax * bodyWidth * shown;
-          opacity = 1.0F - shown;
-        }
-      } else if (outgoing) {
-        offsetX = -direction * travel * p;
-      } else if (incoming) {
-        offsetX = direction * travel * (1.0F - p);
-        z = 1;
+        offsetX = offset * bodyWidth;
+      } else {
+        offsetX = offset * kParallax * bodyWidth;
+        opacity = std::max(0.0F, 1.0F + offset);
       }
+      z = tabId == m_activeTab ? 1 : 0;
     }
 
     container->setPosition(offsetX, 0.0F);
     container->setOpacity(opacity);
-    container->setScale(scale);
-    if (m_tabTransition.has_value()) {
-      container->setZIndex(z);
-    } else {
-      container->setZIndex(0);
-    }
+    container->setZIndex(z);
   }
 }
 
 void ControlCenterPanel::resetTabContainerTransforms() {
   for (auto* container : m_tabContainers) {
-    if (container == nullptr) {
-      continue;
+    if (container != nullptr) {
+      restContainer(*container);
     }
-    container->setPosition(0.0F, 0.0F);
-    container->setOpacity(1.0F);
-    container->setScale(1.0F);
-    container->setZIndex(0);
   }
 }
 
@@ -732,44 +881,28 @@ void ControlCenterPanel::applyTabTransitionLayout() {
   if (m_tabBodies == nullptr) {
     return;
   }
+  m_strip.prune([this](TabId tab) { m_tabContainers[tabIndex(tab)]->setVisible(false); });
   layoutTabContainers(m_tabBodies->width(), m_tabBodies->height());
 }
 
 void ControlCenterPanel::startTabTransition(TabId from, TabId to) {
-  if (m_animations == nullptr || m_tabBodies == nullptr) {
-    applyTabContainerVisibility(to);
-    resetTabContainerTransforms();
-    return;
-  }
-
-  stopTabTransition();
-  const int fromOrdinal = visibleTabOrdinal(from);
-  const int toOrdinal = visibleTabOrdinal(to);
   const bool deeper = (from == TabId::Quick && isDetailTab(to)) || (isDetailTab(from) && to == TabId::Quick);
-  m_tabTransition = TabTransition{
-      .outgoing = from,
-      .direction = deeper ? (isDetailTab(to) ? 1 : -1) : (toOrdinal >= fromOrdinal ? 1 : -1),
-      .deeper = deeper,
-  };
-
-  for (const auto& meta : kTabs) {
-    const std::size_t idx = tabIndex(meta.id);
-    if (m_tabContainers[idx] == nullptr) {
-      continue;
-    }
-    const bool show = meta.id == from || meta.id == to;
-    m_tabContainers[idx]->setVisible(show);
+  const bool forward = deeper ? isDetailTab(to) : visibleTabOrdinal(to) >= visibleTabOrdinal(from);
+  if (!m_strip.running()) {
+    m_stripDeeper = deeper;
+  }
+  m_strip.go(from, to, forward ? 1 : -1);
+  for (const auto& entry : m_strip.entries()) {
+    m_tabContainers[tabIndex(entry.page)]->setVisible(true);
   }
 
   applyTabTransitionLayout();
   PanelManager::instance().requestLayout();
   PanelManager::instance().requestRedraw();
   PanelManager::instance().requestFrameTick();
-
-  m_tabTransition->animation = m_animations->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springPage),
-      [this](float progress) {
-        m_tabTransition->progress = progress;
+  m_strip.run(
+      *m_animations, m_tabBodies->width(),
+      [this] {
         applyTabTransitionLayout();
         PanelManager::instance().requestRedraw();
       },
@@ -779,148 +912,39 @@ void ControlCenterPanel::startTabTransition(TabId from, TabId to) {
         PanelManager::instance().requestRedraw();
       },
       m_tabBodies
-  , 0.0F, Unit::Progress);
-}
-
-// Rulebook 7.4 Morph. The sheet clip grows out of the tile on the compositor; here the quick face leaves at once on
-// fade_out and the detail face enters on fade once the open spring has covered face_gate of its travel.
-void ControlCenterPanel::startFaceTransition(TabId from, TabId to) {
-  stopTabTransition();
-  m_tabTransition = TabTransition{.outgoing = from, .direction = 1, .deeper = true, .faces = true};
-  for (const auto& meta : kTabs) {
-    if (auto* container = m_tabContainers[tabIndex(meta.id)]; container != nullptr) {
-      container->setVisible(meta.id == from || meta.id == to);
-    }
-  }
-  applyTabTransitionLayout();
-  PanelManager::instance().requestLayout();
-  PanelManager::instance().requestRedraw();
-  PanelManager::instance().requestFrameTick();
-
-  const auto outgoing = m_animations->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springFadeOut),
-      [this](float progress) {
-        if (m_tabTransition.has_value()) {
-          m_tabTransition->progress = progress;
-          applyTabTransitionLayout();
-          PanelManager::instance().requestRedraw();
-        }
-      },
-      [this, from] {
-        if (auto* container = m_tabContainers[tabIndex(from)]; container != nullptr && m_tabTransition.has_value()) {
-          container->setVisible(false);
-        }
-      },
-      m_tabBodies, 0.0F, Unit::Progress
   );
-  const auto gate = m_animations->animateGated(
-      0.0F, 1.0F, Style::spring(Tokens::springOpen), [](float) {}, Tokens::motionFaceGate,
-      [this] { startIncomingFace(); }, {}, m_tabBodies, 0.0F, Unit::Progress, /*spatial=*/true
-  );
-  if (m_tabTransition.has_value()) {
-    m_tabTransition->animation = outgoing;
-    m_tabTransition->gate = gate;
-  }
-}
-
-void ControlCenterPanel::startIncomingFace() {
-  if (!m_tabTransition.has_value() || !m_tabTransition->faces || m_animations == nullptr) {
-    return;
-  }
-  const auto incoming = m_animations->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springFade),
-      [this](float progress) {
-        if (m_tabTransition.has_value()) {
-          m_tabTransition->inProgress = progress;
-          applyTabTransitionLayout();
-          PanelManager::instance().requestRedraw();
-        }
-      },
-      [this] {
-        finishTabTransition();
-        PanelManager::instance().requestLayout();
-        PanelManager::instance().requestRedraw();
-      },
-      m_tabBodies, 0.0F, Unit::Progress
-  );
-  if (m_tabTransition.has_value()) {
-    m_tabTransition->incoming = incoming;
-  }
-  PanelManager::instance().requestFrameTick();
-}
-
-// Back during the morph: the quick face is gone and the detail face keeps its current opacity for the exit fade.
-void ControlCenterPanel::settleFaceTransition() {
-  if (!m_tabTransition.has_value() || !m_tabTransition->faces) {
-    return;
-  }
-  const TabId outgoing = m_tabTransition->outgoing;
-  stopTabTransition();
-  if (auto* container = m_tabContainers[tabIndex(outgoing)]; container != nullptr) {
-    container->setVisible(false);
-    container->setOpacity(1.0F);
-    container->setScale(1.0F);
-  }
-  if (auto* container = m_tabContainers[tabIndex(m_activeTab)]; container != nullptr) {
-    container->setScale(1.0F);
-  }
 }
 
 void ControlCenterPanel::finishTabTransition() {
-  stopTabTransition();
+  m_strip.stop(m_animations);
   resetTabContainerTransforms();
   applyTabContainerVisibility(m_activeTab);
-}
-
-void ControlCenterPanel::stopTabTransition() {
-  if (m_tabTransition.has_value() && m_animations != nullptr) {
-    m_animations->cancel(m_tabTransition->animation);
-    m_animations->cancel(m_tabTransition->gate);
-    m_animations->cancel(m_tabTransition->incoming);
-  }
-  m_tabTransition.reset();
 }
 
 void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetailBack) {
   if (!isTabFeatureAvailable(tab)) {
     tab = TabId::Quick;
   }
+  buildPage(tab);
 
-  if (m_detailExit == DetailExit::Collapsing) {
-    if (tab == TabId::Quick) {
-      return;
-    }
-    finishDetailExit(nullptr);
-    PanelManager::instance().cancelSheetCollapse();
-  }
   const TabId previousTab = m_activeTab;
   const bool tabChanged = tab != previousTab;
-  if (animated && tab == TabId::Quick && isDetailTab(previousTab)) {
-    settleFaceTransition();
-    if (beginDetailExit(previousTab)) {
-      return;
+  const bool animates = animated && tabChanged && m_animations != nullptr && m_tabBodies != nullptr;
+  const bool entersDetail = previousTab == TabId::Quick && isDetailTab(tab);
+  const bool leavesDetail = isDetailTab(previousTab) && tab == TabId::Quick;
+  bool hops = false;
+  if (animates && (entersDetail || leavesDetail)) {
+    hops = hopDetail(entersDetail ? tab : previousTab, entersDetail);
+  } else if (m_hop.has_value() && tabChanged) {
+    if (animates && isDetailTab(tab) && isDetailTab(previousTab)) {
+      // The shape still grows: it carries the next page on.
+      m_hop->page = tab;
+      hops = true;
+    } else {
+      PanelManager::instance().dropSheetHop();
+      endHop();
     }
   }
-
-  if (m_tabTransition.has_value()) {
-    finishTabTransition();
-  }
-
-  endTitleMove();
-  // The glass piece a detail page opens from: its sheet grows out of that piece instead of sliding in.
-  const Node* morphSource = nullptr;
-  if (animated && previousTab == TabId::Quick && isDetailTab(tab) && m_tabs[tabIndex(previousTab)] != nullptr
-      && MotionService::instance().enabled()) {
-    if (Label* source = m_tabs[tabIndex(previousTab)]->sharedTitleFor(kTabs[tabIndex(tab)].key); source != nullptr) {
-      beginTitleMove(*source);
-      for (const Node* n = source; n != nullptr && morphSource == nullptr; n = n->parent()) {
-        if (n->glassPiece().has_value()) {
-          morphSource = n;
-        }
-      }
-    }
-  }
-  const bool backToPieces = animated && tab == TabId::Quick && isDetailTab(previousTab);
   // A recreated scene starts on Quick; that is not where the user entered this detail.
   if (!preserveDetailBack && tabChanged && backTarget(previousTab) != tab) {
     if (tab == TabId::DetailWifiShare) {
@@ -933,108 +957,20 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetail
 
   updateTabChrome(tab);
 
-  const bool morphed = morphSource != nullptr && PanelManager::instance().morphSheetFrom(*morphSource);
-  if (!morphed && backToPieces) {
-    PanelManager::instance().returnToPieces();
-  }
-  if (morphed && !MotionService::instance().reduced() && m_animations != nullptr && m_tabBodies != nullptr) {
-    startFaceTransition(previousTab, tab);
-  } else if (tabChanged && animated && morphSource == nullptr && !backToPieces && m_animations != nullptr && m_tabBodies != nullptr) {
+  if (hops) {
+    dressHop();
+    PanelManager::instance().refresh();
+  } else if (animates && !MotionService::instance().reduced() && (!leavesDetail || m_strip.running())) {
     startTabTransition(previousTab, tab);
-  } else {
-    applyTabContainerVisibility(tab);
-    resetTabContainerTransforms();
+  } else if (tabChanged || (!m_strip.running() && !m_hop.has_value())) {
+    finishTabTransition();
+    if (leavesDetail && animated) {
+      PanelManager::instance().returnToPieces();
+    }
   }
 
   scheduleMprisRefreshFor(tab);
-}
-
-void ControlCenterPanel::beginTitleMove(Label& source) {
-  endTitleMove();
-  if (m_rootLayout == nullptr || m_contentTitle == nullptr || source.text().empty()) {
-    return;
-  }
-  float sx = 0.0F;
-  float sy = 0.0F;
-  float rx = 0.0F;
-  float ry = 0.0F;
-  Node::absolutePosition(&source, sx, sy);
-  Node::absolutePosition(m_rootLayout, rx, ry);
-  auto overlay = std::make_unique<Label>();
-  overlay->setParticipatesInLayout(false);
-  overlay->setText(source.text());
-  overlay->setMaxLines(1);
-  overlay->setFontSize(Tokens::typeHeadline.size * m_contentScale);
-  overlay->setLineHeight(Tokens::typeHeadline.line * m_contentScale);
-  overlay->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)));
-  overlay->setColor(colorSpecFromRole(ColorRole::Label1));
-  overlay->setZIndex(100);
-  overlay->setPosition(sx - rx, sy - ry);
-  m_titleMove = TitleWaiting{
-      .overlay = static_cast<Label*>(m_rootLayout->addChild(std::move(overlay))),
-      .fromX = sx - rx,
-      .fromY = sy - ry,
-      .fromSize = Tokens::typeHeadline.size * m_contentScale,
-      .fromLine = Tokens::typeHeadline.line * m_contentScale,
-  };
-  m_contentTitle->setOpacity(0.0F);
-}
-
-// The header has its place after the next layout: fly the overlay there, then hand over to the real title.
-void ControlCenterPanel::runTitleMove() {
-  auto* waiting = std::get_if<TitleWaiting>(&m_titleMove);
-  if (waiting == nullptr || m_contentTitle == nullptr || m_rootLayout == nullptr || m_animations == nullptr) {
-    return;
-  }
-  float tx = 0.0F;
-  float ty = 0.0F;
-  float rx = 0.0F;
-  float ry = 0.0F;
-  Node::absolutePosition(m_contentTitle, tx, ty);
-  Node::absolutePosition(m_rootLayout, rx, ry);
-  if (m_contentTitle->width() <= 0.0F) {
-    constexpr int kMaxWaitFrames = 30;
-    if (++waiting->waitedFrames > kMaxWaitFrames) {
-      endTitleMove();
-    }
-    return;
-  }
-  const float toX = tx - rx;
-  const float toY = ty - ry;
-  const float toSize = Tokens::typeTitle3.size * m_contentScale;
-  const float toLine = Tokens::typeTitle3.line * m_contentScale;
-  const TitleWaiting start = *waiting;
-  auto& flying = m_titleMove.emplace<TitleFlying>(TitleFlying{.overlay = start.overlay});
-  flying.animation = m_animations->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springMove),
-      [start, toX, toY, toSize, toLine](float p) {
-        start.overlay->setPosition(start.fromX + (toX - start.fromX) * p, start.fromY + (toY - start.fromY) * p);
-        start.overlay->setFontSize(start.fromSize + (toSize - start.fromSize) * p);
-        start.overlay->setLineHeight(start.fromLine + (toLine - start.fromLine) * p);
-        PanelManager::instance().requestRedraw();
-      },
-      [this] { endTitleMove(); },
-      m_rootLayout, 0.0F, Unit::Progress
-  );
-}
-
-void ControlCenterPanel::endTitleMove() {
-  Label* overlay = nullptr;
-  if (const auto* waiting = std::get_if<TitleWaiting>(&m_titleMove)) {
-    overlay = waiting->overlay;
-  } else if (const auto* flying = std::get_if<TitleFlying>(&m_titleMove)) {
-    overlay = flying->overlay;
-    if (m_animations != nullptr) {
-      m_animations->cancel(flying->animation);
-    }
-  }
-  if (overlay != nullptr && m_rootLayout != nullptr) {
-    m_rootLayout->removeChild(overlay);
-  }
-  m_titleMove = TitleIdle{};
-  if (m_contentTitle != nullptr) {
-    m_contentTitle->setOpacity(1.0F);
-  }
+  m_buildTimer.start(kPageBuildSettle, [this] { buildLikelyPages(); });
 }
 
 void ControlCenterPanel::scheduleMprisRefreshFor(TabId tab) {

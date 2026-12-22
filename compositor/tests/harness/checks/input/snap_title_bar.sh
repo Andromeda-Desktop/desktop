@@ -67,6 +67,11 @@ for state in snapped maximized; do
     # Pause only this isolated client. The first screenshot observes presentation before the restore configure is acked.
     kill -STOP "$client"
     pointer_hold 1280 720 move 200 22 press 272 move 600 240 -- move 620 250 mark committed hold release 272
+    # The restore starts from the size on screen, with the pointer 192 px into the title bar as it was pressed.
+    grim "$ANDROMEDA_RUNTIME_DIR/first.png"
+    read -r bx _ bw _ < <("$ANDROMEDA_PIXEL_PROBE" "$ANDROMEDA_RUNTIME_DIR/first.png" bbox 'r > 0.9 && g < 0.1 && b > 0.9')
+    ((bx == 408 && bw >= 600)) || { echo "$state-$phase: the drag did not start at the size on screen: x=$bx w=$bw"; exit 1; }
+    "$ANDROMEDA" clock-advance 3000 > /dev/null
     check_frame "$state-$phase-pending"
     if [[ $phase == released ]]; then
       pointer_step committed

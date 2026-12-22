@@ -69,6 +69,9 @@ protected:
                                                       : popup_chrome::VerticalAttachment::Center};
   }
   void onSheetClose() override;
+  void onClosed() override;
+  [[nodiscard]] popup_return::Motion returnMotion() const override;
+  [[nodiscard]] std::optional<popup_chrome::CardShape> returnGlass() const override;
   bool preDispatchKeyboard(const KeyboardEvent& event) override;
   void buildCard(Node& root) override;
   [[nodiscard]] popup_motion::Rect cardRect() const override;

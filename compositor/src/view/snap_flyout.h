@@ -71,6 +71,7 @@ namespace andromeda {
     // Starts each zone's fill toward its colour for the lit zone; `animate` false jumps.
     void retargetZones(bool animate);
     void scheduleFrame();
+    [[nodiscard]] bool shownOn(const Output& output) const;
 
     Server& m_server;
     wlr_scene_tree* m_tree = nullptr;

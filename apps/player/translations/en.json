@@ -27,7 +27,10 @@
     "song-count": "{count} song",
     "song-count-plural": "{count} songs",
     "play": "Play",
-    "shuffle": "Shuffle"
+    "shuffle": "Shuffle",
+    "sections": "Library",
+    "playing": "Playing",
+    "paused": "Paused"
   },
   "pip": {
     "title": "Picture in Picture",
@@ -37,7 +40,9 @@
   },
   "empty": {
     "title": "No video",
-    "hint": "Open a video from Files"
+    "hint": "Open a video from Files",
+    "open": "Open…",
+    "open-title": "Open"
   },
   "tracks": {
     "title": "Audio and Subtitles",

@@ -4,9 +4,8 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
-#include "core/input/input_codes.h"
+#include "i18n/i18n.h"
 #include "platform/input_events.h"
-#include "render/scene/accessible.h"
 #include <utility>
 #include "core/ui_phase.h"
 #include "ipc/ipc_service.h"
@@ -14,6 +13,7 @@
 #include "render/render_context.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
@@ -74,8 +74,28 @@ bool ToastOverlay::undo(Receipt receipt) {
 }
 
 bool ToastOverlay::onPointerEvent(const PointerEvent& event) {
-  if (!m_surface || event.nativeSurface != m_surface->wlSurface() || !m_undo) return false;
-  if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT && event.pressed) undo(m_receipt);
+  if (!m_surface || m_root == nullptr || event.nativeSurface != m_surface->wlSurface()) return false;
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.type) {
+  case PointerEvent::Type::Enter:
+    m_inputDispatcher.pointerEnter(x, y, event.serial);
+    break;
+  case PointerEvent::Type::Leave:
+    m_inputDispatcher.pointerLeave();
+    break;
+  case PointerEvent::Type::Motion:
+    m_inputDispatcher.pointerMotion(x, y, 0);
+    break;
+  case PointerEvent::Type::Button:
+    m_inputDispatcher.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
+    break;
+  case PointerEvent::Type::Axis:
+    break;
+  }
+  if (m_root->paintDirty() || m_root->layoutDirty()) {
+    m_surface->requestRedraw();
+  }
   return true;
 }
 
@@ -177,6 +197,7 @@ void ToastOverlay::destroySurface() {
   m_glassConn = {};
   m_glass.reset();
   m_surface.reset();
+  m_inputDispatcher.setSceneRoot(nullptr);
   m_root.reset();
   m_capsule = nullptr;
   m_action = nullptr;
@@ -226,32 +247,55 @@ void ToastOverlay::prepareFrame() {
         .maxWidth = width - 2.0F * Tokens::spaceP16 * s - Tokens::sizeSymbol * s,
         .maxLines = 1,
     }));
-    row->addChild(ui::label({
+    Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
+    for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
+      state->label = colorSpecFromRole(ColorRole::AccentText);
+    }
+    row->addChild(ui::button({
         .out = &m_action,
-        .text = "Undo",
+        .text = i18n::tr("osd.toast.undo"),
         .fontSize = Tokens::typeBody.size * s,
-        .color = colorSpecFromRole(ColorRole::AccentText),
+        .controlHeight = Tokens::componentButtonHeightS * s,
+        .customPalette = palette,
+        .minWidth = Tokens::componentButtonMinWidthS * s,
+        .paddingH = Tokens::componentButtonInsetS * s,
+        .radius = Tokens::componentButtonHeightS * 0.5F * s,
+        .onClick =
+            [this] {
+              // An undo without a fade frees this button.
+              DeferredCall::callLaterIfAlive(m_alive, [this, receipt = m_receipt] { undo(receipt); });
+            },
     }));
-    m_action->setAccessible({.role = AccessibleRole::Button, .name = "Undo", .actionName = "Undo"});
     m_capsule = row;
     m_surface->setSceneRoot(m_root.get());
+    m_root->setAnimationManager(&m_animations);
+    m_inputDispatcher.setSceneRoot(m_root.get());
+    m_inputDispatcher.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
+      m_wayland->setCursorShape(serial, std::to_underlying(shape));
+    });
   }
   m_root->setSize(width, height);
+  auto* row = static_cast<Flex*>(m_capsule);
   if (m_textChanged) {
     m_action->setVisible(static_cast<bool>(m_undo));
-    const auto reserve = Tokens::spaceP16 * 2 + Tokens::sizeSymbol + (m_undo ? Tokens::spaceP64 : 0);
-    m_label->setMaxWidth(std::max(1.0F, width - reserve * s));
+    const float start = Tokens::spaceP12 * s;
+    const float end = (m_undo ? (Tokens::componentToastHeight - Tokens::componentButtonHeightS) * 0.5F : Tokens::spaceP16) * s;
+    row->setPadding(0.0F, end, 0.0F, start);
+    const float gap = Tokens::spaceP8 * s;
+    const float action = m_undo ? static_cast<Node*>(m_action)->measure(renderer, {}).width + gap : 0.0F;
+    m_label->setMaxWidth(std::max(1.0F, width - start - Tokens::sizeSymbol * s - gap - action - end));
     m_label->setText(m_text);
     m_textChanged = false;
   }
-  auto* row = static_cast<Flex*>(m_capsule);
   row->layout(renderer);
+  m_action->updateInputArea();
   const float x = std::round((width - row->width()) * 0.5F);
   row->setPosition(x, 0.0F);
   if (m_undo) {
     const float pad = Tokens::spaceP8 * s;
     m_surface->setInputRegion({InputRect{static_cast<int>(x + m_action->x() - pad), 0,
                                          static_cast<int>(m_action->width() + pad * 2), static_cast<int>(height)}});
+    m_inputDispatcher.syncPointerHover();
   }
   const glass::Material material = Style::islandGlass();
   const bool compositorTint = m_surface->setGlassCard(GlassCard{

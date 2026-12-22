@@ -162,7 +162,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
           ui::label({
               .out = &m_title,
               .fontSize = Style::fontSizeCaption * m_contentScale,
-              .fontWeight = FontWeight::Bold,
+              .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
               .color = colorSpecFromRole(ColorRole::Label1),
               .maxLines = 1,
               .textAlign = TextAlign::Center,

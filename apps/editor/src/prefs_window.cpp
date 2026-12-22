@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "design_tokens.h"
+#include "i18n/i18n.h"
 #include "languages.h"
 #include "platform/input_events.h"
 #include "render/render_target.h"
@@ -44,16 +45,17 @@ namespace editor {
     }
 
     std::string indentSummary(const Page& page) {
-      return page.indent.style == IndentStyle::Tabs ? "Tabs" : std::to_string(page.indent.width) + " spaces";
+      return page.indent.style == IndentStyle::Tabs ? i18n::tr("editor.properties.tabs")
+                                                    : i18n::tr("editor.properties.spaces", "count", page.indent.width);
     }
 
     std::string sourceWords(const Page& page) {
       switch (page.indent.source) {
-      case Source::Document: return "your pick";
+      case Source::Document: return i18n::tr("editor.prefs.source.pick");
       case Source::EditorConfig: return ".editorconfig";
-      case Source::File: return "this file";
+      case Source::File: return i18n::tr("editor.prefs.source.file");
       case Source::Language: return page.language;
-      case Source::Default: return "your default";
+      case Source::Default: return i18n::tr("editor.prefs.source.default");
       }
       return {};
     }
@@ -67,7 +69,20 @@ namespace editor {
                          .onClick = std::move(onClick)});
     }
 
-    std::string styleName(IndentStyle style) { return style == IndentStyle::Tabs ? "Tabs" : "Spaces"; }
+    // The labels of a choice, in the order of its values.
+    std::vector<std::string> texts(std::initializer_list<const char*> keys) {
+      std::vector<std::string> out;
+      for (const char* key : keys) out.push_back(i18n::tr(key));
+      return out;
+    }
+
+    std::string joined(const std::vector<std::string>& words) {
+      std::string out;
+      for (const auto& word : words) out += (out.empty() ? "" : " ") + word;
+      return out;
+    }
+
+    std::vector<std::string> styleNames() { return texts({"editor.prefs.indent.spaces", "editor.properties.tabs"}); }
   } // namespace
 
   std::unique_ptr<Flex> keycaps(const KeyChord& chord, float s) {
@@ -79,9 +94,9 @@ namespace editor {
   PrefsWindow::PrefsWindow(AppWindow& window, Host host)
       : m_window(window), m_host(std::move(host)), m_monoFonts(PrefsInspector::monoFamilies()),
         m_inspector(window,
-                    {.title = "Preferences",
-                     .searchPlaceholder = "Search preferences",
-                     .noResults = [](const std::string& query) { return "No preferences match “" + query + "”"; },
+                    {.title = i18n::tr("editor.prefs.title"),
+                     .searchPlaceholder = i18n::tr("editor.prefs.search"),
+                     .noResults = [](const std::string& query) { return i18n::tr("editor.prefs.no-results", "query", query); },
                      .groups = [this] {
                        auto out = groups();
                        auto languages = languageGroups();
@@ -94,11 +109,9 @@ namespace editor {
                      .pages = [] {
                        return std::vector<PrefsInspector::Page>{
                            {.id = kLanguagesPane,
-                            .title = "Languages",
-                            .hint = "A language’s indentation replaces your default. A project’s .editorconfig, then the file "
-                                    "itself, still decide first."},
-                           {.id = kKeyboardPane, .title = "Keyboard shortcuts", .hint = "Click a shortcut, then type the new one. "
-                                                                                        "Backspace removes it, Esc cancels."}};
+                            .title = i18n::tr("editor.prefs.languages.title"),
+                            .hint = i18n::tr("editor.prefs.languages.hint")},
+                           {.id = kKeyboardPane, .title = i18n::tr("editor.commands.shortcuts"), .hint = i18n::tr("editor.prefs.keyboard.hint")}};
                      },
                      .preview = [this](Renderer&, float s, float width, float height) { return preview(s, width, height); },
                      .previewKey = [this] { return m_host.settings().scheme; },
@@ -173,10 +186,10 @@ namespace editor {
   std::vector<PrefsInspector::Notice> PrefsWindow::fileNotices() const {
     std::vector<PrefsInspector::Notice> out;
     if (const auto& error = m_host.error()) {
-      out.push_back({.title = m_host.file.filename().string() + " has an error",
-                     .detail = (error->line > 0 ? "Line " + std::to_string(error->line) + ": " : std::string()) + error->message +
-                               ". The last good settings stay in use.",
-                     .action = "Show file",
+      out.push_back({.title = i18n::tr("editor.prefs.error.title", "name", m_host.file.filename().string()),
+                     .detail = error->line > 0 ? i18n::tr("editor.prefs.error.line", "line", error->line, "message", error->message)
+                                               : i18n::tr("editor.prefs.error.detail", "message", error->message),
+                     .action = i18n::tr("editor.prefs.error.show"),
                      .onAction = m_host.openFile});
     }
     return out;
@@ -230,7 +243,7 @@ namespace editor {
       grid->addChild(std::move(row));
       row = ui::row({.gap = gap, .width = width});
     }
-    row->addChild(PrefsInspector::addTile("Add scheme", s, tileW, tileH, [this](const InputArea::PointerData&) {
+    row->addChild(PrefsInspector::addTile(i18n::tr("editor.prefs.scheme.add"), s, tileW, tileH, [this](const InputArea::PointerData&) {
       if (m_host.openThemes) m_host.openThemes();
     }));
     grid->addChild(std::move(row));
@@ -271,11 +284,12 @@ namespace editor {
     };
 
     out.push_back({.pane = PrefsInspector::kMain,
-                   .title = "Colour scheme",
-                   .rows = {{.label = "Colour scheme", .control = [self](float s, float w) { return self->schemeTiles(s, w); },
-                             .wide = true, .keywords = "theme"}},
+                   .title = i18n::tr("editor.prefs.scheme.title"),
+                   .rows = {{.label = i18n::tr("editor.prefs.scheme.title"),
+                             .control = [self](float s, float w) { return self->schemeTiles(s, w); },
+                             .wide = true, .keywords = i18n::tr("editor.prefs.scheme.keywords")}},
                    .bare = true,
-                   .footer = "Andromeda and Tidepool follow the desktop’s light and dark mode. Terminal uses the same schemes."});
+                   .footer = i18n::tr("editor.prefs.scheme.footer")});
 
     {
       const std::string defaultFont = std::string(Tokens::fontMono).substr(0, std::string(Tokens::fontMono).find(','));
@@ -283,60 +297,62 @@ namespace editor {
       std::vector<std::string> fonts = m_monoFonts;
       auto at = std::ranges::find(fonts, current);
       if (at == fonts.end()) {
-        fonts.push_back(current + " (not installed)");
+        fonts.push_back(i18n::tr("editor.prefs.text.font-missing", "font", current));
         at = fonts.end() - 1;
       }
       const auto selected = static_cast<std::size_t>(at - fonts.begin());
+      const auto spacings = texts({"editor.prefs.text.compact", "editor.prefs.text.normal", "editor.prefs.text.roomy"});
       out.push_back(
           {PrefsInspector::kMain,
-           "Text",
-           {{.label = "Font",
+           i18n::tr("editor.prefs.text.title"),
+           {{.label = i18n::tr("editor.prefs.text.font"),
              .control = PrefsInspector::select(fonts, selected,
                                                [self, fonts, defaultFont, installed = m_monoFonts.size()](std::size_t i) {
                                                  if (i >= installed) return;
                                                  self->change([&](EditorSettings& x) { x.font = fonts[i] == defaultFont ? std::string() : fonts[i]; });
                                                })},
-            {.label = "Size",
-             .detail = "Also Ctrl +, Ctrl − and Ctrl 0",
+            {.label = i18n::tr("editor.prefs.text.size"),
+             .detail = i18n::tr("editor.prefs.text.size-detail"),
              .control = stepper(now.size, SettingsLimits::kFontSizeMin, SettingsLimits::kFontSizeMax, " px",
                                 [](EditorSettings& x, int v) { x.size = v; }),
-             .keywords = "zoom"},
-            {.label = "Line spacing",
-             .control = segmented({"Compact", "Normal", "Roomy"}, static_cast<std::size_t>(now.lineSpacing),
+             .keywords = i18n::tr("editor.prefs.text.size-keywords")},
+            {.label = i18n::tr("editor.prefs.text.spacing"),
+             .control = segmented(spacings, static_cast<std::size_t>(now.lineSpacing),
                                   [](EditorSettings& x, std::size_t i) { x.lineSpacing = static_cast<LineSpacing>(i); }),
-             .keywords = "Compact Normal Roomy"},
-            {.label = "Ligatures",
-             .detail = "Joins -> and != when the font has them",
+             .keywords = joined(spacings)},
+            {.label = i18n::tr("editor.prefs.text.ligatures"),
+             .detail = i18n::tr("editor.prefs.text.ligatures-detail"),
              .control = toggle(now.ligatures, [](EditorSettings& x, bool on) { x.ligatures = on; })},
-            {.label = "Markdown in the interface font",
-             .detail = "Code blocks stay monospace",
+            {.label = i18n::tr("editor.prefs.text.markdown"),
+             .detail = i18n::tr("editor.prefs.text.markdown-detail"),
              .control = toggle(now.markdownInterfaceFont, [](EditorSettings& x, bool on) { x.markdownInterfaceFont = on; })}}});
     }
 
     {
       std::vector<std::string> names;
+      const auto stylesOf = styleNames();
       std::string styles;
       for (const auto& [name, rule] : now.languages) {
         names.push_back(name);
-        styles += " " + styleName(rule.style);
+        styles += " " + stylesOf[static_cast<std::size_t>(rule.style)];
       }
       out.push_back(
           {PrefsInspector::kMain,
-           "Indentation",
-           {{.label = "Indent with",
-             .control = segmented({"Spaces", "Tabs"}, static_cast<std::size_t>(now.indentStyle),
+           i18n::tr("editor.properties.indentation"),
+           {{.label = i18n::tr("editor.prefs.indent.with"),
+             .control = segmented(stylesOf, static_cast<std::size_t>(now.indentStyle),
                                   [](EditorSettings& x, std::size_t i) { x.indentStyle = static_cast<IndentStyle>(i); }),
-             .keywords = "Spaces Tabs"},
-            {.label = "Width",
+             .keywords = joined(stylesOf)},
+            {.label = i18n::tr("editor.prefs.indent.width"),
              .control = stepper(now.indentWidth, SettingsLimits::kIndentWidthMin, SettingsLimits::kIndentWidthMax, "",
                                 [](EditorSettings& x, int v) { x.indentWidth = v; })},
-            {.label = "Match each file",
-             .detail = "Uses the indentation a file already has",
+            {.label = i18n::tr("editor.prefs.indent.match"),
+             .detail = i18n::tr("editor.prefs.indent.match-detail"),
              .control = toggle(now.matchFile, [](EditorSettings& x, bool on) { x.matchFile = on; })},
-            {.label = "Follow .editorconfig",
-             .detail = "A project can set indent, line ending and final newline",
+            {.label = i18n::tr("editor.prefs.indent.editorconfig"),
+             .detail = i18n::tr("editor.prefs.indent.editorconfig-detail"),
              .control = toggle(now.editorconfig, [](EditorSettings& x, bool on) { x.editorconfig = on; })},
-            {.label = "Languages",
+            {.label = i18n::tr("editor.prefs.languages.title"),
              .detail = [&] {
                std::string text;
                for (const auto& name : names) text += (text.empty() ? "" : ", ") + name;
@@ -350,7 +366,7 @@ namespace editor {
                                     .gap = Tokens::spaceP4 * s,
                                     .width = w,
                                     .height = h});
-               link->addChild(ui::label({.text = std::to_string(count) + " set",
+               link->addChild(ui::label({.text = i18n::tr("editor.prefs.languages.count", "count", count),
                                          .fontSize = Tokens::typeBody.size * s,
                                          .color = colorSpecFromRole(ColorRole::Label2)}));
                link->addChild(ui::glyph({.glyph = "chevron-right",
@@ -363,55 +379,58 @@ namespace editor {
     }
 
     out.push_back({PrefsInspector::kMain,
-                   "Editing",
-                   {{.label = "Indent new lines",
+                   i18n::tr("editor.prefs.editing.title"),
+                   {{.label = i18n::tr("editor.prefs.editing.indent"),
                      .control = toggle(now.indentNewLines, [](EditorSettings& x, bool on) { x.indentNewLines = on; })},
-                    {.label = "Close brackets and quotes",
+                    {.label = i18n::tr("editor.prefs.editing.pairs"),
                      .control = toggle(now.closePairs, [](EditorSettings& x, bool on) { x.closePairs = on; })},
-                    {.label = "Trim trailing spaces on save",
+                    {.label = i18n::tr("editor.prefs.editing.trim"),
                      .control = toggle(now.trimTrailing, [](EditorSettings& x, bool on) { x.trimTrailing = on; })},
-                    {.label = "End files with a newline on save",
+                    {.label = i18n::tr("editor.prefs.editing.newline"),
                      .control = toggle(now.finalNewline, [](EditorSettings& x, bool on) { x.finalNewline = on; })}}});
 
+    const auto marks = texts({"editor.prefs.view.none", "editor.prefs.view.trailing", "editor.prefs.view.all"});
     Group view{PrefsInspector::kMain,
-               "View",
-               {{.label = "Line numbers", .control = toggle(now.lineNumbers, [](EditorSettings& x, bool on) { x.lineNumbers = on; })},
-                {.label = "Highlight the current line",
+               i18n::tr("editor.prefs.view.title"),
+               {{.label = i18n::tr("editor.view.line-numbers"),
+                 .control = toggle(now.lineNumbers, [](EditorSettings& x, bool on) { x.lineNumbers = on; })},
+                {.label = i18n::tr("editor.prefs.view.current-line"),
                  .control = toggle(now.currentLine, [](EditorSettings& x, bool on) { x.currentLine = on; })},
-                {.label = "Highlight matching brackets",
+                {.label = i18n::tr("editor.prefs.view.brackets"),
                  .control = toggle(now.matchingBrackets, [](EditorSettings& x, bool on) { x.matchingBrackets = on; })},
-                {.label = "Show spaces and tabs",
-                 .control = segmented({"None", "Trailing", "All"}, static_cast<std::size_t>(now.whitespace),
+                {.label = i18n::tr("editor.view.whitespace"),
+                 .control = segmented(marks, static_cast<std::size_t>(now.whitespace),
                                       [](EditorSettings& x, std::size_t i) { x.whitespace = static_cast<ShowWhitespace>(i); }),
-                 .keywords = "None Trailing All whitespace"},
-                {.label = "Wrap lines", .control = toggle(now.wrap, [](EditorSettings& x, bool on) { x.wrap = on; })},
-                {.label = "Guide at column", .control = toggle(now.guide, [](EditorSettings& x, bool on) { x.guide = on; })},
-                {.label = "Limit line width",
-                 .detail = "Text stops at the column, centred",
+                 .keywords = joined(marks) + " " + i18n::tr("editor.prefs.view.whitespace-keywords")},
+                {.label = i18n::tr("editor.view.wrap"), .control = toggle(now.wrap, [](EditorSettings& x, bool on) { x.wrap = on; })},
+                {.label = i18n::tr("editor.prefs.view.guide"),
+                 .control = toggle(now.guide, [](EditorSettings& x, bool on) { x.guide = on; })},
+                {.label = i18n::tr("editor.view.limit-width"),
+                 .detail = i18n::tr("editor.prefs.view.limit-detail"),
                  .control = toggle(now.limitWidth, [](EditorSettings& x, bool on) { x.limitWidth = on; })}}};
     if (now.guide || now.limitWidth) {
-      view.rows.push_back({.label = "Column",
+      view.rows.push_back({.label = i18n::tr("editor.prefs.view.column"),
                            .control = stepper(now.column, SettingsLimits::kColumnMin, SettingsLimits::kColumnMax, "",
                                               [](EditorSettings& x, int v) { x.column = v; })});
     }
     out.push_back(std::move(view));
 
     out.push_back({PrefsInspector::kMain,
-                   "Files",
-                   {{.label = "Reopen documents on start",
+                   i18n::tr("editor.prefs.files.title"),
+                   {{.label = i18n::tr("editor.prefs.files.reopen"),
                      .control = toggle(now.reopen, [](EditorSettings& x, bool on) { x.reopen = on; })},
-                    {.label = "Save automatically",
-                     .detail = "Unsaved work is always kept for recovery",
+                    {.label = i18n::tr("editor.prefs.files.autosave"),
+                     .detail = i18n::tr("editor.prefs.files.autosave-detail"),
                      .control = toggle(now.autosave, [](EditorSettings& x, bool on) { x.autosave = on; })},
-                    {.label = "New files end lines with",
+                    {.label = i18n::tr("editor.prefs.files.ending"),
                      .control = segmented({"LF", "CRLF"}, static_cast<std::size_t>(now.newLineEnding),
                                           [](EditorSettings& x, std::size_t i) { x.newLineEnding = static_cast<LineEnding>(i); }),
-                     .keywords = "LF CRLF line ending"}}});
+                     .keywords = "LF CRLF " + i18n::tr("editor.properties.line-ending")}}});
 
     out.push_back(
         {PrefsInspector::kMain,
          "",
-         {{.label = "Keyboard shortcuts",
+         {{.label = i18n::tr("editor.commands.shortcuts"),
            .control = [self](float s, float) -> std::unique_ptr<Node> {
              const float w = Tokens::sizeControlM * s;
              const float h = Tokens::sizeControlS * s;
@@ -422,11 +441,11 @@ namespace editor {
              return link;
            },
            .onClick = [self] { self->m_inspector.showPane(kKeyboardPane); },
-           .keywords = "shortcuts keys"},
-          {.label = "Settings file",
+           .keywords = i18n::tr("editor.prefs.keyboard.keywords")},
+          {.label = i18n::tr("editor.prefs.file.title"),
            .detail = tildePath(m_host.file),
            .control = [self](float s, float) -> std::unique_ptr<Node> {
-             return ghostButton("Open", s, [self] { self->m_host.openFile(); });
+             return ghostButton(i18n::tr("editor.prefs.file.open"), s, [self] { self->m_host.openFile(); });
            }}}});
     return out;
   }
@@ -440,7 +459,7 @@ namespace editor {
           {.label = name,
            .control = [self, name, rule](float s, float w) -> std::unique_ptr<Node> {
              auto box = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-             box->addChild(PrefsInspector::segmented({"Spaces", "Tabs"}, static_cast<std::size_t>(rule.style), [self, name](std::size_t i) {
+             box->addChild(PrefsInspector::segmented(styleNames(), static_cast<std::size_t>(rule.style), [self, name](std::size_t i) {
                self->change([&](EditorSettings& x) {
                  if (auto it = x.languages.find(name); it != x.languages.end()) it->second.style = static_cast<IndentStyle>(i);
                });
@@ -454,17 +473,17 @@ namespace editor {
              return box;
            },
            .reveal = {.glyph = "x",
-                      .tooltip = "Remove " + name,
+                      .tooltip = i18n::tr("editor.prefs.languages.remove", "language", name),
                       .onClick = [self, name] { self->change([&](EditorSettings& x) { x.languages.erase(name); }); }}});
     }
     group.rows.push_back(
-        {.label = "Add language",
+        {.label = i18n::tr("editor.prefs.languages.add"),
          .control = [self](float s, float w) -> std::unique_ptr<Node> {
            auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
            line->addChild(ui::glyph({.glyph = "plus",
                                      .glyphSize = Tokens::sizeSymbolInline * s,
                                      .color = colorSpecFromRole(ColorRole::AccentText)}));
-           line->addChild(ui::label({.text = "Add language",
+           line->addChild(ui::label({.text = i18n::tr("editor.prefs.languages.add"),
                                      .fontSize = Tokens::typeBody.size * s,
                                      .color = colorSpecFromRole(ColorRole::AccentText)}));
            return ui::inputArea({.cursorShape = ::CursorShape::Pointer,
@@ -518,20 +537,20 @@ namespace editor {
         const std::string id = command.id;
         std::string prompt;
         if (const auto* r = std::get_if<Recording>(&m_capture); r != nullptr && r->command == id) {
-          prompt = "Type a shortcut";
+          prompt = i18n::tr("editor.prefs.keyboard.type");
         } else if (const auto* q = std::get_if<Replacing>(&m_capture); q != nullptr && q->command == id) {
-          prompt = "Used by " + labelOf(q->other) + ". Press again to replace";
+          prompt = i18n::tr("editor.prefs.keyboard.used", "command", labelOf(q->other));
         }
         const bool active = !prompt.empty();
         const auto chord = command.shortcut;
         const bool changed = now.keys.contains(id);
-        if (!active && !chord) prompt = "None";
+        if (!active && !chord) prompt = i18n::tr("editor.prefs.keyboard.none");
         page.rows.push_back(
             {.label = command.label,
              .control = [self, id, chord, prompt, active, changed](float s, float w) -> std::unique_ptr<Node> {
                auto box = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
                if (changed && !active) {
-                 box->addChild(ghostButton("Reset to default", s, [self, id] {
+                 box->addChild(ghostButton(i18n::tr("editor.prefs.keyboard.reset"), s, [self, id] {
                    self->m_capture = Idle{};
                    self->change([&](EditorSettings& x) { x.keys.erase(id); });
                  }));
@@ -630,8 +649,8 @@ namespace editor {
     footer->addChild(ui::column({.fill = fixedColorSpec(style.palette.accent), .radius = dot / 2.0F, .width = dot, .height = dot}));
     footer->addChild(ui::label({.text = name, .fontSize = meta, .fontWeight = FontWeight::SemiBold,
                                 .color = fixedColorSpec(style.palette.label1)}));
-    footer->addChild(ui::label({.text = "·  " + fontName + " " + std::to_string(settings.size) + "  ·  " + indentSummary(*page) +
-                                        ", from " + sourceWords(*page) + "  ·  " + page->title(),
+    footer->addChild(ui::label({.text = "·  " + fontName + " " + std::to_string(settings.size) + "  ·  " +
+                                        i18n::tr("editor.prefs.source.summary", "indent", indentSummary(*page), "source", sourceWords(*page)) + "  ·  " + page->title(),
                                 .fontSize = meta,
                                 .fontWeight = FontWeight::Medium,
                                 .color = fixedColorSpec(style.palette.label2),

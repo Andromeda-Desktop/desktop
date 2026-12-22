@@ -533,6 +533,10 @@ namespace desk::motion {
     if (!m_samples.empty() && msSince(timeMs, m_samples.back().timeMs) < 0) {
       m_samples.clear();
     }
+    if (!m_samples.empty() && m_samples.back().timeMs == timeMs) {
+      m_samples.back().position = position;
+      return;
+    }
     std::erase_if(m_samples, [&](const Sample& s) { return msSince(timeMs, s.timeMs) > kVelocityWindowMs; });
     m_samples.push_back({position, timeMs});
   }

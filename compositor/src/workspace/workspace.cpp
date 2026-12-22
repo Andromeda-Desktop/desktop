@@ -40,9 +40,6 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("workspace");
 
-    // Logical px: a buffer this much smaller than its box, scaled to cover, is not visible.
-    constexpr double kFinalSizeLeadPx = 2.0;
-
     constexpr uint32_t kWorkspaceCaps = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
         | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE;
 
@@ -628,7 +625,7 @@ namespace andromeda {
       } else if (m_layoutConfig.scrolling.defaultExtentFraction) {
         scrolling->setWidthFraction(column, *m_layoutConfig.scrolling.defaultExtentFraction);
       } else {
-        const wlr_box& geometry = view->geometryBox();
+        const wlr_box& geometry = view->committedContentBox();
         const int primary = scrollingVertical() ? geometry.height : geometry.width;
         if (primary > 0) {
           // A client-chosen first width is one tile and never creates a wide column; wider extents come from
@@ -945,8 +942,11 @@ namespace andromeda {
     }
   } // namespace
 
-  void Workspace::requestFinalTiledSize(View* view, const wlr_box& box) {
-    const View::ClientSize size = tiledClientSize(view, box);
+  void Workspace::requestSlotSize(View* view) {
+    if (!view->mapped() || !view->tiled() || view->scheduledFullscreen() || m_layout->columnOf(view) < 0) {
+      return;
+    }
+    const View::ClientSize size = tiledClientSize(view, tiledTargetBox(view, m_group->output()->usableArea()));
     if (const View::ClientSize scheduled = view->scheduledSize();
         size.width > 0 && size.height > 0 && (scheduled.width != size.width || scheduled.height != size.height)) {
       view->requestTiledSize(size.width, size.height);
@@ -1074,25 +1074,13 @@ namespace andromeda {
     // layout-specific offset, and each view animates or snaps itself.
     applyPositions(animate);
     arrangePhase("positions");
-    // While a member moves, its client draws at the larger of its start and end size on each axis, so its buffer always
-    // covers the box cropped from it. requestFinalTiledSize sends the end size when the motion is done.
-    const bool timedMotion = m_motion.startsAfterWait
-        || (m_motion.wait == LayoutMotion::Wait::None && m_motion.progress.animating());
-    const auto motionClientSize = [&](const View* view, View::ClientSize end) {
-      const auto entry = std::ranges::find_if(m_motion.views, [view](const LayoutMotion::ViewEntry& running) {
-        return running.view == view;
-      });
-      if (!timedMotion || entry == m_motion.views.end()) {
-        return end;
-      }
-      const View::ClientSize start = tiledClientSize(view, entry->from);
-      return View::ClientSize{.width = std::max(start.width, end.width), .height = std::max(start.height, end.height)};
-    };
+    // Clients get their final size as the motion starts, so they lay out once and early. Under the pointer a client is
+    // sent one size at a time: its next commit asks for the box of that moment (requestSlotSize).
+    const Cursor* cursor = m_group->server()->cursor();
+    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
     for (const ResizeRequest& request : resizeRequests) {
-      const View::ClientSize size = motionClientSize(request.view, {.width = request.width, .height = request.height});
-      if (const View::ClientSize scheduled = request.view->scheduledSize();
-          scheduled.width != size.width || scheduled.height != size.height) {
-        request.view->requestTiledSize(size.width, size.height);
+      if (!pointerResize || !request.view->tiledSizeRequestInFlight()) {
+        request.view->requestTiledSize(request.width, request.height);
       }
       syncViewPresentation(request.view);
     }
@@ -1198,7 +1186,7 @@ namespace andromeda {
     // A float that sat fully inside the old area stays fully inside the new one, so a bar that reserves its space
     // after the window mapped (a session start) never hides the window's edge; other floats only stay grabbable.
     const auto keepInside = [&](View* view) {
-      const wlr_box& geo = view->geometryBox();
+      const wlr_box& geo = view->committedContentBox();
       const int x = view->layoutTargetX();
       const int y = view->layoutTargetY();
       // The server title bar sits above the content box.
@@ -1254,7 +1242,7 @@ namespace andromeda {
         syncViewPresentation(view);
       }
     }
-    applyTiledMotion(usable, animate);
+    placeTiles(usable, animate);
   }
 
   namespace {
@@ -1521,28 +1509,13 @@ namespace andromeda {
       return;
     }
 
-    // A fresh motion that grows an established member waits for its client to draw at the larger size first, so the
-    // box never reveals past the buffer it crops; one already running bends at once.
-    const bool growsFromRest = !wait
-        && !m_motion.progress.animating()
-        && std::ranges::any_of(views, [](const LayoutMotion::ViewEntry& entry) {
-             return entry.from.width > 0
-                 && entry.from.height > 0
-                 && (entry.to.width > entry.from.width || entry.to.height > entry.from.height);
-           });
-    // A reflow that lands while a grow already waits keeps that wait's deadline, so repeated actions cannot postpone it.
-    const bool keepsGrowDeadline =
-        growsFromRest && m_motion.startsAfterWait && m_motion.wait == LayoutMotion::Wait::Timing;
-    m_motion.startsAfterWait = growsFromRest;
-    if (wait || growsFromRest) {
+    if (wait) {
       m_motion.views = std::move(views);
       m_motion.progress.snap(0.0);
       m_motion.size.snap(0.0);
       m_motion.progressPhysics = false;
       m_motion.sizePhysics = false;
-      if (!keepsGrowDeadline) {
-        m_motion.wait = LayoutMotion::Wait::Armed;
-      }
+      m_motion.wait = LayoutMotion::Wait::Armed;
     } else {
       // An interrupted motion hands its speed to the next one, so repeated actions bend the motion instead of stopping
       // it and starting again from rest.
@@ -1556,9 +1529,12 @@ namespace andromeda {
       startLayoutTimelines(positionSpeed, sizeSpeed);
     }
 
+    const Output& output = *m_group->output();
     for (size_t i = 0; i < m_motion.views.size(); ++i) {
       const LayoutMotion::ViewEntry& entry = m_motion.views[i];
-      entry.view->beginLayoutMotion(entry.direction, entry.anchor);
+      entry.view->beginLayoutMotion(
+          entry.direction, entry.anchor, !output.overlaps(entry.from) && output.overlaps(entry.to)
+      );
       entry.view->presentTiledBox(entry.from);
       // Freeze what a resized member shows, so its client's redraw stays out of sight until the switch.
       if (wait
@@ -1618,15 +1594,6 @@ namespace andromeda {
     }
 
     m_motion.wait = LayoutMotion::Wait::None;
-    if (std::exchange(m_motion.startsAfterWait, false)) {
-      startLayoutTimelines(0.0, 0.0);
-      // A client that never answered started the motion when the wait ran out, however late this tick came.
-      if (!ready) {
-        m_motion.progress.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
-        m_motion.size.startClockAt(m_motion.waitStartMsec + kRedrawWaitMs);
-      }
-      return false;
-    }
     // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
@@ -1681,30 +1648,13 @@ namespace andromeda {
       return false;
     }
 
-    const auto timeline = [](const AnimatedValue& value, bool physics, const MonotonicEasing& curve) {
-      return physics ? std::clamp(value.current(), 0.0, 1.0) : curve.value(value.progress());
-    };
-    const double position = timeline(m_motion.progress, m_motion.progressPhysics, m_motion.geometryCurve);
-    const double size =
-        m_motion.size.animating() ? timeline(m_motion.size, m_motion.sizePhysics, m_motion.sizeCurve) : 1.0;
+    const auto [position, size] = layoutMotionProgress();
     for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
         entry.view->presentTiledBox(interpolateBox(entry.from, entry.to, position, size));
       }
     }
     if (running) {
-      // Within kFinalSizeLeadPx of rest the clients get their final sizes, so they redraw while the tail settles.
-      const auto left = [](const AnimatedValue& value, bool physics, const MonotonicEasing& curve) {
-        return physics ? value.remainingBound() : (value.animating() ? 1.0 - curve.value(value.progress()) : 0.0);
-      };
-      if (left(m_motion.progress, m_motion.progressPhysics, m_motion.geometryCurve) * travel < kFinalSizeLeadPx
-          && left(m_motion.size, m_motion.sizePhysics, m_motion.sizeCurve) * resize < kFinalSizeLeadPx) {
-        for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
-          if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-            requestFinalTiledSize(entry.view, entry.to);
-          }
-        }
-      }
       return true;
     }
 
@@ -1712,8 +1662,6 @@ namespace andromeda {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-        // Sent first, so the view holds its final box until its client has drawn at this size.
-        requestFinalTiledSize(entry.view, entry.to);
         entry.view->completeLayoutMotion(entry.to);
       } else {
         entry.view->endLayoutMotion();
@@ -1724,7 +1672,6 @@ namespace andromeda {
 
   void Workspace::endLayoutMotion() {
     m_motion.wait = LayoutMotion::Wait::None;
-    m_motion.startsAfterWait = false;
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
@@ -1733,9 +1680,6 @@ namespace andromeda {
     m_motion.views.clear();
     for (const LayoutMotion::ViewEntry& entry : views) {
       entry.view->endLayoutMotion();
-      if (entry.view->mapped() && entry.view->tiled() && m_layout->columnOf(entry.view) >= 0) {
-        requestFinalTiledSize(entry.view, entry.to);
-      }
     }
   }
 
@@ -1903,7 +1847,7 @@ namespace andromeda {
           && !view->pinned()
           && !view->currentFullscreen()
           && !view->scheduledFullscreen()) {
-        const wlr_box& geo = view->geometryBox();
+        const wlr_box& geo = view->committedContentBox();
         targets.push_back({view, view->layoutX(), view->layoutY(), geo.width, geo.height});
       }
     }
@@ -3602,6 +3546,7 @@ namespace andromeda {
     auto& registry = effectRegistry();
     if (auto* shader = registry.lifecycleEffect(AnimationEvent::Workspaces)) {
       slide.reveal = fx_effect_shader_ref(shader);
+      slide.row = false;
       slide.transition = beginAnimationTransition();
       if (const auto* preset = registry.animationPreset(AnimationEvent::Workspaces)) {
         slide.revealPreset = *preset;
@@ -3636,7 +3581,7 @@ namespace andromeda {
     Slide& slide = *m_slide.data();
     const double progress = slide.progress;
     Workspace* incoming = revealIncoming(progress);
-    const float axis = incoming == slide.previous ? -1.0F : 1.0F;
+    const float axis = incoming != nullptr && incoming->index() < slide.base->index() ? -1.0F : 1.0F;
     for (Workspace* workspace : {slide.base, slide.previous, slide.next}) {
       if (workspace == nullptr) {
         continue;
@@ -3703,8 +3648,8 @@ namespace andromeda {
     if (slide == nullptr) {
       return 0;
     }
-    return static_cast<size_t>(std::ranges::count_if(slide->revealBound, [slide](const Workspace* workspace) {
-      return workspace != slide->base && workspace != slide->previous && workspace != slide->next;
+    return static_cast<size_t>(std::ranges::count_if(slide->revealBound, [this](const Workspace* workspace) {
+      return !slideShows(workspace);
     }));
   }
 
@@ -3713,8 +3658,8 @@ namespace andromeda {
     if (slide == nullptr) {
       return;
     }
-    for (const Workspace* workspace : {slide->base, slide->previous, slide->next}) {
-      if (workspace != nullptr && workspace->switchTransitionActive()) {
+    for (const Workspace* workspace : slide->shown) {
+      if (workspace->switchTransitionActive()) {
         workspace->sendSwitchFrameDone(now);
       }
     }
@@ -3725,10 +3670,8 @@ namespace andromeda {
     m_slideAnim.snap(0.0);
     if (const std::optional<Slide> ended = m_slide.finish()) {
       m_slideEventPending = true;
-      for (Workspace* workspace : {ended->base, ended->previous, ended->next}) {
-        if (workspace != nullptr) {
-          workspace->endSwitchTransition();
-        }
+      for (Workspace* workspace : ended->shown) {
+        workspace->endSwitchTransition();
       }
     }
     if (m_active != nullptr && m_active->switchTransitionActive()) {
@@ -3736,87 +3679,175 @@ namespace andromeda {
     }
   }
 
+  double WorkspaceGroup::slideExtent() const {
+    wlr_box box{};
+    wlr_output_layout_get_box(m_server->outputLayout(), m_output->wlr(), &box);
+    return m_workspaceAxis == WorkspaceAxis::Horizontal ? box.width : box.height;
+  }
+
+  Workspace* WorkspaceGroup::slideLane(const Slide& slide, int lane) const {
+    if (lane == 0) {
+      return slide.base;
+    }
+    if (!slide.row) {
+      return lane == -1 ? slide.previous : lane == 1 ? slide.next : nullptr;
+    }
+    const auto index = static_cast<std::ptrdiff_t>(slide.base->index()) + lane;
+    return index >= 0 ? workspaceAt(static_cast<size_t>(index)) : nullptr;
+  }
+
+  int WorkspaceGroup::slideLaneOf(const Slide& slide, const Workspace* workspace) {
+    if (slide.row) {
+      return static_cast<int>(workspace->index()) - static_cast<int>(slide.base->index());
+    }
+    return workspace == slide.previous ? -1 : workspace == slide.next ? 1 : 0;
+  }
+
+  bool WorkspaceGroup::slideVisible(const Slide& slide, double away) {
+    return slide.row ? std::abs(away) * (slide.extent + Tokens::motionPageGap) < slide.extent : std::abs(away) < 1.0;
+  }
+
+  void WorkspaceGroup::slidePlace(const Slide& slide, Workspace* workspace) {
+    // Increasing workspace index moves outgoing content toward negative coordinates
+    // on the group's axis; the other coordinate stays at rest.
+    double displacement = (slideLaneOf(slide, workspace) - slide.progress) * (slide.extent + Tokens::motionPageGap);
+    if (slide.reveal != nullptr && (workspace == slide.base || workspace == revealIncoming(slide.progress))) {
+      displacement = 0.0;
+    }
+    const bool horizontal = m_workspaceAxis == WorkspaceAxis::Horizontal;
+    workspace->setSlideOffset(horizontal ? displacement : 0.0, horizontal ? 0.0 : displacement);
+  }
+
+  void WorkspaceGroup::slideEnter(Slide& slide, Workspace* workspace) {
+    if (workspace == nullptr || std::ranges::find(slide.shown, workspace) != slide.shown.end()) {
+      return;
+    }
+    slide.shown.push_back(workspace);
+    workspace->beginSwitchTransition();
+    if (workspace != m_active) {
+      workspace->showSwitchViews();
+      workspace->arrange(false);
+    }
+    slidePlace(slide, workspace);
+  }
+
+  void WorkspaceGroup::slideLeave(Slide& slide, Workspace* workspace) {
+    std::erase(slide.shown, workspace);
+    unbindReveal(slide, workspace);
+    if (slide.previous == workspace) {
+      slide.previous = nullptr;
+    }
+    if (slide.next == workspace) {
+      slide.next = nullptr;
+    }
+    workspace->endSwitchTransition();
+  }
+
+  void WorkspaceGroup::slidePrune(Slide& slide, double target) {
+    const double ahead = target - slide.progress;
+    for (size_t i = slide.shown.size(); i-- > 0;) {
+      Workspace* workspace = slide.shown[i];
+      if (workspace == m_active || (!slide.row && workspace == slide.base)) {
+        continue;
+      }
+      const double away = slideLaneOf(slide, workspace) - slide.progress;
+      const bool onTheWay = away * ahead > 0.0 && std::abs(away) < std::abs(ahead);
+      if (!onTheWay && !slideVisible(slide, away)) {
+        slideLeave(slide, workspace);
+      }
+    }
+  }
+
   bool WorkspaceGroup::slideBegin(bool includePrev, bool includeNext) {
     if (m_active == nullptr) {
       return false;
     }
-    wlr_box box{};
-    wlr_output_layout_get_box(m_server->outputLayout(), m_output->wlr(), &box);
-    const double extent = m_workspaceAxis == WorkspaceAxis::Horizontal ? box.width : box.height;
+    const double extent = slideExtent();
     if (extent <= 0) {
       return false;
     }
-    // A settle still running between neighbours is heading for a whole step, so where it is on screen minus that step
-    // is where it sits relative to the workspace that is now active. A gesture that starts now carries on from there
-    // rather than snapping the slide to the end of the animation first. A jump across several workspaces has a
-    // non-neighbour on screen that the gesture cannot show, so that one snaps.
-    const Slide* running = m_slide.data();
-    const bool carry = running != nullptr
-        && std::max(running->base->index(), m_active->index()) - std::min(running->base->index(), m_active->index()) <= 1;
-    const double carried = m_slideAnim.current() - m_slideAnim.target();
-    const double start = carry && std::abs(carried) <= 1.0 ? carried : 0.0;
-    slideFinish();
-    const size_t idx = m_active->index();
-    Slide slide;
-    slide.base = m_active;
-    slide.previous = (includePrev && idx > 0) ? workspaceAt(idx - 1) : nullptr;
-    slide.next = includeNext ? workspaceAt(idx + 1) : nullptr;
-    slide.extent = extent;
-    slide.progress = start;
-    beginReveal(slide);
-    m_slide.track(slide, ThawHold(m_server));
-    slide.base->beginSwitchTransition();
-    for (Workspace* neighbour : {slide.previous, slide.next}) {
-      if (neighbour != nullptr) {
-        neighbour->beginSwitchTransition();
-        neighbour->showSwitchViews();
-        neighbour->arrange(false);
+    // A slide still on screen carries on under the fingers from where it is, counted from the workspace that is now
+    // active.
+    double start = 0.0;
+    Workspace* beside = nullptr;
+    if (Slide* running = m_slide.data(); running != nullptr) {
+      const int lane = slideLaneOf(*running, m_active);
+      start = running->progress - lane;
+      if (running->row) {
+        m_slide.grab();
+        running = m_slide.data();
+        running->base = m_active;
+        running->extent = extent;
+        running->progress = start;
+      } else {
+        beside = slideLane(*running, lane + (start < 0 ? -1 : 1));
+        slideFinish();
       }
+    }
+    m_slideAnim.snap(0.0);
+    if (!m_slide.active()) {
+      const size_t idx = m_active->index();
+      Slide slide;
+      slide.base = m_active;
+      slide.extent = extent;
+      beginReveal(slide);
+      if (beside == nullptr || slide.row) {
+        start = 0.0;
+      }
+      if (!slide.row) {
+        slide.previous = start < 0 ? beside : (includePrev && idx > 0) ? workspaceAt(idx - 1) : nullptr;
+        slide.next = start > 0 ? beside : includeNext ? workspaceAt(idx + 1) : nullptr;
+      }
+      slide.progress = start;
+      m_slide.track(std::move(slide), ThawHold(m_server));
+    }
+    Slide& slide = *m_slide.data();
+    slideEnter(slide, slide.base);
+    if (includePrev || !slide.row) {
+      slideEnter(slide, slideLane(slide, -1));
+    }
+    if (includeNext || !slide.row) {
+      slideEnter(slide, slideLane(slide, 1));
     }
     slideApply(start);
     return true;
   }
 
   void WorkspaceGroup::slideApply(double progress) {
-    Slide* slide = m_slide.data();
-    slide->progress = progress;
+    Slide& slide = *m_slide.data();
+    slide.progress = progress;
     m_slideEventPending = true;
-    const double extent = slide->extent;
-    // Increasing workspace index moves outgoing content toward negative coordinates
-    // on the group's axis; the other coordinate stays at rest.
-    const bool horizontal = m_workspaceAxis == WorkspaceAxis::Horizontal;
-    const Workspace* incoming = slide->reveal != nullptr ? revealIncoming(progress) : nullptr;
-    const auto offset = [&](Workspace* workspace, double displacement) {
-      if (slide->reveal != nullptr && (workspace == slide->base || workspace == incoming)) {
-        displacement = 0.0;
+    if (slide.row) {
+      const int lane = static_cast<int>(std::floor(progress));
+      for (const int shown : {lane, lane + 1}) {
+        if (slideVisible(slide, shown - progress)) {
+          slideEnter(slide, slideLane(slide, shown));
+        }
       }
-      workspace->setSlideOffset(horizontal ? displacement : 0.0, horizontal ? 0.0 : displacement);
-    };
-    offset(slide->base, -progress * extent);
-    if (slide->next != nullptr) {
-      offset(slide->next, (1.0 - progress) * extent);
+      if (slideSettling()) {
+        slidePrune(slide, m_slideAnim.target());
+      }
     }
-    if (slide->previous != nullptr) {
-      offset(slide->previous, (-1.0 - progress) * extent);
+    for (Workspace* workspace : slide.shown) {
+      slidePlace(slide, workspace);
     }
     m_output->requestFrame();
   }
 
   void WorkspaceGroup::slideSettle(int delta, double velocity) {
-    if (!m_slide.settle()) {
-      return;
+    if (m_slide.settle()) {
+      slideTo(delta, velocity);
     }
+  }
+
+  void WorkspaceGroup::slideTo(int lane, double velocity) {
     Slide& slide = *m_slide.data();
-    Workspace* target = nullptr;
-    if (delta < 0) {
-      target = slide.previous;
-    } else if (delta > 0) {
-      target = slide.next;
-    }
+    Workspace* target = slideLane(slide, lane);
     if (target == nullptr) {
-      delta = 0;
+      lane = 0;
       target = slide.base;
     }
+    slideEnter(slide, target);
     if (target != m_active) {
       m_previous = m_active;
       m_active->setActive(false);
@@ -3825,47 +3856,54 @@ namespace andromeda {
       if (m_previous != nullptr) {
         m_previous->showSwitchViews();
       }
-      // The neighbour on the other side leaves the slide: it no longer moves with it. One still on screen stays until
-      // the slide ends.
-      Workspace*& unused = (delta > 0) ? slide.previous : slide.next;
-      const bool unusedShown = delta > 0 ? slide.progress < 0 : slide.progress > 0;
-      if (unused != nullptr && !unusedShown) {
-        Workspace* left = std::exchange(unused, nullptr);
-        unbindReveal(slide, left);
-        left->endSwitchTransition();
-      }
     }
+    // A workspace on the other side leaves the slide. One still on screen stays until it has moved off.
+    slidePrune(slide, lane);
     kLog.debug("slide workspace {} → {} on {}", slide.base->name(), target->name(), m_output->wlr()->name);
     const auto& animation = config().animation;
     const auto& workspaces = animation.workspaces;
+    m_slideAnim.snap(slide.progress);
     if (!animation.enabled || !workspaces.enabled) {
-      m_slideAnim.snap(delta);
-      slideApply(delta);
+      m_slideAnim.snap(lane);
+      slideApply(lane);
       slideFinish();
       reconcileDynamic();
       return;
     }
-    m_slideAnim.snap(slide.progress);
     m_slideEventPending = true;
     if (config().appearance.reduceMotion) {
       // Rulebook 7.8: the release settles on `close`, with no velocity carry and no overshoot.
-      m_slideAnim.settleSpring(static_cast<double>(delta), motionSpring(Tokens::springClose));
+      m_slideAnim.settleSpring(static_cast<double>(lane), motionSpring(Tokens::springClose));
     } else if (workspaces.curve.easing == Easing::Spring) {
       // A spring carries the release speed, so the slide keeps moving the way the fingers were instead of stopping
       // dead at the release and starting over from rest.
-      m_slideAnim.settleSpring(static_cast<double>(delta), workspaces.curve.spring, velocity);
+      m_slideAnim.settleSpring(static_cast<double>(lane), workspaces.curve.spring, velocity);
     } else {
-      m_slideAnim.retarget(static_cast<double>(delta), workspaces.durationMs, workspaces.curve);
+      m_slideAnim.retarget(static_cast<double>(lane), workspaces.durationMs, workspaces.curve);
     }
     m_output->requestFrame();
+  }
+
+  bool WorkspaceGroup::slideRetarget(Workspace* workspace) {
+    const Slide* slide = m_slide.data();
+    if (slide == nullptr || (!slide->row && !slideShows(workspace))) {
+      return false;
+    }
+    const int lane = slideLaneOf(*slide, workspace);
+    const double velocity = m_slideAnim.animating() ? m_slideAnim.velocity() : 0.0;
+    m_slide.settle();
+    slideTo(lane, velocity);
+    return true;
   }
 
   bool WorkspaceGroup::tickAnimations(double nowMsec) {
     const bool ticked = m_slideAnim.tick(nowMsec);
     if (ticked && m_slideAnim.animating() && m_slideAnim.curve().easing == Easing::Spring) {
-      // One step is `extent` pixels, so a spring that can no longer move a pixel has already landed there: end it
-      // now rather than letting it creep at amplitudes the pixel grid rounds away.
-      static_cast<void>(m_slideAnim.finishSpringTail(m_slide.data() != nullptr ? m_slide.data()->extent : 0.0));
+      // One step is the output's extent and the gap, so a spring that can no longer move a pixel has already landed
+      // there: end it now rather than letting it creep at amplitudes the pixel grid rounds away.
+      static_cast<void>(m_slideAnim.finishSpringTail(
+          m_slide.data() != nullptr ? m_slide.data()->extent + Tokens::motionPageGap : 0.0
+      ));
     }
     if (config().animation.workspaces.style == "slide") {
       bindAnimationEffect(&m_output->viewRoot()->node, AnimationEvent::Workspaces, m_slideAnim);
@@ -3900,11 +3938,14 @@ namespace andromeda {
       return {.phase = "idle", .from = m_active, .to = m_active, .progress = 0.0};
     }
     const std::string_view phase = m_slide.phase() == decltype(m_slide)::Phase::Tracking ? "tracking" : "settling";
-    const Workspace* to = slide->progress < 0 ? slide->previous : slide->next;
-    if (to == nullptr) {
-      return {.phase = phase, .from = slide->base, .to = slide->base, .progress = 0.0};
+    const int lane = slide->row ? static_cast<int>(slide->progress) : 0;
+    const Workspace* from = slideLane(*slide, lane);
+    const Workspace* to = slideLane(*slide, lane + (slide->progress < 0 ? -1 : 1));
+    if (from == nullptr || to == nullptr) {
+      const Workspace* shown = from != nullptr ? from : m_active;
+      return {.phase = phase, .from = shown, .to = shown, .progress = 0.0};
     }
-    return {.phase = phase, .from = slide->base, .to = to, .progress = std::abs(slide->progress)};
+    return {.phase = phase, .from = from, .to = to, .progress = std::abs(slide->progress - lane)};
   }
 
   bool WorkspaceGroup::hasActiveAnimations() const {
@@ -3919,34 +3960,6 @@ namespace andromeda {
     if (m_active == workspace) {
       return;
     }
-    // A slide still on screen hands its position and speed to the new one (rulebook 7.1 r5), as slideBegin does. The
-    // workspace shown beside the active one joins the new slide on the far side, or is the target itself. When it sits
-    // toward a farther target, the new slide starts from it, so both visible workspaces keep moving the same way.
-    double carried = 0.0;
-    double carriedVelocity = 0.0;
-    Workspace* beside = nullptr;
-    Workspace* from = m_active;
-    if (const Slide* running = m_slide.data(); running != nullptr && m_active != nullptr) {
-      const auto baseIndex = static_cast<double>(running->base->index());
-      const auto activeIndex = static_cast<double>(m_active->index());
-      const double offset = running->progress - (activeIndex - baseIndex);
-      const size_t idx = m_active->index();
-      Workspace* shown = offset < 0 ? (idx > 0 ? workspaceAt(idx - 1) : nullptr) : workspaceAt(idx + 1);
-      const bool towardTarget = (offset < 0) == (workspace->index() < idx);
-      if (std::abs(activeIndex - baseIndex) <= 1 && std::abs(offset) <= 1.0 && offset != 0
-          && (!towardTarget || shown != nullptr)) {
-        carriedVelocity = m_slideAnim.animating() ? m_slideAnim.velocity() : 0.0;
-        if (!towardTarget || shown == workspace) {
-          carried = offset;
-          beside = towardTarget ? nullptr : shown;
-        } else {
-          carried = offset < 0 ? offset + 1.0 : offset - 1.0;
-          beside = m_active;
-          from = shown;
-        }
-      }
-    }
-    slideFinish();
     Overview* overview = m_server->overview();
     const bool overviewActive = overview != nullptr && overview->active();
     // The real trees are hidden while overview runs: the filmstrip scroll is
@@ -3957,6 +3970,29 @@ namespace andromeda {
         && m_active != nullptr
         && !m_server->sessionLocked()
         && !overviewActive;
+    // A slide still on screen turns to the new workspace with its position and speed (rulebook 7.1 r5).
+    if (doAnimate && slideRetarget(workspace)) {
+      return;
+    }
+    // A reveal that does not show the new workspace runs back through the picture it is nearest to and on to the new
+    // one, so the blend on screen goes on without a step.
+    Workspace* from = m_active;
+    Workspace* beside = nullptr;
+    double blend = 0.0;
+    double blendVelocity = 0.0;
+    if (const Slide* running = m_slide.data(); doAnimate && running != nullptr && running->reveal != nullptr) {
+      const double side = running->progress < 0 ? -1.0 : 1.0;
+      const double velocity = m_slideAnim.animating() ? m_slideAnim.velocity() * side : 0.0;
+      if (Workspace* incoming = revealIncoming(running->progress); incoming != nullptr) {
+        const double shown = std::clamp(std::abs(running->progress), 0.0, 1.0);
+        const bool nearBase = shown < 0.5;
+        from = nearBase ? running->base : incoming;
+        beside = nearBase ? incoming : running->base;
+        blend = nearBase ? shown : 1.0 - shown;
+        blendVelocity = nearBase ? velocity : -velocity;
+      }
+    }
+    slideFinish();
     if (!doAnimate) {
       if (m_active != nullptr) {
         m_previous = m_active;
@@ -3971,9 +4007,7 @@ namespace andromeda {
       reconcileDynamic();
       return;
     }
-    wlr_box box{};
-    wlr_output_layout_get_box(m_server->outputLayout(), m_output->wlr(), &box);
-    const double extent = m_workspaceAxis == WorkspaceAxis::Horizontal ? box.width : box.height;
+    const double extent = slideExtent();
     if (extent <= 0) {
       m_previous = m_active;
       m_active->setActive(false);
@@ -3982,27 +4016,27 @@ namespace andromeda {
       reconcileDynamic();
       return;
     }
-    const int sign = workspace->index() > from->index() ? 1 : -1;
-    Slide slide;
-    slide.base = from;
-    slide.previous = sign < 0 ? workspace : beside;
-    slide.next = sign > 0 ? workspace : beside;
-    slide.extent = extent;
-    slide.progress = carried;
-    beginReveal(slide);
-    m_slide.track(slide, ThawHold(m_server));
-    workspace->beginSwitchTransition();
-    for (Workspace* shown : {from, beside}) {
-      if (shown != nullptr) {
-        shown->beginSwitchTransition();
-        if (shown != m_active) {
-          shown->showSwitchViews();
-          shown->arrange(false);
-        }
-      }
+    Slide started;
+    started.base = from;
+    started.extent = extent;
+    beginReveal(started);
+    int lane = static_cast<int>(workspace->index()) - static_cast<int>(from->index());
+    if (!started.row) {
+      lane = lane > 0 ? 1 : -1;
+      started.previous = lane < 0 ? workspace : beside;
+      started.next = lane > 0 ? workspace : beside;
+      started.progress = -lane * blend;
     }
-    slideApply(carried);
-    slideSettle(sign, carriedVelocity);
+    const double velocity = started.row ? 0.0 : -lane * blendVelocity;
+    const double progress = started.progress;
+    m_slide.track(std::move(started), ThawHold(m_server));
+    Slide& slide = *m_slide.data();
+    slideEnter(slide, from);
+    if (!slide.row) {
+      slideEnter(slide, beside);
+    }
+    slideApply(progress);
+    slideSettle(lane, velocity);
   }
 
   void WorkspaceGroup::select(Workspace* workspace) {

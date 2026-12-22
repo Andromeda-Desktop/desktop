@@ -132,10 +132,17 @@ namespace andromeda {
   }
 
   void SnapFlyout::scheduleFrame() {
-    // Every output: the sheet's own output can be unknown or gone, and a fade must still finish.
     for (const auto& output : m_server.outputs()) {
-      output->requestFrame();
+      if (shownOn(*output)) {
+        output->requestFrame();
+      }
     }
+  }
+
+  bool SnapFlyout::shownOn(const Output& output) const {
+    // The sheet's own output can be gone, and a fade must still finish: any output may tick it then.
+    return output.overlaps(m_box)
+        || std::ranges::none_of(m_server.outputs(), [this](const auto& other) { return other->overlaps(m_box); });
   }
 
   void SnapFlyout::retargetZones(bool animate) {
@@ -191,7 +198,9 @@ namespace andromeda {
            });
   }
 
-  bool SnapFlyout::animatesOn(const Output* output) const { return output != nullptr && hasActiveAnimations(); }
+  bool SnapFlyout::animatesOn(const Output* output) const {
+    return output != nullptr && hasActiveAnimations() && shownOn(*output);
+  }
 
   void SnapFlyout::draw() {
     // Scaled about the anchor, the sheet's top centre under the button that opened it.

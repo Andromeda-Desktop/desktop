@@ -3084,6 +3084,7 @@ namespace andromeda {
       : m_server(&server), m_id(id), m_tree(tree), m_content(content != nullptr ? content : tree), m_output(output),
         m_captured(box), m_canvasX(tree->node.x), m_canvasY(tree->node.y), m_borders(std::move(borders)),
         m_shadow(shadow) {
+    m_shown = {m_canvasX, m_canvasY, box.width, box.height};
     m_topExtension = topExtension;
     m_event = event;
     const fx_effect_requirements requirements = wlr_scene_node_effect_requirements(&tree->node);
@@ -3120,6 +3121,7 @@ namespace andromeda {
               .y = buffer->node.y,
               .width = width,
               .height = height,
+              .fill = buffer->fill_box,
           });
         },
         &ctx
@@ -3243,6 +3245,15 @@ namespace andromeda {
             buffer.node, std::max(1, static_cast<int>(std::lround(buffer.width * scaleX))),
             std::max(1, static_cast<int>(std::lround(buffer.height * scaleY)))
         );
+        if (!wlr_box_empty(&buffer.fill)) {
+          const wlr_box fill{
+              static_cast<int>(std::lround(buffer.fill.x * scaleX)),
+              static_cast<int>(std::lround(buffer.fill.y * scaleY)),
+              std::max(1, static_cast<int>(std::lround(buffer.fill.width * scaleX))),
+              std::max(1, static_cast<int>(std::lround(buffer.fill.height * scaleY))),
+          };
+          wlr_scene_buffer_set_fill_box(buffer.node, &fill);
+        }
       }
       for (const Rect& rect : m_rects) {
         wlr_scene_node_set_position(
@@ -3297,7 +3308,28 @@ namespace andromeda {
     }
   }
 
+  bool Server::CloseSnapshot::targeted() const {
+    return m_target.has_value() && m_captured.width > 0 && m_captured.height > 0 && m_tree->node.parent != nullptr;
+  }
+
+  wlr_box Server::CloseSnapshot::endBox() const {
+    if (targeted()) {
+      int parentX = 0;
+      int parentY = 0;
+      wlr_scene_node_coords(&m_tree->node.parent->node, &parentX, &parentY);
+      return {m_target->x - parentX, m_target->y - parentY, m_target->width, m_target->height};
+    }
+    const int width = static_cast<int>(std::lround(m_captured.width * m_shrinkTo));
+    const int height = static_cast<int>(std::lround(m_captured.height * m_shrinkTo));
+    return {
+        m_canvasX + (m_captured.width - width) / 2, m_canvasY + (m_captured.height - height) / 2, width, height
+    };
+  }
+
   void Server::CloseSnapshot::applyPresentation() {
+    if (m_taken) {
+      return;
+    }
     if (!m_visible) {
       // An empty output clip keeps a custom shader's feedback history alive without compositing; a plain snapshot is
       // disabled.
@@ -3310,26 +3342,25 @@ namespace andromeda {
       return;
     }
     const bool sized = m_captured.width > 0 && m_captured.height > 0;
-    const bool targeted = m_target.has_value() && sized && m_tree->node.parent != nullptr;
-    const bool shrinks = targeted || (m_shrinkTo < 1.0 && sized);
+    const bool travels = targeted();
+    const bool shrinks = travels || (m_shrinkTo < 1.0 && sized);
     const double closeProgress = 1.0 - std::clamp(m_alpha.current(), 0.0, 1.0);
-    const double scale = shrinks && !targeted ? std::lerp(1.0, m_shrinkTo, closeProgress) : 1.0;
+    const double scale = shrinks && !travels ? std::lerp(1.0, m_shrinkTo, closeProgress) : 1.0;
     int width = std::max(1, static_cast<int>(std::lround(m_captured.width * scale)));
     int height = std::max(1, static_cast<int>(std::lround(m_captured.height * scale)));
     int x = m_canvasX + (shrinks ? (m_captured.width - width) / 2 : 0);
     int y = m_canvasY + (shrinks ? (m_captured.height - height) / 2 : 0) + static_cast<int>(std::lround(m_slide.current()));
-    if (targeted) {
-      int parentX = 0;
-      int parentY = 0;
-      wlr_scene_node_coords(&m_tree->node.parent->node, &parentX, &parentY);
-      const auto toward = [closeProgress](int from, int to) {
-        return static_cast<int>(std::lround(std::lerp(static_cast<double>(from), static_cast<double>(to), closeProgress)));
+    if (travels) {
+      const wlr_box end = endBox();
+      const auto toward = [progress = m_travel.current()](int from, int to) {
+        return static_cast<int>(std::lround(std::lerp(static_cast<double>(from), static_cast<double>(to), progress)));
       };
-      x = toward(m_canvasX, m_target->x - parentX);
-      y = toward(m_canvasY, m_target->y - parentY);
-      width = std::max(1, toward(m_captured.width, m_target->width));
-      height = std::max(1, toward(m_captured.height, m_target->height));
+      x = toward(m_canvasX, end.x);
+      y = toward(m_canvasY, end.y);
+      width = std::max(1, toward(m_captured.width, end.width));
+      height = std::max(1, toward(m_captured.height, end.height));
     }
+    m_shown = {x, y, width, height};
     wlr_scene_node_set_position(&m_tree->node, x, y);
     if (m_shadow.tree != nullptr) {
       wlr_scene_node_set_position(&m_shadow.tree->node, x, y);
@@ -3349,13 +3380,47 @@ namespace andromeda {
     }
   }
 
-  void Server::CloseSnapshot::setTarget(const wlr_box& box) {
+  void Server::CloseSnapshot::setTarget(const wlr_box& box, const std::array<double, 4>& speed) {
     m_target = box;
     if (m_hold == Hold::None) {
-      const AnimationCurve close{.easing = Easing::Spring, .spring = motionSpring(Tokens::springClose)};
-      m_alpha.retarget(0.0, 0, close);
+      m_alpha.snap(1.0);
+      m_slide.snap(0.0);
+      m_travel.snap(0.0);
+      m_travel.settleSpring(
+          1.0, motionSpring(Tokens::springClose),
+          progressSpeed({m_canvasX, m_canvasY, m_captured.width, m_captured.height}, endBox(), speed)
+      );
     }
     applyPresentation();
+  }
+
+  std::optional<WindowMotion> Server::CloseSnapshot::take() {
+    if (m_taken || !m_visible || !hasActiveAnimations()) {
+      return std::nullopt;
+    }
+    int parentX = 0;
+    int parentY = 0;
+    if (m_tree->node.parent != nullptr) {
+      wlr_scene_node_coords(&m_tree->node.parent->node, &parentX, &parentY);
+    }
+    WindowMotion motion{.box = {m_shown.x + parentX, m_shown.y + parentY, m_shown.width, m_shown.height}};
+    motion.alpha = std::clamp(m_alpha.current(), 0.0, 1.0);
+    motion.alphaSpeed = m_alpha.animating() ? m_alpha.velocity() : 0.0;
+    motion.speed = boxSpeed(
+        {m_canvasX, m_canvasY, m_captured.width, m_captured.height}, endBox(),
+        targeted() ? (m_travel.animating() ? m_travel.velocity() : 0.0) : -motion.alphaSpeed
+    );
+    // The next tick reaps it: destroying it here could invalidate a running one.
+    m_taken = true;
+    m_hold = Hold::None;
+    m_alpha.snap(0.0);
+    m_slide.snap(0.0);
+    m_travel.snap(1.0);
+    wlr_scene_node_set_enabled(&m_tree->node, false);
+    if (m_shadow.tree != nullptr) {
+      wlr_scene_node_set_enabled(&m_shadow.tree->node, false);
+    }
+    return motion;
   }
 
   void Server::CloseSnapshot::present(int canvasX, int canvasY, bool visible) {
@@ -3376,20 +3441,28 @@ namespace andromeda {
       }
       return m_hold != Hold::None;
     }
+    const bool travelled = m_travel.tick(nowMsec);
+    // The eye follows the window to its icon: it stays opaque until the icon's own face returns (rulebook 7.4).
+    if (travelled && m_alpha.target() > 0.0 && m_travel.current() >= Tokens::motionReturnFaceGate) {
+      m_alpha.settleSpring(0.0, motionSpring(Tokens::springFadeOut));
+    }
     const bool movedAlpha = m_alpha.tick(nowMsec);
     const bool movedSlide = m_slide.tick(nowMsec);
-    if (m_perBufferFade) {
+    if (travelled && m_alpha.target() == 0.0 && !m_alpha.animating()) {
+      m_travel.snap(1.0);
+    }
+    if (m_perBufferFade || (m_travel.animating() && !m_alpha.animating())) {
       wlr_scene_node_set_animation(&m_tree->node, static_cast<unsigned>(m_event), nullptr, nullptr);
     } else {
       bindAnimationEffect(&m_tree->node, m_event, m_alpha, -1.0F);
     }
 
-    if (!movedAlpha && !movedSlide) {
+    if (!movedAlpha && !movedSlide && !travelled) {
       return false;
     }
     applyFade();
     applyPresentation();
-    return m_alpha.animating() || m_slide.animating();
+    return m_alpha.animating() || m_slide.animating() || m_travel.animating();
   }
 
   void Server::CloseSnapshot::applyFade() {
@@ -3696,13 +3769,22 @@ namespace andromeda {
     }
   }
 
-  void Server::setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box) {
+  void Server::setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed) {
     for (const auto& snapshot : m_closeSnapshots) {
       if (snapshot->id() == id) {
-        snapshot->setTarget(box);
+        snapshot->setTarget(box, speed);
         return;
       }
     }
+  }
+
+  std::optional<WindowMotion> Server::takeCloseSnapshot(CloseSnapshotId id) {
+    for (const auto& snapshot : m_closeSnapshots) {
+      if (snapshot->id() == id) {
+        return snapshot->take();
+      }
+    }
+    return std::nullopt;
   }
 
   bool Server::closeSnapshotAlive(CloseSnapshotId id) const {

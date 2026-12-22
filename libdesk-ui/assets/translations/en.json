@@ -2132,6 +2132,9 @@
     }
   },
   "osd": {
+    "toast": {
+      "undo": "Undo"
+    },
     "power": {
       "charging": "Charging · {percent} %",
       "on-battery": "On battery · {percent} %"
@@ -2239,6 +2242,114 @@
       "hibernate-unavailable": "This sleep mode isn't available right now.",
       "lock-body": "The session lock protocol is not available.",
       "lock-title": "Lock unavailable"
+    }
+  },
+  "shelf": {
+    "title": "Shelf",
+    "browse": "Browse in Shelf",
+    "clear": "Clear",
+    "collapse": "Collapse",
+    "collapse-name": "Collapse Shelf",
+    "collapse-tooltip": "Collapse Shelf (Esc)",
+    "copied": "Copied",
+    "copy-file-failed": "Couldn't copy file",
+    "copy-link-failed": "Couldn't copy the link",
+    "copy-text-failed": "Couldn't copy the text",
+    "drag-all": "Drag all",
+    "drag-all-tooltip": "Drag everything on the Shelf",
+    "drop-hint": "Drop files, links or text",
+    "items": "{count} item",
+    "items-plural": "{count} items",
+    "link-copied": "Link copied",
+    "on-shelf": "On Shelf",
+    "on-shelf-count": "On Shelf · {count}",
+    "on-shelf-empty": "Nothing on the Shelf",
+    "open-in-files": "Open in Files",
+    "open-link-failed": "Couldn't open the link",
+    "paste-hint": "or paste with Ctrl V",
+    "paste-nothing": "Nothing to paste",
+    "quick-look-unavailable": "Quick Look unavailable",
+    "browser": {
+      "back": "Back (Alt+Left)",
+      "indexed-only": "Indexed locations only",
+      "indexed-tooltip": "Search names and contents in indexed locations only",
+      "matches": "{count} match",
+      "matches-plural": "{count} matches",
+      "parent": "Parent folder (Alt+Up)",
+      "places": "Places",
+      "recent-only": "Recent only",
+      "results-for": "Results for “{query}”",
+      "retry-index": "Retry indexed search",
+      "shown": "{count} shown",
+      "shown-plural": "{count} shown",
+      "this-folder": "This Folder",
+      "this-location": "This location",
+      "this-pc": "This PC"
+    },
+    "card": {
+      "characters": "{count} character",
+      "characters-plural": "{count} characters",
+      "copy": "Copy",
+      "copy-tooltip": "Click to copy",
+      "folder": "Folder",
+      "open": "Open",
+      "open-link": "Open link",
+      "remove": "Remove from Shelf",
+      "text": "Text"
+    },
+    "day": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "edge": {
+      "drop": "Drop to hold",
+      "held": "{count} held",
+      "held-plural": "{count} held",
+      "hide": "Hide",
+      "hide-description": "Held files remain available in Shelf",
+      "hide-name": "Hide Shelf edge indicator",
+      "show": "Show",
+      "tooltip": "{number} item · click to open, drag to use",
+      "tooltip-plural": "{number} items · click to open, drag to use"
+    },
+    "notice": {
+      "full": "Shelf storage is full",
+      "image-too-large": "Image is over 32 MB",
+      "not-restored": "Those files could not be restored to Shelf",
+      "not-saved": "Couldn't save Shelf",
+      "only-web": "Only web links and local files can be held",
+      "refused": "Couldn't hold this drop",
+      "removed": "Removed from Shelf",
+      "some-refused": "Some files could not be held",
+      "text-too-large": "Text is over 4 MB",
+      "unpinned": "Shelf full. Unpinned {name}"
+    },
+    "places": {
+      "downloads": "Downloads",
+      "home": "Home",
+      "recent": "Recent",
+      "screenshots": "Screenshots"
+    },
+    "search": {
+      "files": "Search files",
+      "folder": "Search this folder",
+      "name": "Search Shelf files",
+      "pc": "Search this PC",
+      "recent": "Search recent files",
+      "shelf": "Search Shelf"
+    },
+    "status": {
+      "denied": "Permission denied",
+      "folder-empty": "This folder is empty",
+      "index-hint": "Search names and contents in indexed locations",
+      "index-none": "No matches in indexed locations",
+      "index-searching": "Searching indexed locations…",
+      "index-unavailable": "Indexed search unavailable",
+      "loading": "Loading…",
+      "missing": "Folder not found",
+      "no-files": "No files yet",
+      "no-matches": "No matching files",
+      "unreadable": "Couldn’t read this folder"
     }
   },
   "settings": {

@@ -113,8 +113,6 @@ namespace andromeda {
     // Stop a physics spring once its remaining energy cannot leave the projected target's pixel rounding cell. Returns
     // true only when the spring was finished. The solver remains untouched while any visible motion is still possible.
     [[nodiscard]] bool finishSpringTail(double pixelsPerUnit);
-    // How far the value can still move: a physics spring's displacement bound, else the distance to the target.
-    [[nodiscard]] double remainingBound() const;
     // Shift from, current and target by the same amount, keeping any motion intact. For a coordinate space that is
     // renumbered under a running animation.
     void translate(double delta);
@@ -142,6 +140,10 @@ namespace andromeda {
     // period before its first tick, so the first frame drawn already moves instead of repeating the resting one.
     static void setFirstStep(double msec) { s_firstStepMsec = msec; }
     [[nodiscard]] static double firstStep() { return s_firstStepMsec; }
+    // How far a gap of the frame clock advances a motion, ms: never backwards, and a stall as one long frame.
+    [[nodiscard]] static double clockStep(double gapMsec) {
+      return s_stallClamp ? desk::motion::frameStepMs(gapMsec) : (gapMsec > 0.0 ? gapMsec : 0.0);
+    }
 
   private:
     static inline bool s_stallClamp = false;

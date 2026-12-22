@@ -20,6 +20,7 @@
 namespace {
 
   float clockFontSize(float contentScale) { return Style::fontSizeBody * 4.0F * contentScale; }
+  FontWeight clockFontWeight() { return static_cast<FontWeight>(Tokens::typeLarge.weight); }
 
   float analogClockSize(float contentScale) { return Style::fontSizeBody * 5.25F * contentScale; }
 
@@ -219,7 +220,7 @@ void DesktopClockWidget::create() {
   auto label = ui::label({
       .out = &m_label,
       .fontSize = clockFontSize(contentScale()),
-      .fontWeight = FontWeight::Bold,
+      .fontWeight = clockFontWeight(),
       .fontFeatures = "tnum",
       .color = m_color,
   });
@@ -595,7 +596,7 @@ void DesktopClockWidget::updateStableDigitalWidth(Renderer& renderer, const std:
     float widest = -1.0F;
     for (char digit = '0'; digit <= '9'; ++digit) {
       const std::string glyph(1, digit);
-      const float advance = renderer.measureText(glyph, fontSize, {FontWeight::Bold, m_fontFamily, "tnum"}).width;
+      const float advance = renderer.measureText(glyph, fontSize, {clockFontWeight(), m_fontFamily, "tnum"}).width;
       if (advance > widest) {
         widest = advance;
         m_widestDigit = digit;
@@ -617,7 +618,7 @@ void DesktopClockWidget::updateStableDigitalWidth(Renderer& renderer, const std:
   }
   m_stableSample = sample;
 
-  const float width = renderer.measureText(sample, fontSize, {FontWeight::Bold, m_fontFamily, "tnum"}).width;
+  const float width = renderer.measureText(sample, fontSize, {clockFontWeight(), m_fontFamily, "tnum"}).width;
   if (std::abs(width - m_stableWidth) > 0.5F) {
     m_stableWidth = width;
     m_label->setMinWidth(m_stableWidth);

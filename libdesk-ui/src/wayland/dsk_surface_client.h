@@ -223,7 +223,10 @@ public:
   void set(Property property, const Value& value);
   // dsk_surface_v1.ink (v32) of this shape's role glass; `animate` false on the first one: show it at once.
   void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
-  void animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone = {});
+  void animate(
+      Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone = {},
+      DskSurfaceClient::StartedCallback onStarted = {}
+  );
   // Values match dsk_shape_v1.wave.
   enum class Wave : uint32_t { Sine, Noise };
   // The compositor repeats the property between its current value and `high` every frame, with no client wake-up,
@@ -242,6 +245,7 @@ private:
   uint32_t m_nextSerial = 1;
   std::function<void(glass::Ink, bool)> m_onInk;
   std::unordered_map<uint32_t, DskSurfaceClient::DoneCallback> m_pending;
+  std::unordered_map<uint32_t, DskSurfaceClient::StartedCallback> m_started;
 };
 
 // A compositor-owned gesture on a surface: the compositor tracks the input, runs inertia to a snap, and writes the

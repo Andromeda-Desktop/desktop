@@ -28,5 +28,6 @@ case $("${manager[@]}" systemctl --user is-system-running 2> /dev/null) in
   *) exec "$@" ;;
 esac
 unit=${name//[^A-Za-z0-9_.-]/-}
+# Without --expand-environment=no systemd-run rewrites $$ and ${VAR} inside the command's arguments.
 exec "${manager[@]}" systemd-run --user --scope --quiet --collect --expand-environment=no --unit="dev-$unit-$(printf '%x%x' "$RANDOM" "$RANDOM")" \
   --description="$name" -- env "${unsets[@]}" "${sets[@]}" "$@"

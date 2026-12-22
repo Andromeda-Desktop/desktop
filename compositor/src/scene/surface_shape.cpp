@@ -19,8 +19,13 @@ namespace andromeda {
       if (source.width <= 0 || source.height <= 0) {
         source = full;
       }
-      const int width = buffer->dst_width > 0 ? buffer->dst_width : surface->current.width;
-      const int height = buffer->dst_height > 0 ? buffer->dst_height : surface->current.height;
+      const bool filled = !wlr_box_empty(&buffer->fill_box);
+      const int left0 = filled ? buffer->fill_box.x : 0;
+      const int top0 = filled ? buffer->fill_box.y : 0;
+      const int width = filled ? buffer->fill_box.width
+                               : (buffer->dst_width > 0 ? buffer->dst_width : surface->current.width);
+      const int height = filled ? buffer->fill_box.height
+                                : (buffer->dst_height > 0 ? buffer->dst_height : surface->current.height);
       if (surface->current.width > 0
           && surface->current.height > 0
           && source.width > 0
@@ -44,7 +49,7 @@ namespace andromeda {
           const int x2 = static_cast<int>(std::lround(std::clamp(right, 0.0, static_cast<double>(width))));
           const int y2 = static_cast<int>(std::lround(std::clamp(bottom, 0.0, static_cast<double>(height))));
           if (x2 > x1 && y2 > y1) {
-            pixman_region32_union_rect(&clip, &clip, x1, y1, x2 - x1, y2 - y1);
+            pixman_region32_union_rect(&clip, &clip, left0 + x1, top0 + y1, x2 - x1, y2 - y1);
           }
         }
       }

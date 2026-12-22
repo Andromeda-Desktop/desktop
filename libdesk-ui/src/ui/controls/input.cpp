@@ -20,6 +20,7 @@
 #include "render/text/glyph_registry.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"
+#include "ui/controls/scrollbar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/secure_wipe.h"
@@ -151,7 +152,9 @@ namespace {
 
 } // namespace
 
-Input::Input() {
+Input::Input()
+    : m_scrollX(*this, [this](bool /*moved*/) { scrollShown(); }),
+      m_scrollY(*this, [this](bool /*moved*/) { scrollShown(); }) {
   setAccessible({.role = AccessibleRole::TextField, .text = std::string()});
   // 0: background
   auto bg = std::make_unique<RectNode>();
@@ -225,7 +228,10 @@ Input::Input() {
     const bool removedPreedit = removePreeditText();
     stopCursorBlink();
     updateCursorVisibility();
-    m_scrollOffset = 0.0F;
+    m_followCaret = false;
+    if (!multiline()) {
+      m_scrollOffset = 0.0F;
+    }
     applyVisualState();
     markLayoutDirty();
     if (removedPreedit) {
@@ -298,14 +304,16 @@ Input::Input() {
         const float heightPx = height() > 0.0F ? height() : m_controlHeight;
         const float edgePx = 12.0F;
         if (data.localY <= edgePx) {
-          m_scrollOffsetY -= currentLineHeight();
+          placeScrollY(m_scrollOffsetY - currentLineHeight());
         } else if (data.localY >= heightPx - edgePx) {
-          m_scrollOffsetY += currentLineHeight();
+          placeScrollY(m_scrollOffsetY + currentLineHeight());
         }
-        clampScrollOffsetY();
         const std::size_t offset =
             pointToByteOffset(data.localX - textStartX + m_scrollOffset, data.localY - kMultilinePadV + m_scrollOffsetY);
         extendPointerSelectionToByteOffset(offset);
+        if (m_lines == Lines::NoWrap) {
+          ensureCursorVisible();
+        }
         if ((offset==0 && data.localY<=edgePx && extendPastPage(false)) ||
             (offset==m_value.size() && data.localY>=heightPx-edgePx && extendPastPage(true))) return;
         updateInteractiveGeometry();
@@ -340,21 +348,25 @@ Input::Input() {
     }
   });
   area->setOnAxisHandler([this](const InputArea::PointerData& data) {
-    if (data.axis != PointerAxis::Vertical || m_inputArea == nullptr || !m_inputArea->focused()) {
-      return false;
-    }
+    const bool vertical = data.axis == PointerAxis::Vertical;
     if (multiline()) {
-      const float distance = data.scrollDelta(currentLineHeight() * static_cast<float>(kWheelScrollLines));
-      if (distance == 0.0F) return false;
-      const float previous = m_scrollOffsetY;
-      m_scrollOffsetY += distance;
-      clampScrollOffsetY();
-      if (std::abs(m_scrollOffsetY - previous) < 0.001F) {
-        return scrollBeyondPage(distance > 0.0F);
+      if (!vertical && m_lines != Lines::NoWrap) {
+        return false;
       }
-      updateInteractiveGeometry();
-      markPaintDirty();
+      ScrollMotion& scroll = vertical ? m_scrollY : m_scrollX;
+      if (scroll.last() <= scroll.first()) {
+        return false;
+      }
+      const float distance = data.scrollDelta(currentLineHeight() * static_cast<float>(kWheelScrollLines));
+      if (data.axisSource == AxisSource::Finger) {
+        scroll.fingerMove(distance);
+      } else {
+        scroll.step(distance, data.axisLines);
+      }
       return true;
+    }
+    if (!vertical || m_inputArea == nullptr || !m_inputArea->focused()) {
+      return false;
     }
     const float delta = data.scrollSteps();
     if (delta == 0.0F) {
@@ -377,6 +389,9 @@ Input::Input() {
     revealCursor();
     notifyTextInputStateChanged(TextInputChangeCause::Other);
     return true;
+  });
+  area->setOnAxisStop([this](std::uint32_t axis) {
+    return multiline() && (axis == PointerAxis::Vertical ? m_scrollY : m_scrollX).fingerUp();
   });
   area->setOnKeyDown([this](const InputArea::KeyData& k) { handleKey(k.sym, k.utf32, k.modifiers, k.preedit); });
   m_inputArea = static_cast<InputArea*>(addChild(std::move(area)));
@@ -575,8 +590,20 @@ void Input::setLines(Lines lines) {
       m_selectionRect->setVisible(false);
     }
   }
+  if (enabled && m_scrollbar == nullptr) {
+    auto scrollbar = std::make_unique<Scrollbar>();
+    scrollbar->setAutoHide(true);
+    scrollbar->setOnScrollChanged([this](float offset) { scrollTo(offset); });
+    m_scrollbar = static_cast<Scrollbar*>(addChild(std::move(scrollbar)));
+  }
+  if (m_scrollbar != nullptr) {
+    m_scrollbar->setVisible(enabled);
+  }
+  m_scrollX.setRange(0.0F, 0.0F);
+  m_scrollX.place(0.0F);
   m_scrollOffset = 0.0F;
-  m_scrollOffsetY = 0.0F;
+  m_textTop = 0.0F;
+  placeScrollY(0.0F);
   m_goalCaretX = -1.0F;
   m_stopsBuiltForWidth = -1.0F;
   updateDisplayText();
@@ -812,7 +839,7 @@ void Input::setEnabled(bool enabled) {
   if (m_clearButtonArea != nullptr) {
     m_clearButtonArea->setEnabled(enabled);
   }
-  setOpacity(enabled ? 1.0F : 0.55F);
+  setOpacity(Style::enabledOpacity(enabled));
   applyVisualState();
 }
 
@@ -1294,27 +1321,32 @@ void Input::doLayout(Renderer& renderer) {
 
   // Wrapped stops depend on the viewport width, not just the text.
   if (multiline() && m_stopsBuiltForWidth != wrapWidth()) {
+    if (const auto rows = visibleRows()) {
+      keepRow(rows->first, rows->y);
+    }
     m_textMetricsDirty = true;
   }
   rebuildCursorStops(renderer);
   recomputeContentLeadSlack(renderer, w, showClearButton);
 
-  if (multiline() && m_restoreScroll) {
-    m_scrollOffsetY=*m_restoreScroll;
-    m_restoreScroll.reset();
-    m_revealOnLayout=false;
-    clampScrollOffsetY();
-  } else if (std::exchange(m_revealOnLayout,false) || (m_inputArea != nullptr && m_inputArea->focused())) {
-    if (multiline()) {
-      ensureCursorVisibleY();
-      if (m_lines == Lines::NoWrap) {
-        ensureCursorVisible();
-      }
-    } else {
-      ensureCursorVisible();
+  if (multiline()) {
+    m_pixelScale = std::max(renderer.renderScale(), 1.0F);
+    const auto kept = std::exchange(m_keptRow, std::nullopt);
+    if (const auto restored = std::exchange(m_restoreScroll, std::nullopt)) {
+      placeScrollY(*restored);
+      m_followCaret = false;
+    } else if (kept) {
+      m_textTop = kept->second - m_stopRect[stopIndexForByte(kept->first)].y;
     }
-  } else if (multiline()) {
     clampScrollOffsetY();
+    if (m_lines == Lines::NoWrap) {
+      clampScrollOffset();
+    }
+    if (m_followCaret) {
+      ensureCaretVisible();
+    }
+  } else if (m_inputArea != nullptr && m_inputArea->focused()) {
+    ensureCursorVisible();
   } else {
     m_scrollOffset = restingScrollOffset();
   }
@@ -1398,6 +1430,16 @@ void Input::doLayout(Renderer& renderer) {
   updateInteractiveGeometry();
   applyVisualState();
   updateCursorVisibility();
+  if (multiline()) {
+    updateScrollbar();
+    if (missingText()) {
+      DeferredCall::callLater([this, alive = std::weak_ptr<int>(m_aliveToken)] {
+        if (!alive.expired()) {
+          scrolled();
+        }
+      });
+    }
+  }
 }
 
 void Input::handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modifiers, bool preedit) {
@@ -1940,7 +1982,7 @@ void Input::applyVisualState() {
 
   const bool showingPlaceholder = m_value.empty() && !m_placeholder.empty();
   ColorSpec textColor = m_invalid
-      ? colorSpecFromRole(ColorRole::Danger)
+      ? colorSpecFromRole(ColorRole::DangerText)
       : (showingPlaceholder
              ? colorSpecFromRole(ColorRole::Label2, kPlaceholderAlpha)
              : (readOnly ? colorSpecFromRole(ColorRole::Label2) : colorSpecFromRole(ColorRole::Label1)));
@@ -1995,7 +2037,8 @@ void Input::updateDisplayText() {
 
 void Input::requestCaretUpdate() {
   if (multiline()) {
-    ensureCursorVisibleY();
+    ensureCaretVisible();
+    updateScrollbar();
   }
   updateInteractiveGeometry();
   updateCursorVisibility();
@@ -2041,7 +2084,7 @@ void Input::clearFromButton() {
   m_selectionAnchor = 0;
   resetPreedit();
   m_scrollOffset = 0.0F;
-  m_scrollOffsetY = 0.0F;
+  placeScrollY(0.0F);
   m_goalCaretX = -1.0F;
   updateDisplayText();
   if (m_clearButtonArea != nullptr) {
@@ -2064,11 +2107,7 @@ void Input::updateInteractiveGeometry() {
   }
 
   if (multiline()) {
-    // Vertical scroll is maintained by the callers (ensureCursorVisibleY /
-    // wheel / drag); this only places the nodes for the current offset.
-    if (m_lines == Lines::NoWrap && m_inputArea != nullptr && (m_inputArea->focused() || m_inputArea->pressed())) {
-      ensureCursorVisible();
-    }
+    // The callers own the scroll; this only places the nodes for the current offset.
     syncLabelScrollPosition();
 
     TextCursorStop stop{0.0F, 0.0F, currentLineHeight()};
@@ -2185,12 +2224,23 @@ void Input::ensureCursorVisible() {
 }
 
 void Input::clampScrollOffset() {
-  if (m_value.empty() || m_stopX.empty()) {
-    m_scrollOffset = 0.0F;
+  float maxOffset = 0.0F;
+  if (!m_value.empty() && !m_stopX.empty()) {
+    const float textExtent = *std::ranges::max_element(m_stopX);
+    maxOffset = std::max(0.0F, textExtent - textViewportWidth() + kCursorWidth + kCursorRevealPadding);
+  }
+  if (m_lines == Lines::NoWrap) {
+    const float asked = m_scrollOffset;
+    showScrollOffsets();
+    if (asked != m_scrollOffset) {
+      m_scrollX.place(asked);
+    }
+    m_scrollX.setRange(0.0F, maxOffset);
+    m_scrollX.setViewport(textViewportWidth());
+    m_scrollX.fit();
+    showScrollOffsets();
     return;
   }
-  const float textExtent = *std::ranges::max_element(m_stopX);
-  const float maxOffset = std::max(0.0F, textExtent - textViewportWidth() + kCursorWidth + kCursorRevealPadding);
   m_scrollOffset = std::clamp(m_scrollOffset, 0.0F, maxOffset);
 }
 
@@ -2234,7 +2284,7 @@ void Input::setBottomRightClearance(float right,float bottom) {
   if (right==m_coveredRight && bottom==m_coveredBottom) return;
   m_coveredRight=right;
   m_coveredBottom=bottom;
-  if (!multilineStopsValid() || m_restoreScroll) return;
+  if (!multilineStopsValid() || m_textMetricsDirty || m_restoreScroll || m_keptRow) return;
   const float before=m_scrollOffsetY;
   if (visibleStop(m_cursorPos)) ensureCursorVisibleY();
   else clampScrollOffsetY();
@@ -2244,30 +2294,112 @@ void Input::setBottomRightClearance(float right,float bottom) {
   }
 }
 
-void Input::ensureCursorVisibleY() {
-  if (!multilineStopsValid()) {
-    m_scrollOffsetY = 0.0F;
+void Input::ensureCaretVisible() {
+  if (m_textMetricsDirty || !multilineStopsValid()) {
+    m_followCaret = true;
     return;
   }
+  ensureCursorVisibleY();
+  if (m_lines == Lines::NoWrap) {
+    ensureCursorVisible();
+  }
+}
+
+void Input::ensureCursorVisibleY() {
   const TextCursorStop& stop = m_stopRect[stopIndexForByte(m_cursorPos)];
   float viewH = textViewportHeight();
   if (m_coveredRight>0 && stop.x+m_horizontalPadding+kTextInnerInset+kCursorWidth-m_scrollOffset>=width()-m_coveredRight &&
       viewH>=m_coveredBottom+stop.height) viewH-=m_coveredBottom;
   if (viewH <= 0.0F) {
-    m_scrollOffsetY = 0.0F;
-    return;
-  }
-  if (stop.y < m_scrollOffsetY) {
-    m_scrollOffsetY = stop.y;
+    placeScrollY(0.0F);
+  } else if (stop.y < m_scrollOffsetY) {
+    placeScrollY(stop.y);
   } else if (stop.y + stop.height > m_scrollOffsetY + viewH) {
-    m_scrollOffsetY = stop.y + stop.height - viewH;
+    // The offset is drawn in whole device pixels: round up, so that the row's last pixel shows.
+    placeScrollY(std::ceil((stop.y + stop.height - viewH) * m_pixelScale) / m_pixelScale);
+  } else {
+    clampScrollOffsetY();
   }
+}
+
+void Input::placeScrollY(float y) {
+  m_scrollY.place(m_textTop + y);
   clampScrollOffsetY();
 }
 
 void Input::clampScrollOffsetY() {
   const float maxOffset = std::max(0.0F, contentTextHeight() + m_coveredBottom - textViewportHeight());
-  m_scrollOffsetY = std::clamp(m_scrollOffsetY, 0.0F, maxOffset);
+  m_scrollY.setRange(m_textTop, m_textTop + maxOffset);
+  m_scrollY.setViewport(textViewportHeight());
+  m_scrollY.fit();
+  showScrollOffsets();
+}
+
+void Input::showScrollOffsets() {
+  const auto snapped = [this](float px) { return std::round(px * m_pixelScale) / m_pixelScale; };
+  m_scrollOffsetY = snapped(m_scrollY.position() - m_textTop);
+  if (m_lines == Lines::NoWrap) {
+    m_scrollOffset = snapped(m_scrollX.position());
+  }
+}
+
+void Input::scrollShown() {
+  m_followCaret = false;
+  showScrollOffsets();
+  updateInteractiveGeometry();
+  updateScrollbar();
+  markPaintDirty();
+  scrolled();
+}
+
+std::optional<Input::VisibleRows> Input::visibleRows() const {
+  if (m_textMetricsDirty || m_keptRow || !multilineStopsValid()) {
+    return std::nullopt;
+  }
+  const auto top = std::ranges::partition_point(m_stopRect, [this](const TextCursorStop& stop) {
+    return stop.y + stop.height <= m_scrollOffsetY;
+  });
+  const auto end = std::partition_point(top, m_stopRect.end(), [this](const TextCursorStop& stop) {
+    return stop.y < m_scrollOffsetY + textViewportHeight();
+  });
+  if (top == m_stopRect.end()) {
+    return std::nullopt;
+  }
+  const auto byteAt = [this](auto stop) {
+    return m_stopByte[std::min(static_cast<std::size_t>(stop - m_stopRect.begin()), m_stopByte.size() - 1)];
+  };
+  return VisibleRows{.first = byteAt(top), .last = byteAt(end), .y = m_textTop + top->y};
+}
+
+void Input::keepRow(std::size_t byte, float y) {
+  m_keptRow = std::pair{byte, y};
+  markLayoutDirty();
+}
+
+float Input::stopScroll() {
+  m_followCaret = false;
+  m_scrollY.stop();
+  return m_scrollY.offset();
+}
+
+Input::ScrollExtent Input::scrollExtent() const {
+  return {
+      .viewport = textViewportHeight(),
+      .content = contentTextHeight() + m_coveredBottom,
+      .offset = m_scrollY.offset() - m_textTop,
+  };
+}
+
+void Input::scrollTo(float offset) { m_scrollY.jump(m_textTop + offset); }
+
+void Input::updateScrollbar() {
+  if (m_scrollbar == nullptr || m_textMetricsDirty) {
+    return;
+  }
+  const float x = Style::rtl() ? Style::spaceXs : width() - m_scrollbar->reservedThickness() - Style::spaceXs;
+  m_scrollbar->setPosition(x, kMultilinePadV);
+  const ScrollExtent extent = scrollExtent();
+  m_scrollbar->update(extent.viewport, extent.content, extent.offset);
 }
 
 void Input::clampEditState() {
@@ -2317,6 +2449,11 @@ void Input::updateCursorVisibility() {
 }
 
 void Input::revealCursor() {
+  m_followCaret = true;
+  restartCursorBlink();
+}
+
+void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
   updateCursorVisibility();
   markPaintDirty();
@@ -2333,7 +2470,7 @@ void Input::setCaretShown(bool shown) {
   }
   m_caretShown = shown;
   if (shown) {
-    revealCursor();
+    restartCursorBlink();
     return;
   }
   stopCursorBlink();

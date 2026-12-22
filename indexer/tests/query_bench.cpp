@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
   {
     fs::create_directories(scratch);
     IndexDb bulk(scratch / "index.db", true);
-    crawl(bulk, root);
+    crawl(bulk, {root});
     bulk.finishBulk();
   }
   const IndexDb db(scratch / "index.db");

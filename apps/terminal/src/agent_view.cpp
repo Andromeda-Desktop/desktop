@@ -74,6 +74,7 @@ namespace term {
     constexpr std::uint32_t kReturn = 0xff0d;
     constexpr std::uint32_t kUp = 0xff52;
     constexpr std::uint32_t kDown = 0xff54;
+    constexpr float kGrowFrom = 0.92F; // rulebook P10
 
     // The content plane: log over composer, and the jump pill floating centred just above the composer.
     class AgentRoot final : public Flex {
@@ -112,14 +113,18 @@ namespace term {
           const float x = (width() - size.width) / 2.0F;
           const float y = dock->y() - size.height;
           float_(renderer, *jump, x, y, size.width, size.height);
-          float_(renderer, *jumpShadow, x, y + Tokens::elevationE2.keyY * scale, size.width, size.height);
+          const float drop = Tokens::elevationE2.keyY * scale;
+          float_(renderer, *jumpShadow, x, y + drop, size.width, size.height);
+          jump->setTransformOrigin(size.width / 2.0F, size.height);
+          jumpShadow->setTransformOrigin(size.width / 2.0F, size.height - drop);
         }
         if (slash != nullptr && slash->visible()) {
           const float inset = Tokens::spaceP16 * scale;
           const float w = std::min(Tokens::componentAgentSlashWidth * scale, width() - 2.0F * inset);
           const LayoutSize size = slash->measure(renderer, {.minWidth = w, .maxWidth = w});
-          float_(renderer, *slash, inset, dock->y() + inset - Tokens::componentPopoverOffset * scale - size.height, w,
-                 size.height);
+          float_(renderer, *slash, Style::rtl() ? width() - inset - w : inset,
+                 dock->y() + inset - Tokens::componentPopoverOffset * scale - size.height, w, size.height);
+          slash->setTransformOrigin(Style::rtl() ? w : 0.0F, size.height);
         }
       }
     };
@@ -751,14 +756,20 @@ namespace term {
       return 0;
     }
     if (index == 0) {
-      return std::hash<std::string>{}(model->mode() + '\n' + model->model()) ^ model->commands().size()
-             ^ (model->modes().size() << 16);
+      std::string shown = model->mode() + '\n' + model->model();
+      for (const auto& mode : model->modes()) {
+        shown += '\n' + mode.name + '\n' + mode.description;
+      }
+      for (const auto& command : model->commands()) {
+        shown += '\n' + command.name;
+      }
+      return std::hash<std::string>{}(shown);
     }
     if (index - 1 >= model->entries().size()) {
       return 0;
     }
     const std::size_t entry = index - 1;
-    return std::visit(
+    const std::uint64_t shown = std::visit(
         [&](const auto& e) -> std::uint64_t {
           using T = std::decay_t<decltype(e)>;
           if constexpr (std::is_same_v<T, agent::Prose>) {
@@ -766,15 +777,23 @@ namespace term {
           } else if constexpr (std::is_same_v<T, agent::Note>) {
             return e.text.size();
           } else if constexpr (std::is_same_v<T, agent::Action>) {
-            return (e.output.size() << 8) ^ (e.diffs.size() << 4) ^ static_cast<std::uint64_t>(e.status) ^ (asked(e) ? 1U << 7 : 0U)
-                   ^ (m_expanded.contains(e.id) ? 1U << 6 : 0U);
+            // An answer to its request changes the action's status too.
+            return (static_cast<std::uint64_t>(e.revision) << 2) + (asked(e) ? 2 : 0) + (m_expanded.contains(e.id) ? 1 : 0);
           } else if constexpr (std::is_same_v<T, agent::Turn>) {
             return std::hash<std::string>{}(agoText(e.started));
           } else if constexpr (std::is_same_v<T, agent::Request>) {
             const auto& pending = model->pending();
             const auto at = std::ranges::find(pending, entry);
-            return (e.answer ? std::hash<std::string>{}(*e.answer) : 1)
-                   ^ (static_cast<std::uint64_t>(at - pending.begin()) << 32) ^ pending.size();
+            std::uint64_t asks = 0;
+            if (at != pending.end()) {
+              for (const auto& other : model->entries()) {
+                if (const auto* action = std::get_if<agent::Action>(&other); action != nullptr && action->id == e.toolCallId) {
+                  asks = action->revision;
+                }
+              }
+            }
+            return (e.answer ? std::hash<std::string>{}(*e.answer) : 1) ^ (asks << 40)
+                   ^ (static_cast<std::uint64_t>(at - pending.begin()) << 20) ^ pending.size();
           } else if constexpr (std::is_same_v<T, agent::Stop>) {
             return restartable(entry) ? 1 : 0;
           } else {
@@ -782,6 +801,8 @@ namespace term {
           }
         },
         model->entries()[entry]);
+    // The thinking row is 0; the entry that takes its place never is.
+    return shown * std::variant_size_v<agent::Entry> * 2 + model->entries()[entry].index() + 1;
   }
 
   void AgentView::toggleDetail(const std::string& id) {
@@ -1523,14 +1544,16 @@ namespace term {
                                     .softness = 0.0F,
                                     .borderWidth = 0.0F});
     root->fade = root->addChild(std::move(fade));
-    auto shadow = ui::box({.out = &m_jumpShadow, .visible = false, .participatesInLayout = false});
+    m_jump = {};
+    m_slash = {};
+    auto shadow = ui::box({.out = &m_jump.shadow,.visible = false, .participatesInLayout = false});
     shadow->setShadow(Tokens::elevationE2.keyBlur * s, Tokens::elevationE2.keyY * s);
     root->jumpShadow = root->addChild(std::move(shadow));
-    auto jump = ui::row({.out = &m_jump});
+    auto jump = ui::row({.out = &m_jump.card});
     jump->setParticipatesInLayout(false);
     jump->setVisible(false);
     root->jump = root->addChild(std::move(jump));
-    auto slash = ui::column({.out = &m_slash, .align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * s});
+    auto slash = ui::column({.out = &m_slash.card,.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * s});
     slash->setParticipatesInLayout(false);
     slash->setVisible(false);
     root->slash = root->addChild(std::move(slash));
@@ -1550,9 +1573,8 @@ namespace term {
   void AgentView::sceneDestroyed() {
     m_root = nullptr;
     m_composer = nullptr;
-    m_jump = nullptr;
-    m_jumpShadow = nullptr;
-    m_slash = nullptr;
+    m_jump = {};
+    m_slash = {};
     if (m_log != nullptr && m_log->animationManager() != nullptr) {
       m_log->animationManager()->cancelForOwner(m_log);
     }
@@ -1613,14 +1635,14 @@ namespace term {
       }
       it = m_arrived.erase(it);
     }
-    m_log->notifyDataChanged();
+    m_log->markLayoutDirty();
     syncJump();
   }
 
   // The jump pill shows while the log is scrolled up and entries or a request arrived since the user left the bottom.
   void AgentView::syncJump() {
     const agent::Session* model = session();
-    if (m_jump == nullptr || model == nullptr) {
+    if (m_jump.card == nullptr || model == nullptr) {
       return;
     }
     const std::size_t count = itemCount();
@@ -1647,16 +1669,17 @@ namespace term {
         text = target.empty() ? i18n::tr("terminal.agent.asks-you", "name", agentName()) : i18n::tr("terminal.agent.asks-to-run", "name", agentName());
         command = target;
       }
-      while (!m_jump->children().empty()) {
-        m_jump->removeChild(m_jump->children().back().get());
+      Flex* card = m_jump.card;
+      while (!card->children().empty()) {
+        card->removeChild(card->children().back().get());
       }
       const float h = Tokens::sizeControlM * s;
-      m_jump->setFill(colorSpecFromRole(ColorRole::Card));
-      m_jump->setRadius(h / 2.0F);
-      m_jumpShadow->setRadius(h / 2.0F);
-      m_jumpShadow->setFill(colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE2.keyLight
-                                                                                         : Tokens::elevationE2.keyDark));
-      m_jump->setBorder(colorSpecFromRole(ColorRole::Separator), 0.5F * s);
+      card->setFill(colorSpecFromRole(ColorRole::Card));
+      card->setRadius(h / 2.0F);
+      m_jump.shadow->setRadius(h / 2.0F);
+      m_jump.shadow->setFill(colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? Tokens::elevationE2.keyLight
+                                                                                          : Tokens::elevationE2.keyDark));
+      card->setBorder(colorSpecFromRole(ColorRole::Separator), 0.5F * s);
       auto pill = ui::button({.text = text,
                               .glyph = std::string(asks ? "hand-stop" : "arrow-down"),
                               .fontSize = Tokens::typeFootnote.size * s,
@@ -1678,12 +1701,10 @@ namespace term {
                                   .ellipsize = TextEllipsize::End}));
       }
       pill->addChild(ui::keycap({.text = "End", .scale = s}));
-      m_jump->addChild(std::move(pill));
+      card->addChild(std::move(pill));
     }
-    if (m_jump->visible() != show) {
-      m_jump->setVisible(show);
-      m_jumpShadow->setVisible(show);
-      m_root->markLayoutDirty();
+    if (m_jump.open != show) {
+      showPopover(m_jump, show);
       syncComposer();
     }
   }
@@ -1708,19 +1729,26 @@ namespace term {
   }
 
   void AgentView::syncSlash() {
-    if (m_slash == nullptr) {
+    if (m_slash.card == nullptr) {
       return;
     }
     const auto matches = slashMatches();
-    while (!m_slash->children().empty()) {
-      m_slash->removeChild(m_slash->children().back().get());
+    // The rows stay in the card while it leaves.
+    if (matches.empty()) {
+      m_slashSelected = 0;
+      showPopover(m_slash, false);
+      return;
+    }
+    Flex* card = m_slash.card;
+    while (!card->children().empty()) {
+      card->removeChild(card->children().back().get());
     }
     const float s = m_scale;
-    m_slash->setFill(colorSpecFromRole(ColorRole::Popover));
-    m_slash->setRadius(Style::scaledRadius(Tokens::componentPopoverRadius, s));
-    m_slash->setBorder(colorSpecFromRole(ColorRole::Separator), 0.5F * s);
+    card->setFill(colorSpecFromRole(ColorRole::Popover));
+    card->setRadius(Style::scaledRadius(Tokens::componentPopoverRadius, s));
+    card->setBorder(colorSpecFromRole(ColorRole::Separator), 0.5F * s);
     const std::size_t typed = m_input->value().size();
-    m_slashSelected = std::min(m_slashSelected, matches.empty() ? 0 : matches.size() - 1);
+    m_slashSelected = std::min(m_slashSelected, matches.size() - 1);
     // Rows read label_1; the selected row takes the sidebar's selection tint.
     const ColorSpec clear = clearColorSpec();
     const ColorSpec ink = colorSpecFromRole(ColorRole::Label1);
@@ -1755,13 +1783,58 @@ namespace term {
                                .maxLines = 1,
                                .ellipsize = TextEllipsize::End,
                                .flexGrow = 1.0F}));
-      m_slash->addChild(std::move(row));
-    }
-    const bool show = !matches.empty();
-    if (m_slash->visible() != show) {
-      m_slash->setVisible(show);
+      card->addChild(std::move(row));
     }
     m_root->markLayoutDirty();
+    showPopover(m_slash, true);
+  }
+
+  void AgentView::showPopover(Popover& popover, bool open) {
+    if (popover.open == open) {
+      return;
+    }
+    popover.open = open;
+    Flex* card = popover.card;
+    Box* shadow = popover.shadow;
+    const auto setScale = [card, shadow](float v) {
+      card->setScale(v);
+      if (shadow != nullptr) {
+        shadow->setScale(v);
+      }
+    };
+    const auto setOpacity = [card, shadow](float v) {
+      card->setOpacity(v);
+      if (shadow != nullptr) {
+        shadow->setOpacity(v);
+      }
+    };
+    const auto setVisible = [card, shadow](bool v) {
+      card->setVisible(v);
+      if (shadow != nullptr) {
+        shadow->setVisible(v);
+      }
+    };
+    card->setHitTestVisible(open);
+    m_root->markLayoutDirty();
+    AnimationManager* animations = card->animationManager();
+    if (animations == nullptr) { // not on screen yet
+      setScale(1.0F);
+      setOpacity(1.0F);
+      setVisible(open);
+      return;
+    }
+    const bool reduced = MotionService::instance().reduced();
+    if (open && !card->visible()) {
+      setScale(reduced ? 1.0F : kGrowFrom);
+      setOpacity(0.0F);
+      setVisible(true);
+    }
+    popover.scale = animations->drive(
+        popover.scale, card->scale(), open || reduced ? 1.0F : Tokens::motionReturnScale,
+        Style::spring(open ? Tokens::springOpen : Tokens::springClose), setScale, {}, card, 0.0F, Unit::Scale, true);
+    popover.fade = animations->drive(
+        popover.fade, card->opacity(), open ? 1.0F : 0.0F, Style::spring(open ? Tokens::springFade : Tokens::springFadeOut),
+        setOpacity, [setVisible, open] { setVisible(open); }, card);
   }
 
   void AgentView::jumpToEnd() {
@@ -1781,7 +1854,7 @@ namespace term {
     const agent::Phase phase = model->phase();
     const bool running = phase == agent::Phase::Working || phase == agent::Phase::Cancelling;
     // Scrolled up, the jump pill names the request and the card sits below the view.
-    const bool below = m_jump != nullptr && m_jump->visible();
+    const bool below = m_jump.open;
     m_input->setPlaceholder(!model->pending().empty()    ? (below ? i18n::tr("terminal.agent.answer-below") : i18n::tr("terminal.agent.answer-above"))
                             : running                    ? i18n::tr("terminal.agent.queue")
                             : phase == agent::Phase::Starting ? i18n::tr("terminal.agent.starting-placeholder", "name", agentName())
@@ -1814,6 +1887,7 @@ namespace term {
       return;
     }
     m_input->setValue("");
+    syncSlash();
     m_host.flush(m_key);
     changed();
   }
@@ -1836,7 +1910,7 @@ namespace term {
       m_host.flush(m_key);
       return true;
     }
-    if (const auto matches = slashMatches(); m_slash != nullptr && m_slash->visible() && !matches.empty()) {
+    if (const auto matches = slashMatches(); m_slash.open && !matches.empty()) {
       if (event.sym == kUp || event.sym == kDown) {
         const std::size_t n = matches.size();
         m_slashSelected = (m_slashSelected + (event.sym == kDown ? 1 : n - 1)) % n;
@@ -1845,6 +1919,7 @@ namespace term {
       }
       if (event.sym == kTab) {
         m_input->setValue("/" + matches[m_slashSelected].name + " ");
+        syncSlash();
         return true;
       }
       if (event.sym == kReturn) {
@@ -1863,7 +1938,7 @@ namespace term {
       changed();
       return true;
     }
-    if (event.sym == kEnd && m_jump != nullptr && m_jump->visible()) {
+    if (event.sym == kEnd && m_jump.open) {
       jumpToEnd();
       return true;
     }

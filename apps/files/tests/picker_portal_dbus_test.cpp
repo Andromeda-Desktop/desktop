@@ -115,7 +115,7 @@ int main() {
   expect(open.results.contains("current_filter")
              && open.results["current_filter"].get<FilterStruct>().get<0>() == "Text",
          "current_filter returned");
-  expect(portal.idle(), "answered call leaves no pending request");
+  expect(pumpUntil(bus, [&] { return portal.idle(); }), "answered call leaves no pending request");
 
   // SaveFile: multiple never applies; a cancel returns response 1 and no uris.
   Reply save;

@@ -570,7 +570,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     const float rowH = heroLine * static_cast<float>(place.clockLines) / static_cast<float>(rowsText.size());
     for (Label* label : {m_gridDim[r], m_gridLit[r]}) {
       label->setFontFamily(m_state.clockFamily);
-      label->setFontWeight(label == m_gridLit[r] ? FontWeight::Bold : FontWeight::Medium);
+      label->setFontWeight(label == m_gridLit[r] ? FontWeight::SemiBold : FontWeight::Medium);
       label->setFontSize(rowH * 0.62F);
       label->setLineHeight(rowH);
       label->setTracking(0.6F);

@@ -1,7 +1,9 @@
 #include "document_model.h"
 
+#include <cmath>
 #include <print>
 #include <string>
+#include <utility>
 
 namespace {
   int g_failures = 0;
@@ -19,23 +21,39 @@ namespace {
 int main() {
   using viewer::DocumentModel;
 
+  // A zoom keeps the picture on screen, also in the middle of the one before it and at the end of the document.
   {
-    viewer::ImageViewport photo;
-    photo.reset(4000, 2400);
-    photo.resize(500, 300);
-    expect(photo.zoom() == 0.125F, "large photo fits below the minimum PDF scale");
-    photo.zoomAt(photo.zoom() * 1.25F, 400, 100);
-    const auto enlarged = photo.bounds();
-    expect(enlarged.x0 == -100 && enlarged.y0 == -25 &&
-               (400 - enlarged.x0) / photo.zoom() == 3200 && (100 - enlarged.y0) / photo.zoom() == 800,
-           "Ctrl+= keeps the source pixel under the pointer");
-    photo.pan(-900, 800);
-    expect(photo.bounds().x1 == 500 && photo.bounds().y0 == 0, "a drag stops at the image edges");
-    photo.fit();
-    const auto reset = photo.bounds();
-    expect(reset.x0 == 0 && reset.y0 == 0 && reset.x1 == 500 && reset.y1 == 300, "Ctrl+0 fits again");
-    photo.resize(700, 300);
-    expect(photo.bounds().x0 == 100 && photo.bounds().x1 == 600, "fit recentres when the sidebar closes");
+    DocumentModel model;
+    model.reset(100, 600.0F, 800.0F);
+    model.setViewportWidth(900.0F);
+    model.setZoom(1.0F);
+    constexpr float kView = 700.0F;
+    const auto near = [](float a, float b) { return std::abs(a - b) < 0.1F; };
+    for (const float start : {0.0F, 40000.0F, model.contentHeight() - kView}) {
+      model.setZoom(1.0F);
+      viewer::ColumnAxis axis{.scroll = start};
+      float scale = 1.0F;
+      for (const auto [factor, at] : {std::pair{1.1F, 500.0F}, std::pair{1.25F, 100.0F}, std::pair{0.6F, 650.0F}}) {
+        const std::size_t page = model.pageAt(axis.pointAt(at, scale));
+        const float before = model.pageBox(page).y0;
+        const auto shown = [&](float point) {
+          return axis.shift + (axis.origin - axis.scroll) + scale * (point - axis.origin);
+        };
+        const float top = shown(before);
+        const float bottom = shown(model.pageBox(page).y1);
+        model.zoomBy(factor);
+        axis.relayout(before, model.pageBox(page).y0, factor, at, model.contentHeight() - kView, scale, 0.0F);
+        scale /= factor;
+        expect(near(shown(model.pageBox(page).y0), top) && near(shown(model.pageBox(page).y1), bottom),
+               "the page stays where it is on screen when a zoom lays it out again");
+        expect(axis.scroll >= 0.0F && axis.scroll <= model.contentHeight() - kView, "a zoom scrolls within the document");
+        axis.grip(300.0F, scale);
+        expect(near(shown(model.pageBox(page).y0), top), "a pinch that takes hold does not move the page");
+        // Part of the way to rest, where the next zoom takes over.
+        scale = 1.0F + (scale - 1.0F) * 0.4F;
+        axis.shift *= 0.4F;
+      }
+    }
   }
 
   {

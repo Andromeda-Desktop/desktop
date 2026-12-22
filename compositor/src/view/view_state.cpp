@@ -306,11 +306,7 @@ namespace andromeda {
     const View* keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
     const bool heldKeyboard = keyboardView != nullptr && keyboardView->placementRoot() == this;
     if (minimized) {
-      // The windows_out snapshot plays while the live node hides, shrinking into the dock icon when a dock set one.
-      const CloseSnapshotId snapshot = beginCloseAnimation();
-      if (snapshot != kInvalidCloseSnapshot && m_dockIconBox.has_value()) {
-        m_server->setCloseSnapshotTarget(snapshot, *m_dockIconBox);
-      }
+      minimizeIntoDock();
     }
     m_minimized = minimized;
     if (!minimized && tiled() && m_workspace != nullptr) {
@@ -327,10 +323,8 @@ namespace andromeda {
       }
     }
     syncShown();
-    if (shown()) {
-      // Restore grows out of the dock icon when a dock set one.
-      startOpenAnimation(minimized ? std::nullopt : m_dockIconBox);
-      syncAnimationEffects();
+    if (!minimized) {
+      restoreFromDock();
     }
     if (m_foreign != nullptr) {
       wlr_foreign_toplevel_handle_v1_set_minimized(m_foreign, minimized);
@@ -465,7 +459,7 @@ namespace andromeda {
     setMaximized(maximized);
   }
 
-  void View::restoreMaximizedForMove() {
+  void View::restoreMaximizedForMove(bool animate) {
     // Fullscreen temporarily covers an underlying floating-maximized state.
     // Moving the fullscreen surface must not consume the state that should be
     // revealed when fullscreen ends.
@@ -473,9 +467,9 @@ namespace andromeda {
       return;
     }
     if (maximizedToEdges()) {
-      setMaximizedToEdges(false, false);
+      setMaximizedToEdges(false, animate);
     } else if (floatingMaximized()) {
-      setMaximized(false, false);
+      setMaximized(false, animate);
     }
   }
 
@@ -972,7 +966,7 @@ namespace andromeda {
     }
 
     const wlr_box usable = floatingUsableArea();
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     // A fullscreen geometry is not a floating size; remembering it would make
     // the next float episode restore output-sized dimensions.
     if (!fullscreen && geo.width > 0 && geo.height > 0) {

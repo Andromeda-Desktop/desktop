@@ -6,6 +6,7 @@
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
+#include "ui/signal.h"
 #if defined(__APPLE__)
 #include "render/backend/native_egl_window.h"
 #endif
@@ -161,6 +162,8 @@ public:
   [[nodiscard]] bool ticks() const noexcept { return m_presence == SurfacePresence::Shown; }
   // Runs when presence() changes.
   void setPresenceChangedCallback(PresenceChangedCallback callback) { m_presenceChangedCallback = std::move(callback); }
+  // Emits right before the native surface goes: a popup of it that nobody else closes must go first.
+  [[nodiscard]] Signal<>& ending() noexcept { return m_ending; }
   // Runs once, after the next render that swaps a new buffer.
   void callOnNextPresent(std::function<void()> callback) { m_nextPresentCallback = std::move(callback); }
   // Runs with a ready render target, before submitting this surface's frame. True: commit this frame even when the
@@ -366,6 +369,7 @@ private:
   ScaleChangedCallback m_scaleChangedCallback;
   PresenceChangedCallback m_presenceChangedCallback;
   SurfacePresence m_presence = SurfacePresence::Shown;
+  Signal<> m_ending;
   std::function<void()> m_nextPresentCallback;
   std::function<bool()> m_beforePresentCallback;
   std::function<void()> m_presentedCallback;

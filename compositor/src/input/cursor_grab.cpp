@@ -29,8 +29,11 @@ namespace andromeda {
     bool tiled = view->tiled();
     if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
         scratchpad != nullptr && scratchpad->contains(view)) {
-      view->restoreMaximizedForMove();
-      view->setFloating(true);
+      // A free one keeps its maximized box until the drag passes the threshold.
+      if (tiled || view->pinned()) {
+        view->restoreMaximizedForMove(false);
+        view->setFloating(true);
+      }
       tiled = false;
     }
 
@@ -181,6 +184,10 @@ namespace andromeda {
       m_server->gestures()->endPointerScroll(true, 0);
     }
     const bool restoreDragPresentation = isDraggingView(view);
+    std::array<int, 2> drop{};
+    if (restoreDragPresentation) {
+      drop = dropOrigin(std::get<MoveGrab>(m_grab));
+    }
     if (auto* grab = std::get_if<MoveGrab>(&m_grab); grab != nullptr && grab->view != nullptr && grab->physics) {
       grab->view->endDragPhysics();
     }
@@ -203,16 +210,18 @@ namespace andromeda {
       // exactly like a drop: nothing else re-clamps where the drag parked the
       // window, and the margin must hold without waiting for a usable change.
       if (view->floating()) {
-        view->settleFloatingDrop(view->layoutX(), view->layoutY());
+        view->settleFloatingDrop(drop[0], drop[1]);
       }
     }
     // Resize scaling belongs to the grab, including every sibling tile it resizes. Clear it before restoring clips:
     // an unchanged clip otherwise keeps the scaled source/destination until the client commits again.
     if (resizedWorkspace != nullptr) {
+      resizedWorkspace->clampScrollToRange();
+      resizedWorkspace->markArrange(true);
       for (View* resized : resizedWorkspace->allViews()) {
         if (resized->mapped() && resized->tiled()) {
-          resized->resetPresentedSurface();
-          resized->syncOwnedPresentation();
+          resizedWorkspace->requestSlotSize(resized);
+          resized->finishTiledResize();
         }
       }
     } else if (restoreResizePresentation && view != nullptr && view->mapped()) {
@@ -344,6 +353,10 @@ namespace andromeda {
     // release, so later restores use the dropped origin. A free drop settles into the grabbable margin here (animated,
     // exactly at release), since the drag itself may have parked the window mostly out of frame.
     const wlr_box usable = view->floatingUsableArea();
+    if (grab != nullptr && grab->resized && view->sizeAnimating()) {
+      const auto [shownX, shownY] = grabbedOrigin(*grab);
+      view->setDragPosition(shownX, shownY, false);
+    }
     const FloatingPoint settled = view->settleFloatingDrop(x, y);
 
     resetMode();
@@ -434,7 +447,7 @@ namespace andromeda {
       if (view->sceneTree() == nullptr) {
         return 0;
       }
-      const wlr_box& geo = view->geometryBox();
+      const wlr_box& geo = view->committedContentBox();
       const double left = view->layoutX() + geo.x;
       const double top = view->layoutY() + geo.y;
       const double right = left + geo.width;

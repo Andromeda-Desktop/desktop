@@ -28,14 +28,11 @@ namespace shelf {
       }
       return ids;
     }
-    constexpr const char* kRefused = "Couldn't hold this drop";
-    constexpr const char* kOnlyWeb = "Only web links and local files can be held";
-    constexpr const char* kFull = "Shelf storage is full";
     using Details = std::map<fs::path, Detail>;
 
-    const char* overLimit(std::string_view mime) {
-      if (mime.starts_with("image/")) return "Image is over 32 MB";
-      return mime == uri::kUriListMime ? kRefused : "Text is over 4 MB";
+    Reason overLimit(std::string_view mime) {
+      if (mime.starts_with("image/")) return Reason::ImageTooLarge;
+      return mime == uri::kUriListMime ? Reason::Refused : Reason::TextTooLarge;
     }
 
     Details describeAll(const std::vector<std::pair<fs::path, bool>>& paths) {
@@ -69,7 +66,7 @@ namespace shelf {
     std::vector<Capture> captures;
     std::vector<Capture> imported;
     Details details;
-    std::string refusal;
+    Reason refusal = Reason::None;
     bool web = false;
   };
 
@@ -210,14 +207,14 @@ namespace shelf {
         .settled = [this, alive = std::weak_ptr(m_alive), settled = std::move(settled)](bool ok) {
           if (!alive.expired()) {
             const auto drop = std::exchange(m_drop, nullptr);
-            if (!ok && enabled() && !(drop && *drop)) m_notice(kRefused, {});
+            if (!ok && enabled() && !(drop && *drop)) m_notice(Reason::Refused, {}, {});
           }
           if (settled) settled(ok);
         },
         .tooLarge = [this, alive = std::weak_ptr(m_alive)](std::string_view mime) {
           if (alive.expired() || !enabled()) return;
           if (m_drop) *m_drop = true;
-          m_notice(overLimit(mime), {});
+          m_notice(overLimit(mime), {}, {});
         },
     };
   }
@@ -231,7 +228,7 @@ namespace shelf {
     if (!enabled()) return done(false);
     const auto limit = byteLimit(mime);
     if (limit == 0 || bytes.empty() || bytes.size() > limit) {
-      m_notice(limit != 0 && !bytes.empty() ? overLimit(mime) : kRefused, {});
+      m_notice(limit != 0 && !bytes.empty() ? overLimit(mime) : Reason::Refused, {}, {});
       return done(false);
     }
     const auto result = std::make_shared<Import>();
@@ -244,19 +241,19 @@ namespace shelf {
         return done(false);
       }
       if (!success || result->paths.empty()) {
-        m_notice(result->refusal.empty() ? kRefused : result->refusal, {});
+        m_notice(result->refusal == Reason::None ? Reason::Refused : result->refusal, {}, {});
         return done(false);
       }
       if (std::ranges::any_of(result->captures, [](const auto& item) { return item.deleting(); })) {
-        m_notice("Some files could not be held", {});
+        m_notice(Reason::SomeRefused, {}, {});
         return done(false);
       }
       const auto evicted = m_files.park(result->paths, std::time(nullptr));
       const bool held = !result->paths.empty() && std::ranges::all_of(result->paths, [this](const auto& path) { return m_files.has(path); });
-      if (!evicted.empty()) m_notice("Shelf full. Unpinned " + evicted.front().filename().string(), {});
+      if (!evicted.empty()) m_notice(Reason::Unpinned, evicted.front().filename().string(), {});
       changed();
-      if (!held) m_notice("Some files could not be held", {});
-      else if (!result->refusal.empty()) m_notice(result->refusal, {});
+      if (!held) m_notice(Reason::SomeRefused, {}, {});
+      else if (result->refusal != Reason::None) m_notice(result->refusal, {}, {});
       if (!held || (result->imported.empty() && result->captures.empty())) return done(held);
 
       // Raw drops own bytes, not just a reference. Do not let the source finish before the manifest
@@ -283,7 +280,7 @@ namespace shelf {
           if (paths.empty()) {
             const auto urls = uri::parseUriList(data);
             result->web = !urls.empty() && std::ranges::all_of(urls, [](const auto& url) { return isWebUrl(url); });
-            if (!result->web) result->refusal = kOnlyWeb;
+            if (!result->web) result->refusal = Reason::OnlyWeb;
           }
           if (paths.empty() || paths.size() > kLimit) return false;
           for (const auto& path : paths) {
@@ -320,7 +317,7 @@ namespace shelf {
         bool full = false;
         auto capture = importData(payloads(), piece.mime, piece.bytes, std::time(nullptr), &full);
         if (!capture) {
-          result->refusal = full ? kFull : kRefused;
+          result->refusal = full ? Reason::Full : Reason::Refused;
           break;
         }
         result->paths.push_back(capture->path);
@@ -392,10 +389,10 @@ namespace shelf {
   void Store::complete(Undo removed) {
     if (removed.empty()) return;
     changed();
-    m_notice("Removed from Shelf", [this, alive = std::weak_ptr(m_alive), epoch = m_epoch, removed = std::move(removed)] {
+    m_notice(Reason::Removed, {}, [this, alive = std::weak_ptr(m_alive), epoch = m_epoch, removed = std::move(removed)] {
       if (alive.expired() || !enabled() || epoch != m_epoch) return;
       if (m_files.restore(removed) > 0) changed();
-      else m_notice("Those files could not be restored to Shelf", {});
+      else m_notice(Reason::NotRestored, {}, {});
       validate();
     });
   }
@@ -465,7 +462,7 @@ namespace shelf {
     }, [this, alive = std::weak_ptr(m_alive), done = std::move(done)](bool ok) {
       if (!alive.expired() && !ok) {
         m_dirty = true;
-        if (!m_locked) m_notice("Couldn't save Shelf", {});
+        if (!m_locked) m_notice(Reason::NotSaved, {}, {});
       }
       if (done) done(ok);
     });

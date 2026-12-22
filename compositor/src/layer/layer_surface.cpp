@@ -450,7 +450,7 @@ namespace andromeda {
       const DskSurfaceManager::State* state = dsk->state(m_layerSurface->surface);
       const auto shows = [&] { return state == nullptr || showsOnOutput(state->motion.value(SurfaceMotion::Property::Opacity)[0]); };
       const bool showedBefore = shows();
-      const bool ticked = dsk->tick(m_layerSurface->surface, static_cast<uint32_t>(nowMsec));
+      const bool ticked = dsk->tick(m_layerSurface->surface, nowMsec);
       if ((ticked && (showedBefore || shows())) || dsk->driven(m_layerSurface->surface)) {
         applySurfaceMotion();
         applyFadeAlpha();
@@ -746,6 +746,7 @@ namespace andromeda {
           if (src->src_box.width > 0 && src->src_box.height > 0) {
             wlr_scene_buffer_set_source_box(copy, &src->src_box);
           }
+          wlr_scene_buffer_set_fill_box(copy, &src->fill_box);
           wlr_scene_buffer_set_transform(copy, src->transform);
           wlr_scene_buffer_set_corner_radii(copy, src->corners);
           wlr_scene_buffer_set_corner_box(copy, &src->corner_box);

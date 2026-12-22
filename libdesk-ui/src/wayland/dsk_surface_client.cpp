@@ -491,7 +491,10 @@ bool DskShapeClient::loop(Property property, Wave wave, uint32_t periodMs, uint3
   return true;
 }
 
-void DskShapeClient::animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone) {
+void DskShapeClient::animate(
+    Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone,
+    DskSurfaceClient::StartedCallback onStarted
+) {
   // Rulebook 7.8, as DskSurfaceClient::animate.
   const auto& motion = MotionService::instance();
   if (!motion.enabled() || (motion.reduced() && property != Property::Opacity)) {
@@ -501,6 +504,9 @@ void DskShapeClient::animate(Property property, Curve curve, const Value& to, Ds
   if (onDone) {
     m_pending.emplace(serial, std::move(onDone));
   }
+  if (onStarted) {
+    m_started.emplace(serial, std::move(onStarted));
+  }
   curve = DskSurfaceClient::compatCurve(curve, dsk_shape_v1_get_version(m_shape));
   dsk_shape_v1_animate(
       m_shape, serial, static_cast<uint32_t>(property), static_cast<uint32_t>(curve), fixed(to[0]), fixed(to[1]),
@@ -509,10 +515,16 @@ void DskShapeClient::animate(Property property, Curve curve, const Value& to, Ds
   noteUncommittedCommand(m_wlSurface);
 }
 
-void DskShapeClient::handleStarted(void* /*data*/, dsk_shape_v1* /*shape*/, uint32_t /*serial*/, uint32_t /*time*/) {}
+void DskShapeClient::handleStarted(void* data, dsk_shape_v1* /*shape*/, uint32_t serial, uint32_t time) {
+  auto* self = static_cast<DskShapeClient*>(data);
+  if (auto started = self->m_started.extract(serial)) {
+    started.mapped()(time);
+  }
+}
 
 void DskShapeClient::handleDone(void* data, dsk_shape_v1* /*shape*/, uint32_t serial, uint32_t reason) {
   auto* self = static_cast<DskShapeClient*>(data);
+  self->m_started.erase(serial);
   const auto it = self->m_pending.find(serial);
   if (it == self->m_pending.end()) {
     return;
