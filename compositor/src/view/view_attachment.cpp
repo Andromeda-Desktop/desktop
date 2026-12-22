@@ -157,6 +157,9 @@ namespace andromeda {
 
     m_attachedTo = parent;
     parent->m_attachments.push_back(this);
+    if (m_urgent) {
+      announceUrgency();
+    }
     wlr_scene_node_reparent(&m_sceneTree->node, parent->m_attachmentTree);
     syncShadowPool();
     setOnActiveWorkspace(true);
@@ -189,6 +192,9 @@ namespace andromeda {
     const int y = layoutY();
     std::erase(parent->m_attachments, this);
     m_attachedTo = nullptr;
+    if (m_urgent) {
+      parent->announceUrgency();
+    }
     wlr_scene_node_reparent(&m_sceneTree->node, m_server->xdgTree());
     setPosition(x, y);
     parent->layoutAttachments();

@@ -232,6 +232,8 @@ namespace andromeda {
     // Fullscreen for layout purposes follows the state already scheduled for the next configure.
     [[nodiscard]] bool layoutFullscreen() const;
     [[nodiscard]] bool urgent() const { return m_urgent; }
+    // This window or a dialog attached to it is urgent.
+    [[nodiscard]] bool wantsAttention() const;
     // The mapped window the client named as this one's parent (xdg parent or X11 WM_TRANSIENT_FOR), or null.
     [[nodiscard]] View* shellParent() const;
     // Modal dialog attachment. An attached dialog has no placement of its own: it lives inside the window it is
@@ -317,6 +319,8 @@ namespace andromeda {
     // The shell role is gone: tears the view down and removes it from the server, which deletes it.
     void roleDestroyed();
     void setUrgent(bool urgent);
+    // Tells the workspace and the tab bar that hold this window, or the one it is attached to, that its urgency changed.
+    void announceUrgency();
     // Activation can arrive after the XDG role exists but before its first buffer. Preserve its provenance until map,
     // when the window's final metadata is available for rule matching.
     void deferActivation(bool trusted, ActivationContext origin);

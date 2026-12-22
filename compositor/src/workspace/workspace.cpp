@@ -279,7 +279,7 @@ namespace andromeda {
   }
 
   void Workspace::updateUrgent() {
-    const bool urgent = std::ranges::any_of(m_views, [](const View* view) { return view->urgent(); });
+    const bool urgent = std::ranges::any_of(m_views, [](const View* view) { return view->wantsAttention(); });
     wlr_ext_workspace_handle_v1_set_urgent(m_handle, urgent);
     m_group->server()->scheduleIpcWorkspacesEvent();
   }

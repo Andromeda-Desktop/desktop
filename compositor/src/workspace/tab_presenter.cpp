@@ -160,7 +160,7 @@ namespace andromeda {
       model.tabs.push_back({
           .title = view != nullptr ? titleFor(view, row - group.first) : std::string{},
           // The tab on show needs no flag: its window can say so itself.
-          .urgent = view != nullptr && row != group.active && view->urgent(),
+          .urgent = view != nullptr && row != group.active && view->wantsAttention(),
       });
     }
     // Beyond max_tabs a scrolling bar shows a run of tabs that follows the active one from where it was.

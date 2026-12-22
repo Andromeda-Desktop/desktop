@@ -282,6 +282,8 @@ An independent floating window does not take focus by default when it opens over
 
 Parented dialogs stay above their parent and normally open centered over its visible area.
 
+A dialog whose parent is on a hidden workspace opens there and marks that workspace urgent; you stay on the workspace you are using. Switching to it focuses the dialog. `default_focused = true` in a [window rule](window-rules.md) brings the dialog up at once instead.
+
 A modal dialog is attached to its parent: one that says so through xdg-dialog-v1, or one another application parented through xdg-foreign, the way a portal file chooser is. It hangs on the parent's frame, centered over it and kept on screen, so it goes wherever the parent goes: another workspace or output, an unplugged output's refuge, the scratchpad, pinned, fullscreen, a scrolled or moved column, a drag, or an overview drop. In the overview it shows over its parent's card instead of on a card of its own.
 
 While it is attached, the dialog holds its parent's input: focusing or clicking the parent focuses the dialog, and the parent is shaded by `[animation.dialogs]` `dim` (see [Animation](animation.md#event-tables)). Actions aimed at the dialog that place a window, such as moving it to a workspace, floating, pinning, or the scratchpad, act on the parent; closing and killing still reach the dialog. A Mod-drag on the dialog drags the parent. Window rules that place a window (`default_workspace`, `default_output`, `default_scratchpad`, `default_pinned`, `default_position`, `default_floating`, and the size and maximize defaults) do not apply to an attached dialog.

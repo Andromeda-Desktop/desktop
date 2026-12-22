@@ -19,6 +19,8 @@ extern "C" {
 #include "scene/tab_label_cache.h"
 #include "view/size_hints.h"
 #include "view/view_internal.h"
+
+#include <algorithm>
 // clang-format off
 #include "wlr.h"
 // clang-format on
@@ -237,12 +239,21 @@ namespace andromeda {
       return;
     }
     m_urgent = urgent;
-    if (m_workspace != nullptr) {
-      m_workspace->updateUrgent();
-      // A hidden tab can only ask for attention through its slot in the bar.
-      m_workspace->tabs().memberChanged(this);
-    }
+    announceUrgency();
     m_server->scheduleIpcWindowsEvent();
+  }
+
+  bool View::wantsAttention() const {
+    return m_urgent || std::ranges::any_of(m_attachments, [](const View* dialog) { return dialog->wantsAttention(); });
+  }
+
+  void View::announceUrgency() {
+    View* root = placementRoot();
+    if (Workspace* workspace = root->m_workspace) {
+      workspace->updateUrgent();
+      // A hidden tab can only ask for attention through its slot in the bar.
+      workspace->tabs().memberChanged(root);
+    }
   }
 
   View::ClientSize View::chromeContentSize() const {
