@@ -33,10 +33,11 @@ inline constexpr float kBannerSwipeSlop = 8.0F;
   return (limit < 0.0F) == (offset < 0.0F) ? offset : offset / 0.3F;
 }
 
-// Release: the end projected with motion.projection_decay (velocity in px/ms) snaps to the nearer of rest and `limit`; a flick
+// Release: the end projected with motion.projection_decay (velocity in px/s) snaps to the nearer of rest and `limit`; a flick
 // faster than 300 px/s toward `limit` dismisses too.
 [[nodiscard]] inline bool bannerSwipeDismisses(float offset, float velocity, float limit) noexcept {
   const float direction = limit < 0.0F ? -1.0F : 1.0F;
-  const auto projected = static_cast<float>(offset + desk::motion::projectedDistance(velocity, Tokens::motionProjectionDecay));
-  return projected * direction > std::abs(limit) * 0.5F || velocity * direction > 0.3F;
+  const auto projected =
+      static_cast<float>(offset + desk::motion::projectedDistance(velocity / 1000.0, Tokens::motionProjectionDecay));
+  return projected * direction > std::abs(limit) * 0.5F || velocity * direction > 300.0F;
 }

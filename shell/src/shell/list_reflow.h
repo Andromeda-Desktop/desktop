@@ -9,9 +9,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <memory>
+#include <ranges>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,13 +35,18 @@ public:
     m_viewport = &viewport;
     m_list = &list;
     if (!m_pending) {
+      m_was.clear();
       m_before.clear();
+      m_before.reserve(m_rows.size());
       for (const auto& row : m_rows) {
         m_before.push_back(captured(*row));
       }
+      for (const Before& row : m_before) {
+        m_was.try_emplace(row.key, &row);
+      }
     }
     m_pending = true;
-    m_rows.clear();
+    clearRows();
     while (!list.children().empty()) {
       m_old.push_back(list.removeChild(list.children().back().get()));
     }
@@ -45,18 +54,24 @@ public:
 
   // The rows that `group` no longer shows slide back under the row they came from (a stack that folds up).
   void fold(const Node* group) {
-    if (Row* row = find(m_rows, keyOf(group)); row != nullptr) {
-      row->folds = true;
+    if (const auto it = m_byNode.find(group); it != m_byNode.end()) {
+      it->second->folds = true;
     }
   }
 
   // Rows come in the order they are drawn, a group before the rows in it. `within`: the group's node, null for the list
   // itself. `from`: the key of a row in the same group that this one slides out from under.
   void add(std::string key, Node* node, const Node* within = nullptr, std::string from = {}) {
-    std::string group = keyOf(within);
+    const auto parent = m_byNode.find(within);
+    std::string group = parent != m_byNode.end() ? parent->second->key : std::string{};
     key = group + "/" + key;
-    while (find(m_rows, key) != nullptr) {
-      key += "'";
+    if (find(key) != nullptr) {
+      std::size_t& repeats = m_repeats[key];
+      std::string own;
+      do {
+        own = key + "'" + std::to_string(++repeats);
+      } while (find(own) != nullptr);
+      key = std::move(own);
     }
     auto row = std::make_shared<Row>();
     row->key = std::move(key);
@@ -65,14 +80,15 @@ public:
     row->node = node;
     row->clips = node->clipChildren();
     row->loose = !node->participatesInLayout();
-    m_rows.push_back(std::move(row));
+    m_byNode.try_emplace(node, row.get());
+    push(std::move(row));
   }
 
   void built() {
     for (Before& row : m_before) {
-      if (find(m_rows, row.key) != nullptr) {
+      if (find(row.key) != nullptr) {
         row.kept.reset();
-      } else if (row.kept == nullptr && row.node != nullptr && row.inView && (row.group.empty() || find(m_rows, row.group) != nullptr)) {
+      } else if (row.kept == nullptr && row.node != nullptr && row.inView && (row.group.empty() || find(row.group) != nullptr)) {
         row.kept = row.node->parent()->removeChild(row.node);
       }
       row.node = nullptr;
@@ -88,7 +104,7 @@ public:
       if (row.kept == nullptr) {
         continue;
       }
-      const auto group = find(m_rows, row.group);
+      const auto group = find(row.group);
       if (group == nullptr && !row.group.empty()) {
         row.kept.reset();
         continue;
@@ -105,7 +121,7 @@ public:
       row.kept->setParticipatesInLayout(false);
       row.kept->setHitTestVisible(false);
       leaving->node = (group != nullptr ? group->node : m_list)->addChild(std::move(row.kept));
-      m_rows.push_back(std::move(leaving));
+      push(std::move(leaving));
     }
   }
 
@@ -129,12 +145,14 @@ public:
         start(row);
       }
     }
+    m_was.clear();
     m_before.clear();
   }
 
   // The scene of the list is going or gone.
   void clear() {
-    m_rows.clear();
+    clearRows();
+    m_was.clear();
     m_before.clear();
     m_old.clear();
     m_viewport = nullptr;
@@ -168,6 +186,8 @@ private:
     bool leaving = false;
     bool loose = false; // the page places it by another row, not the list
     bool folds = false;
+    bool holds = false; // other rows
+    bool fresh = false; // arrives as one, with its rows in place
 
     void apply() {
       node->setTranslation(0.0F, shift);
@@ -243,24 +263,42 @@ private:
     bool clips = false;
     bool loose = false;
     std::vector<std::pair<Node*, float>> content;
+    const Row* next = nullptr; // the next row of its group that stays
   };
 
-  [[nodiscard]] static Row* find(const std::vector<std::shared_ptr<Row>>& rows, const std::string& key) {
-    const auto it = std::ranges::find_if(rows, [&](const auto& row) { return row->key == key; });
-    return it == rows.end() ? nullptr : it->get();
+  // The lower edge of the last row that stays, by group.
+  using LowerEdges = std::unordered_map<std::string_view, float>;
+
+  [[nodiscard]] Row* find(std::string_view key) const {
+    const auto it = m_byKey.find(key);
+    return it == m_byKey.end() ? nullptr : it->second;
   }
 
-  [[nodiscard]] const Before* before(const std::string& key) const {
-    const auto it = std::ranges::find(m_before, key, &Before::key);
-    return it == m_before.end() ? nullptr : &*it;
+  [[nodiscard]] const Before* before(std::string_view key) const {
+    const auto it = m_was.find(key);
+    return it == m_was.end() ? nullptr : it->second;
   }
 
-  [[nodiscard]] std::string keyOf(const Node* node) const {
-    if (node == nullptr) {
-      return {};
+  void push(std::shared_ptr<Row> row) {
+    m_byKey.try_emplace(row->key, row.get());
+    if (Row* group = find(row->group); group != nullptr) {
+      group->holds = true;
     }
-    const auto it = std::ranges::find_if(m_rows, [&](const auto& row) { return row->node == node; });
-    return it == m_rows.end() ? std::string{} : (*it)->key;
+    m_rows.push_back(std::move(row));
+  }
+
+  // Before the row itself goes: the index points into it.
+  void unlist(const Row& row) {
+    if (const auto it = m_byKey.find(row.key); it != m_byKey.end() && it->second == &row) {
+      m_byKey.erase(it);
+    }
+  }
+
+  void clearRows() {
+    m_byKey.clear();
+    m_byNode.clear();
+    m_repeats.clear();
+    m_rows.clear();
   }
 
   // The y of `node` as drawn, in `base`.
@@ -273,17 +311,13 @@ private:
   }
 
   [[nodiscard]] const Node* baseOf(const std::string& group) const {
-    const Row* row = group.empty() ? nullptr : find(m_rows, group);
+    const Row* row = group.empty() ? nullptr : find(group);
     return row != nullptr ? row->node : m_viewport;
   }
 
   [[nodiscard]] bool inView(const Node* node, float height) const {
     const float y = drawnY(node, m_viewport);
     return y + height > 0.0F && y < m_viewport->height();
-  }
-
-  [[nodiscard]] bool isGroup(const Row& row) const {
-    return std::ranges::any_of(m_rows, [&](const auto& other) { return other->group == row.key; });
   }
 
   [[nodiscard]] Before captured(Row& row) const {
@@ -294,10 +328,12 @@ private:
     out.shown = row.shown.value();
     out.inView = inView(row.node, out.height);
     out.content = std::move(row.content);
-    if (m_animations != nullptr) {
-      out.shiftSpeed = row.shiftMotion != 0 ? m_animations->velocity(row.shiftMotion) : 0.0F;
-      out.growSpeed = row.growMotion != 0 ? m_animations->velocity(row.growMotion) : 0.0F;
+    if (m_animations != nullptr && row.shiftMotion != 0) {
+      out.shiftSpeed = m_animations->velocity(row.shiftMotion);
       m_animations->cancel(row.shiftMotion);
+    }
+    if (m_animations != nullptr && row.growMotion != 0) {
+      out.growSpeed = m_animations->velocity(row.growMotion);
       m_animations->cancel(row.growMotion);
     }
     return out;
@@ -318,15 +354,19 @@ private:
   // Where every row starts from; false when too many of them would move.
   [[nodiscard]] bool plan() {
     std::size_t moving = 0;
-    std::vector<std::string> fresh; // groups that arrive as one, with their rows in place
-    for (std::size_t i = 0; i < m_rows.size(); ++i) {
-      Row& row = *m_rows[i];
+    std::unordered_map<std::string_view, const Row*> last; // the row above, by group
+    for (const auto& listed : m_rows) {
+      Row& row = *listed;
       if (row.leaving) {
         continue;
       }
       row.height = row.node->height();
-      if (std::ranges::contains(fresh, row.group)) {
-        fresh.push_back(row.key);
+      const Row* above = last[row.group];
+      if (!row.loose) {
+        last[row.group] = &row;
+      }
+      if (const Row* group = find(row.group); group != nullptr && group->fresh) {
+        row.fresh = true;
         continue;
       }
       const float y = drawnY(row.node, baseOf(row.group));
@@ -345,42 +385,59 @@ private:
         row.way = Way::Under;
       } else {
         // It opens at the lower edge of the row above it.
-        const Row* above = nullptr;
-        for (std::size_t k = i; k-- > 0 && above == nullptr;) {
-          if (m_rows[k]->group == row.group && !m_rows[k]->loose) {
-            above = m_rows[k].get();
-          }
-        }
         row.shift = above != nullptr ? above->shift + above->grow : 0.0F;
         row.grow = -row.height;
         row.shown = MotionPresence(0.0F);
         row.way = Way::Grow;
-        fresh.push_back(row.key);
+        row.fresh = true;
       }
       if (!(was != nullptr && was->inView) && !inView(row.node, row.height)) {
         row.shift = row.grow = row.shiftSpeed = row.growSpeed = 0.0F;
         row.shown = MotionPresence(1.0F);
         row.way = Way::Stay;
       }
-      const bool group = isGroup(row);
-      if (row.way == Way::Grow || (!group && std::abs(row.grow) >= 0.5F)) {
+      if (row.way == Way::Grow || (!row.holds && std::abs(row.grow) >= 0.5F)) {
         holdContent(row);
       }
-      moving += !group && (std::abs(row.shift) >= 0.5F || std::abs(row.grow) >= 0.5F) ? 1U : 0U;
+      moving += !row.holds && (std::abs(row.shift) >= 0.5F || std::abs(row.grow) >= 0.5F) ? 1U : 0U;
     }
-    for (const auto& row : m_rows) {
-      if (row->leaving) {
-        planLeaving(*row);
-        ++moving;
+    if (std::ranges::any_of(m_rows, &Row::leaving)) {
+      const LowerEdges edges = findNeighbours();
+      for (const auto& row : m_rows) {
+        if (row->leaving) {
+          planLeaving(*row, edges);
+          ++moving;
+        }
       }
     }
     return moving <= kMaxMoving;
   }
 
-  void planLeaving(Row& row) {
+  // Sets Before::next and gives the lower edges, for closingPlace().
+  [[nodiscard]] LowerEdges findNeighbours() {
+    std::unordered_map<std::string_view, const Row*> next;
+    for (Before& was : m_before | std::views::reverse) {
+      const Row*& following = next[was.group];
+      was.next = following;
+      if (const Row* row = find(was.key); row != nullptr && !row->leaving && !row->loose) {
+        following = row;
+      }
+    }
+    LowerEdges edges;
+    for (const auto& row : m_rows) {
+      if (!row->leaving && !row->loose) {
+        const float bottom = placeOf(*row) + row->height;
+        const auto [edge, first] = edges.try_emplace(row->group, bottom);
+        edge->second = first ? bottom : std::max(edge->second, bottom);
+      }
+    }
+    return edges;
+  }
+
+  void planLeaving(Row& row, const LowerEdges& edges) {
     const Before* was = before(row.key);
-    const Row* front = row.from.empty() || row.from == row.key ? nullptr : find(m_rows, row.from);
-    const Row* group = row.group.empty() ? nullptr : find(m_rows, row.group);
+    const Row* front = row.from.empty() || row.from == row.key ? nullptr : find(row.from);
+    const Row* group = row.group.empty() ? nullptr : find(row.group);
     float target = was->y;
     row.undim();
     if (front != nullptr && !front->leaving && (row.loose || (group != nullptr && group->folds))) {
@@ -388,7 +445,7 @@ private:
       row.way = Way::BackUnder;
       row.grow = was->height - row.height;
     } else {
-      target = closingPlace(*was);
+      target = closingPlace(*was, edges);
       row.way = Way::Close;
       row.grow = was->height - row.height;
       row.growSpeed = was->growSpeed;
@@ -404,26 +461,12 @@ private:
   [[nodiscard]] float placeOf(const Row& row) const { return drawnY(row.node, baseOf(row.group)) - row.node->translationY(); }
 
   // The upper edge of the next row that stays, else the lower edge of the last one.
-  [[nodiscard]] float closingPlace(const Before& was) const {
-    bool passed = false;
-    for (const Before& next : m_before) {
-      if (passed && next.group == was.group) {
-        if (const Row* row = find(m_rows, next.key); row != nullptr && !row->leaving && !row->loose) {
-          return placeOf(*row);
-        }
-      }
-      passed = passed || &next == &was;
+  [[nodiscard]] float closingPlace(const Before& was, const LowerEdges& edges) const {
+    if (was.next != nullptr) {
+      return placeOf(*was.next);
     }
-    float end = was.y;
-    bool any = false;
-    for (const auto& row : m_rows) {
-      if (row->group == was.group && !row->leaving && !row->loose) {
-        const float bottom = placeOf(*row) + row->height;
-        end = any ? std::max(end, bottom) : bottom;
-        any = true;
-      }
-    }
-    return end;
+    const auto edge = edges.find(was.group);
+    return edge == edges.end() ? was.y : edge->second;
   }
 
   void start(const std::shared_ptr<Row>& row) {
@@ -431,6 +474,7 @@ private:
     const auto gone = [this, row] {
       m_animations->cancel(row->shiftMotion);
       m_animations->cancel(row->growMotion);
+      unlist(*row);
       std::erase(m_rows, row);
       (void)row->node->parent()->removeChild(row->node);
     };
@@ -481,6 +525,7 @@ private:
   void settle() {
     for (const auto& row : m_rows) {
       if (row->leaving) {
+        unlist(*row);
         (void)row->node->parent()->removeChild(row->node);
         continue;
       }
@@ -495,6 +540,11 @@ private:
 
   std::vector<std::shared_ptr<Row>> m_rows; // of the list as built; the closing ones come last
   std::vector<Before> m_before;
+  // Of m_rows and m_before, whose keys they point into.
+  std::unordered_map<std::string_view, Row*> m_byKey;
+  std::unordered_map<const Node*, Row*> m_byNode; // while the list is built
+  std::unordered_map<std::string_view, const Before*> m_was;
+  std::unordered_map<std::string, std::size_t> m_repeats; // of a key that several rows share
   std::vector<std::unique_ptr<Node>> m_old;
   const Node* m_viewport = nullptr;
   Node* m_list = nullptr;

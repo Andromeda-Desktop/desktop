@@ -1,9 +1,9 @@
-#include "shell/drag_speed.h"
+#include "motion/desk_motion.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "tests/test_check.h"
 
-#include <chrono>
 #include <cmath>
+#include <cstdint>
 
 namespace {
 
@@ -24,8 +24,8 @@ namespace {
     // Past half the travel at rest, or a slow drag that a flick carries past it.
     TEST_CHECK(bannerSwipeDismisses(400.0F, 0.0F, limit));
     TEST_CHECK(!bannerSwipeDismisses(120.0F, 0.0F, limit));
-    TEST_CHECK(bannerSwipeDismisses(60.0F, 0.6F, limit));
-    TEST_CHECK(!bannerSwipeDismisses(300.0F, -1.0F, limit));
+    TEST_CHECK(bannerSwipeDismisses(60.0F, 600.0F, limit));
+    TEST_CHECK(!bannerSwipeDismisses(300.0F, -1000.0F, limit));
   }
 
   void testSwipeUpDismissesAndDownRubberBands() {
@@ -47,17 +47,15 @@ namespace {
   }
 
   void testReleaseSpeedIsTheTrendOfTheLast100Ms() {
-    using std::chrono::milliseconds;
-    const DragSpeed::Time start{};
-    DragSpeed speed;
-    TEST_CHECK(speed.at(start) == 0.0F);
-    // 1 px per ms, with the last pair of samples out of step.
-    for (int t = 0; t <= 200; t += 10) {
-      speed.push(static_cast<float>(t == 190 ? t + 6 : t), start + milliseconds(t));
+    desk::motion::VelocityTracker speed;
+    TEST_CHECK(speed.velocity(0) == 0.0);
+    // 1000 px/s, with the last pair of samples out of step.
+    for (std::uint32_t t = 0; t <= 200; t += 10) {
+      speed.push(t == 190 ? t + 6.0 : t, t);
     }
-    TEST_CHECK(std::abs(speed.at(start + milliseconds(200)) - 1.0F) < 0.05F);
+    TEST_CHECK(std::abs(speed.velocity(200) - 1000.0) < 50.0);
     // A card held still has no speed left.
-    TEST_CHECK(speed.at(start + milliseconds(320)) == 0.0F);
+    TEST_CHECK(speed.velocity(320) == 0.0);
   }
 
 } // namespace

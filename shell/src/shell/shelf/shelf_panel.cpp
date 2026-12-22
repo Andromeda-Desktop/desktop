@@ -8,6 +8,7 @@
 #include "core/input/input_codes.h"
 #include "core/input/key_symbols.h"
 #include "dbus/preview/quick_look_client.h"
+#include "i18n/i18n.h"
 #include "net/uri.h"
 #include "net/url_open.h"
 #include "render/render_context.h"
@@ -44,8 +45,29 @@ namespace shelf {
     constexpr int kPixels = 128;
     constexpr std::string_view kExpandedContext = "browse";
     constexpr std::string_view kCompactContext = "compact";
-    constexpr auto kPlaceNames = std::array{"Home", "Downloads", "Recent", "Screenshots"};
+    constexpr auto kPlaceNames =
+        std::array{"shelf.places.home", "shelf.places.downloads", "shelf.places.recent", "shelf.places.screenshots"};
     constexpr auto kPlaceGlyphs = std::array{"home", "download", "clock", "photo"};
+    std::string noticeText(Reason reason, const std::string& name) {
+      switch (reason) {
+        case Reason::None: break;
+        case Reason::Refused: return i18n::tr("shelf.notice.refused");
+        case Reason::OnlyWeb: return i18n::tr("shelf.notice.only-web");
+        case Reason::Full: return i18n::tr("shelf.notice.full");
+        case Reason::ImageTooLarge: return i18n::tr("shelf.notice.image-too-large");
+        case Reason::TextTooLarge: return i18n::tr("shelf.notice.text-too-large");
+        case Reason::SomeRefused: return i18n::tr("shelf.notice.some-refused");
+        case Reason::Unpinned: return i18n::tr("shelf.notice.unpinned", "name", name);
+        case Reason::Removed: return i18n::tr("shelf.notice.removed");
+        case Reason::NotRestored: return i18n::tr("shelf.notice.not-restored");
+        case Reason::NotSaved: return i18n::tr("shelf.notice.not-saved");
+      }
+      return {};
+    }
+    std::string itemsText(std::size_t count) { return i18n::trp("shelf.items", static_cast<long>(count)); }
+    std::string onShelfText(std::size_t count) {
+      return count == 0 ? i18n::tr("shelf.on-shelf") : i18n::tr("shelf.on-shelf-count", "count", count);
+    }
     float expandedHeight() {
       return Tokens::componentShelfPanelHeight + 2.0F * (Tokens::componentShelfCellHeight + Tokens::spaceP4);
     }
@@ -224,7 +246,7 @@ namespace shelf {
         cell.name->setPosition(Tokens::spaceP4 * s, h - Tokens::spaceP24 * s);
       }
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = showLocation ? name + ", " + displayPath(path.parent_path(), false) : name,
-                          .actionName = "Open"});
+                          .actionName = i18n::tr("shelf.card.open")});
       // Scroll and hover rebind pooled tiles outside the panel's layout pass.
       if (owner.m_open && !std::exchange(owner.m_queued, true)) {
         DeferredCall::callLaterIfAlive(owner.m_alive, [this] {
@@ -246,7 +268,7 @@ namespace shelf {
       const float inset = owner.scaled(Tokens::spaceP4);
       label.setMaxWidth(std::max(1.0F, width - 2.0F * inset));
       label.setPosition(inset, owner.scaled(Tokens::spaceP8));
-      label.setText(owner.m_listing.groups.at(i));
+      label.setText(dayLabel(owner.m_listing.days.at(i)));
     }
     std::string itemTooltip(std::size_t i) const override {
       if (i >= paths().size()) return {};
@@ -384,10 +406,10 @@ namespace shelf {
       card.chipText->setText(chip);
       card.chip->setVisible(!chip.empty() && card.photo->visible());
       const auto name = link ? (detail.title.empty() ? host : detail.title)
-                      : text ? std::string("Text") : path.filename().string();
+                      : text ? i18n::tr("shelf.card.text") : path.filename().string();
       const auto sub = link ? host
-                     : text ? std::to_string(detail.characters) + (detail.characters == 1 ? " character" : " characters")
-                     : detail.directory ? std::string("Folder") : sizeText(detail.bytes);
+                     : text ? i18n::trp("shelf.card.characters", static_cast<long>(detail.characters))
+                     : detail.directory ? i18n::tr("shelf.card.folder") : sizeText(detail.bytes);
       const float textX = inset;
       const float textW = std::max(1.0F, w - 2.0F * inset);
       card.name->setText(name);
@@ -401,7 +423,7 @@ namespace shelf {
       card.remove->setPosition(w - side + Tokens::spaceP4 * s, -Tokens::spaceP4 * s);
       card.remove->setVisible(hover && !owner.m_store.draggingOut());
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = name + ", " + sub,
-                          .actionName = link ? "Open link" : text ? "Copy" : "Open"});
+                          .actionName = i18n::tr(link ? "shelf.card.open-link" : text ? "shelf.card.copy" : "shelf.card.open")});
       if (owner.m_open && !std::exchange(owner.m_queued, true)) {
         DeferredCall::callLaterIfAlive(owner.m_alive, [this] {
           owner.m_queued = false;
@@ -413,12 +435,12 @@ namespace shelf {
       const float side = owner.scaled(Tokens::sizeSymbolL);
       return x >= w - side && y < side;
     }
-    std::string overlayTooltip(std::size_t) const override { return "Remove from Shelf"; }
+    std::string overlayTooltip(std::size_t) const override { return i18n::tr("shelf.card.remove"); }
     std::string itemTooltip(std::size_t i) const override {
       if (i >= owner.m_held.size()) return {};
       const auto& detail = owner.m_store.detail(owner.m_held[i]);
       if (detail.kind == Kind::Link) return detail.url;
-      if (detail.kind == Kind::Text) return "Click to copy";
+      if (detail.kind == Kind::Text) return i18n::tr("shelf.card.copy-tooltip");
       return displayPath(owner.m_held[i], false);
     }
     bool onPointerPress(std::size_t i, float x, float y, float w, float h) override {
@@ -455,7 +477,9 @@ namespace shelf {
                          ToastOverlay& toast, ThumbnailService& thumbnails, SessionBus* bus)
       : m_wayland(connection), m_config(config), m_dock(dock), m_thumbnails(thumbnails), m_manager(bus),
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
-        m_store([this](auto text, auto undo) { m_undoReceipt = m_toast.show(std::move(text), std::move(undo)); },
+        m_store([this](Reason reason, const std::string& name, auto undo) {
+                  m_undoReceipt = m_toast.show(noticeText(reason, name), std::move(undo));
+                },
                 [this] { changed(); }), m_edge(m_store, connection, config, context, dock),
         m_parked(std::make_unique<Held>(*this)), m_results(std::make_unique<Adapter>(*this)) {}
 
@@ -552,21 +576,21 @@ namespace shelf {
     m_browseTitle = nullptr;
     m_searchPill = nullptr;
     auto makeExpand = [&] {
-      return ui::button({.out = &m_expand, .text = m_expanded ? "Collapse" : "Browse in Shelf",
+      return ui::button({.out = &m_expand, .text = i18n::tr(m_expanded ? "shelf.collapse" : "shelf.browse"),
                          .glyph = m_expanded ? "arrows-minimize" : "arrows-maximize",
                          .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                          .variant = m_expanded ? ButtonVariant::Tonal : ButtonVariant::Ghost,
-                         .tooltip = m_expanded ? std::optional<std::string>("Collapse Shelf (Esc)") : std::nullopt,
+                         .tooltip = m_expanded ? std::optional(i18n::tr("shelf.collapse-tooltip")) : std::nullopt,
                          .onClick = [this] { setExpanded(!m_expanded); }});
     };
     if (m_expanded) {
       auto heading = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
-      heading->addChild(ui::label({.out = &m_browseTitle, .text = "Shelf", .fontSize = Tokens::typeBody.size * s,
+      heading->addChild(ui::label({.out = &m_browseTitle, .text = i18n::tr("shelf.title"), .fontSize = Tokens::typeBody.size * s,
                                    .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
       heading->addChild(ui::spacer());
-      auto pill = ui::searchCapsule({.out = &m_input, .placeholder = "Search Shelf", .scale = s,
+      auto pill = ui::searchCapsule({.out = &m_input, .placeholder = i18n::tr("shelf.search.shelf"), .scale = s,
                                      .clearButton = true, .onChange = onSearchChange});
-      m_input->accessibleState().name = "Search Shelf files";
+      m_input->accessibleState().name = i18n::tr("shelf.search.name");
       m_searchPill = pill.get();
       heading->addChild(std::move(pill));
       heading->addChild(makeExpand());
@@ -579,15 +603,15 @@ namespace shelf {
     m_onShelfButton = nullptr;
     if (!m_expanded) {
       auto row = ui::row({.out = &m_header, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
-      row->addChild(ui::label({.text = "Shelf", .fontSize = Tokens::typeHeadline.size * s, .fontWeight = FontWeight::SemiBold,
+      row->addChild(ui::label({.text = i18n::tr("shelf.title"), .fontSize = Tokens::typeHeadline.size * s, .fontWeight = FontWeight::SemiBold,
                                .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
       row->addChild(ui::label({.out = &m_count, .fontSize = Tokens::typeFootnote.size * s,
                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
       row->addChild(ui::spacer());
-      row->addChild(ui::button({.out = &m_bundle, .text = "Drag all", .glyph = "stack-2", .fontSize = Tokens::typeBody.size * s,
+      row->addChild(ui::button({.out = &m_bundle, .text = i18n::tr("shelf.drag-all"), .glyph = "stack-2", .fontSize = Tokens::typeBody.size * s,
                                .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Tonal,
-                               .tooltip = "Drag everything on the Shelf"}));
-      row->addChild(ui::button({.out = &m_clear, .text = "Clear", .fontSize = Tokens::typeBody.size * s,
+                               .tooltip = i18n::tr("shelf.drag-all-tooltip")}));
+      row->addChild(ui::button({.out = &m_clear, .text = i18n::tr("shelf.clear"), .fontSize = Tokens::typeBody.size * s,
                                 .controlHeight = Tokens::componentButtonHeightM * s, .variant = ButtonVariant::Ghost,
                                 .onClick = [this] { m_store.remove(m_ids); }}));
       body->addChild(std::move(row));
@@ -627,54 +651,57 @@ namespace shelf {
       zone->setMaxHeight(Tokens::componentShelfCardHeight * s);
       zone->addChild(ui::glyph({.glyph = "inbox", .glyphSize = Tokens::sizeSymbolL * s,
                                 .color = colorSpecFromRole(ColorRole::Label2)}));
-      zone->addChild(ui::label({.text = "Drop files, links or text", .fontSize = Tokens::typeBody.size * s,
+      zone->addChild(ui::label({.text = i18n::tr("shelf.drop-hint"), .fontSize = Tokens::typeBody.size * s,
                                 .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-      zone->addChild(ui::label({.text = "or paste with Ctrl V", .fontSize = Tokens::typeFootnote.size * s,
+      zone->addChild(ui::label({.text = i18n::tr("shelf.paste-hint"), .fontSize = Tokens::typeFootnote.size * s,
                                 .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
       body->addChild(std::move(zone));
       syncDropZone(false);
     }
     body->addChild(ui::segmented({
-        .out = &m_tabs, .options = std::vector<ui::SegmentedOption>{{"Recent"}, {"Downloads"}, {"Screenshots"}},
+        .out = &m_tabs,
+        .options = std::vector<ui::SegmentedOption>{{i18n::tr("shelf.places.recent")}, {i18n::tr("shelf.places.downloads")},
+                                                    {i18n::tr("shelf.places.screenshots")}},
         .fontSize = Tokens::typeBody.size * s, .scale = s, .equalSegmentWidths = true,
         .onChange = [this](std::size_t index) { if (index != std::size_t(m_tab)) select(static_cast<Tab>(index)); },
     }));
     auto path = ui::row({.out = &m_pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
     path->addChild(ui::button({.out = &m_back, .glyph = "arrow-left", .controlHeight = Tokens::componentButtonHeightM * s,
-                              .variant = ButtonVariant::Ghost, .tooltip = "Back (Alt+Left)",
+                              .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("shelf.browser.back"),
                               .onClick = [this] { browseBack(); }}));
     path->addChild(ui::button({.out = &m_parent, .glyph = "arrow-up", .controlHeight = Tokens::componentButtonHeightM * s,
-                              .variant = ButtonVariant::Ghost, .tooltip = "Parent folder (Alt+Up)",
+                              .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("shelf.browser.parent"),
                               .onClick = [this] { goBrowse(m_browseDirectory.parent_path()); }}));
-    path->addChild(ui::button({.out = &m_placesMenu, .text = "Places", .glyph = "folders",
+    path->addChild(ui::button({.out = &m_placesMenu, .text = i18n::tr("shelf.browser.places"), .glyph = "folders",
                               .fontSize = Tokens::typeCaption.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                               .variant = ButtonVariant::Tonal, .onClick = [this] { openPlacesMenu(); }}));
     path->addChild(ui::row({.out = &m_crumbs, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
                             .clipChildren = true, .flexGrow = 1}));
     if (m_expanded) {
       path->addChild(ui::button({.out = &m_more, .glyph = "external-link", .controlHeight = Tokens::componentButtonHeightM * s,
-                                .variant = ButtonVariant::Ghost, .tooltip = "Open in Files",
+                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("shelf.open-in-files"),
                                 .onClick = [this] { showAll(); }}));
     }
     m_pathRow->setVisible(m_expanded);
     if (!m_expanded) body->addChild(std::move(path));
     if (!m_expanded) {
       body->addChild(ui::input({
-          .out = &m_input, .placeholder = "Search files", .fontSize = Tokens::typeBody.size * s,
+          .out = &m_input, .placeholder = i18n::tr("shelf.search.files"), .fontSize = Tokens::typeBody.size * s,
           .controlHeight = Tokens::componentFieldHeight * s, .clearButtonEnabled = true,
           .onChange = onSearchChange,
       }));
     }
     auto scope = ui::row({.out = &m_scopeRow, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true});
     scope->addChild(ui::segmented({.out = &m_scopeControl,
-                                  .options = std::vector<ui::SegmentedOption>{{"This location"}, {"This PC"}},
+                                  .options = std::vector<ui::SegmentedOption>{{i18n::tr("shelf.browser.this-location")},
+                                                                              {i18n::tr("shelf.browser.this-pc")}},
                                   .fontSize = Tokens::typeCaption.size * s, .scale = s,
                                   .compact = true,
                                   .onChange = [this](std::size_t i) { setSearchScope(i == 1); },
                                   .configure = [](Segmented& control) {
-                                    control.setOptionTooltip(1, "Search names and contents in indexed locations only");
+                                    control.setOptionTooltip(1, i18n::tr("shelf.browser.indexed-tooltip"));
                                   }}));
-    scope->addChild(ui::label({.out = &m_scopeNote, .text = "Indexed locations only",
+    scope->addChild(ui::label({.out = &m_scopeNote, .text = i18n::tr("shelf.browser.indexed-only"),
                               .fontSize = Tokens::typeCaption.size * s, .color = colorSpecFromRole(ColorRole::Label2),
                               .maxLines = 1, .flexGrow = 1.0F, .visible = false}));
     m_scopeRow->setVisible(m_expanded);
@@ -694,14 +721,14 @@ namespace shelf {
                                 .padding = Tokens::spaceP8 * s, .fill = colorSpecFromRole(ColorRole::Fill1),
                                 .radius = Style::scaledRadius(Tokens::radiusR12, s), .minWidth = Tokens::componentShelfRailWidth * s,
                                 .maxWidth = Tokens::componentShelfRailWidth * s, .visible = false});
-      places->addChild(ui::button({.out = &m_onShelfButton, .text = "On Shelf", .glyph = "inbox",
+      places->addChild(ui::button({.out = &m_onShelfButton, .text = onShelfText(0), .glyph = "inbox",
                                    .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                                    .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost,
                                    .onClick = [this] { showOnShelf(true); }}));
-      places->addChild(ui::label({.text = "Places", .fontSize = Tokens::typeCaption.size * s,
+      places->addChild(ui::label({.text = i18n::tr("shelf.browser.places"), .fontSize = Tokens::typeCaption.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
       for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
-        places->addChild(ui::button({.out = &m_placeButtons[i], .text = kPlaceNames[i], .glyph = kPlaceGlyphs[i],
+        places->addChild(ui::button({.out = &m_placeButtons[i], .text = i18n::tr(kPlaceNames[i]), .glyph = kPlaceGlyphs[i],
                                      .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                                      .contentAlign = ButtonContentAlign::Start, .variant = ButtonVariant::Ghost,
                                      .onClick = [this, i] { choosePlace(i); }}));
@@ -718,7 +745,7 @@ namespace shelf {
                                     .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .visible = false}));
       results->addChild(std::move(summary));
       results->addChild(ui::label({.out = &m_status, .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2)}));
-      results->addChild(ui::button({.out = &m_retryIndex, .text = "Retry indexed search", .glyph = "refresh",
+      results->addChild(ui::button({.out = &m_retryIndex, .text = i18n::tr("shelf.browser.retry-index"), .glyph = "refresh",
                                     .fontSize = Tokens::typeCaption.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                                     .variant = ButtonVariant::Ghost, .visible = false,
                                     .onClick = [this] { requestIndexed(); }}));
@@ -731,7 +758,7 @@ namespace shelf {
       auto footer = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .fillWidth = true});
       footer->addChild(makeExpand());
       footer->addChild(ui::spacer());
-      footer->addChild(ui::button({.out = &m_more, .text = "Open in Files", .glyph = "external-link",
+      footer->addChild(ui::button({.out = &m_more, .text = i18n::tr("shelf.open-in-files"), .glyph = "external-link",
                                   .fontSize = Tokens::typeBody.size * s, .controlHeight = Tokens::componentButtonHeightM * s,
                                   .variant = ButtonVariant::Ghost, .onClick = [this] { showAll(); }}));
       body->addChild(std::move(footer));
@@ -860,13 +887,12 @@ namespace shelf {
     m_ids = std::move(next);
     for (const auto& item : m_store.files().entries()) m_held.push_back(item.path);
     const bool any = !m_ids.empty();
-    const auto count = std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " item" : " items");
     if (m_expanded) {
-      m_onShelfButton->setText(any ? "On Shelf · " + std::to_string(m_ids.size()) : "On Shelf");
+      m_onShelfButton->setText(onShelfText(m_ids.size()));
       m_tray->setVisible(m_onShelf);
       if (m_onShelf) syncResultsHeading();
     } else {
-      m_count->setText(count);
+      m_count->setText(itemsText(m_ids.size()));
       m_count->setVisible(any);
       m_bundle->setVisible(any);
       m_clear->setVisible(any);
@@ -917,18 +943,19 @@ namespace shelf {
     if (payload.mimes.empty() ||
         !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data),
                                                          .dataLater = std::move(payload.later)})) {
-      m_toast.show(kind == Kind::Text ? "Couldn't copy the text" : kind == Kind::Link ? "Couldn't copy the link" : "Couldn't copy file");
+      m_toast.show(i18n::tr(kind == Kind::Text ? "shelf.copy-text-failed"
+                            : kind == Kind::Link ? "shelf.copy-link-failed" : "shelf.copy-file-failed"));
       return;
     }
-    if (kind == Kind::Text) m_toast.show("Copied");
-    else if (kind == Kind::Link) m_toast.show("Link copied");
+    if (kind == Kind::Text) m_toast.show(i18n::tr("shelf.copied"));
+    else if (kind == Kind::Link) m_toast.show(i18n::tr("shelf.link-copied"));
   }
 
   void ShelfPanel::activateHeld(std::size_t index) {
     if (index >= m_held.size()) return;
     const auto& detail = m_store.detail(m_held[index]);
     if (detail.kind == Kind::Link) {
-      if (!net::openInBrowser(detail.url)) m_toast.show("Couldn't open the link");
+      if (!net::openInBrowser(detail.url)) m_toast.show(i18n::tr("shelf.open-link-failed"));
       else PanelManager::instance().closePanelById("shelf");
     } else if (detail.kind == Kind::Text) {
       copySelection();
@@ -950,7 +977,7 @@ namespace shelf {
       return;
     }
     display(m_last[static_cast<std::size_t>(tab)]);
-    if (m_listing.paths.empty()) m_status->setText("Loading…");
+    if (m_listing.paths.empty()) m_status->setText(i18n::tr("shelf.status.loading"));
     requestList();
   }
 
@@ -986,8 +1013,8 @@ namespace shelf {
     syncResultsHeading();
     m_status->setVisible(m_listing.paths.empty());
     if (m_retryIndex != nullptr) m_retryIndex->setVisible(false);
-    m_status->setText(m_query.empty() ? (m_expanded && !m_browseDirectory.empty() ? "This folder is empty" : "No files yet")
-                                     : "No matching files");
+    m_status->setText(i18n::tr(!m_query.empty() ? "shelf.status.no-matches"
+                               : m_expanded && !m_browseDirectory.empty() ? "shelf.status.folder-empty" : "shelf.status.no-files"));
     m_grid->setSections(m_listing.starts, scaled(2.0F * Tokens::spaceP8 + Tokens::typeFootnote.line));
     m_grid->notifyDataChanged();
     if (!selected) m_grid->scrollView().setScrollOffset(0);
@@ -1092,8 +1119,8 @@ namespace shelf {
       m_searchHeaderTextScale = renderer.textScale();
       const auto room = [&](bool title, bool collapseLabel) {
         m_browseTitle->setVisible(title);
-        m_expand->setText(collapseLabel ? "Collapse" : "");
-        m_expand->accessibleState().name = "Collapse Shelf";
+        m_expand->setText(collapseLabel ? i18n::tr("shelf.collapse") : std::string{});
+        m_expand->accessibleState().name = i18n::tr("shelf.collapse-name");
         const auto caption = title ? static_cast<Node*>(m_browseTitle)->measure(renderer, {}).width : 0.0F;
         const auto control = m_expand->measure(renderer, {}).width;
         return width - scaled(2.0F * Tokens::spaceP12 + (title ? 3.0F : 2.0F) * Tokens::spaceP8) - caption - control;
@@ -1231,14 +1258,15 @@ namespace shelf {
     m_pathRow->setVisible(m_expanded);
     m_scopeRow->setVisible(m_expanded);
     if (!m_expanded) return;
-    m_input->setPlaceholder(m_searchIndexed ? "Search this PC" : m_browseDirectory.empty() ? "Search recent files" : "Search this folder");
+    m_input->setPlaceholder(i18n::tr(m_searchIndexed ? "shelf.search.pc"
+                                     : m_browseDirectory.empty() ? "shelf.search.recent" : "shelf.search.folder"));
     m_scopeNote->setVisible(m_searchIndexed);
     const bool recent = m_browseDirectory.empty();
     if (m_recentScopeLabel != recent) {
       m_scopeControl->clearOptions();
-      m_scopeControl->addOption(recent ? "Recent only" : "This Folder");
-      m_scopeControl->addOption("This PC");
-      m_scopeControl->setOptionTooltip(1, "Search names and contents in indexed locations only");
+      m_scopeControl->addOption(i18n::tr(recent ? "shelf.browser.recent-only" : "shelf.browser.this-folder"));
+      m_scopeControl->addOption(i18n::tr("shelf.browser.this-pc"));
+      m_scopeControl->setOptionTooltip(1, i18n::tr("shelf.browser.indexed-tooltip"));
       m_recentScopeLabel = recent;
     }
     m_scopeControl->setSelectedIndex(m_searchIndexed ? 1 : 0);
@@ -1255,24 +1283,25 @@ namespace shelf {
   void ShelfPanel::syncResultsHeading() {
     if (!m_expanded || m_resultsTitle == nullptr || m_resultsCount == nullptr) return;
     if (m_onShelf) {
-      m_resultsTitle->setText(m_ids.empty() ? "Nothing on the Shelf" : "On Shelf");
+      m_resultsTitle->setText(i18n::tr(m_ids.empty() ? "shelf.on-shelf-empty" : "shelf.on-shelf"));
       m_resultsCount->setVisible(!m_ids.empty());
-      m_resultsCount->setText(std::to_string(m_ids.size()) + (m_ids.size() == 1 ? " item" : " items"));
+      m_resultsCount->setText(itemsText(m_ids.size()));
       return;
     }
-    const auto folderLabel = m_browseDirectory.empty() ? std::string("Recent")
-          : m_browseDirectory == fs::path(g_get_home_dir()) ? std::string("Home") : displayPath(m_browseDirectory.filename());
-    m_resultsTitle->setText(m_query.empty() ? (m_searchIndexed ? "This PC" : folderLabel) : "Results for “" + m_query + "”");
+    const auto folderLabel = m_browseDirectory.empty() ? i18n::tr("shelf.places.recent")
+          : m_browseDirectory == fs::path(g_get_home_dir()) ? i18n::tr("shelf.places.home") : displayPath(m_browseDirectory.filename());
+    m_resultsTitle->setText(!m_query.empty() ? i18n::tr("shelf.browser.results-for", "query", m_query)
+                            : m_searchIndexed ? i18n::tr("shelf.browser.this-pc") : folderLabel);
     const auto count = m_listing.paths.size();
     m_resultsCount->setVisible(!m_query.empty() && count > 0);
-    m_resultsCount->setText(std::to_string(count) + (m_searchIndexed ? " shown" : count == 1 ? " match" : " matches"));
+    m_resultsCount->setText(i18n::trp(m_searchIndexed ? "shelf.browser.shown" : "shelf.browser.matches", static_cast<long>(count)));
   }
 
   void ShelfPanel::refreshBreadcrumbs() {
     while (!m_crumbs->children().empty()) (void)m_crumbs->removeChild(m_crumbs->children().back().get());
     const float s = contentScale();
     if (m_browseDirectory.empty()) {
-      m_crumbs->addChild(ui::label({.text = "Recent", .fontSize = Tokens::typeBody.size * s,
+      m_crumbs->addChild(ui::label({.text = i18n::tr("shelf.places.recent"), .fontSize = Tokens::typeBody.size * s,
                                     .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
       return;
     }
@@ -1281,7 +1310,7 @@ namespace shelf {
     const auto relative = m_browseDirectory.lexically_relative(home);
     const bool inHome = !relative.empty() && *relative.begin() != "..";
     auto path = inHome ? home : m_browseDirectory.root_path();
-    parts.emplace_back(path, inHome ? "Home" : path.string());
+    parts.emplace_back(path, inHome ? i18n::tr("shelf.places.home") : path.string());
     const auto tail = inHome ? relative : m_browseDirectory.relative_path();
     for (const auto& part : tail) {
       if (part.empty() || part == ".") continue;
@@ -1331,9 +1360,9 @@ namespace shelf {
     if (!m_open || !m_expanded || m_store.draggingOut() || m_placesMenu == nullptr) return;
     constexpr std::int32_t kOnShelf = -2;
     std::vector<ContextMenuControlEntry> entries;
-    entries.push_back({.id = kOnShelf, .label = m_ids.empty() ? "On Shelf" : "On Shelf · " + std::to_string(m_ids.size()), .glyph = "inbox"});
+    entries.push_back({.id = kOnShelf, .label = onShelfText(m_ids.size()), .glyph = "inbox"});
     for (std::size_t i = 0; i < kPlaceNames.size(); ++i) {
-      entries.push_back({.id = static_cast<std::int32_t>(i), .label = kPlaceNames[i], .glyph = kPlaceGlyphs[i]});
+      entries.push_back({.id = static_cast<std::int32_t>(i), .label = i18n::tr(kPlaceNames[i]), .glyph = kPlaceGlyphs[i]});
     }
     PanelManager::instance().openPanelMenu(std::move(entries), *m_placesMenu, scaled(Tokens::componentShelfRailWidth + Tokens::spaceP24),
         [this, alive = std::weak_ptr(m_alive), surface = m_target](std::int32_t place) {
@@ -1463,7 +1492,7 @@ namespace shelf {
     syncBrowseChrome();
     // Do not allow opening or dragging an old row while another folder loads.
     display({});
-    m_status->setText("Loading…");
+    m_status->setText(i18n::tr("shelf.status.loading"));
     if (m_searchIndexed || m_browseDirectory.empty()) {
       requestList();
     } else if (m_dirs != nullptr) {
@@ -1499,7 +1528,7 @@ namespace shelf {
 
   void ShelfPanel::showIndexUnavailable() {
     display({});
-    m_status->setText("Indexed search unavailable");
+    m_status->setText(i18n::tr("shelf.status.index-unavailable"));
     m_retryIndex->setVisible(true);
     PanelManager::instance().requestLayout();
   }
@@ -1510,11 +1539,11 @@ namespace shelf {
     clearPress();
     display({});
     if (m_query.empty()) {
-      m_status->setText("Search names and contents in indexed locations");
+      m_status->setText(i18n::tr("shelf.status.index-hint"));
       PanelManager::instance().requestLayout();
       return;
     }
-    m_status->setText("Searching indexed locations…");
+    m_status->setText(i18n::tr("shelf.status.index-searching"));
     PanelManager::instance().requestLayout();
     const auto request = m_sequence;
     m_indexDeadline.start(std::chrono::seconds(3), [this, request] {
@@ -1543,7 +1572,7 @@ namespace shelf {
         listing.infos.push_back(row);
       }
       display(std::move(listing));
-      if (m_listing.paths.empty()) m_status->setText("No matches in indexed locations");
+      if (m_listing.paths.empty()) m_status->setText(i18n::tr("shelf.status.index-none"));
       PanelManager::instance().requestLayout();
     });
   }
@@ -1566,10 +1595,10 @@ namespace shelf {
     }
     display(std::move(listing), preserveSelection);
     switch (status) {
-      case FileModel::Status::Loading: m_status->setText("Loading…"); break;
-      case FileModel::Status::Missing: m_status->setText("Folder not found"); break;
-      case FileModel::Status::Denied: m_status->setText("Permission denied"); break;
-      case FileModel::Status::Error: m_status->setText("Couldn’t read this folder"); break;
+      case FileModel::Status::Loading: m_status->setText(i18n::tr("shelf.status.loading")); break;
+      case FileModel::Status::Missing: m_status->setText(i18n::tr("shelf.status.missing")); break;
+      case FileModel::Status::Denied: m_status->setText(i18n::tr("shelf.status.denied")); break;
+      case FileModel::Status::Error: m_status->setText(i18n::tr("shelf.status.unreadable")); break;
       case FileModel::Status::Ready: break;
     }
     PanelManager::instance().requestLayout();
@@ -1613,7 +1642,7 @@ namespace shelf {
         for (const auto& mime : types) limit = std::max(limit, byteLimit(mime));
         dnd->readSelection(types, [this, alive = std::weak_ptr(m_alive), seq = m_sequence](const auto& mime, auto bytes) {
           if (alive.expired() || !m_open || seq != m_sequence) return;
-          if (mime.empty()) m_toast.show("Nothing to paste");
+          if (mime.empty()) m_toast.show(i18n::tr("shelf.paste-nothing"));
           else m_store.paste(mime, std::move(bytes));
         }, limit + 1);
       }
@@ -1634,7 +1663,7 @@ namespace shelf {
       else open(paths[m_selectedIndex]);
     } else if (KeySymbol::isSpace(key) && !directory) {
       if (!m_preview || !m_preview->show(uri::fileUri(paths[m_selectedIndex].string()), "", true)) {
-        m_toast.show("Quick Look unavailable");
+        m_toast.show(i18n::tr("shelf.quick-look-unavailable"));
       }
     } else if (KeySymbol::isDelete(key) && m_inTray) {
       m_store.remove({m_ids[m_selectedIndex]});

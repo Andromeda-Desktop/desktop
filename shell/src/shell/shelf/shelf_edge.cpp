@@ -4,6 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/input/input_codes.h"
 #include "core/ui_phase.h"
+#include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
@@ -25,7 +26,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <format>
 #include <wayland-client.h>
 
 namespace shelf {
@@ -399,7 +399,8 @@ namespace shelf {
       m_tone = bindIslandTone(m_root, [this] { m_surface->requestLayout(); });
       m_root->addChild(ui::box({.out = &m_card}));
       m_card->setRadii(radii);
-      m_card->setAccessible({.role = AccessibleRole::Button, .name = "Shelf", .actionName = "Show"});
+      m_card->setAccessible({.role = AccessibleRole::Button, .name = i18n::tr("shelf.title"),
+                             .actionName = i18n::tr("shelf.edge.show")});
       m_card->addChild(ui::label({.out = &m_caption, .fontSize = Tokens::typeCaption.size * s,
                                   .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1),
                                   .maxLines = 1}));
@@ -445,7 +446,7 @@ namespace shelf {
       m_root->setSize(w, h);
       m_tone = bindIslandTone(m_root, [this] { m_surface->requestLayout(); });
       m_root->addChild(ui::box({.out = &m_card, .radius = radius}));
-      m_card->setAccessible({.role = AccessibleRole::Button, .name = m_pill ? "Shelf" : "Drop to hold"});
+      m_card->setAccessible({.role = AccessibleRole::Button, .name = i18n::tr(m_pill ? "shelf.title" : "shelf.edge.drop")});
       m_card->addChild(ui::box({.out = &m_slot, .radius = Style::scaledRadius(Tokens::radiusR16, s)}));
       if (m_pill) {
         // The pill carries its count as the rulebook 9.4 badge; the drop slot keeps a plain caption.
@@ -464,8 +465,9 @@ namespace shelf {
             .out = &m_dismiss, .focusable = false,
             .onClick = [this](const InputArea::PointerData&) { dismissPill(); },
         });
-        dismiss->setAccessible({.role = AccessibleRole::Button, .name = "Hide Shelf edge indicator",
-                                .description = "Held files remain available in Shelf", .actionName = "Hide"});
+        dismiss->setAccessible({.role = AccessibleRole::Button, .name = i18n::tr("shelf.edge.hide-name"),
+                                .description = i18n::tr("shelf.edge.hide-description"),
+                                .actionName = i18n::tr("shelf.edge.hide")});
         dismiss->addChild(ui::glyph({.out = &m_dismissGlyph, .glyph = "x", .glyphSize = Tokens::sizeSymbol * s,
                                     .color = colorSpecFromRole(ColorRole::Label2)}));
         m_card->addChild(std::move(dismiss));
@@ -512,13 +514,13 @@ namespace shelf {
       m_dismiss->setPosition(std::round(dismissX), corner);
       m_dismiss->setSize(side, side);
       m_dismissGlyph->arrange(renderer, LayoutRect{.width = side, .height = side});
-      m_dismiss->setTooltip("Hide");
+      m_dismiss->setTooltip(i18n::tr("shelf.edge.hide"));
       m_tip->setPosition(0, 0);
       m_tip->setSize(w, body);
-      m_tip->setTooltip(std::format("{} {} · click to open, drag to use", count_badge::text(held), held == 1 ? "item" : "items"));
+      m_tip->setTooltip(i18n::trp("shelf.edge.tooltip", static_cast<long>(held), "number", count_badge::text(held)));
     } else {
       m_face->setPosition((w - m_face->width()) / 2, body / 2 - m_face->height() / 2 - pad);
-      m_caption->setText(filled ? std::to_string(held) + " held" : "Drop to hold");
+      m_caption->setText(filled ? i18n::trp("shelf.edge.held", static_cast<long>(held)) : i18n::tr("shelf.edge.drop"));
       m_caption->setMaxWidth(std::max(1.0F, w - pad));
       m_caption->layout(renderer);
       m_caption->setPosition((w - m_caption->width()) / 2, body / 2 + m_face->height() / 2 - pad / 2);
