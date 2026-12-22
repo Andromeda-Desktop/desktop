@@ -1773,8 +1773,7 @@ void Input::handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modi
         return;
       }
     }
-  } else if (utf32 >= 0x20U && utf32 != 0x7FU) {
-    // Printable character (skip DEL = 0x7F)
+  } else if (plainPrintableText || (preedit && utf32 >= 0x20U && utf32 != 0x7FU)) {
     if (!preedit) {
       pushUndoSnapshot(hasSelection() ? EditCoalesceKind::Discrete : EditCoalesceKind::Typing);
     }
