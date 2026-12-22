@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# With the shipped spring settings, a tile that shrinks for a new neighbour gets its final size while the spring's
-# last pixels settle, not after: its client redraws at the new size within a few frames of the tile's edge coming
-# within 2 px of rest. Frame by frame on the frozen clock, the survivor is red until it redraws at a new size in green.
+# With the shipped spring settings, a tile that shrinks for a new neighbour gets its final size as the motion starts, so
+# its client lays out once and early instead of showing cropped content until the spring rests. Its smaller buffer still
+# covers the wider box: the edge pixels repeat, so no frame shows a hole. Frame by frame on the frozen clock, the
+# survivor is red until it redraws at a new size in green.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
 
-readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/tiled-final-size-lead.png"
+readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/tiled-final-size-first.png"
 readonly BAND=1280x8+0+356
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
@@ -50,7 +51,7 @@ sample() {
 }
 
 "$ANDROMEDA" clock-freeze > /dev/null
-FILL_COLOR=0xFFFF0000 RESIZE_FILL_COLOR=0xFF00FF00 spawn final-lead-survivor
+FILL_COLOR=0xFFFF0000 RESIZE_FILL_COLOR=0xFF00FF00 spawn final-first-survivor
 "$ANDROMEDA" clock-advance 2000 > /dev/null
 "$ANDROMEDA" settle > /dev/null
 read -r before green < <(sample)
@@ -59,7 +60,7 @@ if ((green)); then
   exit 1
 fi
 
-FILL_COLOR=0xFF0000FF spawn final-lead-opener
+FILL_COLOR=0xFF0000FF spawn final-first-opener
 edges=()
 greens=()
 for _ in $(seq 32); do
@@ -77,15 +78,16 @@ if ((before - final < 300 || !green)); then
   exit 1
 fi
 
-near=-1
 redrawn=-1
 for i in "${!edges[@]}"; do
-  distance=$((edges[i] > final ? edges[i] - final : final - edges[i]))
-  ((near < 0 && distance <= 2)) && near=$i
   ((redrawn < 0 && greens[i])) && redrawn=$i
 done
-if ((near < 0 || redrawn < 0 || redrawn > near + 3)); then
-  echo "the survivor got its final size late: edge within 2 px at frame $near, redrawn at frame $redrawn: ${edges[*]}"
+if ((redrawn < 0 || redrawn > 3)); then
+  echo "the survivor got its final size late: redrawn at frame $redrawn, edges ${edges[*]}"
   exit 1
 fi
-echo "the shrinking tile redrew at frame $redrawn, its edge within 2 px of rest at frame $near"
+if ((edges[redrawn] - final < 100)); then
+  echo "the redrawn survivor did not cover its moving box: edge ${edges[redrawn]}, final $final: ${edges[*]}"
+  exit 1
+fi
+echo "the shrinking tile redrew at frame $redrawn and covered its box from ${edges[redrawn]} to $final"

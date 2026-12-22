@@ -3529,7 +3529,8 @@ void wlr_scene_buffer_set_buffer_with_options(
   scene_buffer_set_texture(scene_buffer, NULL);
   scene_buffer_set_wait_timeline(scene_buffer, options->wait_timeline, options->wait_point);
 
-  if (update) {
+  // Edge pixels repeat outside the fill box, so buffer damage reaches past what the source maps to.
+  if (update || !wlr_box_empty(&scene_buffer->fill_box)) {
     scene_node_update(&scene_buffer->node, NULL);
     // updating the node will already damage the whole node for us. Return
     // early to not damage again
@@ -3724,6 +3725,16 @@ void wlr_scene_buffer_set_dest_size(struct wlr_scene_buffer* scene_buffer, int w
   assert(width >= 0 && height >= 0);
   scene_buffer->dst_width = width;
   scene_buffer->dst_height = height;
+  scene_node_update(&scene_buffer->node, NULL);
+}
+
+void wlr_scene_buffer_set_fill_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_box* box) {
+  const struct wlr_box next = box != NULL ? *box : (struct wlr_box){0};
+  if (wlr_box_equal(&scene_buffer->fill_box, &next)) {
+    return;
+  }
+
+  scene_buffer->fill_box = next;
   scene_node_update(&scene_buffer->node, NULL);
 }
 
@@ -4625,11 +4636,31 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     int src_dst_width = dst_box.width;
     int src_dst_height = dst_box.height;
     wlr_output_transform_coords(transform, &src_dst_width, &src_dst_height);
-    if (src_dst_width > 0 && fabs(snapped_src_box.width - src_dst_width) <= 1.0) {
-      snapped_src_box.width = src_dst_width;
+    // The part of that destination the source fills, in the same axes.
+    struct wlr_box fill = {.width = src_dst_width, .height = src_dst_height};
+    if (!wlr_box_empty(&scene_buffer->fill_box)) {
+      fill = scene_buffer->fill_box;
+      fill.x += x;
+      fill.y += y;
+      transform_output_box(&fill, data);
+      fill.x -= dst_box.x;
+      fill.y -= dst_box.y;
+      wlr_box_transform(&fill, &fill, transform, dst_box.width, dst_box.height);
     }
-    if (src_dst_height > 0 && fabs(snapped_src_box.height - src_dst_height) <= 1.0) {
-      snapped_src_box.height = src_dst_height;
+    if (fill.width > 0 && fabs(snapped_src_box.width - fill.width) <= 1.0) {
+      snapped_src_box.width = fill.width;
+    }
+    if (fill.height > 0 && fabs(snapped_src_box.height - fill.height) <= 1.0) {
+      snapped_src_box.height = fill.height;
+    }
+    // Widen the source to the whole destination at the same scale: the samples past its edge repeat the edge texel.
+    if (fill.width > 0 && fill.height > 0) {
+      const double texels_x = snapped_src_box.width / fill.width;
+      const double texels_y = snapped_src_box.height / fill.height;
+      snapped_src_box.x -= fill.x * texels_x;
+      snapped_src_box.y -= fill.y * texels_y;
+      snapped_src_box.width = src_dst_width * texels_x;
+      snapped_src_box.height = src_dst_height * texels_y;
     }
 
     // Adopting a one-texel-larger destination extent deliberately reaches
@@ -5781,7 +5812,7 @@ static bool plain_output_buffer(struct render_list_entry* entry, const struct re
   return (entry == data->entries ? b->buffer_is_opaque : opaque)
       && b->transform == WL_OUTPUT_TRANSFORM_NORMAL
       && (wlr_fbox_empty(&b->src_box) || wlr_fbox_equal(&b->src_box, &full))
-      && wlr_box_empty(&b->corner_box) && fx_corner_radii_is_empty(&b->corners)
+      && wlr_box_empty(&b->corner_box) && wlr_box_empty(&b->fill_box) && fx_corner_radii_is_empty(&b->corners)
       && !b->is_single_pixel_buffer && b->tint[3] == 0.0f
       && b->transfer_function == 0 && !b->has_custom_primaries
       && (b->primaries == 0 || b->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB)
@@ -7231,7 +7262,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
       .height = default_height,
   };
 
-  if (buffer->transform != data->transform) {
+  if (buffer->transform != data->transform || !wlr_box_empty(&buffer->fill_box)) {
     *status = WLR_SCENE_DIRECT_SCANOUT_TRANSFORM;
     return SCANOUT_INELIGIBLE;
   }
@@ -7407,6 +7438,7 @@ static bool overlay_video_layer_state(
       || scene_buffer->transform != data->transform
       || scene_buffer->opacity != 1
       || !fx_corner_radii_is_empty(&scene_buffer->corners)
+      || !wlr_box_empty(&scene_buffer->fill_box)
       || (!wlr_fbox_empty(&scene_buffer->src_box)
           && !wlr_fbox_equal(&scene_buffer->src_box, &(struct wlr_fbox){.width = buffer->width, .height = buffer->height}))
       || !color_management_is_scanout_allowed(output_pending_image_description(scene_output->output, state), scene_buffer)

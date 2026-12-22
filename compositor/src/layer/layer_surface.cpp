@@ -770,6 +770,7 @@ namespace andromeda {
           if (src->src_box.width > 0 && src->src_box.height > 0) {
             wlr_scene_buffer_set_source_box(copy, &src->src_box);
           }
+          wlr_scene_buffer_set_fill_box(copy, &src->fill_box);
           wlr_scene_buffer_set_transform(copy, src->transform);
           wlr_scene_buffer_set_corner_radii(copy, src->corners);
           wlr_scene_buffer_set_corner_box(copy, &src->corner_box);
