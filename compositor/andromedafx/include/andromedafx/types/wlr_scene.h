@@ -425,6 +425,8 @@ struct wlr_scene_buffer {
    * reach a box corner keeps that corner square.
    */
   struct wlr_box corner_box;
+  // Part of the destination the source fills (wlr_scene_buffer_set_fill_box); empty = all of it.
+  struct wlr_box fill_box;
   struct linked_node blur;
 
   /**
@@ -1314,6 +1316,14 @@ void wlr_scene_buffer_set_source_box(struct wlr_scene_buffer* scene_buffer, cons
  * destination size is zero.
  */
 void wlr_scene_buffer_set_dest_size(struct wlr_scene_buffer* scene_buffer, int width, int height);
+
+/**
+ * Set the part of the destination box the source box is drawn into, in
+ * node-relative coordinates. The rest of the destination repeats the nearest
+ * edge pixels of the source, so a buffer smaller than its box covers it without
+ * being stretched. NULL or an empty box fills the whole destination.
+ */
+void wlr_scene_buffer_set_fill_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_box* box);
 
 /**
  * Set a transform which will be applied to the buffer.

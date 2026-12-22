@@ -2573,7 +2573,7 @@ namespace andromeda {
     if (view == nullptr || view->sceneTree() == nullptr) {
       return WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM;
     }
-    const wlr_box& geo = view->geometryBox();
+    const wlr_box& geo = view->committedContentBox();
     const int x = view->layoutX() + geo.x;
     const int y = view->layoutY() + geo.y;
     const wlr_box box{.x = x, .y = y, .width = geo.width, .height = geo.height};
