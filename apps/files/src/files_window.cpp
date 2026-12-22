@@ -614,8 +614,15 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     }
   });
   m_window.setTitleClick([this] { openPathField(""); });
-  // The terminal pane takes every key while it has focus, before the window's shortcuts (as Andromeda Terminal).
+  // The focused terminal pane takes the keys before the window's shortcuts, except F-keys and Alt chords that are
+  // commands here: F4 has to hide the pane it opened.
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    const bool functionKey = event.sym >= XKB_KEY_F1 && event.sym <= XKB_KEY_F35;
+    const bool alt = (event.modifiers & (KeyMod::Alt | KeyMod::Ctrl)) == KeyMod::Alt;
+    if (event.pressed && !event.preedit && (functionKey || alt) && terminalFocused() &&
+        m_app.commands().handleKey(event.sym, event.modifiers)) {
+      return true;
+    }
     if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsOverlay) {
       m_detailsOverlay = false;
       syncDetails();
