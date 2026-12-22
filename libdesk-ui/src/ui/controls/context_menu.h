@@ -79,8 +79,6 @@ public:
   [[nodiscard]] std::size_t entryCount() const noexcept { return m_entries.size(); }
   [[nodiscard]] float rowTop(std::size_t index) const noexcept;
   [[nodiscard]] float rowBottom(std::size_t index) const noexcept;
-  // The interactive row at content height `y`, or kNoHighlight.
-  [[nodiscard]] std::size_t rowAt(float y) const noexcept;
 
   [[nodiscard]] float preferredHeight() const;
   [[nodiscard]] static float
