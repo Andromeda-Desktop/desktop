@@ -3370,11 +3370,13 @@ void FileBrowser::refreshChrome() {
     ui.zoom->setVisible(zoom);
     ui.zoom->setParticipatesInLayout(zoom);
   }
+  // Split panes show their own paths; the bar they share holds the status.
+  const bool ownCrumbs = ui.crumbRow != nullptr && ui.crumbRow->visible();
   if (ui.selChip != nullptr) {
     const bool chip = selecting && !ui.pathBarAbove;
     ui.selChip->setVisible(chip);
-    ui.selGrow->setVisible(chip);
-    ui.pathRow->setVisible(!chip);
+    ui.selGrow->setVisible(chip || ownCrumbs);
+    ui.pathRow->setVisible(!chip && !ownCrumbs);
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
@@ -3384,10 +3386,10 @@ void FileBrowser::refreshChrome() {
       (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
     }
     ui.segments.clear();
-    if (m_listing.has_value()) {
+    if (!ownCrumbs && m_listing.has_value()) {
       ui.pathRow->addChild(ui::label({.text = m_listing->title, .fontSize = Style::fontSizeCaption * s,
                                       .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1)}));
-    } else {
+    } else if (!ownCrumbs) {
       const auto segments = pathSegments(m_location);
       for (std::size_t i = 0; i < segments.size(); ++i) {
         if (i > 0) {
