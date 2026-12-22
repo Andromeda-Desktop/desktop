@@ -34,6 +34,8 @@ struct zwlr_layer_surface_v1;
 // Window previews over a taskbar button (DESIGN.md "Design review fixes" R6): a glass popover with one card per window
 // of the app, each a header (app icon, title, close on hover) over a snapshot that refreshes while the popover is open.
 // A click on a card focuses that window. The popover takes no grab, so the pointer moves freely between it and the bar.
+// While the pointer rests on a card, the compositor peeks: that card's windows show alone over the desktop until the
+// pointer leaves the popover.
 class TaskbarPreview {
 public:
   struct Request {
@@ -111,6 +113,10 @@ private:
   void applyLens();
   // Runs `fn` on the next main-loop turn unless this preview is gone by then.
   void defer(std::function<void()> fn);
+  // Peeks the windows of `slot` after the pointer rests on it; at once while a peek already shows.
+  void schedulePeek(std::size_t slot);
+  void peek(std::size_t slot);
+  void endPeek();
 
   CompositorPlatform& m_platform;
   ConfigService& m_config;
@@ -136,6 +142,9 @@ private:
   int m_thumbW = 0;
   int m_thumbH = 0;
   Timer m_refresh;
+  Timer m_peekTimer;
+  // Whether this visit to the popover has peeked; moving to another card then switches the peek without the delay.
+  bool m_peeking = false;
   std::function<void()> m_onPointerLeave;
   bool m_pointerInside = false;
   bool m_hasHover = false;

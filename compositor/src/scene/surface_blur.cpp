@@ -85,6 +85,7 @@ namespace andromeda {
   static glass::Settings configGlassSettings() {
     const Config::Appearance& a = config().appearance;
     return {
+        .style = static_cast<glass::Style>(a.glassStyle),
         .tint = static_cast<float>(a.glass),
         .frost = static_cast<float>(a.frost),
         .edgeReflection = a.edgeReflection,
@@ -101,18 +102,20 @@ namespace andromeda {
 
   glass::Material configPopoverGlass() { return glass::popover(configGlassSettings(), false); }
 
-  bool configGlassLight(glass::Kind) {
-    return config().appearance.reduceTransparency && config().appearance.scheme == ColorScheme::Light;
+  bool configGlassLight(glass::Kind kind) {
+    return glass::tone(kind, configGlassSettings().style) == glass::Tone::Scheme
+        && config().appearance.scheme == ColorScheme::Light;
   }
 
   glass::Material configWindowGlass() { return configWindowGlass(false); }
 
   glass::Material configWindowGlass(bool light) {
-    return glass::windowMaterial(configGlassSettings(), light);
+    return glass::material(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()), light);
   }
 
   bool configWindowGlassLight() {
-    return config().appearance.scheme == ColorScheme::Light;
+    return glass::tone(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()).style) == glass::Tone::Scheme
+        && config().appearance.scheme == ColorScheme::Light;
   }
 
   bool surfaceTransparent(wlr_surface* surface, const wlr_box& surfaceBox) {
@@ -145,11 +148,7 @@ namespace andromeda {
     const Config::Appearance::Blur& cfg = config().appearance.blur;
     wlr_box drawBox = nodeBox;
     if (clipBox != nullptr) {
-      // A feathered blur fades out past its clip, so it may reach outside the surface: cut there, its fade would end
-      // in a hard edge.
-      const bool within = m_feather > 0.0F ? (drawBox = *clipBox, !wlr_box_empty(clipBox))
-                                           : wlr_box_intersection(&drawBox, &nodeBox, clipBox);
-      if (!within || drawBox.width <= 0 || drawBox.height <= 0) {
+      if (!wlr_box_intersection(&drawBox, &nodeBox, clipBox) || drawBox.width <= 0 || drawBox.height <= 0) {
         if (m_node != nullptr) {
           wlr_scene_node_set_enabled(&m_node->node, false);
         }
@@ -228,7 +227,6 @@ namespace andromeda {
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
     wlr_scene_blur_set_soft_rim(m_node, m_softRim);
-    wlr_scene_blur_set_feather(m_node, m_feather);
     wlr_scene_blur_set_content_scale(m_node, m_contentScale);
     wlr_scene_blur_set_lens(m_node, m_lens);
     wlr_scene_blur_set_tint_mix(m_node, m_tintRgb.data(), m_tintAmount);
@@ -416,19 +414,11 @@ namespace andromeda {
     }
   }
 
-  void SurfaceBlur::setFeather(float feather) {
-    m_feather = feather;
-    if (m_node != nullptr) {
-      wlr_scene_blur_set_feather(m_node, feather);
-    }
-  }
-
   void SurfaceBlur::setMaterial(const glass::Material& material) {
     setLiquid(material.level);
     setClarity(material.clarity);
     setRim(material.rim);
     setSoftRim(false);
-    setFeather(0.0F);
     setLens(material.lens);
   }
 
@@ -493,7 +483,6 @@ namespace andromeda {
     wlr_scene_blur_set_liquid(copy, m_node->liquid);
     wlr_scene_blur_set_rim(copy, m_node->rim);
     wlr_scene_blur_set_soft_rim(copy, m_node->soft_rim);
-    wlr_scene_blur_set_feather(copy, m_node->feather);
     wlr_scene_blur_set_lens(copy, m_node->lens);
     wlr_scene_blur_set_tint_mix(copy, m_node->tint_mix, m_node->tint_mix[3]);
     wlr_scene_blur_set_liquid_shape(

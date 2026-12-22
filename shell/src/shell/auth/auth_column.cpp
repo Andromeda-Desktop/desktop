@@ -40,6 +40,24 @@ namespace {
   constexpr Color kTextShadow = rgba(0.0F, 0.0F, 0.0F, 0.30F);
   constexpr Color kAvatarFrom = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
   constexpr Color kAvatarTo = rgba(1.0F, 95.0F / 255.0F, 162.0F / 255.0F, 1.0F);
+  // success (dark): #3fb950.
+  constexpr Color kSuccess = rgba(63.0F / 255.0F, 185.0F / 255.0F, 80.0F / 255.0F, 1.0F);
+
+  // Unlock glyphs (rulebook 9.15): symbol 16 in a 24 slot, 4 between slots.
+  constexpr float kMethodSlot = 24.0F;
+  constexpr float kMethodGlyph = 16.0F;
+  constexpr const float& kMethodGap = Tokens::spaceP4;
+  // Face: the scan line goes down and back up in 2 x 1.2 s. Fingerprint: the ridges light bottom to top in 0.9 s.
+  constexpr float kFaceScanMs = 2400.0F;
+  constexpr float kFingerReadMs = 900.0F;
+  // A fingerprint glyph that appears greets once: one read, then the lit copy fades.
+  constexpr float kFingerGreetMs = 1200.0F;
+  constexpr float kMissHoldMs = 1500.0F;
+
+  float smoothstep(float t) {
+    const float v = std::clamp(t, 0.0F, 1.0F);
+    return v * v * (3.0F - 2.0F * v);
+  }
 
   Node* addGroup(Node& parent) { return parent.addChild(std::make_unique<Node>()); }
 
@@ -119,6 +137,8 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_clockSeconds->setFontFeatures("tnum");
   m_analog.build(*m_glanceGroup);
   m_flip.build(*m_glanceGroup, animations);
+  m_greeting.build(*m_glanceGroup, animations);
+  m_greetingPlayed = 0;
   m_glanceHint = addLabel(*m_glanceGroup, FontWeight::Medium, true);
 
   m_columnGroup = addGroup(*m_group);
@@ -139,7 +159,21 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_field = addLabel(*m_capsuleGroup, FontWeight::Medium, false);
   m_go = addRect(*m_capsuleGroup);
   m_goGlyph = addGlyph(*m_capsuleGroup);
-  m_trailingGlyph = addGlyph(*m_capsuleGroup);
+  for (std::size_t i = 0; i < m_methods.size(); ++i) {
+    MethodGlyph& method = m_methods[i];
+    method.slot = addGroup(*m_capsuleGroup);
+    method.slot->setVisible(false);
+    method.base = addGlyph(*method.slot);
+    method.clip = addGroup(*method.slot);
+    method.clip->setClipChildren(true);
+    if (i == 0) {
+      method.line = addRect(*method.clip);
+      method.line->setVisible(false);
+    } else {
+      method.overlay = addGlyph(*method.clip);
+      method.overlay->setVisible(false);
+    }
+  }
 
   m_hint = addLabel(*m_columnGroup, FontWeight::Medium, true);
   m_owner = addLabel(*m_columnGroup, FontWeight::Medium, true);
@@ -237,7 +271,17 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
 }
 
 void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
-  layout(renderer, placeAuth({.sw = sw, .sh = sh, .scale = scale, .reasonCard = !m_state.reasonTitle.empty()}), sw, scale);
+  layout(
+      renderer,
+      placeAuth(
+          {.sw = sw,
+           .sh = sh,
+           .scale = scale,
+           .greeting = !m_state.greetingText.empty(),
+           .reasonCard = !m_state.reasonTitle.empty()}
+      ),
+      sw, scale
+  );
 }
 
 void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale) {
@@ -275,7 +319,15 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   m_field->setFontSize((typing ? Tokens::typeTitle3.size : Tokens::typeBody.size) * s);
   m_field->setColor(typing ? kLabel1 : kLabel3);
   m_field->setText(typing ? dots(m_state.passwordLength) : m_state.placeholder);
-  const float trailingW = m_state.trailing == Trailing::None ? 0.0F : 24.0F * s + 8.0F * s;
+  // The end holds the go button, or one 24 slot per unlock glyph, 4 apart.
+  const int methodCount = m_state.trailing == Trailing::Methods
+      ? static_cast<int>(m_state.face.shown) + static_cast<int>(m_state.fingerprint.shown)
+      : 0;
+  const float trailingW = m_state.trailing == Trailing::None ? 0.0F
+      : m_state.trailing == Trailing::Methods
+      ? static_cast<float>(methodCount) * kMethodSlot * s + static_cast<float>(std::max(0, methodCount - 1)) * kMethodGap * s
+            + 8.0F * s
+      : 24.0F * s + 8.0F * s;
   m_field->setMaxWidth(capW - 16.0F * s - trailingW - 8.0F * s);
   m_field->setEllipsize(TextEllipsize::End);
   m_field->measure(renderer);
@@ -287,7 +339,6 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   const float goY = (capH - goSize) * 0.5F;
   m_go->setVisible(go);
   m_goGlyph->setVisible(go);
-  // Placed even when hidden: it is the tap target of the face glyph (faceHit).
   m_go->setPosition(goX, goY);
   m_go->setSize(goSize, goSize);
   if (go) {
@@ -301,18 +352,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
         snap(goX + (goSize - m_goGlyph->width()) * 0.5F), snap(goY + (goSize - m_goGlyph->height()) * 0.5F)
     );
   }
-  const bool symbol = m_state.trailing == Trailing::Face || m_state.trailing == Trailing::Fingerprint;
-  m_trailingGlyph->setVisible(symbol);
-  if (symbol) {
-    m_trailingGlyph->setGlyph(m_state.trailing == Trailing::Face ? "face-id" : "fingerprint");
-    m_trailingGlyph->setGlyphSize(16.0F * s);
-    m_trailingGlyph->setColor(kLabel2);
-    m_trailingGlyph->measure(renderer);
-    m_trailingGlyph->setPosition(
-        snap(goX + (goSize - m_trailingGlyph->width()) * 0.5F),
-        snap((capH - m_trailingGlyph->height()) * 0.5F)
-    );
-  }
+  layoutMethods(renderer, goX, capH, s);
 
   // Name (title-3) 16 above the capsule, avatar 64 12 above the name; Minimal shows neither.
   const bool row = place.account && m_state.accounts.size() > 1;
@@ -681,6 +721,28 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     // Top-aligned superscript; the line keeps its centre, so the seconds hang off the right edge.
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
+  // Greeting: the clock's ink, centred like the clock or starting where it starts.
+  m_greeting.setWaiting(m_state.greetingWaiting);
+  m_greeting.layout(
+      renderer, place.greeting,
+      {.text = m_state.greetingText,
+       .family = m_state.greetingFamily,
+       .weight = m_state.greetingWeight,
+       .size = m_state.greetingSize * s,
+       .minSize = 40.0F * s,
+       .animation = m_state.greetingAnimation,
+       .fade = m_state.greetingFade,
+       .centred = place.clockCentred,
+       .ink = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : kLabel1,
+       .accent = kAccentText}
+  );
+  if (m_state.greetingPlay != m_greetingPlayed) {
+    m_greetingPlayed = m_state.greetingPlay;
+    if (!place.greeting.empty() && !m_state.greetingText.empty()) {
+      m_greeting.play(m_state.greetingMotion);
+    }
+  }
+
   const float dateLine = Tokens::typeTitle3.line * s;
   m_date->setFontSize(Tokens::typeTitle3.size * s);
   m_date->setLineHeight(dateLine);
@@ -795,6 +857,8 @@ void AuthColumn::applySheet() {
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
 }
+
+void AuthColumn::finishGreeting() { m_greeting.finish(); }
 
 void AuthColumn::playRejected() {
   if (m_animations == nullptr) {
@@ -952,5 +1016,196 @@ int AuthColumn::accountAt(float sceneX, float sceneY) const {
 }
 
 bool AuthColumn::faceHit(float sceneX, float sceneY) const {
-  return m_state.trailing == Trailing::Face && m_go != nullptr && m_go->containsScenePoint(sceneX, sceneY);
+  const MethodGlyph& face = m_methods[0];
+  return face.visible && face.slot != nullptr && face.slot->containsScenePoint(sceneX, sceneY);
+}
+
+// Only the ways in that are set up show: the last one takes the end slot (where the go button sits), face 4 to its
+// left. Face scans while the camera looks; fingerprint reads while a finger is on the sensor and greets once when it
+// appears; a match turns the glyph green; a miss flashes it red with a nudge for 1.5 s.
+void AuthColumn::layoutMethods(Renderer& renderer, float goX, float capH, float s) {
+  const std::array<const Method*, 2> states{&m_state.face, &m_state.fingerprint};
+  const float slot = kMethodSlot * s;
+  float x = goX;
+  for (std::size_t n = m_methods.size(); n-- > 0;) {
+    MethodGlyph& method = m_methods[n];
+    const Method& state = *states[n];
+    // A miss counts once it is seen; the first state and misses while hidden flash nothing.
+    const bool newMiss = method.seen && state.misses != method.misses;
+    method.misses = state.misses;
+    method.seen = true;
+    const bool visible = m_state.trailing == Trailing::Methods && state.shown;
+    const bool appeared = visible && !method.setUp;
+    method.setUp = state.shown;
+    method.visible = visible;
+    method.slot->setVisible(visible);
+    const bool activityChanged = state.activity != method.activity;
+    method.activity = state.activity;
+    if (!visible) {
+      stopMethodLoop(n);
+      continue;
+    }
+
+    method.scale = s;
+    method.slot->setPosition(std::round(x), std::round((capH - slot) * 0.5F));
+    method.slot->setSize(slot, slot);
+    x -= slot + kMethodGap * s;
+    const char* name = n == 0 ? "face-id" : "fingerprint";
+    for (Glyph* glyph : {method.base, method.overlay}) {
+      if (glyph != nullptr) {
+        glyph->setGlyph(name);
+        glyph->setGlyphSize(kMethodGlyph * s);
+        glyph->measure(renderer);
+      }
+    }
+    method.boxW = method.base->width();
+    method.boxH = method.base->height();
+    method.boxX = std::round((slot - method.boxW) * 0.5F);
+    method.boxY = std::round((slot - method.boxH) * 0.5F);
+    method.base->setPosition(method.boxX, method.boxY);
+    if (method.overlay != nullptr) {
+      method.overlay->setColor(kAccentText);
+    }
+    if (method.line != nullptr) {
+      const float lineH = std::max(1.0F, std::round(1.5F * s));
+      method.line->setStyle(RoundedRectStyle{.fill = kAccentText, .radius = lineH * 0.5F});
+      method.line->setSize(method.boxW, lineH);
+    }
+    if (method.loop == 0) {
+      stopMethodLoop(n); // places the clip on the glyph box
+    }
+
+    if (newMiss) {
+      flashMethodMiss(n);
+    }
+    if (method.activity == BiometricActivity::Active) {
+      if (activityChanged || method.loop == 0) {
+        startMethodLoop(n, false);
+      }
+    } else if (appeared && n == 1) {
+      startMethodLoop(n, true);
+    } else if (activityChanged) {
+      stopMethodLoop(n);
+    }
+    applyMethodLook(n);
+  }
+}
+
+void AuthColumn::applyMethodLook(std::size_t index) {
+  MethodGlyph& method = m_methods[index];
+  const bool face = index == 0;
+  Color color = kLabel2;
+  if (method.missing) {
+    color = kDanger;
+  } else if (method.activity == BiometricActivity::Match) {
+    color = kSuccess;
+  } else if (method.activity == BiometricActivity::Active) {
+    color = kLabel1;
+  }
+  method.base->setGlyph(face ? (method.missing ? "face-id-error" : "face-id") : "fingerprint");
+  method.base->setColor(color);
+}
+
+// Reduced motion: no scan line, read or greeting; the glyph's colour still shows the state.
+void AuthColumn::startMethodLoop(std::size_t index, bool once) {
+  stopMethodLoop(index);
+  if (m_animations == nullptr || MotionService::instance().reduced()) {
+    return;
+  }
+  MethodGlyph& method = m_methods[index];
+  const bool face = index == 0;
+  Node* effect = face ? static_cast<Node*>(method.line) : static_cast<Node*>(method.overlay);
+  effect->setVisible(true);
+  effect->setOpacity(1.0F);
+  const float duration = once ? kFingerGreetMs : face ? kFaceScanMs : kFingerReadMs;
+  method.loop = m_animations->animateTimer(
+      0.0F, 1.0F, duration, Easing::Linear,
+      [this, index, face, once](float t) {
+        MethodGlyph& m = m_methods[index];
+        if (face) {
+          // Down, then back up.
+          const float there = t < 0.5F ? t * 2.0F : 2.0F - t * 2.0F;
+          m.line->setPosition(0.0F, std::round(smoothstep(there) * (m.boxH - m.line->height())));
+          return;
+        }
+        // The clip grows up from the glyph's bottom edge; the lit copy stays put inside it.
+        const float reveal = once ? smoothstep(t / 0.75F) : smoothstep(t);
+        const float hidden = m.boxH * (1.0F - reveal);
+        m.clip->setPosition(m.boxX, m.boxY + hidden);
+        m.clip->setSize(m.boxW, m.boxH - hidden);
+        m.overlay->setPosition(0.0F, -hidden);
+        m.overlay->setOpacity(once && t > 0.75F ? 1.0F - (t - 0.75F) / 0.25F : 1.0F);
+      },
+      [this, index, once] {
+        MethodGlyph& m = m_methods[index];
+        m.loop = 0;
+        if (!once && m.visible && m.activity == BiometricActivity::Active) {
+          startMethodLoop(index, false);
+        } else {
+          stopMethodLoop(index);
+        }
+      },
+      &m_methods[index]
+  );
+}
+
+void AuthColumn::stopMethodLoop(std::size_t index) {
+  MethodGlyph& method = m_methods[index];
+  if (method.loop != 0 && m_animations != nullptr) {
+    m_animations->cancel(method.loop);
+  }
+  method.loop = 0;
+  if (method.clip == nullptr) {
+    return;
+  }
+  method.clip->setPosition(method.boxX, method.boxY);
+  method.clip->setSize(method.boxW, method.boxH);
+  if (method.overlay != nullptr) {
+    method.overlay->setPosition(0.0F, 0.0F);
+    method.overlay->setVisible(false);
+  }
+  if (method.line != nullptr) {
+    method.line->setVisible(false);
+  }
+}
+
+// Red (face: face-id-error) for 1.5 s, with 2 swings of 3 px on snap.
+void AuthColumn::flashMethodMiss(std::size_t index) {
+  MethodGlyph& method = m_methods[index];
+  if (m_animations == nullptr) {
+    return;
+  }
+  method.missing = true;
+  if (method.hold != 0) {
+    m_animations->cancel(method.hold);
+  }
+  method.hold = m_animations->animateTimer(
+      0.0F, 1.0F, kMissHoldMs, Easing::Linear, [](float /*t*/) {},
+      [this, index] {
+        MethodGlyph& m = m_methods[index];
+        m.hold = 0;
+        m.missing = false;
+        applyMethodLook(index);
+      },
+      &m_methods[index]
+  );
+  if (MotionService::instance().reduced()) {
+    return;
+  }
+  if (method.nudge != 0) {
+    m_animations->cancel(method.nudge);
+  }
+  const float amplitude = 3.0F * method.scale;
+  method.nudge = m_animations->animateSpring(
+      1.0F, 0.0F, Style::spring(Tokens::springSnap),
+      [this, index, amplitude](float v) {
+        const float swing = std::sin((1.0F - v) * 2.0F * 2.0F * std::numbers::pi_v<float>);
+        m_methods[index].slot->setTranslation(std::round(amplitude * v * swing), 0.0F);
+      },
+      [this, index] {
+        m_methods[index].nudge = 0;
+        m_methods[index].slot->setTranslation(0.0F, 0.0F);
+      },
+      &m_methods[index]
+  );
 }

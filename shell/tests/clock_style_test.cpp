@@ -36,6 +36,15 @@ int main() {
   TEST_CHECK((clockLines(words, at(7, 5, 0), {}) == Lines{"seven", "oh five"}));
   TEST_CHECK((clockLines(words, at(13, 15, 0), {}) == Lines{"one", "fifteen"}));
 
+  // Cormorant: a light book serif from its own file, with a weight axis of 300 to 700.
+  const ClockStyle& cormorant = clockStyleById("cormorant");
+  TEST_CHECK(cormorant.id == "cormorant" && cormorant.family == "Cormorant Garamond");
+  TEST_CHECK(cormorant.file == "CormorantGaramond-Variable.ttf" && cormorant.layout == ClockLayout::Line);
+  TEST_CHECK((clockLines(cormorant, at(14, 45, 0), {.h24 = false}) == Lines{"2:45"}));
+  const ClockFontAxes cormorantAxes = clockFontAxes(cormorant);
+  TEST_CHECK(cormorantAxes.weightMin == 300.0F && cormorantAxes.weightMax == 700.0F);
+  TEST_CHECK(clockWeightFor(cormorant, {.weight = 900}, 0) == 700);
+
   TEST_CHECK(clockStyleById("no-such-style").id == clockStyles().front().id);
   TEST_CHECK(clockSizeFor("xl") == 120.0F && clockSizeFor("") == 0.0F);
   return 0;

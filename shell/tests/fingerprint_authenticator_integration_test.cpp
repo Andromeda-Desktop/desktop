@@ -189,8 +189,8 @@ namespace {
     fake.emitVerifyStatus("verify-disconnected", true);
     drainUntil(bus, [&]() { return fake.calls("VerifyStop", self) == 1; });
     settle(bus);
-    TEST_CHECK(fake.calls("VerifyStart", self) == 1); // a disconnect still does not re-arm verification
-    TEST_CHECK(fake.owner() == self);                 // the claim is held until cleanup, as before
+    TEST_CHECK(fake.calls("VerifyStart", self) == 1); // no re-arm before the cooldown ends
+    TEST_CHECK(fake.owner() == self);                 // the claim is held through the cooldown
 
     auth.stop();
     // Release is async (the lock screen never waits on fprintd); it still arrives before the next Claim.

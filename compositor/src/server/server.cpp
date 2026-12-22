@@ -1873,9 +1873,13 @@ namespace andromeda {
 
   void Server::applyBlurData() {
     const Config::Appearance::Blur& blur = config().appearance.blur;
-    wlr_scene_set_blur_data(m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, 1.0F);
-    const auto curve = glass::transmission(static_cast<float>(config().appearance.liquidTint), config().appearance.increaseContrast);
-    wlr_scene_set_glass_transmission(m_scene, curve.a, curve.b);
+    const bool clear = config().appearance.glassStyle == GlassStyle::Liquid || config().appearance.glassStyle == GlassStyle::Clear;
+    wlr_scene_set_blur_data(
+        m_scene, blur.passes, blur.radius, clear ? 0.0F : static_cast<float>(blur.noise),
+        clear ? 1.0F : static_cast<float>(blur.brightness), clear ? 1.0F : static_cast<float>(blur.contrast),
+        static_cast<float>(blur.saturation)
+    );
+    wlr_scene_set_glass_vibrancy(m_scene, glass::kVibrancy[0], glass::kVibrancy[1]);
   }
 
   void Server::updateColorPreferences() {

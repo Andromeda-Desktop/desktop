@@ -209,8 +209,8 @@ private:
   std::string m_activeApPath;
   NetworkState m_state;
   std::optional<JoinFailure> m_joinFailure; // Copied into every state read; written only by setJoinFailure.
-  // Bumped on every write of m_joinFailure, so a late server-certificate reply cannot replace a newer failure.
-  std::uint64_t m_joinFailureGeneration = 0;
+  // Advanced on every write of m_joinFailure, so a late server-certificate reply cannot replace a newer failure.
+  RequestEpoch m_joinFailureEpoch;
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::vector<std::string> m_savedSsids;

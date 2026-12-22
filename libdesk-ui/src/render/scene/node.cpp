@@ -7,7 +7,6 @@
 #include "render/core/mat3.h"
 
 #include <algorithm>
-#include <cmath>
 #include <ranges>
 #include <utility>
 
@@ -604,65 +603,29 @@ void Node::notifyPaletteTone() {
   }
 }
 
-namespace {
-  // Each step re-resolves every label of the subtree.
-  float quantizedHalo(float strength) { return std::round(std::clamp(strength, 0.0F, 1.0F) * 32.0F) / 32.0F; }
-} // namespace
-
-void Node::setHaloStrength(std::optional<float> strength) {
-  if (m_haloGlide != 0 && m_animationManager != nullptr) {
-    m_animationManager->cancel(m_haloGlide);
-  }
-  m_haloGlide = 0;
-  m_haloGlideTarget.reset();
-  applyHaloStrength(strength);
-}
-
-void Node::glideHaloStrength(float target, const desk::motion::SpringConfig& spring) {
-  target = quantizedHalo(target);
-  if (m_animationManager == nullptr || !m_haloStrength.has_value()) {
-    setHaloStrength(target);
-    m_haloGlideTarget = target;
+void Node::setInkLift(std::optional<float> lift) {
+  if (m_inkLift == lift) {
     return;
   }
-  if (m_haloGlideTarget == target) {
-    return;
-  }
-  if (!m_haloGlideTarget.has_value() && *m_haloStrength == target) {
-    return;
-  }
-  m_haloGlideTarget = target;
-  m_haloGlide = m_animationManager->drive(
-      m_haloGlide, *m_haloStrength, target, spring, [this](float v) { applyHaloStrength(v); }, {}, this
-  );
-}
-
-void Node::applyHaloStrength(std::optional<float> strength) {
-  if (strength.has_value()) {
-    strength = quantizedHalo(*strength);
-  }
-  if (m_haloStrength == strength) {
-    return;
-  }
-  m_haloStrength = strength;
-  notifyHaloStrength();
+  m_inkLift = lift;
+  notifyInkLift();
   markPaintDirty();
 }
 
-std::optional<float> Node::haloStrength() const noexcept {
+std::optional<float> Node::inkLift() const noexcept {
   for (const Node* node = this; node != nullptr; node = node->m_parent) {
-    if (node->m_haloStrength.has_value()) {
-      return node->m_haloStrength;
+    if (node->m_inkLift.has_value()) {
+      return node->m_inkLift;
     }
   }
   return std::nullopt;
 }
 
-void Node::notifyHaloStrength() {
+void Node::notifyInkLift() {
   onPaletteToneChanged();
   for (auto& child : m_children) {
-    if (!child->m_haloStrength.has_value()) {
-      child->notifyHaloStrength();
+    if (!child->m_inkLift.has_value()) {
+      child->notifyInkLift();
     }
   }
 }

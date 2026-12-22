@@ -45,6 +45,8 @@ struct AuthPlacementInput {
   bool clockFill = false;
   // Minimal: the island and session button show only after the pointer moves.
   bool pointerMoved = false;
+  // Greeting line (lockscreen.greeting) under the clock; it yields last, after the chips, row and card.
+  bool greeting = false;
   // Lock from phone: the reason card sits 32 above the avatar and takes room from the content above.
   bool reasonCard = false;
   // A ringing phone call: its card (block height at scale 1, gap included) replaces the reason card above the account.
@@ -66,6 +68,9 @@ struct AuthPlacement {
   // Date line (title-3), 8 above the clock, or 8 below it in label_2 (Minimal).
   AuthRect date;
   bool dateSecondary = false;
+  // Greeting box: 24 under the clock (Minimal: under the date), centred on clockX or starting there like the clock.
+  // Empty = none.
+  AuthRect greeting;
   // Centered: widget row, media (bottom slot) card, then the chips row. Glance: card column. Split: widget row (cards).
   // Empty = no slot.
   AuthRect widgets;

@@ -433,7 +433,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasActiveAnimations() const {
-    if (m_fade.animating() || m_shadowStrength.animating()) {
+    if (m_fade.animating() || m_density.animating()) {
       return true;
     }
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
@@ -476,13 +476,14 @@ namespace andromeda {
         applySurfaceMotion();
         applyFadeAlpha();
       }
-      if (m_heldBackdropSample && state != nullptr && !state->motion.settling()) {
-        shadowStrengthChanged(m_shadowStrength.sample(*std::exchange(m_heldBackdropSample, std::nullopt)));
+      if (m_heldDensitySample && state != nullptr && !state->motion.settling()) {
+        const auto [darkest, brightest] = *std::exchange(m_heldDensitySample, std::nullopt);
+        densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
-    const bool shadowTicked = m_shadowStrength.tick(nowMsec);
-    if (shadowTicked) {
-      applyShadowStrength();
+    const bool densityTicked = m_density.tick(nowMsec);
+    if (densityTicked) {
+      applyDensity();
     }
     const bool ticked = m_fade.tick(nowMsec);
     if (m_scene != nullptr) {
@@ -490,7 +491,7 @@ namespace andromeda {
       bindAnimationEffect(&m_popupTree->node, AnimationEvent::Layers, m_fade);
     }
     if (!ticked) {
-      return shadowTicked;
+      return densityTicked;
     }
     applyFadeAlpha();
     return true;
@@ -655,8 +656,7 @@ namespace andromeda {
     for (const SurfaceMotion* shapeMotion : state->shapes) {
       const auto& c = shapeMotion->value(Property::Clip);
       const double shapeLevel = std::clamp(shapeMotion->value(Property::Elevation)[0], 0.0, 2.0);
-      if (c[2] <= 0.0 || c[3] <= 0.0 || shapeLevel < 0.005 || shapeMotion->value(Property::Rotation)[0] != 0.0
-          || shapeMotion->value(Property::Feather)[0] > 0.0) {
+      if (c[2] <= 0.0 || c[3] <= 0.0 || shapeLevel < 0.005 || shapeMotion->value(Property::Rotation)[0] != 0.0) {
         continue;
       }
       if (m_shapeShadows.size() <= shadowCount) {
@@ -664,7 +664,7 @@ namespace andromeda {
       }
       SurfaceShadow& shadow = *m_shapeShadows[shadowCount++];
       shadow.setStyle(elevationStyle(shapeLevel));
-      shadow.setBackdropLuminance(m_glass.liquid > 0.0F ? 1.0F - m_shadowStrength.current() : m_backdropLuminance);
+      shadow.setBackdropLuminance(m_backdropLuminance);
       shadow.setAlpha(static_cast<float>(shapeOpacity(*state, *shapeMotion)));
       const auto px = [scale](double v) { return static_cast<int>(std::lround(v * scale)); };
       shadow.update(
@@ -717,7 +717,7 @@ namespace andromeda {
     m_shadow.setStyle(elevationStyle(level));
     // The shadow fades with the surface: a sheet that fades out on close takes its shadow with it.
     m_shadowOpacity = static_cast<float>(shapeOpacity(*state, motion));
-    m_shadow.setBackdropLuminance(m_glass.liquid > 0.0F ? 1.0F - m_shadowStrength.current() : m_backdropLuminance);
+    m_shadow.setBackdropLuminance(m_backdropLuminance);
     m_shadow.setAlpha(m_shadowOpacity);
     // The shadow follows the visible rect: the clip when set, else the whole surface, after translate and scale.
     const wlr_box shape = clipped ? clipBox
@@ -991,28 +991,37 @@ namespace andromeda {
       pending = pending || blur.backdropPending();
     }
     double weighted = 0.0;
+    double weightedLower = 0.0;
+    double weightedUpper = 0.0;
     double area = 0.0;
-    // One strength covers every piece, so it is the strongest any piece needs for its own backdrop.
-    float strength = 0.0F;
     for (std::size_t i = 0; i < m_nodeLuminance.size() && i < m_nodeArea.size(); ++i) {
       if (m_nodeLuminance[i] && m_nodeArea[i] > 0) {
         const double nodeArea = m_nodeArea[i];
         weighted += static_cast<double>(m_nodeLuminance[i]->mean) * nodeArea;
-        strength = std::max(strength, glass::shadowStrength(m_nodeLuminance[i]->lower, m_nodeLuminance[i]->upper));
+        weightedLower += static_cast<double>(m_nodeLuminance[i]->lower) * nodeArea;
+        weightedUpper += static_cast<double>(m_nodeLuminance[i]->upper) * nodeArea;
         area += nodeArea;
       }
     }
     if (sampled && area > 0.0) {
       m_backdropLuminance = static_cast<float>(weighted / area);
-      // An opening sheet samples a moving region: each sample would move the client's text halos in every frame of the
-      // motion. After the first measurement, the strength follows the settled sheet only.
+      // One density covers every piece: it follows what lies behind most of the surface, so a dark sliver behind one
+      // piece does not thicken them all.
+      const auto darkest = static_cast<float>(weightedLower / area);
+      const auto brightest = static_cast<float>(weightedUpper / area);
+      m_shadow.setBackdropLuminance(m_backdropLuminance);
+      for (const auto& shape : m_shapeShadows) {
+        shape->setBackdropLuminance(m_backdropLuminance);
+      }
+      // An opening sheet samples a moving region: each sample would retint the client's labels in every frame of the
+      // motion. After the first measurement, the density follows the settled sheet only.
       const DskSurfaceManager* dsk = m_server->dskSurfaces();
       const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
-      if (m_shadowStrength.measured() && state != nullptr && state->motion.settling()) {
-        m_heldBackdropSample = strength;
+      if (m_density.measured() && state != nullptr && state->motion.settling()) {
+        m_heldDensitySample = {darkest, brightest};
       } else {
-        m_heldBackdropSample.reset();
-        shadowStrengthChanged(m_shadowStrength.sample(strength));
+        m_heldDensitySample.reset();
+        densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
     constexpr int kBackdropRecheckMs = 16;
@@ -1027,7 +1036,8 @@ namespace andromeda {
     if (state == nullptr || !state->probe) {
       return 0;
     }
-    // The glass or what lies behind it is in motion (its own dsk motion, as for the shadow strength, or a workspace slide).
+    const auto now = std::chrono::steady_clock::now();
+    // The glass or what lies behind it is in motion (its own dsk motion, as for the density, or a workspace slide).
     const Output* out = output();
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
     const bool sliding = state->motion.settling() || (group != nullptr && group->slideActive());
@@ -1063,7 +1073,6 @@ namespace andromeda {
       m_landingSent.clear();
     }
     int dueMs = 0;
-    const auto now = adapt::Clock::now();
     const auto nearValue = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
     if (adapt::due(m_luminance, m_backdropLuminance, m_backdropLuminance, nearValue, sliding, now, dueMs)) {
       m_luminance.deliver(m_backdropLuminance, m_backdropLuminance);
@@ -1087,7 +1096,11 @@ namespace andromeda {
       dsk->sendShapeLuminance(m_layerSurface->surface, m_shapeMaterials[i].source, probe.identity,
                               sample->median, sample->darkest, sample->brightest);
     }
-    if (!sliding && group != nullptr && group->active() != nullptr && m_sampledOn == group->active()->id()) {
+    // With nothing moving and no flip held, the sent values are what the glass shows over this workspace, once a sample
+    // of it came in after the slide's first frame; a still backdrop brings no further sample.
+    const bool flipHeld = m_luminance.flip
+        || std::ranges::any_of(m_shapeProbes, [](const ShapeProbe& probe) { return probe.stream.flip.has_value(); });
+    if (!sliding && !flipHeld && group != nullptr && group->active() != nullptr && m_sampledOn == group->active()->id()) {
       // Workspaces that are gone leave their entries; drop them once the map outgrows the group.
       if (m_remembered.size() > group->workspaceCount() * 2) {
         std::erase_if(m_remembered, [group](const auto& entry) {
@@ -1111,41 +1124,32 @@ namespace andromeda {
     return dueMs;
   }
 
-  void LayerSurface::shadowStrengthChanged(bool glides) {
+  void LayerSurface::densityChanged(bool glides) {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    if (dsk != nullptr && m_shadowStrength.measured()) {
-      dsk->sendShadowStrength(m_layerSurface->surface, m_shadowStrength.target());
+    if (dsk != nullptr && m_density.measured()) {
+      dsk->sendDensity(m_layerSurface->surface, m_density.target());
     }
     if (glides) {
       if (Output* out = output()) {
         out->requestFrame();
       }
     }
-    applyShadowStrength();
+    applyDensity();
   }
 
-  void LayerSurface::applyShadowStrength() {
-    const float strength = m_glass.liquid > 0.0F ? 1.0F - m_shadowStrength.current() : m_backdropLuminance;
-    m_shadow.setBackdropLuminance(strength);
-    for (const auto& shape : m_shapeShadows) {
-      shape->setBackdropLuminance(strength);
-    }
-    applyTint();
-  }
-
-  void LayerSurface::applyTint() {
-    // The client's tint over the blur, thickened by the backdrop density of glass that asks for it (dense).
-    const float density = m_shadowStrength.measured() ? glass::densityOver(m_shadowStrength.current()) : 0.0F;
+  void LayerSurface::applyDensity() {
+    // The compositor draws the client's tint over the blur, raised by the density.
     const auto& tint = m_glass.tint;
+    const float amount = m_density.amount(tint[3], m_glass.dense);
     const std::array<float, 3> rgb{tint[0], tint[1], tint[2]};
-    const float amount = glass::denser(tint[3], m_glass.dense, density);
     m_blur.setTintMix(rgb, amount);
     for (std::size_t i = 0; i < m_shapeBlurs.size(); ++i) {
       if (i + 1 < m_shapeMaterials.size()) {
-        const DskGlass& own = m_shapeMaterials[i + 1].glass;
-        m_shapeBlurs[i].setTintMix(
-            {own.tint[0], own.tint[1], own.tint[2]}, glass::denser(own.tint[3], own.dense, density)
-        );
+        // A shape's own tint, raised by the density the first shape measured.
+        const auto& own = m_shapeMaterials[i + 1].glass.tint;
+        const float ownDense = m_shapeMaterials[i + 1].glass.dense;
+        const float ownAmount = m_density.amount(own[3], ownDense);
+        m_shapeBlurs[i].setTintMix({own[0], own[1], own[2]}, ownAmount);
       } else {
         m_shapeBlurs[i].setTintMix(rgb, amount);
       }
@@ -1220,7 +1224,7 @@ namespace andromeda {
     // The switcher's cards are a stack of separate rounded glasses: they never merge, and a card hides the glass under it.
     const bool switcher = ns != nullptr && std::string_view(ns) == kWindowSwitcherNamespace;
     std::vector<pixman_region32_t> glassOcclusion;
-    // A card's weight in the surface backdrop sample: the part the cards above leave visible.
+    // A card's weight in the surface density: the part the cards above leave visible.
     const auto uncoveredArea = [&glassOcclusion](int area, std::size_t shape) {
       if (shape >= glassOcclusion.size()) {
         return area;
@@ -1235,7 +1239,7 @@ namespace andromeda {
     const int mergeReach = static_cast<int>(std::lround(glass::kMergeReach * motionScale));
     // The first shape drawn by m_shapeBlurs: 1 when m_blur draws shapes[0], 0 when m_blur draws a region.
     std::size_t firstShapeBlur = 1;
-    // The backdrop area a blur samples, its weight in the surface backdrop sample: a rotated shape's clip only bounds it.
+    // The backdrop area a blur samples, its weight in the surface density: a rotated shape's clip only bounds it.
     const auto sampledArea = [](const RoundedShape* shape, const wlr_box& clip) {
       const int area = clip.width * clip.height;
       if (shape == nullptr || shape->rotation == 0.0 || !shape->exact) {
@@ -1502,7 +1506,6 @@ namespace andromeda {
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
     m_blur.setContentScale(static_cast<float>(motionScale));
-    m_blur.setFeather(m_glass.feather * static_cast<float>(motionScale));
     m_blur.setFlareAcross(firstShapeBlur == 1 && !shapes.empty() && shapes.front().flareAcross);
     m_blur.setExactShape(
         firstShapeBlur == 1 && !shapes.empty() && clip ? shapes.front().exact : std::nullopt,
@@ -1592,9 +1595,6 @@ namespace andromeda {
       blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
       blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
       blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
-      blur.setFeather(
-          (own ? m_shapeMaterials[shape].glass.feather : m_glass.feather) * static_cast<float>(motionScale)
-      );
       blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;
@@ -1612,7 +1612,7 @@ namespace andromeda {
       );
     }
     // A glass that already samples may see no new sample after the probe turns on.
-    if (probe && !m_luminance.sent && m_shadowStrength.measured()) {
+    if (probe && !m_luminance.sent && m_density.measured()) {
       sendLuminance(false);
     }
     for (auto& covered : glassOcclusion) {
@@ -1630,7 +1630,8 @@ namespace andromeda {
       }
       below = node;
     }
-    applyShadowStrength();
+    // A tint change can switch the tint's tone, which changes the density target; before the first sample there is none.
+    densityChanged(m_density.retint(m_glass));
   }
 
   void LayerSurface::applyConfig() {
@@ -1733,7 +1734,7 @@ namespace andromeda {
     for (SurfaceBlur& blur : m_shapeBlurs) {
       blur.hide();
     }
-    m_shadowStrength.reset();
+    m_density.reset();
     m_shapeProbes.clear();
     m_luminance = {};
     m_fade.snap(1.0);

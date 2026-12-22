@@ -72,21 +72,19 @@ namespace andromeda {
     void raise();
     [[nodiscard]] SurfaceBlurOptions blurOptions() const;
     [[nodiscard]] bool blurActive() const { return m_blur.active(); }
-    // Reads a finished backdrop sample of the liquid blur and moves the shadow strength toward it. Returns the ms until
-    // it needs a new poll (a GPU sample pending), or 0.
+    // Reads a finished backdrop sample of the liquid blur and moves the density toward it. Returns the ms until it needs
+    // a new poll (a GPU sample pending), or 0.
     int pollBackdrop();
-    // Sends the shadow strength target to the client and sets the surface shadows to the current one; `glides` asks for a
-    // frame.
-    void shadowStrengthChanged(bool glides);
+    // Moves the density toward the tone of the last backdrop sample.
+    // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
+    void densityChanged(bool glides);
     // dsk_surface_v1.backdrop_luminance (v21) and shape_luminance (v28) when the probe is on and a value moved a visible
-    // step. A workspace slide sends at its start what the glass last
+    // step; a tone flip holds glass::kAdaptFlipHoldMs, and a workspace slide sends at its start what the glass last
     // showed over the workspace it lands on, then nothing until it ends. Returns the ms until a held change needs
     // another look, or 0.
     int sendLuminance(bool sampled);
-    // Sets the surface and shape shadows to the current shadow strength.
-    void applyShadowStrength();
-    // Sends the declared tint to the blur nodes as a backdrop pre-mix.
-    void applyTint();
+    // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
+    void applyDensity();
     [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const;
     // The ext-background-effect blur region a client set on `surface` (one of its popups), or null.
     [[nodiscard]] const pixman_region32_t* clientBlurRegion(wlr_surface* surface) const;
@@ -166,7 +164,7 @@ namespace andromeda {
     struct ShapeProbe {
       uint64_t identity = 0;
       std::size_t node = 0;
-      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `darkest`
+      adapt::Stream<fx_backdrop_luminance> stream; // shape_luminance; the client's ink follows `median`
     };
     std::vector<ShapeProbe> m_shapeProbes;
     // The values last sent while each workspace (by id) showed settled behind the glass: a slide toward it sends them
@@ -182,9 +180,10 @@ namespace andromeda {
     std::vector<float> m_shapeBlurOpacity;
     // m_blur's shape opacity when it draws shapes[0], else 1.
     float m_blurOpacity = 1.0F;
-    BackdropShadow m_shadowStrength;
-    // The last shadow strength sampled while the surface's dsk motion ran; applied at settle.
-    std::optional<float> m_heldBackdropSample;
+    // Raises the tint over a same-tone backdrop; rises only while mapped.
+    GlassDensity m_density;
+    // The last backdrop range (darkest, brightest) sampled while the surface's dsk motion ran; applied at settle.
+    std::optional<std::pair<float, float>> m_heldDensitySample;
     // Surface opacity (layer fade x dsk opacity): the whole glass (tint, rim, lens) fades with its surface.
     float m_glassAlpha = 1.0F;
     float m_blurFade = 1.0F;

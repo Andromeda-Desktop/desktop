@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="12">
+  <interface name="dsk_shell_v1" version="13">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -585,6 +585,27 @@
       </description>
       <arg name="serial" type="uint"/>
       <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
+
+    <request name="peek" since="13">
+      <description summary="show a window over the desktop while the pointer rests on its preview">
+        Adds the window to the peek set. While the set holds a window, every
+        other window fades out, so the peeked windows show alone over the
+        desktop; layer surfaces stay as they are. Peeking changes neither
+        focus nor stacking. identifier is the window's
+        ext_foreign_toplevel_handle_v1 identifier. A window that is unknown,
+        minimized or on no shown workspace is ignored, and so is a peek while
+        the session is locked or the overview is open. The peek also ends
+        when the shell object is destroyed.
+      </description>
+      <arg name="identifier" type="string"/>
+    </request>
+
+    <request name="end_peek" since="13">
+      <description summary="end the peek">
+        Empties the peek set: the other windows fade back in. Ignored while
+        no peek is shown.
+      </description>
     </request>
   </interface>
 

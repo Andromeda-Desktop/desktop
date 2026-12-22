@@ -35,8 +35,17 @@ namespace {
   constexpr float kClockWidthPerSize = 3.0F;
   // Split: the hint and owner message may be 320 wide around the column centre.
   constexpr float kColumnTextHalf = 160.0F;
+  // Greeting box under the clock: its text shrinks to fit the width.
+  constexpr float kGreetingW = 600.0F;
+  constexpr float kGreetingH = 96.0F;
+  constexpr const float& kGreetingGap = Tokens::spaceP24;
 
   float snap(float v) { return std::round(v); }
+
+  // Height the greeting takes under the clock block, gap included.
+  float greetingRoom(const AuthPlacementInput& in, float s) {
+    return in.greeting ? (kGreetingGap + kGreetingH) * s : 0.0F;
+  }
 
   void sizeClock(AuthPlacement& p, const AuthPlacementInput& in, float layoutSize, float s) {
     p.clockSize = (in.clockSize > 0.0F ? in.clockSize : layoutSize) * s;
@@ -89,6 +98,7 @@ namespace {
       slots += in.widgets > 0 ? (20.0F + kWidgetH) * s : 0.0F;
       slots += in.media ? (20.0F + kCardH) * s : 0.0F;
       slots += in.chips ? (20.0F + kChipH) * s : 0.0F;
+      slots += greetingRoom(in, s);
       const float top = (kMinTop + kDateLine + kDateGap) * s;
       fillClock(p, in, accountTop - kMinGap * s - top - slots, in.sw - 2.0F * kEdge * s);
     }
@@ -96,32 +106,43 @@ namespace {
     bool widgets = in.widgets > 0;
     bool media = in.media;
     bool chips = in.chips;
-    // The account column is fixed; the content above yields: it moves up, then drops the chips, the row, the card.
+    bool greeting = in.greeting;
+    // The account column is fixed; the content above yields: it moves up, then drops the chips, the row, the card and
+    // last the greeting.
     for (;;) {
       float top = snap(in.sh * 0.25F);
       float h = p.clockHeight();
+      if (greeting) {
+        h += (kGreetingGap + kGreetingH) * s;
+      }
       if (widgets) {
         h += (20.0F + kWidgetH) * s;
       }
+      // Each slot after the first sits 16 below the one before (the placement below).
       if (media) {
-        h += ((widgets ? kCardGap : 20.0F) + kCardH) * s;
+        h += ((widgets ? Tokens::spaceP16 : 20.0F) + kCardH) * s;
       }
       if (chips) {
-        h += ((media || widgets ? kCardGap : 20.0F) + kChipH) * s;
+        h += ((media || widgets ? Tokens::spaceP16 : 20.0F) + kChipH) * s;
       }
       const float limit = accountTop - kMinGap * s;
       if (top + h > limit) {
         top = std::max((kMinTop + kDateLine + kDateGap) * s, limit - h);
       }
-      if (top + h <= limit || (!widgets && !media && !chips)) {
+      if (top + h <= limit || (!widgets && !media && !chips && !greeting)) {
         p.clockY = snap(top);
         p.clock = top + h <= limit;
         break;
       }
-      (chips ? chips : widgets ? widgets : media) = false;
+      (chips ? chips : widgets ? widgets : media ? media : greeting) = false;
     }
     p.date = rect(0.0F, p.clockY - (kDateGap + kDateLine) * s, in.sw, kDateLine * s);
     float y = p.clockY + p.clockHeight();
+    if (greeting) {
+      const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
+      p.greeting = rect(cx - w * 0.5F, y + kGreetingGap * s, w, kGreetingH * s);
+      y = p.greeting.bottom();
+    }
     // Concept C .o-ltop: clock, widgets, media card and chips one column, 16 apart.
     const float gap = Tokens::spaceP16;
     if (widgets) {
@@ -149,14 +170,23 @@ namespace {
     p.clockX = snap(kEdge * s);
     sizeClock(p, in, 80.0F, s);
     fillClock(
-        p, in, in.sh * 0.5F - (120.0F + kDateLine + kDateGap) * s,
+        p, in, in.sh * 0.5F - (120.0F + kDateLine + kDateGap) * s - greetingRoom(in, s),
         cx - 180.0F * s - kMinGap * s - kEdge * s
     );
     p.date = rect(kEdge * s, 120.0F * s, 400.0F * s, kDateLine * s);
     p.clockY = p.date.bottom() + snap(kDateGap * s);
+    float blockBottom = p.clockY + p.clockHeight();
+    if (in.greeting) {
+      const float w = std::min(kGreetingW * s, cx - (180.0F + kMinGap + kEdge) * s);
+      p.greeting = rect(kEdge * s, blockBottom + kGreetingGap * s, w, kGreetingH * s);
+      blockBottom = p.greeting.bottom();
+    }
     if (in.cards > 0) {
-      // 252 for the default clock; a taller clock pushes the column down to 24 below it.
-      p.cards = rect(kEdge * s, std::max(252.0F * s, p.clockY + p.clockHeight() + 24.0F * s), 400.0F * s, stackHeight(in.cards, kCardH, kCardGap) * s);
+      // 252 for the default clock; a taller clock (or the greeting) pushes the column down to 24 below it.
+      p.cards = rect(
+          kEdge * s, std::max(252.0F * s, blockBottom + 24.0F * s), 400.0F * s,
+          stackHeight(in.cards, kCardH, kCardGap) * s
+      );
     }
     // Sheet: p 32 / 24 / 24 around the column; the capsule keeps its place in the column.
     const float sheetH = (32.0F + kAccountHead + kAccountFoot + 24.0F) * s;
@@ -176,23 +206,31 @@ namespace {
     p.clockX = snap(kEdge * s);
     sizeClock(p, in, 96.0F, s);
     fillClock(
-        p, in, in.sh * 0.6F,
+        p, in, in.sh * 0.6F - greetingRoom(in, s),
         in.sw - (160.0F + kCapsuleW * 0.5F + kColumnTextHalf + kMinGap + kEdge) * s
     );
     const float rowH = in.cards > 0 ? (24.0F + kWidgetH) * s : 0.0F;
-    const float blockH = (kDateLine + kDateGap) * s + p.clockHeight() + rowH;
+    const float blockH = (kDateLine + kDateGap) * s + p.clockHeight() + greetingRoom(in, s) + rowH;
     const float blockTop = snap(in.sh * 0.5F - blockH * 0.5F);
     p.date = rect(kEdge * s, blockTop, 400.0F * s, kDateLine * s);
     p.clockY = p.date.bottom() + snap(kDateGap * s);
+    float blockBottom = p.clockY + p.clockHeight();
+    if (in.greeting) {
+      const float w =
+          std::min(kGreetingW * s, in.sw - (160.0F + kCapsuleW * 0.5F + kColumnTextHalf + kMinGap + kEdge) * s);
+      p.greeting = rect(kEdge * s, blockBottom + kGreetingGap * s, w, kGreetingH * s);
+      blockBottom = p.greeting.bottom();
+    }
     if (in.cards > 0) {
-      p.cards = rect(kEdge * s, p.clockY + p.clockHeight() + 24.0F * s, stackHeight(in.cards, kWidgetW, kCardGap) * s, kWidgetH * s);
+      p.cards = rect(kEdge * s, blockBottom + 24.0F * s, stackHeight(in.cards, kWidgetW, kCardGap) * s, kWidgetH * s);
     }
     p.capsule = rect(in.sw - (160.0F + kCapsuleW) * s, 0.0F, kCapsuleW * s, kCapsuleH * s);
     p.columnCx = p.capsule.x + p.capsule.w * 0.5F;
     const float columnTop = snap(in.sh * 0.5F - (kAccountHead + kAccountFoot) * s * 0.5F);
     p.capsule.y = columnTop + snap(kAccountHead * s);
 
-    const float leftRight = std::max(p.clockX + kClockWidthPerSize * p.clockSize, p.cards.right());
+    const float leftRight =
+        std::max({p.clockX + kClockWidthPerSize * p.clockSize, p.cards.right(), p.greeting.right()});
     const bool cardFits = columnTop - aboveAccount(in) * s >= kMinTop * s;
     if (leftRight + kMinGap * s > p.columnCx - kColumnTextHalf * s || !cardFits) {
       return placeCentered(in, s);
@@ -210,14 +248,19 @@ namespace {
     sizeClock(p, in, 96.0F, s);
     p.capsule = rect(cx - kCapsuleW * 0.5F * s, in.sh - (96.0F + kCapsuleH) * s, kCapsuleW * s, kCapsuleH * s);
     fillClock(
-        p, in, p.capsule.y - (kMinGap + aboveAccount(in) + kMinTop + kDateGap + kDateLine) * s,
+        p, in, p.capsule.y - (kMinGap + aboveAccount(in) + kMinTop + kDateGap + kDateLine) * s - greetingRoom(in, s),
         in.sw - 2.0F * kEdge * s
     );
-    // Top at 2/5; a tall clock (stacked, XL) moves up so the date stays 24 above the capsule.
-    const float blockH = p.clockHeight() + (kDateGap + kDateLine) * s;
+    // Top at 2/5; a tall clock (stacked, XL) moves up so the date (or the greeting under it) stays 24 above the
+    // capsule.
+    const float blockH = p.clockHeight() + (kDateGap + kDateLine) * s + greetingRoom(in, s);
     const float limit = p.capsule.y - (kMinGap + aboveAccount(in)) * s - blockH;
     p.clockY = snap(std::max(kMinTop * s, std::min(in.sh * 0.4F, limit)));
     p.date = rect(0.0F, p.clockY + p.clockHeight() + kDateGap * s, in.sw, kDateLine * s);
+    if (in.greeting) {
+      const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
+      p.greeting = rect(cx - w * 0.5F, p.date.bottom() + kGreetingGap * s, w, kGreetingH * s);
+    }
     p.dateSecondary = true;
     p.account = false;
     p.columnCx = cx;

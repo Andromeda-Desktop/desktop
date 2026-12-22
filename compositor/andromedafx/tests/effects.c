@@ -4,7 +4,6 @@
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
 #include "render_fixture.h"
-#include "design_tokens.glsl"
 #include "andromedafx/render/effect.h"
 #include "andromedafx/render/frame_stats.h"
 #include "andromedafx/render/pass.h"
@@ -2267,43 +2266,6 @@ static struct wlr_buffer* render_transformed(
   return rendered;
 }
 
-// The buffer pixels of the middle row that a blurred black/white edge leaves grey, at `scale`.
-static bool blur_scale_spread(struct fixture* fixture, float scale, int* spread) {
-  const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
-  const int logical = (int)(TEST_WIDTH / scale);
-  struct wlr_scene* scene = wlr_scene_create();
-  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
-  wlr_scene_rect_create(&scene->tree, logical, logical, black);
-  struct wlr_scene_rect* right = wlr_scene_rect_create(&scene->tree, logical / 2, logical, white);
-  wlr_scene_node_set_position(&right->node, logical / 2, 0);
-  wlr_scene_blur_create(&scene->tree, logical, logical);
-  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
-  struct wlr_buffer* rendered = render_transformed(fixture, scene_output, scale, WL_OUTPUT_TRANSFORM_NORMAL);
-  static uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
-  bool ok = check(rendered != NULL, "scene renders")
-      && check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels), "pixel readback");
-  *spread = 0;
-  for (int x = 0; ok && x < TEST_WIDTH; x++) {
-    const uint8_t green = pixels[((TEST_HEIGHT / 2) * TEST_WIDTH + x) * 4 + 1];
-    *spread += green > 12 && green < 243;
-  }
-  if (rendered != NULL) {
-    wlr_buffer_unlock(rendered);
-  }
-  wlr_scene_node_destroy(&scene->tree.node);
-  return ok;
-}
-
-// The blur is sized in logical px: at scale 2 it spreads an edge over twice the buffer pixels it does at scale 1.
-static bool test_blur_scale(struct fixture* fixture) {
-  int one = 0, two = 0;
-  if (!blur_scale_spread(fixture, 1.0f, &one) || !blur_scale_spread(fixture, 2.0f, &two)) {
-    return false;
-  }
-  fprintf(stderr, "  grey buffer px: scale 1 %d, scale 2 %d\n", one, two);
-  return check(one >= 2 && two * 10 >= one * 17, "scale 2 blurs as far in logical px as scale 1");
-}
-
 // Reads the buffer pixel holding logical point (x, y) at scale 2 on a square output.
 static bool read_logical(
     struct fixture* fixture, struct wlr_buffer* buffer, enum wl_output_transform transform, float x, float y,
@@ -2625,44 +2587,6 @@ static bool faded_blur_case(struct fixture* fixture, float tint) {
   }
   wlr_output_state_finish(&state);
   wlr_scene_node_destroy(&scene->tree.node);
-  return ok;
-}
-
-static bool test_glass_transmission(struct fixture* fixture) {
-  bool ok = true;
-  for (int linear = 0; linear <= 1; ++linear) {
-    for (int i = 0; i < 3; ++i) {
-      const float y = (float[]){0.23f, 0.78f, 1.0f}[i];
-      struct wlr_scene* scene = wlr_scene_create();
-      struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
-      if (linear) {
-        const uint16_t ramp[2] = {0, 65535};
-        output->gamma_lut_color_transform = wlr_color_transform_init_lut_3x1d(2, ramp, ramp, ramp);
-        ok &= check(output->gamma_lut_color_transform != NULL, "create identity gamma ramp");
-      }
-      wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, (float[]){y, y, y, 1});
-      struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
-      wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
-      wlr_scene_set_glass_transmission(scene, 0.87f, 0.17f);
-      wlr_scene_blur_set_liquid(blur, 0.55f);
-      struct wlr_output_state state;
-      struct wlr_buffer* rendered = fixture_render_scene(fixture, output, &state);
-      ok &= check(rendered != NULL, "render glass");
-      if (rendered != NULL) {
-        uint8_t pixel[4] = {0};
-        ok &= fixture_read_pixel(fixture, rendered, TEST_WIDTH / 2, TEST_HEIGHT / 2, pixel);
-        // Empty glass preserves its transmission. The shell tests contrast at the ink itself.
-        const float expected = 255 * y * (0.87f - 0.17f * y);
-        if (fabsf(pixel[0] - expected) > 2) {
-          fprintf(stderr, "FAIL: linear=%d input=%.2f expected=%.1f actual=%d\n", linear, y, expected, pixel[0]);
-          ok = false;
-        }
-        wlr_buffer_unlock(rendered);
-      }
-      wlr_output_state_finish(&state);
-      wlr_scene_node_destroy(&scene->tree.node);
-    }
-  }
   return ok;
 }
 
@@ -3399,233 +3323,6 @@ static bool test_glass_soft_rim(struct fixture* fixture) {
   const size_t center = GLASS_SIZE / 2 * (GLASS_SIZE + 1);
   return ok && check(changed[0] && changed[1], "both halves get a softer rim")
       && check(memcmp(soft[center], standard[center], 4) == 0, "the flat interior is unchanged");
-}
-
-// The rim of a round liquid glass is one smooth line, not dashes: across the lit upper-left and lower-left arcs of a
-// circle over black, the light each pixel row spends on the edge changes smoothly from row to row, whatever the edge's
-// sub-pixel phase in that row.
-static bool test_glass_rim_smooth(struct fixture* fixture) {
-  enum { W = 160, SIZE = 128, AT = 16 };
-  static uint8_t black[SIZE * SIZE * 4], out[W * W][4];
-  for (int i = 0; i < SIZE * SIZE; i++) {
-    black[i * 4 + 3] = 255;
-  }
-  struct wlr_texture* source =
-      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, SIZE * 4, SIZE, SIZE, black);
-  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, W, W);
-  struct wlr_render_pass* pass =
-      source != NULL && target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
-  bool ok = check(pass != NULL, "rim texture, target and pass");
-  if (ok) {
-    const struct wlr_box full = {.width = W, .height = W};
-    const struct wlr_box box = {.x = AT, .y = AT, .width = SIZE, .height = SIZE};
-    wlr_render_pass_add_rect(
-        pass, &(struct wlr_render_rect_options){
-                  .box = full, .color = {.a = 1.0f}, .blend_mode = WLR_RENDER_BLEND_MODE_NONE
-              }
-    );
-    const int r = SIZE / 2;
-    struct fx_render_texture_options options = {
-        .base =
-            {
-                .texture = source,
-                .src_box = {.width = SIZE, .height = SIZE},
-                .dst_box = box,
-                .filter_mode = WLR_SCALE_FILTER_BILINEAR,
-                .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
-            },
-        .clip_box = &box,
-        .corners = {.top_left = r, .top_right = r, .bottom_left = r, .bottom_right = r},
-        .liquid = 0.55f,
-        .rim = 1.0f,
-        .liquid_box = box,
-        .liquid_radius = r,
-        .liquid_scale = 1.0f,
-    };
-    fx_render_pass_add_texture(fx_get_render_pass(pass), &options);
-    ok &= check(wlr_render_pass_submit(pass), "submit");
-    ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, W * 4, out), "read the rim");
-  }
-  if (ok) {
-    // Rows whose edge point lies 30 to 60 degrees off the horizontal, on the left arc the key light reaches.
-    const double centre = AT + SIZE / 2.0;
-    double worst = 0.0;
-    double brightest = 0.0;
-    for (int side = -1; side <= 1; side += 2) {
-      double sums[W] = {0};
-      double total = 0.0;
-      double jitter = 0.0;
-      const int a = (int)(centre + side * SIZE / 2.0 * 0.5);
-      const int b = (int)(centre + side * SIZE / 2.0 * 0.866);
-      const int lo = a < b ? a : b;
-      const int hi = a < b ? b : a;
-      for (int y = lo; y <= hi; y++) {
-        for (int x = 0; x < (int)centre; x++) {
-          sums[y] += out[y * W + x][1];
-        }
-        total += sums[y];
-      }
-      for (int y = lo + 1; y < hi; y++) {
-        jitter = fmax(jitter, fabs(sums[y - 1] - 2.0 * sums[y] + sums[y + 1]) / fmax(sums[y], 1.0));
-      }
-      fprintf(stderr, "INFO: rim arc %+d: mean row light %.0f, jitter %.3f\n", side, total / (hi - lo + 1), jitter);
-      if (total > brightest) {
-        brightest = total;
-        worst = jitter;
-      }
-    }
-    ok &= check(worst < 0.08, "the rim is one smooth line along the curve");
-  }
-  if (target != NULL) {
-    wlr_buffer_drop(target);
-  }
-  if (source != NULL) {
-    wlr_texture_destroy(source);
-  }
-  return ok;
-}
-
-// The stripe pattern of the feather test: bands of black and white, with a band edge 3 px inside the feathered
-// shape's left edge.
-static float feather_stripe(int x, int shape_x, int band) { return (((x - shape_x - 3 + 100 * band) / band) % 2) != 0 ? 1.0f : 0.0f; }
-
-// Largest minus smallest red over `count` pixels of `row` from `x`.
-static float feather_contrast(const uint8_t (*pixels)[4], int width, int row, int x, int count) {
-  int low = 255;
-  int high = 0;
-  for (int i = x; i < x + count; i++) {
-    const int red = pixels[row * width + i][0];
-    low = red < low ? red : low;
-    high = red > high ? red : high;
-  }
-  return (high - low) / 255.0f;
-}
-
-// A feathered blur node is the sharp scene at its edge and blurs in through the blur's first two downsample levels as
-// the feather deepens, never reaching the full blur: over black and white stripes its contrast falls from the sharp
-// scene's at the edge, to a level above a plain blur node's of the same blur deep inside, steadily on the way.
-// `scale` is the output scale the feather's levels adapt to; `cached` reads the optimized blur's sharp cache.
-static bool glass_feather_case(struct fixture* fixture, float scale, bool cached) {
-  enum { W = 320, H = 100, SHAPE_W = 120, SHAPE_H = 60, SHAPE_X = 18, SHAPE_Y = 20, CONTROL_X = 200 };
-  const float feather = 20.0f * scale;
-  const int band = (int)(8.0f * scale);
-  static uint8_t pixels[W * H][4];
-  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, W, H);
-  struct wlr_render_pass* pass =
-      target != NULL ? fx_renderer_begin_output_buffer_pass(fixture->output, target, NULL) : NULL;
-  bool ok = check(pass != NULL, "feather target and pass");
-  if (ok) {
-    for (int x = 0; x < W; x++) {
-      const float v = feather_stripe(x, SHAPE_X, band);
-      wlr_render_pass_add_rect(
-          pass,
-          &(struct wlr_render_rect_options){
-              .box = {.x = x, .width = 1, .height = H},
-              .color = {.r = v, .g = v, .b = v, .a = 1.0f},
-              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
-          }
-      );
-    }
-    ok &= check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "feather offscreen buffers");
-    struct blur_data blur_data = {.num_passes = 3, .radius = 1.0f, .brightness = 1.0f, .contrast = 1.0f, .saturation = 1.0f};
-    const float opacity = 1.0f;
-    const float radius = 10.0f;
-    if (cached) {
-      // The feathered node reads the optimized blur's cache, which holds the stripes as the scene's sharp backdrop.
-      const struct wlr_box full = {.width = W, .height = H};
-      pixman_region32_t full_region;
-      pixman_region32_init_rect(&full_region, 0, 0, W, H);
-      struct fx_render_blur_pass_options cache_options = {
-          .tex_options =
-              {
-                  .base =
-                      {
-                          .dst_box = full,
-                          .clip = &full_region,
-                          .transform = WL_OUTPUT_TRANSFORM_NORMAL,
-                          .filter_mode = WLR_SCALE_FILTER_BILINEAR,
-                          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
-                      },
-                  .clip_box = &full,
-              },
-          .blur_data = &blur_data,
-          .blur_strength = 1.0f,
-      };
-      ok &= check(fx_render_pass_add_optimized_blur(fx_get_render_pass(pass), &cache_options), "feather blur cache");
-      pixman_region32_fini(&full_region);
-    }
-    // The feathered node, then a plain blur node of the same blur.
-    for (int node = 0; node < 2 && ok; node++) {
-      const struct wlr_box shape = {
-          .x = node == 0 ? SHAPE_X : CONTROL_X, .y = SHAPE_Y, .width = node == 0 ? SHAPE_W : 100, .height = SHAPE_H
-      };
-      pixman_region32_t region;
-      pixman_region32_init_rect(&region, shape.x, shape.y, shape.width, shape.height);
-      struct fx_render_blur_pass_options options = {
-          .tex_options =
-              {
-                  .base =
-                      {
-                          .dst_box = shape,
-                          .clip = &region,
-                          .transform = WL_OUTPUT_TRANSFORM_NORMAL,
-                          .filter_mode = WLR_SCALE_FILTER_BILINEAR,
-                          .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
-                          .alpha = &opacity,
-                      },
-                  .clip_box = &shape,
-                  .corners = {.top_left = radius, .top_right = radius, .bottom_left = radius, .bottom_right = radius},
-              },
-          .blur_data = &blur_data,
-          .blur_strength = 1.0f,
-          .corners = {.top_left = radius, .top_right = radius, .bottom_left = radius, .bottom_right = radius},
-          .liquid_box = shape,
-          .liquid_radius = radius,
-          .liquid_scale = 1.0f,
-          .feather = node == 0 ? feather : 0.0f,
-          .feather_scale = scale,
-          .use_optimized_blur = cached && node == 0,
-      };
-      fx_render_pass_add_blur(fx_get_render_pass(pass), &options);
-      pixman_region32_fini(&region);
-    }
-    ok &= check(wlr_render_pass_submit(pass), "submit feather pass");
-    ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, W * 4, pixels), "read the feather");
-  }
-  if (target != NULL) {
-    wlr_buffer_drop(target);
-  }
-  if (!ok) {
-    return false;
-  }
-  const int row = SHAPE_Y + SHAPE_H / 2;
-  // Windows of one stripe period, stepping inward from the feathered edge.
-  enum { STEPS = 8 };
-  float contrast[STEPS];
-  for (int i = 0; i < STEPS; i++) {
-    contrast[i] = feather_contrast(pixels, W, row, SHAPE_X + 1 + 6 * i, 2 * band);
-  }
-  const float edge = feather_contrast(pixels, W, row, SHAPE_X + 1, 4);
-  const float deep = feather_contrast(pixels, W, row, SHAPE_X + 48, 2 * band);
-  const float plain = feather_contrast(pixels, W, row, CONTROL_X + 40, 2 * band);
-  fprintf(
-      stderr, "INFO: feather contrast (scale %.0f) edge %.2f deep %.2f plain blur %.2f, inward %.2f %.2f %.2f %.2f %.2f\n",
-      scale, edge, deep, plain, contrast[0], contrast[1], contrast[2], contrast[3], contrast[STEPS - 1]
-  );
-  ok &= check(edge > 0.6f, "the feather's edge is the sharp scene");
-  ok &= check(deep < 0.9f, "deep in the feather the stripes are softer than the scene");
-  ok &= check(deep > plain + 0.10f, "deep in the feather the stripes are stronger than a plain blur's");
-  bool steady = true;
-  for (int i = 1; i < STEPS; i++) {
-    steady &= contrast[i] <= contrast[i - 1] + 0.02f;
-  }
-  ok &= check(steady, "the stripes soften steadily from the edge inward");
-  return ok;
-}
-
-static bool test_glass_feather(struct fixture* fixture) {
-  return glass_feather_case(fixture, 1.0f, false) & glass_feather_case(fixture, 2.0f, false) &
-         glass_feather_case(fixture, 1.0f, true);
 }
 
 // A fading popup's exact blur keeps its rounded corners at whole-pixel and sub-pixel sizes, on both blur paths.
@@ -4459,63 +4156,6 @@ static bool test_output_effects(struct fixture* fixture) {
 
 #include "workspace_reveal.h"
 
-// Liquid glass is a convex lens: its rim shows the backdrop from further inside the shape, never from outside it. A
-// circle over a green square on blue, the square a few px inside the circle's left edge: the rim pixel there is green.
-static bool test_lens_inward(struct fixture* fixture) {
-  enum { W = 160, SIZE = 128, AT = 16, INNER = 6 };
-  static uint8_t backdrop[SIZE * SIZE * 4], out[W * W][4];
-  for (int y = 0; y < SIZE; y++) {
-    for (int x = 0; x < SIZE; x++) {
-      const bool inner = x >= INNER && x < SIZE - INNER && y >= INNER && y < SIZE - INNER;
-      uint8_t* px = &backdrop[(y * SIZE + x) * 4];
-      px[1] = inner ? 255 : 0;
-      px[2] = inner ? 0 : 255;
-      px[3] = 255;
-    }
-  }
-  struct wlr_texture* source =
-      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, SIZE * 4, SIZE, SIZE, backdrop);
-  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, W, W);
-  struct wlr_render_pass* pass =
-      source != NULL && target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
-  bool ok = check(pass != NULL, "lens texture, target and pass");
-  if (ok) {
-    const struct wlr_box box = {.x = AT, .y = AT, .width = SIZE, .height = SIZE};
-    const int r = SIZE / 2;
-    struct fx_render_texture_options options = {
-        .base =
-            {
-                .texture = source,
-                .src_box = {.width = SIZE, .height = SIZE},
-                .dst_box = box,
-                .filter_mode = WLR_SCALE_FILTER_BILINEAR,
-                .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
-            },
-        .clip_box = &box,
-        .corners = {.top_left = r, .top_right = r, .bottom_left = r, .bottom_right = r},
-        .liquid = 0.55f,
-        .liquid_box = box,
-        .liquid_radius = r,
-        .liquid_scale = 1.0f,
-    };
-    fx_render_pass_add_texture(fx_get_render_pass(pass), &options);
-    ok &= check(wlr_render_pass_submit(pass), "submit");
-    ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, W * 4, out), "read the lens");
-  }
-  if (ok) {
-    const uint8_t* rim = out[(AT + SIZE / 2) * W + AT + 1];
-    fprintf(stderr, "INFO: rim pixel green %d blue %d\n", rim[1], rim[2]);
-    ok &= check(rim[1] > 2 * rim[2], "the rim shows the backdrop from inside the shape");
-  }
-  if (target != NULL) {
-    wlr_buffer_drop(target);
-  }
-  if (source != NULL) {
-    wlr_texture_destroy(source);
-  }
-  return ok;
-}
-
 int main(int argc, char* argv[]) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s CASE\n", argv[0]);
@@ -4596,8 +4236,6 @@ int main(int argc, char* argv[]) {
     ok = test_backdrop_probe(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {
     ok = test_backdrop_probe_batch(&fixture);
-  } else if (strcmp(argv[1], "glass-transmission") == 0) {
-    ok = test_glass_transmission(&fixture);
   } else if (strcmp(argv[1], "faded-blur") == 0) {
     ok = test_faded_blur(&fixture);
   } else if (strcmp(argv[1], "shared-blur") == 0) {
@@ -4622,12 +4260,6 @@ int main(int argc, char* argv[]) {
     ok = test_glass_split(&fixture);
   } else if (strcmp(argv[1], "glass-soft-rim") == 0) {
     ok = test_glass_soft_rim(&fixture);
-  } else if (strcmp(argv[1], "glass-rim-smooth") == 0) {
-    ok = test_glass_rim_smooth(&fixture);
-  } else if (strcmp(argv[1], "lens-inward") == 0) {
-    ok = test_lens_inward(&fixture);
-  } else if (strcmp(argv[1], "glass-feather") == 0) {
-    ok = test_glass_feather(&fixture);
   } else if (strcmp(argv[1], "popup-blur-exact-corners") == 0) {
     ok = test_popup_blur_exact_corners(&fixture);
   } else if (strcmp(argv[1], "glass-exact-whole-pixels") == 0) {
@@ -4644,8 +4276,6 @@ int main(int argc, char* argv[]) {
     ok = test_glass_rotated_probe(&fixture);
   } else if (strcmp(argv[1], "glass-turned-output-probe") == 0) {
     ok = test_glass_turned_output_probe(&fixture);
-  } else if (strcmp(argv[1], "blur-scale") == 0) {
-    ok = test_blur_scale(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {

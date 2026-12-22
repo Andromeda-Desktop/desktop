@@ -25,6 +25,7 @@
 //                                            FLAGS", and "mark LABEL" prints "mark LABEL" after the compositor handled
 //                                            every earlier request. DESKTOP_CLIENT_SHELL_VERSION=2 binds version 2.
 //                                            With version 7: "freeze SERIAL" (prints "frozen SERIAL"), "thaw SERIAL".
+//                                            With version 13: "peek WINDOW_ID" and "end-peek".
 //                                            With version 6: "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID DESCRIPTION TRIGGER"
 //                                            ("-" for no trigger), "shortcuts-bind" and "shortcuts-close" drive one global
 //                                            shortcuts session, which prints "shortcut ID TRIGGER CONFLICT", "shortcuts-done",
@@ -362,6 +363,10 @@ int main(int argc, char** argv) {
           dsk_shell_v1_thaw_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(5)))));
         } else if (text == "sleep-ready") {
           dsk_shell_v1_sleep_ready(state.shell);
+        } else if (text.starts_with("peek ")) {
+          dsk_shell_v1_peek(state.shell, line.c_str() + 5);
+        } else if (text == "end-peek") {
+          dsk_shell_v1_end_peek(state.shell);
         } else if (text == "shortcuts-bind" && shortcuts != nullptr) {
           dsk_global_shortcuts_session_v1_bind(shortcuts);
         } else if (text == "shortcuts-close" && shortcuts != nullptr) {

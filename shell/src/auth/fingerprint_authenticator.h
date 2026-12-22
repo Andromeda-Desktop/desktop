@@ -1,5 +1,6 @@
 #pragma once
 
+#include "auth/biometric_activity.h"
 #include "auth/fingerprint_auth_machine.h"
 #include "core/timer_manager.h"
 #include "dbus/name_owner_watch.h"
@@ -20,6 +21,7 @@ public:
   using AuthenticatedCallback = std::function<void()>;
   using StatusCallback = std::function<void(const std::string& message, bool isError)>;
   using AvailabilityCallback = std::function<void()>;
+  using ActivityCallback = std::function<void(BiometricActivity activity)>;
 
   explicit FingerprintAuthenticator(SystemBus& bus);
   ~FingerprintAuthenticator();
@@ -30,16 +32,25 @@ public:
   void setAuthenticatedCallback(AuthenticatedCallback callback);
   void setStatusCallback(StatusCallback callback);
   void setAvailabilityCallback(AvailabilityCallback callback) { m_onAvailability = std::move(callback); }
+  // Active while a finger is on the sensor; Match or Miss when fprintd judged it.
+  void setActivityCallback(ActivityCallback callback) { m_onActivity = std::move(callback); }
+  [[nodiscard]] BiometricActivity activity() const noexcept { return m_activity; }
   // A finger is enrolled and the sensor listens now or after the running retry (false until fprintd answers).
   [[nodiscard]] bool available() const noexcept { return m_machine.available(); }
 
   void start();
   void stop();
+  // A new lock: misses from the previous one no longer keep fingerprint off.
+  void resetAttempts();
   // The session goes to sleep (true) or resumes (false).
   void onSleep(bool sleeping);
 
 private:
   void run(fingerprint_auth::Commands commands);
+  void runCommands(fingerprint_auth::Commands commands);
+  void setActivity(BiometricActivity activity);
+  // A finger counts as on the sensor only while a verify runs.
+  void settleActivity();
   void notifyAvailability();
   // Asks fprintd for its default device without blocking; on the reply it sets up m_device and claims it.
   void requestDevice(std::uint64_t attempt);
@@ -49,7 +60,9 @@ private:
   void stopVerify();
   void releaseDevice();
   void handleVerifyStatus(const std::string& result, bool done);
+  void handleFingerPresent(bool present);
   void emitStatus(const std::string& message, bool isError);
+  void clearStatus();
 
   SystemBus& m_bus;
   NameOwnerWatch m_fprintOwner;
@@ -64,5 +77,11 @@ private:
   fingerprint_auth::Machine m_machine;
   // The available() value the callback last reported; only edge detection, never read as state.
   bool m_reportedAvailable = false;
+  // What this authenticator last put on screen: "Reading fingerprint" (cleared when the finger lifts) or an error
+  // (kept through the re-arm after a miss).
+  bool m_presentShown = false;
+  bool m_errorShown = false;
   AvailabilityCallback m_onAvailability;
+  ActivityCallback m_onActivity;
+  BiometricActivity m_activity = BiometricActivity::Idle;
 };

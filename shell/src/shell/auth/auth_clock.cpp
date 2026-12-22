@@ -2,29 +2,48 @@
 
 #include "core/files/resource_paths.h"
 #include "render/text/font_registry.h"
+#include "shell/auth/greeting_style.h"
 #include "time/time_format.h"
 
 #include <ctime>
 #include <format>
 #include <unordered_map>
 
-// A clock style's bundled font is registered on first use, not at start, so the start budget pays nothing.
-std::string clockFontFamily(const ClockStyle& clock) {
-  if (clock.file.empty()) {
-    return std::string(clock.family);
+// A bundled lock font is registered on first use, not at start, so the start budget pays nothing.
+std::string lockFontFamily(std::string_view file, std::string_view family) {
+  if (file.empty()) {
+    return std::string(family);
   }
   // Each bundled font file registers once per process.
   static std::unordered_map<std::string, std::string> families;
-  const std::string key(clock.file);
+  const std::string key(file);
   if (const auto it = families.find(key); it != families.end()) {
     return it->second;
   }
-  std::string family = text::registerFontFile(paths::assetPath("fonts/lock/" + key));
-  if (family.empty()) {
-    family = std::string(clock.family);
+  std::string registered = text::registerFontFile(paths::assetPath("fonts/lock/" + key));
+  if (registered.empty()) {
+    registered = std::string(family);
   }
-  families.emplace(key, family);
-  return family;
+  families.emplace(key, registered);
+  return registered;
+}
+
+std::string clockFontFamily(const ClockStyle& clock) { return lockFontFamily(clock.file, clock.family); }
+
+void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& options) {
+  state.greetingText = options.enabled ? greetingTextClean(options.text) : std::string{};
+  if (state.greetingText.empty()) {
+    return;
+  }
+  const GreetingFont& font = greetingFontById(options.font);
+  state.greetingFamily = lockFontFamily(font.file, font.family);
+  state.greetingWeight = font.weight;
+  state.greetingSize = font.size;
+  state.greetingAnimation = greetingAnimationFromName(options.animation);
+  state.greetingFade = options.after == "fade";
+  state.greetingMotion = options.motion;
+  state.greetingPlay = options.play;
+  state.greetingWaiting = options.waiting;
 }
 
 namespace {

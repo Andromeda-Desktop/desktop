@@ -1123,10 +1123,9 @@ namespace {
     }
 
     const std::string joined = joinSettingPath(path);
-    // The glass sliders have a detent at 0.5, the design values.
-    const bool windowGlass = joined == "andromeda.appearance.glass" || joined == "andromeda.appearance.frost";
+    // The tint, blur and liquid sliders have a detent at 0.5, the design values.
     const bool glassDetent =
-        windowGlass || joined == "andromeda.appearance.liquid_tint" || joined == "andromeda.appearance.liquid";
+        joined == "appearance.glass" || joined == "appearance.frost" || joined == "appearance.liquid";
     slider->setOnDragEnd([commitValue, sliderPtr, glassDetent] {
       if (glassDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
         sliderPtr->setValue(0.5);
@@ -1143,13 +1142,7 @@ namespace {
       ends = {"A", "A"};
     } else if (joined == "accessibility.ui_scale") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
-    } else if (joined == "andromeda.appearance.liquid_tint") {
-      ends = {i18n::tr("settings.sliders.clearer"), i18n::tr("settings.sliders.darker")};
-    } else if (joined == "andromeda.appearance.liquid_blur") {
-      ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
-    } else if (joined == "andromeda.appearance.liquid") {
-      ends = {i18n::tr("settings.sliders.subtle"), i18n::tr("settings.sliders.strong")};
-    } else if (windowGlass) {
+    } else if (glassDetent) {
       ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.frosted")};
     } else if (joined == "theme-overrides.dock.icon") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};

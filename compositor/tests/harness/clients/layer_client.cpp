@@ -75,8 +75,8 @@ namespace {
         std::println("dsk-backdrop {}", tone);
         std::fflush(stdout);
       },
-      .shadow_strength = [](void* /*data*/, dsk_surface_v1* /*surface*/, wl_fixed_t strength) {
-        std::println("dsk-shadow {:.2f}", wl_fixed_to_double(strength));
+      .density = [](void* /*data*/, dsk_surface_v1* /*surface*/, wl_fixed_t density) {
+        std::println("dsk-density {:.2f}", wl_fixed_to_double(density));
         std::fflush(stdout);
       },
       .presence = [](void* /*data*/, dsk_surface_v1* /*surface*/, uint32_t presence) {

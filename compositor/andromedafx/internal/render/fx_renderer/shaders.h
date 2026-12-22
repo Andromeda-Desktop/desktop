@@ -161,7 +161,7 @@ struct tex_shader {
   GLint target_tf;
   GLint map_hdr_to_sdr;
   GLint tint_mix;
-  GLint transmission;
+  GLint vibrancy;
   GLint source_tex;
   GLint source_mix;
   GLint pos_attrib;
@@ -183,12 +183,11 @@ struct tex_shader {
     GLint liquid;
     GLint rim;
     GLint soft_rim;
-    GLint rim_on_liquid;
-    GLint feather;
     GLint lens;
     GLint lens_tex;
     GLint lens_grade;
     GLint lens_grade_tf;
+    GLint bend_inside;
     GLint liquid_texel;
     GLint liquid_size;
     GLint liquid_position;
@@ -276,8 +275,6 @@ struct blur2_composite_variant {
   bool flares;
   bool glass;
   bool interior; // glass only: draws just the part past its rim band and corners (glass_interior)
-  // Glass only: a feathered backdrop, none of the glass terms; 1 composes it at its near level, 2 draws that image.
-  int feather;
   bool link_failed;
 };
 
@@ -304,13 +301,7 @@ struct blur2_composite_shader {
     GLint liquid;
     GLint rim;
     GLint soft_rim;
-    GLint rim_on_liquid;
-    GLint feather;
-    GLint level_div;
-    GLint feather_tex;
-    GLint feather_bounds;
-    GLint feather_div;
-    GLint transmission;
+    GLint vibrancy;
     GLint lens;
     GLint lens_tex;
     GLint tint_mix;
@@ -329,8 +320,7 @@ struct blur2_composite_shader {
 };
 
 bool link_blur2_composite_program(
-    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior,
-    int feather
+    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior
 );
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 

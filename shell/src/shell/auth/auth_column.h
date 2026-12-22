@@ -1,9 +1,11 @@
 #pragma once
 
+#include "auth/biometric_activity.h"
 #include "render/animation/animation_manager.h"
 #include "shell/auth/analog_clock.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
+#include "shell/auth/greeting_line.h"
 
 #include <array>
 #include <cstddef>
@@ -30,7 +32,18 @@ class Image;
 
 class AuthColumn {
 public:
-  enum class Trailing { None, Face, Fingerprint, Go, Checking };
+  // Methods: the unlock glyphs of the ways in that are set up (State::face, State::fingerprint).
+  enum class Trailing { None, Methods, Go, Checking };
+
+  // One unlock glyph at the capsule's end (rulebook 9.15).
+  struct Method {
+    bool shown = false;
+    // Active: face scans with a sweeping line, fingerprint reads with the ridges lighting from the bottom up.
+    BiometricActivity activity = BiometricActivity::Idle;
+    // Goes up once per miss: each new count flashes the glyph red.
+    std::uint32_t misses = 0;
+    bool operator==(const Method&) const = default;
+  };
 
   // Status island (rulebook 9.15, top right): battery, network, keyboard layout.
   struct Status {
@@ -62,6 +75,9 @@ public:
     // No greetd connection: the capsule dims to 60 %.
     bool inputOff = false;
     Trailing trailing = Trailing::None;
+    // Shown side by side (face, then fingerprint) while trailing is Methods.
+    Method face;
+    Method fingerprint;
     std::string hint;
     bool hintError = false;
     std::string ownerMessage;
@@ -114,6 +130,19 @@ public:
     // so the clock still shows where the compositor draws no glass.
     bool clockGlass = false;
     std::string date;
+    // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
+    // greetingMotion off shows it at rest instead.
+    std::string greetingText;
+    std::string greetingFamily;
+    int greetingWeight = 400;
+    // Text size at scale 1.
+    float greetingSize = 56.0F;
+    GreetingAnimation greetingAnimation = GreetingAnimation::Write;
+    bool greetingFade = false;
+    std::uint32_t greetingPlay = 0;
+    bool greetingMotion = true;
+    // A play is on its way: the greeting stays hidden until greetingPlay moves.
+    bool greetingWaiting = false;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -143,6 +172,8 @@ public:
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
   // Empty unless the state asks for glass and a clock line shows (after layout()).
   [[nodiscard]] GlassMask clockGlassMask(Renderer& renderer) const;
+  // A key press or touch: a playing greeting jumps to its end.
+  void finishGreeting();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
@@ -153,7 +184,7 @@ public:
   [[nodiscard]] bool sheetOpen() const noexcept { return m_sheetOpen; }
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
-  // The face glyph in the trailing slot is a button: a tap starts face unlock (it never starts on its own).
+  // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
   // The user row entry under the scene point; -1 = none.
   [[nodiscard]] int accountAt(float sceneX, float sceneY) const;
@@ -203,7 +234,39 @@ private:
   Label* m_field = nullptr;
   RectNode* m_go = nullptr;
   Glyph* m_goGlyph = nullptr;
-  Glyph* m_trailingGlyph = nullptr;
+  // The face (0) and fingerprint (1) glyphs.
+  struct MethodGlyph {
+    // The 24 px slot: the face slot is also the tap target.
+    Node* slot = nullptr;
+    Glyph* base = nullptr;
+    // The glyph's box, clipping the effect: face's scan line, or fingerprint's accent copy that the read reveals.
+    Node* clip = nullptr;
+    Glyph* overlay = nullptr;
+    RectNode* line = nullptr;
+    float boxX = 0.0F;
+    float boxY = 0.0F;
+    float boxW = 0.0F;
+    float boxH = 0.0F;
+    float scale = 1.0F;
+    BiometricActivity activity = BiometricActivity::Idle;
+    std::uint32_t misses = 0;
+    bool seen = false;
+    bool visible = false;
+    // The way in was set up at the last layout: the fingerprint greets once when it becomes available, not each time
+    // the field empties.
+    bool setUp = false;
+    // The miss flash holds 1.5 s.
+    bool missing = false;
+    AnimationManager::Id loop = 0;
+    AnimationManager::Id hold = 0;
+    AnimationManager::Id nudge = 0;
+  };
+  std::array<MethodGlyph, 2> m_methods{};
+  void layoutMethods(Renderer& renderer, float goX, float capH, float s);
+  void applyMethodLook(std::size_t index);
+  void startMethodLoop(std::size_t index, bool once);
+  void stopMethodLoop(std::size_t index);
+  void flashMethodMiss(std::size_t index);
   Label* m_hint = nullptr;
   Label* m_owner = nullptr;
   RectNode* m_card = nullptr;
@@ -231,6 +294,9 @@ private:
   Label* m_clockSeconds = nullptr;
   AnalogClock m_analog;
   FlipClock m_flip;
+  GreetingLine m_greeting;
+  // The greetingPlay last started.
+  std::uint32_t m_greetingPlayed = 0;
   Rect m_capsuleRect;
   float m_shakeAmplitude = 8.0F;
 };

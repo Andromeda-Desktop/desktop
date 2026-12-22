@@ -6,6 +6,7 @@
 #include "input/keyboard.h"
 #include "input/text_input.h"
 #include "output/output.h"
+#include "overview/overview.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -26,7 +27,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 12;
+    constexpr uint32_t kVersion = 13;
     constexpr size_t kMaxAppActivity = 256;
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
@@ -99,6 +100,9 @@ namespace andromeda {
       }
       if (self->m_freezeOwner == resource) {
         self->m_freezeOwner = nullptr;
+      }
+      if (self->m_peekOwner == resource) {
+        self->endPeek();
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -389,7 +393,79 @@ namespace andromeda {
       .present_activity = DesktopShell::handlePresentActivity,
       .register_wallpaper = DesktopShell::handleRegisterWallpaper,
       .present_wallpaper = DesktopShell::handlePresentWallpaper,
+      .peek = DesktopShell::handlePeek,
+      .end_peek = DesktopShell::handleEndPeek,
   };
+
+  void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || identifier == nullptr || self->m_server.sessionLocked()) {
+      return;
+    }
+    // The overview owns window opacity while it is open.
+    if (const Overview* overview = self->m_server.overview(); overview != nullptr && overview->active()) {
+      return;
+    }
+    const std::string_view id(identifier);
+    View* target = nullptr;
+    for (const auto& view : self->m_server.views()) {
+      const char* viewId = view->extForeignIdentifier();
+      if (view->mapped() && viewId != nullptr && id == viewId) {
+        target = view.get();
+        break;
+      }
+    }
+    // A minimized window or one on a hidden workspace has nothing on screen to show.
+    if (target == nullptr || !target->shown()
+        || std::ranges::any_of(self->m_peeked, [target](const Ref<View>& ref) { return ref == target; })) {
+      return;
+    }
+    self->m_peeked.emplace_back(target);
+    self->m_peekOwner = resource;
+    self->applyPeek();
+  }
+
+  void DesktopShell::handleEndPeek(wl_client* /*client*/, wl_resource* resource) {
+    if (DesktopShell* self = shellFrom(resource); self != nullptr && self->m_peekOwner == resource) {
+      self->endPeek();
+    }
+  }
+
+  void DesktopShell::endPeek() {
+    if (m_peekOwner == nullptr) {
+      return;
+    }
+    m_peeked.clear();
+    m_peekOwner = nullptr;
+    applyPeek();
+  }
+
+  void DesktopShell::viewHidden(const View* view) {
+    if (m_peekOwner == nullptr) {
+      return;
+    }
+    // An unmapping window has already dropped its Refs, so an empty one counts as that window.
+    if (std::erase_if(m_peeked, [view](const Ref<View>& ref) { return !ref || ref == view; }) != 0) {
+      applyPeek();
+    }
+  }
+
+  void DesktopShell::applyPeek() {
+    std::erase_if(m_peeked, [](const Ref<View>& ref) { return !ref; });
+    const bool peeking = !m_peeked.empty();
+    const auto peeked = [this](const View* view) {
+      // A dialog shows with the window it is attached to.
+      for (; view != nullptr; view = view->attachedTo()) {
+        if (std::ranges::any_of(m_peeked, [view](const Ref<View>& ref) { return ref == view; })) {
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const auto& view : m_server.views()) {
+      view->setPeekHidden(peeking && !peeked(view.get()));
+    }
+  }
 
   void DesktopShell::handleFreezeFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
     DesktopShell* self = shellFrom(resource);
