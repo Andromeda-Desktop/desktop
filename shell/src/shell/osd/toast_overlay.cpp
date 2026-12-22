@@ -94,7 +94,7 @@ ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()>
     break;
   case Phase::Hiding:
     // The fade-out retargets to 1; the compositor keeps the current opacity as the start.
-    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
+    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));
     break;
   case Phase::Shown:
     break;
@@ -269,6 +269,6 @@ void ToastOverlay::prepareFrame() {
     m_glass.set(Property::Scale, scalar(kScaleFrom));
     m_glass.set(Property::Opacity, scalar(0.0));
     m_glass.animate(Property::Scale, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
-    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
+    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));
   }
 }

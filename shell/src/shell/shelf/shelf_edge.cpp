@@ -426,7 +426,7 @@ namespace shelf {
         m_glass.animate(Property::Translate, Curve::SpringOpen, {});
       }
       m_glass.set(Property::Opacity, {});
-      m_glass.animate(Property::Opacity, Curve::SpringOpen, {1.0});
+      m_glass.animate(Property::Opacity, Curve::SpringEffects, {1.0});
     }
   }
 
@@ -537,7 +537,7 @@ namespace shelf {
         m_glass.animate(Property::Translate, Curve::SpringOpen, {});
       }
       m_glass.set(Property::Opacity, {});
-      m_glass.animate(Property::Opacity, Curve::SpringOpen, {1.0});
+      m_glass.animate(Property::Opacity, Curve::SpringEffects, {1.0});
     }
   }
 }

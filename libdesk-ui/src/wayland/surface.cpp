@@ -475,6 +475,11 @@ bool WaylandSurface::supportsPopupGlassMotion() {
   return client != nullptr && client->hasPopupGlassMotion();
 }
 
+bool WaylandSurface::supportsGlassRoles() {
+  DskSurfaceClient* client = dsk();
+  return client != nullptr && client->hasGlassRoles();
+}
+
 void WaylandSurface::moveGlassCard(const GlassRect& rect, float radius, float opacity) {
   if (m_cardMode != CardMode::Shapes || m_cardShapes.empty() || m_dsk == nullptr || !m_dsk->hasPopupGlassMotion()) {
     return;

@@ -61,8 +61,9 @@ namespace popup_chrome {
   // A shell popup's card as one compositor glass shape (popover glass, density lifts the ink of `root`). When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
-  // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. A shell layer card takes
-  // the popover glass and lifts its ink by density; an app card takes glass::kBlurOnly under its own fill.
+  // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. It is `role` glass; on a
+  // compositor without glass roles a shell layer card takes the popover glass and lifts its ink by density, and an app
+  // card takes glass::kBlurOnly under its own fill.
   struct CardShape {
     popup_motion::Rect rect;
     float radius = 0.0F;

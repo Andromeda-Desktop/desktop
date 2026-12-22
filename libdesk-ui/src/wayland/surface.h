@@ -39,6 +39,7 @@ public:
   void clearBlurRegion() override;
   bool setGlassCards(std::span<const GlassCard> cards) override;
   bool supportsPopupGlassMotion() override;
+  bool supportsGlassRoles() override;
   void moveGlassCard(const GlassRect& rect, float radius, float opacity) override;
   void clearGlassCard() override;
 
