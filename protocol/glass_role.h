@@ -1,8 +1,6 @@
 #pragma once
 
-// The look of every glass surface. A role is a brightness range: whatever is behind the glass, it shows no darker than
-// Range::lo and no brighter than Range::hi, so its text is readable on the first frame without a measurement.
-// Lengths are logical px. Tones are encoded sRGB, 0 to 1.
+// Shell glass by role (rulebook 5.2). Lengths are logical px; tones are encoded sRGB, 0 to 1.
 
 #include <cstdint>
 

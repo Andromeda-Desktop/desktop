@@ -20,6 +20,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "render/text/font_registry.h"
 #include "time/time_format.h"
@@ -398,6 +399,7 @@ namespace {
       m_wayland.setOutputChangeCallback([this] { syncOutputs(); });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) { onKey(event); });
       m_wayland.setPointerEventCallback([this](const PointerEvent& event) { onPointer(event); });
+      m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
       m_wayland.setKeyboardLayoutChangeCallback([this] { relayout(); });
       syncOutputs();
       if (const char* sock = std::getenv("GREETD_SOCK"); sock != nullptr && m_greetd.connect(sock)) {

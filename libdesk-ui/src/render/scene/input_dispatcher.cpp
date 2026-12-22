@@ -96,6 +96,10 @@ void InputDispatcher::setSceneRoot(Node* root) {
     liveDispatchers().push_back(this);
   }
   if (root != m_sceneRoot) {
+    if (root != nullptr) {
+      endFingerScrolls();
+    }
+    m_fingerScroll = {};
     cancelPointerCapture();
     forgetHover(m_hoveredArea);
   }
@@ -149,6 +153,8 @@ void InputDispatcher::pointerEnter(float x, float y, std::uint32_t serial) {
 }
 
 void InputDispatcher::pointerLeave() {
+  // The end of a finger scroll goes to the surface under the pointer, which is no longer this one.
+  endFingerScrolls();
   m_touchGesture = {};
   cancelPointerCapture();
   m_hasPointerPosition = false;
@@ -394,13 +400,35 @@ bool InputDispatcher::pointerAxisStop(std::uint32_t axis) {
       || m_axisLock == (axis == PointerAxis::Vertical ? AxisLock::Vertical : AxisLock::Horizontal)) {
     m_axisLock = AxisLock::Idle;
   }
-  for (Node* node = m_capturedArea != nullptr ? m_capturedArea : m_hoveredArea; node != nullptr; node = node->parent()) {
+  const FingerScroll scroll =
+      axis < m_fingerScroll.size() ? std::exchange(m_fingerScroll[axis], {}) : FingerScroll{};
+  Node* start = scroll.area != nullptr ? scroll.area : m_capturedArea != nullptr ? m_capturedArea : m_hoveredArea;
+  for (Node* node = start; node != nullptr; node = node->parent()) {
     auto* area = dynamic_cast<InputArea*>(node);
     if (area != nullptr && area->enabled() && area->dispatchAxisStop(axis)) {
       return true;
     }
   }
   return false;
+}
+
+void InputDispatcher::axisStopped(std::uint32_t axis) {
+  // A handler may close a window and its dispatcher.
+  const std::vector<InputDispatcher*> dispatchers = liveDispatchers();
+  for (InputDispatcher* dispatcher : dispatchers) {
+    if (std::ranges::contains(liveDispatchers(), dispatcher) && axis < dispatcher->m_fingerScroll.size()
+        && dispatcher->m_fingerScroll[axis].active) {
+      (void)dispatcher->pointerAxisStop(axis);
+    }
+  }
+}
+
+void InputDispatcher::endFingerScrolls() {
+  for (std::uint32_t axis = 0; axis < m_fingerScroll.size(); ++axis) {
+    if (m_fingerScroll[axis].active) {
+      (void)pointerAxisStop(axis);
+    }
+  }
 }
 
 bool InputDispatcher::pointerAxis(
@@ -411,6 +439,10 @@ bool InputDispatcher::pointerAxis(
   InputArea* target = m_capturedArea != nullptr ? m_capturedArea : findInputAreaAt(x, y);
   if (target == nullptr) {
     return false;
+  }
+  const bool finger = axisSource == AxisSource::Finger && axis < m_fingerScroll.size();
+  if (finger) {
+    m_fingerScroll[axis].active = true;
   }
   if (!passAxisLock(target, axis, axisSource, value)) {
     return true;
@@ -433,6 +465,10 @@ bool InputDispatcher::pointerAxis(
       continue;
     }
 
+    if (finger && !consumedAny && m_fingerScroll[axis].area != area) {
+      m_fingerScroll[axis].area = area;
+      trackArea(area);
+    }
     consumedAny = true;
     if (!area->propagateEvents()) {
       break;
@@ -760,6 +796,11 @@ void InputDispatcher::pruneDetachedAreas() {
   if (m_touchGesture.horizontalArea != nullptr && !isAttachedToScene(m_touchGesture.horizontalArea)) {
     m_touchGesture.horizontalArea = nullptr;
   }
+  for (FingerScroll& scroll : m_fingerScroll) {
+    if (scroll.area != nullptr && !isAttachedToScene(scroll.area)) {
+      scroll.area = nullptr;
+    }
+  }
   if (!isAttachedToScene(m_hoveredArea) && m_hoveredArea != nullptr) {
     auto* old = m_hoveredArea;
     old->dispatchLeave();
@@ -788,6 +829,11 @@ void InputDispatcher::trackArea(InputArea* area) {
     }
     if (m_touchGesture.horizontalArea == a) {
       m_touchGesture.horizontalArea = nullptr;
+    }
+    for (FingerScroll& scroll : m_fingerScroll) {
+      if (scroll.area == a) {
+        scroll.area = nullptr;
+      }
     }
     if (m_hoveredArea == a) {
       m_hoveredArea = nullptr;

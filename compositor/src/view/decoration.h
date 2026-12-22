@@ -141,6 +141,8 @@ namespace andromeda {
     GlassDensity m_shapeDensity;
     std::optional<RoleInks::Piece> m_shapeRole;
     RoleInks m_shapeInks;
+    // The last backdrop measured; a held ink flip counts it again when the content no longer changes.
+    std::optional<fx_backdrop_luminance> m_shapeBackdrop;
     bool m_shapeMoving = false;
     bool m_shapeShown = false;
     // The window's transition alpha (setAlpha's blurAlpha), which the shape glass fades with.

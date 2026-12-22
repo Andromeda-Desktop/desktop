@@ -86,7 +86,7 @@ in
         PartOf = [ config.wayland.systemd.target ];
         After = [ config.wayland.systemd.target ];
         X-Restart-Triggers =
-          lib.optional (cfg.settings != { }) "${config.xdg.configFile."noctalia/config.toml".source}";
+          lib.optional (cfg.settings != { }) "${config.xdg.configFile."andromeda/shell/config.toml".source}";
       };
 
       Service = {
@@ -102,7 +102,7 @@ in
     xdg = {
       configFile = lib.mkMerge [
         (lib.mkIf (cfg.settings != { }) {
-          "noctalia/config.toml".source =
+          "andromeda/shell/config.toml".source =
             let
               rawConfig = generateToml "config.toml" cfg.settings;
             in

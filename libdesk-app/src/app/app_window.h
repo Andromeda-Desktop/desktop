@@ -355,7 +355,7 @@ public:
   // The app routes events here only for this window's surface (DeskApp::routePointer, routeKey).
   void onPointerEvent(const PointerEvent& event);
   void onPinchEvent(const PinchEvent& event);
-  void onAxisStop(std::uint32_t axis);
+  void onAxisStop();
   void onKeyboardEvent(const KeyboardEvent& event);
 
   // Builds the scene before the loop runs, while EGL loads: the build needs no GL.

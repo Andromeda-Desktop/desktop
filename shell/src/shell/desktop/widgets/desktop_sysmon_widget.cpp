@@ -31,6 +31,14 @@ namespace {
     return track;
   }
 
+  // The accent is a fill: text and symbols take its text ink.
+  [[nodiscard]] ColorSpec textColor(ColorSpec line) {
+    if (line.role == ColorRole::Accent) {
+      line.role = ColorRole::AccentText;
+    }
+    return line;
+  }
+
   [[nodiscard]] double gradientFactor(double value, double activityThreshold, double criticalThreshold) {
     constexpr double kActivityOnset = 0.25;
     const double clampedValue = std::max(value, 0.0);
@@ -491,11 +499,11 @@ void DesktopSysmonWidget::layoutGraphMode(Renderer& renderer) {
   };
 
   float w1 = 0.0F, h1 = 0.0F;
-  measureGroup(m_glyph, m_label, m_lineColor, w1, h1);
+  measureGroup(m_glyph, m_label, textColor(m_lineColor), w1, h1);
 
   float w2 = 0.0F, h2 = 0.0F;
   if (m_glyph2 != nullptr) {
-    measureGroup(m_glyph2, m_label2, m_lineColor2, w2, h2);
+    measureGroup(m_glyph2, m_label2, textColor(m_lineColor2), w2, h2);
   }
 
   const float totalW = kBaseWidth * scale;
@@ -564,15 +572,15 @@ void DesktopSysmonWidget::syncGaugeProgress(double normalized) {
 }
 
 void DesktopSysmonWidget::syncValueColor() {
-  const Color valueColor = currentValueColor(m_lineColor);
+  const Color valueInk = currentValueColor(textColor(m_lineColor));
   if (m_glyph != nullptr) {
-    m_glyph->setColor(valueColor);
+    m_glyph->setColor(valueInk);
   }
   if (m_label != nullptr) {
-    m_label->setColor(valueColor);
+    m_label->setColor(valueInk);
   }
   if (m_gauge != nullptr) {
-    m_gauge->setFill(valueColor);
+    m_gauge->setFill(currentValueColor(m_lineColor));
     m_gauge->setTrack(gaugeTrackColor(m_lineColor));
   }
 }

@@ -395,8 +395,8 @@ namespace desktop_layout {
     return card;
   }
 
-  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor) {
-    Snapshot now{.bars = cfg.bars, .dock = cfg.dock.enabled};
+  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed) {
+    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .dock = cfg.dock.enabled};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {
@@ -483,7 +483,7 @@ namespace desktop_layout {
     for (const auto& [key, value] : compositorParts(*p)) {
       out.emplace_back(settings::compositorSettingPath(key), std::string(value));
     }
-    // Windows opens with Frosted glass at 84 %; the glass kind stays the one island glass.
+    // Windows opens with Frosted glass at 84 %.
     if (preset == "windows") {
       out.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string("frosted"));
       out.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string("0.84"));
@@ -504,10 +504,10 @@ namespace desktop_layout {
     const BarRow* row = now.bars.empty() ? nullptr : currentRow(now.bars.front());
     if (row != nullptr && row != rowFor(preset)) {
       std::ranges::move(rowPaths(now.bars.front().name), std::back_inserter(out));
-      if (row == rowFor("windows")) {
-        out.push_back(settings::compositorSettingPath("appearance.glass_style"));
-        out.push_back(settings::compositorSettingPath("appearance.glass"));
-      }
+    }
+    if (now.glassStashed && preset != "windows") {
+      out.push_back(settings::compositorSettingPath("appearance.glass_style"));
+      out.push_back(settings::compositorSettingPath("appearance.glass"));
     }
     if (!hasDesktopIcons(preset)) {
       out.push_back(Path{"desktop_icons", "start_corner"});
@@ -520,8 +520,7 @@ namespace desktop_layout {
       return {};
     }
     std::vector<OverrideStash> out;
-    const BarRow* row = currentRow(now.bars.front());
-    const bool inRow = row != nullptr;
+    const bool inRow = currentRow(now.bars.front()) != nullptr;
     const bool toRow = rowFor(preset) != nullptr;
     if (inRow != toRow) {
       out.push_back(OverrideStash{
@@ -530,12 +529,11 @@ namespace desktop_layout {
           .paths = rowPaths(now.bars.front().name),
       });
     }
-    const bool inWindows = row == rowFor("windows");
     const bool toWindows = preset == "windows";
-    if (inWindows != toWindows) {
+    if (now.glassStashed != toWindows) {
       OverrideStash glass{
           .op = toWindows ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
-          .owner = "desktop_layout_glass",
+          .owner = std::string(kGlassStash),
       };
       if (toWindows) {
         for (const auto& [key, value] : now.glass) {
@@ -551,7 +549,7 @@ namespace desktop_layout {
   }
 
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor) {
-    const Snapshot now = snapshot(config.config(), compositor);
+    const Snapshot now = snapshot(config.config(), compositor, config.hasStash(kGlassStash));
     std::vector<Write> shellWrites = writes(preset, now);
     if (shellWrites.empty()) {
       return false;
@@ -599,7 +597,7 @@ namespace desktop_layout {
     if (compositor == nullptr || !compositor->ready()) {
       return {};
     }
-    const Snapshot now = snapshot(cfg, compositor);
+    const Snapshot now = snapshot(cfg, compositor, false);
     if (!now.workspaceModes.empty()) {
       return std::string(kCustom);
     }

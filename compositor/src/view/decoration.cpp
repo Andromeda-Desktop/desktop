@@ -309,6 +309,7 @@ namespace andromeda {
     m_shapeDensity.reset();
     m_shapeRole.reset();
     m_shapeInks.reset();
+    m_shapeBackdrop.reset();
   }
 
   void ViewDecoration::applyShapeInk() {
@@ -346,7 +347,10 @@ namespace andromeda {
         return 0;
       }
       if (m_shapeGlass.pollBackdrop(&sample)) {
-        for (const float brightness : sample.samples) {
+        m_shapeBackdrop = sample;
+      }
+      if (m_shapeBackdrop) {
+        for (const float brightness : m_shapeBackdrop->samples) {
           m_shapeInks.addPatch(m_shapeRole->identity, brightness, 1.0F);
         }
       }

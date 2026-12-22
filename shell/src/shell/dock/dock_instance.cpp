@@ -531,6 +531,7 @@ namespace shell::dock {
     const bool liquid = instance.dsk != nullptr && instance.dsk->hasLiquidProperty() && !Style::reduceTransparency();
     const bool compositorTint = liquid && instance.dsk->hasTintProperty() && cfg.compositorBlur && Style::compositorDrawsTint();
     if (instance.sceneRoot != nullptr) {
+      instance.sceneRoot->setInkLift(std::nullopt);
       applyIslandTone(*instance.sceneRoot);
     }
     const Node* root = instance.sceneRoot.get();

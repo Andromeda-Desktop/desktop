@@ -13,9 +13,9 @@ struct blur_data blur_data_get_default(void) {
   };
 }
 
-bool is_scene_blur_enabled(struct blur_data* blur_data) { return blur_data->radius > 0 && blur_data->num_passes > 0; }
+bool is_scene_blur_enabled(const struct blur_data* blur_data) { return blur_data->radius > 0 && blur_data->num_passes > 0; }
 
-bool blur_data_should_parameters_blur_effects(struct blur_data* blur_data) {
+bool blur_data_should_parameters_blur_effects(const struct blur_data* blur_data) {
   return blur_data->brightness != 1.0f
       || blur_data->saturation != 1.0f
       || blur_data->contrast != 1.0f
@@ -33,7 +33,7 @@ static void adjust_post_effects(struct blur_data* blur_data, float strength) {
   blur_data->saturation = lerp(1.0, blur_data->saturation, strength);
 }
 
-struct blur_data blur_data_apply_strength(struct blur_data* ref_blur_data, float strength) {
+struct blur_data blur_data_apply_strength(const struct blur_data* ref_blur_data, float strength) {
   struct blur_data blur_data = *ref_blur_data;
 
   if (strength >= 1.0f) {
@@ -57,6 +57,17 @@ struct blur_data blur_data_apply_strength(struct blur_data* ref_blur_data, float
   return blur_data;
 }
 
+struct blur_data blur_data_at_scale(const struct blur_data* ref_blur_data, float scale) {
+  struct blur_data blur_data = *ref_blur_data;
+  if (scale == 1.0f || scale <= 0.0f || !is_scene_blur_enabled(&blur_data)) {
+    return blur_data;
+  }
+  const float size = blur_data_calc_size(ref_blur_data) * scale;
+  blur_data.num_passes += (int)fmax(0.0, ceil(log2(scale) - 0.01));
+  blur_data.radius = size / pow(2, blur_data.num_passes + 1);
+  return blur_data;
+}
+
 struct blur_data blur_data_ungraded(const struct blur_data* blur_data) {
   return (struct blur_data){
       .num_passes = blur_data->num_passes,
@@ -75,7 +86,7 @@ float blur_data_sigma(const struct blur_data* blur_data) {
   return blur_data->radius > 0.0f ? sqrtf(levels * (5.0f / 18.0f * blur_data->radius * blur_data->radius + 0.3f)) : 0.0f;
 }
 
-float blur_data_strength_for_sigma(struct blur_data* ref_blur_data, float sigma) {
+float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma) {
   const int full = blur_data_calc_size(ref_blur_data);
   float best = 0.0f;
   float error = sigma;

@@ -2005,6 +2005,8 @@ bool ConfigService::mutateOverrides(
   return true;
 }
 
+bool ConfigService::hasStash(std::string_view owner) const { return m_stateStore.ownerTable(owner) != nullptr; }
+
 std::vector<std::pair<std::vector<std::string>, std::string>>
 ConfigService::stashedOutside(const OverrideStash& stash) const {
   if (stash.op != OverrideStash::Op::Restore) {

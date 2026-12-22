@@ -41,3 +41,18 @@ case_of() {
 }
 case_of bright-video 0xFFFFFFFF black 0.6 0.97
 case_of dark-video 0xFF101010 white 0.06 0.35
+
+# A cut to one bright frame that then stands still, as a paused video: the held flip completes with no new frame.
+readonly LOG="$ANDROMEDA_RUNTIME_DIR/paused-video.log" FIFO="$ANDROMEDA_RUNTIME_DIR/paused-video.fifo"
+mkfifo "$FIFO"
+exec {commands}<> "$FIFO"
+CHILD_ON_STDIN=1 CHILD_BELOW=1 CHILD_COLOR=0xFF101010 DSK_SHAPE="100 100 200 48 0 0 0 0" DSK_ROLE=1 \
+  "$CLIENT" paused-video <&"$commands" > "$LOG" 2>&1 &
+client=$!
+trap 'kill "$client" 2> /dev/null || true' EXIT
+await_lines "$LOG" mapped 1
+await_lines "$LOG" "dsk-ink white" 1
+printf w >&"$commands"
+await_lines "$LOG" child-white 1
+await_lines "$LOG" "dsk-ink black" 1
+echo "paused-video: black ink after one bright frame"
