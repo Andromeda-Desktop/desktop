@@ -164,6 +164,8 @@ namespace andromeda {
     [[nodiscard]] bool setLidDark(bool dark);
     // Going to sleep powers every output off before user processes are frozen; resume restores the other requests.
     [[nodiscard]] bool setSleepDark(bool dark);
+    // Nothing is left to wait for before a sleep: the panel is off, or its power-off ran and failed.
+    [[nodiscard]] bool darkForSleep() const;
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }

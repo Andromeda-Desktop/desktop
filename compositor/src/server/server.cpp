@@ -1358,7 +1358,8 @@ namespace andromeda {
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
-          [this] { lockBehindBlank(); }, [this] { darkenForSleep(true); }
+          [this] { lockBehindBlank(); }, [this] { darkenForSleep(true); },
+          [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); }
       );
     }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);

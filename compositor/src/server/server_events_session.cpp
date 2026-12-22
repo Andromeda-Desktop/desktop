@@ -177,6 +177,12 @@ namespace andromeda {
     }
   }
 
+  void Server::noteOutputSettled() {
+    if (m_sleepWatch != nullptr) {
+      m_sleepWatch->outputSettled();
+    }
+  }
+
   // The sleep hooks run after user processes are frozen and may hold sleep while the CPU cools: the panels must not
   // show the frozen session meanwhile. Runs as the sleep hold ends and again at resume.
   void Server::darkenForSleep(bool dark) {

@@ -733,6 +733,8 @@ namespace andromeda {
     return m_configuredSubmit.has_value() || m_configuredCommit.pending();
   }
 
+  bool Output::darkForSleep() const { return !configuredWorkPending() && (!m_output->enabled || m_sleepDark); }
+
   void Output::onConfiguredRenderReady(void* data, bool /*ok*/) { static_cast<Output*>(data)->resumeConfiguredRun(); }
 
   void Output::resumeConfiguredRun() {
@@ -791,6 +793,7 @@ namespace andromeda {
     if (Ipc* ipc = m_server->ipc()) {
       ipc->notifyConfiguredWork();
     }
+    m_server->noteOutputSettled();
     return finished.result;
   }
 
