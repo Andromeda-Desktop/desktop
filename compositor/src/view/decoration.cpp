@@ -263,7 +263,7 @@ namespace andromeda {
     m_shapeGlass.setLive(true);
     SurfaceBlurOptions options;
     options.optimized = false;
-    const SurfaceMotion& shape = *state->shapes.front();
+    const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
     m_shapeStyle =
         drawDskShape(m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha);
     m_shapeShown = m_shapeGlass.active();

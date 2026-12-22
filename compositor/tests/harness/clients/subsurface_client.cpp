@@ -369,6 +369,7 @@ namespace {
       .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
+      .ink = [](void*, dsk_surface_v1*, dsk_shape_v1*, uint32_t, uint32_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {

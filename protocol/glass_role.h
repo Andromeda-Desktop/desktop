@@ -14,6 +14,12 @@ namespace glass {
   // White ink on dark glass, or black ink on light glass.
   enum class Ink : std::uint8_t { White, Black };
 
+  // Where a role's ink comes from: what lies behind the glass, the colour scheme, or neither (always white).
+  [[nodiscard]] constexpr bool followsBackdrop(Role role) noexcept { return role == Role::Bar || role == Role::Dock; }
+  [[nodiscard]] constexpr bool followsScheme(Role role) noexcept {
+    return !followsBackdrop(role) && role != Role::Module;
+  }
+
   struct Range {
     float lo = 0.0F;
     float hi = 1.0F;

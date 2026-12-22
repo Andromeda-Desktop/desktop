@@ -81,6 +81,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_offer = handleDocumentOffer,
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
+    .ink = handleInk,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -391,6 +392,8 @@ bool DskSurfaceClient::hasCornersProperty() const { return dsk_surface_v1_get_ve
 bool DskSurfaceClient::hasGlassProperty() const { return dsk_surface_v1_get_version(m_surface) >= 24; }
 bool DskSurfaceClient::hasSoftRimProperty() const { return dsk_surface_v1_get_version(m_surface) >= 26; }
 
+bool DskSurfaceClient::hasGlassRoles() const { return dsk_surface_v1_get_version(m_surface) >= 32; }
+
 bool DskSurfaceClient::hasPopupGlassMotion() const { return dsk_surface_v1_get_version(m_surface) >= 27; }
 
 bool DskSurfaceClient::hasStrokeProperty() const { return dsk_surface_v1_get_version(m_surface) >= 7; }
@@ -487,6 +490,17 @@ void DskSurfaceClient::handleShapeLuminance(
         static_cast<float>(wl_fixed_to_double(mean)), static_cast<float>(wl_fixed_to_double(darkest)),
         static_cast<float>(wl_fixed_to_double(brightest)),
     });
+  }
+}
+
+void DskSurfaceClient::handleInk(
+    void* data, dsk_surface_v1* /*surface*/, dsk_shape_v1* shape, uint32_t ink, uint32_t animate
+) {
+  const glass::Ink value = ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White;
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  auto* client = shape != nullptr ? static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape)) : nullptr;
+  if (const auto& callback = client != nullptr ? client->m_onInk : self->m_onInk) {
+    callback(value, animate != 0);
   }
 }
 

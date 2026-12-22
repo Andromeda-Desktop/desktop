@@ -127,6 +127,12 @@ namespace andromeda {
     void applyBackgroundOpaqueRegion();
     void applyVisibleRegion();
     void updateBlur();
+    // Reads the role glass `state` (may be null) declares into m_inks and m_role.
+    void syncInks(const DskSurfaceManager::State* state);
+    // Decides the inks from the last backdrop samples. Returns the ms until a held flip needs another look, or 0.
+    int measureInks(bool sampled);
+    // Draws the inks as they stand, sends the client what changed, and asks for a frame while one still turns.
+    void applyInks();
     void applyConfig();
     void refreshStartupRuleEffects();
     void applyFadeAlpha();
@@ -156,12 +162,21 @@ namespace andromeda {
     // Per blur node (m_blur, then m_shapeBlurs) material from dsk_shape_v1 (v10); empty = the surface material.
     struct ShapeMaterial {
       std::size_t source;
+      uint64_t identity = 0;
+      // The blur node that draws the shape: its own, or its merge leader's.
+      std::size_t node = 0;
       DskGlass glass;
+      std::optional<RoleGlass> role;
       std::optional<GlassLook> look;
       float opacity = 1.0F;
       bool solo = false;
     };
     std::vector<ShapeMaterial> m_shapeMaterials;
+    // Role glass (v32): the surface's own, and the inks of all of it.
+    std::optional<RoleGlass> m_role;
+    RoleInks m_inks;
+    std::string m_inksRecalled; // the workspace whose inks the running slide already took
+    std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
     struct ShapeProbe {
       uint64_t identity = 0;
       std::size_t node = 0;

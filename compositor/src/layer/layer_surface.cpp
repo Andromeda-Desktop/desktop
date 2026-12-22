@@ -433,7 +433,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasActiveAnimations() const {
-    if (m_fade.animating() || m_density.animating()) {
+    if (m_fade.animating() || m_density.animating() || m_inks.animating()) {
       return true;
     }
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
@@ -485,13 +485,17 @@ namespace andromeda {
     if (densityTicked) {
       applyDensity();
     }
+    const bool inksTicked = m_inks.tick(nowMsec);
+    if (inksTicked) {
+      applyInks();
+    }
     const bool ticked = m_fade.tick(nowMsec);
     if (m_scene != nullptr) {
       bindAnimationEffect(&m_scene->tree->node, AnimationEvent::Layers, m_fade);
       bindAnimationEffect(&m_popupTree->node, AnimationEvent::Layers, m_fade);
     }
     if (!ticked) {
-      return densityTicked;
+      return densityTicked || inksTicked;
     }
     applyFadeAlpha();
     return true;
@@ -1024,9 +1028,116 @@ namespace andromeda {
       }
     }
     constexpr int kBackdropRecheckMs = 16;
-    const int dueMs = area > 0.0 ? sendLuminance(sampled) : 0;
-    const int recheckMs = pending ? kBackdropRecheckMs : 0;
-    return dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
+    int recheckMs = pending ? kBackdropRecheckMs : 0;
+    for (const int dueMs : {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0}) {
+      recheckMs = dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
+    }
+    return recheckMs;
+  }
+
+  void LayerSurface::syncInks(const DskSurfaceManager::State* state) {
+    std::vector<RoleInks::Piece> pieces;
+    m_role = state != nullptr ? readRoleGlass(state->motion) : std::nullopt;
+    if (m_role) {
+      pieces.push_back({.identity = 0, .glass = *m_role});
+    }
+    if (state != nullptr) {
+      for (const DskSurfaceManager::ShapeMotion* shape : state->shapes) {
+        if (const auto role = readRoleGlass(*shape)) {
+          pieces.push_back({.identity = shape->identity, .glass = *role});
+        }
+      }
+    }
+    Output* out = output();
+    m_inks.sync(
+        pieces, config().appearance.scheme == ColorScheme::Light, out != nullptr ? &out->inkGroups() : nullptr,
+        wl_resource_get_client(m_layerSurface->resource)
+    );
+    const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    if (m_inks.followsBackdrop() && group != nullptr && group->active() != nullptr) {
+      m_inks.recall(group->active()->id(), true);
+    }
+  }
+
+  int LayerSurface::measureInks(bool sampled) {
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
+    if (state == nullptr || !m_inks.followsBackdrop()) {
+      return 0;
+    }
+    const Output* out = output();
+    const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    const Workspace* active = group != nullptr ? group->active() : nullptr;
+    const bool sliding = group != nullptr && group->slideActive();
+    const bool moving = sliding || state->motion.settling()
+        || std::ranges::any_of(state->shapes, [](const SurfaceMotion* shape) { return shape->settling(); });
+    if (sampled && active != nullptr) {
+      m_inksSampledOn = active->id();
+    }
+    if (active != nullptr && group->slideSettling() && m_inksRecalled != active->id()) {
+      m_inksRecalled = active->id();
+      m_inksSampledOn.clear();
+      m_inks.recall(active->id());
+    }
+    if (!sliding) {
+      m_inksRecalled.clear();
+    }
+    const auto addNode = [this](std::uint64_t identity, std::size_t node) {
+      if (node >= m_nodeLuminance.size() || !m_nodeLuminance[node] || m_nodeArea[node] <= 0) {
+        return;
+      }
+      for (const float brightness : m_nodeLuminance[node]->samples) {
+        m_inks.addPatch(identity, brightness, static_cast<float>(m_nodeArea[node]));
+      }
+    };
+    if (m_shapeMaterials.empty() && m_role) {
+      addNode(0, 0);
+    }
+    for (std::size_t i = 0; i < m_shapeMaterials.size(); ++i) {
+      const ShapeMaterial& shape = m_shapeMaterials[i];
+      // A merged group measures once, through the node that draws it.
+      if (shape.role && (shape.node == i || shape.role->group == 0)) {
+        addNode(shape.identity, shape.node);
+      }
+    }
+    int dueMs = 0;
+    m_inks.measure(moving, std::chrono::steady_clock::now(), dueMs);
+    applyInks();
+    if (!moving && !m_inks.flipHeld() && active != nullptr && m_inksSampledOn == active->id()) {
+      if (m_inks.rememberedWorkspaces() > group->workspaceCount() * 2) {
+        std::vector<std::string> known;
+        for (std::size_t i = 0; i < group->workspaceCount(); ++i) {
+          known.push_back(group->workspaceAt(i)->id());
+        }
+        m_inks.keepWorkspaces(known);
+      }
+      m_inks.remember(active->id());
+    }
+    return dueMs;
+  }
+
+  void LayerSurface::applyInks() {
+    if (m_shapeMaterials.empty() && m_role) {
+      m_blur.setGlass(roleLook(*m_role, m_inks.shown(0)));
+    }
+    for (std::size_t i = 0; i < m_shapeMaterials.size(); ++i) {
+      ShapeMaterial& shape = m_shapeMaterials[i];
+      if (!shape.role) {
+        continue;
+      }
+      shape.look = roleLook(*shape.role, m_inks.shown(shape.identity));
+      if (shape.node == i && i <= m_shapeBlurs.size()) {
+        (i == 0 ? m_blur : m_shapeBlurs[i - 1]).setGlass(shape.look);
+      }
+    }
+    if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+      for (const RoleInks::Change& change : m_inks.takeChanges()) {
+        dsk->sendInk(m_layerSurface->surface, change.identity, change.ink, change.animate);
+      }
+    }
+    if (Output* out = m_inks.animating() ? output() : nullptr) {
+      out->requestFrame();
+    }
   }
 
   int LayerSurface::sendLuminance(bool sampled) {
@@ -1178,7 +1289,15 @@ namespace andromeda {
       // No dsk state: the client's last tint stays, as before its first dsk commit.
       m_glass = DskGlass{.tint = m_glass.tint};
     }
-    std::optional<GlassLook> look = materialLook(m_glass, false, static_cast<float>(std::min(box.width, box.height)));
+    syncInks(state);
+    std::optional<GlassLook> look = m_role
+        ? std::optional(roleLook(*m_role, m_inks.shown(0)))
+        : materialLook(m_glass, false, static_cast<float>(std::min(box.width, box.height)));
+    // The glass whose backdrop decides an ink is measured, like glass with a tint density.
+    const auto inkFollows = [](const std::optional<RoleGlass>& role) {
+      return role && (glass::followsBackdrop(role->from) || glass::followsBackdrop(role->to));
+    };
+    bool frontInkFollows = inkFollows(m_role);
     applyDskGlass(m_blur, m_glass, look);
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
@@ -1249,7 +1368,7 @@ namespace andromeda {
     m_shapeMaterials.clear();
     if (state != nullptr && m_rule.blur.value_or(true)) {
       for (std::size_t source = 0; source < state->shapes.size(); ++source) {
-        const SurfaceMotion* shape = state->shapes[source];
+        const DskSurfaceManager::ShapeMotion* shape = state->shapes[source];
         const auto& c = shape->value(SurfaceMotion::Property::Clip);
         // A fill makes a flat shape (applySurfaceMotion): no glass, and the surface keeps its own.
         if (c[2] <= 0.0 || c[3] <= 0.0 || shape->value(SurfaceMotion::Property::Fill)[3] > 0.0) {
@@ -1300,11 +1419,16 @@ namespace andromeda {
           }
         }
         shapes.push_back(rounded);
-        const DskGlass glass = readDskGlass(*state, *shape);
+        const auto role = readRoleGlass(*shape);
+        const DskGlass glass = role ? DskGlass{} : readDskGlass(*state, *shape);
         m_shapeMaterials.push_back(ShapeMaterial{
             .source = source,
+            .identity = shape->identity,
+            .node = m_shapeMaterials.size(),
             .glass = glass,
-            .look = materialLook(glass, false, static_cast<float>(std::min(c[2], c[3]))),
+            .role = role,
+            .look = role ? std::optional(roleLook(*role, m_inks.shown(shape->identity)))
+                         : materialLook(glass, false, static_cast<float>(std::min(c[2], c[3]))),
             .opacity = static_cast<float>(shapeOpacity(*state, *shape)),
             .solo = rounded.rotation != 0.0 || shape->value(SurfaceMotion::Property::Solo)[0] >= 0.5,
         });
@@ -1346,13 +1470,17 @@ namespace andromeda {
       const auto same = [this](std::size_t a, std::size_t b) {
         const ShapeMaterial& x = m_shapeMaterials[a];
         const ShapeMaterial& y = m_shapeMaterials[b];
-        return x.glass.liquid > 0.0F && !x.solo && !y.solo && x.glass == y.glass;
+        return (x.glass.liquid > 0.0F || x.role) && !x.solo && !y.solo && x.glass == y.glass && x.role == y.role
+            && (!x.role || x.look == y.look);
       };
       if (switcher) {
         merges.resize(shapes.size());
         mergedInto.resize(shapes.size());
       } else {
         groupMergedShapes(shapes, shapeClips, motionScale, mergeReach, same, merges, mergedInto);
+      }
+      for (std::size_t i = 0; i < m_shapeMaterials.size(); ++i) {
+        m_shapeMaterials[i].node = mergedInto[i].value_or(i);
       }
       for (std::size_t i = 0; i < shapes.size(); ++i) {
         if (merges[i].size() >= 2) {
@@ -1410,6 +1538,7 @@ namespace andromeda {
       options.ignoreAlpha = 0.0F;
       const ShapeMaterial& first = m_shapeMaterials.front();
       m_glass = first.glass;
+      frontInkFollows = inkFollows(first.role);
       look = first.look;
       applyDskGlass(m_blur, m_glass, look);
     } else if (m_rule.blur.value_or(true) && dskClip
@@ -1527,7 +1656,9 @@ namespace andromeda {
         }
       }
     }
-    m_blur.setBackdropSampling(probe || m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F));
+    m_blur.setBackdropSampling(
+        probe || frontInkFollows || m_glass.seeThrough() || (m_glass.tint[3] > 0.0F && m_glass.tint[3] < 1.0F)
+    );
     if (probe && !clip) {
       clip = nodeBox;
       m_nodeArea[0] = nodeBox.width * nodeBox.height;
@@ -1579,7 +1710,8 @@ namespace andromeda {
       const float liquid = material != nullptr ? material->glass.liquid : m_glass.liquid;
       const float rim = material != nullptr ? material->glass.rim : m_glass.rim;
       const float tintAlpha = material != nullptr ? material->glass.tint[3] : m_glass.tint[3];
-      const bool sampling = liquid > 0.0F || rim > 0.0F || (tintAlpha > 0.0F && tintAlpha < 1.0F);
+      const bool sampling = liquid > 0.0F || rim > 0.0F || (tintAlpha > 0.0F && tintAlpha < 1.0F)
+          || (material != nullptr && inkFollows(material->role));
       blur.setBackdropSampling(sampling);
       m_nodeArea[i + 1] = sampling ? uncoveredArea(sampledArea(&shapes[shape], shapeClips[shape]), shape) : 0;
       if (m_nodeArea[i + 1] == 0) {
@@ -1623,6 +1755,7 @@ namespace andromeda {
       }
       below = node;
     }
+    applyInks();
     // A tint change can switch the tint's tone, which changes the density target; before the first sample there is none.
     densityChanged(m_density.retint(m_glass));
   }
@@ -1728,6 +1861,7 @@ namespace andromeda {
       blur.hide();
     }
     m_density.reset();
+    m_inks.reset();
     m_shapeProbes.clear();
     m_luminance = {};
     m_fade.snap(1.0);

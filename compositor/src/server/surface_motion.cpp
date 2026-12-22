@@ -59,6 +59,7 @@ namespace andromeda {
   SurfaceMotion::SurfaceMotion() {
     m_values[static_cast<std::size_t>(Property::Scale)] = {1.0, 0.0, 0.0, 0.0};
     m_values[static_cast<std::size_t>(Property::Opacity)] = {1.0, 0.0, 0.0, 0.0};
+    m_values[static_cast<std::size_t>(Property::Appear)] = {1.0, 0.0, 0.0, 0.0};
   }
 
   const SurfaceMotion::Value& SurfaceMotion::value(Property property) const {

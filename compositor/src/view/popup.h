@@ -29,7 +29,7 @@ namespace andromeda {
     Popup(const Popup&) = delete;
     Popup& operator=(const Popup&) = delete;
 
-    // Applies the current glass slider to every live popup's blur (a config reload does not commit them).
+    // Applies the current glass settings to every live popup (a config reload does not commit them).
     static void applyGlassToAll();
     // Samples the backdrop of the shell popups on `output`; the soonest recheck in ms, 0 for none.
     static int pollBackdrops(const Output* output);
@@ -70,6 +70,7 @@ namespace andromeda {
     SurfaceBlur m_blur;
     DskGlass m_glass;
     GlassDensity m_density;
+    RoleInks m_inks;
 
     wl_listener m_commit{};
     wl_listener m_reposition{};

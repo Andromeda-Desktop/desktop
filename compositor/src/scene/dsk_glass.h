@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/animation.h"
+#include "layer/role_inks.h"
 #include "scene/surface_blur.h"
 #include "server/dsk_surface.h"
 
@@ -30,6 +31,12 @@ namespace andromeda {
   // The glass `motion` (the surface's or one shape's) declares, for a client at `state`'s protocol version.
   [[nodiscard]] DskGlass readDskGlass(const DskSurfaceManager::State& state, const SurfaceMotion& motion);
 
+  // The role glass `motion` declares (v32); nullopt when the client describes its glass by material.
+  [[nodiscard]] std::optional<RoleGlass> readRoleGlass(const SurfaceMotion& motion);
+
+  // How role glass looks with the user's settings; `ink` from RoleInks::shown.
+  [[nodiscard]] GlassLook roleLook(const RoleGlass& glass, float ink);
+
   // The role look of glass a client describes by material (dsk_surface_v1 before v32): the nearest role, its ink from
   // the tone of the client's tint. nullopt when the client asks for no glass, or for a solid fill. `popup`: the surface
   // is a popup; `shortSide`: of the shape, logical px.
@@ -40,12 +47,12 @@ namespace andromeda {
 
   // Draws one dsk_shape_v1 of `state` with `blur` as a child of `parent`, whose coordinates are the shape's clip
   // coordinates; nodeBox bounds it and surfaceBox is the surface's own box (SurfaceBlur::update). `alpha` scales the
-  // shape's own opacity (the fade of the window it belongs to). `popup`: draw it as role glass (materialLook). The glass
-  // it read.
+  // shape's own opacity (the fade of the window it belongs to). `popupInks`: of the popup the shape belongs to, which
+  // draws as role glass, declared or by material; null for a window. The glass it read.
   DskGlass drawDskShape(
-      SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha,
-      bool popup = false
+      SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
+      wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
+      SurfaceBlurOptions options, float alpha, const RoleInks* popupInks = nullptr
   );
 
   // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <optional>
+#include <vector>
 
 // The backdrop values one adaptive glass client receives (its surface luminance, or one shape's): which reach it, and
 // when. The client runs glass::compactTone over every value it receives; the stream runs the same over what it sent, so
@@ -62,5 +64,90 @@ namespace adapt {
     dueMs = dueMs == 0 ? left : std::min(dueMs, left);
     return false;
   }
+
+  // Part of a group's backdrop: a brightness, and the area that shows it.
+  struct Patch {
+    float brightness;
+    float area;
+  };
+
+  // The brightness that four fifths of the patches' area exceed (glass::nextInk). Sorts `patches`.
+  [[nodiscard]] inline float brightOver(std::vector<Patch>& patches) {
+    std::ranges::sort(patches, {}, &Patch::brightness);
+    float total = 0.0F;
+    for (const Patch& patch : patches) {
+      total += patch.area;
+    }
+    float below = 0.0F;
+    for (const Patch& patch : patches) {
+      below += patch.area;
+      if (below > total * 0.2F) {
+        return patch.brightness;
+      }
+    }
+    return 0.0F;
+  }
+
+  // The one ink of a group of role glass that follows its backdrop. The first measurement counts at once; a flip needs
+  // the backdrop past the band for glass::kAdaptFlipHoldMs at rest, and kInkRestMs since the last flip. Motion restarts
+  // the hold, so a sample from the middle of a slide never flips the ink as the slide ends.
+  class InkHold {
+  public:
+    static constexpr int kInkRestMs = 1000;
+
+    [[nodiscard]] glass::Ink ink() const noexcept { return m_ink; }
+    [[nodiscard]] bool decided() const noexcept { return m_decided; }
+    [[nodiscard]] bool held() const noexcept { return m_since.has_value(); }
+
+    // Takes `ink` with no hold: a remembered workspace, or a role that does not follow its backdrop.
+    void take(glass::Ink ink) noexcept {
+      m_ink = ink;
+      m_decided = true;
+      m_since.reset();
+    }
+
+    // Returns true when the ink changed or was decided for the first time. `dueMs` gets the ms until a held flip needs
+    // another look.
+    [[nodiscard]] bool measure(float bright, bool moving, Clock::time_point now, int& dueMs) {
+      const glass::Ink to = glass::nextInk(m_ink, bright);
+      if (!m_decided) {
+        take(to);
+        return true;
+      }
+      if (to == m_ink) {
+        m_since.reset();
+        return false;
+      }
+      if (moving) {
+        constexpr int kMovingRecheckMs = 16;
+        m_since.reset();
+        dueMs = dueMs == 0 ? kMovingRecheckMs : std::min(dueMs, kMovingRecheckMs);
+        return false;
+      }
+      if (!m_since) {
+        m_since = now;
+      }
+      const auto ms = [now](Clock::time_point from) {
+        return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - from).count());
+      };
+      int left = glass::kAdaptFlipHoldMs - ms(*m_since);
+      if (m_flipped) {
+        left = std::max(left, kInkRestMs - ms(*m_flipped));
+      }
+      if (left > 0) {
+        dueMs = dueMs == 0 ? left : std::min(dueMs, left);
+        return false;
+      }
+      take(to);
+      m_flipped = now;
+      return true;
+    }
+
+  private:
+    glass::Ink m_ink = glass::Ink::White;
+    bool m_decided = false;
+    std::optional<Clock::time_point> m_since;
+    std::optional<Clock::time_point> m_flipped;
+  };
 
 } // namespace adapt

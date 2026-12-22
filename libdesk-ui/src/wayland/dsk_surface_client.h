@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 
 #include <string>
 
@@ -34,9 +35,9 @@ public:
   // Values match the protocol enums.
   enum class Property : uint32_t {
     Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass,
-    SoftRim
+    SoftRim, Role, Appear, Group
   };
-  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::SoftRim) + 1;
+  static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::Group) + 1;
   enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast, SpringAdapt };
   // A compositor that binds protocol version < 3 knows only the first seven curves, < 30 not SpringAdapt: use the
   // closest one.
@@ -99,6 +100,13 @@ public:
   [[nodiscard]] bool hasCornersProperty() const;
   // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
   [[nodiscard]] bool hasSoftRimProperty() const;
+  // v32: the compositor draws the glass of a role (roleValue) and tells the client its ink (setOnInk).
+  [[nodiscard]] bool hasGlassRoles() const;
+  // Property::Role of glass that is `role`, or `progress` of the way from it to `to`.
+  [[nodiscard]] static Value roleValue(glass::Role role) { return roleValue(role, role, 0.0); }
+  [[nodiscard]] static Value roleValue(glass::Role role, glass::Role to, double progress) {
+    return {static_cast<double>(role) + 1.0, static_cast<double>(to) + 1.0, progress, 0.0};
+  }
   [[nodiscard]] bool hasPopupGlassMotion() const;
   // v24: Property::Glass turns the surface glass on in its clip with no blur region.
   [[nodiscard]] bool hasGlassProperty() const;
@@ -148,6 +156,8 @@ public:
   void setOnPresence(std::function<void(uint32_t presence)> callback) { m_onPresence = std::move(callback); }
   // dsk_surface_v1.backdrop_luminance (v21): the backdrop's mean luminance, 0 to 1, while the probe is on.
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
+  // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once.
+  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
 
   [[nodiscard]] dsk_surface_v1* resource() const noexcept { return m_surface; }
   [[nodiscard]] wl_surface* surface() const noexcept { return m_wlSurface; }
@@ -175,6 +185,7 @@ private:
   static void handleShapeLuminance(
       void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
   );
+  static void handleInk(void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, uint32_t ink, uint32_t animate);
   friend class DskTrackerClient;
   void noteClip(bool set);
 
@@ -192,6 +203,7 @@ private:
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
+  std::function<void(glass::Ink, bool)> m_onInk;
   AdaptiveTint m_adaptiveTint;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;
@@ -215,6 +227,8 @@ public:
   void set(Property property, const Value& value);
   void setAdaptiveTint(glass::Tone tone, const Value& value);
   void setOnLuminance(std::function<void(glass::BackdropSample)> callback) { m_onLuminance = std::move(callback); }
+  // dsk_surface_v1.ink (v32) of this shape's role glass; `animate` false on the first one: show it at once.
+  void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
   void animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone = {});
   // Values match dsk_shape_v1.wave.
   enum class Wave : uint32_t { Sine, Noise };
@@ -234,6 +248,7 @@ private:
   uint32_t m_nextSerial = 1;
   DskSurfaceClient::AdaptiveTint m_adaptiveTint;
   std::function<void(glass::BackdropSample)> m_onLuminance;
+  std::function<void(glass::Ink, bool)> m_onInk;
   std::unordered_map<uint32_t, DskSurfaceClient::DoneCallback> m_pending;
 };
 

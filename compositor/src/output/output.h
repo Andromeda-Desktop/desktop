@@ -7,6 +7,7 @@
 
 #include "config/value_parse.h"
 #include "core/dirty.h"
+#include "layer/role_inks.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
@@ -70,6 +71,8 @@ namespace andromeda {
     Output& operator=(const Output&) = delete;
 
     [[nodiscard]] wlr_output* wlr() const { return m_output; }
+    // The inks the role glass on this output shares across surfaces.
+    [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
     [[nodiscard]] OutputIdentity identity() const;
@@ -515,6 +518,7 @@ namespace andromeda {
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;
+    InkGroups m_inkGroups;
     Output* m_mirrorSource = nullptr;
     int m_mirrorTargets = 0;
     // A mirror target draws only when its source delivered a new frame or a full redraw was asked for; every commit

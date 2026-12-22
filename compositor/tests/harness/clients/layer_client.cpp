@@ -99,6 +99,11 @@ namespace {
       .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
+      .ink = [](void*, dsk_surface_v1*, dsk_shape_v1* shape, uint32_t ink, uint32_t animate) {
+        std::println("dsk-ink {} {} {}", shape != nullptr ? "shape" : "surface",
+                     ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white", animate);
+        std::fflush(stdout);
+      },
   };
   const dsk_tracker_v1_listener kDskTrackerListener = {
       .interacting = [](void* /*data*/, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {

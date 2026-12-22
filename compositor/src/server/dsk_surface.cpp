@@ -11,8 +11,8 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 31;
-    constexpr uint32_t kPropertyCount = 18;
+    constexpr int kVersion = 32;
+    constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
 
@@ -27,6 +27,7 @@ namespace andromeda {
     constexpr int kCornersPropertySince = 23;
     constexpr int kGlassPropertySince = 24;
     constexpr int kSoftRimPropertySince = 26;
+    constexpr int kRolePropertiesSince = 32;
 
     bool validProperty(wl_resource* resource, uint32_t property) {
       const int version = wl_resource_get_version(resource);
@@ -41,7 +42,8 @@ namespace andromeda {
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Rotation) || version >= kRotationPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Corners) || version >= kCornersPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince);
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince)
+          && (property < static_cast<uint32_t>(SurfaceMotion::Property::Role) || version >= kRolePropertiesSince);
     }
 
     SurfaceMotion::Value toValue(int32_t a, int32_t b, int32_t c, int32_t d) {
@@ -255,6 +257,29 @@ namespace andromeda {
     }
     dsk_surface_v1_send_shape_luminance(state->resource, state->shapes[index]->resource, wl_fixed_from_double(mean),
                                         wl_fixed_from_double(low), wl_fixed_from_double(high));
+  }
+
+  void DskSurfaceManager::sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (state->current.version < DSK_SURFACE_V1_INK_SINCE_VERSION) {
+      return;
+    }
+    wl_resource* shape = nullptr;
+    if (identity != 0) {
+      const auto it = std::ranges::find(state->shapes, identity, [](const auto& s) { return s->motion.identity; });
+      if (it == state->shapes.end()) {
+        return;
+      }
+      shape = (*it)->resource;
+    }
+    dsk_surface_v1_send_ink(
+        state->resource, shape,
+        ink == glass::Ink::Black ? DSK_SURFACE_V1_GLASS_INK_BLACK : DSK_SURFACE_V1_GLASS_INK_WHITE, animate ? 1 : 0
+    );
   }
 
   void DskSurfaceManager::sendPresence(wlr_surface* surface, Presence presence) const {

@@ -27,6 +27,34 @@ namespace andromeda {
     };
   }
 
+  std::optional<RoleGlass> readRoleGlass(const SurfaceMotion& motion) {
+    const auto role = [](double value) -> std::optional<glass::Role> {
+      const auto index = std::lround(value) - 1;
+      return index >= 0 && index < glass::kRoleCount ? std::optional(static_cast<glass::Role>(index)) : std::nullopt;
+    };
+    const auto& value = motion.value(SurfaceMotion::Property::Role);
+    const auto from = role(value[0]);
+    if (!from) {
+      return std::nullopt;
+    }
+    return RoleGlass{
+        .from = *from,
+        .to = role(value[1]).value_or(*from),
+        .progress = static_cast<float>(std::clamp(value[2], 0.0, 1.0)),
+        .appear = static_cast<float>(std::clamp(motion.value(SurfaceMotion::Property::Appear)[0], 0.0, 1.0)),
+        .group = static_cast<std::uint32_t>(std::max(0.0, motion.value(SurfaceMotion::Property::Group)[0])),
+    };
+  }
+
+  GlassLook roleLook(const RoleGlass& glass, float ink) {
+    const glass::RoleSettings settings = configRoleSettings();
+    return {
+        .recipe = glass::mix(glass::recipe(glass.from, settings), glass::recipe(glass.to, settings), glass.progress),
+        .ink = ink,
+        .appear = glass.appear,
+    };
+  }
+
   std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide) {
     const bool tinted = glass.tint[3] > 0.0F;
     if (!config().appearance.blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
@@ -55,11 +83,12 @@ namespace andromeda {
   }
 
   DskGlass drawDskShape(
-      SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha,
-      bool popup
+      SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
+      wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
+      SurfaceBlurOptions options, float alpha, const RoleInks* popupInks
   ) {
-    const DskGlass glass = readDskGlass(state, shape);
+    const auto role = popupInks != nullptr ? readRoleGlass(shape) : std::nullopt;
+    const DskGlass glass = role ? DskGlass{} : readDskGlass(state, shape);
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
     const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
     const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
@@ -67,9 +96,12 @@ namespace andromeda {
     const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
     const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
     // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
-    const auto look = popup
-        ? materialLook(glass, popup, static_cast<float>(std::min(exact.width, exact.height)))
-        : std::nullopt;
+    std::optional<GlassLook> look;
+    if (role) {
+      look = roleLook(*role, popupInks->shown(shape.identity));
+    } else if (popupInks != nullptr) {
+      look = materialLook(glass, true, static_cast<float>(std::min(exact.width, exact.height)));
+    }
     // Role glass draws its own edge, so it always follows the outline.
     const bool precise = look || (motion && (opacity < 1.0 || !pixelAligned));
     // A rotated shape's box bounds it; the shader draws its outline.
