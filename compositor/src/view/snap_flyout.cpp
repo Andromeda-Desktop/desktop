@@ -55,7 +55,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_enabled(&m_tree->node, false);
-    m_panel = std::make_unique<GlassPanel>(m_tree, glass::Kind::Shape);
+    m_panel = std::make_unique<GlassPanel>(m_tree, glass::Role::Panel);
     for (size_t layout = 0; layout < kSnapLayouts; ++layout) {
       for (size_t zone = 0; zone < snapLayoutZones(layout); ++zone) {
         m_zoneRects.push_back(roundRect(m_tree, kZoneRadius));
@@ -129,10 +129,6 @@ namespace andromeda {
         0.0, motionSpring(Tokens::springFadeOut)
     );
     scheduleFrame();
-  }
-
-  int SnapFlyout::pollBackdrop() {
-    return active() && m_panel != nullptr ? m_panel->pollBackdrop() : 0;
   }
 
   void SnapFlyout::scheduleFrame() {

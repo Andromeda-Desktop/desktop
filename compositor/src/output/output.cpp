@@ -2449,9 +2449,6 @@ namespace andromeda {
         soonest(layer->pollBackdrop());
       }
     }
-    if (SnapFlyout* flyout = m_server->snapFlyout()) {
-      soonest(flyout->pollBackdrop());
-    }
     soonest(Popup::pollBackdrops(this));
     for (const auto& view : m_server->views()) {
       if (view->currentOutput() == this) {
