@@ -209,10 +209,12 @@ namespace andromeda {
     // Resize scaling belongs to the grab, including every sibling tile it resizes. Clear it before restoring clips:
     // an unchanged clip otherwise keeps the scaled source/destination until the client commits again.
     if (resizedWorkspace != nullptr) {
+      resizedWorkspace->clampScrollToRange();
+      resizedWorkspace->markArrange(true);
       for (View* resized : resizedWorkspace->allViews()) {
         if (resized->mapped() && resized->tiled()) {
-          resized->resetPresentedSurface();
-          resized->syncOwnedPresentation();
+          resizedWorkspace->requestSlotSize(resized);
+          resized->finishTiledResize();
         }
       }
     } else if (restoreResizePresentation && view != nullptr && view->mapped()) {
@@ -434,7 +436,7 @@ namespace andromeda {
       if (view->sceneTree() == nullptr) {
         return 0;
       }
-      const wlr_box& geo = view->geometryBox();
+      const wlr_box& geo = view->committedContentBox();
       const double left = view->layoutX() + geo.x;
       const double top = view->layoutY() + geo.y;
       const double right = left + geo.width;

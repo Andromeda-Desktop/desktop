@@ -289,6 +289,8 @@ namespace andromeda {
     void trackCloseSnapshot(CloseSnapshotId id, const wlr_box& outputBox);
     // Drop `view` from the running motion without touching its presentation; the caller now owns its box.
     void releaseLayoutMotion(View* view);
+    // Configure `view` at the size of its layout slot, unless it was already asked for it.
+    void requestSlotSize(View* view);
     // The running motion's progress, for the windows_move shader; null when no motion runs.
     [[nodiscard]] const AnimatedValue* layoutMotionValue() const;
     // Advances the motion; true while it is still running.
@@ -332,11 +334,8 @@ namespace andromeda {
     // Snap or animate every tiled member of the layout into its slot from wherever it is presented now.
     void applyTiledMotion(const wlr_box& usable, bool animate);
     void startLayoutTimelines(double positionSpeed, double sizeSpeed);
-    // Advances a motion held by windows_resize.wait_for_redraw, or one waiting for its growing tiles to redraw before
-    // it starts; true while it still holds.
+    // Advances a motion held by windows_resize.wait_for_redraw; true while it still holds.
     bool tickLayoutMotionWait(double nowMsec);
-    // Configure `view` at the size of its final box when the motion that kept it larger is done.
-    void requestFinalTiledSize(View* view, const wlr_box& box);
     [[nodiscard]] bool heldOpenerAlive(const View* view) const;
     void resumeHeldOpeners();
     void endLayoutMotion();
@@ -410,9 +409,6 @@ namespace andromeda {
       enum class Wait : uint8_t { None, Armed, Timing };
       Wait wait = Wait::None;
       double waitStartMsec = 0.0;
-      // The wait ends by starting the timelines from the start boxes, not by landing every member: an animated motion
-      // whose growing members' clients have not yet drawn at the larger size.
-      bool startsAfterWait = false;
       // Openers kept hidden, and members whose frame is frozen, until the held motion switches.
       struct Opener {
         View* view = nullptr;
