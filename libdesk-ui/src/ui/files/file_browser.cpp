@@ -822,6 +822,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
         .out = &m_ui->viewButtons[i],
         .glyph = *items[i].first != '\0' ? std::optional<std::string>(items[i].first) : std::nullopt,
         .glyphSize = Tokens::sizeSymbol * s,
+        .controlHeight = itemH,
         .variant = ButtonVariant::Ghost,
         .tooltip = std::string(items[i].second),
         .radius = itemH / 2.0F,
@@ -1155,18 +1156,31 @@ void FileBrowser::setSearchResults(const fs::path& folder, const std::string& te
   refreshChrome();
 }
 
+void FileBrowser::refreshSearch() { querySearch(); }
+
 // Adds the host's rows to the folder's own matches, which show at once; This PC shows the host's rows alone.
 void FileBrowser::addSearchRows() {
   if (searchingEverywhere()) {
-    m_rows = m_searchRows;
-    return;
+    m_rows.clear();
   }
   std::set<fs::path> shown;
   for (const auto& row : m_rows) {
     shown.insert(pathOf(*row));
   }
+  const bool answered = m_searchText == m_filter;
+  const std::string needle = TypeAhead::fold(m_filter);
+  const bool listed = m_model != nullptr && m_model->status() == FileModel::Status::Ready;
   for (const auto& row : m_searchRows) {
-    if (shown.insert(pathOf(*row)).second) {
+    const fs::path path = pathOf(*row);
+    // Until the new answer is there, the rows of the one before stay when their name fits the new text.
+    if (!answered && TypeAhead::fold(path.filename().string()).find(needle) == std::string::npos) {
+      continue;
+    }
+    // The open folder's own listing knows first that a file in it is gone or has a new name.
+    if (listed && path.parent_path() == m_location && m_model->find(path.filename().string()) == nullptr) {
+      continue;
+    }
+    if (shown.insert(path).second) {
       m_rows.push_back(row);
     }
   }
@@ -1222,19 +1236,53 @@ void FileBrowser::refreshChips() {
   }
   m_ui->chipNodes.clear();
   const float s = m_ui->scale;
+  if (m_host.search) {
+    const bool pcPage = m_listingId == "this-pc";
+    std::vector<ui::SegmentedOption> places;
+    if (!pcPage) { // a list such as Recents is no folder: its segment carries its name
+      places.push_back({.label = m_listing.has_value() ? m_listing->title : "This Folder"});
+    }
+    places.push_back({.label = "This PC"});
+    const bool everywhere = !pcPage && m_searchScope == SearchScope::Everywhere;
+    auto scope = ui::segmented({
+        .options = places,
+        .selectedIndex = everywhere ? 1 : 0,
+        .scale = s,
+        // The new scope rebuilds this control, so it waits until the control's own click has ended.
+        .onChange =
+            [this, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
+              DeferredCall::callLater([this, alive, index] {
+                if (const auto live = alive.lock(); live != nullptr && *live) {
+                  setSearchScope(index == 0 ? SearchScope::Folder : SearchScope::Everywhere);
+                }
+              });
+            },
+    });
+    std::size_t place = 0;
+    for (const auto& child : scope->children()) {
+      if (auto* segment = dynamic_cast<Button*>(child.get()); segment != nullptr && place < places.size()) {
+        m_ui->chipNodes.emplace_back(segment, places[place++].label);
+      }
+    }
+    chips->addChild(std::move(scope));
+  }
+  auto kinds = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
   const auto chip = [&](std::string text, bool on, std::function<void()> click) {
-    // Mockup .chip: 24 high r12, padding 0 10, 500 12; off fill_1 label_2, on the selection tint label_1.
-    const ColorSpec bg = on ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                            : colorSpecFromRole(ColorRole::Fill1);
-    const Button::ButtonStateColors colors{.bg = bg, .border = clearColorSpec(),
+    // Mockup .findbar .chip: 24 high r12, padding 0 10, 500 12; off no fill, label_2; on the selection tint, label_1.
+    const ColorSpec tint = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
+    const Button::ButtonStateColors colors{.bg = on ? tint : clearColorSpec(), .border = clearColorSpec(),
                                            .label = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2)};
+    Button::ButtonStateColors hover = colors;
+    hover.bg = on ? tint : colorSpecFromRole(ColorRole::Fill1);
+    Button::ButtonStateColors pressed = colors;
+    pressed.bg = on ? tint : colorSpecFromRole(ColorRole::Fill2);
     Button* button = nullptr;
-    chips->addChild(ui::button({
+    kinds->addChild(ui::button({
         .out = &button,
         .text = std::move(text),
         .fontSize = Style::fontSizeCaption * s,
         .controlHeight = Tokens::spaceP24 * s, // a capsule: the default control height would leave r12 on a taller chip
-        .customPalette = Button::ButtonPalette{.normal = colors, .hover = colors, .pressed = colors, .disabled = colors},
+        .customPalette = Button::ButtonPalette{.normal = colors, .hover = hover, .pressed = pressed, .disabled = colors},
         .paddingH = Tokens::spaceP8 * s + 2.0F * s,
         .radius = Tokens::spaceP12 * s,
         .height = Tokens::spaceP24 * s,
@@ -1245,21 +1293,13 @@ void FileBrowser::refreshChips() {
     }
     m_ui->chipNodes.emplace_back(button, button->label() != nullptr ? button->label()->text() : std::string());
   };
-  if (m_host.search) {
-    const bool pcPage = m_listingId == "this-pc";
-    if (!pcPage) { // a list such as Recents is no folder: its chip carries its name
-      chip(m_listing.has_value() ? m_listing->title : "This Folder", m_searchScope == SearchScope::Folder,
-           [this] { setSearchScope(SearchScope::Folder); });
-    }
-    chip("This PC", pcPage || m_searchScope == SearchScope::Everywhere, [this] { setSearchScope(SearchScope::Everywhere); });
-    chips->addChild(ui::node({.width = Tokens::spaceP8 * s}));
-  }
   static constexpr std::array<std::pair<const char*, SearchKind>, 6> kKinds{
       {{"All", SearchKind::All}, {"PDFs", SearchKind::Pdf}, {"Images", SearchKind::Image}, {"Docs", SearchKind::Doc},
        {"Sheets", SearchKind::Sheet}, {"Last 30 days", SearchKind::Recent}}};
   for (const auto& [name, kind] : kKinds) {
     chip(name, m_searchKind == kind, [this, kind] { setSearchKind(kind); });
   }
+  chips->addChild(std::move(kinds));
   if (m_host.invalidate) {
     m_host.invalidate();
   }
@@ -1662,10 +1702,13 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                              .padding = Tokens::spaceP4 * s, .minHeight = Tokens::spaceP40 * s,
                              .maxHeight = Tokens::spaceP40 * s, .visible = false}));
   m_ui->tabStrip->setPadding(Tokens::spaceP4 * s, Tokens::spaceP8 * s);
-  // Mockup .chips: padding 0 16 8, gap 8; shown while the search field has focus or text.
-  content->addChild(ui::row({.out = &m_ui->chips, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
-                             .paddingH = Tokens::spaceP16 * s, .visible = false}));
-  m_ui->chips->setPadding(0.0F, Tokens::spaceP16 * s, Tokens::spaceP8 * s, Tokens::spaceP16 * s);
+  // Mockup .findbar: 12 under the search field, 8 above the table header, gap 16; shown while the field has focus or
+  // text. The header centres the field, so part of the 12 is already below it.
+  const float underField = (Tokens::componentWindowHeader - Tokens::sizeControlM) / 2.0F;
+  content->addChild(ui::row({.out = &m_ui->chips, .align = FlexAlign::Center, .gap = Tokens::spaceP16 * s,
+                             .visible = false}));
+  m_ui->chips->setPadding((Tokens::spaceP12 - underField) * s, Tokens::spaceP16 * s, Tokens::spaceP8 * s,
+                          Tokens::spaceP16 * s);
   refreshChips();
 
   auto focus = ui::inputArea({.out = &m_ui->focus, .focusable = true, .participatesInLayout = false});

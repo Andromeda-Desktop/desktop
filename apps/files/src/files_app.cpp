@@ -173,8 +173,9 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
   }
 }
 
-void FilesApp::search(const fs::path& folder, const std::string& text, std::string_view kind) {
-  m_searchWalk = std::make_shared<bool>(true);
+void FilesApp::search(const void* pane, const fs::path& folder, const std::string& text, std::string_view kind) {
+  std::shared_ptr<bool>& walk = m_searchWalks[pane];
+  walk = std::make_shared<bool>(true);
   const auto answer = [this, folder, text](const std::vector<std::shared_ptr<const FileInfo>>& rows) {
     for (auto& [window, files] : m_windows) {
       files->searchAnswered(folder, text, rows);
@@ -182,7 +183,7 @@ void FilesApp::search(const fs::path& folder, const std::string& text, std::stri
   };
   m_index.searchWithStatus(
       text, kind,
-      [folder, answer, current = std::weak_ptr<bool>(m_searchWalk), kind = std::string(kind)](
+      [folder, answer, current = std::weak_ptr<bool>(walk), kind = std::string(kind)](
           const std::string& asked, IndexSearch::Status status, IndexSearch::Rows rows) {
         if (status == IndexSearch::Status::Answered || folder.empty()) {
           answer(rows);
@@ -191,7 +192,7 @@ void FilesApp::search(const fs::path& folder, const std::string& text, std::stri
         kLog.debug("search walks {}", folder.string());
         smart_folders::walk({.name = {}, .text = asked, .kind = kind, .days = 0, .folder = folder}, current, answer);
       },
-      folder.string());
+      folder.string(), pane);
 }
 
 FilesApp::~FilesApp() {

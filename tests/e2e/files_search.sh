@@ -3,7 +3,7 @@
 # asks andromeda-index for the whole home; both list hits with a Where column; kind chips narrow both scopes.
 # Fails when:
 #   - typing in the search field does not find the match in the folder and the one in a folder inside it,
-#   - This Folder lists a hit from outside the folder,
+#   - This Folder lists a hit from outside the folder, or a file removed from it stays in the results,
 #   - a search in a hidden folder, which the index does not hold, finds nothing,
 #   - the chips row does not show while searching, or This PC is missing with the index running,
 #   - This PC does not list the hits outside the folder, or the PDFs chip keeps non-PDF hits,
@@ -27,6 +27,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$SRC/clients/acme" "$HOME_DIR/.drafts/old" "$HOME_DIR/Documents" "$HOME_DIR/Pictures" "$HOME_DIR/.local/state"
 echo draft > "$SRC/invoice-draft.txt"
 echo other > "$SRC/notes.txt"
+echo gone > "$SRC/invoice-gone.txt"
 echo deep > "$SRC/clients/acme/invoice-acme.txt"
 echo hidden > "$HOME_DIR/.drafts/old/invoice-hidden.txt"
 printf '%%PDF-1.4\n%%%%EOF\n' > "$HOME_DIR/Documents/invoice-march.pdf"
@@ -68,11 +69,13 @@ INVOICE=(tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18)
 
 wait_log 0 "location $SRC" || fail "the window did not list $SRC"
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"     # Ctrl+F, "invoice"
-wait_log "$m" 'filter "invoice" shows 1' || fail "the folder's own match invoice-draft.txt did not show at once"
+wait_log "$m" 'filter "invoice" shows 2' || fail "the folder's own matches did not show at once"
 wait_log "$m" "geometry chip This PC" || fail "the chips row or its This PC chip did not show"
-wait_log "$m" 'filter "invoice" shows 2$' || fail "This Folder did not add the hit from the folder inside it, or added others"
+wait_log "$m" 'filter "invoice" shows 3$' || fail "This Folder did not add the hit from the folder inside it, or added others"
 wait_log "$m" "view list" || fail "the results did not switch to the list with the Where column"
 wait_log "$m" "geometry item invoice-acme.txt" || fail "This Folder did not list clients/acme/invoice-acme.txt"
+m=$(mark); rm "$SRC/invoice-gone.txt"
+wait_log "$m" 'filter "invoice" shows 2$' || fail "a file that was removed stayed in the results"
 shot 1-folder
 
 m=$(mark); ptr move $(at "chip This PC") click 272

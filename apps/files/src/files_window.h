@@ -468,6 +468,8 @@ private:
   std::string m_toast;
   std::function<void()> m_toastAction;
   std::string m_toastActionLabel;
+  void refreshSearches();
+  Timer m_searchTimer;
   Timer m_toastTimer;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.
   static constexpr auto kPillDelay = std::chrono::milliseconds(500);

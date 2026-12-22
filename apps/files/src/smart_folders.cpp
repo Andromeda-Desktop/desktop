@@ -156,26 +156,19 @@ namespace smart_folders {
   }
 
   void run(const SmartFolder& folder, IndexSearch* index, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {
-    // Without text the index answers only its newest entries of a kind; the walk lists all of a folder's.
-    if (index == nullptr || !IndexSearch::available() || (folder.text.empty() && !folder.folder.empty())) {
+    // The index answers with its 200 best rows; the walk lists all of a folder's.
+    if (!folder.folder.empty() || index == nullptr || !IndexSearch::available()) {
       walk(folder, std::move(alive), std::move(done));
       return;
     }
-    index->queryWithStatus(folder.text, folder.kind,
-                           [folder, alive, done](const std::string&, IndexSearch::Status status, Rows rows) {
-                             if (alive.expired()) {
-                               return;
-                             }
-                             if (status != IndexSearch::Status::Answered) {
-                               walk(folder, alive, done);
-                               return;
-                             }
-                             const std::int64_t cutoff = cutoffNs(folder.days);
-                             std::erase_if(rows, [&](const auto& r) { return r->mtimeNs < cutoff; });
-                             finish(rows);
-                             done(std::move(rows));
-                           },
-                           folder.folder.string());
+    index->query(folder.text, folder.kind, [cutoff = cutoffNs(folder.days), alive, done](const std::string&, Rows rows) {
+      if (alive.expired()) {
+        return;
+      }
+      std::erase_if(rows, [&](const auto& r) { return r->mtimeNs < cutoff; });
+      finish(rows);
+      done(std::move(rows));
+    });
   }
 
   void walk(const SmartFolder& folder, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {

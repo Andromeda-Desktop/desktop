@@ -262,6 +262,7 @@ public:
   // The host's answer to `search`; rows have absolute names. An answer for an older text or folder is dropped.
   void setSearchResults(const std::filesystem::path& folder, const std::string& text,
                         std::vector<std::shared_ptr<const FileInfo>> rows);
+  void refreshSearch(); // files changed: asks the host again; the rows shown stay until its answer
   void focusSearch(); // Ctrl+F
   void focusList();
   void reload();

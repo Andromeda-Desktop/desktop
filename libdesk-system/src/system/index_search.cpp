@@ -32,13 +32,9 @@ void IndexSearch::disconnect() {
 }
 
 void IndexSearch::query(const std::string& text, std::string_view kind, Answer done) {
-  queryWithStatus(text, kind, [done = std::move(done)](const std::string& resultText, Status, Rows rows) {
+  send(text, kind, [done = std::move(done)](const std::string& resultText, Status, Rows rows) {
     done(resultText, std::move(rows));
-  });
-}
-
-void IndexSearch::queryWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done, const std::string& folder) {
-  send(text, kind, std::move(done), 0, folder);
+  }, 0, {}, nullptr);
 }
 
 void IndexSearch::search(const std::string& text, std::string_view kind, Answer done) {
@@ -48,15 +44,18 @@ void IndexSearch::search(const std::string& text, std::string_view kind, Answer 
 }
 
 void IndexSearch::searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done,
-                                   const std::string& folder) {
-  m_debounce.start(kSearchDebounce, [this, text, folder, kind = std::string(kind), done = std::move(done)]() mutable {
-    send(text, kind, std::move(done), ++m_searches, folder);
+                                   const std::string& folder, const void* owner) {
+  m_typed[owner].debounce.start(kSearchDebounce, [this, text, folder, owner, kind = std::string(kind), done = std::move(done)]() mutable {
+    m_typed[owner].newest = ++m_searches;
+    send(text, kind, std::move(done), m_searches, folder, owner);
   });
 }
 
 void IndexSearch::cancelSearch() {
-  m_debounce.stop();
-  ++m_searches;
+  for (auto& [owner, typed] : m_typed) {
+    typed.debounce.stop();
+    typed.newest = ++m_searches;
+  }
 }
 
 void IndexSearch::resetAfterSearchTimeout() {
@@ -68,7 +67,7 @@ void IndexSearch::resetAfterSearchTimeout() {
 }
 
 void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search,
-                       const std::string& folder) {
+                       const std::string& folder, const void* owner) {
   if (!folder.empty() && !IndexClient::validFolder(folder)) {
     done(text, Status::Unindexed, {});
     return;
@@ -81,7 +80,7 @@ void IndexSearch::send(const std::string& text, std::string_view kind, DetailedA
     done(text, Status::Unavailable, {});
     return;
   }
-  m_asked.push_back({.text = text, .done = std::move(done), .search = search});
+  m_asked.push_back({.text = text, .done = std::move(done), .search = search, .owner = owner});
 }
 
 void IndexSearch::doAddPollFds(std::vector<pollfd>& fds) {

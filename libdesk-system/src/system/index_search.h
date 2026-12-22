@@ -35,13 +35,13 @@ public:
   [[nodiscard]] static bool available(); // the daemon's socket exists
   // Empty text with a kind = the newest entries of that kind.
   void query(const std::string& text, std::string_view kind, Answer done);
-  // The same below `folder` (empty = This PC), with how it was answered.
-  void queryWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done, const std::string& folder = {});
   // A typed search: sent kSearchDebounce after the last call, and it supersedes every earlier search, whose
   // answers are then read without a stat and reach no callback.
   void search(const std::string& text, std::string_view kind, Answer done);
-  // Same search, retaining the distinction between zero hits and no answer; below `folder` when it is set.
-  void searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done, const std::string& folder = {});
+  // Same search, retaining the distinction between zero hits and no answer; below `folder` when it is set. Each
+  // `owner` (any address, such as a pane's) has its own typed search: it supersedes only that owner's earlier ones.
+  void searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done, const std::string& folder = {},
+                        const void* owner = nullptr);
   // Stop the debounce and immediately ignore already-sent typed searches.
   // Plain query() callers still receive their answers.
   void cancelSearch();
@@ -62,19 +62,26 @@ private:
     std::string text;
     DetailedAnswer done;
     Status status = Status::Answered;
-    std::uint64_t search; // 0 for query(); else this search's number, superseded once a later search is sent
+    std::uint64_t search; // 0 for query(); else this search's number, superseded once its owner sends a later one
+    const void* owner = nullptr;
+  };
+  struct Typed {
+    Timer debounce;
+    std::uint64_t newest = 0;
   };
   void send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search,
-            const std::string& folder);
-  [[nodiscard]] bool superseded(const Asked& asked) const { return asked.search != 0 && asked.search != m_searches; }
+            const std::string& folder, const void* owner);
+  [[nodiscard]] bool superseded(const Asked& asked) const {
+    return asked.search != 0 && asked.search != m_typed.at(asked.owner).newest;
+  }
   // Answers are statted on a thread (a cold answer took 15-84 ms) and reach their callbacks in request order.
   void answered(Asked asked, std::vector<std::string> paths, Status status = Status::Answered);
   void deliver(std::uint64_t answer, Rows rows);
 
   IndexClient m_client;
   std::deque<Asked> m_asked; // the unanswered requests, oldest first
-  Timer m_debounce;
-  std::uint64_t m_searches = 0; // searches sent
+  std::map<const void*, Typed> m_typed; // by owner; entries stay, there are few
+  std::uint64_t m_searches = 0;         // searches sent
   std::uint64_t m_answers = 0;      // answers read
   std::uint64_t m_delivered = 0;    // answers delivered; the next one to deliver has this number
   std::map<std::uint64_t, Asked> m_statting;
