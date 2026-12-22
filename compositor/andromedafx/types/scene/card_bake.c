@@ -36,6 +36,8 @@ struct card_bake {
   bool region_dirty;
   bool rendering;
   bool frozen;
+  // A frame was asked for and its owner has not drawn it yet.
+  bool frame_due;
 
   struct wl_listener scene_output_destroy;
   struct wl_listener output_frame;
@@ -161,6 +163,7 @@ static bool bake_render(struct card_bake* bake) {
 static void bake_send_frame_done(struct card_bake* bake) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
+  bake->frame_due = false;
   wlr_scene_output_send_frame_done(bake->scene_output, &now);
 }
 
@@ -180,11 +183,9 @@ static void bake_handle_output_frame(struct wl_listener* listener, void* data) {
   if (bake->scene_output == NULL || !wlr_scene_output_needs_frame(bake->scene_output)) {
     return;
   }
-  // Only damage warrants a render; a frame that was requested without it only paces the clients.
-  if (bake_stale(bake) && bake->region.width > 0) {
-    bake_render(bake);
-  }
-  bake_send_frame_done(bake);
+  // No display paces this output: drawing here would let a client that redraws on every callback run without a limit.
+  bake->frame_due = true;
+  wl_signal_emit_mutable(&bake->base.events.frame_due, NULL);
 }
 
 struct andromedafx_card_bake* andromedafx_card_bake_create(
@@ -199,6 +200,7 @@ struct andromedafx_card_bake* andromedafx_card_bake_create(
   bake->scale = 1.0f;
   bake->mode_dirty = true;
   wl_signal_init(&bake->base.events.baked);
+  wl_signal_init(&bake->base.events.frame_due);
 
   wlr_backend_init(&bake->backend, &backend_impl);
   bake->backend.buffer_caps = WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM;
@@ -250,6 +252,25 @@ void andromedafx_card_bake_destroy(struct andromedafx_card_bake* base) {
   free(bake);
 }
 
+bool andromedafx_card_bake_init_render(
+    struct andromedafx_card_bake* base, struct wlr_allocator* allocator, struct wlr_renderer* renderer
+) {
+  struct card_bake* bake = wl_container_of(base, bake, base);
+  if (!wlr_output_init_render(&bake->output, allocator, renderer)) {
+    return false;
+  }
+  bake->allocator = allocator;
+  wlr_buffer_drop(bake->buffer);
+  bake->buffer = NULL;
+  bake->mode_dirty = true;
+  bake->region_dirty = true;
+  if (bake->scene_output != NULL) {
+    wlr_damage_ring_add_whole(&bake->scene_output->damage_ring);
+    wlr_output_update_needs_frame(&bake->output);
+  }
+  return true;
+}
+
 bool andromedafx_card_bake_set_region(struct andromedafx_card_bake* base, const struct wlr_box* region, float scale) {
   struct card_bake* bake = wl_container_of(base, bake, base);
   if (bake->scene_output == NULL || region->width <= 0 || region->height <= 0 || !isfinite(scale) || scale <= 0.0f) {
@@ -294,4 +315,16 @@ bool andromedafx_card_bake_flush(struct andromedafx_card_bake* base) {
   }
   bake_send_frame_done(bake);
   return true;
+}
+
+void andromedafx_card_bake_frame(struct andromedafx_card_bake* base) {
+  struct card_bake* bake = wl_container_of(base, bake, base);
+  if (!bake->frame_due || bake->scene_output == NULL) {
+    return;
+  }
+  // Only damage warrants a render; a frame that was requested without it only paces the clients.
+  if (bake_stale(bake) && bake->region.width > 0) {
+    bake_render(bake);
+  }
+  bake_send_frame_done(bake);
 }

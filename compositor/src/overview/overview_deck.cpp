@@ -131,6 +131,19 @@ namespace andromeda {
     slot->ready = true;
   }
 
+  void Overview::onDeckFrameDue(DeckSlot* slot, void* /*data*/) { slot->owner->output->requestFrame(); }
+
+  void Overview::drawDeckFrame(const Output* output) {
+    for (const auto& state : m_outputs) {
+      if (state->output != output) {
+        continue;
+      }
+      for (const auto& slot : state->deck) {
+        andromedafx_card_bake_frame(slot->bake);
+      }
+    }
+  }
+
   Overview::DeckSlot* Overview::acquireDeckSlot(OutputState& state, size_t workspace, const void* key) {
     for (const auto& slot : state.deck) {
       if (slot->workspace == DeckSlot::kSpare) {
@@ -181,8 +194,19 @@ namespace andromeda {
     slot->face->point_accepts_input = rejectInput;
     wlr_scene_node_set_enabled(&slot->face->node, false);
     slot->baked.connect(&slot->bake->events.baked, slot.get(), onDeckBaked);
+    slot->frameDue.connect(&slot->bake->events.frame_due, slot.get(), onDeckFrameDue);
     state.deck.push_back(std::move(slot));
     return state.deck.back().get();
+  }
+
+  void Overview::rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer) {
+    for (const auto& state : m_outputs) {
+      for (const auto& slot : state->deck) {
+        if (!andromedafx_card_bake_init_render(slot->bake, allocator, renderer)) {
+          kLog.error("could not move a deck card to the new renderer");
+        }
+      }
+    }
   }
 
   void Overview::detachDeckSlot(OutputState& state, DeckSlot& slot) {
@@ -229,6 +253,7 @@ namespace andromeda {
   void Overview::destroyDeckSlot(OutputState& state, DeckSlot& slot) {
     releaseDeckSlot(state, slot);
     slot.baked.disconnect();
+    slot.frameDue.disconnect();
     wlr_scene_node_destroy(&slot.face->node);
     andromedafx_card_bake_destroy(slot.bake);
     wlr_scene_node_destroy(&slot.tree->node);
