@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "design_tokens.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "protocols/pure_black.h"
 #include "util/string_utils.h"
 
@@ -295,8 +296,9 @@ Color resolveColorSpec(const ColorSpec& color, const Node* node) noexcept {
           resolved.a = std::max(resolved.a, glass::kGlassInk2);
         }
         // Labels are black or white at an opacity: light ink sits on dark glass.
-        const int tone = resolved.r + resolved.g + resolved.b > 1.5F ? 1 : 0;
-        const float legible = role == ColorRole::Label2 ? glass::kLegibleInk2[tone] : glass::kLegibleInk3[tone];
+        const bool white = resolved.r + resolved.g + resolved.b > 1.5F;
+        const float legible = role == ColorRole::Label2 ? glass::secondaryAlpha(white ? glass::Ink::White : glass::Ink::Black)
+                                                        : glass::kLegibleInk3[white ? 1 : 0];
         resolved.a = std::max(resolved.a, std::lerp(resolved.a, legible, *lift));
       }
     }
