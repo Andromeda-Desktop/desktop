@@ -10,6 +10,7 @@ struct fx_glass {
   float black[4]; // the same under black ink
   float ink;      // 0 white ink to 1 black ink
   float appear;   // how much the glass exists, 0 to 1
+  float blur;     // Gaussian sigma of the backdrop; the node's strength scales it (a fade)
   float bezel;
   float bend;
   float rim;

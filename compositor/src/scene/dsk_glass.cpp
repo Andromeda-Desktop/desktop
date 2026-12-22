@@ -1,5 +1,6 @@
 #include "scene/dsk_glass.h"
 
+#include "config/config.h"
 #include "protocols/glass_material.h"
 #include "wlr.h"
 
@@ -26,9 +27,37 @@ namespace andromeda {
     };
   }
 
+  std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide) {
+    const bool tinted = glass.tint[3] > 0.0F;
+    if (!config().appearance.blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
+      return std::nullopt;
+    }
+    // Bar islands and pills are at most kBarSide tall, sheets at least twice that; an island that grows into a sheet
+    // crosses from one role to the other with its size.
+    constexpr float kBarSide = 64.0F;
+    const glass::RoleSettings settings = configRoleSettings();
+    const glass::Recipe recipe = popup
+        ? glass::recipe(glass::Role::Menu, settings)
+        : glass::mix(glass::recipe(glass::Role::Bar, settings), glass::recipe(glass::Role::Panel, settings),
+                     (shortSide - kBarSide) / kBarSide);
+    const float tone = 0.2126F * glass.tint[0] + 0.7152F * glass.tint[1] + 0.0722F * glass.tint[2];
+    // A tint on its way between the schemes crosses the inks with it.
+    return GlassLook{.recipe = recipe, .ink = std::clamp((tone - 0.35F) / 0.3F, 0.0F, 1.0F)};
+  }
+
+  void applyDskGlass(SurfaceBlur& blur, const DskGlass& glass, const std::optional<GlassLook>& look) {
+    blur.setLiquid(glass.liquid);
+    blur.setClarity(glass.clarity);
+    blur.setRim(glass.rim);
+    blur.setSoftRim(glass.softRim);
+    blur.setLens(glass.lens);
+    blur.setGlass(look);
+  }
+
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
+      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha,
+      bool popup
   ) {
     const DskGlass glass = readDskGlass(state, shape);
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
@@ -38,15 +67,22 @@ namespace andromeda {
     const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
     const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
     // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
-    const bool precise = motion && (opacity < 1.0 || !pixelAligned);
+    const auto look = popup
+        ? materialLook(glass, popup, static_cast<float>(std::min(exact.width, exact.height)))
+        : std::nullopt;
+    // Role glass draws its own edge, so it always follows the outline.
+    const bool precise = look || (motion && (opacity < 1.0 || !pixelAligned));
     // A rotated shape's box bounds it; the shader draws its outline.
     const auto x = static_cast<int>(std::floor(exact.x));
     const auto y = static_cast<int>(std::floor(exact.y));
-    const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
+    wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
         : precise ? wlr_box{x, y, static_cast<int>(std::ceil(exact.x + exact.width)) - x,
                            static_cast<int>(std::ceil(exact.y + exact.height)) - y}
                   : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
                             static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
+    if (look) {
+      box = {box.x - 1, box.y - 1, box.width + 2, box.height + 2};
+    }
     const auto cardRadius = static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]);
     blur.setExactShape(
         precise || rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt, cardRadius,
@@ -55,11 +91,7 @@ namespace andromeda {
     const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
     alpha *= static_cast<float>(opacity);
     blur.setAlpha(alpha);
-    blur.setLiquid(glass.liquid);
-    blur.setClarity(glass.clarity);
-    blur.setRim(glass.rim);
-    blur.setSoftRim(glass.softRim);
-    blur.setLens(glass.lens);
+    applyDskGlass(blur, glass, look);
     blur.setBackdropSampling(glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F));
     options.enabled = alpha > 0.0F;
     options.ignoreAlpha = 0.0F;

@@ -23,4 +23,13 @@ int blur_data_calc_size(const struct blur_data* blur_data);
 
 struct blur_data blur_data_apply_strength(struct blur_data* blur_data, float strength);
 
+// The same kernel without the colour grade: role glass sets its own colour.
+struct blur_data blur_data_ungraded(const struct blur_data* blur_data);
+
+// The Gaussian sigma, in buffer px, that this blur looks like.
+float blur_data_sigma(const struct blur_data* blur_data);
+
+// The strength whose blur comes closest to a Gaussian of `sigma` buffer px; 1 when that is past the full blur.
+float blur_data_strength_for_sigma(struct blur_data* ref_blur_data, float sigma);
+
 #endif

@@ -80,7 +80,54 @@ namespace andromeda {
       return lookup.buffer;
     }
 
+    fx_glass sceneGlass(const std::optional<GlassLook>& look) {
+      if (!look) {
+        return {};
+      }
+      const auto range = [](const glass::Range& r, float (&out)[4]) {
+        out[0] = r.lo;
+        out[1] = r.hi;
+        out[2] = r.curve;
+        out[3] = r.chroma;
+      };
+      fx_glass glass{};
+      glass.on = true;
+      range(look->recipe.white, glass.white);
+      range(look->recipe.black, glass.black);
+      glass.ink = look->ink;
+      glass.appear = look->appear;
+      glass.blur = look->recipe.blur;
+      glass.bezel = look->recipe.bezel;
+      glass.bend = look->recipe.bend;
+      glass.rim = look->recipe.rim;
+      glass.shadow = look->recipe.shadow;
+      return glass;
+    }
+
   } // namespace
+
+  glass::RoleSettings configRoleSettings() {
+    const Config::Appearance& a = config().appearance;
+    const auto tint = [&a]() -> double {
+      switch (static_cast<glass::Style>(a.glassStyle)) {
+      case glass::Style::Clear: return 0.0;
+      case glass::Style::Liquid: return std::max(0.0, 2.0 * (a.liquidTint - 0.5));
+      case glass::Style::Tinted: return 0.5;
+      case glass::Style::Frosted: return 0.5 + 0.5 * a.glass;
+      }
+      return 0.0;
+    };
+    // The Blur slider's default and everything lower is each role's own blur.
+    constexpr double kDefaultBlur = 0.1;
+    return {
+        .tint = static_cast<float>(tint()),
+        .blur = static_cast<float>(0.5 + 0.5 * std::max(0.0, a.liquidBlur - kDefaultBlur) / (1.0 - kDefaultBlur)),
+        .lens = static_cast<float>(a.liquid),
+        .edgeLight = a.edgeReflection,
+        .reduceTransparency = a.reduceTransparency || !a.blur.enabled,
+        .increaseContrast = a.increaseContrast,
+    };
+  }
 
   static glass::Settings configGlassSettings() {
     const Config::Appearance& a = config().appearance;
@@ -165,7 +212,8 @@ namespace andromeda {
     // A compositor opacity below 1 makes even a client-declared opaque surface
     // reveal the backdrop, so it also requires a blur node. Its opacity does
     // not attenuate the blur itself: client-provided alpha does not either.
-    const bool glass = cfg.enabled && options.enabled.value_or(false)
+    // Without blur, role glass still draws its solid tone.
+    const bool glass = (cfg.enabled || m_look) && options.enabled.value_or(false)
         && (options.always || surfaceOpacity < 1.0F || surfaceTransparent(surface, surfaceBox));
     const bool probeOnly = m_probe && !glass;
     const bool want = (glass || probeOnly) && drawBox.width > 0 && drawBox.height > 0;
@@ -224,6 +272,8 @@ namespace andromeda {
     if (m_node->alpha != m_alpha) {
       wlr_scene_blur_set_alpha(m_node, m_alpha);
     }
+    const fx_glass look = sceneGlass(m_look);
+    wlr_scene_blur_set_glass(m_node, &look);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
     wlr_scene_blur_set_soft_rim(m_node, m_softRim);
@@ -357,6 +407,18 @@ namespace andromeda {
     }
   }
 
+  void SurfaceBlur::setGlass(const std::optional<GlassLook>& look) {
+    if (m_look == look) {
+      return;
+    }
+    m_look = look;
+    if (m_node != nullptr) {
+      const fx_glass glass = sceneGlass(m_look);
+      wlr_scene_blur_set_glass(m_node, &glass);
+      applyStrength();
+    }
+  }
+
   void SurfaceBlur::setLiquid(float liquid) {
     if (m_liquid == liquid) {
       return;
@@ -379,6 +441,12 @@ namespace andromeda {
   }
 
   void SurfaceBlur::applyStrength() {
+    if (m_look) {
+      // The recipe holds the blur's size; the node's strength is its fade alone.
+      wlr_scene_blur_set_strength(m_node, m_fade);
+      wlr_scene_blur_set_full_strength(m_node, 1.0F);
+      return;
+    }
     float strength = glass::blurStrength(m_clarity);
     if (m_liquid > 0.0F && strength < 0.55F) {
       const auto& blur = config().appearance.blur;
@@ -480,6 +548,7 @@ namespace andromeda {
     wlr_scene_blur_set_should_only_blur_bottom_layer(copy, m_node->should_only_blur_bottom_layer);
     wlr_scene_blur_set_adaptive(copy, m_node->adaptive);
     wlr_scene_blur_set_clipped_region(copy, m_node->clipped_region);
+    wlr_scene_blur_set_glass(copy, &m_node->glass);
     wlr_scene_blur_set_liquid(copy, m_node->liquid);
     wlr_scene_blur_set_rim(copy, m_node->rim);
     wlr_scene_blur_set_soft_rim(copy, m_node->soft_rim);

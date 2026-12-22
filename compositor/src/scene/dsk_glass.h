@@ -30,12 +30,22 @@ namespace andromeda {
   // The glass `motion` (the surface's or one shape's) declares, for a client at `state`'s protocol version.
   [[nodiscard]] DskGlass readDskGlass(const DskSurfaceManager::State& state, const SurfaceMotion& motion);
 
+  // The role look of glass a client describes by material (dsk_surface_v1 before v32): the nearest role, its ink from
+  // the tone of the client's tint. nullopt when the client asks for no glass, or for a solid fill. `popup`: the surface
+  // is a popup; `shortSide`: of the shape, logical px.
+  [[nodiscard]] std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide);
+
+  // Sets the client's material on `blur`, drawn as `look` when there is one.
+  void applyDskGlass(SurfaceBlur& blur, const DskGlass& glass, const std::optional<GlassLook>& look);
+
   // Draws one dsk_shape_v1 of `state` with `blur` as a child of `parent`, whose coordinates are the shape's clip
   // coordinates; nodeBox bounds it and surfaceBox is the surface's own box (SurfaceBlur::update). `alpha` scales the
-  // shape's own opacity (the fade of the window it belongs to). The glass it read.
+  // shape's own opacity (the fade of the window it belongs to). `popup`: draw it as role glass (materialLook). The glass
+  // it read.
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
+      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha,
+      bool popup = false
   );
 
   // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.

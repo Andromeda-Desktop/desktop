@@ -1178,11 +1178,8 @@ namespace andromeda {
       // No dsk state: the client's last tint stays, as before its first dsk commit.
       m_glass = DskGlass{.tint = m_glass.tint};
     }
-    m_blur.setLiquid(m_glass.liquid);
-    m_blur.setClarity(m_glass.clarity);
-    m_blur.setRim(m_glass.rim);
-    m_blur.setSoftRim(m_glass.softRim);
-    m_blur.setLens(m_glass.lens);
+    std::optional<GlassLook> look = materialLook(m_glass, false, static_cast<float>(std::min(box.width, box.height)));
+    applyDskGlass(m_blur, m_glass, look);
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
       const double scale = shownScale(state->motion, m_layerSurface->surface);
@@ -1303,9 +1300,11 @@ namespace andromeda {
           }
         }
         shapes.push_back(rounded);
+        const DskGlass glass = readDskGlass(*state, *shape);
         m_shapeMaterials.push_back(ShapeMaterial{
             .source = source,
-            .glass = readDskGlass(*state, *shape),
+            .glass = glass,
+            .look = materialLook(glass, false, static_cast<float>(std::min(c[2], c[3]))),
             .opacity = static_cast<float>(shapeOpacity(*state, *shape)),
             .solo = rounded.rotation != 0.0 || shape->value(SurfaceMotion::Property::Solo)[0] >= 0.5,
         });
@@ -1338,8 +1337,10 @@ namespace andromeda {
         if (dskClip && !wlr_box_intersection(&cut, &shapeClip, &*dskClip)) {
           cut = wlr_box{dskClip->x, dskClip->y, 0, 0};
         }
-        // A cut shape is no longer the exact one, except a rotated one: its outline masks it and the cut box clips it.
-        shape.exact = exact.has_value() && (shape.rotation != 0.0 || wlr_box_equal(&cut, &shapeClip)) ? exact : std::nullopt;
+        // A cut shape is no longer the exact one, except a rotated one or role glass: its outline masks it and the cut box
+        // clips it, so the edge light stays on the shape's own edge.
+        const bool outlined = shape.rotation != 0.0 || m_shapeMaterials[shapeClips.size()].look.has_value();
+        shape.exact = exact.has_value() && (outlined || wlr_box_equal(&cut, &shapeClip)) ? exact : std::nullopt;
         shapeClips.push_back(cut);
       }
       const auto same = [this](std::size_t a, std::size_t b) {
@@ -1409,11 +1410,8 @@ namespace andromeda {
       options.ignoreAlpha = 0.0F;
       const ShapeMaterial& first = m_shapeMaterials.front();
       m_glass = first.glass;
-      m_blur.setLiquid(m_glass.liquid);
-      m_blur.setClarity(m_glass.clarity);
-      m_blur.setRim(m_glass.rim);
-      m_blur.setSoftRim(m_glass.softRim);
-      m_blur.setLens(m_glass.lens);
+      look = first.look;
+      applyDskGlass(m_blur, m_glass, look);
     } else if (m_rule.blur.value_or(true) && dskClip
                && (clipGlass || (region != nullptr && dskClipRounded && pixman_region32_not_empty(region)))) {
       // The clip and its corner radius are the exact shape; a client region is a pixel staircase that shows past the
@@ -1590,11 +1588,7 @@ namespace andromeda {
       const bool merged = shape < merges.size() && merges[shape].size() >= 2;
       blur.setMerge(merged ? merges[shape] : std::vector<SurfaceBlur::MergedShape>{}, mergeReach);
       const bool own = shape < m_shapeMaterials.size();
-      blur.setLiquid(own ? m_shapeMaterials[shape].glass.liquid : m_glass.liquid);
-      blur.setClarity(own ? m_shapeMaterials[shape].glass.clarity : m_glass.clarity);
-      blur.setRim(own ? m_shapeMaterials[shape].glass.rim : m_glass.rim);
-      blur.setSoftRim(own ? m_shapeMaterials[shape].glass.softRim : m_glass.softRim);
-      blur.setLens(own ? m_shapeMaterials[shape].glass.lens : m_glass.lens);
+      applyDskGlass(blur, own ? m_shapeMaterials[shape].glass : m_glass, own ? m_shapeMaterials[shape].look : look);
       blur.setFade(m_blurFade);
       m_shapeBlurOpacity[i] = own ? m_shapeMaterials[shape].opacity : 1.0F;
       blur.setAlpha(m_glassAlpha * m_shapeBlurOpacity[i]);

@@ -4057,6 +4057,16 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   }
 
   struct fx_renderer* renderer = pass->buffer->renderer;
+  // Role glass sets its own colour: every blur made for it is ungraded. Only the finished cache keeps its grade.
+  const float cache_saturation = fx_options->blur_data->saturation;
+  struct fx_render_blur_pass_options role_options;
+  struct blur_data role_data;
+  if (fx_options->glass.on) {
+    role_options = *fx_options;
+    role_data = blur_data_ungraded(fx_options->blur_data);
+    role_options.blur_data = &role_data;
+    fx_options = &role_options;
+  }
   struct fx_render_texture_options* tex_options = &fx_options->tex_options;
 
   TRACY_BOTH_ZONES_START(renderer);
@@ -4175,15 +4185,6 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   } else if (!use_optimized || has_strength) {
     // Render the blur into its own buffer
     struct fx_render_blur_pass_options blur_options = *fx_options;
-    // Role glass sets its own colour: its blur carries none of the blur recipe's grade.
-    struct blur_data ungraded = *fx_options->blur_data;
-    if (fx_options->glass.on) {
-      ungraded.brightness = 1.0f;
-      ungraded.contrast = 1.0f;
-      ungraded.saturation = 1.0f;
-      ungraded.noise = 0.0f;
-      blur_options.blur_data = &ungraded;
-    }
     if (use_optimized) {
       // Re-blur the saved non-blurred version of the optimized blur.
       // Isn't as efficient as just using the optimized blur buffer
@@ -4310,12 +4311,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
 
   if (fx_options->glass.on) {
     float alpha = wlr_render_texture_options_get_alpha(&tex_options->base);
-    // The stored blurs hold the blur recipe's saturation, scaled by their strength.
-    float saturation = !fuse && !sharp_glass && (buffer == buffer_cached || shared) ? applied.saturation : 1.0f;
+    float saturation = 1.0f;
     struct fx_framebuffer* source_buffer = buffer == buffer_cached ? fade_source : NULL;
     float source_mix = fade_mix;
     if (use_optimized && buffer == fbos->optimized_blur_buffer) {
-      saturation = fx_options->blur_data->saturation;
+      saturation = cache_saturation;
       if (fx_options->fade_from_source && alpha < 1.0f) {
         // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
         saturation = 1.0f + (saturation - 1.0f) * alpha;

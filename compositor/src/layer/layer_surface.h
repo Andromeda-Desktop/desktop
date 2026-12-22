@@ -157,6 +157,7 @@ namespace andromeda {
     struct ShapeMaterial {
       std::size_t source;
       DskGlass glass;
+      std::optional<GlassLook> look;
       float opacity = 1.0F;
       bool solo = false;
     };

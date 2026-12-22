@@ -62,7 +62,7 @@ namespace andromeda {
     const wlr_box& geometry = m_popup->base->geometry;
     m_glass = drawDskShape(
         m_blur, *state, *state->shapes.front(), static_cast<wlr_scene_tree*>(m_popup->base->data),
-        m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry, options, 1.0F
+        m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry, options, 1.0F, true
     );
     densityChanged(m_density.retint(m_glass));
     return true;

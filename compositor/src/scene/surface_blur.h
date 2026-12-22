@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "util/scene_node_ref.h"
 
 #include <pixman.h>
@@ -63,6 +64,20 @@ namespace andromeda {
   [[nodiscard]] glass::Material configWindowGlass(bool light);
   [[nodiscard]] bool configWindowGlassLight();
 
+  // The role table's settings from the appearance settings.
+  [[nodiscard]] glass::RoleSettings configRoleSettings();
+
+  // How one piece of role glass looks now.
+  struct GlassLook {
+    glass::Recipe recipe;
+    // 0 white ink to 1 black ink.
+    float ink = 0.0F;
+    // How much the glass exists, 0 to 1.
+    float appear = 1.0F;
+
+    bool operator==(const GlassLook&) const = default;
+  };
+
   // True when the surface's opaque region does not cover surfaceBox, given in surface-local coordinates.
   [[nodiscard]] bool surfaceTransparent(wlr_surface* surface, const wlr_box& surfaceBox);
 
@@ -88,6 +103,9 @@ namespace andromeda {
     // Opacity of the blur effect itself. Keep this independent from surface
     // opacity so compositor opacity matches equivalent client alpha.
     void setAlpha(float alpha);
+    // Role glass, which replaces liquid, clarity, rim, lens and tint mix; nullopt goes back to them. Its dark edge line
+    // lies one px outside an exact or merged shape, so the clip box should leave that px around it.
+    void setGlass(const std::optional<GlassLook>& look);
     // Rim refraction strength, 0 to 1 (dsk_surface_v1 liquid [0]).
     void setLiquid(float liquid);
     // How much lighter the blur is, 0 to 1 (glass::Material::clarity, dsk_surface_v1 blur [0]).
@@ -156,6 +174,7 @@ namespace andromeda {
     bool m_optimized = false;
     bool m_live = false;
     float m_alpha = 1.0F;
+    std::optional<GlassLook> m_look;
     float m_liquid = 0.0F;
     float m_clarity = 0.0F;
     float m_rim = 0.0F;
