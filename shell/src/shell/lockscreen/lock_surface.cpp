@@ -778,6 +778,7 @@ void LockSurface::setLockedState(bool locked) {
     focusPasswordField();
   } else {
     m_greetingAfterEnter = false;
+    m_greetingHeld = false;
     m_inputDispatcher.setFocus(nullptr);
   }
   requestUpdate();
@@ -1904,7 +1905,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                                      : "lockscreen.glance-hint-face"
     );
     fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
-    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay));
+    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay, m_greetingHeld || m_greetingAfterEnter));
     // Typing (on any display) ends a playing greeting at once.
     if (typing) {
       andromeda.column.finishGreeting();
@@ -2169,7 +2170,7 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
   };
 }
 
-AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play) {
+AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting) {
   return {
       .enabled = lock.greeting,
       .text = lock.greetingText,
@@ -2179,18 +2180,29 @@ AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint3
       // A one-off of a few seconds: power saver, which stills the clock's endless motion, leaves it playing.
       .motion = MotionService::instance().enabled() && !MotionService::instance().reduced(),
       .play = play,
+      .waiting = waiting,
   };
 }
 
 void LockSurface::playGreeting() {
-  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows.
+  m_greetingHeld = false;
+  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows, and
+  // stays hidden until then.
   if (enterTransitionShowing()) {
     m_greetingAfterEnter = true;
+    requestLayout();
     return;
   }
   m_greetingAfterEnter = false;
   ++m_greetingPlay;
   requestLayout();
+}
+
+void LockSurface::holdGreeting() {
+  if (!m_greetingHeld) {
+    m_greetingHeld = true;
+    requestLayout();
+  }
 }
 
 bool LockSurface::enterTransitionShowing() const noexcept {

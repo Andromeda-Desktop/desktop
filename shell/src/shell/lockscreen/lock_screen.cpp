@@ -857,6 +857,11 @@ void LockScreen::playGreetingWhenSeen() {
   if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
     kLog.debug("greeting waits for the screens to come on");
     m_greetingWhenScreenOn = true;
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->holdGreeting();
+      }
+    }
     return;
   }
   m_greetingWhenScreenOn = false;
@@ -1245,6 +1250,15 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   }
   if (greet) {
     self->playGreetingWhenSeen();
+  } else if (
+      self->m_lifecycle.reason() == LockLifecycle::Relock::Sleep
+      && self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })
+  ) {
+    // The frame left on screen at suspend is the first one seen on wake: keep the greeting off it, so it is written
+    // when the screen comes on rather than shown whole and then written again.
+    for (auto& instance : self->m_instances) {
+      instance.surface->holdGreeting();
+    }
   }
 
   self->armSleepReadyTimeout();

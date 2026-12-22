@@ -64,7 +64,9 @@ void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
 // The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
-[[nodiscard]] AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play);
+// `waiting`: a play is on its way, so the greeting stays hidden until it starts.
+[[nodiscard]] AuthGreetingOptions
+lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
 // The lockscreen.widgets / bottom_slot choice and the widget values (battery, weather) for LockCards.
 void fillLockWidgetData(
     LockCards::Data& data, const LockscreenConfig& lock, const WeatherService* weather, const AuthColumn::Status& status
@@ -138,6 +140,8 @@ public:
   // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
   void playGreeting();
   void finishGreeting();
+  // Hides the greeting until the next playGreeting: the lock waits for the screens to come on before it plays.
+  void holdGreeting();
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -316,6 +320,8 @@ private:
   std::uint32_t m_greetingPlay = 0;
   // A play asked for while the enter transition still covers the column waits for it to end.
   bool m_greetingAfterEnter = false;
+  // holdGreeting: a play waits for the screens to come on.
+  bool m_greetingHeld = false;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;
