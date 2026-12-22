@@ -374,6 +374,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        m_panelManager.endClosingPanels();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);

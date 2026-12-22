@@ -81,7 +81,200 @@ struct PanelOpenRequest {
   std::string activationToken;
 };
 
-class PanelManager : public PopupGrabHost {
+// A page that grows out of one glass piece and returns into it (rulebook 7.4 Morph): the shape is one more piece, so
+// the pieces around it stay on their places and cross with the page.
+struct SheetHop {
+  struct Frame {
+    std::array<float, 4> shape; // where the shape is, scene x, y, width, height
+    std::array<float, 4> page;  // the page's own rect at rest, which it is laid out at
+    float grown = 0.0F;         // 0 = the piece, 1 = the sheet
+    float travel = 0.0F;        // 0..1 since the hop last started or turned around
+  };
+  std::function<const Node*()> piece; // the piece the page belongs to; null once it is gone
+  std::function<void(const Frame&)> frame;
+  std::function<void(bool open)> ended;
+};
+
+// One panel surface and everything drawn on it. PanelManager has the panel in hand as its base; the retiring one is
+// parked, and changes places with it only while one of its own callbacks runs (PanelManager::onSheet).
+struct PanelSheet {
+  std::uint32_t m_sheetId = 0;
+  // Another panel opened during this one's close: it takes no input, and ends with its Return.
+  bool m_retiring = false;
+  RequestEpoch m_destroy; // invalidates stale deferred ends of a close
+
+  std::unique_ptr<WaylandSurface> m_surface;
+  // Morphs the detached panel from its bar island; null when the panel opens with the shell's own reveal.
+  DskSurfaceClient* m_dsk = nullptr; // m_surface's own; null while unused
+  std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
+  std::vector<DskSurfaceClient::Value> m_pieceClips;
+  std::vector<float> m_pieceOpacity;
+  bool m_piecesShown = false;
+  enum class BodyGlass : std::uint8_t { None, Card, Clip };
+  BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
+  GlassCard m_bodyCard{};                  // Card: rect and corners, surface-local
+  // The last body and clip rects applyPanelCompositorBlur took: body x, y, w, h, clip x, y, w, h.
+  std::optional<std::array<int, 8>> m_bodyGlassInput;
+  wl_surface* m_morphSource = nullptr;
+  std::array<float, 4> m_morphSourceRect{};
+  std::optional<std::array<float, 4>> m_growSourceOutput;
+  // The panel surface's top left on the output: maps m_growSourceOutput into scene coordinates.
+  std::array<float, 2> m_panelSurfaceOrigin{};
+  // A poured or grown piece in motion: its rest scale and its progress v (1 = at rest). The motion moves the piece by its
+  // translation, so layout keeps the rest position. It lives from the motion's start until an open settles, so a
+  // reversal mid-way returns the piece home. `motion` drives v (and, in a pour, everything else), `content` the opacity
+  // of a piece whose glass and content fade on their own.
+  struct PieceRest {
+    float scaleX, scaleY, v;
+    AnimationManager::Id motion = 0;
+    AnimationManager::Id content = 0;
+  };
+  std::unordered_map<const Node*, PieceRest> m_pieceRest;
+  float m_morphSourceRadius = 0.0F;
+  std::weak_ptr<DskTrackerClient> m_gestureTracker;
+  double m_gestureRange = 0.0;
+  std::function<void()> m_commitTracker;
+  bool m_morphSettled = false;
+  struct ScaleFrom {
+    double scale;
+    DskSurfaceClient::Value shift;
+  };
+  // Set while the surface opened with the compositor scale motion: the transform its close returns to.
+  std::optional<ScaleFrom> m_scaleFrom;
+  bool m_morphClipRunning = false;
+  bool m_cardClipRunning = false;
+  // How the running close returns; a reopen turns the same motion around.
+  enum class CloseMotion : std::uint8_t { Fade, Attached, Pieces, Morph, Scale };
+  CloseMotion m_closeMotion = CloseMotion::Fade;
+  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces or scale close
+  AnimationManager::Id m_rootFade = 0;
+  struct Hop {
+    SheetHop face;
+    std::array<float, 4> from{}; // the piece's rect
+    float fromRadius = 0.0F;
+    std::array<float, 4> shape{}; // on screen now
+    float radius = 0.0F;
+    // How far the shape was off its new path when the hop turned or its ends moved; the travel takes it to 0.
+    std::array<float, 4> carry{};
+    float grown = 0.0F;
+    float turnedAt = 0.0F; // `grown` when the hop last started or turned around
+    bool open = true;
+    std::array<float, 4> page{}; // the page's rect, which the card has only while the hop opens
+    bool measured = false;       // `page` is the page's own height; it stays until the hop lands
+    bool turned = true;          // the next layout gives the hop its new path
+    AnimationManager::Id motion = 0;
+    bool landed = false; // it landed during a close: a reopen finishes it
+  };
+  std::optional<Hop> m_hop;
+  DskSurfaceClient::Value m_morphClipTarget{};
+  DskSurfaceClient::Value m_restClip{}; // the clip restSheetClip sent: the sheet rect, or zero (no clip)
+  bool m_sheetElevated = false;         // Elevation E3 sent: the compositor draws the sheet shadow, not m_panelShadowNode
+  bool m_morphExtend = false; // the sheet fill and blur extend into the margin while the island morph runs
+  std::int32_t m_morphMarginX = 0;
+  std::int32_t m_morphMarginY = 0;
+  // Overshoot room above the sheet; only a sheet that grows upward from a bottom bar needs it.
+  std::int32_t m_morphMarginUp = 0;
+  bool m_morphFromBottomBar = false;
+  std::optional<float> m_islandBackgroundOpacity;
+  GlassInk m_sheetInk;
+  LayerSurface* m_layerSurface = nullptr;
+  LayerShellLayer m_panelLayer = LayerShellLayer::Top;
+  // Declared before the scene: ~Node() calls cancelForOwner().
+  std::shared_ptr<AnimationManager> m_animations;
+  std::unique_ptr<Node> m_sceneRoot;
+  Node* m_bgNode = nullptr;
+  Node* m_contentNode = nullptr;
+  Node* m_detachedRevealClipNode = nullptr;
+  Node* m_detachedRevealContentNode = nullptr;
+  Node* m_attachedRevealClipNode = nullptr;
+  Node* m_attachedRevealContentNode = nullptr;
+  Box* m_panelShadowNode = nullptr;
+  Box* m_panelContactShadowNode = nullptr;
+  Box* m_dialogDim = nullptr;
+
+  Panel* m_activePanel = nullptr;
+  std::string m_activePanelId;
+  std::string m_pendingOpenContext;
+
+  wl_output* m_output = nullptr;
+  wl_surface* m_wlSurface = nullptr;
+  float m_contentWidth = 0.0F;
+  float m_contentHeight = 0.0F;
+  std::int32_t m_panelInsetX = 0;
+  std::int32_t m_panelInsetY = 0;
+  std::uint32_t m_panelVisualWidth = 0;
+  std::uint32_t m_panelVisualHeight = 0;
+  std::optional<InputRect> m_panelOutputInputRect;
+  // Content-fitted panels (Panel::fitsContentHeight): the surface is sized once at open for
+  // the panel's maximum height (the slot), and the visible card moves within it as the
+  // content changes. The card keeps the slot edge the panel is anchored to: top-anchored
+  // panels grow down, bottom-anchored ones up, centered ones both ways.
+  // Island: the card top follows `desiredTopY` (screen y), clamped into the slot.
+  enum class CardAlign : std::uint8_t { Start, Center, End, Island };
+  struct ContentFit {
+    bool enabled = false;
+    CardAlign align = CardAlign::Start;
+    std::int32_t slotInsetY = 0;
+    std::uint32_t slotHeight = 0;
+    std::int32_t slotOutputY = 0;
+    std::int32_t desiredTopY = 0;
+    std::optional<AttachedPanelGeometry> attachedSlotGeometry;
+    // Height the content asked for; the card animates toward it. 0 until first measured.
+    std::uint32_t targetHeight = 0;
+    AnimationManager::Id animation = 0;
+  };
+  ContentFit m_contentFit;
+  struct ModeCardSlot {
+    std::int32_t maxWidth = 0;
+    std::int32_t maxHeight = 0;
+    std::int32_t bleedLeft = 0;
+    std::int32_t bleedTop = 0;
+    float anchorX = 0.5F;
+    float anchorY = 0.0F;
+    InputRect slot{};
+    InputRect current{};
+    InputRect from{}; // the path `animation` runs, 0..1
+    InputRect to{};
+    std::int32_t preferredWidth = 0;
+    std::int32_t preferredHeight = 0;
+    std::int32_t targetWidth = 0;
+    std::int32_t targetHeight = 0;
+    AnimationManager::Id animation = 0;
+  };
+  std::optional<ModeCardSlot> m_modeCard;
+
+  // Fill axes derive their visual size from the compositor-configured surface
+  // size in buildScene; that math also needs the trailing shadow bleed.
+  bool m_panelFillWidth = false;
+  bool m_panelFillHeight = false;
+  bool m_outgoingDragInputSuspended = false;
+  std::int32_t m_detachedBleedRight = 0;
+  std::int32_t m_detachedBleedBottom = 0;
+  float m_attachedBackgroundOpacity = 1.0F;
+  bool m_attachedContactShadow = false;
+  float m_attachedRevealProgress = 1.0F;
+  AnimationManager::Id m_attachedRevealAnimId = 0;
+  bool m_slideRunning = false; // the attached surface has its reveal clip
+  float m_detachedRevealProgress = 1.0F;
+  AttachedRevealDirection m_attachedRevealDirection = AttachedRevealDirection::Down;
+  AttachedRevealDirection m_detachedRevealDirection = AttachedRevealDirection::Down;
+  // Content opacity from the 35 % gate (rulebook 7.4 / P5): 0 until the open spring has travelled 35 %, then fades in.
+  float m_contentGate = 1.0F;
+  bool m_contentWaits = false; // the gate has not been passed yet
+  // Grow / Return (rulebook 7.4): the client mirrors the compositor's clip spring as a 0..1 progress and fits the
+  // content to the current shape (uniform scale, pinned to the shape's top and right edge).
+  float m_morphProgress = 1.0F;
+  AnimationManager::Id m_morphProgressId = 0;
+  std::string m_attachedBarPosition; // "top" / "bottom" / "left" / "right" while attached, empty otherwise
+  std::string m_sourceBarName;       // name of the bar that opened the current panel
+  std::optional<AttachedPanelGeometry> m_attachedPanelGeometry;
+  bool m_attachedToBar = false;
+  bool m_attachedOpenAnimationPending = false;
+  std::unique_ptr<SelectDropdownPopup> m_selectPopup;
+  std::unique_ptr<ContextMenuPopup> m_panelMenu;
+};
+
+class PanelManager : public PopupGrabHost, private PanelSheet {
 public:
   PanelManager();
   ~PanelManager() override;
@@ -183,8 +376,6 @@ public:
 
   // From the surface initialize until it is destroyed, the close animation included.
   [[nodiscard]] bool isOpen() const noexcept;
-  // Time the open spring needs to travel 35 % of its way: the content fades in from then on.
-  [[nodiscard]] static std::chrono::milliseconds openContentGate(const Tokens::Spring& spring = Tokens::springOpen);
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
   [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
@@ -260,17 +451,17 @@ public:
   [[nodiscard]] const InputDispatcher& inputDispatcher() const noexcept { return m_inputDispatcher; }
   void requestUpdateOnly();
   void requestLayout();
-  // Concept C detail hop: the sheet grows out of the glass piece `source` (from its own radius); back pours the
-  // pieces in again. True when the clip grows; false (nothing moves) without motion or for a bar-attached panel.
-  [[nodiscard]] bool morphSheetFrom(const Node& source);
-  // The reverse of morphSheetFrom: the sheet shrinks into the rect it grew from, with `target`'s radius; `done` runs
-  // when it lands. False: no motion (no morphSheetFrom since the panel opened).
-  bool collapseSheetTo(const Node& target, std::function<void()> done);
-  // Stops a collapseSheetTo short: the sheet shows whole again.
-  void cancelSheetCollapse();
+  // One update once no control holds the pointer any more, for a page that must not change under a press.
+  void updateOnRelease() noexcept { m_updateOnRelease = true; }
+  // Concept C detail hop:the page grows out of its glass piece (open), or returns into it. A running hop turns around
+  // or goes on with the new faces, from the shape and velocity on screen. False: nothing moves (no motion, no glass
+  // pieces, a bar-attached panel, or the piece is gone), and the caller switches at once.
+  [[nodiscard]] bool hopSheet(bool open, SheetHop face);
+  // Drops a running hop where it is, without its `ended`: the caller shows another page at once.
+  void dropSheetHop();
   void returnToPieces();
-  // After collapseSheetTo: `kept` (the sheet's landing piece) shows at once, the other pieces fade in staggered.
-  void returnToPiecesAround(const Node& kept);
+  // The session locks: hidden surfaces get no frames, so a close still running ends now.
+  void endClosingPanels();
   // Requests a redraw on the active panel surface without re-running panel
   // update/layout. Used for reactive palette restyling.
   void requestRedraw();
@@ -289,8 +480,11 @@ public:
 
   void registerIpc(IpcService& ipc);
 
-  // True while a pour or grow moves the piece: the pour owns its position, scale and opacity.
-  [[nodiscard]] bool pieceInMotion(const Node& piece) const { return m_pieceRest.contains(&piece); }
+  [[nodiscard]] bool sheetHopping() const noexcept { return m_hop.has_value(); }
+  // True while a pour or grow moves the piece:the pour owns its position, scale and opacity.
+  [[nodiscard]] bool pieceInMotion(const Node& piece) const {
+    return m_pieceRest.contains(&piece) || (m_parked != nullptr && m_parked->m_pieceRest.contains(&piece));
+  }
 
 private:
   static PanelManager* s_instance;
@@ -301,6 +495,43 @@ private:
   void destroyPanel();
   void destroyPanelNow();
   void onOutputRemoved(wl_output* output);
+  // `fn` for a callback of the sheet in hand now: it runs with that sheet in hand, also after the sheet retired, and
+  // not at all once it is gone.
+  template <typename Fn> [[nodiscard]] auto onSheet(Fn fn) {
+    return [this, id = m_sheetId, fn = std::move(fn)](auto... args) {
+      if (id == m_sheetId) {
+        fn(args...);
+      } else if (m_parked != nullptr && m_parked->m_sheetId == id) {
+        exchangeSheets();
+        fn(args...);
+        exchangeSheets();
+      }
+    };
+  }
+  void exchangeSheets();
+  // Puts an empty sheet in hand.
+  void resetSheet();
+  // True for the panel in hand during its close, and for the retiring panel in its own callbacks.
+  [[nodiscard]] bool closing() const noexcept { return m_retiring || m_lifecycle.closing(); }
+  // The close motion of the sheet in hand landed: its surface goes on a later turn, unless the panel reopened.
+  [[nodiscard]] std::function<void()> closeEnd();
+  void endClose(std::uint32_t sheetId, LatestRequest::Ticket gen);
+  // Runs onClose and destroys the scene and the surface of `sheet`, which the lifecycle has already let go.
+  void tearDown(PanelSheet& sheet);
+  // Another panel opens: the one in hand goes on returning to its source as the retiring panel, without input.
+  void retirePanel();
+  // Closes the panel in hand for another one; true when it is still returning.
+  bool closeForSuccessor();
+  void dropInput();
+  void endRetiring();
+  // `panelId` is still returning on `request`'s output: turns it around. False when it has to open anew.
+  bool reopenReturning(std::string_view panelId, const PanelOpenRequest& request);
+  void takeInput();
+  void bindInputDispatcher();
+  void relaxKeyboardLater(LayerShellKeyboard mode);
+  void turnCloseAround();
+  // Same edge of the same bar: only one panel at a time shapes the bar around it.
+  [[nodiscard]] static bool sameBar(const PanelSheet& a, const PanelSheet& b);
   void endInitialization(bool ok);
   // Called before the panel surface commits so outside-click dismissal is ready
   // for its first frame. The panel rect is excluded separately because
@@ -320,7 +551,7 @@ private:
   bool startDetachedMorph();
   void bindTrackerOpen(const DskSurfaceClient::Value& islandClip);
   void settleDetachedMorph();
-  bool startDetachedMorphClose(LatestRequest::Ticket gen);
+  bool startDetachedMorphClose();
   void animateMorphClip();
   // The compositor draws the sheet's hairline while a clip cuts the bg box edge, in the bg border's colour.
   void sendSheetStroke();
@@ -335,31 +566,23 @@ private:
   void configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight);
   void applyModeCardRect(InputRect rect);
 
-  // Set while the surface opened with the compositor scale motion: the transform its close returns to.
-  struct ScaleFrom {
-    double scale;
-    DskSurfaceClient::Value shift;
-  };
   bool startDetachedScaleOpen();
   // Surface: the compositor fades the surface. Pieces: the pieces fade themselves (piece glass ignores the surface
   // opacity), now or after the content gate.
   enum class ScaleOpenFade : std::uint8_t { Surface, Pieces, GatedPieces };
   bool startScaleOpen(ScaleFrom from, ScaleOpenFade fade = ScaleOpenFade::Surface);
   void fadePiecesIn(bool gated);
+  // Fades the glass (PieceRest::v) and the content of `piece` to `to`, each from where it is.
+  void fadePieceGlass(Node& piece, float to);
+  void fadePieceContent(Node& piece, float to, const Tokens::Spring& spring, int staggerIndex = 0);
   [[nodiscard]] std::vector<Node*> visiblePieces() const;
   bool startGrowOpen();
-  bool startDetachedScaleClose(LatestRequest::Ticket gen);
+  bool startDetachedScaleClose();
   // Glass pieces pour out of the panel's top edge, top piece first, and back on close (concept C).
   bool startPiecesOpen();
   bool ensureDsk();
-  // A poured or grown piece in motion: its rest scale and its progress v (1 = at rest). The motion moves the piece by its
-  // translation, so layout keeps the rest position. It lives from the motion's start until an open settles, so a
-  // reversal mid-way returns the piece home.
-  struct PieceRest {
-    float scaleX, scaleY, v;
-  };
   PieceRest& pieceRest(Node& piece, bool open);
-  bool startPiecesClose(LatestRequest::Ticket gen);
+  bool startPiecesClose();
   void pourPieces(bool open);
   [[nodiscard]] DskSurfaceClient::Value detachedScaleShift(double scale) const;
   [[nodiscard]] static desk::motion::SpringConfig effectsSpring();
@@ -398,7 +621,9 @@ private:
   [[nodiscard]] double attachedRevealMaxTravel() const;
   [[nodiscard]] DskSurfaceClient::Value attachedRevealShift(double travel) const;
   [[nodiscard]] DskSurfaceClient::Value attachedRevealClip(double travel) const;
-  bool startAttachedCompositorClose(LatestRequest::Ticket gen);
+  void startAttachedClose();
+  // Slides the attached surface between hidden (0) and shown (1) on the compositor, from where it is.
+  void slideAttached(bool shown);
   void publishAttachedPanelGeometry(float revealProgress);
   // Restyle the attached-panel decoration nodes (bg fill, drop shadow, contact shadow)
   // using the cached attached background opacity and bar position. Geometry/positions are not touched.
@@ -407,7 +632,6 @@ private:
   // The body glass: the detached sheet's dsk clip while the compositor clips it at rest (v24), else a card of the body
   // cut to the reveal clip; none beside glass pieces.
   void applyPanelCompositorBlur(int bodyX, int bodyY, int bodyW, int bodyH, int clipX, int clipY, int clipW, int clipH);
-  enum class BodyGlass : std::uint8_t { None, Card, Clip };
   // The one place m_bodyGlass changes: leaving a mode clears what it sent.
   void setBodyGlass(BodyGlass next);
   void sendBodyCard();
@@ -416,6 +640,12 @@ private:
   // Positions the background, shadows, and content node around the current card and sets
   // the content size the panel lays out at.
   void placePanelChrome();
+  // Tells the compositor which band of the tall slot can show pixels: the card, or all of it during a hop.
+  void sendCardBand();
+  // After a layout during a hop: takes the ends of the hop's path from it.
+  void routeSheetHop();
+  void placeSheetHop();
+  void finishSheetHop();
   // Lays out the active panel; a content-fitted panel is then measured, its card animated
   // toward the fitted height, and its content laid out again at that height.
   void layoutActivePanel(Renderer& renderer);
@@ -459,147 +689,30 @@ private:
   std::unique_ptr<FocusGrab> m_focusGrab;
   std::unordered_set<wl_surface*> m_focusGrabPopupSurfaces;
 
-  std::unique_ptr<WaylandSurface> m_surface;
-  // Morphs the detached panel from its bar island; null when the panel opens with the shell's own reveal.
-  DskSurfaceClient* m_dsk = nullptr; // m_surface's own; null while unused
-  std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
-  std::vector<DskSurfaceClient::Value> m_pieceClips;
-  std::vector<float> m_pieceOpacity;
-  bool m_piecesShown = false;
-  BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
-  GlassCard m_bodyCard{};                  // Card: rect and corners, surface-local
-  // The last body and clip rects applyPanelCompositorBlur took: body x, y, w, h, clip x, y, w, h.
-  std::optional<std::array<int, 8>> m_bodyGlassInput;
-  wl_surface* m_morphSource = nullptr;
-  std::array<float, 4> m_morphSourceRect{};
-  std::optional<std::array<float, 4>> m_growSourceOutput;
-  // The panel surface's top left on the output: maps m_growSourceOutput into scene coordinates.
-  std::array<float, 2> m_panelSurfaceOrigin{};
-  std::unordered_map<const Node*, PieceRest> m_pieceRest;
-  float m_morphSourceRadius = 0.0F;
-  std::weak_ptr<DskTrackerClient> m_gestureTracker;
-  double m_gestureRange = 0.0;
-  std::function<void()> m_commitTracker;
-  bool m_morphSettled = false;
-  // Set while the surface opened with the compositor scale motion: the transform its close returns to.
-  std::optional<ScaleFrom> m_scaleFrom;
-  bool m_morphClipRunning = false;
-  bool m_cardClipRunning = false;
-  // The rect morphSheetFrom grew the sheet from; collapseSheetTo lands there (the source moves while hidden).
-  std::optional<DskSurfaceClient::Value> m_sheetSource;
-  DskSurfaceClient::Value m_morphClipTarget{};
-  DskSurfaceClient::Value m_restClip{}; // the clip restSheetClip sent: the sheet rect, or zero (no clip)
-  bool m_sheetElevated = false;         // Elevation E3 sent: the compositor draws the sheet shadow, not m_panelShadowNode
-  bool m_morphExtend = false; // the sheet fill and blur extend into the margin while the island morph runs
-  std::int32_t m_morphMarginX = 0;
-  std::int32_t m_morphMarginY = 0;
-  // Overshoot room above the sheet; only a sheet that grows upward from a bottom bar needs it.
-  std::int32_t m_morphMarginUp = 0;
-  bool m_morphFromBottomBar = false;
-  std::optional<float> m_islandBackgroundOpacity;
-  GlassInk m_sheetInk;
   Signal<>::ScopedConnection m_glassPaletteConn;
   Signal<>::ScopedConnection m_glassToneConn;
-  LayerSurface* m_layerSurface = nullptr;
-  LayerShellLayer m_panelLayer = LayerShellLayer::Top;
-  // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
-  // Also m_panels (which own their own Nodes parented under m_sceneRoot) must be destroyed
-  // before m_animations for the same reason.
-  AnimationManager m_animations;
-  std::unique_ptr<Node> m_sceneRoot;
-  Node* m_bgNode = nullptr;
-  Node* m_contentNode = nullptr;
-  Node* m_detachedRevealClipNode = nullptr;
-  Node* m_detachedRevealContentNode = nullptr;
-  Node* m_attachedRevealClipNode = nullptr;
-  Node* m_attachedRevealContentNode = nullptr;
-  Box* m_panelShadowNode = nullptr;
-  Box* m_panelContactShadowNode = nullptr;
+  // One for the panel in hand and one for a retiring panel. The panels keep the pointer between opens, so both live as
+  // long as the manager; m_panels own nodes and go first.
+  std::array<std::shared_ptr<AnimationManager>, 2> m_animationPool;
+  // The retiring panel, between onSheet calls.
+  std::unique_ptr<PanelSheet> m_parked;
+  std::uint32_t m_lastSheetId = 0;
   InputDispatcher m_inputDispatcher;
 
   std::unordered_map<std::string, std::unique_ptr<Panel>> m_panels;
   // Active panel unregistered while its surface was initializing; destroyed once the open finishes.
   std::unique_ptr<Panel> m_retiredActivePanel;
-  Panel* m_activePanel = nullptr;
-  std::string m_activePanelId;
-  std::string m_pendingOpenContext;
-
-  wl_output* m_output = nullptr;
-  wl_surface* m_wlSurface = nullptr;
-  float m_contentWidth = 0.0F;
-  float m_contentHeight = 0.0F;
-  std::int32_t m_panelInsetX = 0;
-  std::int32_t m_panelInsetY = 0;
-  std::uint32_t m_panelVisualWidth = 0;
-  std::uint32_t m_panelVisualHeight = 0;
-  std::optional<InputRect> m_panelOutputInputRect;
   std::unordered_map<std::string, std::pair<std::string, std::string>> m_panelAliases;
-  // Content-fitted panels (Panel::fitsContentHeight): the surface is sized once at open for
-  // the panel's maximum height (the slot), and the visible card moves within it as the
-  // content changes. The card keeps the slot edge the panel is anchored to: top-anchored
-  // panels grow down, bottom-anchored ones up, centered ones both ways.
-  // Island: the card top follows `desiredTopY` (screen y), clamped into the slot.
-  enum class CardAlign : std::uint8_t { Start, Center, End, Island };
-  struct ContentFit {
-    bool enabled = false;
-    CardAlign align = CardAlign::Start;
-    std::int32_t slotInsetY = 0;
-    std::uint32_t slotHeight = 0;
-    std::int32_t slotOutputY = 0;
-    std::int32_t desiredTopY = 0;
-    std::optional<AttachedPanelGeometry> attachedSlotGeometry;
-    // Height the content asked for; the card animates toward it. 0 until first measured.
-    std::uint32_t targetHeight = 0;
-    AnimationManager::Id animation = 0;
-  };
-  ContentFit m_contentFit;
-  struct ModeCardSlot {
-    std::int32_t maxWidth = 0;
-    std::int32_t maxHeight = 0;
-    std::int32_t bleedLeft = 0;
-    std::int32_t bleedTop = 0;
-    float anchorX = 0.5F;
-    float anchorY = 0.0F;
-    InputRect slot{};
-    InputRect current{};
-    std::int32_t preferredWidth = 0;
-    std::int32_t preferredHeight = 0;
-    std::int32_t targetWidth = 0;
-    std::int32_t targetHeight = 0;
-    AnimationManager::Id animation = 0;
-  };
-  std::optional<ModeCardSlot> m_modeCard;
 
-  // Fill axes derive their visual size from the compositor-configured surface
-  // size in buildScene; that math also needs the trailing shadow bleed.
-  bool m_panelFillWidth = false;
-  bool m_panelFillHeight = false;
-  bool m_outgoingDragInputSuspended = false;
-  std::int32_t m_detachedBleedRight = 0;
-  std::int32_t m_detachedBleedBottom = 0;
-  float m_attachedBackgroundOpacity = 1.0F;
-  bool m_attachedContactShadow = false;
-  float m_attachedRevealProgress = 1.0F;
-  AnimationManager::Id m_attachedRevealAnimId = 0;
   [[nodiscard]] float attachedRevealTravelPx() const;
-  float m_detachedRevealProgress = 1.0F;
-  AttachedRevealDirection m_attachedRevealDirection = AttachedRevealDirection::Down;
-  AttachedRevealDirection m_detachedRevealDirection = AttachedRevealDirection::Down;
   Timer m_keyboardRelaxTimer;
-  Timer m_contentGateTimer;
   void prewarmNext();
   Timer m_prewarmTimer;
   std::vector<std::string> m_prewarmQueue;
-  // The scale-open motion, held until the first backdrop measurement (light glass) or 50 ms.
-  // Content opacity from the 35 % gate (rulebook 7.4 / P5): 0 until the open spring has travelled 35 %, then fades in.
-  float m_contentGate = 1.0F;
-  // Grow / Return (rulebook 7.4): the client mirrors the compositor's clip spring as a 0..1 progress and fits the
-  // content to the current shape (uniform scale, pinned to the shape's top and right edge).
-  float m_morphProgress = 1.0F;
-  AnimationManager::Id m_morphProgressId = 0;
   void driveContentMorph(float target, bool open);
   void applyContentMorph();
   void startContentGate();
+  void passContentGate();
   struct PendingOpen {
     std::string panelId;
     PanelOpenRequest request;
@@ -607,18 +720,10 @@ private:
     std::string sourceBarName;
   };
   panel_lifecycle::Lifecycle<PendingOpen> m_lifecycle;
-  std::string m_attachedBarPosition; // "top" / "bottom" / "left" / "right" while attached, empty otherwise
-  std::string m_sourceBarName;       // name of the bar that opened the current panel
-  std::optional<AttachedPanelGeometry> m_attachedPanelGeometry;
   bool m_pointerInside = false;
-  bool m_attachedToBar = false;
-  bool m_attachedOpenAnimationPending = false;
+  bool m_updateOnRelease = false;
   std::size_t m_attachedPopupCount = 0;
   std::size_t m_dialogCount = 0;
-  Box* m_dialogDim = nullptr;
   ContextMenuPopup* m_activePopup = nullptr;
-  std::unique_ptr<SelectDropdownPopup> m_selectPopup;
-  std::unique_ptr<ContextMenuPopup> m_panelMenu;
-  RequestEpoch m_destroy; // invalidates stale deferred destroyPanel calls
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

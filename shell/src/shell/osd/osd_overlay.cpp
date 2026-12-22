@@ -20,8 +20,10 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <regex>
+#include <utility>
 #include <nlohmann/json.hpp>
 
 namespace {
@@ -988,7 +990,10 @@ void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
   if (cmd == OsdReveal::Cmd::Keep) {
     return;
   }
+  inst.hold.stop();
   if (inst.animId != 0) {
+    // A Stop comes one frame before the Show that carries the speed on.
+    inst.speed = inst.animations.velocity(inst.animId);
     inst.animations.cancel(inst.animId);
     inst.animId = 0;
   }
@@ -1015,17 +1020,14 @@ void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
           inst.animId = 0;
           runReveal(inst, inst.reveal.showSettled());
         },
-        nullptr, 0.0F, threshold
+        nullptr, std::exchange(inst.speed, 0.0F), threshold
     );
     return;
   case OsdReveal::Cmd::Hold: {
+    inst.speed = 0.0F;
     applyReveal(inst, 1.0F);
-    const float hideDelayMs =
-        static_cast<float>(m_config != nullptr ? m_config->config().osd.hideDelayMs : OsdConfig{}.hideDelayMs);
-    inst.animId = inst.animations.animateTimer(1.0F, 0.0F, hideDelayMs, Easing::Linear, [](float /*v*/) {}, [this, &inst] {
-      inst.animId = 0;
-      runReveal(inst, inst.reveal.holdElapsed());
-    });
+    const auto hideDelayMs = m_config != nullptr ? m_config->config().osd.hideDelayMs : OsdConfig{}.hideDelayMs;
+    inst.hold.start(std::chrono::milliseconds(hideDelayMs), [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
     return;
   }
   case OsdReveal::Cmd::Hide:

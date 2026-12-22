@@ -78,15 +78,24 @@ namespace {
   ColorSpec liveLabel() { return colorSpecFromRole(ColorRole::Label1); }
   ColorSpec liveLabel2() { return colorSpecFromRole(ColorRole::Label2); }
 
-  Button::ButtonPalette livePalette(bool destructive) {
-    const ColorSpec bg = destructive ? colorSpecFromRole(ColorRole::Danger) : colorSpecFromRole(ColorRole::Fill2);
-    const ColorSpec hover = destructive ? colorSpecFromRole(ColorRole::Danger, 0.85F) : colorSpecFromRole(ColorRole::Fill3);
-    const ColorSpec label = destructive ? colorSpecFromRole(ColorRole::OnAccent) : liveLabel();
-    const Button::ButtonStateColors normal{.bg = bg, .border = clearColorSpec(), .label = label};
-    return Button::ButtonPalette{
+  Button::ButtonPalette livePalette() {
+    const Button::ButtonStateColors normal{.bg = colorSpecFromRole(ColorRole::Fill2), .border = clearColorSpec(), .label = liveLabel()};
+    const Button::ButtonStateColors active{.bg = colorSpecFromRole(ColorRole::Fill3), .border = clearColorSpec(), .label = liveLabel()};
+    return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
+  }
+
+  // The destructive states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
+  Button::ButtonPalette destructivePalette(const Node* node) {
+    constexpr float kStateMix = 0.08F;
+    const Color danger = colorForRole(ColorRole::Danger, 1.0F, node);
+    const auto state = [](const ColorSpec& bg) {
+      return Button::ButtonStateColors{.bg = bg, .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)};
+    };
+    const Button::ButtonStateColors normal = state(colorSpecFromRole(ColorRole::Danger));
+    return {
         .normal = normal,
-        .hover = {.bg = hover, .border = clearColorSpec(), .label = label},
-        .pressed = {.bg = colorSpecFromRole(ColorRole::Fill3), .border = clearColorSpec(), .label = label},
+        .hover = state(fixedColorSpec(lerpColor(danger, rgba(1.0F, 1.0F, 1.0F, 1.0F), kStateMix))),
+        .pressed = state(fixedColorSpec(lerpColor(danger, rgba(0.0F, 0.0F, 0.0F, 1.0F), kStateMix))),
         .disabled = normal,
     };
   }
@@ -937,7 +946,14 @@ float LiveActivityIsland::endPad(const Instance& inst) {
 }
 
 LiveActivityIsland::Rect LiveActivityIsland::cardRect(const Instance& inst, Face face) const {
-  return face == inst.morph.from() && face != inst.morph.shown() ? inst.morph.fromRect() : faceRect(inst, face);
+  if (face == inst.morph.shown()) {
+    return faceRect(inst, face);
+  }
+  if (face == inst.morph.from()) {
+    return inst.morph.fromRect();
+  }
+  const auto i = static_cast<std::size_t>(face);
+  return inst.presence[i] > 0.0F ? inst.leftRect[i] : faceRect(inst, face);
 }
 
 LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face face) const {
@@ -1113,6 +1129,9 @@ void LiveActivityIsland::updateFace(Instance& inst) {
     velocity = norm > 1.0F ? dot / norm : 0.0F;
   }
   animateReveal(inst, face, velocity);
+  if (m_barsPlaying && barsDrawn(inst, realSpectrum())) {
+    inst.surface->requestFrameTick();
+  }
   inst.surface->requestLayout();
 }
 
@@ -1879,8 +1898,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   );
   inst.title->setLineHeight(Tokens::typeHeadline.line);
   inst.subtitle->setLineHeight(Tokens::typeFootnote.line);
-  inst.secondary->setCustomPalette(livePalette(false));
-  inst.action->setCustomPalette(livePalette(false));
+  inst.secondary->setCustomPalette(livePalette());
+  inst.action->setCustomPalette(livePalette());
   inst.faceNode[static_cast<std::size_t>(Face::Live)] = content.get();
   tint->addChild(std::move(content));
 
@@ -1908,7 +1927,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
         .height = kHoverButton,
         .onClick = std::move(onClick),
     });
-    (*out)->setCustomPalette(filled ? onPalette() : livePalette(false));
+    (*out)->setCustomPalette(filled ? onPalette() : livePalette());
     (*out)->setOnEnter([this, instPtr] { hoverEnter(*instPtr); });
     (*out)->setOnLeave([this, instPtr] { hoverLeave(*instPtr); });
     return button;
@@ -2117,7 +2136,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .participatesInLayout = false,
       .onClick = [this] { closeBanner(); },
   }));
-  inst.bannerClose->setCustomPalette(livePalette(false));
+  inst.bannerClose->setCustomPalette(livePalette());
   inst.bannerClose->setOpacity(0.0F);
   // The pointer leaves restArea when it enters the button, so the button keeps the island hovered too.
   inst.bannerClose->setOnEnter([this, instPtr] {
@@ -2160,7 +2179,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .onPress =
           [this, instPtr](const InputArea::PointerData& d) {
             if (d.button == BTN_LEFT) {
-              d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY) : bannerDragEnd(*instPtr);
+              d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY)
+                        : bannerDragEnd(*instPtr, std::chrono::steady_clock::now());
             }
           },
       .onClick =
@@ -2418,7 +2438,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.restWidth = std::min({restCap, std::max(minWidth, restNode->width() + pads)});
   }
   if (restChanged) {
-    startRestChange(inst, inst.restWidth > lastRestWidth);
+    startRestChange(inst, lastRestWidth);
   }
   inst.liveWidth = std::min(inst.width, static_cast<float>(kExpandedWidth));
 
@@ -2437,7 +2457,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.progress->setProgress(std::clamp(*a.progress, 0.0F, 1.0F));
   }
   inst.action->setVisible(!a.actionGlyph.empty());
-  inst.action->setCustomPalette(livePalette(a.actionDestructive));
+  inst.action->setCustomPalette(a.actionDestructive ? destructivePalette(inst.action) : livePalette());
   if (!a.actionGlyph.empty()) {
     inst.action->setGlyph(a.actionGlyph);
   }
@@ -2725,7 +2745,13 @@ bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<Rest
   return changed;
 }
 
-void LiveActivityIsland::startRestChange(Instance& inst, bool grow) {
+void LiveActivityIsland::startRestChange(Instance& inst, float lastRestWidth) {
+  // The compositor's clip keeps its px/s over a new width; so does the content, on the same span.
+  const float pxPerSec = inst.restChangeId != 0 ? inst.animations.velocity(inst.restChangeId) * inst.restSpan : 0.0F;
+  const float drawnWidth = inst.restChangeId != 0 ? lastRestWidth - inst.restSpan * (1.0F - inst.restChange) : lastRestWidth;
+  inst.restSpan = inst.restWidth - drawnWidth;
+  const float velocity = std::abs(inst.restSpan) >= 1.0F ? pxPerSec / inst.restSpan : 0.0F;
+  const bool grow = inst.restWidth > lastRestWidth;
   inst.animations.cancel(inst.restChangeId);
   inst.restChange = 0.0F;
   auto* instPtr = &inst;
@@ -2739,7 +2765,7 @@ void LiveActivityIsland::startRestChange(Instance& inst, bool grow) {
     endRestChange(*instPtr);
     syncBarShapes(*instPtr);
   };
-  inst.restChangeId = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst);
+  inst.restChangeId = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst, velocity);
 }
 
 // P7a (7.6): a part in both states slides from where it was drawn, a leaving one fades out at its old place within a
@@ -2872,8 +2898,9 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     fill->setRadius(b.radius);
   }
   // The pill material shows at rest; every other face sits on the live tint. In the lane the pill stays beside its card.
-  const float restMix =
-      lerp(inst.morph.from() == Face::Rest ? 1.0F : 0.0F, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
+  inst.restMix = lerp(inst.restMixFrom, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
+  inst.presence.travel(static_cast<std::size_t>(inst.morph.shown()), t);
+  const float restMix = inst.restMix;
   const float pillMix = lane ? 1.0F : restMix;
   inst.material->setOpacity(pillMix);
   inst.tint->setOpacity(1.0F - restMix);
@@ -2896,18 +2923,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   for (std::size_t i = 0; i < kFaceCount; ++i) {
     const auto f = static_cast<Face>(i);
     Node* node = inst.faceNode[i];
-    float opacity = 0.0F;
-    float scale = 1.0F;
-    if (f == inst.morph.shown()) {
-      // 7.4: the incoming face starts at 50 % of the travel and fades in over the next 30 %.
-      opacity = std::clamp((t - 0.5F) / 0.3F, 0.0F, 1.0F);
-      scale = kFaceScale + (1.0F - kFaceScale) * opacity;
-    } else if (f == inst.morph.from()) {
-      // The outgoing face fades out at once (fade_out is about a quarter of the travel) and shrinks to 0.92.
-      const float out = std::clamp(t * 4.0F, 0.0F, 1.0F);
-      opacity = 1.0F - out;
-      scale = 1.0F - (1.0F - kFaceScale) * out;
-    }
+    float opacity = inst.presence[i];
+    float scale = kFaceScale + (1.0F - kFaceScale) * opacity;
     if (lane && f == Face::Rest) {
       opacity = 1.0F;
       scale = 1.0F;
@@ -3060,6 +3077,9 @@ void LiveActivityIsland::syncContentRegion(Instance& inst, bool shown, std::opti
 void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity) {
   // The outgoing card is the last laid-out target: the model may already have dropped its content (m_osd).
   const Rect fromRect = inst.to;
+  inst.leftRect[static_cast<std::size_t>(inst.morph.shown())] = fromRect;
+  inst.presence.begin();
+  inst.restMixFrom = inst.restMix;
   inst.from = inst.cur;
   inst.reveal = 0.0F;
   auto* instPtr = &inst;
@@ -3178,7 +3198,6 @@ std::unique_ptr<Node> LiveActivityIsland::privacyFace(Instance& inst) {
     );
     slot.title->setLineHeight(Tokens::typeHeadline.line);
     slot.detail->setLineHeight(Tokens::typeFootnote.line);
-    slot.stop->setCustomPalette(livePalette(true));
     slot.row = row.get();
     face->addChild(std::move(row));
   }
@@ -3194,6 +3213,7 @@ void LiveActivityIsland::layoutPrivacy(Instance& inst, Renderer& renderer) {
       continue;
     }
     const island_privacy::Row& row = inst.privacyRows[i];
+    slot.stop->setCustomPalette(destructivePalette(slot.stop));
     slot.iconBg->setFill(colorSpecFromRole(privacyRole(row.kinds)));
     slot.icon->setGlyph(privacyGlyph(row.kinds));
     switch (row.owner) {
@@ -3249,7 +3269,7 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
         .onClick = [this, instPtr = &inst, i] { bannerAction(*instPtr, i); },
     }));
     if (i > 0) {
-      inst.bannerActions[i]->setCustomPalette(livePalette(false));
+      inst.bannerActions[i]->setCustomPalette(livePalette());
     }
   }
   inst.bannerButtons = row.get();
@@ -3337,15 +3357,20 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
   inst.scrollEnd.stop();
   inst.dragBannerId = m_banner->id;
   inst.dragging = true;
-  inst.dragMoved = false;
-  inst.dragAxis = BannerSwipeAxis::Undecided;
-  inst.dragStartX = x;
-  inst.dragStartY = y;
-  inst.dragTravelX = 0.0F;
-  inst.dragTravelY = 0.0F;
-  inst.dragLastTravel = 0.0F;
-  inst.dragLastAt = std::chrono::steady_clock::now();
-  inst.dragVelocity = 0.0F;
+  // A card caught on its way starts from where it is, along the axis it moves on, and the catch is no click.
+  const bool caught = inst.dragAxis != BannerSwipeAxis::Undecided && std::abs(inst.dragOffset) >= 0.5F;
+  inst.dragMoved = caught;
+  if (!caught) {
+    inst.dragAxis = BannerSwipeAxis::Undecided;
+  }
+  const float travel = caught ? bannerSwipeTravel(inst.dragOffset, bannerLimit(inst)) : 0.0F;
+  const bool horizontal = inst.dragAxis == BannerSwipeAxis::Horizontal;
+  inst.dragTravelX = horizontal ? travel : 0.0F;
+  inst.dragTravelY = horizontal ? 0.0F : travel;
+  inst.dragStartX = x - inst.dragTravelX;
+  inst.dragStartY = y - inst.dragTravelY;
+  inst.dragSpeed.reset();
+  inst.dragSpeed.push(caught ? inst.dragOffset : 0.0F, std::chrono::steady_clock::now());
 }
 
 float LiveActivityIsland::bannerLimit(const Instance& inst) const {
@@ -3402,7 +3427,7 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   }
   if (bannerDragStale(inst)) {
     inst.dragging = false;
-    startBannerSpring(inst, false);
+    startBannerSpring(inst, false, bannerDragSpeed(inst, std::chrono::steady_clock::now()));
     return;
   }
   inst.dragAxis = bannerSwipeAxis(inst.dragAxis, dx, dy);
@@ -3411,18 +3436,15 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   }
   inst.dragMoved = true;
   const float travel = inst.dragAxis == BannerSwipeAxis::Horizontal ? dx : dy;
-  const auto now = std::chrono::steady_clock::now();
-  const float dtMs = std::chrono::duration<float, std::milli>(now - inst.dragLastAt).count();
-  // Samples closer than 4 ms are merged into the next one: they would give a wild speed.
-  if (dtMs >= 4.0F) {
-    inst.dragVelocity = dtMs < 80.0F ? std::clamp((travel - inst.dragLastTravel) / dtMs, -4.0F, 4.0F) : 0.0F;
-    inst.dragLastTravel = travel;
-    inst.dragLastAt = now;
-  }
   applyBannerOffset(inst, bannerSwipeOffset(travel, bannerLimit(inst)));
+  inst.dragSpeed.push(inst.dragOffset, std::chrono::steady_clock::now());
 }
 
-void LiveActivityIsland::bannerDragEnd(Instance& inst) {
+float LiveActivityIsland::bannerDragSpeed(const Instance& inst, std::chrono::steady_clock::time_point at) {
+  return std::clamp(inst.dragSpeed.at(at), -4.0F, 4.0F);
+}
+
+void LiveActivityIsland::bannerDragEnd(Instance& inst, std::chrono::steady_clock::time_point at) {
   inst.scrollEnd.stop();
   if (!inst.dragging) {
     return;
@@ -3431,12 +3453,8 @@ void LiveActivityIsland::bannerDragEnd(Instance& inst) {
   if (!inst.dragMoved) {
     return;
   }
-  if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - inst.dragLastAt).count() > 80.0F) {
-    inst.dragVelocity = 0.0F;
-  }
-  startBannerSpring(
-      inst, !bannerDragStale(inst) && bannerSwipeDismisses(inst.dragOffset, inst.dragVelocity, bannerLimit(inst))
-  );
+  const float speed = bannerDragSpeed(inst, at);
+  startBannerSpring(inst, !bannerDragStale(inst) && bannerSwipeDismisses(inst.dragOffset, speed, bannerLimit(inst)), speed);
 }
 
 // A two-finger scroll over the banner drags it as a finger would, whatever the natural scrolling setting: the travel
@@ -3456,7 +3474,8 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
   bannerDragTravel(inst, inst.dragTravelX, inst.dragTravelY);
   auto* instPtr = &inst;
   inst.scrollEnd.start(kScrollEnd, [this, instPtr] {
-    bannerDragEnd(*instPtr);
+    // The fingers left at the last event; the wait since then is no rest.
+    bannerDragEnd(*instPtr, instPtr->dragSpeed.lastAt());
     // No click follows a scroll: the next click must not be taken for the end of a drag.
     instPtr->dragMoved = false;
   });
@@ -3681,7 +3700,7 @@ void LiveActivityIsland::closeBanner() {
   }
 }
 
-void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss) {
+void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss, float speed) {
   // The card keeps one row or column on the output: a surface with nothing visible gets no frame callbacks, and its
   // client would never draw again.
   const float target = dismiss ? bannerLimit(inst) : 0.0F;
@@ -3691,7 +3710,7 @@ void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss) {
   const Tokens::Spring& token = horizontal ? (reduced ? Tokens::springClose : Tokens::springPage)
       : dismiss                             ? Tokens::springCollapse
                                             : Tokens::springMorph;
-  const float velocity = horizontal && reduced ? 0.0F : inst.dragVelocity * 1000.0F;
+  const float velocity = horizontal && reduced ? 0.0F : speed * 1000.0F;
   inst.dragDismiss = dismiss;
   inst.dragSpring.emplace(inst.dragOffset, target, Style::spring(token), velocity);
   inst.surface->requestFrameTick();
@@ -3815,6 +3834,19 @@ void LiveActivityIsland::syncHoverProgress(Instance& inst) {
   const auto position = mpris != nullptr ? mpris->positionActive() : std::nullopt;
   const bool known = player.has_value() && player->lengthUs > 0 && position.has_value();
   inst.hoverProgress->setProgress(known ? std::clamp(static_cast<float>(*position) / static_cast<float>(player->lengthUs), 0.0F, 1.0F) : 0.0F);
+  if (!known || player->playbackStatus != PlaybackStatus::Playing || inst.morph.shown() != Face::HoverMedia) {
+    inst.hoverTick.stop();
+    return;
+  }
+  // One wakeup per pixel of travel re-reads the projected position.
+  const float width = std::max(1.0F, inst.hoverProgress->width());
+  const auto interval = std::chrono::milliseconds(
+      static_cast<std::int64_t>(std::clamp(static_cast<float>(player->lengthUs / 1000) / width, 250.0F, 1000.0F))
+  );
+  inst.hoverTick.start(interval, [this, instPtr = &inst] {
+    syncHoverProgress(*instPtr);
+    instPtr->surface->requestRedraw();
+  });
 }
 
 void LiveActivityIsland::stepBars(Instance& inst, float deltaMs) {
@@ -3823,9 +3855,6 @@ void LiveActivityIsland::stepBars(Instance& inst, float deltaMs) {
     return;
   }
   inst.barsPhase += deltaMs / 1000.0F;
-  if (inst.morph.shown() == Face::HoverMedia && inst.hoverProgress != nullptr) {
-    syncHoverProgress(inst);
-  }
   bool settled = true;
   if (inst.bars != nullptr) {
     PipeWireSpectrum* spectrum = m_spectrum ? m_spectrum() : nullptr;
@@ -3865,17 +3894,14 @@ bool LiveActivityIsland::realSpectrum() const {
   return spectrum != nullptr && m_spectrumListener != 0 && !spectrum->idle();
 }
 
-// The client draws this instance's bars: real spectrum levels, the hover face, or Rest without compositor bar shapes.
+// The client draws this instance's bars: Rest is on screen, or still leaving it, without compositor bar shapes.
 bool LiveActivityIsland::barsDrawn(const Instance& inst, bool real) const {
-  return inst.morph.shown() == Face::HoverMedia || (inst.morph.shown() != Face::Rest && real)
-      || (inst.morph.shown() == Face::Rest && inst.mediaGroup != nullptr && inst.mediaGroup->visible()
-          && (real || !inst.barShapeKey) && !restUnderFullscreen(inst) && !restHidden(inst));
+  return (inst.morph.shown() == Face::Rest || !inst.morph.settled()) && inst.mediaGroup != nullptr && inst.mediaGroup->visible()
+      && (real || !inst.barShapeKey) && !restUnderFullscreen(inst) && !restHidden(inst);
 }
 
-// The bars move without new data (fake levels, the hover progress), so the instance asks for every frame tick.
-bool LiveActivityIsland::barsLoop(const Instance& inst, bool real) const {
-  return barsDrawn(inst, real) && (inst.morph.shown() == Face::HoverMedia || !real);
-}
+// Fake levels move without new data, so the instance asks for every frame tick.
+bool LiveActivityIsland::barsLoop(const Instance& inst, bool real) const { return barsDrawn(inst, real) && !real; }
 
 void LiveActivityIsland::syncBarShapes(Instance& inst) {
   std::optional<std::array<float, 6>> key;

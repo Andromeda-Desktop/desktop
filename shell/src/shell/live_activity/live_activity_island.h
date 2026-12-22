@@ -7,6 +7,7 @@
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
+#include "shell/drag_speed.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
@@ -280,6 +281,7 @@ private:
     Glyph* osdGlyph = nullptr;
     ProgressBar* osdBar = nullptr;
     ProgressBar* hoverProgress = nullptr;
+    Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
@@ -309,6 +311,7 @@ private:
     std::array<RestPart, kRestParts> restParts{};
     AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
     float restChange = 1.0F;               // its spring value, 0..1 with overshoot
+    float restSpan = 0.0F;                 // what the pill's width gains in it
     bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
@@ -326,6 +329,10 @@ private:
     std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
     float reveal = 1.0F; // 0..1 from `from` to `to`
+    FacePresence<kFaceCount> presence{static_cast<std::size_t>(Face::Rest)};
+    std::array<Rect, kFaceCount> leftRect{}; // each face's card when it last began to leave
+    float restMix = 1.0F; // how much the rest pill's material shows over the live tint, and its value at the last begin
+    float restMixFrom = 1.0F;
     float osdProgress = 0.0F;
     float dragOffset = 0.0F; // banner swipe: surface translate along dragAxis, logical px (negative = up)
     BannerSwipeAxis dragAxis = BannerSwipeAxis::Undecided;
@@ -334,10 +341,8 @@ private:
     float dragTravelX = 0.0F; // scroll travel since the first scroll event
     float dragTravelY = 0.0F;
     bool axisInverted = false; // of the axis event being dispatched (PointerEvent::axisInverted)
-    float dragLastTravel = 0.0F; // along dragAxis, at dragLastAt
-    float dragVelocity = 0.0F;   // px/ms along dragAxis
-    Timer scrollEnd;             // the scroll drag releases when its events stop
-    std::chrono::steady_clock::time_point dragLastAt;
+    DragSpeed dragSpeed; // of dragOffset
+    Timer scrollEnd;     // the scroll drag releases when its events stop
     std::optional<desk::motion::Spring> dragSpring; // engaged while a released card settles, stepped by frame ticks
     bool dragging = false;
     bool dragMoved = false;
@@ -422,7 +427,7 @@ private:
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.
   bool prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane);
-  void startRestChange(Instance& inst, bool grow);
+  void startRestChange(Instance& inst, float lastRestWidth);
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
@@ -431,7 +436,9 @@ private:
   void bannerDragStart(Instance& inst, float x, float y);
   void bannerDragMove(Instance& inst, float x, float y);
   void bannerDragTravel(Instance& inst, float dx, float dy);
-  void bannerDragEnd(Instance& inst);
+  // `at`: when the hand let go.
+  void bannerDragEnd(Instance& inst, std::chrono::steady_clock::time_point at);
+  [[nodiscard]] static float bannerDragSpeed(const Instance& inst, std::chrono::steady_clock::time_point at);
   [[nodiscard]] bool bannerScroll(Instance& inst, const InputArea::PointerData& d);
   void setBannerHover(Instance& inst, bool hover);
   // Banner hover (close button, paused timeout) follows the pointer and the face: called on enter and leave, and when a
@@ -439,7 +446,8 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
-  void startBannerSpring(Instance& inst, bool dismiss);
+  // `speed`: px/ms along the drag's axis.
+  void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
   [[nodiscard]] bool bannerDragStale(const Instance& inst) const;
   void finishBannerDrag(Instance& inst, bool dismiss);

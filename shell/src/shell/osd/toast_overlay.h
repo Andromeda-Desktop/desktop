@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/signal.h"
 #include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
@@ -12,6 +13,7 @@
 
 #include <functional>
 struct PointerEvent;
+class Button;
 class CompositorPlatform;
 class ConfigService;
 class Glyph;
@@ -58,9 +60,10 @@ private:
   GlassSurface m_glass;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
+  InputDispatcher m_inputDispatcher;
   Signal<>::ScopedConnection m_glassConn;
   Node* m_capsule = nullptr;
-  Label* m_action = nullptr;
+  Button* m_action = nullptr;
   Receipt m_receipt = 0;
   std::function<void()> m_undo;
   Label* m_label = nullptr;
