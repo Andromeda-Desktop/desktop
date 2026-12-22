@@ -143,6 +143,8 @@ namespace popup_chrome {
         .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
         .node = m_shape.shellLayer ? m_root : nullptr,
         .onDensity = m_shape.shellLayer ? inkLiftOnDensity(*m_root) : std::function<void(float)>{},
+        .role = m_shape.shellLayer ? std::optional(m_shape.role) : std::nullopt,
+        .inkRoot = m_shape.shellLayer ? m_root : nullptr,
     };
     if (m_surface->setGlassCard(card) && m_shape.shellLayer) {
       m_card->setFill(clearColorSpec());

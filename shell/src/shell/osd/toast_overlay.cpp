@@ -260,6 +260,8 @@ void ToastOverlay::prepareFrame() {
       .material = material,
       .node = row,
       .adaptiveRoot = row,
+      .role = glass::Role::Notice,
+      .inkRoot = row,
   });
   row->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   m_glass.apply(*m_surface, GlassSurface::Kind::Shape);

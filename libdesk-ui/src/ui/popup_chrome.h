@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/glass_role.h"
 #include "ui/shadow_style.h"
 #include "ui/popup_motion.h"
 #include "ui/surface_shadow.h"
@@ -66,6 +67,7 @@ namespace popup_chrome {
     popup_motion::Rect rect;
     float radius = 0.0F;
     bool shellLayer = true;
+    glass::Role role = glass::Role::Menu;
   };
   // The menu card of `geometry` (content rect, Style::scaledMenuRadius).
   [[nodiscard]] CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer);
