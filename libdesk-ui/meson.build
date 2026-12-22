@@ -379,6 +379,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/status_row.cpp',
   'protocols/dwindle_tree.cpp',
   'protocols/glass_material.cpp',
+  'protocols/glass_role.cpp',
   'protocols/i18n_catalog.cpp',
   'src/ui/controls/stepper.cpp',
   'src/ui/controls/toggle.cpp',

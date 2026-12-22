@@ -986,6 +986,7 @@ pure_sources = files(
   'src/layout/dwindle.cpp',
   'protocols/dwindle_tree.cpp',
   'protocols/glass_material.cpp',
+  'protocols/glass_role.cpp',
   'protocols/ipc_channel.cpp',
   'protocols/i18n_catalog.cpp',
   'src/i18n/strings.cpp',
