@@ -88,9 +88,7 @@ namespace adapt {
     return 0.0F;
   }
 
-  // The one ink of a group of role glass that follows its backdrop. The first measurement counts at once; a flip needs
-  // the backdrop past the band for glass::kAdaptFlipHoldMs at rest, and kInkRestMs since the last flip. Motion restarts
-  // the hold, so a sample from the middle of a slide never flips the ink as the slide ends.
+  // Motion restarts the hold, so a sample from the middle of a slide never flips the ink as the slide ends.
   class InkHold {
   public:
     static constexpr int kInkRestMs = 1000;

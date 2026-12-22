@@ -36,9 +36,7 @@ namespace andromeda {
   // How role glass looks with the user's settings; `ink` from RoleInks::shown.
   [[nodiscard]] GlassLook roleLook(const RoleGlass& glass, float ink);
 
-  // The role look of glass a client describes by material (dsk_surface_v1 before v32): the nearest role, its ink from
-  // the tone of the client's tint. nullopt when the client asks for no glass, or for a solid fill. `popup`: the surface
-  // is a popup; `shortSide`: of the shape, logical px.
+  // The nearest role for a client before v32, its ink from the tint's tone; nullopt for no glass or a solid fill.
   [[nodiscard]] std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide);
 
   // Sets the client's material on `blur`, drawn as `look` when there is one.

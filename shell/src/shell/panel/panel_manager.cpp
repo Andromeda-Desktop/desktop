@@ -3336,9 +3336,7 @@ std::vector<Node*> PanelManager::visiblePieces() const {
   return pieces;
 }
 
-// The glass of the pieces grows in from the first frame. Inside a growing group their content fades in on spring.fade
-// once the grow has covered content_gate of its travel, in scene order and staggered. Ungated (quick scale open), it
-// fades with the glass, as one sheet.
+// Gated content waits until the grow has covered content_gate of its travel; ungated content fades with the glass.
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     m_animations.cancelForOwner(piece);

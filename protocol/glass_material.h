@@ -74,9 +74,7 @@ namespace glass {
   // The tint alpha of Clear glass: enough to carry a tint colour, so the compositor can dim through the density.
   extern const float kClearTint;
 
-  // Material::dense: the fraction of the gap to opaque every tint closes at full density, the style's light overlay:
-  // glass keeps its look over any backdrop, and text may fall below 4.5:1 (docs/design/deviations.md "Glass density").
-  // It stays below 1, so the slider order holds. Tooltips close half.
+  // Material::dense: the fraction of the gap to opaque a tint closes at full density; below 1, so the slider order holds.
   [[nodiscard]] float denseLift(Kind kind, Style style, bool lightGlass) noexcept;
 
   // Shell glass follows the scheme; Clear is dark glass with white content in both schemes (docs/design/deviations.md
