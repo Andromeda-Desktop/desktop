@@ -421,8 +421,8 @@ namespace andromeda {
     void slideTiledOpening();
     [[nodiscard]] bool tiledOpeningDeferred() const { return m_lifecycle == Lifecycle::OpeningDeferred; }
     // windows_move owns this view's box until endLayoutMotion, which draws the client buffer 1:1 cropped to the box.
-    // `direction` feeds its custom shader.
-    void beginLayoutMotion(float direction, MotionAnchor anchor = {});
+    // `direction` feeds its custom shader. `arrives`: the motion brings the view onto its output from outside it.
+    void beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives);
     // Finish at the workspace target without falling back to an older committed client buffer. If the configure that
     // supplies the target buffer is still outstanding, compositor presentation remains authoritative until it lands.
     void completeLayoutMotion(const wlr_box& target);
@@ -1234,6 +1234,9 @@ namespace andromeda {
     bool m_positioned = false;
     // The workspace's layout motion currently drives the presented box.
     bool m_layoutMotion = false;
+    // That motion brings the view onto its output, so it is about to show even while no pixel of it does.
+    bool m_arriving = false;
+    void stopLayoutMotion();
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
     struct TiledSizeRequest {

@@ -1554,9 +1554,12 @@ namespace andromeda {
       startLayoutTimelines(positionSpeed, sizeSpeed);
     }
 
+    const Output& output = *m_group->output();
     for (size_t i = 0; i < m_motion.views.size(); ++i) {
       const LayoutMotion::ViewEntry& entry = m_motion.views[i];
-      entry.view->beginLayoutMotion(entry.direction, entry.anchor);
+      entry.view->beginLayoutMotion(
+          entry.direction, entry.anchor, !output.overlaps(entry.from) && output.overlaps(entry.to)
+      );
       entry.view->presentTiledBox(entry.from);
       // Freeze what a resized member shows, so its client's redraw stays out of sight until the switch.
       if (wait

@@ -487,7 +487,7 @@ namespace andromeda {
     m_layoutPresentationHeld = false;
     if (m_layoutMotion) {
       m_workspace->releaseLayoutMotion(this);
-      m_layoutMotion = false;
+      stopLayoutMotion();
     }
     dropOpeningInset();
     const wlr_box content = committedContentBox();
@@ -833,11 +833,19 @@ namespace andromeda {
     }
   }
 
-  void View::beginLayoutMotion(float direction, MotionAnchor anchor) {
+  void View::stopLayoutMotion() {
+    m_layoutMotion = false;
+    if (std::exchange(m_arriving, false)) {
+      m_server->scheduleSuspensionSync();
+    }
+  }
+
+  void View::beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives) {
     // The motion owns the presented size from here; a size tween still running would overwrite it on its next tick.
     m_presentation.snapTo(m_presentation.width(), m_presentation.height());
     m_layoutPresentationHeld = false;
     m_layoutMotion = true;
+    m_arriving = arrives;
     m_layoutMotionDirection = direction;
     m_layoutMotionAnchor = anchor;
   }
@@ -890,7 +898,7 @@ namespace andromeda {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = !settleTiledSizeRequest();
     presentTiledBox(target);
     if (!m_layoutPresentationHeld) {
@@ -903,7 +911,7 @@ namespace andromeda {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = false;
     m_layoutMotionAnchor = {};
     m_tiledSizeRequest.reset();
