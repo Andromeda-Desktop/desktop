@@ -6097,6 +6097,10 @@
             "always": "Always"
           }
         },
+        "input-focus-follows-mouse-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, a window takes focus on a click where windows overlap"
+        },
         "input-window-snapping": {
           "label": "Window Snapping",
           "description": "Drag a window to a screen edge or corner to fill half or a quarter"
@@ -6112,6 +6116,10 @@
         "input-cursor-follows-focus": {
           "label": "Cursor Follows Focus",
           "description": "Move the pointer to a window when it gets focus from the keyboard"
+        },
+        "input-cursor-follows-focus-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, the pointer stays where it is when the keyboard moves focus"
         },
         "general-focus-on-activate": {
           "label": "Focus on Activation",

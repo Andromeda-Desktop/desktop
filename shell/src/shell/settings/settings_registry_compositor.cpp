@@ -319,7 +319,13 @@ namespace settings {
       toggle(Overview, "overview", "overview.workspace_wallpaper", "overview wallpaper preview");
 
       choice(Windows, "focus", "input.focus.follows_mouse", {"off", "sloppy", "always"}, true, "focus follows mouse hover pointer");
+      if (mode == "floating" && compositor.value("input.focus.follows_mouse") != "off") {
+        toggle(Windows, "focus", "input.focus.follows_mouse_floating", "focus follows mouse hover pointer free floating");
+      }
       toggle(Windows, "focus", "input.cursor.follows_focus", "cursor warp follows focus");
+      if (mode == "floating" && isOn("input.cursor.follows_focus")) {
+        toggle(Windows, "focus", "input.cursor.follows_focus_floating", "cursor warp follows focus free floating");
+      }
       toggle(Windows, "focus", "general.focus_on_activate", "focus activation request urgent");
       toggle(Power, "background-apps", "general.optimize_background_apps", "optimize background apps priority efficiency cores battery");
       toggle(Power, "background-apps", "general.freeze_background_apps", "freeze background services battery energy");
