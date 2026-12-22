@@ -195,9 +195,10 @@ int main() {
   tile.setAnimationManager(&frames);
   float shown = 0.0F;
   tile.setOnHoverFade([&shown](float value) { shown = value; });
-  const auto step = [&frames](int count) {
+  auto time = std::chrono::steady_clock::now();
+  const auto step = [&frames, &time](int count) {
     for (int i = 0; i < count; ++i) {
-      frames.tick(8.0F);
+      frames.tickAt(time += std::chrono::milliseconds(8));
     }
   };
   tile.setHoveredVisual(true);
