@@ -124,88 +124,67 @@ namespace {
     return button;
   }
 
-  // Card hover and press (docs: DESIGN.md "Quick-sheet row hover"): the card goes fill-1 -> fill-2 and scales 0.97.
-  struct CardMotion {
-    float hover = 0.0F;
-    float press = 0.0F;
-    AnimationManager::Id hoverId = 0;
-    AnimationManager::Id pressId = 0;
-  };
-
   desk::motion::SpringConfig springOf(const Tokens::Spring& token) {
     return Style::spring(token);
   }
 
-  // The row owns the animations (Node cancels them when the row dies); the state lives as long as a setter holds it.
-  void driveCard(
-      Button& row, const std::shared_ptr<CardMotion>& motion, float CardMotion::* value,
-      AnimationManager::Id CardMotion::* idMember, float target, const Tokens::Spring& token,
-      std::function<void(Flex&, float)> apply
-  ) {
-    AnimationManager::Id& id = motion.get()->*idMember;
-    auto* card = dynamic_cast<Flex*>(row.parent());
-    AnimationManager* manager = row.animationManager();
-    if (card == nullptr || manager == nullptr) {
-      return;
-    }
-    // The spring advances on frame ticks; a panel at rest ticks only after a paint request.
-    row.markPaintDirty();
-    if (id != 0 && manager->retarget(id, target, springOf(token))) {
-      return;
-    }
-    id = manager->animateSpring(
-        motion.get()->*value, target, springOf(token),
-        [card, motion, value, apply = std::move(apply)](float v) {
-          motion.get()->*value = v;
-          apply(*card, v);
-        },
-        {}, &row
-    );
-  }
+  struct CardPress {
+    float value = 0.0F;
+    AnimationManager::Id id = 0;
+  };
 
+  // Card hover and press (docs: DESIGN.md "Quick-sheet row hover"): the card goes fill-1 -> fill-2 and scales.
   // Returns the card's press motion, for a child control that takes the press itself (the tile icon).
   std::function<void(bool)> attachCardMotion(
       Button& row, float opacity, float scale, Button* icon, std::function<void(float, float, bool)> onPressExtra = {}
   ) {
     row.setStateFillless(true);
-    auto motion = std::make_shared<CardMotion>();
     Button* rowPtr = &row;
-    const auto hoverTo = [rowPtr, motion, opacity, icon](float target) {
-      driveCard(*rowPtr, motion, &CardMotion::hover, &CardMotion::hoverId, target, Tokens::springFade, [opacity, icon](Flex& card, float t) {
-        icon->setHoverMix(t);
-        // A compositor glass piece has no fill of its own at rest, so every piece shows the same glass tint.
-        const bool glass = Style::compositorDrawsTint();
-        // At rest the card keeps the role spec, so a theme change after a hover repaints it.
-        if (t <= 0.0F) {
-          if (glass) {
-            card.setFill(Color{0.0F, 0.0F, 0.0F, 0.0F});
-          } else {
-            card.setFill(colorSpecFromRole(ColorRole::GlassCard, opacity));
-          }
-          return;
+    row.setOnHoverFade([rowPtr, opacity, icon](float t) {
+      auto* card = dynamic_cast<Flex*>(rowPtr->parent());
+      if (card == nullptr) {
+        return;
+      }
+      icon->setHoverMix(t);
+      // A compositor glass piece has no fill of its own at rest, so every piece shows the same glass tint.
+      const bool glass = Style::compositorDrawsTint();
+      // At rest the card keeps the role spec, so a theme change after a hover repaints it.
+      if (t <= 0.0F) {
+        if (glass) {
+          card->setFill(Color{0.0F, 0.0F, 0.0F, 0.0F});
+        } else {
+          card->setFill(colorSpecFromRole(ColorRole::GlassCard, opacity));
         }
-        // One ladder step (rulebook P3): a glass tile rests clear, so its hover is fill_1.
-        const Color hover = resolveColorSpec(colorSpecFromRole(glass ? ColorRole::Fill1 : ColorRole::Fill2, opacity));
-        const Color rest = glass ? Color{hover.r, hover.g, hover.b, 0.0F}
-                                 : resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard, opacity));
-        card.setFill(lerpColor(rest, hover, t));
-      });
-    };
-    row.setOnEnter([hoverTo] { hoverTo(1.0F); });
-    row.setOnLeave([hoverTo] { hoverTo(0.0F); });
-    auto pressCard = [rowPtr, motion, scale](bool pressed) {
-      driveCard(
-          *rowPtr, motion, &CardMotion::press, &CardMotion::pressId, pressed ? 1.0F : 0.0F,
-          pressed ? Tokens::springPress : Tokens::springRelease,
-          [scale](Flex& card, float t) {
+        return;
+      }
+      // One ladder step (rulebook P3): a glass tile rests clear, so its hover is fill_1.
+      const Color hover = resolveColorSpec(colorSpecFromRole(glass ? ColorRole::Fill1 : ColorRole::Fill2, opacity));
+      const Color rest = glass ? Color{hover.r, hover.g, hover.b, 0.0F}
+                               : resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard, opacity));
+      card->setFill(lerpColor(rest, hover, t));
+    });
+    auto pressCard = [rowPtr, press = std::make_shared<CardPress>(), scale](bool pressed) {
+      auto* card = dynamic_cast<Flex*>(rowPtr->parent());
+      AnimationManager* manager = rowPtr->animationManager();
+      if (card == nullptr || manager == nullptr) {
+        return;
+      }
+      // The spring advances on frame ticks; a panel at rest ticks only after a paint request.
+      rowPtr->markPaintDirty();
+      press->id = manager->drive(
+          press->id, press->value, pressed ? 1.0F : 0.0F,
+          springOf(pressed ? Tokens::springPress : Tokens::springRelease),
+          [card, press, scale](float t) {
+            press->value = t;
             // P2: 0.96 up to 96 px, 0.98 up to 240 px; wider cards press by the fill step only.
-            const float size = std::max(card.width(), card.height()) / scale;
+            const float size = std::max(card->width(), card->height()) / scale;
             const float depth = size <= 96.0F ? Tokens::motionPressScaleSmall
                 : size <= 240.0F             ? Tokens::motionPressScaleMedium
                                              : 1.0F;
-            card.setTransformOrigin(card.width() * 0.5F, card.height() * 0.5F);
-            card.setScale(1.0F - (1.0F - depth) * t);
-          }
+            card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
+            card->setScale(1.0F - (1.0F - depth) * t);
+          },
+          {}, rowPtr
       );
     };
     row.setOnPress([pressCard, onPressExtra = std::move(onPressExtra)](float x, float y, bool pressed) {
@@ -1473,7 +1452,7 @@ void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
   const bool active = row.shortcut->active();
   if (row.image != nullptr) {
     row.image->setForegroundTint(colorSpecFromRole(active ? ColorRole::OnAccent : ColorRole::Label1));
-    row.image->setOpacity(row.shortcut->enabled() ? 1.0F : 0.45F);
+    row.image->setOpacity(Style::enabledOpacity(row.shortcut->enabled()));
   } else {
     row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->currentIcon());
   }

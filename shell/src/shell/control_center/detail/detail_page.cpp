@@ -296,7 +296,7 @@ namespace control_center {
     button->setVariant(ButtonVariant::Default);
     button->setText(std::string(action));
     button->setControlHeight(Tokens::spaceP24 * s);
-    button->setRadius(Tokens::spaceP8 * s);
+    button->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
     button->setOnClick(std::move(onAction));
     inset->addChild(std::move(button));
     return card;
@@ -416,8 +416,7 @@ namespace control_center {
     button->setEnabled(row.enabled && static_cast<bool>(row.onClick));
     if (row.onClick) {
       button->setOnClick(row.onClick);
-      button->setOnEnter([cellPtr] { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1)); });
-      button->setOnLeave([cellPtr] { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1, 0.0F)); });
+      button->setOnHoverFade([cellPtr](float hover) { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1, hover)); });
     }
 
     float reserve = 2.0F * (Tokens::componentListCardPadding + Tokens::componentListRowInset);

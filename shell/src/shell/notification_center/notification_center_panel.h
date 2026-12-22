@@ -17,6 +17,7 @@ class ClipboardService;
 class CompositorPlatform;
 class Flex;
 class Glyph;
+class HoverFade;
 class Image;
 class Input;
 class Label;
@@ -55,20 +56,23 @@ protected:
   void doUpdate(Renderer& renderer) override;
 
 private:
-  // Shared by a card's hover handlers and the layout that finds out whether its text was cut.
-  struct CardHover {
-    bool hovered = false;
-    bool expandable = false;
-  };
-  struct Card {
-    Flex* node = nullptr;
+  // What a card shows under the pointer. Shared by its hover fade and the layout that finds out whether its text was cut.
+  struct CardMarks {
     Button* clear = nullptr;
     Button* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
-    Label* age = nullptr;
+    Label* age = nullptr;     // the clear mark takes its place
+    bool expandable = false;
+    float shown = 0.0F;
+    void apply() const;
+  };
+  struct Card {
+    std::uint32_t id = 0;
+    Flex* node = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
     bool expanded = false;
-    std::shared_ptr<CardHover> hover;
+    std::shared_ptr<CardMarks> marks;
+    HoverFade* hover = nullptr;
   };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {

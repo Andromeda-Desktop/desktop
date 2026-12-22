@@ -25,6 +25,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/hover_fade.h"
 
 #include <algorithm>
 #include <chrono>
@@ -324,17 +325,25 @@ std::unique_ptr<Flex> CalendarPage::create() {
   auto weatherArea = ui::inputArea({});
   weatherArea->setParticipatesInLayout(false);
   // Tile feedback (rulebook 9.3): hover fill_2, press fill_3.
-  const auto tileFill = [this](ColorRole role) {
-    if (m_weatherTile != nullptr) {
-      m_weatherTile->setFill(colorSpecFromRole(role));
-      PanelManager::instance().requestRedraw();
+  InputArea* area = weatherArea.get();
+  Flex* tile = weatherTile.get();
+  const auto fillTile = [area, tile](float hover) {
+    if (area->pressed()) {
+      tile->setFill(colorSpecFromRole(ColorRole::Fill3));
+    } else if (hover <= 0.0F) {
+      tile->setFill(colorSpecFromRole(ColorRole::GlassCard));
+    } else {
+      tile->setFill(lerpColor(
+          resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard), tile),
+          resolveColorSpec(colorSpecFromRole(ColorRole::Fill2), tile), hover
+      ));
     }
+    PanelManager::instance().requestRedraw();
   };
-  weatherArea->setOnEnter([tileFill](const InputArea::PointerData&) { tileFill(ColorRole::Fill2); });
-  weatherArea->setOnLeave([tileFill] { tileFill(ColorRole::GlassCard); });
-  weatherArea->setOnPress([tileFill](const InputArea::PointerData& data) {
-    tileFill(data.pressed ? ColorRole::Fill3 : ColorRole::Fill2);
-  });
+  const auto hoverFade = std::make_shared<HoverFade>(*tile, fillTile);
+  weatherArea->setOnEnter([hoverFade](const InputArea::PointerData&) { hoverFade->set(true); });
+  weatherArea->setOnLeave([hoverFade] { hoverFade->set(false); });
+  weatherArea->setOnPress([hoverFade, fillTile](const InputArea::PointerData&) { fillTile(hoverFade->value()); });
   weatherArea->setOnClick([](const InputArea::PointerData&) {
     PanelManager::instance().openPanel("control-center", PanelOpenRequest{.context = "weather"});
   });

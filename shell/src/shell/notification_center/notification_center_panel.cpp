@@ -21,11 +21,13 @@
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/hover_fade.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 
 namespace nc = notification_center;
 
@@ -100,20 +102,25 @@ namespace {
   // Hovered while the pointer is on the card or on any of its buttons.
   class HoverCard final : public Flex, public HoverTracker {
   public:
-    void setOnHover(std::function<void(bool)> onHover) { m_onHover = std::move(onHover); }
-    void hoverMoved(InputArea* area) override {
-      if (const bool hovered = area != nullptr; m_hovered != hovered) {
-        m_hovered = hovered;
-        m_onHover(hovered);
-      }
+    HoverFade* setOnHoverFade(std::function<void(float)> onFade) {
+      m_fade = std::make_unique<HoverFade>(*this, std::move(onFade));
+      return m_fade.get();
     }
+    void hoverMoved(InputArea* area) override { m_fade->set(area != nullptr); }
 
   private:
-    std::function<void(bool)> m_onHover;
-    bool m_hovered = false;
+    std::unique_ptr<HoverFade> m_fade;
   };
 
 } // namespace
+
+void NotificationCenterPanel::CardMarks::apply() const {
+  clear->setVisible(shown > 0.0F);
+  clear->setOpacity(shown);
+  expand->setVisible(shown > 0.0F && expandable);
+  expand->setOpacity(shown);
+  age->setOpacity(1.0F - shown);
+}
 
 float NotificationCenterPanel::preferredWidth() const { return scaled(Tokens::componentNotificationCenterWidth); }
 
@@ -252,6 +259,10 @@ void NotificationCenterPanel::rebuild() {
   const bool replyFocused = m_reply != nullptr && input.focusedArea() == m_reply->inputArea();
   m_focusReply = m_focusReply || replyFocused;
   m_reply = nullptr;
+  std::map<std::uint32_t, float> marksShown;
+  for (const Card& card : m_cards) {
+    marksShown[card.id] = card.marks->shown;
+  }
   m_cards.clear();
   m_peeks.clear();
   m_icons.clear();
@@ -280,6 +291,12 @@ void NotificationCenterPanel::rebuild() {
   } else {
     for (const nc::Group& group : groups) {
       addGroup(*m_list, group);
+    }
+  }
+  // The pointer reaches the new cards after their layout; until then the marks stay as they were.
+  for (const Card& card : m_cards) {
+    if (const auto it = marksShown.find(card.id); it != marksShown.end() && it->second > 0.0F) {
+      card.hover->takeOver(it->second);
     }
   }
   if (m_reply == nullptr) {
@@ -397,15 +414,16 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   content->addChild(std::move(frame));
 
   Card entry;
+  entry.id = n.id;
   entry.expanded = m_expanded.contains(n.id);
-  entry.hover = std::make_shared<CardHover>();
+  entry.marks = std::make_shared<CardMarks>();
   const float small = Tokens::typeFootnote.size * scale;
   const bool showAppName = m_config == nullptr || m_config->config().notification.showAppName;
   auto top = ui::row(
       {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true},
       ui::label({.text = showAppName ? notificationDisplayAppName(n) : std::string{}, .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
                  .flexGrow = 1.0F}),
-      ui::label({.out = &entry.age, .text = nc::ageText(n), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2)})
+      ui::label({.out = &entry.marks->age,.text = nc::ageText(n), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2)})
   );
   auto text = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(top));
   text->setFlexGrow(1.0F);
@@ -487,17 +505,15 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
     m_notifications->removeHistoryEntry(id);
     requestRebuild();
   });
-  entry.clear = clear.get();
+  entry.marks->clear = clear.get();
   card->addChild(std::move(clear));
   // The chevron mark beside it shows while the text is cut or the card is expanded (doLayout knows which).
   auto expand = markButton(entry.expanded ? "chevron-up" : "chevron-down", scale, [this, id = n.id] { toggleExpanded(id); });
-  entry.expand = expand.get();
+  entry.marks->expand = expand.get();
   card->addChild(std::move(expand));
-  card->setOnHover([clear = entry.clear, expand = entry.expand, age = entry.age, state = entry.hover](bool hover) {
-    state->hovered = hover;
-    clear->setVisible(hover);
-    expand->setVisible(hover && state->expandable);
-    age->setOpacity(hover ? 0.0F : 1.0F);
+  entry.hover = card->setOnHoverFade([marks = entry.marks](float shown) {
+    marks->shown = shown;
+    marks->apply();
     PanelManager::instance().requestRedraw();
   });
   entry.node = card.get();
@@ -608,14 +624,15 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
   m_column->layout(renderer);
 
   for (const Card& card : m_cards) {
-    card.clear->layout(renderer);
-    card.expand->layout(renderer);
+    CardMarks& marks = *card.marks;
+    marks.clear->layout(renderer);
+    marks.expand->layout(renderer);
     const float inset = Tokens::spaceP8 * scale;
-    card.clear->setPosition(card.node->width() - inset - card.clear->width(), inset);
-    card.expand->setPosition(card.clear->x() - Tokens::spaceP4 * scale - card.expand->width(), inset);
+    marks.clear->setPosition(card.node->width() - inset - marks.clear->width(), inset);
+    marks.expand->setPosition(marks.clear->x() - Tokens::spaceP4 * scale - marks.expand->width(), inset);
     // Whether the text was cut is known only after this layout.
-    card.hover->expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
-    card.expand->setVisible(card.hover->hovered && card.hover->expandable);
+    marks.expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
+    marks.apply();
   }
   for (const Peek& peek : m_peeks) {
     // A back card `depth` steps deep: scaled about its bottom centre, its bottom edge `depth` steps under the front card's.
