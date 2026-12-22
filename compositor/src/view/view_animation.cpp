@@ -82,6 +82,9 @@ namespace andromeda {
     if (m_customFade || surface == nullptr) {
       return false;
     }
+    if (restoresAlpha()) {
+      return true;
+    }
     wlr_subsurface* child;
     wl_list_for_each(child, &surface->current.subsurfaces_below, current.link) {
       if (child->surface->mapped) {
@@ -100,7 +103,7 @@ namespace andromeda {
 
   float View::opacityWithoutFade() const {
     const float ruleOpacity = scheduledFullscreen() && config().appearance.opaqueFullscreen ? 1.0F : m_ruleOpacity;
-    return ruleOpacity * m_dragOpacity * overlayOpacity() * static_cast<float>(m_focusDim.current());
+    return ruleOpacity * overlayOpacity() * static_cast<float>(m_dragOpacity.current() * m_focusDim.current());
   }
 
   float View::effectiveOpacity() const {
@@ -414,8 +417,8 @@ namespace andromeda {
   void View::applyPresentedSize() {
     // A dragged window is out of the layout's hands, so it derives its own
     // presentation instead of going through the workspace below.
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
-      applyDragPresentation();
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+      cursor->followGrabbedSize();
       return;
     }
     // Buffer scale + crop is derived in applyPresentation (applyPresentedCrop) via syncViewPresentation below, so the
@@ -514,7 +517,7 @@ namespace andromeda {
 
   void View::enterDragPresentation() {
     cancelPositionAnimation();
-    m_dragOpacity = config().appearance.dragOpacity;
+    fadeDragOpacity(config().appearance.dragOpacity);
     // The insert hint sits below the dragged window, out of reach of the cached background blur.
     m_decoration.setBlurLive(true);
     if (m_ssdFrame != nullptr)
@@ -632,7 +635,7 @@ namespace andromeda {
     // The drag derived its own presented size and crop; drop them so the
     // resting presentation below is re-applied through a real reconfigure.
     resetPresentedSurface();
-    m_dragOpacity = 1.0F;
+    fadeDragOpacity(1.0);
     m_decoration.setBlurLive(false);
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurLive(false);
@@ -971,6 +974,13 @@ namespace andromeda {
     scheduleFrame();
   }
 
+  void View::carryPosition(const SpringConfig& spring, double speedX, double speedY) {
+    if (m_posX.animating() || m_posY.animating()) {
+      m_posX.settleSpring(m_posX.target(), spring, speedX);
+      m_posY.settleSpring(m_posY.target(), spring, speedY);
+    }
+  }
+
   void View::syncAnimationEffects(
       wlr_scene_tree* target, wlr_scene_node* border, wlr_scene_node* surface, const BorderEffectGate* gate,
       Output* cardOutput, float scale
@@ -1123,7 +1133,7 @@ namespace andromeda {
           && m_fade.animating()
           && effectRegistry().animationEffect(m_inScratchpad ? AnimationEvent::Scratchpad : AnimationEvent::WindowsIn)
               != nullptr;
-      setFadeAlpha(fadeCurve(fadeFacts(), static_cast<float>(m_fade.current())));
+      setFadeAlpha(openingAlpha(nowMsec));
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->onViewPresentationChanged(this);
       }
@@ -1159,6 +1169,7 @@ namespace andromeda {
       active = active || m_fade.animating();
       openingFinished = mapped() && !m_inScratchpad && !m_fade.animating() && m_fade.target() > m_fade.from();
     }
+    active = tickDragOpacity(nowMsec) || active;
     if (m_focusDim.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
       active = active || m_focusDim.animating();
@@ -1202,7 +1213,7 @@ namespace andromeda {
     }
     // dsk_shape_v1 animations the client hands over move the shape glass between commits.
     if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
-        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
+        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), nowMsec)) {
       updateShapeGlass();
     }
     m_decoration.tickShapeGlass(nowMsec);
@@ -1234,6 +1245,7 @@ namespace andromeda {
         || m_fade.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
+        || m_dragOpacity.animating()
         || m_peekFade.animating()
         || m_modalShadeAlpha.animating()
         || m_dragPhysics.active()

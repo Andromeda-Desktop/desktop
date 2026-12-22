@@ -97,7 +97,8 @@ namespace andromeda {
   FloatingPoint View::settleFloatingDrop(int x, int y) {
     const wlr_box usable = floatingUsableArea();
     const FloatingPoint settled = grabbableOrigin({x, y}, usable);
-    if (settled.x != x || settled.y != y) {
+    // A drop in the middle of a size change moves with the size: the drop point is where the window will rest.
+    if (settled.x != x || settled.y != y || sizeAnimating()) {
       animateTo(settled.x, settled.y);
     } else {
       setPosition(x, y);

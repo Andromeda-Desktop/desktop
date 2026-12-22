@@ -1935,9 +1935,6 @@ namespace andromeda {
       m_gestureOpenedHere = true;
       m_progress = 0.0;
     }
-    for (const auto& state : m_outputs) {
-      state->rowScroll.snap(state->rowScroll.current());
-    }
     m_closing = false;
     m_fingerProgress = std::clamp(progress, 0.0, 1.0);
     m_overviewEventPending = true;

@@ -1028,7 +1028,8 @@ namespace andromeda {
     }
     const auto viewport = static_cast<double>(workspace->scrollViewportExtent());
     if (!m_navigationStarted) {
-      m_navigationStart = scrolling->scroll();
+      m_navigationStart = workspace->shownScroll();
+      m_navigationRest = scrolling->scroll();
       m_navigationCentered = scrolling->centeredRest();
       m_navigationScale = OverviewNavigation::travelScale(viewport, workspaceScale(workspace), factor, travel.viewport);
       m_navigationStarted = true;
@@ -1042,7 +1043,7 @@ namespace andromeda {
             std::max(maximum, m_navigationStart), viewport * GesturePhysics::kOverscrollLimit
         )
     );
-    workspace->markArrange(false);
+    workspace->followScroll();
   }
 
   void Overview::endNavigation(bool cancelled, uint32_t timeMsec, NavigationSource source) {
@@ -1109,7 +1110,7 @@ namespace andromeda {
     const auto maximum = static_cast<double>(scrolling->maxScroll(viewport));
     if (cancelled) {
       scrolling->setScroll(
-          m_navigationCentered ? m_navigationStart : std::clamp(m_navigationStart, 0.0, maximum), m_navigationCentered
+          m_navigationCentered ? m_navigationRest : std::clamp(m_navigationRest, 0.0, maximum), m_navigationCentered
       );
       workspace->markArrange(true);
       return;
@@ -1150,6 +1151,14 @@ namespace andromeda {
       target = columnEntry(scrolling->columns()[static_cast<size_t>(bestColumn)]);
     }
     scrolling->setScroll(bestPosition);
+    workspace->releaseScroll(
+        m_navigation.velocity()
+        * m_navigationScale
+        * GesturePhysics::rubberBandDerivative(
+            m_navigationStart + m_navigation.position() * m_navigationScale, std::min(0.0, m_navigationStart),
+            std::max(maximum, m_navigationStart), viewport * GesturePhysics::kOverscrollLimit
+        )
+    );
     // Do not activate a different workspace merely because its preview was
     // panned. Its selected card will receive focus if the user enters that row.
     if (target != nullptr) {

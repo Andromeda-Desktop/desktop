@@ -43,7 +43,7 @@ namespace andromeda {
     void update(double dx, double dy, uint32_t timeMsec) {
       m_x.push(dx, timeMsec);
       m_y.push(dy, timeMsec);
-      if (m_axis == Axis::Pending && std::hypot(m_x.pos(), m_y.pos()) >= GesturePhysics::kAxisLock) {
+      if (m_axis == Axis::Pending && std::hypot(m_x.pos(), m_y.pos()) >= GesturePhysics::axisLock()) {
         m_axis = std::abs(m_x.pos()) > std::abs(m_y.pos()) ? Axis::Horizontal : Axis::Vertical;
       }
     }
