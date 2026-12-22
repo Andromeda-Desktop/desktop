@@ -296,6 +296,8 @@ namespace andromeda {
     // Peek (dsk_shell_v1 peek): fades this window out while the shell shows other windows over the desktop, and back in
     // when the peek ends. A window that is not shown snaps, so it never wakes frames on a hidden workspace.
     void setPeekHidden(bool hidden);
+    // The peek fade reached its target: the window's glass follows its final opacity.
+    void peekFadeSettled();
     // The window an attached dialog sits in, or nullptr.
     [[nodiscard]] View* attachedTo() const { return m_attachedTo; }
     [[nodiscard]] wlr_scene_tree* homeTree() const;

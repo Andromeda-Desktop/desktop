@@ -336,9 +336,11 @@ namespace andromeda {
       pixman_region32_copy(&region, surfaceRegion);
       pixman_region32_translate(&region, -geometryBox().x, -geometryBox().y);
     }
+    // The same blur alpha setFadeAlpha gives: a window the overview or a peek fades out takes its glass with it, or the
+    // next commit or title change would put its blurred backdrop back over the windows under it.
     m_decoration.updateBlur(
         m_contentTree, rootSurface(), nodeBox, geometryBox(), corners, nullptr,
-        fadeInPlace() ? 1.0F : effectiveOpacity(), m_fadeAlpha,
+        fadeInPlace() ? 1.0F : effectiveOpacity(), m_fadeAlpha * overlayOpacity(),
         surfaceRegion != nullptr ? &region : nullptr, m_cardFrame.has_value()
     );
     pixman_region32_fini(&region);
