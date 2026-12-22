@@ -810,7 +810,7 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   const float ph = progressHeight(s);
   auto progress = ui::progressBar({
       .out = &inst.progress,
-      .fill = colorSpecFromRole(ColorRole::SliderFill),
+      .fill = colorSpecFromRole(ColorRole::Label1),
       .track = colorSpecFromRole(ColorRole::SliderTrack),
       .radius = osdProgressRadius(s),
       .orientation = vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal,
@@ -859,7 +859,7 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
   inst.glyph->setGlyph(m_content.icon);
   inst.glyph->setColor(colorSpecFromRole(glyphRole));
   inst.progress->setVisible(m_content.showProgress);
-  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::SliderFill));
+  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::Label1));
   inst.progress->setOrientation(vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal);
   inst.row->setJustify((vertical || !m_content.showProgress) ? FlexJustify::Center : FlexJustify::Start);
   inst.value->setFontSize(valueFontSize(s));

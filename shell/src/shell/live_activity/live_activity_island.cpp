@@ -2038,7 +2038,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       ui::glyph({.out = &inst.osdGlyph, .glyphSize = Tokens::componentIslandIcon, .color = liveLabel()}),
       ui::progressBar({
           .out = &inst.osdBar,
-          .fill = colorSpecFromRole(ColorRole::SliderFill),
+          .fill = liveLabel(),
           .track = colorSpecFromRole(ColorRole::SliderTrack),
           .radius = kOsdBarHeight * 0.5F,
           .height = kOsdBarHeight,
