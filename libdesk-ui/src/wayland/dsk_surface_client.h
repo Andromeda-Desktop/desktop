@@ -35,7 +35,7 @@ public:
   // Values match the protocol enums.
   enum class Property : uint32_t {
     Translate, Scale, Opacity, Clip, Radius, Elevation, Liquid, Stroke, Tint, Join, Fill, FillDense, Blur, Solo, Rotation, Corners, Glass,
-    SoftRim, Role, Appear, Group
+    SoftRim, Role, Group
   };
   static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::Group) + 1;
   enum class Curve : uint32_t { None, SpringStandard, SpringSnappy, SpringBouncy, EaseFast, EaseNormal, EaseSlow, SpringOpen, SpringClose, SpringIslandExpand, SpringIslandCollapse, SpringPage, SpringPress, SpringRelease, SpringEffects, SpringEffectsFast, SpringAdapt };

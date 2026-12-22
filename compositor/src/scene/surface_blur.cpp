@@ -80,7 +80,15 @@ namespace andromeda {
       return lookup.buffer;
     }
 
-    fx_glass sceneGlass(const std::optional<GlassLook>& look) {
+    // Below this much, glass is so close to the bare backdrop that it can cross into it without a double image.
+    constexpr float kGlassCovers = 0.3F;
+
+    float glassCoverage(float exists) {
+      const float t = std::clamp(exists / kGlassCovers, 0.0F, 1.0F);
+      return t * t * (3.0F - 2.0F * t);
+    }
+
+    fx_glass sceneGlass(const std::optional<GlassLook>& look, float exists) {
       if (!look) {
         return {};
       }
@@ -95,7 +103,7 @@ namespace andromeda {
       range(look->recipe.white, glass.white);
       range(look->recipe.black, glass.black);
       glass.ink = look->ink;
-      glass.appear = look->appear;
+      glass.appear = exists;
       glass.blur = look->recipe.blur;
       glass.bezel = look->recipe.bezel;
       glass.bend = look->recipe.bend;
@@ -269,11 +277,6 @@ namespace andromeda {
       wlr_scene_blur_set_corner_radii(m_node, corners);
     }
     wlr_scene_blur_set_flare_across(m_node, m_flareAcross);
-    if (m_node->alpha != m_alpha) {
-      wlr_scene_blur_set_alpha(m_node, m_alpha);
-    }
-    const fx_glass look = sceneGlass(m_look);
-    wlr_scene_blur_set_glass(m_node, &look);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
     wlr_scene_blur_set_soft_rim(m_node, m_softRim);
@@ -283,7 +286,7 @@ namespace andromeda {
     wlr_scene_blur_set_backdrop_sampling(m_node, m_backdropSampling);
     wlr_scene_blur_set_probe_only(m_node, probeOnly);
     wlr_scene_blur_set_fade_from_source(m_node, m_fadeFromSource);
-    applyStrength();
+    applyGlass();
     // The rim follows the client's blur region (the drawn shape), not the node box: a panel surface is larger than
     // its sheet. The radius is where the staircase first reaches the full width (a rectangle, e.g. a settings
     // sidebar: 0; the launcher pill: half its height).
@@ -401,10 +404,23 @@ namespace andromeda {
   bool SurfaceBlur::backdropPending() const { return m_node != nullptr && wlr_scene_blur_backdrop_pending(m_node); }
 
   void SurfaceBlur::setAlpha(float alpha) {
+    if (m_alpha == alpha) {
+      return;
+    }
     m_alpha = alpha;
-    if (m_node != nullptr && m_node->alpha != alpha) {
+    if (m_node != nullptr) {
+      applyGlass();
+    }
+  }
+
+  void SurfaceBlur::applyGlass() {
+    const float alpha = m_look ? glassCoverage(m_alpha) : m_alpha;
+    if (m_node->alpha != alpha) {
       wlr_scene_blur_set_alpha(m_node, alpha);
     }
+    const fx_glass glass = sceneGlass(m_look, std::clamp(m_alpha, 0.0F, 1.0F));
+    wlr_scene_blur_set_glass(m_node, &glass);
+    applyStrength();
   }
 
   void SurfaceBlur::setGlass(const std::optional<GlassLook>& look) {
@@ -413,9 +429,7 @@ namespace andromeda {
     }
     m_look = look;
     if (m_node != nullptr) {
-      const fx_glass glass = sceneGlass(m_look);
-      wlr_scene_blur_set_glass(m_node, &glass);
-      applyStrength();
+      applyGlass();
     }
   }
 
@@ -442,8 +456,9 @@ namespace andromeda {
 
   void SurfaceBlur::applyStrength() {
     if (m_look) {
-      // The recipe holds the blur's size; the node's strength is its fade alone.
-      wlr_scene_blur_set_strength(m_node, m_fade);
+      // The recipe holds the blur's size. The eye reads it on a log scale, so it grows with the square.
+      const float exists = std::clamp(m_alpha, 0.0F, 1.0F);
+      wlr_scene_blur_set_strength(m_node, exists * exists);
       wlr_scene_blur_set_full_strength(m_node, 1.0F);
       return;
     }
@@ -507,7 +522,7 @@ namespace andromeda {
 
   void SurfaceBlur::setFade(float fade) {
     m_fade = fade;
-    if (m_node != nullptr) {
+    if (m_node != nullptr && !m_look) {
       wlr_scene_blur_set_strength(m_node, m_node->full_strength * fade);
     }
   }

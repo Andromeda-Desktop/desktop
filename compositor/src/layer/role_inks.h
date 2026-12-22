@@ -16,7 +16,7 @@
 
 namespace andromeda {
 
-  // Role glass as a client declares it (dsk_surface_v1 role, appear and group, v32).
+  // Role glass as a client declares it (dsk_surface_v1 role and group, v32).
   struct RoleGlass {
     glass::Role from = glass::Role::Bar;
     glass::Role to = glass::Role::Bar;
@@ -24,7 +24,6 @@ namespace andromeda {
     float progress = 0.0F;
     // The one of the two that the glass ends at.
     glass::Role becomes = glass::Role::Bar;
-    float appear = 1.0F;
     std::uint32_t group = 0;
 
     bool operator==(const RoleGlass&) const = default;

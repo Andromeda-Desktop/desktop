@@ -43,7 +43,6 @@ namespace andromeda {
         .to = to,
         .progress = static_cast<float>(std::clamp(value[2], 0.0, 1.0)),
         .becomes = motion.target(SurfaceMotion::Property::Role)[2] >= 0.5 ? to : *from,
-        .appear = static_cast<float>(std::clamp(motion.value(SurfaceMotion::Property::Appear)[0], 0.0, 1.0)),
         .group = static_cast<std::uint32_t>(std::max(0.0, motion.value(SurfaceMotion::Property::Group)[0])),
     };
   }
@@ -53,7 +52,6 @@ namespace andromeda {
     return {
         .recipe = glass::mix(glass::recipe(glass.from, settings), glass::recipe(glass.to, settings), glass.progress),
         .ink = ink,
-        .appear = glass.appear,
     };
   }
 

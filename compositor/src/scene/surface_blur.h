@@ -72,8 +72,6 @@ namespace andromeda {
     glass::Recipe recipe;
     // 0 white ink to 1 black ink.
     float ink = 0.0F;
-    // How much the glass exists, 0 to 1.
-    float appear = 1.0F;
 
     bool operator==(const GlassLook&) const = default;
   };
@@ -101,7 +99,8 @@ namespace andromeda {
         const pixman_region32_t* clipRegion = nullptr, const pixman_region32_t* occlusion = nullptr
     );
     // Opacity of the blur effect itself. Keep this independent from surface
-    // opacity so compositor opacity matches equivalent client alpha.
+    // opacity so compositor opacity matches equivalent client alpha. For role glass, how much of it exists: lens, blur,
+    // brightness curve and light grow with it from the bare backdrop, and setFade has no effect.
     void setAlpha(float alpha);
     // Role glass, which replaces liquid, clarity, rim, lens and tint mix; nullopt goes back to them. Its dark edge line
     // lies one px outside an exact or merged shape, so the clip box should leave that px around it.
@@ -168,6 +167,8 @@ namespace andromeda {
 
   private:
     void applyStrength();
+    // Alpha, role look and strength: the three follow setAlpha together.
+    void applyGlass();
 
     SceneNodeRef<wlr_scene_blur> m_node;
     bool m_masked = false;
