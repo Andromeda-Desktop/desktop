@@ -126,7 +126,7 @@ namespace andromeda {
     // Advances the surface's animations to `nowMs` and sends their started and done events. Returns true when a
     // value changed.
     // Also advances the trackers of `surface` and writes their bound values.
-    bool tick(wlr_surface* surface, uint32_t nowMs) const;
+    bool tick(wlr_surface* surface, double nowMs) const;
     void sendFrameRadius(wlr_surface* surface, int radius) const;
     void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.

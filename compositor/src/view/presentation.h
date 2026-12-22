@@ -6,6 +6,7 @@ extern "C" {
 #include <wlr/util/box.h>
 }
 
+#include <array>
 #include <cstdint>
 
 struct wlr_scene_node;
@@ -35,9 +36,16 @@ namespace andromeda {
     // True when an animation is already heading exactly here, so a repeated
     // layout pass does not restart it from the current interpolated size.
     [[nodiscard]] bool targeting(int width, int height) const;
+    [[nodiscard]] std::array<int, 2> targetSize() const {
+      return {static_cast<int>(m_animW.target()), static_cast<int>(m_animH.target())};
+    }
     // Start from the presented size, not the committed one: mid-animation
     // retargets must continue from what is on screen.
     void animateTo(int width, int height, int durationMs, const AnimationCurve& curve = AnimationCurve{});
+    // Start from the presented size at `speed`, width and height in px per second.
+    void settleTo(int width, int height, const SpringConfig& spring, std::array<double, 2> speed);
+    // Width and height, px per second; 0 at rest.
+    [[nodiscard]] std::array<double, 2> speed() const;
     void snapTo(int width, int height);
     // Advance both axes. Returns true when the presented size moved this tick,
     // which is the caller's cue to re-derive everything drawn from it.

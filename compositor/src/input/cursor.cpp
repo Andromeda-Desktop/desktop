@@ -1831,10 +1831,9 @@ namespace andromeda {
         resetMode();
       } else {
         if (grab->pending) {
-          constexpr double kDragThreshold = 10.0;
           const double dx = m_cursor->x - grab->startX;
           const double dy = m_cursor->y - grab->startY;
-          if (dx * dx + dy * dy < kDragThreshold * kDragThreshold) {
+          if (std::hypot(dx, dy) < Tokens::motionSlop) {
             return;
           }
           beginDrag(*grab);
@@ -2240,16 +2239,66 @@ namespace andromeda {
       resetMode();
       return;
     }
-    grab->view->setDragPosition(
-        static_cast<int>(m_cursor->x - grab->offsetX), static_cast<int>(m_cursor->y - grab->offsetY),
-        grab->floatingLayout
-    );
+    const auto [x, y] = grabbedOrigin(*grab);
+    grab->view->setDragPosition(x, y, grab->floatingLayout);
     if (grab->physics) {
       grab->view->moveDragPhysics(m_cursor->x - grab->lastX, m_cursor->y - grab->lastY);
       grab->lastX = m_cursor->x;
       grab->lastY = m_cursor->y;
     }
     presentGrabbedViewSpanning();
+  }
+
+  std::array<double, 2> Cursor::shownGrip(const MoveGrab& grab) {
+    std::array<double, 2> grip{grab.offsetX, grab.offsetY};
+    const ViewPresentation& shown = grab.view->presentation();
+    const auto [width, height] = shown.targetSize();
+    if (grab.resized && shown.animating() && width > 0 && height > 0) {
+      grip[0] *= static_cast<double>(shown.width()) / width;
+      // A negative offset is in the title bar, whose height does not follow the window's.
+      if (grip[1] > 0) {
+        grip[1] *= static_cast<double>(shown.height()) / height;
+      }
+    }
+    return grip;
+  }
+
+  std::array<int, 2> Cursor::grabbedOrigin(const MoveGrab& grab) const {
+    const auto [x, y] = shownGrip(grab);
+    return {static_cast<int>(m_cursor->x - x), static_cast<int>(m_cursor->y - y)};
+  }
+
+  std::array<int, 2> Cursor::dropOrigin(const MoveGrab& grab) const {
+    if (grab.resized && grab.view->presentation().animating()) {
+      return {static_cast<int>(m_cursor->x - grab.offsetX), static_cast<int>(m_cursor->y - grab.offsetY)};
+    }
+    return {grab.view->layoutX(), grab.view->layoutY()};
+  }
+
+  void Cursor::resizeGrip(MoveGrab& grab, int width, int height) {
+    const std::array<double, 2> grip = shownGrip(grab);
+    const ViewPresentation& shown = grab.view->presentation();
+    if (shown.width() > 0 && shown.height() > 0 && width > 0 && height > 0) {
+      grab.offsetX = grip[0] * width / shown.width();
+      grab.offsetY = grip[1] > 0 ? grip[1] * height / shown.height() : grip[1];
+    }
+    grab.resized = true;
+  }
+
+  void Cursor::followGrabbedSize() {
+    auto* grab = std::get_if<MoveGrab>(&m_grab);
+    if (grab == nullptr || grab->view == nullptr) {
+      return;
+    }
+    if (grab->resized) {
+      const auto [x, y] = grabbedOrigin(*grab);
+      grab->view->setDragPosition(x, y, grab->floatingLayout);
+      if (grab->physics) {
+        const auto [gripX, gripY] = shownGrip(*grab);
+        grab->view->setDragPhysicsGrab(gripX, gripY);
+      }
+    }
+    grab->view->applyDragPresentation();
   }
 
   void Cursor::presentGrabbedViewSpanning() {
@@ -2266,18 +2315,26 @@ namespace andromeda {
   void Cursor::beginDrag(MoveGrab& grab) {
     if (grab.target == DragTarget::Floating && (grab.view->floatingMaximized() || grab.view->snapSpot())) {
       View* view = grab.view;
-      const int width = view->floatingSize()[0];
-      const double fraction = width > 0 ? std::clamp((grab.startX - view->layoutX()) / width, 0.0, 1.0) : 0.5;
-      view->restoreMaximizedForMove();
-      view->unsnap(false);
+      grab.offsetX = grab.startX - view->layoutX();
+      grab.offsetY = grab.startY - view->layoutY();
+      const int shownWidth = view->presentation().width();
+      const int shownHeight = view->presentation().height();
+      view->restoreMaximizedForMove(true);
+      view->unsnap(true);
       grab.preDragX = view->layoutTargetX();
       grab.preDragY = view->layoutTargetY();
-      const auto restored = view->floatingSize();
-      grab.offsetX = fraction * restored[0];
-      const int h = view->titleBarHeight();
-      if (h > 0)
-        grab.offsetY = std::clamp(grab.offsetY, -static_cast<double>(h), -1.0);
-      view->setDragPosition(m_cursor->x - grab.offsetX, m_cursor->y - grab.offsetY, grab.floatingLayout);
+      // The restore animates the size; the pointer owns the position.
+      view->setLayoutTarget(grab.preDragX, grab.preDragY);
+      const auto [width, height] = view->floatingSize();
+      if (shownWidth > 0 && shownHeight > 0) {
+        grab.offsetX *= static_cast<double>(width) / shownWidth;
+        if (grab.offsetY > 0) {
+          grab.offsetY *= static_cast<double>(height) / shownHeight;
+        }
+      }
+      grab.resized = true;
+      const auto [x, y] = grabbedOrigin(grab);
+      view->setDragPosition(x, y, grab.floatingLayout);
     }
     m_lastTitleBarClick = {};
     grab.pending = false;
@@ -2285,7 +2342,8 @@ namespace andromeda {
       grab.sourceWorkspace->layoutDetach(grab.view);
     }
     grab.view->enterDragPresentation();
-    grab.physics = grab.view->beginDragPhysics(grab.offsetX, grab.offsetY);
+    const auto [gripX, gripY] = shownGrip(grab);
+    grab.physics = grab.view->beginDragPhysics(gripX, gripY);
     grab.lastX = m_cursor->x;
     grab.lastY = m_cursor->y;
     updateInteractiveCursor(grab.view);
@@ -2418,8 +2476,7 @@ namespace andromeda {
     // Where the drag left the window. Read before the state change: becoming
     // floating re-places the window at its remembered origin, immediately when
     // position animations are off.
-    const int dropX = view->layoutX();
-    const int dropY = view->layoutY();
+    const auto [dropX, dropY] = dropOrigin(*grab);
     // State first, placement second: a window that refused the drag's target
     // (a fullscreen window cannot be pinned) is still tiled here and drops back
     // into the layout rather than staying detached.
@@ -2533,16 +2590,12 @@ namespace andromeda {
     }
     // Keep the pointer's grip on the window: it stays over the same fraction of
     // the window it grabbed, whatever the drop resizes it to.
-    const int presentedWidth = view->presentation().width();
-    const int presentedHeight = view->presentation().height();
-    if (presentedWidth > 0 && presentedHeight > 0) {
-      grab.offsetX *= static_cast<double>(width) / presentedWidth;
-      grab.offsetY *= static_cast<double>(height) / presentedHeight;
-    }
+    resizeGrip(grab, width, height);
     view->requestFloatingSize(width, height);
     view->beginResizeAnimation(width, height);
     if (grab.physics) {
-      view->setDragPhysicsGrab(grab.offsetX, grab.offsetY);
+      const auto [gripX, gripY] = shownGrip(grab);
+      view->setDragPhysicsGrab(gripX, gripY);
     }
     processMove();
   }

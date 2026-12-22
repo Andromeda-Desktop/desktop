@@ -399,6 +399,8 @@ namespace andromeda {
     // Scratchpad membership: selects the scratchpad border palette and animation event, and matches is_scratchpad.
     void setInScratchpad(bool scratchpad);
     void animateTo(int x, int y);
+    // Continues a running animateTo on `spring` at this speed, px per second.
+    void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
     // True once a placement has put the node somewhere; an unpositioned tile is opening and has no `from` box.
     [[nodiscard]] bool positioned() const { return m_positioned; }
@@ -555,7 +557,7 @@ namespace andromeda {
     void setMaximizedLikeClientRequest(bool maximized);
     // Restore a floating maximized window to its saved box before a pointer
     // move takes ownership of its position.
-    void restoreMaximizedForMove();
+    void restoreMaximizedForMove(bool animate);
     // Leave maximized or edges-maximized state without restoring the pre-maximize
     // box: the caller assigns its own size next. Floating windows only; tiled
     // windows clear their full-width state through the layout.
@@ -749,7 +751,7 @@ namespace andromeda {
     // Lay the chrome attachment out around content of that size, which is remembered for later relayouts.
     void layoutChromeAttachment(int contentWidth, int contentHeight);
     [[nodiscard]] float chromeAlpha() const {
-      return (fadeComposited() ? 1.0F : m_fadeAlpha) * m_dragOpacity * overlayOpacity();
+      return (fadeComposited() ? 1.0F : m_fadeAlpha) * static_cast<float>(m_dragOpacity.current()) * overlayOpacity();
     }
     // The opacity the overview and a peek apply over everything else.
     [[nodiscard]] float overlayOpacity() const {
@@ -802,6 +804,22 @@ namespace andromeda {
     // The windows_in fade (and popin or zoom scale) from transparent, as at map.
     // `from`: the launch icon's layout box a popin or zoom open grows from (rulebook P15).
     void startOpenAnimation(std::optional<wlr_box> from = std::nullopt);
+    // Minimize flies a snapshot into the dock icon, when a dock set one, and leaves the window at rest behind it. A
+    // restore takes a snapshot still on its way over, box, alpha and speed, else grows out of the icon.
+    void minimizeIntoDock();
+    void restoreFromDock();
+    // The box an opening ends in, and how fast the box on screen moves (x, y, width, height, px per second).
+    [[nodiscard]] wlr_box openingRestBox() const;
+    [[nodiscard]] std::array<double, 4> shownSpeed() const;
+    // The running m_fade fades from what a minimize snapshot still showed, not from nothing.
+    [[nodiscard]] bool restoresAlpha() const {
+      return m_restoreTransition != 0 && m_restoreTransition == m_fade.transitionId();
+    }
+    // The alpha of the opening at `nowMsec`, after m_fade ticked.
+    [[nodiscard]] float openingAlpha(double nowMsec);
+    void fadeDragOpacity(double opacity);
+    // True while the drag opacity still moves.
+    bool tickDragOpacity(double nowMsec);
     // A floating window's open tween of its own box: from `icon`, else from its centre at `scale`.
     void growFloatingOpen(std::optional<wlr_box> icon, double scale);
     void applyPresentedSize();
@@ -1242,6 +1260,9 @@ namespace andromeda {
     // The dock icon a taskbar set for this window (foreign-toplevel set_rectangle), in layout coordinates: minimize
     // shrinks into it and restore grows out of it.
     std::optional<wlr_box> m_dockIconBox;
+    CloseSnapshotId m_minimizeSnapshot = kInvalidCloseSnapshot;
+    AnimatedValue m_restoreAlpha{1.0};
+    uint64_t m_restoreTransition = 0;
     // Changed only through transitionPlacement.
     Placement m_placement;
     std::optional<FloatRestore> m_snapRestore;
@@ -1281,7 +1302,7 @@ namespace andromeda {
     PresenceFacts m_presence;
     qos::Rule m_qosRule = qos::Rule::Normal;
     bool m_allowShortcutsInhibit = true;
-    float m_dragOpacity = 1.0F;
+    AnimatedValue m_dragOpacity{1.0};
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;

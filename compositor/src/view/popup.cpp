@@ -117,7 +117,7 @@ namespace andromeda {
     // dsk_shape_v1 animations (an opacity fade the client hands over) move the glass between commits.
     const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
     const bool moved = dsk != nullptr && glassState() != nullptr
-        && dsk->tick(m_popup->base->surface, static_cast<uint32_t>(nowMsec));
+        && dsk->tick(m_popup->base->surface, nowMsec);
     if (m_inks.tick(nowMsec) || moved) {
       updateGlass();
     }

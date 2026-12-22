@@ -185,6 +185,8 @@ namespace andromeda {
     bool m_navigationStarted = false;
     double m_navigationStart = 0;
     double m_navigationScale = 1;
+    // The strip scroll a cancelled pan returns to, where the strip rested or was heading.
+    double m_navigationRest = 0;
     bool m_navigationCentered = false;
     // Finger-scroll deltas accumulated since the last pointer frame, and whether that axis reported a stop.
     double m_scrollDx = 0;
