@@ -18,6 +18,7 @@
 #include "view/registry.h"
 #include "view/size_hints.h"
 #include "view/view.h"
+#include "workspace/scratchpad.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
@@ -270,6 +271,9 @@ namespace andromeda {
       markArrange(false);
       m_group->output()->updateVrr();
       m_group->output()->updateHdr();
+      if (ScratchpadManager* scratchpad = m_group->server()->scratchpadManager()) {
+        scratchpad->syncStacking(m_group->output());
+      }
     }
     m_group->server()->scheduleIpcWorkspacesEvent();
   }

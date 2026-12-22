@@ -27,6 +27,8 @@ struct scene_node_source {
   float scale;
   uint32_t max_width;
   uint32_t max_height;
+  // The advertised formats are another renderer's; the next frame offers this one's.
+  bool constraints_stale;
 
   struct wl_listener node_destroy;
   struct wl_listener scene_output_destroy;
@@ -250,7 +252,8 @@ static bool output_commit(struct wlr_output* output, const struct wlr_output_sta
     return true;
   }
 
-  if (state->committed & WLR_OUTPUT_STATE_MODE) {
+  if ((state->committed & WLR_OUTPUT_STATE_MODE) || source->constraints_stale) {
+    source->constraints_stale = false;
     source_update_buffer_constraints(source, state);
   }
 
@@ -426,6 +429,7 @@ bool andromedafx_scene_capture_source_init_render(
   if (!wlr_output_init_render(&source->output, allocator, renderer)) {
     return false;
   }
+  source->constraints_stale = true;
   if (source->num_started > 0 && source->scene_output != NULL) {
     wlr_damage_ring_add_whole(&source->scene_output->damage_ring);
     wlr_output_update_needs_frame(&source->output);

@@ -792,7 +792,7 @@ namespace andromeda {
 
   void ScratchpadManager::syncStacking(Output* output) {
     const auto it = m_outputTrees.find(output);
-    if (it == m_outputTrees.end()) {
+    if (output == nullptr || it == m_outputTrees.end()) {
       return;
     }
     const View* fullscreen = output->fullscreenViewShowing();
@@ -929,12 +929,13 @@ namespace andromeda {
     return {};
   }
 
-  void ScratchpadManager::deactivateOn(const Output* output) {
+  void ScratchpadManager::deactivateOn(Output* output) {
     for (auto& [name, scratchpad] : m_scratchpads) {
       if (scratchpad.output == output) {
         scratchpad.active = false;
       }
     }
+    syncStacking(output);
   }
 
   bool ScratchpadManager::refocusActive(Output* output) {
@@ -1020,7 +1021,6 @@ namespace andromeda {
     if (entry == nullptr) {
       if (view != nullptr) {
         deactivateOn(view->currentOutput());
-        syncStacking(view->currentOutput());
       }
       return;
     }
