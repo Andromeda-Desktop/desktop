@@ -12,8 +12,9 @@
 // destroys its subsurface role while the surface lives on, and `s` maps it again, as a subsurface of the parent once
 // more after `d`. `p` maps an empty green popup of the window, and after `d`, `m` makes the child a subsurface of that
 // popup instead; `n` maps a new secure blue surface as a subsurface of the popup; `x` destroys the child's wl_surface;
-// `c` commits the child's current buffer again, without a parent commit. Each prints child-hidden, child-detached,
-// child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed or child-committed once applied.
+// `c` commits the child's current buffer again, without a parent commit; `w` turns the child white in one commit. Each
+// prints child-hidden, child-detached, child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed,
+// child-committed or child-white once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
@@ -571,6 +572,17 @@ int main(int argc, char** argv) {
       wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
       wl_surface_commit(state.child);
       reply = "child-committed";
+    } else if (command == 'w' && state.child != nullptr && !state.childHidden) {
+      Buffer white = createBuffer(state, state.width, state.height, 0xFFFFFFFF);
+      if (white.resource == nullptr) {
+        return EXIT_FAILURE;
+      }
+      wl_surface_attach(state.child, white.resource, 0, 0);
+      wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
+      wl_surface_commit(state.child);
+      destroyBuffer(state.childBuffer);
+      state.childBuffer = white;
+      reply = "child-white";
     } else if (command == 'x' && state.child != nullptr && state.childFrame == nullptr) {
       if (state.subsurface != nullptr) {
         wl_subsurface_destroy(state.subsurface);
