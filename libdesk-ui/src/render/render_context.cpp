@@ -286,6 +286,10 @@ namespace {
         childClip = clip ? DamageRect{std::max(both.x0, clip->x0), std::max(both.y0, clip->y0),
                                       std::min(both.x1, clip->x1), std::min(both.y1, clip->y1)}
                          : both;
+        // Children that did not change still show more or less of themselves when only the clip resized.
+        if (!whole && *previous != box) {
+          add(both);
+        }
       }
       node->setPaintedClip(box);
     }
