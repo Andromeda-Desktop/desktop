@@ -301,6 +301,37 @@ namespace {
     TEST_CHECK(!sim.settled() && sim.phase() != Morph::Phase::AwaitStart);
   }
 
+  // A morph interrupted at any point, twice, keeps what is on screen and ends with only the shown face.
+  void interruptedFacesStayContinuous() {
+    constexpr Face kFacesToShow[] = {Face::Osd, Face::Rest, Face::Banner, Face::Osd};
+    for (int cut = 0; cut < 40; ++cut) {
+      Island sim;
+      FacePresence<kFaces> presence(static_cast<std::size_t>(Face::Rest));
+      const auto draw = [&] { presence.travel(static_cast<std::size_t>(sim.shown()), sim.revealT()); };
+      for (const Face face : kFacesToShow) {
+        const float before[kFaces] = {presence[0], presence[1], presence[2]};
+        presence.begin();
+        sim.want(face, true);
+        draw();
+        for (int i = 0; i < kFaces; ++i) {
+          TEST_CHECK(presence[static_cast<std::size_t>(i)] == before[i]);
+        }
+        sim.started(0);
+        for (int frame = 0; frame < cut; ++frame) {
+          sim.tick(16);
+          draw();
+        }
+      }
+      for (int i = 0; i < 1000 && !sim.settled(); ++i) {
+        sim.tick(16);
+        draw();
+      }
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Osd)] == 1.0F);
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Rest)] == 0.0F);
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] == 0.0F);
+    }
+  }
+
   void staleStartedIsRejected() {
     using Morph = Island::Morph;
     Morph m{Face::Rest};
@@ -324,6 +355,7 @@ int main() {
   springsSettleBeforeCap();
   faceFollowsTheSpeedSetting();
   startWaitTimesOut();
+  interruptedFacesStayContinuous();
   TEST_CHECK(!fuzz<Island>(5000).has_value());
   return 0;
 }

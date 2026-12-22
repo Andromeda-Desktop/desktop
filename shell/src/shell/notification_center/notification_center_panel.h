@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/list_reflow.h"
 #include "shell/notification_center/notification_center_model.h"
 #include "shell/panel/panel.h"
 #include "system/icon_resolver.h"
@@ -8,7 +9,6 @@
 #include <memory>
 #include <optional>
 #include <set>
-#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -19,7 +19,6 @@ class Flex;
 class Glyph;
 class Image;
 class Input;
-class InputArea;
 class Label;
 class NotificationManager;
 class ScrollView;
@@ -63,9 +62,8 @@ private:
   };
   struct Card {
     Flex* node = nullptr;
-    InputArea* area = nullptr;
-    Flex* clear = nullptr;
-    Flex* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
+    Button* clear = nullptr;
+    Button* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
     Label* age = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
@@ -90,10 +88,7 @@ private:
 
   [[nodiscard]] std::string contentKey() const;
   void rebuild();
-  void captureReflow();
-  void collapseGroup(const std::string& key);
   void toggleExpanded(std::uint32_t id);
-  void playReflow();
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
@@ -119,16 +114,8 @@ private:
   Flex* m_list = nullptr;
   std::vector<Card> m_cards;
   std::vector<Peek> m_peeks;
-  // Reflow (rulebook P13): every card, peek and footer under a stable key; a card new to the layout starts at
-  // `from`'s place (its group's front card), so an expanded stack slides out from under it.
-  struct Moving {
-    std::string key;
-    std::string from;
-    Node* node = nullptr;
-  };
-  std::vector<Moving> m_moving;
-  // Scene y of each key before a group toggle; the next layout after the rebuild slides every node from it.
-  std::unordered_map<std::string, float> m_reflowFrom;
+  // Every card, peek and footer; an expanded stack slides out from under its group's front card and folds back under it.
+  ListReflow m_reflow;
   std::vector<IconSlot> m_icons;
   std::set<std::string> m_openGroups;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.

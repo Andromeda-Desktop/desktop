@@ -28,6 +28,11 @@ inline constexpr float kBannerSwipeSlop = 8.0F;
   return limit < 0.0F ? std::max(offset, limit) : std::min(offset, limit);
 }
 
+// The travel that puts a card at `offset`: a hand that catches a moving card starts from it.
+[[nodiscard]] constexpr float bannerSwipeTravel(float offset, float limit) noexcept {
+  return (limit < 0.0F) == (offset < 0.0F) ? offset : offset / 0.3F;
+}
+
 // Release: the end projected with motion.projection_decay (velocity in px/ms) snaps to the nearer of rest and `limit`; a flick
 // faster than 300 px/s toward `limit` dismisses too.
 [[nodiscard]] inline bool bannerSwipeDismisses(float offset, float velocity, float limit) noexcept {

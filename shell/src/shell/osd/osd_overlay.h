@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "wayland/glass_surface.h"
 #include "render/animation/animation_manager.h"
 #include "shell/osd/osd_reveal.h"
@@ -119,8 +120,10 @@ private:
     float rowBaseX = 0.0F;
     float rowBaseY = 0.0F;
     OsdReveal reveal;
-    // The animation of reveal.state(): show spring, hold timer or hide spring.
+    // What runs in reveal.state(): the show or the hide spring in animId, or the hold.
     AnimationManager::Id animId = 0;
+    Timer hold;
+    float speed = 0.0F; // of the reveal when its spring was stopped, for the next one
     float appliedCornerRadiusScale = -1.0F;
   };
 

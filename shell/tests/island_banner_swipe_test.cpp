@@ -1,6 +1,8 @@
+#include "shell/drag_speed.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "tests/test_check.h"
 
+#include <chrono>
 #include <cmath>
 
 namespace {
@@ -36,9 +38,33 @@ namespace {
     TEST_CHECK(!bannerSwipeDismisses(10.0F, 0.0F, limit));
   }
 
+  void testCaughtCardStaysUnderTheHand() {
+    for (const float limit : {700.0F, -90.0F}) {
+      for (const float offset : {-24.0F, 0.0F, 24.0F}) {
+        TEST_CHECK(std::abs(bannerSwipeOffset(bannerSwipeTravel(offset, limit), limit) - offset) < 1e-3F);
+      }
+    }
+  }
+
+  void testReleaseSpeedIsTheTrendOfTheLast100Ms() {
+    using std::chrono::milliseconds;
+    const DragSpeed::Time start{};
+    DragSpeed speed;
+    TEST_CHECK(speed.at(start) == 0.0F);
+    // 1 px per ms, with the last pair of samples out of step.
+    for (int t = 0; t <= 200; t += 10) {
+      speed.push(static_cast<float>(t == 190 ? t + 6 : t), start + milliseconds(t));
+    }
+    TEST_CHECK(std::abs(speed.at(start + milliseconds(200)) - 1.0F) < 0.05F);
+    // A card held still has no speed left.
+    TEST_CHECK(speed.at(start + milliseconds(320)) == 0.0F);
+  }
+
 } // namespace
 
 int main() {
+  testCaughtCardStaysUnderTheHand();
+  testReleaseSpeedIsTheTrendOfTheLast100Ms();
   testSlopThenAxisStays();
   testSwipeRightFollowsAndDismisses();
   testSwipeUpDismissesAndDownRubberBands();

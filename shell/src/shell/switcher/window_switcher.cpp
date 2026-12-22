@@ -583,6 +583,26 @@ WindowSwitcher::~WindowSwitcher() {
 }
 
 struct WindowSwitcher::Instance {
+  struct CardTransition {
+    WindowSwitcherTile* tile = nullptr;
+    float fromX = 0.0F;
+    float fromY = 0.0F;
+    float fromScaleX = 1.0F;
+    float fromScaleY = 1.0F;
+    float fromOpacity = 1.0F;
+    float toX = 0.0F;
+    float toY = 0.0F;
+    float toScaleX = 1.0F;
+    float toScaleY = 1.0F;
+    float toOpacity = 1.0F;
+    // Per second, as the step before this one left it.
+    float speedX = 0.0F;
+    float speedY = 0.0F;
+    float speedScaleX = 0.0F;
+    float speedScaleY = 0.0F;
+    bool hideOnComplete = false;
+  };
+
   wl_output* output = nullptr;
   float uiLayoutScale = 1.0F;
   // The dim has its own surface under the switcher, so the cards' glass blurs the dimmed desktop.
@@ -604,7 +624,13 @@ struct WindowSwitcher::Instance {
   Label* emptyLabel = nullptr;
   InputDispatcher inputDispatcher;
   WindowSwitcherStyleLayout styleLayout;
+  // One step of the carousel: every card is at lerp(from, to, progress) + speed * momentum. Both springs share one
+  // config, so each card moves as if it had its own spring with its own speed.
+  std::vector<CardTransition> carouselCards;
+  float carouselProgress = 1.0F;
+  float carouselMomentum = 0.0F;
   AnimationManager::Id carouselAnimId = 0;
+  AnimationManager::Id carouselMomentumId = 0;
   bool contentSyncPending = false;
   bool pointerInside = false;
   bool revealStarted = false;
@@ -621,6 +647,38 @@ struct WindowSwitcher::Instance {
   bool showCaption = true;
   bool showCount = true;
   bool showAppIcon = true;
+
+  void placeCarousel() const {
+    for (const CardTransition& card : carouselCards) {
+      card.tile->setPosition(
+          std::lerp(card.fromX, card.toX, carouselProgress) + card.speedX * carouselMomentum,
+          std::lerp(card.fromY, card.toY, carouselProgress) + card.speedY * carouselMomentum
+      );
+      card.tile->setScale(
+          std::lerp(card.fromScaleX, card.toScaleX, carouselProgress) + card.speedScaleX * carouselMomentum,
+          std::lerp(card.fromScaleY, card.toScaleY, carouselProgress) + card.speedScaleY * carouselMomentum
+      );
+      card.tile->setOpacity(std::lerp(card.fromOpacity, card.toOpacity, carouselProgress));
+    }
+  }
+
+  // Ends the step where it is; the cards keep their place, and the speed they had is in the result.
+  std::vector<CardTransition> interruptCarousel() {
+    const float rate = animations.velocity(carouselAnimId);
+    const float momentumRate = animations.velocity(carouselMomentumId);
+    animations.cancel(carouselAnimId);
+    animations.cancel(carouselMomentumId);
+    carouselAnimId = 0;
+    carouselMomentumId = 0;
+    std::vector<CardTransition> cards = std::exchange(carouselCards, {});
+    for (CardTransition& card : cards) {
+      card.speedX = (card.toX - card.fromX) * rate + card.speedX * momentumRate;
+      card.speedY = (card.toY - card.fromY) * rate + card.speedY * momentumRate;
+      card.speedScaleX = (card.toScaleX - card.fromScaleX) * rate + card.speedScaleX * momentumRate;
+      card.speedScaleY = (card.toScaleY - card.fromScaleY) * rate + card.speedScaleY * momentumRate;
+    }
+    return cards;
+  }
 };
 
 void WindowSwitcher::initialize(
@@ -1257,27 +1315,20 @@ void WindowSwitcher::syncSelection(bool animate) {
     return;
   }
 
-  struct CardTransition {
-    WindowSwitcherTile* tile = nullptr;
-    float fromX = 0.0F;
-    float fromY = 0.0F;
-    float fromScaleX = 1.0F;
-    float fromScaleY = 1.0F;
-    float fromOpacity = 1.0F;
-    float toX = 0.0F;
-    float toY = 0.0F;
-    float toScaleX = 1.0F;
-    float toScaleY = 1.0F;
-    float toOpacity = 1.0F;
-    bool hideOnComplete = false;
-  };
-
+  using CardTransition = Instance::CardTransition;
   const std::vector<WindowSwitcherCardTarget> previousTargets = m_instance->styleLayout.cards;
   const bool interrupted = m_instance->carouselAnimId != 0;
-  if (interrupted) {
-    m_instance->animations.cancel(m_instance->carouselAnimId);
-    m_instance->carouselAnimId = 0;
-  }
+  const std::vector<CardTransition> moving = m_instance->interruptCarousel();
+  // `scale`: the tile's width and height at that speed, over the ones it has now.
+  const auto keepSpeed = [&moving](CardTransition& card, float scaleW, float scaleH) {
+    const auto was = std::ranges::find(moving, card.tile, &CardTransition::tile);
+    if (was != moving.end()) {
+      card.speedX = was->speedX;
+      card.speedY = was->speedY;
+      card.speedScaleX = was->speedScaleX * scaleW;
+      card.speedScaleY = was->speedScaleY * scaleH;
+    }
+  };
 
   const ShellConfig::WindowSwitcherConfig switcherConfig =
       m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{};
@@ -1303,8 +1354,10 @@ void WindowSwitcher::syncSelection(bool animate) {
     }
 
     const bool wasVisible = tile->visible();
-    const float oldVisualW = tile->width() * tile->scaleX();
-    const float oldVisualH = tile->height() * tile->scaleY();
+    const float oldW = tile->width();
+    const float oldH = tile->height();
+    const float oldVisualW = oldW * tile->scaleX();
+    const float oldVisualH = oldH * tile->scaleY();
     const float oldVisualX = tile->x() + (tile->width() - oldVisualW) * 0.5F;
     const float oldVisualY = tile->y() + (tile->height() - oldVisualH) * 0.5F;
     const float oldOpacity = tile->opacity();
@@ -1354,6 +1407,9 @@ void WindowSwitcher::syncSelection(bool animate) {
       transition.toX = target.x;
       transition.toY = target.y;
       transition.toOpacity = target.opacity;
+      if (wasVisible) {
+        keepSpeed(transition, oldW / std::max(1.0F, target.width), oldH / std::max(1.0F, target.height));
+      }
       transitions.push_back(transition);
       continue;
     }
@@ -1384,6 +1440,7 @@ void WindowSwitcher::syncSelection(bool animate) {
     transition.toY = targetVisualY - (tile->height() - targetVisualH) * 0.5F;
     transition.toOpacity = 0.0F;
     transition.hideOnComplete = true;
+    keepSpeed(transition, 1.0F, 1.0F);
     transitions.push_back(transition);
   }
 
@@ -1403,38 +1460,45 @@ void WindowSwitcher::syncSelection(bool animate) {
     return;
   }
 
-  for (const CardTransition& transition : transitions) {
-    transition.tile->setPosition(transition.fromX, transition.fromY);
-    transition.tile->setScale(transition.fromScaleX, transition.fromScaleY);
-    transition.tile->setOpacity(transition.fromOpacity);
+  float topSpeed = 0.0F;
+  for (const CardTransition& card : transitions) {
+    topSpeed = std::max({topSpeed, std::abs(card.speedX), std::abs(card.speedY)});
   }
 
   Instance* instance = m_instance;
   InputArea* animationOwner = instance->strip;
+  instance->carouselCards = std::move(transitions);
+  instance->carouselProgress = 0.0F;
+  instance->carouselMomentum = 0.0F;
+  instance->placeCarousel();
+  if (topSpeed >= 1.0F) {
+    Threshold halfPixel = Threshold::px(std::max(100.0F, topSpeed));
+    halfPixel.clamp01 = false;
+    instance->carouselMomentumId = instance->animations.animateSpring(
+        0.0F, 0.0F, Style::spring(Tokens::springMove),
+        [instance](float momentum) {
+          instance->carouselMomentum = momentum;
+          instance->placeCarousel();
+        },
+        [instance] { instance->carouselMomentumId = 0; }, animationOwner, 1.0F, halfPixel
+    );
+  }
   instance->carouselAnimId = instance->animations.animateSpring(
       0.0F, 1.0F, Style::spring(Tokens::springMove),
-      [instance, transitions](float progress) {
-        for (const CardTransition& transition : transitions) {
-          transition.tile->setPosition(
-              std::lerp(transition.fromX, transition.toX, progress),
-              std::lerp(transition.fromY, transition.toY, progress)
-          );
-          transition.tile->setScale(
-              std::lerp(transition.fromScaleX, transition.toScaleX, progress),
-              std::lerp(transition.fromScaleY, transition.toScaleY, progress)
-          );
-          transition.tile->setOpacity(std::lerp(transition.fromOpacity, transition.toOpacity, progress));
-        }
+      [instance](float progress) {
+        instance->carouselProgress = progress;
+        instance->placeCarousel();
         if (instance->pointerInside) {
           instance->inputDispatcher.syncPointerHover();
         }
       },
-      [this, instance, transitions] {
+      [this, instance] {
         if (m_instance != instance) {
           return;
         }
-        instance->carouselAnimId = 0;
-        for (const CardTransition& transition : transitions) {
+        for (const CardTransition& transition : instance->interruptCarousel()) {
+          transition.tile->setPosition(transition.toX, transition.toY);
+          transition.tile->setScale(transition.toScaleX, transition.toScaleY);
           if (transition.hideOnComplete) {
             transition.tile->setVisible(false);
             transition.tile->setScale(1.0F);
@@ -1997,10 +2061,7 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
 void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::uint32_t height) {
   UiPhaseScope layoutPhase(UiPhase::Layout);
 
-  if (instance.carouselAnimId != 0) {
-    instance.animations.cancel(instance.carouselAnimId);
-    instance.carouselAnimId = 0;
-  }
+  (void)instance.interruptCarousel();
 
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);

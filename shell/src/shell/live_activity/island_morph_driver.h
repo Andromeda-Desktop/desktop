@@ -1,11 +1,41 @@
 #pragma once
 
+#include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "shell/live_activity/island_morph.h"
+#include "shell/motion_presence.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
+
+// The presence of each of N faces of one shape: `shown` arrives from face_gate of the travel, every other face leaves.
+template <std::size_t N> class FacePresence {
+public:
+  explicit FacePresence(std::size_t shown) { m_faces[shown] = MotionPresence(1.0F); }
+
+  void begin() noexcept {
+    for (MotionPresence& face : m_faces) {
+      face.begin();
+    }
+  }
+
+  void travel(std::size_t shown, float t) noexcept {
+    for (std::size_t i = 0; i < N; ++i) {
+      if (i == shown) {
+        m_faces[i].enter(t, Tokens::motionFaceGate);
+      } else {
+        m_faces[i].leave(t);
+      }
+    }
+  }
+
+  [[nodiscard]] float operator[](std::size_t face) const noexcept { return m_faces[face].value(); }
+
+private:
+  std::array<MotionPresence, N> m_faces{};
+};
 
 // IslandMorph and the mirror of the compositor's clip springs (x, y, w, h, radius) and the face fade, on the clock and
 // drivers of a Host:
