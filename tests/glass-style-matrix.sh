@@ -63,6 +63,7 @@ printf '\n[idle]\nbehaviors = []\n%s\n' "${SHELL_CONFIG:-}" >> "$RUNTIME/home/.c
 # The [appearance] keys of each glass setting.
 cat > "$RUNTIME/configs" <<'CFG'
 rt reduce_transparency = true
+contrast increase_contrast = true
 frosted glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = true
 frosted-noedge glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = false
 frosted-user glass_style = "frosted"|glass = 0.45|frost = 0.05|edge_reflection = true
