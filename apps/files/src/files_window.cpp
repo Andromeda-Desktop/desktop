@@ -354,6 +354,7 @@ namespace {
 namespace {
   constexpr Logger kLog("files");
   constexpr auto kToastTime = std::chrono::seconds(5);
+  constexpr auto kIndexCatchUp = std::chrono::seconds(1); // the index reads a change 200 ms after the last one
 
   std::string uriFor(const fs::path& path) {
     return path.is_absolute() ? uri::fileUri(path.string()) : std::string{};
@@ -1558,10 +1559,11 @@ void FilesWindow::animateDetails(float target) {
       nullptr);
 }
 
-void FilesWindow::searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows) {
+void FilesWindow::searchAnswered(const fs::path& folder, const std::string& text,
+                                 const std::vector<std::shared_ptr<const FileInfo>>& rows) {
   for (const auto& pane : m_panes) {
     if (pane != nullptr) {
-      pane->setSearchResults(text, rows);
+      pane->setSearchResults(folder, text, rows);
     }
   }
 }
@@ -1572,10 +1574,8 @@ void FilesWindow::makePane(std::size_t index) {
   // pane finds its slot by address: closing the left pane moves the right one to slot 0.
   auto self = std::make_shared<FileBrowser*>(nullptr);
   if (!m_picker.has_value() && IndexSearch::available()) {
-    host.search = [this](const std::string& text, std::string_view kind) {
-      m_app.index().search(text, kind, [app = &m_app](const std::string& t, std::vector<std::shared_ptr<const FileInfo>> rows) {
-        app->searchAnswered(t, std::move(rows));
-      });
+    host.search = [this, self](const fs::path& folder, const std::string& text, std::string_view kind) {
+      m_app.search(self.get(), folder, text, kind);
     };
   }
   host.viewFor = [](const fs::path& folder) -> std::optional<FileBrowserViewState> {
@@ -5023,6 +5023,14 @@ void FilesWindow::openJobsPopover() {
   });
 }
 
+void FilesWindow::refreshSearches() {
+  for (const auto& pane : m_panes) {
+    if (pane != nullptr) {
+      pane->refreshSearch();
+    }
+  }
+}
+
 void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   if (m_jobs.contains(job.path)) {
     kLog.debug("job {} {} {}", job.kind, job.state, job.path);
@@ -5036,6 +5044,11 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
       m_rateSamples.erase(job.path);
     }
     updateJobPill();
+  }
+  if (job.finished()) {
+    // The first answer drops files that are gone; the second has the new names, once the index has read them.
+    refreshSearches();
+    m_searchTimer.start(kIndexCatchUp, [this] { refreshSearches(); });
   }
   // A finished operation can change the Trash and Storage in every window, not just where it started.
   const bool touchesStorage = job.kind == "trash" || job.kind == "trash_old_downloads" || job.kind == "restore" ||
