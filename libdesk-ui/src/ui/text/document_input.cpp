@@ -77,6 +77,8 @@ namespace desk::text {
     if (rows && top >= start && top <= end) keepRow(top - start, rows->y);
   }
 
+  bool DocumentInput::current() const { return m_loaded == m_document->revision(); }
+
   void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
     const auto& text = m_document->text();
     if (!text.boundary(view.caret)) view.caret = text.size();

@@ -525,6 +525,7 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   wlr_scene_buffer_set_opaque_region(scene_buffer, &opaque);
   wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
   wlr_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
+  wlr_scene_buffer_set_fill_box(scene_buffer, NULL);
   wlr_scene_buffer_set_transform(scene_buffer, state->transform);
   surface_update_opacity(scene_surface);
   wlr_scene_surface_update_color(scene_surface);
@@ -610,8 +611,15 @@ static bool scene_buffer_point_accepts_input(struct wlr_scene_buffer* scene_buff
     int buffer_height = state->buffer_height;
     wlr_fbox_transform(&src, &src, state->transform, buffer_width, buffer_height);
     wlr_fbox_transform(&base, &base, state->transform, buffer_width, buffer_height);
-    *sx = (src.x - base.x + *sx * src.width / scene_buffer->dst_width) * state->width / base.width;
-    *sy = (src.y - base.y + *sy * src.height / scene_buffer->dst_height) * state->height / base.height;
+    struct wlr_box fill = scene_buffer->fill_box;
+    if (wlr_box_empty(&fill)) {
+      fill = (struct wlr_box){.width = scene_buffer->dst_width, .height = scene_buffer->dst_height};
+    }
+    // A point on a repeated edge belongs to the edge pixel it repeats.
+    const double fill_x = fmin(fmax(*sx - fill.x, 0), nextafter(fill.width, 0));
+    const double fill_y = fmin(fmax(*sy - fill.y, 0), nextafter(fill.height, 0));
+    *sx = (src.x - base.x + fill_x * src.width / fill.width) * state->width / base.width;
+    *sy = (src.y - base.y + fill_y * src.height / fill.height) * state->height / base.height;
   }
 
   return wlr_surface_point_accepts_input(surface, *sx, *sy);

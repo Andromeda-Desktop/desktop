@@ -40,6 +40,8 @@ using namespace control_center;
 namespace {
 
   constexpr auto kMprisRefreshMinInterval = std::chrono::milliseconds(750);
+  // Leaves the first frame of a page alone before the likely next pages are built.
+  constexpr auto kPageBuildSettle = std::chrono::milliseconds(250);
   // Full-height cards need room for rounded-rect AA before the tab viewport clips them.
   constexpr float kTabViewportClipInset = 1.0F;
   // The quick sheet: 360 px of cards plus the panel padding on both sides.
@@ -288,15 +290,6 @@ void ControlCenterPanel::create() {
       .gap = Style::spaceSm * scale,
   });
 
-  for (std::size_t i = 0; i < kTabCount; ++i) {
-    auto actions = m_tabs[i]->createHeaderActions();
-    m_tabHeaderActions[i] = actions.get();
-    if (actions != nullptr) {
-      actions->setVisible(false);
-      m_contentHeaderActions->addChild(std::move(actions));
-    }
-  }
-
   header->addChild(std::move(headerActions));
 
   content->addChild(std::move(header));
@@ -309,15 +302,6 @@ void ControlCenterPanel::create() {
       .flexGrow = 1.0F,
   });
 
-  for (std::size_t i = 0; i < kTabCount; ++i) {
-    auto container = m_tabs[i]->create();
-    container->setFlexGrow(1.0F);
-    container->setParticipatesInLayout(false);
-    container->setVisible(false);
-    m_tabContainers[i] = container.get();
-    m_tabBodies->addChild(std::move(container));
-  }
-
   content->addChild(std::move(bodies));
   rootLayout->addChild(std::move(content));
   setRoot(std::move(rootLayout));
@@ -327,7 +311,53 @@ void ControlCenterPanel::create() {
   }
 
   m_firstOpenAfterCreate = true;
-  selectTab(m_activeTab);
+}
+
+void ControlCenterPanel::buildPage(TabId tab) {
+  const std::size_t idx = tabIndex(tab);
+  if (m_tabContainers[idx] != nullptr || m_tabBodies == nullptr) {
+    return;
+  }
+  if (auto actions = m_tabs[idx]->createHeaderActions(); actions != nullptr) {
+    actions->setVisible(false);
+    m_tabHeaderActions[idx] = static_cast<Flex*>(m_contentHeaderActions->addChild(std::move(actions)));
+  }
+  auto container = m_tabs[idx]->create();
+  container->setFlexGrow(1.0F);
+  container->setParticipatesInLayout(false);
+  container->setVisible(false);
+  m_tabContainers[idx] = static_cast<Flex*>(m_tabBodies->addChild(std::move(container)));
+}
+
+std::optional<ControlCenterPanel::TabId> ControlCenterPanel::likelyPage() const {
+  const auto missing = [this](TabId tab) { return m_tabContainers[tabIndex(tab)] == nullptr; };
+  if (isDetailTab(m_activeTab)) {
+    const TabId back = backTarget(m_activeTab);
+    return missing(back) ? std::optional(back) : std::nullopt;
+  }
+  if (m_activeTab != TabId::Quick || missing(TabId::Quick)) {
+    return std::nullopt;
+  }
+  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
+  for (const auto& meta : kTabs) {
+    if (meta.id != TabId::Quick && missing(meta.id) && quick.pieceFor(meta.key) != nullptr) {
+      return meta.id;
+    }
+  }
+  return std::nullopt;
+}
+
+void ControlCenterPanel::buildLikelyPages() {
+  const std::optional<TabId> page = m_tabBodies != nullptr ? likelyPage() : std::nullopt;
+  if (!page.has_value()) {
+    return;
+  }
+  if (m_animations != nullptr && m_animations->hasActive()) {
+    m_buildTimer.start(kPageBuildSettle, [this] { buildLikelyPages(); });
+    return;
+  }
+  buildPage(*page);
+  m_buildTimer.start(std::chrono::milliseconds(0), [this] { buildLikelyPages(); });
 }
 
 void ControlCenterPanel::onPanelCardOpacityChanged(float opacity) {
@@ -377,6 +407,9 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
     }
   }
   layoutTab(m_activeTab);
+  if (m_hop.has_value()) {
+    layoutHopTitle(renderer);
+  }
 }
 
 void ControlCenterPanel::doUpdate(Renderer& renderer) {
@@ -384,6 +417,10 @@ void ControlCenterPanel::doUpdate(Renderer& renderer) {
     selectTab(TabId::Quick);
   }
   const std::size_t activeIdx = tabIndex(m_activeTab);
+  if (m_tabContainers[activeIdx] == nullptr) {
+    // Prewarmed without onOpen().
+    selectTab(m_activeTab);
+  }
   if (m_tabs[activeIdx] != nullptr) {
     m_tabs[activeIdx]->update(renderer);
     if (isDetailTab(m_activeTab)) {
@@ -450,6 +487,9 @@ void ControlCenterPanel::dressHop() {
   m_tabBodies->setClipChildren(false);
   for (const auto& meta : kTabs) {
     Flex* container = m_tabContainers[tabIndex(meta.id)];
+    if (container == nullptr) {
+      continue;
+    }
     const bool shown = meta.id == TabId::Quick || meta.id == m_hop->page;
     if (container->visible() && !shown) {
       restContainer(*container);
@@ -512,11 +552,32 @@ void ControlCenterPanel::placeHop(const SheetHop::Frame& frame) {
 }
 
 // The title is laid out once, at the header's size, and drawn smaller near the tile.
+void ControlCenterPanel::layoutHopTitle(Renderer& renderer) {
+  DetailHop& hop = *m_hop;
+  if (hop.title == nullptr) {
+    auto title = std::make_unique<Label>();
+    title->setParticipatesInLayout(false);
+    title->setHitTestVisible(false);
+    title->setVisible(false);
+    title->setMaxLines(1);
+    title->setFontSize(Tokens::typeTitle3.size * m_contentScale);
+    title->setLineHeight(Tokens::typeTitle3.line * m_contentScale);
+    title->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)));
+    title->setColor(colorSpecFromRole(ColorRole::Label1));
+    title->setTransformOrigin(0.0F, 0.0F);
+    title->setZIndex(100);
+    hop.title = static_cast<Label*>(m_rootLayout->addChild(std::move(title)));
+  }
+  hop.title->setText(m_contentTitle->text());
+  hop.title->measure(renderer);
+}
+
 void ControlCenterPanel::placeHopTitle(float grown) {
   DetailHop& hop = *m_hop;
   Label* source = m_tabs[tabIndex(TabId::Quick)]->sharedTitleFor(hop.tileKey);
-  const bool flies = source != nullptr && source->parent() != nullptr && source->parent()->visible() && source->width() > 0.0F
-      && m_contentTitle->width() > 0.0F && source->text() == m_contentTitle->text();
+  const bool flies = hop.title != nullptr && source != nullptr && source->parent() != nullptr
+      && source->parent()->visible() && source->width() > 0.0F && m_contentTitle->width() > 0.0F
+      && source->text() == m_contentTitle->text();
   if (source != nullptr) {
     source->setOpacity(flies ? 0.0F : 1.0F);
   }
@@ -527,21 +588,6 @@ void ControlCenterPanel::placeHopTitle(float grown) {
   if (!flies) {
     return;
   }
-  if (hop.title == nullptr) {
-    auto title = std::make_unique<Label>();
-    title->setParticipatesInLayout(false);
-    title->setHitTestVisible(false);
-    title->setMaxLines(1);
-    title->setFontSize(Tokens::typeTitle3.size * m_contentScale);
-    title->setLineHeight(Tokens::typeTitle3.line * m_contentScale);
-    title->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)));
-    title->setColor(colorSpecFromRole(ColorRole::Label1));
-    title->setTransformOrigin(0.0F, 0.0F);
-    title->setZIndex(100);
-    hop.title = static_cast<Label*>(m_rootLayout->addChild(std::move(title)));
-  }
-  hop.title->setText(source->text());
-
   std::array<float, 2> from{};
   std::array<float, 2> root{};
   Node::absolutePosition(source, from[0], from[1]);
@@ -642,11 +688,14 @@ bool ControlCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifi
 
 void ControlCenterPanel::onClose() {
   m_hop.reset();
+  m_buildTimer.stop();
   m_strip.stop(m_animations);
   m_activeTab = TabId::Quick;
-  for (auto& tab : m_tabs) {
-    tab->setActive(false);
-    tab->onClose();
+  for (std::size_t i = 0; i < kTabCount; ++i) {
+    if (m_tabContainers[i] != nullptr) {
+      m_tabs[i]->setActive(false);
+      m_tabs[i]->onClose();
+    }
   }
   m_rootLayout = nullptr;
   m_content = nullptr;
@@ -684,7 +733,7 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
   for (const auto& meta : kTabs) {
     const std::size_t idx = tabIndex(meta.id);
     const bool tabEnabled = isTabFeatureAvailable(meta.id);
-    if (m_tabs[idx] != nullptr) {
+    if (m_tabContainers[idx] != nullptr) {
       m_tabs[idx]->setActive(tabEnabled && meta.id == tab);
     }
   }
@@ -876,6 +925,7 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetail
   if (!isTabFeatureAvailable(tab)) {
     tab = TabId::Quick;
   }
+  buildPage(tab);
 
   const TabId previousTab = m_activeTab;
   const bool tabChanged = tab != previousTab;
@@ -920,6 +970,7 @@ void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetail
   }
 
   scheduleMprisRefreshFor(tab);
+  m_buildTimer.start(kPageBuildSettle, [this] { buildLikelyPages(); });
 }
 
 void ControlCenterPanel::scheduleMprisRefreshFor(TabId tab) {

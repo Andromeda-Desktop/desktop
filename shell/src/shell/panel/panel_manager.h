@@ -109,6 +109,7 @@ struct PanelSheet {
   std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
   std::vector<DskSurfaceClient::Value> m_pieceClips;
   std::vector<float> m_pieceOpacity;
+  std::unordered_map<const Node*, DskSurfaceClient::Value> m_pieceRects; // unrounded, at the last frame
   bool m_piecesShown = false;
   enum class BodyGlass : std::uint8_t { None, Card, Clip };
   BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
@@ -122,12 +123,12 @@ struct PanelSheet {
   std::array<float, 2> m_panelSurfaceOrigin{};
   // A poured or grown piece in motion: its rest scale and its progress v (1 = at rest). The motion moves the piece by its
   // translation, so layout keeps the rest position. It lives from the motion's start until an open settles, so a
-  // reversal mid-way returns the piece home. `motion` drives v (and, in a pour, everything else), `content` the opacity
-  // of a piece whose glass and content fade on their own.
+  // reversal mid-way returns the piece home. `motion` drives v, `content` the piece's own opacity, which is its content's.
   struct PieceRest {
     float scaleX, scaleY, v;
     AnimationManager::Id motion = 0;
     AnimationManager::Id content = 0;
+    bool contentWaits = false; // for the content gate
   };
   std::unordered_map<const Node*, PieceRest> m_pieceRest;
   float m_morphSourceRadius = 0.0F;
@@ -258,8 +259,9 @@ struct PanelSheet {
   float m_detachedRevealProgress = 1.0F;
   AttachedRevealDirection m_attachedRevealDirection = AttachedRevealDirection::Down;
   AttachedRevealDirection m_detachedRevealDirection = AttachedRevealDirection::Down;
-  // Content opacity from the 35 % gate (rulebook 7.4 / P5): 0 until the open spring has travelled 35 %, then fades in.
+  // The opacity of all content (rulebook 7.4): 0 until the open spring has travelled 35 %, then on fade; out on fade_out.
   float m_contentGate = 1.0F;
+  AnimationManager::Id m_contentFade = 0;
   bool m_contentWaits = false; // the gate has not been passed yet
   // Grow / Return (rulebook 7.4): the client mirrors the compositor's clip spring as a 0..1 progress and fits the
   // content to the current shape (uniform scale, pinned to the shape's top and right edge).
@@ -572,9 +574,11 @@ private:
   enum class ScaleOpenFade : std::uint8_t { Surface, Pieces, GatedPieces };
   bool startScaleOpen(ScaleFrom from, ScaleOpenFade fade = ScaleOpenFade::Surface);
   void fadePiecesIn(bool gated);
-  // Fades the glass (PieceRest::v) and the content of `piece` to `to`, each from where it is.
-  void fadePieceGlass(Node& piece, float to);
-  void fadePieceContent(Node& piece, float to, const Tokens::Spring& spring, int staggerIndex = 0);
+  // Fade the glass (PieceRest::v) and the content of `piece` in, each from where it is.
+  void fadePieceGlass(Node& piece);
+  void fadePieceContent(Node& piece, int staggerIndex = 0);
+  // The glass (motion) or the content of `piece` is in place; layout has the piece back once both are.
+  void landPiece(const Node* piece, AnimationManager::Id PieceRest::* part);
   [[nodiscard]] std::vector<Node*> visiblePieces() const;
   bool startGrowOpen();
   bool startDetachedScaleClose();
@@ -585,9 +589,11 @@ private:
   bool startPiecesClose();
   void pourPieces(bool open);
   [[nodiscard]] DskSurfaceClient::Value detachedScaleShift(double scale) const;
-  [[nodiscard]] static desk::motion::SpringConfig effectsSpring();
-  [[nodiscard]] static DskSurfaceClient::Curve opacityCurve(bool fast);
-  void fadeSceneRoot(float to, std::function<void()> onDone);
+  [[nodiscard]] static desk::motion::SpringConfig fadeSpring(bool in);
+  void fadeSceneRoot(bool in, std::function<void()> onDone = {});
+  // The whole sheet, glass and content, crosses in place: reduced motion, or nothing that could move it.
+  void fadeSheet(bool in, std::function<void()> onDone = {});
+  void showContentGate();
   [[nodiscard]] DskSurfaceClient::Value detachedSheetRect() const;
   [[nodiscard]] DskSurfaceClient::Curve openCurve() const;
   [[nodiscard]] const Tokens::Spring& openSpringToken() const;
@@ -713,6 +719,8 @@ private:
   void applyContentMorph();
   void startContentGate();
   void passContentGate();
+  // The content half of a Return (`in` false) and of the open that turns it around.
+  void fadeContent(bool in);
   struct PendingOpen {
     std::string panelId;
     PanelOpenRequest request;

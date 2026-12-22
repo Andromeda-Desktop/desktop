@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/detail/detail_pages.h"
@@ -163,6 +164,12 @@ private:
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.
   [[nodiscard]] static constexpr bool isDetailTab(TabId tab) noexcept { return tab >= TabId::DetailWifi; }
   void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
+  // Adds the page's scene, hidden, when it has none yet.
+  void buildPage(TabId tab);
+  // The next page without a scene that one press from the page on show can open.
+  [[nodiscard]] std::optional<TabId> likelyPage() const;
+  // Builds the likely pages one per turn of the loop once nothing moves.
+  void buildLikelyPages();
   // The page the header back button returns to from `tab`.
   [[nodiscard]] TabId backTarget(TabId tab) const noexcept;
   void updateHeaderSubtitle(TabId tab);
@@ -184,7 +191,9 @@ private:
   // Page instances (long-lived, survive panel open/close cycles)
   std::array<std::unique_ptr<SheetPage>, kTabCount> m_tabs;
 
-  // Panel UI structure (rebuilt each create(), nulled in onClose())
+  Timer m_buildTimer;
+
+  // Panel UI structure (rebuilt each create(), nulled in onClose()); a page has a container once it was built.
   Flex* m_rootLayout = nullptr;
   Flex* m_content = nullptr;
   InputArea* m_contentDismissArea = nullptr;
@@ -219,6 +228,7 @@ private:
   bool hopDetail(TabId page, bool open);
   void dressHop();
   void placeHop(const SheetHop::Frame& frame);
+  void layoutHopTitle(Renderer& renderer);
   void placeHopTitle(float grown);
   void endHop();
   void restContainer(Flex& container);

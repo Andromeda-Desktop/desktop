@@ -803,6 +803,7 @@ void Application::initStyleThemeAndWayland() {
     lastCornerRadiusScale = corner;
     if (cornerChanged) {
       m_panelManager.requestLayout();
+      m_liveActivity.refresh();
     }
   };
   auto applyPasswordMaskStyle = [this] {

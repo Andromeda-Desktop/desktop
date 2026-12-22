@@ -970,7 +970,7 @@ namespace andromeda {
       // remain visible, while buffer content outside the declared window is
       // excluded. Window-owned popups are separate children and remain part
       // of the isolated scene.
-      const wlr_box captureClip = geometryBox();
+      const wlr_box captureClip = committedContentBox();
       wlr_scene_subsurface_tree_set_clip(&m_captureScene->tree.node, &captureClip);
     }
     syncXwaylandShape();
@@ -1202,8 +1202,15 @@ namespace andromeda {
         m_savedScrollingExtent = rule.defaultScrollingExtent;
       }
     }
+    trackDeclaredGeometry();
     commitFloatingSize();
     (void)settleTiledSizeRequest();
+    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr
+        && m_workspace != nullptr
+        && cursor->isResizingWorkspace(m_workspace)
+        && !tiledSizeRequestInFlight()) {
+      m_workspace->requestSlotSize(this);
+    }
     applyCornerRadius();
     // Re-apply the owner's frame and clip after each client commit, also mid-slide: the commit resets the buffer size. A tiled commit is not a resize request: Chromium
     // can change its geometry without changing configure, but the layout still owns its box.

@@ -39,6 +39,7 @@ namespace {
       {kAppearance, "accent-color", [](const Values& v) -> Value { return v.accent; }},
       {kAppearance, "contrast", [](const Values& v) -> Value { return v.contrast; }},
       {kAppearance, "reduced-motion", [](const Values& v) -> Value { return v.reducedMotion; }},
+      {kAndromeda, "animation-speed", [](const Values& v) -> Value { return v.animationSpeed; }},
       {kAndromeda, "pure-black", [](const Values& v) -> Value { return v.pureBlack; }},
       {kAndromeda, "ui-scale", [](const Values& v) -> Value { return v.uiScale; }},
       {kAndromeda, "text-scale", [](const Values& v) -> Value { return v.textScale; }},
@@ -173,6 +174,11 @@ void SettingsPortal::setHighContrast(bool high) {
 void SettingsPortal::setReducedMotion(bool reduce) {
   m_staged.reducedMotion = reduce ? 1 : 0;
   stage("reduced-motion");
+}
+
+void SettingsPortal::setAnimationSpeed(double speed) {
+  m_staged.animationSpeed = speed;
+  stage("animation-speed");
 }
 
 void SettingsPortal::setLanguage(const std::string& language) {

@@ -542,6 +542,9 @@
     </request>
 
     <event name="started">
+      <description summary="the animation's first presented frame">
+        As dsk_surface_v1.started.
+      </description>
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>
     </event>

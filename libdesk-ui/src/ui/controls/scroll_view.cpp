@@ -98,7 +98,7 @@ ScrollView::ScrollView() : m_scroll(*this, [this](bool moved) { scrollShown(move
     if (data.axisSource == AxisSource::Finger) {
       m_scroll.fingerMove(delta);
     } else if (!pages) {
-      m_scroll.step(delta);
+      m_scroll.step(delta, data.axisLines);
     } else if (data.scrollStepStartsGesture() && delta != 0.0F) {
       // One page per wheel burst; the rest of the burst is ignored.
       m_scroll.turnPage(delta > 0.0F ? 1 : -1);
@@ -154,7 +154,7 @@ void ScrollView::setScrollOffset(float offset) {
   m_scroll.jump(offset);
 }
 
-void ScrollView::scrollBy(float delta) { m_scroll.step(delta); }
+void ScrollView::scrollBy(float delta, float notches) { m_scroll.step(delta, notches); }
 
 void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
   float x = 0.0F;

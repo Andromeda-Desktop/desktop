@@ -470,7 +470,7 @@ namespace control_center {
           .onSubmit = join,
       }));
       // Field and button share the row's height and the r 8 of the rows around them.
-      m_password->setFrameRadius(Tokens::componentFieldRadius);
+      m_password->setFrameRadius(Style::scaledRadius(Tokens::componentFieldRadius, s));
       auto joinButton = std::make_unique<Button>();
       joinButton->setVariant(ButtonVariant::Primary);
       joinButton->setText(tr("control-center.network.join"));
@@ -615,7 +615,7 @@ namespace control_center {
           .onChange = std::move(onChange),
           .onSubmit = std::move(onSubmit),
       });
-      out->setFrameRadius(Tokens::componentFieldCaptionedRadius);
+      out->setFrameRadius(Style::scaledRadius(Tokens::componentFieldCaptionedRadius, s));
       return input;
     };
 
@@ -3390,14 +3390,17 @@ namespace control_center {
     const float s = contentScale();
     const std::string bus = player->busName;
     Flex* card = addGroup();
-    auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP8 * s});
+    const float bodyPadding = Tokens::spaceP8 * s;
+    auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = bodyPadding});
 
     auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
     const float art = Tokens::spaceP64 * s;
     auto image = std::make_unique<Image>();
     image->setFit(ImageFit::Cover);
     image->setSize(art, art);
-    image->setRadius(Tokens::spaceP8 * s);
+    image->setRadius(Style::innerRadius(
+        Style::scaledRadius(Tokens::componentListCardRadius, s), Tokens::componentListCardPadding * s + bodyPadding, s
+    ));
     const std::string path = mpris::resolveArtworkSource(m_http, m_pendingArt, mpris::effectiveArtUrl(*player), [this] {
       requestRebuild();
       PanelManager::instance().refresh();

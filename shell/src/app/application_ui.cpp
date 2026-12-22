@@ -1692,6 +1692,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
       m_settingsPortal->setHighContrast(appearance.increaseContrast);
       m_settingsPortal->setReducedMotion(appearance.reduceMotion);
+      m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       const glass::Settings& g = appearance.glass;
       m_settingsPortal->setGlass(g.tint, g.frost, g.lens, g.reduceTransparency, appearance.blurEnabled);
       m_settingsPortal->setGlassStyle(static_cast<std::uint32_t>(g.style), g.edgeReflection, g.liquidTint, g.liquidBlur);

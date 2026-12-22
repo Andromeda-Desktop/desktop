@@ -176,6 +176,9 @@ namespace Style {
   [[nodiscard]] bool buttonLayoutLeft(std::string_view layout) noexcept;
 
   [[nodiscard]] float scaledRadius(float radius, float localScale = 1.0F) noexcept;
+  // Rulebook R7: the radius of a shape `padding` inside a shape of the already scaled radius `outer`. At least 4, but
+  // never rounder than `outer`, so square corners stay square.
+  [[nodiscard]] float innerRadius(float outer, float padding, float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusSm(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusMd(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusLg(float localScale = 1.0F) noexcept;

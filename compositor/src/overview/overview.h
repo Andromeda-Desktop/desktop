@@ -74,7 +74,7 @@ namespace andromeda {
     // The finger's progress (0 closed, 1 open) while a swipe drives the overview; the IPC `overview` event sends it so
     // shell chrome follows the hand instead of its own spring.
     [[nodiscard]] std::optional<double> fingerProgress() const { return m_fingerProgress; }
-    // True while a card mirrors `view`, so its client must keep drawing although its real frame is hidden.
+    // True while a card shows `view` on an output, so its client must keep drawing although its real frame is hidden.
     [[nodiscard]] bool presentsLive(const View* view) const;
 
     void toggle();

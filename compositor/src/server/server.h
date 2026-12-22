@@ -1256,6 +1256,7 @@ namespace andromeda {
         int y = 0;
         int width = 0;
         int height = 0;
+        wlr_box fill{};
       };
       std::vector<Buffer> m_buffers;
       struct Rect {

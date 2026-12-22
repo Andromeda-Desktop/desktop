@@ -63,6 +63,7 @@ namespace {
   bool sheetLight() { return isLightPalette() && glassTone(glass::Kind::Shape) == PaletteTone::Scheme; }
 
   constexpr double kScaleOpenFrom = 0.92;
+  constexpr double kSheetShadowLevel = 2.0; // elevation.e3: sheets are on the over plane
   constexpr float kMorphMarginRatio = 0.08F;
 
   constexpr Logger kLog("panel");
@@ -1805,11 +1806,18 @@ void PanelManager::closePanel(bool animateClose) {
 
   if (animateClose && m_sceneRoot != nullptr && m_activePanel != nullptr && m_activePanel->wantsCloseAnimation()) {
     m_destroy.advance();
-    if (m_attachedToBar && m_attachedRevealClipNode != nullptr) {
+    const MotionService& motion = MotionService::instance();
+    const bool moves = motion.enabled() && !motion.reduced();
+    // One Return (rulebook 7.4): the shape goes back on spring.close and takes its glass along, the content leaves it on
+    // fade_out from the same frame.
+    if (moves && m_attachedToBar && m_attachedRevealClipNode != nullptr) {
       startAttachedClose();
-    } else if (!startPiecesClose() && !startDetachedMorphClose() && !startDetachedScaleClose()) {
+      fadeContent(false);
+    } else if (moves && (startPiecesClose() || startDetachedMorphClose() || startDetachedScaleClose())) {
+      fadeContent(false);
+    } else {
       m_closeMotion = CloseMotion::Fade;
-      fadeSceneRoot(0.0F, closeEnd());
+      fadeSheet(false, closeEnd());
     }
     m_surface->requestRedraw();
   } else {
@@ -2053,17 +2061,20 @@ void PanelManager::turnCloseAround() {
     driveContentMorph(1.0F, true);
     break;
   case CloseMotion::Scale:
-    m_dsk->animate(Property::Opacity, opacityCurve(false), {1.0, 0.0, 0.0, 0.0});
+    m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, {1.0, 0.0, 0.0, 0.0});
     m_dsk->animate(Property::Translate, openCurve(), {0.0, 0.0, 0.0, 0.0});
     m_dsk->animate(Property::Scale, openCurve(), {1.0, 0.0, 0.0, 0.0});
-    for (Node* piece : visiblePieces()) {
-      fadePieceGlass(*piece, 1.0F);
-      fadePieceContent(*piece, 1.0F, Tokens::springFade);
-    }
     break;
   case CloseMotion::Fade:
-    fadeSceneRoot(1.0F, {});
+    fadeSheet(true);
+    if (m_attachedToBar && m_attachedRevealProgress < 1.0F) {
+      m_attachedOpenAnimationPending = true;
+      startAttachedOpenAnimation();
+    }
     break;
+  }
+  if (m_closeMotion != CloseMotion::Fade && !m_contentWaits) {
+    fadeContent(true);
   }
   if (m_cardClipRunning) {
     (void)morphCardHeight(m_contentFit.targetHeight);
@@ -2893,7 +2904,7 @@ void PanelManager::slideAttached(bool shown) {
         m_attachedRevealAnimId, m_attachedRevealProgress, shown ? 1.0F : 0.0F,
         Style::spring(shown ? openSpringToken() : Tokens::springClose), onSheet([this](float v) { applyAttachedReveal(v); }),
         shown ? std::function<void()>{} : closeEnd(), m_attachedRevealClipNode, 0.0F,
-        Threshold::px(attachedRevealTravelPx())
+        Threshold::px(attachedRevealTravelPx()), true
     );
     return;
   }
@@ -3034,9 +3045,7 @@ void PanelManager::applyDetachedReveal(float progress) {
     m_detachedRevealContentNode->setFrameSize(surfaceW, surfaceH);
   }
 
-  if (m_contentNode != nullptr) {
-    m_contentNode->setOpacity(panelRevealContentOpacity(m_detachedRevealProgress) * m_contentGate);
-  }
+  showContentGate();
   const int extendX = m_morphExtend ? m_morphMarginX : 0;
   const int extendY = m_morphExtend ? m_morphMarginY : 0;
   const int extendUp = m_morphExtend ? m_morphMarginUp : 0;
@@ -3071,14 +3080,13 @@ bool PanelManager::sheetShadowOn() const {
       ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
 }
 
-// A clipped sheet's shadow is the compositor's (level 2 = E3, rulebook: sheets are E3): it follows the clip, which cuts
-// the shell's own shadow node.
+// A clipped sheet's shadow is the compositor's: it follows the clip, which cuts the shell's own shadow node.
 void PanelManager::setSheetElevation(bool on) {
   if (m_dsk == nullptr || on == m_sheetElevated) {
     return;
   }
   m_sheetElevated = on;
-  m_dsk->set(DskSurfaceClient::Property::Elevation, {on ? 2.0 : 0.0, 0.0, 0.0, 0.0});
+  m_dsk->set(DskSurfaceClient::Property::Elevation, {on ? kSheetShadowLevel : 0.0, 0.0, 0.0, 0.0});
   if (m_panelShadowNode != nullptr) {
     m_panelShadowNode->setVisible(ownShadowOn());
   }
@@ -3154,7 +3162,8 @@ void PanelManager::syncGlassPieces(bool material) {
     m_pieceShapes.clear();
     m_pieceClips.clear();
     m_pieceOpacity.clear();
-      return;
+    m_pieceRects.clear();
+    return;
   }
   struct Piece {
     DskSurfaceClient::Value clip;
@@ -3166,13 +3175,20 @@ void PanelManager::syncGlassPieces(bool material) {
   const Node* hopping = m_hop.has_value() ? m_hop->face.piece() : nullptr;
   // Clip rect in surface coordinates: x0, y0, x1, y1. A piece outside its clipping ancestors (another page) draws nothing.
   // A piece takes its node's scale (absolutePosition already maps it about the origin) and the opacity of its path. In
-  // motion the node's own opacity is its content's, and PieceRest::v is how much its glass exists.
+  // motion the node's own opacity is its content's, and PieceRest::v is how much its glass exists; the content node's is
+  // always the content's.
+  std::unordered_map<const Node*, DskSurfaceClient::Value> rects;
+  bool offGrid = false;
   const auto walk = [&](const auto& self, const Node& node, float x0, float y0, float x1, float y1, float alpha) -> void {
     if (!node.visible() || &node == hopping) {
       return;
     }
     const auto rest = m_pieceRest.find(&node);
-    alpha *= rest != m_pieceRest.end() ? rest->second.v : node.opacity();
+    if (rest != m_pieceRest.end()) {
+      alpha *= rest->second.v;
+    } else if (&node != m_contentNode) {
+      alpha *= node.opacity();
+    }
     float x = 0.0F;
     float y = 0.0F;
     Node::absolutePosition(&node, x, y);
@@ -3185,10 +3201,14 @@ void PanelManager::syncGlassPieces(bool material) {
       const float r = std::min(x + w, x1);
       const float b = std::min(y + h, y1);
       if (r - l >= 1.0F && b - t >= 1.0F) {
-        pieces.push_back(
-            {{std::round(x), std::round(y), std::round(w), std::round(h)}, std::min(*radius * scale, std::min(w, h) * 0.5F),
-             alpha}
-        );
+        // A moving piece keeps the sub-pixel place its content has; at rest it sits on whole pixels.
+        const DskSurfaceClient::Value rect{x, y, w, h};
+        const DskSurfaceClient::Value whole{std::round(x), std::round(y), std::round(w), std::round(h)};
+        const auto last = m_pieceRects.find(&node);
+        const bool moving = last != m_pieceRects.end() && last->second != rect;
+        offGrid = offGrid || (moving && rect != whole);
+        rects.emplace(&node, rect);
+        pieces.push_back({moving ? rect : whole, std::min(*radius * scale, std::min(w, h) * 0.5F), alpha});
       }
       return;
     }
@@ -3203,6 +3223,15 @@ void PanelManager::syncGlassPieces(bool material) {
     }
   };
   walk(walk, *m_sceneRoot, 0.0F, 0.0F, m_sceneRoot->width(), m_sceneRoot->height(), 1.0F);
+  m_pieceRects = std::move(rects);
+  if (offGrid) {
+    // Deferred: this frame's own redraw ends with it, and a motion that ends here asks for no other.
+    DeferredCall::callLaterIfAlive(m_alive, onSheet([this] {
+      if (m_surface != nullptr) {
+        m_surface->requestRedraw();
+      }
+    }));
+  }
   if (m_hop.has_value()) {
     const std::array<float, 4>& s = m_hop->shape;
     pieces.push_back({{s[0], s[1], s[2], s[3]}, m_hop->radius, m_sceneRoot->opacity()});
@@ -3231,6 +3260,7 @@ void PanelManager::syncGlassPieces(bool material) {
   m_pieceShapes.resize(pieces.size());
   m_pieceClips.resize(pieces.size());
   m_pieceOpacity.resize(pieces.size(), -1.0F);
+  const double level = glass::shadowLevel(sheetRole());
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     DskShapeClient& shape = *m_pieceShapes[i];
     if (pieces[i].clip != m_pieceClips[i]) {
@@ -3243,8 +3273,7 @@ void PanelManager::syncGlassPieces(bool material) {
       m_pieceOpacity[i] = pieces[i].opacity;
     }
     if (material) {
-      // Level 1 = the float plane (tokens elevation.e2), the shadow of an island.
-      shape.set(DskSurfaceClient::Property::Elevation, {1.0, 0.0, 0.0, 0.0});
+      shape.set(DskSurfaceClient::Property::Elevation, {level, 0.0, 0.0, 0.0});
       // Concept C: each piece is its own glass with wallpaper between; pieces never melt into one outline.
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
@@ -3257,8 +3286,10 @@ void PanelManager::syncGlassPieces(bool material) {
     }
   }
   if (m_hop.has_value() && !m_pieceShapes.empty()) {
-    // From the piece's float plane to the sheet's.
-    m_pieceShapes.back()->set(DskSurfaceClient::Property::Elevation, {1.0 + m_hop->grown, 0.0, 0.0, 0.0});
+    // From the piece's plane to the sheet's.
+    m_pieceShapes.back()->set(
+        DskSurfaceClient::Property::Elevation, {std::lerp(level, kSheetShadowLevel, static_cast<double>(m_hop->grown)), 0.0, 0.0, 0.0}
+    );
   }
 }
 
@@ -3374,18 +3405,29 @@ void PanelManager::startContentGate() {
 }
 
 void PanelManager::passContentGate() {
-  if (!std::exchange(m_contentWaits, false)) {
-    return;
+  if (std::exchange(m_contentWaits, false)) {
+    fadeContent(true);
   }
-  m_animations->animateSpring(
-      m_contentGate, 1.0F, effectsSpring(), onSheet([this](float v) {
+}
+
+void PanelManager::fadeContent(bool in) {
+  m_contentFade = m_animations->drive(
+      m_contentFade, m_contentGate, in ? 1.0F : 0.0F, fadeSpring(in), onSheet([this](float v) {
         m_contentGate = v;
-        if (m_contentNode != nullptr) {
-          m_contentNode->setOpacity(panelRevealContentOpacity(m_detachedRevealProgress) * v);
+        showContentGate();
+        if (m_surface != nullptr) {
+          m_surface->requestRedraw();
         }
       }),
       {}, m_sceneRoot.get()
   );
+}
+
+void PanelManager::showContentGate() {
+  if (m_contentNode != nullptr) {
+    const float reveal = m_attachedToBar ? 1.0F : panelRevealContentOpacity(m_detachedRevealProgress);
+    m_contentNode->setOpacity(reveal * m_contentGate);
+  }
 }
 
 bool PanelManager::startDetachedMorph() {
@@ -3428,25 +3470,31 @@ bool PanelManager::startDetachedMorph() {
   return true;
 }
 
-// Reduce motion (rulebook 7.8): panels crossfade on the fade springs (critically damped), never pop.
-DskSurfaceClient::Curve PanelManager::opacityCurve(bool fast) {
-  using Curve = DskSurfaceClient::Curve;
-  if (!MotionService::instance().enabled()) {
-    return fast ? Curve::SpringEffectsFast : Curve::SpringEffects;
+void PanelManager::fadeSheet(bool in, std::function<void()> onDone) {
+  if (m_dsk == nullptr) {
+    fadeSceneRoot(in, std::move(onDone));
+    return;
   }
-  // The close fade rides the close spring, so the content stays visible while the sheet shrinks into its source.
-  return fast ? Curve::SpringClose : Curve::SpringEffects;
-}
-
-void PanelManager::fadeSceneRoot(float to, std::function<void()> onDone) {
-  m_rootFade = m_animations->drive(
-      m_rootFade, m_sceneRoot->opacity(), to, effectsSpring(), onSheet([this](float v) { m_sceneRoot->setOpacity(v); }),
-      std::move(onDone), m_sceneRoot.get()
+  using Curve = DskSurfaceClient::Curve;
+  m_dsk->animate(
+      DskSurfaceClient::Property::Opacity, in ? Curve::SpringEffects : Curve::SpringEffectsFast,
+      {in ? 1.0 : 0.0, 0.0, 0.0, 0.0}, [done = std::move(onDone)](DskSurfaceClient::EndReason) {
+        if (done) {
+          done();
+        }
+      }
   );
 }
 
-desk::motion::SpringConfig PanelManager::effectsSpring() {
-  return Style::spring(Tokens::springFade);
+void PanelManager::fadeSceneRoot(bool in, std::function<void()> onDone) {
+  m_rootFade = m_animations->drive(
+      m_rootFade, m_sceneRoot->opacity(), in ? 1.0F : 0.0F, fadeSpring(in),
+      onSheet([this](float v) { m_sceneRoot->setOpacity(v); }), std::move(onDone), m_sceneRoot.get()
+  );
+}
+
+desk::motion::SpringConfig PanelManager::fadeSpring(bool in) {
+  return Style::spring(in ? Tokens::springFade : Tokens::springFadeOut);
 }
 
 // translate that keeps the sheet's anchor corner fixed while the surface scales about its center
@@ -3480,9 +3528,7 @@ bool PanelManager::startPiecesOpen() {
   m_morphSource = nullptr;
   applyDetachedReveal(1.0F);
   m_contentGate = 1.0F;
-  if (m_contentNode != nullptr) {
-    m_contentNode->setOpacity(panelRevealContentOpacity(m_detachedRevealProgress));
-  }
+  showContentGate();
   return true;
 }
 
@@ -3532,34 +3578,32 @@ std::vector<Node*> PanelManager::visiblePieces() const {
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     piece->setOpacity(0.0F);
-    pieceRest(*piece, true).v = 0.0F;
-    fadePieceGlass(*piece, 1.0F);
+    PieceRest& rest = pieceRest(*piece, true);
+    rest.v = 0.0F;
+    rest.contentWaits = true;
+    fadePieceGlass(*piece);
   }
   const auto fadeIn = [this, gated] {
     int index = 0;
     for (Node* piece : visiblePieces()) {
-      fadePieceContent(*piece, 1.0F, Tokens::springFade, gated ? index++ : 0);
+      fadePieceContent(*piece, gated ? index++ : 0);
     }
   };
   if (!gated) {
     fadeIn();
     return;
   }
+  // It passes during a close too: a reopen needs the pieces' content there, under the content fade.
   m_animations->animateGated(
-      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionContentGate,
-      onSheet([this, fadeIn] {
-        if (!closing()) {
-          fadeIn();
-        }
-      }),
-      {}, m_sceneRoot.get()
+      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionContentGate, onSheet(fadeIn), {},
+      m_sceneRoot.get()
   );
 }
 
-void PanelManager::fadePieceGlass(Node& piece, float to) {
-  PieceRest& rest = pieceRest(piece, to > 0.0F);
+void PanelManager::fadePieceGlass(Node& piece) {
+  PieceRest& rest = pieceRest(piece, true);
   rest.motion = m_animations->drive(
-      rest.motion, rest.v, to, effectsSpring(), onSheet([this, node = &piece](float v) {
+      rest.motion, rest.v, 1.0F, fadeSpring(true), onSheet([this, node = &piece](float v) {
         if (const auto it = m_pieceRest.find(node); it != m_pieceRest.end()) {
           it->second.v = v;
         }
@@ -3567,25 +3611,36 @@ void PanelManager::fadePieceGlass(Node& piece, float to) {
           m_surface->requestRedraw();
         }
       }),
-      {}, &piece
+      onSheet([this, node = &piece] { landPiece(node, &PieceRest::motion); }), &piece
   );
 }
 
-void PanelManager::fadePieceContent(Node& piece, float to, const Tokens::Spring& spring, int staggerIndex) {
-  PieceRest& rest = pieceRest(piece, false);
-  const auto apply = onSheet([this, node = &piece](float v) {
-    node->setOpacity(v);
-    if (m_surface != nullptr) {
-      m_surface->requestRedraw();
-    }
-  });
-  std::function<void()> settled;
-  if (to >= 1.0F) {
-    settled = onSheet([this, node = &piece] { m_pieceRest.erase(node); });
+void PanelManager::fadePieceContent(Node& piece, int staggerIndex) {
+  const auto it = m_pieceRest.find(&piece);
+  if (it == m_pieceRest.end() || !std::exchange(it->second.contentWaits, false)) {
+    return;
   }
-  rest.content = rest.content == 0
-      ? m_animations->animateStaggered(staggerIndex, piece.opacity(), to, Style::spring(spring), apply, settled, &piece)
-      : m_animations->drive(rest.content, piece.opacity(), to, Style::spring(spring), apply, settled, &piece);
+  it->second.content = m_animations->animateStaggered(
+      staggerIndex, piece.opacity(), 1.0F, fadeSpring(true), onSheet([this, node = &piece](float v) {
+        node->setOpacity(v);
+        if (m_surface != nullptr) {
+          m_surface->requestRedraw();
+        }
+      }),
+      onSheet([this, node = &piece] { landPiece(node, &PieceRest::content); }), &piece
+  );
+}
+
+void PanelManager::landPiece(const Node* piece, AnimationManager::Id PieceRest::* part) {
+  const auto it = m_pieceRest.find(piece);
+  if (it == m_pieceRest.end()) {
+    return;
+  }
+  PieceRest& rest = it->second;
+  rest.*part = 0;
+  if (rest.motion == 0 && rest.content == 0 && !rest.contentWaits) {
+    m_pieceRest.erase(it);
+  }
 }
 
 void PanelManager::pourPieces(bool open) {
@@ -3628,14 +3683,16 @@ void PanelManager::pourPieces(bool open) {
     right = left + src[2];
     top = src[1] - m_panelSurfaceOrigin[1];
   }
+  // Reduced motion crosses the pieces in place (rulebook 7.8).
+  const bool moves = !MotionService::instance().reduced();
   int index = 0;
   for (const Rest& r : rests) {
     Node* piece = r.node;
     const float anchorX = pour.towardLeft ? left : right - piece->width();
-    const float offX = (anchorX - r.ax) * pour.xShare;
-    const float offY = (top - r.ay) * pour.yShare - pour.lift;
+    const float offX = moves ? (anchorX - r.ax) * pour.xShare : 0.0F;
+    const float offY = moves ? (top - r.ay) * pour.yShare - pour.lift : 0.0F;
     const auto apply = [this, piece, scaleX = r.rest->scaleX, scaleY = r.rest->scaleY, offX, offY,
-                        fromScale = pour.fromScale](float v) {
+                        fromScale = moves ? pour.fromScale : 1.0F](float v) {
       if (auto it = m_pieceRest.find(piece); it != m_pieceRest.end()) {
         it->second.v = v;
       }
@@ -3643,27 +3700,30 @@ void PanelManager::pourPieces(bool open) {
       // The piece's own scale (a stack's back card) multiplies the pour's.
       const float s = std::lerp(fromScale, 1.0F, v);
       piece->setScale(scaleX * s, scaleY * s);
-      // The content comes after the glass and goes before it.
-      piece->setOpacity(std::clamp((v - Tokens::motionContentGate) / (1.0F - Tokens::motionContentGate), 0.0F, 1.0F));
+      if (v >= Tokens::motionContentGate) {
+        fadePieceContent(*piece);
+      }
       if (m_surface != nullptr) {
         m_surface->requestRedraw();
       }
     };
-    // The pour drives the content too.
-    m_animations->cancel(std::exchange(r.rest->content, 0));
+    const bool starts = open && r.rest->motion == 0 && r.rest->v <= 0.0F;
+    if (starts) {
+      piece->setOpacity(0.0F);
+      r.rest->contentWaits = true;
+    }
     apply(r.rest->v);
     std::function<void()> settled;
     if (open) {
-      settled = onSheet([this, piece] { m_pieceRest.erase(piece); });
+      settled = onSheet([this, piece] { landPiece(piece, &PieceRest::motion); });
     }
-    if (open && r.rest->motion == 0 && r.rest->v <= 0.0F) {
-      r.rest->motion = m_animations->animateStaggered(
-          index++, 0.0F, 1.0F, Style::spring(Tokens::springOpen), onSheet(apply), settled, piece
-      );
+    const Tokens::Spring& spring = open ? (moves ? Tokens::springOpen : Tokens::springFade) : Tokens::springClose;
+    if (starts) {
+      r.rest->motion =
+          m_animations->animateStaggered(index++, 0.0F, 1.0F, Style::spring(spring), onSheet(apply), settled, piece);
     } else {
       r.rest->motion = m_animations->drive(
-          r.rest->motion, r.rest->v, open ? 1.0F : 0.0F, Style::spring(open ? Tokens::springOpen : Tokens::springClose),
-          onSheet(apply), settled, piece
+          r.rest->motion, r.rest->v, open ? 1.0F : 0.0F, Style::spring(spring), onSheet(apply), settled, piece
       );
     }
   }
@@ -3723,9 +3783,7 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
   // The compositor fades the whole surface in, so the content shows from the first frame; the 35 % gate (rulebook
   // 7.4) is only for content inside a growing shape.
   m_contentGate = 1.0F;
-  if (m_contentNode != nullptr) {
-    m_contentNode->setOpacity(panelRevealContentOpacity(m_detachedRevealProgress));
-  }
+  showContentGate();
   m_dsk->set(Property::Scale, {from.scale, 0.0, 0.0, 0.0});
   m_dsk->set(Property::Translate, from.shift);
   m_scaleFrom = from;
@@ -3739,24 +3797,22 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
   }
   // The compositor adds the glass density in the frame it samples the backdrop, so the open starts at once.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
-  m_dsk->animate(Property::Opacity, opacityCurve(false), {1.0, 0.0, 0.0, 0.0});
+  m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, {1.0, 0.0, 0.0, 0.0});
   return true;
 }
 
 bool PanelManager::startDetachedScaleClose() {
   using Property = DskSurfaceClient::Property;
   using Curve = DskSurfaceClient::Curve;
-  if (m_dsk == nullptr || !m_scaleFrom.has_value()) {
+  if (m_dsk == nullptr) {
     return false;
   }
   m_closeMotion = CloseMotion::Scale;
-  m_dsk->animate(Property::Opacity, opacityCurve(true), {0.0, 0.0, 0.0, 0.0});
-  m_dsk->animate(Property::Translate, Curve::SpringClose, m_scaleFrom->shift);
-  m_dsk->animate(Property::Scale, Curve::SpringClose, {m_scaleFrom->scale, 0.0, 0.0, 0.0});
-  // The surface opacity takes the glass of the pieces with the shrink; their content is gone before it.
-  for (Node* piece : visiblePieces()) {
-    fadePieceContent(*piece, 0.0F, Tokens::springFadeOut);
-  }
+  // A sheet whose pieces are gone (a detail page) has no shape to return to: it shrinks in place (rulebook 7.5).
+  const ScaleFrom to = m_scaleFrom.value_or(ScaleFrom{kScaleOpenFrom, detachedScaleShift(kScaleOpenFrom)});
+  m_dsk->animate(Property::Opacity, Curve::SpringClose, {0.0, 0.0, 0.0, 0.0});
+  m_dsk->animate(Property::Translate, Curve::SpringClose, to.shift);
+  m_dsk->animate(Property::Scale, Curve::SpringClose, {to.scale, 0.0, 0.0, 0.0});
   m_closeEnd = m_animations->animateSpring(
       1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {}, closeEnd(), m_sceneRoot.get()
   );
@@ -4095,12 +4151,10 @@ bool PanelManager::startDetachedMorphClose() {
     m_dsk->set(Property::Clip, detachedSheetRect());
     m_dsk->set(Property::Radius, {panelRadius(), 0.0, 0.0, 0.0});
   }
-  // Return: the shape closes into the island while the surface (glass and content as one) fades out on fade_out
-  // (7.4 exits overlap); a client fade on top would empty the glass first.
   if (m_morphSettled) {
     m_morphProgress = 1.0F;
   }
-  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0});
+  m_dsk->animate(Property::Opacity, Curve::SpringClose, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Radius, Curve::SpringClose, {m_morphSourceRadius, 0.0, 0.0, 0.0});
   m_dsk->animate(
       Property::Clip, Curve::SpringClose, *m_dsk->mappedClip(),
@@ -4619,7 +4673,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
     } else if (!startDetachedMorph() && !startDetachedScaleOpen()) {
       applyDetachedReveal(1.0F);
       m_sceneRoot->setOpacity(0.0F);
-      fadeSceneRoot(1.0F, {});
+      fadeSceneRoot(true);
     }
 
     m_surface->setSceneRoot(m_sceneRoot.get());

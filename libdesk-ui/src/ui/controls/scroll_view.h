@@ -45,7 +45,8 @@ public:
   // viewport, under the same layout-time semantics. Ignored once the node has
   // left content(), so callers need not clear it when they drop the node.
   void requestScrollIntoView(const Node* target);
-  void scrollBy(float delta);
+  // `notches`: the signed turn of the wheel that asks for it, which speeds it up; 0 = none.
+  void scrollBy(float delta, float notches = 0.0F);
   using DragHover = std::shared_ptr<const ScrollView*>;
   void dragHover(DragHover& token, float sceneX, float sceneY);
   void setScrollbarVisible(bool visible);

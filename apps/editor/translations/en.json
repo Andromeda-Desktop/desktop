@@ -1,0 +1,277 @@
+{
+  "untitled": "Untitled",
+  "commands": {
+    "close-window": "Close window",
+    "preferences": "Preferences…",
+    "zoom-in": "Increase text size",
+    "zoom-out": "Decrease text size",
+    "zoom-reset": "Reset text size",
+    "new-draft": "New draft",
+    "open": "Open…",
+    "project": "Choose project folder…",
+    "save": "Save",
+    "save-as": "Save as…",
+    "close": "Close document",
+    "toggle-sidebar": "Toggle sidebar",
+    "next": "Next document",
+    "previous": "Previous document",
+    "split": "Split view",
+    "preview": "Markdown preview",
+    "undo": "Undo",
+    "redo": "Redo",
+    "find": "Find",
+    "replace": "Replace",
+    "next-occurrence": "Select next occurrence",
+    "comment": "Toggle line comment",
+    "move-up": "Move line up",
+    "move-down": "Move line down",
+    "go-line": "Go to line…",
+    "quick-open": "Quick open…",
+    "palette": "Command palette",
+    "properties": "Focus document properties",
+    "shortcuts": "Keyboard shortcuts",
+    "dismiss": "Dismiss"
+  },
+  "choose": {
+    "save-title": "Save as",
+    "open-title": "Open file",
+    "project-title": "Choose project folder"
+  },
+  "empty": {
+    "title": "No document open",
+    "hint": "Open a file or start a new draft.",
+    "recent": "Recent files"
+  },
+  "sidebar": {
+    "open": "Open",
+    "folder": "Folder",
+    "outline": "Outline",
+    "search": "Search",
+    "quick-open": "Quick open",
+    "search-text": "Search text",
+    "documents": "Open documents",
+    "choose-folder": "Choose folder…",
+    "reading": "Reading folder…",
+    "partial": "Partial listing. Choose a smaller folder to search."
+  },
+  "review": {
+    "open-files": "Open files",
+    "in-folder": "In folder",
+    "smaller-folder": "Choose a smaller folder to search.",
+    "start": "Review replacements…",
+    "found": "{count} matches in {files} files",
+    "skipped": "{count} files skipped (read-only, binary or too large).",
+    "change": "“{query}” → “{replacement}” · drafts only",
+    "apply": "Apply to drafts",
+    "searching": "Searching…",
+    "too-many": "Cannot preview the full search. Narrow the scope."
+  },
+  "quick": {
+    "placeholder": "File, @symbol or :line",
+    "command": "Run a command",
+    "open-file": "Open file…",
+    "line": "Line {line} / {count}    {text}"
+  },
+  "find": {
+    "match-case": "Match case",
+    "whole-word": "Whole word",
+    "regex": "Regular expression",
+    "previous": "Previous",
+    "next": "Next",
+    "replace-with": "Replace with",
+    "replace-all": "Replace all",
+    "invalid": "Invalid regular expression",
+    "none": "No matches",
+    "limit": "Search exceeded its limit",
+    "too-many": "Replace exceeded 10,000 edits. Narrow the search."
+  },
+  "view": {
+    "text-size": "Text size",
+    "wrap": "Wrap lines",
+    "line-numbers": "Line numbers",
+    "whitespace": "Show spaces and tabs",
+    "limit-width": "Limit line width"
+  },
+  "properties": {
+    "position": "Go to line",
+    "place": "Ln {line}, Col {column}",
+    "language": "Language",
+    "indentation": "Indentation",
+    "encoding": "Encoding",
+    "line-ending": "Line ending",
+    "text-view": "Text and view",
+    "text": "Text",
+    "markdown-interface-font": "Markdown · UI font",
+    "spaces": "{count} spaces",
+    "spaces-short": "{count}sp",
+    "tabs": "Tabs",
+    "mixed": "Mixed"
+  },
+  "preview": {
+    "clipped": "Preview clipped"
+  },
+  "chunk": {
+    "position": "Read-only   ·   Chunk {chunk} of {count}",
+    "offset": "Byte offset",
+    "outside": "Enter a byte offset inside this file.",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "read-only": {
+    "notice": "Read-only. Administrator access is unavailable.",
+    "save-copy": "Save a copy"
+  },
+  "save": {
+    "title": "Save changes to “{name}”?",
+    "body": "Your changes are lost if you close without saving.",
+    "body-wait": "Closing without saving cancels this edit for the program waiting for it.",
+    "discard": "Don’t Save",
+    "cancel": "Cancel"
+  },
+  "conflict": {
+    "title": "Replace the newer file?",
+    "body": "{name} changed on disk. Replacing it will remove those edits.",
+    "replace-file": "Replace file",
+    "recreate": "Recreate file",
+    "compare": "Compare",
+    "replace": "Replace…"
+  },
+  "status": {
+    "saving": "Saving…",
+    "save-to-accept": "Save to accept",
+    "draft-failed": "Draft not saved",
+    "read-only": "Read-only",
+    "paused": "Autosave paused",
+    "new-draft": "New draft",
+    "saved": "Saved",
+    "draft-saved": "Draft saved",
+    "saving-draft": "Saving draft…"
+  },
+  "notice": {
+    "deleted": "File deleted on disk. Your edits are still here.",
+    "changed": "File changed on disk. Compare both copies before replacing it.",
+    "changed-since": "File changed since the last session. Opened the current disk copy.",
+    "recovered": "Draft recovered. The original file is unchanged.",
+    "draft-failed": "The draft could not be saved. Save a copy before closing.",
+    "partial": "Saving only the visible chunk would omit the rest of the file.",
+    "concurrent": "Concurrent save. Check both the document and the retained copy: {path}",
+    "encode": "Cannot encode the document within the supported file size and format.",
+    "save-failed": "Could not save the file. Try Save as…",
+    "compare": "Your edits on the left. Disk copy on the right.",
+    "compare-failed": "Disk copy unavailable or changed again. Save a copy instead.",
+    "mixed-endings": "Mixed line endings are preserved. Conversion is unavailable."
+  },
+  "warning": {
+    "restore": "Some session files could not be restored. Drafts were not removed.",
+    "folder": "Choose a readable local folder without symbolic links in its path.",
+    "encoding": "Unsupported or malformed text encoding",
+    "open": "Could not open {name}",
+    "chunk": "The file changed on disk. Reopen it before switching chunks.",
+    "review": "Documents changed. Review replacements again."
+  },
+  "settings-error": {
+    "table": "[{name}] must be a table",
+    "boolean": "{key} must be true or false",
+    "number": "{key} must be a whole number",
+    "text": "{key} must be a string",
+    "theme": "{key} must be a theme id such as \"system\" or a theme folder name",
+    "choice": "{key} must be one of {choices}",
+    "language": "{key} must be { style = \"spaces\" or \"tabs\", width = 1 to 8 }",
+    "language-parts": "{key} needs both style and width",
+    "key": "{key} must be a key like \"ctrl+f\", or \"\" to remove the shortcut",
+    "chord": "{key} must be a key like \"ctrl+shift+f\" (ctrl, shift, alt), or \"\" to remove the shortcut"
+  },
+  "prefs": {
+    "title": "Preferences",
+    "search": "Search preferences",
+    "no-results": "No preferences match “{query}”",
+    "error": {
+      "title": "{name} has an error",
+      "line": "Line {line}: {message}. The last good settings stay in use.",
+      "detail": "{message}. The last good settings stay in use.",
+      "show": "Show file"
+    },
+    "source": {
+      "pick": "your pick",
+      "file": "this file",
+      "default": "your default",
+      "summary": "{indent}, from {source}"
+    },
+    "scheme": {
+      "title": "Colour scheme",
+      "keywords": "theme",
+      "footer": "Andromeda and Tidepool follow the desktop’s light and dark mode. Terminal uses the same schemes.",
+      "add": "Add scheme"
+    },
+    "text": {
+      "title": "Text",
+      "font": "Font",
+      "font-missing": "{font} (not installed)",
+      "size": "Size",
+      "size-detail": "Also Ctrl +, Ctrl − and Ctrl 0",
+      "size-keywords": "zoom",
+      "spacing": "Line spacing",
+      "compact": "Compact",
+      "normal": "Normal",
+      "roomy": "Roomy",
+      "ligatures": "Ligatures",
+      "ligatures-detail": "Joins -> and != when the font has them",
+      "markdown": "Markdown in the interface font",
+      "markdown-detail": "Code blocks stay monospace"
+    },
+    "indent": {
+      "with": "Indent with",
+      "spaces": "Spaces",
+      "width": "Width",
+      "match": "Match each file",
+      "match-detail": "Uses the indentation a file already has",
+      "editorconfig": "Follow .editorconfig",
+      "editorconfig-detail": "A project can set indent, line ending and final newline"
+    },
+    "languages": {
+      "title": "Languages",
+      "hint": "A language’s indentation replaces your default. A project’s .editorconfig, then the file itself, still decide first.",
+      "count": "{count} set",
+      "add": "Add language",
+      "remove": "Remove {language}"
+    },
+    "editing": {
+      "title": "Editing",
+      "indent": "Indent new lines",
+      "pairs": "Close brackets and quotes",
+      "trim": "Trim trailing spaces on save",
+      "newline": "End files with a newline on save"
+    },
+    "view": {
+      "title": "View",
+      "current-line": "Highlight the current line",
+      "brackets": "Highlight matching brackets",
+      "none": "None",
+      "trailing": "Trailing",
+      "all": "All",
+      "whitespace-keywords": "whitespace",
+      "guide": "Guide at column",
+      "limit-detail": "Text stops at the column, centred",
+      "column": "Column"
+    },
+    "files": {
+      "title": "Files",
+      "reopen": "Reopen documents on start",
+      "autosave": "Save automatically",
+      "autosave-detail": "Unsaved work is always kept for recovery",
+      "ending": "New files end lines with"
+    },
+    "keyboard": {
+      "hint": "Click a shortcut, then type the new one. Backspace removes it, Esc cancels.",
+      "keywords": "shortcuts keys",
+      "type": "Type a shortcut",
+      "used": "Used by {command}. Press again to replace",
+      "none": "None",
+      "reset": "Reset to default"
+    },
+    "file": {
+      "title": "Settings file",
+      "open": "Open"
+    }
+  }
+}

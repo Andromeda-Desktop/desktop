@@ -109,7 +109,7 @@ void DesktopCalendarWidget::create() {
       ui::label({
           .out = &m_monthLabel,
           .fontSize = (Style::fontSizeTitle + Style::spaceXs) * contentScale(),
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .fontFamily = m_fontFamily,
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 1,
@@ -147,7 +147,7 @@ void DesktopCalendarWidget::create() {
           .out = &m_eventsTitle,
           .text = i18n::tr("control-center.calendar.events"),
           .fontSize = Style::fontSizeTitle * contentScale(),
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .fontFamily = m_fontFamily,
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 2,

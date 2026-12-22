@@ -421,12 +421,14 @@ namespace andromeda {
     void slideTiledOpening();
     [[nodiscard]] bool tiledOpeningDeferred() const { return m_lifecycle == Lifecycle::OpeningDeferred; }
     // windows_move owns this view's box until endLayoutMotion, which draws the client buffer 1:1 cropped to the box.
-    // `direction` feeds its custom shader.
-    void beginLayoutMotion(float direction, MotionAnchor anchor = {});
+    // `direction` feeds its custom shader. `arrives`: the motion brings the view onto its output from outside it.
+    void beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives);
     // Finish at the workspace target without falling back to an older committed client buffer. If the configure that
     // supplies the target buffer is still outstanding, compositor presentation remains authoritative until it lands.
     void completeLayoutMotion(const wlr_box& target);
     void endLayoutMotion();
+    // The pointer let go of a tiled resize: keep the box until the client has drawn at its size.
+    void finishTiledResize();
     // Where the frame is now in layout coordinates, mid-animation included, without the workspace slide offset. Frames
     // sit directly under trees anchored at the layout origin (a workspace tree moves only by its slide offset), so this
     // is the frame node's own position; an attached dialog's frame sits at an offset inside its parent's.
@@ -839,8 +841,8 @@ namespace andromeda {
     void applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip);
     // True while the presented size is programmed into the buffers rather than clipped 1:1.
     [[nodiscard]] bool programsPresentedBuffers() const;
-    // A tile whose box the layout motion owns draws its buffer 1:1, cropped to the box, never scaled to it.
-    [[nodiscard]] bool cropsLayoutMotion() const;
+    // The client buffer draws 1:1 in the presented box (a layout motion, an edge resize) instead of scaling to it.
+    [[nodiscard]] bool cropsPresentedSize() const;
     [[nodiscard]] wlr_box presentedSurfaceClip(const wlr_box& content) const;
     // A subsurface's own commit resets its buffer to its natural size; put it back at the presented scale.
     void refreshSubsurfaceCrop();
@@ -858,6 +860,10 @@ namespace andromeda {
     [[nodiscard]] bool settleTiledSizeRequest();
     // A layout size configure the client has not yet answered with a commit at that size.
     [[nodiscard]] bool tiledSizeRequestPending() const { return m_tiledSizeRequest.has_value(); }
+    // The last layout size configure is not acknowledged by a commit yet.
+    [[nodiscard]] bool tiledSizeRequestInFlight() const {
+      return m_tiledSizeRequest && !configureSettled(m_tiledSizeRequest->serial);
+    }
     // While windows_in owns a freshly admitted tiled view, presentation follows its final layout slot rather than the
     // client's possibly stale committed geometry. A later arrange can move its cached logical box independently.
     [[nodiscard]] bool tiledOpeningActive() const;
@@ -945,6 +951,8 @@ namespace andromeda {
     void resizeFloating(const wlr_box& box);
     void finishFloatingResize();
     void sendFloatingSize(int width, int height);
+    // Spots a client that redraws at a new size and leaves its window geometry at the old one (Electron).
+    void trackDeclaredGeometry();
     void commitFloatingSize();
     void clearFloatingSizeRequest();
     bool openingAnimationActive() const;
@@ -1236,6 +1244,9 @@ namespace andromeda {
     bool m_positioned = false;
     // The workspace's layout motion currently drives the presented box.
     bool m_layoutMotion = false;
+    // That motion brings the view onto its output, so it is about to show even while no pixel of it does.
+    bool m_arriving = false;
+    void stopLayoutMotion();
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
     struct TiledSizeRequest {
@@ -1247,6 +1258,11 @@ namespace andromeda {
       ClientSize baseBuffer;
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
+    // The declared geometry a redraw at another size left behind; void once the client declares another.
+    std::optional<wlr_box> m_staleGeometry;
+    // The window geometry and surface size of the last commit.
+    wlr_box m_declaredGeometry{};
+    ClientSize m_drawnSize{};
     float m_layoutMotionDirection = 1.0F;
     MotionAnchor m_layoutMotionAnchor{};
     // Inset a built-in windows_in style starts an opener at, interpolated to rest by the fade: a popin or zoom scale

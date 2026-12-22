@@ -151,7 +151,6 @@ namespace {
   TOKENS_LIVE(kOsdHeight, Tokens::componentIslandCenterOsdHeight);
   constexpr float kOsdBarHeight = 4.0F;
   TOKENS_LIVE(kHoverArt, Tokens::componentIslandCenterArt);
-  TOKENS_LIVE(kHoverArtRadius, Tokens::componentIslandCenterArtRadius);
   constexpr float kHoverButton = 32.0F;
   constexpr float kHoverGap = 12.0F;
   constexpr float kHoverButtonGap = 8.0F;
@@ -161,6 +160,7 @@ namespace {
   // std::lerp in the global namespace, which clashes with lerp below.
   constexpr std::uint32_t kAxisSourceFinger = 1;
   constexpr std::uint32_t kAxisHorizontal = 1;
+  float cardRadius(float height) { return std::min(height * 0.5F, Style::scaledRadius(kBannerRadius)); }
   // Art, three buttons, their gaps and the padding: what the media face needs besides its text.
   float hoverFixed() { return 2.0F * kBannerPad + kHoverArt + 2.0F * kHoverGap + 3.0F * kHoverButton + 2.0F * kHoverButtonGap; }
   constexpr float kIdleTextMax = 220.0F;
@@ -592,7 +592,7 @@ void LiveActivityIsland::ensureSurfaces() {
       return output.output == inst->output;
     });
     if (outputGone || !space.has_value() || space->bottom != inst->space.bottom || space->end != inst->space.end
-        || space->lane != inst->space.lane
+        || space->lane != inst->space.lane || inst->cornerScale != Style::cornerRadiusScale()
         || (space->height > 0.0F
             && (std::abs(islandScale(*space) - inst->scale) > 0.001F || (inLane(*inst) && space->height != inst->space.height)))) {
       inst->animations.cancelAll();
@@ -668,6 +668,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->outputName = output.name;
     inst->space = *space;
     inst->scale = islandScale(*space);
+    inst->cornerScale = Style::cornerRadiusScale();
     inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
     kLog.info("center island surface width {} (logical output width {})", inst->width, output.logicalWidth);
     inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
@@ -988,7 +989,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     // The card sizes to its content: 240..360 wide, 56 or more high on the 4 grid; a 56 card is a capsule.
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], kMinCardWidth, inst.liveWidth);
     h = std::max(kMinCardHeight, inst.faceHeight[static_cast<std::size_t>(face)]);
-    radius = h <= kMinCardHeight ? h * 0.5F : static_cast<float>(kBannerRadius);
+    radius = h <= kMinCardHeight ? h * 0.5F : cardRadius(h);
     break;
   }
   if (inLane(inst)) {
@@ -1311,14 +1312,7 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
     startMirror(inst, r, grow, continueMirror);
     MorphHost host{*this, inst};
     const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
-    auto* instPtr = &inst;
-    inst.dsk->animate(
-        DskSurfaceClient::Property::Clip, curve, clip, {},
-        [this, instPtr, generation, continueMirror](std::uint32_t timeMs) {
-          MorphHost startedHost{*this, *instPtr};
-          instPtr->morph.started(startedHost, generation, timeMs, continueMirror);
-        }
-    );
+    inst.dsk->animate(DskSurfaceClient::Property::Clip, curve, clip, {}, mirrorStart(inst, generation, continueMirror));
     inst.dsk->animate(DskSurfaceClient::Property::Radius, curve, radius);
     if (inst.dsk->hasTintProperty()) {
       inst.dsk->animate(DskSurfaceClient::Property::Tint, curve, islandTint(inst, face));
@@ -1509,26 +1503,31 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
   const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
-  if (inst.cardOpen) {
-    auto* instPtr = &inst;
-    card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
-      // Shrunk into the pill: the card stops drawing a second glass there.
-      if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->cardOpen) {
-        instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
-        instPtr->cardOpen = false;
-        instPtr->surface->requestRedraw();
-      }
-    });
-    card.animate(DskSurfaceClient::Property::Radius, curve, radius);
-    if (look) {
-      card.animate(look->property, curve, look->value);
-    }
-    if (level) {
-      card.animate(DskSurfaceClient::Property::Elevation, curve, elevation);
-    }
+  if (!inst.cardOpen) {
+    // Only the content moves: no compositor animation to wait for.
+    inst.morph.started(host, generation, monotonicMs(), continueMirror);
+    return;
   }
-  // A shape sends no `started`: the mirror starts with the request, a frame before the compositor.
-  inst.morph.started(host, generation, monotonicMs(), continueMirror);
+  auto* instPtr = &inst;
+  card.animate(
+      DskSurfaceClient::Property::Clip, curve, clip,
+      [instPtr](DskSurfaceClient::EndReason reason) {
+        // Shrunk into the pill: the card stops drawing a second glass there.
+        if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->cardOpen) {
+          instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
+          instPtr->cardOpen = false;
+          instPtr->surface->requestRedraw();
+        }
+      },
+      mirrorStart(inst, generation, continueMirror)
+  );
+  card.animate(DskSurfaceClient::Property::Radius, curve, radius);
+  if (look) {
+    card.animate(look->property, curve, look->value);
+  }
+  if (level) {
+    card.animate(DskSurfaceClient::Property::Elevation, curve, elevation);
+  }
 }
 
 void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
@@ -1571,21 +1570,32 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
   MorphHost host{*this, inst};
   const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
   auto* instPtr = &inst;
-  card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
-    if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->space.restless
-        && instPtr->cardOpen) {
-      instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
-      instPtr->cardOpen = false;
-      instPtr->surface->requestRedraw();
-    }
-  });
+  card.animate(
+      DskSurfaceClient::Property::Clip, curve, clip,
+      [instPtr](DskSurfaceClient::EndReason reason) {
+        if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest
+            && instPtr->space.restless && instPtr->cardOpen) {
+          instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
+          instPtr->cardOpen = false;
+          instPtr->surface->requestRedraw();
+        }
+      },
+      mirrorStart(inst, generation, continueMirror)
+  );
   card.animate(DskSurfaceClient::Property::Radius, curve, radius);
   card.animate(DskSurfaceClient::Property::Elevation, curve, {level, 0.0, 0.0, 0.0});
   if (look) {
     card.animate(look->property, curve, look->value);
   }
-  // A shape sends no `started`: the mirror starts with the request, a frame before the compositor.
-  inst.morph.started(host, generation, monotonicMs(), continueMirror);
+}
+
+// The mirror starts with the compositor's own first frame, so the content keeps to its glass.
+std::function<void(std::uint32_t)>
+LiveActivityIsland::mirrorStart(Instance& inst, std::uint32_t generation, bool continueMirror) {
+  return [this, instPtr = &inst, generation, continueMirror](std::uint32_t timeMs) {
+    MorphHost host{*this, *instPtr};
+    instPtr->morph.started(host, generation, timeMs, continueMirror);
+  };
 }
 
 bool LiveActivityIsland::mirrored(const Instance& inst) { return inst.dsk != nullptr && MotionService::instance().enabled(); }
@@ -1705,7 +1715,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   const bool lane = inLane(inst);
   const FlexDirection restDirection = lane ? FlexDirection::Vertical : FlexDirection::Horizontal;
   const float restArtSize = lane ? kLaneArt : kArt;
-  const float restArtRadius = lane ? kLaneArtRadius : kArtRadius;
+  const float restArtRadius = lane ? Style::scaledRadius(kLaneArtRadius) : kArtRadius;
   const float barsH = barsHeight(inst);
   auto bars = ui::node({.width = kBarWidth * 3.0F + kBarGap * 2.0F, .height = barsH});
   inst.bars = bars.get();
@@ -1932,12 +1942,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
     (*out)->setOnLeave([this, instPtr] { hoverLeave(*instPtr); });
     return button;
   };
-  auto hoverArtPlaceholder = artPlaceholder(kHoverArt, kHoverArtRadius, 20.0F);
+  const float hoverArtRadius = Style::innerRadius(cardRadius(kBannerHeight), kBannerPad);
+  auto hoverArtPlaceholder = artPlaceholder(kHoverArt, hoverArtRadius, 20.0F);
   inst.hoverArtPlaceholder = hoverArtPlaceholder.get();
   auto hoverRow = ui::row(
       {.align = FlexAlign::Center, .gap = kHoverGap, .width = inst.width, .height = kHoverArt},
       std::move(hoverArtPlaceholder),
-      ui::image({.out = &inst.hoverArt, .fit = ImageFit::Cover, .radius = kHoverArtRadius, .width = kHoverArt, .height = kHoverArt, .visible = false}),
+      ui::image({.out = &inst.hoverArt, .fit = ImageFit::Cover, .radius = hoverArtRadius, .width = kHoverArt, .height = kHoverArt, .visible = false}),
       ui::column(
           {.align = FlexAlign::Start, .flexGrow = 1.0F},
           ui::label({
@@ -2060,12 +2071,12 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   auto bannerIcon = ui::node({.width = kBannerGlyph, .height = kBannerGlyph});
   auto bannerCircle = iconCircle(&inst.bannerGlyph, kBannerGlyph);
   inst.bannerCircle = bannerCircle.get();
-  bannerCircle->setRadius(Tokens::radiusR8); // the fallback is a tile like the app icon it stands in for
+  bannerCircle->setRadius(Style::scaledRadius(Tokens::radiusR8)); // the fallback is a tile like the app icon it stands in for
   bannerIcon->addChild(std::move(bannerCircle));
   bannerIcon->addChild(ui::image({
       .out = &inst.bannerImage,
       .fit = ImageFit::Cover,
-      .radius = Tokens::radiusR8,
+      .radius = Style::scaledRadius(Tokens::radiusR8),
       .width = kBannerGlyph,
       .height = kBannerGlyph,
       .visible = false,
@@ -2605,7 +2616,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     if (reply == ReplyPhase::Sent || reply == ReplyPhase::Failed) {
       const bool sent = reply == ReplyPhase::Sent;
       inst.bannerReplyNoteGlyph->setGlyph(sent ? "check" : "alert-circle");
-      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::Accent : ColorRole::Danger));
+      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::AccentText : ColorRole::DangerText));
       inst.bannerReplyNoteLabel->setText(i18n::tr(sent ? "notifications.inline-reply.sent" : "notifications.inline-reply.failed"));
     }
     inst.bannerTitle->setText(m_banner->title);
@@ -3287,7 +3298,7 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
           .out = &inst.bannerReplyNoteGlyph,
           .glyph = "check",
           .glyphSize = Tokens::sizeSymbol,
-          .color = colorSpecFromRole(ColorRole::Accent),
+          .color = colorSpecFromRole(ColorRole::AccentText),
       }),
       ui::label({
           .out = &inst.bannerReplyNoteLabel,

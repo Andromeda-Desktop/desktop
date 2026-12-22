@@ -3148,6 +3148,7 @@ namespace andromeda {
               .y = buffer->node.y,
               .width = width,
               .height = height,
+              .fill = buffer->fill_box,
           });
         },
         &ctx
@@ -3271,6 +3272,15 @@ namespace andromeda {
             buffer.node, std::max(1, static_cast<int>(std::lround(buffer.width * scaleX))),
             std::max(1, static_cast<int>(std::lround(buffer.height * scaleY)))
         );
+        if (!wlr_box_empty(&buffer.fill)) {
+          const wlr_box fill{
+              static_cast<int>(std::lround(buffer.fill.x * scaleX)),
+              static_cast<int>(std::lround(buffer.fill.y * scaleY)),
+              std::max(1, static_cast<int>(std::lround(buffer.fill.width * scaleX))),
+              std::max(1, static_cast<int>(std::lround(buffer.fill.height * scaleY))),
+          };
+          wlr_scene_buffer_set_fill_box(buffer.node, &fill);
+        }
       }
       for (const Rect& rect : m_rects) {
         wlr_scene_node_set_position(

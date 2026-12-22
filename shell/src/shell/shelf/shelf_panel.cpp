@@ -321,7 +321,7 @@ namespace shelf {
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = site, .height = site,
                               .visible = false}));
       card->site->addChild(ui::label({.out = &card->letter, .fontSize = Tokens::typeHeadline.size * s,
-                                      .fontWeight = FontWeight::Bold, .color = colorSpecFromRole(ColorRole::OnAccent),
+                                      .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight), .color = colorSpecFromRole(ColorRole::OnAccent),
                                       .width = site, .maxLines = 1, .textAlign = TextAlign::Center}));
       card->addChild(ui::label({.out = &card->snippet, .fontSize = Tokens::typeCaption.size * s,
                                 .fontWeight = FontWeight::Normal, .color = colorSpecFromRole(ColorRole::Label1),

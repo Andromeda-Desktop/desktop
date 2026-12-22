@@ -658,7 +658,7 @@ void WallpaperTile::applyVisualState() {
   if (m_thumbHost == nullptr || m_thumb == nullptr) {
     return;
   }
-  setOpacity(m_missingFile ? 0.45F : 1.0F);
+  setOpacity(Style::enabledOpacity(!m_missingFile));
   setZIndex(m_hoveredVisual ? 1 : 0);
   animateThumbScale(m_hoveredVisual && !m_selected ? 1.02F : 1.0F);
   m_thumb->setTint(rgba(1.0F, 1.0F, 1.0F, 1.0F));

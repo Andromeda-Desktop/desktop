@@ -319,15 +319,25 @@ namespace andromeda {
 
   wlr_box View::committedContentBox() const {
     wlr_box box = geometryBox();
-    if (m_xsurface != nullptr || !tiled() || currentFullscreen()) {
+    // A plain float owns its size, so its declared geometry stands unless it was caught lagging a redraw.
+    const bool stale = m_staleGeometry && wlr_box_equal(&*m_staleGeometry, &box);
+    const bool boxed = tiled() || scheduledMaximized() || snapSpot().has_value() || stale;
+    if (m_xsurface != nullptr || !boxed || currentFullscreen()) {
       return box;
     }
-    // A client may ack a configure, render the new size into its buffer, and leave set_window_geometry at the old size
-    // (Electron does, permanently). Presenting that stale box would crop the content the client just drew, so trust
-    // the pixels: grow the box towards the size this view was configured to, never past what the surface holds.
     const wlr_surface_state& surface = rootSurface()->current;
-    box.width = std::max(box.width, std::min(scheduledSize().width, surface.width - box.x));
-    box.height = std::max(box.height, std::min(scheduledSize().height, surface.height - box.y));
+    const auto committed = currentSize();
+    const auto drawn = [stale](int declared, int margin, int asked, int extent) {
+      const int held = std::min(asked, extent - margin);
+      if (stale && held > 0) {
+        return held;
+      }
+      // An overhang no wider than the margin on the other side is the client's shadow, not content.
+      return extent - margin - declared > margin ? std::max(declared, held) : declared;
+    };
+    // Electron can draw at the acked size and keep declaring the old one: trust what the surface holds.
+    box.width = drawn(box.width, box.x, committed.width, surface.width);
+    box.height = drawn(box.height, box.y, committed.height, surface.height);
     return box;
   }
 
@@ -384,19 +394,16 @@ namespace andromeda {
   }
 
   void View::applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip) {
-    const wlr_box geometry = geometryBox();
-    if (cropsLayoutMotion()) {
-      // Each axis the buffer covers crops 1:1; an axis it falls short on (an old or cell-rounded size) scales to cover.
-      const wlr_box natural{
-          .x = 0,
-          .y = 0,
-          .width = geometry.width >= content.width ? geometry.width : content.width,
-          .height = geometry.height >= content.height ? geometry.height : content.height,
-      };
+    const bool crops = cropsPresentedSize();
+    const wlr_box geometry = crops ? committedContentBox() : geometryBox();
+    if (crops) {
+      // Drawn 1:1 whatever size the client has reached: a larger buffer is cropped, a smaller one repeats its edge
+      // pixels up to the box. Under the pointer the content stays on the top-left corner, where clients lay it out from.
+      const bool moving = m_layoutMotion || m_layoutPresentationHeld;
+      const MotionAnchor anchor = moving && !sizeGrabTracksPointer() ? m_layoutMotionAnchor : MotionAnchor{};
       m_presentation.applyCrop(
-          m_contentTree, rootSurface(), geometry, natural, surfaceClip,
-          m_layoutMotionAnchor.right ? content.width - natural.width : 0,
-          m_layoutMotionAnchor.bottom ? content.height - natural.height : 0
+          m_contentTree, rootSurface(), geometry, geometry, surfaceClip,
+          anchor.right ? content.width - geometry.width : 0, anchor.bottom ? content.height - geometry.height : 0, true
       );
     } else {
       m_presentation.applyCrop(m_contentTree, rootSurface(), geometry, content, surfaceClip);
@@ -484,7 +491,7 @@ namespace andromeda {
     m_layoutPresentationHeld = false;
     if (m_layoutMotion) {
       m_workspace->releaseLayoutMotion(this);
-      m_layoutMotion = false;
+      stopLayoutMotion();
     }
     dropOpeningInset();
     const wlr_box content = committedContentBox();
@@ -830,11 +837,19 @@ namespace andromeda {
     }
   }
 
-  void View::beginLayoutMotion(float direction, MotionAnchor anchor) {
+  void View::stopLayoutMotion() {
+    m_layoutMotion = false;
+    if (std::exchange(m_arriving, false)) {
+      m_server->scheduleSuspensionSync();
+    }
+  }
+
+  void View::beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives) {
     // The motion owns the presented size from here; a size tween still running would overwrite it on its next tick.
     m_presentation.snapTo(m_presentation.width(), m_presentation.height());
     m_layoutPresentationHeld = false;
     m_layoutMotion = true;
+    m_arriving = arrives;
     m_layoutMotionDirection = direction;
     m_layoutMotionAnchor = anchor;
   }
@@ -887,7 +902,7 @@ namespace andromeda {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = !settleTiledSizeRequest();
     presentTiledBox(target);
     if (!m_layoutPresentationHeld) {
@@ -896,11 +911,20 @@ namespace andromeda {
     syncAnimationEffects();
   }
 
+  void View::finishTiledResize() {
+    m_layoutMotionAnchor = {};
+    m_layoutPresentationHeld = !settleTiledSizeRequest();
+    if (!m_layoutPresentationHeld) {
+      resetPresentedSurface();
+    }
+    syncOwnedPresentation();
+  }
+
   void View::endLayoutMotion() {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = false;
     m_layoutMotionAnchor = {};
     m_tiledSizeRequest.reset();
@@ -1427,6 +1451,7 @@ namespace andromeda {
           if (src->src_box.width > 0 && src->src_box.height > 0) {
             wlr_scene_buffer_set_source_box(copy, &src->src_box);
           }
+          wlr_scene_buffer_set_fill_box(copy, &src->fill_box);
           wlr_scene_buffer_set_transform(copy, src->transform);
           wlr_scene_buffer_set_corner_radii(copy, src->corners);
           wlr_scene_buffer_set_corner_box(copy, &src->corner_box);
@@ -1545,12 +1570,18 @@ namespace andromeda {
         || (openingAnimationActive() && m_openingFloatingSize);
   }
 
-  bool View::cropsLayoutMotion() const {
-    return (m_layoutMotion || m_layoutPresentationHeld)
-        && !layoutFullscreen()
-        && !currentFullscreen()
-        && !tiledOpeningActive()
-        && !sizeGrabActive();
+  bool View::cropsPresentedSize() const {
+    const Cursor* cursor = m_server->cursor();
+    if (layoutFullscreen()
+        || currentFullscreen()
+        || tiledOpeningActive()
+        || (cursor != nullptr && cursor->isDraggingView(this))) {
+      return false;
+    }
+    return m_layoutMotion
+        || m_layoutPresentationHeld
+        || sizeGrabTracksPointer()
+        || (m_floating.pendingSize() && m_floating.anchor() && !sizeAnimating());
   }
 
   wlr_box View::presentedSurfaceClip(const wlr_box& content) const {

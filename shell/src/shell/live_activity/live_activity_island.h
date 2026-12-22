@@ -216,6 +216,7 @@ private:
     float restLength = 0.0F; // lane pill height, hugging its stacked content
     float restPadTop = 0.0F; // lane pill: rows above the stacked content
     float scale = 1.0F; // surface px per layout px
+    float cornerScale = 1.0F; // corner_radius_scale the scene was built with
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
@@ -532,6 +533,7 @@ private:
   // `grow`: the target is larger than the last one, so the morph runs on the expand spring.
   void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
   void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
+  std::function<void(std::uint32_t)> mirrorStart(Instance& inst, std::uint32_t generation, bool continueMirror);
   [[nodiscard]] bool restUnderFullscreen(const Instance& inst) const;
   [[nodiscard]] bool fullscreenOn(const Instance& inst) const;
   [[nodiscard]] bool everyIslandFullscreen() const;
