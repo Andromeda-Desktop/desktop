@@ -77,6 +77,8 @@ struct GlassCard {
   // The role of the glass. The compositor draws it from the role table and picks the ink that `inkRoot` shows. Cards with
   // one `inkGroup` id share an ink, across surfaces.
   std::optional<glass::Role> role;
+  // The compositor draws the role's shadow (glass::shadowLevel). Without glass roles the client draws its own.
+  bool shadow = false;
   std::uint32_t inkGroup = 0;
   Node* inkRoot = nullptr;
 };

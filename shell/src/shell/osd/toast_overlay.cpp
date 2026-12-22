@@ -260,6 +260,7 @@ void ToastOverlay::prepareFrame() {
       .material = material,
       .node = row,
       .role = glass::Role::Notice,
+      .shadow = true,
       .inkRoot = row,
   });
   row->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));

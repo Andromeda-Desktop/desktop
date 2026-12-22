@@ -23,6 +23,9 @@ namespace glass {
     return !followsBackdrop(role) && role != Role::Module;
   }
 
+  // The dsk elevation of a role's shadow: 1 is the float plane (tokens elevation.e2), 2 the over plane (elevation.e3).
+  [[nodiscard]] constexpr int shadowLevel(Role role) noexcept { return followsScheme(role) ? 2 : 1; }
+
   struct Range {
     float lo = 0.0F;
     float hi = 1.0F;
@@ -44,6 +47,7 @@ namespace glass {
     float bend = 0.0F;
     // Strength of the light and dark lines on the edge.
     float rim = 0.0F;
+    // How much the role's drop shadow already marks the edge: the dark line weakens with it.
     float shadow = 0.0F;
     bool solid = false;
 

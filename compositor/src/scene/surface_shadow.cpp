@@ -29,6 +29,26 @@ namespace andromeda {
     };
   }
 
+  ShadowStyle elevationStyle(double level) {
+    const Tokens::Elevation& from = Tokens::elevationE2;
+    const Tokens::Elevation& to = Tokens::elevationE3;
+    const auto mix = [](double a, double b, double t) { return a + (b - a) * t; };
+    const auto round = [](double v) { return static_cast<int>(std::lround(v)); };
+    const double up = std::clamp(level - 1.0, 0.0, 1.0);
+    const double base = std::min(level, 1.0);
+    const auto opacity = [&](double a, double b) { return static_cast<float>(mix(a * base, b, up)); };
+    return ShadowStyle{
+        .softness = round(mix(from.keyBlur, to.keyBlur, up)),
+        .offsetX = 0,
+        .offsetY = round(mix(from.keyY * base, to.keyY, up)),
+        .opacity = {.light = opacity(from.keyLight, to.keyLight), .dark = opacity(from.keyDark, to.keyDark)},
+        .contactSoftness = round(mix(from.contactBlur, to.contactBlur, up)),
+        .contactOffsetY = round(mix(from.contactY * base, to.contactY, up)),
+        .contactOpacity = {.light = opacity(from.contactLight, to.contactLight),
+                           .dark = opacity(from.contactDark, to.contactDark)},
+    };
+  }
+
   void SurfaceShadow::update(
       wlr_scene_tree* parent, int contentWidth, int contentHeight, int borderTotal, int cornerRadius, int topExtension,
       int originX, int originY
@@ -119,7 +139,9 @@ namespace andromeda {
       wlr_scene_shadow_set_corner_radius(node, cornerRadius);
     }
 
-    const fx_corner_radii corners = corner_radii_new(cornerRadius, cornerRadius, cornerRadius, cornerRadius);
+    const std::array<int, 4> c =
+        m_holeCorners.value_or(std::array<int, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius});
+    const fx_corner_radii corners = corner_radii_new(c[0], c[1], c[2], c[3]);
     wlr_scene_shadow_set_clipped_region(node, clipped_region{.area = hole, .corners = corners});
 
     wlr_scene_node_set_enabled(&node->node, true);

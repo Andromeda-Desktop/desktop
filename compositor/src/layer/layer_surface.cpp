@@ -61,27 +61,6 @@ namespace andromeda {
     // the client's anti-aliased curve, and the blurred backdrop then shows past it as bright dots on the corners.
     constexpr int kBlurCornerSlack = 1;
 
-    // Level 0..1 grows the float plane (e2) from nothing at constant blur; 1..2 blends float into over (e3).
-    ShadowStyle elevationStyle(double level) {
-      const Tokens::Elevation& from = Tokens::elevationE2;
-      const Tokens::Elevation& to = Tokens::elevationE3;
-      const auto mix = [](double a, double b, double t) { return a + (b - a) * t; };
-      const auto round = [](double v) { return static_cast<int>(std::lround(v)); };
-      const double up = std::clamp(level - 1.0, 0.0, 1.0);
-      const double base = std::min(level, 1.0);
-      const auto opacity = [&](double a, double b) { return static_cast<float>(mix(a * base, b, up)); };
-      return ShadowStyle{
-          .softness = round(mix(from.keyBlur, to.keyBlur, up)),
-          .offsetX = 0,
-          .offsetY = round(mix(from.keyY * base, to.keyY, up)),
-          .opacity = {.light = opacity(from.keyLight, to.keyLight), .dark = opacity(from.keyDark, to.keyDark)},
-          .contactSoftness = round(mix(from.contactBlur, to.contactBlur, up)),
-          .contactOffsetY = round(mix(from.contactY * base, to.contactY, up)),
-          .contactOpacity = {.light = opacity(from.contactLight, to.contactLight),
-                             .dark = opacity(from.contactDark, to.contactDark)},
-      };
-    }
-
     struct RoundedShape {
       wlr_box box;
       int radius;
@@ -658,22 +637,15 @@ namespace andromeda {
     // dsk_shape_v1 elevation: one shadow per shape, under its clip, moved with the surface.
     std::size_t shadowCount = 0;
     for (const SurfaceMotion* shapeMotion : state->shapes) {
-      const auto& c = shapeMotion->value(Property::Clip);
-      const double shapeLevel = std::clamp(shapeMotion->value(Property::Elevation)[0], 0.0, 2.0);
-      if (c[2] <= 0.0 || c[3] <= 0.0 || shapeLevel < 0.005 || shapeMotion->value(Property::Rotation)[0] != 0.0) {
+      if (!castsShadow(*shapeMotion)) {
         continue;
       }
       if (m_shapeShadows.size() <= shadowCount) {
         m_shapeShadows.push_back(std::make_unique<SurfaceShadow>());
       }
-      SurfaceShadow& shadow = *m_shapeShadows[shadowCount++];
-      shadow.setStyle(elevationStyle(shapeLevel));
-      shadow.setBackdropLuminance(m_backdropLuminance);
-      shadow.setAlpha(static_cast<float>(shapeOpacity(*state, *shapeMotion)));
-      const auto px = [scale](double v) { return static_cast<int>(std::lround(v * scale)); };
-      shadow.update(
-          m_scene->tree, px(c[2]), px(c[3]), 0, px(shapeMotion->value(Property::Radius)[0]), 0, tree->node.x + px(c[0]),
-          tree->node.y + px(c[1])
+      drawDskShapeShadow(
+          *m_shapeShadows[shadowCount++], *shapeMotion, m_scene->tree, tree->node.x, tree->node.y, scale,
+          static_cast<float>(shapeOpacity(*state, *shapeMotion)), m_backdropLuminance
       );
     }
     for (std::size_t i = shadowCount; i < m_shapeShadows.size(); ++i) {

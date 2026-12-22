@@ -527,9 +527,9 @@ void TaskbarPreview::build() {
   }
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
-  if (Style::popupShadowsEnabled()) {
-    (void)popup_chrome::addShadow(*m_sceneRoot, m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s));
-  }
+  popup_chrome::addShadow(
+      *m_sceneRoot, m_surface.get(), m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s)
+  );
   Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
   m_cardGlass.build(
       *m_surface, popup_chrome::menuCardShape(m_chrome, s, true), *card, *m_sceneRoot, m_originX, m_originY, m_scale,

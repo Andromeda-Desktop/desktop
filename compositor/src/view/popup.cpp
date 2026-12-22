@@ -59,6 +59,7 @@ namespace andromeda {
   bool Popup::updateShapeGlass(const SurfaceBlurOptions& options) {
     const DskSurfaceManager::State* state = glassState();
     if (state == nullptr) {
+      m_shadow.hide();
       return false;
     }
     const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
@@ -74,10 +75,19 @@ namespace andromeda {
       out->requestFrame();
     }
     const wlr_box& geometry = m_popup->base->geometry;
+    auto* tree = static_cast<wlr_scene_tree*>(m_popup->base->data);
     m_glass = drawDskShape(
-        m_blur, *state, shape, static_cast<wlr_scene_tree*>(m_popup->base->data), m_popup->base->surface,
-        wlr_box{0, 0, geometry.width, geometry.height}, geometry, options, 1.0F, &m_inks
+        m_blur, *state, shape, tree, m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry,
+        options, 1.0F, &m_inks
     );
+    if (castsShadow(shape)) {
+      const auto opacity = std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0);
+      drawDskShapeShadow(
+          m_shadow, shape, tree, -geometry.x, -geometry.y, 1.0, static_cast<float>(opacity), kUnmeasuredBackdrop
+      );
+    } else {
+      m_shadow.hide();
+    }
     densityChanged(m_density.retint(m_glass));
     return true;
   }

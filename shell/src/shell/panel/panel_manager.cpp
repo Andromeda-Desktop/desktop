@@ -2883,8 +2883,15 @@ void PanelManager::setSheetElevation(bool on) {
   m_sheetElevated = on;
   m_dsk->set(DskSurfaceClient::Property::Elevation, {on ? 2.0 : 0.0, 0.0, 0.0, 0.0});
   if (m_panelShadowNode != nullptr) {
-    m_panelShadowNode->setVisible(!on && sheetShadowOn() && !piecesActive());
+    m_panelShadowNode->setVisible(ownShadowOn());
   }
+}
+
+bool PanelManager::ownShadowOn() const {
+  // The compositor draws the shadow of role glass, of an elevated sheet and of glass pieces.
+  const bool compositorShadow = roleGlass() || m_sheetElevated || piecesActive();
+  return !compositorShadow && m_config != nullptr && m_config->config().shell.panel.shadow &&
+      ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
 }
 
 // At rest a sheet keeps its clip on the sheet rect, so the compositor shadow stays on it; pieces have no sheet clip.
@@ -2936,11 +2943,8 @@ void PanelManager::syncGlassPieces(bool material) {
         bg->setBorder(detachedBorder(detachedBackgroundOpacity()), shell::panel_surface::borderWidth(m_config));
       }
     }
-    if (m_panelShadowNode != nullptr && m_config != nullptr) {
-      m_panelShadowNode->setVisible(
-          !active && !m_sheetElevated && m_config->config().shell.panel.shadow &&
-          ui::surface_shadow::enabled(true, m_config->config().shell.shadow)
-      );
+    if (m_panelShadowNode != nullptr) {
+      m_panelShadowNode->setVisible(ownShadowOn());
     }
     sendSheetStroke();
     reapplyBodyGlass();
@@ -4107,6 +4111,8 @@ void PanelManager::sendBodyCard() {
   card.material = Style::islandGlass();
   card.node = m_sceneRoot.get();
   card.role = sheetRole();
+  // A sheet with a clip is not a body card: setSheetElevation casts its shadow.
+  card.shadow = m_config != nullptr && m_config->config().shell.panel.shadow;
   m_surface->setGlassCards({&card, 1});
 }
 
@@ -4127,20 +4133,16 @@ void PanelManager::applyAttachedDecorationStyle() {
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
-    if (panelShadow) {
-      const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
-          shadowConfig, m_attachedBackgroundOpacity,
-          ui::surface_shadow::Shape{
-              .corners = attached_panel::cornerShapes(m_attachedBarPosition),
-              .logicalInset = attached_panel::logicalInset(m_attachedBarPosition, radius),
-              .radius = Radii{radius, radius, radius, radius},
-          }
-      );
-      m_panelShadowNode->setStyle(shadowStyle);
-    }
+    m_panelShadowNode->setVisible(ownShadowOn());
+    const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
+        shadowConfig, m_attachedBackgroundOpacity,
+        ui::surface_shadow::Shape{
+            .corners = attached_panel::cornerShapes(m_attachedBarPosition),
+            .logicalInset = attached_panel::logicalInset(m_attachedBarPosition, radius),
+            .radius = Radii{radius, radius, radius, radius},
+        }
+    );
+    m_panelShadowNode->setStyle(shadowStyle);
   }
 
   if (m_panelContactShadowNode != nullptr) {
@@ -4238,10 +4240,8 @@ void PanelManager::onConfigReloaded() {
   }
   if (m_panelShadowNode != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
-    if (!m_attachedToBar && panelShadow) {
+    m_panelShadowNode->setVisible(ownShadowOn());
+    if (!m_attachedToBar) {
       const float shadowRadius = panelRadius();
       m_panelShadowNode->setStyle(
           ui::surface_shadow::style(
@@ -4336,7 +4336,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
       auto shadow = ui::box({});
       m_panelShadowNode = static_cast<Box*>(sceneParent->addChild(std::move(shadow)));
       m_panelShadowNode->setZIndex(-1);
-      m_panelShadowNode->setVisible(m_config->config().shell.panel.shadow);
+      m_panelShadowNode->setVisible(ownShadowOn());
     }
 
     if (hasDecoration) {
@@ -4509,15 +4509,13 @@ void PanelManager::placePanelChrome() {
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
+    m_panelShadowNode->setVisible(ownShadowOn());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     const auto shadowOffsetX = static_cast<float>(shadowOff.x);
     const auto shadowOffsetY = static_cast<float>(shadowOff.y);
     m_panelShadowNode->setPosition(bgX + shadowOffsetX, bgY + shadowOffsetY);
     m_panelShadowNode->setFrameSize(bgW, bgH);
-    if (!m_attachedToBar && panelShadow) {
+    if (!m_attachedToBar) {
       const float shadowRadius = panelRadius();
       const float panelBackgroundOpacity = detachedBackgroundOpacity();
       m_panelShadowNode->setStyle(

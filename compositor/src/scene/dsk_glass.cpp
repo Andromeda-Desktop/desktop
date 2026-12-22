@@ -128,6 +128,34 @@ namespace andromeda {
     return glass;
   }
 
+  bool castsShadow(const SurfaceMotion& shape) {
+    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
+    return clip[2] > 0.0 && clip[3] > 0.0 && shape.value(SurfaceMotion::Property::Elevation)[0] >= 0.005
+        && shape.value(SurfaceMotion::Property::Rotation)[0] == 0.0;
+  }
+
+  void drawDskShapeShadow(
+      SurfaceShadow& shadow, const SurfaceMotion& shape, wlr_scene_tree* parent, int x, int y, double scale, float opacity,
+      float backdrop
+  ) {
+    const auto px = [scale](double v) { return static_cast<int>(std::lround(v * scale)); };
+    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
+    const auto& corners = shape.value(SurfaceMotion::Property::Corners);
+    double radius = shape.value(SurfaceMotion::Property::Radius)[0];
+    std::optional<std::array<int, 4>> hole;
+    if (std::ranges::any_of(corners, [](double corner) { return corner != 0.0; })) {
+      // The blurred shadow has one radius, the roundest corner. A negative corner is a flare outside the clip.
+      radius = std::max(0.0, std::ranges::max(corners));
+      hole.emplace();
+      std::ranges::transform(corners, hole->begin(), [&px](double corner) { return px(std::max(0.0, corner)); });
+    }
+    shadow.setHoleCorners(hole);
+    shadow.setStyle(elevationStyle(std::min(shape.value(SurfaceMotion::Property::Elevation)[0], 2.0)));
+    shadow.setBackdropLuminance(backdrop);
+    shadow.setAlpha(opacity);
+    shadow.update(parent, px(clip[2]), px(clip[3]), 0, px(radius), 0, x + px(clip[0]), y + px(clip[1]));
+  }
+
   bool GlassDensity::sample(const DskGlass& glass, float darkest, float brightest) {
     const bool first = !m_backdrop.has_value();
     m_backdrop = Backdrop{.darkest = darkest, .brightest = brightest};

@@ -140,6 +140,7 @@ namespace popup_chrome {
         .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
         .node = m_shape.shellLayer ? m_root : nullptr,
         .role = m_shape.role,
+        .shadow = Style::popupShadowsEnabled(),
         .inkRoot = m_shape.shellLayer || roleGlass ? m_root : nullptr,
     };
     if (m_surface->setGlassCard(card) && (m_shape.shellLayer || roleGlass)) {
@@ -206,10 +207,11 @@ namespace popup_chrome {
   }
 
   RectNode* addShadow(
-      Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
+      Node& parent, Surface* glass, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity
   ) {
-    if (!ui::surface_shadow::enabled(true, shadow)) {
+    if (!ui::surface_shadow::enabled(Style::popupShadowsEnabled(), shadow)
+        || (glass != nullptr && glass->supportsGlassRoles())) {
       return nullptr;
     }
 

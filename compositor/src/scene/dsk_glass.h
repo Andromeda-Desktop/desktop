@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "layer/role_inks.h"
 #include "scene/surface_blur.h"
+#include "scene/surface_shadow.h"
 #include "server/dsk_surface.h"
 
 #include <array>
@@ -51,6 +52,18 @@ namespace andromeda {
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
       SurfaceBlurOptions options, float alpha, const RoleInks* inks = nullptr
+  );
+
+  // The backdrop brightness a shadow assumes until something measures it.
+  inline constexpr float kUnmeasuredBackdrop = 0.5F;
+
+  // Whether `shape` has an elevation the compositor draws a shadow for.
+  [[nodiscard]] bool castsShadow(const SurfaceMotion& shape);
+
+  // Draws the shadow of `shape` (castsShadow) in `parent`. The shape's clip starts at x, y there and is scaled by `scale`.
+  void drawDskShapeShadow(
+      SurfaceShadow& shadow, const SurfaceMotion& shape, wlr_scene_tree* parent, int x, int y, double scale, float opacity,
+      float backdrop
   );
 
   // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.

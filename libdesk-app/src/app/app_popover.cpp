@@ -36,9 +36,8 @@ void AppPopover::open(Request request) {
 void AppPopover::buildCard(Node& root) {
   clearMotion();
   const float s = m_request.scale;
-  if (Style::popupShadowsEnabled()) {
-    m_panelShadow = popup_chrome::addShadow(root, m_chrome, shadowStyle(), Style::scaledMenuRadius(s));
-  }
+  m_panelShadow =
+      popup_chrome::addShadow(root, m_surface.get(), m_chrome, shadowStyle(), Style::scaledMenuRadius(s));
   // An app popover is an over-plane surface: the menu's thick glass and hairline (rulebook 5, 9.9 popover).
   m_bgNode = popup_chrome::addCardBackground(root, m_chrome, s, false);
   const popup_chrome::CardShape shape = popup_chrome::menuCardShape(m_chrome, s, false);

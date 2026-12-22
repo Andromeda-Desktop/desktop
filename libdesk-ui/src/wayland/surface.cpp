@@ -543,6 +543,8 @@ bool WaylandSurface::setGlassCards(std::span<const GlassCard> cards) {
       shape.set(
           DskSurfaceClient::Property::Role, role ? DskSurfaceClient::roleValue(*card.role) : DskSurfaceClient::Value{}
       );
+      const int level = role && card.shadow ? glass::shadowLevel(*card.role) : 0;
+      shape.set(DskSurfaceClient::Property::Elevation, {static_cast<double>(level), 0.0, 0.0, 0.0});
     }
     if (role) {
       continue;

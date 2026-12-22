@@ -415,7 +415,7 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
     const auto& shadowConfig = m_config->config().shell.shadow;
     const bool panelShadow =
         m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    instance.shadowNode->setVisible(panelShadow);
+    instance.shadowNode->setVisible(panelShadow && !instance.surface->supportsGlassRoles());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     instance.shadowNode->setPosition(
         panelX + static_cast<float>(shadowOff.x), panelY + static_cast<float>(shadowOff.y)
@@ -442,6 +442,7 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
         .material = material,
         .node = instance.sceneRoot.get(),
         .role = glass::Role::Panel,
+        .shadow = m_config->config().shell.panel.shadow,
         .inkRoot = instance.sceneRoot.get(),
     });
     instance.bgNode->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));

@@ -325,6 +325,8 @@ private:
   // The compositor draws the sheet's hairline while a clip cuts the bg box edge, in the bg border's colour.
   void sendSheetStroke();
   [[nodiscard]] bool sheetShadowOn() const;
+  // Whether the panel draws its shadow itself, in m_panelShadowNode.
+  [[nodiscard]] bool ownShadowOn() const;
   void setSheetElevation(bool on);
   void restSheetClip();
   // Grows or shrinks a detached card as one compositor clip on the open spring; false = no dsk surface.

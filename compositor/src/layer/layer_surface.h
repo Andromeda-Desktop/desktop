@@ -152,7 +152,7 @@ namespace andromeda {
     std::vector<SurfaceBlur> m_shapeBlurs;
     // The surface's dsk_surface_v1 glass; shapes without their own material take it.
     DskGlass m_glass;
-    float m_backdropLuminance = 0.5F; // the last probe sample, 0 to 1
+    float m_backdropLuminance = kUnmeasuredBackdrop; // the last probe sample, 0 to 1
     adapt::Stream<float> m_luminance; // backdrop_luminance; reset when the probe turns off
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
     // is their area-weighted mean for the surface shadow and legacy probe.

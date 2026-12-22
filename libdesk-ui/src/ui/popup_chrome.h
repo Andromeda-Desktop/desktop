@@ -104,8 +104,10 @@ namespace popup_chrome {
     bool m_motion = false;
     bool m_staticShown = false;
   };
-  [[nodiscard]] RectNode* addShadow(
-      Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
+  // The shadow of a popup card. Null when popup shadows are off, or when the compositor draws the shadow of the glass card
+  // on `glass`; pass null there for a card that is not glass.
+  RectNode* addShadow(
+      Node& parent, Surface* glass, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity = 1.0F
   );
   // Rounded popup card background at the fixed content rect. Hosts that scroll a

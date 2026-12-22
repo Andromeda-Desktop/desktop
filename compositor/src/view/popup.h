@@ -68,6 +68,7 @@ namespace andromeda {
     wlr_xdg_popup* m_popup = nullptr;
     Server* m_server = nullptr;
     SurfaceBlur m_blur;
+    SurfaceShadow m_shadow;
     DskGlass m_glass;
     GlassDensity m_density;
     RoleInks m_inks;
