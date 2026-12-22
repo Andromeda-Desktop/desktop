@@ -50,7 +50,8 @@ pub struct Unit {
     pub key: UnitKey,
     pub kind: Kind,
     pub bytes: u64,
-    /// Its cgroup's own `full avg10` is over the stall line (a build at its memory cap, a tab that thrashes).
+    /// Its cgroup's own `full avg10` is over the watch line: it takes part in a stall of the slice, which adds up the
+    /// stalls of its cgroups (a build at its memory cap, a tab that thrashes).
     pub stalled: bool,
 }
 
@@ -159,7 +160,7 @@ impl Guard {
                 let since = since.step(now, pressure);
                 if pressure.above(STOP_LINE)
                     || since.critical_for(now, CRITICAL_STOP_MS)
-                    || since.stalled_for(now, STALL_STOP_MS)
+                    || (unit.stalled && since.stalled_for(now, STALL_STOP_MS))
                 {
                     self.mode = Self::watching(now + SETTLE_MS);
                     return vec![Action::Stop(unit.key)];
@@ -172,12 +173,15 @@ impl Guard {
                 self.mode = Mode::Watching { since, settle_until };
                 let full = pressure.above(STOP_LINE);
                 let stalled = since.stalled_for(now, STALL_PAUSE_MS);
-                let due = full || pressure.above(PAUSE_LINE) || since.critical_for(now, CRITICAL_PAUSE_MS) || stalled;
-                if now < settle_until || !due {
+                let short = full || pressure.above(PAUSE_LINE) || since.critical_for(now, CRITICAL_PAUSE_MS);
+                if now < settle_until {
                     return Vec::new();
                 }
-                let urgent = full || since.stalled_for(now, STALL_STOP_MS);
-                let Some(unit) = self.choose(units, urgent, stalled) else { return Vec::new() };
+                // A stall with RAM to spare is ended only by a job that takes part in it; short RAM by any.
+                let long_stall = since.stalled_for(now, STALL_STOP_MS);
+                let in_stall = if stalled { self.choose(units, full || long_stall, true) } else { None };
+                let unit = in_stall.or_else(|| if short { self.choose(units, full, false) } else { None });
+                let Some(unit) = unit else { return Vec::new() };
                 self.mode = Mode::Paused { unit: unit.clone(), since: Since::default().step(now, pressure) };
                 vec![Action::Pause(unit)]
             }
@@ -205,25 +209,22 @@ impl Guard {
         }
     }
 
-    /// The largest unit of the first kind that has one big enough; a resumed unit only when `urgent`. In a stall, a
-    /// unit of a cgroup that stalls itself comes first: pausing the largest job elsewhere would not end the stall.
-    fn choose(&self, units: &[Unit], urgent: bool, stalled: bool) -> Option<Unit> {
-        let pick = |own_stall: bool| {
-            let eligible = |u: &&Unit| {
-                u.bytes >= MIN_UNIT_BYTES
-                    && (!own_stall || u.stalled)
-                    && (urgent || !self.grace.iter().any(|(k, _)| *k == u.key))
-            };
-            let largest = |kinds: &[Kind]| {
-                units.iter().filter(|u| kinds.contains(&u.kind)).filter(eligible).max_by_key(|u| u.bytes).cloned()
-            };
-            let jobs = largest(&[Kind::ForeignSession, Kind::Subtree]);
-            match jobs {
-                Some(unit) if unit.bytes >= FOREGROUND_AFTER_BYTES => Some(unit),
-                jobs => largest(&[Kind::Foreground]).or(jobs),
-            }
+    /// The largest unit of the first kind that has one big enough; a resumed unit only when `urgent`, and with
+    /// `in_stall` only units that take part in the stall.
+    fn choose(&self, units: &[Unit], urgent: bool, in_stall: bool) -> Option<Unit> {
+        let eligible = |u: &&Unit| {
+            u.bytes >= MIN_UNIT_BYTES
+                && (!in_stall || u.stalled)
+                && (urgent || !self.grace.iter().any(|(k, _)| *k == u.key))
         };
-        if stalled { pick(true).or_else(|| pick(false)) } else { pick(false) }
+        let largest = |kinds: &[Kind]| {
+            units.iter().filter(|u| kinds.contains(&u.kind)).filter(eligible).max_by_key(|u| u.bytes).cloned()
+        };
+        let jobs = largest(&[Kind::ForeignSession, Kind::Subtree]);
+        match jobs {
+            Some(unit) if unit.bytes >= FOREGROUND_AFTER_BYTES => Some(unit),
+            jobs => largest(&[Kind::Foreground]).or(jobs),
+        }
     }
 }
 
@@ -278,17 +279,16 @@ mod tests {
     }
 
     /// The unit the spec picks: largest job (foreign session or subtree) of at least 500 MB; else the largest
-    /// foreground unit; else the largest job; each at least 100 MB and, unless urgent, not in grace. In a stall, only
-    /// units of stalled cgroups count while there is one to pick.
+    /// foreground unit; else the largest job; each at least 100 MB and, unless urgent, not in grace. With `in_stall`,
+    /// only units that take part in the stall.
     fn expected_choice<'a>(
         units: &'a [Unit],
         grace: &[(UnitKey, Ms)],
         urgent: bool,
-        stalled: bool,
+        in_stall: bool,
     ) -> Option<&'a Unit> {
         let free = |u: &Unit| u.bytes >= MIN_UNIT_BYTES && (urgent || !grace.iter().any(|(k, _)| *k == u.key));
-        let own_stall = stalled && units.iter().any(|u| u.stalled && u.kind != Kind::Protected && free(u));
-        let ok = |u: &&Unit| free(u) && (u.stalled || !own_stall);
+        let ok = |u: &&Unit| free(u) && (u.stalled || !in_stall);
         let jobs = units.iter().filter(|u| matches!(u.kind, Kind::ForeignSession | Kind::Subtree)).filter(ok);
         let job = jobs.max_by_key(|u| u.bytes);
         if job.is_some_and(|u| u.bytes >= FOREGROUND_AFTER_BYTES) {
@@ -346,20 +346,23 @@ mod tests {
             self.stalled_since = (pressure.stall >= STALL_LINE).then(|| self.stalled_since.unwrap_or(now));
             let stalled_for = |ms: Ms| self.stalled_since.is_some_and(|s| now - s >= ms);
             let Some(unit) = self.paused.clone() else {
-                let stalled = stalled_for(STALL_PAUSE_MS);
-                let urgent = pressure.above(STOP_LINE) || stalled_for(STALL_STOP_MS);
-                let due = urgent
-                    || stalled
-                    || pressure.above(PAUSE_LINE)
-                    || self.critical_since.is_some_and(|s| now - s >= CRITICAL_PAUSE_MS);
-                let expect = (now >= self.settle_until && due)
-                    .then(|| expected_choice(units, &grace, urgent, stalled))
-                    .flatten();
+                let full = pressure.above(STOP_LINE);
+                let short =
+                    pressure.above(PAUSE_LINE) || self.critical_since.is_some_and(|s| now - s >= CRITICAL_PAUSE_MS);
+                let mut expect = None;
+                if now >= self.settle_until && stalled_for(STALL_PAUSE_MS) {
+                    expect = expected_choice(units, &grace, full || stalled_for(STALL_STOP_MS), true);
+                }
+                if now >= self.settle_until && short && expect.is_none() {
+                    expect = expected_choice(units, &grace, full, false);
+                }
                 match (out, expect) {
                     ([Action::Pause(unit)], Some(want)) => {
                         assert_eq!(unit, want, "seed {seed}: wrong unit");
+                        assert!(short || unit.stalled, "seed {seed}: paused a job outside the stall");
                         assert!(
-                            urgent || !grace.iter().any(|(k, _)| *k == unit.key),
+                            full || (unit.stalled && stalled_for(STALL_STOP_MS))
+                                || !grace.iter().any(|(k, _)| *k == unit.key),
                             "seed {seed}: resumed unit paused again below the stop line"
                         );
                         self.paused = Some(unit.clone());
@@ -371,8 +374,9 @@ mod tests {
                 }
                 return;
             };
-            // Critical for 30 s or stalled for 15 s on end, counted from the pause at the earliest.
-            let long = self.critical_since.is_some_and(|s| now - s >= CRITICAL_STOP_MS) || stalled_for(STALL_STOP_MS);
+            // Critical for 30 s, or for a job of the stall 15 s of it on end, counted from the pause at the earliest.
+            let long = self.critical_since.is_some_and(|s| now - s >= CRITICAL_STOP_MS)
+                || (unit.stalled && stalled_for(STALL_STOP_MS));
             match units.iter().find(|u| u.key == unit.key) {
                 None => {
                     assert!(out.is_empty(), "seed {seed}: acted on a unit that exited: {out:?}");
@@ -463,6 +467,24 @@ mod tests {
         assert!(guard.tick(602_000, critical, &units).is_empty());
         assert!(guard.tick(631_000, critical, &units).is_empty());
         assert_eq!(guard.tick(632_000, critical, &units), vec![Action::Stop(build.key)]);
+    }
+
+    /// The focused app stalls alone: no other job is paused for it, and one paused for RAM is not stopped for it.
+    #[test]
+    fn a_stall_never_costs_a_job_outside_it() {
+        let app = Unit { key: key(1), kind: Kind::Protected, bytes: 8 << 30, stalled: true };
+        let build = Unit { key: key(2), kind: Kind::ForeignSession, bytes: 9 << 30, stalled: false };
+        let units = [app, build.clone()];
+        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 70.0 };
+        let mut guard = Guard::new();
+        for second in 0..60 {
+            assert!(guard.tick(second * 1_000, stall, &units).is_empty());
+        }
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, ..stall };
+        assert_eq!(guard.tick(60_000, tight, &units), vec![Action::Pause(build)]);
+        for second in 61..120 {
+            assert!(guard.tick(second * 1_000, stall, &units).is_empty());
+        }
     }
 
     /// Apps stall while RAM looks free: the stalled job goes, not a larger one elsewhere, before oomd's 30 s are over.

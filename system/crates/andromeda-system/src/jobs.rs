@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::guard::{Kind, Pressure, STALL_LINE, Unit, UnitKey};
+use crate::guard::{Kind, Pressure, STALL_WATCH_LINE, Unit, UnitKey};
 use crate::memory::parse_psi;
 
 /// One process of a cgroup, from `/proc/<pid>/stat` and `status`.
@@ -233,7 +233,7 @@ pub fn scan(app_slice: &Path, windows: Option<&Windows>) -> (Vec<Job>, Vec<Strin
         }
         let procs: Vec<Proc> = pids.into_iter().filter_map(read_proc).collect();
         if !procs.is_empty() {
-            let stalled = stall(&dir) >= STALL_LINE;
+            let stalled = stall(&dir) >= STALL_WATCH_LINE;
             jobs.extend(group(&cgroup, &procs, windows).into_iter().map(|mut job| {
                 job.unit.stalled = stalled;
                 job
