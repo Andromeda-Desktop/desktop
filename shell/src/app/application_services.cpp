@@ -627,6 +627,7 @@ void Application::syncToolkitTheme() {
         m_themeService.resolvedMode(), toolkit.accent, toolkit.accentText, toolkit.onAccent,
         m_configService.config().theme.pureBlackDark
     );
+    syncGSettingsColorScheme(m_bus.get(), m_themeService.resolvedMode());
   } else {
     toolkit_theme::remove();
   }
@@ -681,7 +682,7 @@ void Application::syncClipboardService() {
   m_clipboardService.setHistoryRetentionEnabled(enabled);
   // Taking the selection over when its owner exits belongs to that same live
   // transport, so it follows its own setting rather than history retention.
-  m_clipboardService.setKeepFromClosedApps(m_configService.config().shell.clipboardKeepFromClosedApps);
+  m_clipboardService.setKeepFromClosedApps(true);
   m_clipboardService.setMaxHistoryEntries(
       static_cast<std::size_t>(m_configService.config().shell.clipboardHistoryMaxEntries)
   );
@@ -794,15 +795,16 @@ void Application::initStyleThemeAndWayland() {
     Style::setCornerRadiusScale(corner);
     m_liveAppearance.setCornerScale(corner);
     m_liveAppearance.setUiScale(m_configService.uiScale());
-    Style::setButtonBordersEnabled(m_configService.config().shell.buttonBorders);
-    Style::setInputBordersEnabled(m_configService.config().shell.inputBorders);
-    Style::setPopupBordersEnabled(m_configService.config().shell.popupBorders);
-    Style::setPopupShadowsEnabled(m_configService.config().shell.popupShadows);
-    Style::setCardBordersEnabled(m_configService.config().shell.cardBorders);
-    Style::setCloseButtonsEnabled(m_configService.config().shell.showCloseButtons);
+    const bool borders = m_configService.config().shell.borders;
+    Style::setButtonBordersEnabled(borders);
+    Style::setInputBordersEnabled(borders);
+    Style::setPopupBordersEnabled(borders);
+    Style::setCardBordersEnabled(borders);
     lastCornerRadiusScale = corner;
     if (cornerChanged) {
       m_panelManager.requestLayout();
+      m_bar.requestLayout();
+      m_liveActivity.refresh();
     }
   };
   auto applyPasswordMaskStyle = [this] {
@@ -811,9 +813,7 @@ void Application::initStyleThemeAndWayland() {
         : Input::PasswordMaskStyle::CircleFilled;
     Input::setPasswordMaskStyle(style);
   };
-  auto applyInputConfig = [this] {
-    Input::setReadlineShortcutsEnabled(m_configService.config().shell.readlineShortcuts);
-  };
+  auto applyInputConfig = [] { Input::setReadlineShortcutsEnabled(false); };
   applyStyleConfig();
   applyPasswordMaskStyle();
   applyInputConfig();
@@ -947,7 +947,6 @@ void Application::initStyleThemeAndWayland() {
     lastResolvedThemeMode = resolvedMode;
     const bool colorsChanged = !lastGeneratedPalette.has_value() || *lastGeneratedPalette != generated;
     lastGeneratedPalette = generated;
-    m_settingsWindow.setResolvedPalette(generated, mode);
     const auto& shellTokens = m_themeService.isLightMode() ? generated.light : generated.dark;
     const auto primary = shellTokens.find("primary");
     // The lock clock sits on a dimmed wallpaper: the light fixed tones keep the gradient legible.
@@ -978,7 +977,7 @@ void Application::initStyleThemeAndWayland() {
         primary != shellTokens.end() ? formatRgbHex(rgbHex(primary->second)) : "",
         m_configService.config().theme.pureBlackDark
     );
-    if (m_configService.config().theme.syncColorScheme) {
+    if (m_configService.config().theme.toolkitThemes) {
       syncGSettingsColorScheme(m_bus.get(), resolvedMode);
     }
     if (m_settingsPortal != nullptr) {
@@ -1042,27 +1041,6 @@ void Application::initStyleThemeAndWayland() {
       },
       "toolkit-themes"
   );
-  if (m_configService.config().theme.syncColorScheme) {
-    syncGSettingsColorScheme(m_bus.get(), m_themeService.resolvedMode());
-  }
-  {
-    // Enabling the key alone leaves the template inputs unchanged, so no application would
-    // carry the write; sync the current mode directly.
-    static bool lastSyncColorScheme = m_configService.config().theme.syncColorScheme;
-    m_configService.addReloadCallback(
-        [this] {
-          const bool current = m_configService.config().theme.syncColorScheme;
-          if (current == lastSyncColorScheme) {
-            return;
-          }
-          lastSyncColorScheme = current;
-          if (current) {
-            syncGSettingsColorScheme(m_bus.get(), m_themeService.resolvedMode());
-          }
-        },
-        "theme-color-scheme-sync"
-    );
-  }
   syncScriptApiWallpaperDirectory();
   syncScriptApiShellTimeFormats();
   m_configService.addReloadCallback([this] { m_themeService.onConfigReload(); }, "theme");
@@ -1221,9 +1199,7 @@ void Application::initWaylandCallbacks() {
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
     m_bar.refresh();
-    if (m_configService.config().osd.kinds.keyboardLayout) {
-      m_keyboardLayoutOsd.onLayoutChanged(m_compositorPlatform, m_configService.config());
-    }
+    m_keyboardLayoutOsd.onLayoutChanged(m_compositorPlatform, m_configService.config());
     if (m_lockScreen.isActive()) {
       m_lockScreen.onKeyboardLayoutChanged();
     }
@@ -1283,9 +1259,7 @@ void Application::initWaylandCallbacks() {
     m_lockKeysService.setChangeCallback(
         [this](const WaylandSeat::LockKeysState& previous, const WaylandSeat::LockKeysState& current) {
           const Config& config = m_configService.config();
-          if (config.osd.kinds.lockKeys) {
-            m_lockKeysOsd.onLockKeysChanged(previous, current);
-          }
+          m_lockKeysOsd.onLockKeysChanged(previous, current);
           if (configHasLockKeysWidget(config)) {
             m_bar.refresh();
           }
@@ -1296,9 +1270,7 @@ void Application::initWaylandCallbacks() {
   m_idleInhibitor.setChangeCallback([this, shouldRefreshControlCenter] {
     m_idleManager.setCaffeine(m_idleInhibitor.enabled());
     syncAppIdleInhibit();
-    if (m_configService.config().osd.kinds.caffeine) {
-      m_osdOverlay.show(caffeineOsdContent(m_idleInhibitor.enabled()));
-    }
+    m_osdOverlay.show(caffeineOsdContent(m_idleInhibitor.enabled()));
     m_bar.refresh();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
@@ -1347,6 +1319,9 @@ void Application::initAuxServicesAndHooks() {
   );
   m_gammaService.setLocationResolving(m_locationService.resolving());
   m_gammaService.reload(m_configService.config().nightlight, m_configService.config().location);
+  m_gammaService.setModeWriter([this](bool enabled, bool force) {
+    (void)m_configService.setOverrides({{{"nightlight", "enabled"}, enabled}, {{"nightlight", "force"}, force}});
+  });
   m_gammaService.setChangeCallback([this, shouldRefreshControlCenter] {
     m_bar.refresh();
     if (shouldRefreshControlCenter()) {
@@ -1354,9 +1329,7 @@ void Application::initAuxServicesAndHooks() {
     }
   });
   m_gammaService.setStateFeedbackCallback([this] {
-    if (m_configService.config().osd.kinds.nightlight) {
-      m_osdOverlay.show(nightLightOsdContent(m_gammaService));
-    }
+    m_osdOverlay.show(nightLightOsdContent(m_gammaService));
   });
   m_configService.addReloadCallback([this] {
     m_gammaService.reload(m_configService.config().nightlight, m_configService.config().location);
@@ -1425,29 +1398,13 @@ void Application::initAuxServicesAndHooks() {
   }
 
   try {
-    m_systemMonitor = std::make_unique<SystemMonitorService>(m_configService.config().system.monitor);
+    m_systemMonitor = std::make_unique<SystemMonitorService>();
     m_scriptApi.setSystemMonitor(m_systemMonitor.get());
-    if (m_systemMonitor->isRunning()) {
-      kLog.info("system monitor service active");
-    } else {
-      kLog.info("system monitor service disabled by config");
-    }
     m_configService.addReloadCallback([this, shouldRefreshControlCenter] {
       if (m_systemMonitor == nullptr) {
         return;
       }
 
-      const bool wasRunning = m_systemMonitor->isRunning();
-      try {
-        m_systemMonitor->applyConfig(m_configService.config().system.monitor);
-      } catch (const std::exception& e) {
-        kLog.warn("system monitor service failed to start: {}", e.what());
-        return;
-      }
-
-      if (wasRunning != m_systemMonitor->isRunning()) {
-        kLog.info("system monitor service {}", m_systemMonitor->isRunning() ? "active" : "disabled by config");
-      }
       m_bar.refresh();
       m_desktopWidgetsController.requestLayout();
       if (shouldRefreshControlCenter()) {
@@ -1935,11 +1892,11 @@ void Application::initBrightnessAndPipewire() {
       const auto& audio = m_configService.config().audio;
       m_soundPlayer->setShellSoundsEnabled(audio.enableSounds);
       m_soundPlayer->setVolume(audio.soundVolume);
-      m_soundPlayer->setTheme(audio.soundTheme.empty() ? "freedesktop" : audio.soundTheme);
+      m_soundPlayer->setTheme("freedesktop");
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventVolumeChange, audio.enableVolumeSounds);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventNotification, audio.enableNotificationSounds);
-      m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerPlug, audio.enablePowerSounds);
-      m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerUnplug, audio.enablePowerSounds);
+      m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerPlug, true);
+      m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerUnplug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventScreenCapture, audio.enableScreenshotSounds);
     };
     applySoundConfig();
@@ -2008,9 +1965,7 @@ void Application::initEarlySessionBusAndTray() {
     syncAppActivity();
     m_bar.refresh();
     m_trayMenu.onTrayChanged();
-    m_keyboardLayoutOsd.onTrayChanged(
-        *m_trayService, m_configService.config(), m_configService.config().osd.kinds.keyboardLayout
-    );
+    m_keyboardLayoutOsd.onTrayChanged(*m_trayService, m_configService.config(), true);
   });
   m_trayService->setMenuToggleCallback([this](const std::string& itemId, float contentScale) {
     m_trayMenu.toggleForItem(itemId, contentScale);
@@ -2266,9 +2221,8 @@ void Application::applyBrightnessSchedule() {
   const auto resolved = m_locationService.resolvedLocation();
   const std::optional<double> lat = resolved ? std::optional(resolved->latitude) : std::nullopt;
   const std::optional<double> lon = resolved ? std::optional(resolved->longitude) : std::nullopt;
-  const auto coords = day_night_schedule::resolveCoordinates(location, lat, lon);
   const bool usable = day_night_schedule::isManualMode(location) ? day_night_schedule::hasUsableCustomTimes(location)
-                                                                 : coords.latitude && coords.longitude;
+                                                                 : lat && lon;
   if (m_brightnessService == nullptr || !config.brightness.scheduled || !usable) {
     m_brightnessScheduleTimer.stop();
     return;
@@ -2598,7 +2552,7 @@ void Application::initSessionBusServices() {
   );
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
-  // weather service, night light, and theme auto mode. Manual latitude/longitude and fixed
+  // weather service, night light, and theme auto mode. Fixed
   // sunrise/sunset live in [location] and reach night light/theme through their config reloads.
   auto pushLocation = [this] {
     m_gammaService.setLocationResolving(m_locationService.resolving());

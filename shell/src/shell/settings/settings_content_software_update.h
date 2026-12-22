@@ -27,14 +27,16 @@ namespace settings {
     std::function<void(const std::string& title, const std::string& what)> openDetail;
     std::function<void(const std::string& text)> copy;
     std::function<void(bool on)> setCheckDaily;
+    // Shows or hides the technical text of a failure; `failure` is the key addSoftwareUpdate takes back.
+    std::function<void(const std::string& failure)> toggleDetails;
   };
 
   // Settings › Software Update (.agent/DESIGN.md "Software Update page (U3)", direction A). `detail` non-empty shows
   // what SoftwareUpdateActions::openDetail opened. `hookFailures`: (event, script) of user hooks that failed.
   void addSoftwareUpdate(
       Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
-      const std::vector<std::pair<std::string, std::string>>& hookFailures, bool checkDaily,
-      const SoftwareUpdateActions& actions
+      std::string_view shownDetails, const std::vector<std::pair<std::string, std::string>>& hookFailures,
+      bool checkDaily, const SoftwareUpdateActions& actions
   );
 
 } // namespace settings

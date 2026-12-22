@@ -12,49 +12,25 @@ A standalone application dock that displays pinned and running apps. Enabled by 
 enabled             = true       # set false to disable
 position            = "bottom"   # top | bottom | left | right
 active_monitor_only = false      # when true, only show apps/windows from the active monitor
-
-main_axis_padding   = 10          # inner padding along the icon row (main axis)
-cross_axis_padding  = 10          # inner padding perpendicular to the icon row
-item_spacing        = 10         # gap between items in pixels
-background_opacity  = 0.88
 compositor_blur     = true       # publish a compositor blur region for the dock
-border              = "outline_variant"  # color role or #RRGGBB for the dock outline
-border_width        = 0.0        # inside outline width in pixels; 0 disables it
-shadow              = true       # cast the global [shell.shadow]
-# radius_top_left   = 30         # optional per-corner overrides of the theme's dock.corner (0 to 80)
-concave_edge_corners = false     # carve the screen-edge corners inward; requires margin_edge = 0
-margin_ends         = 0          # inset from each end of the dock along its main axis
-margin_edge         = 12         # distance from the nearest screen edge (positive values float the dock)
 
 show_running        = true       # also show running apps not in the pinned list
 hide                = "never"    # never | covered (a window is over it) | always
-layer               = "top"      # top | overlay (overlay keeps the dock above fullscreen apps)
 
-active_scale        = 1.0        # icon scale for the focused app (clamped 0.1–1.75)
-inactive_scale      = 1.0        # icon scale for non-focused apps (clamped 0.1–1.0)
 magnification       = true       # magnify icons near the pointer (macOS-style)
 magnification_scale = 1.45       # max scale multiplier at the pointer center (1.0–2.0; 1.0 = off)
-active_opacity      = 1.0
-inactive_opacity    = 1.0
-show_instance_count = true       # badge with window count when an app has 2+ windows
 show_dots           = false      # running-window indicator dots below app icons
 
 launcher_position   = "start"    # none | start | end - optional launcher button on the dock
 launcher_icon       = "grid-dots" # Tabler glyph for the launcher button
-launcher_custom_image          = ""    # image path; overrides launcher_icon when set
-launcher_custom_image_colorize = false # tint the custom image with the icon color
 
 # Desktop entry IDs, StartupWMClass, or human-readable names
 pinned = ["firefox", "code", "kitty"]
 ```
 
-The icon size and the corner radius are theme values: `"dock.icon"` (24 to 80) and `"dock.corner"` (0 to 40) in `~/.config/andromeda/theme-overrides.toml` `[values]` (Settings, Dock). The old `icon_size` and `radius` keys in `[dock]` are ignored; values set in Settings move there once. Any `radius_*` key overrides just that corner. Per-monitor overrides keep `icon_size` (16 to 128) and `radius` (0 to 80).
+The icon size and the corner radius are theme values: `"dock.icon"` (24 to 80) and `"dock.corner"` (0 to 40) in `~/.config/andromeda/theme-overrides.toml` `[values]` (Settings, Dock). The old `icon_size` and `radius` keys in `[dock]` are ignored; values set in Settings move there once. Per-monitor overrides keep `icon_size` (16 to 128) and `radius` (0 to 80).
 
-`concave_edge_corners = true` inverts the two corners on the side that touches the screen edge, so the dock flares outward and blends into it. The corner radii still control the curve size. Only applies when the dock actually touches the edge (`margin_edge = 0`).
-
-`border_width` draws an inside outline using `border`.
-
-Shadow blur, offset, and alpha are global under `[shell.shadow]`. The dock only exposes `shadow = true|false`.
+Shadow blur, offset, and alpha are global under `[shell.shadow]`.
 
 `compositor_blur = true` publishes the dock's shape as a blur region when the compositor supports `ext-background-effect-v1`. Set it to `false` to clear the dock's blur request. It defaults to `true` and can be overridden per monitor. In the Settings GUI it lives under **Dock → Effects** and only appears when the compositor supports `ext-background-effect-v1`; on other compositors the key has no effect.
 
@@ -110,12 +86,6 @@ Configure in **Settings → Appearance → Style → Icons**, or under `[shell]`
 
 ---
 
-## Active app emphasis
-
-- The focused app uses `active_scale` and `active_opacity`.
-- All other apps use `inactive_scale` and `inactive_opacity`.
-- Focus changes animate smoothly between the two states.
-
 ## Window actions and minimise state
 
 Left-click an app with no open windows to launch it. With one window, left-click focuses or restores that window. On **Andromeda, KDE Plasma, and labwc**, clicking an already focused window minimises it when the compositor allows it. Apps with multiple windows continue cycling their windows.
@@ -129,7 +99,6 @@ Minimise features require a connected compositor backend reporting the window st
 When `magnification = true` (default), icons grow as the pointer moves along the dock - similar to the macOS dock. Icons under the pointer grow the most; nearby entries scale down smoothly with distance.
 
 - `magnification_scale` sets the maximum multiplier at the pointer center (default `1.45`, range `1.0`–`2.0`). At `1.0`, magnification is disabled even when `magnification` is on.
-- Magnification applies on top of `active_scale` / `inactive_scale`.
 - Icons may extend past the dock capsule into a small cross-axis pad (macOS-style); the background slab stays fixed size.
 - The launcher button participates when shown.
 - Hovering an entry shows a tooltip with its app name (launcher button shows **Launcher**).

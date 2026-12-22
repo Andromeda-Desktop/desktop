@@ -149,6 +149,10 @@ namespace Style {
 
   float scaledRadius(float radius, float localScale) noexcept { return radius * localScale * g_cornerRadiusScale; }
 
+  float pillRadius(float width, float height) noexcept {
+    return std::max(0.0F, std::min(width, height)) * 0.5F * std::min(1.0F, g_cornerRadiusScale);
+  }
+
   float scaledRadiusSm(float localScale) noexcept { return scaledRadius(Tokens::radiusR8, localScale); }
 
   float scaledRadiusMd(float localScale) noexcept { return scaledRadius(Tokens::radiusR8, localScale); }

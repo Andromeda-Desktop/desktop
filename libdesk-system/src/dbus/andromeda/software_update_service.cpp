@@ -85,6 +85,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           if (m_run.state() == RunState::Running) {
             m_run.stopped(false);
             m_resultMessage = "the update service stopped";
+            m_resultFailure = {.name = {}, .message = m_resultMessage};
             notify();
           }
           releaseWaiters();
@@ -109,6 +110,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           }
           m_tonight = false;
           m_resultMessage = message;
+          m_resultFailure = {.name = {}, .message = message};
           m_choice = Choice{.questions = questions, .andromeda = andromeda};
           m_lastAndromeda = andromeda;
           m_run.runSeen();
@@ -172,6 +174,7 @@ void SoftwareUpdateService::checkFailed(const sdbus::Error& error) {
   kLog.warn("check: {}", error.what());
   m_checking = false;
   m_checkError = service_notice::failureReason(error.getName(), error.getMessage());
+  m_checkFailure = {.name = error.getName(), .message = error.getMessage()};
   notify();
 }
 
@@ -451,6 +454,7 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
     const bool cancelled = service_notice::cancelled(error.getName());
     m_run.stopped(cancelled);
     m_resultMessage = cancelled ? std::string() : service_notice::failureReason(error.getName(), error.getMessage());
+    m_resultFailure = {.name = error.getName(), .message = error.getMessage()};
     notify();
   };
   try {

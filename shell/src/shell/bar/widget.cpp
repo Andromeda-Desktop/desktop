@@ -70,7 +70,7 @@ bool Widget::shouldShowBarCapsule() const {
 float Widget::resolvedBarCapsuleRadius(float width, float height) const noexcept {
   const float maxRadius = std::max(0.0F, std::min(width, height) * 0.5F);
   if (!m_barCapsuleSpec.radius.has_value()) {
-    return maxRadius;
+    return Style::pillRadius(width, height);
   }
   return std::clamp(*m_barCapsuleSpec.radius * m_contentScale, 0.0F, maxRadius);
 }

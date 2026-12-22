@@ -94,7 +94,6 @@ namespace {
   ) {
     desktop_entry_launch::LaunchOptions options{
         .runAsSystemdService = config.config().shell.launchAppsAsSystemdServices,
-        .customCommand = config.config().shell.launchAppsCustomCommand,
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };
@@ -224,8 +223,8 @@ namespace {
 
     for (const auto& bar : config.bars) {
       std::string item = std::format(
-          "{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}", bar.name, bar.position, bar.enabled,
-          shell::chromeReservesEdge(bar.hide), bar.layer, bar.thickness, bar.marginEnds, bar.marginEdge, bar.shadow
+          "{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}", bar.name, bar.position, bar.enabled,
+          shell::chromeReservesEdge(bar.hide), bar.thickness, bar.marginEnds, bar.marginEdge, bar.shadow
       );
 
       item.push_back('\x1e');
@@ -237,7 +236,6 @@ namespace {
             item,
             override.hide.has_value() ? std::optional<bool>(shell::chromeReservesEdge(*override.hide)) : std::nullopt
         );
-        appendOptionalStackPart(item, override.layer);
         appendOptionalStackPart(item, override.thickness);
         appendOptionalStackPart(item, override.marginEnds);
         appendOptionalStackPart(item, override.marginEdge);
@@ -1443,7 +1441,7 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                 PanelManager::instance().togglePanel(context == "apps" ? "launcher" : "shelf", request);
               },
           .openTrash = [this](shell::dock::DockInstance& inst) { openTrash(inst); },
-          .openTrashMenu = [this](shell::dock::DockInstance& inst) { openTrashMenu(inst); },
+          .openDockMenu = [this](shell::dock::DockInstance& inst, bool onTrash) { openDockMenu(inst, onTrash); },
           .openItemMenu = [this](
                               shell::dock::DockInstance& inst, const shell::dock::DockItemAction& action
                           ) { openItemMenu(inst, action); },
@@ -1988,7 +1986,7 @@ void Dock::onTrashChanged() {
   }
 }
 
-void Dock::openTrashMenu(shell::dock::DockInstance& instance) {
+void Dock::openDockMenu(shell::dock::DockInstance& instance, bool onTrash) {
   assertDockInitialized(m_platform, m_config, m_renderContext);
   closeItemMenu();
   if (!m_platform->hasXdgShell()) {
@@ -1999,21 +1997,23 @@ void Dock::openTrashMenu(shell::dock::DockInstance& instance) {
   std::vector<std::string> showTrashPath = instance.trashOverridden && !instance.monitorOverrideTable.empty()
       ? std::vector<std::string>{"dock", "monitor", instance.monitorOverrideTable, "show_trash"}
       : std::vector<std::string>{"dock", "show_trash"};
-  const shell::dock::DockTrashMenuCallbacks callbacks{
-      .openTrash =
-          [this, output = instance.output] {
-            for (auto& inst : m_instances) {
-              if (inst->output == output) {
-                openTrash(*inst);
-                return;
-              }
-            }
-          },
-      .hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); },
+  shell::dock::DockOwnMenuCallbacks callbacks{
+      .openSettings = [] { PanelManager::instance().openSettingsWindow("dock", true); },
       .closeMenu = [this] { closeItemMenu(); },
   };
-  m_itemMenu = shell::dock::createTrashMenu(
-      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, instance.config, callbacks
+  if (onTrash) {
+    callbacks.openTrash = [this, output = instance.output] {
+      for (auto& inst : m_instances) {
+        if (inst->output == output) {
+          openTrash(*inst);
+          return;
+        }
+      }
+    };
+    callbacks.hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); };
+  }
+  m_itemMenu = shell::dock::createDockMenu(
+      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, callbacks
   );
   if (m_itemMenu == nullptr) {
     m_popupOwnerInstance = nullptr;

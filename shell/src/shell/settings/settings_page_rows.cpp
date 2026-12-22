@@ -178,7 +178,7 @@ namespace settings::page_rows {
     return static_cast<Flex*>(card.addChild(std::move(r)));
   }
 
-  void addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick) {
+  Flex* addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick) {
     auto r = row(scale);
     if (indent) {
       r->addChild(ui::row({.width = Tokens::sizeSymbol * scale}));
@@ -191,6 +191,7 @@ namespace settings::page_rows {
         .variant = ButtonVariant::Ghost,
         .minHeight = Tokens::sizeControlS * scale,
         .padding = 0.0F,
+        .flexGrow = 1.0F,
         .onClick = std::move(onClick),
     });
     auto palette = Button::defaultPalette(ButtonVariant::Ghost);
@@ -200,7 +201,7 @@ namespace settings::page_rows {
     button->setCustomPalette(palette);
     button->setStateFillless(true);
     r->addChild(std::move(button));
-    card.addChild(std::move(r));
+    return static_cast<Flex*>(card.addChild(std::move(r)));
   }
 
   void addFootnote(Flex& card, std::string text, float scale) {

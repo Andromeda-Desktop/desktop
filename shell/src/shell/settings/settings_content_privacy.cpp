@@ -87,6 +87,7 @@ namespace settings {
       auto add = row(scale);
       add->addChild(plainButton(i18n::tr("settings.privacy.add-face"), ButtonVariant::Default, scale, ctx.addFace));
       card->addChild(std::move(add));
+      addSettingsRowSeparators(*card, scale);
       addStatus(content, ctx);
 
       Flex* use = addSection(content, i18n::tr("settings.privacy.face-use-for"), nullptr, scale);
@@ -99,6 +100,7 @@ namespace settings {
       }
       addToggleRow(*use, i18n::tr("settings.schema.lockscreen.face-on-request.label"), ctx.faceOnRequest,
                    {"lockscreen", "face_on_request"}, ctx);
+      addSettingsRowSeparators(*use, scale);
     }
 
     void addFingerPage(Flex& content, const SettingsPrivacyContext& ctx) {
@@ -124,6 +126,7 @@ namespace settings {
       auto add = row(scale);
       add->addChild(plainButton(i18n::tr("settings.privacy.add-finger"), ButtonVariant::Default, scale, ctx.addFinger));
       card->addChild(std::move(add));
+      addSettingsRowSeparators(*card, scale);
       addStatus(content, ctx);
 
       Flex* use = addSection(content, i18n::tr("settings.privacy.finger-use-for"), nullptr, scale);
@@ -135,6 +138,7 @@ namespace settings {
         r->addChild(ui::toggle({.checked = ctx.fingerAdmin, .scale = scale, .onChange = ctx.setFingerAdmin}));
         use->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*use, scale);
     }
 
     void addRenamePage(Flex& content, const SettingsPrivacyContext& ctx, const std::string& from) {
@@ -184,6 +188,7 @@ namespace settings {
         r->addChild(secretInput(value, scale, ctx.changePassword));
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
       if (!draft->status.empty()) {
         auto r = row(scale);
         r->addChild(ui::label({.text = draft->status, .fontSize = Style::fontSizeCaption * scale,
@@ -222,6 +227,7 @@ namespace settings {
         }
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
       addStatus(content, ctx);
     }
 
@@ -456,6 +462,7 @@ namespace settings {
       auto actions = row(scale);
       actions->addChild(std::move(add));
       card->addChild(std::move(actions));
+      addSettingsRowSeparators(*card, scale);
       addStatus(content, ctx);
       auto note = row(scale);
       note->addChild(ui::label({.text = i18n::tr("settings.privacy.screen-input-note"),
@@ -521,6 +528,7 @@ namespace settings {
                ctx);
     addLinkRow(*card, "fingerprint", fingerTitle, std::move(finger), "privacy:" + fingerTitle + "\tfinger",
                ctx.biometricsKnown, ctx);
+    addSettingsRowSeparators(*card, scale);
 
     const bool shortcutsRow = ctx.shortcuts != nullptr && ctx.shortcuts->load == global_shortcuts::Load::Ready;
     const bool trustedRow = ctx.trustedApps != nullptr && ctx.trustedApps->load == TrustedAppsView::Load::Ready;
@@ -552,6 +560,7 @@ namespace settings {
         addLinkRow(*access, kind.glyph, kindTitle, std::move(value), "privacy:" + kindTitle + "\taccess:" + kind.table,
                    kind.loaded, ctx);
       }
+      addSettingsRowSeparators(*access, scale);
       auto note = row(scale);
       note->addChild(ui::label({.text = i18n::tr("settings.privacy.microphone-note"),
                                 .fontSize = Style::fontSizeCaption * scale,

@@ -373,7 +373,7 @@ int main() {
         && ok;
   }
 
-  // The global button-border style updates existing buttons and preserves custom widths.
+  // The global button-border style updates existing buttons; a custom palette keeps its own border.
   {
     Style::setButtonBordersEnabled(true);
     Button button;
@@ -388,16 +388,16 @@ int main() {
 
     ok = expect(backgroundBorderWidth() == Style::borderWidth, "button border enabled by default") && ok;
 
-    Button::ButtonPalette custom = Button::defaultPalette(ButtonVariant::Default);
-    custom.borderWidth = 4.0F;
-    button.setCustomPalette(custom);
-    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width applied") && ok;
-
     Style::setButtonBordersEnabled(false);
     ok = expect(backgroundBorderWidth() == 0.0F, "button border removed by global style") && ok;
 
+    Button::ButtonPalette custom = Button::defaultPalette(ButtonVariant::Default);
+    custom.borderWidth = 4.0F;
+    button.setCustomPalette(custom);
+    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border kept without global borders") && ok;
+
     Style::setButtonBordersEnabled(true);
-    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width restored") && ok;
+    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width applied") && ok;
   }
 
   // Toggling a box's onClick across reconciles rebuilds it: a clickable box is

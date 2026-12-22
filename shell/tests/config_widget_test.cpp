@@ -175,9 +175,8 @@ int main() {
        )
       && ok;
 
-  bar.widgetCapsuleBorderWidth = 3.0F;
-  const WidgetBarCapsuleSpec inheritedBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);
-  ok = expect(inheritedBorderWidth.borderWidth == 3.0F, "widget capsule inherits the bar border width") && ok;
+  const WidgetBarCapsuleSpec defaultBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);
+  ok = expect(defaultBorderWidth.borderWidth == Style::borderWidth, "widget capsule uses default border width") && ok;
 
   launcher.settings["capsule_border_width"] = 1.5;
   const WidgetBarCapsuleSpec explicitBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);

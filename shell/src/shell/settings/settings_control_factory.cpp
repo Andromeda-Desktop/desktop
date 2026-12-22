@@ -26,7 +26,6 @@
 #include "ui/controls/label.h"
 #include "ui/controls/list_editor.h"
 #include "ui/controls/radio_button.h"
-#include "ui/controls/range_slider.h"
 #include "ui/controls/search_picker.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
@@ -72,8 +71,8 @@ namespace {
     }
     return dynamic_cast<Toggle*>(node) != nullptr || dynamic_cast<Select*>(node) != nullptr
         || dynamic_cast<Button*>(node) != nullptr || dynamic_cast<Input*>(node) != nullptr
-        || dynamic_cast<Slider*>(node) != nullptr || dynamic_cast<RangeSlider*>(node) != nullptr
-        || dynamic_cast<Segmented*>(node) != nullptr || dynamic_cast<Stepper*>(node) != nullptr
+        || dynamic_cast<Slider*>(node) != nullptr || dynamic_cast<Segmented*>(node) != nullptr
+        || dynamic_cast<Stepper*>(node) != nullptr
         || dynamic_cast<Checkbox*>(node) != nullptr || dynamic_cast<RadioButton*>(node) != nullptr
         || dynamic_cast<ColorPicker*>(node) != nullptr || dynamic_cast<SearchPicker*>(node) != nullptr
         || dynamic_cast<GlyphPicker*>(node) != nullptr || dynamic_cast<InputArea*>(node) != nullptr;
@@ -140,23 +139,6 @@ namespace {
 
   namespace {
     constexpr std::chrono::milliseconds kTextSaveDelay{700};
-    // Fixed-width slot so unit suffixes (%, °C, MB/s, s) left-align into one column across rows,
-    // keeping every slider's value box at the same right edge.
-    constexpr float kSuffixSlotWidth = 36.0F;
-
-    std::unique_ptr<Node> makeSuffixSlot(std::string suffix, float scale) {
-      if (suffix.empty()) {
-        return nullptr;
-      }
-      return ui::row(
-          {.align = FlexAlign::Center, .justify = FlexJustify::Start, .width = kSuffixSlotWidth * scale},
-          ui::label({
-              .text = std::move(suffix),
-              .fontSize = Style::fontSizeCaption * scale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-          })
-      );
-    }
 
     // Horizontal space the leading invert slot occupies: corner glyph + gap + a Small toggle.
     // Invertible sliders give this much (plus the row gap) back from their track so the toggle tucks
@@ -554,8 +536,6 @@ namespace {
     auto& ctx = m_ctx;
     const float scale = m_scale;
     const Config& cfg = m_ctx.config;
-    // Range sliders own a second config path (high/critical); both reset and report "override" together.
-    const auto* rangeSlider = std::get_if<RangeSliderSetting>(&entry.control);
     const auto* selectSetting = std::get_if<SelectSetting>(&entry.control);
     const bool overridden = ctx.configService != nullptr
         && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
@@ -573,12 +553,6 @@ namespace {
     titleRow->addChild(fittedTitle(
         makeLabel(entry.title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
     ));
-    if (overridden && ctx.rowScope == RowScope::Expert) {
-      titleRow->addChild(makeLabel(
-          i18n::tr("settings.expert.changed-mark"), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Accent),
-          FontWeight::Normal
-      ));
-    }
     if (monitorExplicit) {
       titleRow->addChild(makeStatusBadge(
           i18n::tr("settings.badges.monitor"), colorSpecFromRole(ColorRole::Fill1),
@@ -593,14 +567,14 @@ namespace {
 
     auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
     if (overridden) {
-      if (rangeSlider != nullptr) {
-        actions->addChild(
-            makeGroupedResetButton(std::vector<std::vector<std::string>>{entry.path, rangeSlider->highPath})
-        );
-      } else if (selectSetting != nullptr && !selectSetting->linkedPath.empty()) {
-        actions->addChild(
-            makeGroupedResetButton(std::vector<std::vector<std::string>>{entry.path, selectSetting->linkedPath})
-        );
+      if (!entry.resetWrites.empty()) {
+        actions->addChild(makeGroupedResetButton({}, [setOverrides = ctx.setOverrides, writes = entry.resetWrites] {
+          setOverrides(writes);
+        }));
+      } else if (!entry.linkedPaths.empty()) {
+        auto paths = entry.linkedPaths;
+        paths.push_back(entry.path);
+        actions->addChild(makeGroupedResetButton(std::move(paths)));
       } else {
         actions->addChild(makeResetButton(entry.path));
       }
@@ -1157,6 +1131,10 @@ namespace {
 
     // The value reads as text beside the track; arrow keys on the slider step it exactly.
     const auto valueText = [integerValue, valueSuffix](double v) {
+      // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
+      if (!integerValue && valueSuffix.empty()) {
+        return std::format("{} %", std::llround(v * 100.0));
+      }
       return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
     };
     auto valueLabel = makeLabel(valueText(sliderValue), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2));
@@ -1209,12 +1187,10 @@ namespace {
     }
 
     const std::string joined = joinSettingPath(path);
-    // The glass sliders have a detent at 0.5, the design values.
-    const bool windowGlass = joined == "andromeda.appearance.glass" || joined == "andromeda.appearance.frost";
-    const bool glassDetent =
-        windowGlass || joined == "andromeda.appearance.liquid_tint" || joined == "andromeda.appearance.liquid";
-    slider->setOnDragEnd([commitValue, sliderPtr, glassDetent] {
-      if (glassDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
+    // The glass tint has a detent at 0.5, the design value.
+    const bool tintDetent = joined == "andromeda.appearance.liquid_tint";
+    slider->setOnDragEnd([commitValue, sliderPtr, tintDetent] {
+      if (tintDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
         sliderPtr->setValue(0.5);
       }
       commitValue(sliderPtr->value());
@@ -1225,7 +1201,8 @@ namespace {
       wrap->addChild(std::move(invert));
     }
     std::pair<std::string, std::string> ends;
-    if (joined == "accessibility.text_scale") {
+    const bool letters = joined == "accessibility.text_scale";
+    if (letters) {
       ends = {"A", "A"};
     } else if (joined == "accessibility.ui_scale") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
@@ -1233,11 +1210,7 @@ namespace {
       ends = {i18n::tr("settings.sliders.clearer"), i18n::tr("settings.sliders.darker")};
     } else if (joined == "andromeda.appearance.liquid_blur") {
       ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
-    } else if (joined == "andromeda.appearance.liquid") {
-      ends = {i18n::tr("settings.sliders.subtle"), i18n::tr("settings.sliders.strong")};
-    } else if (windowGlass) {
-      ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.frosted")};
-    } else if (joined == "theme-overrides.dock.icon") {
+    } else if (joined == "theme-overrides.dock.icon" || (path.front() == "bar" && path.back() == "thickness")) {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
     }
     const bool labelled = !ends.first.empty();
@@ -1252,123 +1225,9 @@ namespace {
     }
     wrap->addChild(std::move(slider));
     if (labelled) {
-      wrap->addChild(endLabel(ends.second, true));
+      wrap->addChild(endLabel(ends.second, letters));
     } else {
       wrap->addChild(std::move(valueLabel));
-    }
-    return wrap;
-  }
-
-  std::unique_ptr<Flex>
-  SettingsControlFactory::makeRangeSlider(const RangeSliderSetting& setting, const std::vector<std::string>& lowPath) {
-    auto& ctx = m_ctx;
-    const float scale = m_scale;
-    const bool integerValue = setting.integerValue;
-    const std::vector<std::string> highPath = setting.highPath;
-    auto wrap = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-
-    auto makeValueInput = [&](double value, Input** out) {
-      return ui::input({
-          .out = out,
-          .value = formatSliderValue(value, integerValue),
-          .fontSize = Style::fontSizeCaption * scale,
-          .controlHeight = Style::controlHeight * scale,
-          .horizontalPadding = Style::spaceXs * scale,
-          .width = Tokens::sizeControlXl * scale,
-          .height = Style::controlHeight * scale,
-      });
-    };
-
-    Input* lowInputPtr = nullptr;
-    Input* highInputPtr = nullptr;
-    auto lowInput = makeValueInput(setting.lowValue, &lowInputPtr);
-    auto highInput = makeValueInput(setting.highValue, &highInputPtr);
-
-    RangeSlider* sliderPtr = nullptr;
-    auto slider = ui::rangeSlider({
-        .out = &sliderPtr,
-        .minValue = setting.minValue,
-        .maxValue = setting.maxValue,
-        .step = setting.step,
-        .lowValue = setting.lowValue,
-        .highValue = setting.highValue,
-        .trackHeight = Style::sliderTrackHeight * scale,
-        .thumbSize = Style::sliderThumbSize * scale,
-        .controlHeight = Tokens::componentRangeHit * scale,
-        .width = Style::sliderDefaultWidth * scale,
-        .height = Tokens::componentRangeHit * scale,
-        .onLowChanged =
-            [lowInputPtr, integerValue](double next) {
-              lowInputPtr->setInvalid(false);
-              lowInputPtr->setValue(formatSliderValue(next, integerValue));
-            },
-        .onHighChanged =
-            [highInputPtr, integerValue](double next) {
-              highInputPtr->setInvalid(false);
-              highInputPtr->setValue(formatSliderValue(next, integerValue));
-            },
-    });
-    lowInputPtr->setValue(formatSliderValue(sliderPtr->lowValue(), integerValue));
-    highInputPtr->setValue(formatSliderValue(sliderPtr->highValue(), integerValue));
-
-    const auto commitTo = [setOverride = ctx.setOverride,
-                           integerValue](const std::vector<std::string>& path, double v) {
-      ConfigOverrideValue value =
-          integerValue ? ConfigOverrideValue{static_cast<std::int64_t>(std::lround(v))} : ConfigOverrideValue{v};
-      setOverride(path, std::move(value));
-    };
-
-    // Drag commits both ends together — they are one linked pair (reset clears both).
-    slider->setOnDragEnd([commitTo, sliderPtr, lowPath, highPath] {
-      commitTo(lowPath, sliderPtr->lowValue());
-      commitTo(highPath, sliderPtr->highValue());
-    });
-
-    const auto commitInput = [commitTo, sliderPtr, integerValue](
-                                 Input* input, const std::vector<std::string>& path, double minValue, double maxValue,
-                                 bool isLow
-                             ) {
-      const auto parsed = parseDoubleInput(input->value());
-      if (!parsed.has_value() || *parsed < minValue || *parsed > maxValue) {
-        input->setInvalid(true);
-        return false;
-      }
-      input->setInvalid(false);
-      if (isLow) {
-        sliderPtr->setLowValue(*parsed);
-        input->setValue(formatSliderValue(sliderPtr->lowValue(), integerValue));
-        commitTo(path, sliderPtr->lowValue());
-      } else {
-        sliderPtr->setHighValue(*parsed);
-        input->setValue(formatSliderValue(sliderPtr->highValue(), integerValue));
-        commitTo(path, sliderPtr->highValue());
-      }
-      return true;
-    };
-
-    const double minValue = setting.minValue;
-    const double maxValue = setting.maxValue;
-    lowInput->setOnChange([lowInputPtr](const std::string& /*text*/) { lowInputPtr->setInvalid(false); });
-    lowInput->setOnSubmit([commitInput, lowInputPtr, lowPath, minValue, maxValue](const std::string& /*text*/) {
-      (void)commitInput(lowInputPtr, lowPath, minValue, maxValue, true);
-    });
-    lowInput->setOnFocusLoss([commitInput, lowInputPtr, lowPath, minValue, maxValue] {
-      (void)commitInput(lowInputPtr, lowPath, minValue, maxValue, true);
-    });
-    highInput->setOnChange([highInputPtr](const std::string& /*text*/) { highInputPtr->setInvalid(false); });
-    highInput->setOnSubmit([commitInput, highInputPtr, highPath, minValue, maxValue](const std::string& /*text*/) {
-      (void)commitInput(highInputPtr, highPath, minValue, maxValue, false);
-    });
-    highInput->setOnFocusLoss([commitInput, highInputPtr, highPath, minValue, maxValue] {
-      (void)commitInput(highInputPtr, highPath, minValue, maxValue, false);
-    });
-
-    wrap->addChild(std::move(slider));
-    wrap->addChild(std::move(lowInput));
-    wrap->addChild(makeLabel("–", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
-    wrap->addChild(std::move(highInput));
-    if (auto suffix = makeSuffixSlot(setting.valueSuffix, scale)) {
-      wrap->addChild(std::move(suffix));
     }
     return wrap;
   }
@@ -1648,55 +1507,6 @@ namespace {
     );
   }
 
-  std::unique_ptr<Input> SettingsControlFactory::makeOptionalNumber(
-      const OptionalNumberSetting& setting, const std::vector<std::string>& path
-  ) {
-    auto& ctx = m_ctx;
-    const float scale = m_scale;
-    Input* inputPtr = nullptr;
-    auto input = ui::input({
-        .out = &inputPtr,
-        .value = setting.value.has_value() ? std::format("{}", *setting.value) : "",
-        .placeholder = setting.placeholder,
-        .fontSize = Style::fontSizeBody * scale,
-        .controlHeight = Style::controlHeight * scale,
-        .horizontalPadding = Style::spaceSm * scale,
-        .width = settings::metrics::kSelectWidth * scale,
-        .height = Style::controlHeight * scale,
-    });
-    auto submit = std::make_shared<std::function<void(const std::string&)>>(
-        [configService = ctx.configService, clearOverride = ctx.clearOverride, setOverride = ctx.setOverride, path,
-         inputPtr, minValue = setting.minValue, maxValue = setting.maxValue](const std::string& text) {
-      if (isBlankInput(text)) {
-        inputPtr->setInvalid(false);
-        if (configService != nullptr && configService->hasOverride(path)) {
-          clearOverride(path);
-        }
-        return;
-      }
-
-      const auto parsed = parseDoubleInput(text);
-      if (!parsed.has_value() || *parsed < minValue || *parsed > maxValue) {
-        inputPtr->setInvalid(true);
-        return;
-      }
-
-      inputPtr->setInvalid(false);
-      setOverride(path, *parsed);
-    });
-    // Saves after a typing pause, as makeText does: closing or locking never loses the value.
-    auto saveTimer = std::make_shared<Timer>();
-    input->setOnChange([inputPtr, submit, saveTimer](const std::string& text) {
-      inputPtr->setInvalid(false);
-      saveTimer->start(kTextSaveDelay, [submit, text] { (*submit)(text); });
-    });
-    input->setOnSubmit([submit, saveTimer](const std::string& text) {
-      saveTimer->stop();
-      (*submit)(text);
-    });
-    return input;
-  }
-
   std::unique_ptr<Stepper>
   SettingsControlFactory::makeStepper(const StepperSetting& setting, const std::vector<std::string>& path) {
     auto& ctx = m_ctx;
@@ -1792,63 +1602,37 @@ namespace {
     );
   }
 
-  std::unique_ptr<Flex> SettingsControlFactory::makeCollectionBlock(
-      const SettingEntry& entry, bool overridden, bool reserveTitleHeight, bool titleMaxTwoLines, bool fillWidth,
-      bool flexGrow, bool compactTitleDescription
-  ) {
+  std::unique_ptr<Flex> SettingsControlFactory::makeCollectionBlock(const SettingEntry& entry, bool overridden) {
     const float scale = m_scale;
-    ui::FlexProps blockProps{
+    auto block = ui::column({
         .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
         .paddingV = Style::spaceXs * scale,
         .paddingH = 0.0F,
-        .fillWidth = fillWidth ? std::optional<bool>{true} : std::nullopt,
-        .flexGrow = flexGrow ? std::optional<float>{1.0F} : std::nullopt,
-    };
-    if (!compactTitleDescription) {
-      blockProps.gap = Style::spaceXs * scale;
-    }
-    auto block = ui::column(blockProps);
-
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceSm * scale,
-        .minHeight = reserveTitleHeight ? std::optional<float>{Style::controlHeight * scale} : std::nullopt,
-        .fillWidth = compactTitleDescription ? std::optional<bool>{true} : std::nullopt,
     });
+
+    auto titleRow = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
     titleRow->addChild(
         ui::label({
             .text = entry.title,
             .fontSize = Style::fontSizeBody * scale,
             .fontWeight = FontWeight::Normal,
             .color = colorSpecFromRole(ColorRole::Label1),
-            .maxLines = titleMaxTwoLines ? std::optional<int>{2} : std::nullopt,
         })
     );
 
-    std::unique_ptr<Flex> overrideActions;
-    if (overridden && !compactTitleDescription) {
-      overrideActions = makeOverrideResetActions(entry.path);
-    }
-
-    ui::FlexProps copyProps{.align = FlexAlign::Start, .fillWidth = true};
-    if (!compactTitleDescription) {
-      copyProps.gap = Style::spaceXs * scale;
-      copyProps.flexGrow = 1.0F;
-    }
-    auto copy = ui::column(copyProps);
+    auto copy = ui::column(
+        {.align = FlexAlign::Start, .gap = Style::spaceXs * scale, .fillWidth = true, .flexGrow = 1.0F}
+    );
     copy->addChild(std::move(titleRow));
     if (settingEntryShowsCaption(entry) && !entry.subtitle.empty()) {
-      auto subtitle = makeSettingSubtitleLabel(entry.subtitle, scale);
-      if (compactTitleDescription) {
-        subtitle->setFlexGrow(1.0F);
-      }
-      copy->addChild(std::move(subtitle));
+      copy->addChild(makeSettingSubtitleLabel(entry.subtitle, scale));
     }
 
-    if (!compactTitleDescription && overrideActions != nullptr) {
+    if (overridden) {
       auto header = ui::row({.align = FlexAlign::Start, .gap = Style::spaceSm * scale, .fillWidth = true});
       header->addChild(std::move(copy));
-      header->addChild(std::move(overrideActions));
+      header->addChild(makeOverrideResetActions(entry.path));
       block->addChild(std::move(header));
     } else {
       block->addChild(std::move(copy));

@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -20,6 +21,7 @@ class Label;
 class Node;
 class ConfigService;
 class SettingsControl;
+struct DesktopEntry;
 
 namespace settings {
 
@@ -40,18 +42,11 @@ namespace settings {
     std::function<void(const std::string&)> onSelect;
   };
 
-  enum class RowScope : std::uint8_t { Main, Expert };
-  // Which More rows show: all, or only those that differ from their default.
-  enum class MoreFilter : std::uint8_t { All, Changed };
-
-  // One cluster of the open page's More rows, in page order; the More index lists these.
-  struct MoreGroup {
-    std::string key;
-    std::string label;
-    Node* card = nullptr; // null while the filter hides the cluster
-    std::size_t rows = 0;
-    std::size_t changed = 0;
-  };
+  // "Add App…": the apps the launcher shows, less the ids in `listed`.
+  [[nodiscard]] SearchPickerOpenRequest appPickerRequest(
+      std::span<const DesktopEntry> entries, std::span<const std::string> listed,
+      std::function<void(const std::string&)> onSelect
+  );
 
   struct SettingsContentContext {
     const Config& config;
@@ -62,24 +57,14 @@ namespace settings {
     std::string_view selectedSection;
     const BarConfig* selectedBar = nullptr;
     std::string_view selectedMonitorOverride;
-    // The page's own rows (Main) or the rows behind its last row (Expert).
-    RowScope rowScope = RowScope::Main;
-    // Filters the expert rows of the open page; empty shows all.
-    std::string_view pageQuery;
-    MoreFilter moreFilter = MoreFilter::All;
-    // Filled with the open page's More clusters when rowScope is Expert.
-    std::vector<MoreGroup>* moreGroups = nullptr;
     // Key of the row a search result opened; drawn highlighted and scrolled into view.
     std::string_view highlightKey;
     // Section id whose first group is the scroll target, drawn plain and scrolled to the top.
     std::string_view scrollSection;
     std::vector<SelectOption> batteryDeviceOptions;
-    // logind CanHibernate=yes and a trial hibernate resumed; gates the Hibernate idle action.
-    bool canHibernate = false;
 
     std::string& editingWidgetName;
     std::string& editingCapsuleGroupId;
-    std::vector<std::string>& selectedLaneWidgets;
     std::string& pendingDeleteWidgetSettingPath;
     std::string& renamingWidgetName;
     std::string& pendingGestureKey;
@@ -90,8 +75,6 @@ namespace settings {
     // description = the command's --help text.
     std::vector<GestureActionOption> actionCatalog;
 
-    // Opens the expert rows of the open page.
-    std::function<void()> openExpert;
     // Opens the page a search result belongs to, with the row highlighted.
     std::function<void(const SettingEntry&)> openSearchResult;
     std::function<void()> requestRebuild;
@@ -119,41 +102,29 @@ namespace settings {
         renameWidgetInstance;
 
     std::function<void(std::size_t)> openSessionActionEntryEditor;
-    std::function<void(std::size_t)> openIdleBehaviorEntryEditor;
-    std::function<void()> openIdleBehaviorCreateEditor;
     std::function<void(std::size_t)> openNotificationFilterEntryEditor;
-    std::function<void()> openNotificationFilterCreateEditor;
+    // Null when the app has no icon that loads.
+    std::function<std::unique_ptr<Node>(const DesktopEntry&, float size)> appIcon;
     std::function<void(std::vector<std::string> laneListPath, std::string widgetName)> openWidgetInspectorEditor;
     std::function<void(std::vector<std::string> laneListPath, std::string groupId)> openCapsuleGroupEditor;
 
-    std::function<void(Label*)> registerIdleLiveStatusLabel;
     std::function<void(std::size_t, Label*)> registerSessionActionSummaryLabel;
     std::function<void(std::shared_ptr<std::vector<SessionPanelActionConfig>>)> bindSessionActionsEditState;
 
-    std::function<void()> afterIdleBehaviorApply;
-    std::function<void()> afterNotificationFilterApply;
     std::function<void()> closeHostedEditor;
     std::function<void(std::string, std::string, std::string, std::function<void()>)> confirmDelete;
     bool supportsTaskbarWorkspaceGrouping = true;
   };
 
-  // Global search: a list of matching rows from every page, expert ones included; a result opens its page.
+  // Global search: a list of matching rows from every page; a result opens its page.
   std::size_t
   addSettingsSearchResults(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx);
-
-  // True when the window adds this page's custom content after the generated rows; its expert row then comes last.
-  [[nodiscard]] bool settingsPageAddsContentAfterRows(std::string_view selectedSection);
-  // The page's last row: it opens the expert options. Adds nothing in expert scope or without expert rows.
-  void addSettingsExpertRow(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx);
 
   std::size_t
   addSettingsContentSections(Flex& content, const std::vector<SettingEntry>& registry, SettingsContentContext ctx);
 
   void buildSessionActionEntryDetailContent(
       Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist
-  );
-  void buildIdleBehaviorEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, IdleBehaviorConfig& row, const std::function<void()>& persist
   );
   void buildNotificationFilterEntryDetailContent(
       Flex& parent, SettingsContentContext& ctx, NotificationFilterConfig& row, const std::function<void()>& persist

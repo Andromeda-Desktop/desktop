@@ -56,31 +56,6 @@ void LauncherPanel::syncModeTabs() {
   }
 }
 
-void LauncherPanel::syncPackStrip() {
-  if (m_ui.packStrip == nullptr) {
-    return;
-  }
-  const bool show = m_browserMode && modeProviderId() == "Stickers";
-  m_ui.packStrip->setVisible(show);
-  m_ui.packStrip->setParticipatesInLayout(show);
-  if (show && m_ui.packStrip->children().empty()) {
-    const float scale = contentScale();
-    for (std::size_t i = 0; i < kStickerPacks.size(); ++i) {
-      m_ui.packStrip->addChild(ui::button({
-          .text = i18n::tr(std::format("launcher.stickers.packs.{}", kStickerPacks[i].second)),
-          .controlHeight = Tokens::sizeControlS * scale,
-          .variant = ButtonVariant::Ghost,
-          .onClick = [this, i] { setStickerPack(i); },
-      }));
-    }
-  }
-  for (std::size_t i = 0; i < m_ui.packStrip->children().size(); ++i) {
-    if (auto* chip = dynamic_cast<Button*>(m_ui.packStrip->children()[i].get())) {
-      chip->setVariant(i == m_packIndex ? ButtonVariant::Tonal : ButtonVariant::Ghost);
-    }
-  }
-}
-
 void LauncherPanel::syncEmojiStrip() {
   if (m_ui.emojiStrip == nullptr) {
     return;
@@ -253,21 +228,6 @@ void LauncherPanel::setFilesKind(std::size_t index) {
   onInputChanged(m_query);
 }
 
-void LauncherPanel::setStickerPack(std::size_t index) {
-  m_packIndex = index % kStickerPacks.size();
-  if (auto* stickers = stickersProvider()) {
-    stickers->setPack(std::string(kStickerPacks[m_packIndex].first));
-  }
-  m_selectedIndex = 0;
-  syncPackStrip();
-  onInputChanged(m_query);
-}
-
-KlipyProvider* LauncherPanel::stickersProvider() const {
-  const auto provider = std::ranges::find(m_providers, "Stickers", [](const auto& p) { return p->id(); });
-  return provider == m_providers.end() ? nullptr : dynamic_cast<KlipyProvider*>(provider->get());
-}
-
 void LauncherPanel::syncKindTabs() {
   if (m_ui.kindTabs == nullptr) {
     return;
@@ -418,18 +378,7 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
     m_ui.previewBody->setMaxWidth(m_ui.previewPane->width() - 2.0F * (Tokens::spaceP16 + Tokens::spaceP12) * scale);
   }
   bool shot = result.presentation == "clipboard-image";
-  std::string gif;
-  if (result.presentation == "gif") {
-    const auto provider = std::ranges::find(m_providers, "Gifs", [](const auto& p) { return p->id(); });
-    if (auto* klipy = provider == m_providers.end() ? nullptr : dynamic_cast<KlipyProvider*>(provider->get())) {
-      gif = klipy->previewGif(result);
-    }
-  }
-  if (!gif.empty() && playPreviewGif(renderer, gif)) {
-    m_previewShotId.clear();
-    shot = true;
-  } else if (media) {
-    stopPreviewGif();
+  if (media) {
     m_previewShotId.clear();
     shot = !result.iconPath.empty()
         && m_ui.previewShot->load(
@@ -445,9 +394,6 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
     m_ui.previewOpen->setText(i18n::tr("launcher.pill.paste-hint"));
     const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
     clipboard = provider == m_providers.end() ? nullptr : dynamic_cast<ClipboardProvider*>(provider->get());
-  }
-  if (!media) {
-    stopPreviewGif();
   }
   // The image comes from the row's data URI (decrypted and encoded on the SharedWorker) and decodes in the async
   // texture cache; an image without one yet asks for it and shows when the results refresh.
@@ -655,61 +601,6 @@ void LauncherPanel::activatePreviewAction() {
       return;
     }
   }
-}
-
-bool LauncherPanel::playPreviewGif(Renderer& renderer, const std::string& path) {
-  if (path == m_previewGifPath && !m_previewFrames.empty()) {
-    return true;
-  }
-  stopPreviewGif();
-  const std::vector<std::uint8_t> bytes = FileUtils::readBinaryFile(path);
-  auto decoded = decodeAnimatedGif(bytes.data(), bytes.size(), kMaxPreviewGifFrames, kMaxPreviewGifBytes);
-  if (!decoded || decoded->frames.empty()) {
-    return false;
-  }
-  for (const auto& frame : decoded->frames) {
-    const TextureHandle handle = renderer.textureManager().loadFromRgba(frame.rgba.data(), decoded->width, decoded->height, false);
-    if (handle.id == 0) {
-      break;
-    }
-    m_previewFrames.push_back({handle, std::chrono::milliseconds(std::max<std::uint32_t>(frame.durationMs, 20))});
-  }
-  if (m_previewFrames.empty()) {
-    return false;
-  }
-  m_previewRenderer = &renderer;
-  m_previewGifPath = path;
-  m_previewFrame = 0;
-  m_ui.previewShot->setExternalTexture(renderer, m_previewFrames.front().handle);
-  if (m_previewFrames.size() > 1) {
-    m_previewFrameTimer.start(m_previewFrames.front().duration, [this] { showNextPreviewFrame(); });
-  }
-  return true;
-}
-
-void LauncherPanel::showNextPreviewFrame() {
-  if (m_previewFrames.size() <= 1 || m_previewRenderer == nullptr || m_ui.previewShot == nullptr) {
-    return;
-  }
-  m_previewFrame = (m_previewFrame + 1) % m_previewFrames.size();
-  m_ui.previewShot->setExternalTexture(*m_previewRenderer, m_previewFrames[m_previewFrame].handle);
-  PanelManager::instance().requestRedraw();
-  m_previewFrameTimer.start(m_previewFrames[m_previewFrame].duration, [this] { showNextPreviewFrame(); });
-}
-
-void LauncherPanel::stopPreviewGif() {
-  m_previewFrameTimer.stop();
-  if (m_previewFrames.empty()) {
-    return;
-  }
-  if (m_ui.previewShot != nullptr && m_previewRenderer != nullptr) {
-    m_ui.previewShot->clear(*m_previewRenderer);
-  }
-  for (PreviewFrame& frame : m_previewFrames) {
-    m_previewRenderer->textureManager().unload(frame.handle);
-  }
-  m_previewFrames.clear();
-  m_previewGifPath.clear();
 }
 
 bool LauncherPanel::shouldUseDetailPresentation() const {

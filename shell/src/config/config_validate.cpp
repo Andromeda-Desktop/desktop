@@ -119,11 +119,6 @@ namespace noctalia::config {
       if (launcherTbl == nullptr) {
         return;
       }
-      if (const auto* prefixVal = (*launcherTbl)["provider_prefix"].as_string();
-          prefixVal && prefixVal->get().empty()) {
-        diag.warn("shell.launcher.provider_prefix", "is empty, falling back to '/'");
-      }
-
       const auto* providersTbl = (*launcherTbl)["providers"].as_table();
       if (providersTbl == nullptr) {
         return;
@@ -233,7 +228,7 @@ namespace noctalia::config {
       std::vector<std::string> unknown;
       spec.collectUnknown(*tbl, unknown);
       for (const auto& path : unknown) {
-        if (!spec.allowUnknownPaths.contains(path)) {
+        if (!spec.allowUnknownPaths.contains(path) && !isRetiredConfigPath(path)) {
           diag.warn(path, "unknown setting");
         }
       }
@@ -406,18 +401,6 @@ namespace noctalia::config {
       }
       if ((*calendar)["accounts"].as_array() != nullptr) {
         diag.error("calendar.accounts", "calendar accounts now use [calendar.account.<id>] named tables");
-      }
-      // An unparseable digest time silently disables the all-day digest, so say so.
-      if (const auto* reminders = (*calendar)["reminders"].as_table(); reminders != nullptr) {
-        const auto digestTime = (*reminders)["all_day_digest_time"].value<std::string>();
-        if (digestTime.has_value()
-            && !digestTime->empty()
-            && !day_night_schedule::normalizedClock(*digestTime).has_value()) {
-          diag.warn(
-              "calendar.reminders.all_day_digest_time",
-              "\"" + *digestTime + "\" is not a time of day in HH:MM form; the all-day digest is disabled"
-          );
-        }
       }
       const auto* accounts = (*calendar)["account"].as_table();
       if (accounts == nullptr) {
@@ -789,7 +772,7 @@ namespace noctalia::config {
         schema::collectUnknownKeys(*barTbl, schema::barFieldsSchema(), base, unknown);
         for (const auto& path : unknown) {
           // position + the monitor override map are handled outside barFieldsSchema.
-          if (path == base + ".position" || path == base + ".monitor") {
+          if (path == base + ".position" || path == base + ".monitor" || isRetiredConfigPath(path)) {
             continue;
           }
           diag.warn(path, "unknown setting");
@@ -810,7 +793,9 @@ namespace noctalia::config {
             std::vector<std::string> monUnknown;
             schema::collectUnknownKeys(*monTbl, schema::barMonitorOverrideSchema(), monBase, monUnknown);
             for (const auto& path : monUnknown) {
-              diag.warn(path, "unknown setting");
+              if (!isRetiredConfigPath(path)) {
+                diag.warn(path, "unknown setting");
+              }
             }
             BarMonitorOverride tmpOvr{};
             try {

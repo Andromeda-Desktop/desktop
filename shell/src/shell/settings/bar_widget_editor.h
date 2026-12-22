@@ -2,12 +2,10 @@
 
 #include "shell/settings/settings_registry.h"
 
-#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 class Button;
@@ -28,7 +26,6 @@ namespace settings {
     std::vector<SelectOption> batteryDeviceOptions;
     std::string& editingWidgetName;
     std::string& editingCapsuleGroupId;
-    std::vector<std::string>& selectedLaneWidgets;
     std::string& pendingDeleteWidgetSettingPath;
     std::string& renamingWidgetName;
     std::function<std::unique_ptr<Node>(const GestureActionSetting&, const std::string&, std::vector<std::string>)>
@@ -66,7 +63,6 @@ namespace settings {
     std::function<std::unique_ptr<Node>(const SearchPickerSetting&, std::string, std::vector<std::string>)>
         makeSearchPicker;
     std::function<std::unique_ptr<Node>(double, double, double, double, std::vector<std::string>, bool)> makeSlider;
-    std::function<std::unique_ptr<Node>(const OptionalNumberSetting&, std::vector<std::string>)> makeOptionalNumber;
     std::function<std::unique_ptr<Node>(const OptionalStepperSetting&, std::vector<std::string>)> makeOptionalStepper;
     std::function<std::unique_ptr<Node>(const StepperSetting&, std::vector<std::string>)> makeStepper;
     std::function<std::unique_ptr<Node>(const std::string&, const std::string&, std::vector<std::string>)> makeText;
@@ -79,22 +75,11 @@ namespace settings {
   [[nodiscard]] bool isBarWidgetListPath(const std::vector<std::string>& path);
   [[nodiscard]] bool isFirstBarWidgetListPath(const std::vector<std::string>& path);
 
-  // Lane selection tokens address a lane position as "<laneKey>#<index>".
-  struct LaneSelectionToken {
-    std::string_view laneKey;
-    std::size_t index = 0;
-  };
+  // Where the lane at `lanePath` sits on screen: Left, Center, Right, or Top, Center, Bottom on a vertical bar.
+  [[nodiscard]] std::string barLaneLabel(const Config& cfg, const std::vector<std::string>& lanePath);
 
-  [[nodiscard]] std::string makeLaneSelectionToken(std::string_view laneKey, std::size_t index);
-  // nullopt unless `token` is well-formed; `laneKey` views into `token`.
-  [[nodiscard]] std::optional<LaneSelectionToken> parseLaneSelectionToken(std::string_view token);
-  // Drops the token addressing `removedIndex` in `laneKey` and shifts that lane's higher indices
-  // down one. Tokens for other lanes are left alone.
-  void reindexLaneSelectionAfterRemoval(
-      std::vector<std::string>& selection, std::string_view laneKey, std::size_t removedIndex
-  );
-
-  void addBarWidgetLaneEditor(Flex& section, const SettingEntry& entry, const BarWidgetEditorContext& ctx);
+  // Adds one titled card per lane to `content`; returns the added section.
+  Flex* addBarWidgetLaneEditor(Flex& content, const SettingEntry& entry, const BarWidgetEditorContext& ctx);
 
   // Builds a BarWidgetEditorContext whose control factories delegate to `factory`. The returned
   // context references `factory` and `factory.context()`, so `factory` must outlive it.

@@ -197,6 +197,7 @@ namespace settings {
       if (!p.colour) {
         addValueRow(*card, i18n::tr("settings.printers.colour"), i18n::tr("settings.printers.mono-only"), scale);
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     void addDetail(Flex& content, const SettingsPrintersContext& ctx) {
@@ -257,6 +258,7 @@ namespace settings {
         addActionRow(*queue, i18n::tr("settings.printers.pause"), false, scale,
                      [model, n = p.name] { model->act(n, [n] { return pausePrinter(n); }); });
       }
+      addSettingsRowSeparators(*queue, scale);
 
       addDefaults(content, p, ctx);
 
@@ -269,6 +271,7 @@ namespace settings {
                                      model->act(n, [n] { return removePrinter(n); }, back);
                                    }));
       actions->addChild(std::move(remove));
+      addSettingsRowSeparators(*actions, scale);
     }
 
     void addNearby(Flex& content, const SettingsPrintersContext& ctx) {
@@ -303,6 +306,7 @@ namespace settings {
         card->addChild(std::move(r));
       }
       addActionRow(*card, i18n::tr("settings.printers.add-by-address"), false, scale, ctx.addByAddress);
+      addSettingsRowSeparators(*card, scale);
       addFootnote(*card, i18n::tr("settings.printers.driverless"), scale);
     }
 
@@ -347,6 +351,7 @@ namespace settings {
                        true, scale, [open = ctx.openDetail, id = detailId(p)] { open(id); });
         }
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     if (const auto& adding = model->adding()) {

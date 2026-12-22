@@ -190,23 +190,10 @@ namespace {
   }
 
   void
-  walkWallpaperCandidates(const std::filesystem::path& directory, bool recursive, std::vector<std::string>& out) {
+  walkWallpaperCandidates(const std::filesystem::path& directory, std::vector<std::string>& out) {
     out.clear();
     std::error_code ec;
     if (!std::filesystem::exists(directory, ec) || !std::filesystem::is_directory(directory, ec)) {
-      return;
-    }
-
-    if (recursive) {
-      FileUtils::walkDirectoryTree(
-          directory, [](const std::filesystem::directory_entry&) { return true; },
-          [&out](const std::filesystem::directory_entry& entry) {
-            std::error_code typeEc;
-            if (entry.is_regular_file(typeEc) && !typeEc && DirectoryScanner::isImagePath(entry.path())) {
-              out.push_back(entry.path().string());
-            }
-          }
-      );
       return;
     }
 
@@ -226,32 +213,31 @@ namespace {
     }
   }
 
-  // A rotation reads the last walk of its folder and asks the SharedWorker for a fresh one past kRewalk, so the tree
-  // walk runs on the main thread only the first time a folder is used.
-  void
-  collectWallpaperCandidates(const std::filesystem::path& directory, bool recursive, std::vector<std::string>& out) {
+  // A rotation reads the last scan of its folder and asks the SharedWorker for a fresh one past kRewalk, so the
+  // scan runs on the main thread only the first time a folder is used.
+  void collectWallpaperCandidates(const std::filesystem::path& directory, std::vector<std::string>& out) {
     struct Cached {
       std::vector<std::string> paths;
       std::chrono::steady_clock::time_point walkedAt;
       bool walking = false;
     };
     constexpr auto kRewalk = std::chrono::seconds(60);
-    static std::map<std::pair<std::string, bool>, Cached> cache;
+    static std::map<std::string, Cached> cache;
     static const auto alive = std::make_shared<int>(0);
-    const auto key = std::pair{directory.string(), recursive};
+    const std::string key = directory.string();
     auto it = cache.find(key);
     if (it == cache.end()) {
       Cached fresh;
-      walkWallpaperCandidates(directory, recursive, fresh.paths);
+      walkWallpaperCandidates(directory, fresh.paths);
       fresh.walkedAt = std::chrono::steady_clock::now();
       it = cache.emplace(key, std::move(fresh)).first;
     } else if (!it->second.walking && std::chrono::steady_clock::now() - it->second.walkedAt >= kRewalk) {
       it->second.walking = true;
       SharedWorker::instance().post<std::vector<std::string>>(
           alive,
-          [directory, recursive] {
+          [directory] {
             std::vector<std::string> paths;
-            walkWallpaperCandidates(directory, recursive, paths);
+            walkWallpaperCandidates(directory, paths);
             return paths;
           },
           [key](std::vector<std::string> paths) {
@@ -972,7 +958,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
       attempted = true;
       const std::string dir = wallpaper::resolveWallpaperDirectory(wallpaper, output, mode);
       std::vector<std::string> candidates;
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1006,7 +992,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
     if (attempted) {
       const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
       std::vector<std::string> candidates;
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (!candidates.empty()) {
         const std::string currentDefault = m_config->getDefaultWallpaperPath();
         const std::string picked =
@@ -1079,7 +1065,7 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
       std::vector<std::string> candidates;
       const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                                 : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1100,7 +1086,7 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
   } else {
     std::vector<std::string> candidates;
     const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
       const std::string currentDefault = m_config->getDefaultWallpaperPath();
       const std::string picked =
@@ -1187,7 +1173,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
     std::vector<std::string> candidates;
     const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                               : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (candidates.empty()) {
       return SwitchOutcome::Unavailable;
     }
@@ -1222,7 +1208,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
       std::vector<std::string> candidates;
       const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                                 : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-      collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1239,7 +1225,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
   } else {
     std::vector<std::string> candidates;
     const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
       sawCandidates = true;
       const std::string currentDefault = m_config->getDefaultWallpaperPath();
@@ -1509,8 +1495,9 @@ void Wallpaper::startTransition(WallpaperInstance& instance) {
   const auto& transitions = wpConfig.transitions;
   const auto picked =
       transitions[static_cast<std::size_t>(std::floor(randomFloat(0.0F, static_cast<float>(transitions.size()))))];
+  constexpr float kWallpaperEdgeSmoothness = 0.3F;
   instance.activeTransition = picked;
-  instance.transitionParams = randomizeParams(picked, wpConfig.edgeSmoothness, aspectRatio);
+  instance.transitionParams = randomizeParams(picked, kWallpaperEdgeSmoothness, aspectRatio);
   startTransitionAnimation(instance, 0.0F, WallpaperTransitionDirection::Forward);
 }
 
@@ -1521,7 +1508,6 @@ void Wallpaper::startTransitionAnimation(
     instance.animations.cancel(animId);
   }
 
-  const auto& wpConfig = m_config->config().wallpaper;
   fromTime = std::clamp(fromTime, 0.0F, 1.0F);
   const float toTime = transitionTargetTime(direction);
 
@@ -1529,7 +1515,8 @@ void Wallpaper::startTransitionAnimation(
   instance.transitionDirection = direction;
   setTransitionTime(instance, fromTime);
 
-  const float durationMs = std::abs(toTime - fromTime) * wpConfig.transitionDurationMs;
+  constexpr float kWallpaperTransitionDurationMs = 1500.0F;
+  const float durationMs = std::abs(toTime - fromTime) * kWallpaperTransitionDurationMs;
   if (durationMs <= 0.0F) {
     setTransitionTime(instance, toTime);
     finishTransition(instance);

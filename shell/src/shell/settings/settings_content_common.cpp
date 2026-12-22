@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_selection_style.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/glyph.h"
@@ -16,12 +17,12 @@
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <cmath>
 #include <cstdint>
 #include <format>
-#include <unordered_set>
 #include <utility>
 
 namespace settings {
@@ -64,14 +65,8 @@ namespace settings {
     if (key == "margin_edge") {
       return override->marginEdge.has_value();
     }
-    if (key == "margin_opposite_edge") {
-      return override->marginOppositeEdge.has_value();
-    }
     if (key == "padding") {
       return override->padding.has_value();
-    }
-    if (key == "radius") {
-      return override->radius.has_value();
     }
     if (key == "radius_top_left") {
       return override->radiusTopLeft.has_value();
@@ -85,17 +80,8 @@ namespace settings {
     if (key == "radius_bottom_right") {
       return override->radiusBottomRight.has_value();
     }
-    if (key == "concave_edge_corners") {
-      return override->concaveEdgeCorners.has_value();
-    }
-    if (key == "background_opacity") {
-      return override->backgroundOpacity.has_value();
-    }
     if (key == "compositor_blur") {
       return override->compositorBlur.has_value();
-    }
-    if (key == "border") {
-      return override->border.has_value();
     }
     if (key == "border_width") {
       return override->borderWidth.has_value();
@@ -103,41 +89,11 @@ namespace settings {
     if (key == "shadow") {
       return override->shadow.has_value();
     }
-    if (key == "panel_overlap") {
-      return override->panelOverlap.has_value();
-    }
     if (key == "widget_spacing") {
       return override->widgetSpacing.has_value();
     }
-    if (key == "capsule") {
-      return override->widgetCapsuleDefault.has_value();
-    }
-    if (key == "capsule_fill") {
-      return override->widgetCapsuleFill.has_value();
-    }
-    if (key == "capsule_border") {
-      return override->widgetCapsuleBorderSpecified;
-    }
-    if (key == "capsule_border_width") {
-      return override->widgetCapsuleBorderWidth.has_value();
-    }
-    if (key == "capsule_foreground") {
-      return override->widgetCapsuleForeground.has_value();
-    }
-    if (key == "color") {
-      return override->widgetColor.has_value();
-    }
-    if (key == "icon_color") {
-      return override->widgetIconColor.has_value();
-    }
-    if (key == "capsule_padding") {
-      return override->widgetCapsulePadding.has_value();
-    }
     if (key == "capsule_radius") {
       return override->widgetCapsuleRadius.has_value();
-    }
-    if (key == "capsule_opacity") {
-      return override->widgetCapsuleOpacity.has_value();
     }
     if (key == "start") {
       return override->startWidgets.has_value();
@@ -148,31 +104,19 @@ namespace settings {
     if (key == "end") {
       return override->endWidgets.has_value();
     }
-    if (path.size() >= 6 && path[4] == "dead_zone" && path[5] == "click_through") {
-      return override->deadZone.clickThrough.has_value();
-    }
-    if (path.size() >= 6 && path[4] == "dead_zone") {
-      return override->deadZone.actions.has_value();
-    }
     return false;
   }
 
   bool settingEntryHasEffectiveOverride(
       const SettingEntry& entry, const ConfigService& configService, const SettingsControl* compositor
   ) {
-    if (const auto key = compositorSettingKey(entry.path)) {
-      return compositor != nullptr && compositor->customized(*key);
-    }
-    if (configService.hasEffectiveOverride(entry.path)) {
-      return true;
-    }
-    if (const auto* range = std::get_if<RangeSliderSetting>(&entry.control)) {
-      return configService.hasEffectiveOverride(range->highPath);
-    }
-    if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
-      return !select->linkedPath.empty() && configService.hasEffectiveOverride(select->linkedPath);
-    }
-    return false;
+    const auto overridden = [&](const std::vector<std::string>& path) {
+      if (const auto key = compositorSettingKey(path)) {
+        return compositor != nullptr && compositor->customized(*key);
+      }
+      return configService.hasEffectiveOverride(path);
+    };
+    return overridden(entry.path) || std::ranges::any_of(entry.linkedPaths, overridden);
   }
 
   std::unique_ptr<Label>
@@ -285,29 +229,84 @@ namespace settings {
   std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, float scale) {
     constexpr float kPreviewHeight = 120.0F;
     constexpr float kPreviewInset = 12.0F;
-    constexpr float kShrink = 0.8F; // preview icons are 0.8 of the real size
-    constexpr std::array<std::uint32_t, 5> kApps{0x3D6CF0, 0xF0603D, 0x5147E5, 0x2B9E63, 0xE8A23C};
+    struct App {
+      std::uint32_t color;
+      std::size_t windows;
+    };
+    constexpr std::array<App, 4> kApps{{{0x3D6CF0, 2}, {0xF0603D, 1}, {0x5147E5, 0}, {0xE8A23C, 1}}};
+    constexpr std::size_t kHoveredApp = 1;
     const bool vertical = dock.position == DockEdge::Left || dock.position == DockEdge::Right;
     const bool atEnd = dock.position == DockEdge::Bottom || dock.position == DockEdge::Right;
-    const float icon = static_cast<float>(dock.iconSize) * kShrink;
-    auto capsule = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceXs * scale,
-        .padding = Style::spaceXs * scale,
-        .fill = colorSpecFromRole(ColorRole::SolidThin),
-        .radius = Style::scaledRadiusXl(scale),
-    });
-    if (vertical) {
-      capsule->setDirection(FlexDirection::Vertical);
+    // The whole dock drawn smaller; a side dock stands upright in a low plane, so it shrinks more.
+    const float shrink = (vertical ? 0.4F : 0.6F) * scale;
+    const float icon = static_cast<float>(dock.iconSize) * shrink;
+    const float padding = Tokens::componentDockPadding * shrink;
+    const float dot = Tokens::componentDockRunningDot * shrink;
+    auto capsule = ui::flex(
+        vertical ? FlexDirection::Vertical : FlexDirection::Horizontal,
+        {
+            .align = FlexAlign::Center,
+            .gap = Tokens::componentDockGap * shrink * 2.0F,
+            .padding = padding,
+            .fill = colorSpecFromRole(ColorRole::SolidThin),
+            .radius = Style::scaledRadius(static_cast<float>(dock.radius), shrink),
+        }
+    );
+    const auto addGlyph = [&](std::string_view name) {
+      capsule->addChild(ui::glyph({
+          .glyph = std::string(name),
+          .glyphSize = icon * 0.7F,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .width = icon,
+          .height = icon,
+      }));
+    };
+    const auto place = [&](Node& node, float main, float cross) {
+      node.setPosition(vertical ? cross : main, vertical ? main : cross);
+    };
+    const auto addApp = [&](const App& app, float size) {
+      auto cell = ui::row({.width = icon, .height = icon});
+      auto tile = ui::box({
+          .fill = fixedColorSpec(rgbHex(app.color)),
+          .radius = size * 0.24F,
+          .width = size,
+          .height = size,
+          .participatesInLayout = false,
+      });
+      // A magnified icon grows away from the screen edge.
+      place(*tile, (icon - size) * 0.5F, atEnd ? icon - size : 0.0F);
+      cell->addChild(std::move(tile));
+      const std::size_t dots = dock.showDots ? app.windows : (dock.runningBar && app.windows > 0 ? 1 : 0);
+      const float length = static_cast<float>(dots) * dot * 2.0F - dot;
+      for (std::size_t i = 0; i < dots; ++i) {
+        auto mark = ui::box({
+            .fill = colorSpecFromRole(dock.showDots ? ColorRole::Accent : ColorRole::Label2),
+            .radius = dot * 0.5F,
+            .width = dot,
+            .height = dot,
+            .participatesInLayout = false,
+        });
+        const float outside = (padding + dot) * 0.5F;
+        place(
+            *mark, (icon - length) * 0.5F + static_cast<float>(i) * dot * 2.0F,
+            atEnd ? icon + outside - dot : -outside
+        );
+        cell->addChild(std::move(mark));
+      }
+      capsule->addChild(std::move(cell));
+    };
+    const std::string launcherGlyph = dock.launcherIcon.empty() ? "grain" : dock.launcherIcon;
+    if (dock.launcherPosition == DockLauncherPosition::Start) {
+      addGlyph(launcherGlyph);
     }
     for (std::size_t i = 0; i < kApps.size(); ++i) {
-      const float size = dock.magnification && i == 2 ? icon * dock.magnificationScale : icon;
-      capsule->addChild(ui::box({
-          .fill = fixedColorSpec(rgbHex(kApps[i])),
-          .radius = Style::spaceMd * scale,
-          .width = size * scale,
-          .height = size * scale,
-      }));
+      addApp(kApps[i], dock.magnification && i == kHoveredApp ? icon * dock.magnificationScale : icon);
+    }
+    if (dock.launcherPosition == DockLauncherPosition::End) {
+      addGlyph(launcherGlyph);
+    }
+    if (dock.showTrash) {
+      addGlyph("trash");
     }
     auto plane = ui::column({
         .align = vertical ? (atEnd ? FlexAlign::End : FlexAlign::Start) : FlexAlign::Center,
@@ -443,7 +442,6 @@ namespace settings {
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
     case SettingsSection::Shell:
-    case SettingsSection::Keybinds:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
@@ -486,7 +484,6 @@ namespace settings {
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
     case SettingsSection::Shell:
-    case SettingsSection::Keybinds:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
@@ -625,137 +622,27 @@ namespace settings {
     return sessionActionRowSummary(sessionActionKindOptions(), row);
   }
 
-  std::string sanitizedIdleBehaviorName(std::string_view text) {
-    std::string out = StringUtils::trim(text);
-    for (char& ch : out) {
-      if (ch == '.' || ch == '[' || ch == ']') {
-        ch = '-';
-      }
-    }
-    return out;
-  }
-
-  std::string uniqueIdleBehaviorName(
-      std::string base, const std::vector<IdleBehaviorConfig>& rows, std::optional<std::size_t> ignoreIndex
+  SearchPickerOpenRequest appPickerRequest(
+      std::span<const DesktopEntry> entries, std::span<const std::string> listed,
+      std::function<void(const std::string&)> onSelect
   ) {
-    base = sanitizedIdleBehaviorName(base);
-    if (base.empty()) {
-      base = "idle-behavior";
-    }
-
-    std::unordered_set<std::string> names;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-      if (ignoreIndex.has_value() && i == *ignoreIndex) {
+    SearchPickerOpenRequest request{
+        .title = i18n::tr("settings.app-picker.title"),
+        .options = {},
+        .selectedValue = {},
+        .placeholder = i18n::tr("settings.app-picker.placeholder"),
+        .emptyText = i18n::tr("settings.app-picker.empty"),
+        .settingPath = {},
+        .onSelect = std::move(onSelect),
+    };
+    for (const DesktopEntry& entry : entries) {
+      if (entry.hidden || entry.noDisplay || entry.exec.empty() || std::ranges::contains(listed, entry.id)) {
         continue;
       }
-      if (!rows[i].name.empty()) {
-        names.insert(rows[i].name);
-      }
+      request.options.push_back(SelectOption{.value = entry.id, .label = entry.name});
     }
-
-    if (!names.contains(base)) {
-      return base;
-    }
-    for (int suffix = 2; suffix < 10000; ++suffix) {
-      std::string candidate = std::format("{}-{}", base, suffix);
-      if (!names.contains(candidate)) {
-        return candidate;
-      }
-    }
-    return base;
-  }
-
-  void normalizeIdleBehaviorNames(std::vector<IdleBehaviorConfig>& rows) {
-    std::vector<IdleBehaviorConfig> normalized;
-    normalized.reserve(rows.size());
-    for (auto& row : rows) {
-      row.name = uniqueIdleBehaviorName(row.name, normalized);
-      normalized.push_back(row);
-    }
-    rows = std::move(normalized);
-  }
-
-  std::string idleBehaviorRowSummary(const IdleBehaviorConfig& row) {
-    IdleBehaviorConfig norm = row;
-    normalizeIdleBehaviorAction(norm);
-
-    const auto displayName = [&] -> std::string {
-      if (norm.action == "lock") {
-        return i18n::tr("settings.idle.behavior.kind.lock");
-      }
-      if (norm.action == "dim") {
-        return i18n::tr("settings.idle.behavior.kind.dim");
-      }
-      if (norm.action == "screen_off") {
-        return i18n::tr("settings.idle.behavior.kind.screen-off");
-      }
-      if (norm.action == "suspend") {
-        return i18n::tr("settings.idle.behavior.kind.suspend");
-      }
-      if (norm.action == "lock_and_suspend") {
-        return i18n::tr("settings.idle.behavior.kind.lock-and-suspend");
-      }
-      if (norm.action == "hibernate") {
-        return i18n::tr("settings.idle.behavior.kind.hibernate");
-      }
-      if (row.name.empty()) {
-        return i18n::tr("settings.idle.behavior.unnamed");
-      }
-      return row.name;
-    };
-
-    const std::string name = displayName();
-    if (name.empty()) {
-      return i18n::tr("settings.idle.behavior.unnamed");
-    }
-    if (row.timeoutSeconds <= 0) {
-      return i18n::tr("settings.idle.behavior.summary-disabled-timeout", "name", name);
-    }
-    return i18n::tr(
-        "settings.idle.behavior.summary", "name", name, "seconds", StringUtils::formatDotDecimal(row.timeoutSeconds)
-    );
-  }
-
-  std::string notificationFilterRowSummary(const NotificationFilterConfig& filter) {
-    if (!filter.enabled) {
-      if (!filter.match.empty()) {
-        return i18n::tr("settings.notifications.filter.summary-disabled", "match", filter.match);
-      }
-      return i18n::tr("settings.notifications.filter.unnamed");
-    }
-
-    const std::string matchLabel =
-        filter.match.empty() ? i18n::tr("settings.notifications.filter.unnamed") : filter.match;
-    std::vector<std::string> parts;
-    if (filter.showToast) {
-      parts.emplace_back(i18n::tr("settings.notifications.filter.flag.toast"));
-    }
-    if (filter.saveHistory) {
-      parts.emplace_back(i18n::tr("settings.notifications.filter.flag.history"));
-    }
-    if (filter.playSound) {
-      parts.emplace_back(i18n::tr("settings.notifications.filter.flag.sound"));
-    }
-    if (filter.bypassDnd) {
-      parts.emplace_back(i18n::tr("settings.notifications.filter.flag.dnd-bypass"));
-    }
-    if (filter.allowPermanent) {
-      parts.emplace_back(i18n::tr("settings.notifications.filter.flag.permanent"));
-    }
-    if (!filter.allowedUrgencies.empty()) {
-      std::vector<std::string> urgencyLabels;
-      urgencyLabels.reserve(filter.allowedUrgencies.size());
-      for (const auto& urgency : filter.allowedUrgencies) {
-        urgencyLabels.emplace_back(i18n::tr("settings.options.notification-urgency." + urgency));
-      }
-      parts.emplace_back(StringUtils::join(urgencyLabels, ", "));
-    }
-    if (parts.empty()) {
-      return i18n::tr("settings.notifications.filter.summary-blocked", "match", matchLabel);
-    }
-    return i18n::tr(
-        "settings.notifications.filter.summary", "match", matchLabel, "flags", StringUtils::join(parts, ", ")
-    );
+    std::ranges::sort(request.options, {}, [](const SelectOption& o) { return StringUtils::toLower(o.label); });
+    return request;
   }
 
 } // namespace settings

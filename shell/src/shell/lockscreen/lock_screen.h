@@ -263,7 +263,6 @@ private:
   bool m_unlockFinishQueued = false;
   std::optional<LockscreenTransition> m_activeTransition;
   LockscreenTransitionParams m_transitionParams;
-  float m_transitionDurationMs = 1500.0F;
   std::function<void()> m_pendingAfterLocked;
   RequestEpoch m_afterLockedEpoch;
   std::function<void(bool)> m_pendingOutputPowerOff;

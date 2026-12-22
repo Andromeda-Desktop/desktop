@@ -167,6 +167,8 @@ public:
   void markSetupWizardCompleted();
   [[nodiscard]] bool hasOverride(const std::vector<std::string>& path) const;
   [[nodiscard]] bool hasEffectiveOverride(const std::vector<std::string>& path) const;
+  // The config as it reads without the Settings override at `path`: what undoing it returns to.
+  [[nodiscard]] std::optional<Config> configWithoutOverride(const std::vector<std::string>& path) const;
   // Lane content as the settings GUI presents it: the widget list plus the capsule groups it
   // references, so moving a widget into a lane's group still reports the lane as overridden.
   [[nodiscard]] bool hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const;

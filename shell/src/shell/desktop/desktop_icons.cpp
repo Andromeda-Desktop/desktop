@@ -77,6 +77,7 @@ namespace {
     SortKind,
     SortDate,
     ChangeWallpaper,
+    DesktopSettings,
     CleanUp,
     Open,
     Trash,
@@ -1717,6 +1718,7 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
        .toggleState = iconSize == 80 ? 1 : 0, .indentLevel = 1},
       {.separator = true},
       {.id = ChangeWallpaper, .label = i18n::tr("desktop-icons.change-wallpaper")},
+      {.id = DesktopSettings, .label = i18n::tr("desktop-icons.settings")},
   };
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
@@ -1752,6 +1754,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       break;
     case ChangeWallpaper:
       PanelManager::instance().openPanel("wallpaper", PanelOpenRequest{.userInput = true});
+      break;
+    case DesktopSettings:
+      PanelManager::instance().openSettingsWindow("desktop", true);
       break;
     case IconSmall:
     case IconMedium:

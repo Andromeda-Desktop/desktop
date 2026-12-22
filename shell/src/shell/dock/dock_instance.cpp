@@ -30,6 +30,8 @@ namespace shell::dock {
 
   namespace {
 
+    constexpr float kDockBackgroundOpacity = 0.70F;
+
     void applyDockScrollOffset(DockInstance& instance, const DockConfig& cfg) {
       if (instance.row == nullptr) {
         return;
@@ -145,28 +147,8 @@ namespace shell::dock {
     }
     instance.shapeClip = clip;
     instance.shape->set(DskSurfaceClient::Property::Clip, clip);
-    const auto concave = dockConcaveShape(cfg);
-    // One radius per shape: the convex corners'. The concave corners face the screen edge.
-    int edge = 0;
-    double flare = 0.0;
-    double radius = concave.radii.tl;
-    if (concave.corners.bl == CornerShape::Concave && concave.corners.br == CornerShape::Concave) {
-      edge = 3;
-      flare = concave.logicalInset.left;
-    } else if (concave.corners.tl == CornerShape::Concave && concave.corners.tr == CornerShape::Concave) {
-      edge = 1;
-      flare = concave.logicalInset.left;
-      radius = concave.radii.bl;
-    } else if (concave.corners.tl == CornerShape::Concave && concave.corners.bl == CornerShape::Concave) {
-      edge = 4;
-      flare = concave.logicalInset.top;
-      radius = concave.radii.tr;
-    } else if (concave.corners.tr == CornerShape::Concave && concave.corners.br == CornerShape::Concave) {
-      edge = 2;
-      flare = concave.logicalInset.top;
-    }
+    const double radius = dockCornerRadius(cfg);
     instance.shape->set(DskSurfaceClient::Property::Radius, {std::min({radius, clip[2] * 0.5, clip[3] * 0.5}), 0.0, 0.0, 0.0});
-    instance.shape->set(DskSurfaceClient::Property::Join, {static_cast<double>(edge), flare, 0.0, 0.0});
   }
 
   void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end) {
@@ -177,7 +159,6 @@ namespace shell::dock {
     const float shiftStart = start - instance.zoomGrow[0];
     instance.zoomGrow = {start, end};
     const bool vert = shell::dock::isVerticalEdge(cfg.position);
-    const auto concave = dockConcaveShape(cfg);
     DockPanelGeometry grown = instance.restPanel;
     if (vert) {
       grown.panelY -= start;
@@ -187,15 +168,13 @@ namespace shell::dock {
       grown.panelW += start + end;
     }
     // The hover tick owns these sizes: setFrameSize, since a layout of slideRoot would put the row items back at rest.
-    const float panelW = grown.panelW + concave.logicalInset.left + concave.logicalInset.right;
-    const float panelH = grown.panelH + concave.logicalInset.top + concave.logicalInset.bottom;
-    instance.panel->setPosition(grown.panelX - concave.logicalInset.left, grown.panelY - concave.logicalInset.top);
-    instance.panel->setFrameSize(panelW, panelH);
+    instance.panel->setPosition(grown.panelX, grown.panelY);
+    instance.panel->setFrameSize(grown.panelW, grown.panelH);
     if (instance.shadow != nullptr) {
       instance.shadow->setPosition(
           instance.shadow->x() - (vert ? 0.0F : shiftStart), instance.shadow->y() - (vert ? shiftStart : 0.0F)
       );
-      instance.shadow->setFrameSize(panelW, panelH);
+      instance.shadow->setFrameSize(grown.panelW, grown.panelH);
     }
     if (vert) {
       instance.viewport->setPosition(instance.viewport->x(), grown.panelY);
@@ -236,19 +215,14 @@ namespace shell::dock {
     if (instance.panel == nullptr) {
       return;
     }
-    const auto concave = dockConcaveShape(cfg);
     float absX = 0.0F;
     float absY = 0.0F;
     Node::absolutePosition(instance.panel, absX, absY);
 
-    const float insetL = concave.logicalInset.left;
-    const float insetT = concave.logicalInset.top;
-    const float insetR = concave.logicalInset.right;
-    const float insetB = concave.logicalInset.bottom;
-    const double x = absX + insetL;
-    const double y = absY + insetT;
-    const double w = instance.panel->width() - insetL - insetR;
-    const double h = instance.panel->height() - insetT - insetB;
+    const double x = absX;
+    const double y = absY;
+    const double w = instance.panel->width();
+    const double h = instance.panel->height();
     if (instance.shape != nullptr) {
       // Unrounded: the compositor draws the shape's edge and rim at the sub-pixel place of the panel's own border.
       setDockShapeClip(instance, cfg, {x, y, w, h});
@@ -257,7 +231,7 @@ namespace shell::dock {
     // Without dsk shapes: the card owner sends the region.
     instance.surface->setGlassCard(GlassCard{
         .rect = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h)},
-        .radius = glassCorners(concave.corners, concave.radii, static_cast<float>(std::min(w, h)) * 0.5F, false),
+        .radius = std::clamp(dockCornerRadius(cfg), 0.0F, std::max(0.0F, static_cast<float>(std::min(w, h)) * 0.5F)),
     });
   }
 
@@ -299,10 +273,11 @@ namespace shell::dock {
 
     const auto& shadowConfig = deps.config.config().shell.shadow;
     const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h);
-    const auto concave = shell::dock::dockConcaveShape(cfg);
+    const float cornerRadius = shell::dock::dockCornerRadius(cfg);
+    const Radii radii{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
     if (instance.shape != nullptr) {
       // Level 1 = the float plane (tokens elevation.e2), as the bar islands.
-      const bool shadow = ui::surface_shadow::enabled(cfg.shadow, shadowConfig);
+      const bool shadow = ui::surface_shadow::enabled(true, shadowConfig);
       instance.shape->set(DskSurfaceClient::Property::Elevation, {shadow ? 1.0 : 0.0, 0.0, 0.0, 0.0});
     }
 
@@ -318,17 +293,15 @@ namespace shell::dock {
 
       // Shadow
       // A dock shape gets its shadow from the compositor (elevation).
-      if (instance.shape == nullptr && ui::surface_shadow::enabled(cfg.shadow, shadowConfig)) {
+      if (instance.shape == nullptr && ui::surface_shadow::enabled(true, shadowConfig)) {
         instance.shadow = static_cast<Box*>(instance.slideRoot->addChild(ui::box()));
       }
 
       // Panel background (icons render as a sibling so magnification can extend past the capsule).
       instance.panel = static_cast<Box*>(instance.slideRoot->addChild(
           ui::box({
-              .configure = [concave](Box& box) {
-                box.setCornerShapes(concave.corners);
-                box.setLogicalInset(concave.logicalInset);
-                box.setRadii(concave.radii);
+              .configure = [radii](Box& box) {
+                box.setRadii(radii);
                 box.setClipChildren(false);
               },
           })
@@ -413,10 +386,7 @@ namespace shell::dock {
 
       instance.surface->setSceneRoot(instance.sceneRoot.get());
     } else {
-      // Update corner shapes/radii/inset on reconfigure.
-      instance.panel->setCornerShapes(concave.corners);
-      instance.panel->setLogicalInset(concave.logicalInset);
-      instance.panel->setRadii(concave.radii);
+      instance.panel->setRadii(radii);
     }
 
     // Update root size on reconfigure.
@@ -431,34 +401,21 @@ namespace shell::dock {
       const auto shadowOffsetX = static_cast<float>(shadowOff.x);
       const auto shadowOffsetY = static_cast<float>(shadowOff.y);
       const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
-          shadowConfig, Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity),
-          ui::surface_shadow::Shape{
-              .corners = concave.corners, .logicalInset = concave.logicalInset, .radius = concave.radii
-          }
+          shadowConfig, Style::glassTint(glass::Kind::Shape, kDockBackgroundOpacity),
+          ui::surface_shadow::Shape{.radius = radii}
       );
       instance.shadow->setStyle(shadowStyle);
       instance.shadow->setZIndex(-1);
-      instance.shadow->setPosition(
-          panelGeometry.panelX - concave.logicalInset.left + shadowOffsetX,
-          panelGeometry.panelY - concave.logicalInset.top + shadowOffsetY
-      );
-      instance.shadow->setSize(
-          panelGeometry.panelW + concave.logicalInset.left + concave.logicalInset.right,
-          panelGeometry.panelH + concave.logicalInset.top + concave.logicalInset.bottom
-      );
+      instance.shadow->setPosition(panelGeometry.panelX + shadowOffsetX, panelGeometry.panelY + shadowOffsetY);
+      instance.shadow->setSize(panelGeometry.panelW, panelGeometry.panelH);
     }
 
     // Panel
     instance.restPanel = panelGeometry;
     instance.zoomGrow = {};
     applyPanelPalette(instance, cfg);
-    instance.panel->setPosition(
-        panelGeometry.panelX - concave.logicalInset.left, panelGeometry.panelY - concave.logicalInset.top
-    );
-    instance.panel->setSize(
-        panelGeometry.panelW + concave.logicalInset.left + concave.logicalInset.right,
-        panelGeometry.panelH + concave.logicalInset.top + concave.logicalInset.bottom
-    );
+    instance.panel->setPosition(panelGeometry.panelX, panelGeometry.panelY);
+    instance.panel->setSize(panelGeometry.panelW, panelGeometry.panelH);
 
     // The viewport follows the visible pill on its main axis and spans the surface on its cross axis,
     // allowing magnified icons to grow away from the screen edge without escaping past the pill ends.
@@ -537,9 +494,9 @@ namespace shell::dock {
     // The compositor draws the tint (dsk v9): the dock paints no material fill.
     const float opacity = compositorTint ? 0.0F
         : liquid                         ? material.tint
-                                         : Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity);
+                                         : Style::glassTint(glass::Kind::Shape, kDockBackgroundOpacity);
     instance.panel->setFill(colorSpecFromRole(materialRole(), opacity));
-    instance.panel->setBorder(cfg.border, cfg.borderWidth);
+    instance.panel->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.0F);
   }
 
   void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig) {

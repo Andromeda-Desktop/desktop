@@ -17,9 +17,11 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/settings/color_spec_picker.h"
+#include "shell/settings/duration_choices.h"
 #include "shell/settings/font_weight_catalog.h"
+#include "shell/settings/idle_times.h"
+#include "shell/settings/settings_choices.h"
 #include "shell/wallpaper/wallpaper_paths.h"
-#include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
@@ -105,94 +107,6 @@ namespace settings {
       ));
     }
     appendRow(entries, shellRows, "screen_time_enabled");
-    const SettingVisibility monitorOn = [](const Config& c) { return c.system.monitor.enabled; };
-    auto systemMonitorRows = generateSchemaEntries(
-        noctalia::config::schema::systemMonitorRowsSchema(), cfg.system.monitor, {"system", "monitor"}
-    );
-    appendRow(entries, systemMonitorRows, "enabled");
-    {
-      const auto& mon = cfg.system.monitor;
-      for (const auto* key :
-           {"cpu_poll_seconds", "gpu_poll_seconds", "memory_poll_seconds", "network_poll_seconds",
-            "disk_poll_seconds"}) {
-        appendRow(entries, systemMonitorRows, key);
-        entries.back().visibleWhen = monitorOn;
-      }
-
-      // One dual-thumb range row per metric: low thumb = activity threshold, high thumb = critical.
-      auto addThresholdPair = [&](std::string_view baseKey, std::string_view statLabelKey, double activityValue,
-                                  double criticalValue, noctalia::sysmon::ThresholdProfile profile, bool integerValue,
-                                  std::string valueSuffix) {
-        const std::vector<std::string> activityPath = {
-            "system", "monitor", std::string(baseKey) + "_activity_threshold"
-        };
-        const std::vector<std::string> criticalPath = {
-            "system", "monitor", std::string(baseKey) + "_critical_threshold"
-        };
-        const std::string statLabel = tr(statLabelKey);
-
-        RangeSliderSetting range;
-        range.lowValue = activityValue;
-        range.highValue = criticalValue;
-        range.minValue = profile.minValue;
-        range.maxValue = profile.maxValue;
-        range.step = profile.step;
-        range.integerValue = integerValue;
-        range.valueSuffix = std::move(valueSuffix);
-        range.highPath = criticalPath;
-
-        auto entry = makeEntry(
-            SettingsSection::System, "monitor-thresholds",
-            tr("settings.schema.services.system-monitor.threshold.label", "stat", statLabel),
-            tr("settings.schema.services.system-monitor.threshold.description"), activityPath, std::move(range),
-            "system monitor threshold activity critical", true
-        );
-        entry.visibleWhen = monitorOn;
-        entries.push_back(std::move(entry));
-      };
-
-      using noctalia::sysmon::Stat;
-      addThresholdPair(
-          "cpu_usage", "settings.schema.services.system-monitor.stats.cpu-usage", mon.cpuUsageActivityThreshold,
-          mon.cpuUsageCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::CpuUsage), true, "%"
-      );
-      addThresholdPair(
-          "cpu_temp", "settings.schema.services.system-monitor.stats.cpu-temp", mon.cpuTempActivityThreshold,
-          mon.cpuTempCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::CpuTemp), true, "°C"
-      );
-      addThresholdPair(
-          "cpu_freq", "settings.schema.services.system-monitor.stats.cpu-freq", mon.cpuFreqActivityThreshold,
-          mon.cpuFreqCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::CpuFreq), false, "GHz"
-      );
-      addThresholdPair(
-          "gpu_usage", "settings.schema.services.system-monitor.stats.gpu-usage", mon.gpuUsageActivityThreshold,
-          mon.gpuUsageCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::GpuUsage), true, "%"
-      );
-      addThresholdPair(
-          "gpu_temp", "settings.schema.services.system-monitor.stats.gpu-temp", mon.gpuTempActivityThreshold,
-          mon.gpuTempCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::GpuTemp), true, "°C"
-      );
-      addThresholdPair(
-          "gpu_vram", "settings.schema.services.system-monitor.stats.gpu-vram", mon.gpuVramActivityThreshold,
-          mon.gpuVramCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::GpuVram), true, "%"
-      );
-      addThresholdPair(
-          "ram_pct", "settings.schema.services.system-monitor.stats.ram-usage", mon.ramPctActivityThreshold,
-          mon.ramPctCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::RamPct), true, "%"
-      );
-      addThresholdPair(
-          "swap_pct", "settings.schema.services.system-monitor.stats.swap-usage", mon.swapPctActivityThreshold,
-          mon.swapPctCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::SwapPct), true, "%"
-      );
-      addThresholdPair(
-          "net_rx", "settings.schema.services.system-monitor.stats.network-rx", mon.netRxActivityThreshold,
-          mon.netRxCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::NetRx), false, "MB/s"
-      );
-      addThresholdPair(
-          "net_tx", "settings.schema.services.system-monitor.stats.network-tx", mon.netTxActivityThreshold,
-          mon.netTxCriticalThreshold, noctalia::sysmon::thresholdProfile(Stat::NetTx), false, "MB/s"
-      );
-    }
 
     // Location: single source of "where am I"; shared by weather, night light, and theme auto mode.
     auto locationRows = generateSchemaEntries(noctalia::config::schema::locationSchema(), cfg.location, {"location"});
@@ -200,31 +114,6 @@ namespace settings {
     const SettingVisibility autoLocateOff = [](const Config& c) { return !c.location.autoLocate; };
     appendRow(entries, locationRows, "address");
     entries.back().visibleWhen = autoLocateOff;
-    // Manual coordinates: shown only when no network location is configured (auto-locate off
-    // and no address). The address gate is build-time; the auto-locate gate is evaluated live.
-    const SettingVisibility manualLocationHidden = [](const Config&) { return false; };
-    const SettingVisibility& manualLocationControlsVisible =
-        cfg.location.address.empty() ? autoLocateOff : manualLocationHidden;
-    {
-      auto e = makeEntry(
-          SettingsSection::Location, "location", tr("settings.schema.services.latitude.label"),
-          tr("settings.schema.services.latitude.description"), {"location", "latitude"},
-          OptionalNumberSetting{cfg.location.latitude, -90.0, 90.0, "52.5200"}, "coordinate location sunrise sunset",
-          true
-      );
-      e.visibleWhen = manualLocationControlsVisible;
-      entries.push_back(std::move(e));
-    }
-    {
-      auto e = makeEntry(
-          SettingsSection::Location, "location", tr("settings.schema.services.longitude.label"),
-          tr("settings.schema.services.longitude.description"), {"location", "longitude"},
-          OptionalNumberSetting{cfg.location.longitude, -180.0, 180.0, "13.4050"}, "coordinate location sunrise sunset",
-          true
-      );
-      e.visibleWhen = manualLocationControlsVisible;
-      entries.push_back(std::move(e));
-    }
 
     // Custom scheduling: explicit sunrise/sunset times for night light and theme auto mode.
     appendRow(entries, locationRows, "custom_schedule");
@@ -236,12 +125,8 @@ namespace settings {
     auto weatherRows = generateSchemaEntries(noctalia::config::schema::weatherSchema(), cfg.weather, {"weather"});
     appendRow(entries, weatherRows, "enabled");
     const SettingVisibility weatherOn = [](const Config& c) { return c.weather.enabled; };
-    appendRow(entries, shellRows, "show_location");
+    appendRow(entries, weatherRows, "unit");
     entries.back().visibleWhen = weatherOn;
-    for (const auto* key : {"unit", "effects", "refresh_minutes"}) {
-      appendRow(entries, weatherRows, key);
-      entries.back().visibleWhen = weatherOn;
-    }
 
     auto nightLightRows =
         generateSchemaEntries(noctalia::config::schema::nightlightSchema(), cfg.nightlight, {"nightlight"}, &env);
@@ -309,21 +194,14 @@ namespace settings {
     const SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
     auto calendarRows = generateSchemaEntries(noctalia::config::schema::calendarSchema(), cfg.calendar, {"calendar"});
     appendRow(entries, calendarRows, "enabled");
-    for (const auto* key : {"event_date_format", "event_time_format", "dedupe_events"}) {
-      appendRow(entries, calendarRows, key);
-      entries.back().visibleWhen = calendarOn;
-    }
-    appendRow(entries, calendarRows, "dedupe_ignore_patterns");
+    appendRow(entries, calendarRows, "dedupe_events");
+    entries.back().visibleWhen = calendarOn;
     entries.back().visibleWhen = [](const Config& c) { return c.calendar.enabled && c.calendar.dedupeEvents; };
     // Week numbers are a grid decoration, so they stay available when event syncing is off.
     auto calendarTabRows = generateSchemaEntries(
         noctalia::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab, {"control_center", "calendar"}
     );
-    std::vector<SettingEntry> pastEventsThreshold;
-    appendRow(pastEventsThreshold, calendarTabRows, "past_events_threshold_minutes");
     appendGroup(entries, calendarTabRows, "general");
-    appendRow(entries, pastEventsThreshold, "past_events_threshold_minutes");
-    entries.back().visibleWhen = [](const Config& c) { return c.controlCenter.calendarTab.hidePastEvents; };
     auto reminderRows = generateSchemaEntries(
         noctalia::config::schema::calendarRemindersSchema(), cfg.calendar.reminders, {"calendar", "reminders"}
     );
@@ -332,13 +210,8 @@ namespace settings {
     const SettingVisibility remindersOn = [](const Config& c) {
       return c.calendar.enabled && c.calendar.reminders.enabled;
     };
-    for (const auto* key : {"use_event_reminders", "default_lead_minutes", "all_day_digest_time"}) {
-      appendRow(entries, reminderRows, key);
-      entries.back().visibleWhen = remindersOn;
-    }
-    // Sync cadence belongs with the accounts it drives; the account rows are injected right after it.
-    appendRow(entries, calendarRows, "refresh_minutes");
-    entries.back().visibleWhen = calendarOn;
+    appendRow(entries, reminderRows, "default_lead_minutes");
+    entries.back().visibleWhen = remindersOn;
     {
       // timedated keeps the RTC mode in /etc/adjtime (third line LOCAL or UTC).
       std::ifstream adjtime("/etc/adjtime");
@@ -374,7 +247,6 @@ namespace settings {
           },
           "rtc hardware clock local time utc dual boot windows"
       );
-      e.advanced = true;
       entries.push_back(std::move(e));
     }
 
@@ -383,12 +255,9 @@ namespace settings {
       appendRow(entries, audioRows, key);
     }
     const std::size_t soundsGatedStart = entries.size();
-    for (const auto* key :
-         {"enable_volume_sounds", "enable_notification_sounds", "enable_power_sounds", "enable_screenshot_sounds",
-          "sound_volume"}) {
+    for (const auto* key : {"enable_volume_sounds", "enable_notification_sounds", "enable_screenshot_sounds", "sound_volume"}) {
       appendRow(entries, audioRows, key);
     }
-    appendRow(entries, audioRows, "sound_theme");
     for (std::size_t i = soundsGatedStart; i < entries.size(); ++i) {
       SettingVisibility prev = std::move(entries[i].visibleWhen);
       entries[i].visibleWhen = prev
@@ -412,12 +281,124 @@ namespace settings {
     auto bluetoothRows =
         generateSchemaEntries(noctalia::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});
     appendGroup(entries, bluetoothRows, "bluetooth");
-    entries.push_back(makeEntry(
-        SettingsSection::Services, "media", tr("settings.schema.services.mpris-blacklist.label"),
-        tr("settings.schema.services.mpris-blacklist.description"), {"shell", "mpris", "blacklist"},
-        ListSetting{.items = cfg.shell.mpris.blacklist}, "mpris media player dbus session blacklist"
-    ));
   }
+
+  namespace {
+
+    // The idle rules as rows, one per time and power source. Each writes a new rule list.
+    void addIdleTimeRows(registry_detail::RegistryContext& ctx) {
+      using i18n::tr;
+      using idle_times::Kind;
+      using idle_times::Source;
+      using Rules = std::vector<IdleBehaviorConfig>;
+      using Writes = std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>;
+      static constexpr std::array<double, 11> kTimes{0, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200};
+
+      auto& entries = ctx.entries;
+      const Rules& rules = ctx.cfg.idle.behaviors;
+      const auto& baseline = ctx.env.idleBaseline;
+      const bool battery = ctx.env.systemBatteryAvailable;
+      const std::vector<std::string> rulesPath{"idle", "behavior"};
+
+      // A row counts as changed when the part it shows differs from the baseline, and undo restores only that part.
+      const auto push = [&](std::string group, std::string title, std::vector<std::string> path,
+                            SettingControl control, const std::string& tags, std::optional<Rules> restored) {
+        entries.push_back(
+            makeEntry(SettingsSection::Power, std::move(group), std::move(title), {}, std::move(path),
+                      std::move(control), tags)
+        );
+        if (restored.has_value()) {
+          entries.back().linkedPaths = {rulesPath};
+          if (*restored != *baseline) {
+            entries.back().resetWrites = {{rulesPath, std::move(*restored)}};
+          }
+        }
+      };
+
+      const auto timeRow = [&](std::string group, const std::string& titleKey, std::vector<std::string> path, Kind kind,
+                               const std::vector<Source>& shown, Source target, const std::string& tags) {
+        std::vector<double> now;
+        for (const Source source : shown) {
+          now.push_back(idle_times::read(rules, kind, source));
+        }
+        const bool mixed = std::ranges::adjacent_find(now, std::ranges::not_equal_to{}) != now.end();
+        std::vector<SelectOption> options;
+        for (const double seconds : choiceValues(kTimes, mixed ? 0.0 : now.front())) {
+          options.push_back(SelectOption{
+              StringUtils::formatDotDecimal(seconds),
+              seconds > 0.0 ? durationLabel(std::llround(seconds)) : tr("settings.idle.never"),
+          });
+        }
+        if (mixed) {
+          options.push_back(SelectOption{"mixed", tr("settings.idle.mixed")});
+        }
+        SelectSetting select{std::move(options), mixed ? "mixed" : StringUtils::formatDotDecimal(now.front())};
+        select.groupedCommit = [rules, rulesPath, kind, target](
+                                   std::string_view value, const std::vector<std::string>& /*primaryPath*/
+                               ) {
+          const auto seconds = StringUtils::parseDotDecimal<double>(value);
+          return Writes{{rulesPath, seconds ? idle_times::write(rules, kind, target, *seconds) : rules}};
+        };
+
+        std::optional<Rules> restored;
+        if (baseline.has_value()) {
+          std::vector<double> before;
+          for (const Source source : shown) {
+            before.push_back(idle_times::read(*baseline, kind, source));
+          }
+          if (before != now) {
+            if (std::ranges::adjacent_find(before, std::ranges::not_equal_to{}) == before.end()) {
+              restored = idle_times::write(rules, kind, target, before.front());
+            } else {
+              restored = rules;
+              for (std::size_t i = 0; i < shown.size(); ++i) {
+                restored = idle_times::write(std::move(*restored), kind, shown[i], before[i]);
+              }
+            }
+          }
+        }
+        push(std::move(group), tr(titleKey), std::move(path), std::move(select), tags, std::move(restored));
+      };
+
+      const auto sourceRows = [&](const std::string& group, const std::string& leaf, Source source) {
+        timeRow(
+            group, "settings.idle.screen-off-after", {"idle", "behavior", "screen_off", leaf}, Kind::ScreenOff,
+            {source}, source, "idle screen off display blank timeout"
+        );
+        timeRow(
+            group, "settings.idle.sleep-after", {"idle", "behavior", "sleep", leaf}, Kind::Sleep, {source}, source,
+            "idle sleep suspend hibernate timeout"
+        );
+      };
+      if (battery) {
+        sourceRows("on-battery", "battery", Source::Battery);
+        sourceRows("plugged-in", "ac", Source::Ac);
+      } else {
+        sourceRows("~idle-times", "always", Source::Ac);
+      }
+
+      timeRow(
+          "~idle-lock", "settings.idle.lock-after", {"idle", "behavior", "lock"}, Kind::Lock,
+          battery ? std::vector{Source::Battery, Source::Ac} : std::vector{Source::Ac}, Source::Both,
+          "idle lock screen timeout"
+      );
+
+      const bool dims = idle_times::dims(rules, battery);
+      ToggleSetting dim{.checked = dims};
+      dim.groupedCommit = [rules, rulesPath, battery](bool on) {
+        return Writes{{rulesPath, idle_times::setDim(rules, on, battery)}};
+      };
+      std::optional<Rules> restored;
+      if (baseline.has_value() && idle_times::dims(*baseline, battery) != dims) {
+        restored = idle_times::setDim(rules, !dims, battery);
+      }
+      push(
+          "~idle-lock", tr("settings.idle.dim-first"), {"idle", "behavior", "dim"}, std::move(dim),
+          "idle dim brightness", std::move(restored)
+      );
+    }
+
+  } // namespace
 
   void registry_detail::add_power_settings(RegistryContext& ctx) {
     using i18n::tr;
@@ -425,9 +406,6 @@ namespace settings {
     auto& entries = ctx.entries;
 
     // Power
-    auto sessionRows =
-        generateSchemaEntries(noctalia::config::schema::sessionSchema(), cfg.shell.session, {"shell", "session"});
-    appendRow(entries, sessionRows, "show_shortcuts");
     entries.push_back(makeEntry(
         SettingsSection::Power, "session-panel", tr("settings.schema.power.session-actions.label"),
         tr("settings.schema.power.session-actions.description"), {"shell", "session", "actions"},
@@ -437,16 +415,15 @@ namespace settings {
 
     // Idle
     auto idleRows = generateSchemaEntries(noctalia::config::schema::idleSchema(), cfg.idle, {"idle"}, &ctx.env);
-    appendRow(entries, idleRows, "pre_action_fade_seconds");
+    for (auto& row : idleRows) {
+      if (row.path.back() == "leave_delay_seconds") {
+        std::get<StepperSetting>(row.control).valueSuffix = " " + tr("settings.schema.idle.leave-delay.suffix");
+      }
+    }
+    addIdleTimeRows(ctx);
     appendRow(entries, idleRows, "on_leave");
     appendRow(entries, idleRows, "leave_delay_seconds");
     appendRow(entries, idleRows, "wake_on_approach");
-    entries.push_back(makeEntry(
-        SettingsSection::Power, "idle", tr("settings.schema.idle.behaviors.label"),
-        tr("settings.schema.idle.behaviors.description"), {"idle", "behavior"},
-        IdleBehaviorsSetting{.items = cfg.idle.behaviors},
-        "idle behavior timeout command resume screen lock dpms suspend lock_and_suspend hibernate caffeine"
-    ));
 
     // Hooks
     auto hookGroup = [](HookKind kind) -> std::string {
@@ -538,15 +515,19 @@ namespace settings {
     auto notificationRows =
         generateSchemaEntries(noctalia::config::schema::notificationSchema(), cfg.notification, {"notification"});
     appendGroup(entries, notificationRows, "general");
-    appendRow(entries, notificationRows, "show_actions");
     appendGroup(entries, notificationRows, "history");
     appendRow(entries, notificationRows, "history_retention_hours");
+    static constexpr std::array<double, 5> kRetentionHours{0, 24, 72, 168, 720};
+    entries.back().control = durationSelect(
+        kRetentionHours, cfg.notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
+    );
+    entries.back().visibleWhen = [](const Config& c) { return c.notification.keepDismissedInHistory; };
     entries.push_back(makeEntry(
-        SettingsSection::Notifications, "notification-more", tr("settings.schema.notifications.filters.label"),
+        SettingsSection::Notifications, "apps", tr("settings.schema.notifications.filters.label"),
         tr("settings.schema.notifications.filters.description"), {"notification", "filter"},
         NotificationFiltersSetting{.items = cfg.notification.filters},
-        "filter blacklist suppress toast history sound dnd bypass do not disturb app name desktop entry category "
-        "urgency"
+        "rule filter blacklist block mute silence toast pop-up history sound dnd bypass do not disturb app name desktop "
+        "entry category urgency priority"
     ));
   }
 

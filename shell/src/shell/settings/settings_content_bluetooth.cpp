@@ -3,6 +3,7 @@
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "i18n/i18n.h"
 #include "shell/control_center/bluetooth_glyph.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -71,6 +72,7 @@ namespace settings {
       if (device.hasBattery) {
         addValueRow(*card, i18n::tr("settings.bluetooth.battery"), std::format("{} %", device.batteryPercent), scale);
       }
+      addSettingsRowSeparators(*card, scale);
       BluetoothService* bt = ctx.bluetooth;
       auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .paddingH = Style::spaceLg * scale});
       if (device.connected) {
@@ -131,6 +133,7 @@ namespace settings {
       for (const auto& device : mine) {
         addDeviceRow(*card, device, ctx);
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     std::unique_ptr<Node> trailing;
@@ -152,6 +155,7 @@ namespace settings {
     for (const auto& device : nearby) {
       addDeviceRow(*card, device, ctx);
     }
+    addSettingsRowSeparators(*card, scale);
   }
 
 } // namespace settings

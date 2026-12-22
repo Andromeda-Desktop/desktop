@@ -60,9 +60,7 @@ PolkitPanel::PolkitPanel(
     : m_config(config), m_agentProvider(std::move(agentProvider)), m_askpass(askpass), m_authMode(std::move(authMode)),
       m_authEvent(std::move(authEvent)) {}
 
-PanelPlacement PolkitPanel::panelPlacement() const noexcept {
-  return m_config != nullptr ? m_config->config().shell.panel.polkitPlacement : PanelPlacement::Floating;
-}
+PanelPlacement PolkitPanel::panelPlacement() const noexcept { return PanelPlacement::Floating; }
 
 float PolkitPanel::measureContentHeight(Renderer& renderer, float contentWidth) {
   if (m_rootLayout == nullptr) {

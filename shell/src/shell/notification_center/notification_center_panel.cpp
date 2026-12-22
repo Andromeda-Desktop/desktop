@@ -476,7 +476,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
   std::vector<std::pair<Node*, std::string>> actions;
   bool replying = false;
-  const bool actionsShown = m_config == nullptr || m_config->config().notification.showActions;
+  constexpr bool actionsShown = true;
   const std::optional<VerificationCode> code =
       actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
   const bool appActions = actionsShown && m_notifications != nullptr && m_notifications->canInvokeActions(n.id);

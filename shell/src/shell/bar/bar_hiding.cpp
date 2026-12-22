@@ -114,6 +114,9 @@ void Bar::placeHidingPieces(BarInstance& instance) {
     piece.wanted = pieceWanted(instance, i);
     piece.shown = piece.wanted ? 1.0F : 0.0F;
   }
+  if (!barHidesByIsland(instance.barConfig)) {
+    instance.hideOpacity = instance.pieces[0].shown;
+  }
   syncShownFromPieces(instance);
 }
 

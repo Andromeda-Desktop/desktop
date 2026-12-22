@@ -398,19 +398,10 @@ namespace {
     return 1;
   }
 
-  // The host's system monitor, or nullptr when it is unavailable: either it failed to construct or
-  // [system.monitor] is disabled, in which case latest() would serve zeros that a plugin could not
-  // tell apart from a real idle reading.
+  // The host's system monitor, or nullptr when it failed to construct.
   [[nodiscard]] SystemMonitorService* runningMonitorForState(lua_State* L) {
     auto* host = hostForState(L);
-    if (host == nullptr) {
-      return nullptr;
-    }
-    auto* monitor = host->api().systemMonitor();
-    if (monitor == nullptr || !monitor->isRunning()) {
-      return nullptr;
-    }
-    return monitor;
+    return host == nullptr ? nullptr : host->api().systemMonitor();
   }
 
   // systemStats() -> a snapshot of the host's system monitor, or nil when it is unavailable.

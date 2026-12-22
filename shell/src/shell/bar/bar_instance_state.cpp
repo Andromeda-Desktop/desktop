@@ -97,45 +97,6 @@ namespace {
     };
   }
 
-  // Click-through dead zone: one rect per interactive widget, spanning the bar's thickness and padded
-  // along the bar by the capsule padding that widens widget hit targets past their bounds. Spacers and
-  // passive widgets are dead zone (see widgetAtPoint), so they pass through too.
-  [[nodiscard]] std::vector<InputRect> barWidgetsInputRegion(const BarInstance& instance, const InputRect& bar) {
-    const bool isVertical = (instance.barConfig.position == "left" || instance.barConfig.position == "right");
-    const float pad = instance.barConfig.widgetCapsulePadding;
-    std::vector<InputRect> rects;
-    for (const auto* widgets : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
-      for (const auto& widget : *widgets) {
-        const Node* node = widget != nullptr ? widget->outerNode() : nullptr;
-        if (node == nullptr
-            || widget->isBarClickThrough()
-            || !node->visible()
-            || node->width() <= 0.0F
-            || node->height() <= 0.0F) {
-          continue;
-        }
-        float x = 0.0F;
-        float y = 0.0F;
-        Node::absolutePosition(node, x, y);
-        if (isVertical) {
-          const int top = std::max(bar.y, static_cast<int>(std::floor(y - pad)));
-          const int bottom = std::min(bar.y + bar.height, static_cast<int>(std::ceil(y + node->height() + pad)));
-          if (bottom > top) {
-            rects.push_back(InputRect{bar.x, top, bar.width, bottom - top});
-          }
-        } else {
-          const int left = std::max(bar.x, static_cast<int>(std::floor(x - pad)));
-          const int right = std::min(bar.x + bar.width, static_cast<int>(std::ceil(x + node->width() + pad)));
-          if (right > left) {
-            rects.push_back(InputRect{left, bar.y, right - left, bar.height});
-          }
-        }
-      }
-    }
-    return rects;
-  }
-
-
 } // namespace
 
 void Bar::syncInstances() {
@@ -424,7 +385,8 @@ void Bar::beginArrival(BarInstance& instance) {
       m_transition.arrived(id);
       return;
     }
-    chromeAnimateArrival(*client, translate, [this, id] {
+    // A hide or reveal that began during the delay owns Translate; the arrival only fades the bar in.
+    chromeAnimateArrival(*client, translate && !inst->compositorSlide, [this, id] {
       DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
     });
     inst->surface->requestRedraw();
@@ -583,6 +545,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     });
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
+    instance.islandShapeRadii.push_back(0.0F);
     instance.islandAppearances.emplace_back().setFlips(true);
     material = true;
   }
@@ -599,11 +562,13 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     }
     // A moved island resends only its own material: the others did not change.
     bool shapeMaterial = material;
-    if (clip != instance.islandShapeClips[i]) {
+    const float radius = Style::pillRadius(static_cast<float>(clip[2]), static_cast<float>(clip[3]));
+    if (clip != instance.islandShapeClips[i] || radius != instance.islandShapeRadii[i]) {
       shapeMaterial = true;
       shape.set(DskSurfaceClient::Property::Clip, clip);
-      shape.set(DskSurfaceClient::Property::Radius, {std::min(clip[2], clip[3]) * 0.5, 0.0, 0.0, 0.0});
+      shape.set(DskSurfaceClient::Property::Radius, {radius, 0.0, 0.0, 0.0});
       instance.islandShapeClips[i] = clip;
+      instance.islandShapeRadii[i] = radius;
     }
     if (shapeMaterial) {
       // Level 1 = the float plane (tokens elevation.e2), the island shadow of the rulebook.
@@ -636,7 +601,7 @@ void Bar::applyBackgroundPalette(BarInstance& instance) {
   const auto applyMaterial = [&](Box* box, bool painted) {
     auto style = box->style();
     style.fill = painted ? (box == instance.bg ? material : islandMaterial) : rgba(0.0F, 0.0F, 0.0F, 0.0F);
-    style.border = resolveColorSpec(instance.barConfig.border, tone);
+    style.border = resolveColorSpec(colorSpecFromRole(ColorRole::Stroke), tone);
     style.borderWidth = painted ? instance.barConfig.borderWidth : 0.0F;
     if (painted && instance.barConfig.islands) {
       style.borderWidth = islandStrokeWidth(style.borderWidth);
@@ -658,25 +623,14 @@ void Bar::syncBarAutoHideInputRegion(BarInstance& instance) const {
   const int surfW = static_cast<int>(instance.surface->width());
   const int surfH = static_cast<int>(instance.surface->height());
   if (!instanceAcceptsPointerInput(instance)) {
-    instance.clickThroughInputRegion.reset();
     instance.surface->setInputRegion({});
     return;
   }
   if (barConfigUsesSlideSurface(instance.barConfig)) {
-    instance.clickThroughInputRegion.reset();
     instance.surface->setInputRegion(hidingInputRegion(instance, surfW, surfH));
     return;
   }
   const auto barRect = barContentInputRegion(instance.barConfig, m_config->config().shell.shadow, surfW, surfH);
-  if (instance.barConfig.deadZone.clickThrough) {
-    auto rects = barWidgetsInputRegion(instance, barRect);
-    if (instance.clickThroughInputRegion != rects) {
-      instance.surface->setInputRegion(rects);
-      instance.clickThroughInputRegion = std::move(rects);
-    }
-    return;
-  }
-  instance.clickThroughInputRegion.reset();
   instance.surface->setInputRegion({barRect});
 }
 
@@ -828,7 +782,9 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
-      cards.push_back(card({x, y, island->width(), island->height()}, std::min(island->width(), island->height()) * 0.5F));
+      cards.push_back(
+          card({x, y, island->width(), island->height()}, Style::pillRadius(island->width(), island->height()))
+      );
     }
   } else {
     float absX = 0.0F;

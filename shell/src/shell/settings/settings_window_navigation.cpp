@@ -9,7 +9,7 @@
 void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   clearTransientSettingsState();
   // A chord capture belongs to the page row that asked for it, and that page's state must end with it. The page's
-  // leave handler does not run when the entry is a search, More options or a detail view, so every navigation ends it.
+  // leave handler does not run when the entry is a search or a detail view, so every navigation ends it.
   if (std::holds_alternative<settings::global_shortcuts::Recording>(m_globalShortcuts.edit)) {
     leaveGlobalShortcuts();
   } else if (!m_recordingShortcutRow.empty() && m_compositorSettings != nullptr && m_compositorSettings->capturing()) {
@@ -23,13 +23,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
     m_selectedBarName = entry.bar;
   }
   m_selectedMonitorOverride = entry.monitor;
-  m_expertOpen = entry.expert;
   m_detail = entry.detail;
   m_wifiJoin.close();
   closeSignIn();
-  m_expertQuery.clear();
-  m_moreFilter = settings::MoreFilter::All;
-  m_moreCurrent = 0;
   m_contentScrollState.offset = 0.0F;
   m_scrollSection.clear();
   // Swap, initramfs and logind can change outside Settings; the page shows them as they are now.
@@ -46,9 +42,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
 }
 
 void SettingsWindow::navigateTo(
-    std::string page, std::string bar, bool expert, std::string highlight, std::string monitor
+    std::string page, std::string bar, std::string highlight, std::string monitor
 ) {
-  NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor), .expert = expert};
+  NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor)};
   m_stackShowsPage = true;
   keepNavScroll();
   applyNavEntry(next);
@@ -98,7 +94,7 @@ void SettingsWindow::keepNavScroll() {
 
 bool SettingsWindow::navigateUp() {
   NavEntry up{.page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride};
-  if (!m_expertOpen && m_detail.empty()) {
+  if (m_detail.empty()) {
     const auto* page = settings::settingsPageFromId(m_selectedSection);
     if (page == nullptr || page->parent.empty()) {
       return false;
@@ -108,7 +104,7 @@ bool SettingsWindow::navigateUp() {
   if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
     navigateHistory(-1);
   } else {
-    navigateTo(up.page, up.bar, false, {}, up.monitor);
+    navigateTo(up.page, up.bar, {}, up.monitor);
   }
   return true;
 }
@@ -125,7 +121,7 @@ void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {
     monitor = entry.path[2];
   }
   navigateTo(
-      std::string(settings::settingsPageForEntry(entry).id), std::move(bar), settings::settingEntryIsExpert(entry),
+      std::string(settings::settingsPageForEntry(entry).id), std::move(bar),
       settings::settingEntryKey(entry), std::move(monitor)
   );
 }

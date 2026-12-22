@@ -87,13 +87,4 @@ namespace settings {
   sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
   [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
 
-  [[nodiscard]] std::string sanitizedIdleBehaviorName(std::string_view text);
-  [[nodiscard]] std::string uniqueIdleBehaviorName(
-      std::string base, const std::vector<IdleBehaviorConfig>& rows,
-      std::optional<std::size_t> ignoreIndex = std::nullopt
-  );
-  void normalizeIdleBehaviorNames(std::vector<IdleBehaviorConfig>& rows);
-  [[nodiscard]] std::string idleBehaviorRowSummary(const IdleBehaviorConfig& row);
-  [[nodiscard]] std::string notificationFilterRowSummary(const NotificationFilterConfig& filter);
-
 } // namespace settings

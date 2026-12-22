@@ -22,7 +22,7 @@ dupes=$(uniq -d "$OUT/paths.txt")
 
 # Registry sections (the ids `settings-count --list` prints); several now share one sidebar page.
 sections=(appearance wallpaper text-scale motion dock panels launcher control-center notifications desktop overview
-  windows keybinds services power security location calendar screenshot system shell hooks devices date-time layout)
+  windows services power security location calendar screenshot system shell hooks devices date-time layout window-style)
 # Sidebar pages that need no system service; each must paint differently.
 pages=(appearance wallpaper notifications desktop-dock launcher windows keyboard power privacy
   screenshot services automation about wifi sound)
@@ -41,11 +41,15 @@ with_noctalia '
   shot() { "$NOCTALIA" msg settings-open "$1" > /dev/null; sleep 1.5; grim -g "0,40 1280x600" "$OUT/$2.png"; }  # real time: repaint; between the bar, whose clock ticks, and the dock, whose state varies
   shot wifi warmup  # the first page opened has no back history, so its back button paints differently
   for page in '"${pages[*]}"'; do shot "$page" "$page"; done
-  for pair in '"$aliases"'; do shot "${pair%%:*}" "alias-${pair%%:*}"; done
   shot bar:default bar
-  # wallpaper.automation.recursive ("Include Subfolders") is an expert row: global search must list it
-  shot wallpaper/expert wallpaper-expert
-  shot search:subfolders search-expert
+  # The sidebar scrolls to the open page, so a page and its alias are both opened from Wi-Fi.
+  from_wifi() { "$NOCTALIA" msg settings-open wifi > /dev/null; sleep 0.5; shot "$@"; }
+  for pair in '"$aliases"'; do
+    target=${pair##*:}
+    from_wifi "${target/#bar/bar:default}" "target-$target"
+    from_wifi "${pair%%:*}" "alias-${pair%%:*}"
+  done
+  shot search:screenshot search-hit
   shot search:zzqqxx search-none
 '
 
@@ -54,13 +58,13 @@ for page in "${pages[@]}" bar; do
 done
 repeated=$(for page in "${pages[@]}" bar; do md5sum < "$OUT/$page.png"; done | sort | uniq -d | head -1)
 [[ -z $repeated ]] || { echo "FAIL: two pages painted identically; settings-open did not navigate" >&2; exit 1; }
-[[ -s $OUT/search-expert.png && -s $OUT/search-none.png ]] || { echo "FAIL: no search screenshots" >&2; exit 1; }
-cmp -s "$OUT/search-expert.png" "$OUT/search-none.png" && { echo "FAIL: search for an expert-only row found nothing" >&2; exit 1; }
-cmp -s "$OUT/search-expert.png" "$OUT/wallpaper.png" && { echo "FAIL: search did not leave the page" >&2; exit 1; }
+[[ -s $OUT/search-hit.png && -s $OUT/search-none.png ]] || { echo "FAIL: no search screenshots" >&2; exit 1; }
+cmp -s "$OUT/search-hit.png" "$OUT/search-none.png" && { echo "FAIL: search for an existing setting found nothing" >&2; exit 1; }
+cmp -s "$OUT/search-hit.png" "$OUT/bar.png" && { echo "FAIL: search did not leave the page" >&2; exit 1; }
 # An alias may open its page scrolled to the absorbed section: compare the sidebar column (screen x 160..450), not the page.
 sidebar() { magick "$OUT/$1.png" -crop 290x600+160+0 +repage ppm:- | md5sum; }
 for pair in $aliases; do
-  [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "${pair##*:}") ]] \
+  [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair##*:}") ]] \
     || { echo "FAIL: settings-open ${pair%%:*} did not open ${pair##*:}" >&2; exit 1; }
 done
 echo "PASS: $(wc -l < "$OUT/paths.txt") settings on ${#pages[@]} sidebar pages, none lost or duplicated; artifacts: $OUT"

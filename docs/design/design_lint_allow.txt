@@ -105,3 +105,6 @@ S1 | shell/src/shell/settings/settings_window.cpp | kWindowMinWidth = | Settings
 S1 | shell/src/shell/settings/settings_selection_style.h | kSearchFieldWidth = | Settings sidebar search field width 200 (D6 rail and stack layouts)
 S1 | shell/src/shell/settings/settings_selection_style.h | kRailWidth = | rail width is a sum of tokens; 2.0F counts both sides, not a size
 S1 | shell/src/shell/live_activity/live_activity_island.cpp | kLaneArtRadius = | lane media art 22 r6 from .agent/DESIGN.md "Vertical-bar live island"; no 6 px radius token
+D1 | shell/src/shell/lockscreen/lock_surface.cpp | kLockTransitionDurationMs | the lock screen's shader transition runs for a fixed duration (animateTimer)
+S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kMinTileWidth = | Wallpaper page picture tiles: six across the 640 page
+S1 | shell/src/shell/settings/settings_control_factory.cpp | kMinPictureWidth = | picture tiles narrow to 92 before they wrap, so three stay side by side in a small window

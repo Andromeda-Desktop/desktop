@@ -59,6 +59,9 @@ struct SessionPanelActionConfig;
 
 class LockscreenWidgetsHost;
 
+inline constexpr float kLockTransitionDurationMs = 1500.0F;
+inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
+
 // The power-saver profile is active: clock motion stops (set by Application::syncLockStreamPause).
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
@@ -103,9 +106,7 @@ public:
   void setWallpaperFillColor(Color fillColor);
   // The desktop snapshot taken before lock, used only by the entry transition.
   void setDesktopCapture(std::optional<ScreencopyImage> capture);
-  void configureTransition(
-      std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params, float durationMs
-  );
+  void configureTransition(std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params);
   void startEnterTransition();
   void suppressEntryTransition();
   void startExitTransition();
@@ -329,7 +330,6 @@ private:
   TransitionPhase m_transitionPhase = TransitionPhase::Disabled;
   AnimationManager::Id m_transitionAnimation = 0;
   float m_transitionProgress = 1.0F;
-  float m_transitionDurationMs = 1500.0F;
   float m_blurIntensity = 0.5F;
   float m_tintIntensity = 0.3F;
   float m_regularContentScale = 1.0F;

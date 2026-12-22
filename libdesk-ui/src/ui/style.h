@@ -169,6 +169,8 @@ namespace Style {
   [[nodiscard]] bool buttonLayoutLeft(std::string_view layout) noexcept;
 
   [[nodiscard]] float scaledRadius(float radius, float localScale = 1.0F) noexcept;
+  // The corner of a pill: fully round by default, squarer when the corner setting is below 1.
+  [[nodiscard]] float pillRadius(float width, float height) noexcept;
   [[nodiscard]] float scaledRadiusSm(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusMd(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusLg(float localScale = 1.0F) noexcept;

@@ -898,7 +898,6 @@ void Application::initIpc() {
                                std::uint32_t grant) {
     desktop_entry_launch::LaunchOptions options{
         .runAsSystemdService = m_configService.config().shell.launchAppsAsSystemdServices,
-        .customCommand = m_configService.config().shell.launchAppsCustomCommand,
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };

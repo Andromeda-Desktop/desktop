@@ -52,6 +52,12 @@ struct SoftwareUpdateHistoryEntry {
   std::vector<SoftwareUpdate> packages;
 };
 
+// A failed call or run as it arrived: the D-Bus error name (empty for what a run reports) and the raw text.
+struct SoftwareUpdateError {
+  std::string name;
+  std::string message;
+};
+
 // Client of org.andromeda.Update1 (session: what is available, Arch news) and org.andromeda.UpdateHelper1 (system:
 // the upgrade itself, polkit-gated). docs/system.md §1.
 class SoftwareUpdateService {
@@ -76,6 +82,8 @@ public:
   [[nodiscard]] const SoftwareUpdateSource* source(std::string_view name) const;
   // Why the service did not take the last check request; empty when it did.
   [[nodiscard]] const std::string& checkError() const noexcept { return m_checkError; }
+  // The error behind checkError(); only meaningful while that is not empty.
+  [[nodiscard]] const SoftwareUpdateError& checkFailure() const noexcept { return m_checkFailure; }
   // Installed package updates from the system log, newest first.
   [[nodiscard]] const std::vector<SoftwareUpdateHistoryEntry>& history() const noexcept { return m_history; }
 
@@ -85,6 +93,8 @@ public:
   // 0-100 within the current stage.
   [[nodiscard]] int percent() const noexcept { return m_percent; }
   [[nodiscard]] const std::string& resultMessage() const noexcept { return m_resultMessage; }
+  // The error behind a Failed run; only meaningful in that state.
+  [[nodiscard]] const SoftwareUpdateError& resultFailure() const noexcept { return m_resultFailure; }
   [[nodiscard]] const std::vector<std::string>& questions() const noexcept { return m_choice.questions; }
   // A kernel, Mesa, systemd or glibc update was installed, here or by pacman outside Settings (the running kernel's
   // modules are gone, or this program or one of those libraries was replaced on disk): the session must restart.
@@ -146,6 +156,8 @@ private:
   bool m_checking = false;
   std::vector<SoftwareUpdateSource> m_sources;
   std::string m_checkError;
+  SoftwareUpdateError m_checkFailure;
+  SoftwareUpdateError m_resultFailure;
   std::vector<SoftwareUpdateHistoryEntry> m_history;
 
   UpdateRun m_run;

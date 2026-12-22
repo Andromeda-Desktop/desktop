@@ -1,6 +1,5 @@
 #pragma once
 
-#include "pipewire/privacy_filter.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
@@ -549,9 +548,6 @@ private:
   OpenCallback m_open;
   std::function<void(const std::string&, const std::string&)> m_openPlayer;
   std::function<bool()> m_hoverGate;
-  PrivacyFilter m_micFilter;
-  PrivacyFilter m_camFilter;
-  PrivacyFilter m_screenFilter;
   HttpClient* m_http = nullptr;
   std::function<PipeWireSpectrum*()> m_spectrum;
   CalendarService* m_calendar = nullptr;

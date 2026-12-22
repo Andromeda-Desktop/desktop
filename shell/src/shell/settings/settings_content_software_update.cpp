@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/update_problem.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -89,6 +90,45 @@ namespace settings {
 
     bool failed(const SoftwareUpdateSource* source) { return source != nullptr && source->state == "failed"; }
 
+    // A failure in plain words; `otherTitle` and `otherBody` speak for one that has no words of its own.
+    struct Plain {
+      std::string title;
+      std::string body;
+    };
+    Plain plain(UpdateProblem problem, std::string_view otherTitle, std::string otherBody = {}) {
+      const UpdateProblemText text = updateProblemText(problem);
+      if (!text.title.empty()) {
+        return {.title = i18n::tr(text.title), .body = i18n::tr(text.body)};
+      }
+      return {.title = i18n::tr(otherTitle), .body = otherBody.empty() ? i18n::tr(text.body) : std::move(otherBody)};
+    }
+
+    std::string technicalText(const SoftwareUpdateError& error) {
+      return error.name.empty() ? error.message : error.name + ": " + error.message;
+    }
+
+    // The technical text of a failure waits behind Details, in the card that names the failure.
+    void addDetails(Flex& card, float scale, const std::string& failure, const std::string& text,
+                    std::string_view shown, const SoftwareUpdateActions& actions) {
+      if (text.empty()) {
+        return;
+      }
+      const bool open = shown == failure;
+      auto line = rows::row(scale);
+      line->addChild(rows::plainButton(i18n::tr("settings.update.details"), ButtonVariant::Default, scale,
+                                       [toggle = actions.toggleDetails, failure] { toggle(failure); }));
+      if (open) {
+        line->addChild(ui::spacer());
+        line->addChild(rows::iconButton("copy", i18n::tr("settings.update.copy"), scale,
+                                        [copy = actions.copy, text] { copy(text); }));
+      }
+      card.addChild(std::move(line));
+      if (open) {
+        card.addChild(ui::label({.text = text, .fontSize = Style::fontSizeCaption * scale,
+                                 .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 20}));
+      }
+    }
+
     std::string checkingText(const SoftwareUpdateService& service) {
       std::string names;
       for (const auto& source : service.sources()) {
@@ -141,7 +181,8 @@ namespace settings {
       card->addChild(std::move(top));
     }
 
-    void addHero(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
+    void addHero(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view shown,
+                 const SoftwareUpdateActions& actions) {
       // Update Now installs the System, Andromeda and Apps updates.
       const std::size_t count =
           groupCount(service, "system") + groupCount(service, "andromeda") + groupCount(service, "apps");
@@ -151,6 +192,9 @@ namespace settings {
       rows::Hero hero;
       hero.glyph = "download";
       std::unique_ptr<Flex> progress;
+      // What Details shows under the hero, when it reports a failure.
+      std::string failure;
+      std::string technical;
       switch (service.runState()) {
       case RunState::Running: {
         hero.on = true;
@@ -184,8 +228,13 @@ namespace settings {
       case RunState::Failed:
         // A refused Andromeda-only update leaves the system update as the way forward: show it as available.
         if (!service.needsSystemFirst()) {
-          hero.title = i18n::tr("settings.update.failed");
-          hero.status = service.resultMessage().substr(0, service.resultMessage().find('\n'));
+          const SoftwareUpdateError& error = service.resultFailure();
+          const Plain text = plain(updateProblem(error.name, error.message), "settings.update.failed");
+          hero.glyph = "alert-triangle";
+          hero.title = text.title;
+          hero.status = text.body;
+          failure = "run";
+          technical = technicalText(error);
           hero.action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,
                                           actions.retry);
           break;
@@ -198,9 +247,17 @@ namespace settings {
           hero.status = checkingText(service);
           hero.action = ui::spinner({.spinnerSize = Tokens::sizeSymbol * scale, .spinning = true});
         } else if (!service.checkError().empty() || !service.available()) {
+          const SoftwareUpdateError error = service.checkError().empty() ? SoftwareUpdateError{} : service.checkFailure();
+          const Plain text = plain(
+              service.checkError().empty() ? UpdateProblem::ServiceUnavailable
+                                           : updateProblem(error.name, error.message),
+              "settings.update.check-failed"
+          );
           hero.glyph = "alert-triangle";
-          hero.title = i18n::tr("settings.update.check-failed");
-          hero.status = service.checkError().empty() ? i18n::tr("settings.update.unavailable") : service.checkError();
+          hero.title = text.title;
+          hero.status = text.body;
+          failure = "check";
+          technical = technicalText(error);
           hero.action =
               rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale, actions.check);
         } else if (service.restartNeeded()) {
@@ -219,9 +276,13 @@ namespace settings {
           hero.title = i18n::tr("settings.update.never-checked");
           hero.action = rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Primary, scale, actions.check);
         } else if (count == 0 && failed(system)) {
+          const Plain text =
+              plain(updateProblem({}, system->message), "settings.update.check-failed", failureText(*system));
           hero.glyph = "alert-triangle";
-          hero.title = i18n::tr("settings.update.check-failed");
-          hero.status = failureText(*system);
+          hero.title = text.title;
+          hero.status = text.body;
+          failure = "error:system";
+          technical = system->message;
           hero.action =
               rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale, actions.check);
         } else if (count == 0) {
@@ -274,14 +335,7 @@ namespace settings {
       if (progress != nullptr) {
         heroCard->addChild(std::move(progress));
       }
-      // A failed run's message: one summary line, then the apt and dpkg lines that say why.
-      if (const auto& message = service.resultMessage();
-          service.runState() == RunState::Failed && !service.needsSystemFirst() && message.find('\n') != std::string::npos) {
-        Flex* card = rows::addCard(content, scale);
-        for (const auto line : std::views::split(std::string_view(message).substr(message.find('\n') + 1), '\n')) {
-          card->addChild(caption(std::string_view(line.begin(), line.end()), scale));
-        }
-      }
+      addDetails(*heroCard, scale, failure, technical, shown, actions);
       if (service.runState() == RunState::NeedsChoice) {
         Flex* card = rows::addCard(content, scale);
         for (const auto& question : service.questions()) {
@@ -291,7 +345,10 @@ namespace settings {
       }
       if (!service.appsError().empty()) {
         Flex* card = rows::addCard(content, scale);
-        card->addChild(caption(i18n::tr("settings.update.apps-failed", "error", service.appsError()), scale));
+        const UpdateProblemText text = updateProblemText(updateProblem({}, service.appsError()));
+        (void)rows::addTwoLineRow(*card, "alert-triangle", i18n::tr("settings.update.apps-failed"),
+                                  i18n::tr(text.body), scale);
+        addDetails(*card, scale, "apps", service.appsError(), shown, actions);
       }
     }
 
@@ -374,16 +431,20 @@ namespace settings {
     void addPackages(Flex& content, float scale, const std::vector<SoftwareUpdate>& updates) {
       Flex* card = rows::addCard(content, scale);
       for (const SoftwareUpdate& update : updates) {
-        rows::addValueRow(*card, update.name,
-                          update.oldVersion.empty() ? update.newVersion
-                                                    : std::format("{} → {}", update.oldVersion, update.newVersion),
-                          scale);
+        std::string from = shortVersion(update.oldVersion);
+        std::string to = shortVersion(update.newVersion);
+        if (from == to) {
+          // Only the part that shortVersion drops changed.
+          from = update.oldVersion;
+          to = update.newVersion;
+        }
+        rows::addValueRow(*card, update.name, from.empty() ? to : std::format("{} → {}", from, to), scale);
       }
       addSettingsRowSeparators(*card, scale);
     }
 
     void addDetail(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view detail,
-                   const SoftwareUpdateActions& actions) {
+                   std::string_view shown, const SoftwareUpdateActions& actions) {
       if (detail.starts_with("history:")) {
         for (const auto& entry : service.history()) {
           if (std::to_string(entry.time) == detail.substr(8)) {
@@ -410,37 +471,36 @@ namespace settings {
         ));
         return;
       }
-      rows::addHero(content,
-                    {.glyph = "alert-triangle", .title = failureText(*source), .status = lastCheckText(source->finished),
-                     .action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,
-                                                 actions.check)},
-                    scale);
-      Flex* card = rows::addSection(
-          content, i18n::tr("settings.update.message"),
-          rows::iconButton("copy", i18n::tr("settings.update.copy"), scale,
-                           [copy = actions.copy, text = source->message] { copy(text); }),
+      const Plain text =
+          plain(updateProblem({}, source->message), "settings.update.check-failed", failureText(*source));
+      Flex* card = rows::addHero(
+          content,
+          {.glyph = "alert-triangle", .title = text.title, .status = text.body,
+           .action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,
+                                       actions.check)},
           scale
       );
-      card->addChild(ui::label({.text = source->message, .fontSize = Style::fontSizeCaption * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 20}));
+      addDetails(*card, scale, "error:" + source->name, source->message, shown, actions);
+      rows::addFootnote(*card, lastCheckText(source->finished), scale);
     }
 
   } // namespace
 
   void addSoftwareUpdate(
       Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
-      const std::vector<std::pair<std::string, std::string>>& hookFailures, bool checkDaily,
-      const SoftwareUpdateActions& actions
+      std::string_view shownDetails, const std::vector<std::pair<std::string, std::string>>& hookFailures,
+      bool checkDaily, const SoftwareUpdateActions& actions
   ) {
     if (service == nullptr) {
-      rows::addEmptyState(content, "download", i18n::tr("settings.update.unavailable"), scale);
+      const UpdateProblemText text = updateProblemText(UpdateProblem::ServiceUnavailable);
+      rows::addEmptyState(content, "download", i18n::tr(text.title), scale, i18n::tr(text.body));
       return;
     }
     if (!detail.empty()) {
-      addDetail(content, scale, *service, detail, actions);
+      addDetail(content, scale, *service, detail, shownDetails, actions);
       return;
     }
-    addHero(content, scale, *service, actions);
+    addHero(content, scale, *service, shownDetails, actions);
     addNews(content, scale, *service, actions);
     addSources(content, scale, *service, actions);
     Flex* options = rows::addSection(content, i18n::tr("settings.update.options"), nullptr, scale);

@@ -81,7 +81,7 @@ namespace shell::dock {
     // Liquid glass on the dock (dsk_surface_v1 v5); declared after `surface`: destroyed first.
     DskSurfaceClient* dsk = nullptr; // surface's own
     LiquidAppearance liquidAppearance;
-    // The dock glass as one dsk shape (v10): the compositor draws its blur, tint, concave join and shadow.
+    // The dock glass as one dsk shape (v10): the compositor draws its blur, tint and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};
     // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().

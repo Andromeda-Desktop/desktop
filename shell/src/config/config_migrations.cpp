@@ -25,6 +25,7 @@ namespace noctalia::config {
     constexpr int kShellScreenCornersIssueVersion = 22;
     constexpr int kHiddenCenterWidgetsMigrationVersion = 23;
     constexpr int kChromeHideMigrationVersion = 24;
+    constexpr int kRetiredLookKeysMigrationVersion = 25;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -218,6 +219,380 @@ namespace noctalia::config {
       });
     }
 
+    struct RetiredKey {
+      std::string_view section; // "shell", "shell.shadow", "shell.panel", "osd", "dock", or "bar"
+      std::string_view key;
+    };
+
+    constexpr std::array kOldBorderKeys = std::to_array<RetiredKey>({
+        {"shell", "button_borders"},
+        {"shell", "card_borders"},
+        {"shell", "input_borders"},
+        {"shell", "popup_borders"},
+        {"osd", "border"},
+    });
+
+    constexpr std::array kRetiredKeys = std::to_array<RetiredKey>({
+        {"shell", "show_close_buttons"},
+        {"shell", "popup_shadows"},
+        {"shell", "button_borders"},
+        {"shell", "card_borders"},
+        {"shell", "input_borders"},
+        {"shell", "popup_borders"},
+        {"shell.shadow", "direction"},
+        {"osd", "border"},
+        {"theme", "sync_color_scheme"},
+        {"bar", "layer"},
+        {"bar", "background_opacity"},
+        {"dock", "layer"},
+        {"dock", "show_instance_count"},
+        {"dock", "launcher_custom_image"},
+        {"dock", "launcher_custom_image_colorize"},
+        {"dock", "main_axis_padding"},
+        {"dock", "cross_axis_padding"},
+        {"dock", "item_spacing"},
+        {"dock", "margin_ends"},
+        {"dock", "margin_edge"},
+        {"dock", "radius_top_left"},
+        {"dock", "radius_top_right"},
+        {"dock", "radius_bottom_left"},
+        {"dock", "radius_bottom_right"},
+        {"dock", "concave_edge_corners"},
+        {"dock", "border"},
+        {"dock", "border_width"},
+        {"dock", "background_opacity"},
+        {"dock", "shadow"},
+        {"dock", "active_scale"},
+        {"dock", "inactive_scale"},
+        {"dock", "active_opacity"},
+        {"dock", "inactive_opacity"},
+        {"shell.panel", "floating_layer"},
+        {"shell.panel", "borders"},
+        {"shell.panel", "border_color"},
+        {"shell.panel", "border_width"},
+        {"shell.panel", "shadow"},
+        {"shell.panel", "list_item_background"},
+        {"shell.panel", "wallpaper_show_names"},
+        {"shell.panel", "launcher_placement"},
+        {"shell.panel", "open_near_click_launcher"},
+        {"shell.panel", "clipboard_placement"},
+        {"shell.panel", "clipboard_position"},
+        {"shell.panel", "open_near_click_clipboard"},
+        {"shell.panel", "polkit_placement"},
+        {"shell.panel", "polkit_position"},
+        {"shell.panel", "wallpaper_placement"},
+        {"shell.panel", "wallpaper_position"},
+        {"shell.panel", "open_near_click_wallpaper"},
+        {"shell.panel", "control_center_position"},
+        {"bar", "font_scale"},
+        {"bar", "margin_opposite_edge"},
+        {"bar", "radius"},
+        {"bar", "concave_edge_corners"},
+        {"bar", "border"},
+        {"bar", "contact_shadow"},
+        {"bar", "panel_overlap"},
+        {"bar", "font_family"},
+        {"bar", "font_weight"},
+        {"bar", "color"},
+        {"bar", "icon_color"},
+        {"bar", "hover_highlight"},
+        {"bar", "capsule"},
+        {"bar", "capsule_fill"},
+        {"bar", "capsule_foreground"},
+        {"bar", "capsule_border"},
+        {"bar", "capsule_border_width"},
+        {"bar", "capsule_padding"},
+        {"bar", "capsule_opacity"},
+        {"bar", "dead_zone"},
+        {"wallpaper", "transition_duration"},
+        {"wallpaper", "edge_smoothness"},
+        {"wallpaper.automation", "recursive"},
+        {"wallpaper.automation", "pause_on_fullscreen"},
+        {"shell.launcher", "show_navigation_labels"},
+        {"shell.launcher", "show_session_button"},
+        {"shell.launcher", "show_app_origin_indicator"},
+        {"shell.launcher", "compact"},
+        {"shell.launcher", "show_app_actions"},
+        {"shell.launcher", "ignore_mouse"},
+        {"shell.launcher", "fetch_exchange_rates"},
+        {"shell.launcher", "auto_paste"},
+        {"shell.launcher", "provider_prefix"},
+        {"shell.launcher.providers.calculator", "prefix"},
+        {"shell.launcher.providers.emoji", "prefix"},
+        {"shell.launcher.providers.panels", "prefix"},
+        {"shell.launcher.panels", "ignored"},
+        {"shell.launcher.providers.session", "prefix"},
+        {"shell.launcher.providers.wallpaper", "prefix"},
+        {"shell.launcher.providers.windows", "prefix"},
+        {"lockscreen", "monitors"},
+        {"shell.privacy", "mic_filter_regex"},
+        {"shell.privacy", "cam_filter_regex"},
+        {"shell.privacy", "screen_filter_regex"},
+        {"shell", "settings_expand_all_groups"},
+        {"shell", "readline_shortcuts"},
+        {"shell.keyboard_layout", "custom_labels"},
+        {"shell", "launch_apps_custom_command"},
+        {"shell", "clipboard_keep_from_closed_apps"},
+        {"shell", "clipboard_confirm_clear_history"},
+        {"shell.screenshot", "confirm_region"},
+        {"shell.screenshot", "region_modifier"},
+        {"shell.screenshot", "region_border_width"},
+        {"shell.screenshot", "region_dim_opacity"},
+        {"shell.screenshot", "show_region_hint"},
+        {"shell.screenshot", "show_region_dimensions"},
+        {"shell.screenshot", "skip_annotate_on_copy_save"},
+        {"shell.screenshot", "close_on_copy"},
+        {"shell.screenshot", "close_on_save"},
+        {"shell.screenshot", "copy_on_close"},
+        {"shell.screenshot", "quality"},
+        {"shell.window_switcher", "show_caption"},
+        {"shell.window_switcher", "show_count"},
+        {"shell.window_switcher", "show_app_icon"},
+        {"keybinds", "validate"},
+        {"keybinds", "cancel"},
+        {"keybinds", "left"},
+        {"keybinds", "right"},
+        {"keybinds", "up"},
+        {"keybinds", "down"},
+        {"keybinds", "tab_previous"},
+        {"keybinds", "tab_next"},
+        {"keybinds", "copy"},
+        {"keybinds", "save"},
+        {"keybinds", "delete"},
+        {"keybinds", "select_all"},
+        {"keybinds", "category_previous"},
+        {"keybinds", "category_next"},
+        {"system.monitor", "enabled"},
+        {"system.monitor", "cpu_poll_seconds"},
+        {"system.monitor", "gpu_poll_seconds"},
+        {"system.monitor", "memory_poll_seconds"},
+        {"system.monitor", "network_poll_seconds"},
+        {"system.monitor", "disk_poll_seconds"},
+        {"shell", "show_location"},
+        {"weather", "effects"},
+        {"weather", "refresh_minutes"},
+        {"calendar", "event_date_format"},
+        {"calendar", "event_time_format"},
+        {"control_center.calendar", "hide_past_events"},
+        {"control_center.calendar", "past_events_threshold_minutes"},
+        {"calendar.reminders", "use_event_reminders"},
+        {"calendar.reminders", "all_day_digest_time"},
+        {"calendar", "refresh_minutes"},
+        {"audio", "enable_power_sounds"},
+        {"audio", "sound_theme"},
+        {"shell.session", "show_shortcuts"},
+        {"idle", "pre_action_fade_seconds"},
+        {"notification", "show_actions"},
+        {"osd", "orientation"},
+        {"osd", "position_vertical"},
+        {"osd", "hide_delay_ms"},
+        {"osd", "scale"},
+        {"osd", "offset_x"},
+        {"osd", "offset_y"},
+        {"osd", "background_opacity"},
+        {"osd", "border_color"},
+        {"osd", "border_width"},
+        {"osd", "follow_focused_output"},
+        {"osd", "monitors"},
+        {"osd.kinds", "volume"},
+        {"osd.kinds", "volume_output"},
+        {"osd.kinds", "volume_input"},
+        {"osd.kinds", "brightness"},
+        {"osd.kinds", "wifi"},
+        {"osd.kinds", "bluetooth"},
+        {"osd.kinds", "caffeine"},
+        {"osd.kinds", "nightlight"},
+        {"osd.kinds", "dnd"},
+        {"osd.kinds", "lock_keys"},
+        {"osd.kinds", "keyboard_layout"},
+        {"osd.kinds", "media"},
+        {"osd.kinds", "media_volume"},
+        {"osd.kinds", "privacy"},
+        {"osd.kinds", "custom"},
+        {"osd.kinds", "power_profile"},
+        {"osd.kinds", "keyboard_backlight"},
+        {"osd", "kinds"},
+        {"system.monitor", "cpu_usage_activity_threshold"},
+        {"system.monitor", "cpu_temp_activity_threshold"},
+        {"system.monitor", "cpu_freq_activity_threshold"},
+        {"system.monitor", "gpu_usage_activity_threshold"},
+        {"system.monitor", "gpu_temp_activity_threshold"},
+        {"system.monitor", "gpu_vram_activity_threshold"},
+        {"system.monitor", "ram_pct_activity_threshold"},
+        {"system.monitor", "swap_pct_activity_threshold"},
+        {"system.monitor", "net_rx_activity_threshold"},
+        {"system.monitor", "net_tx_activity_threshold"},
+        {"system.monitor", "cpu_usage_critical_threshold"},
+        {"system.monitor", "cpu_temp_critical_threshold"},
+        {"system.monitor", "cpu_freq_critical_threshold"},
+        {"system.monitor", "gpu_usage_critical_threshold"},
+        {"system.monitor", "gpu_temp_critical_threshold"},
+        {"system.monitor", "gpu_vram_critical_threshold"},
+        {"system.monitor", "ram_pct_critical_threshold"},
+        {"system.monitor", "swap_pct_critical_threshold"},
+        {"system.monitor", "net_rx_critical_threshold"},
+        {"system.monitor", "net_tx_critical_threshold"},
+        {"system.monitor", "cpu_temp_sensor_path"},
+        {"system.monitor", "disk_used_pct_activity_threshold"},
+        {"system.monitor", "disk_used_pct_critical_threshold"},
+        {"system.monitor", "disk_used_activity_threshold"},
+        {"system.monitor", "disk_used_critical_threshold"},
+        {"system.monitor", "disk_free_pct_activity_threshold"},
+        {"system.monitor", "disk_free_pct_critical_threshold"},
+        {"system.monitor", "disk_free_activity_threshold"},
+        {"system.monitor", "disk_free_critical_threshold"},
+        {"system", "monitor"},
+        {"shell.launcher", "gif_api_key"},
+        {"location", "latitude"},
+        {"location", "longitude"},
+        {"calendar", "dedupe_ignore_patterns"},
+        {"lockscreen", "transition_duration"},
+        {"lockscreen", "edge_smoothness"},
+    });
+
+    [[nodiscard]] toml::table* tableAt(toml::table& root, std::string_view section) {
+      toml::table* cur = &root;
+      while (!section.empty()) {
+        const std::size_t dot = section.find('.');
+        const std::string_view head = dot == std::string_view::npos ? section : section.substr(0, dot);
+        cur = (*cur)[head].as_table();
+        if (cur == nullptr) {
+          return nullptr;
+        }
+        section = dot == std::string_view::npos ? std::string_view{} : section.substr(dot + 1);
+      }
+      return cur;
+    }
+
+    [[nodiscard]] const toml::table* tableAt(const toml::table& root, std::string_view section) {
+      const toml::table* cur = &root;
+      while (!section.empty()) {
+        const std::size_t dot = section.find('.');
+        const std::string_view head = dot == std::string_view::npos ? section : section.substr(0, dot);
+        cur = (*cur)[head].as_table();
+        if (cur == nullptr) {
+          return nullptr;
+        }
+        section = dot == std::string_view::npos ? std::string_view{} : section.substr(dot + 1);
+      }
+      return cur;
+    }
+
+    // A full bar at background_opacity 0 has no surface (the macOS layout); solid_opacity 0 says that now.
+    void keepBareBars(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
+      std::set<std::string> names;
+      for (const toml::table* bars : {base["bar"].as_table(), static_cast<const toml::table&>(root)["bar"].as_table()}) {
+        if (bars == nullptr) {
+          continue;
+        }
+        for (auto&& [name, node] : *bars) {
+          if (node.is_table()) {
+            names.emplace(name.str());
+          }
+        }
+      }
+      for (const std::string& name : names) {
+        const toml::table* own = tableAt(std::as_const(root), "bar." + name);
+        const toml::table* under = tableAt(base, "bar." + name);
+        const auto effective = [own, under](std::string_view key) -> const toml::node* {
+          const toml::node* node = own != nullptr ? own->get(key) : nullptr;
+          return node != nullptr || under == nullptr ? node : under->get(key);
+        };
+        const toml::node* opacity = effective("background_opacity");
+        const toml::node* islands = effective("islands");
+        if (opacity == nullptr || opacity->value_or(1.0) > 0.0 || islands == nullptr || islands->value_or(true)
+            || effective("solid_opacity") != nullptr) {
+          continue;
+        }
+        if (!root.contains("bar")) {
+          root.insert_or_assign("bar", toml::table{});
+        }
+        if (auto* bars = root["bar"].as_table()) {
+          if (!bars->contains(name)) {
+            bars->insert_or_assign(name, toml::table{});
+          }
+          if (auto* bar = (*bars)[name].as_table()) {
+            bar->insert_or_assign("solid_opacity", 0.0);
+            diag.warn(std::format("bar.{}.solid_opacity", name), "set to 0 from a background_opacity of 0");
+          }
+        }
+      }
+    }
+
+    void migrateRetiredLookKeys(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
+      keepBareBars(root, base, diag);
+      const auto* rootShell = root["shell"].as_table();
+      if (rootShell == nullptr || !rootShell->contains("borders")) {
+        bool anyBorderFalse = false;
+        for (const RetiredKey& entry : kOldBorderKeys) {
+          const auto v = boolValue(tableAt(root, entry.section), entry.key);
+          const auto effective = v.has_value() ? v : boolValue(tableAt(base, entry.section), entry.key);
+          if (effective.has_value() && !*effective) {
+            anyBorderFalse = true;
+            break;
+          }
+        }
+        if (anyBorderFalse) {
+          if (!root.contains("shell")) {
+            root.insert_or_assign("shell", toml::table{});
+          }
+          if (auto* shell = root["shell"].as_table()) {
+            shell->insert_or_assign("borders", false);
+            diag.warn("shell.borders", "set to false from retired border settings");
+          }
+        }
+      }
+
+      for (const RetiredKey& entry : kRetiredKeys) {
+        if (entry.section == "bar") {
+          auto* bars = root["bar"].as_table();
+          if (bars == nullptr) {
+            continue;
+          }
+          for (auto&& [name, node] : *bars) {
+            auto* bar = node.as_table();
+            if (bar == nullptr) {
+              continue;
+            }
+            if (bar->erase(entry.key) > 0) {
+              diag.warn(std::format("bar.{}.{}", name.str(), entry.key), "removed retired setting");
+            }
+            if (auto* monitors = (*bar)["monitor"].as_table()) {
+              for (auto&& [match, monitor] : *monitors) {
+                if (auto* table = monitor.as_table(); table != nullptr && table->erase(entry.key) > 0) {
+                  diag.warn(
+                      std::format("bar.{}.monitor.{}.{}", name.str(), match.str(), entry.key),
+                      "removed retired setting"
+                  );
+                }
+              }
+            }
+          }
+          continue;
+        }
+        if (entry.section == "dock") {
+          auto* dock = root["dock"].as_table();
+          if (dock == nullptr) {
+            continue;
+          }
+          if (dock->erase(entry.key) > 0) {
+            diag.warn(std::format("dock.{}", entry.key), "removed retired setting");
+          }
+          if (auto* monitors = (*dock)["monitor"].as_table()) {
+            for (auto&& [match, monitor] : *monitors) {
+              if (auto* table = monitor.as_table(); table != nullptr && table->erase(entry.key) > 0) {
+                diag.warn(std::format("dock.monitor.{}.{}", match.str(), entry.key), "removed retired setting");
+              }
+            }
+          }
+          continue;
+        }
+        if (auto* table = tableAt(root, entry.section); table != nullptr && table->erase(entry.key) > 0) {
+          diag.warn(std::format("{}.{}", entry.section, entry.key), "removed retired setting");
+        }
+      }
+    }
+
     std::uint64_t stableIssueHash(int migrationVersion, std::string_view path) {
       constexpr std::uint64_t kOffset = 14695981039346656037ULL;
       constexpr std::uint64_t kPrime = 1099511628211ULL;
@@ -279,6 +654,11 @@ namespace noctalia::config {
             .toVersion = kChromeHideMigrationVersion,
             .summary = "bar/dock: auto_hide, smart_auto_hide, reserve_space, auto_hide_delay_ms and show_on_workspace_switch are now hide",
             .apply = migrateChromeHideSidecar,
+        },
+        {
+            .toVersion = kRetiredLookKeysMigrationVersion,
+            .summary = "shell/dock/bar/panel/osd: remove retired look keys and merge border toggles into shell.borders",
+            .apply = migrateRetiredLookKeys,
         },
     };
     return migrations;
@@ -427,6 +807,41 @@ namespace noctalia::config {
       }
     }
     return erased;
+  }
+
+  bool isRetiredConfigPath(std::string_view path) {
+    const auto matchesKey = [](std::string_view section, std::string_view key) {
+      return std::ranges::any_of(kRetiredKeys, [section, key](const RetiredKey& entry) {
+        return entry.section == section && (entry.key == key || (entry.key == "dead_zone" && key.starts_with("dead_zone.")));
+      });
+    };
+    if (path.starts_with("bar.")) {
+      const std::string_view rest = path.substr(4);
+      const std::size_t nameDot = rest.find('.');
+      if (nameDot == std::string_view::npos) {
+        return false;
+      }
+      std::string_view key = rest.substr(nameDot + 1);
+      if (key.starts_with("monitor.")) {
+        const std::string_view monRest = key.substr(8);
+        const std::size_t monDot = monRest.find('.');
+        if (monDot == std::string_view::npos) {
+          return false;
+        }
+        key = monRest.substr(monDot + 1);
+      }
+      return matchesKey("bar", key);
+    }
+    if (path.starts_with("dock.monitor.")) {
+      const std::string_view monRest = path.substr(13);
+      const std::size_t monDot = monRest.find('.');
+      return monDot != std::string_view::npos && matchesKey("dock", monRest.substr(monDot + 1));
+    }
+    const std::size_t lastDot = path.rfind('.');
+    if (lastDot == std::string_view::npos) {
+      return false;
+    }
+    return matchesKey(path.substr(0, lastDot), path.substr(lastDot + 1));
   }
 
   std::string legacyConfigIssueFingerprint(const LegacyConfigIssues& issues) {

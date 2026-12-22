@@ -399,7 +399,7 @@ private:
   [[nodiscard]] DskSurfaceClient::Value attachedRevealClip(double travel) const;
   bool startAttachedCompositorClose(LatestRequest::Ticket gen);
   void publishAttachedPanelGeometry(float revealProgress);
-  // Restyle the attached-panel decoration nodes (bg fill, drop shadow, contact shadow)
+  // Restyle the attached-panel decoration nodes (bg fill, drop shadow)
   // using the cached attached background opacity and bar position. Geometry/positions are not touched.
   // Safe to call any time after buildScene has run.
   void applyAttachedDecorationStyle();
@@ -517,7 +517,6 @@ private:
   Node* m_attachedRevealClipNode = nullptr;
   Node* m_attachedRevealContentNode = nullptr;
   Box* m_panelShadowNode = nullptr;
-  Box* m_panelContactShadowNode = nullptr;
   InputDispatcher m_inputDispatcher;
 
   std::unordered_map<std::string, std::unique_ptr<Panel>> m_panels;
@@ -581,7 +580,6 @@ private:
   std::int32_t m_detachedBleedRight = 0;
   std::int32_t m_detachedBleedBottom = 0;
   float m_attachedBackgroundOpacity = 1.0F;
-  bool m_attachedContactShadow = false;
   float m_attachedRevealProgress = 1.0F;
   AnimationManager::Id m_attachedRevealAnimId = 0;
   [[nodiscard]] float attachedRevealTravelPx() const;

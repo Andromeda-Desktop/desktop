@@ -111,13 +111,13 @@ Region and fullscreen capture require compositor support for `wlr-screencopy-uns
 
 | Action                       | Command                                               | Description                                                                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Region screenshot            | <IpcCommand command="screenshot-region" />            | Start interactive region capture (drag to select; press **`[keybinds].cancel`** to dismiss).                                                                                     |
+| Region screenshot            | <IpcCommand command="screenshot-region" />            | Start interactive region capture (drag to select; press **Escape** to dismiss).                                                                                     |
 | Fullscreen screenshot        | <IpcCommand command="screenshot-fullscreen" />        | Capture the focused monitor (compositor-selected output, active toplevel, keyboard focus, or recent pointer).                                                                    |
 | Fullscreen (pick monitor)    | <IpcCommand command="screenshot-fullscreen pick" />   | Open the display picker on multi-monitor setups. On a single monitor, captures immediately.                                                                                      |
 | Fullscreen (specific output) | <IpcCommand command="screenshot-fullscreen DP-2" />   | Capture one output without the picker. Pass the Wayland connector name (e.g. `DP-1`, `HDMI-A-1`) or a word-boundary match in the output description.                             |
 | Fullscreen (all monitors)    | <IpcCommand command="screenshot-fullscreen all" />    | One combined desktop image spanning every monitor.                                                                                                                               |
 | Window screenshot            | <IpcCommand command="screenshot-window" />            | Capture the focused window at native resolution. Requires `ext-image-copy-capture-v1` and `ext-foreign-toplevel-image-capture-source-manager-v1` support from the compositor.    |
-| Annotate a frozen screen     | <IpcCommand command="screenshot-annotate" />          | Freeze every monitor and open the annotation editor over the frozen image. **Copy** and **Save** deliver the annotated image; **`[keybinds].cancel`** closes without delivering. |
+| Annotate a frozen screen     | <IpcCommand command="screenshot-annotate" />          | Freeze every monitor and open the annotation editor over the frozen image. **Copy** and **Save** deliver the annotated image; **Escape** closes without delivering. |
 | Annotate the live screen     | <IpcCommand command="annotate" />                     | Transparent drawing overlay for presentations. Apps keep updating behind the ink; **`Z`** freezes the screen under it and reveals Blur, Crop, Copy, and Save.                    |
 | Annotate an image file       | <IpcCommand command="annotate ~/Pictures/shot.png" /> | Open an image from disk in the editor instead of the screen. No screencopy support needed.                                                                                       |
 
@@ -125,7 +125,7 @@ In picker mode, choose a connector from the top bar on any screen, or click the 
 
 ### Per-call options
 
-`screenshot-region`, `screenshot-fullscreen`, `screenshot-window`, `screenshot-annotate`, and `annotate` accept options that override single `[shell.screenshot]` keys for one invocation, so two keybinds for the same command can behave differently. Each call starts from the config and only the named keys change; a call without options behaves exactly as the config says. Options work from `noctalia msg`, compositor binds, and bar widget actions, and `noctalia msg <command> --help` lists them.
+`screenshot-region`, `screenshot-fullscreen`, `screenshot-window`, `screenshot-annotate`, and `annotate` accept options that override the screenshot options for one invocation, so two keybinds for the same command can behave differently. Each call starts from the config and only the named keys change; a call without options behaves exactly as the config says. Options work from `noctalia msg`, compositor binds, and bar widget actions, and `noctalia msg <command> --help` lists them.
 
 | Option                                                             | `[shell.screenshot]` key                   |
 | ------------------------------------------------------------------ | ------------------------------------------ |
@@ -133,19 +133,19 @@ In picker mode, choose a connector from the top bar on any screen, or click the 
 | `--copy-to-clipboard` / `--no-copy-to-clipboard`                   | `copy_to_clipboard`                        |
 | `--pipe-to-command` / `--no-pipe-to-command`                       | `pipe_to_command`                          |
 | `--freeze-screen` / `--no-freeze-screen`                           | `freeze_screen`                            |
-| `--confirm-region` / `--no-confirm-region`                         | `confirm_region`                           |
+| `--confirm-region` / `--no-confirm-region`                         | none (default off)                         |
 | `--remember-last-region` / `--no-remember-last-region`             | `remember_last_region`                     |
 | `--show-cursor` / `--no-show-cursor`                               | `show_cursor`                              |
 | `--annotate` / `--no-annotate`                                     | `annotate`                                 |
-| `--skip-annotate-on-copy-save` / `--no-skip-annotate-on-copy-save` | `skip_annotate_on_copy_save`               |
-| `--close-on-copy` / `--no-close-on-copy`                           | `close_on_copy`                            |
-| `--close-on-save` / `--no-close-on-save`                           | `close_on_save`                            |
-| `--copy-on-close` / `--no-copy-on-close`                           | `copy_on_close`                            |
+| `--skip-annotate-on-copy-save` / `--no-skip-annotate-on-copy-save` | none (default off)                         |
+| `--close-on-copy` / `--no-close-on-copy`                           | none (default on)                          |
+| `--close-on-save` / `--no-close-on-save`                           | none (default on)                          |
+| `--copy-on-close` / `--no-copy-on-close`                           | none (default off)                         |
 | `--pipe-command <command>`                                         | `pipe_command`                             |
 | `--directory <dir>`                                                | `directory`                                |
 | `--filename-pattern <pattern>`                                     | `filename_pattern`                         |
 | `--format <format>`                                                | `format` (`png`, `jpeg`, `webp`, or `jxl`) |
-| `--quality <1-100>`                                                | `quality`                                  |
+| `--quality <1-100>`                                                | none (default `90`)                        |
 
 - Options go before the fullscreen target or the annotate path; everything after the first non-option word is the target or path.
 - Quote values that contain spaces, for example `--pipe-command 'satty -f -'`.
@@ -190,9 +190,9 @@ The pointer button and **P** work the same in region, fullscreen, and frozen-scr
 
 **Exception**: window capture never includes the pointer, so `[shell.screenshot].show_cursor` applies only to region, fullscreen, and frozen-screen capture. The pointer button and **P** stay disabled for window capture.
 
-`[shell.screenshot].close_on_copy` and `[shell.screenshot].close_on_save` default to `true`: a successful **Copy** or **`[keybinds].copy`** (default **Ctrl+C**) and a successful **Save** or **`[keybinds].save`** (default **Ctrl+S**) close the editor. Set either to `false` to keep editing after that action. Failed copies and failed saves leave the editor open.
+A successful **Copy** or **Ctrl+C** and a successful **Save** or **Ctrl+S** close the editor; pass `--no-close-on-copy` or `--no-close-on-save` to keep editing. Failed copies and failed saves leave the editor open.
 
-With `[shell.screenshot].copy_on_close = true`, closing the editor (**`[keybinds].cancel`** or the close button) first copies the annotated image to the clipboard.
+With `--copy-on-close`, closing the editor (**Escape** or the close button) first copies the annotated image to the clipboard.
 
 **Capture new region** in the toolbar discards the current edit, captures a fresh desktop region without the annotation overlay, and opens it in the editor with the same pointer control and remembered tool preferences. Starting from a captured image preserves the editor's current pointer choice. It is available in live, frozen, and image modes, regardless of `[shell.screenshot].annotate`. Cancelling region selection closes the capture.
 
@@ -200,6 +200,6 @@ Captured images have an inset **Outline** color-role border to distinguish the c
 
 The toolbar carries a grab handle on its left edge: drag it to move the bar out of the way. Each output's position is remembered independently for later sessions and clamped to that output. Moving one toolbar does not reposition the others. Every control has a tooltip naming its shortcut.
 
-The stroke button after the tools shows the current tool's color, with a dot that grows with its size. It opens a popover with the eight color swatches, **S**, **M**, and **L** (half, one, or twice the tool's default weight), and a fine stepper (`-`, the current pixel size, `+`) for anything in between; fine values are kept, not snapped back to the nearest preset. The popover stays open while you pick and closes on the stroke button, **`[keybinds].cancel`**, a press on the canvas, or opening the backdrop panel. Move and Crop have no stroke button, and Eraser and Blur show only the size controls.
+The stroke button after the tools shows the current tool's color, with a dot that grows with its size. It opens a popover with the eight color swatches, **S**, **M**, and **L** (half, one, or twice the tool's default weight), and a fine stepper (`-`, the current pixel size, `+`) for anything in between; fine values are kept, not snapped back to the nearest preset. The popover stays open while you pick and closes on the stroke button, **Escape**, a press on the canvas, or opening the backdrop panel. Move and Crop have no stroke button, and Eraser and Blur show only the size controls.
 
 The live color is the swatch carrying a check mark. The shape-fill button cycles **off** (crossed-out bucket), **semi-transparent** (droplet bucket), and **opaque** (full bucket); it applies to Rectangle and Circle, and a right-click cycles the states in reverse. Size and color are per tool, so each remembers its own weight and color. While a text caret is open, changing size or color restyles the text under the caret instead of only the next one, and touching any other control (a tool, undo, freeze, export) commits that text first.

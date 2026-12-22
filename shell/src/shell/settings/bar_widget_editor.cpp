@@ -15,6 +15,7 @@
 #include "shell/settings/font_weight_catalog.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "system/system_font.h"
 #include "ui/builders.h"
@@ -26,7 +27,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +48,7 @@ namespace settings {
   // Defined in settings_content_common.cpp (header not included here to avoid a makeLabel overload clash).
   [[nodiscard]] std::string formatSliderValue(double value, bool integerValue);
   [[nodiscard]] std::optional<double> parseDoubleInput(std::string_view text);
+  void addSettingsRowSeparators(Flex& body, float scale);
 
   namespace {
 
@@ -250,19 +251,6 @@ namespace settings {
       return path;
     }
 
-    std::string laneLabel(std::string_view lane) {
-      if (lane == "start") {
-        return i18n::tr("settings.entities.widget.lanes.start");
-      }
-      if (lane == "center") {
-        return i18n::tr("settings.entities.widget.lanes.center");
-      }
-      if (lane == "end") {
-        return i18n::tr("settings.entities.widget.lanes.end");
-      }
-      return std::string(lane);
-    }
-
     std::vector<std::string> barWidgetItemsForPath(const Config& cfg, const std::vector<std::string>& path) {
       if (!isBarWidgetListPath(path) || path.size() < 3) {
         return {};
@@ -330,34 +318,6 @@ namespace settings {
         return ovr->endWidgets.has_value();
       }
       return true;
-    }
-
-    // Compact kind indicator used on lane cards in place of the text badge.
-    std::string_view widgetBadgeGlyph(WidgetReferenceKind kind) {
-      switch (kind) {
-      case WidgetReferenceKind::BuiltIn:
-        return "box";
-      case WidgetReferenceKind::Named:
-        return "tag";
-      case WidgetReferenceKind::Plugin:
-        return "puzzle";
-      case WidgetReferenceKind::Unknown:
-        return "help-circle";
-      }
-      return "help-circle";
-    }
-
-    ColorSpec widgetBadgeGlyphColor(WidgetReferenceKind kind) {
-      switch (kind) {
-      case WidgetReferenceKind::BuiltIn:
-        return colorSpecFromRole(ColorRole::Accent);
-      case WidgetReferenceKind::Named:
-      case WidgetReferenceKind::Plugin:
-        return colorSpecFromRole(ColorRole::Accent);
-      case WidgetReferenceKind::Unknown:
-        return colorSpecFromRole(ColorRole::Danger);
-      }
-      return colorSpecFromRole(ColorRole::Label2);
     }
 
     void collectWidgetReferenceNames(const std::vector<std::string>& widgets, std::unordered_set<std::string>& seen) {
@@ -616,44 +576,23 @@ namespace settings {
       if (bar == nullptr) {
         return group;
       }
-      group.fill = bar->widgetCapsuleFill;
-      group.borderSpecified = bar->widgetCapsuleBorderSpecified;
-      group.border = bar->widgetCapsuleBorder;
-      group.foreground = bar->widgetCapsuleForeground;
-      group.borderWidth = bar->widgetCapsuleBorderWidth;
-      group.padding = bar->widgetCapsulePadding;
+      group.fill = colorSpecFromRole(ColorRole::Fill2);
+      group.borderSpecified = false;
+      group.border = std::nullopt;
+      group.foreground = std::nullopt;
+      group.borderWidth = Style::borderWidth;
+      group.padding = Style::barCapsuleInsetSymbol;
       if (bar->widgetCapsuleRadius.has_value()) {
         group.radius = static_cast<float>(*bar->widgetCapsuleRadius);
       }
-      group.opacity = bar->widgetCapsuleOpacity;
+      group.opacity = 1.0F;
 
       const BarMonitorOverride* ovr = monitorOverrideForLanePath(cfg, lanePath);
       if (ovr == nullptr) {
         return group;
       }
-      if (ovr->widgetCapsuleFill.has_value()) {
-        group.fill = *ovr->widgetCapsuleFill;
-      }
-      if (ovr->widgetCapsuleBorderSpecified) {
-        group.borderSpecified = true;
-        group.border = ovr->widgetCapsuleBorder;
-      }
-      if (ovr->widgetCapsuleForeground.has_value()) {
-        group.foreground = *ovr->widgetCapsuleForeground;
-      }
-      if (ovr->widgetCapsuleBorderWidth.has_value()) {
-        group.borderWidth = noctalia::config::schema::applyRange(
-            *ovr->widgetCapsuleBorderWidth, noctalia::config::schema::kBarCapsuleBorderWidthRange
-        );
-      }
-      if (ovr->widgetCapsulePadding.has_value()) {
-        group.padding = std::clamp(static_cast<float>(*ovr->widgetCapsulePadding), 0.0F, 48.0F);
-      }
       if (ovr->widgetCapsuleRadius.has_value()) {
         group.radius = static_cast<float>(std::clamp(*ovr->widgetCapsuleRadius, 0.0, 80.0));
-      }
-      if (ovr->widgetCapsuleOpacity.has_value()) {
-        group.opacity = std::clamp(static_cast<float>(*ovr->widgetCapsuleOpacity), 0.0F, 1.0F);
       }
       return group;
     }
@@ -871,7 +810,7 @@ namespace settings {
       if (on) {
         card->setBorder(colorSpecFromRole(ColorRole::Accent), Style::borderWidth * 2.0F);
       } else {
-        card->setBorder(colorSpecFromRole(ColorRole::Stroke), Style::borderWidth);
+        card->setBorder(clearColorSpec(), Style::borderWidth);
       }
     }
 
@@ -947,7 +886,7 @@ namespace settings {
       const float x = Style::spaceSm * scale;
       const float width = std::max(1.0F, lane.width() - Style::spaceSm * scale * 2.0F);
       const float gapHalf = Style::spaceXs * scale * 0.5F;
-      float y = Style::controlHeight * scale + Style::spaceSm * scale;
+      float y = Style::spaceXs * scale;
       if (!itemNodes.empty()) {
         if (insertionIndex == itemNodes.size()) {
           const auto* target = itemNodes.back();
@@ -1154,8 +1093,8 @@ namespace settings {
       return settingValueAsString(settingIt->second);
     }
 
-    // Effective typeface for the widget's labels: its own font_family override, else the hosting bar's
-    // font_family, else the global shell font. Used to list only the weights the real font provides.
+    // Effective typeface for the widget's labels: its own font_family override, else the global shell font.
+    // Used to list only the weights the real font provides.
     std::string widgetResolvedFontFamily(const Config& cfg, std::string_view widgetName) {
       if (const auto widgetIt = cfg.widgets.find(std::string(widgetName)); widgetIt != cfg.widgets.end()) {
         const auto it = widgetIt->second.settings.find("font_family");
@@ -1164,15 +1103,6 @@ namespace settings {
           if (!family.empty()) {
             return family;
           }
-        }
-      }
-      const auto inLane = [&](const std::vector<std::string>& lane) { return std::ranges::contains(lane, widgetName); };
-      for (const BarConfig& bar : cfg.bars) {
-        if (inLane(bar.startWidgets) || inLane(bar.centerWidgets) || inLane(bar.endWidgets)) {
-          if (bar.fontFamily && !bar.fontFamily->empty()) {
-            return *bar.fontFamily;
-          }
-          break;
         }
       }
       return std::string(system_font::themeFamily());
@@ -1478,7 +1408,6 @@ namespace settings {
                                                          : i18n::tr(spec.descriptionKey),
             .path = path,
             .control = TextSetting{},
-            .advanced = spec.advanced,
             .searchText = {},
         };
 
@@ -1869,22 +1798,23 @@ namespace settings {
             auto targetItems = barWidgetItemsForPath(ctx.config, targetPath);
             actionRow->addChild(
                 ui::button({
-                    .text = i18n::tr("settings.entities.widget.inspector.move-to-lane", "lane", laneLabel(targetLane)),
+                    .text = i18n::tr(
+                        "settings.entities.widget.inspector.move-to-lane", "lane", barLaneLabel(ctx.config, targetPath)
+                    ),
                     .fontSize = Style::fontSizeCaption * ctx.scale,
                     .variant = ButtonVariant::Ghost,
                     .minHeight = Style::controlHeight * ctx.scale,
                     .paddingV = Style::spaceXs * ctx.scale,
                     .paddingH = Style::spaceSm * ctx.scale,
                     .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [&selectedLaneWidgets = ctx.selectedLaneWidgets, setOverrides = ctx.setOverrides,
-                                sourceItems, sourcePath, targetItems, targetPath, widgetName] mutable {
+                    .onClick = [setOverrides = ctx.setOverrides, sourceItems, sourcePath, targetItems, targetPath,
+                                widgetName] mutable {
                       auto it = std::ranges::find(sourceItems, widgetName);
                       if (it == sourceItems.end()) {
                         return;
                       }
                       sourceItems.erase(it);
                       targetItems.push_back(widgetName);
-                      selectedLaneWidgets.clear();
                       setOverrides({{sourcePath, sourceItems}, {targetPath, targetItems}});
                     },
                 })
@@ -1920,21 +1850,18 @@ namespace settings {
                     .paddingV = Style::spaceXs * ctx.scale,
                     .paddingH = Style::spaceSm * ctx.scale,
                     .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [confirmDelete = ctx.confirmDelete, &selectedLaneWidgets = ctx.selectedLaneWidgets,
-                                &renamingWidgetName = ctx.renamingWidgetName, config = &ctx.config, widgetName,
-                                clearOverride = ctx.clearOverride, setOverrides = ctx.setOverrides,
-                                closeHostedEditor = ctx.closeHostedEditor] {
+                    .onClick = [confirmDelete = ctx.confirmDelete, &renamingWidgetName = ctx.renamingWidgetName,
+                                config = &ctx.config, widgetName, clearOverride = ctx.clearOverride,
+                                setOverrides = ctx.setOverrides, closeHostedEditor = ctx.closeHostedEditor] {
                       confirmDelete(
                           i18n::tr("settings.entities.widget.instance.delete-confirm-title", "name", widgetName),
                           i18n::tr("settings.entities.widget.instance.delete-confirm-desc"),
                           i18n::tr("settings.entities.widget.instance.delete"),
-                          [&selectedLaneWidgets, &renamingWidgetName, config, widgetName, clearOverride, setOverrides,
-                           closeHostedEditor] {
+                          [&renamingWidgetName, config, widgetName, clearOverride, setOverrides, closeHostedEditor] {
                             renamingWidgetName.clear();
                             // The config as it is now: the content may have rebuilt while the alert was open.
                             auto referenceRemovals = widgetReferenceRemovalOverrides(*config, widgetName);
                             if (!referenceRemovals.empty()) {
-                              selectedLaneWidgets.clear();
                               setOverrides(std::move(referenceRemovals));
                             }
                             clearOverride({"widget", widgetName});
@@ -2447,8 +2374,8 @@ namespace settings {
               .paddingV = Style::spaceXs * ctx.scale,
               .paddingH = Style::spaceSm * ctx.scale,
               .radius = Style::scaledRadiusSm(ctx.scale),
-              .onClick = [&selectedLaneWidgets = ctx.selectedLaneWidgets, setOverrides = ctx.setOverrides, groupId,
-                          groupPath, laneListPath, config = &ctx.config, closeHostedEditor = ctx.closeHostedEditor] {
+              .onClick = [setOverrides = ctx.setOverrides, groupId, groupPath, laneListPath, config = &ctx.config,
+                          closeHostedEditor = ctx.closeHostedEditor] {
                 std::vector<BarCapsuleGroupStyle> currentGroups = capsuleGroupsForLanePath(*config, laneListPath);
                 const BarCapsuleGroupStyle* g = findCapsuleGroupStyle(currentGroups, groupId);
                 if (g == nullptr) {
@@ -2483,7 +2410,6 @@ namespace settings {
                   }
                 }
                 batch.emplace_back(groupPath, remaining);
-                selectedLaneWidgets.clear();
                 setOverrides(std::move(batch));
                 if (closeHostedEditor) {
                   closeHostedEditor();
@@ -2493,139 +2419,43 @@ namespace settings {
       );
     }
 
-    struct LaneGroupPlan {
-      bool groupable = false;
-      std::string laneKey;
-      std::vector<std::size_t> indices; // selected lane positions, ascending
-      std::vector<std::string> members; // selection in lane order
-    };
+    enum class LaneSide { Left, Center, Right, Top, Bottom };
 
-    // Selection tokens are "<laneKey>#<index>". Grouping needs ≥2 selected widgets in one lane, none of
-    // which is already a group token. They need not be adjacent: the group lands on the first one.
-    LaneGroupPlan computeLaneGroupPlan(const SettingEntry& entry, const BarWidgetEditorContext& ctx) {
-      LaneGroupPlan plan;
-      const auto& selection = ctx.selectedLaneWidgets;
-      if (selection.size() < 2) {
-        return plan;
+    LaneSide laneSide(const Config& cfg, const std::vector<std::string>& lanePath) {
+      const std::string& lane = lanePath.back();
+      if (lane == "center") {
+        return LaneSide::Center;
       }
-      std::string laneKey;
-      std::vector<std::size_t> indices;
-      for (const auto& token : selection) {
-        const auto parsed = parseLaneSelectionToken(token);
-        if (!parsed.has_value()) {
-          return plan;
+      std::string position;
+      if (const auto* bar = findBar(cfg, lanePath[1]); bar != nullptr) {
+        position = bar->position;
+        if (lanePath.size() >= 5 && lanePath[2] == "monitor") {
+          if (const auto* ovr = findMonitorOverride(*bar, lanePath[3]); ovr != nullptr) {
+            position = ovr->position.value_or(position);
+          }
         }
-        if (laneKey.empty()) {
-          laneKey = parsed->laneKey;
-        } else if (laneKey != parsed->laneKey) {
-          return plan; // selection spans multiple lanes
-        }
-        indices.push_back(parsed->index);
       }
-      std::ranges::sort(indices);
-
-      const std::vector<std::string> items =
-          barWidgetItemsForPath(ctx.config, pathWithLastSegment(entry.path, laneKey));
-      for (const auto idx : indices) {
-        if (idx >= items.size() || isCapsuleGroupToken(items[idx])) {
-          return plan;
-        }
-        plan.members.push_back(items[idx]);
+      const bool vertical = position == "left" || position == "right";
+      if (lane == "start") {
+        return vertical ? LaneSide::Top : LaneSide::Left;
       }
-      plan.groupable = true;
-      plan.laneKey = laneKey;
-      plan.indices = std::move(indices);
-      return plan;
+      return vertical ? LaneSide::Bottom : LaneSide::Right;
     }
 
-    void addLaneSelectionToolbar(Flex& block, const SettingEntry& entry, const BarWidgetEditorContext& ctx) {
-      const LaneGroupPlan plan = computeLaneGroupPlan(entry, ctx);
-
-      auto toolbar = ui::row({
-          .align = FlexAlign::Center,
-          .gap = Style::spaceSm * ctx.scale,
-          .paddingV = Style::spaceXs * ctx.scale,
-          .paddingH = Style::spaceSm * ctx.scale,
-          .fill = colorSpecFromRole(ColorRole::Fill1),
-          .radius = Style::scaledRadiusSm(ctx.scale),
-          .fillWidth = true,
-      });
-      auto label = makeLabel(
-          i18n::tr("settings.entities.widget.group.selected", "count", std::to_string(ctx.selectedLaneWidgets.size())),
-          Style::fontSizeCaption * ctx.scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Bold
-      );
-      label->setFlexGrow(1.0F);
-      toolbar->addChild(std::move(label));
-
-      if (plan.groupable) {
-        toolbar->addChild(
-            ui::button({
-                .text = i18n::tr("settings.entities.widget.group.action"),
-                .glyph = "stack-2",
-                .fontSize = Style::fontSizeCaption * ctx.scale,
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Primary,
-                .minHeight = Style::controlHeight * ctx.scale,
-                .paddingV = Style::spaceXs * ctx.scale,
-                .paddingH = Style::spaceSm * ctx.scale,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .onClick = [setOverrides = ctx.setOverrides, config = &ctx.config, laneKey = plan.laneKey,
-                            indices = plan.indices, members = plan.members, laneListPath = entry.path,
-                            &selectedLaneWidgets = ctx.selectedLaneWidgets,
-                            openCapsuleGroupInspector = ctx.openCapsuleGroupInspector] {
-                  const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(laneListPath);
-                  if (groupPath.empty() || indices.empty()) {
-                    return;
-                  }
-                  std::vector<BarCapsuleGroupStyle> groups = capsuleGroupsForLanePath(*config, laneListPath);
-                  const std::string newId = nextCapsuleGroupId(groups);
-                  BarCapsuleGroupStyle newGroup = seedCapsuleGroupStyle(*config, laneListPath, newId);
-                  newGroup.members = members;
-                  groups.push_back(std::move(newGroup));
-
-                  // Pull the selected widgets out of the lane, wherever they sit, and leave one group
-                  // token at the first of them. Unselected widgets in between keep their order.
-                  std::vector<std::string> lanePath = pathWithLastSegment(laneListPath, laneKey);
-                  const std::vector<std::string> lane = barWidgetItemsForPath(*config, lanePath);
-                  if (indices.back() >= lane.size()) {
-                    return;
-                  }
-                  std::vector<std::string> nextLane;
-                  nextLane.reserve(lane.size());
-                  for (std::size_t i = 0; i < lane.size(); ++i) {
-                    if (i == indices.front()) {
-                      nextLane.push_back(makeCapsuleGroupToken(newId));
-                    }
-                    if (!std::ranges::binary_search(indices, i)) {
-                      nextLane.push_back(lane[i]);
-                    }
-                  }
-
-                  selectedLaneWidgets.clear();
-                  setOverrides({{lanePath, nextLane}, {groupPath, groups}});
-                  if (openCapsuleGroupInspector) {
-                    openCapsuleGroupInspector(laneListPath, newId);
-                  }
-                },
-            })
-        );
+    std::string barLaneHeading(const Config& cfg, const std::vector<std::string>& lanePath) {
+      switch (laneSide(cfg, lanePath)) {
+      case LaneSide::Left:
+        return i18n::tr("settings.entities.widget.lanes.left-heading");
+      case LaneSide::Center:
+        return i18n::tr("settings.entities.widget.lanes.center-heading");
+      case LaneSide::Right:
+        return i18n::tr("settings.entities.widget.lanes.right-heading");
+      case LaneSide::Top:
+        return i18n::tr("settings.entities.widget.lanes.top-heading");
+      case LaneSide::Bottom:
+        return i18n::tr("settings.entities.widget.lanes.bottom-heading");
       }
-      toolbar->addChild(
-          ui::button({
-              .text = i18n::tr("settings.entities.widget.group.clear"),
-              .fontSize = Style::fontSizeCaption * ctx.scale,
-              .variant = ButtonVariant::Ghost,
-              .minHeight = Style::controlHeight * ctx.scale,
-              .paddingV = Style::spaceXs * ctx.scale,
-              .paddingH = Style::spaceSm * ctx.scale,
-              .radius = Style::scaledRadiusSm(ctx.scale),
-              .onClick = [&selectedLaneWidgets = ctx.selectedLaneWidgets, requestRebuild = ctx.requestRebuild] {
-                selectedLaneWidgets.clear();
-                requestRebuild();
-              },
-          })
-      );
-      block.addChild(std::move(toolbar));
+      return {};
     }
 
   } // namespace
@@ -2642,47 +2472,6 @@ namespace settings {
     return isBarWidgetListPath(path) && path.back() == "start";
   }
 
-  std::string makeLaneSelectionToken(std::string_view laneKey, std::size_t index) {
-    return std::string(laneKey) + "#" + std::to_string(index);
-  }
-
-  std::optional<LaneSelectionToken> parseLaneSelectionToken(std::string_view token) {
-    const auto hash = token.find('#');
-    if (hash == std::string_view::npos || hash == 0 || hash + 1 == token.size()) {
-      return std::nullopt;
-    }
-    const std::string_view digits = token.substr(hash + 1);
-    std::size_t index = 0;
-    const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), index);
-    if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size()) {
-      return std::nullopt;
-    }
-    return LaneSelectionToken{.laneKey = token.substr(0, hash), .index = index};
-  }
-
-  void reindexLaneSelectionAfterRemoval(
-      std::vector<std::string>& selection, std::string_view laneKey, std::size_t removedIndex
-  ) {
-    std::vector<std::string> kept;
-    kept.reserve(selection.size());
-    for (auto& token : selection) {
-      const auto parsed = parseLaneSelectionToken(token);
-      if (!parsed.has_value() || parsed->laneKey != laneKey) {
-        kept.push_back(std::move(token));
-        continue;
-      }
-      if (parsed->index == removedIndex) {
-        continue;
-      }
-      if (parsed->index > removedIndex) {
-        kept.push_back(makeLaneSelectionToken(laneKey, parsed->index - 1));
-      } else {
-        kept.push_back(std::move(token));
-      }
-    }
-    selection.swap(kept);
-  }
-
   void buildWidgetInspectorBody(
       Flex& body, const std::vector<std::string>& laneListPath, const BarWidgetEditorContext& ctx
   ) {
@@ -2694,52 +2483,35 @@ namespace settings {
     addCapsuleGroupInspector(body, laneListPath, ctx);
   }
 
-  void addBarWidgetLaneEditor(Flex& section, const SettingEntry& entry, const BarWidgetEditorContext& ctx) {
-    if (!isFirstBarWidgetListPath(entry.path)) {
-      return;
+  std::string barLaneLabel(const Config& cfg, const std::vector<std::string>& lanePath) {
+    if (lanePath.size() < 3) {
+      return {};
     }
+    switch (laneSide(cfg, lanePath)) {
+    case LaneSide::Left:
+      return i18n::tr("settings.entities.widget.lanes.left");
+    case LaneSide::Center:
+      return i18n::tr("settings.entities.widget.lanes.center");
+    case LaneSide::Right:
+      return i18n::tr("settings.entities.widget.lanes.right");
+    case LaneSide::Top:
+      return i18n::tr("settings.entities.widget.lanes.top");
+    case LaneSide::Bottom:
+      return i18n::tr("settings.entities.widget.lanes.bottom");
+    }
+    return {};
+  }
 
-    auto block = ui::column(
-        {
-            .align = FlexAlign::Stretch,
-            .gap = Style::spaceSm * ctx.scale,
-            .paddingV = 2.0F * ctx.scale,
-            .paddingH = 0,
-        },
-        ui::row(
-            {
-                .align = FlexAlign::Center,
-                .gap = Style::spaceSm * ctx.scale,
-            },
-            makeLabel(
-                i18n::tr("settings.entities.widget.editor.title"), Style::fontSizeBody * ctx.scale,
-                colorSpecFromRole(ColorRole::Label1), FontWeight::Normal
-            )
-        )
-    );
-
-    block->addChild(makeSettingSubtitleLabel(i18n::tr("settings.entities.widget.editor.description"), ctx.scale));
+  Flex* addBarWidgetLaneEditor(Flex& content, const SettingEntry& entry, const BarWidgetEditorContext& ctx) {
+    auto sectionColumn = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * ctx.scale});
+    Flex& section = *sectionColumn;
+    content.addChild(std::move(sectionColumn));
+    Flex* lastLane = nullptr;
+    bool canDrag = false;
 
     static constexpr std::string_view kLaneKeys[] = {"start", "center", "end"};
 
-    // Selection toolbar: Group the selected widgets, or clear the current selection.
-    if (!ctx.selectedLaneWidgets.empty()) {
-      addLaneSelectionToolbar(*block, entry, ctx);
-    }
-
-    // Lanes stack: three side by side in the page column leave a widget name no room.
-    auto lanes = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceSm * ctx.scale,
-        .fillWidth = true,
-    });
-
     auto zones = std::make_shared<std::vector<DropZone>>();
-
-    // Shared compact icon-button footprint for lane cards and group headers.
-    const float iconSize = Style::controlHeight * 0.84F * ctx.scale;
-    const float iconPad = 2.0F * ctx.scale;
-    const float rowGap = 2.0F * ctx.scale;
 
     // Wires a drag handle so its card can be dragged between any registered zone (lane or group).
     auto wireDrag = [&ctx, zones, laneListPath = entry.path](
@@ -2747,8 +2519,7 @@ namespace settings {
                         std::size_t itemIndex
                     ) {
       auto dragState = std::make_shared<LaneWidgetDragState>();
-      handle.setOnPress([dragState, cardPtr, zones, config = &ctx.config, laneListPath,
-                         &selectedLaneWidgets = ctx.selectedLaneWidgets, setOverride = ctx.setOverride,
+      handle.setOnPress([dragState, cardPtr, zones, config = &ctx.config, laneListPath, setOverride = ctx.setOverride,
                          setOverrides = ctx.setOverrides, homeZoneIndex,
                          itemIndex](float localX, float localY, bool pressed) {
         const auto clearHighlight = [&] {
@@ -2784,10 +2555,7 @@ namespace settings {
         if (!dragState->moved) {
           return;
         }
-        // A move or combine renumbers lane positions, so index-keyed selection tokens no longer
-        // address the widgets the user picked.
         if (dragState->combineZoneIndex.has_value() && dragState->combineItemIndex.has_value()) {
-          selectedLaneWidgets.clear();
           createGroupByCombine(
               *config, *zones, homeZoneIndex, itemIndex, *dragState->combineZoneIndex, *dragState->combineItemIndex,
               setOverrides
@@ -2797,7 +2565,6 @@ namespace settings {
         if (!dragState->targetZoneIndex.has_value() || !dragState->targetInsertionIndex.has_value()) {
           return;
         }
-        selectedLaneWidgets.clear();
         performZoneMove(
             *config, laneListPath, *zones, homeZoneIndex, itemIndex, *dragState->targetZoneIndex,
             *dragState->targetInsertionIndex, setOverride, setOverrides
@@ -2894,133 +2661,86 @@ namespace settings {
       });
     };
 
+    // Looks like ReorderController::makeHandle; the drag itself crosses lanes and groups.
+    auto makeDragHandle = [&ctx, &wireDrag](Flex* cardPtr, std::size_t homeZoneIndex, std::size_t itemIndex) {
+      Button* handlePtr = nullptr;
+      auto handle = ui::button({
+          .out = &handlePtr,
+          .glyph = "grip-vertical",
+          .glyphSize = Tokens::sizeSymbolInline * ctx.scale,
+          .variant = ButtonVariant::Ghost,
+          .tooltip = i18n::tr("settings.entities.widget.group.drag"),
+          .minWidth = Tokens::sizeControlS * ctx.scale,
+          .configure = [](Button& button) { button.setCursorShape(CursorShape::Grab); },
+      });
+      wireDrag(*handle, handlePtr, cardPtr, homeZoneIndex, itemIndex);
+      return handle;
+    };
+
     // Builds a draggable widget card (used for both loose lane widgets and group members).
-    auto makeWidgetCard = [&ctx, &wireDrag, &entry, iconSize, iconPad, rowGap](
+    auto makeWidgetCard = [&ctx, &makeDragHandle, &entry](
                               const std::string& name, std::size_t homeZoneIndex, std::size_t itemIndex, bool inherited,
-                              std::string_view removeGlyph, std::function<void()> removeAction, bool selectable,
-                              bool isSelected, std::function<void()> toggleSelect
+                              std::string_view removeGlyph, std::function<void()> removeAction
                           ) -> std::unique_ptr<Flex> {
       const auto info = widgetReferenceInfo(ctx.config, name, false);
       auto card = ui::column({
           .align = FlexAlign::Stretch,
-          .paddingV = 3.0F * ctx.scale,
           .paddingH = Style::spaceXs * ctx.scale,
-          .fill = colorSpecFromRole(ColorRole::SolidRegular),
-          .radius = Style::scaledRadiusSm(ctx.scale),
-          .border = isSelected ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec(),
+          .radius = Style::scaledRadiusMd(ctx.scale),
+          .border = clearColorSpec(),
           .borderWidth = Style::borderWidth,
       });
       auto* cardPtr = card.get();
 
-      // Single compact row: [checkbox] [drag] title… [kind glyph] [settings] [remove].
-      auto row = ui::row({.align = FlexAlign::Center, .gap = rowGap});
-      if (selectable) {
-        row->addChild(
-            ui::button({
-                .glyph = isSelected ? "checkbox" : "square",
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = isSelected ? ButtonVariant::Default : ButtonVariant::Ghost,
-                .tooltip = isSelected ? i18n::tr("settings.entities.widget.group.deselect")
-                                      : i18n::tr("settings.entities.widget.group.select"),
-                .minWidth = iconSize,
-                .minHeight = iconSize,
-                .padding = iconPad,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .onClick = std::move(toggleSelect),
-            })
-        );
-      }
+      auto row = page_rows::row(ctx.scale);
+      row->setGap(Style::spaceMd * ctx.scale);
       if (!inherited) {
-        Button* dragBtnPtr = nullptr;
-        auto dragBtn = ui::button({
-            .out = &dragBtnPtr,
-            .glyph = "menu-2",
-            .glyphSize = Style::fontSizeCaption * ctx.scale,
-            .variant = ButtonVariant::Ghost,
-            .tooltip = i18n::tr("settings.entities.widget.group.drag"),
-            .minWidth = iconSize,
-            .minHeight = iconSize,
-            .padding = iconPad,
-            .radius = Style::scaledRadiusSm(ctx.scale),
-            .configure = [](Button& button) { button.setCursorShape(CursorShape::Move); },
-        });
-        wireDrag(*dragBtn, dragBtnPtr, cardPtr, homeZoneIndex, itemIndex);
-        row->addChild(std::move(dragBtn));
+        row->addChild(makeDragHandle(cardPtr, homeZoneIndex, itemIndex));
       }
-      row->addChild(
-          makeGlyph(widgetBadgeGlyph(info.kind), Style::fontSizeCaption * ctx.scale, widgetBadgeGlyphColor(info.kind))
-      );
+      if (info.kind == WidgetReferenceKind::Plugin) {
+        row->addChild(page_rows::symbol("puzzle", Tokens::sizeSymbolInline * ctx.scale, ColorRole::Accent));
+      } else if (info.kind == WidgetReferenceKind::Unknown) {
+        row->addChild(page_rows::symbol("help-circle", Tokens::sizeSymbolInline * ctx.scale, ColorRole::Danger));
+      }
       {
-        auto titleLabel = makeLabel(
-            info.title, Style::fontSizeCaption * ctx.scale, colorSpecFromRole(ColorRole::Label1),
-            FontWeight::SemiBold
-        );
+        auto titleLabel = makeLabel(info.title, Style::fontSizeBody * ctx.scale, colorSpecFromRole(ColorRole::Label1));
         titleLabel->setMaxLines(1);
         titleLabel->setFlexGrow(1.0F);
         row->addChild(std::move(titleLabel));
       }
-      if (!widgetTypeForReference(ctx.config, name).empty()) {
-        row->addChild(
-            ui::button({
-                .glyph = "settings",
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .tooltip = i18n::tr("settings.entities.widget.group.settings-widget"),
-                .minWidth = iconSize,
-                .minHeight = iconSize,
-                .padding = iconPad,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .onClick = [openWidgetInspector = ctx.openWidgetInspector, laneListPath = entry.path, name] {
-                  if (openWidgetInspector) {
-                    openWidgetInspector(laneListPath, name);
-                  }
-                },
-            })
-        );
+      if (!inherited && removeAction) {
+        row->addChild(page_rows::iconButton(
+            removeGlyph,
+            removeGlyph == "stack-pop" ? i18n::tr("settings.entities.widget.group.remove-from-group")
+                                       : i18n::tr("settings.entities.widget.group.remove-widget"),
+            ctx.scale, std::move(removeAction)
+        ));
       }
       {
         bool widgetEnabled = true;
         if (auto it = ctx.config.widgets.find(name); it != ctx.config.widgets.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
-        row->addChild(
-            ui::button({
-                .glyph = widgetEnabled ? "eye" : "eye-off",
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .tooltip = widgetEnabled ? i18n::tr("settings.entities.widget.group.hide-widget")
-                                         : i18n::tr("settings.entities.widget.group.show-widget"),
-                .minWidth = iconSize,
-                .minHeight = iconSize,
-                .padding = iconPad,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .opacity = widgetEnabled ? 1.0F : 0.38F,
-                .onClick = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, name, widgetEnabled] {
-                  setOverride({"widget", name, "enabled"}, !widgetEnabled);
-                  if (requestRebuild) {
-                    requestRebuild();
-                  }
-                },
-            })
-        );
+        row->addChild(ui::toggle({
+            .checked = widgetEnabled,
+            .scale = ctx.scale,
+            .onChange = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, name](bool enabled) {
+              setOverride({"widget", name, "enabled"}, enabled);
+              if (requestRebuild) {
+                requestRebuild();
+              }
+            },
+        }));
       }
-      if (!inherited && removeAction) {
-        const std::string removeTooltip = removeGlyph == "stack-pop"
-            ? i18n::tr("settings.entities.widget.group.remove-from-group")
-            : i18n::tr("settings.entities.widget.group.remove-widget");
-        row->addChild(
-            ui::button({
-                .glyph = std::string(removeGlyph),
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .tooltip = removeTooltip,
-                .minWidth = iconSize,
-                .minHeight = iconSize,
-                .padding = iconPad,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .onClick = std::move(removeAction),
-            })
-        );
+      if (!widgetTypeForReference(ctx.config, name).empty()) {
+        row->addChild(page_rows::chevronButton(
+            info.title, ctx.scale,
+            [openWidgetInspector = ctx.openWidgetInspector, laneListPath = entry.path, name] {
+              if (openWidgetInspector) {
+                openWidgetInspector(laneListPath, name);
+              }
+            }
+        ));
       }
       card->addChild(std::move(row));
       return card;
@@ -3036,15 +2756,51 @@ namespace settings {
       const bool monitorLaneExplicit = monitorWidgetListHasExplicitValue(ctx.config, lanePath);
       const bool inherited = isMonitorWidgetListPath(lanePath) && !monitorLaneExplicit;
 
-      auto lane = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * ctx.scale,
-          .padding = Style::spaceSm * ctx.scale,
-          .fill = colorSpecFromRole(ColorRole::SolidThin),
-          .radius = Style::scaledRadiusMd(ctx.scale),
-          .border = colorSpecFromRole(ColorRole::Stroke),
-      });
-      auto* lanePtr = lane.get();
+      // The lane's title row carries its badge, Customize and reset.
+      auto trailing = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * ctx.scale, .flexGrow = 1.0F});
+      if (inherited) {
+        trailing->addChild(
+            ui::row(
+                {
+                    .align = FlexAlign::Center,
+                    .paddingV = 0,
+                    .paddingH = Style::spaceXs * ctx.scale,
+                    .fill = colorSpecFromRole(ColorRole::Fill2),
+                    .radius = Style::scaledRadiusSm(ctx.scale),
+                },
+                makeLabel(
+                    i18n::tr("settings.badges.inherited"), Style::fontSizeCaption * ctx.scale,
+                    colorSpecFromRole(ColorRole::Label2), FontWeight::Bold
+                )
+            )
+        );
+      }
+      trailing->addChild(ui::spacer());
+      if (inherited) {
+        trailing->addChild(
+            ui::button({
+                .text = i18n::tr("settings.entities.widget.lanes.customize"),
+                .fontSize = Style::fontSizeCaption * ctx.scale,
+                .variant = ButtonVariant::Ghost,
+                .minHeight = Style::controlHeight * ctx.scale,
+                .paddingV = Style::spaceXs * ctx.scale,
+                .paddingH = Style::spaceSm * ctx.scale,
+                .radius = Style::scaledRadiusSm(ctx.scale),
+                .onClick = [setOverride = ctx.setOverride, items = laneItems, path = lanePath] {
+                  setOverride(path, items);
+                },
+            })
+        );
+      }
+      // Reset reverts the whole lane: its widget list and the capsule groups it holds.
+      if (overridden || (monitorLaneExplicit && hasGuiOverride)) {
+        trailing->addChild(ctx.makeResetActionButton(lanePath, [resetBarLane = ctx.resetBarLane, lanePath] {
+          resetBarLane(lanePath);
+        }));
+      }
+      Flex& laneColumn =
+          page_rows::addHeader(section, barLaneHeading(ctx.config, lanePath), std::move(trailing), ctx.scale);
+      Flex* lane = page_rows::addCard(laneColumn, ctx.scale);
 
       auto dropIndicator = ui::box({
           .fill = colorSpecFromRole(ColorRole::Accent),
@@ -3065,69 +2821,11 @@ namespace settings {
               .lanePath = lanePath,
               .groupId = {},
               .items = laneItems,
-              .container = lanePtr,
+              .container = lane,
               .indicator = dropIndicatorPtr,
               .itemNodes = laneItemNodes,
           }
       );
-
-      auto laneHeader = ui::row(
-          {
-              .align = FlexAlign::Center,
-              .gap = Style::spaceXs * ctx.scale,
-              // Fixed height so lanes with a reset button line up with plain ones.
-              .minHeight = Style::controlHeight * ctx.scale,
-          },
-          makeLabel(
-              laneLabel(laneKey), Style::fontSizeBody * ctx.scale, colorSpecFromRole(ColorRole::Label1),
-              FontWeight::Bold
-          )
-      );
-      if (inherited) {
-        laneHeader->addChild(
-            ui::row(
-                {
-                    .align = FlexAlign::Center,
-                    .paddingV = 0,
-                    .paddingH = Style::spaceXs * ctx.scale,
-                    .fill = colorSpecFromRole(ColorRole::Fill2),
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                },
-                makeLabel(
-                    i18n::tr("settings.badges.inherited"), Style::fontSizeCaption * ctx.scale,
-                    colorSpecFromRole(ColorRole::Label2), FontWeight::Bold
-                )
-            )
-        );
-      }
-      laneHeader->addChild(ui::spacer());
-      if (inherited) {
-        const auto& items = laneItems;
-        const auto& path = lanePath;
-        laneHeader->addChild(
-            ui::button({
-                .text = i18n::tr("settings.entities.widget.lanes.customize"),
-                .fontSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .minHeight = Style::controlHeight * ctx.scale,
-                .paddingV = Style::spaceXs * ctx.scale,
-                .paddingH = Style::spaceSm * ctx.scale,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .onClick = [setOverride = ctx.setOverride, items, path] { setOverride(path, items); },
-            })
-        );
-      }
-      // Reset reverts the whole lane: its widget list and the capsule groups it holds.
-      if (overridden || (monitorLaneExplicit && hasGuiOverride)) {
-        laneHeader->addChild(ctx.makeResetActionButton(
-            lanePath, [&selectedLaneWidgets = ctx.selectedLaneWidgets, resetBarLane = ctx.resetBarLane, lanePath] {
-              // Lane contents are replaced wholesale; every index-keyed token in it is stale.
-              selectedLaneWidgets.clear();
-              resetBarLane(lanePath);
-            }
-        ));
-      }
-      lane->addChild(std::move(laneHeader));
 
       const std::vector<BarCapsuleGroupStyle> laneGroups = capsuleGroupsForLanePath(ctx.config, lanePath);
       for (std::size_t i = 0; i < laneItems.size(); ++i) {
@@ -3160,10 +2858,8 @@ namespace settings {
                       .minHeight = Style::controlHeight * ctx.scale,
                       .padding = Style::spaceXs * ctx.scale,
                       .radius = Style::scaledRadiusSm(ctx.scale),
-                      .onClick = [&selectedLaneWidgets = ctx.selectedLaneWidgets, setOverride = ctx.setOverride,
-                                  items = laneItems, lanePath, laneKey, i] mutable {
+                      .onClick = [setOverride = ctx.setOverride, items = laneItems, lanePath, i] mutable {
                         items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
-                        reindexLaneSelectionAfterRemoval(selectedLaneWidgets, laneKey, i);
                         setOverride(lanePath, items);
                       },
                   })
@@ -3214,136 +2910,85 @@ namespace settings {
           auto* groupIndicatorPtr = groupIndicator.get();
           container->addChild(std::move(groupIndicator));
 
-          auto groupHeader = ui::row({.align = FlexAlign::Center, .gap = rowGap});
-          groupHeader->addChild(
-              ui::box({
-                  .fill = group->fill,
-                  .radius = std::max(1.0F, 2.0F * ctx.scale),
-                  .width = Style::fontSizeCaption * ctx.scale,
-                  .height = Style::fontSizeCaption * ctx.scale,
-                  .configure = [](Box& box) {
-                    box.setBorder(colorSpecFromRole(ColorRole::Stroke), Style::borderWidth);
-                  },
-              })
-          );
+          auto groupHeader = page_rows::row(ctx.scale);
+          groupHeader->setGap(Style::spaceMd * ctx.scale);
+          if (!inherited) {
+            groupHeader->addChild(makeDragHandle(containerPtr, laneZoneIndex, i));
+          }
           {
             auto groupLabel = makeLabel(
-                i18n::tr("settings.entities.widget.group.title"), Style::fontSizeCaption * ctx.scale,
+                i18n::tr("settings.entities.widget.group.label"), Style::fontSizeCaption * ctx.scale,
                 colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
             );
             groupLabel->setFlexGrow(1.0F);
             groupHeader->addChild(std::move(groupLabel));
           }
-          groupHeader->addChild(
-              ui::button({
-                  .glyph = group->enabled ? "eye" : "eye-off",
-                  .glyphSize = Style::fontSizeCaption * ctx.scale,
-                  .variant = ButtonVariant::Ghost,
-                  .tooltip = group->enabled ? i18n::tr("settings.entities.widget.group.hide")
-                                            : i18n::tr("settings.entities.widget.group.show"),
-                  .minWidth = iconSize,
-                  .minHeight = iconSize,
-                  .padding = iconPad,
-                  .radius = Style::scaledRadiusSm(ctx.scale),
-                  .opacity = group->enabled ? 1.0F : 0.38F,
-                  .onClick = [setOverrides = ctx.setOverrides, groups = laneGroups, lanePathCopy = lanePath, gid,
-                              requestRebuild = ctx.requestRebuild] {
-                    std::vector<BarCapsuleGroupStyle> updated = groups;
-                    for (auto& g : updated) {
-                      if (g.id == gid) {
-                        g.enabled = !g.enabled;
-                        break;
-                      }
-                    }
-                    const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePathCopy);
-                    if (!groupPath.empty()) {
-                      setOverrides({{groupPath, updated}});
-                      if (requestRebuild) {
-                        requestRebuild();
-                      }
-                    }
-                  },
-              })
-          );
-          groupHeader->addChild(
-              ui::button({
-                  .glyph = "settings",
-                  .glyphSize = Style::fontSizeCaption * ctx.scale,
-                  .variant = ButtonVariant::Ghost,
-                  .tooltip = i18n::tr("settings.entities.widget.group.edit"),
-                  .minWidth = iconSize,
-                  .minHeight = iconSize,
-                  .padding = iconPad,
-                  .radius = Style::scaledRadiusSm(ctx.scale),
-                  .onClick = [openCapsuleGroupInspector = ctx.openCapsuleGroupInspector, laneListPath = entry.path,
-                              gid] {
-                    if (openCapsuleGroupInspector) {
-                      openCapsuleGroupInspector(laneListPath, gid);
-                    }
-                  },
-              })
-          );
           if (!inherited) {
-            groupHeader->addChild(
-                ui::button({
-                    .glyph = "stack-pop",
-                    .glyphSize = Style::fontSizeCaption * ctx.scale,
-                    .variant = ButtonVariant::Ghost,
-                    .tooltip = i18n::tr("settings.entities.widget.group.ungroup"),
-                    .minWidth = iconSize,
-                    .minHeight = iconSize,
-                    .padding = iconPad,
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [&selectedLaneWidgets = ctx.selectedLaneWidgets, config = &ctx.config, lanePath, gid,
-                                setOverrides = ctx.setOverrides] {
-                      std::vector<BarCapsuleGroupStyle> groups = capsuleGroupsForLanePath(*config, lanePath);
-                      const BarCapsuleGroupStyle* g = findCapsuleGroupStyle(groups, gid);
-                      if (g == nullptr) {
-                        return;
-                      }
-                      const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePath);
-                      if (groupPath.empty()) {
-                        return;
-                      }
-                      const std::vector<std::string> members = g->members;
-                      std::vector<std::string> laneEntries = barWidgetItemsForPath(*config, lanePath);
-                      const std::string token = makeCapsuleGroupToken(gid);
-                      const auto it = std::ranges::find(laneEntries, token);
-                      if (it != laneEntries.end()) {
-                        const std::size_t pos = static_cast<std::size_t>(it - laneEntries.begin());
-                        laneEntries.erase(laneEntries.begin() + static_cast<std::ptrdiff_t>(pos));
-                        laneEntries.insert(
-                            laneEntries.begin() + static_cast<std::ptrdiff_t>(pos), members.begin(), members.end()
-                        );
-                      }
-                      std::vector<BarCapsuleGroupStyle> remaining;
-                      for (const auto& x : groups) {
-                        if (x.id != gid) {
-                          remaining.push_back(x);
-                        }
-                      }
-                      selectedLaneWidgets.clear();
-                      setOverrides({{lanePath, laneEntries}, {groupPath, remaining}});
-                    },
-                })
-            );
-            Button* groupDragPtr = nullptr;
-            auto groupDrag = ui::button({
-                .out = &groupDragPtr,
-                .glyph = "menu-2",
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .tooltip = i18n::tr("settings.entities.widget.group.drag"),
-                .minWidth = iconSize,
-                .minHeight = iconSize,
-                .padding = iconPad,
-                .radius = Style::scaledRadiusSm(ctx.scale),
-                .configure = [](Button& button) { button.setCursorShape(CursorShape::Move); },
-            });
-            wireDrag(*groupDrag, groupDragPtr, containerPtr, laneZoneIndex, i);
-            groupHeader->addChild(std::move(groupDrag));
+            groupHeader->addChild(page_rows::iconButton(
+                "stack-pop", i18n::tr("settings.entities.widget.group.ungroup"), ctx.scale,
+                [config = &ctx.config, lanePath, gid, setOverrides = ctx.setOverrides] {
+                  std::vector<BarCapsuleGroupStyle> groups = capsuleGroupsForLanePath(*config, lanePath);
+                  const BarCapsuleGroupStyle* g = findCapsuleGroupStyle(groups, gid);
+                  if (g == nullptr) {
+                    return;
+                  }
+                  const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePath);
+                  if (groupPath.empty()) {
+                    return;
+                  }
+                  const std::vector<std::string> members = g->members;
+                  std::vector<std::string> laneEntries = barWidgetItemsForPath(*config, lanePath);
+                  const std::string token = makeCapsuleGroupToken(gid);
+                  const auto it = std::ranges::find(laneEntries, token);
+                  if (it != laneEntries.end()) {
+                    const std::size_t pos = static_cast<std::size_t>(it - laneEntries.begin());
+                    laneEntries.erase(laneEntries.begin() + static_cast<std::ptrdiff_t>(pos));
+                    laneEntries.insert(
+                        laneEntries.begin() + static_cast<std::ptrdiff_t>(pos), members.begin(), members.end()
+                    );
+                  }
+                  std::vector<BarCapsuleGroupStyle> remaining;
+                  for (const auto& x : groups) {
+                    if (x.id != gid) {
+                      remaining.push_back(x);
+                    }
+                  }
+                  setOverrides({{lanePath, laneEntries}, {groupPath, remaining}});
+                }
+            ));
           }
-          container->addChild(std::move(groupHeader));
+          groupHeader->addChild(ui::toggle({
+              .checked = group->enabled,
+              .scale = ctx.scale,
+              .onChange = [setOverrides = ctx.setOverrides, groups = laneGroups, lanePathCopy = lanePath, gid,
+                           requestRebuild = ctx.requestRebuild](bool enabled) {
+                std::vector<BarCapsuleGroupStyle> updated = groups;
+                for (auto& g : updated) {
+                  if (g.id == gid) {
+                    g.enabled = enabled;
+                    break;
+                  }
+                }
+                const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePathCopy);
+                if (!groupPath.empty()) {
+                  setOverrides({{groupPath, updated}});
+                  if (requestRebuild) {
+                    requestRebuild();
+                  }
+                }
+              },
+          }));
+          groupHeader->addChild(page_rows::chevronButton(
+              i18n::tr("settings.entities.widget.group.label"), ctx.scale,
+              [openCapsuleGroupInspector = ctx.openCapsuleGroupInspector, laneListPath = entry.path, gid] {
+                if (openCapsuleGroupInspector) {
+                  openCapsuleGroupInspector(laneListPath, gid);
+                }
+              }
+          ));
+          container->addChild(ui::column(
+              {.align = FlexAlign::Stretch, .paddingH = Style::spaceXs * ctx.scale}, std::move(groupHeader)
+          ));
 
           auto groupItemNodes = std::make_shared<std::vector<Flex*>>();
           const std::size_t groupZoneIndex = zones->size();
@@ -3362,8 +3007,7 @@ namespace settings {
           for (std::size_t m = 0; m < group->members.size(); ++m) {
             std::function<void()> eject;
             if (!inherited) {
-              eject = [&selectedLaneWidgets = ctx.selectedLaneWidgets, config = &ctx.config, lanePath, gid, m,
-                       setOverrides = ctx.setOverrides] {
+              eject = [config = &ctx.config, lanePath, gid, m, setOverrides = ctx.setOverrides] {
                 const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePath);
                 if (groupPath.empty()) {
                   return;
@@ -3403,14 +3047,11 @@ namespace settings {
                 }
                 insertAt = std::min(insertAt, laneEntries.size());
                 laneEntries.insert(laneEntries.begin() + static_cast<std::ptrdiff_t>(insertAt), ejected);
-                selectedLaneWidgets.clear();
                 setOverrides({{lanePath, laneEntries}, {groupPath, groups}});
               };
             }
-            auto memberCard = makeWidgetCard(
-                group->members[m], groupZoneIndex, m, inherited, "stack-pop", std::move(eject), false, false,
-                std::function<void()>{}
-            );
+            auto memberCard =
+                makeWidgetCard(group->members[m], groupZoneIndex, m, inherited, "stack-pop", std::move(eject));
             groupItemNodes->push_back(memberCard.get());
             container->addChild(std::move(memberCard));
           }
@@ -3421,100 +3062,59 @@ namespace settings {
         }
 
         // Loose widget card.
-        const std::string selectionToken = makeLaneSelectionToken(laneKey, i);
-        const bool isSelected = std::ranges::contains(ctx.selectedLaneWidgets, selectionToken);
         std::function<void()> removeClose;
         if (!inherited) {
           auto items = laneItems;
           items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
           const bool removeInstance = isGuiManagedNamedWidgetInstance(ctx, entryName)
               && !widgetHasPlacementAfterLaneEdit(ctx.config, lanePath, items, entryName);
-          removeClose = [&selectedLaneWidgets = ctx.selectedLaneWidgets, setOverride = ctx.setOverride,
-                         clearOverride = ctx.clearOverride, items = std::move(items), lanePath, entryName,
-                         removeInstance, laneKey, i] {
-            reindexLaneSelectionAfterRemoval(selectedLaneWidgets, laneKey, i);
+          removeClose = [setOverride = ctx.setOverride, clearOverride = ctx.clearOverride, items = std::move(items),
+                         lanePath, entryName, removeInstance] {
             setOverride(lanePath, items);
             if (removeInstance) {
               clearOverride({"widget", entryName});
             }
           };
         }
-        std::function<void()> toggleSelect;
-        if (!inherited) {
-          toggleSelect = [&selectedLaneWidgets = ctx.selectedLaneWidgets, selectionToken,
-                          requestRebuild = ctx.requestRebuild] {
-            const auto it = std::ranges::find(selectedLaneWidgets, selectionToken);
-            if (it != selectedLaneWidgets.end()) {
-              selectedLaneWidgets.erase(it);
-            } else {
-              selectedLaneWidgets.push_back(selectionToken);
-            }
-            requestRebuild();
-          };
-        }
-        auto card = makeWidgetCard(
-            entryName, laneZoneIndex, i, inherited, "close", std::move(removeClose), !inherited, isSelected,
-            std::move(toggleSelect)
-        );
+        auto card = makeWidgetCard(entryName, laneZoneIndex, i, inherited, "trash", std::move(removeClose));
         laneItemNodes->push_back(card.get());
         lane->addChild(std::move(card));
       }
 
-      if (laneItems.empty() && !inherited) {
-        lane->addChild(
-            ui::column(
-                {
-                    .align = FlexAlign::Center,
-                    .gap = 2.0F * ctx.scale,
-                    .paddingV = Style::spaceMd * ctx.scale,
-                    .paddingH = Style::spaceSm * ctx.scale,
-                    .fill = colorSpecFromRole(ColorRole::SolidThin),
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                    .border = colorSpecFromRole(ColorRole::Stroke),
-                },
-                makeLabel(
-                    i18n::tr("settings.entities.widget.lanes.empty"), Style::fontSizeCaption * ctx.scale,
-                    colorSpecFromRole(ColorRole::Label2), FontWeight::Bold
-                ),
-                makeLabel(
-                    i18n::tr("settings.entities.widget.lanes.empty-hint"), Style::fontSizeCaption * ctx.scale,
-                    colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-                )
-            )
-        );
+      if (laneItems.empty()) {
+        auto emptyRow = page_rows::row(ctx.scale);
+        emptyRow->addChild(makeLabel(
+            i18n::tr("settings.entities.widget.lanes.empty"), Style::fontSizeBody * ctx.scale,
+            colorSpecFromRole(ColorRole::Label2)
+        ));
+        lane->addChild(std::move(emptyRow));
       }
 
       if (!inherited) {
-        lane->addChild(
-            ui::button({
-                .text = i18n::tr("settings.entities.widget.add"),
-                .glyph = "add",
-                .fontSize = Style::fontSizeCaption * ctx.scale,
-                .glyphSize = Style::fontSizeCaption * ctx.scale,
-                .variant = ButtonVariant::Ghost,
-                .minHeight = Style::controlHeight * ctx.scale,
-                .paddingV = Style::spaceXs * ctx.scale,
-                .paddingH = Style::spaceSm * ctx.scale,
-                .radius = Style::scaledRadiusMd(ctx.scale),
-                .onClick = [&editingWidgetName = ctx.editingWidgetName, &renamingWidgetName = ctx.renamingWidgetName,
-                            &pendingDeleteWidgetSettingPath = ctx.pendingDeleteWidgetSettingPath,
-                            openWidgetAddPopup = ctx.openWidgetAddPopup, lanePath] {
-                  editingWidgetName.clear();
-                  renamingWidgetName.clear();
-                  pendingDeleteWidgetSettingPath.clear();
-                  if (openWidgetAddPopup) {
-                    openWidgetAddPopup(lanePath);
-                  }
-                },
-            })
+        page_rows::addActionRow(
+            *lane, i18n::tr("settings.entities.widget.add"), false, ctx.scale,
+            [&editingWidgetName = ctx.editingWidgetName, &renamingWidgetName = ctx.renamingWidgetName,
+             &pendingDeleteWidgetSettingPath = ctx.pendingDeleteWidgetSettingPath,
+             openWidgetAddPopup = ctx.openWidgetAddPopup, lanePath] {
+              editingWidgetName.clear();
+              renamingWidgetName.clear();
+              pendingDeleteWidgetSettingPath.clear();
+              if (openWidgetAddPopup) {
+                openWidgetAddPopup(lanePath);
+              }
+            }
         );
       }
 
-      lanes->addChild(std::move(lane));
+      addSettingsRowSeparators(*lane, ctx.scale);
+      lastLane = lane;
+      canDrag = canDrag || !inherited;
     }
 
-    block->addChild(std::move(lanes));
-    section.addChild(std::move(block));
+    if (canDrag) {
+      page_rows::addFootnote(*lastLane, i18n::tr("settings.entities.widget.lanes.group-hint"), ctx.scale);
+    }
+    return &section;
   }
 
 } // namespace settings

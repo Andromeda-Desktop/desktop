@@ -698,7 +698,7 @@ namespace {
     }
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
 
-    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = instance.barConfig.widgetCapsulePadding,
+    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
                              &renderer](std::vector<BarCapsuleRun>& runs) {
       for (auto& run : runs) {
         Node* shell = run.shell;
@@ -823,7 +823,7 @@ namespace {
         }
         const Widget* radiusSource = !run.widgets.empty() ? run.widgets.front() : nullptr;
         const float capsuleRadius = radiusSource != nullptr ? radiusSource->resolvedBarCapsuleRadius(shellW, shellH)
-                                                            : std::max(0.0F, std::min(shellW, shellH) * 0.5F);
+                                                            : Style::pillRadius(shellW, shellH);
         bg->setRadius(capsuleRadius);
         if (run.container == nullptr) {
           placeCapsuleHoverBoxes(
@@ -977,9 +977,9 @@ namespace {
     applyBarWidgetHitTargets(instance.startSection, instance.startSlot, isVertical);
     applyBarWidgetHitTargets(instance.centerSection, instance.centerSlot, isVertical);
     applyBarWidgetHitTargets(instance.endSection, instance.endSlot, isVertical);
-    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
-    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
-    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
+    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
+    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
+    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
 
     // Ghost pills for capsule-less widgets: positioned on the bar-level underlay with the
     // metrics an enabled capsule would have (capsuleCross across the bar, capsule padding
@@ -1057,7 +1057,7 @@ namespace {
             }
           }
 
-          const auto laidOut = capsuleMemberSlices(run, isVertical, instance.barConfig.widgetCapsulePadding);
+          const auto laidOut = capsuleMemberSlices(run, isVertical, Style::barCapsuleInsetSymbol);
           for (const auto& member : laidOut) {
             Widget* widget = run.widgets[member.widgetIndex];
             Box* box = widget->barHoverBox();
@@ -1296,7 +1296,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     const RoundedRectStyle bgStyle{
         .fill = paintBody ? colorForRole(materialRole(), barBodyTint(instance.barConfig), instance.sceneRoot.get())
                           : rgba(0.0F, 0.0F, 0.0F, 0.0F),
-        .border = resolveColorSpec(instance.barConfig.border, instance.sceneRoot.get()),
+        .border = resolveColorSpec(colorSpecFromRole(ColorRole::Stroke), instance.sceneRoot.get()),
         .fillMode = FillMode::Solid,
         .corners = concave.corners,
         .logicalInset = concave.logicalInset,
@@ -1393,8 +1393,6 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   }
   syncBarSlideLayerTransform(instance);
 
-  // A rebuilt scene may sit on a new surface, so always send the region once.
-  instance.clickThroughInputRegion.reset();
   syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);  syncSheetTracker(instance);
 }
@@ -1432,9 +1430,6 @@ void Bar::updateWidgets(BarInstance& instance) {
   layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
   notifyCenterIslandSpace(instance);
   applyBarCompositorBlur(instance);
-  if (instance.barConfig.deadZone.clickThrough) {
-    syncBarAutoHideInputRegion(instance);
-  }
   syncSheetTracker(instance);
 }
 
@@ -1481,10 +1476,6 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
     notifyCenterIslandSpace(instance);
   }
   applyBarCompositorBlur(instance);
-  // Click-through input follows the widgets, which move whenever a widget resizes.
-  if (instance.barConfig.deadZone.clickThrough) {
-    syncBarAutoHideInputRegion(instance);
-  }
   syncSheetTracker(instance);
 }
 

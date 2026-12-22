@@ -21,17 +21,6 @@
 namespace noctalia::config::schema {
 
   namespace {
-    std::vector<RowSpec::Choice> layerChoices() {
-      return {{"top", "settings.options.layer.top"}, {"overlay", "settings.options.layer.overlay"}};
-    }
-
-    // The bar may also rest on Top and rise to Overlay while its attached panel is open.
-    std::vector<RowSpec::Choice> barLayerChoices() {
-      auto choices = layerChoices();
-      choices.push_back({"auto", "settings.options.layer.auto"});
-      return choices;
-    }
-
     template <typename Struct, typename Enum, std::size_t N>
     Field<Struct> enumArrayField(
         std::vector<Enum> Struct::* member, std::string_view key, const EnumOption<Enum> (&options)[N],
@@ -56,7 +45,6 @@ namespace noctalia::config::schema {
         field(
             &AudioConfig::enableNotificationSounds, "enable_notification_sounds", sound("services.notification-sounds")
         ),
-        field(&AudioConfig::enablePowerSounds, "enable_power_sounds", sound("services.power-sounds")),
         field(&AudioConfig::enableScreenshotSounds, "enable_screenshot_sounds", sound("services.screenshot-sounds")),
         field(
             &AudioConfig::soundVolume, "sound_volume", kUnitRange,
@@ -66,17 +54,6 @@ namespace noctalia::config::schema {
                 .group = "audio",
                 .label = "services.sound-volume",
                 .tags = "sound",
-            }
-        ),
-        field(
-            &AudioConfig::soundTheme, "sound_theme",
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "services",
-                .group = "audio",
-                .label = "services.sound-theme",
-                .tags = "sound theme",
-                .options = RowSpec::Options::SoundThemes,
             }
         ),
         field(
@@ -99,20 +76,6 @@ namespace noctalia::config::schema {
             RowSpec{.section = "location", .group = "weather", .label = "services.weather", .tags = "forecast"}
         ),
         field(
-            &WeatherConfig::effects, "effects",
-            RowSpec{.section = "location", .group = "weather", .label = "services.weather-effects", .tags = "forecast visuals"}
-        ),
-        field(
-            &WeatherConfig::refreshMinutes, "refresh_minutes", kRefreshMinutesRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "location",
-                .group = "weather",
-                .label = "services.weather-refresh-interval",
-                .tags = "forecast",
-            }
-        ),
-        field(
             &WeatherConfig::unit, "unit",
             RowSpec{
                 .kind = RowSpec::Kind::Select,
@@ -125,65 +88,6 @@ namespace noctalia::config::schema {
                             {"imperial", "settings.options.weather.unit.imperial"}},
             }
         ),
-    };
-    return s;
-  }
-
-  const Schema<OsdKindsConfig>& osdKindsSchema() {
-    const auto kind = [](std::string_view label, std::string_view tags, bool advanced = false) {
-      return RowSpec{.section = "notifications", .group = "kinds", .label = label, .tags = tags, .advanced = advanced};
-    };
-    static const Schema<OsdKindsConfig> s = {
-        field(
-            &OsdKindsConfig::volume, "volume",
-            kind("shell.osd-kinds-volume", "hud overlay audio output input microphone")
-        ),
-        field(
-            &OsdKindsConfig::volumeOutput, "volume_output",
-            kind("shell.osd-kinds-volume-output", "hud overlay audio speaker sink output", true)
-        ),
-        field(
-            &OsdKindsConfig::volumeInput, "volume_input",
-            kind("shell.osd-kinds-volume-input", "hud overlay audio microphone source input", true)
-        ),
-        field(
-            &OsdKindsConfig::brightness, "brightness",
-            kind("shell.osd-kinds-brightness", "hud overlay display backlight")
-        ),
-        field(&OsdKindsConfig::wifi, "wifi", kind("shell.osd-kinds-wifi", "hud overlay wireless network")),
-        field(&OsdKindsConfig::bluetooth, "bluetooth", kind("shell.osd-kinds-bluetooth", "hud overlay bt")),
-        field(
-            &OsdKindsConfig::powerProfile, "power_profile",
-            kind("shell.osd-kinds-power-profile", "hud overlay balanced performance power saver")
-        ),
-        field(&OsdKindsConfig::caffeine, "caffeine", kind("shell.osd-kinds-caffeine", "hud overlay idle inhibitor")),
-        field(
-            &OsdKindsConfig::nightlight, "nightlight",
-            kind("shell.osd-kinds-nightlight", "hud overlay night light gamma")
-        ),
-        field(&OsdKindsConfig::dnd, "dnd", kind("shell.osd-kinds-dnd", "hud overlay do not disturb notifications")),
-        field(
-            &OsdKindsConfig::lockKeys, "lock_keys",
-            kind("shell.osd-kinds-lock-keys", "hud overlay caps num scroll keyboard")
-        ),
-        field(
-            &OsdKindsConfig::keyboardLayout, "keyboard_layout",
-            kind("shell.osd-kinds-keyboard-layout", "hud overlay xkb input language layout switch")
-        ),
-        field(&OsdKindsConfig::media, "media", kind("shell.osd-kinds-media", "hud overlay mpris audio music")),
-        field(
-            &OsdKindsConfig::mediaVolume, "media_volume",
-            kind("shell.osd-kinds-media-volume", "hud overlay mpris media player volume level")
-        ),
-        field(
-            &OsdKindsConfig::privacy, "privacy",
-            kind("shell.osd-kinds-privacy", "hud overlay microphone camera screen share recording")
-        ),
-        field(
-            &OsdKindsConfig::keyboardBacklight, "keyboard_backlight",
-            kind("shell.osd-kinds-keyboard-backlight", "hud overlay keyboard backlight kbd")
-        ),
-        field(&OsdKindsConfig::custom, "custom", kind("shell.osd-kinds-custom", "hud overlay plugin custom script")),
     };
     return s;
   }
@@ -215,48 +119,7 @@ namespace noctalia::config::schema {
   } // namespace
 
   const Schema<OsdConfig>& osdSchema() {
-    // More-options clusters: where the OSD shows, and how it looks; other rows stay in the main "osd" group.
-    const auto osdGroup = [](std::string_view label) -> std::string_view {
-      static constexpr std::array<std::string_view, 4> look = {
-          "shell.osd-background-opacity", "shell.osd-border", "shell.osd-border-color", "shell.osd-border-width"
-      };
-      static constexpr std::array<std::string_view, 8> placement = {
-          "shell.osd-position-vertical", "shell.osd-orientation", "shell.osd-hide-delay", "shell.osd-scale",
-          "shell.osd-follow-focused-output", "shell.osd-offset-x", "shell.osd-offset-y", "shell.osd-monitors",
-      };
-      if (std::ranges::contains(look, label)) {
-        return "osd-look";
-      }
-      return std::ranges::contains(placement, label) ? "osd-placement" : "osd";
-    };
-    const auto osd = [osdGroup](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle,
-                        std::vector<RowSpec::Choice> choices = {}) {
-      return RowSpec{
-          .kind = kind,
-          .section = "notifications",
-          .group = osdGroup(label),
-          .label = label,
-          .tags = tags,
-          .choices = std::move(choices)
-      };
-    };
-    // The control offers less than the config accepts.
-    const auto offset = [&](std::string_view label, std::string_view tags) {
-      auto row = osd(label, tags, RowSpec::Kind::Stepper);
-      row.suffix = "px";
-      row.range = Range<double>{0.0, 200.0, 1.0};
-      return row;
-    };
-    const std::vector<RowSpec::Choice> positions = {
-        {"top_right", "settings.options.screen-position.top-right"},
-        {"top_left", "settings.options.screen-position.top-left"},
-        {"top_center", "settings.options.screen-position.top-center"},
-        {"bottom_right", "settings.options.screen-position.bottom-right"},
-        {"bottom_left", "settings.options.screen-position.bottom-left"},
-        {"bottom_center", "settings.options.screen-position.bottom-center"},
-        {"center_right", "settings.options.screen-position.center-right"},
-        {"center_left", "settings.options.screen-position.center-left"},
-    };
+    // More-options clusters: where the OSD shows; other rows stay in the main "osd" group.
     static const Schema<OsdConfig> s = {
         field(
             &OsdConfig::enabled, "enabled",
@@ -269,82 +132,29 @@ namespace noctalia::config::schema {
         ),
         field(
             &OsdConfig::position, "position",
-            osd("shell.osd-position", "hud overlay volume brightness horizontal text", RowSpec::Kind::Select, positions)
+            RowSpec{
+                .kind = RowSpec::Kind::Select,
+                .section = "notifications",
+                .group = "osd",
+                .label = "shell.osd-position",
+                .tags = "hud overlay volume brightness horizontal text",
+                .choices = {{"top_right", "settings.options.screen-position.top-right"},
+                            {"top_left", "settings.options.screen-position.top-left"},
+                            {"top_center", "settings.options.screen-position.top-center"},
+                            {"bottom_right", "settings.options.screen-position.bottom-right"},
+                            {"bottom_left", "settings.options.screen-position.bottom-left"},
+                            {"bottom_center", "settings.options.screen-position.bottom-center"},
+                            {"center_right", "settings.options.screen-position.center-right"},
+                            {"center_left", "settings.options.screen-position.center-left"}},
+            }
         ),
-        field(
-            &OsdConfig::positionVertical, "position_vertical",
-            osd("shell.osd-position-vertical", "hud overlay volume brightness vertical slider", RowSpec::Kind::Select,
-                positions)
-        ),
-        field(
-            &OsdConfig::orientation, "orientation",
-            [&] {
-              auto row =
-                  osd("shell.osd-orientation", "hud overlay volume brightness vertical", RowSpec::Kind::Select,
-                      {{"horizontal", "settings.options.orientation.horizontal"},
-                       {"vertical", "settings.options.orientation.vertical"}});
-              row.segmented = true;
-              return row;
-            }()
-        ),
-        field(
-            &OsdConfig::hideDelayMs, "hide_delay_ms", kOsdHideDelayMsRange,
-            [&] {
-              auto row =
-                  osd("shell.osd-hide-delay", "hud overlay popup timeout duration visible", RowSpec::Kind::Stepper);
-              row.suffix = "ms";
-              return row;
-            }()
-        ),
-        field(
-            &OsdConfig::scale, "scale", kScaleRange,
-            osd("shell.osd-scale", "hud overlay volume brightness size scale multiplier", RowSpec::Kind::Slider)
-        ),
-        field(
-            &OsdConfig::backgroundOpacity, "background_opacity", kUnitRange,
-            osd("shell.osd-background-opacity", "hud overlay popup alpha transparency translucent opacity",
-                RowSpec::Kind::Slider)
-        ),
-        field(&OsdConfig::border, "border", osd("shell.osd-border", "outline border")),
-        colorField(
-            &OsdConfig::borderColor, "border_color",
-            osd("shell.osd-border-color", "outline border color theme accent", RowSpec::Kind::Color)
-        ),
-        field(
-            &OsdConfig::borderWidth, "border_width", kOsdBorderWidthRange,
-            osd("shell.osd-border-width", "outline border width thickness", RowSpec::Kind::Slider)
-        ),
-        field(
-            &OsdConfig::followFocusedOutput, "follow_focused_output",
-            osd("shell.osd-follow-focused-output", "monitor output display focused active hud overlay")
-        ),
-        field(
-            &OsdConfig::offsetX, "offset_x", Range<std::int64_t>{0, std::nullopt},
-            offset("shell.osd-offset-x", "hud overlay horizontal margin")
-        ),
-        field(
-            &OsdConfig::offsetY, "offset_y", Range<std::int64_t>{0, std::nullopt},
-            offset("shell.osd-offset-y", "hud overlay vertical margin")
-        ),
-        field(
-            &OsdConfig::monitors, "monitors",
-            [&] {
-              auto row = osd("shell.osd-monitors", "monitor output display screen hud overlay", RowSpec::Kind::List);
-              row.options = RowSpec::Options::Outputs;
-              return row;
-            }()
-        ),
-        subTable(&OsdConfig::kinds, "kinds", osdKindsSchema()),
     };
     return s;
   }
 
   const Schema<LockscreenConfig>& lockscreenSchema() {
-    const auto lock = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle,
-                         std::string_view suffix = {}) {
-      return RowSpec{
-          .kind = kind, .section = "security", .group = "lock-screen", .label = label, .tags = tags, .suffix = suffix
-      };
+    const auto lock = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle) {
+      return RowSpec{.kind = kind, .section = "security", .group = "lock-screen", .label = label, .tags = tags};
     };
     const auto needing = [](RowSpec row, RowSpec::Needs sensor) {
       row.hideWithout = sensor;
@@ -371,7 +181,7 @@ namespace noctalia::config::schema {
             &LockscreenConfig::gracePeriodSeconds, "grace_period_seconds", Range<std::int64_t>{0, 60},
             lock(
                 "lockscreen.grace-period", "lock screen grace period passwordless unlock keypress mouse movement",
-                RowSpec::Kind::Stepper, "s"
+                RowSpec::Kind::Stepper
             )
         ),
         field(
@@ -428,19 +238,9 @@ namespace noctalia::config::schema {
               return row;
             }()
         ),
-        field(
-            &LockscreenConfig::clockSize, "clock_size",
-            lockSelect(
-                "lockscreen.clock-size", "lock screen clock size",
-                {{"", "settings.schema.lockscreen.clock-size.auto"},
-                 {"s", "settings.schema.lockscreen.clock-size.s"},
-                 {"m", "settings.schema.lockscreen.clock-size.m"},
-                 {"l", "settings.schema.lockscreen.clock-size.l"},
-                 {"xl", "settings.schema.lockscreen.clock-size.xl"}}
-            )
-        ),
+        field(&LockscreenConfig::clockSize, "clock_size"),
         retiredField<LockscreenConfig>("clock_format_24h"),
-        field(&LockscreenConfig::clockSeconds, "clock_seconds", lock("lockscreen.clock-seconds", "lock screen clock seconds")),
+        field(&LockscreenConfig::clockSeconds, "clock_seconds"),
         field(&LockscreenConfig::clockWeight, "clock_weight", Range<std::int64_t>{0, 1000}),
         field(&LockscreenConfig::clockWidth, "clock_width", Range<std::int64_t>{0, 200}),
         field(&LockscreenConfig::clockRound, "clock_round", Range<std::int64_t>{-1, 100}),
@@ -458,22 +258,6 @@ namespace noctalia::config::schema {
             &LockscreenConfig::transitions, "transition", kLockscreenTransitions, std::optional<LockscreenTransition>{}
         ),
         field(
-            &LockscreenConfig::transitionDurationMs, "transition_duration", kLockscreenTransitionDurationRange,
-            [&] {
-              auto row = lock("lockscreen.transition-duration", "lock screen transition animation duration", RowSpec::Kind::Slider);
-              row.integer = true;
-              return row;
-            }()
-        ),
-        field(
-            &LockscreenConfig::edgeSmoothness, "edge_smoothness", kUnitRange,
-            [&] {
-              auto row = lock("lockscreen.edge-smoothness", "lock screen transition feathering", RowSpec::Kind::Slider);
-              row.advanced = true;
-              return row;
-            }()
-        ),
-        field(
             &LockscreenConfig::blurIntensity, "blur_intensity", kUnitRange,
             lock("lockscreen.blur-intensity", "lock screen blur", RowSpec::Kind::Slider)
         ),
@@ -483,101 +267,11 @@ namespace noctalia::config::schema {
         ),
         pathStringField(&LockscreenConfig::wallpaper, "wallpaper"),
         field(&LockscreenConfig::wallpaperOutputs, "wallpaper_outputs"),
-        field(
-            &LockscreenConfig::monitors, "monitors",
-            [&] {
-              auto row = lock("lockscreen.monitors", "lock screen monitor output connector", RowSpec::Kind::List);
-              row.options = RowSpec::Options::Outputs;
-              return row;
-            }()
-        ),
     };
     return s;
   }
 
   namespace {
-    // Poll-second floats are stored verbatim here; the [1,120]/disabled clamping
-    // happens at consumption, not at parse time; so no Range is attached.
-    const Schema<SystemConfig::MonitorConfig>& systemMonitorSchema() {
-      // 0 disables the metric; the loader clamps any other value into [kMinPollSeconds, kMaxPollSeconds].
-      const auto poll = [](std::string_view label) {
-        return RowSpec{
-            .kind = RowSpec::Kind::Slider,
-            .section = "system",
-            .group = "monitor-polling",
-            .label = label,
-            .tags = "system monitor",
-            .advanced = true,
-            .integer = true,
-            .suffix = "s",
-            .range = {
-                SystemConfig::MonitorConfig::kDisabledPollSeconds, SystemConfig::MonitorConfig::kMaxPollSeconds, 1.0
-            },
-        };
-      };
-      static const Schema<SystemConfig::MonitorConfig> s = {
-          field(
-              &SystemConfig::MonitorConfig::enabled, "enabled",
-              RowSpec{
-                  .section = "system",
-                  .group = "monitor",
-                  .label = "services.system-monitor",
-                  .tags = "system monitor cpu ram memory",
-              }
-          ),
-          field(&SystemConfig::MonitorConfig::cpuTempSensorPath, "cpu_temp_sensor_path"),
-          field(
-              &SystemConfig::MonitorConfig::cpuPollSeconds, "cpu_poll_seconds", std::nullopt,
-              poll("services.system-monitor.cpu-poll")
-          ),
-          field(
-              &SystemConfig::MonitorConfig::gpuPollSeconds, "gpu_poll_seconds", std::nullopt,
-              poll("services.system-monitor.gpu-poll")
-          ),
-          field(
-              &SystemConfig::MonitorConfig::memoryPollSeconds, "memory_poll_seconds", std::nullopt,
-              poll("services.system-monitor.memory-poll")
-          ),
-          field(
-              &SystemConfig::MonitorConfig::networkPollSeconds, "network_poll_seconds", std::nullopt,
-              poll("services.system-monitor.network-poll")
-          ),
-          field(
-              &SystemConfig::MonitorConfig::diskPollSeconds, "disk_poll_seconds", std::nullopt,
-              poll("services.system-monitor.disk-poll")
-          ),
-          field(&SystemConfig::MonitorConfig::cpuUsageActivityThreshold, "cpu_usage_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::cpuUsageCriticalThreshold, "cpu_usage_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::cpuTempActivityThreshold, "cpu_temp_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::cpuTempCriticalThreshold, "cpu_temp_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::cpuFreqActivityThreshold, "cpu_freq_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::cpuFreqCriticalThreshold, "cpu_freq_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuTempActivityThreshold, "gpu_temp_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuTempCriticalThreshold, "gpu_temp_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuUsageActivityThreshold, "gpu_usage_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuUsageCriticalThreshold, "gpu_usage_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuVramActivityThreshold, "gpu_vram_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::gpuVramCriticalThreshold, "gpu_vram_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::ramPctActivityThreshold, "ram_pct_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::ramPctCriticalThreshold, "ram_pct_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::swapPctActivityThreshold, "swap_pct_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::swapPctCriticalThreshold, "swap_pct_critical_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_used_pct_activity_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_used_pct_critical_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_used_activity_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_used_critical_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_free_pct_activity_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_free_pct_critical_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_free_activity_threshold"),
-          retiredField<SystemConfig::MonitorConfig>("disk_free_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::netRxActivityThreshold, "net_rx_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::netRxCriticalThreshold, "net_rx_critical_threshold"),
-          field(&SystemConfig::MonitorConfig::netTxActivityThreshold, "net_tx_activity_threshold"),
-          field(&SystemConfig::MonitorConfig::netTxCriticalThreshold, "net_tx_critical_threshold"),
-      };
-      return s;
-    }
-
     const Schema<SystemConfig::BackgroundConfig>& systemBackgroundSchema() {
       static const Schema<SystemConfig::BackgroundConfig> s = {
           field(
@@ -598,7 +292,6 @@ namespace noctalia::config::schema {
 
   const Schema<SystemConfig>& systemSchema() {
     static const Schema<SystemConfig> s = {
-        subTable(&SystemConfig::monitor, "monitor", systemMonitorSchema()),
         subTable(&SystemConfig::background, "background", systemBackgroundSchema()),
     };
     return s;
@@ -744,8 +437,6 @@ namespace noctalia::config::schema {
                 .placeholder = "07:30",
             }
         ),
-        field(&LocationConfig::latitude, "latitude"),
-        field(&LocationConfig::longitude, "longitude"),
     };
     return s;
   }
@@ -826,10 +517,6 @@ namespace noctalia::config::schema {
         field(
             &NotificationConfig::showAppName, "show_app_name",
             RowSpec{.section = "notifications", .group = "general", .tags = "application identity header"}
-        ),
-        field(
-            &NotificationConfig::showActions, "show_actions",
-            RowSpec{.section = "notifications", .group = "notification-more", .tags = "action buttons"}
         ),
         // Retired toast keys (the island shows every notification): read and dropped so old configs load without a
         // warning.
@@ -1289,26 +976,6 @@ namespace noctalia::config::schema {
                   .tags = "calendar week numbers iso",
               }
           ),
-          field(
-              &ControlCenterConfig::CalendarTabConfig::hidePastEvents, "hide_past_events",
-              RowSpec{
-                  .section = "calendar",
-                  .group = "general",
-                  .label = "services.calendar-hide-past-events",
-                  .tags = "calendar past events today finished hide",
-              }
-          ),
-          field(
-              &ControlCenterConfig::CalendarTabConfig::pastEventsThresholdMinutes, "past_events_threshold_minutes",
-              kPastEventsThresholdMinutesRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "calendar",
-                  .group = "general",
-                  .label = "services.calendar-past-events-threshold",
-                  .tags = "calendar past events threshold minutes hide old finished",
-              }
-          ),
       };
       return s;
     }
@@ -1689,17 +1356,7 @@ namespace noctalia::config::schema {
                   .tags = "rotate slideshow",
               }
           ),
-          field(
-              &WallpaperAutomationConfig::intervalSeconds, "interval_seconds", kWallpaperAutomationIntervalRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Stepper,
-                  .section = "wallpaper",
-                  .group = "automation",
-                  .label = "wallpaper.automation-interval",
-                  .tags = "rotate slideshow",
-                  .suffix = "s",
-              }
-          ),
+          field(&WallpaperAutomationConfig::intervalSeconds, "interval_seconds", kWallpaperAutomationIntervalRange),
           // order accepts case-insensitive random|alphabetical.
           custom<WallpaperAutomationConfig>(
               "order",
@@ -1732,25 +1389,6 @@ namespace noctalia::config::schema {
                   .choices = enumChoices(kWallpaperAutomationOrders),
               }
           ),
-          field(
-              &WallpaperAutomationConfig::recursive, "recursive",
-              RowSpec{
-                  .section = "wallpaper",
-                  .group = "automation",
-                  .label = "wallpaper.automation-recursive",
-                  .tags = "subdirectories",
-                  .advanced = true,
-              }
-          ),
-          field(
-              &WallpaperAutomationConfig::pauseOnFullscreen, "pause_on_fullscreen",
-              RowSpec{
-                  .section = "wallpaper",
-                  .group = "automation",
-                  .label = "wallpaper.automation-pause-on-fullscreen",
-                  .tags = "rotate slideshow game video",
-              }
-          ),
       };
       return s;
     }
@@ -1766,117 +1404,9 @@ namespace noctalia::config::schema {
       };
       return s;
     }
-
-    // One keybind action: reads a single chord string or an array of them
-    // (warning on an unparseable chord, rethrowing on a hard parse exception);
-    // writes the configured chords, or the built-in defaults when none are set.
-    Field<KeybindsConfig> keybindActionField(
-        std::vector<KeyChord> KeybindsConfig::* member, std::string_view key, KeybindAction action,
-        std::string_view tags
-    ) {
-      return custom<KeybindsConfig>(
-          key,
-          [member, key](const toml::table& tbl, KeybindsConfig& out, std::string_view parentPath, Diagnostics& diag) {
-            auto& vec = out.*member;
-            vec.clear();
-            const auto* node = tbl.get(key);
-            if (node == nullptr) {
-              return;
-            }
-            auto parseOne = [&](const std::string& spec) {
-              try {
-                if (auto chord = parseKeyChordSpec(spec)) {
-                  vec.push_back(*chord);
-                } else {
-                  diag.warn(joinPath(parentPath, key), "invalid keybind chord \"" + spec + "\"");
-                }
-              } catch (const std::exception& e) {
-                throw std::runtime_error(std::format("keybinds.{}: {}", key, e.what()));
-              }
-            };
-            if (auto v = node->value<std::string>()) {
-              parseOne(*v);
-              return;
-            }
-            if (const auto* arr = node->as_array()) {
-              for (const auto& spec : readStringArray(*arr, joinPath(parentPath, key), diag)) {
-                parseOne(spec);
-              }
-            } else {
-              warnWrongType(diag, joinPath(parentPath, key), *node, "a string or an array of strings");
-            }
-          },
-          [member, key, action](toml::table& tbl, const KeybindsConfig& in) {
-            const auto& values = in.*member;
-            toml::array arr;
-            auto emit = [&](const std::vector<KeyChord>& chords) {
-              for (const auto& chord : chords) {
-                std::string serialized = keyChordToString(chord);
-                if (!serialized.empty()) {
-                  arr.push_back(std::move(serialized));
-                }
-              }
-            };
-            if (values.empty()) {
-              emit(defaultKeybindSet(action));
-            } else {
-              emit(values);
-            }
-            tbl.insert_or_assign(key, std::move(arr));
-          },
-          RowSpec{
-              .kind = RowSpec::Kind::KeybindList,
-              .section = "keybinds",
-              .group = "keybinds",
-              .tags = tags,
-              .maxItems = 4,
-          }
-      );
-    }
   } // namespace
 
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema() { return wallpaperAutomationSchema(); }
-
-  const Schema<KeybindsConfig>& keybindsSchema() {
-    static const Schema<KeybindsConfig> s = {
-        keybindActionField(
-            &KeybindsConfig::validate, "validate", KeybindAction::Validate,
-            "keybind shortcut hotkey enter accept submit confirm"
-        ),
-        keybindActionField(
-            &KeybindsConfig::cancel, "cancel", KeybindAction::Cancel, "keybind shortcut hotkey escape close dismiss"
-        ),
-        keybindActionField(&KeybindsConfig::left, "left", KeybindAction::Left, "keybind shortcut hotkey arrow move"),
-        keybindActionField(&KeybindsConfig::right, "right", KeybindAction::Right, "keybind shortcut hotkey arrow move"),
-        keybindActionField(&KeybindsConfig::up, "up", KeybindAction::Up, "keybind shortcut hotkey arrow move"),
-        keybindActionField(&KeybindsConfig::down, "down", KeybindAction::Down, "keybind shortcut hotkey arrow move"),
-        keybindActionField(
-            &KeybindsConfig::tabNext, "tab_next", KeybindAction::TabNext, "keybind shortcut hotkey tab focus pane"
-        ),
-        keybindActionField(
-            &KeybindsConfig::tabPrevious, "tab_previous", KeybindAction::TabPrevious,
-            "keybind shortcut hotkey shift tab focus pane"
-        ),
-        keybindActionField(
-            &KeybindsConfig::deleteEntry, "delete", KeybindAction::Delete, "keybind shortcut hotkey delete remove clear"
-        ),
-        keybindActionField(&KeybindsConfig::copy, "copy", KeybindAction::Copy, "keybind shortcut hotkey copy clipboard"),
-        keybindActionField(&KeybindsConfig::save, "save", KeybindAction::Save, "keybind shortcut hotkey save file"),
-        keybindActionField(
-            &KeybindsConfig::selectAll, "select_all", KeybindAction::SelectAll,
-            "keybind shortcut hotkey select all screenshot region desktop"
-        ),
-        keybindActionField(
-            &KeybindsConfig::categoryNext, "category_next", KeybindAction::CategoryNext,
-            "keybind shortcut hotkey category next launcher"
-        ),
-        keybindActionField(
-            &KeybindsConfig::categoryPrevious, "category_previous", KeybindAction::CategoryPrevious,
-            "keybind shortcut hotkey category previous launcher"
-        ),
-    };
-    return s;
-  }
 
   namespace {
     const Schema<IdleBehaviorConfig>& idleBehaviorSchema() {
@@ -1926,18 +1456,6 @@ namespace noctalia::config::schema {
   const Schema<IdleConfig>& idleSchema() {
     static const Schema<IdleConfig> s = {
         field(
-            &IdleConfig::preActionFadeSeconds, "pre_action_fade_seconds", Range<float>{0.0F, 120.0F},
-            RowSpec{
-                .kind = RowSpec::Kind::Stepper,
-                .section = "power",
-                .group = "idle",
-                .label = "idle.pre-action-fade",
-                .tags = "idle fade dim seconds overlay",
-                .suffix = "s",
-                .range = {0.0, 30.0, 1.0},
-            }
-        ),
-        field(
             &IdleConfig::onLeave, "on_leave",
             RowSpec{
                 .kind = RowSpec::Kind::Select,
@@ -1960,7 +1478,6 @@ namespace noctalia::config::schema {
                 .group = "idle",
                 .label = "idle.leave-delay",
                 .tags = "presence sensor away leave lock seconds",
-                .suffix = "s",
                 .range = {5.0, 300.0, 5.0},
                 .hideWithout = RowSpec::Needs::PresenceSensor,
             }
@@ -2096,14 +1613,6 @@ namespace noctalia::config::schema {
             RowSpec{.section = "appearance", .group = "theme", .tags = "oled amoled true black background contrast"}
         ),
         field(
-            &ThemeConfig::syncColorScheme, "sync_color_scheme",
-            RowSpec{
-                .section = "appearance",
-                .group = "theme",
-                .tags = "gnome gtk portal dark light prefer color scheme apps",
-            }
-        ),
-        field(
             &ThemeConfig::toolkitThemes, "toolkit_themes",
             RowSpec{
                 .section = "appearance",
@@ -2142,17 +1651,6 @@ namespace noctalia::config::schema {
 
     const Schema<ShellConfig::ShadowConfig>& shellShadowSchema() {
       static const Schema<ShellConfig::ShadowConfig> s = {
-          enumField(
-              &ShellConfig::ShadowConfig::direction, "direction", kShadowDirections,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "appearance",
-                  .group = "surfaces",
-                  .label = "appearance.global-shadow-direction",
-                  .title = "shared.shadow-direction",
-                  .tags = "shadow direction",
-              }
-          ),
           field(
               &ShellConfig::ShadowConfig::alpha, "alpha", kUnitRange,
               RowSpec{
@@ -2162,7 +1660,6 @@ namespace noctalia::config::schema {
                   .label = "appearance.global-shadow-alpha",
                   .title = "shared.shadow-alpha",
                   .tags = "shadow opacity",
-                  .advanced = true,
               }
           ),
       };
@@ -2213,209 +1710,14 @@ namespace noctalia::config::schema {
     }
 
     const Schema<ShellConfig::PanelConfig>& shellPanelSchema() {
-      const auto panelPosition = [](std::string_view label) {
-        static const std::vector<RowSpec::Choice> positions = {
-            {"auto", "settings.options.panel-position.auto"},
-            {"center", "settings.options.screen-position.center"},
-            {"top_left", "settings.options.screen-position.top-left"},
-            {"top_center", "settings.options.screen-position.top-center"},
-            {"top_right", "settings.options.screen-position.top-right"},
-            {"center_left", "settings.options.screen-position.center-left"},
-            {"center_right", "settings.options.screen-position.center-right"},
-            {"bottom_left", "settings.options.screen-position.bottom-left"},
-            {"bottom_center", "settings.options.screen-position.bottom-center"},
-            {"bottom_right", "settings.options.screen-position.bottom-right"},
-        };
-        return RowSpec{
-            .kind = RowSpec::Kind::Select,
-            .section = "panels",
-            .group = "panel-placement",
-            .label = label,
-            .tags = "panel position screen anchor corner edge floating attached align bottom right",
-            .choices = positions,
-        };
-      };
-      const auto openNearClick = [](std::string_view label) {
-        return RowSpec{
-            .section = "panels",
-            .group = "panel-placement",
-            .label = label,
-            .tags = "open near click trigger widget along bar position anchor",
-        };
-      };
       static const Schema<ShellConfig::PanelConfig> s = {
           retiredField<ShellConfig::PanelConfig>("session_placement"),
           retiredField<ShellConfig::PanelConfig>("session_position"),
           retiredField<ShellConfig::PanelConfig>("transparency_mode"),
-          field(
-              &ShellConfig::PanelConfig::borders, "borders",
-              RowSpec{.section = "panels", .group = "panel-look", .tags = "outline border shell edge"}
-          ),
-          colorField(
-              &ShellConfig::PanelConfig::borderColor, "border_color",
-              RowSpec{
-                  .kind = RowSpec::Kind::Color,
-                  .section = "panels",
-                  .group = "panel-look",
-                  .tags = "outline border color theme accent",
-              }
-          ),
-          field(
-              &ShellConfig::PanelConfig::borderWidth, "border_width", kPanelBorderWidthRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "panels",
-                  .group = "panel-look",
-                  .tags = "outline border width thickness",
-              }
-          ),
-          field(
-              &ShellConfig::PanelConfig::shadow, "shadow",
-              RowSpec{.section = "panels", .group = "panel-look", .title = "shared.shadow", .tags = "shadow depth"}
-          ),
-          field(
-              &ShellConfig::PanelConfig::listItemBackground, "list_item_background",
-              RowSpec{
-                  .section = "panels",
-                  .group = "panel-look",
-                  .tags = "list item background fill row card launcher clipboard",
-              }
-          ),
-          field(
-              &ShellConfig::PanelConfig::wallpaperShowNames, "wallpaper_show_names",
-              RowSpec{
-                  .section = "panels",
-                  .group = "panel-look",
-                  .tags = "picker grid caption file name label thumbnail",
-              }
-          ),
-          custom<ShellConfig::PanelConfig>(
-              "floating_layer",
-              [](const toml::table& tbl, ShellConfig::PanelConfig& out, std::string_view parentPath,
-                 Diagnostics& diag) {
-                if (auto v = tbl["floating_layer"].value<std::string>()) {
-                  if (*v == "top" || *v == "overlay") {
-                    out.floatingLayer = *v;
-                  } else {
-                    diag.warn(joinPath(parentPath, "floating_layer"), "expected top or overlay, got \"" + *v + "\"");
-                  }
-                } else {
-                  warnWrongType(tbl, "floating_layer", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const ShellConfig::PanelConfig& in) {
-                tbl.insert_or_assign("floating_layer", in.floatingLayer);
-              },
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .tags = "floating detached panel layer shell z-order input method popup fullscreen",
-                  .segmented = true,
-                  .choices = layerChoices(),
-              }
-          ),
-          enumField(
-              &ShellConfig::PanelConfig::launcherPlacement, "launcher_placement", kPanelPlacements,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .label = "panels.placement-launcher",
-                  .tags = "attached floating bar panel position",
-                  .segmented = true,
-              }
-          ),
-          enumField(
-              &ShellConfig::PanelConfig::clipboardPlacement, "clipboard_placement", kPanelPlacements,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .label = "panels.placement-clipboard",
-                  .tags = "attached floating bar panel position",
-                  .segmented = true,
-              }
-          ),
-          enumField(
-              &ShellConfig::PanelConfig::controlCenterPlacement, "control_center_placement", kPanelPlacements,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .label = "panels.placement-control-center",
-                  .tags = "attached floating bar panel position",
-                  .segmented = true,
-              }
-          ),
-          enumField(
-              &ShellConfig::PanelConfig::wallpaperPlacement, "wallpaper_placement", kPanelPlacements,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .label = "panels.placement-wallpaper",
-                  .tags = "attached floating bar panel position",
-                  .segmented = true,
-              }
-          ),
-          enumField(
-              &ShellConfig::PanelConfig::polkitPlacement, "polkit_placement", kPanelPlacements,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "panels",
-                  .group = "panel-placement",
-                  .label = "panels.placement-polkit",
-                  .tags = "attached floating bar panel polkit auth password",
-                  .segmented = true,
-              }
-          ),
-          field(
-              &ShellConfig::PanelConfig::launcherPosition, "launcher_position",
-              panelPosition("panels.position-launcher")
-          ),
-          field(
-              &ShellConfig::PanelConfig::clipboardPosition, "clipboard_position",
-              panelPosition("panels.position-clipboard")
-          ),
-          field(
-              &ShellConfig::PanelConfig::controlCenterPosition, "control_center_position",
-              panelPosition("panels.position-control-center")
-          ),
-          field(
-              &ShellConfig::PanelConfig::wallpaperPosition, "wallpaper_position",
-              panelPosition("panels.position-wallpaper")
-          ),
-          field(
-              &ShellConfig::PanelConfig::polkitPosition, "polkit_position",
-              panelPosition("panels.position-polkit")
-          ),
-          field(
-              &ShellConfig::PanelConfig::floatingOffset, "floating_offset", Range<std::int64_t>{0, 100},
-              RowSpec{
-                  .kind = RowSpec::Kind::Stepper,
-                  .section = "panels",
-                  .group = "panel-look",
-                  .tags = "floating detached panel gap offset distance bar",
-                  .suffix = "px",
-              }
-          ),
-          field(
-              &ShellConfig::PanelConfig::openNearClickControlCenter, "open_near_click_control_center",
-              openNearClick("panels.open-near-click-control-center")
-          ),
-          field(
-              &ShellConfig::PanelConfig::openNearClickLauncher, "open_near_click_launcher",
-              openNearClick("panels.open-near-click-launcher")
-          ),
-          field(
-              &ShellConfig::PanelConfig::openNearClickClipboard, "open_near_click_clipboard",
-              openNearClick("panels.open-near-click-clipboard")
-          ),
-          field(
-              &ShellConfig::PanelConfig::openNearClickWallpaper, "open_near_click_wallpaper",
-              openNearClick("panels.open-near-click-wallpaper")
-          ),
+          enumField(&ShellConfig::PanelConfig::controlCenterPlacement, "control_center_placement", kPanelPlacements),
+          field(&ShellConfig::PanelConfig::launcherPosition, "launcher_position"),
+          field(&ShellConfig::PanelConfig::floatingOffset, "floating_offset", Range<std::int64_t>{0, 100}),
+          field(&ShellConfig::PanelConfig::openNearClickControlCenter, "open_near_click_control_center"),
       };
       return s;
     }
@@ -2424,13 +1726,6 @@ namespace noctalia::config::schema {
       static const Schema<LauncherProviderConfig> s = {
           field(&LauncherProviderConfig::prefix, "prefix"),
           optionalBoolField(&LauncherProviderConfig::global, "global"),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::LauncherConfig::PanelsConfig>& shellLauncherPanelsSchema() {
-      static const Schema<ShellConfig::LauncherConfig::PanelsConfig> s = {
-          field(&ShellConfig::LauncherConfig::PanelsConfig::ignored, "ignored"),
       };
       return s;
     }
@@ -2491,18 +1786,7 @@ namespace noctalia::config::schema {
               &ShellConfig::LauncherConfig::categoryIconsOnly, "category_icons_only",
               launcherToggle("panels.launcher-category-icons-only", "launcher app category icons labels text")
           ),
-          field(
-              &ShellConfig::LauncherConfig::showNavigationLabels, "show_navigation_labels",
-              launcherToggle(
-                  "panels.launcher-show-navigation-labels",
-                  "launcher navigation tabs labels text recent pinned all categories providers icons"
-              )
-          ),
           retiredField<ShellConfig::LauncherConfig>("show_settings_button"),
-          field(
-              &ShellConfig::LauncherConfig::showSessionButton, "show_session_button",
-              launcherToggle("panels.launcher-show-session-button", "launcher session power shortcut button")
-          ),
           field(
               &ShellConfig::LauncherConfig::showIcons, "show_icons",
               RowSpec{
@@ -2513,39 +1797,12 @@ namespace noctalia::config::schema {
               }
           ),
           field(
-              &ShellConfig::LauncherConfig::showAppOriginIndicator, "show_app_origin_indicator",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "display",
-                  .label = "panels.launcher-app-origin-indicator",
-                  .tags = "launcher app origin indicator",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::compact, "compact",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "display",
-                  .label = "panels.launcher-compact",
-                  .tags = "launcher compact rows dense",
-              }
-          ),
-          field(
               &ShellConfig::LauncherConfig::appGrid, "app_grid",
               RowSpec{
                   .section = "launcher",
                   .group = "display",
                   .label = "panels.launcher-grid",
                   .tags = "launcher grid icons view layout",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::showAppActions, "show_app_actions",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-app-actions",
-                  .tags = "launcher app actions show",
               }
           ),
           field(
@@ -2567,15 +1824,6 @@ namespace noctalia::config::schema {
               }
           ),
           field(
-              &ShellConfig::LauncherConfig::ignoreMouse, "ignore_mouse",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-ignore-mouse",
-                  .tags = "launcher ignore disable mouse input pointer keyboard only",
-              }
-          ),
-          field(
               &ShellConfig::LauncherConfig::pinned, "pinned",
               RowSpec{
                   .kind = RowSpec::Kind::List,
@@ -2583,46 +1831,6 @@ namespace noctalia::config::schema {
                   .group = "pinned-apps",
                   .label = "panels.launcher-pinned-apps",
                   .tags = "launcher pinned apps",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::fetchExchangeRates, "fetch_exchange_rates",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-currency-exchange",
-                  .tags = "launcher currency exchange rates fetch online conversion",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::gifApiKey, "gif_api_key",
-              RowSpec{
-                  .kind = RowSpec::Kind::Text,
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-gif-api-key",
-                  .tags = "launcher gif gifs stickers klipy api key",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::providerPrefix, "provider_prefix",
-              RowSpec{
-                  .kind = RowSpec::Kind::Text,
-                  .section = "launcher",
-                  .group = "providers",
-                  .label = "panels.launcher-prefix-character",
-                  .tags = "launcher common prefix character",
-                  .placeholder = "/",
-              }
-          ),
-          enumField(
-              &ShellConfig::LauncherConfig::autoPaste, "auto_paste", kClipboardAutoPasteModes,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-auto-paste",
-                  .tags = "launcher auto paste",
               }
           ),
           enumField(
@@ -2636,19 +1844,11 @@ namespace noctalia::config::schema {
               }
           ),
           subTable(&ShellConfig::LauncherConfig::dmenu, "dmenu", shellLauncherDmenuSchema()),
-          subTable(&ShellConfig::LauncherConfig::panels, "panels", shellLauncherPanelsSchema()),
           namedMap<ShellConfig::LauncherConfig, LauncherProviderConfig>(
               &ShellConfig::LauncherConfig::providers, "providers", launcherProviderSchema(),
               [](LauncherProviderConfig& elem, std::string_view name) { elem.name = StringUtils::toLower(name); },
               [](const LauncherProviderConfig& elem) { return elem.name; }
           ),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::KeyboardLayoutConfig>& shellKeyboardLayoutSchema() {
-      static const Schema<ShellConfig::KeyboardLayoutConfig> s = {
-          field(&ShellConfig::KeyboardLayoutConfig::customLabels, "custom_labels"),
       };
       return s;
     }
@@ -2672,33 +1872,6 @@ namespace noctalia::config::schema {
                   .group = "window-switcher",
                   .label = "shell.window-switcher-mru",
                   .tags = "window switcher alt tab mru most recently used",
-              }
-          ),
-          field(
-              &ShellConfig::WindowSwitcherConfig::showCaption, "show_caption",
-              RowSpec{
-                  .section = "windows",
-                  .group = "window-switcher",
-                  .label = "shell.window-switcher-show-caption",
-                  .tags = "window switcher alt tab caption title application name",
-              }
-          ),
-          field(
-              &ShellConfig::WindowSwitcherConfig::showCount, "show_count",
-              RowSpec{
-                  .section = "windows",
-                  .group = "window-switcher",
-                  .label = "shell.window-switcher-show-count",
-                  .tags = "window switcher alt tab count position total",
-              }
-          ),
-          field(
-              &ShellConfig::WindowSwitcherConfig::showAppIcon, "show_app_icon",
-              RowSpec{
-                  .section = "windows",
-                  .group = "window-switcher",
-                  .label = "shell.window-switcher-show-app-icon",
-                  .tags = "window switcher alt tab application app icon",
               }
           ),
           field(
@@ -2762,70 +1935,12 @@ namespace noctalia::config::schema {
               }
           ),
           field(
-              &ShellConfig::ScreenshotConfig::confirmRegion, "confirm_region",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-confirm-region",
-                  .tags = "screenshot capture confirm region selection",
-              }
-          ),
-          field(
               &ShellConfig::ScreenshotConfig::rememberLastRegion, "remember_last_region",
               RowSpec{
                   .section = "screenshot",
                   .group = "screenshot-capture",
                   .label = "shell.screenshot-remember-last-region",
                   .tags = "screenshot capture remember last region selection",
-              }
-          ),
-          enumField(
-              &ShellConfig::ScreenshotConfig::regionModifier, "region_modifier", kScreenshotRegionModifiers,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-region-modifier",
-                  .tags = "screenshot region modifier move resize drag selection captures",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::regionBorderWidth, "region_border_width",
-              kScreenshotRegionBorderWidthRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-region-border-width",
-                  .tags = "screenshot region border outline width stroke",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::regionDimOpacity, "region_dim_opacity", kUnitRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-region-dim-opacity",
-                  .tags = "screenshot region dim opacity darkness overlay",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::showRegionHint, "show_region_hint",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-show-region-hint",
-                  .tags = "screenshot region confirm hint keybind copy save cancel",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::showRegionDimensions, "show_region_dimensions",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-show-region-dimensions",
-                  .tags = "screenshot region dimensions size tooltip badge",
               }
           ),
           field(
@@ -2844,42 +1959,6 @@ namespace noctalia::config::schema {
                   .group = "screenshot-annotation",
                   .label = "shell.screenshot-annotate",
                   .tags = "screenshot annotate annotation draw edit markup",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::skipAnnotateOnCopySave, "skip_annotate_on_copy_save",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-annotation",
-                  .label = "shell.screenshot-skip-annotate-on-copy-save",
-                  .tags = "screenshot annotate annotation skip copy save region quick",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::closeOnCopy, "close_on_copy",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-annotation",
-                  .label = "shell.screenshot-close-on-copy",
-                  .tags = "screenshot annotation close copy clipboard exit",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::closeOnSave, "close_on_save",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-annotation",
-                  .label = "shell.screenshot-close-on-save",
-                  .tags = "screenshot annotation close save exit",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::copyOnClose, "copy_on_close",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-annotation",
-                  .label = "shell.screenshot-copy-on-close",
-                  .tags = "screenshot annotation cancel copy clipboard close exit",
               }
           ),
           field(
@@ -2923,8 +2002,8 @@ namespace noctalia::config::schema {
                   .group = "screenshot-output",
                   .label = "shell.screenshot-filename-pattern",
                   .tags = "screenshot capture filename pattern strftime",
-                  .advanced = true,
                   .placeholder = "screenshot_%Y%m%d_%H%M%S",
+                  .width = 280.0F,
               }
           ),
           field(
@@ -2934,7 +2013,6 @@ namespace noctalia::config::schema {
                   .group = "screenshot-output",
                   .label = "shell.screenshot-append-mode-suffix",
                   .tags = "screenshot filename suffix mode region window",
-                  .advanced = true,
               }
           ),
           enumField(
@@ -2945,52 +2023,6 @@ namespace noctalia::config::schema {
                   .group = "screenshot-output",
                   .label = "shell.screenshot-format",
                   .tags = "screenshot capture save file format png jpeg jpg webp jxl jpeg-xl",
-              }
-          ),
-          field(
-              &ShellConfig::ScreenshotConfig::quality, "quality", kScreenshotQualityRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "screenshot",
-                  .group = "screenshot-output",
-                  .label = "shell.screenshot-quality",
-                  .tags = "screenshot capture save file quality compression lossless jpeg webp jxl",
-              }
-          ),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::PrivacyConfig>& shellPrivacySchema() {
-      static const Schema<ShellConfig::PrivacyConfig> s = {
-          field(
-              &ShellConfig::PrivacyConfig::micFilterRegex, "mic_filter_regex",
-              RowSpec{
-                  .kind = RowSpec::Kind::Text,
-                  .section = "security",
-                  .group = "privacy",
-                  .label = "shell.privacy-mic-filter-regex",
-                  .tags = "privacy microphone mic app process regex filter ignore",
-              }
-          ),
-          field(
-              &ShellConfig::PrivacyConfig::camFilterRegex, "cam_filter_regex",
-              RowSpec{
-                  .kind = RowSpec::Kind::Text,
-                  .section = "security",
-                  .group = "privacy",
-                  .label = "shell.privacy-cam-filter-regex",
-                  .tags = "privacy camera webcam app process regex filter ignore",
-              }
-          ),
-          field(
-              &ShellConfig::PrivacyConfig::screenFilterRegex, "screen_filter_regex",
-              RowSpec{
-                  .kind = RowSpec::Kind::Text,
-                  .section = "security",
-                  .group = "privacy",
-                  .label = "shell.privacy-screen-filter-regex",
-                  .tags = "privacy screen share screenshare app process regex filter ignore",
               }
           ),
       };
@@ -3122,15 +2154,6 @@ namespace noctalia::config::schema {
               &ShellSessionConfig::actions, "actions", sessionActionSchema(),
               [](const SessionPanelActionConfig& a) { return !a.action.empty(); }
           ),
-          field(
-              &ShellSessionConfig::showShortcuts, "show_shortcuts",
-              RowSpec{
-                  .section = "power",
-                  .group = "session-panel",
-                  .label = "power.session-show-shortcuts",
-                  .tags = "session panel show shortcuts",
-              }
-          ),
           subTable(&ShellSessionConfig::power, "power", shellSessionPowerSchema()),
       };
       return s;
@@ -3143,9 +2166,7 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::LauncherConfig>& launcherSchema() { return shellLauncherSchema(); }
   const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema() { return shellWindowSwitcherSchema(); }
-  const Schema<ShellConfig::PrivacyConfig>& privacySchema() { return shellPrivacySchema(); }
   const Schema<ShellSessionConfig>& sessionSchema() { return shellSessionSchema(); }
-  const Schema<SystemConfig::MonitorConfig>& systemMonitorRowsSchema() { return systemMonitorSchema(); }
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema() { return calendarTabSchema(); }
 
   const Schema<ShellConfig>& shellSchema() {
@@ -3161,39 +2182,12 @@ namespace noctalia::config::schema {
             }
         ),
         field(
-            &ShellConfig::buttonBorders, "button_borders",
-            RowSpec{.section = "appearance", .group = "surfaces", .tags = "button outline border flat minimal"}
-        ),
-        field(
-            &ShellConfig::inputBorders, "input_borders",
+            &ShellConfig::borders, "borders",
             RowSpec{
                 .section = "appearance",
-                .group = "surfaces",
-                .tags = "input text box field outline border flat minimal",
-            }
-        ),
-        field(
-            &ShellConfig::popupBorders, "popup_borders",
-            RowSpec{
-                .section = "appearance",
-                .group = "surfaces",
-                .tags = "popup menu dropdown outline border flat minimal",
-            }
-        ),
-        field(
-            &ShellConfig::popupShadows, "popup_shadows",
-            RowSpec{.section = "appearance", .group = "surfaces", .tags = "popup menu dropdown drop shadow depth"}
-        ),
-        field(
-            &ShellConfig::cardBorders, "card_borders",
-            RowSpec{.section = "appearance", .group = "surfaces", .tags = "card section outline border flat minimal"}
-        ),
-        field(
-            &ShellConfig::showCloseButtons, "show_close_buttons",
-            RowSpec{
-                .section = "appearance",
-                .group = "interface",
-                .tags = "close button cross dismiss hide panel notification toast popup dialog sheet settings window",
+                .group = "window-borders",
+                .label = "appearance.borders",
+                .tags = "button card input text box field popup menu dropdown osd outline border flat minimal",
             }
         ),
         stringIfNonEmptyField(
@@ -3279,15 +2273,7 @@ namespace noctalia::config::schema {
                 .tags = "andromeda overview close app launch launcher",
             }
         ),
-        field(
-            &ShellConfig::polkitAgent, "polkit_agent",
-            RowSpec{
-                .section = "security",
-                .group = "authentication",
-                .label = "shell.polkit-agent",
-                .tags = "auth password",
-            }
-        ),
+        field(&ShellConfig::polkitAgent, "polkit_agent"),
         field(
             &ShellConfig::automountDrives, "automount_drives",
             RowSpec{
@@ -3309,18 +2295,6 @@ namespace noctalia::config::schema {
             }
         ),
         field(
-            &ShellConfig::readlineShortcuts, "readline_shortcuts",
-            RowSpec{
-                .section = "shell",
-                .group = "general",
-                .tags = "readline emacs keyboard shortcuts text input line editing",
-            }
-        ),
-        field(
-            &ShellConfig::settingsExpandAllGroups, "settings_expand_all_groups",
-            RowSpec{.section = "shell", .group = "general", .tags = "settings window groups expand collapse expanded"}
-        ),
-        field(
             &ShellConfig::settingsWindowTranslucent, "settings_window_translucent",
             RowSpec{
                 .section = "appearance",
@@ -3330,41 +2304,14 @@ namespace noctalia::config::schema {
             }
         ),
         field(
-            &ShellConfig::showLocation, "show_location",
-            RowSpec{.section = "location", .group = "weather", .label = "shell.show-location", .tags = "weather"}
-        ),
-        field(
             &ShellConfig::appIconColorize, "app_icon_colorize",
             RowSpec{.section = "appearance", .group = "icons", .tags = "tint all application icons"}
         ),
         colorSpecField(&ShellConfig::appIconColor, "app_icon_color", /*alwaysEmit=*/false),
-        field(
-            &ShellConfig::launchAppsAsSystemdServices, "launch_apps_as_systemd_services",
-            RowSpec{
-                .section = "shell",
-                .group = "general",
-                .needs = RowSpec::Needs::SystemdUser,
-                .missingKey = "requires-systemd-session",
-            }
-        ),
-        field(
-            &ShellConfig::launchAppsCustomCommand, "launch_apps_custom_command",
-            RowSpec{
-                .kind = RowSpec::Kind::Text,
-                .section = "shell",
-                .group = "general",
-                .tags = "app command custom launcher dock taskbar",
-                .placeholderKey = "settings.schema.shell.launch-apps-custom-command.placeholder",
-                .width = 320.0F,
-            }
-        ),
+        field(&ShellConfig::launchAppsAsSystemdServices, "launch_apps_as_systemd_services"),
         field(
             &ShellConfig::clipboardEnabled, "clipboard_enabled",
             RowSpec{.section = "shell", .group = "clipboard", .tags = "clipboard history paste copy"}
-        ),
-        field(
-            &ShellConfig::clipboardKeepFromClosedApps, "clipboard_keep_from_closed_apps",
-            RowSpec{.section = "shell", .group = "clipboard", .tags = "clipboard paste close quit exit persist"}
         ),
         field(
             &ShellConfig::clipboardHistoryMaxEntries, "clipboard_history_max_entries", kClipboardHistoryMaxEntriesRange,
@@ -3374,10 +2321,6 @@ namespace noctalia::config::schema {
                 .group = "clipboard",
                 .tags = "clipboard history limit entries",
             }
-        ),
-        field(
-            &ShellConfig::clipboardConfirmClearHistory, "clipboard_confirm_clear_history",
-            RowSpec{.section = "shell", .group = "clipboard", .tags = "clipboard history clear confirm pinned"}
         ),
         field(
             &ShellConfig::screenTimeEnabled, "screen_time_enabled",
@@ -3410,11 +2353,9 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::shadow, "shadow", shellShadowSchema()),
         subTable(&ShellConfig::panel, "panel", shellPanelSchema()),
         subTable(&ShellConfig::launcher, "launcher", shellLauncherSchema()),
-        subTable(&ShellConfig::keyboardLayout, "keyboard_layout", shellKeyboardLayoutSchema()),
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
-        subTable(&ShellConfig::privacy, "privacy", shellPrivacySchema()),
         subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
@@ -3429,7 +2370,6 @@ namespace noctalia::config::schema {
                 .section = "wallpaper",
                 .group = "general",
                 .label = "wallpaper.enabled",
-                .title = "shared.enabled",
                 .tags = "background image",
             }
         ),
@@ -3456,30 +2396,7 @@ namespace noctalia::config::schema {
         enumArrayField(
             &WallpaperConfig::transitions, "transition", kWallpaperTransitions, std::optional<WallpaperTransition>{}
         ),
-        field(
-            &WallpaperConfig::transitionDurationMs, "transition_duration", kWallpaperTransitionDurationRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "wallpaper",
-                .group = "transition",
-                .tags = "fade animation",
-                .integer = true,
-            }
-        ),
-        field(
-            &WallpaperConfig::edgeSmoothness, "edge_smoothness", kUnitRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "wallpaper",
-                .group = "transition",
-                .tags = "transition feathering",
-                .advanced = true,
-            }
-        ),
-        field(
-            &WallpaperConfig::transitionOnStartup, "transition_on_startup",
-            RowSpec{.section = "wallpaper", .group = "transition", .tags = "startup animation"}
-        ),
+        field(&WallpaperConfig::transitionOnStartup, "transition_on_startup"),
         pathStringField(&WallpaperConfig::directory, "directory"),
         pathStringField(
             &WallpaperConfig::directoryLight, "directory_light",
@@ -3488,7 +2405,6 @@ namespace noctalia::config::schema {
                 .section = "wallpaper",
                 .group = "directories",
                 .tags = "folder path light theme",
-                .advanced = true,
                 .placeholderKey = "settings.schema.wallpaper.directory-light.placeholder",
                 .browse = RowSpec::Browse::Folder,
             }
@@ -3500,7 +2416,6 @@ namespace noctalia::config::schema {
                 .section = "wallpaper",
                 .group = "directories",
                 .tags = "folder path dark theme",
-                .advanced = true,
                 .placeholderKey = "settings.schema.wallpaper.directory-dark.placeholder",
                 .browse = RowSpec::Browse::Folder,
             }
@@ -3621,22 +2536,12 @@ namespace noctalia::config::schema {
             reminder("services.calendar-reminders", "calendar reminder notification alarm upcoming")
         ),
         field(
-            &CalendarConfig::Reminders::useEventReminders, "use_event_reminders",
-            reminder("services.calendar-reminder-use-event", "calendar reminder valarm override event")
-        ),
-        field(
             &CalendarConfig::Reminders::defaultLeadMinutes, "default_lead_minutes", kReminderLeadMinutesRange,
             reminder(
                 "services.calendar-reminder-lead", "calendar reminder lead minutes before default",
                 RowSpec::Kind::Slider
             )
         ),
-        field(&CalendarConfig::Reminders::allDayDigestTime, "all_day_digest_time", [&] {
-          auto row =
-              reminder("services.calendar-digest-time", "calendar all day digest time morning", RowSpec::Kind::Text);
-          row.placeholder = "09:00";
-          return row;
-        }()),
     };
     return s;
   }
@@ -3659,48 +2564,6 @@ namespace noctalia::config::schema {
                 .group = "general",
                 .label = "services.calendar-dedupe-events",
                 .tags = "calendar events duplicate merge",
-            }
-        ),
-        field(
-            &CalendarConfig::dedupeIgnorePatterns, "dedupe_ignore_patterns",
-            RowSpec{
-                .kind = RowSpec::Kind::List,
-                .section = "calendar",
-                .group = "general",
-                .label = "services.calendar-dedupe-ignore-patterns",
-                .tags = "calendar events duplicate merge regex title",
-            }
-        ),
-        field(
-            &CalendarConfig::refreshMinutes, "refresh_minutes", kRefreshMinutesRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "calendar",
-                .group = "calendar-accounts",
-                .label = "services.calendar-refresh-interval",
-                .tags = "calendar sync",
-            }
-        ),
-        field(
-            &CalendarConfig::eventDateFormat, "event_date_format",
-            RowSpec{
-                .kind = RowSpec::Kind::Text,
-                .section = "calendar",
-                .group = "general",
-                .label = "services.calendar-event-date-format",
-                .tags = "calendar date format strftime chrono",
-                .placeholder = "%A %e %B",
-            }
-        ),
-        field(
-            &CalendarConfig::eventTimeFormat, "event_time_format",
-            RowSpec{
-                .kind = RowSpec::Kind::Text,
-                .section = "calendar",
-                .group = "general",
-                .label = "services.calendar-event-time-format",
-                .tags = "calendar time format strftime chrono",
-                .placeholder = "%H:%M",
             }
         ),
         subTable(&CalendarConfig::reminders, "reminders", calendarRemindersSchema()),
@@ -3862,16 +2725,13 @@ namespace noctalia::config::schema {
     // drift apart.
     constexpr Range<std::int64_t> kBarThicknessRange{10, 300};
     constexpr Range<std::int64_t> kBarRadiusRange{0, 500};
-    constexpr Range<std::int64_t> kBarPanelOverlapRange{-2, 3};
     constexpr Range<float> kBarCapsuleThicknessRange{0.1F, 1.0F};
     constexpr Range<float> kBarOpacityRange{0.0F, 1.0F};
     constexpr Range<float> kBarBorderWidthRange{0.0F, 20.0F};
     constexpr Range<float> kBarScaleRange{0.5F, 4.0F};
     constexpr Range<float> kBarCapsulePaddingRange{0.0F, 48.0F};
     constexpr Range<float> kBarCapsuleRadiusRangeF{0.0F, 80.0F};
-    constexpr Range<double> kBarCapsulePaddingRangeD{0.0, 48.0};
     constexpr Range<double> kBarCapsuleRadiusRangeD{0.0, 80.0};
-    constexpr Range<double> kBarCapsuleOpacityRangeD{0.0, 1.0};
   } // namespace
 
   namespace {
@@ -4110,65 +2970,6 @@ namespace noctalia::config::schema {
       return s;
     }
 
-    // layer accepts top|overlay (concrete string member); anything else warns.
-    Field<BarConfig> barLayerField() {
-      return custom<BarConfig>(
-          "layer",
-          [](const toml::table& tbl, BarConfig& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl["layer"].value<std::string>()) {
-              if (*v == "top" || *v == "overlay" || *v == "auto") {
-                out.layer = *v;
-              } else {
-                diag.warn(joinPath(parentPath, "layer"), "expected top, overlay or auto, got \"" + *v + "\"");
-              }
-            } else {
-              warnWrongType(tbl, "layer", parentPath, diag, "a string");
-            }
-          },
-          [](toml::table& tbl, const BarConfig& in) { tbl.insert_or_assign("layer", in.layer); },
-          RowSpec{
-              .kind = RowSpec::Kind::Select,
-              .section = "bar",
-              .group = "position-spacing",
-              .tags = "layer shell z-order",
-              .segmented = true,
-              .choices = barLayerChoices(),
-          }
-      );
-    }
-
-    // radius seeds all four corners; per-corner keys below override it.
-    Field<BarConfig> barRadiusField() {
-      return custom<BarConfig>(
-          "radius",
-          [](const toml::table& tbl, BarConfig& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl["radius"].value<std::int64_t>()) {
-              const auto r = static_cast<std::int32_t>(std::clamp<std::int64_t>(*v, 0, 500));
-              out.radius = r;
-              out.radiusTopLeft = r;
-              out.radiusTopRight = r;
-              out.radiusBottomLeft = r;
-              out.radiusBottomRight = r;
-            } else {
-              warnWrongType(tbl, "radius", parentPath, diag, "an integer");
-            }
-          },
-          [](toml::table& tbl, const BarConfig& in) {
-            tbl.insert_or_assign("radius", static_cast<std::int64_t>(in.radius));
-          },
-          RowSpec{
-              .kind = RowSpec::Kind::Slider,
-              .section = "bar",
-              .group = "corners",
-              .label = "bar.corner-radius",
-              .title = "shared.corner-radius",
-              .tags = "rounded",
-              .integer = true,
-              .range = {0.0F, 80.0F, 1.0F},
-          }
-      );
-    }
-
     const Schema<DockMonitorOverride>& dockMonitorOverrideSchema() {
       static const Schema<DockMonitorOverride> s = {
           field(&DockMonitorOverride::match, "match"),
@@ -4176,60 +2977,20 @@ namespace noctalia::config::schema {
           optionalEnumField(&DockMonitorOverride::position, "position", kDockEdges),
           optionalBoolField(&DockMonitorOverride::activeMonitorOnly, "active_monitor_only"),
           optionalIntField(&DockMonitorOverride::iconSize, "icon_size", kDockIconSizeRange),
-          optionalIntField(&DockMonitorOverride::mainAxisPadding, "main_axis_padding", kDockPaddingRange),
-          optionalIntField(&DockMonitorOverride::crossAxisPadding, "cross_axis_padding", kDockPaddingRange),
-          optionalIntField(&DockMonitorOverride::itemSpacing, "item_spacing", kDockItemSpacingRange),
-          optionalFloatField(&DockMonitorOverride::backgroundOpacity, "background_opacity", kUnitRange),
           optionalBoolField(&DockMonitorOverride::compositorBlur, "compositor_blur"),
-          optionalColorField(&DockMonitorOverride::border, "border"),
-          optionalFloatField(&DockMonitorOverride::borderWidth, "border_width", kDockBorderWidthRange),
           optionalIntField(&DockMonitorOverride::radius, "radius", kDockRadiusRange),
-          optionalIntField(&DockMonitorOverride::radiusTopLeft, "radius_top_left", kDockRadiusRange),
-          optionalIntField(&DockMonitorOverride::radiusTopRight, "radius_top_right", kDockRadiusRange),
-          optionalIntField(&DockMonitorOverride::radiusBottomLeft, "radius_bottom_left", kDockRadiusRange),
-          optionalIntField(&DockMonitorOverride::radiusBottomRight, "radius_bottom_right", kDockRadiusRange),
-          optionalBoolField(&DockMonitorOverride::concaveEdgeCorners, "concave_edge_corners"),
-          optionalIntField(&DockMonitorOverride::marginEnds, "margin_ends", kDockMarginEndsRange),
-          optionalIntField(&DockMonitorOverride::marginEdge, "margin_edge", kDockMarginEdgeRange),
-          optionalBoolField(&DockMonitorOverride::shadow, "shadow"),
           optionalBoolField(&DockMonitorOverride::showRunning, "show_running"),
           optionalEnumField(&DockMonitorOverride::hide, "hide", kChromeHidings),
-          custom<DockMonitorOverride>(
-              "layer",
-              [](const toml::table& tbl, DockMonitorOverride& out, std::string_view parentPath, Diagnostics& diag) {
-                if (auto v = tbl["layer"].value<std::string>()) {
-                  if (*v == "top" || *v == "overlay") {
-                    out.layer = *v;
-                  } else {
-                    diag.warn(joinPath(parentPath, "layer"), "expected top or overlay, got \"" + *v + "\"");
-                  }
-                } else {
-                  warnWrongType(tbl, "layer", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const DockMonitorOverride& in) {
-                if (in.layer) {
-                  tbl.insert_or_assign("layer", *in.layer);
-                }
-              }
-          ),
-          optionalFloatField(&DockMonitorOverride::activeScale, "active_scale", kDockActiveScaleRange),
-          optionalFloatField(&DockMonitorOverride::inactiveScale, "inactive_scale", kDockInactiveScaleRange),
           optionalBoolField(&DockMonitorOverride::magnification, "magnification"),
           optionalFloatField(
               &DockMonitorOverride::magnificationScale, "magnification_scale", kDockMagnificationScaleRange
           ),
-          optionalFloatField(&DockMonitorOverride::activeOpacity, "active_opacity", kUnitRange),
-          optionalFloatField(&DockMonitorOverride::inactiveOpacity, "inactive_opacity", kUnitRange),
           optionalBoolField(&DockMonitorOverride::showDots, "show_dots"),
           optionalBoolField(&DockMonitorOverride::runningBar, "running_bar"),
-          optionalBoolField(&DockMonitorOverride::showInstanceCount, "show_instance_count"),
           optionalBoolField(&DockMonitorOverride::showTrash, "show_trash"),
           optionalBoolField(&DockMonitorOverride::showStacks, "show_stacks"),
           optionalEnumField(&DockMonitorOverride::launcherPosition, "launcher_position", kDockLauncherPositions),
           field(&DockMonitorOverride::launcherIcon, "launcher_icon"),
-          optionalPathStringField(&DockMonitorOverride::launcherCustomImage, "launcher_custom_image"),
-          optionalBoolField(&DockMonitorOverride::launcherCustomImageColorize, "launcher_custom_image_colorize"),
           optionalStringVectorField(&DockMonitorOverride::pinned, "pinned"),
       };
       return s;
@@ -4248,8 +3009,17 @@ namespace noctalia::config::schema {
             RowSpec{.kind = RowSpec::Kind::Select, .section = "desktop", .group = "icons",
                     .label = "desktop.icons-start-corner", .tags = "desktop icons corner arrange", .segmented = true}
         ),
-        field(&DesktopIconsConfig::iconSize, "icon_size", kIconSizes),
-        field(&DesktopIconsConfig::stacks, "stacks"),
+        field(
+            &DesktopIconsConfig::iconSize, "icon_size", kIconSizes,
+            RowSpec{.kind = RowSpec::Kind::Slider, .section = "desktop", .group = "icons", .label = "desktop.icons-size",
+                    .tags = "desktop icons size small medium large", .integer = true, .suffix = "px",
+                    .range = {48.0, 80.0, 16.0}}
+        ),
+        field(
+            &DesktopIconsConfig::stacks, "stacks",
+            RowSpec{.section = "desktop", .group = "icons", .label = "desktop.icons-stacks",
+                    .tags = "desktop icons stacks group kind"}
+        ),
         field(
             &DesktopIconsConfig::snapToGrid, "snap_to_grid",
             RowSpec{.section = "desktop", .group = "icons", .label = "desktop.icons-snap-to-grid",
@@ -4260,21 +3030,10 @@ namespace noctalia::config::schema {
   }
 
   const Schema<DockConfig>& dockSchema() {
-    const auto dockCorner = [](std::string_view label, std::string_view title) {
-      return RowSpec{
-          .kind = RowSpec::Kind::Slider,
-          .section = "dock",
-          .group = "corners",
-          .label = label,
-          .title = title,
-          .tags = "rounded corner",
-          .advanced = true,
-      };
-    };
     static const Schema<DockConfig> s = {
         field(
             &DockConfig::enabled, "enabled",
-            RowSpec{.section = "dock", .group = "general", .title = "shared.enabled", .tags = "launcher apps"}
+            RowSpec{.section = "dock", .group = "general", .tags = "launcher apps"}
         ),
         enumField(
             &DockConfig::position, "position", kDockEdges,
@@ -4292,102 +3051,8 @@ namespace noctalia::config::schema {
             RowSpec{.section = "dock", .group = "position-spacing", .tags = "monitor"}
         ),
         field(
-            &DockConfig::mainAxisPadding, "main_axis_padding", kDockPaddingRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "position-spacing",
-                .title = "shared.main-axis-padding",
-                .tags = "inset",
-            }
-        ),
-        field(
-            &DockConfig::crossAxisPadding, "cross_axis_padding", kDockPaddingRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "position-spacing",
-                .title = "shared.cross-axis-padding",
-                .tags = "inset",
-            }
-        ),
-        field(
-            &DockConfig::itemSpacing, "item_spacing", kDockItemSpacingRange,
-            RowSpec{.kind = RowSpec::Kind::Slider, .section = "dock", .group = "position-spacing", .tags = "gap", .integer = true}
-        ),
-        field(
-            &DockConfig::backgroundOpacity, "background_opacity", kUnitRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "dock-surface",
-                .title = "shared.background-opacity",
-                .tags = "alpha transparency translucent opacity",
-            }
-        ),
-        field(
             &DockConfig::compositorBlur, "compositor_blur",
             RowSpec{.section = "dock", .group = "effects", .tags = "blur background effect"}
-        ),
-        colorField(
-            &DockConfig::border, "border",
-            RowSpec{.kind = RowSpec::Kind::Color, .section = "dock", .group = "dock-surface", .tags = "outline color", .advanced = true}
-        ),
-        field(
-            &DockConfig::borderWidth, "border_width", kDockBorderWidthRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "dock-surface",
-                .tags = "outline stroke",
-                .advanced = true,
-            }
-        ),
-        field(
-            &DockConfig::radiusTopLeft, "radius_top_left", kDockRadiusRange,
-            dockCorner("dock.corner-top-left", "shared.corner-top-left")
-        ),
-        field(
-            &DockConfig::radiusTopRight, "radius_top_right", kDockRadiusRange,
-            dockCorner("dock.corner-top-right", "shared.corner-top-right")
-        ),
-        field(
-            &DockConfig::radiusBottomLeft, "radius_bottom_left", kDockRadiusRange,
-            dockCorner("dock.corner-bottom-left", "shared.corner-bottom-left")
-        ),
-        field(
-            &DockConfig::radiusBottomRight, "radius_bottom_right", kDockRadiusRange,
-            dockCorner("dock.corner-bottom-right", "shared.corner-bottom-right")
-        ),
-        field(
-            &DockConfig::concaveEdgeCorners, "concave_edge_corners",
-            RowSpec{.section = "dock", .group = "corners", .tags = "rounded corner carve"}
-        ),
-        field(
-            &DockConfig::marginEnds, "margin_ends", kDockMarginEndsRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "position-spacing",
-                .label = "dock.ends-margin",
-                .title = "shared.ends-margin",
-                .tags = "gap inset",
-            }
-        ),
-        field(
-            &DockConfig::marginEdge, "margin_edge", kDockMarginEdgeRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "position-spacing",
-                .label = "dock.edge-margin",
-                .title = "shared.edge-margin",
-                .tags = "gap inset",
-            }
-        ),
-        field(
-            &DockConfig::shadow, "shadow",
-            RowSpec{.section = "dock", .group = "dock-surface", .title = "shared.shadow", .tags = "shadow"}
         ),
         field(
             &DockConfig::showRunning, "show_running", RowSpec{.section = "dock", .group = "behavior", .tags = "windows"}
@@ -4403,51 +3068,6 @@ namespace noctalia::config::schema {
                 .segmented = true,
             }
         ),
-        custom<DockConfig>(
-            "layer",
-            [](const toml::table& tbl, DockConfig& out, std::string_view parentPath, Diagnostics& diag) {
-              if (auto v = tbl["layer"].value<std::string>()) {
-                if (*v == "top" || *v == "overlay") {
-                  out.layer = *v;
-                } else {
-                  diag.warn(joinPath(parentPath, "layer"), "expected top or overlay, got \"" + *v + "\"");
-                }
-              } else {
-                warnWrongType(tbl, "layer", parentPath, diag, "a string");
-              }
-            },
-            [](toml::table& tbl, const DockConfig& in) { tbl.insert_or_assign("layer", in.layer); },
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "dock",
-                .group = "position-spacing",
-                .tags = "layer shell z-order",
-                .segmented = true,
-                .choices = layerChoices(),
-            }
-        ),
-        field(
-            &DockConfig::activeScale, "active_scale", kDockActiveScaleRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "focus-styling",
-                .label = "dock.active-icon-scale",
-                .tags = "focused",
-                .advanced = true,
-            }
-        ),
-        field(
-            &DockConfig::inactiveScale, "inactive_scale", kDockInactiveScaleRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "focus-styling",
-                .label = "dock.inactive-icon-scale",
-                .tags = "unfocused",
-                .advanced = true,
-            }
-        ),
         field(
             &DockConfig::magnification, "magnification",
             RowSpec{.section = "dock", .group = "focus-styling", .tags = "magnify zoom mac"}
@@ -4456,39 +3076,8 @@ namespace noctalia::config::schema {
             &DockConfig::magnificationScale, "magnification_scale", kDockMagnificationScaleRange,
             RowSpec{.kind = RowSpec::Kind::Slider, .section = "dock", .group = "focus-styling", .tags = "magnify zoom"}
         ),
-        field(
-            &DockConfig::activeOpacity, "active_opacity", kUnitRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "focus-styling",
-                .label = "dock.active-icon-opacity",
-                .tags = "focused alpha",
-                .advanced = true,
-            }
-        ),
-        field(
-            &DockConfig::inactiveOpacity, "inactive_opacity", kUnitRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "dock",
-                .group = "focus-styling",
-                .label = "dock.inactive-icon-opacity",
-                .tags = "unfocused alpha",
-                .advanced = true,
-            }
-        ),
-        field(
-            &DockConfig::showDots, "show_dots", RowSpec{.section = "dock", .group = "dock-indicators", .tags = "running dots"}
-        ),
-        field(
-            &DockConfig::runningBar, "running_bar",
-            RowSpec{.section = "dock", .group = "dock-indicators", .tags = "running indicator"}
-        ),
-        field(
-            &DockConfig::showInstanceCount, "show_instance_count",
-            RowSpec{.section = "dock", .group = "dock-indicators", .tags = "badge windows"}
-        ),
+        field(&DockConfig::showDots, "show_dots"),
+        field(&DockConfig::runningBar, "running_bar"),
         field(
             &DockConfig::showTrash, "show_trash", RowSpec{.section = "dock", .group = "behavior", .tags = "trash bin"}
         ),
@@ -4516,21 +3105,7 @@ namespace noctalia::config::schema {
                 .placeholder = "grain",
             }
         ),
-        pathStringField(&DockConfig::launcherCustomImage, "launcher_custom_image"),
-        field(
-            &DockConfig::launcherCustomImageColorize, "launcher_custom_image_colorize",
-            RowSpec{.section = "dock", .group = "dock-launcher", .tags = "launcher apps image tint color"}
-        ),
-        field(
-            &DockConfig::pinned, "pinned",
-            RowSpec{
-                .kind = RowSpec::Kind::List,
-                .section = "dock",
-                .group = "pinned-apps",
-                .label = "dock.pinned-apps",
-                .tags = "pinned apps dock",
-            }
-        ),
+        field(&DockConfig::pinned, "pinned"),
         namedMap<DockConfig, DockMonitorOverride>(
             &DockConfig::monitorOverrides, "monitor", dockMonitorOverrideSchema(),
             [](DockMonitorOverride& out, std::string_view name) {
@@ -4543,70 +3118,11 @@ namespace noctalia::config::schema {
     return s;
   }
 
-  const Schema<BarDeadZoneConfig>& barDeadZoneSchema() {
-    static const Schema<BarDeadZoneConfig> s = {
-        field(&BarDeadZoneConfig::actions, "actions"),
-        field(
-            &BarDeadZoneConfig::clickThrough, "click_through",
-            RowSpec{
-                .section = "bar",
-                .group = "empty-clicks",
-                .label = "bar.dead-zone-click-through",
-                .tags = "bar empty margin dead zone click through pass input region",
-            }
-        ),
-    };
-    return s;
-  }
-
-  const Schema<BarDeadZoneOverride>& barDeadZoneOverrideSchema() {
-    static const Schema<BarDeadZoneOverride> s = {
-        field(&BarDeadZoneOverride::actions, "actions"),
-        optionalBoolField(&BarDeadZoneOverride::clickThrough, "click_through"),
-    };
-    return s;
-  }
-
   const Schema<BarConfig>& barFieldsSchema() {
-    const auto barCorner = [](std::string_view label, std::string_view title) {
-      return RowSpec{
-          .kind = RowSpec::Kind::Slider,
-          .section = "bar",
-          .group = "corners",
-          .label = label,
-          .title = title,
-          .tags = "rounded corner",
-          .advanced = true,
-          .integer = true,
-          .range = {0.0F, 80.0F, 1.0F},
-      };
-    };
-    const auto barMargin = [](std::string_view label, std::string_view title, std::string_view tags) {
-      return RowSpec{
-          .kind = RowSpec::Kind::Stepper,
-          .section = "bar",
-          .group = "position-spacing",
-          .label = label,
-          .title = title,
-          .tags = tags,
-          .suffix = "px",
-          .range = {0.0F, 4096.0F, 1.0F},
-      };
-    };
-    const auto capsuleSlider = [](std::string_view tags, Range<double> range) {
-      return RowSpec{
-          .kind = RowSpec::Kind::Slider,
-          .section = "bar",
-          .group = "capsules",
-          .tags = tags,
-          .advanced = true,
-          .range = range,
-      };
-    };
     static const Schema<BarConfig> s = {
         field(
             &BarConfig::enabled, "enabled",
-            RowSpec{.section = "bar", .group = "general", .title = "shared.enabled", .tags = "visible"}
+            RowSpec{.section = "bar", .group = "general", .tags = "visible"}
         ),
         enumField(
             &BarConfig::hide, "hide", kChromeHidings,
@@ -4619,7 +3135,6 @@ namespace noctalia::config::schema {
                 .segmented = true,
             }
         ),
-        barLayerField(),
         field(
             &BarConfig::thickness, "thickness", kBarThicknessRange,
             RowSpec{
@@ -4628,17 +3143,6 @@ namespace noctalia::config::schema {
                 .group = "layout",
                 .tags = "height width",
                 .range = {10.0F, 120.0F, 1.0F},
-            }
-        ),
-        field(
-            &BarConfig::backgroundOpacity, "background_opacity", kBarOpacityRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "bar",
-                .group = "effects",
-                .title = "shared.background-opacity",
-                .tags = "alpha transparency translucent opacity",
-                .range = {0.0F, 1.0F, 0.01F},
             }
         ),
         optionalFloatField(&BarConfig::solidOpacity, "solid_opacity", kUnitRange),
@@ -4650,101 +3154,18 @@ namespace noctalia::config::schema {
             &BarConfig::islands, "islands",
             RowSpec{.section = "bar", .group = "effects", .tags = "islands floating pills sections"}
         ),
-        colorField(
-            &BarConfig::border, "border",
-            RowSpec{.kind = RowSpec::Kind::Color, .section = "bar", .group = "border-shadow", .tags = "outline color", .advanced = true}
-        ),
-        field(
-            &BarConfig::borderWidth, "border_width", kBarBorderWidthRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "bar",
-                .group = "border-shadow",
-                .tags = "outline stroke",
-                .advanced = true,
-                .range = {0.0F, 20.0F, 0.5F},
-            }
-        ),
-        barRadiusField(),
-        field(
-            &BarConfig::radiusTopLeft, "radius_top_left", kBarRadiusRange,
-            barCorner("bar.corner-top-left", "shared.corner-top-left")
-        ),
-        field(
-            &BarConfig::radiusTopRight, "radius_top_right", kBarRadiusRange,
-            barCorner("bar.corner-top-right", "shared.corner-top-right")
-        ),
-        field(
-            &BarConfig::radiusBottomLeft, "radius_bottom_left", kBarRadiusRange,
-            barCorner("bar.corner-bottom-left", "shared.corner-bottom-left")
-        ),
-        field(
-            &BarConfig::radiusBottomRight, "radius_bottom_right", kBarRadiusRange,
-            barCorner("bar.corner-bottom-right", "shared.corner-bottom-right")
-        ),
-        field(
-            &BarConfig::concaveEdgeCorners, "concave_edge_corners",
-            RowSpec{.section = "bar", .group = "corners", .tags = "rounded corner carve"}
-        ),
-        field(&BarConfig::marginEnds, "margin_ends", std::nullopt, barMargin("bar.ends-margin", "shared.ends-margin", "gap inset")),
-        field(&BarConfig::marginEdge, "margin_edge", std::nullopt, barMargin("bar.edge-margin", "shared.edge-margin", "gap inset")),
-        field(
-            &BarConfig::marginOppositeEdge, "margin_opposite_edge", std::nullopt,
-            barMargin("bar.opposite-edge-margin", "shared.opposite-edge-margin", "gap inset strut")
-        ),
+        field(&BarConfig::borderWidth, "border_width", kBarBorderWidthRange),
+        field(&BarConfig::radiusTopLeft, "radius_top_left", kBarRadiusRange),
+        field(&BarConfig::radiusTopRight, "radius_top_right", kBarRadiusRange),
+        field(&BarConfig::radiusBottomLeft, "radius_bottom_left", kBarRadiusRange),
+        field(&BarConfig::radiusBottomRight, "radius_bottom_right", kBarRadiusRange),
+        field(&BarConfig::marginEnds, "margin_ends"),
+        field(&BarConfig::marginEdge, "margin_edge"),
         field(&BarConfig::paddingEnd, "padding_end"),
-        field(
-            &BarConfig::padding, "padding", std::nullopt,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "bar",
-                .group = "position-spacing",
-                .label = "bar.content-padding",
-                .tags = "inset",
-                .range = {0.0F, 80.0F, 1.0F},
-            }
-        ),
-        field(
-            &BarConfig::widgetSpacing, "widget_spacing", std::nullopt,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "bar",
-                .group = "widgets",
-                .tags = "gap",
-                .range = {0.0F, 32.0F, 1.0F},
-            }
-        ),
-        field(
-            &BarConfig::shadow, "shadow",
-            RowSpec{.section = "bar", .group = "border-shadow", .title = "shared.shadow", .tags = "shadow"}
-        ),
-        field(
-            &BarConfig::contactShadow, "contact_shadow",
-            RowSpec{.section = "bar", .group = "border-shadow", .title = "shared.contact-shadow", .tags = "shadow contact panel attached"}
-        ),
-        field(
-            &BarConfig::panelOverlap, "panel_overlap", kBarPanelOverlapRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Stepper,
-                .section = "bar",
-                .group = "position-spacing",
-                .tags = "seam gap overlap attached panel fractional scale",
-                .advanced = true,
-                .suffix = "px",
-                .range = {-2.0F, 3.0F, 1.0F},
-            }
-        ),
-        field(
-            &BarConfig::capsuleThickness, "capsule_thickness", kBarCapsuleThicknessRange,
-            RowSpec{
-                .kind = RowSpec::Kind::Slider,
-                .section = "bar",
-                .group = "capsules",
-                .tags = "pill thickness size",
-                .advanced = true,
-                .range = {0.1F, 1.0F, 0.01F},
-            }
-        ),
+        field(&BarConfig::padding, "padding"),
+        field(&BarConfig::widgetSpacing, "widget_spacing"),
+        field(&BarConfig::shadow, "shadow"),
+        field(&BarConfig::capsuleThickness, "capsule_thickness", kBarCapsuleThicknessRange),
         field(
             &BarConfig::scale, "scale", kBarScaleRange,
             RowSpec{
@@ -4757,12 +3178,6 @@ namespace noctalia::config::schema {
             }
         ),
         field(
-            &BarConfig::fontScale, "font_scale", kBarFontScaleRange,
-            RowSpec{.kind = RowSpec::Kind::Slider, .section = "bar", .group = "position-spacing", .tags = "text zoom size"}
-        ),
-        field(&BarConfig::fontWeight, "font_weight"),
-        optionalTrimmedStringField(&BarConfig::fontFamily, "font_family"),
-        field(
             &BarConfig::startWidgets, "start",
             RowSpec{.kind = RowSpec::Kind::List, .section = "bar", .group = "widget-list", .label = "bar.start-widgets", .tags = "left"}
         ),
@@ -4774,97 +3189,15 @@ namespace noctalia::config::schema {
             &BarConfig::endWidgets, "end",
             RowSpec{.kind = RowSpec::Kind::List, .section = "bar", .group = "widget-list", .label = "bar.end-widgets", .tags = "right"}
         ),
-        field(
-            &BarConfig::widgetCapsuleDefault, "capsule",
-            RowSpec{.section = "bar", .group = "capsules", .label = "bar.widget-capsules", .tags = "pill"}
-        ),
-        colorField(
-            &BarConfig::widgetCapsuleFill, "capsule_fill",
-            RowSpec{.kind = RowSpec::Kind::Color, .section = "bar", .group = "capsules", .tags = "color pill", .advanced = true}
-        ),
-        optionalColorField(
-            &BarConfig::widgetCapsuleForeground, "capsule_foreground",
-            RowSpec{
-                .kind = RowSpec::Kind::Color,
-                .section = "bar",
-                .group = "capsules",
-                .tags = "color foreground pill",
-                .advanced = true,
-                .allowNone = true,
-            }
-        ),
-        optionalColorField(
-            &BarConfig::widgetColor, "color",
-            RowSpec{
-                .kind = RowSpec::Kind::Color,
-                .section = "bar",
-                .group = "widgets",
-                .label = "bar.widget-color",
-                .tags = "color foreground",
-                .advanced = true,
-                .allowNone = true,
-            }
-        ),
-        optionalColorField(
-            &BarConfig::widgetIconColor, "icon_color",
-            RowSpec{
-                .kind = RowSpec::Kind::Color,
-                .section = "bar",
-                .group = "widgets",
-                .label = "bar.widget-icon-color",
-                .tags = "color icon",
-                .advanced = true,
-                .allowNone = true,
-            }
-        ),
         arrayOf<BarConfig, BarCapsuleGroupStyle>(
             &BarConfig::widgetCapsuleGroups, "capsule_group", barCapsuleGroupSchema(),
             [](const BarCapsuleGroupStyle& g) { return !g.id.empty(); }
         ),
-        field(
-            &BarConfig::widgetCapsulePadding, "capsule_padding", kBarCapsulePaddingRange,
-            capsuleSlider("pill inset", {0.0F, 48.0F, 1.0F})
-        ),
-        optionalDoubleField(
-            &BarConfig::widgetCapsuleRadius, "capsule_radius", kBarCapsuleRadiusRangeD,
-            RowSpec{
-                .kind = RowSpec::Kind::OptionalStepper,
-                .section = "bar",
-                .group = "capsules",
-                .tags = "pill rounded radius",
-                .advanced = true,
-                .unsetLabelKey = "common.states.auto",
-                .fallback = 8,
-            }
-        ),
-        field(
-            &BarConfig::widgetCapsuleOpacity, "capsule_opacity", kBarOpacityRange,
-            capsuleSlider("pill alpha", {0.0F, 1.0F, 0.01F})
-        ),
-        capsuleBorderField(
-            &BarConfig::widgetCapsuleBorder, &BarConfig::widgetCapsuleBorderSpecified, "capsule_border",
-            RowSpec{
-                .kind = RowSpec::Kind::Color,
-                .section = "bar",
-                .group = "capsules",
-                .tags = "color pill outline",
-                .advanced = true,
-                .allowNone = true,
-            }
-        ),
-        field(
-            &BarConfig::widgetCapsuleBorderWidth, "capsule_border_width", kBarCapsuleBorderWidthRange,
-            capsuleSlider("pill outline width", {})
-        ),
-        field(
-            &BarConfig::hoverHighlight, "hover_highlight",
-            RowSpec{.section = "bar", .group = "widgets", .tags = "hover highlight mouse pointer"}
-        ),
+        optionalDoubleField(&BarConfig::widgetCapsuleRadius, "capsule_radius", kBarCapsuleRadiusRangeD),
         field(
             &BarConfig::showTooltip, "show_tooltip",
             RowSpec{.section = "bar", .group = "widgets", .tags = "tooltip hover"}
         ),
-        subTable(&BarConfig::deadZone, "dead_zone", barDeadZoneSchema()),
         field(&BarConfig::actions, "actions"),
     };
     return s;
@@ -4876,68 +3209,24 @@ namespace noctalia::config::schema {
         field(&BarMonitorOverride::position, "position"),
         optionalBoolField(&BarMonitorOverride::enabled, "enabled"),
         optionalEnumField(&BarMonitorOverride::hide, "hide", kChromeHidings),
-        // layer accepts top|overlay|auto; anything else warns and leaves it unset.
-        custom<BarMonitorOverride>(
-            "layer",
-            [](const toml::table& tbl, BarMonitorOverride& out, std::string_view parentPath, Diagnostics& diag) {
-              if (auto v = tbl["layer"].value<std::string>()) {
-                if (*v == "top" || *v == "overlay" || *v == "auto") {
-                  out.layer = *v;
-                } else {
-                  diag.warn(joinPath(parentPath, "layer"), "expected top, overlay or auto, got \"" + *v + "\"");
-                }
-              } else {
-                warnWrongType(tbl, "layer", parentPath, diag, "a string");
-              }
-            },
-            [](toml::table& tbl, const BarMonitorOverride& in) {
-              if (in.layer.has_value()) {
-                tbl.insert_or_assign("layer", *in.layer);
-              }
-            }
-        ),
         optionalIntField(&BarMonitorOverride::thickness, "thickness", kBarThicknessRange),
-        optionalFloatField(&BarMonitorOverride::backgroundOpacity, "background_opacity", kBarOpacityRange),
         optionalBoolField(&BarMonitorOverride::compositorBlur, "compositor_blur"),
-        optionalColorField(&BarMonitorOverride::border, "border"),
         optionalFloatField(&BarMonitorOverride::borderWidth, "border_width", kBarBorderWidthRange),
-        optionalIntField(&BarMonitorOverride::radius, "radius", kBarRadiusRange),
         optionalIntField(&BarMonitorOverride::radiusTopLeft, "radius_top_left", kBarRadiusRange),
         optionalIntField(&BarMonitorOverride::radiusTopRight, "radius_top_right", kBarRadiusRange),
         optionalIntField(&BarMonitorOverride::radiusBottomLeft, "radius_bottom_left", kBarRadiusRange),
         optionalIntField(&BarMonitorOverride::radiusBottomRight, "radius_bottom_right", kBarRadiusRange),
-        optionalBoolField(&BarMonitorOverride::concaveEdgeCorners, "concave_edge_corners"),
         optionalIntField(&BarMonitorOverride::marginEnds, "margin_ends"),
         optionalIntField(&BarMonitorOverride::marginEdge, "margin_edge"),
-        optionalIntField(&BarMonitorOverride::marginOppositeEdge, "margin_opposite_edge"),
         optionalIntField(&BarMonitorOverride::padding, "padding"),
         optionalIntField(&BarMonitorOverride::widgetSpacing, "widget_spacing"),
         optionalFloatField(&BarMonitorOverride::scale, "scale", kBarScaleRange),
-        optionalFloatField(&BarMonitorOverride::fontScale, "font_scale", kBarFontScaleRange),
         optionalBoolField(&BarMonitorOverride::shadow, "shadow"),
-        optionalBoolField(&BarMonitorOverride::contactShadow, "contact_shadow"),
-        optionalIntField(&BarMonitorOverride::panelOverlap, "panel_overlap", kBarPanelOverlapRange),
         optionalFloatField(&BarMonitorOverride::capsuleThickness, "capsule_thickness", kBarCapsuleThicknessRange),
-        optionalTrimmedStringField(&BarMonitorOverride::fontFamily, "font_family"),
         optionalStringVectorField(&BarMonitorOverride::startWidgets, "start"),
         optionalStringVectorField(&BarMonitorOverride::centerWidgets, "center"),
         optionalStringVectorField(&BarMonitorOverride::endWidgets, "end"),
-        optionalBoolField(&BarMonitorOverride::widgetCapsuleDefault, "capsule"),
-        optionalColorField(&BarMonitorOverride::widgetCapsuleFill, "capsule_fill"),
-        optionalColorField(&BarMonitorOverride::widgetCapsuleForeground, "capsule_foreground"),
-        optionalColorField(&BarMonitorOverride::widgetColor, "color"),
-        optionalColorField(&BarMonitorOverride::widgetIconColor, "icon_color"),
-        optionalDoubleField(&BarMonitorOverride::widgetCapsulePadding, "capsule_padding", kBarCapsulePaddingRangeD),
         optionalDoubleField(&BarMonitorOverride::widgetCapsuleRadius, "capsule_radius", kBarCapsuleRadiusRangeD),
-        optionalDoubleField(&BarMonitorOverride::widgetCapsuleOpacity, "capsule_opacity", kBarCapsuleOpacityRangeD),
-        capsuleBorderField(
-            &BarMonitorOverride::widgetCapsuleBorder, &BarMonitorOverride::widgetCapsuleBorderSpecified,
-            "capsule_border"
-        ),
-        optionalFloatField(
-            &BarMonitorOverride::widgetCapsuleBorderWidth, "capsule_border_width", kBarCapsuleBorderWidthRange
-        ),
-        optionalBoolField(&BarMonitorOverride::hoverHighlight, "hover_highlight"),
         optionalBoolField(&BarMonitorOverride::showTooltip, "show_tooltip"),
         // capsule_group: read-only here (overrides serialize via the resolved bar).
         custom<BarMonitorOverride>(
@@ -4968,7 +3257,6 @@ namespace noctalia::config::schema {
             },
             [](toml::table&, const BarMonitorOverride&) {}
         ),
-        subTable(&BarMonitorOverride::deadZone, "dead_zone", barDeadZoneOverrideSchema()),
     };
     return s;
   }

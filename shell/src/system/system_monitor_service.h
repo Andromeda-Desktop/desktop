@@ -1,6 +1,5 @@
 #pragma once
 
-#include "config/config_types.h"
 
 #include <array>
 #include <atomic>
@@ -68,7 +67,7 @@ struct DiskStats {
 
 class SystemMonitorService {
 public:
-  explicit SystemMonitorService(const SystemConfig::MonitorConfig& config = {});
+  SystemMonitorService();
   ~SystemMonitorService();
 
   SystemMonitorService(const SystemMonitorService&) = delete;
@@ -79,10 +78,7 @@ public:
   // retainCpuCores(), and its only consumers want per-second resolution.
   static constexpr std::chrono::seconds kCpuCoreInterval{1};
 
-  // Enabled by config. The sampling thread runs only while a reference or a touchSampling() lease is held.
-  [[nodiscard]] bool isRunning() const noexcept;
-  void applyConfig(const SystemConfig::MonitorConfig& config);
-  void setEnabled(bool enabled);
+  // The sampling thread runs only while a reference or a touchSampling() lease is held.
   void retainSampling();
   void releaseSampling();
   // Keeps sampling for 10 s, for readers with no lifetime to tie a reference to.
@@ -161,7 +157,7 @@ private:
   [[nodiscard]] static std::optional<MemData> readMemoryKb();
   // Sum of mem_used_total over /sys/block/zram*, in bytes; nullopt when no zram device reports.
   [[nodiscard]] static std::optional<std::uint64_t> readZramUsedBytes();
-  [[nodiscard]] static std::optional<double> readCpuTempCelsius(const SystemConfig::MonitorConfig& config);
+  [[nodiscard]] static std::optional<double> readCpuTempCelsius();
   [[nodiscard]] static NvidiaDisplayDeviceState detectNvidiaPciDisplayDeviceState();
   [[nodiscard]] NvidiaNvmlReader& ensureNvmlReader();
   [[nodiscard]] AmdRsmiReader& ensureAmdRsmiReader();
@@ -182,10 +178,7 @@ private:
   [[nodiscard]] static std::optional<std::unordered_map<std::string, NetIfaceBytes>> readNetBytes();
   [[nodiscard]] static std::optional<std::array<double, 3>> readLoadAvg();
 
-  [[nodiscard]] SystemConfig::MonitorConfig pollConfig() const;
-
   std::atomic<bool> m_running{false};
-  bool m_enabled = false;
   int m_samplingRefs = 0;                                   // guarded by m_wakeMutex
   std::chrono::steady_clock::time_point m_samplingLeaseEnd; // guarded by m_wakeMutex
   std::atomic<int> m_cpuTempRefs{0};
@@ -196,13 +189,9 @@ private:
   std::thread m_thread;
   std::mutex m_wakeMutex;
   std::condition_variable m_wakeCv;
-  // Bumped under m_wakeMutex so a config change, or a metric being retained for the first time,
+  // Bumped under m_wakeMutex so a metric being retained for the first time
   // interrupts the sampling loop's wait instead of leaving it parked on a stale deadline.
   std::atomic<std::uint64_t> m_wakeGeneration{0};
-
-  mutable std::mutex m_configMutex;
-  SystemConfig::MonitorConfig m_pollConfig;
-  std::chrono::steady_clock::duration m_historyInterval{std::chrono::seconds(1)};
 
   mutable std::mutex m_statsMutex;
   SystemStats m_latest;

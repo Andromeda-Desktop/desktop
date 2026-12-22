@@ -56,18 +56,6 @@ namespace settings {
     }
 
 
-    // What the dead zone does for a gesture nobody has bound, shown as the row's placeholder so an
-    // empty field never reads as "does nothing".
-    [[nodiscard]] std::string deadZoneDefault(noctalia::bar::Gesture gesture) {
-      for (const auto& binding : noctalia::bar::deadZoneGestureDefaults()) {
-        if (binding.gesture == gesture) {
-          return std::string(binding.action);
-        }
-      }
-      return {};
-    }
-
-
     [[nodiscard]] SliderSetting barReservedSlider(double value, double maxValue, double step, bool integer) {
       return SliderSetting{value, 0.0F, maxValue, step, integer};
     }
@@ -186,10 +174,9 @@ namespace settings {
       return out;
     }
 
-
     SettingEntry makeEntry(
         SettingsSection section, std::string group, std::string title, std::string subtitle,
-        std::vector<std::string> path, SettingControl control, const std::string& tags, bool advanced
+        std::vector<std::string> path, SettingControl control, const std::string& tags
     ) {
       std::string searchText = std::string(settingsSectionId(section))
           + " "
@@ -202,9 +189,6 @@ namespace settings {
           + pathText(path)
           + " "
           + tags;
-      if (advanced) {
-        searchText += " advanced";
-      }
       return SettingEntry{
           .section = section,
           .group = std::move(group),
@@ -212,7 +196,6 @@ namespace settings {
           .subtitle = std::move(subtitle),
           .path = std::move(path),
           .control = std::move(control),
-          .advanced = advanced,
           .searchText = StringUtils::foldForSearch(searchText),
       };
     }

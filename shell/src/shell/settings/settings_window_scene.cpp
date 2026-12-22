@@ -170,22 +170,6 @@ namespace {
   bool patchSettingEntryValue(
       settings::SettingEntry& entry, const std::vector<std::string>& path, const ConfigOverrideValue& value
   ) {
-    if (auto* range = std::get_if<settings::RangeSliderSetting>(&entry.control)) {
-      const auto number = overrideNumber(value);
-      if (!number.has_value()) {
-        return false;
-      }
-      if (entry.path == path) {
-        range->lowValue = *number;
-        return true;
-      }
-      if (range->highPath == path) {
-        range->highValue = *number;
-        return true;
-      }
-      return false;
-    }
-
     if (entry.path != path) {
       return false;
     }
@@ -230,18 +214,6 @@ namespace {
       text->value = *next;
       return true;
     }
-    if (auto* optionalNumber = std::get_if<settings::OptionalNumberSetting>(&entry.control)) {
-      if (auto number = overrideNumber(value); number.has_value()) {
-        optionalNumber->value = number;
-        return true;
-      }
-      const auto* text = std::get_if<std::string>(&value);
-      if (text != nullptr && (*text == "auto" || text->empty())) {
-        optionalNumber->value = std::nullopt;
-        return true;
-      }
-      return false;
-    }
     if (auto* optionalStepper = std::get_if<settings::OptionalStepperSetting>(&entry.control)) {
       if (auto number = overrideInt(value); number.has_value()) {
         optionalStepper->value = number;
@@ -270,28 +242,12 @@ namespace {
       list->items = *items;
       return true;
     }
-    if (auto* keybinds = std::get_if<settings::KeybindListSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<KeyChord>>(&value);
-      if (items == nullptr) {
-        return false;
-      }
-      keybinds->items = *items;
-      return true;
-    }
     if (auto* sessionActions = std::get_if<settings::SessionPanelActionsSetting>(&entry.control)) {
       const auto* items = std::get_if<std::vector<SessionPanelActionConfig>>(&value);
       if (items == nullptr) {
         return false;
       }
       sessionActions->items = *items;
-      return true;
-    }
-    if (auto* idle = std::get_if<settings::IdleBehaviorsSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<IdleBehaviorConfig>>(&value);
-      if (items == nullptr) {
-        return false;
-      }
-      idle->items = *items;
       return true;
     }
     if (auto* filters = std::get_if<settings::NotificationFiltersSetting>(&entry.control)) {
@@ -344,10 +300,7 @@ namespace {
 
     bool patched = false;
     for (auto& entry : registry) {
-      const bool pathMatches = entry.path == path
-          || (std::holds_alternative<settings::RangeSliderSetting>(entry.control)
-              && std::get<settings::RangeSliderSetting>(entry.control).highPath == path);
-      if (!pathMatches) {
+      if (entry.path != path) {
         continue;
       }
       if (!patchSettingEntryValue(entry, path, value)) {
@@ -393,9 +346,6 @@ namespace {
     }
     if (section == "idle") {
       return schema::writeTable(cfg.idle, schema::idleSchema());
-    }
-    if (section == "keybinds") {
-      return schema::writeTable(cfg.keybinds, schema::keybindsSchema());
     }
     if (section == "location") {
       return schema::writeTable(cfg.location, schema::locationSchema());
@@ -720,7 +670,6 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   if (const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr) {
     env.powerProfiles = profiles->profiles();
   }
-  env.keyboardBacklightAvailable = m_keyboardBacklightProbe && m_keyboardBacklightProbe();
   if (std::ifstream state("/sys/kernel/sched_ext/state"); state) {
     std::string value;
     std::getline(state, value);
@@ -765,6 +714,11 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   }
   env.keyboardLayoutNames = m_wayland != nullptr ? m_wayland->keyboardLayoutNames() : std::vector<std::string>{};
   env.availableOutputs = availableOutputs();
+  if (m_config != nullptr && m_config->hasEffectiveOverride({"idle", "behavior"})) {
+    if (const auto baseline = m_config->configWithoutOverride({"idle", "behavior"}); baseline.has_value()) {
+      env.idleBaseline = baseline->idle.behaviors;
+    }
+  }
   return env;
 }
 
@@ -881,18 +835,11 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .selectedMonitorOverride = m_selectedSection == "bar" && selectedMonitorOverride != nullptr
           ? std::string_view(selectedMonitorOverride->match)
           : std::string_view(m_selectedMonitorOverride),
-      .rowScope = m_expertOpen ? settings::RowScope::Expert : settings::RowScope::Main,
-      .pageQuery = m_expertQuery,
-      .moreFilter = m_moreFilter,
-      .moreGroups = &m_moreGroups,
       .highlightKey = m_highlightKey,
       .scrollSection = m_scrollSection,
       .batteryDeviceOptions = batteryDeviceOptions(),
-      .canHibernate = m_powerConfigProvider && m_powerConfigProvider() != nullptr
-          && m_powerConfigProvider()->hibernateVerified(),
       .editingWidgetName = m_editingWidgetName,
       .editingCapsuleGroupId = m_editingCapsuleGroupId,
-      .selectedLaneWidgets = m_selectedLaneWidgets,
       .pendingDeleteWidgetSettingPath = m_pendingDeleteWidgetSettingPath,
       .renamingWidgetName = m_renamingWidgetName,
       .pendingGestureKey = m_pendingGestureKey,
@@ -900,7 +847,6 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .actionsExpandedFor = m_actionsExpandedFor,
       .expandedGroupsByPage = m_expandedSettingGroups,
       .actionCatalog = gestureActionCatalog(),
-      .openExpert = [this] { navigateTo(m_selectedSection, m_selectedBarName, true, {}, m_selectedMonitorOverride); },
       .openSearchResult = [this](const settings::SettingEntry& entry) { openSearchResult(entry); },
       .requestRebuild = requestRebuild,
       .requestContentRebuild = requestContent,
@@ -949,22 +895,15 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .resetBarLane = resetLane,
       .renameWidgetInstance = renameWidget,
       .openSessionActionEntryEditor = [this](std::size_t entryIndex) { openSessionActionEntryEditor(entryIndex); },
-      .openIdleBehaviorEntryEditor = [this](std::size_t entryIndex) { openIdleBehaviorEntryEditor(entryIndex); },
-      .openIdleBehaviorCreateEditor = [this] { openIdleBehaviorCreateEditor(); },
       .openNotificationFilterEntryEditor =
           [this](std::size_t entryIndex) { openNotificationFilterEntryEditor(entryIndex); },
-      .openNotificationFilterCreateEditor = [this] { openNotificationFilterCreateEditor(); },
+      .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
       .openWidgetInspectorEditor = [this](
                                        std::vector<std::string> laneListPath, std::string widgetName
                                    ) { openWidgetInspectorEditor(std::move(laneListPath), std::move(widgetName)); },
       .openCapsuleGroupEditor = [this](
                                     std::vector<std::string> laneListPath, std::string groupId
                                 ) { openCapsuleGroupEditor(std::move(laneListPath), std::move(groupId)); },
-      .registerIdleLiveStatusLabel =
-          [this](Label* label) {
-            m_idleLiveStatusLabel = label;
-            refreshIdleLiveStatusText();
-          },
       .registerSessionActionSummaryLabel =
           [this](std::size_t index, Label* label) {
             if (index >= m_sessionActionSummaryLabels.size()) {
@@ -975,8 +914,6 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .bindSessionActionsEditState = [this](
                                          std::shared_ptr<std::vector<SessionPanelActionConfig>> state
                                      ) { m_sessionActionsEditState = std::move(state); },
-      .afterIdleBehaviorApply = {},
-      .afterNotificationFilterApply = {},
       .closeHostedEditor = {},
       .confirmDelete =
           [this](std::string title, std::string body, std::string action, std::function<void()> onConfirm) {
@@ -1006,7 +943,6 @@ void SettingsWindow::rebuildSettingsContent() {
   SettingsProfileWatch phaseProfileWatch;
 
   m_pendingContentScrollTarget = nullptr;
-  m_idleLiveStatusLabel = nullptr;
   m_displayConfirmLabel = nullptr;
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
@@ -1041,10 +977,6 @@ void SettingsWindow::rebuildSettingsContent() {
   if (m_selectedSection == "desktop-dock" && !m_selectedMonitorOverride.empty()) {
     selectedDockMonitorOverride = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
   }
-  if (cfg.shell.settingsExpandAllGroups != m_expandedSettingGroupsSeededExpandAll) {
-    m_expandedSettingGroups.clear();
-    m_expandedSettingGroupsSeededExpandAll = cfg.shell.settingsExpandAllGroups;
-  }
 
   m_contentContainer->setDirection(FlexDirection::Vertical);
   m_contentContainer->setAlign(FlexAlign::Stretch);
@@ -1053,7 +985,7 @@ void SettingsWindow::rebuildSettingsContent() {
   phaseProfileWatch.reset();
 
   const bool detailOpen = m_searchQuery.empty() && !m_detail.empty();
-  const bool pageRows = m_searchQuery.empty() && !m_expertOpen && !detailOpen;
+  const bool pageRows = m_searchQuery.empty() && !detailOpen;
 
   {
     const auto* titlePage = settings::settingsPageFromId(m_selectedSection);
@@ -1062,8 +994,6 @@ void SettingsWindow::rebuildSettingsContent() {
     std::string title = pageLabel;
     if (!m_searchQuery.empty()) {
       title = i18n::tr("settings.window.search-results");
-    } else if (m_expertOpen) {
-      title = pageLabel + " › " + i18n::tr("settings.expert.row");
     } else if (detailOpen) {
       // "kind:name" or "kind:name<TAB>id"; the title is the name only.
       const auto colon = m_detail.find(':');
@@ -1079,14 +1009,11 @@ void SettingsWindow::rebuildSettingsContent() {
       }
       title = name.empty() ? pageLabel : pageLabel + " › " + name;
     }
-    // A sub-page (More options, a detail, Language under Date and Time) leads with a way up to its page.
+    // A sub-page (a detail, Language under Date and Time) leads with a way up to its page.
     const auto* parentPage =
         titlePage != nullptr && !titlePage->parent.empty() ? settings::settingsPageFromId(titlePage->parent) : nullptr;
-    // In a narrow window the More index replaces the sidebar and leads with the way back itself.
-    const bool indexLeadsBack =
-        m_expertOpen && m_moreIndex != nullptr && m_morePlacement == settings::metrics::MorePlacement::InSidebar;
-    if (m_searchQuery.empty() && (m_expertOpen || detailOpen || parentPage != nullptr) && !indexLeadsBack) {
-      const bool toParent = !m_expertOpen && !detailOpen;
+    if (m_searchQuery.empty() && (detailOpen || parentPage != nullptr)) {
+      const bool toParent = !detailOpen;
       std::string upLabel = toParent ? i18n::tr(settings::settingsPageLabelKey(*parentPage)) : pageLabel;
       if (toParent) {
         title = pageLabel;
@@ -1108,25 +1035,9 @@ void SettingsWindow::rebuildSettingsContent() {
       }));
       m_contentContainer->addChild(std::move(upRow));
     }
-    if (indexLeadsBack) {
-      title = i18n::tr("settings.expert.row");
-    }
     m_contentContainer->addChild(
         makeLabel(title, Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Bold)
     );
-
-    if (m_expertOpen && m_searchQuery.empty()) {
-      const auto* page = settings::settingsPageFromId(m_selectedSection);
-      std::size_t optionCount = 0;
-      for (const auto& entry : m_settingsRegistry) {
-        optionCount += settings::settingEntryIsExpert(entry)
-            && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)
-            && (!entry.visibleWhen || entry.visibleWhen(cfg));
-      }
-      m_contentContainer->addChild(buildExpertSearchRow(
-          scale, optionCount, page != nullptr ? i18n::tr(settings::settingsPageLabelKey(*page)) : std::string{}
-      ));
-    }
   }
   if (pageRows) {
     settings::addSettingsBarManagement(
@@ -1180,8 +1091,9 @@ void SettingsWindow::rebuildSettingsContent() {
 
   if (pageRows) {
     addDisplaysContent(scale);
+    addDateTimeContent(scale);
   }
-  // Hand-built pages lead with their hero card; the page's registry rows and More options follow.
+  // Hand-built pages lead with their hero card; the page's registry rows follow.
   if (pageRows || detailOpen) {
     addWifiContent(scale);
     addBluetoothContent(scale);
@@ -1191,6 +1103,7 @@ void SettingsWindow::rebuildSettingsContent() {
     addUsersContent(scale);
     addPrivacyContent(scale);
     addPowerContent(scale);
+    addWallpaperContent([&] { return makeContentContext(cfg, selectedBar, selectedMonitorOverride); });
     addAboutContent(scale);
     addAutomationContent(scale);
     addServicesContent(scale);
@@ -1204,10 +1117,6 @@ void SettingsWindow::rebuildSettingsContent() {
       : settings::addSettingsContentSections(
             *m_contentContainer, m_settingsRegistry, makeContentContext(cfg, selectedBar, selectedMonitorOverride)
         );
-  if (m_moreIndex != nullptr) {
-    fillMoreIndex(scale);
-  }
-
 
   logSettingsProfile("rebuildContent sections", phaseProfileWatch);
   phaseProfileWatch.reset();
@@ -1215,15 +1124,9 @@ void SettingsWindow::rebuildSettingsContent() {
   if (pageRows) {
     addInputContent(scale, [&] { return makeContentContext(cfg, selectedBar, selectedMonitorOverride); });
     addShortcutsContent(scale);
-    addDateTimeContent(scale);
     addLanguageContent(scale);
     addDefaultAppsContent(scale);
     addDevicesContent(scale);
-    if (settings::settingsPageAddsContentAfterRows(m_selectedSection)) {
-      settings::addSettingsExpertRow(
-          *m_contentContainer, m_settingsRegistry, makeContentContext(cfg, selectedBar, selectedMonitorOverride)
-      );
-    }
   }
 
   if (pageRows && m_selectedSection == "plugins" && m_pluginManager != nullptr) {
@@ -1353,44 +1256,6 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
           makeLabel("/", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
       )
   );
-}
-
-std::unique_ptr<Flex> SettingsWindow::buildExpertSearchRow(float scale, std::size_t optionCount, std::string_view pageLabel) {
-  auto input = ui::input({
-      .value = m_expertQuery,
-      .placeholder = i18n::tr("settings.expert.search-placeholder", "page", std::string(pageLabel)),
-      .fontSize = Style::fontSizeBody * scale,
-      .controlHeight = settings::metrics::kSearchFieldHeight * scale,
-      .horizontalPadding = 0.0F,
-      .clearButtonEnabled = true,
-      .frameVisible = false,
-      .flexGrow = 1.0F,
-      .onChange = [this](const std::string& value) {
-        m_expertQuery = value;
-        m_searchDebounceTimer.start(kSearchDebounceInterval, [this] { requestContentRebuild(); });
-      },
-  });
-  auto row = ui::row(
-      {.align = FlexAlign::Center,
-       .gap = Style::spaceSm * scale,
-       .paddingH = Style::spaceMd * scale,
-       .fill = colorSpecFromRole(ColorRole::SolidRegular),
-       .radius = Style::scaledRadiusMd(scale),
-       .minHeight = settings::metrics::kSearchFieldHeight * scale},
-      ui::glyph({
-          .glyph = "search",
-          .glyphSize = Style::fontSizeBody * scale,
-          .color = colorSpecFromRole(ColorRole::Label3),
-      }),
-      std::move(input),
-      makeLabel(
-          (optionCount == 1 ? i18n::tr("settings.expert.count-one") : i18n::tr("settings.expert.count", "count", std::to_string(optionCount))), Style::fontSizeCaption * scale,
-          colorSpecFromRole(ColorRole::Label3)
-      )
-  );
-  auto host = ui::column({.align = FlexAlign::Stretch});
-  host->addChild(std::move(row));
-  return host;
 }
 
 std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
@@ -1679,6 +1544,7 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
           .scrollSidebarNodeIntoView = [this](const Node* node) { scrollSidebarNodeIntoView(node); },
           .outNav = &m_sidebarNav,
           .outScroll = &m_sidebarScrollView,
+          .outSelected = &m_sidebarSelected,
       }
   );
 
@@ -1690,22 +1556,8 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
     sidebar->setVisible(false);
     sidebar->setParticipatesInLayout(false);
   }
-  m_moreIndex = nullptr;
-  m_moreIndexScroll = nullptr;
-  m_moreIndexRows.clear();
-  std::unique_ptr<Flex> moreIndex;
-  if (m_expertOpen && m_searchQuery.empty() && showPage) {
-    moreIndex = buildMoreIndex(scale);
-    if (m_morePlacement == settings::metrics::MorePlacement::InSidebar) {
-      sidebar->setVisible(false);
-      sidebar->setParticipatesInLayout(false);
-    }
-  }
   m_sidebarNode = sidebar.get();
   body->addChild(std::move(sidebar));
-  if (moreIndex != nullptr) {
-    body->addChild(std::move(moreIndex));
-  }
   auto outer = ui::column({.align = FlexAlign::Stretch});
   m_headerRow = outer->addChild(buildHeaderRow(scale, resetPageScope, std::move(resetPagePaths)));
   if (!showPage) {
@@ -1753,7 +1605,6 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
       .onScrollChanged =
           [this](float /*offset*/) {
             dismissOpenSelectDropdown();
-            markMoreIndexCurrent();
           },
       .configure =
           [](ScrollView& scrollView) {
@@ -1790,14 +1641,6 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
   m_settingsRegistry = settings::buildSettingsRegistry(cfg, nullptr, nullptr, env);
   logSettingsProfile("refreshRegistry registry", phaseProfileWatch);
   phaseProfileWatch.reset();
-
-  for (auto& entry : m_settingsRegistry) {
-    if (entry.section == settings::SettingsSection::Appearance && entry.path.empty() && entry.group == "theme") {
-      if (auto* button = std::get_if<settings::ButtonSetting>(&entry.control)) {
-        button->action = [this] { DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { openPaletteInspector(); }); };
-      }
-    }
-  }
 
   if (m_calendarService != nullptr
       && (m_calendarService->credentialMigrationPending()
@@ -1969,29 +1812,33 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
   }
 
   if (m_notificationManager != nullptr && !m_notificationManager->historyPersistenceReady()) {
-    auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& entry) {
-      return entry.section == settings::SettingsSection::Notifications && entry.group == "general";
-    });
+    const bool damaged = m_notificationManager->historyNeedsRecovery();
+    const bool locked = !damaged && m_notificationManager->historyKeyLocked();
     settings::SettingEntry retry{
         .section = settings::SettingsSection::Notifications,
-        .group = "general",
-        .title = i18n::tr("settings.schema.notifications.history-storage.label"),
+        .group = "history",
+        .title = i18n::tr(
+            damaged ? "settings.schema.notifications.history-storage.label-recovery"
+                    : "settings.schema.notifications.history-storage.label"
+        ),
         .subtitle = i18n::tr(
-            m_notificationManager->historyNeedsRecovery()
-                ? "settings.schema.notifications.history-storage.description-recovery"
-                : "settings.schema.notifications.history-storage.description-unavailable"
+            damaged ? "settings.schema.notifications.history-storage.description-recovery"
+                    : "settings.schema.notifications.history-storage.description-unavailable"
         ),
         .path = {},
         .control =
             settings::ButtonSetting{
-                .label = i18n::tr("settings.schema.notifications.history-storage.button"),
+                .label = i18n::tr(
+                    locked ? "settings.schema.notifications.history-storage.unlock"
+                           : "settings.schema.notifications.history-storage.button"
+                ),
                 .action = [this]() { m_notificationManager->retryHistoryPersistence(); },
-                .glyph = "refresh",
+                .glyph = locked ? "lock-open" : "refresh",
             },
         .captionAlways = true,
-        .searchText = "notification history encryption keyring secret service retry migration unlock",
+        .searchText = "notification history storage encryption keyring secret service retry migration unlock",
     };
-    m_settingsRegistry.insert(it, std::move(retry));
+    m_settingsRegistry.push_back(std::move(retry));
   }
 
   const bool calendarStorageRecovery = m_calendarService != nullptr
@@ -2050,19 +1897,14 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     insertStorageRecovery(settings::SettingsSection::Calendar, "general");
   }
   if (notificationStorageRecovery && m_resetEncryptedStorage) {
-    insertStorageRecovery(settings::SettingsSection::Notifications, "general");
+    insertStorageRecovery(settings::SettingsSection::Notifications, "history");
   }
   if (clipboardStorageRecovery && m_resetEncryptedStorage) {
     insertStorageRecovery(settings::SettingsSection::Shell, "clipboard");
   }
 
   if (m_syncGreeterAppearance && env.greeterSyncAvailable) {
-    auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
-      return e.section == settings::SettingsSection::Security
-          && e.group == "greeter"
-          && e.path == std::vector<std::string>{"shell", "greeter_sync", "privilege_command"};
-    });
-    settings::SettingEntry btn{
+    m_settingsRegistry.push_back({
         .section = settings::SettingsSection::Security,
         .group = "greeter",
         .title = i18n::tr("settings.schema.shell.sync-greeter.label"),
@@ -2075,10 +1917,8 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .glyph = {},
             },
         .searchText = "greeter login sync appearance wallpaper colors security",
-    };
-    auto insertedIt = m_settingsRegistry.insert(it, std::move(btn));
-    ++insertedIt;
-    settings::SettingEntry toggle{
+    });
+    m_settingsRegistry.push_back({
         .section = settings::SettingsSection::Security,
         .group = "greeter",
         .title = i18n::tr("settings.schema.shell.greeter-sync-auto.label"),
@@ -2086,8 +1926,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
         .path = {"shell", "greeter_sync", "auto_sync"},
         .control = settings::ToggleSetting{cfg.shell.greeterSync.autoSync},
         .searchText = "greeter sync auto automatic",
-    };
-    m_settingsRegistry.insert(insertedIt, std::move(toggle));
+    });
   }
 
   if (m_resetLauncherUsage) {
@@ -2143,39 +1982,16 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     m_settingsRegistry.insert(it, std::move(btn));
   }
 
-  if (m_openWallpaperPanel) {
-    auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
-      return e.section == settings::SettingsSection::Wallpaper
-          && e.group == "general"
-          && e.path == std::vector<std::string>{"wallpaper", "fill_mode"};
-    });
-    settings::SettingEntry btn{
-        .section = settings::SettingsSection::Wallpaper,
-        .group = "general",
-        .title = i18n::tr("settings.schema.wallpaper.panel.label"),
-        .subtitle = i18n::tr("settings.schema.wallpaper.panel.description"),
-        .path = {},
-        .control =
-            settings::ButtonSetting{
-                .label = i18n::tr("settings.schema.wallpaper.panel.button"),
-                .action = m_openWallpaperPanel,
-                .glyph = "wallpaper-selector"
-            },
-        .searchText = "wallpaper panel open selector browse",
-    };
-    m_settingsRegistry.insert(it, std::move(btn));
-  }
-
   if (m_openDesktopWidgetEditor) {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
-      return e.section == settings::SettingsSection::Desktop && e.group == "widgets";
+      return e.path == std::vector<std::string>{"desktop_widgets", "enabled"};
     });
     if (it != m_settingsRegistry.end()) {
       ++it;
     }
     settings::SettingEntry btn{
         .section = settings::SettingsSection::Desktop,
-        .group = "widgets",
+        .group = "desktop",
         .title = i18n::tr("settings.schema.desktop.widgets-editor.label"),
         .subtitle = i18n::tr("settings.schema.desktop.widgets-editor.description"),
         .path = {},
@@ -2236,7 +2052,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .action = m_openLockscreenWidgetEditor,
                 .glyph = {}
             },
-        .searchText = "lockscreen widgets editor edit layout",
+        .searchText = "lockscreen widgets editor edit layout clock size seconds",
         .visibleWhen = [](const Config& c) { return c.lockscreen.enabled; },
     };
     m_settingsRegistry.insert(it, std::move(btn));
@@ -2337,11 +2153,8 @@ std::vector<std::vector<std::string>> SettingsWindow::currentPageResetPaths() co
       }
     };
     appendIfOverridden(entry.path);
-    if (const auto* range = std::get_if<settings::RangeSliderSetting>(&entry.control)) {
-      appendIfOverridden(range->highPath);
-    }
-    if (const auto* select = std::get_if<settings::SelectSetting>(&entry.control)) {
-      appendIfOverridden(select->linkedPath);
+    for (const auto& path : entry.linkedPaths) {
+      appendIfOverridden(path);
     }
   }
   return resetPagePaths;
@@ -2464,10 +2277,9 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   }
   if (m_selectedSection.empty()) {
     m_selectedSection = "appearance";
-    m_expertOpen = false;
   }
   if (m_navHistory.empty()) {
-    m_navHistory.push_back({.entry = {.page = m_selectedSection, .bar = m_selectedBarName, .expert = m_expertOpen}});
+    m_navHistory.push_back({.entry = {.page = m_selectedSection, .bar = m_selectedBarName}});
     m_navIndex = 0;
   }
 
@@ -2486,6 +2298,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_headerRow = nullptr;
   m_panelBackground = nullptr;
   m_sidebarNode = nullptr;
+  m_sidebarSelected = nullptr;
   m_sidebarBlurSent.reset();
   m_contentContainer = nullptr;
   m_pageFooter = nullptr;
@@ -2530,6 +2343,10 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   logSettingsProfile("buildScene layout", phaseProfileWatch);
   phaseProfileWatch.reset();
   applyPendingContentScrollTarget(Style::spaceMd * scale);
+  if (m_sidebarSelected != nullptr && m_sidebarNode->visible() && m_sidebarScrolledPage != m_selectedSection) {
+    scrollSidebarNodeIntoView(m_sidebarSelected);
+    m_sidebarScrolledPage = m_selectedSection;
+  }
   logSettingsProfile("buildScene scrollTarget", phaseProfileWatch);
   phaseProfileWatch.reset();
   m_mainContainer = static_cast<Flex*>(m_sceneRoot->addChild(std::move(main)));
@@ -2563,200 +2380,4 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
         sections.size(), m_selectedSection, width, height
     );
   }
-}
-
-std::unique_ptr<Flex> SettingsWindow::buildMoreIndex(float scale) {
-  using settings::metrics::MorePlacement;
-  const bool inSidebar = m_morePlacement == MorePlacement::InSidebar;
-  // Beside the sidebar the index rows span kMoreIndexWidth, after a page-padding gap to the sidebar.
-  const float padH = (inSidebar ? settings::metrics::kSidebarPaddingH : 0.0F) * scale;
-  const float padStart = inSidebar ? padH : settings::metrics::kPagePadding * scale;
-  const float width = inSidebar ? settings::metrics::kSidebarWidth * scale
-                                : (settings::metrics::kMoreIndexWidth + settings::metrics::kPagePadding) * scale;
-  auto column = ui::column({
-      .align = FlexAlign::Stretch,
-      .fill = inSidebar && !m_glassSidebar ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec(),
-      .minWidth = width,
-      .fillHeight = true,
-      .width = width,
-      .configure =
-          [scale, padH, padStart](Flex& flex) {
-            flex.setPadding(settings::metrics::kSidebarPaddingV * scale, padH, 0.0F, padStart);
-          },
-  });
-  if (inSidebar) {
-    const auto* page = settings::settingsPageFromId(m_selectedSection);
-    column->addChild(ui::button({
-        .text = page != nullptr ? i18n::tr(settings::settingsPageLabelKey(*page)) : std::string{},
-        .glyph = "chevron-left",
-        .fontSize = Style::fontSizeBody * scale,
-        .glyphSize = Style::fontSizeBody * scale,
-        .contentAlign = ButtonContentAlign::Start,
-        .variant = ButtonVariant::Ghost,
-        .minHeight = settings::metrics::kSidebarRowHeight * scale,
-        .paddingV = 0.0F,
-        .paddingH = settings::metrics::kSidebarRowPaddingH * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick =
-            [this] { navigateTo(m_selectedSection, m_selectedBarName, false, {}, m_selectedMonitorOverride); },
-    }));
-  }
-  auto scroll = ui::scrollView({
-      .out = &m_moreIndexScroll,
-      .state = &m_moreIndexScrollState,
-      .contentScale = scale,
-      .scrollbarVisible = true,
-      .scrollbarAutoHide = true,
-      .viewportPaddingH = 0.0F,
-      .viewportPaddingV = 0.0F,
-      .fill = clearColorSpec(),
-      .flexGrow = 1.0F,
-      .configure =
-          [](ScrollView& scrollView) {
-            scrollView.clearFill();
-            scrollView.clearBorder();
-          },
-  });
-  m_moreIndex = static_cast<Flex*>(scroll->content()->addChild(ui::column({.align = FlexAlign::Stretch})));
-  column->addChild(std::move(scroll));
-  return column;
-}
-
-void SettingsWindow::fillMoreIndex(float scale) {
-  while (!m_moreIndex->children().empty()) {
-    m_moreIndex->removeChild(m_moreIndex->children().back().get());
-  }
-  m_moreIndexRows.clear();
-  const auto indexRow = [scale](std::string text, std::size_t count, bool dot, bool accent, std::function<void()> onClick) {
-    return ui::button({
-        .text = std::move(text),
-        .fontSize = Style::fontSizeBody * scale,
-        .contentAlign = ButtonContentAlign::Start,
-        .variant = ButtonVariant::Tab,
-        .minHeight = settings::metrics::kSidebarRowHeight * scale,
-        .paddingV = 0.0F,
-        .paddingH = settings::metrics::kSidebarRowPaddingH * scale,
-        .gap = settings::metrics::kSidebarRowGap * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = std::move(onClick),
-        .configure =
-            [scale, count, dot, accent](Button& button) {
-              button.setTabStop(false);
-              if (Label* label = button.label(); label != nullptr) {
-                label->setFlexGrow(1.0F);
-                if (accent) {
-                  label->setColor(colorSpecFromRole(ColorRole::Accent));
-                }
-              }
-              const float dotSize = 6.0F * scale;
-              button.insertChildAt(
-                  0, ui::box({
-                         .fill = dot ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec(),
-                         .radius = dotSize * 0.5F,
-                         .width = dotSize,
-                         .height = dotSize,
-                     })
-              );
-              button.addChild(makeLabel(
-                  std::to_string(count), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2),
-                  FontWeight::Normal
-              ));
-            },
-    });
-  };
-  std::size_t changed = 0;
-  for (const auto& group : m_moreGroups) {
-    changed += group.changed;
-  }
-  const bool changedOnly = m_moreFilter == settings::MoreFilter::Changed;
-  auto changedRow = indexRow(i18n::tr("settings.expert.changed"), changed, false, true, [this, changedOnly] {
-    m_moreFilter = changedOnly ? settings::MoreFilter::All : settings::MoreFilter::Changed;
-    m_contentScrollState.offset = 0.0F;
-    requestContentRebuild();
-  });
-  if (changedOnly) {
-    changedRow->setCustomPalette(
-        settings::selectedRowPalette(settings::selectionStyle().childFill, colorSpecFromRole(ColorRole::Accent))
-    );
-  }
-  m_moreIndex->addChild(std::move(changedRow));
-  m_moreIndex->addChild(ui::column(
-      {.align = FlexAlign::Stretch, .paddingV = Style::spaceSm * scale, .paddingH = Style::spaceSm * scale},
-      ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = settings::metrics::kRowSeparatorThickness * scale})
-  ));
-  for (const auto& group : m_moreGroups) {
-    auto row = indexRow(
-        group.label.empty() ? i18n::tr("settings.expert.row") : group.label, group.rows, group.changed > 0, false,
-        [this, key = group.key] {
-          if (m_moreFilter == settings::MoreFilter::Changed) {
-            m_moreFilter = settings::MoreFilter::All;
-            m_morePendingJump = key;
-            requestContentRebuild();
-            return;
-          }
-          if (const auto it = std::ranges::find(m_moreGroups, key, &settings::MoreGroup::key); it != m_moreGroups.end()) {
-            scrollToMoreGroup(*it);
-          }
-        }
-    );
-    m_moreIndexRows.push_back(row.get());
-    m_moreIndex->addChild(std::move(row));
-  }
-  if (m_moreCurrent >= m_moreIndexRows.size()) {
-    m_moreCurrent = 0;
-  }
-  if (m_moreFilter == settings::MoreFilter::All) {
-    styleMoreIndexRows();
-  }
-}
-
-void SettingsWindow::markMoreIndexCurrent() {
-  if (m_moreIndex == nullptr || m_contentScrollView == nullptr || m_moreFilter == settings::MoreFilter::Changed) {
-    return;
-  }
-  // The current cluster is the last one whose card starts above the top of the view.
-  std::size_t current = 0;
-  float contentX = 0.0F;
-  float contentY = 0.0F;
-  Node::absolutePosition(m_contentScrollView->content(), contentX, contentY);
-  const float top = m_contentScrollView->scrollOffset() + Tokens::spaceP48 * uiScale();
-  for (std::size_t i = 0; i < m_moreGroups.size() && i < m_moreIndexRows.size(); ++i) {
-    const Node* card = m_moreGroups[i].card;
-    if (card == nullptr) {
-      continue;
-    }
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::absolutePosition(card, x, y);
-    if (y - contentY <= top) {
-      current = i;
-    }
-  }
-  if (current == m_moreCurrent) {
-    return;
-  }
-  m_moreCurrent = current;
-  styleMoreIndexRows();
-  if (m_moreIndexScroll != nullptr && current < m_moreIndexRows.size()) {
-    m_moreIndexScroll->requestScrollIntoView(m_moreIndexRows[current]);
-  }
-}
-
-void SettingsWindow::styleMoreIndexRows() {
-  for (std::size_t i = 0; i < m_moreIndexRows.size(); ++i) {
-    m_moreIndexRows[i]->setCustomPalette(settings::selectedRowPalette(
-        i == m_moreCurrent ? settings::selectionStyle().childFill : clearColorSpec(),
-        colorSpecFromRole(i == m_moreCurrent ? ColorRole::Label1 : ColorRole::Label2)
-    ));
-  }
-}
-
-void SettingsWindow::scrollToMoreGroup(const settings::MoreGroup& group) {
-  if (group.card == nullptr || m_contentScrollView == nullptr) {
-    return;
-  }
-  // The card's caption sits above its body: one footnote line and the caption gap.
-  scrollNodeToScrollViewTop(
-      *m_contentScrollView, *group.card, (Tokens::typeFootnote.line + 2.0F * Style::spaceSm) * uiScale()
-  );
 }

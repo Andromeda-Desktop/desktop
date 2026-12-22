@@ -279,7 +279,6 @@ namespace {
     Config config;
     std::string editingWidgetName;
     std::string editingCapsuleGroupId;
-    std::vector<std::string> selectedLaneWidgets;
     std::string pendingDeleteWidgetSettingPath;
     std::string renamingWidgetName;
     std::string pendingGestureKey;
@@ -294,7 +293,6 @@ namespace {
             .config = config,
             .editingWidgetName = editingWidgetName,
             .editingCapsuleGroupId = editingCapsuleGroupId,
-            .selectedLaneWidgets = selectedLaneWidgets,
             .pendingDeleteWidgetSettingPath = pendingDeleteWidgetSettingPath,
             .renamingWidgetName = renamingWidgetName,
             .pendingGestureKey = pendingGestureKey,

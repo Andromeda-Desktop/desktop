@@ -47,7 +47,7 @@ namespace settings {
 
   namespace {
 
-    constexpr std::array<SettingsSectionDescriptor, 33> kSettingsSections{{
+    constexpr std::array<SettingsSectionDescriptor, 32> kSettingsSections{{
         {SettingsSection::Appearance, SettingsCategory::Appearance, "appearance", "palette"},
         {SettingsSection::WindowStyle, SettingsCategory::Appearance, "window-style", "app-window"},
         {SettingsSection::Wallpaper, SettingsCategory::Appearance, "wallpaper", "paint"},
@@ -67,7 +67,6 @@ namespace settings {
         {SettingsSection::Input, SettingsCategory::Devices, "input", "keyboard", true, true},
         {SettingsSection::Devices, SettingsCategory::Devices, "devices", "device-mobile", true, true},
         {SettingsSection::Shortcuts, SettingsCategory::Shortcuts, "shortcuts", "command", true, true},
-        {SettingsSection::Keybinds, SettingsCategory::Shortcuts, "keybinds", "keyboard"},
         {SettingsSection::Services, SettingsCategory::Pinned, "services", "volume"},
         {SettingsSection::DateTime, SettingsCategory::System, "date-time", "clock", true, true},
         {SettingsSection::Language, SettingsCategory::System, "language", "language", true, true},
@@ -331,13 +330,9 @@ namespace settings {
       }
     }
 
-
     for (auto& entry : ctx.entries) {
-      if (const auto group = settingGroupOverride(entry); !group.empty()) {
+      if (const auto group = settingRowGroup(entry); !group.empty()) {
         entry.group = std::string(group);
-        if (entry.group.front() == '~' && settingsPageForSection(entry.section).id == "appearance") {
-          entry.section = SettingsSection::Appearance;
-        }
       }
       if (auto* select = std::get_if<SelectSetting>(&entry.control);
           select != nullptr
@@ -347,22 +342,6 @@ namespace settings {
               || entry.path == std::vector<std::string>{"andromeda", "overview", "style"})) {
         select->tiles = true;
       }
-    }
-
-    // Grouped rows swap into each other's slots so each card lists them in the table's order.
-    std::vector<std::size_t> slots;
-    for (std::size_t i = 0; i < ctx.entries.size(); ++i) {
-      if (settingGroupOrder(ctx.entries[i]) >= 0) {
-        slots.push_back(i);
-      }
-    }
-    std::vector<SettingEntry> grouped;
-    for (const std::size_t slot : slots) {
-      grouped.push_back(std::move(ctx.entries[slot]));
-    }
-    std::ranges::stable_sort(grouped, {}, [](const SettingEntry& e) { return settingGroupOrder(e); });
-    for (std::size_t i = 0; i < slots.size(); ++i) {
-      ctx.entries[slots[i]] = std::move(grouped[i]);
     }
 
     return std::move(ctx.entries);

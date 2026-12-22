@@ -16,9 +16,9 @@
 
 #include "ui/style.h"
 
-// The bar body's tint alpha: the fixed solid_opacity when set, else glass at background_opacity.
+// The bar body's tint alpha: the fixed solid_opacity when set, else the Glass Tint.
 [[nodiscard]] inline float barBodyTint(const BarConfig& bar) {
-  return bar.solidOpacity.value_or(Style::glassTint(glass::Kind::Shape, std::clamp(bar.backgroundOpacity, 0.0F, 1.0F)));
+  return bar.solidOpacity.value_or(Style::islandGlass().tint);
 }
 #include <vector>
 #include <wayland-client-protocol.h>

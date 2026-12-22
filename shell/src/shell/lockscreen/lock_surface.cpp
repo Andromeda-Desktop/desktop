@@ -893,12 +893,11 @@ void LockSurface::setDesktopCapture(std::optional<ScreencopyImage> capture) {
 }
 
 void LockSurface::configureTransition(
-    std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params, float durationMs
+    std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params
 ) {
   invalidateSleepFrame();
   cancelTransitionAnimation();
   m_transitionParams = params;
-  m_transitionDurationMs = std::max(0.0F, durationMs);
   m_transitionProgress = 1.0F;
   m_enterTransitionRequested = false;
 
@@ -966,8 +965,8 @@ void LockSurface::startExitTransition() {
 
   m_transitionPhase = TransitionPhase::Exiting;
   syncTransitionCover();
-  const float durationMs = m_transitionDurationMs * m_transitionProgress;
-  // Timer: the shader transition runs for the user-configured duration.
+  const float durationMs = kLockTransitionDurationMs * m_transitionProgress;
+  // Timer: the shader transition runs for its full duration.
   m_transitionAnimation = m_animations.animateTimer(
       m_transitionProgress, 0.0F, durationMs, Easing::EaseInOutCubic,
       [this](float progress) {
@@ -1327,9 +1326,9 @@ void LockSurface::beginEnterAnimation() {
   m_transitionPhase = TransitionPhase::Entering;
   m_transitionProgress = 0.0F;
   syncTransitionCover();
-  // Timer: the shader transition runs for the user-configured duration.
+  // Timer: the shader transition runs for its full duration.
   m_transitionAnimation = m_animations.animateTimer(
-      0.0F, 1.0F, m_transitionDurationMs, Easing::EaseInOutCubic,
+      0.0F, 1.0F, kLockTransitionDurationMs, Easing::EaseInOutCubic,
       [this](float progress) {
         m_transitionProgress = progress;
         syncTransitionCover();
@@ -2276,7 +2275,7 @@ void LockSurface::rebuildSessionButtons() {
   }
 
   const auto actions = resolveSessionActions();
-  const bool showShortcuts = m_config == nullptr || m_config->config().shell.session.showShortcuts;
+  constexpr bool showShortcuts = true;
   std::vector<std::string> badges;
   badges.reserve(actions.size());
   std::vector<std::string> keys;
@@ -2433,7 +2432,7 @@ void LockSurface::syncRegularExtras(Renderer& renderer) {
             ? "mph"
             : (snapshot.currentUnits.windSpeed.empty() ? "km/h" : snapshot.currentUnits.windSpeed.c_str());
         metaText = std::format("{} {}", static_cast<int>(std::lround(wind)), windUnit);
-        const bool showLocation = m_config == nullptr || m_config->config().shell.showLocation;
+        constexpr bool showLocation = true;
         if (showLocation && !snapshot.locationName.empty()) {
           metaText = std::format("{} · {}", metaText, snapshot.locationName);
         }

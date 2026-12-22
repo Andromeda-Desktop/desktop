@@ -19,6 +19,7 @@ namespace {
 void SettingsWindow::addSoftwareUpdateContent(float scale) {
   if (m_selectedSection != "software-update") {
     m_softwareUpdateRead = false;
+    m_softwareUpdateDetails.clear();
     return;
   }
   SoftwareUpdateService* service = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -36,7 +37,7 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
   std::error_code ec;
   const bool checkDaily = !std::filesystem::exists(checkOff, ec);
   settings::addSoftwareUpdate(
-      *m_contentContainer, scale, service, detail,
+      *m_contentContainer, scale, service, detail, m_softwareUpdateDetails,
       m_hookFailuresProvider ? m_hookFailuresProvider() : std::vector<std::pair<std::string, std::string>>{},
       checkDaily,
       settings::SoftwareUpdateActions{
@@ -83,6 +84,11 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
                       requestContentRebuild();
                     }
                 );
+              },
+          .toggleDetails =
+              [this](const std::string& failure) {
+                m_softwareUpdateDetails = m_softwareUpdateDetails == failure ? std::string() : failure;
+                requestContentRebuild();
               },
       }
   );

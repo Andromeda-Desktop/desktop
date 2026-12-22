@@ -137,14 +137,29 @@ namespace settings {
       }
     }
 
+    void addResetButton(Flex& row, const SettingsDateTimeContext& ctx, std::vector<std::string> path) {
+      if (!ctx.isOverridden || !ctx.isOverridden(path)) {
+        return;
+      }
+      row.addChild(iconButton("arrow-back-up", i18n::tr("settings.actions.reset-to-default"), ctx.scale,
+                              [clear = ctx.clearOverride, path] { clear(path); }));
+    }
+
     void addFormatsCard(Flex& content, const SettingsDateTimeContext& ctx) {
       const float scale = ctx.scale;
       const ShellConfig& shell = ctx.config->shell;
       Flex* card = addSettingsGroupCard(content, i18n::tr("settings.datetime.formats"), scale);
-      addSwitchRow(*card, "", i18n::tr("settings.datetime.24-hour"), formatIs24Hour(shell.timeFormat), scale,
-                   [set = ctx.setOverride, format = shell.timeFormat](bool on) {
-                     set({"shell", "time_format"}, formatWithHourCycle(format, on));
-                   });
+      auto hourRow = labelRow("", i18n::tr("settings.datetime.24-hour"), scale);
+      addResetButton(*hourRow, ctx, {"shell", "time_format"});
+      hourRow->addChild(ui::toggle({
+          .checked = formatIs24Hour(shell.timeFormat),
+          .scale = scale,
+          .onChange =
+              [set = ctx.setOverride, format = shell.timeFormat](bool on) {
+                set({"shell", "time_format"}, formatWithHourCycle(format, on));
+              },
+      }));
+      card->addChild(std::move(hourRow));
 
       const std::time_t now = std::time(nullptr);
       std::vector<std::string> formats(kDatePresets.begin(), kDatePresets.end());
@@ -159,6 +174,7 @@ namespace settings {
         current = formats.end() - 1;
       }
       auto r = labelRow("", i18n::tr("settings.datetime.bar-date"), scale);
+      addResetButton(*r, ctx, {"shell", "date_format"});
       r->addChild(select(std::move(labels), static_cast<std::size_t>(current - formats.begin()), scale,
                          [set = ctx.setOverride, formats](std::size_t index) { set({"shell", "date_format"}, formats[index]); }));
       card->addChild(std::move(r));
@@ -172,9 +188,13 @@ namespace settings {
       addInfoRow(*card, "", i18n::tr("settings.datetime.first-weekday"), firstWeekday(), scale, ctx.openRegion);
       addSwitchRow(*card, "", i18n::tr("settings.datetime.week-numbers"), cfg.controlCenter.calendarTab.showWeekNumbers,
                    scale, [set = ctx.setOverride](bool on) { set({"control_center", "calendar", "show_week_numbers"}, on); });
+      addSwitchRow(*card, "", i18n::tr("settings.datetime.nepali-calendar"), cfg.controlCenter.calendarTab.nepaliCalendar,
+                   scale, [set = ctx.setOverride](bool on) { set({"control_center", "calendar", "nepali_calendar"}, on); });
       addSwitchRow(*card, "", i18n::tr("settings.datetime.events"), cfg.calendar.enabled, scale,
                    [set = ctx.setOverride](bool on) { set({"calendar", "enabled"}, on); });
       if (cfg.calendar.enabled) {
+        addSwitchRow(*card, "", i18n::tr("settings.datetime.show-events"), cfg.controlCenter.calendarTab.showEventsCard,
+                     scale, [set = ctx.setOverride](bool on) { set({"control_center", "calendar", "show_events_card"}, on); });
         addSwitchRow(*card, "", i18n::tr("settings.datetime.reminders"), cfg.calendar.reminders.enabled, scale,
                      [set = ctx.setOverride](bool on) { set({"calendar", "reminders", "enabled"}, on); });
         for (const auto& account : ctx.accounts) {

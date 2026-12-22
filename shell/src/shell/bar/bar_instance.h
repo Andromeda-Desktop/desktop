@@ -102,6 +102,7 @@ struct BarInstance {
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<LiquidAppearance> islandAppearances; // parallel to islandShapes
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
+  std::vector<float> islandShapeRadii;                   // last radius sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
   // bar-hide/toggle IPC on non-autohide bars: release compositor exclusive zone until bar-show (v4 isVisible=false).
@@ -134,8 +135,6 @@ struct BarInstance {
   // ended; the bar drops to Top after its next frame.
   enum class AutoLayer : std::uint8_t { Resting, Promoted, Demoting, Settling };
   AutoLayer autoLayer = AutoLayer::Resting;
-  // Last region sent for dead_zone.click_through; skips resending an unchanged region every layout pass.
-  std::optional<std::vector<InputRect>> clickThroughInputRegion;
 
   // Bar background, shadow, and layout sections (start/center/end along main axis)
   Box* bg = nullptr;
@@ -157,7 +156,7 @@ struct BarInstance {
   std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 6> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
   Box* shadow = nullptr;
   Node* shadowLeftClip = nullptr;

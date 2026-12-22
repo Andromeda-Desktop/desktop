@@ -191,7 +191,7 @@ namespace {
       const auto args = noctalia::bar::parsePanelVerbArgs(action->args);
       if (args.panelId.empty()) {
         kLog.error(
-            "bar.{}.dead_zone.actions.{}: \"{}\" needs a panel id", instance.barConfig.name, gestureConfigKey(gesture),
+            "bar.{}.dead_zone.{}: \"{}\" needs a panel id", instance.barConfig.name, gestureConfigKey(gesture),
             action->verb
         );
         return false;
@@ -454,11 +454,11 @@ namespace bar_detail {
           isVertical ? mainStart - rootY - inset.start : instance.bg->y() + slideY
       );
       island->setSize(w, h);
-      island->setRadius(std::min(w, h) * 0.5F);
+      island->setRadius(Style::pillRadius(w, h));
       if (shadow != nullptr && instance.islandShadowStyle.has_value()) {
         // One setStyle with the final radius: a style-then-radius pair marks the shadow dirty on every bar update.
         RoundedRectStyle shadowStyle = *instance.islandShadowStyle;
-        shadowStyle.radius = std::min(w, h) * 0.5F;
+        shadowStyle.radius = Style::pillRadius(w, h);
         shadow->setStyle(shadowStyle);
         // The style cuts the island out at +offset, so the shadow node sits at the island + offset (as the dock).
         const ShadowDirectionOffset offset = instance.islandShadowOffset;

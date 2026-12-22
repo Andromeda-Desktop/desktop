@@ -333,19 +333,17 @@ void PersistentPanelHost::buildScene(Instance& instance, std::uint32_t width, st
     auto shadow = ui::box({});
     instance.shadowNode = static_cast<Box*>(instance.sceneRoot->addChild(std::move(shadow)));
     instance.shadowNode->setZIndex(-1);
-    instance.shadowNode->setVisible(m_config->config().shell.panel.shadow);
+    instance.shadowNode->setVisible(true);
   }
 
   const float backgroundOpacity = shell::panel_surface::backgroundOpacity();
   if (hasDecoration) {
     auto bg = ui::box({});
-    bg->setPanelStyle(m_config->config().shell.panel.borders);
+    bg->setPanelStyle(true);
     bg->setFill(colorSpecFromRole(materialRole(), Style::islandGlass().tint));
-    if (m_config->config().shell.panel.borders) {
-      bg->setBorder(
-          shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)
-      );
-    }
+    bg->setBorder(
+        shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)
+    );
     instance.bgNode = static_cast<Box*>(instance.sceneRoot->addChild(std::move(bg)));
   }
 
@@ -415,8 +413,7 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
 
   if (instance.shadowNode != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
+    const bool panelShadow = ui::surface_shadow::enabled(true, shadowConfig);
     instance.shadowNode->setVisible(panelShadow);
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     instance.shadowNode->setPosition(
@@ -622,13 +619,11 @@ void PersistentPanelHost::onConfigReloaded() {
     instance->panel->setContentScale(shell::panel_surface::contentScale(m_config));
     instance->panel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, backgroundOpacity));
     if (instance->bgNode != nullptr) {
-      instance->bgNode->setPanelStyle(m_config->config().shell.panel.borders);
+      instance->bgNode->setPanelStyle(true);
       instance->bgNode->setFill(colorSpecFromRole(materialRole(), Style::islandGlass().tint));
-      if (m_config->config().shell.panel.borders) {
-        instance->bgNode->setBorder(
-            shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)
-        );
-      }
+      instance->bgNode->setBorder(
+          shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)
+      );
     }
     if (instance->surface != nullptr) {
       instance->surface->requestLayout();

@@ -130,7 +130,6 @@ namespace {
         && a.radiusTopRight == b.radiusTopRight
         && a.radiusBottomLeft == b.radiusBottomLeft
         && a.radiusBottomRight == b.radiusBottomRight
-        && a.concaveEdgeCorners == b.concaveEdgeCorners
         && a.marginEnds == b.marginEnds
         && a.marginEdge == b.marginEdge
         && a.shadow == b.shadow
@@ -555,8 +554,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
           .lane = cfg.position == "right" ? IslandLane::Right : IslandLane::Left,
           .scale = cfg.scale,
           .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
-          .backgroundOpacity = cfg.backgroundOpacity,
-          .border = cfg.border,
+          .border = colorSpecFromRole(ColorRole::Stroke),
           .borderWidth = cfg.borderWidth,
       };
       return instance->centerSpace;
@@ -590,8 +588,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .restless = restless,
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
-        .backgroundOpacity = cfg.backgroundOpacity,
-        .border = cfg.border,
+        .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
     };
     return instance->centerSpace;
@@ -620,8 +617,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .end = true,
         .restless = true,
         .scale = cfg.scale,
-        .backgroundOpacity = cfg.backgroundOpacity,
-        .border = cfg.border,
+        .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
     };
   }
@@ -632,19 +628,17 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
       .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - kGap - kGap),
       .restless = true,
       .scale = defaults.scale * (m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F),
-      .backgroundOpacity = defaults.backgroundOpacity,
-      .border = defaults.border,
+      .border = colorSpecFromRole(ColorRole::Stroke),
       .borderWidth = defaults.borderWidth,
   };
 }
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
-    key = {space->width,       space->height,           static_cast<float>(space->edgeMargin),
-           space->opacity,     space->backgroundOpacity, space->borderWidth,
-           space->restless ? 1.0F : 0.0F};
+    key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
+           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;

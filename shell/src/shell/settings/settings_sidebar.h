@@ -47,6 +47,7 @@ namespace settings {
     std::function<void(const Node*)> scrollSidebarNodeIntoView;
     RovingListNavHost** outNav = nullptr;
     ScrollView** outScroll = nullptr;
+    const Node** outSelected = nullptr;
   };
 
   [[nodiscard]] std::unique_ptr<Flex> buildSettingsSidebar(SettingsSidebarContext ctx);
