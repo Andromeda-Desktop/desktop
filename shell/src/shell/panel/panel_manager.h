@@ -453,7 +453,7 @@ public:
   void requestLayout();
   // One update once no control holds the pointer any more, for a page that must not change under a press.
   void updateOnRelease() noexcept { m_updateOnRelease = true; }
-  // Concept C detail hop:the page grows out of its glass piece (open), or returns into it. A running hop turns around
+  // Concept C detail hop: the page grows out of its glass piece (open), or returns into it. A running hop turns around
   // or goes on with the new faces, from the shape and velocity on screen. False: nothing moves (no motion, no glass
   // pieces, a bar-attached panel, or the piece is gone), and the caller switches at once.
   [[nodiscard]] bool hopSheet(bool open, SheetHop face);
@@ -481,7 +481,7 @@ public:
   void registerIpc(IpcService& ipc);
 
   [[nodiscard]] bool sheetHopping() const noexcept { return m_hop.has_value(); }
-  // True while a pour or grow moves the piece:the pour owns its position, scale and opacity.
+  // True while a pour or grow moves the piece: the pour owns its position, scale and opacity.
   [[nodiscard]] bool pieceInMotion(const Node& piece) const {
     return m_pieceRest.contains(&piece) || (m_parked != nullptr && m_parked->m_pieceRest.contains(&piece));
   }

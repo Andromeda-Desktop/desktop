@@ -2180,7 +2180,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           [this, instPtr](const InputArea::PointerData& d) {
             if (d.button == BTN_LEFT) {
               d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY)
-                        : bannerDragEnd(*instPtr, std::chrono::steady_clock::now());
+                        : bannerDragEnd(*instPtr, InputClock::now);
             }
           },
       .onClick =
@@ -3369,8 +3369,8 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
   inst.dragTravelY = horizontal ? 0.0F : travel;
   inst.dragStartX = x - inst.dragTravelX;
   inst.dragStartY = y - inst.dragTravelY;
-  inst.dragSpeed.reset();
-  inst.dragSpeed.push(caught ? inst.dragOffset : 0.0F, std::chrono::steady_clock::now());
+  inst.dragSpeed.clear();
+  pushDragSpeed(inst, caught ? inst.dragOffset : 0.0F);
 }
 
 float LiveActivityIsland::bannerLimit(const Instance& inst) const {
@@ -3427,7 +3427,7 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   }
   if (bannerDragStale(inst)) {
     inst.dragging = false;
-    startBannerSpring(inst, false, bannerDragSpeed(inst, std::chrono::steady_clock::now()));
+    startBannerSpring(inst, false, bannerDragSpeed(inst, InputClock::now));
     return;
   }
   inst.dragAxis = bannerSwipeAxis(inst.dragAxis, dx, dy);
@@ -3437,14 +3437,19 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   inst.dragMoved = true;
   const float travel = inst.dragAxis == BannerSwipeAxis::Horizontal ? dx : dy;
   applyBannerOffset(inst, bannerSwipeOffset(travel, bannerLimit(inst)));
-  inst.dragSpeed.push(inst.dragOffset, std::chrono::steady_clock::now());
+  pushDragSpeed(inst, inst.dragOffset);
 }
 
-float LiveActivityIsland::bannerDragSpeed(const Instance& inst, std::chrono::steady_clock::time_point at) {
-  return std::clamp(inst.dragSpeed.at(at), -4.0F, 4.0F);
+void LiveActivityIsland::pushDragSpeed(Instance& inst, float offset) {
+  inst.dragAt = InputClock::now;
+  inst.dragSpeed.push(offset, inst.dragAt);
 }
 
-void LiveActivityIsland::bannerDragEnd(Instance& inst, std::chrono::steady_clock::time_point at) {
+float LiveActivityIsland::bannerDragSpeed(const Instance& inst, std::uint32_t at) {
+  return static_cast<float>(std::clamp(inst.dragSpeed.velocity(at), -4000.0, 4000.0));
+}
+
+void LiveActivityIsland::bannerDragEnd(Instance& inst, std::uint32_t at) {
   inst.scrollEnd.stop();
   if (!inst.dragging) {
     return;
@@ -3475,7 +3480,7 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
   auto* instPtr = &inst;
   inst.scrollEnd.start(kScrollEnd, [this, instPtr] {
     // The fingers left at the last event; the wait since then is no rest.
-    bannerDragEnd(*instPtr, instPtr->dragSpeed.lastAt());
+    bannerDragEnd(*instPtr, instPtr->dragAt);
     // No click follows a scroll: the next click must not be taken for the end of a drag.
     instPtr->dragMoved = false;
   });
@@ -3710,7 +3715,7 @@ void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss, float s
   const Tokens::Spring& token = horizontal ? (reduced ? Tokens::springClose : Tokens::springPage)
       : dismiss                             ? Tokens::springCollapse
                                             : Tokens::springMorph;
-  const float velocity = horizontal && reduced ? 0.0F : speed * 1000.0F;
+  const float velocity = horizontal && reduced ? 0.0F : speed;
   inst.dragDismiss = dismiss;
   inst.dragSpring.emplace(inst.dragOffset, target, Style::spring(token), velocity);
   inst.surface->requestFrameTick();

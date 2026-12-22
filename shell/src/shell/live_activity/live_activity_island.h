@@ -4,10 +4,10 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
+#include "motion/desk_motion.h"
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
-#include "shell/drag_speed.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
@@ -341,8 +341,9 @@ private:
     float dragTravelX = 0.0F; // scroll travel since the first scroll event
     float dragTravelY = 0.0F;
     bool axisInverted = false; // of the axis event being dispatched (PointerEvent::axisInverted)
-    DragSpeed dragSpeed; // of dragOffset
-    Timer scrollEnd;     // the scroll drag releases when its events stop
+    desk::motion::VelocityTracker dragSpeed; // of dragOffset
+    std::uint32_t dragAt = 0;                // InputClock time of the last position in dragSpeed
+    Timer scrollEnd;                         // the scroll drag releases when its events stop
     std::optional<desk::motion::Spring> dragSpring; // engaged while a released card settles, stepped by frame ticks
     bool dragging = false;
     bool dragMoved = false;
@@ -437,8 +438,11 @@ private:
   void bannerDragMove(Instance& inst, float x, float y);
   void bannerDragTravel(Instance& inst, float dx, float dy);
   // `at`: when the hand let go.
-  void bannerDragEnd(Instance& inst, std::chrono::steady_clock::time_point at);
-  [[nodiscard]] static float bannerDragSpeed(const Instance& inst, std::chrono::steady_clock::time_point at);
+  // `at`: the InputClock time at which the hand let go.
+  void bannerDragEnd(Instance& inst, std::uint32_t at);
+  static void pushDragSpeed(Instance& inst, float offset);
+  // Px per second.
+  [[nodiscard]] static float bannerDragSpeed(const Instance& inst, std::uint32_t at);
   [[nodiscard]] bool bannerScroll(Instance& inst, const InputArea::PointerData& d);
   void setBannerHover(Instance& inst, bool hover);
   // Banner hover (close button, paused timeout) follows the pointer and the face: called on enter and leave, and when a
