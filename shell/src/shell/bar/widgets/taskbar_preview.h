@@ -43,7 +43,7 @@ public:
   struct Request {
     zwlr_layer_surface_v1* parent = nullptr;
     wl_output* output = nullptr;
-    // The button, in the parent surface's coordinates.
+    // The button across the bar's thickness, in the parent surface's coordinates.
     PopupAnchorRect anchor;
     std::string barPosition;
     // Identifies the button the preview belongs to.

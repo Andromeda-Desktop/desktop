@@ -363,7 +363,7 @@ void ContextMenuPopup::growFrom(popup_chrome::Attachment attachment) {
 
 PopupSurfaceConfig ContextMenuPopup::placedConfig() const {
   PopupSurfaceConfig config = m_popupConfig;
-  popup_chrome::applyToConfig(config, m_chrome, m_attachment);
+  popup_chrome::applyToConfig(config, m_chrome);
   return config;
 }
 

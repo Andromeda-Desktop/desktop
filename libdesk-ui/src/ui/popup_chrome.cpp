@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -20,46 +22,59 @@ namespace {
 
   int roundedInt(float value) noexcept { return static_cast<int>(std::lround(value)); }
 
-  // The side of the anchor a popup sits past on each axis: 1 right or below, -1 left or above, 0 over the anchor.
-  struct Beside {
+  // The side a positioner edge names on each axis: 1 right or bottom, -1 left or top, 0 the middle.
+  struct Sides {
     int x = 0;
     int y = 0;
   };
 
-  Beside besideAnchor(const PopupSurfaceConfig& config) noexcept {
-    const auto side = []<typename T>(T value) {
-      return Beside{
-          .x = value == T::Right || value == T::TopRight || value == T::BottomRight ? 1
-              : value == T::Left || value == T::TopLeft || value == T::BottomLeft   ? -1
-                                                                                    : 0,
-          .y = value == T::Bottom || value == T::BottomLeft || value == T::BottomRight ? 1
-              : value == T::Top || value == T::TopLeft || value == T::TopRight         ? -1
-                                                                                       : 0,
-      };
+  Sides sidesOf(PopupAnchor anchor) noexcept {
+    using A = PopupAnchor;
+    return {
+        .x = anchor == A::Right || anchor == A::TopRight || anchor == A::BottomRight ? 1
+            : anchor == A::Left || anchor == A::TopLeft || anchor == A::BottomLeft   ? -1
+                                                                                     : 0,
+        .y = anchor == A::Bottom || anchor == A::BottomLeft || anchor == A::BottomRight ? 1
+            : anchor == A::Top || anchor == A::TopLeft || anchor == A::TopRight         ? -1
+                                                                                        : 0,
     };
-    const Beside anchor = side(config.anchor);
-    const Beside gravity = side(config.gravity);
-    return {.x = anchor.x == gravity.x ? anchor.x : 0, .y = anchor.y == gravity.y ? anchor.y : 0};
   }
 
-  // Takes the shadow bleed less the gap off both ends of the anchor, and drops the offset: a flip keeps the sign of an
-  // offset, so only the anchor holds the gap on either side. False when the anchor has no room for it.
-  bool insetAnchor(
-      std::int32_t& start, std::int32_t& extent, std::int32_t& offset, int side, int bleedBefore, int bleedAfter
+  static_assert(static_cast<std::uint32_t>(PopupAnchor::BottomRight) == static_cast<std::uint32_t>(PopupGravity::BottomRight));
+  Sides sidesOf(PopupGravity gravity) noexcept { return sidesOf(static_cast<PopupAnchor>(gravity)); }
+
+  PopupAnchor anchorAt(Sides sides) noexcept {
+    using A = PopupAnchor;
+    constexpr A kGrid[3][3] = {
+        {A::TopLeft, A::Top, A::TopRight}, {A::Left, A::None, A::Right}, {A::BottomLeft, A::Bottom, A::BottomRight}
+    };
+    return kGrid[sides.y + 1][sides.x + 1];
+  }
+
+  // Moves the shadow, and the gap of a popup beside its anchor, from the offset into the anchor. A flip mirrors the
+  // anchor but not the offset, so only then does the card sit right on both sides.
+  void placeCard(
+      std::int32_t& start, std::int32_t& extent, std::int32_t& offset, int& anchor, int gravity, int before, int after
   ) noexcept {
-    if (side == 0) {
-      return false;
+    if (anchor == 0 || gravity == 0) {
+      offset += gravity > 0 ? -before : gravity < 0 ? after : (after - before) / 2;
+      return;
     }
-    const std::int32_t gap = offset * side;
-    const std::int32_t atStart = bleedAfter - gap;
-    const std::int32_t atEnd = bleedBefore - gap;
-    if (atStart < 0 || atEnd < 0 || extent - atStart - atEnd < 1) {
-      return false;
+    const std::int32_t end = start + extent;
+    if (anchor != gravity) {
+      start -= before;
+      extent = end + after - start;
+      return;
     }
-    start += atStart;
-    extent -= atStart + atEnd;
-    offset = 0;
-    return true;
+    const std::int32_t gap = std::exchange(offset, 0) * gravity;
+    const std::int32_t first = start - gap + after;
+    const std::int32_t last = end + gap - before;
+    // An anchor too small for the shadow turns inside out, so the popup counts from its other end.
+    if (first >= last) {
+      anchor = -anchor;
+    }
+    start = std::min(first, last);
+    extent = std::max(1, std::abs(last - first));
   }
 
 } // namespace
@@ -98,67 +113,35 @@ namespace popup_chrome {
     return geometry;
   }
 
-  std::int32_t
-  adjustedOffsetX(std::int32_t baseOffset, const Geometry& geometry, HorizontalAttachment attachment) noexcept {
-    switch (attachment) {
-    case HorizontalAttachment::Left:
-      return baseOffset - geometry.bleed.left;
-    case HorizontalAttachment::Right:
-      return baseOffset + geometry.bleed.right;
-    case HorizontalAttachment::Center:
-      return baseOffset
-          + static_cast<std::int32_t>(
-                 std::lround(static_cast<float>(geometry.bleed.right - geometry.bleed.left) * 0.5F)
-          );
-    }
-    return baseOffset;
-  }
-
-  std::int32_t
-  adjustedOffsetY(std::int32_t baseOffset, const Geometry& geometry, VerticalAttachment attachment) noexcept {
-    switch (attachment) {
-    case VerticalAttachment::Top:
-      return baseOffset - geometry.bleed.up;
-    case VerticalAttachment::Bottom:
-      return baseOffset + geometry.bleed.down;
-    case VerticalAttachment::Center:
-      return baseOffset
-          + static_cast<std::int32_t>(std::lround(static_cast<float>(geometry.bleed.down - geometry.bleed.up) * 0.5F));
-    }
-    return baseOffset;
-  }
-
-  void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept {
+  void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry) noexcept {
     config.width = geometry.surfaceWidth;
     config.height = geometry.surfaceHeight;
-    const Beside beside = besideAnchor(config);
-    if (!insetAnchor(
-            config.anchorX, config.anchorWidth, config.offsetX, beside.x, geometry.bleed.left, geometry.bleed.right
-        )) {
-      config.offsetX = adjustedOffsetX(config.offsetX, geometry, attachment.horizontal);
-    }
-    if (!insetAnchor(
-            config.anchorY, config.anchorHeight, config.offsetY, beside.y, geometry.bleed.up, geometry.bleed.down
-        )) {
-      config.offsetY = adjustedOffsetY(config.offsetY, geometry, attachment.vertical);
-    }
+    config.anchorWidth = std::max(1, config.anchorWidth);
+    config.anchorHeight = std::max(1, config.anchorHeight);
+    Sides anchor = sidesOf(config.anchor);
+    const Sides gravity = sidesOf(config.gravity);
+    const auto& bleed = geometry.bleed;
+    placeCard(config.anchorX, config.anchorWidth, config.offsetX, anchor.x, gravity.x, bleed.left, bleed.right);
+    placeCard(config.anchorY, config.anchorHeight, config.offsetY, anchor.y, gravity.y, bleed.up, bleed.down);
+    config.anchor = anchorAt(anchor);
   }
 
   Attachment drawnAttachment(
       const PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment, std::int32_t x, std::int32_t y
   ) noexcept {
-    const Beside beside = besideAnchor(config);
+    const Sides anchor = sidesOf(config.anchor);
+    const Sides gravity = sidesOf(config.gravity);
     const auto after = [](std::int32_t start, float content, float extent, std::int32_t anchor, std::int32_t size) {
       return static_cast<float>(start) + content + extent * 0.5F >
              static_cast<float>(anchor) + static_cast<float>(size) * 0.5F;
     };
-    if (beside.x != 0) {
+    if (anchor.x != 0 && anchor.x == gravity.x) {
       attachment.horizontal =
           after(x, geometry.contentX(), geometry.contentWidth, config.anchorX, config.anchorWidth)
           ? HorizontalAttachment::Left
           : HorizontalAttachment::Right;
     }
-    if (beside.y != 0) {
+    if (anchor.y != 0 && anchor.y == gravity.y) {
       attachment.vertical =
           after(y, geometry.contentY(), geometry.contentHeight, config.anchorY, config.anchorHeight)
           ? VerticalAttachment::Top

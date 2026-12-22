@@ -201,7 +201,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
       .gravity = PopupGravity::BottomLeft,
       .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
       .offsetX = 0,
-      .offsetY = 4,
+      .offsetY = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
       .serial = m_request.serial,
       .grab = true,
   };

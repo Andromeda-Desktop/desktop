@@ -30,15 +30,21 @@ Widget::~Widget() {
   }
 }
 
-void Widget::placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const {
+PopupAnchorRect Widget::popupAnchor(const Node& item, std::string_view barPosition) const {
   const auto px = [](float value) { return static_cast<std::int32_t>(std::lround(value)); };
   const auto rect = unpressedRect(item);
   const bool vertical = barPosition == "left" || barPosition == "right";
-  request.anchor = ContextMenuPopup::acrossBar(
+  return ContextMenuPopup::acrossBar(
       {.x = px(rect[0]), .y = px(rect[1]), .width = std::max(1, px(rect[2])), .height = std::max(1, px(rect[3]))},
       barPosition, px(vertical ? m_barWidth : m_barHeight)
   );
-  request.placement = ContextMenuPopup::edgePlacement(barPosition, px(Tokens::spaceChromeGap * m_contentScale));
+}
+
+void Widget::placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const {
+  request.anchor = popupAnchor(item, barPosition);
+  request.placement = ContextMenuPopup::edgePlacement(
+      barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * m_contentScale))
+  );
   request.contentScale = m_contentScale;
 }
 

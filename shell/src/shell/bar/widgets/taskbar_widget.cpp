@@ -336,15 +336,7 @@ void TaskbarWidget::hoverTaskPreview(TaskRef ref, InputArea& area, bool entered)
     return;
   }
   m_previewCloseTimer.stop();
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::absolutePosition(&area, x, y);
-  const PopupAnchorRect anchor{
-      .x = static_cast<std::int32_t>(std::round(x)),
-      .y = static_cast<std::int32_t>(std::round(y)),
-      .width = static_cast<std::int32_t>(std::round(area.width())),
-      .height = static_cast<std::int32_t>(std::round(area.height())),
-  };
+  const PopupAnchorRect anchor = popupAnchor(area, m_barPosition);
   // Open after 400 ms of hover; once open, it moves to the next button at once.
   if (m_preview != nullptr && m_preview->isOpen()) {
     openTaskPreview(ref, anchor);

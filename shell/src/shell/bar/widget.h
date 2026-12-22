@@ -24,6 +24,7 @@ class Box;
 class InputArea;
 struct ContextMenuPopupRequest;
 struct PointerEvent;
+struct PopupAnchorRect;
 
 namespace noctalia::bar {
   class WidgetActionDispatcher;
@@ -173,6 +174,8 @@ protected:
       std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle,
       bool userInput = false
   );
+  // What a popup of `item`, a node of this widget, hangs from: the item across the bar's whole thickness.
+  [[nodiscard]] PopupAnchorRect popupAnchor(const Node& item, std::string_view barPosition) const;
   // Hangs the menu of `item`, a node of this widget, off the bar at `barPosition`, at this bar's content scale.
   void placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const;
   void setRoot(std::unique_ptr<Node> root);

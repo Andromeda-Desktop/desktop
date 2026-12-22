@@ -18,6 +18,7 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
@@ -199,35 +200,9 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
   const float height = std::round(static_cast<float>(2 * kPad + cardH()) * s);
   m_chrome = popup_chrome::computeGeometry(width, height, m_config.config().shell.shadow, Style::popupShadowsEnabled());
 
-  const std::string& bar = m_request.barPosition;
-  const auto gap = static_cast<std::int32_t>(std::lround(Style::spaceSm * s));
-  PopupAnchor anchor = PopupAnchor::Top;
-  PopupGravity gravity = PopupGravity::Top;
-  std::int32_t offsetX = 0;
-  std::int32_t offsetY = -gap;
-  popup_chrome::Attachment attachment{
-      .horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Bottom
-  };
-  if (bar == "top") {
-    anchor = PopupAnchor::Bottom;
-    gravity = PopupGravity::Bottom;
-    offsetY = gap;
-    attachment.vertical = popup_chrome::VerticalAttachment::Top;
-  } else if (bar == "left") {
-    anchor = PopupAnchor::Right;
-    gravity = PopupGravity::Right;
-    offsetX = gap;
-    offsetY = 0;
-    attachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
-                  .vertical = popup_chrome::VerticalAttachment::Center};
-  } else if (bar == "right") {
-    anchor = PopupAnchor::Left;
-    gravity = PopupGravity::Left;
-    offsetX = -gap;
-    offsetY = 0;
-    attachment = {.horizontal = popup_chrome::HorizontalAttachment::Right,
-                  .vertical = popup_chrome::VerticalAttachment::Center};
-  }
+  const auto place = ContextMenuPopup::edgePlacement(
+      m_request.barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * s))
+  );
   PopupSurfaceConfig config{
       .anchorX = m_request.anchor.x,
       .anchorY = m_request.anchor.y,
@@ -235,18 +210,15 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
       .anchorHeight = std::max(1, m_request.anchor.height),
       .width = m_chrome.surfaceWidth,
       .height = m_chrome.surfaceHeight,
-      .anchor = anchor,
-      .gravity = gravity,
-      .constraintAdjustment = PopupConstraint::SlideX
-          | PopupConstraint::SlideY
-          | PopupConstraint::FlipX
-          | PopupConstraint::FlipY,
-      .offsetX = offsetX,
-      .offsetY = offsetY,
+      .anchor = place.anchor,
+      .gravity = place.gravity,
+      .constraintAdjustment = place.constraintAdjustment,
+      .offsetX = place.offsetX,
+      .offsetY = place.offsetY,
       .serial = m_platform.lastInputSerial(),
       .grab = false,
   };
-  popup_chrome::applyToConfig(config, m_chrome, attachment);
+  popup_chrome::applyToConfig(config, m_chrome);
   return config;
 }
 
