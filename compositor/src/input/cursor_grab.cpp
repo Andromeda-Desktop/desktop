@@ -323,7 +323,11 @@ namespace andromeda {
     content->height += bar;
     grab->snap = hit;
     grab->snapOutput = output;
-    m_server->insertHint().show(output, *content, windowCornerRadius());
+    // The scheme's own pane unless the config picks a colour for drop targets.
+    m_server->insertHint().show(
+        output, *content, windowCornerRadius(), config().colors.insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
+        HintRect::Point{m_cursor->x, m_cursor->y}
+    );
   }
 
   void Cursor::finishFloatMove(int x, int y) {

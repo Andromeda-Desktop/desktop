@@ -28,6 +28,9 @@ namespace andromeda {
     bool sameBox(const wlr_box& left, const wlr_box& right) {
       return left.x == right.x && left.y == right.y && left.width == right.width && left.height == right.height;
     }
+
+    // Reduced motion puts the hint at its target at once (rulebook 7.8).
+    bool moves() { return config().animation.enabled && !config().appearance.reduceMotion; }
   } // namespace
 
   HintRect::HintRect(Server& server, wlr_scene_tree* parent) : m_server(&server), m_parent(parent) {
@@ -58,7 +61,9 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_tree->node, false);
   }
 
-  void HintRect::show(Output* output, const wlr_box& box, int cornerRadius, HintLook look, wlr_edges strong) {
+  void HintRect::show(
+      Output* output, const wlr_box& box, int cornerRadius, HintLook look, wlr_edges strong, std::optional<Point> growsFrom
+  ) {
     if (box.width <= 0 || box.height <= 0) {
       hideImmediate();
       return;
@@ -77,12 +82,11 @@ namespace andromeda {
     if (look != m_look) {
       m_look = look;
       m_ringWidth = 0;
-      if (look == HintLook::Ring && m_ring == nullptr) {
+      if (ringed() && m_ring == nullptr) {
         const float clear[4]{};
         // In its own tree, inset by its width, so the ring sits inside the box like the prototype's inset shadow.
         wlr_scene_tree* ringTree = wlr_scene_tree_create(m_tree);
         if (ringTree != nullptr) {
-          wlr_scene_node_set_position(&ringTree->node, kRingWidth, kRingWidth);
           m_ring = wlr_scene_border_create(ringTree, clear, clear);
         }
       }
@@ -94,7 +98,7 @@ namespace andromeda {
         }
       }
       if (m_ring != nullptr) {
-        wlr_scene_node_set_enabled(&m_ring->node.parent->node, look == HintLook::Ring);
+        wlr_scene_node_set_enabled(&m_ring->node.parent->node, ringed());
       }
       if (m_glow != nullptr) {
         wlr_scene_node_set_enabled(&m_glow->node, look == HintLook::Glow);
@@ -124,13 +128,18 @@ namespace andromeda {
       m_visible = true;
     }
     if (output != m_output) {
-      m_x.snap(box.x);
-      m_y.snap(box.y);
-      m_w.snap(box.width);
-      m_h.snap(box.height);
+      const double k = growsFrom && moves() ? Tokens::motionFaceScale : 1.0;
+      const auto [x, y] = growsFrom.value_or(Point{});
+      m_x.snap(x + (box.x - x) * k);
+      m_y.snap(y + (box.y - y) * k);
+      m_w.snap(box.width * k);
+      m_h.snap(box.height * k);
+      if (k != 1.0) {
+        retargetGeometry(box, Tokens::springOpen);
+      }
       m_targetBox = box;
     } else if (!sameBox(box, m_targetBox)) {
-      retargetGeometry(box);
+      retargetGeometry(box, Tokens::springSnap);
       m_targetBox = box;
     }
 
@@ -193,15 +202,13 @@ namespace andromeda {
     return m_alpha.animating() || m_x.animating() || m_y.animating() || m_w.animating() || m_h.animating();
   }
 
-  void HintRect::retargetGeometry(const wlr_box& box) {
-    // The hint travels to the next target on `snap`; reduced motion moves it at once (rulebook 7.2, 7.8).
-    const bool moves = config().animation.enabled && !config().appearance.reduceMotion;
-    const SpringConfig spring = motionSpring(Tokens::springSnap);
+  void HintRect::retargetGeometry(const wlr_box& box, const Tokens::Spring& token) {
+    const SpringConfig spring = motionSpring(token);
     const std::array<std::pair<AnimatedValue*, int>, 4> axes{
         {{&m_x, box.x}, {&m_y, box.y}, {&m_w, box.width}, {&m_h, box.height}}
     };
     for (const auto& [value, to] : axes) {
-      if (moves) {
+      if (moves()) {
         value->steerSpring(to, spring);
       } else {
         value->snap(to);
@@ -215,6 +222,8 @@ namespace andromeda {
     const int height = static_cast<int>(std::max(1L, std::lround(m_h.current())));
     wlr_scene_rect_set_size(m_rect, width, height);
     const auto alpha = static_cast<float>(std::clamp(m_alpha.current(), 0.0, 1.0));
+    const Tokens::Scheme& scheme =
+        config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
     const std::array<float, 4> hint = insertHintColor(config().colors);
     // Ring and Glow draw the hint colour at full strength, so a user's own hint colour carries into them.
     std::array<float, 4> solid = hint;
@@ -230,22 +239,27 @@ namespace andromeda {
     case HintLook::Glow:
       premultiplied(color, solid, alpha);
       break;
+    case HintLook::Pane:
+      premultiplied(color, tokenColor(scheme.fill1), alpha);
+      break;
     case HintLook::Edge:
       break;
     }
     wlr_scene_rect_set_color(m_rect, color);
 
-    if (m_look == HintLook::Ring && m_ring != nullptr) {
+    if (ringed() && m_ring != nullptr) {
+      const int line = m_look == HintLook::Ring ? kRingWidth : scaledChrome(1.0);
       // The ring's geometry is rebuilt only while the box changes size, not on every fade step.
       if (width != m_ringWidth || height != m_ringHeight) {
         m_ringWidth = width;
         m_ringHeight = height;
-        const int innerWidth = std::max(1, width - 2 * kRingWidth);
-        const int innerHeight = std::max(1, height - 2 * kRingWidth);
-        applyBorderGeometry(m_ring, makeBorderRing(innerWidth, innerHeight, m_radius, kRingWidth, 0), kRingWidth, 0);
+        const int innerWidth = std::max(1, width - 2 * line);
+        const int innerHeight = std::max(1, height - 2 * line);
+        wlr_scene_node_set_position(&m_ring->node.parent->node, line, line);
+        applyBorderGeometry(m_ring, makeBorderRing(innerWidth, innerHeight, m_radius, line, 0), line, 0);
       }
       float ring[4]{};
-      premultiplied(ring, solid, alpha);
+      premultiplied(ring, m_look == HintLook::Ring ? solid : tokenColor(scheme.label3), alpha);
       wlr_scene_border_set_colors(m_ring, ring, ring);
     } else if (m_look == HintLook::Glow && m_glow != nullptr) {
       wlr_scene_node_set_position(&m_glow->node, -kGlowSigma, -kGlowSigma);
