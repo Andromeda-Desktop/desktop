@@ -174,12 +174,13 @@ void ScrollMotion::settle(float target, float velocity) {
   m_owner.markPaintDirty();
 }
 
-void ScrollMotion::step(float delta) {
+void ScrollMotion::step(float delta, float notches) {
   // Content past its end is on its way back.
   if (delta == 0.0F || m_overscroll != 0.0F) {
     return;
   }
-  const float target = clamp((m_state == State::Step ? m_target : m_offset) + delta);
+  const float gain = notches != 0.0F ? m_wheelGain.next(notches, InputClock::now) : 1.0F;
+  const float target = clamp((m_state == State::Step ? m_target : m_offset) + delta * gain);
   AnimationManager* const animations = m_owner.animationManager();
   if (animations == nullptr) {
     show(target);

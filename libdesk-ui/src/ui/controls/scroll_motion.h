@@ -1,6 +1,7 @@
 #pragma once
 
 #include "motion/desk_motion.h"
+#include "ui/controls/wheel_gain.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,8 +43,9 @@ public:
   void fingerDown();
   // False when no finger holds the content.
   bool fingerUp();
-  // A wheel step: a repeat adds to the one on its way.
-  void step(float delta);
+  // A wheel step: a repeat adds to the one on its way. It goes farther the faster the wheel turns; `notches` is its
+  // signed turn, 0 = a plain step.
+  void step(float delta, float notches);
   void turnPage(long pages);
   void goToPage(std::size_t page);
   void jump(float offset);
@@ -82,4 +84,5 @@ private:
   float m_gripOffset = 0.0F;
   float m_base = 0.0F; // what shift() moved since the finger took hold or the spring began: neither counts it
   desk::motion::VelocityTracker m_fingerSpeed;
+  WheelGain m_wheelGain;
 };

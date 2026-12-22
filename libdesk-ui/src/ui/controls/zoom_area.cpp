@@ -56,7 +56,7 @@ ZoomArea::ZoomArea(std::function<void(const ZoomPan::Box&)> shown)
     if (data.axisSource == AxisSource::Finger) {
       m_pan.drag(dx, dy);
     } else {
-      m_pan.step(dx, dy);
+      m_pan.step(dx, dy, data.axisLines);
     }
   });
   setOnAxisStop([this](std::uint32_t axis) { return !m_drag && m_pan.releaseAxis(axis); });

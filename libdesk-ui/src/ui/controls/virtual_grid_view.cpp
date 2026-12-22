@@ -74,7 +74,7 @@ VirtualGridView::VirtualGridView() {
         || !m_scroll->scrollable()) {
       return false;
     }
-    m_scroll->scrollBy(data.scrollDelta(Style::scrollWheelStep));
+    m_scroll->scrollBy(data.scrollDelta(Style::scrollWheelStep), data.axisLines);
     return true;
   });
   m_scroll = static_cast<ScrollView*>(addChild(std::move(scroll)));

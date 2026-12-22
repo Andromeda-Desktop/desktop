@@ -62,8 +62,8 @@ public:
   void release();
   // One touchpad axis stopped; false when no finger moved it.
   bool releaseAxis(std::uint32_t axis);
-  // Wheel steps, px.
-  void step(float dx, float dy);
+  // Wheel steps, px; `notches` as in ScrollMotion::step().
+  void step(float dx, float dy, float notches);
 
 private:
   void show(float scale, float x, float y);
