@@ -125,7 +125,7 @@ default_extent_fraction = 0.4
 
 A workspace rule can override both global and output defaults. Reloading these settings affects new columns only.
 
-When focus moves to a hidden column, Andromeda scrolls just far enough to reveal it. Dragged windows show an insertion preview and can be dropped into a new or existing column.
+When focus moves to a hidden column, Andromeda scrolls just far enough to reveal it. Dragged windows show an insertion preview and can be dropped into a new or existing column. A drop at either edge of the screen opens a column beside the window on show there.
 
 During an application drag-and-drop operation, holding the pointer near either edge of the scrolling axis reveals offscreen columns after a short delay. The strip moves faster as the pointer approaches the edge, and stops when the pointer moves away or the drag ends. A window revealed beneath a stationary pointer becomes the active drop target, so the file or other payload can be dropped without extra pointer motion.
 

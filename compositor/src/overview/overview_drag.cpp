@@ -233,12 +233,15 @@ namespace andromeda {
       // visible in the overview margin. Other layouts retain their normal
       // usable-area bounds.
       const bool scrolling = workspace->scrollingLayout() != nullptr;
+      const bool strip = configuredStyle() == ov::Style::Strip;
       m_drop = computeDropTarget(
           *workspace, worldX, worldY, card->view,
           DropTargetOptions{
               .clipHintToUsable = !scrolling,
               .reserveScrollingViewportEdges = false,
-              .endpointGapsOutsideColumns = scrolling,
+              // Only the strip style has a margin beside the row to aim at.
+              .endpointGapsOutsideColumns = scrolling && strip,
+              .columnSideShare = strip ? DropTargetOptions{}.columnSideShare : kSwapZoneStart,
           }
       );
     } else {
