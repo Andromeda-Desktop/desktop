@@ -7267,6 +7267,12 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
     return SCANOUT_INELIGIBLE;
   }
 
+  // The plane shows the buffer as it is.
+  if (buffer->opacity != 1 || !fx_corner_radii_is_empty(&buffer->corners)) {
+    *status = WLR_SCENE_DIRECT_SCANOUT_EFFECTS;
+    return SCANOUT_INELIGIBLE;
+  }
+
   const struct wlr_output_image_description* img_desc = output_pending_image_description(scene_output->output, state);
   if (!color_management_is_scanout_allowed(img_desc, buffer)) {
     *status = WLR_SCENE_DIRECT_SCANOUT_COLOR;

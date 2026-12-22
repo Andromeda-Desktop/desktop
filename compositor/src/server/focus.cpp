@@ -319,6 +319,33 @@ namespace andromeda {
     refocusFallback(nullptr);
   }
 
+  void FocusManager::refocusAfterUnplug() {
+    const auto focused = [this] { return View::fromSurface(m_server.seat()->wlr()->keyboard_state.focused_surface); };
+    View* before = focused();
+    refocus();
+    View* after = focused();
+    if (before != nullptr && before != after) {
+      m_unpluggedFocus = before;
+      m_unplugStandIn = after;
+    }
+  }
+
+  void FocusManager::refocusAfterReplug() {
+    refocus();
+    View* view = m_unpluggedFocus.get();
+    if (view == nullptr) {
+      return;
+    }
+    if (View::fromSurface(m_server.seat()->wlr()->keyboard_state.focused_surface) != m_unplugStandIn.get()) {
+      m_unpluggedFocus.reset();
+      return;
+    }
+    if (view->mapped() && view->onActiveWorkspace()) {
+      m_unpluggedFocus.reset();
+      focusView(view, FocusReason::Startup);
+    }
+  }
+
   void FocusManager::refocus(Output* preferred) {
     // If a scratchpad is open and it already has focus, don't steal it.
     auto surface = m_server.seat()->wlr()->keyboard_state.focused_surface;

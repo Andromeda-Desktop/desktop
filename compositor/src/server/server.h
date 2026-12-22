@@ -274,7 +274,6 @@ namespace andromeda {
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
     [[nodiscard]] wlr_scene_tree* xdgTree() const { return m_xdgTree; }
-    [[nodiscard]] wlr_scene_tree* scratchpadTree() const { return m_scratchpadTree; }
     [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
     // Between layer-shell background and bottom: overview wallpaper blur renders
     // before bottom-layer surfaces so they remain sharp.
@@ -1129,7 +1128,6 @@ namespace andromeda {
   private:
     wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
     wlr_scene_tree* m_xdgTree = nullptr;
-    wlr_scene_tree* m_scratchpadTree = nullptr;
     wlr_scene_tree* m_overviewBlurTree = nullptr;
     wlr_scene_tree* m_blurCacheTree = nullptr;
     wlr_scene_tree* m_overviewTree = nullptr;

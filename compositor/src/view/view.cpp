@@ -569,8 +569,9 @@ namespace andromeda {
   }
 
   bool View::attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin) {
-    Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
-    WorkspaceGroup* preferredGroup = preferred != nullptr ? preferred->workspaceGroup() : nullptr;
+    Output* requested = requestedFullscreenOutput();
+    Output* preferred = requested != nullptr ? requested : m_server->outputFromWlr(m_server->preferredOutput());
+    WorkspaceGroup* preferredGroup =preferred != nullptr ? preferred->workspaceGroup() : nullptr;
     WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, preferredGroup);
     Workspace* target = windowRuleWorkspace(targetGroup, rule);
     if (target == nullptr) {
@@ -1139,7 +1140,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_box target = output->usableArea();
+    wlr_box target = scheduledFullscreen() ? fullscreenArea() : output->usableArea();
     if (target.width <= 0 || target.height <= 0) {
       wlr_output_layout_get_box(m_server->outputLayout(), output->wlr(), &target);
     }
@@ -1210,7 +1211,7 @@ namespace andromeda {
                                                             : m_workspace->viewLayer(tiled());
     }
     if (m_inScratchpad) {
-      return fs ? m_server->fullscreenTree() : m_server->scratchpadTree();
+      return fs ? m_server->fullscreenTree() : m_server->scratchpadManager()->treeFor(this);
     }
     return fs ? m_server->fullscreenTree() : m_server->xdgTree();
   }

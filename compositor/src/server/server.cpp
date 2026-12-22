@@ -1205,7 +1205,8 @@ namespace andromeda {
     m_sceneLayout = wlr_scene_attach_output_layout(m_scene, m_outputLayout);
     wlr_scene_set_background_color(m_scene, config().colors.backdrop.data());
 
-    // Global stacking keeps scratchpads above normal windows and below drag, panels, fullscreen, overlays, and lock.
+    // Global stacking keeps scratchpads above normal windows and below drag, panels, fullscreen, overlays, and lock; the
+    // focused one rises above a fullscreen window on its output.
     // Per-output layer trees keep normal windows below panels.
     m_backdrop = wlr_scene_rect_create(&m_scene->tree, 0, 0, config().colors.backdrop.data());
     wlr_scene_rect_set_corner_radius(m_backdrop, 0);
@@ -1216,19 +1217,21 @@ namespace andromeda {
     m_overviewBlurTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_set_enabled(&m_overviewBlurTree->node, false);
     m_xdgTree = wlr_scene_tree_create(&m_scene->tree);
-    m_scratchpadTree = wlr_scene_tree_create(&m_scene->tree);
-    m_scratchpadManager = std::make_unique<ScratchpadManager>(*this, m_scratchpadTree);
+    wlr_scene_tree* scratchpads = wlr_scene_tree_create(&m_scene->tree);
     m_overviewTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_set_enabled(&m_overviewTree->node, false);
     m_dragTree = wlr_scene_tree_create(&m_scene->tree);
-    m_dragIconTree = wlr_scene_tree_create(&m_scene->tree);
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(&m_scene->tree);
     m_fullscreenTree = wlr_scene_tree_create(&m_scene->tree);
+    m_scratchpadManager =
+        std::make_unique<ScratchpadManager>(*this, scratchpads, wlr_scene_tree_create(&m_scene->tree));
     m_pinnedTree = wlr_scene_tree_create(&m_scene->tree);
     m_xwaylandUnmanagedTree = wlr_scene_tree_create(&m_scene->tree);
     m_snapAssistTree = wlr_scene_tree_create(&m_scene->tree);
     m_snapFlyoutTree = wlr_scene_tree_create(&m_scene->tree);
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(&m_scene->tree);
+    // The icon follows the pointer over everything a drag can start from or drop on.
+    m_dragIconTree = wlr_scene_tree_create(&m_scene->tree);
     m_imPopupTree = wlr_scene_tree_create(&m_scene->tree);
     m_bannerTree = wlr_scene_tree_create(&m_scene->tree);
     m_quitConfirmTree = wlr_scene_tree_create(&m_scene->tree);
@@ -2882,10 +2885,11 @@ namespace andromeda {
   }
 
   void Server::setEffectLightLayer(bool present) {
-    if (present && m_effectLightTree == nullptr && m_dragIconTree != nullptr) {
+    wlr_scene_tree* panels = m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
+    if (present && m_effectLightTree == nullptr && panels != nullptr) {
       // Ring illumination stays below panels and pinned content, above dragged windows.
       m_effectLightTree = wlr_scene_tree_create(&m_scene->tree);
-      wlr_scene_node_place_above(&m_effectLightTree->node, &m_dragIconTree->node);
+      wlr_scene_node_place_below(&m_effectLightTree->node, &panels->node);
       wlr_scene_set_effect_light_layer(m_scene, m_effectLightTree);
     } else if (!present && m_effectLightTree != nullptr) {
       wlr_scene_set_effect_light_layer(m_scene, nullptr);

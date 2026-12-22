@@ -527,15 +527,30 @@ namespace andromeda {
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurLive(true);
     setFadeAlpha(m_fadeAlpha);
-    if (placedPinned()) {
-      wlr_scene_node_place_above(&m_server->dragTree()->node, &m_server->pinnedTree()->node);
-    } else if (m_workspace != nullptr && m_workspace->floatingLayerRaised()) {
-      wlr_scene_node_place_above(&m_server->dragTree()->node, &m_server->fullscreenTree()->node);
-    }
+    syncDragStacking();
     setSceneParent(m_server->dragTree());
     setNodeEnabled(true);
     resetSurfaceClip();
     raiseToTop();
+  }
+
+  void View::syncDragStacking() {
+    wlr_scene_node* drag = &m_server->dragTree()->node;
+    if (placedPinned()) {
+      wlr_scene_node_place_above(drag, &m_server->pinnedTree()->node);
+      return;
+    }
+    const wlr_box box{layoutX(), layoutY(), presentedBox().width, presentedBox().height};
+    const bool overFullscreen = std::ranges::any_of(m_server->outputs(), [&](const auto& output) {
+      const wlr_box area = output->layoutBox();
+      wlr_box overlap{};
+      return output->fullscreenViewShowing() != nullptr && wlr_box_intersection(&overlap, &area, &box);
+    });
+    if (overFullscreen || (m_workspace != nullptr && m_workspace->floatingLayerRaised())) {
+      wlr_scene_node_place_above(drag, &m_server->fullscreenTree()->node);
+    } else {
+      wlr_scene_node_place_above(drag, &m_server->overviewTree()->node);
+    }
   }
 
   bool View::beginDragPhysics(double localX, double localY) {
@@ -644,7 +659,7 @@ namespace andromeda {
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurLive(false);
     setFadeAlpha(m_fadeAlpha);
-    wlr_scene_node_place_below(&m_server->dragTree()->node, &m_server->dragIconTree()->node);
+    wlr_scene_node_place_above(&m_server->dragTree()->node, &m_server->overviewTree()->node);
     if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
         scratchpad != nullptr && scratchpad->contains(this)) {
       scratchpad->restorePresentation(this);

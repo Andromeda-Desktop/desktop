@@ -65,6 +65,8 @@ namespace andromeda {
       Workspace* sourceWorkspace = nullptr;
       int sourceColumn = -1;
       std::optional<DropColumnWidth> sourceWidth;
+      // Where a drag that ends without a drop puts the tile back.
+      std::optional<TileSlot> sourceSlot;
       DropTarget drop;
       std::optional<SnapSpot> snap; // a half or quarter from an edge, or a Snap Layouts zone from the flyout
       Output* snapOutput = nullptr;
@@ -101,6 +103,8 @@ namespace andromeda {
       double startY = 0;
       uint32_t edges = 0;
       std::unique_ptr<ResizeGrab> session;
+      // The session addresses columns and rows by index, so it holds only while the layout keeps this arrangement.
+      std::vector<std::vector<View*>> arrangement;
       // Pointer motion that arrived while the workspace held a switch for its clients, applied once it lands.
       bool deferred = false;
     };
@@ -202,6 +206,8 @@ namespace andromeda {
     void handleDataDragEnded();
     void setCursorSurface(wlr_surface* surface, int32_t hotspotX, int32_t hotspotY, wl_client* owner);
     void setXcursor(const char* name);
+    // Shows the current image again, so an output that drew it in software can move it back to its hardware plane.
+    void restorePlane();
     // Rulebook §10: the arrow becomes the busy cursor (arrow + spinner) while an app launch is pending.
     void setLaunchBusy(bool busy);
     void noteActivity();

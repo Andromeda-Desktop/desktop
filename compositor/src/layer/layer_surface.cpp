@@ -828,7 +828,7 @@ namespace andromeda {
       return false;
     }
     if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
-      if (Output* out = output(); out != nullptr && out->hasFullscreenView()) {
+      if (Output* out = output(); out != nullptr && out->fullscreenViewShowing() != nullptr) {
         return false;
       }
     }
@@ -1697,7 +1697,7 @@ namespace andromeda {
     // A click or a focus action moves focus off them again, unlike an exclusive layer.
     // Over a fullscreen window an on-demand layer waits for a click, so a game overlay never takes the game's keys.
     const Output* out = output();
-    if (exclusiveKeyboard() || (acceptsKeyboard() && (out == nullptr || !out->hasFullscreenView()))) {
+    if (exclusiveKeyboard() || (acceptsKeyboard() && (out == nullptr || out->fullscreenViewShowing() == nullptr))) {
       focus();
     }
     updateBlur();

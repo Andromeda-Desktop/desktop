@@ -418,6 +418,21 @@ void andromedafx_scene_capture_source_set_bounds(
   }
 }
 
+bool andromedafx_scene_capture_source_init_render(
+    struct wlr_ext_image_capture_source_v1* base, struct wlr_allocator* allocator, struct wlr_renderer* renderer
+) {
+  assert(base->impl == &source_impl);
+  struct scene_node_source* source = wl_container_of(base, source, base);
+  if (!wlr_output_init_render(&source->output, allocator, renderer)) {
+    return false;
+  }
+  if (source->num_started > 0 && source->scene_output != NULL) {
+    wlr_damage_ring_add_whole(&source->scene_output->damage_ring);
+    wlr_output_update_needs_frame(&source->output);
+  }
+  return true;
+}
+
 void andromedafx_scene_capture_source_destroy(struct wlr_ext_image_capture_source_v1* base) {
   assert(base->impl == &source_impl);
   struct scene_node_source* source = wl_container_of(base, source, base);
