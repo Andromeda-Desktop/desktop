@@ -3,6 +3,7 @@
 #include "capture/screencopy_capture.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
+#include "shell/switcher/window_switcher_caption.h"
 #include "shell/switcher/window_switcher_style.h"
 #include "system/window_state.h"
 #include "ui/palette.h"
@@ -15,10 +16,8 @@
 
 class Box;
 class Button;
-class Flex;
 class Glyph;
 class Image;
-class Label;
 class Renderer;
 
 struct WindowSwitcherEntry {
@@ -47,14 +46,11 @@ public:
   explicit WindowSwitcherTile(float contentScale);
 
   void setCardSize(float width, float height);
-  // The glass parts of the tile (preview frame, caption plate); the switcher blurs only these, not the tile bounds.
+  // The glass part of the tile; the switcher blurs only this, not the tile bounds.
   [[nodiscard]] const Box* frame() const noexcept { return m_frame; }
-  [[nodiscard]] const Box* captionBadge() const noexcept { return m_captionBadge; }
   [[nodiscard]] Box* frame() noexcept { return m_frame; }
-  [[nodiscard]] Box* captionBadge() noexcept { return m_captionBadge; }
   void setPlate(WindowSwitcherPlate plate);
   void setShadowStyle(const RoundedRectStyle& style);
-  void setShowCaption(bool show);
   void setShowAppIcon(bool show);
   void setAppIconColorizeTint(std::optional<ColorSpec> tint) { m_appIconColorizeTint = tint; }
   void setOnInvalidate(std::function<void()> callback) { m_onInvalidate = std::move(callback); }
@@ -62,8 +58,7 @@ public:
   void setOnClose(std::function<void()> callback) { m_onClose = std::move(callback); }
   void bind(
       Renderer& renderer, const WindowSwitcherEntry& entry, WindowSwitcherTileDepth depth, bool showCaption,
-      bool wideCaption, WindowSwitcherHorizontalPlacement iconPlacement,
-      WindowSwitcherHorizontalPlacement closePlacement
+      WindowSwitcherHorizontalPlacement iconPlacement, WindowSwitcherHorizontalPlacement closePlacement
   );
 
 private:
@@ -88,19 +83,14 @@ protected:
   Box* m_minimizeIndicator = nullptr;
   Image* m_icon = nullptr;
   Glyph* m_fallbackGlyph = nullptr;
-  Box* m_captionBadge = nullptr;
-  Flex* m_caption = nullptr;
-  Label* m_title = nullptr;
-  Label* m_subtitle = nullptr;
+  WindowSwitcherCaption m_caption;
   Button* m_close = nullptr;
 
   bool m_hasEntry = false;
   bool m_selected = false;
   bool m_pointerHovered = false;
   bool m_shadowConfigured = false;
-  bool m_showCaption = true;
   bool m_captionVisible = false;
-  bool m_wideCaption = false;
   bool m_showAppIcon = true;
   WindowSwitcherPlate m_plate = WindowSwitcherPlate::Solid;
   WindowSwitcherHorizontalPlacement m_iconPlacement = WindowSwitcherHorizontalPlacement::Left;

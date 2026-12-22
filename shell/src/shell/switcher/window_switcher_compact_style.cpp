@@ -74,7 +74,6 @@ WindowSwitcherStyleLayout computeWindowSwitcherCompactLayout(const WindowSwitche
     WindowSwitcherCardTarget& target = layout.cards[windowIndex];
     target.visible = true;
     target.showCaption = context.showCaption;
-    target.wideCaption = true;
     target.depth = distance == 0 ? WindowSwitcherTileDepth::Selected
                                  : (distance == 1 ? WindowSwitcherTileDepth::Near : WindowSwitcherTileDepth::Far);
     target.x = static_cast<float>(slot) * (cardWidth + cardGap);
