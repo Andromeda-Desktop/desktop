@@ -716,7 +716,11 @@ namespace andromeda {
 
   // A rulebook spring (docs/design/rulebook.md 7.2) as a configurable curve.
   [[nodiscard]] inline AnimationCurve tokenCurve(const Tokens::Spring& token) {
-    return {.easing = Easing::Spring, .spring = {.damping = token.damping, .stiffness = token.stiffness}};
+    // The tokens are floats; the decimal they stand for, so that a config stating the same spring equals the default.
+    const auto decimal = [](float value) { return std::round(static_cast<double>(value) * 1e3) / 1e3; };
+    return {
+        .easing = Easing::Spring, .spring = {.damping = decimal(token.damping), .stiffness = decimal(token.stiffness)}
+    };
   }
 
   struct Config {

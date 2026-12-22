@@ -217,6 +217,7 @@ private:
   Image* m_map = nullptr;
   std::filesystem::path m_infoFor; // the photo m_info belongs to, or is being read for
   PhotoInfo m_info;
+  bool m_infoPending = false; // m_infoFor is being read; m_info still belongs to the photo before it
   bool m_mapDirty = false;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::shared_ptr<State> m_state;

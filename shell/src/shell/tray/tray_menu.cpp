@@ -1129,8 +1129,11 @@ void TrayMenu::openSubmenuAtLevel(std::size_t levelIndex, std::int32_t parentEnt
   const auto parentWidth = static_cast<std::int32_t>(std::lround(parentMenu->chrome.contentWidth));
   const auto parentX = parentMenu->surface->configuredX() + parentContentX;
   const float scale = contentScale();
-  const auto rowTop = static_cast<std::int32_t>(std::lround(rowCenterY - Style::controlHeight * scale * 0.5F));
-  const auto rowH = std::max(1, static_cast<std::int32_t>(std::lround(Style::controlHeight * scale)));
+  // The submenu's first row lines up with the row that opens it.
+  const float itemH = Tokens::componentMenuItem * scale;
+  const auto rowTop = static_cast<std::int32_t>(std::lround(
+      rowCenterY - parentMenu->scrollState.offset - itemH * 0.5F - Tokens::componentMenuPadding * scale));
+  const auto rowH = std::max(1, static_cast<std::int32_t>(std::lround(itemH)));
   const auto subGap = std::max(1, static_cast<std::int32_t>(std::lround(4.0F * scale)));
 
   const auto chrome = popup_chrome::computeGeometry(
@@ -1194,7 +1197,8 @@ void TrayMenu::openSubmenuAtLevel(std::size_t levelIndex, std::int32_t parentEnt
       .height = chrome.surfaceHeight,
       .anchor = anchor,
       .gravity = gravity,
-      .constraintAdjustment = kPopupConstraintAdjust,
+      // Short of room it slides up beside the row, never flips above it.
+      .constraintAdjustment = kPopupConstraintAdjust & ~static_cast<std::uint32_t>(PopupConstraint::FlipY),
       .offsetX = offsetX,
       .offsetY = 0,
       .serial = m_wayland->lastInputSerial(),

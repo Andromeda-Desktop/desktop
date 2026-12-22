@@ -2315,7 +2315,7 @@ namespace andromeda {
     if (!m_active) {
       return;
     }
-    const auto it =std::ranges::find_if(m_outputs, [output](const std::unique_ptr<OutputState>& state) {
+    const auto it = std::ranges::find_if(m_outputs, [output](const std::unique_ptr<OutputState>& state) {
       return state->output == output;
     });
     if (it == m_outputs.end()) {

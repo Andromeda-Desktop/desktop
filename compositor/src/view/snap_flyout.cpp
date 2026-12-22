@@ -235,6 +235,10 @@ namespace andromeda {
     return active() && holds({m_box.x, m_box.y - bridge, m_box.width, m_box.height + bridge}, lx, ly);
   }
 
+  bool SnapFlyout::beside(double ly) const {
+    return active() && ly < m_box.y + m_box.height + scaledChrome(Tokens::componentSnapFlyoutBridge);
+  }
+
   std::optional<SnapZone> SnapFlyout::zoneAt(double lx, double ly) const {
     if (!contains(lx, ly)) {
       return std::nullopt;

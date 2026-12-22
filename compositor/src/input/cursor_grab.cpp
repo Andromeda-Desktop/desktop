@@ -286,8 +286,8 @@ namespace andromeda {
     }
     const auto edge = snapZoneAt(area, m_cursor->x, m_cursor->y, grab->dwellReady ? 0 : shared);
     std::optional<SnapSpot> hit = edge ? std::optional<SnapSpot>(*edge) : std::nullopt;
-    // Free mode: the top edge shows the Snap Layouts flyout; a zone under the pointer takes the drop. Leaving the top
-    // edge and the sheet closes it again.
+    // Free mode: the top edge shows the Snap Layouts flyout; a zone under the pointer takes the drop. It stays on the way
+    // down to it, under a bar, and closes below it or at another edge.
     if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && grab->floatingLayout) {
       const wlr_box usable = output->usableArea();
       if (edge == SnapRegion::Top && !flyout->active()) {
@@ -300,7 +300,7 @@ namespace andromeda {
           hit = *zone;
         } else if (flyout->contains(m_cursor->x, m_cursor->y)) {
           hit.reset();
-        } else if (edge != SnapRegion::Top) {
+        } else if (edge ? edge != SnapRegion::Top : !flyout->beside(m_cursor->y)) {
           flyout->close();
         }
       }

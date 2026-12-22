@@ -4,6 +4,7 @@
 #include "output/output.h"
 #include "scene/border_rect.h"
 #include "scene/color.h"
+#include "scene/glass_panel.h"
 #include "server/server.h"
 
 // clang-format off
@@ -33,7 +34,8 @@ namespace andromeda {
     bool moves() { return config().animation.enabled && !config().appearance.reduceMotion; }
   } // namespace
 
-  HintRect::HintRect(Server& server, wlr_scene_tree* parent) : m_server(&server), m_parent(parent) {
+  HintRect::HintRect(Server& server, wlr_scene_tree* parent, HintOrder order)
+      : m_server(&server), m_parent(parent), m_order(order) {
     m_server->registerAnimatable(this);
   }
 
@@ -46,6 +48,7 @@ namespace andromeda {
       m_rect = nullptr;
       m_ring = nullptr;
       m_glow = nullptr;
+      m_pane.reset();
       m_bands.clear();
     }
   }
@@ -82,7 +85,7 @@ namespace andromeda {
     if (look != m_look) {
       m_look = look;
       m_ringWidth = 0;
-      if (ringed() && m_ring == nullptr) {
+      if (look == HintLook::Ring && m_ring == nullptr) {
         const float clear[4]{};
         // In its own tree, inset by its width, so the ring sits inside the box like the prototype's inset shadow.
         wlr_scene_tree* ringTree = wlr_scene_tree_create(m_tree);
@@ -98,8 +101,15 @@ namespace andromeda {
         }
       }
       if (m_ring != nullptr) {
-        wlr_scene_node_set_enabled(&m_ring->node.parent->node, ringed());
+        wlr_scene_node_set_enabled(&m_ring->node.parent->node, look == HintLook::Ring);
       }
+      if (look == HintLook::Pane && m_pane == nullptr) {
+        m_pane = std::make_unique<GlassPanel>(m_tree, glass::Role::Menu);
+      }
+      if (m_pane != nullptr) {
+        m_pane->setEnabled(look == HintLook::Pane);
+      }
+      wlr_scene_node_set_enabled(&m_rect->node, look != HintLook::Pane);
       if (m_glow != nullptr) {
         wlr_scene_node_set_enabled(&m_glow->node, look == HintLook::Glow);
       }
@@ -145,7 +155,11 @@ namespace andromeda {
 
     m_output = output;
     applyState();
-    wlr_scene_node_raise_to_top(&m_tree->node);
+    if (m_order == HintOrder::Top) {
+      wlr_scene_node_raise_to_top(&m_tree->node);
+    } else {
+      wlr_scene_node_lower_to_bottom(&m_tree->node);
+    }
     output->requestFrame();
   }
 
@@ -217,13 +231,19 @@ namespace andromeda {
   }
 
   void HintRect::applyState() {
-    wlr_scene_node_set_position(&m_tree->node, std::lround(m_x.current()), std::lround(m_y.current()));
+    const int x = static_cast<int>(std::lround(m_x.current()));
+    const int y = static_cast<int>(std::lround(m_y.current()));
     const int width = static_cast<int>(std::max(1L, std::lround(m_w.current())));
     const int height = static_cast<int>(std::max(1L, std::lround(m_h.current())));
-    wlr_scene_rect_set_size(m_rect, width, height);
     const auto alpha = static_cast<float>(std::clamp(m_alpha.current(), 0.0, 1.0));
-    const Tokens::Scheme& scheme =
-        config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
+    if (m_look == HintLook::Pane) {
+      // The panel takes its box in layout coordinates.
+      wlr_scene_node_set_position(&m_tree->node, 0, 0);
+      m_pane->place(wlr_box{x, y, width, height}, m_radius, alpha);
+      return;
+    }
+    wlr_scene_node_set_position(&m_tree->node, x, y);
+    wlr_scene_rect_set_size(m_rect, width, height);
     const std::array<float, 4> hint = insertHintColor(config().colors);
     // Ring and Glow draw the hint colour at full strength, so a user's own hint colour carries into them.
     std::array<float, 4> solid = hint;
@@ -240,26 +260,23 @@ namespace andromeda {
       premultiplied(color, solid, alpha);
       break;
     case HintLook::Pane:
-      premultiplied(color, tokenColor(scheme.fill1), alpha);
-      break;
     case HintLook::Edge:
       break;
     }
     wlr_scene_rect_set_color(m_rect, color);
 
-    if (ringed() && m_ring != nullptr) {
-      const int line = m_look == HintLook::Ring ? kRingWidth : scaledChrome(1.0);
+    if (m_look == HintLook::Ring && m_ring != nullptr) {
       // The ring's geometry is rebuilt only while the box changes size, not on every fade step.
       if (width != m_ringWidth || height != m_ringHeight) {
         m_ringWidth = width;
         m_ringHeight = height;
-        const int innerWidth = std::max(1, width - 2 * line);
-        const int innerHeight = std::max(1, height - 2 * line);
-        wlr_scene_node_set_position(&m_ring->node.parent->node, line, line);
-        applyBorderGeometry(m_ring, makeBorderRing(innerWidth, innerHeight, m_radius, line, 0), line, 0);
+        const int innerWidth = std::max(1, width - 2 * kRingWidth);
+        const int innerHeight = std::max(1, height - 2 * kRingWidth);
+        wlr_scene_node_set_position(&m_ring->node.parent->node, kRingWidth, kRingWidth);
+        applyBorderGeometry(m_ring, makeBorderRing(innerWidth, innerHeight, m_radius, kRingWidth, 0), kRingWidth, 0);
       }
       float ring[4]{};
-      premultiplied(ring, m_look == HintLook::Ring ? solid : tokenColor(scheme.label3), alpha);
+      premultiplied(ring, solid, alpha);
       wlr_scene_border_set_colors(m_ring, ring, ring);
     } else if (m_look == HintLook::Glow && m_glow != nullptr) {
       wlr_scene_node_set_position(&m_glow->node, -kGlowSigma, -kGlowSigma);

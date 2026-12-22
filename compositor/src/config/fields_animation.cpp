@@ -114,14 +114,15 @@ namespace andromeda {
         || std::is_same_v<E, Config::Animation::Layers>;
     const AnimationCurve kDurationCurve{.easing = Easing::EaseOutCubic};
 
-    // An event whose exit has its own default curve; a configured curve drives both ways.
+    // An event whose exit has its own default curve; another curve than the built-in one drives both ways.
     template <typename E>
     concept HidesOnOwnCurve = requires(E event) { event.hideCurve; };
 
     template <typename E> void setCurve(E& event, const AnimationCurve& curve) {
       event.curve = curve;
       if constexpr (HidesOnOwnCurve<E>) {
-        event.hideCurve = curve;
+        const E builtIn{};
+        event.hideCurve = curve == builtIn.curve ? builtIn.hideCurve : curve;
       }
     }
 
@@ -149,9 +150,10 @@ namespace andromeda {
           [member](const toml::node& node, const std::string& path, T& target, registry::ReadContext& context) {
             const Config::Animation& animation = context.loaded.animation;
             if (const auto curve = parseCurve(node, path, animation.beziers, animation.springs)) {
-              target.*member = *curve;
               if constexpr (HidesOnOwnCurve<T>) {
-                target.hideCurve = *curve;
+                setCurve(target, *curve);
+              } else {
+                target.*member = *curve;
               }
             }
           },
@@ -179,11 +181,7 @@ namespace andromeda {
           if (event.curve.easing != Easing::Spring) {
             return nullptr;
           }
-          // The tokens are floats: their shortest spelling, not the widened double's.
-          return std::format(
-              "spring:{},{}", static_cast<float>(event.curve.spring.damping),
-              static_cast<float>(event.curve.spring.stiffness)
-          );
+          return std::format("spring:{},{}", event.curve.spring.damping, event.curve.spring.stiffness);
         }));
       } else {
         fields.push_back(curveField("curve", &E::curve));
@@ -355,9 +353,10 @@ namespace andromeda {
               );
             }
           }),
-          // The shared duration reaches nothing once every timeline it feeds derives its own length.
+          // Another shared duration than the built-in one reaches nothing once every timeline derives its own length.
           registry::step<A>([](Section& s, A& animation, registry::ReadContext&) {
             if (!registry::configuredInteger(s, "duration_ms")
+                || animation.durationMs == A{}.durationMs
                 || animation.overview.workspaceCurve.easing != Easing::Spring) {
               return;
             }

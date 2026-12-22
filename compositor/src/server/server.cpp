@@ -2896,7 +2896,7 @@ namespace andromeda {
 
   HintRect& Server::insertHint() {
     if (m_insertHint == nullptr) {
-      m_insertHint = std::make_unique<HintRect>(*this, dragTree());
+      m_insertHint = std::make_unique<HintRect>(*this, dragTree(), HintOrder::Bottom);
     }
     return *m_insertHint;
   }

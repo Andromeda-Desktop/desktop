@@ -44,6 +44,8 @@ namespace andromeda {
     [[nodiscard]] bool contains(double lx, double ly) const;
     // The sheet plus the bridge above it to the button that opened it.
     [[nodiscard]] bool reaches(double lx, double ly) const;
+    // At the sheet's height or above it, on its way in from the top edge.
+    [[nodiscard]] bool beside(double ly) const;
     // Lights the zone under the point (none outside a zone); returns it.
     std::optional<SnapZone> hover(double lx, double ly);
     // A press snaps to the zone under it and closes; inside the sheet it is kept, outside it closes and passes on.

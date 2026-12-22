@@ -164,7 +164,7 @@ namespace andromeda {
     // false at either end. The wheel and middle-button drag use discrete steps;
     // touchpad navigation moves the rows continuously and selects on release.
     bool selectRelativeWorkspace(int delta, Output* output);
-    // The workspace row a pointer drag at this point pans. The row extends along its scrolling axis across the
+    // The workspace row a wheel or a pan at this point moves. The row extends along its scrolling axis across the
     // whole output, because its cards may overhang the centered workspace preview.
     [[nodiscard]] Workspace* pointerScrollWorkspace(double lx, double ly);
     // How much smaller than on the desktop `workspace` shows in the overview, so a pointer pan over it moves its
