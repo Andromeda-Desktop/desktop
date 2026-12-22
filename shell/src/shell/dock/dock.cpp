@@ -487,8 +487,10 @@ void Dock::reload() {
         instance->config.iconSize = fittedIconSize;
         shell::dock::applyPanelPalette(*instance, instance->config);
         shell::dock::applyDockCompositorBlur(*instance, instance->config);
-        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes.
+        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes. The model
+        // first, so a new pin order is in the same rebuild and the icons glide once.
         if (instance->sceneRoot != nullptr) {
+          (void)syncInstanceModel(*instance);
           rebuildItems(*instance);
         }
         if (instance->surface != nullptr) {
@@ -884,8 +886,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       && m_hoveredInstance->sceneRoot != nullptr
       && (m_hoveredInstance->sceneRoot->paintDirty() || m_hoveredInstance->sceneRoot->layoutDirty())) {
     // Hover zoom resizes the pill and viewport itself; a rebuild would reset that zoom mid-hover and shake the dock.
-    const bool zooming = m_hoveredInstance->hoverPointerValid || m_hoveredInstance->hoverAmount > 0.0F;
-    const bool zoomOnly = zooming && !m_hoveredInstance->drag.active();
+    const bool zoomOnly = shell::dock::hoverZoomRunning(*m_hoveredInstance);
     if (m_hoveredInstance->sceneRoot->layoutDirty() && !zoomOnly) {
       m_hoveredInstance->surface->requestLayout();
     } else {
@@ -1598,32 +1599,43 @@ void Dock::endDrag(shell::dock::DockInstance& instance, bool commit) {
   }
 
   const auto& cfg = instance.config;
-  if (wasActive) {
-    shell::dock::clearDragVisuals(instance, cfg);
+  if (!wasActive) {
+    return;
   }
-
-  if (!commit || !wasActive || sourceIndex == targetIndex || sourceIndex >= cfg.pinned.size()) {
-    if (instance.surface != nullptr) {
-      instance.surface->requestRedraw();
-    }
+  std::size_t insertAt = std::min(targetIndex, cfg.pinned.size());
+  if (insertAt > sourceIndex) {
+    --insertAt;
+  }
+  const bool reordered = commit && sourceIndex < cfg.pinned.size() && insertAt != sourceIndex;
+  const float pitch = static_cast<float>(cfg.iconSize + cfg.itemSpacing);
+  const float landing =
+      reordered ? (static_cast<float>(insertAt) - static_cast<float>(sourceIndex)) * pitch : 0.0F;
+  shell::dock::releaseDragVisuals(instance, cfg, sourceIndex, landing, reordered);
+  if (instance.surface != nullptr) {
+    instance.surface->requestRedraw();
+  }
+  if (!reordered) {
     return;
   }
 
   std::vector<std::string> pinnedList = cfg.pinned;
-  std::size_t insertAt = std::min(targetIndex, pinnedList.size());
   std::string moved = std::move(pinnedList[sourceIndex]);
   pinnedList.erase(pinnedList.begin() + static_cast<std::ptrdiff_t>(sourceIndex));
-  if (insertAt > sourceIndex) {
-    --insertAt;
-  }
   pinnedList.insert(pinnedList.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(moved));
-  ConfigService* config = m_config;
   auto path = dockPinnedOverridePath(instance);
-  DeferredCall::callLater([config, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
-    if (config != nullptr) {
-      (void)config->setOverride(path, std::move(pinnedList));
-    }
-  });
+  DeferredCall::callLaterIfAlive(
+      m_alive,
+      [this, dropped = &instance, sourceIndex, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
+        if (m_config == nullptr || m_config->setOverride(path, std::move(pinnedList))) {
+          return;
+        }
+        // The new order was not saved, so no rebuild follows: the icons go home.
+        const auto it = std::ranges::find(m_instances, dropped, [](const auto& owned) { return owned.get(); });
+        if (it != m_instances.end()) {
+          shell::dock::releaseDragVisuals(**it, (*it)->config, sourceIndex, 0.0F, false);
+        }
+      }
+  );
 }
 
 void Dock::finishPreviewHandoff() {

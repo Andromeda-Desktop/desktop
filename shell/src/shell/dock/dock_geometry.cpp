@@ -483,6 +483,7 @@ namespace shell::dock {
     comparable.compositorBlur = current.compositorBlur;
     comparable.border = current.border;
     comparable.borderWidth = current.borderWidth;
+    comparable.pinned = current.pinned;
     return comparable == current;
   }
 

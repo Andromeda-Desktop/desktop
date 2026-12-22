@@ -38,7 +38,11 @@ namespace shell::dock {
     float restMainPos = 0.0F;
     float restCrossPos = 0.0F;
     float hoverMainOffset = 0.0F;
-    float dragMainOffset = 0.0F; // additional offset applied while dragging this item
+    // While a drag reorders the row: the source follows the pointer, the others spring aside to dragTarget.
+    float dragMainOffset = 0.0F;
+    float dragTarget = 0.0F;
+    bool carried = false; // from the lift until it lands: drawn above the row, and the row does not stretch to it
+    AnimationManager::Id dragAnimId = 0;
     bool isDragGhost = false;    // drawn at reduced opacity as the placeholder slot
     float visualScale = -1.0F;
     float visualOpacity = -1.0F;
@@ -106,7 +110,13 @@ namespace shell::dock {
   // Sets the Trash icon (theme image or glyph) from instance.trashFull.
   void applyTrashIcon(DockInstance& instance);
   void applyDragVisuals(DockInstance& instance, const DockConfig& cfg);
-  void clearDragVisuals(DockInstance& instance, const DockConfig& cfg);
+  // The dragged icon springs from the pointer to `sourceOffset` from its rest place. The others stay aside when the drop
+  // reorders the row (the rebuild glides every icon on from there), or spring home.
+  void releaseDragVisuals(
+      DockInstance& instance, const DockConfig& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
+  );
+  // The hover zoom is on, or its last frames still have to be drawn.
+  [[nodiscard]] bool hoverZoomRunning(const DockInstance& instance);
   void dismissDockTooltip();
   [[nodiscard]] std::size_t computeDragTargetIndex(const DockInstance& instance, const DockConfig& cfg, float mainPos);
 

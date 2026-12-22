@@ -339,7 +339,7 @@ namespace {
 
     DockConfig pinned = base;
     pinned.pinned.push_back("org.example.App");
-    TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, pinned));
+    TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, pinned));
 
     DockConfig opacity = base;
     opacity.backgroundOpacity = base.backgroundOpacity - 0.2F;
