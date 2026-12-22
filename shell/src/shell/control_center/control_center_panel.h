@@ -228,6 +228,7 @@ private:
   bool hopDetail(TabId page, bool open);
   void dressHop();
   void placeHop(const SheetHop::Frame& frame);
+  void layoutHopTitle(Renderer& renderer);
   void placeHopTitle(float grown);
   void endHop();
   void restContainer(Flex& container);

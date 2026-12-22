@@ -407,6 +407,9 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
     }
   }
   layoutTab(m_activeTab);
+  if (m_hop.has_value()) {
+    layoutHopTitle(renderer);
+  }
 }
 
 void ControlCenterPanel::doUpdate(Renderer& renderer) {
@@ -549,11 +552,32 @@ void ControlCenterPanel::placeHop(const SheetHop::Frame& frame) {
 }
 
 // The title is laid out once, at the header's size, and drawn smaller near the tile.
+void ControlCenterPanel::layoutHopTitle(Renderer& renderer) {
+  DetailHop& hop = *m_hop;
+  if (hop.title == nullptr) {
+    auto title = std::make_unique<Label>();
+    title->setParticipatesInLayout(false);
+    title->setHitTestVisible(false);
+    title->setVisible(false);
+    title->setMaxLines(1);
+    title->setFontSize(Tokens::typeTitle3.size * m_contentScale);
+    title->setLineHeight(Tokens::typeTitle3.line * m_contentScale);
+    title->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)));
+    title->setColor(colorSpecFromRole(ColorRole::Label1));
+    title->setTransformOrigin(0.0F, 0.0F);
+    title->setZIndex(100);
+    hop.title = static_cast<Label*>(m_rootLayout->addChild(std::move(title)));
+  }
+  hop.title->setText(m_contentTitle->text());
+  hop.title->measure(renderer);
+}
+
 void ControlCenterPanel::placeHopTitle(float grown) {
   DetailHop& hop = *m_hop;
   Label* source = m_tabs[tabIndex(TabId::Quick)]->sharedTitleFor(hop.tileKey);
-  const bool flies = source != nullptr && source->parent() != nullptr && source->parent()->visible() && source->width() > 0.0F
-      && m_contentTitle->width() > 0.0F && source->text() == m_contentTitle->text();
+  const bool flies = hop.title != nullptr && source != nullptr && source->parent() != nullptr
+      && source->parent()->visible() && source->width() > 0.0F && m_contentTitle->width() > 0.0F
+      && source->text() == m_contentTitle->text();
   if (source != nullptr) {
     source->setOpacity(flies ? 0.0F : 1.0F);
   }
@@ -564,21 +588,6 @@ void ControlCenterPanel::placeHopTitle(float grown) {
   if (!flies) {
     return;
   }
-  if (hop.title == nullptr) {
-    auto title = std::make_unique<Label>();
-    title->setParticipatesInLayout(false);
-    title->setHitTestVisible(false);
-    title->setMaxLines(1);
-    title->setFontSize(Tokens::typeTitle3.size * m_contentScale);
-    title->setLineHeight(Tokens::typeTitle3.line * m_contentScale);
-    title->setFontWeight(static_cast<FontWeight>(Style::glassWeight(Tokens::typeTitle3.weight)));
-    title->setColor(colorSpecFromRole(ColorRole::Label1));
-    title->setTransformOrigin(0.0F, 0.0F);
-    title->setZIndex(100);
-    hop.title = static_cast<Label*>(m_rootLayout->addChild(std::move(title)));
-  }
-  hop.title->setText(source->text());
-
   std::array<float, 2> from{};
   std::array<float, 2> root{};
   Node::absolutePosition(source, from[0], from[1]);
