@@ -87,7 +87,12 @@ void FaceAuthenticator::setAuthenticatedCallback(AuthenticatedCallback callback)
 
 void FaceAuthenticator::setStatusCallback(StatusCallback callback) { m_onStatus = std::move(callback); }
 
-void FaceAuthenticator::start() { run(m_machine.start()); }
+void FaceAuthenticator::start() {
+  if (!m_machine.active()) {
+    m_activity = BiometricActivity::Idle;
+  }
+  run(m_machine.start());
+}
 
 void FaceAuthenticator::resume() { run(m_machine.resume()); }
 
@@ -137,6 +142,11 @@ bool FaceAuthenticator::ensureProxy() {
 }
 
 void FaceAuthenticator::run(face_auth::Commands commands) {
+  runCommands(commands);
+  settleActivity();
+}
+
+void FaceAuthenticator::runCommands(face_auth::Commands commands) {
   if (m_machine.phase() != face_auth::Phase::RetryWait) {
     m_retryTimer.stop();
   }
@@ -202,6 +212,7 @@ void FaceAuthenticator::callAsync(const char* method, std::uint64_t attempt) {
                 run(m_machine.verifyStartReply(attempt, !e.has_value()));
                 if (!e.has_value() && m_machine.phase() == face_auth::Phase::Verifying) {
                   kLog.info("face verification started");
+                  setActivity(BiometricActivity::Active);
                   emitStatus(i18n::tr("auth.face.look"), false);
                 }
               });
@@ -269,6 +280,9 @@ void FaceAuthenticator::handleVerifyStatus(
       : judged                                                ? face_auth::Verdict::Miss
                                                               : face_auth::Verdict::Unjudged;
   run(m_machine.verifyEnded(verdict, m_onRequest));
+  if (verdict != face_auth::Verdict::Unjudged) {
+    setActivity(verdict == face_auth::Verdict::Match ? BiometricActivity::Match : BiometricActivity::Miss);
+  }
 
   if (verdict == face_auth::Verdict::Match) {
     if (m_onAuthenticated) {
@@ -298,6 +312,23 @@ void FaceAuthenticator::handleDaemonGone() {
   m_gaze.reset();
   if (wasVerifying) {
     emitStatus(i18n::tr("auth.face.unavailable"), true);
+  }
+}
+
+void FaceAuthenticator::setActivity(BiometricActivity activity) {
+  // Match and Miss are events: a second miss in a row still flashes.
+  if (m_activity == activity && activity != BiometricActivity::Match && activity != BiometricActivity::Miss) {
+    return;
+  }
+  m_activity = activity;
+  if (m_onActivity) {
+    m_onActivity(activity);
+  }
+}
+
+void FaceAuthenticator::settleActivity() {
+  if (m_activity == BiometricActivity::Active && m_machine.phase() != face_auth::Phase::Verifying) {
+    setActivity(BiometricActivity::Idle);
   }
 }
 

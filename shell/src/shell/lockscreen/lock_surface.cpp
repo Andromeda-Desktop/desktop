@@ -32,6 +32,7 @@
 #include "time/time_format.h"
 #include "render/animation/motion_service.h"
 #include "shell/auth/auth_clock.h"
+#include "core/input/key_symbols.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/image.h"
@@ -776,6 +777,8 @@ void LockSurface::setLockedState(bool locked) {
     }
     focusPasswordField();
   } else {
+    m_greetingAfterEnter = false;
+    m_greetingHeld = false;
     m_inputDispatcher.setFocus(nullptr);
   }
   requestUpdate();
@@ -1107,6 +1110,9 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     const bool pressed = event.pressed;
     const auto x = static_cast<float>(event.sx);
     const auto y = static_cast<float>(event.sy);
+    if (m_locked && pressed) {
+      finishGreeting();
+    }
     // The inhibitor alert is modal: it takes every press until Cancel or the destructive button.
     if (m_locked && pressed && m_alert.shown()) {
       const LockAlert::Hit hit = m_alert.hitTest(x, y);
@@ -1218,6 +1224,10 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_locked && event.pressed) {
     wakeGlance();
+    // A modifier still held from the lock shortcut, or a key's repeat, does not end the greeting; a typed key does.
+    if (!event.repeat && !KeySymbol::isModifier(event.sym)) {
+      finishGreeting();
+    }
   }
   if (m_locked
       && event.pressed
@@ -1347,6 +1357,17 @@ void LockSurface::beginEnterAnimation() {
 }
 
 void LockSurface::notifyTransitionStateChanged() {
+  if (m_greetingAfterEnter && !enterTransitionShowing()) {
+    m_greetingAfterEnter = false;
+    // An unlock that ends the transition drops the waiting play.
+    if (m_locked
+        && m_transitionPhase != TransitionPhase::Exiting
+        && m_transitionPhase != TransitionPhase::ExitEndpoint
+        && m_transitionPhase != TransitionPhase::ExitComplete) {
+      ++m_greetingPlay;
+      requestLayout();
+    }
+  }
   if (m_transitionCallback) {
     m_transitionCallback();
   }
@@ -1865,15 +1886,25 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (!m_error && typing && m_capsLock) {
       state.hint = i18n::tr("lockscreen.caps-lock-on");
     }
+    // The unlock glyphs show only the ways in that are set up: a laptop with a reader and no face sees fingerprint
+    // alone.
+    state.face = {
+        .shown = m_authExtras.face,
+        .activity = m_authExtras.faceActivity,
+        .misses = m_authExtras.faceMisses,
+    };
+    state.fingerprint = {
+        .shown = m_authExtras.fingerprint,
+        .activity = m_authExtras.fingerprintActivity,
+        .misses = m_authExtras.fingerprintMisses,
+    };
     if (m_authenticating) {
       state.trailing = AuthColumn::Trailing::Checking;
       state.hint.clear();
     } else if (typing) {
       state.trailing = AuthColumn::Trailing::Go;
-    } else if (m_authExtras.face) {
-      state.trailing = AuthColumn::Trailing::Face;
-    } else if (m_authExtras.fingerprint) {
-      state.trailing = AuthColumn::Trailing::Fingerprint;
+    } else if (m_authExtras.face || m_authExtras.fingerprint) {
+      state.trailing = AuthColumn::Trailing::Methods;
     }
     state.status = m_statusIsland;
     state.status.layoutLabel = m_hasMultipleLayouts ? m_layoutLabel : std::string{};
@@ -1883,6 +1914,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                                      : "lockscreen.glance-hint-face"
     );
     fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
+    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay, m_greetingHeld || m_greetingAfterEnter));
+    // Typing (on any display) ends a playing greeting at once.
+    if (typing) {
+      andromeda.column.finishGreeting();
+    }
     if (m_authExtras.passwordOnly) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
@@ -1935,6 +1971,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .sh = sh,
       .scale = scale,
       .pointerMoved = m_pointerMoved,
+      .greeting = !state.greetingText.empty(),
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
   };
@@ -2140,6 +2177,60 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
       .motion = lock.clockMotion && !g_clockPowerSaver && MotionService::instance().enabled()
           && !MotionService::instance().reduced(),
   };
+}
+
+AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting) {
+  return {
+      .enabled = lock.greeting,
+      .text = lock.greetingText,
+      .font = lock.greetingFont,
+      .animation = lock.greetingAnimation,
+      .after = lock.greetingAfter,
+      // A one-off of a few seconds: power saver, which stills the clock's endless motion, leaves it playing.
+      .motion = MotionService::instance().enabled() && !MotionService::instance().reduced(),
+      .play = play,
+      .waiting = waiting,
+  };
+}
+
+void LockSurface::playGreeting() {
+  m_greetingHeld = false;
+  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows, and
+  // stays hidden until then.
+  if (enterTransitionShowing()) {
+    m_greetingAfterEnter = true;
+    requestLayout();
+    return;
+  }
+  m_greetingAfterEnter = false;
+  ++m_greetingPlay;
+  requestLayout();
+}
+
+void LockSurface::holdGreeting() {
+  if (!m_greetingHeld) {
+    m_greetingHeld = true;
+    requestLayout();
+  }
+}
+
+bool LockSurface::enterTransitionShowing() const noexcept {
+  switch (m_transitionPhase) {
+  case TransitionPhase::Cover:
+  case TransitionPhase::FinalPrime:
+  case TransitionPhase::Entering:
+    return true;
+  case TransitionPhase::Ready:
+    return m_enterTransitionRequested;
+  default:
+    return false;
+  }
+}
+
+void LockSurface::finishGreeting() {
+  if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene)) {
+    andromeda->column.finishGreeting();
+  }
 }
 
 void LockSurface::startAndromedaClock() {

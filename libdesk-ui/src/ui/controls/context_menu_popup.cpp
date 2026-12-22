@@ -81,7 +81,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   m_output = request.parent.output;
   m_shellLayer = m_parentMenu != nullptr ? m_parentMenu->m_shellLayer
                                          : request.parent.surface == nullptr || request.parent.surface->isShellLayer();
-  m_tone = glassTone(glass::Kind::Menu);
+  m_tone = m_shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme;
   m_scrollState = {};
   m_scrollView = nullptr;
   m_menu = nullptr;

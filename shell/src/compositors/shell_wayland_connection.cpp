@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 12;
+  constexpr std::uint32_t kDesktopShellVersion = 13;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -378,6 +378,20 @@ bool ShellWaylandConnection::freezeFrame(std::uint32_t serial) {
 void ShellWaylandConnection::thawFrame(std::uint32_t serial) {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_THAW_FRAME_SINCE_VERSION) {
     dsk_shell_v1_thaw_frame(m_desktopShell, serial);
+  }
+}
+
+bool ShellWaylandConnection::peekWindow(const std::string& identifier) {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_PEEK_SINCE_VERSION) {
+    return false;
+  }
+  dsk_shell_v1_peek(m_desktopShell, identifier.c_str());
+  return true;
+}
+
+void ShellWaylandConnection::endPeek() {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_END_PEEK_SINCE_VERSION) {
+    dsk_shell_v1_end_peek(m_desktopShell);
   }
 }
 

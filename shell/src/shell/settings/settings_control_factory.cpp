@@ -1206,9 +1206,9 @@ namespace {
       ends = {"A", "A"};
     } else if (joined == "accessibility.ui_scale") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
-    } else if (joined == "andromeda.appearance.liquid_tint") {
+    } else if (joined == "andromeda.appearance.liquid_tint" || joined == "andromeda.appearance.glass") {
       ends = {i18n::tr("settings.sliders.clearer"), i18n::tr("settings.sliders.darker")};
-    } else if (joined == "andromeda.appearance.liquid_blur") {
+    } else if (joined == "andromeda.appearance.liquid_blur" || joined == "andromeda.appearance.frost") {
       ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
     } else if (joined == "theme-overrides.dock.icon" || (path.front() == "bar" && path.back() == "thickness")) {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};

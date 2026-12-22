@@ -357,10 +357,7 @@ private:
     bool arriving = false;
     Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
-    LiquidAppearance restAppearance; // the resting pill, measured at rest
-    // An open card: starts from the pill's ink and, measured under the card, only ever turns to white ink.
-    LiquidAppearance cardAppearance;
-    bool cardMeasuring = false; // cardAppearance holds the pill's ink for the card shown now
+    LiquidAppearance restAppearance; // measured at rest only; every face takes it, so an open card keeps the pill's tone
   };
 
   struct BannerItem {
@@ -423,8 +420,7 @@ private:
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  // `card`: the sample is the card shape's (not the lane pill's).
-  void onBackdrop(Instance& inst, glass::BackdropSample sample, bool card);
+  void onBackdrop(Instance& inst, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);

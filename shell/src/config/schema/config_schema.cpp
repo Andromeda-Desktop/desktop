@@ -231,6 +231,59 @@ namespace noctalia::config::schema {
             lock("lockscreen.owner-message", "lock screen owner message lost found contact", RowSpec::Kind::Text)
         ),
         field(
+            &LockscreenConfig::greeting, "greeting",
+            lock("lockscreen.greeting", "lock screen greeting hello welcome text animation")
+        ),
+        field(
+            &LockscreenConfig::greetingText, "greeting_text",
+            lock("lockscreen.greeting-text", "lock screen greeting hello welcome text", RowSpec::Kind::Text)
+        ),
+        field(
+            &LockscreenConfig::greetingFont, "greeting_font",
+            lockSelect(
+                "lockscreen.greeting-font", "lock screen greeting font handwriting script",
+                {{"flowing", "settings.schema.lockscreen.greeting-font.flowing"},
+                 {"handwritten", "settings.schema.lockscreen.greeting-font.handwritten"},
+                 {"elegant", "settings.schema.lockscreen.greeting-font.elegant"},
+                 {"brush", "settings.schema.lockscreen.greeting-font.brush"},
+                 {"serif", "settings.schema.lockscreen.greeting-font.serif"},
+                 {"rounded", "settings.schema.lockscreen.greeting-font.rounded"},
+                 {"clock", "settings.schema.lockscreen.greeting-font.clock"}}
+            )
+        ),
+        field(
+            &LockscreenConfig::greetingAnimation, "greeting_animation",
+            lockSelect(
+                "lockscreen.greeting-animation", "lock screen greeting animation write rise blur type shimmer",
+                {{"write", "settings.schema.lockscreen.greeting-animation.write"},
+                 {"rise", "settings.schema.lockscreen.greeting-animation.rise"},
+                 {"blur", "settings.schema.lockscreen.greeting-animation.blur"},
+                 {"type", "settings.schema.lockscreen.greeting-animation.type"},
+                 {"shimmer", "settings.schema.lockscreen.greeting-animation.shimmer"}}
+            )
+        ),
+        field(
+            &LockscreenConfig::greetingAfter, "greeting_after",
+            lockSelect(
+                "lockscreen.greeting-after", "lock screen greeting stay fade",
+                {{"stay", "settings.schema.lockscreen.greeting-after.stay"},
+                 {"fade", "settings.schema.lockscreen.greeting-after.fade"}},
+                true
+            )
+        ),
+        field(
+            &LockscreenConfig::greetingOnStartup, "greeting_on_startup",
+            lock("lockscreen.greeting-on-startup", "lock screen greeting startup login boot")
+        ),
+        field(
+            &LockscreenConfig::greetingOnWake, "greeting_on_wake",
+            lock("lockscreen.greeting-on-wake", "lock screen greeting wake sleep resume")
+        ),
+        field(
+            &LockscreenConfig::greetingOnLock, "greeting_on_lock",
+            lock("lockscreen.greeting-on-lock", "lock screen greeting every lock idle")
+        ),
+        field(
             &LockscreenConfig::clockStyle, "clock_style",
             [&] {
               auto row = lock("lockscreen.clock-style", "lock screen clock style font", RowSpec::Kind::Select);
@@ -2298,7 +2351,7 @@ namespace noctalia::config::schema {
             &ShellConfig::settingsWindowTranslucent, "settings_window_translucent",
             RowSpec{
                 .section = "appearance",
-                .group = "window-glass",
+                .group = "glass",
                 .label = "shell.settings-window-translucent",
                 .tags = "settings window background alpha transparency translucent opacity",
             }

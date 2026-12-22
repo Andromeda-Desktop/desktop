@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 
 namespace glass {
 
@@ -28,7 +27,7 @@ namespace glass {
     float clarity = 0.0F;
     // Blur size, 0 to 1: blurStrength(clarity).
     float blurStrength = 1.0F;
-    // dsk_surface_v1 liquid [3]: how far the tint thickens toward opaque over a bright backdrop (densityOver).
+    // dsk_surface_v1 liquid [3]: the fraction of the gap to opaque a full density closes (denser, denseLift).
     float dense = 0.0F;
 
     bool operator==(const Material&) const = default;
@@ -37,48 +36,30 @@ namespace glass {
   // Glass under a surface that paints its own fill: the backdrop blur alone, no tint, rim or lens.
   inline constexpr Material kBlurOnly{.tint = 0.0F};
 
+  // Ink alpha label_2 and label_3 (dim by design) reach at full density:
+  // {light glass (dark ink), dark glass (light ink)}. Secondary ink rises to these with the surface's density.
+  extern const float kLegibleInk2[2];
+  extern const float kLegibleInk3[2];
+  // Least ink alpha label_1 and label_2 take on any glass surface: the tokens' alpha lets the backdrop through.
+  extern const float kGlassInk1;
+  extern const float kGlassInk2;
+
+  // The palette a kind's glass and content take. Dark: dark glass with white content in both schemes.
+  enum class Tone : std::uint8_t { Scheme, Dark, Light };
+
   struct BackdropSample {
     float mean;
     float darkest;
     float brightest;
   };
 
+  // The ink tone over a backdrop of `luminance`. The first measurement (from Scheme) splits at 0.45, so glass that first
+  // meets one backdrop picks one tone, whatever the scheme; a measured tone holds until the backdrop leaves 0.42-0.48.
+  [[nodiscard]] Tone compactTone(Tone current, float luminance) noexcept;
 
-  // The ink on a glass shape: White over a dark backdrop; Dark over a bright one, on a light tint thick enough for it
-  // over the backdrop's darkest part.
-  enum class Ink : std::uint8_t { White, Dark };
-
-  // The ink over a backdrop whose median luminance is `median`. The first measurement splits at kInkSplit; a measured
-  // ink holds until the median leaves kInkBand.
-  [[nodiscard]] Ink inkOver(std::optional<Ink> current, float median) noexcept;
-  extern const float kInkSplit;
-  extern const float kInkBand[2];
-  // A backdrop that crosses toward the other ink flips it this long after it first crossed, so a one-probe spike never
-  // flips; the ink then crosses on spring.adapt.
-  inline constexpr int kInkFlipHoldMs = 150;
-
-  // out = in * (a - b * luma), per pixel, in display-encoded values.
-  struct Transmission {
-    float a;
-    float b;
-  };
-  [[nodiscard]] Transmission transmission(float tint, bool increaseContrast = false) noexcept;
-  // How much a backdrop threatens white ink (0 to 1): its brightest spot, raised to 1 by detail. Drives the text halo
-  // and the surface shadow.
-  [[nodiscard]] float shadowStrength(float darkest, float brightest) noexcept;
-  // Large glass under white ink (sheets, Control Center pieces) thickens its tint with the backdrop: none up to
-  // kDensityLuminance[0] of shadowStrength, full from kDensityLuminance[1], kPanelDense of the way to opaque at full.
-  [[nodiscard]] float densityOver(float strength) noexcept;
-  [[nodiscard]] inline float denser(float alpha, float dense, float density) noexcept {
-    return alpha + (1.0F - alpha) * dense * density;
-  }
-  extern const float kDensityLuminance[2];
-  extern const float kPanelDense;
-  extern const float kHaloRadius;
-  // Least alpha of label_2 ink on glass: secondary lines stay near-white, as in the reference photos.
-  extern const float kGlassLabel2;
-  // Opacity limits for the coverage mask under white ink.
-  extern const float kHaloOpacity[2];
+  // Liquid and Clear glass (refraction > 0) shows the backdrop as a glass body: {saturation gain, dim}, the backdrop
+  // saturated by 1 + gain and darkened by 1 - dim before the tint.
+  extern const float kVibrancy[2];
   // Glass shapes of one surface with the same material join by a smooth union within this many logical px, so shapes
   // that move together merge and split like one liquid (gaps under about half of it bridge).
   extern const float kMergeReach;
@@ -87,23 +68,66 @@ namespace glass {
   // Clarity 0 blurs at full size, 1 not at all.
   [[nodiscard]] constexpr float blurStrength(float clarity) noexcept { return 1.0F - clarity; }
 
+  // Frosted: blur and tint from the Tint and Blur sliders, an optional specular edge. Liquid: a soft blur with a lift, a
+  // convex lens bezel at the edge. Clear: Liquid with kClearTint, white content, and a light dim (denseLift) over
+  // bright backdrops. Tinted: Frosted at the design tint and blur (kTintedLevel).
+  // The values are the portal's glass-style numbers.
+  enum class Style : std::uint8_t { Frosted, Liquid, Clear, Tinted };
+
+  // Shape tints at the lowest and the middle Tint slider position: {light glass, dark glass}.
+  extern const float kLowestTint[2];
+  extern const float kTintedTint[2];
+  // Liquid shape tint at the middle Tint slider position (the lowest is kClearTint): the backdrop stays visible, and
+  // the density path (adaptDensity) adds the style's light overlay over a backdrop of the content's tone.
+  extern const float kLiquidTint[2];
+  // The tint alpha of Clear glass: enough to carry a tint colour, so the compositor can dim through the density.
+  extern const float kClearTint;
+
+  // Material::dense: the fraction of the gap to opaque every tint closes at full density, the style's light overlay:
+  // glass keeps its look over any backdrop, and text may fall below 4.5:1 (docs/design/deviations.md "Glass density").
+  // It stays below 1, so the slider order holds. Tooltips close half.
+  [[nodiscard]] float denseLift(Kind kind, Style style, bool lightGlass) noexcept;
+
+  // Shell glass follows the scheme; Clear is dark glass with white content in both schemes (docs/design/deviations.md
+  // "Clear glass tone"). App windows keep the scheme (Style::glassMaterial with PaletteTone::Scheme).
+  [[nodiscard]] constexpr Tone tone(Kind kind, Style style) noexcept {
+    (void)kind;
+    return style == Style::Clear ? Tone::Dark : Tone::Scheme;
+  }
+
+  // The Glass settings (appearance.glass_style and the sliders of each style). Each style keeps its own tint and blur.
   struct Settings {
+    Style style = Style::Liquid;
+    // Frosted Tint (appearance.glass): 0 Clear, kTintedLevel Tinted, 1 Frosted.
     float tint = 0.35F;
+    // Frosted Blur (appearance.frost): 0 the lightest blur, kTintedLevel Tinted, 1 full size.
     float frost = 1.0F;
     // Specular edge of every style and its pointer light (appearance.edge_reflection).
     bool edgeReflection = true;
     // Liquid Tint (appearance.liquid_tint), on the Tint scale.
     float liquidTint = 0.5F;
     // Liquid Blur (appearance.liquid_blur): 0 Soft, 1 Strong (kLiquidClarity).
-    float liquidBlur = 0.375F;
+    float liquidBlur = 0.1F;
     // Liquid Lens (appearance.liquid): 0 Subtle, 0.5 the design values, 1 Strong.
     float lens = 0.5F;
     bool reduceTransparency = false;
 
+    [[nodiscard]] float activeTint() const noexcept;
+    [[nodiscard]] float activeFrost() const noexcept;
     bool operator==(const Settings&) const = default;
   };
 
-  [[nodiscard]] Material windowMaterial(const Settings& settings, bool light) noexcept;
+  // App windows take Frosted when the style is Clear: Clear glass is for shell surfaces only. Clear shows only its own
+  // Blur slider, so that slider sets the window blur.
+  [[nodiscard]] constexpr Settings windowSettings(Settings settings) noexcept {
+    if (settings.style == Style::Clear) {
+      settings.style = Style::Frosted;
+      settings.frost = settings.liquidBlur;
+    }
+    return settings;
+  }
+
+  // Opacity a configured `opacity` of `kind` is relative to: tint_regular (0.70) for shapes, tint_thick otherwise.
   [[nodiscard]] float referenceOpacity(Kind kind, bool light) noexcept;
 
   // The material of `kind` for `settings`. light: the glass takes the light curve (a light scheme surface whose tone is
@@ -137,10 +161,22 @@ namespace glass {
     return opacity >= 1.0F ? 1.0F : std::min(1.0F, opacity * (0.92F / 0.70F));
   }
 
-  // The shadow strength (shadowStrength) of a glass surface glides to each new target over kAdaptFadeMs and ignores
-  // moves within kAdaptDeadband, so its surface shadow and text halo neither jump nor pulse over video.
+  // Large glass adapts its density to the measured backdrop luminance (0 to 1) inside its tone: full density at or
+  // past kAdaptLuminance[0] toward the tint's own tone, none from kAdaptLuminance[1]; it glides to each target over
+  // kAdaptFadeMs and ignores moves within kAdaptDeadband, so it neither jumps nor pulses over video.
   // kAdaptFadeMs stays constexpr: callers derive constexpr steps from it.
   extern const float kAdaptDeadband;
   inline constexpr int kAdaptFadeMs = 600;
+  // A backdrop move that flips the ink's tone (compactTone) reaches the client this long after the backdrop first crossed
+  // toward that tone, even while it keeps moving. One and a half probe periods (andromedafx samples once per 100 ms):
+  // the sample after a one-sample spike always lands inside it, so a spike does not flip. Moves inside a tone go at once.
+  inline constexpr int kAdaptFlipHoldMs = 150;
+  [[nodiscard]] float adaptDensity(bool lightTint, float luminance) noexcept;
+
+  // The tint for a backdrop of the tint's own tone, `density` (0 to 1) of the way to full density; `dense` is
+  // Material::dense (denseLift).
+  [[nodiscard]] inline float denser(float tint, float density, float dense) noexcept {
+    return tint + std::clamp(dense, 0.0F, 1.0F) * (1.0F - tint) * std::clamp(density, 0.0F, 1.0F);
+  }
 
 } // namespace glass

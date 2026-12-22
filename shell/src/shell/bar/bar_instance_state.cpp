@@ -400,6 +400,14 @@ void Bar::beginArrival(BarInstance& instance) {
 
 namespace {
 
+  std::function<void(float)> barDensitySink(BarInstance& instance) {
+    return [inst = &instance](float density) {
+      if (inst->sceneRoot != nullptr) {
+        inst->sceneRoot->setInkLift(std::round(density * 32.0F) / 32.0F);
+      }
+    };
+  }
+
   bool barAdaptiveLiquid(const BarInstance& instance) {
     return instance.barConfig.islands && instance.barConfig.compositorBlur && instance.dsk->hasShapes()
         && adaptiveLiquid(instance.dsk->hasTintProperty());
@@ -440,6 +448,7 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
   if (instance.dsk == nullptr && (want || bare) && manager != nullptr && instance.surface != nullptr
       && instance.surface->wlSurface() != nullptr) {
     instance.dsk = instance.surface->dsk();
+    instance.dsk->setOnDensity(barDensitySink(instance));
     instance.dsk->setOnLuminance([this, inst = &instance](float luminance) {
       if (barAdaptiveLiquid(*inst) && !inst->dsk->hasShapeLuminance() && barContentVisuallyShown(*inst)) {
         for (std::size_t i = 0; i < inst->islandShapes.size(); ++i) {
@@ -546,7 +555,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
     instance.islandShapeRadii.push_back(0.0F);
-    instance.islandAppearances.emplace_back().setFlips(true);
+    instance.islandAppearances.emplace_back();
     material = true;
   }
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {
@@ -577,6 +586,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
           {instance.islandShadowStyle.has_value() ? 1.0 : 0.0, 0.0, 0.0, 0.0}
       );
       sendBarIslandMaterial(instance, i);
+      setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
     }
   }
   syncContentRegion(instance);
@@ -769,6 +779,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
         .material = material,
         .softRim = islandSoftRim(instance.barConfig),
         .node = instance.sceneRoot.get(),
+        .onDensity = barDensitySink(instance),
     };
   };
   std::vector<GlassCard> cards;

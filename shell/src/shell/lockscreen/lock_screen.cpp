@@ -167,9 +167,11 @@ bool LockScreen::initialize(
       handleBiometricStatus(message, isError);
     });
     m_fingerprint->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
+    m_fingerprint->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(false, activity); });
     m_face = std::make_unique<FaceAuthenticator>(*m_systemBus, m_user);
     m_face->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
     m_face->setAuthenticatedCallback([this] { acceptBiometric(); });
+    m_face->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(true, activity); });
     m_face->setStatusCallback([this](const std::string& message, bool isError) {
       handleBiometricStatus(message, isError);
     });
@@ -400,6 +402,7 @@ void LockScreen::finishUnlock() { endLock(LockLifecycle::Event::UnlockDone); }
 
 void LockScreen::endLock(LockLifecycle::Event event) {
   dropPendingKeys();
+  m_greetingWhenScreenOn = false;
   const bool wasLockedInteractive = m_lifecycle.locked();
   if (event == LockLifecycle::Event::Finished) {
     resetGracePeriod();
@@ -845,6 +848,38 @@ void LockScreen::onSystemResumed() {
   cancelPendingAfterLocked();
   dropRemoteAfterLocked("system resumed");
   cancelOutputPowerOff();
+  if (m_lifecycle.locked() && greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })) {
+    playGreetingWhenSeen();
+  }
+}
+
+void LockScreen::playGreetingWhenSeen() {
+  // The system resumes before the screen lights (it waits for a key or the touchpad): a greeting started now would
+  // run its course on a dark screen.
+  if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
+    kLog.debug("greeting waits for the screens to come on");
+    m_greetingWhenScreenOn = true;
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->holdGreeting();
+      }
+    }
+    return;
+  }
+  m_greetingWhenScreenOn = false;
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->playGreeting();
+    }
+  }
+}
+
+bool LockScreen::greetingOn(bool (*when)(const LockscreenConfig&)) const {
+  if (m_configService == nullptr) {
+    return false;
+  }
+  const LockscreenConfig& lock = m_configService->config().lockscreen;
+  return lock.greeting && lock.theme == "andromeda" && when(lock);
 }
 
 void LockScreen::setStatus(AuthColumn::Status status) {
@@ -943,6 +978,9 @@ void LockScreen::onOutputPowerChanged() {
   }
   if (!m_compositorPlatform->shouldSuppressLockTransition()) {
     markOutputsWoke();
+    if (m_greetingWhenScreenOn && m_lifecycle.locked()) {
+      playGreetingWhenSeen();
+    }
     return;
   }
   if (isActive() || starting() || deferred()) {
@@ -1202,17 +1240,40 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
+  // A lock before sleep plays its greeting on wake instead (onSystemResumed).
+  const bool greet = self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnLock; })
+      && self->m_lifecycle.reason() != LockLifecycle::Relock::Sleep;
+  self->m_greetingWhenScreenOn = false;
   for (auto& instance : self->m_instances) {
     instance.surface->setLockedState(true);
     instance.surface->setOnLogin([self] { self->tryAuthenticate(); });
     instance.surface->setOnFaceRequest([self] { self->requestFace(); });
     instance.surface->startEnterTransition();
   }
+  if (greet) {
+    self->playGreetingWhenSeen();
+  } else if (
+      self->m_lifecycle.reason() == LockLifecycle::Relock::Sleep
+      && self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })
+  ) {
+    // The frame left on screen at suspend is the first one seen on wake: keep the greeting off it, so it is written
+    // when the screen comes on rather than shown whole and then written again.
+    for (auto& instance : self->m_instances) {
+      instance.surface->holdGreeting();
+    }
+  }
 
   self->armSleepReadyTimeout();
 
+  // A new lock: no glyph carries a scan or a verdict from the last one.
+  self->m_faceActivity = BiometricActivity::Idle;
+  self->m_fingerprintActivity = BiometricActivity::Idle;
   self->updatePromptOnSurfaces();
   self->updateIndicatorsOnSurfaces();
+  // A new lock gets a fresh set of fingerprint tries; a wrong password within one lock does not.
+  if (self->m_fingerprint != nullptr) {
+    self->m_fingerprint->resetAttempts();
+  }
   self->startFingerprint();
   if (self->m_face != nullptr) {
     self->m_face->resetAttempts();
@@ -1701,6 +1762,10 @@ void LockScreen::updatePromptOnSurfaces() {
       .face = m_face != nullptr && faceEnabled() && m_face->available(),
       .faceOnRequest = faceOnRequest(),
       .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
+      .faceActivity = m_faceActivity,
+      .fingerprintActivity = m_fingerprintActivity,
+      .faceMisses = m_faceMisses,
+      .fingerprintMisses = m_fingerprintMisses,
   };
   for (auto& instance : m_instances) {
     instance.surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
@@ -1916,6 +1981,16 @@ void LockScreen::requestFace() {
 void LockScreen::stopFace() {
   if (m_face != nullptr) {
     m_face->stop();
+  }
+}
+
+void LockScreen::handleBiometricActivity(bool face, BiometricActivity activity) {
+  (face ? m_faceActivity : m_fingerprintActivity) = activity;
+  if (activity == BiometricActivity::Miss) {
+    ++(face ? m_faceMisses : m_fingerprintMisses);
+  }
+  if (isActive()) {
+    updatePromptOnSurfaces();
   }
 }
 

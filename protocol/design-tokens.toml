@@ -237,28 +237,15 @@ noise = 0.02
 brightness = 1.04
 contrast = 0.95
 saturation = 1.25
-# The faint ink shadow reaches full opacity at this brightness, fading in over the knee below it.
-ink_ceiling = 0.46
-ink_knee = 0.16
-
-# Soft-edged backdrop blur behind a Control Center's glass pieces (dsk_surface_v1 feather): the blur grows this far past
-# the pieces' union and fades in over the feather, so the wallpaper softens toward the panel with no visible edge.
-[glass]
-backdrop_feather = 44
-backdrop_margin = 36
 
 # Liquid glass lens: refractive index of the bezel (Snell's law; crown glass 1.5).
 [lens]
 ior = 1.5
-# Glass thickness over the dome, in bezel widths: the convex face pulls the backdrop in from the centre, more when
-# thicker, so the middle magnifies and the rim shows what lies further inside.
-depth = 5.0
-# The dome's slope at the rim, as the sine of its tilt (0 flat, toward 1 vertical): its slope s / sqrt(1 - s^2) rises
-# linearly from the centre, so the whole face magnifies evenly and the bend gathers steeply at the rim.
-dome = 0.85
-# Liquid bezel width, at most this fraction of the short side: a capsule or circle is one dome edge to edge; a tall
-# panel keeps band_max and a flat face.
-band = 0.5
+# Glass slab under the bezel, in bezel widths: a thicker slab bends the backdrop further at the rim.
+depth = 3.5
+# Liquid bezel width, at most this fraction of the short side: the face inside it is flat and shows the backdrop 1:1
+# and sharp, like a water surface; a whole-height lens magnifies and smears it.
+band = 0.25
 # Liquid bezel width at full Liquid, logical px (a third of it at none): a tall panel (menu, launcher) keeps the bezel
 # of a capsule, so its face stays flat instead of mirroring the backdrop across its body.
 band_max = 24.0
@@ -266,8 +253,8 @@ band_max = 24.0
 rim_width = 1.0
 # The specular rim fades from the edge to nothing over this many logical px (smoothstep): a glow, not a drawn line.
 rim_falloff = 3.0
-# The outer hairline darkens the backdrop by this fraction where no key light faces the edge and not at all where one
-# does, so the edge reads as light on a curve, never as an outline.
+# The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
+# backdrop.
 rim_shade = 0.12
 # The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
 # the key and fill lights keep a continuous line and read as curves, not a cut.
@@ -283,7 +270,7 @@ rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
 dispersion = 0.04
 # Liquid rim light: the key and fill light the corners that face them; a straight edge toward the key keeps this much
-# light, the other straight edges liquid_rim_ambient, squared, so the rim reads as light on a curve, not an even border.
+# light, the other straight edges liquid_rim_ambient, so the rim reads as light on a curve, not an even border.
 liquid_rim_edge = 0.45
 liquid_rim_ambient = 0.3
 # The liquid rim's glow fades over this many logical px inside the hairline: a thin specular line.

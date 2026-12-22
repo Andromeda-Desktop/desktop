@@ -177,7 +177,8 @@ struct wlr_scene {
     bool highlight_transparent_region;
 
     struct blur_data blur_data;
-    float glass_transmission[2];
+    // Refracting glass (liquid > 0): {saturation gain, dim}, see fx_render_texture_options.vibrancy.
+    float glass_vibrancy[2];
     // Bumped on every node update; keys the optimized blur's consumer cache.
     uint64_t update_serial;
     struct wl_list blur_sources; // optimized_blur_source.link
@@ -286,7 +287,6 @@ struct wlr_scene_blur {
   float liquid; // liquid glass strength, 0 to 1
   float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
   bool soft_rim; // dsk_surface_v1 soft_rim: one wide edge reflection, no hairline and no rim shade
-  float feather; // dsk_surface_v1 feather: logical px over which the blur fades from 0 at the shape's edge; 0 = none
   float lens; // sharp backdrop through the rim band, 0 to 1
   float tint_mix[4]; // backdrop pre-mix toward rgb by a (glass density)
   struct wlr_box liquid_box; // node-local; empty = the node box and corners
@@ -698,7 +698,8 @@ void wlr_scene_set_blur_data(
     struct wlr_scene* scene, int num_passes, int radius, float noise, float brightness, float contrast, float saturation
 );
 
-void wlr_scene_set_glass_transmission(struct wlr_scene* scene, float a, float b);
+// Sets the vibrancy every refracting glass node (liquid > 0) draws with: saturation gain and dim, 0 = none.
+void wlr_scene_set_glass_vibrancy(struct wlr_scene* scene, float saturation_gain, float dim);
 
 // Sets the global blur num_passes parameter
 void wlr_scene_set_blur_num_passes(struct wlr_scene* scene, int num_passes);
@@ -1089,11 +1090,6 @@ void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim);
  * rim shade. The shape and its coverage do not change.
  */
 void wlr_scene_blur_set_soft_rim(struct wlr_scene_blur* blur, bool soft);
-/**
- * Sets the feather (dsk_surface_v1 feather): the width in logical px over which the blur's opacity rises from 0 at the
- * shape's edge to full inside it, by a smoothstep of the distance inside the shape. 0 keeps the 1 px anti-aliased edge.
- */
-void wlr_scene_blur_set_feather(struct wlr_scene_blur* blur, float feather);
 
 /**
  * Sets the lens strength, 0 to 1: the sharp backdrop, displaced, shows through the rim band. Costs a backdrop copy.

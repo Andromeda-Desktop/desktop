@@ -359,6 +359,24 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
 
+### Lock screen greeting
+
+The Andromeda lock screen can show a short greeting of your own between the clock and the password field, played once with an animation. Turn it on under **Settings → System → Security → Lock Screen → Greeting**. Typing, a click or a touch finishes a playing greeting at once, and with Reduce Motion it simply appears.
+
+```toml
+[lockscreen]
+greeting            = true
+greeting_text       = "Hello"   # one line, up to 24 characters
+greeting_font       = "flowing" # flowing | handwritten | elegant | brush | serif | rounded | clock
+greeting_animation  = "write"   # write | rise | blur | type | shimmer
+greeting_after      = "stay"    # stay | fade
+greeting_on_startup = true      # play on the login screen
+greeting_on_wake    = true      # play after waking from sleep
+greeting_on_lock    = false     # play every other time the screen locks
+```
+
+With `greeting_after = "stay"` the greeting stays on the lock screen after it plays (and shows still when it does not play); with `"fade"` it shows only while it plays, then fades away.
+
 ---
 
 ## Keybinds

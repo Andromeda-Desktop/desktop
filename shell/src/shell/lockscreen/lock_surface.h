@@ -66,6 +66,10 @@ inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
+// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
+// `waiting`: a play is on its way, so the greeting stays hidden until it starts.
+[[nodiscard]] AuthGreetingOptions
+lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
 // The lockscreen.widgets / bottom_slot choice and the widget values (battery, weather) for LockCards.
 void fillLockWidgetData(
     LockCards::Data& data, const LockscreenConfig& lock, const WeatherService* weather, const AuthColumn::Status& status
@@ -91,6 +95,11 @@ public:
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
+    BiometricActivity faceActivity = BiometricActivity::Idle;
+    BiometricActivity fingerprintActivity = BiometricActivity::Idle;
+    std::uint32_t faceMisses = 0;
+    std::uint32_t fingerprintMisses = 0;
     bool operator==(const AuthExtras&) const = default;
   };
   void setAuthExtras(const AuthExtras& extras);
@@ -134,6 +143,11 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void forceRepaintAfterResume();
+  // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
+  void playGreeting();
+  void finishGreeting();
+  // Hides the greeting until the next playGreeting: the lock waits for the screens to come on before it plays.
+  void holdGreeting();
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -203,6 +217,7 @@ private:
   void cancelTransitionAnimation();
   void beginEnterAnimation();
   void notifyTransitionStateChanged();
+  [[nodiscard]] bool enterTransitionShowing() const noexcept;
   void invalidateSleepFrame();
   static void handleSleepFrameDone(void* data, wl_callback* callback, std::uint32_t callbackData);
   void applyWallpaperTexture();
@@ -307,6 +322,12 @@ private:
   ClockGlassSync m_clockGlass;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
+  // Times the greeting was asked to play; the auth column plays on each new value.
+  std::uint32_t m_greetingPlay = 0;
+  // A play asked for while the enter transition still covers the column waits for it to end.
+  bool m_greetingAfterEnter = false;
+  // holdGreeting: a play waits for the screens to come on.
+  bool m_greetingHeld = false;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;

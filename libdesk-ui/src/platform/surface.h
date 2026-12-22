@@ -63,7 +63,8 @@ struct GlassCorners {
 // One radius at every corner, or GlassCorners. A rotated card takes one radius.
 using GlassRadius = std::variant<float, GlassCorners>;
 
-// A rounded glass card in surface-local logical px. `node` picks the palette tone of the tint.
+// A rounded glass card in surface-local logical px. `node` picks the palette tone of the tint; `onDensity` gets the
+// backdrop density (0..1) the compositor measures under the card.
 struct GlassCard {
   GlassRect rect;
   GlassRadius radius = 0.0F;
@@ -74,6 +75,7 @@ struct GlassCard {
   bool softRim = false;
   float opacity = 1.0F; // multiplies blur, tint and reflection together
   const Node* node = nullptr;
+  std::function<void(float)> onDensity;
   Node* adaptiveRoot = nullptr;
 };
 
@@ -169,7 +171,7 @@ public:
   // Declares the whole surface opaque, or not, from its next commit, so the compositor can skip what lies beneath it.
   virtual void setOpaque(bool opaque) = 0;
   virtual void clearBlurRegion() = 0;
-  // The compositor draws each card as one glass shape (blur, rim, tint) where it can; otherwise it blurs the
+  // The compositor draws each card as one glass shape (blur, rim, tint, density) where it can; otherwise it blurs the
   // rounded rects. With reduce transparency a shape gets no material. Cards from an earlier call that this one omits
   // disappear. Returns true when the compositor draws the material tint, so the client paints no fill.
   virtual bool setGlassCards(std::span<const GlassCard> cards);
@@ -239,11 +241,11 @@ public:
   void discardPendingFrameCallback();
   void setAnimationManager(AnimationManager* manager) noexcept { m_animationManager = manager; }
   void setSceneRoot(Node* root);
-  // The compositor's shadow strength (0..1) of this window's glass: the scene root's halo strength glides to it, as the
-  // compositor's own surface shadow does. The first value applies at once.
-  void setGlassShadow(float strength);
-  // Own: the window draws its own backdrop (a theme scene) under its content, so the compositor's shadow strength,
-  // which describes the wallpaper, does not apply and the halo strength is 0.
+  // The compositor's backdrop density (0..1) of this window's glass: the scene root's ink lift glides to it, and with it
+  // every dense fill (ColorSpec::dense) and the label ink. The first value applies at once.
+  void setGlassDensity(float density);
+  // Own: the window draws its own backdrop (a theme scene) under its content, so the compositor's density, which
+  // describes the wallpaper, does not apply and the lift is 0.
   enum class GlassBackdrop : std::uint8_t { Compositor, Own };
   void setGlassBackdrop(GlassBackdrop backdrop);
   void setRenderContext(RenderContext* ctx);
@@ -266,7 +268,7 @@ public:
   [[nodiscard]] static SurfaceIdleProfileSnapshot takeIdleProfileSnapshot(bool reset);
 
 protected:
-  void applyGlassShadow(bool instant);
+  void applyGlassDensity(bool instant);
   // The platform layer reports the compositor's value; runs the callback only on a change.
   void setPresence(SurfacePresence presence);
   // Platform hooks.
@@ -343,9 +345,10 @@ private:
   RenderTarget m_renderTarget;
   AnimationManager* m_animationManager = nullptr;
   Node* m_sceneRoot = nullptr;
-  // Last setGlassShadow value; none before the first.
-  std::optional<float> m_glassShadow;
+  // Last setGlassDensity value; none before the first.
+  std::optional<float> m_glassDensity;
   GlassBackdrop m_glassBackdrop = GlassBackdrop::Compositor;
+  std::uint32_t m_glassLiftAnimation = 0;
   std::optional<WallpaperMaskDrawParams> m_wallpaperMask;
   std::string m_debugName;
   std::string m_accessibleTitle;

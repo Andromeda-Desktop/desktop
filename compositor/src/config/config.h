@@ -872,10 +872,11 @@ namespace andromeda {
       GlassStyle glassStyle = GlassStyle::Liquid;
       // The specular edge of every glass style.
       bool edgeReflection = true;
+      // Shell glass (bar, dock, islands, panels) turns light or dark with the backdrop under it.
       // Liquid Tint, on the Tint slider scale.
       double liquidTint = 0.5;
-      // glass::Settings{}.liquidBlur: blur strength 0.30, the least that hides text-sized detail (TASK-apple-glass).
-      double liquidBlur = 0.375;
+      // Liquid Blur: 0 None, 1 Light (the lightest Frosted blur).
+      double liquidBlur = 0.1;
       // Liquid Lens: 0 Subtle, 0.5 the design values, 1 Strong (bezel width, refraction and specular rim).
       double liquid = 0.5;
       bool reduceTransparency = false;

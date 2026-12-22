@@ -12,7 +12,6 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "protocols/glass_material.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
@@ -126,25 +125,24 @@ namespace settings {
       toggle(TextScale, "accessibility", "appearance.increase_contrast", "accessibility high contrast visually impaired");
       toggle(TextScale, "accessibility", "appearance.reduce_transparency", "reduce transparency glass solid opaque");
       if (!isOn("appearance.reduce_transparency")) {
-        // App windows have their own glass keys on their own scale. One slider writes both, and its default is both
-        // keys' default.
-        const auto withWindowKey = [&entries](std::string_view key, double shellDefault, double windowDefault) {
-          const auto path = compositorSettingPath(key);
-          entries.back().linkedPaths = {path};
-          std::get<SliderSetting>(entries.back().control).linkedCommit = [=](double v) {
-            const double window = v <= shellDefault
-                ? v / shellDefault * windowDefault
-                : windowDefault + (v - shellDefault) / (1.0 - shellDefault) * (1.0 - windowDefault);
-            return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{{path, window}};
-          };
-        };
-        const glass::Settings defaults;
-        slider(Appearance, "glass", "appearance.liquid_tint", 0.0, 1.0, 0.05, false,
-               "liquid glass tint clearer darker window opacity transparency");
-        withWindowKey("appearance.glass", defaults.liquidTint, defaults.tint);
-        slider(Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.025, false,
-               "glass blur backdrop soft strong window frost");
-        withWindowKey("appearance.frost", defaults.liquidBlur, defaults.frost);
+        choice(
+            Appearance, "glass", "appearance.glass_style", {"clear", "liquid", "tinted", "frosted"}, true,
+            "glass style frosted liquid clear tinted lens material"
+        );
+        const std::string style = compositor.value("appearance.glass_style");
+        if (style == "liquid") {
+          slider(Appearance, "glass", "appearance.liquid_tint", 0.0, 1.0, 0.05, false,
+                 "liquid glass tint clearer darker window opacity transparency");
+        }
+        if (style == "liquid" || style == "clear") {
+          slider(Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.025, false,
+                 "glass blur backdrop soft strong window frost");
+        } else if (style == "frosted") {
+          slider(Appearance, "glass", "appearance.glass", 0.0, 1.0, 0.05, false,
+                 "glass tint clearer darker frosted window opacity transparency");
+          slider(Appearance, "glass", "appearance.frost", 0.0, 1.0, 0.05, false,
+                 "glass blur frost frosted backdrop soft strong");
+        }
         toggle(Appearance, "glass", "appearance.edge_reflection", "glass edge reflection glow highlight rim shine pointer");
       }
       toggle(Motion, "motion", "appearance.reduce_motion", "accessibility reduce motion animations");

@@ -18,6 +18,7 @@
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
+#include "shell/auth/greeting_style.h"
 #include "ui/palette.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -771,6 +772,23 @@ namespace {
     }
     lockscreen.insert_or_assign("blur_intensity", static_cast<double>(ls.blurIntensity));
     lockscreen.insert_or_assign("tint_intensity", static_cast<double>(ls.tintIntensity));
+    // The greeter validates these too; the text goes as the lock screen draws it (one line, 24 characters).
+    lockscreen.insert_or_assign("greeting", ls.greeting);
+    // A text past the greeter's byte limit (many combining marks) goes empty, so the rest of the table still applies.
+    if (std::string text = greetingTextClean(ls.greetingText); text.size() <= 192) {
+      lockscreen.insert_or_assign("greeting_text", std::move(text));
+    } else {
+      lockscreen.insert_or_assign("greeting_text", std::string{});
+    }
+    lockscreen.insert_or_assign(
+        "greeting_font",
+        oneOf(ls.greetingFont, {"flowing", "handwritten", "elegant", "brush", "serif", "rounded", "clock"}, "flowing")
+    );
+    lockscreen.insert_or_assign(
+        "greeting_animation", oneOf(ls.greetingAnimation, {"write", "rise", "blur", "type", "shimmer"}, "write")
+    );
+    lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
+    lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
     root.insert("lockscreen", std::move(lockscreen));
 
     if (mode == GreeterSyncMode::LegacyAuthenticated) {

@@ -293,8 +293,10 @@ namespace andromeda {
   }
 
   void View::syncModalShade() {
-    const auto alpha =
-        static_cast<float>(std::clamp(m_modalShadeAlpha.current() * config().animation.dialogs.dim, 0.0, 1.0));
+    // The shade fades with the window under it when the overview or a peek fades that window out.
+    const auto alpha = static_cast<float>(
+        std::clamp(m_modalShadeAlpha.current() * config().animation.dialogs.dim, 0.0, 1.0) * overlayOpacity()
+    );
     if (m_modalShade == nullptr) {
       if (alpha <= 0.0F) {
         return;

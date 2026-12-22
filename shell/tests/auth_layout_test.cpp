@@ -97,5 +97,47 @@ int main() {
   }
   TEST_CHECK(authLayoutFromName("split") == AuthLayout::Split);
   TEST_CHECK(authLayoutFromName("custom") == AuthLayout::Centered);
+  // Greeting: 24 under the clock, centred, above the account column; the content moves up to make room.
+  {
+    const AuthPlacement p = placeAuth({.sw = 1280, .sh = 800, .scale = 1, .greeting = true});
+    TEST_CHECK(near(p.greeting.y, p.clockY + p.clockSize + 24) && near(p.greeting.h, 96));
+    TEST_CHECK(near(p.greeting.x + p.greeting.w * 0.5F, 640) && near(p.greeting.w, 600));
+    TEST_CHECK(p.greeting.bottom() + 24 <= accountTop(p, 1, false) + 1);
+    TEST_CHECK(p.clock);
+  }
+  {
+    const AuthPlacement p =
+        placeAuth({.sw = 1280, .sh = 800, .scale = 1, .media = true, .chips = true, .greeting = true});
+    TEST_CHECK(!p.greeting.empty() && p.greeting.y > p.clockY);
+    TEST_CHECK(p.media.empty() || p.greeting.bottom() <= p.media.y);
+    TEST_CHECK(contentBottom(p) + 24 <= accountTop(p, 1, false) + 1);
+  }
+  {
+    // A short screen drops the chips, row and card before the greeting.
+    const AuthPlacement p =
+        placeAuth({.sw = 1280, .sh = 600, .scale = 1, .media = true, .chips = true, .widgets = 3, .greeting = true});
+    TEST_CHECK(!p.greeting.empty() && p.chips.empty());
+    TEST_CHECK(p.greeting.bottom() + 24 <= accountTop(p, 1, false) + 1);
+  }
+  {
+    const AuthPlacement p =
+        placeAuth({.layout = AuthLayout::Glance, .sw = 1280, .sh = 800, .scale = 1, .cards = 2, .greeting = true});
+    TEST_CHECK(near(p.greeting.x, 96) && p.greeting.y > p.clockY + p.clockSize);
+    TEST_CHECK(p.cards.y >= p.greeting.bottom() + 24 - 1 && p.greeting.right() < p.sheet.x);
+  }
+  {
+    const AuthPlacement p =
+        placeAuth({.layout = AuthLayout::Split, .sw = 1440, .sh = 900, .scale = 1, .cards = 2, .greeting = true});
+    TEST_CHECK(p.layout == AuthLayout::Split && near(p.greeting.x, 96) && p.cards.y >= p.greeting.bottom());
+  }
+  {
+    const AuthPlacement p =
+        placeAuth({.layout = AuthLayout::Minimal, .sw = 1280, .sh = 800, .scale = 1, .greeting = true});
+    TEST_CHECK(p.greeting.y >= p.date.bottom() && p.greeting.bottom() + 24 <= p.capsule.y + 1);
+  }
+  {
+    const AuthPlacement p = placeAuth({.sw = 1280, .sh = 800, .scale = 1});
+    TEST_CHECK(p.greeting.empty());
+  }
   return 0;
 }

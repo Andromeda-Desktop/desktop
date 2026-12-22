@@ -221,7 +221,7 @@
       "remove-and-retry": "Remove your finger and try again",
       "retry": "Please scan your fingerprint again",
       "swipe-too-short": "Swipe was too short, try again",
-      "too-many-attempts": "Fingerprint disabled (too many attempts)"
+      "too-many-attempts": "Too many fingerprint attempts. Enter your password to unlock."
     },
     "pam": {
       "authentication-failed": "Authentication failed",
@@ -3038,7 +3038,6 @@
         "formats": "Formats",
         "general": "General",
         "glass": "Glass",
-        "window-glass": "Window glass",
         "greeter": "Login Screen",
         "grouping": "Grouping",
         "history": "History",
@@ -3055,6 +3054,7 @@
         "location": "Location",
         "lock-screen": "Lock Screen",
         "lock-look": "Look",
+        "lock-greeting": "Greeting",
         "media": "Media",
         "monitor": "System Monitor",
         "monitor-polling": "Poll Intervals",
@@ -4080,6 +4080,7 @@
           "bold": "Bold",
           "editorial": "Editorial",
           "italic": "Italic",
+          "cormorant": "Cormorant",
           "stacked": "Stacked",
           "wide": "Wide",
           "two-tone": "Two-tone",
@@ -4150,6 +4151,52 @@
         "owner-message": {
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
+        },
+        "greeting": {
+          "label": "Greeting",
+          "description": "Your own short text between the clock and the password field, played with an animation"
+        },
+        "greeting-text": {
+          "label": "Greeting Text",
+          "description": "Up to 24 characters on one line"
+        },
+        "greeting-font": {
+          "label": "Greeting Font",
+          "description": "Flowing is a joined, thin pen line",
+          "flowing": "Flowing",
+          "handwritten": "Handwritten",
+          "elegant": "Elegant",
+          "brush": "Brush",
+          "serif": "Serif Italic",
+          "rounded": "Rounded",
+          "clock": "Clock Font"
+        },
+        "greeting-animation": {
+          "label": "Greeting Animation",
+          "description": "Plays once; a key press finishes it at once",
+          "write": "Write",
+          "rise": "Rise",
+          "blur": "Blur In",
+          "type": "Type",
+          "shimmer": "Shimmer"
+        },
+        "greeting-after": {
+          "label": "After the Greeting Plays",
+          "description": "Stay keeps the greeting on the lock screen; Fade Away shows it only while it plays",
+          "stay": "Stay",
+          "fade": "Fade Away"
+        },
+        "greeting-on-startup": {
+          "label": "Play at Startup",
+          "description": "On the login screen"
+        },
+        "greeting-on-wake": {
+          "label": "Play After Sleep",
+          "description": "When the computer wakes from sleep"
+        },
+        "greeting-on-lock": {
+          "label": "Play Every Time It Locks",
+          "description": "Also when you lock the screen or it locks while idle"
         },
         "theme": {
           "andromeda": "Andromeda",
@@ -5048,15 +5095,15 @@
         },
         "appearance-glass": {
           "label": "Tint",
-          "description": "How much colour glass app windows add to the background"
+          "description": "How dense the colour of every glass surface is, from Clear to Frosted"
         },
         "appearance-frost": {
           "label": "Blur",
-          "description": "How much glass app windows blur the background"
+          "description": "How much glass blurs the background, from Light to Full"
         },
         "appearance-glass-style": {
           "label": "Style",
-          "description": "Clear and Liquid bend the background like a lens; Tinted is the design glass; Frosted takes your own tint and blur",
+          "description": "Clear and Liquid bend what is behind them like a lens; Tinted and Frosted are flat",
           "options": {
             "frosted": "Frosted",
             "liquid": "Liquid",
@@ -5070,7 +5117,7 @@
         },
         "appearance-liquid-tint": {
           "label": "Tint",
-          "description": "How much glass darkens the background"
+          "description": "How dense the colour of liquid glass is, from Clear to Frosted"
         },
         "appearance-liquid": {
           "label": "Lens",
