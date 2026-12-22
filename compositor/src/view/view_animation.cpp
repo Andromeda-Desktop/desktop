@@ -1205,7 +1205,7 @@ namespace andromeda {
         dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
       updateShapeGlass();
     }
-    m_decoration.tickShapeDensity(nowMsec);
+    m_decoration.tickShapeGlass(nowMsec);
     active = shapeGlassAnimating() || active;
     syncAnimationEffects();
     if (!active && mapped() && m_xsurface != nullptr) {
@@ -1248,7 +1248,7 @@ namespace andromeda {
   }
 
   bool View::shapeGlassAnimating() const {
-    if (m_decoration.shapeDensityAnimating()) {
+    if (m_decoration.shapeGlassAnimating()) {
       return true;
     }
     const DskSurfaceManager::State* state = shapeGlassState();
@@ -1274,6 +1274,7 @@ namespace andromeda {
         m_captureScene != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_captureScene->tree.node) : nullptr,
         surface, state, wlr_box{0, 0, surface->current.width, surface->current.height}
     );
+    m_decoration.sendShapeInks(surface, *m_server->dskSurfaces());
   }
 
   wlr_box View::fullscreenArea() const {

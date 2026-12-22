@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "config/config.h"
+#include "layer/role_inks.h"
 #include "scene/border_rect.h"
 #include "scene/dsk_glass.h"
 #include "scene/surface_blur.h"
@@ -84,9 +85,11 @@ namespace andromeda {
         const DskSurfaceManager::State* state, const wlr_box& surfaceBox
     );
     void hideShapeGlass();
-    // Advances the shape's density glide; true while it moves.
-    bool tickShapeDensity(double nowMsec);
-    [[nodiscard]] bool shapeDensityAnimating() const { return m_shapeDensity.animating(); }
+    // Tells the client the ink of its role glass, when it changed.
+    void sendShapeInks(wlr_surface* surface, const DskSurfaceManager& dsk);
+    // Advances the shape's density glide and its ink; true while one moves.
+    bool tickShapeGlass(double nowMsec);
+    [[nodiscard]] bool shapeGlassAnimating() const { return m_shapeDensity.animating() || m_shapeInks.animating(); }
     [[nodiscard]] bool shapeGlassShown() const { return m_shapeShown; }
     // A frozen copy of the shown shape glass in `parent` (a close snapshot).
     void copyShapeGlassInto(wlr_scene_tree* parent) const { m_shapeGlass.copyInto(parent); }
@@ -118,6 +121,7 @@ namespace andromeda {
   private:
     void setHairlineAlpha(float alpha);
     void applyShapeTint();
+    void applyShapeInk();
     wlr_scene_tree* m_borderTree = nullptr;
     wlr_scene_border* m_border = nullptr;
     // A 1 px edge just inside the window's corner shape, so a black window keeps its outline on a dark backdrop.
@@ -135,6 +139,9 @@ namespace andromeda {
     SurfaceBlur m_captureShapeGlass;
     DskGlass m_shapeStyle;
     GlassDensity m_shapeDensity;
+    std::optional<RoleInks::Piece> m_shapeRole;
+    RoleInks m_shapeInks;
+    bool m_shapeMoving = false;
     bool m_shapeShown = false;
     // The window's transition alpha (setAlpha's blurAlpha), which the shape glass fades with.
     float m_shapeAlpha = 1.0F;

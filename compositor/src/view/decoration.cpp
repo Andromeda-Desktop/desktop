@@ -6,7 +6,9 @@
 #include "view/border_ring.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <span>
 
 // clang-format off
 #include "wlr.h"
@@ -264,13 +266,27 @@ namespace andromeda {
     SurfaceBlurOptions options;
     options.optimized = false;
     const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
-    m_shapeStyle =
-        drawDskShape(m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha);
+    m_shapeRole.reset();
+    if (const auto role = readRoleGlass(shape)) {
+      m_shapeRole = {.identity = shape.identity, .glass = *role};
+    }
+    m_shapeMoving = shape.settling();
+    m_shapeInks.sync(
+        m_shapeRole ? std::span<const RoleInks::Piece>(&*m_shapeRole, 1) : std::span<const RoleInks::Piece>(),
+        config().appearance.scheme == ColorScheme::Light
+    );
+    const RoleInks* inks = m_shapeRole ? &m_shapeInks : nullptr;
+    m_shapeStyle = drawDskShape(
+        m_shapeGlass, *state, shape, glassTree, surface, surfaceBox, surfaceBox, options, m_shapeAlpha, inks
+    );
+    if (inks != nullptr) {
+      m_shapeGlass.setBackdropSampling(m_shapeInks.followsBackdrop());
+    }
     m_shapeShown = m_shapeGlass.active();
     if (captureGlassTree != nullptr) {
       // The window alone, as a capture shows it: no transition fade, and the live glass measures the density.
       m_captureShapeGlass.setLive(true);
-      drawDskShape(m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F);
+      drawDskShape(m_captureShapeGlass, *state, shape, captureGlassTree, surface, surfaceBox, surfaceBox, options, 1.0F, inks);
       m_captureShapeGlass.setBackdropSampling(false);
     } else {
       m_captureShapeGlass.hide();
@@ -291,11 +307,32 @@ namespace andromeda {
     m_captureShapeGlass.hide();
     m_shapeShown = false;
     m_shapeDensity.reset();
+    m_shapeRole.reset();
+    m_shapeInks.reset();
   }
 
-  bool ViewDecoration::tickShapeDensity(double nowMsec) {
+  void ViewDecoration::applyShapeInk() {
+    if (!m_shapeRole) {
+      return;
+    }
+    const GlassLook look = roleLook(m_shapeRole->glass, m_shapeInks.shown(m_shapeRole->identity));
+    m_shapeGlass.setGlass(look);
+    m_captureShapeGlass.setGlass(look);
+  }
+
+  void ViewDecoration::sendShapeInks(wlr_surface* surface, const DskSurfaceManager& dsk) {
+    for (const RoleInks::Change& change : m_shapeInks.takeChanges()) {
+      dsk.sendInk(surface, change.identity, change.ink, change.animate);
+    }
+  }
+
+  bool ViewDecoration::tickShapeGlass(double nowMsec) {
+    const bool inkMoved = m_shapeInks.tick(nowMsec);
+    if (inkMoved) {
+      applyShapeInk();
+    }
     if (!m_shapeDensity.tick(nowMsec)) {
-      return false;
+      return inkMoved;
     }
     applyShapeTint();
     return true;
@@ -304,6 +341,22 @@ namespace andromeda {
   int ViewDecoration::pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk) {
     constexpr int kBackdropRecheckMs = 16;
     fx_backdrop_luminance sample{};
+    if (m_shapeShown && m_shapeRole) {
+      if (!m_shapeInks.followsBackdrop()) {
+        return 0;
+      }
+      if (m_shapeGlass.pollBackdrop(&sample)) {
+        for (const float brightness : sample.samples) {
+          m_shapeInks.addPatch(m_shapeRole->identity, brightness, 1.0F);
+        }
+      }
+      int dueMs = 0;
+      m_shapeInks.measure(m_shapeMoving, std::chrono::steady_clock::now(), dueMs);
+      applyShapeInk();
+      sendShapeInks(surface, dsk);
+      const int pendingMs = m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+      return dueMs > 0 && pendingMs > 0 ? std::min(dueMs, pendingMs) : std::max(dueMs, pendingMs);
+    }
     if (m_shapeShown) {
       if (m_shapeGlass.pollBackdrop(&sample)) {
         m_shapeDensity.sample(m_shapeStyle, sample.lower, sample.upper);

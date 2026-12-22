@@ -355,8 +355,8 @@ namespace andromeda {
       return 0;
     }
     const int recheckMs = m_decoration.pollDensity(rootSurface(), *dsk);
-    // A density glide of the shape glass moves its tint over a still window.
-    if (m_decoration.shapeDensityAnimating()) {
+    // A density glide or an ink turn of the shape glass moves over a still window.
+    if (m_decoration.shapeGlassAnimating()) {
       scheduleFrame();
     }
     return recheckMs;

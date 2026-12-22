@@ -86,9 +86,9 @@ namespace andromeda {
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
-      SurfaceBlurOptions options, float alpha, const RoleInks* popupInks
+      SurfaceBlurOptions options, float alpha, const RoleInks* inks
   ) {
-    const auto role = popupInks != nullptr ? readRoleGlass(shape) : std::nullopt;
+    const auto role = inks != nullptr ? readRoleGlass(shape) : std::nullopt;
     const DskGlass glass = role ? DskGlass{} : readDskGlass(state, shape);
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
     const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
@@ -99,8 +99,8 @@ namespace andromeda {
     // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
     std::optional<GlassLook> look;
     if (role) {
-      look = roleLook(*role, popupInks->shown(shape.identity));
-    } else if (popupInks != nullptr) {
+      look = roleLook(*role, inks->shown(shape.identity));
+    } else if (inks != nullptr) {
       look = materialLook(glass, true, static_cast<float>(std::min(exact.width, exact.height)));
     }
     // Role glass draws its own edge, so it always follows the outline.
