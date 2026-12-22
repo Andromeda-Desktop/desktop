@@ -86,6 +86,34 @@ template <typename Target> void setSoftRim(Target& target, const DskSurfaceClien
 // Sets the island tone on `node`, the root of a surface that carries the island glass.
 template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(glassTone(glass::Kind::Shape)); }
 
+// The ink of one piece of role glass, as the compositor named it (dsk_surface_v1.ink), for the content on it. Until then
+// it is the one the role has with nothing measured.
+class GlassInk {
+public:
+  void take(glass::Ink ink) { m_ink = ink; }
+
+  // Shows the ink on `root`, content of glass of `role`. `animate`: it turns with the glass; else at once, but a running
+  // turn to the same ink goes on.
+  void show(Node& root, glass::Role role, bool animate = false) const {
+    root.setInkLift(1.0F);
+    const PaletteTone want = tone(m_ink.value_or(
+        glass::followsScheme(role) && isLightPalette() ? glass::Ink::Black : glass::Ink::White
+    ));
+    if (animate) {
+      root.fadePaletteTone(want, Style::spring(Tokens::springAdapt));
+    } else if (root.paletteTone() != want) {
+      root.setPaletteTone(want);
+    }
+  }
+
+private:
+  [[nodiscard]] static PaletteTone tone(glass::Ink ink) {
+    return ink == glass::Ink::Black ? PaletteTone::Light : PaletteTone::Dark;
+  }
+
+  std::optional<glass::Ink> m_ink;
+};
+
 [[nodiscard]] inline bool adaptiveLiquid(bool compositorTint) {
   return compositorTint && Style::glassStyle() == glass::Style::Liquid && Style::compositorDrawsTint();
 }

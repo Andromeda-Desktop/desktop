@@ -406,6 +406,10 @@ bool DskSurfaceClient::managerHasTint(dsk_surface_manager_v1* manager) {
   return manager != nullptr && dsk_surface_manager_v1_get_version(manager) >= 9;
 }
 
+bool DskSurfaceClient::managerHasGlassRoles(dsk_surface_manager_v1* manager) {
+  return manager != nullptr && dsk_surface_manager_v1_get_version(manager) >= 32;
+}
+
 DskSurfaceClient::Curve DskSurfaceClient::effectiveCurve(Curve curve) const {
   return compatCurve(curve, dsk_surface_v1_get_version(m_surface));
 }

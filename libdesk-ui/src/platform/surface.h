@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
@@ -77,6 +78,11 @@ struct GlassCard {
   const Node* node = nullptr;
   std::function<void(float)> onDensity;
   Node* adaptiveRoot = nullptr;
+  // The role of the glass. A compositor with glass roles then draws it from the role table, ignores the material, tint
+  // and rim above, and picks the ink that `inkRoot` shows. Cards with one `inkGroup` id share an ink, across surfaces.
+  std::optional<glass::Role> role;
+  std::uint32_t inkGroup = 0;
+  Node* inkRoot = nullptr;
 };
 
 struct SurfaceIdleProfileEntry {

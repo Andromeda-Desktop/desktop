@@ -118,6 +118,8 @@ public:
   [[nodiscard]] bool hasShapes() const;
   // hasTintProperty for surfaces of `manager`, before a DskSurfaceClient exists.
   [[nodiscard]] static bool managerHasTint(dsk_surface_manager_v1* manager);
+  // hasGlassRoles for surfaces of `manager`.
+  [[nodiscard]] static bool managerHasGlassRoles(dsk_surface_manager_v1* manager);
   // The curve the compositor runs for `curve` on this connection's protocol version.
   [[nodiscard]] Curve effectiveCurve(Curve curve) const;
   // Sets Clip to `rect` (x, y, width, height) of `source`, another layer surface of this client, mapped by the
