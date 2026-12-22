@@ -254,7 +254,7 @@ struct fx_render_blur_pass_options {
   float glass_up[2];
   struct fx_render_texture_options tex_options;
   struct fx_framebuffer* current_buffer;
-  struct blur_data* blur_data;
+  const struct blur_data* blur_data;
   bool use_optimized_blur;
   float ignore_alpha; // 0.0 = blur whole box; >0 = skip pixels with mask alpha < value
   float blur_strength;
@@ -363,6 +363,11 @@ int fx_lens_reach(float short_side, float liquid, float lens, float scale);
 int fx_glass_reach(const struct fx_glass* glass, float short_side, float scale);
 
 /**
+ * Grows the drawn region of role glass by what its bent edge reads: `reach` px (fx_glass_reach), inside its node box.
+ */
+void fx_glass_expand_reads(pixman_region32_t* region, int reach, const struct wlr_box* box);
+
+/**
  * Render blur.
  */
 void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options);
@@ -374,7 +379,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
  * False, with nothing shared, inside a capture or an animation, or when the blur or the copy fails.
  */
 bool fx_render_pass_begin_shared_blur(
-    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, struct blur_data* blur_data, float strength,
+    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, const struct blur_data* blur_data, float strength,
     pixman_region32_t* lens_region
 );
 void fx_render_pass_end_shared_blur(struct fx_gles_render_pass* pass);

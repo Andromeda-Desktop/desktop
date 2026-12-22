@@ -2147,6 +2147,18 @@ static int blur_lens_reach(const struct fx_render_blur_pass_options* fx_options,
                        fx_options->liquid_scale);
 }
 
+void fx_glass_expand_reads(pixman_region32_t* region, int reach, const struct wlr_box* box) {
+  if (reach <= 0 || pixman_region32_empty(region)) {
+    return;
+  }
+  pixman_region32_t reads;
+  pixman_region32_init(&reads);
+  wlr_region_expand(&reads, region, reach);
+  pixman_region32_intersect_rect(&reads, &reads, box->x, box->y, box->width, box->height);
+  pixman_region32_union(region, region, &reads);
+  pixman_region32_fini(&reads);
+}
+
 // The glass a texture or a blur composite draws, as far as its interior depends on it.
 struct glass_interior_shape {
   float band; // render px the edge effects of role glass reach inward; 0 = the band of liquid and rim
@@ -3239,7 +3251,7 @@ static void render_blur_segments(
   struct fx_render_texture_options* tex_options = &fx_options->tex_options;
   struct wlr_render_texture_options* options = &tex_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
-  struct blur_data* blur_data = fx_options->blur_data;
+  const struct blur_data* blur_data = fx_options->blur_data;
 
   TRACY_BOTH_ZONES_START(renderer);
   push_fx_debug(renderer);
@@ -4203,7 +4215,17 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       pixman_region32_fini(&region);
       fx_framebuffer_bind(pass->buffer);
     } else {
+      pixman_region32_t blurred;
+      pixman_region32_init(&blurred);
+      pixman_region32_copy(&blurred, fx_options->tex_options.base.clip);
+      if (fx_options->glass.on) {
+        const float side = fminf((float)lens_box.width, (float)lens_box.height);
+        fx_glass_expand_reads(&blurred, fx_glass_reach(&fx_options->glass, side, fx_options->liquid_scale),
+                              &fx_options->tex_options.base.dst_box);
+      }
+      blur_options.tex_options.base.clip = &blurred;
       buffer = get_main_buffer_blur(pass, &blur_options, fuse ? &final_upsample : NULL, NULL);
+      pixman_region32_fini(&blurred);
     }
   } else {
     buffer = fbos->optimized_blur_buffer;
@@ -4400,7 +4422,7 @@ finish:
 }
 
 bool fx_render_pass_begin_shared_blur(
-    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, struct blur_data* blur_data, float strength,
+    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, const struct blur_data* blur_data, float strength,
     pixman_region32_t* lens_region
 ) {
   fx_render_pass_end_shared_blur(pass);
