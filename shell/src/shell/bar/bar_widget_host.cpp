@@ -465,29 +465,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           anchorY = *anchorSurfaceY;
         }
         const auto island = islandRectAt(*inst, anchorX, anchorY);
-        // A bar with no islands (Windows and macOS layouts): the sheet morphs out of the clicked widget instead.
-        // A member of a capsule group (the status cell) opens from the whole group.
-        const auto widgetRect = [inst, w]() -> std::optional<std::array<float, 4>> {
-          const Node* node = w->barHoverBox();
-          for (const auto* runs : {&inst->startCapsuleRuns, &inst->centerCapsuleRuns, &inst->endCapsuleRuns}) {
-            for (const BarCapsuleRun& run : *runs) {
-              if (run.widgets.size() > 1 && std::ranges::contains(run.widgets, w)) {
-                node = run.shell;
-              }
-            }
-          }
-          if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
-            node = w->root();
-          }
-          if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
-            return std::nullopt;
-          }
-          float x = 0.0F;
-          float y = 0.0F;
-          Node::absolutePosition(node, x, y);
-          return std::array<float, 4>{x, y, node->width(), node->height()};
-        };
-        const auto source = island ? island : widgetRect();
+        const auto source = island ? island : widgetSourceRect(*inst, *w);
         std::optional<std::array<float, 4>> sourceOutput;
         // A sheet under an end-lane island keeps the island's trailing edge (proto .cc, .o-tray: right 8).
         const bool endIsland = island && islandLaneAt(*inst, anchorX, anchorY) == std::optional<std::size_t>{2};
@@ -520,6 +498,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
             .sourceSurface = source && inst->surface != nullptr ? inst->surface->wlSurface() : nullptr,
             .sourceRect = source.value_or(std::array<float, 4>{}),
             .sourceOutputRect = sourceOutput,
+            .fromCenterLane = inCenterLane(*inst, *w),
             .userInput = userInput,
         };
         if (activation == Widget::PanelActivation::Open) {
@@ -782,16 +761,16 @@ void Bar::animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, boo
     return;
   }
   const ColorSpec fill = widget.widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
-  instance.animations.cancelForOwner(box);
-  instance.animations.animateSpring(
-      widget.barHoverProgress(), hovered ? 1.0F : 0.0F, Style::spring(hovered ? Tokens::springFadeOut : Tokens::springFade),
+  widget.setBarHoverAnimation(instance.animations.drive(
+      widget.barHoverAnimation(), widget.barHoverProgress(), hovered ? 1.0F : 0.0F,
+      Style::spring(hovered ? Tokens::springFadeOut : Tokens::springFade),
       [&widget, box, fill](float progress) {
         widget.setBarHoverProgress(progress);
         box->setVisible(progress > 0.001F);
         box->setFill(scaleAlpha(fill, kWidgetHoverFillAlpha * progress));
       },
-      {}, box
-  );
+      [&widget] { widget.setBarHoverAnimation(0); }, box
+  ));
   if (instance.surface != nullptr) {
     instance.surface->requestRedraw();
   }
@@ -799,17 +778,16 @@ void Bar::animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, boo
 
 void Bar::beginAccordionAnimation(BarInstance& instance, BarCapsuleRun& run, bool expanded) {
   run.accordionExpanded = expanded;
-  instance.animations.cancelForOwner(run.shell);
-  instance.animations.animateSpring(
-      run.accordionProgress, expanded ? 1.0F : 0.0F, Style::spring(Tokens::springMove),
+  run.accordionAnimId = instance.animations.drive(
+      run.accordionAnimId, run.accordionProgress, expanded ? 1.0F : 0.0F, Style::spring(Tokens::springMove),
       [&run, surface = instance.surface.get()](float progress) {
         run.accordionProgress = progress;
         if (surface != nullptr) {
           surface->requestLayout();
         }
       },
-      {}, run.shell
-  , 0.0F, Unit::Progress);
+      [&run] { run.accordionAnimId = 0; }, run.shell, 0.0F, Unit::Progress
+  );
 }
 
 void Bar::updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea) {

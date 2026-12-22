@@ -132,6 +132,8 @@ public:
   // through shell.panel.*_position in PanelManager.
   [[nodiscard]] virtual std::string panelScreenPosition() const { return "auto"; }
   [[nodiscard]] virtual bool panelOpenNearClick() const { return false; }
+  // Opened from a button in the bar's centre lane, the panel centres on the bar instead of on that button.
+  [[nodiscard]] virtual bool centersWithCenterLane() const { return false; }
   // For attached panels: which bar edge to attach to when more than one bar exists on
   // the target output. Returned value must outlive the call (use a string literal).
   [[nodiscard]] virtual std::string_view preferredAttachedBarPosition() const noexcept { return "top"; }

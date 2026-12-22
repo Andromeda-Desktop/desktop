@@ -891,6 +891,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
           && !m_attachedPanelAvailabilityCallback(request.output, m_sourceBarName));
   const bool useFloatingAnchor = !useCenterScreenLayout
       && request.hasAnchorPosition
+      && !(request.fromCenterLane && m_activePanel->centersWithCenterLane())
       && (morphFromIsland || openNearClickEnabled(m_activePanel, m_activePanelId, m_config));
   const auto barRect = resolveBarVisibleRect(barConfig, outputWidth, outputHeight);
   // A content-fitted slot reserves the panel's maximum height up front, so it must fit
@@ -2853,6 +2854,14 @@ void PanelManager::applyDetachedReveal(float progress) {
 float PanelManager::panelRadius() const {
   const float scale = m_activePanel != nullptr ? m_activePanel->contentScale() : 1.0F;
   return m_attachedToBar ? Style::scaledRadiusXl(scale) : Style::scaledRadius(Tokens::componentSheetRadius, scale);
+}
+
+Radii PanelManager::bodyRadii() const {
+  const CornerShapes corners = m_attachedToBar ? attached_panel::cornerShapes(m_attachedBarPosition) : CornerShapes{};
+  const auto rounded = [radius = panelRadius()](CornerShape shape) {
+    return shape == CornerShape::Convex ? radius : 0.0F;
+  };
+  return Radii{rounded(corners.tl), rounded(corners.tr), rounded(corners.br), rounded(corners.bl)};
 }
 
 float PanelManager::detachedBackgroundOpacity() const {

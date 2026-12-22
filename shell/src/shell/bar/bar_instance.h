@@ -56,6 +56,7 @@ struct BarCapsuleRun {
   std::size_t accordionVisibleIndex = 0;
   bool accordionExpanded = false;
   float accordionProgress = 0.0F; // 0 = collapsed, 1 = fully expanded
+  AnimationManager::Id accordionAnimId = 0;
 };
 
 struct BarInstance {

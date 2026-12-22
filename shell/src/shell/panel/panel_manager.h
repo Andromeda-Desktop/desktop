@@ -67,6 +67,8 @@ struct PanelOpenRequest {
   std::array<float, 4> sourceRect{};
   // The same source as x, y, width, height on the output, for pieces that grow out of it (Panel::PourMotion::Grow).
   std::optional<std::array<float, 4>> sourceOutputRect;
+  // The source sits in the bar's centre lane (see Panel::centersWithCenterLane).
+  bool fromCenterLane = false;
   // A drag on the island that opens the panel: the sheet follows tracker positions 0..trackerRange instead of
   // animating. Bindings apply on the tracker surface's commit, so commitTracker asks its owner to commit.
   std::weak_ptr<DskTrackerClient> tracker;
@@ -189,6 +191,8 @@ public:
   [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
   [[nodiscard]] bool isAttachedOpen() const noexcept;
+  // The rounded corners of the open panel's body, for content that fills to its edge; 0 where the body joins the bar.
+  [[nodiscard]] Radii bodyRadii() const;
   // Output the active panel is on; null when none is open.
   [[nodiscard]] wl_output* attachedPanelOutput() const noexcept;
   // Bar that opened the active panel; empty when none was recorded.

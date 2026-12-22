@@ -1057,6 +1057,10 @@ void LauncherPanel::doLayout(Renderer& renderer, float width, float height) {
   if (m_browserMode) {
     bindPreview(renderer);
   }
+  if (m_ui.startFooter != nullptr) {
+    const Radii body = PanelManager::instance().bodyRadii();
+    m_ui.startFooter->setRadii(Radii{0.0F, 0.0F, body.br, body.bl});
+  }
 
   m_ui.container->setSize(width, height);
   m_ui.container->layout(renderer);

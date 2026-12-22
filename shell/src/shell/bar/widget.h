@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "core/ui_phase.h"
 #include "ipc/ipc_invocation_context.h"
+#include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget_action.h"
@@ -132,6 +133,8 @@ public:
   [[nodiscard]] Box* barHoverBox() const noexcept { return m_hoverBox; }
   void setBarHoverProgress(float progress) noexcept { m_hoverProgress = progress; }
   [[nodiscard]] float barHoverProgress() const noexcept { return m_hoverProgress; }
+  void setBarHoverAnimation(AnimationManager::Id id) noexcept { m_hoverAnim = id; }
+  [[nodiscard]] AnimationManager::Id barHoverAnimation() const noexcept { return m_hoverAnim; }
   // Outermost node for flex layout / anchor alignment (capsule shell when enabled).
   [[nodiscard]] Node* layoutBoundsNode() const noexcept {
     return m_capsuleShell != nullptr ? m_capsuleShell : outerNode();
@@ -195,6 +198,7 @@ protected:
   Box* m_capsuleBox = nullptr;
   Box* m_hoverBox = nullptr;
   float m_hoverProgress = 0.0F;
+  AnimationManager::Id m_hoverAnim = 0;
 
 private:
   void installGestureHandlers();
