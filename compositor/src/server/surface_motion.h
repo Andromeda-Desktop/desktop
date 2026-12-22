@@ -39,6 +39,7 @@ namespace andromeda {
       enum class Kind : uint8_t { Started, Done } kind;
       uint32_t serial;
       Reason reason;
+      double leadMs = 0.0; // Started: how long before its tick the value left its start
     };
 
     static bool isSpring(Curve curve);
@@ -60,9 +61,9 @@ namespace andromeda {
     void animate(uint32_t serial, Property property, Curve curve, const Value& to);
     // Repeats between the current value and `high` until a set, animate or loop on the property replaces it.
     void loop(uint32_t serial, Property property, Wave wave, uint32_t periodMs, uint32_t seed, const Value& high);
-    // Advances to `nowMs` (CLOCK_MONOTONIC). The first tick after animate() is the animation's start frame.
-    // Returns true when a value changed.
-    bool tick(uint32_t nowMs);
+    // Advances to `nowMs` (the frame clock). The first tick after animate() is the animation's start frame; it lies
+    // AnimatedValue::firstStep() after the start value. Returns true when a value changed.
+    bool tick(double nowMs);
     // Started and Done events since the last call, in order.
     std::vector<Event> takeEvents();
 
@@ -72,7 +73,7 @@ namespace andromeda {
       uint32_t serial = 0;
       bool running = false;
       bool started = false;
-      // A retarget keeps moving on its start frame; a fresh animation shows its start value first.
+      // A retarget moves by the frame's gap on its start frame; a fresh animation by the first step.
       bool stepOnStart = false;
       Value to{};
       std::array<desk::motion::Spring, 4> springs{};
@@ -81,7 +82,7 @@ namespace andromeda {
       Wave wave = Wave::Sine;
       uint32_t periodMs = 1000;
       uint32_t seed = 0;
-      uint32_t startMs = 0;
+      double startMs = 0.0;
       Value low{};
     };
 
@@ -89,7 +90,7 @@ namespace andromeda {
 
     std::array<Value, kPropertyCount> m_values{};
     std::array<Track, kPropertyCount> m_tracks{};
-    std::optional<uint32_t> m_lastTickMs;
+    std::optional<double> m_lastTickMs;
     std::vector<Event> m_events;
   };
 

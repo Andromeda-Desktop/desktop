@@ -142,6 +142,10 @@ namespace andromeda {
     // period before its first tick, so the first frame drawn already moves instead of repeating the resting one.
     static void setFirstStep(double msec) { s_firstStepMsec = msec; }
     [[nodiscard]] static double firstStep() { return s_firstStepMsec; }
+    // How far a gap of the frame clock advances a motion, ms: never backwards, and a stall as one long frame.
+    [[nodiscard]] static double clockStep(double gapMsec) {
+      return s_stallClamp ? desk::motion::frameStepMs(gapMsec) : (gapMsec > 0.0 ? gapMsec : 0.0);
+    }
 
   private:
     static inline bool s_stallClamp = false;

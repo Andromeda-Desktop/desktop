@@ -1,8 +1,38 @@
 #pragma once
 
+#include "core/animation.h"
 #include "wlr.h"
 
 namespace andromeda {
+
+  class Server;
+
+  // The magnifier's factor on its way to the one asked for. It moves on a log scale, so each step looks the same size
+  // at any factor, and a new step goes on from the factor and speed on screen.
+  class ZoomMotion final : public Animatable {
+  public:
+    ZoomMotion(Server& server, Output& output);
+    ~ZoomMotion() override;
+    ZoomMotion(const ZoomMotion&) = delete;
+    ZoomMotion& operator=(const ZoomMotion&) = delete;
+
+    void to(double factor);
+    [[nodiscard]] double target() const { return m_target; }
+    [[nodiscard]] double shown() const;
+    // True until the output rests unmagnified.
+    [[nodiscard]] bool magnifies() const { return m_target > 1.0 || m_log.animating(); }
+
+    [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
+    bool tickAnimations(double nowMsec) override;
+    [[nodiscard]] bool hasActiveAnimations() const override { return m_log.animating(); }
+    [[nodiscard]] bool animatesOn(const Output* output) const override { return output == &m_output; }
+
+  private:
+    Server& m_server;
+    Output& m_output;
+    double m_target = 1.0;
+    AnimatedValue m_log{0.0};
+  };
 
   // The screen magnifier's view: the part of the output, in output-local layout coordinates, that fills the output
   // at `factor`. It is centered on the pointer and pushed inward at the edges so it never leaves the output.

@@ -177,8 +177,9 @@
 
     <event name="started">
       <description summary="the animation's first presented frame">
-        time is CLOCK_MONOTONIC ms of that frame; with the curve and the
-        start value the client can compute every later value itself.
+        time is the CLOCK_MONOTONIC ms at which the value left its start, at
+        most one refresh before that frame; with the curve and the start value
+        the client can compute every later value itself.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>

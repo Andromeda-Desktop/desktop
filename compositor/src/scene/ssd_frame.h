@@ -18,6 +18,7 @@ struct wlr_scene_buffer;
 
 namespace andromeda {
   class Server;
+  class SsdFrame;
   class TabLabelCache;
 
   // Ticks the title-bar hover fades (rulebook P3) of every frame that has one running; one per server.
@@ -32,9 +33,10 @@ namespace andromeda {
     bool tickAnimations(double nowMsec) override;
     [[nodiscard]] bool hasActiveAnimations() const override;
     [[nodiscard]] bool animatesOn(const Output* output) const override;
-    void scheduleFrames();
+    void scheduleFrames(const SsdFrame& frame);
 
   private:
+    [[nodiscard]] bool shows(const Output& output, const SsdFrame& frame) const;
     Server& m_server;
   };
 
@@ -77,6 +79,8 @@ namespace andromeda {
     friend class TitleBarMotion;
     // Advances the hover fade; false once it rests.
     bool tickHover(double nowMsec);
+    // The title bar in layout coordinates.
+    [[nodiscard]] wlr_box barBox() const;
     [[nodiscard]] int zoomed(int value) const;
     wlr_scene_tree* m_tree = nullptr;
     // Invisible resize bands stay outside the window's animation capture bounds.

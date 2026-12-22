@@ -51,16 +51,27 @@ namespace andromeda {
     return !g_hoverFading.empty();
   }
 
-  void TitleBarMotion::scheduleFrames() {
+  bool TitleBarMotion::shows(const Output& output, const SsdFrame& frame) const {
+    const wlr_box bar = frame.barBox();
+    // A bar that has left every screen still has to end its fade, so any output may tick it.
+    return output.overlaps(bar)
+        || std::ranges::none_of(m_server.outputs(), [&bar](const auto& other) { return other->overlaps(bar); });
+  }
+
+  void TitleBarMotion::scheduleFrames(const SsdFrame& frame) {
     for (const auto& output : m_server.outputs()) {
-      output->requestFrame();
+      if (shows(*output, frame)) {
+        output->requestFrame();
+      }
     }
   }
 
   bool TitleBarMotion::hasActiveAnimations() const { return !g_hoverFading.empty(); }
 
-  // Frames do not know their output, so every output keeps drawing while a fade (about 150 ms) runs.
-  bool TitleBarMotion::animatesOn(const Output* output) const { return output != nullptr && hasActiveAnimations(); }
+  bool TitleBarMotion::animatesOn(const Output* output) const {
+    return output != nullptr
+        && std::ranges::any_of(g_hoverFading, [&](const SsdFrame* frame) { return shows(*output, *frame); });
+  }
 
   namespace {
     bool rejectInput(wlr_scene_buffer*, double*, double*) { return false; }
@@ -224,7 +235,7 @@ namespace andromeda {
       const auto& spring = target > 0.0 ? Tokens::springFadeOut : Tokens::springFade;
       m_hoverLevel.settleSpring(target, motionSpring(spring));
       startHoverFade(this);
-      g_titleBarMotion->scheduleFrames();
+      g_titleBarMotion->scheduleFrames(*this);
     } else {
       m_hoverLevel.snap(target);
       if (target == 0.0) {
@@ -232,6 +243,12 @@ namespace andromeda {
       }
     }
     updateColors();
+  }
+
+  wlr_box SsdFrame::barBox() const {
+    wlr_box box{.x = 0, .y = 0, .width = m_background->width, .height = m_background->height};
+    wlr_scene_node_coords(&m_background->node, &box.x, &box.y);
+    return box;
   }
 
   bool SsdFrame::tickHover(double nowMsec) {
@@ -534,7 +551,7 @@ namespace andromeda {
       return;
     auto* tree = parent;
     m_blur.copyInto(tree);
-    for (const auto* source : {m_background, m_separator, m_close, m_maximize, m_minimize}) {
+    for (const auto* source : {m_background, m_separator, m_hoverCell, m_close, m_maximize, m_minimize}) {
       if (!source->node.enabled)
         continue;
       auto* copy = wlr_scene_rect_create(tree, source->width, source->height, source->color);
@@ -542,12 +559,19 @@ namespace andromeda {
       wlr_scene_rect_set_corner_radii(copy, source->corners);
       wlr_scene_node_set_position(&copy->node, m_tree->node.x + source->node.x, m_tree->node.y + source->node.y);
     }
-    if (m_label != nullptr && m_label->buffer != nullptr) {
-      auto* copy = wlr_scene_buffer_create(tree, m_label->buffer);
+    const auto copyBuffer = [&](const wlr_scene_buffer* source) {
+      if (source == nullptr || source->buffer == nullptr || !source->node.enabled) {
+        return;
+      }
+      auto* copy = wlr_scene_buffer_create(tree, source->buffer);
       copy->point_accepts_input = rejectInput;
-      wlr_scene_buffer_set_dest_size(copy, m_label->dst_width, m_label->dst_height);
-      wlr_scene_buffer_set_opacity(copy, m_label->opacity);
-      wlr_scene_node_set_position(&copy->node, m_tree->node.x + m_label->node.x, m_tree->node.y + m_label->node.y);
+      wlr_scene_buffer_set_dest_size(copy, source->dst_width, source->dst_height);
+      wlr_scene_buffer_set_opacity(copy, source->opacity);
+      wlr_scene_node_set_position(&copy->node, m_tree->node.x + source->node.x, m_tree->node.y + source->node.y);
+    };
+    copyBuffer(m_label);
+    for (const auto* glyph : m_glyphs) {
+      copyBuffer(glyph);
     }
   }
   std::unique_ptr<ViewChromeAttachment> SsdFrame::makePreview(wlr_scene_tree* parent) const {
