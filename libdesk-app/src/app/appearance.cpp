@@ -112,7 +112,7 @@ void Appearance::readKeys(bool backend) {
       {kAndromeda, "ui-scale"},     {kAndromeda, "text-scale"},     {kAndromeda, "corner-radius-scale"}, {kAndromeda, "glass"},
       {kAndromeda, "frost"},        {kAndromeda, "liquid"},       {kAndromeda, "reduce-transparency"}, {kAndromeda, "compositor-blur"},
       {kAndromeda, "glass-style"},  {kAndromeda, "edge-reflection"}, {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
-      {kAndromeda, "language"},     {kAndromeda, "pure-black"},
+      {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
   };
   for (const auto& [ns, key] : keys) {
     proxy->callMethodAsync("Read")
@@ -257,6 +257,10 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
       m_cornerRadiusScale = std::clamp(scale, 0.0, 2.0);
       return true;
     }
+    if (key == "animation-speed") {
+      m_animationSpeed = std::max(scale, 0.0);
+      return true;
+    }
     if (scale < 0.5 || scale > 4.0) {
       return false;
     }
@@ -314,14 +318,20 @@ void Appearance::apply() {
   setLightPalette(paletteFor(true));
   setResolvedThemeLight(light);
   setPalette(paletteFor(light));
-  MotionService::instance().setReduced(m_reducedMotion);
+  auto& motion = MotionService::instance();
+  const bool animates = m_animationSpeed > 0.0;
+  if (animates) {
+    motion.setSpeed(static_cast<float>(m_animationSpeed));
+  }
+  motion.setEnabled(animates);
+  motion.setReduced(m_reducedMotion);
   Style::setGlass(m_glass, m_compositorBlur);
   Style::setCornerRadiusScale(static_cast<float>(m_cornerRadiusScale));
   Style::setWindowButtonsLeft(m_buttonsLeft);
   i18n::Service::instance().setLanguage(m_language);
   kLog.debug("scheme {}{}", light ? "light" : "dark", m_hasAccent ? " accent" : "");
   const Applied now{
-      light,     m_hasAccent, m_reducedMotion, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
+      light,     m_hasAccent, m_reducedMotion, animates, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
       m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft
   };
   if (now == m_applied) {
