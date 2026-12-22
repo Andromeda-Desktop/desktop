@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Continuous touchpad navigation in the overview, on both workspace arrangements: travel across the workspace axis
 # pans the strip in one preview, travel along it drags the filmstrip and selects only on release, the release keeps
-# moving under the configured spring, losing the device cancels, and each physical axis has its own scroll factor.
+# moving on the page spring, losing the device cancels, and each physical axis has its own scroll factor.
 # The headless backend has no touchpad and zwlr_virtual_pointer_v1 carries no gesture events, so this exercises the
 # finger-scroll stream; three-finger swipes reach the same navigation with their own travel distances.
 set -euo pipefail
+
+source "$ANDROMEDA_HARNESS_LIB"
 
 active_workspace() { "$ANDROMEDA" workspaces --json | jq -r '.[] | select(.active) | .index'; }
 wait_workspace() {
@@ -33,10 +35,6 @@ configure() {
 [general]
 xwayland = false
 autostart = []
-
-[animation.overview]
-# Slow enough that the motion after release is observable, which also pins workspace_curve to the spring path.
-workspace_curve = "spring:1,120"
 
 [layout.scrolling]
 default_extent_fraction = 0.5
@@ -99,32 +97,39 @@ for workspace_axis in vertical horizontal; do
   wait "$pointer_pid"
 
   # Travel along the workspace axis drags the filmstrip while held, and selects only at axis_stop.
+  "$ANDROMEDA" settle
   before_blue=$(blue "$workspace_axis-before")
-  "$ANDROMEDA_POINTER_CLIENT" 1280 720 axis "$workspace_axis" 210 pause 400 axis-stop "$workspace_axis" &
-  pointer_pid=$!
-  sleep 0.2
+  pointer_hold 1280 720 axis "$workspace_axis" 210 -- axis-stop "$workspace_axis"
+  "$ANDROMEDA" settle
   [[ $(active_workspace) == 1 ]] || { echo "$workspace_axis: workspace committed before release"; exit 1; }
   during_blue=$(blue "$workspace_axis-during")
   (( before_blue > during_blue + 50 )) || {
     echo "$workspace_axis: filmstrip did not follow the fingers: blue $before_blue -> $during_blue"
     exit 1
   }
-  wait "$pointer_pid"
+  # From the release on, animation time moves only by clock-advance, so a slow screenshot cannot miss the settle.
+  "$ANDROMEDA" clock-freeze > /dev/null
+  pointer_release
   wait_workspace 2
 
   # The release settles rather than snapping: the filmstrip is still moving right after it, and at rest once the
   # spring is done. The settle does not depend on the arrangement, so one axis covers it.
   if [[ $workspace_axis == vertical ]]; then
     frame early
-    sleep 0.15
+    "$ANDROMEDA" clock-advance 150 > /dev/null
     frame mid
-    sleep 0.8
+    "$ANDROMEDA" clock-advance 150 > /dev/null
+    frame late
+    "$ANDROMEDA" clock-advance 2000 > /dev/null
     frame settled
-    sleep 0.15
+    "$ANDROMEDA" clock-advance 150 > /dev/null
     frame rest
+    ! moving vertical-during early || { echo "the release jumped: $(difference vertical-during early)"; exit 1; }
     moving early mid || { echo "release snapped instead of settling: $(difference early mid)"; exit 1; }
+    moving mid late || { echo "the settle ended within 150 ms: $(difference mid late)"; exit 1; }
     ! moving settled rest || { echo "filmstrip never came to rest: $(difference settled rest)"; exit 1; }
   fi
+  "$ANDROMEDA" clock-resume > /dev/null
 
   # Losing the input device cancels the gesture; the same travel released properly commits.
   "$ANDROMEDA_POINTER_CLIENT" 1280 720 axis "$workspace_axis" -210
