@@ -1976,6 +1976,7 @@
       "drive-busy": "Close files on the drive and try again.",
       "action-not-authorized": "Authorization was not granted.",
       "action-no-reply": "The service did not respond. Check the current state before trying again.",
+      "action-no-service": "The service for this is not running. Try again.",
       "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
       "link-copy": "Copy",
