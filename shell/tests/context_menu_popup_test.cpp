@@ -29,6 +29,7 @@ public:
   }
 
   static ContextMenuPopup& child(ContextMenuPopup& popup) { return *popup.m_child; }
+  static std::size_t highlighted(const ContextMenuPopup& popup) { return popup.m_menu->highlightedIndex(); }
 };
 
 namespace {
@@ -207,6 +208,35 @@ int main() {
     ready(first);
     drainDeferredCalls();
     TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
+  }
+
+  // An app adds a row above the highlighted one while its submenu is open: both stay with their row, and a pick
+  // returns the id the app sent last.
+  {
+    ContextMenuPopup popup(display, context);
+    std::vector<int> closed;
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    popup.setSubmenuLoader(
+        [&](int, auto ready) { ready(first); }, [&](int id) { closed.push_back(id); }
+    );
+    openMenu(popup, context, submenu);
+    press(XKB_KEY_Right);
+    popup.updateEntries({{.id = 9, .label = "New"}, submenu.front()});
+    TEST_CHECK(ContextMenuPopupTestAccess::highlighted(popup) == 1);
+    auto& child = ContextMenuPopupTestAccess::child(popup);
+    TEST_CHECK(child.isOpen() && closed.empty());
+    ContextMenuPopupTestAccess::mountRows(child, context, first);
+    popup.updateSubmenu(3, {{.id = 7, .label = "Copy"}});
+    ContextMenuPopupTestAccess::mountRows(child, context, {{.id = 7, .label = "Copy"}});
+
+    // The row that owns the submenu goes away: the submenu goes with it, the menu stays.
+    popup.updateEntries({{.id = 9, .label = "New"}});
+    TEST_CHECK(popup.isOpen() && !child.isOpen() && closed == std::vector<int>{3});
+    press(XKB_KEY_Down);
+    press(XKB_KEY_Return);
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{9});
+    picked.clear();
   }
 
   // Plugin unregistration destroys its popup before the deferred activation,

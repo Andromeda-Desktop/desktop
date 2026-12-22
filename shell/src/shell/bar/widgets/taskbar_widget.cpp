@@ -3652,82 +3652,18 @@ ContextMenuPopup* TaskbarWidget::taskMenuPopup() {
 }
 
 void TaskbarWidget::openMenuBelowTile(InputArea& area, std::vector<ContextMenuControlEntry> entries) {
-  Surface* pointerSurface = m_platform.wayland().pointerSurface();
-  float absX = 0.0F;
-  float absY = 0.0F;
-  Node::absolutePosition(&area, absX, absY);
-  const float anchorInset = std::round(std::max(6.0F, Style::spaceSm * m_contentScale));
-  float anchorX = absX + anchorInset;
-  float anchorY = absY + anchorInset;
-  float anchorW = std::max(1.0F, area.width() - (anchorInset * 2.0F));
-  float anchorH = std::max(1.0F, area.height() - (anchorInset * 2.0F));
-
   constexpr float kTaskMenuWidth = 240.0F;
-  const std::int32_t gap = std::max(2, static_cast<std::int32_t>(std::lround(Style::spaceMd * m_contentScale)));
-
-  std::optional<ContextMenuPopupPlacement> placement;
-  if (m_barPosition == "top") {
-    anchorY = absY + area.height() + static_cast<float>(gap);
-    anchorH = 1.0F;
-  } else if (m_barPosition == "bottom") {
-    // Mirror top: gap from the task tile edge, not the pointer (tray still uses pointer-centered icons).
-    anchorX = absX;
-    anchorY = absY;
-    anchorW = area.width();
-    anchorH = 1.0F;
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Top,
-        .gravity = PopupGravity::Top,
-        .offsetX = 0,
-        .offsetY = -gap,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Center,
-            .vertical = popup_chrome::VerticalAttachment::Bottom
-        },
-    };
-  } else if (m_barPosition == "left") {
-    // Gravity-based placement instead of a width-derived anchor offset, so the menu can auto-size.
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Right,
-        .gravity = PopupGravity::Right,
-        .offsetX = gap,
-        .offsetY = 0,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Left,
-            .vertical = popup_chrome::VerticalAttachment::Center,
-        },
-    };
-  } else if (m_barPosition == "right") {
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Left,
-        .gravity = PopupGravity::Left,
-        .offsetX = -gap,
-        .offsetY = 0,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Right,
-            .vertical = popup_chrome::VerticalAttachment::Center,
-        },
-    };
-  }
-
-  m_contextMenuPopup->open(
-      ContextMenuPopupRequest{
-          .entries = std::move(entries),
-          .minMenuWidth = kTaskMenuWidth * m_contentScale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
-          .maxVisible = 12,
-          .anchor =
-              PopupAnchorRect{
-                  .x = static_cast<std::int32_t>(std::round(anchorX)),
-                  .y = static_cast<std::int32_t>(std::round(anchorY)),
-                  .width = static_cast<std::int32_t>(std::round(anchorW)),
-                  .height = static_cast<std::int32_t>(std::round(anchorH)),
-              },
-          .parent =
-PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
-          .placement = placement,
-      }
-  );
+  ContextMenuPopupRequest request{
+      .entries = std::move(entries),
+      .minMenuWidth = kTaskMenuWidth * m_contentScale,
+      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxVisible = 12,
+      .parent = PopupParent{
+          .surface = m_platform.wayland().pointerSurface(), .output = m_platform.wayland().outputId(m_output)
+      },
+  };
+  placeMenu(request, area, m_barPosition);
+  m_contextMenuPopup->open(std::move(request));
 }
 
 TaskbarFit fitTaskbarTiles(

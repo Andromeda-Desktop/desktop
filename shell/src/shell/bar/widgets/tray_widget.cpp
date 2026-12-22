@@ -814,18 +814,26 @@ void TrayWidget::rebuild(Renderer& renderer) {
         return;
       }
       const auto [x, y] = trayPointerCoords(*areaPtr, data);
+      const auto rect = unpressedRect(*areaPtr);
+      const TrayMenuAnchor anchor{
+          .x = static_cast<std::int32_t>(std::lround(rect[0])),
+          .y = static_cast<std::int32_t>(std::lround(rect[1])),
+          .width = std::max(1, static_cast<std::int32_t>(std::lround(rect[2]))),
+          .height = std::max(1, static_cast<std::int32_t>(std::lround(rect[3]))),
+          .onBar = !m_panelGridMode,
+      };
       if (data.button == BTN_LEFT) {
         // Items without Activate (libayatana-appindicator) answer UnknownMethod and only offer a menu, so open it.
         // Close the drawer only after the reply, because the menu anchors to the surface under the pointer.
         if (m_tray->itemUsesDBusMenu(itemId)) {
           auto onReply = [alive = std::weak_ptr<int>(m_alive), tray = m_tray, itemId, scale = m_contentScale,
-                          itemActivated = m_itemActivated](bool unknownMethod) {
+                          anchor, itemActivated = m_itemActivated](bool unknownMethod) {
             // The drawer that was clicked closed (a reopened drawer is a new widget): the reply has no target.
             if (alive.expired()) {
               return;
             }
             if (unknownMethod) {
-              tray->requestMenuToggle(itemId, scale);
+              tray->requestMenuToggle(itemId, scale, anchor);
             } else if (itemActivated) {
               itemActivated();
             }
@@ -841,7 +849,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
         }
       } else if (data.button == BTN_RIGHT) {
         if (m_tray->itemUsesDBusMenu(itemId)) {
-          m_tray->requestMenuToggle(itemId, m_contentScale);
+          m_tray->requestMenuToggle(itemId, m_contentScale, anchor);
         } else {
           (void)m_tray->openContextMenu(itemId, x, y);
         }

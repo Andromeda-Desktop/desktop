@@ -4,6 +4,7 @@
 #include "system/desktop_entry.h"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -19,6 +20,7 @@ class InputArea;
 class Label;
 class Node;
 class RenderContext;
+enum class DockEdge : std::uint8_t;
 struct DockConfig;
 
 namespace shell::dock {
@@ -90,6 +92,7 @@ namespace shell::dock {
     std::function<void(DockInstance&, bool commit)> endDrag;
   };
 
+  [[nodiscard]] std::string_view dockEdgeKey(DockEdge edge);
   [[nodiscard]] std::string_view dockLauncherIconGlyph(const DockConfig& cfg);
   [[nodiscard]] std::unique_ptr<Flex> makeDockItemRow(const DockConfig& cfg, bool vertical);
   void rebuildItems(

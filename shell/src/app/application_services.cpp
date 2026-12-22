@@ -115,6 +115,7 @@
 #include "system/keyboard_backlight_service.h"
 #include "system/system_monitor_service.h"
 #include "ui/app_icon_colorization.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/controls/input.h"
 #include "ui/dialogs/color_picker_dialog.h"
 #include "ui/dialogs/file_dialog.h"
@@ -1403,7 +1404,7 @@ void Application::initAuxServicesAndHooks() {
     requestAllSurfacesRedraw();
     m_bar.refresh();
     m_lockScreen.onThemeChanged();
-    m_trayMenu.onThemeChanged();
+    ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
     m_wallpaperWindow.onThemeChanged();
@@ -2013,9 +2014,11 @@ void Application::initEarlySessionBusAndTray() {
         *m_trayService, m_configService.config(), m_configService.config().osd.kinds.keyboardLayout
     );
   });
-  m_trayService->setMenuToggleCallback([this](const std::string& itemId, float contentScale) {
-    m_trayMenu.toggleForItem(itemId, contentScale);
-  });
+  m_trayService->setMenuToggleCallback(
+      [this](const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor) {
+        m_trayMenu.toggleForItem(itemId, contentScale, anchor);
+      }
+  );
   startTrayService();
 }
 

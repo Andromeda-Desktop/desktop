@@ -1187,14 +1187,6 @@ namespace {
 
 namespace bar_detail {
 
-  // From the centre, which a press scale leaves in place.
-  std::array<float, 4> unpressedRect(const Node& node) {
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::mapToScene(&node, node.width() * 0.5F, node.height() * 0.5F, x, y);
-    return {x - node.width() * 0.5F, y - node.height() * 0.5F, node.width(), node.height()};
-  }
-
   std::optional<std::array<float, 4>> widgetSourceRect(const BarInstance& instance, const Widget& widget) {
     if (widget.root() == nullptr || !widget.root()->visible()) {
       return std::nullopt;
@@ -1213,7 +1205,7 @@ namespace bar_detail {
     if (node->width() <= 0.0F || node->height() <= 0.0F) {
       return std::nullopt;
     }
-    return unpressedRect(*node);
+    return Widget::unpressedRect(*node);
   }
 
   bool inCenterLane(const BarInstance& instance, const Widget& widget) {
@@ -1248,7 +1240,7 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
         const Node* arrow = tray != nullptr ? tray->drawerButton() : nullptr;
         fillWidgetSource(
             request, *instance, m_platform,
-            arrow != nullptr ? unpressedRect(*arrow) : *widgetSourceRect(*instance, *widget),
+            arrow != nullptr ? Widget::unpressedRect(*arrow) : *widgetSourceRect(*instance, *widget),
             inCenterLane(*instance, *widget)
         );
         return;

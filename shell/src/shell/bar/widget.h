@@ -10,6 +10,7 @@
 #include "shell/bar/widget_gesture.h"
 #include "ui/palette.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 class AnimationManager;
 class Box;
 class InputArea;
+struct ContextMenuPopupRequest;
 struct PointerEvent;
 
 namespace noctalia::bar {
@@ -45,6 +47,8 @@ public:
   virtual void create() = 0;
   void layout(Renderer& renderer, float containerWidth, float containerHeight) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
+    m_barWidth = containerWidth;
+    m_barHeight = containerHeight;
     doLayout(renderer, containerWidth, containerHeight);
     syncOuterFromRoot();
   }
@@ -137,6 +141,13 @@ public:
   [[nodiscard]] float barPressProgress() const noexcept { return m_pressProgress; }
   void setBarHoverAnimation(AnimationManager::Id id) noexcept { m_hoverAnim = id; }
   [[nodiscard]] AnimationManager::Id barHoverAnimation() const noexcept { return m_hoverAnim; }
+  // {x, y, width, height} of `node` on its surface, from the centre: a press scale leaves that in place.
+  [[nodiscard]] static std::array<float, 4> unpressedRect(const Node& node) noexcept {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(&node, node.width() * 0.5F, node.height() * 0.5F, x, y);
+    return {x - node.width() * 0.5F, y - node.height() * 0.5F, node.width(), node.height()};
+  }
   // Outermost node for flex layout / anchor alignment (capsule shell when enabled).
   [[nodiscard]] Node* layoutBoundsNode() const noexcept {
     return m_capsuleShell != nullptr ? m_capsuleShell : outerNode();
@@ -162,6 +173,8 @@ protected:
       std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle,
       bool userInput = false
   );
+  // Hangs the menu of `item`, a node of this widget, off the bar at `barPosition`, at this bar's content scale.
+  void placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const;
   void setRoot(std::unique_ptr<Node> root);
   void clearReleasedRoot() noexcept {
     m_outerPtr = nullptr;
@@ -204,6 +217,9 @@ protected:
   AnimationManager::Id m_hoverAnim = 0;
 
 private:
+  float m_barWidth = 0.0F;
+  float m_barHeight = 0.0F;
+
   void installGestureHandlers();
   [[nodiscard]] bool bindingRepeatsEveryScrollStep(noctalia::bar::Gesture gesture) const;
   // An enabled InputArea captures hover (and the highlight) even with no accepted buttons, so the

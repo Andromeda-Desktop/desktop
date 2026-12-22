@@ -267,10 +267,11 @@ namespace {
     const float left = iconX + centerAdjust;
     const float top = iconY + centerAdjust;
     const float visualSize = iconSize * scale;
+    // Negative where a magnified icon reaches out of its cell.
     return TooltipAnchorInsets{
         .top = top,
-        .right = std::max(0.0F, area->width() - left - visualSize),
-        .bottom = std::max(0.0F, area->height() - top - visualSize),
+        .right = area->width() - left - visualSize,
+        .bottom = area->height() - top - visualSize,
         .left = left,
     };
   }
@@ -305,20 +306,6 @@ namespace {
     return 1.0F + (maxMultiplier - 1.0F) * falloff;
   }
 
-  [[nodiscard]] std::string_view dockEdgeKey(DockEdge edge) {
-    switch (edge) {
-    case DockEdge::Top:
-      return "top";
-    case DockEdge::Bottom:
-      return "bottom";
-    case DockEdge::Left:
-      return "left";
-    case DockEdge::Right:
-      return "right";
-    }
-    return "bottom";
-  }
-
   void setDockTooltipText(InputArea& area, std::string text) {
     if (text.empty()) {
       area.clearTooltip();
@@ -329,7 +316,7 @@ namespace {
 
   void configureDockTooltip(InputArea& area, const DockConfig& cfg, std::string text) {
     setDockTooltipText(area, std::move(text));
-    area.setTooltipPlacement(tooltipPlacementAwayFromEdge(dockEdgeKey(cfg.position)));
+    area.setTooltipPlacement(tooltipPlacementAwayFromEdge(shell::dock::dockEdgeKey(cfg.position)));
     area.setTooltipAnchorInsets(
         TooltipAnchorInsets{
             .top = kCellPad,
@@ -419,6 +406,20 @@ namespace shell::dock {
   struct DockItemClickContext {
     DockItemCallbacks callbacks;
   };
+
+  std::string_view dockEdgeKey(DockEdge edge) {
+    switch (edge) {
+    case DockEdge::Top:
+      return "top";
+    case DockEdge::Bottom:
+      return "bottom";
+    case DockEdge::Left:
+      return "left";
+    case DockEdge::Right:
+      return "right";
+    }
+    return "bottom";
+  }
 
   std::string_view dockLauncherIconGlyph(const DockConfig& cfg) {
     return cfg.launcherIcon.empty() ? "grain" : std::string_view{cfg.launcherIcon};
@@ -1813,11 +1814,12 @@ namespace shell::dock {
       }
       const auto from = instance.glideFrom.find(item.idLower);
       if (from == instance.glideFrom.end() && !instance.glideFrom.empty() && !item.isDragGhost) {
-        // An icon that joins the row (an app that runs without a pin) grows in while its neighbours glide apart.
+        // An icon that joins the row (an app that runs without a pin) grows in while its neighbours glide apart; under
+        // reduced motion it only fades in.
         DockItemView* view = &item;
-        auto enter = [view, &instance](float v) {
+        auto enter = [view, &instance, grows = !MotionService::instance().reduced()](float v) {
           view->area->setTransformOrigin(view->area->width() * 0.5F, view->area->height() * 0.5F);
-          view->area->setScale(v);
+          view->area->setScale(grows ? v : 1.0F);
           view->area->setOpacity(v);
           if (instance.sceneRoot != nullptr) {
             instance.sceneRoot->markPaintDirty();
@@ -1837,8 +1839,8 @@ namespace shell::dock {
       item.glideMainOffset = from->second.pos - item.restMainPos;
       applyItemMainOffset(item.area, vertical, item.glideMainOffset);
       DockItemView* view = &item;
-      item.glideAnimId = instance.animations.animateSpring(
-          item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
+      item.glideAnimId = instance.animations.drive(
+          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
           [view, vertical, &instance](float offset) {
             view->glideMainOffset = offset;
             applyItemMainOffset(view->area, vertical, view->hoverMainOffset + view->dragMainOffset + offset);
@@ -1846,7 +1848,7 @@ namespace shell::dock {
               instance.sceneRoot->markPaintDirty();
             }
           },
-          [view] { view->glideAnimId = 0; }, view, from->second.velocity, Unit::Px
+          [view] { view->glideAnimId = 0; }, view, from->second.velocity, Unit::Px, true
       );
     }
     instance.glideFrom.clear();

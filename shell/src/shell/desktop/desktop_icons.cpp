@@ -1782,7 +1782,8 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
   });
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
-      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .minMenuWidth = Tokens::componentMenuFixedWidth * m_scale,
+      .contentScale = m_scale,
       .maxVisible = 24, // every row shows: a scrolling desktop menu hides Change Wallpaper
       .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
       .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(m_output)},
@@ -1812,7 +1813,8 @@ void DesktopIcons::confirmDelete() {
       .entries = {{.label = i18n::trp("desktop-icons.delete-confirm", static_cast<long>(paths.size())), .header = true},
                   {.id = DeletePermanently, .label = i18n::tr("desktop-icons.delete-permanently")},
                   {.label = i18n::tr("desktop-icons.cancel")}},
-      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .minMenuWidth = Tokens::componentMenuFixedWidth * m_scale,
+      .contentScale = m_scale,
       .maxVisible = 4,
       .anchor = PopupAnchorRect{.x = static_cast<std::int32_t>(cell.x), .y = static_cast<std::int32_t>(cell.y + m_plate)},
       .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(m_output)},
@@ -1896,7 +1898,8 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   });
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
-      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .minMenuWidth = Tokens::componentMenuFixedWidth * m_scale,
+      .contentScale = m_scale,
       .maxVisible = 20,
       .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
       .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(m_output)},
