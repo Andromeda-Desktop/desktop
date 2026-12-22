@@ -547,7 +547,7 @@ namespace andromeda {
       return output->fullscreenViewShowing() != nullptr && wlr_box_intersection(&overlap, &area, &box);
     });
     if (overFullscreen || (m_workspace != nullptr && m_workspace->floatingLayerRaised())) {
-      wlr_scene_node_place_above(drag, &m_server->fullscreenTree()->node);
+      wlr_scene_node_place_above(drag, &m_server->scratchpadManager()->raisedRoot()->node);
     } else {
       wlr_scene_node_place_above(drag, &m_server->overviewTree()->node);
     }

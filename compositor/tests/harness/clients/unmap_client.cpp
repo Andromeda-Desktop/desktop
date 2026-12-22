@@ -1330,7 +1330,7 @@ int main(int argc, char** argv) {
   }
   wl_surface_commit(state.surface);
 
-  if (!remapOnStdin &&!updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin
+  if (!remapOnStdin && !updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin
       && !attentionOnStdin) {
     while (wl_display_dispatch(state.display) >= 0) {
     }

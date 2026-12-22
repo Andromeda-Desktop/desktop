@@ -571,7 +571,7 @@ namespace andromeda {
   bool View::attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin) {
     Output* requested = requestedFullscreenOutput();
     Output* preferred = requested != nullptr ? requested : m_server->outputFromWlr(m_server->preferredOutput());
-    WorkspaceGroup* preferredGroup =preferred != nullptr ? preferred->workspaceGroup() : nullptr;
+    WorkspaceGroup* preferredGroup = preferred != nullptr ? preferred->workspaceGroup() : nullptr;
     WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, preferredGroup);
     Workspace* target = windowRuleWorkspace(targetGroup, rule);
     if (target == nullptr) {

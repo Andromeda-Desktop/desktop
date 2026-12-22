@@ -59,7 +59,7 @@ namespace andromeda {
     [[nodiscard]] bool assignFromParent(View* view, const View* parent, const AutomaticAdmission& options);
     // Launch context survives an empty pad. Explicit workspace focus relinquishes it on that output.
     [[nodiscard]] std::string_view activeOn(const Output* output) const;
-    void deactivateOn(const Output* output);
+    void deactivateOn(Output* output);
     bool refocusActive(Output* output);
     // Show a scratchpad on the invoking output without changing keyboard focus. Naming `member` while the pad shows a
     // single window shows that member instead.
@@ -87,6 +87,8 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* treeFor(const View* view);
     // Shows the focused pad of `output` above a fullscreen window there, and puts it back under the panels otherwise.
     void syncStacking(Output* output);
+    // Holds the pads shown above a fullscreen window; it sits directly above the fullscreen tree.
+    [[nodiscard]] wlr_scene_tree* raisedRoot() const { return m_raisedRoot; }
     // The visible fullscreen member on `output`, other than `ignored`.
     [[nodiscard]] const View* fullscreenViewOn(const Output* output, const View* ignored = nullptr) const;
     void remove(View* view);
