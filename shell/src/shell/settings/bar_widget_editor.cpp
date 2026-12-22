@@ -2377,16 +2377,7 @@ namespace settings {
         if (auto it = ctx.config.widgets.find(name); it != ctx.config.widgets.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
-        row->addChild(ui::toggle({
-            .checked = widgetEnabled,
-            .scale = ctx.scale,
-            .onChange = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, name](bool enabled) {
-              setOverride({"widget", name, "enabled"}, enabled);
-              if (requestRebuild) {
-                requestRebuild();
-              }
-            },
-        }));
+        row->addChild(ctx.makeToggle(widgetEnabled, {"widget", name, "enabled"}, std::nullopt));
       }
       if (!widgetTypeForReference(ctx.config, name).empty()) {
         row->addChild(page_rows::chevronButton(

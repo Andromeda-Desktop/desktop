@@ -331,7 +331,7 @@ private:
   void setCompositorSetting(const std::string& key, const std::string& value);
   // One compositor change: one reload, one batch for subscribers.
   void setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes);
-  void addDateTimeContent(float scale);
+  void addDateTimeContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onDateTimeChanged();
   void addLanguageContent(float scale);
   void onLanguageChanged();

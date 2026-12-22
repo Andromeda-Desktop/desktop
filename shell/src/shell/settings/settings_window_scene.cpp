@@ -1094,7 +1094,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   if (pageRows) {
     addDisplaysContent(scale);
-    addDateTimeContent(scale);
+    addDateTimeContent(scale, [&] { return makeContentContext(cfg, selectedBar, selectedMonitorOverride); });
   }
   // Hand-built pages lead with their hero card; the page's registry rows follow.
   if (pageRows || detailOpen) {
