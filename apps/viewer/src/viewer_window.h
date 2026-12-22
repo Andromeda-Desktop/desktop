@@ -10,7 +10,9 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/zoom_area.h"
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -355,19 +357,25 @@ namespace viewer {
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
     float m_hOffset = 0.0F;
-    float m_zoomFrom = 1.0F; // the next page column starts at this scale and springs to 1
-    AnimationManager::Id m_zoomAnim = 0;
-    // (anchorX, anchorY): the viewport point that stays in place (negative = the middle); animate springs the column
-    // from the old size to the new one.
-    void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F, bool animate = true);
+    // The page column as a pinch or a zoom spring shows it; at rest the scale is 1 and nothing is shifted. Its scrolls are
+    // m_hOffset and m_scrollOffset, set for each use.
+    ColumnAxis m_columnX;
+    ColumnAxis m_columnY;
+    float m_columnScale = 1.0F;
+    float m_columnScaleSpeed = 0.0F;
+    std::array<AnimationManager::Id, 3> m_columnAnims{}; // scale, shift x, shift y
+    bool m_columnSettles = false; // the next page column springs to rest
+    void holdColumn();
+    void settleColumn();
+    void showColumn();
+    void resetColumn();
+    // (anchorX, anchorY): the viewport point that stays in place (negative = the middle).
+    void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F);
     void pinch(const InputArea::PinchData& data);
     [[nodiscard]] bool wheelZoom(const InputArea::PointerData& data);
-    float m_zoomAnchorX = 0.0F;   // viewport point of the column's scale origin
-    float m_zoomAnchorY = 0.0F;
-    float m_pinchStart = 1.0F;    // model zoom when the pinch began
-    float m_pinchScale = 1.0F;
+    std::optional<float> m_pinchScale; // the column's scale when the running pinch began
     float m_pinchX = 0.0F;        // viewport point under the fingers at the pinch start
-    float m_pinchY = 0.0F;    // live pinch scale on the column, clamped to the zoom limits
+    float m_pinchY = 0.0F;
     float m_scrollOffset = 0.0F;
     bool m_restoreScroll = false;
     Input* m_searchInput = nullptr;
@@ -435,24 +443,36 @@ namespace viewer {
     // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
     bool m_highlightOnSelect = false;
 
+    struct Photo {
+      std::filesystem::path path;
+      std::optional<FileId> version;
+      preview::Pixels pixels; // until the next build uploads them
+      TextureHandle texture;
+      float width = 0.0F;
+      float height = 0.0F;
+    };
     preview::ImageDecoder m_decoder;
-    preview::Pixels m_image;
-    ImageViewport m_photo;
-    ImageViewport m_beforePinch;
+    std::filesystem::path m_decoding;  // the file it works on; empty = none
+    Photo m_photo;                     // on screen; the one before stays until the next is decoded
+    std::optional<Photo> m_photoAhead; // the next one in the direction of the last step
+    int m_photoDirection = 1;
+    ZoomPan::Place m_photoPlace{.fits = true};
+    void decodePhoto(const std::filesystem::path& path);
+    void showPhoto(Photo photo);
+    void dropPhoto();
+    void layoutPhoto();
+    [[nodiscard]] TextureHandle photoTexture(Renderer& renderer);
     Image* m_photoNode = nullptr;
-    float m_pointerX = -1.0F;
-    float m_pointerY = -1.0F;
-    Node* m_photoCanvas = nullptr;
+    ZoomArea* m_photoCanvas = nullptr;
     Node* m_photoArrows = nullptr;
     Node* m_photoPrev = nullptr;
     Node* m_photoNext = nullptr;
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
-    void placePhoto();
+    void placePhoto(const ZoomPan::Box& box);
     void placePhotoArrows();
     [[nodiscard]] std::string zoomText() const;
     void refreshZoom();
-    void zoomPhoto(float scale);
     [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;

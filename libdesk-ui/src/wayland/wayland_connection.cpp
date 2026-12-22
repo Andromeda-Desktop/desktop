@@ -887,6 +887,9 @@ void WaylandConnection::registerLayerSurface(const LayerSurface& layerSurface) {
 
 void WaylandConnection::unregisterSurface(wl_surface* surface) {
   if (surface != nullptr) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->ending().emit();
+    }
     m_seatHandler.forgetSurface(surface);
     if (m_dragAndDrop != nullptr) {
       m_dragAndDrop->clearTarget(surface);

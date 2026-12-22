@@ -96,6 +96,7 @@ bool DialogPopupHost::openPopup(std::uint32_t width, std::uint32_t height) {
     return false;
   }
   m_parentSurface = parentContext->surface;
+  m_parentOutput = parentContext->output;
 
   auto surface = m_display->createPopup();
   surface->setRenderContext(m_renderContext);
@@ -147,6 +148,7 @@ bool DialogPopupHost::openPopupAsChild(PopupSurfaceConfig config, const PopupPar
 
   destroyPopup();
   m_parentSurface = parent.surface;
+  m_parentOutput = parent.output;
 
   auto surface = m_display->createPopup();
   surface->setRenderContext(m_renderContext);
@@ -203,8 +205,19 @@ void DialogPopupHost::destroyPopup() {
   // this surface is destroyed, or the compositor raises xdg_popup protocol error
   // 2 ("destroyed while it was not the topmost popup").
   closeChildPopups();
-  m_animations.cancel(m_acceptFadeAnim);
-  m_acceptFadeAnim = 0;
+  const bool wasOpen = m_sceneRoot != nullptr || m_surface != nullptr;
+  if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
+    m_selectPopup->closeSelectDropdown();
+  }
+  if (m_sceneRoot != nullptr && m_surface != nullptr) {
+    popup_return::play(
+        *m_display, *m_renderContext, *m_surface, *m_sceneRoot,
+        {.parent = {.surface = m_parentSurface, .output = m_parentOutput},
+         .x = m_surface->configuredX(),
+         .y = m_surface->configuredY()},
+        returnMotion(), returnGlass()
+    );
+  }
   m_phase = PopupPhase::Closed;
   if (m_attachedToHost && m_popupHosts != nullptr) {
     m_popupHosts->endAttachedPopup(m_parentSurface);
@@ -217,10 +230,7 @@ void DialogPopupHost::destroyPopup() {
   // onSheetClose hook fires before scene tear-down so subclasses can run
   // any sheet-specific cleanup (e.g. FileDialogSheet::onClose()) while their
   // sheet pointer is still wired into the scene.
-  if (m_sceneRoot != nullptr || m_surface != nullptr) {
-    if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
-      m_selectPopup->closeSelectDropdown();
-    }
+  if (wasOpen) {
     onSheetClose();
   }
   m_bgNode = nullptr;
@@ -232,10 +242,18 @@ void DialogPopupHost::destroyPopup() {
   if (auto then = std::exchange(m_acceptThen, {})) {
     DeferredCall::callLater(std::move(then)); // holds its own callback (settle): out of a destructor or a reopen
   }
+  if (wasOpen) {
+    onClosed();
+  }
+}
+
+popup_return::Motion DialogPopupHost::returnMotion() const {
+  const popup_motion::Rect card = cardRect();
+  return {.originX = card.x + card.width * 0.5F, .originY = card.y + card.height * 0.5F};
 }
 
 void DialogPopupHost::resizePopup(PopupSurfaceConfig config) {
-  if (m_surface == nullptr || m_phase == PopupPhase::Fading) {
+  if (m_surface == nullptr || m_phase == PopupPhase::Accepted) {
     return;
   }
   m_chrome = popup_chrome::computeGeometry(
@@ -258,25 +276,13 @@ void DialogPopupHost::closeAfterAccept(std::function<void()> then) {
     return;
   }
   m_acceptThen = std::move(then);
-  m_phase = PopupPhase::Fading;
-  // The sheet fades out; input stops at once so the accepted sheet takes no second click.
-  m_acceptFadeAnim = m_animations.animateSpring(
-      1.0F, 0.0F, Style::spring(Tokens::springFadeOut),
-      [this](float v) {
-        if (m_sceneRoot != nullptr) {
-          m_sceneRoot->setOpacity(v);
-        }
-      },
-      [this, alive = std::weak_ptr<bool>(m_alive)] {
-        // Out of the animation tick: destroyPopup frees the surface whose frame runs this.
-        DeferredCall::callLater([this, alive] {
-          if (!alive.expired() && m_phase == PopupPhase::Fading) {
-            destroyPopup();
-          }
-        });
-      }
-  );
-  m_surface->requestRedraw();
+  m_phase = PopupPhase::Accepted;
+  // Out of the input dispatch of the sheet that closes.
+  deferWhileAlive([this] {
+    if (m_phase == PopupPhase::Accepted) {
+      destroyPopup();
+    }
+  });
 }
 
 float DialogPopupHost::uiScale() const {
@@ -322,7 +328,7 @@ bool DialogPopupHost::onPointerEvent(const PointerEvent& event) {
       return true;
     }
   }
-  if (m_surface == nullptr || m_phase == PopupPhase::Fading) {
+  if (m_surface == nullptr || m_phase == PopupPhase::Accepted) {
     return false;
   }
 
@@ -393,7 +399,7 @@ void DialogPopupHost::onKeyboardEvent(const KeyboardEvent& event) {
     m_selectPopup->onKeyboardEvent(event);
     return;
   }
-  if (m_surface == nullptr || m_phase == PopupPhase::Fading) {
+  if (m_surface == nullptr || m_phase == PopupPhase::Accepted) {
     return;
   }
 
@@ -441,9 +447,10 @@ void DialogPopupHost::cancel() {
   if (m_surface == nullptr) {
     return;
   }
-  const bool accepted = static_cast<bool>(m_acceptThen); // dismissed during the accept fade: the pick stands
+  const bool accepted = static_cast<bool>(m_acceptThen); // dismissed after an accept: the pick stands
+  const std::weak_ptr<bool> alive = m_alive;
   destroyPopup();
-  if (!accepted) {
+  if (!accepted && !alive.expired()) {
     cancelToFacade();
   }
 }

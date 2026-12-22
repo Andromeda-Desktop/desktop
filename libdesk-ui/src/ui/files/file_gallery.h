@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
+#include "ui/controls/zoom_pan.h"
 
 #include <chrono>
 #include <array>
@@ -67,9 +68,7 @@ public:
   // video and the slideshow carry over to the new Gallery node.
   struct State {
     std::filesystem::path item;
-    float zoom = 1.0F;
-    float panX = 0.0F;
-    float panY = 0.0F;
+    ZoomPan::Place zoom{.fits = true};
     bool infoOpen = false;
     std::filesystem::path infoFor;
     PhotoInfo info;
@@ -136,12 +135,14 @@ private:
   void startMotion();
   void stopVideo();
   [[nodiscard]] bool currentIsVideo() const { return !m_itemInfo.empty() && m_itemInfo[m_current].video; }
-  // Zoom (mockup section 15 right): 1 = fit. Keeps the photo point under (x, y) still.
-  void zoomAt(float x, float y, float zoom);
+  // Zoom (mockup section 15 right): 1 = the photo contained in the stage without chrome.
+  [[nodiscard]] bool canZoom() const;
+  [[nodiscard]] bool zoomed() const;
+  void zoomPhoto(float x, float y, float zoom);
   void resetZoom();
-  void clampPan();
-  void flingPan(float vx, float vy);
+  void placePhoto();
   [[nodiscard]] float zoom100() const; // the zoom that shows one photo pixel per surface pixel
+  [[nodiscard]] long zoomPercent() const;
   void buildInfoCard();
 
   float m_scale;
@@ -188,28 +189,21 @@ private:
   bool m_scrubPlaying = false;
   Timer m_slideshow;
   bool m_slideshowOn = false;
-  float m_zoom = 1.0F;
-  float m_panX = 0.0F; // photo centre offset from the stage centre, surface px
-  float m_panY = 0.0F;
+  ZoomPan m_zoom;
   float m_fitW = 0.0F; // the photo at zoom 1, surface px
-  float m_fitH = 0.0F;
-  float m_stageCx = 0.0F;
-  float m_stageCy = 0.0F;
+  float m_stageW = 0.0F;
+  float m_stageH = 0.0F;
+  float m_fitShift = 0.0F; // from the stage's middle to the middle of what the chrome leaves free
+  long m_shownPercent = 0;
   int m_photoTexW = 0;
   float m_photoAspect = 0.0F; // width / height of the shown stage texture
-  float m_pinchStartZoom = 1.0F;
   bool m_wantHundred = false; // a double-click asked for 100 % before the full-size decode told the photo's size
   float m_hundredSteps = 1.0F; // wheel zoom since that double-click, kept on top of the true 100 %
+  bool m_pinching = false;
   bool m_dragging = false;
-  float m_dragX = 0.0F;
-  float m_dragY = 0.0F;
-  float m_velX = 0.0F; // px per ms
-  float m_velY = 0.0F;
-  std::chrono::steady_clock::time_point m_dragAt{};
+  float m_pointerX = 0.0F;
+  float m_pointerY = 0.0F;
   std::chrono::steady_clock::time_point m_lastClickAt{};
-  AnimationManager::Id m_panAnimX = 0;
-  AnimationManager::Id m_panAnimY = 0;
-  AnimationManager::Id m_zoomAnim = 0;
   Image* m_navigator = nullptr;
   Box* m_navigatorFrame = nullptr;
   Flex* m_zoomChip = nullptr;

@@ -41,6 +41,8 @@ public:
     ColorSpec bg;
     ColorSpec border;
     ColorSpec label;
+    // Mixed into bg: white above 0, black below (an accent has no fill step above it).
+    float wash = 0.0F;
   };
 
   struct ButtonPalette {
@@ -130,6 +132,7 @@ private:
     applyVariant();
   }
   void applyVisualState();
+  void applyPressScale();
   [[nodiscard]] float effectiveBorderWidth() const noexcept;
   void resolveVisualStateColors(Color& bg, Color& border, Color& label) const;
   void doLayout(Renderer& renderer) override;
@@ -160,6 +163,10 @@ private:
   float m_checkBadgeScale = 1.0F;
   InputArea* m_inputArea = nullptr;
   std::uint32_t m_animId = 0;
+  std::uint32_t m_pressAnimId = 0;
+  float m_pressScale = 1.0F;
+  bool m_pressedIn = false;
+  bool m_blendReversed = false; // the running blend goes from 1 to 0
   std::function<void()> m_onClick;
   std::function<void()> m_onRightClick;
   std::function<void(float, float, std::uint32_t, std::uint32_t)> m_onRightClickWithPointer;

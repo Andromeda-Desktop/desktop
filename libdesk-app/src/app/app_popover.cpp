@@ -420,7 +420,28 @@ void AppPopover::onSheetClose() {
   clearMotion();
   m_parent = nullptr;
   m_body = nullptr;
+}
+
+void AppPopover::onClosed() {
   if (m_closed) {
     m_closed();
   }
+}
+
+popup_return::Motion AppPopover::returnMotion() const {
+  // The corner the card grew from: m_request is already the next popover's when that one replaces this.
+  return {
+      .originX = m_sceneRoot->transformOriginX(),
+      .originY = m_sceneRoot->transformOriginY(),
+      .scale = m_openScale,
+      .opacity = m_openOpacity,
+      .scaleVelocity = m_animations.velocity(m_openScaleAnim),
+      .opacityVelocity = m_animations.velocity(m_openOpacityAnim),
+  };
+}
+
+std::optional<popup_chrome::CardShape> AppPopover::returnGlass() const {
+  popup_chrome::CardShape shape = popup_chrome::menuCardShape(m_chrome, m_settings.scale, false);
+  shape.rect = m_glassRect;
+  return shape;
 }

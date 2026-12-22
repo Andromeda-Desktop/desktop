@@ -9,7 +9,6 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#include <chrono>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -30,16 +29,6 @@ public:
   }
 
   static ContextMenuPopup& child(ContextMenuPopup& popup) { return *popup.m_child; }
-
-  static void finishFade(ContextMenuPopup& popup) {
-    static auto now = std::chrono::steady_clock::now();
-    for (int frame = 0; frame < 240; ++frame) {
-      now += std::chrono::milliseconds(16);
-      for (auto* menu = &popup; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
-        menu->m_animations.tickAt(now);
-      }
-    }
-  }
 };
 
 namespace {
@@ -103,10 +92,7 @@ namespace {
     [[nodiscard]] float preferredWidth() const override { return 1.0F; }
     [[nodiscard]] float preferredHeight() const override { return 1.0F; }
 
-    void queueActivation() {
-      press(XKB_KEY_Return);
-      ContextMenuPopupTestAccess::finishFade(m_popup);
-    }
+    void queueActivation() { press(XKB_KEY_Return); }
 
   protected:
     void doLayout(Renderer&, float, float) override {}
@@ -139,9 +125,9 @@ int main() {
     drainDeferredCalls();
     TEST_CHECK(popup.isOpen() && picked.empty());
 
-    // The replacement still accepts a selection, exactly once after closing.
+    // The replacement still accepts a selection, exactly once after closing. No animation frame runs in this test:
+    // the pick must not wait for the way out.
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     drainDeferredCalls();
     TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{2});
     picked.clear();
@@ -152,7 +138,6 @@ int main() {
     popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
     openMenu(popup, context, first);
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     openMenu(popup, context, replacement);
     drainDeferredCalls();
     TEST_CHECK(popup.isOpen() && picked.empty());
@@ -201,7 +186,6 @@ int main() {
     auto& child = ContextMenuPopupTestAccess::child(popup);
     ContextMenuPopupTestAccess::mountRows(child, context, first);
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     if (dismiss) {
       dynamic_cast<MenuTestSurface*>(child.surface())->compositorDismiss();
     }
@@ -225,8 +209,8 @@ int main() {
     TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
   }
 
-  // Plugin unregistration destroys its popup before the completed fade's
-  // deferred activation, which must neither dereference it nor invoke its action.
+  // Plugin unregistration destroys its popup before the deferred activation,
+  // which must neither dereference it nor invoke its action.
   int activations = 0;
   {
     PanelManager panels;

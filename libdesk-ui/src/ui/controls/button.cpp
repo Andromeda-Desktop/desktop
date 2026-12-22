@@ -2,6 +2,7 @@
 
 #include "core/input/keybind_matcher.h"
 #include "render/animation/animation_manager.h"
+#include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/glyph.h"
@@ -11,17 +12,29 @@
 #include "ui/style.h"
 #include "render/scene/accessible.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
 
-  Button::ButtonStateColors makeState(ColorSpec bg, ColorSpec border, ColorSpec label) {
+  constexpr float kWash = 0.08F; // rulebook 9.5: an accent or danger button hovers + white 8 %, presses + black 8 %
+
+  Button::ButtonStateColors makeState(ColorSpec bg, ColorSpec border, ColorSpec label, float wash = 0.0F) {
     return Button::ButtonStateColors{
         .bg = bg,
         .border = border,
         .label = label,
+        .wash = wash,
     };
+  }
+
+  Button::ButtonStateColors disabledState(const Button::ButtonStateColors& normal) {
+    const float strength = Style::enabledOpacity(false);
+    return makeState(
+        scaleAlpha(normal.bg, strength), scaleAlpha(normal.border, strength), scaleAlpha(normal.label, strength)
+    );
   }
 
   Button::ButtonStateColors selectedState() {
@@ -32,160 +45,83 @@ namespace {
   }
 
   Button::ButtonPalette paletteForVariant(ButtonVariant variant) {
-    constexpr float kDisabledAlpha = 0.55F;
+    const ColorSpec label1 = colorSpecFromRole(ColorRole::Label1);
+    const ColorSpec stroke = colorSpecFromRole(ColorRole::Stroke);
     switch (variant) {
     case ButtonVariant::Default:
+    case ButtonVariant::Secondary: {
+      const auto normal = makeState(colorSpecFromRole(ColorRole::Fill2), stroke, label1);
+      const auto raised = makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), label1);
       return Button::ButtonPalette{
           .borderWidth = Style::borderWidth,
-          .normal = makeState(
-              colorSpecFromRole(ColorRole::Fill2), colorSpecFromRole(ColorRole::Stroke),
-              colorSpecFromRole(ColorRole::Label1)
-          ),
-          .hover =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Accent), colorSpecFromRole(ColorRole::Accent),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::Fill2, kDisabledAlpha),
-              colorSpecFromRole(ColorRole::Stroke, Style::disabledOutlineAlpha),
-              colorSpecFromRole(ColorRole::Label1, kDisabledAlpha)
-          ),
+          .normal = normal,
+          .hover = raised,
+          .pressed = raised,
+          .disabled = disabledState(normal),
           .selected = selectedState(),
       };
+    }
     case ButtonVariant::Primary:
+    case ButtonVariant::Destructive: {
+      // Hover (and input focus, which draws as hover) washes the colour, never swaps it for grey (rulebook 6).
+      const bool danger = variant == ButtonVariant::Destructive;
+      const ColorSpec fill = colorSpecFromRole(danger ? ColorRole::Danger : ColorRole::Accent);
+      const ColorSpec ink = colorSpecFromRole(ColorRole::OnAccent);
+      const auto normal = makeState(fill, danger ? stroke : clearColorSpec(), ink);
       return Button::ButtonPalette{
-          .borderWidth = 0.0F,
-          .normal = makeState(
-              colorSpecFromRole(ColorRole::Accent), clearColorSpec(), colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          // Hover (and input focus, which draws as hover) washes the accent, never swaps it for grey (rulebook 6).
-          .hover = makeState(
-              colorSpecFromRole(ColorRole::Accent, 0.9F), clearColorSpec(), colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Accent), clearColorSpec(), colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::Accent, kDisabledAlpha), clearColorSpec(),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
+          .borderWidth = danger ? Style::borderWidth : 0.0F,
+          .normal = normal,
+          .hover = makeState(fill, clearColorSpec(), ink, kWash),
+          .pressed = makeState(fill, clearColorSpec(), ink, -kWash),
+          .disabled = disabledState(normal),
           .selected = selectedState(),
       };
-    case ButtonVariant::Secondary:
-      return Button::ButtonPalette{
-          .borderWidth = Style::borderWidth,
-          .normal = makeState(
-              colorSpecFromRole(ColorRole::Accent), colorSpecFromRole(ColorRole::Stroke),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .hover =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Accent), colorSpecFromRole(ColorRole::Accent),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::Accent, kDisabledAlpha),
-              colorSpecFromRole(ColorRole::Stroke, Style::disabledOutlineAlpha),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .selected = selectedState(),
-      };
-    case ButtonVariant::Destructive:
+    }
+    case ButtonVariant::Outline: {
+      const auto normal = makeState(colorSpecFromRole(ColorRole::SolidRegular), stroke, label1);
+      const auto raised = makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), label1);
       return Button::ButtonPalette{
           .borderWidth = Style::borderWidth,
-          .normal = makeState(
-              colorSpecFromRole(ColorRole::Danger), colorSpecFromRole(ColorRole::Stroke),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .hover = makeState(
-              colorSpecFromRole(ColorRole::Danger, 0.9F), clearColorSpec(), colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Danger), colorSpecFromRole(ColorRole::Danger),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::Danger, kDisabledAlpha),
-              colorSpecFromRole(ColorRole::Stroke, Style::disabledOutlineAlpha),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
+          .normal = normal,
+          .hover = raised,
+          .pressed = raised,
+          .disabled = disabledState(normal),
           .selected = selectedState(),
       };
-    case ButtonVariant::Outline:
-      return Button::ButtonPalette{
-          .borderWidth = Style::borderWidth,
-          .normal = makeState(
-              colorSpecFromRole(ColorRole::SolidRegular), colorSpecFromRole(ColorRole::Stroke),
-              colorSpecFromRole(ColorRole::Label1)
-          ),
-          .hover =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Accent), colorSpecFromRole(ColorRole::Accent),
-              colorSpecFromRole(ColorRole::OnAccent)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::SolidRegular, kDisabledAlpha),
-              colorSpecFromRole(ColorRole::Stroke, Style::disabledOutlineAlpha),
-              colorSpecFromRole(ColorRole::Label1, kDisabledAlpha)
-          ),
-          .selected = selectedState(),
-      };
+    }
     case ButtonVariant::Ghost:
+    case ButtonVariant::Tab: {
+      const auto normal = makeState(clearColorSpec(), clearColorSpec(), label1);
       return Button::ButtonPalette{
           .borderWidth = 0.0F,
-          .normal = makeState(clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .hover =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Fill2), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)
-          ),
-          .disabled =
-              makeState(clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::Label1, kDisabledAlpha)),
+          .normal = normal,
+          .hover = makeState(colorSpecFromRole(ColorRole::Fill1), clearColorSpec(), label1),
+          .pressed = makeState(colorSpecFromRole(ColorRole::Fill2), clearColorSpec(), label1),
+          .disabled = disabledState(normal),
+          .selected = variant == ButtonVariant::Ghost ? std::optional(selectedState()) : std::nullopt,
+      };
+    }
+    case ButtonVariant::Tonal: {
+      const auto normal = makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), label1);
+      return Button::ButtonPalette{
+          .borderWidth = 0.0F,
+          .normal = normal,
+          .hover = makeState(colorSpecFromRole(ColorRole::Label1, 0.16F), clearColorSpec(), label1),
+          .pressed = makeState(colorSpecFromRole(ColorRole::Label1, 0.22F), clearColorSpec(), label1),
+          .disabled = disabledState(normal),
           .selected = selectedState(),
       };
-    case ButtonVariant::Tonal:
-      return Button::ButtonPalette{
-          .borderWidth = 0.0F,
-          .normal =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .hover = makeState(
-              colorSpecFromRole(ColorRole::Label1, 0.16F), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)
-          ),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Label1, 0.22F), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)
-          ),
-          .disabled = makeState(
-              colorSpecFromRole(ColorRole::Fill3, kDisabledAlpha), clearColorSpec(),
-              colorSpecFromRole(ColorRole::Label1, kDisabledAlpha)
-          ),
-          .selected = selectedState(),
-      };
-    case ButtonVariant::Tab:
-      return Button::ButtonPalette{
-          .borderWidth = 0.0F,
-          .normal = makeState(clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .hover =
-              makeState(colorSpecFromRole(ColorRole::Fill3), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .pressed = makeState(
-              colorSpecFromRole(ColorRole::Fill2), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)
-          ),
-          .disabled = makeState(clearColorSpec(), clearColorSpec(), colorSpecFromRole(ColorRole::Label1)),
-          .selected = std::nullopt,
-      };
+    }
     case ButtonVariant::TabActive: {
       // The selected tab uses the Settings sidebar selection: an accent tint with label_1 content, never a solid fill.
       const ColorSpec tint = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
-      const ColorSpec label = colorSpecFromRole(ColorRole::Label1);
+      const auto normal = makeState(tint, clearColorSpec(), label1);
       return Button::ButtonPalette{
           .borderWidth = 0.0F,
-          .normal = makeState(tint, clearColorSpec(), label),
-          .hover = makeState(tint, clearColorSpec(), label),
-          .pressed = makeState(tint, clearColorSpec(), label),
-          .disabled = makeState(colorSpecFromRole(ColorRole::Accent, kDisabledAlpha * 0.24F), clearColorSpec(), label),
+          .normal = normal,
+          .hover = normal,
+          .pressed = normal,
+          .disabled = disabledState(normal),
           .selected = std::nullopt,
       };
     }
@@ -246,6 +182,7 @@ Button::Button() {
       m_onClick();
     }
   });
+  area->setOnCancel([this] { applyVisualState(); });
   area->setFocusable(true);
   area->setOnFocusGain([this] {
     applyVisualState();
@@ -288,9 +225,9 @@ Button::Button() {
 }
 
 Button::~Button() {
-  if (m_animId != 0 && animationManager() != nullptr) {
+  if (animationManager() != nullptr) {
     animationManager()->cancel(m_animId);
-    m_animId = 0;
+    animationManager()->cancel(m_pressAnimId);
   }
 }
 
@@ -737,31 +674,30 @@ void Button::resolveVisualStateColors(Color& targetBg, Color& targetBorder, Colo
   }
   bool isPressed = m_enabled && (m_pressedVisual || pressed());
   bool isSelected = m_enabled && m_selected;
+  const auto take = [&](const ButtonStateColors& state) {
+    targetBg = resolveColorSpec(state.bg, this);
+    if (state.wash != 0.0F) {
+      const float shade = state.wash > 0.0F ? 1.0F : 0.0F;
+      targetBg = lerpColor(targetBg, Color{shade, shade, shade, targetBg.a}, std::abs(state.wash));
+    }
+    targetBorder = resolveColorSpec(state.border, this);
+    targetLabel = resolveColorSpec(state.label, this);
+  };
 
   if (!m_enabled) {
-    targetBg = resolveColorSpec(m_palette.disabled.bg, this);
-    targetBorder = resolveColorSpec(m_palette.disabled.border, this);
-    targetLabel = resolveColorSpec(m_palette.disabled.label, this);
+    take(m_palette.disabled);
   } else if (isPressed) {
-    targetBg = resolveColorSpec(m_palette.pressed.bg, this);
-    targetBorder = resolveColorSpec(m_palette.pressed.border, this);
-    targetLabel = resolveColorSpec(m_palette.pressed.label, this);
+    take(m_palette.pressed);
   } else if (isSelected && m_palette.selected.has_value()) {
-    targetBg = resolveColorSpec(m_palette.selected->bg, this);
-    targetBorder = resolveColorSpec(m_palette.selected->border, this);
-    targetLabel = resolveColorSpec(m_palette.selected->label, this);
+    take(*m_palette.selected);
   } else if (keyboardNavFocus) {
     targetBg = resolveColorSpec(colorSpecFromRole(ColorRole::Accent), this);
     targetBorder = resolveColorSpec(clearColorSpec(), this);
     targetLabel = resolveColorSpec(colorSpecFromRole(ColorRole::OnAccent), this);
   } else if (isHovered || isSelected) {
-    targetBg = resolveColorSpec(m_palette.hover.bg, this);
-    targetBorder = resolveColorSpec(m_palette.hover.border, this);
-    targetLabel = resolveColorSpec(m_palette.hover.label, this);
+    take(m_palette.hover);
   } else {
-    targetBg = resolveColorSpec(m_palette.normal.bg, this);
-    targetBorder = resolveColorSpec(m_palette.normal.border, this);
-    targetLabel = resolveColorSpec(m_palette.normal.label, this);
+    take(m_palette.normal);
   }
   if (m_statefillless && m_enabled) {
     targetBg = resolveColorSpec(m_palette.normal.bg, this);
@@ -769,7 +705,37 @@ void Button::resolveVisualStateColors(Color& targetBg, Color& targetBorder, Colo
   }
 }
 
+void Button::applyPressScale() {
+  // A fillless button's owner shows the press itself.
+  const bool down = m_enabled && !m_statefillless && (m_pressedVisual || pressed());
+  if (down == m_pressedIn) {
+    return;
+  }
+  m_pressedIn = down;
+  const auto& motion = MotionService::instance();
+  const bool scales = down && motion.enabled() && !motion.reduced();
+  const float target = scales ? Style::pressScale(std::max(width(), height())) : 1.0F;
+  if (target == m_pressScale && m_pressAnimId == 0) {
+    return;
+  }
+  const auto apply = [this](float scale) {
+    m_pressScale = scale;
+    setScale(scale);
+    // The hit area keeps its size, so a release at the rim still clicks.
+    m_inputArea->setScale(1.0F / scale);
+  };
+  if (animationManager() == nullptr) {
+    apply(target);
+    return;
+  }
+  m_pressAnimId = animationManager()->drive(
+      m_pressAnimId, m_pressScale, target, Style::spring(down ? Tokens::springPress : Tokens::springRelease), apply,
+      [this] { m_pressAnimId = 0; }, nullptr, 0.0F, Unit::Scale, true
+  );
+}
+
 void Button::applyVisualState() {
+  applyPressScale();
   const bool ring = m_enabled && m_inputArea != nullptr && m_inputArea->focused() && InputDispatcher::focusVisible()
       && !(m_keyboardFocusHint
            && (m_variant == ButtonVariant::TabActive || m_variant == ButtonVariant::Tab
@@ -810,22 +776,32 @@ void Button::applyVisualState() {
     return;
   }
 
-  // Snapshot current display colors as the animation start point
-  m_fromBg = m_displayedBg;
-  m_fromBorder = m_displayedBorder;
-  m_fromLabel = m_displayedLabel;
-  m_targetBg = targetBg;
-  m_targetBorder = targetBorder;
-  m_targetLabel = targetLabel;
-
-  if (m_animId != 0) {
+  if (m_animId != 0 && targetBg == m_fromBg && targetBorder == m_fromBorder && targetLabel == m_fromLabel) {
+    // Back to where the running blend came from: the same spring turns around.
+    std::swap(m_fromBg, m_targetBg);
+    std::swap(m_fromBorder, m_targetBorder);
+    std::swap(m_fromLabel, m_targetLabel);
+    m_blendReversed = !m_blendReversed;
+  } else {
+    // Snapshot current display colors as the animation start point
     animationManager()->cancel(m_animId);
+    m_animId = 0;
+    m_blendReversed = false;
+    m_fromBg = m_displayedBg;
+    m_fromBorder = m_displayedBorder;
+    m_fromLabel = m_displayedLabel;
+    m_targetBg = targetBg;
+    m_targetBorder = targetBorder;
+    m_targetLabel = targetLabel;
   }
 
-  const bool toActive = m_hoveredVisual || m_pressedVisual;
-  m_animId = animationManager()->animateSpring(
-      0.0F, 1.0F, Style::spring(toActive ? Tokens::springFadeOut : Tokens::springFade),
-      [this](float t) {
+  const bool toActive =
+      m_enabled && (m_hoveredVisual || m_pressedVisual || (!m_hoverSuppressed && hovered()) || pressed());
+  m_animId = animationManager()->drive(
+      m_animId, m_blendReversed ? 1.0F : 0.0F, m_blendReversed ? 0.0F : 1.0F,
+      Style::spring(toActive ? Tokens::springFadeOut : Tokens::springFade),
+      [this](float value) {
+        const float t = m_blendReversed ? 1.0F - value : value;
         applyColors(
             lerpColor(m_fromBg, m_targetBg, t), lerpColor(m_fromBorder, m_targetBorder, t),
             lerpColor(m_fromLabel, m_targetLabel, t)

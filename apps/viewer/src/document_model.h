@@ -15,25 +15,20 @@ namespace viewer {
     float y1 = 0.0F;
   };
 
-  class ImageViewport {
-  public:
-    void reset(float width, float height);
-    void resize(float width, float height);
-    void zoomAt(float scale, float x, float y);
-    void pan(float dx, float dy);
-    void fit();
-    [[nodiscard]] float zoom() const { return m_scale; }
-    [[nodiscard]] RectF bounds() const;
+  // One axis of the page column while a zoom draws it off its layout: column point p shows in the view at
+  // shift + origin + scale * (p - origin) - scroll.
+  struct ColumnAxis {
+    float scroll = 0.0F;
+    float origin = 0.0F;
+    float shift = 0.0F;
+    float speed = 0.0F; // of `shift`, px per second
 
-  private:
-    float m_width = 1.0F;
-    float m_height = 1.0F;
-    float m_viewW = 1.0F;
-    float m_viewH = 1.0F;
-    float m_scale = 1.0F;
-    float m_left = 0.0F;
-    float m_top = 0.0F;
-    bool m_fit = true;
+    [[nodiscard]] float pointAt(float view, float scale) const;
+    // Later scales keep the column point under `view` there; the picture stays.
+    void grip(float view, float scale);
+    // The layout grew by `factor` and moved a page from `before` to `after`. Scrolls, within 0 and `lastScroll`, so that
+    // the page point under `view` stays there; at scale / factor the picture and its speed go on.
+    void relayout(float before, float after, float factor, float view, float lastScroll, float scale, float scaleSpeed);
   };
 
   // Page geometry, zoom and search state of one open PDF; no I/O, no rendering.

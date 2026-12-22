@@ -282,6 +282,7 @@ namespace viewer {
     m_identity = file;
     ++m_generation;
     m_decoder.cancel();
+    m_decoding.clear();
     dropHelper();
     m_edits.clear();
     m_undone.clear();
@@ -306,7 +307,8 @@ namespace viewer {
     m_jobs.clear();
     releaseJobs();
     m_pendingInk.clear();
-    m_image = {};
+    dropPhoto();
+    m_photoAhead.reset();
     m_selection.reset();
     m_searchText.clear();
     m_model.clearSearch();
@@ -314,6 +316,7 @@ namespace viewer {
     m_restorePage.reset();
     m_savedView.reset();
     m_hOffset = 0.0F;
+    resetColumn();
     m_error.clear();
     updateTitle();
     std::string failure;
@@ -425,21 +428,83 @@ namespace viewer {
   }
 
   void ViewerWindow::openImage() {
-    m_mode = Mode::Loading;
-    m_decoder.request(m_path.string(), kImageBox, kImageBox, [this, generation = m_generation](preview::Pixels pixels) {
-      if (generation != m_generation) {
+    if (m_photoAhead && m_photoAhead->path == m_path && m_photoAhead->version == FileId::read(m_path)) {
+      showPhoto(*std::exchange(m_photoAhead, std::nullopt));
+      return;
+    }
+    if (m_mode != Mode::Image) {
+      m_mode = Mode::Loading;
+    }
+    if (m_decoding != m_path) {
+      decodePhoto(m_path);
+    }
+  }
+
+  void ViewerWindow::decodePhoto(const std::filesystem::path& path) {
+    m_decoding = path;
+    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version = FileId::read(path)](preview::Pixels pixels) {
+      if (m_decoding != path) {
         return;
       }
+      m_decoding.clear();
+      const bool shown = path == m_path;
       if (pixels.width == 0) {
-        fail(i18n::tr("viewer.errors.image-open"));
+        if (shown) {
+          dropPhoto();
+          fail(i18n::tr("viewer.errors.image-open"));
+        }
         return;
       }
-      m_image = std::move(pixels);
-      m_photo.reset(static_cast<float>(m_image.width), static_cast<float>(m_image.height));
-      m_mode = Mode::Image;
-      kLog.info("opened image {}x{}", m_image.width, m_image.height);
-      rebuild();
+      const auto width = static_cast<float>(pixels.width);
+      const auto height = static_cast<float>(pixels.height);
+      Photo photo{.path = path, .version = version, .pixels = std::move(pixels), .width = width, .height = height};
+      if (shown) {
+        showPhoto(std::move(photo));
+      } else {
+        m_photoAhead = std::move(photo);
+      }
     });
+  }
+
+  void ViewerWindow::showPhoto(Photo photo) {
+    dropPhoto();
+    m_photo = std::move(photo);
+    m_photoPlace = {.fits = true};
+    m_mode = Mode::Image;
+    kLog.info("opened image {}x{}", m_photo.width, m_photo.height);
+    rebuild();
+    if (m_folder.size() > 1) {
+      const auto n = static_cast<long>(m_folder.size());
+      const auto& next =
+          m_folder[static_cast<std::size_t>((static_cast<long>(m_folderIndex) + m_photoDirection + n) % n)];
+      if (!m_photoAhead || m_photoAhead->path != next) {
+        m_photoAhead.reset();
+        decodePhoto(next);
+      }
+    }
+  }
+
+  void ViewerWindow::dropPhoto() {
+    if (m_photo.texture.valid()) {
+      m_dropped.push_back(m_photo.texture);
+    }
+    m_photo = {};
+  }
+
+  TextureHandle ViewerWindow::photoTexture(Renderer& renderer) {
+    TextureManager& textures = renderer.textureManager();
+    if (!m_photo.pixels.bytes.empty()) {
+      const preview::Pixels& px = m_photo.pixels;
+      m_photo.texture = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
+                                             static_cast<int>(px.height), static_cast<int>(px.stride),
+                                             PixmapFormat::RGBA, true);
+      m_photo.pixels = {};
+    } else if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
+      // The GL context was lost with the texture.
+      m_photo.texture = {};
+      decodePhoto(m_path);
+    }
+    return m_photo.texture;
   }
 
   void ViewerWindow::step(int direction) {
@@ -452,9 +517,9 @@ namespace viewer {
       const long next = (static_cast<long>(m_folderIndex) + direction + n) % n;
       const auto path = m_folder[static_cast<std::size_t>(next)];
       ++m_generation;
-      m_decoder.cancel();
       m_path = path;
       m_identity = FileId::read(m_path);
+      m_photoDirection = direction;
       m_folderIndex = static_cast<std::size_t>(next);
       m_error.clear();
       updateTitle();
@@ -1371,7 +1436,9 @@ namespace viewer {
 
   void ViewerWindow::zoomIn() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(m_photo.zoom() * 1.25F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomBy(1.25F);
+      }
     } else {
       zoomTo([this] { m_model.zoomBy(1.25F); });
     }
@@ -1379,7 +1446,9 @@ namespace viewer {
 
   void ViewerWindow::zoomOut() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(m_photo.zoom() * 0.8F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomBy(0.8F);
+      }
     } else {
       zoomTo([this] { m_model.zoomBy(0.8F); });
     }
@@ -1387,8 +1456,10 @@ namespace viewer {
 
   void ViewerWindow::zoomFit() {
     if (m_mode == Mode::Image) {
-      m_photo.fit();
-      placePhoto();
+      m_photoPlace.fits = true;
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->pan().fit();
+      }
     } else {
       zoomTo([this] { m_model.fitWidth(); });
     }
@@ -1396,7 +1467,9 @@ namespace viewer {
 
   void ViewerWindow::zoomActual() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(1.0F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomTo(1.0F);
+      }
     } else {
       zoomTo([this] { m_model.setZoom(1.0F); });
     }
@@ -1420,43 +1493,109 @@ namespace viewer {
     if (m_model.zoom() == before) {
       goToPage(page);
     } else {
-      m_scrollOffset = m_model.pageBox(page).y0;
+      const float top = m_model.pageBox(page).y0;
+      m_columnY.shift += top - m_scrollOffset;
+      m_scrollOffset = top;
     }
   }
 
-  void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY, bool animate) {
+  void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY) {
     if (m_mode != Mode::Pdf) {
       return;
     }
-    // The pages re-render at the new zoom; the column springs from the old size to the new one around the anchor,
-    // and both scrolls keep the anchor in place.
+    // The pages render again at the new zoom; the new column takes over the picture on screen and springs to its place.
     const float before = m_model.zoom();
-    const float w0 = m_model.widestPage();
+    float ax = 0.0F;
+    float ay = 0.0F;
+    std::size_t page = 0;
+    RectF box0;
+    const bool laidOut = m_scroll != nullptr && m_hscroll != nullptr;
+    if (laidOut) {
+      const float pad = kPagePadding * m_window.uiScale();
+      ax = (anchorX < 0.0F ? m_scroll->width() / 2.0F : anchorX) - pad;
+      ay = (anchorY < 0.0F ? m_scroll->height() / 2.0F : anchorY) - pad;
+      m_columnX.scroll = m_hOffset;
+      m_columnY.scroll = m_scrollOffset;
+      page = m_model.pageAt(m_columnY.pointAt(ay, m_columnScale));
+      box0 = m_model.pageBox(page);
+    }
     apply();
     saveViewState(); // also a fit change at the same zoom, which returns below
     const float after = m_model.zoom();
     if (after <= 0.0F || before == after) {
       return;
     }
-    const float f = after / before;
-    if (m_scroll != nullptr && m_hscroll != nullptr) {
-      const float pad = kPagePadding * m_window.uiScale();
-      const float view = m_hscroll->width() - 2.0F * pad;
-      const float ax = (anchorX < 0.0F ? m_scroll->width() / 2.0F : anchorX) - pad;
-      const float ay = (anchorY < 0.0F ? m_scroll->height() / 2.0F : anchorY) - pad;
-      m_scrollOffset = std::max(0.0F, (m_scroll->scrollOffset() + ay) * f - ay);
-      // A page narrower than the view sits centred in it: measure the anchor from the page edge.
-      const float w1 = w0 * f;
-      const float edge0 = std::max(0.0F, (view - w0) / 2.0F);
-      const float edge1 = std::max(0.0F, (view - w1) / 2.0F);
-      const float u = m_hscroll->scrollOffset() + ax - edge0;
-      m_hOffset = std::clamp(edge1 + u * f - ax, 0.0F, std::max(0.0F, w1 - view));
-      m_zoomAnchorX = m_hOffset + ax;
-      m_zoomAnchorY = m_scrollOffset + ay;
+    if (laidOut) {
+      const float f = after / before;
+      const float pad = 2.0F * kPagePadding * m_window.uiScale();
+      const RectF box1 = m_model.pageBox(page);
+      holdColumn();
+      m_columnX.relayout(box0.x0, box1.x0, f, ax, std::max(0.0F, m_model.contentWidth() - (m_hscroll->width() - pad)),
+                         m_columnScale, m_columnScaleSpeed);
+      m_columnY.relayout(box0.y0, box1.y0, f, ay, std::max(0.0F, m_model.contentHeight() - (m_scroll->height() - pad)),
+                         m_columnScale, m_columnScaleSpeed);
+      m_columnScale /= f;
+      m_columnScaleSpeed /= f;
+      m_hOffset = m_columnX.scroll;
+      m_scrollOffset = m_columnY.scroll;
+      m_columnSettles = true;
     }
-    m_zoomFrom = animate ? 1.0F / f : 1.0F;
     refreshZoom();
     rebuildContent();
+  }
+
+  // Stops the column where it is on screen and keeps its speed for the next spring.
+  void ViewerWindow::holdColumn() {
+    if (m_columnSettles) {
+      return; // no spring runs until the new column is built
+    }
+    AnimationManager& animations = m_window.animations();
+    m_columnScaleSpeed = animations.velocity(m_columnAnims[0]);
+    m_columnX.speed = animations.velocity(m_columnAnims[1]);
+    m_columnY.speed = animations.velocity(m_columnAnims[2]);
+    for (AnimationManager::Id& id : m_columnAnims) {
+      animations.cancel(std::exchange(id, 0));
+    }
+  }
+
+  void ViewerWindow::settleColumn() {
+    // The scale rests once it moves nothing in the view by half a pixel.
+    Threshold scale;
+    scale.value = 0.5F / std::max({1.0F, m_areaWidth, m_areaHeight});
+    const auto settle = [this](std::size_t i, float& value, float rest, float& speed, Threshold unit) {
+      m_columnAnims[i] = m_window.animations().animateSpatial(
+          value, rest, Style::spring(Tokens::springMove),
+          [this, &value](float now) {
+            value = now;
+            showColumn();
+          },
+          {}, nullptr, std::exchange(speed, 0.0F), unit);
+    };
+    settle(0, m_columnScale, 1.0F, m_columnScaleSpeed, scale);
+    settle(1, m_columnX.shift, 0.0F, m_columnX.speed, Unit::Px);
+    settle(2, m_columnY.shift, 0.0F, m_columnY.speed, Unit::Px);
+  }
+
+  void ViewerWindow::showColumn() {
+    if (m_column == nullptr || m_columnSettles) {
+      return;
+    }
+    m_column->setTransformOrigin(m_columnX.origin, m_columnY.origin);
+    m_column->setScale(m_columnScale);
+    m_column->setTranslation(m_columnX.shift, m_columnY.shift);
+    m_window.invalidate();
+  }
+
+  void ViewerWindow::resetColumn() {
+    for (AnimationManager::Id& id : m_columnAnims) {
+      m_window.animations().cancel(std::exchange(id, 0));
+    }
+    m_columnX = {};
+    m_columnY = {};
+    m_columnScale = 1.0F;
+    m_columnScaleSpeed = 0.0F;
+    m_columnSettles = false;
+    m_pinchScale.reset();
   }
 
   void ViewerWindow::pinch(const InputArea::PinchData& data) {
@@ -1466,33 +1605,35 @@ namespace viewer {
     using Phase = InputArea::PinchData::Phase;
     const float pad = kPagePadding * m_window.uiScale();
     if (data.phase == Phase::Begin) {
-      m_pinchStart = m_model.zoom();
-      m_pinchScale = 1.0F;
+      holdColumn();
+      m_pinchScale = m_columnScale;
       m_pinchX = data.localX;
       m_pinchY = data.localY;
-      // Column coordinates of the point under the fingers.
-      m_zoomAnchorX = m_hscroll->scrollOffset() + m_pinchX - pad;
-      m_zoomAnchorY = m_scroll->scrollOffset() + m_pinchY - pad;
+      m_columnX.scroll = m_hOffset;
+      m_columnY.scroll = m_scrollOffset;
+      m_columnX.grip(m_pinchX - pad, m_columnScale);
+      m_columnY.grip(m_pinchY - pad, m_columnScale);
+      m_columnX.speed = m_columnY.speed = m_columnScaleSpeed = 0.0F;
+      return;
+    }
+    if (!m_pinchScale) {
       return;
     }
     if (data.phase == Phase::End) {
-      const float scale = m_pinchScale;
-      m_pinchScale = 1.0F;
-      if (data.cancelled || scale == 1.0F) {
-        m_column->setScale(1.0F);
-        m_window.invalidate();
-        return;
+      m_pinchScale.reset();
+      const float before = m_model.zoom();
+      if (!data.cancelled) {
+        zoomTo([this] { m_model.zoomBy(m_columnScale); }, m_pinchX, m_pinchY);
       }
-      // The column already shows the new size: commit it without a spring.
-      zoomTo([this, scale] { m_model.zoomBy(scale); }, m_pinchX, m_pinchY, false);
+      if (m_model.zoom() == before && !m_columnSettles) {
+        settleColumn();
+      }
       return;
     }
-    m_pinchScale = std::clamp(static_cast<float>(data.scale), DocumentModel::kMinZoom / m_pinchStart,
-                              DocumentModel::kMaxZoom / m_pinchStart);
-    // Scaling the laid-out column follows the fingers every frame; the pages re-render once, at the end.
-    m_column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-    m_column->setScale(m_pinchScale);
-    m_window.invalidate();
+    // Scaling the laid-out column follows the fingers every frame; the pages render again once, at the end.
+    m_columnScale = std::clamp(*m_pinchScale * static_cast<float>(data.scale), DocumentModel::kMinZoom / m_model.zoom(),
+                               DocumentModel::kMaxZoom / m_model.zoom());
+    showColumn();
   }
 
   bool ViewerWindow::wheelZoom(const InputArea::PointerData& data) {
@@ -1502,9 +1643,7 @@ namespace viewer {
     // One wheel notch (value 15) zooms by 10 %; a touchpad scales in proportion.
     const float factor = std::pow(1.1F, -static_cast<float>(data.axisValue) / 15.0F);
     if (m_mode == Mode::Image) {
-      m_pointerX = data.localX;
-      m_pointerY = data.localY;
-      zoomPhoto(m_photo.zoom() * factor);
+      m_photoCanvas->zoomBy(factor);
     } else {
       zoomTo([this, factor] { m_model.zoomBy(factor); }, data.localX, data.localY);
     }
@@ -1587,7 +1726,6 @@ namespace viewer {
     m_photoArrows = nullptr;
     m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
-    m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
@@ -1669,11 +1807,10 @@ namespace viewer {
     return root;
   }
 
-  void ViewerWindow::zoomPhoto(float scale) {
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.zoomAt(scale, (m_pointerX < 0 ? m_areaWidth / 2.0F : m_pointerX) - pad,
-                         (m_pointerY < 0 ? m_areaHeight / 2.0F : m_pointerY) - pad);
-    placePhoto();
+  void ViewerWindow::layoutPhoto() {
+    m_photoCanvas->layoutPicture(m_photo.width, m_photo.height, Style::spaceLg * m_window.uiScale());
+    const float fit = m_photoCanvas->pan().fitScale();
+    m_photoCanvas->pan().setLimits(std::min(fit, DocumentModel::kMinZoom), std::max(fit, DocumentModel::kMaxZoom));
   }
 
   void ViewerWindow::showPhotoArrows(bool show) {
@@ -1690,14 +1827,13 @@ namespace viewer {
         }, [this] { m_arrowFade = 0; });
   }
 
-  void ViewerWindow::placePhoto() {
-    if (m_photoNode == nullptr) {
+  void ViewerWindow::placePhoto(const ZoomPan::Box& box) {
+    if (m_photoNode == nullptr || m_photoCanvas == nullptr) {
       return;
     }
-    const float pad = Style::spaceLg * m_window.uiScale();
-    const RectF bounds = m_photo.bounds();
-    m_photoNode->setPosition(pad + bounds.x0, pad + bounds.y0);
-    m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    m_photoNode->setPosition(box.x, box.y);
+    m_photoNode->setSize(box.width, box.height);
+    m_photoPlace = m_photoCanvas->pan().place();
     refreshZoom();
     m_window.invalidate();
   }
@@ -1739,78 +1875,27 @@ namespace viewer {
     m_areaWidth = width;
     m_areaHeight = height;
     m_photoCanvas->setSize(width, height);
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.resize(width - 2.0F * pad, height - 2.0F * pad);
-    // The next update or cancellation restores this baseline during a pinch.
-    m_beforePinch.resize(width - 2.0F * pad, height - 2.0F * pad);
     placePhotoArrows();
-    placePhoto();
+    layoutPhoto();
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.resize(m_areaWidth - 2.0F * pad, m_areaHeight - 2.0F * pad);
-    auto canvas = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}),
-                                 .width = m_areaWidth, .height = m_areaHeight, .clipChildren = true});
+    auto canvas = std::make_unique<ZoomArea>([this](const ZoomPan::Box& box) { placePhoto(box); });
+    canvas->setSize(m_areaWidth, m_areaHeight);
+    canvas->setClipChildren(true);
+    canvas->setWheelStep(Tokens::sizeRow * m_window.uiScale());
+    canvas->setOnHover([this](bool inside) { showPhotoArrows(inside); });
+    canvas->setOnScroll([this](const InputArea::PointerData& d) { return wheelZoom(d); });
     m_photoCanvas = canvas.get();
+    canvas->pan().setPlace(m_photoPlace);
     auto image = ui::image({.fit = ImageFit::Stretch});
     image->setParticipatesInLayout(false);
-    image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
-                        static_cast<int>(m_image.height), static_cast<int>(m_image.stride), PixmapFormat::RGBA);
+    if (const TextureHandle texture = photoTexture(renderer); texture.valid()) {
+      image->setExternalTexture(renderer, texture);
+    }
     m_photoNode = image.get();
     canvas->addChild(std::move(image));
-    placePhoto();
-    const auto point = [this](const InputArea::PointerData& d) {
-      m_pointerX = d.localX;
-      m_pointerY = d.localY;
-    };
-    canvas->setOnEnter([this, point](const InputArea::PointerData& d) {
-      point(d);
-      showPhotoArrows(true);
-    });
-    canvas->setOnLeave([this] {
-      m_pointerX = m_pointerY = -1.0F;
-      showPhotoArrows(false);
-    });
-    canvas->setOnPress([this, area = canvas.get()](const InputArea::PointerData& d) {
-      m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY}) : std::nullopt;
-      area->setCursorShape(d.pressed ? ::CursorShape::Grabbing : ::CursorShape::Default);
-    });
-    canvas->setOnCancel([this, area = canvas.get()] {
-      m_pan.reset();
-      area->setCursorShape(::CursorShape::Default);
-    });
-    canvas->setOnMotion([this, point](const InputArea::PointerData& d) {
-      point(d);
-      if (m_pan) {
-        m_photo.pan(d.sceneX - m_pan->x, d.sceneY - m_pan->y);
-        m_pan->x = d.sceneX;
-        m_pan->y = d.sceneY;
-        placePhoto();
-      }
-    });
-    canvas->setOnAxis([this](const InputArea::PointerData& d) {
-      if (!wheelZoom(d)) {
-        const float delta = -d.scrollDelta(Tokens::sizeRow * m_window.uiScale());
-        m_photo.pan(d.axis == PointerAxis::Horizontal ? delta : 0.0F,
-                    d.axis == PointerAxis::Vertical ? delta : 0.0F);
-        placePhoto();
-      }
-    });
-    canvas->setOnPinch([this, pad](const InputArea::PinchData& d) {
-      using Phase = InputArea::PinchData::Phase;
-      if (d.phase == Phase::Begin) {
-        m_beforePinch = m_photo;
-        m_pinchX = d.localX - pad;
-        m_pinchY = d.localY - pad;
-      } else if (d.phase == Phase::Update || d.cancelled) {
-        m_photo = m_beforePinch;
-        if (!d.cancelled) {
-          m_photo.zoomAt(m_beforePinch.zoom() * static_cast<float>(d.scale), m_pinchX, m_pinchY);
-        }
-        placePhoto();
-      }
-    });
+    layoutPhoto();
     if (m_folder.size() > 1) {
       const float s = m_window.uiScale();
       const float size = Tokens::sizeControlL * s;
@@ -1838,7 +1923,7 @@ namespace viewer {
   }
 
   std::string ViewerWindow::zoomText() const {
-    const float scale = m_mode == Mode::Image ? m_photo.zoom() : m_model.zoom();
+    const float scale = m_mode == Mode::Image ? m_photoPlace.scale : m_model.zoom();
     return std::format("{}%", std::lround(scale * 100.0F));
   }
 
@@ -2153,25 +2238,11 @@ namespace viewer {
     scroll->setAxisFilter([this](const InputArea::PointerData& data) { return wheelZoom(data); });
     m_scroll = scroll.get();
     m_restoreScroll = m_scrollOffset > 0.0F;
-    if (m_pinchScale != 1.0F) {
-      // A render reply rebuilt the view mid-pinch: keep the live scale.
-      column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-      column->setScale(m_pinchScale);
+    if (std::exchange(m_columnSettles, false) && !m_pinchScale) {
+      settleColumn();
     }
-    if (m_zoomFrom != 1.0F) {
-      column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-      column->setScale(m_zoomFrom);
-      m_zoomAnim = m_window.animations().drive(
-          m_zoomAnim, m_zoomFrom, 1.0F, Style::spring(Tokens::springMove),
-          [this, column](float v) {
-            if (m_column == column) {
-              column->setScale(v);
-              m_window.invalidate();
-            }
-          },
-          [this] { m_zoomAnim = 0; }, nullptr);
-      m_zoomFrom = 1.0F;
-    }
+    // A render reply can build the pages again in the middle of a pinch or a spring.
+    showColumn();
     return scroll;
   }
 
@@ -2908,9 +2979,7 @@ namespace viewer {
     forgetNodes();
     forgetCaption();
     forgetSidebar();
-    m_window.animations().cancel(m_zoomAnim);
-    m_zoomAnim = 0;
-    m_zoomFrom = 1.0F;
+    resetColumn();
   }
 
   void ViewerWindow::askSaveBeforeClose(std::function<void()> close) {

@@ -700,9 +700,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_swallowClick = false;
   m_flipFrom.clear();
   m_staggerPending = true;
-  for (Timer& timer : m_staggerTimers) {
-    timer.stop();
-  }
+  m_editMotion.clear();
   m_editReflowPending = false;
   m_editRebuildPending = false;
   m_editArea = nullptr;
@@ -1388,42 +1386,45 @@ void QuickPage::animateScale(Flex& card, float to) {
     return;
   }
   Flex* target = &card;
-  manager->animateSpring(
-      card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
+  AnimationManager::Id& id = m_editMotion[target].scale;
+  id = manager->drive(
+      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
   );
 }
 
-// The tiles that changed slot slide from where they were to where layout put them.
+std::pair<float, float> QuickPage::editPlace(const Flex& card) const {
+  return {offsetIn(&card, m_editGrid, false) + card.translationX(), offsetIn(&card, m_editGrid, true) + card.translationY()};
+}
+
+// The tiles that changed slot slide from where they were to where layout put them; one still on its way keeps its speed.
 void QuickPage::animateFlip() {
   for (const auto& [card, from] : m_flipFrom) {
     AnimationManager* manager = card->animationManager();
-    const float toX = card->x();
-    const float toY = card->y();
-    const float dx = from.first - offsetIn(card, m_editGrid, false) + toX;
-    const float dy = from.second - offsetIn(card, m_editGrid, true) + toY;
-    if (manager == nullptr || (std::abs(dx - toX) < 0.5F && std::abs(dy - toY) < 0.5F)) {
+    const float dx = from.first - offsetIn(card, m_editGrid, false);
+    const float dy = from.second - offsetIn(card, m_editGrid, true);
+    if (manager == nullptr) {
+      card->setTranslation(0.0F, 0.0F);
       continue;
     }
-    Flex* target = card;
-    card->setPosition(dx, dy);
-    manager->animateSpring(
-        0.0F, 1.0F, springOf(Tokens::springMove),
-        [this, target, dx, dy, toX, toY](float t) {
-          if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()
-              && m_editCards[static_cast<std::size_t>(m_dragIndex)] == target) {
-            return;
-          }
-          target->setPosition(dx + (toX - dx) * t, dy + (toY - dy) * t);
-        },
-        {},
-        target, 0.0F, Unit::Progress
-    );
+    EditMotion& motion = m_editMotion[card];
+    const auto slide = [manager, target = card](AnimationManager::Id& id, float offset, std::function<void(float)> apply) {
+      const float velocity = manager->velocity(id);
+      manager->cancel(id);
+      apply(offset);
+      id = manager->animateSpring(
+          offset, 0.0F, springOf(Tokens::springMove), std::move(apply), {}, target, velocity, Unit::Px
+      );
+    };
+    if (std::abs(dx) < 0.5F && std::abs(dy) < 0.5F) {
+      continue;
+    }
+    slide(motion.x, dx, [target = card](float v) { target->setTranslation(v, target->translationY()); });
+    slide(motion.y, dy, [target = card](float v) { target->setTranslation(target->translationX(), v); });
   }
   m_flipFrom.clear();
 }
 
-void QuickPage::fadeIn(Node& node, float delayMs) {
-  (void)delayMs;
+void QuickPage::fadeIn(Node& node) {
   AnimationManager* manager = node.animationManager();
   if (manager == nullptr) {
     return;
@@ -1434,22 +1435,35 @@ void QuickPage::fadeIn(Node& node, float delayMs) {
 }
 
 void QuickPage::startStagger() {
-  // Rulebook P5: tiles stagger in after the content gate (35 % of the open spring), 8 ms apart, six at most.
-  const int kGateMs = static_cast<int>(PanelManager::openContentGate().count());
-  constexpr int kStaggerMs = 8;
-  for (std::size_t i = 0; i < std::min(m_extras.size(), m_staggerTimers.size()); ++i) {
-    Flex* card = m_extras[i].card;
-    if (card == nullptr) {
-      continue;
-    }
-    card->setOpacity(0.0F);
-    m_staggerTimers[i].start(std::chrono::milliseconds(kGateMs + kStaggerMs * static_cast<int>(i)), [this, i] {
-      if (i < m_extras.size() && m_extras[i].card != nullptr && !PanelManager::instance().pieceInMotion(*m_extras[i].card)) {
-        fadeIn(*m_extras[i].card);
-        PanelManager::instance().requestRedraw();
-      }
-    });
+  AnimationManager* manager = m_root != nullptr ? m_root->animationManager() : nullptr;
+  // A hop back from a detail page fades the sheet in as one.
+  if (manager == nullptr || PanelManager::instance().sheetHopping()) {
+    return;
   }
+  // Rulebook P5: the first tiles stagger in once the open spring has passed the content gate.
+  const std::size_t count = std::min<std::size_t>(m_extras.size(), Tokens::motionStaggerMax);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (m_extras[i].card != nullptr) {
+      m_extras[i].card->setOpacity(0.0F);
+    }
+  }
+  manager->animateGated(
+      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionContentGate,
+      [this, manager, count] {
+        for (std::size_t i = 0; i < std::min(count, m_extras.size()); ++i) {
+          Flex* card = m_extras[i].card;
+          if (card == nullptr || PanelManager::instance().pieceInMotion(*card)) {
+            continue;
+          }
+          manager->animateStaggered(
+              static_cast<int>(i), 0.0F, 1.0F, springOf(Tokens::springFade),
+              [card](float v) { card->setOpacity(v); }, {}, card, Unit::Progress
+          );
+        }
+        PanelManager::instance().requestRedraw();
+      },
+      {}, m_root
+  );
 }
 
 void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
@@ -1736,7 +1750,7 @@ void QuickPage::buildEditParts(Flex& root) {
         card->parent()->setZIndex(0);
       }
       m_flipFrom.clear();
-      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
+      m_flipFrom.push_back({card, editPlace(*card)});
       PanelManager::instance().requestLayout();
     }
     m_dragIndex = -1;
@@ -1781,8 +1795,15 @@ void QuickPage::buildEditParts(Flex& root) {
       m_dragIndex = m_pressedIndex;
       m_dragMoved = true;
       Flex* card = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-      m_grabX = m_pressX - offsetIn(card, m_editGrid, false);
-      m_grabY = m_pressY - offsetIn(card, m_editGrid, true);
+      const auto [cardX, cardY] = editPlace(*card);
+      m_grabX = m_pressX - cardX;
+      m_grabY = m_pressY - cardY;
+      // The pointer has it now: a slide that still runs would move it off the pointer.
+      if (AnimationManager* manager = card->animationManager(); manager != nullptr) {
+        manager->cancel(std::exchange(m_editMotion[card].x, 0));
+        manager->cancel(std::exchange(m_editMotion[card].y, 0));
+      }
+      card->setTranslation(0.0F, 0.0F);
       card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
       animateScale(*card, Tokens::componentEditDragScale);
       card->setZIndex(5);
@@ -1809,7 +1830,7 @@ void QuickPage::buildEditParts(Flex& root) {
     m_editReflowPending = true;
     m_flipFrom.clear();
     for (Flex* card : m_editCards) {
-      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
+      m_flipFrom.push_back({card, editPlace(*card)});
     }
     reflowEditGrid();
     m_editCards[static_cast<std::size_t>(slot)]->setScale(Tokens::componentEditDragScale);
@@ -2046,9 +2067,6 @@ void QuickPage::saveEdit() {
 }
 
 void QuickPage::onClose() {
-  for (Timer& timer : m_staggerTimers) {
-    timer.stop();
-  }
   if (m_editing) {
     saveEdit();
     m_editing = false;
@@ -2131,6 +2149,36 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
     }
   }
   return nullptr;
+}
+
+Node* QuickPage::pieceFor(std::string_view detailKey) {
+  Node* piece = detailKey == "detail-sound" ? static_cast<Node*>(m_mixerCard)
+      : detailKey == "detail-power"         ? static_cast<Node*>(m_profileBox)
+                                            : sharedTitleFor(detailKey);
+  while (piece != nullptr && !piece->glassPiece().has_value()) {
+    piece = piece->parent();
+  }
+  if (piece == nullptr || m_root == nullptr) {
+    return nullptr;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(piece, x, y);
+  x += piece->width() * 0.5F;
+  y += piece->height() * 0.5F;
+  // A tile on another page of the pager is not on show.
+  for (const Node* node = piece; node != m_root; node = node->parent()) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (float nx = 0.0F, ny = 0.0F; node->clipChildren()) {
+      Node::absolutePosition(node, nx, ny);
+      if (x < nx || y < ny || x > nx + node->width() || y > ny + node->height()) {
+        return nullptr;
+      }
+    }
+  }
+  return piece;
 }
 
 void QuickPage::setActive(bool active) {
