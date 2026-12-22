@@ -1164,7 +1164,7 @@ namespace andromeda {
             {"occupied", workspace->hasViews()},
             {"window_count", std::ranges::count_if(views, [](const View* view) { return view->mapped(); })},
             {"focused_window", focusedId != nullptr ? focusedId : ""},
-            {"urgent", std::ranges::any_of(views, [](const View* view) { return view->urgent(); })},
+            {"urgent", std::ranges::any_of(views, [](const View* view) { return view->wantsAttention(); })},
             {"layout", layoutModeName(workspace->layoutMode())},
             {"layout_override", workspace->layoutModeOverride().has_value()},
             {"label", workspace->displayName()},

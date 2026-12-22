@@ -522,13 +522,26 @@ namespace andromeda {
         rule.defaultFocused.value_or(!protectsFullscreen)
     );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
+    // A dialog of a window on a hidden workspace asks for attention there: it never takes the user off the workspace
+    // they are on. A focus rule or a trusted activation still does.
+    Workspace* openedOn = placementRoot()->m_workspace;
+    const bool dialogElsewhere = openingParented()
+        && focusOnMap != MapFocus::Activation
+        && !rule.defaultFocused.value_or(false)
+        && !pinned()
+        && openedOn != nullptr
+        && openedOn->group() != nullptr
+        && openedOn->group()->active() != openedOn;
     const bool guardedOriginCurrent = !guardedOpening
         || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
         && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
     if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
-        && !launchPlacementSilent) {
+        && !launchPlacementSilent && !dialogElsewhere) {
       m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
-    } else if (trusted || deferredActivation == DeferredActivationKind::Untrusted) {
+    } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
+      if (dialogElsewhere && focusOnMap != MapFocus::Background && acceptsKeyboardFocus()) {
+        openedOn->setFocusedView(placementRoot());
+      }
       setUrgent(true);
     }
 

@@ -574,6 +574,17 @@ namespace andromeda {
     WorkspaceGroup* preferredGroup = preferred != nullptr ? preferred->workspaceGroup() : nullptr;
     WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, preferredGroup);
     Workspace* target = windowRuleWorkspace(targetGroup, rule);
+    // A dialog opens with the window it belongs to, not on top of the workspace the user has gone to since.
+    if (const View* parent = shellParent(); origin == LayoutAttachOrigin::OpeningView
+        && parent != nullptr
+        && parent->workspace() != nullptr
+        && !parent->pinned()
+        && !parent->onActiveWorkspace()
+        && requested == nullptr
+        && !rule.defaultOutput
+        && !rule.defaultWorkspace) {
+      target = parent->workspace();
+    }
     if (target == nullptr) {
       return false;
     }

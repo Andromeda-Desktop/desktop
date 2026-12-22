@@ -1234,7 +1234,7 @@ namespace andromeda {
     const BorderEffectGate cardGate{
         .focused = workspace != nullptr && workspace->focusedView() == view && &card != dragCard(),
         .decorated = card.border != nullptr && card.border->node.enabled && card.tree->node.enabled,
-        .urgent = view->urgent(),
+        .urgent = view->wantsAttention(),
         .fullscreen = view->scheduledFullscreen(),
     };
     view->syncAnimationEffects(

@@ -113,6 +113,9 @@ namespace andromeda {
     const bool leavingConfinement = previous != nullptr && previous != seatTarget && previous->confinePointer();
     m_server.registry().promote(view);
     view->setUrgent(false);
+    for (View* dialog = seatTarget; dialog != view; dialog = dialog->attachedTo()) {
+      dialog->setUrgent(false);
+    }
 
     if (reason == FocusReason::XdgActivation || reason == FocusReason::ForeignActivation) {
       view->applyDeferredUnfullscreen();
