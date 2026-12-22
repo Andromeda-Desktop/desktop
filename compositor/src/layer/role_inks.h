@@ -22,6 +22,8 @@ namespace andromeda {
     glass::Role to = glass::Role::Bar;
     // How far the glass is from `from` to `to`, 0 to 1.
     float progress = 0.0F;
+    // The one of the two that the glass ends at.
+    glass::Role becomes = glass::Role::Bar;
     float appear = 1.0F;
     std::uint32_t group = 0;
 
@@ -55,11 +57,13 @@ namespace andromeda {
     struct Piece {
       std::uint64_t identity = 0;
       RoleGlass glass;
+      // Bar glass that opened into a card: it takes the group's ink, and its vote stays the one it had when small.
+      bool grown = false;
     };
     struct Change {
       std::uint64_t identity;
       glass::Ink ink;
-      // False when the client shows it at once: the first ink, or the first measurement.
+      // False when the client shows it at once: the first ink, the first measurement, or the ink of a new role.
       bool animate;
     };
 
@@ -101,7 +105,6 @@ namespace andromeda {
       std::uint64_t key = 0;
       bool follows = false;
       std::shared_ptr<SharedInk> ink;
-      std::vector<adapt::Patch> added{};
       // The value of `ink->shown` at the last tick.
       double ticked = 0.0;
     };
@@ -109,7 +112,12 @@ namespace andromeda {
       Piece piece;
       std::uint64_t key = 0;
       std::optional<glass::Ink> told{};
+      glass::Role toldRole = glass::Role::Bar;
       bool toldDecided = false;
+      // Measured since the last measure(), and what counts for the group. `small`: that was measured before it grew.
+      std::vector<adapt::Patch> added{};
+      std::vector<adapt::Patch> vote{};
+      bool small = false;
     };
 
     [[nodiscard]] const Group* group(std::uint64_t key) const;

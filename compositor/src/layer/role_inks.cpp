@@ -70,11 +70,10 @@ namespace andromeda {
       group.follows = false;
     }
     for (const Piece& piece : pieces) {
-      Member next{.piece = piece, .key = keyOf(piece)};
-      if (const Member* known = member(piece.identity)) {
-        next.told = known->told;
-        next.toldDecided = known->toldDecided;
-      }
+      const Member* known = member(piece.identity);
+      Member next = known != nullptr ? *known : Member{};
+      next.piece = piece;
+      next.key = keyOf(piece);
       Group* owner = group(next.key);
       if (owner == nullptr) {
         auto ink = groups != nullptr && piece.glass.group != 0 ? groups->join(client, piece.glass.group)
@@ -97,22 +96,40 @@ namespace andromeda {
   }
 
   void RoleInks::addPatch(std::uint64_t identity, float brightness, float area) {
-    const Member* piece = member(identity);
-    if (Group* owner = piece != nullptr ? group(piece->key) : nullptr; owner != nullptr && owner->follows) {
-      owner->added.push_back({.brightness = brightness, .area = area});
+    const auto it = std::ranges::find(m_members, identity, [](const Member& m) { return m.piece.identity; });
+    if (it != m_members.end()) {
+      it->added.push_back({.brightness = brightness, .area = area});
     }
   }
 
   void RoleInks::measure(bool moving, adapt::Clock::time_point now, int& dueMs) {
+    for (Member& piece : m_members) {
+      const bool follows = glass::followsBackdrop(piece.piece.glass.becomes);
+      if (piece.added.empty()) {
+        // Glass that is hidden now no longer counts.
+        piece.vote.clear();
+      } else if (!piece.small || (follows && !piece.piece.grown)) {
+        piece.vote.clear();
+        if (follows) {
+          std::swap(piece.vote, piece.added);
+        }
+        piece.small = follows && !piece.piece.grown;
+      }
+      piece.added.clear();
+    }
     for (Group& group : m_groups) {
       SharedInk& ink = *group.ink;
-      if (group.added.empty()) {
-        // Glass that is hidden now no longer counts.
+      std::vector<adapt::Patch> own;
+      for (const Member& piece : m_members) {
+        if (piece.key == group.key) {
+          std::ranges::copy(piece.vote, std::back_inserter(own));
+        }
+      }
+      if (own.empty()) {
         ink.patches.erase(this);
         continue;
       }
-      ink.patches[this] = std::move(group.added);
-      group.added.clear();
+      ink.patches[this] = std::move(own);
       std::vector<adapt::Patch> all;
       for (const auto& [surface, patches] : ink.patches) {
         std::ranges::copy(patches, std::back_inserter(all));
@@ -141,6 +158,12 @@ namespace andromeda {
   }
 
   void RoleInks::recall(const std::string& workspace, bool undecidedOnly) {
+    if (!undecidedOnly) {
+      // The backdrop is another one now: what a grown piece measured when small is no longer there.
+      for (Member& piece : m_members) {
+        piece.small = false;
+      }
+    }
     const auto it = m_remembered.find(workspace);
     if (it == m_remembered.end()) {
       return;
@@ -196,7 +219,7 @@ namespace andromeda {
   std::vector<RoleInks::Change> RoleInks::takeChanges() {
     std::vector<Change> changes;
     for (Member& piece : m_members) {
-      const glass::Role role = piece.piece.glass.to;
+      const glass::Role role = piece.piece.glass.becomes;
       const Group* owner = group(piece.key);
       const bool follows = glass::followsBackdrop(role);
       const bool decided = !follows || (owner != nullptr && owner->ink->hold.decided());
@@ -206,10 +229,15 @@ namespace andromeda {
       } else if (glass::followsScheme(role) && m_light.value_or(false)) {
         ink = glass::Ink::Black;
       }
-      if (piece.told != ink) {
-        changes.push_back({.identity = piece.piece.identity, .ink = ink, .animate = piece.told && piece.toldDecided});
+      if (piece.told != ink || piece.toldRole != role) {
+        changes.push_back({
+            .identity = piece.piece.identity,
+            .ink = ink,
+            .animate = piece.told && piece.toldDecided && piece.toldRole == role,
+        });
       }
       piece.told = ink;
+      piece.toldRole = role;
       piece.toldDecided = decided;
     }
     return changes;

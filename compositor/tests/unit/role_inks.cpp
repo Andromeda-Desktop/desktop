@@ -17,7 +17,7 @@ namespace {
   adapt::Clock::time_point at(int ms) { return adapt::Clock::time_point{} + Ms(ms); }
 
   RoleInks::Piece piece(std::uint64_t identity, Role role, std::uint32_t group = 0) {
-    return {.identity = identity, .glass = {.from = role, .to = role, .group = group}};
+    return {.identity = identity, .glass = {.from = role, .to = role, .becomes = role, .group = group}};
   }
 
   void look(RoleInks& inks, std::uint64_t identity, float brightness, int ms, bool moving = false) {
@@ -156,18 +156,73 @@ ANDROMEDA_TEST(roleChangeCrossesWithProgress) {
   look(inks, 1, 0.1F, 0);
   (void)inks.takeChanges();
   pieces[0].glass.to = Role::Notice;
+  pieces[0].glass.becomes = Role::Notice;
   pieces[0].glass.progress = 0.25F;
   inks.sync(pieces, true);
   const auto toNotice = inks.takeChanges();
   CHECK_EQ(toNotice.size(), 1U);
   CHECK(toNotice.front().ink == Ink::Black);
+  CHECK(!toNotice.front().animate);
   CHECK(inks.shown(1) == 0.25F);
-  pieces[0].glass = {.from = Role::Notice, .to = Role::Bar, .progress = 1.0F};
+  // It turns round halfway: the same pair of roles, on its way back.
+  pieces[0].glass.becomes = Role::Bar;
   inks.sync(pieces, true);
   const auto back = inks.takeChanges();
   CHECK_EQ(back.size(), 1U);
   CHECK(back.front().ink == Ink::White);
+  CHECK(!back.front().animate);
+  pieces[0].glass.progress = 0.0F;
+  inks.sync(pieces, true);
+  CHECK(inks.takeChanges().empty());
   CHECK(inks.shown(1) == 0.0F);
+}
+
+// A new role is told even when its ink is the same: the client keeps one ink per role.
+ANDROMEDA_TEST(newRoleIsToldItsInk) {
+  RoleInks inks;
+  std::array pieces{piece(1, Role::Bar)};
+  inks.sync(pieces, false);
+  look(inks, 1, 0.1F, 0);
+  (void)inks.takeChanges();
+  pieces[0] = piece(1, Role::Notice);
+  inks.sync(pieces, false);
+  const auto changes = inks.takeChanges();
+  CHECK_EQ(changes.size(), 1U);
+  CHECK(!changes.empty() && changes.front().ink == Ink::White && !changes.front().animate);
+}
+
+// The pill of a bar opens into a card or a banner: the large glass does not outvote the bar, until the workspace
+// behind it is another one.
+ANDROMEDA_TEST(openedCardKeepsThePillsVote) {
+  RoleInks inks;
+  std::array pieces{piece(1, Role::Bar, 7), piece(2, Role::Bar, 7)};
+  inks.sync(pieces, false);
+  const auto lookFrom = [&inks](int fromMs, float card) {
+    int dueMs = 0;
+    for (int ms = fromMs; ms <= fromMs + 2000; ms += 100) {
+      inks.addPatch(1, 0.1F, 100.0F);
+      inks.addPatch(2, card, card > 0.5F ? 5000.0F : 100.0F);
+      inks.measure(false, at(ms), dueMs);
+    }
+  };
+  lookFrom(0, 0.1F);
+  settle(inks);
+  pieces[1].grown = true;
+  inks.sync(pieces, false);
+  lookFrom(3000, 0.95F);
+  settle(inks);
+  CHECK(inks.shown(1) == 0.0F);
+  pieces[1] = piece(2, Role::Notice, 7);
+  inks.sync(pieces, true);
+  lookFrom(6000, 0.95F);
+  CHECK(inks.shown(1) == 0.0F);
+  pieces[1] = piece(2, Role::Bar, 7);
+  pieces[1].grown = true;
+  inks.sync(pieces, true);
+  inks.recall("elsewhere");
+  lookFrom(9000, 0.95F);
+  settle(inks);
+  CHECK(inks.shown(1) == 1.0F);
 }
 
 // A slide takes the ink its workspace had at the start, and a fresh map over a known workspace shows it at once.

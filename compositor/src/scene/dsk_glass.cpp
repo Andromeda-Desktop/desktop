@@ -37,10 +37,12 @@ namespace andromeda {
     if (!from) {
       return std::nullopt;
     }
+    const glass::Role to = role(value[1]).value_or(*from);
     return RoleGlass{
         .from = *from,
-        .to = role(value[1]).value_or(*from),
+        .to = to,
         .progress = static_cast<float>(std::clamp(value[2], 0.0, 1.0)),
+        .becomes = motion.target(SurfaceMotion::Property::Role)[2] >= 0.5 ? to : *from,
         .appear = static_cast<float>(std::clamp(motion.value(SurfaceMotion::Property::Appear)[0], 0.0, 1.0)),
         .group = static_cast<std::uint32_t>(std::max(0.0, motion.value(SurfaceMotion::Property::Group)[0])),
     };
@@ -60,9 +62,8 @@ namespace andromeda {
     if (!config().appearance.blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
       return std::nullopt;
     }
-    // Bar islands and pills are at most kBarSide tall, sheets at least twice that; an island that grows into a sheet
-    // crosses from one role to the other with its size.
-    constexpr float kBarSide = 64.0F;
+    // An island that grows into a sheet, at least twice kBarSide, crosses from one role to the other with its size.
+    using glass::kBarSide;
     const glass::RoleSettings settings = configRoleSettings();
     const glass::Recipe recipe = popup
         ? glass::recipe(glass::Role::Menu, settings)

@@ -1044,7 +1044,9 @@ namespace andromeda {
     if (state != nullptr) {
       for (const DskSurfaceManager::ShapeMotion* shape : state->shapes) {
         if (const auto role = readRoleGlass(*shape)) {
-          pieces.push_back({.identity = shape->identity, .glass = *role});
+          const auto& clip = shape->target(SurfaceMotion::Property::Clip);
+          const bool grown = role->becomes == glass::Role::Bar && std::min(clip[2], clip[3]) > glass::kBarSide;
+          pieces.push_back({.identity = shape->identity, .glass = *role, .grown = grown});
         }
       }
     }

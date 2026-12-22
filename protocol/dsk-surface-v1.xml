@@ -86,7 +86,7 @@
       <entry name="corners" value="15" since="23" summary="a, b, c, d = top-left, top-right, bottom-right, bottom-left radius, px, of the glass (blur, rim, tint) of a dsk_shape_v1; when any is not 0 it replaces radius and join a, b there (elevation, fill and stroke keep radius). A negative radius is a concave flare of that size outside the clip: the two of a left or right side flare along that side, any other along its top or bottom edge (join c turns them across). Ignored on a rotated shape"/>
       <entry name="glass" value="16" since="24" summary="a = 1: the surface glass (blur, rim, tint) fills the clip shape, clip and radius, with no blur region; 0 (default): only a blur region turns the surface glass on. The surface draws no glass while no clip is set. Ignored on a dsk_shape_v1"/>
       <entry name="soft_rim" value="17" since="26" summary="a = 1: the glass (blur, rim, tint) draws a soft rim, one wide edge reflection from a broader light with no hairline and no rim shade; 0 (default): the standard rim. The shape and its coverage do not change. Shapes with different values never merge"/>
-      <entry name="role" value="18" since="32" summary="a = the glass_role of this glass; b = the glass_role it becomes; c = 0..1 of the way from a to b, so a role change runs on the spring of the shape. The compositor then owns the look: liquid, tint, blur, soft_rim and fill_dense have no effect, and the ink event tells the client its ink. a = 0 (default): the client describes the glass itself"/>
+      <entry name="role" value="18" since="32" summary="a = the glass_role of this glass; b = the glass_role it becomes; c = 0..1 of the way from a to b, so a role change runs on the spring of the shape; animate c back to turn round. The compositor then owns the look: liquid, tint, blur, soft_rim and fill_dense have no effect, and the ink event tells the client its ink. a = 0 (default): the client describes the glass itself"/>
       <entry name="appear" value="19" since="32" summary="a = how much role glass exists, 0..1 (default 1): its lens, blur, brightness curve and edge light grow together from the bare backdrop"/>
       <entry name="group" value="20" since="32" summary="a = an id the client picks, 0 (default) for none: role glass with the same id shares one ink, across all surfaces of the client on one output"/>
     </enum>
@@ -489,11 +489,13 @@
     <event name="ink" since="32">
       <description summary="the ink of role glass">
         The ink content on this glass uses, for the surface's own glass (shape
-        is null) or one shape. Sent when the glass first gets a role, then each
-        time the ink changes. The compositor turns the glass to the matching
-        tone from the same moment. animate is 0 when the glass is not on screen
-        yet: the client shows the ink at once; else it fades with the
-        spring_adapt curve.
+        is null) or one shape. It is the ink of the role the glass ends at: b
+        when c of the role property is on its way to 0.5 or more, else a. Sent
+        for each new role of the glass, then each time the ink changes. The
+        compositor turns the glass to the matching tone from the same moment.
+        animate is 0 when the glass is not on screen yet or took a new role:
+        the client shows the ink at once; else it fades with the spring_adapt
+        curve.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1" allow-null="true"/>
       <arg name="ink" type="uint" enum="glass_ink"/>

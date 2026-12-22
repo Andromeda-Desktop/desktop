@@ -11,6 +11,9 @@ namespace glass {
   enum class Role : std::uint8_t { Bar, Dock, Module, Menu, Panel, Notice, Tip };
   inline constexpr int kRoleCount = 7;
 
+  // The longest short side of a bar island or pill at rest; bar glass past it has opened into a card.
+  inline constexpr float kBarSide = 64.0F;
+
   // White ink on dark glass, or black ink on light glass.
   enum class Ink : std::uint8_t { White, Black };
 
