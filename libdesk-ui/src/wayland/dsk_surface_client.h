@@ -46,7 +46,6 @@ public:
   enum class Elevation : uint32_t { None, E2, E3 };
   enum class EndReason : uint32_t { Finished, Retargeted, Cancelled };
   using Value = std::array<double, 4>;
-  using AdaptiveTint = std::optional<std::pair<glass::Tone, Value>>;
   using DoneCallback = std::function<void(EndReason)>;
   // CLOCK_MONOTONIC ms of the animation's first presented frame; the curve and start value give every later value.
   using StartedCallback = std::function<void(uint32_t timeMs)>;
@@ -79,11 +78,9 @@ public:
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);
-  [[nodiscard]] bool hasShapeLuminance() const;
   // v25: scope probe-only measurement to a local rectangle without changing pixels or input.
   bool setBackdropProbeRect(const InputRect& rect);
   void set(Property property, const Value& value);
-  void setAdaptiveTint(glass::Tone tone, const Value& value);
   // Runs from the property's current value; `onDone` fires once when it settles, is retargeted or is cancelled.
   void animate(Property property, Curve curve, const Value& to, DoneCallback onDone = {}, StartedCallback onStarted = {});
   // Protocol version 4: the shadow level (0 none, 1 e1, 2 e2, fractions between) is a property that set and animate move.
@@ -98,8 +95,6 @@ public:
   [[nodiscard]] bool hasRotationProperty() const;
   // Version 23: a dsk_shape_v1 takes per-corner radii and concave flares (corners), and join c (flares across).
   [[nodiscard]] bool hasCornersProperty() const;
-  // v26: Property::SoftRim a = 1 draws the glass rim as one wide soft reflection (no hairline, no rim shade).
-  [[nodiscard]] bool hasSoftRimProperty() const;
   // v32: the compositor draws the glass of a role (roleValue) and tells the client its ink (setOnInk).
   [[nodiscard]] bool hasGlassRoles() const;
   // Property::Role of glass that is `role`, or `progress` of the way from it to `to`.
@@ -206,7 +201,6 @@ private:
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
-  AdaptiveTint m_adaptiveTint;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;
 };
@@ -227,8 +221,6 @@ public:
   DskShapeClient& operator=(const DskShapeClient&) = delete;
 
   void set(Property property, const Value& value);
-  void setAdaptiveTint(glass::Tone tone, const Value& value);
-  void setOnLuminance(std::function<void(glass::BackdropSample)> callback) { m_onLuminance = std::move(callback); }
   // dsk_surface_v1.ink (v32) of this shape's role glass; `animate` false on the first one: show it at once.
   void setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) { m_onInk = std::move(callback); }
   void animate(Property property, Curve curve, const Value& to, DskSurfaceClient::DoneCallback onDone = {});
@@ -248,8 +240,6 @@ private:
   dsk_shape_v1* m_shape = nullptr;
   wl_surface* m_wlSurface = nullptr;
   uint32_t m_nextSerial = 1;
-  DskSurfaceClient::AdaptiveTint m_adaptiveTint;
-  std::function<void(glass::BackdropSample)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
   std::unordered_map<uint32_t, DskSurfaceClient::DoneCallback> m_pending;
 };

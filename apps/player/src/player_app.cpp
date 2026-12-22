@@ -2352,8 +2352,7 @@ void PlayerWindow::syncCapsuleGlass(bool moving) {
     return;
   }
   const bool tinted = surface->setGlassCard(GlassCard{
-      .rect = rect, .radius = radius, .material = Style::islandGlass(), .softRim = true,
-      .opacity = m_controlsMix, .node = m_controlsBar, .role = glass::Role::Bar, .inkRoot = m_controlsBar});
+      .rect = rect, .radius = radius, .material = Style::islandGlass(), .opacity = m_controlsMix, .node = m_controlsBar, .role = glass::Role::Bar, .inkRoot = m_controlsBar});
   m_capsuleFill->setVisible(!tinted);
 }
 

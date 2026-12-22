@@ -372,8 +372,8 @@ private:
   [[nodiscard]] ColorSpec detachedFill() const;
   [[nodiscard]] ColorSpec detachedBorder(float backgroundOpacity) const;
   void bindBackdrop();
-  // Fades m_glassDark to the compositor's density (cards follow it); instant skips the cross-fade.
-  void updateGlassDensity(bool instant = false);
+  // Shows the open sheet's ink, glass and fill again after a palette or glass change.
+  void refreshSheet();
   // dsk v32: the compositor draws the glass of sheetRole() and names its ink.
   [[nodiscard]] bool roleGlass() const;
   [[nodiscard]] glass::Role sheetRole() const;
@@ -382,17 +382,11 @@ private:
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
   [[nodiscard]] float sheetTintAlpha() const;
-  // True when the active panel takes glass::content instead of the island glass.
-  [[nodiscard]] bool contentGlass() const;
-  [[nodiscard]] glass::Material sheetMaterial() const;
-  // Sends sheetMaterial's liquid and blur to the sheet surface.
+  // Sends the sheet's role, or the island glass to a compositor without roles, to the body card, the pieces and the
+  // surface.
   void sendSheetGlass();
-  // Sends the sheet tint to the compositor; `animate` runs it on the open spring.
-  void sendSheetTint(bool animate = false);
-  // The sheet and its content take the sheet's glass::tone.
   [[nodiscard]] bool piecesActive() const;
   void syncGlassPieces(bool material);
-  [[nodiscard]] float densityCardOpacity(float opacity) const;
   // Attached panels keep the bar-joined radius; floating panels are sheets (component.sheet.radius).
   [[nodiscard]] float panelRadius() const;
   void startAttachedOpenAnimation();
@@ -417,7 +411,6 @@ private:
   void sendBodyCard();
   // applyPanelCompositorBlur again with its last input.
   void reapplyBodyGlass();
-  void onGlassDensity(float density);
   // Positions the background, shadows, and content node around the current card and sets
   // the content size the panel lays out at.
   void placePanelChrome();
@@ -502,10 +495,6 @@ private:
   std::int32_t m_morphMarginUp = 0;
   bool m_morphFromBottomBar = false;
   std::optional<float> m_islandBackgroundOpacity;
-  bool m_densityMeasured = false;
-  float m_densityTarget = 0.0F; // dsk_surface_v1.density
-  float m_glassDark = 0.0F;     // 0..1, the shown density, see updateGlassDensity
-  AnimationManager::Id m_glassDarkAnimation = 0;
   GlassInk m_sheetInk;
   Signal<>::ScopedConnection m_glassPaletteConn;
   Signal<>::ScopedConnection m_glassToneConn;

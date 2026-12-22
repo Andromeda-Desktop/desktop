@@ -914,8 +914,8 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   glass::Material material = Style::islandGlass();
   material.tint = osdBackgroundOpacity(m_config);
   inst.compositorTint = inst.surface->setGlassCard(GlassCard{
-      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material, .softRim = true,
-      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get(), .role = glass::Role::Bar,
+      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material,
+      .node = inst.background, .role = glass::Role::Bar,
       .inkGroup = kBarInkGroup, .inkRoot = inst.sceneRoot.get()});
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   inst.glass.apply(*inst.surface, GlassSurface::Kind::Shape);

@@ -375,32 +375,6 @@ namespace bar_detail {
     }
   }
 
-  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive) {
-    const auto& widgets = barLaneWidgets(instance, lane);
-    if (std::ranges::none_of(widgets, [](const auto& widget) { return islandBreakOf(widget) != nullptr; })) {
-      return;
-    }
-    std::vector<std::size_t> islandOfSegment;
-    for (std::size_t k = 0; k < instance.extraIslands.size(); ++k) {
-      if (instance.extraIslands[k].lane == lane) {
-        islandOfSegment.push_back(instance.islands.size() + k);
-      }
-    }
-    islandOfSegment.push_back(lane);
-    const auto segments = barLaneSegments(instance, lane);
-    for (std::size_t j = 0; j < segments.size(); ++j) {
-      const std::size_t island = j < islandOfSegment.size() ? islandOfSegment[j] : lane;
-      if (island >= instance.islandAppearances.size()) {
-        continue;
-      }
-      for (std::size_t i = segments[j].first; i < segments[j].last; ++i) {
-        if (Node* node = widgets[i]->layoutBoundsNode(); node != nullptr) {
-          instance.islandAppearances[island].apply(*node, adaptive);
-        }
-      }
-    }
-  }
-
   // Each island spans the bar's thickness and its widgets' extent plus an inset of 0.3 x thickness at both ends. A lane
   // with a shown island_break has one island per segment; the last one is islands[lane].
   void layoutBarIslands(BarInstance& instance, bool isVertical) {

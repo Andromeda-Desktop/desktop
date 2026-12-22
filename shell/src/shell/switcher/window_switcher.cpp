@@ -1929,9 +1929,6 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     );
   }
 
-  // Panel glass is in one ink. Before v32 each card takes its ink from the backdrop under it.
-  const DskSurfaceClient* dsk = instance.surface->dsk();
-  const bool roles = dsk != nullptr && dsk->hasGlassRoles();
   const glass::Material material = Style::islandGlass();
   std::vector<GlassCard> cards;
   const auto card = [&cards, &material, &instance](Node& node, float radius) {
@@ -1948,7 +1945,6 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
         .radius = radius * cornerScale,
         .material = material,
         .node = &node,
-        .adaptiveRoot = &node,
         .role = glass::Role::Panel,
         .inkRoot = cards.empty() ? instance.sceneRoot.get() : nullptr,
     });
@@ -1959,7 +1955,7 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
   }
   // Every card keeps its own rounded glass, back to front; the compositor hides the covered part. Tiles in a glass box
   // are fills on it.
-  const bool tileFills = roles && layout.boxed;
+  const bool tileFills = layout.boxed;
   std::vector<WindowSwitcherTile*> visible;
   visible.reserve(instance.tiles.size());
   for (WindowSwitcherTile* tile : instance.tiles) {

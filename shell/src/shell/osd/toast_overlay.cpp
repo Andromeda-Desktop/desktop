@@ -259,7 +259,6 @@ void ToastOverlay::prepareFrame() {
       .radius = height * 0.5F,
       .material = material,
       .node = row,
-      .adaptiveRoot = row,
       .role = glass::Role::Notice,
       .inkRoot = row,
   });

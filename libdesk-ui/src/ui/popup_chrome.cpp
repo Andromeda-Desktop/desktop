@@ -97,10 +97,6 @@ namespace popup_chrome {
     surface.setInputRegion({geometry.inputRect()});
   }
 
-  std::function<void(float)> inkLiftOnDensity(Node& root) {
-    return [node = &root](float density) { node->setInkLift(std::round(density * 32.0F) / 32.0F); };
-  }
-
   CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer) {
     return CardShape{
         .rect = {std::round(geometry.contentX()), std::round(geometry.contentY()), std::round(geometry.contentWidth),
@@ -137,16 +133,15 @@ namespace popup_chrome {
 
   void CardGlass::setFullCard() {
     const auto& r = m_shape.rect;
+    const bool roleGlass = m_surface->supportsGlassRoles();
     const GlassCard card{
         .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
         .radius = m_shape.radius,
         .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
         .node = m_shape.shellLayer ? m_root : nullptr,
-        .onDensity = m_shape.shellLayer ? inkLiftOnDensity(*m_root) : std::function<void(float)>{},
         .role = m_shape.role,
-        .inkRoot = m_root,
+        .inkRoot = m_shape.shellLayer || roleGlass ? m_root : nullptr,
     };
-    const bool roleGlass = m_surface->supportsGlassRoles();
     if (m_surface->setGlassCard(card) && (m_shape.shellLayer || roleGlass)) {
       m_card->setFill(clearColorSpec());
     }

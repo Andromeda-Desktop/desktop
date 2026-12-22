@@ -441,7 +441,6 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
         .radius = Style::scaledRadiusXl(instance.panel->contentScale()),
         .material = material,
         .node = instance.sceneRoot.get(),
-        .adaptiveRoot = instance.sceneRoot.get(),
         .role = glass::Role::Panel,
         .inkRoot = instance.sceneRoot.get(),
     });

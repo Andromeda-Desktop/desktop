@@ -590,7 +590,6 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
         .rotation = instance.state.rotationRad,
         .material = material,
         .node = themedTint ? instance.sceneRoot.get() : nullptr,
-        .adaptiveRoot = themedTint ? instance.sceneRoot.get() : nullptr,
         .role = themedTint ? std::optional(glass::Role::Module) : std::nullopt,
         .inkRoot = themedTint ? instance.sceneRoot.get() : nullptr,
     });

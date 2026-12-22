@@ -358,7 +358,6 @@ private:
     bool arriving = false;
     Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
-    LiquidAppearance restAppearance; // measured at rest only; every face takes it, so an open card keeps the pill's tone
     // dsk v32 (roleGlass): the pill and its cards are bar glass, a banner is notice glass, and an OSD keeps the glass
     // of the face it covers. Each face shows the ink of its own role.
     glass::Role cardRole = glass::Role::Bar;
@@ -427,7 +426,6 @@ private:
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  void onBackdrop(Instance& inst, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);

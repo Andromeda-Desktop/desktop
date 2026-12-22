@@ -6,7 +6,6 @@
 #include "ui/surface_shadow.h"
 
 #include <cstdint>
-#include <functional>
 
 class Box;
 class Node;
@@ -58,12 +57,12 @@ namespace popup_chrome {
 
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept;
   void setContentInputRegion(Surface& surface, const Geometry& geometry);
-  // A shell popup's card as one compositor glass shape (popover glass, density lifts the ink of `root`). When the
+  // A shell popup's card as one compositor glass shape, whose ink `root` shows. When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
   // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. It is `role` glass; on a
-  // compositor without glass roles a shell layer card takes the popover glass and lifts its ink by density, and an app
-  // card takes glass::kBlurOnly under its own fill.
+  // compositor without glass roles a shell layer card takes the popover glass and an app card glass::kBlurOnly under its
+  // own fill.
   struct CardShape {
     popup_motion::Rect rect;
     float radius = 0.0F;
@@ -105,8 +104,6 @@ namespace popup_chrome {
     bool m_motion = false;
     bool m_staticShown = false;
   };
-  // GlassCard::onDensity that lifts the ink of `root`.
-  [[nodiscard]] std::function<void(float)> inkLiftOnDensity(Node& root);
   [[nodiscard]] RectNode* addShadow(
       Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity = 1.0F

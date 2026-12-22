@@ -64,22 +64,18 @@ struct GlassCorners {
 // One radius at every corner, or GlassCorners. A rotated card takes one radius.
 using GlassRadius = std::variant<float, GlassCorners>;
 
-// A rounded glass card in surface-local logical px. `node` picks the palette tone of the tint; `onDensity` gets the
-// backdrop density (0..1) the compositor measures under the card.
+// A rounded glass card in surface-local logical px.
 struct GlassCard {
   GlassRect rect;
   GlassRadius radius = 0.0F;
   // Radians clockwise about the centre of `rect`, which stays unrotated.
   float rotation = 0.0F;
+  // What a compositor without glass roles draws, its tint in the palette tone of `node`.
   glass::Material material;
-  // One wide soft edge reflection instead of the rim hairline (status overlays).
-  bool softRim = false;
-  float opacity = 1.0F; // multiplies blur, tint and reflection together
+  float opacity = 1.0F; // of the whole glass
   const Node* node = nullptr;
-  std::function<void(float)> onDensity;
-  Node* adaptiveRoot = nullptr;
-  // The role of the glass. A compositor with glass roles then draws it from the role table, ignores the material, tint
-  // and rim above, and picks the ink that `inkRoot` shows. Cards with one `inkGroup` id share an ink, across surfaces.
+  // The role of the glass. The compositor draws it from the role table and picks the ink that `inkRoot` shows. Cards with
+  // one `inkGroup` id share an ink, across surfaces.
   std::optional<glass::Role> role;
   std::uint32_t inkGroup = 0;
   Node* inkRoot = nullptr;
@@ -177,7 +173,7 @@ public:
   // Declares the whole surface opaque, or not, from its next commit, so the compositor can skip what lies beneath it.
   virtual void setOpaque(bool opaque) = 0;
   virtual void clearBlurRegion() = 0;
-  // The compositor draws each card as one glass shape (blur, rim, tint, density) where it can; otherwise it blurs the
+  // The compositor draws each card as one glass shape where it can; otherwise it blurs the
   // rounded rects. With reduce transparency a shape gets no material. Cards from an earlier call that this one omits
   // disappear. Returns true when the compositor draws the material tint, so the client paints no fill.
   virtual bool setGlassCards(std::span<const GlassCard> cards);
@@ -286,7 +282,6 @@ protected:
   // Asks for one frame callback with the next commit; it arrives as frameDone().
   virtual void requestFrameCallback() = 0;
   virtual void cancelFrameCallback() = 0;
-  virtual void prepareNativeRender() {}
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}

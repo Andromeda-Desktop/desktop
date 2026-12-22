@@ -110,8 +110,6 @@ namespace bar_detail {
   void resolveIslandBreaks(BarInstance& instance, Renderer& renderer, float areaW, float areaH);
   // Adds extra islands until every island_break of the bar has one.
   void ensureExtraIslands(BarInstance& instance, bool withShadows);
-  // Gives each widget of a lane with island breaks the ink tone of the island it sits in.
-  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive);
   InputArea* tooltipAreaForHover(BarInstance& instance, InputArea* hoveredArea);
 
 } // namespace bar_detail
