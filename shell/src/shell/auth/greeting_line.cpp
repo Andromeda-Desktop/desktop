@@ -4,6 +4,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/label.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 
 namespace {
 
-  constexpr Color kTextShadow = rgba(0.0F, 0.0F, 0.0F, 0.30F);
   // Write: the outline's width in em.
   constexpr float kOutlineEm = 0.018F;
   // Room around the line for script swashes that reach past its box, in em.
@@ -21,7 +21,7 @@ namespace {
   Label* addLabel(Node& parent, bool shadow) {
     auto label = std::make_unique<Label>();
     if (shadow) {
-      label->setShadow(kTextShadow, 0.0F, 1.0F);
+      label->setShadow(lock_ink::textShadow(), 0.0F, 1.0F);
     }
     return static_cast<Label*>(parent.addChild(std::move(label)));
   }

@@ -951,6 +951,23 @@ row_avatar = 56.0
 row_selected = 0.12
 row_dim = 0.6
 idle_warning_dim = 0.6  # idle warning: the black overlay alpha the screen dims to before the idle action
+# White ink and dark glass over the wallpaper, in both schemes; what is not here comes from scheme.dark (lock_ink.h).
+ink_1 = "#fffffff5"
+ink_2 = "#ffffffb3"
+ink_3 = "#ffffff75"
+glass = "#1c1c2066"         # chips, cards and the password capsule
+glass_thick = "#2020248f"   # menus, the call card
+glass_editor = "#2020249e"  # editor panels: the preview behind them is the same surface, out of the blur's reach
+edge = "#ffffff24"
+well = "#ffffff24"          # a well inside a card
+row_on = "#ffffff1f"        # the highlighted row of a corner menu
+picked = "#ffffffeb"        # the picked editor chip, and its ink
+picked_ink = "#141418ff"
+slot_edge = "#ffffff8c"     # a free editor slot's dashed edge
+zone_edge = "#ffffff4d"
+text_shadow = "#0000004d"
+avatar_from = "#8c85ffff"
+avatar_to = "#ff5fa2ff"
 
 [component.player]  # D9, labeled Tracks
 capsule_width = 720.0
