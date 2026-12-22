@@ -494,9 +494,34 @@ LibraryPane::LibraryPane(
   } else {
     buildList();
   }
+  // A running scan replaces the page when it ends: until then nothing is known to be missing.
+  if (m_rows.empty() && !m_library.scanning()) {
+    buildEmpty();
+  }
 }
 
 LibraryPane::~LibraryPane() = default;
+
+void LibraryPane::buildEmpty() {
+  const char* glyph = "music";
+  const char* title = "player.library.empty.music";
+  const char* hint = "player.library.empty.music-hint";
+  if (m_page.kind == LibraryPage::Kind::Playlists) {
+    glyph = "playlist";
+    title = "player.library.empty.playlists";
+    hint = "player.library.empty.playlists-hint";
+  } else if (m_page.kind == LibraryPage::Kind::Playlist) {
+    title = "player.library.empty.songs";
+    hint = nullptr;
+  } else if (!m_library.songs().empty()) {
+    const bool artists = m_page.kind == LibraryPage::Kind::Artists;
+    glyph = artists ? "microphone-2" : "disc";
+    title = artists ? "player.library.empty.artists" : "player.library.empty.albums";
+    hint = "player.library.empty.untagged-hint";
+  }
+  m_empty = addChild(ui::emptyState({.glyph = glyph, .title = i18n::tr(title),
+                                     .body = hint != nullptr ? i18n::tr(hint) : std::string(), .scale = m_scale}));
+}
 
 void LibraryPane::buildRows() {
   const auto& tracks = m_library.tracks();
@@ -535,15 +560,12 @@ void LibraryPane::buildRows() {
     break;
   }
   case LibraryPage::Kind::Songs:
-    // Songs in library order (artist, album, disc, track).
     m_heading->title = i18n::tr("player.library.songs");
-    m_heading->detail = songCount(tracks.size());
+    m_heading->detail = songCount(m_library.songs().size());
     m_artists = true;
-    m_rows.reserve(tracks.size());
-    for (const MusicAlbum& album : albums) {
-      for (const std::size_t track : album.tracks) {
-        addTrack(track, static_cast<int>(m_rows.size()) + 1);
-      }
+    m_rows.reserve(m_library.songs().size());
+    for (const std::size_t track : m_library.songs()) {
+      addTrack(track, static_cast<int>(m_rows.size()) + 1);
     }
     break;
   case LibraryPage::Kind::Playlists:
@@ -670,6 +692,9 @@ void LibraryPane::arrangeView(Renderer& renderer) {
     m_grid->arrange(renderer, all);
   } else {
     m_list->arrange(renderer, all);
+  }
+  if (m_empty != nullptr) {
+    m_empty->arrange(renderer, all);
   }
 }
 

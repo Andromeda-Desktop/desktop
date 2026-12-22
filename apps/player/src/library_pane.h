@@ -98,6 +98,7 @@ private:
   void buildRows();
   void buildList();
   void buildGrid();
+  void buildEmpty();
   void prepareFocus(InputArea& area);
   void prepareGrid(Renderer& renderer);
   [[nodiscard]] float headingHeight(Renderer& renderer, float width);
@@ -133,6 +134,7 @@ private:
   std::unique_ptr<Tiles> m_tileAdapter;
   VirtualListView* m_list = nullptr;
   VirtualGridView* m_grid = nullptr; // Albums and Artist; else m_list
+  Node* m_empty = nullptr; // over the list of a page without rows
   InputArea* m_focus = nullptr;
   Renderer* m_renderer = nullptr; // the last layout's; the grid binds tiles without one
   TypeAhead m_typeAhead;

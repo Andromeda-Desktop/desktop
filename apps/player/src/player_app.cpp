@@ -2103,10 +2103,8 @@ void PlayerWindow::playAlbumShuffled(std::size_t album) {
 
 void PlayerWindow::playSongsAt(std::size_t index) {
   std::vector<std::string> paths;
-  for (const MusicAlbum& album : m_app.m_library->albums()) {
-    for (const std::size_t i : album.tracks) {
-      paths.push_back(m_app.m_library->tracks()[i].path.string());
-    }
+  for (const std::size_t i : m_app.m_library->songs()) {
+    paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
   playQueue(paths, false, index);
 }
