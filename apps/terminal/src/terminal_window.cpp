@@ -3211,7 +3211,7 @@ fi)", {path, prompt})});
       StatusRow::Data data = rowData(*session);
       data.status = captionState(*session, data.status);
       lockSymbol(id, data);
-      const ColorSpec ink = colorSpecFromRole(data.symbolDanger ? ColorRole::Danger : ColorRole::Label2);
+      const ColorSpec ink = colorSpecFromRole(data.symbolDanger ? ColorRole::DangerText : ColorRole::Label2);
       changed = m_split.setCaption(id, data.name, data.status, ink) || changed;
       Glyph* symbolGlyph = lead->second.symbol;
       Spinner* spinner = lead->second.spinner;

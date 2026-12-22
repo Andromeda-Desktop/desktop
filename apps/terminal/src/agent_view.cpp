@@ -751,14 +751,20 @@ namespace term {
       return 0;
     }
     if (index == 0) {
-      return std::hash<std::string>{}(model->mode() + '\n' + model->model()) ^ model->commands().size()
-             ^ (model->modes().size() << 16);
+      std::string shown = model->mode() + '\n' + model->model();
+      for (const auto& mode : model->modes()) {
+        shown += '\n' + mode.name + '\n' + mode.description;
+      }
+      for (const auto& command : model->commands()) {
+        shown += '\n' + command.name;
+      }
+      return std::hash<std::string>{}(shown);
     }
     if (index - 1 >= model->entries().size()) {
       return 0;
     }
     const std::size_t entry = index - 1;
-    return std::visit(
+    const std::uint64_t shown = std::visit(
         [&](const auto& e) -> std::uint64_t {
           using T = std::decay_t<decltype(e)>;
           if constexpr (std::is_same_v<T, agent::Prose>) {
@@ -766,15 +772,23 @@ namespace term {
           } else if constexpr (std::is_same_v<T, agent::Note>) {
             return e.text.size();
           } else if constexpr (std::is_same_v<T, agent::Action>) {
-            return (e.output.size() << 8) ^ (e.diffs.size() << 4) ^ static_cast<std::uint64_t>(e.status) ^ (asked(e) ? 1U << 7 : 0U)
-                   ^ (m_expanded.contains(e.id) ? 1U << 6 : 0U);
+            // An answer to its request changes the action's status too.
+            return (static_cast<std::uint64_t>(e.revision) << 2) + (asked(e) ? 2 : 0) + (m_expanded.contains(e.id) ? 1 : 0);
           } else if constexpr (std::is_same_v<T, agent::Turn>) {
             return std::hash<std::string>{}(agoText(e.started));
           } else if constexpr (std::is_same_v<T, agent::Request>) {
             const auto& pending = model->pending();
             const auto at = std::ranges::find(pending, entry);
-            return (e.answer ? std::hash<std::string>{}(*e.answer) : 1)
-                   ^ (static_cast<std::uint64_t>(at - pending.begin()) << 32) ^ pending.size();
+            std::uint64_t asks = 0;
+            if (at != pending.end()) {
+              for (const auto& other : model->entries()) {
+                if (const auto* action = std::get_if<agent::Action>(&other); action != nullptr && action->id == e.toolCallId) {
+                  asks = action->revision;
+                }
+              }
+            }
+            return (e.answer ? std::hash<std::string>{}(*e.answer) : 1) ^ (asks << 40)
+                   ^ (static_cast<std::uint64_t>(at - pending.begin()) << 20) ^ pending.size();
           } else if constexpr (std::is_same_v<T, agent::Stop>) {
             return restartable(entry) ? 1 : 0;
           } else {
@@ -782,6 +796,8 @@ namespace term {
           }
         },
         model->entries()[entry]);
+    // The thinking row is 0; the entry that takes its place never is.
+    return shown * std::variant_size_v<agent::Entry> * 2 + model->entries()[entry].index() + 1;
   }
 
   void AgentView::toggleDetail(const std::string& id) {
@@ -1613,7 +1629,7 @@ namespace term {
       }
       it = m_arrived.erase(it);
     }
-    m_log->notifyDataChanged();
+    m_log->markLayoutDirty();
     syncJump();
   }
 

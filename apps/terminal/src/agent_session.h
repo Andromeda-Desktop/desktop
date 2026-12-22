@@ -49,6 +49,7 @@ namespace term::agent {
     ActionStatus status = ActionStatus::Running;
     WallTime started = std::chrono::system_clock::now();
     WallTime ended; // when the status became final (not Pending or Running); read only then
+    std::uint32_t revision = 0; // counts the updates of the fields above
   };
   struct Option {
     std::string id;
