@@ -2271,8 +2271,8 @@ std::uint32_t AppWindow::resizeEdgesAt(float x, float y) const {
   return edges;
 }
 
-void AppWindow::onAxisStop(std::uint32_t axis) {
-  if (isOpen() && m_pointerInside && m_input.pointerAxisStop(axis)) {
+void AppWindow::onAxisStop() {
+  if (isOpen()) {
     invalidate();
   }
 }

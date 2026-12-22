@@ -1502,6 +1502,7 @@ if build_tests
     'uri',
     'uri_codec',
     'vdir_reader',
+    'scroll_view_motion',
     'virtual_grid_view_gesture',
     'wallpaper_scan_symlink',
     'wallpaper_shuffle_state',

@@ -1,7 +1,9 @@
 #include "ui/controls/scroll_view.h"
 #include "core/input/pointer_axis.h"
 
+#include "platform/input_events.h"
 #include "render/animation/animation_manager.h"
+#include "render/animation/motion_service.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
@@ -22,10 +24,8 @@
 namespace {
 
   constexpr float kDefaultWidth = 260.0F;
-  constexpr float kMinFlingVelocity = 0.12F;
-  constexpr float kFlingDeceleration = 0.003F;
-  constexpr float kPageFlickVelocity = 0.3F; // px/ms
-  constexpr float kPageProjectionMs = 120.0F;
+  // Rulebook 7.7, thresholds: a release faster than this opens in its direction.
+  constexpr float kPageFlickVelocity = 300.0F; // px/s
 
   float primaryPosition(const InputArea::PointerData& data, ScrollOrientation orientation) {
     return orientation == ScrollOrientation::Horizontal ? data.localX : data.localY;
@@ -97,23 +97,31 @@ ScrollView::ScrollView() {
     }
     m_pointerScroll = true;
 
+    if (data.axisSource == AxisSource::Finger) {
+      if (m_motion != Motion::Finger) {
+        grip();
+      }
+      track(m_fingerOffset + data.scrollDelta(m_scrollWheelStep));
+      return true;
+    }
     if (m_pageStep > 0.0F) {
-      // One page per gesture burst; the rest of the burst is ignored.
+      // One page per wheel burst; the rest of the burst is ignored.
       if (data.scrollStepStartsGesture() && data.scrollDelta(m_scrollWheelStep) != 0.0F) {
-        const float base = m_scrollAnimId != 0 ? m_targetScrollOffset : m_scrollOffset;
-        const auto from = static_cast<long>(std::lround(base / m_pageStep));
+        const auto from = static_cast<long>(std::lround(m_targetScrollOffset / m_pageStep));
         const long to = std::clamp(from + (data.scrollDelta(m_scrollWheelStep) > 0.0F ? 1L : -1L), 0L,
                                    static_cast<long>(pageCount()) - 1);
         springToPage(static_cast<std::size_t>(to), 0.0F);
       }
       return true;
     }
-    const float delta = data.scrollDelta(m_scrollWheelStep);
-    if (data.axisSource == AxisSource::Finger) {
-      jumpTo(m_scrollOffset + delta);
-    } else {
-      scrollBy(delta);
+    scrollBy(data.scrollDelta(m_scrollWheelStep));
+    return true;
+  });
+  viewportArea->setOnAxisStop([this](std::uint32_t axis) {
+    if (axis != scrollAxis(m_orientation) || m_motion != Motion::Finger || m_dragging) {
+      return false;
     }
+    release();
     return true;
   });
   m_viewportArea = static_cast<InputArea*>(addChild(std::move(viewportArea)));
@@ -143,6 +151,7 @@ void ScrollView::setOrientation(ScrollOrientation orientation) {
   stopScrollAnimation();
   m_orientation = orientation;
   m_scrollOffset = 0.0F;
+  m_overscroll = 0.0F;
   m_targetScrollOffset = 0.0F;
   if (m_scrollbar != nullptr) {
     m_scrollbar->setOrientation(orientation);
@@ -166,15 +175,15 @@ void ScrollView::setScrollOffset(float offset) {
 
 void ScrollView::jumpTo(float offset) {
   stopScrollAnimation();
-  applyScrollOffsetValue(clampOffset(offset));
+  showPosition(clampOffset(offset));
 }
 
 void ScrollView::scrollBy(float delta) {
-  if (delta == 0.0F) {
+  // Content past its limit is on its way back to it.
+  if (delta == 0.0F || m_overscroll != 0.0F) {
     return;
   }
-  const float base = m_scrollAnimId != 0 ? m_targetScrollOffset : m_scrollOffset;
-  animateScrollTo(clampOffset(base + delta));
+  animateScrollTo((m_motion == Motion::Seek ? m_targetScrollOffset : m_scrollOffset) + delta);
 }
 
 void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
@@ -206,7 +215,7 @@ void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
           animationManager()->cancel(std::exchange(m_hoverAnim, 0));
           return;
         }
-        applyScrollOffsetValue(m_scrollOffset + m_hoverSpeed * dt);
+        showPosition(clampOffset(m_scrollOffset + m_hoverSpeed * dt));
       },
       [this] { m_hoverAnim = 0; }, this);
   markPaintDirty();
@@ -217,72 +226,134 @@ void ScrollView::stopScrollAnimation() {
     animationManager()->cancel(m_scrollAnimId);
     m_scrollAnimId = 0;
   }
+  restScroll();
+}
+
+void ScrollView::restScroll() {
+  m_scrollAnimId = 0;
+  m_motion = Motion::Rest;
   m_targetScrollOffset = m_scrollOffset;
 }
 
-void ScrollView::animateScrollTo(float target, float velocityPxPerS) {
-  const float clampedTarget = clampOffset(target);
-
+void ScrollView::animateScrollTo(float target) {
   if (animationManager() == nullptr) {
-    applyScrollOffsetValue(clampedTarget);
+    showPosition(clampOffset(target));
     return;
   }
-
-  const bool running = m_scrollAnimId != 0;
-  if (!running) {
-    stopScrollAnimation();
-  }
-  m_targetScrollOffset = clampedTarget;
-
-  if (!running && std::abs(clampedTarget - m_scrollOffset) < 0.5F) {
-    applyScrollOffsetValue(clampedTarget);
-    return;
-  }
-
+  m_motion = Motion::Seek;
+  m_targetScrollOffset = clampOffset(target);
   m_scrollAnimId = animationManager()->drive(
-      m_scrollAnimId, m_scrollOffset, clampedTarget, Style::spring(Tokens::springMove),
-      [this](float value) { applyScrollOffsetValue(value); }, [this] { m_scrollAnimId = 0; }, this, velocityPxPerS,
-      Unit::Px
+      m_scrollAnimId, m_scrollOffset, m_targetScrollOffset, Style::spring(Tokens::springMove),
+      [this](float value) { showPosition(clampOffset(value)); }, [this] { restScroll(); }, this, 0.0F, Unit::Px
+  );
+  markPaintDirty();
+}
+
+float ScrollView::bandDimension() const noexcept {
+  const float viewport = m_orientation == ScrollOrientation::Horizontal ? m_viewportWidth : m_viewportHeight;
+  return std::max(1.0F, m_pageStep > 0.0F ? m_pageStep : viewport);
+}
+
+void ScrollView::grip() {
+  stopScrollAnimation();
+  m_motion = Motion::Finger;
+  m_fingerOffset = m_scrollOffset
+      + std::copysign(
+                       static_cast<float>(desk::motion::rubberBandExcess(
+                           std::abs(m_overscroll), bandDimension(), Tokens::motionRubberBand
+                       )),
+                       m_overscroll
+      );
+  m_gripOffset = m_scrollOffset;
+  m_fingerSpeed.clear();
+  m_fingerSpeed.push(m_fingerOffset, InputClock::now);
+}
+
+void ScrollView::track(float offset) {
+  m_fingerOffset = offset;
+  m_fingerSpeed.push(offset, InputClock::now);
+  const float limit = clampOffset(offset);
+  const float excess = offset - limit;
+  showPosition(
+      limit
+      + std::copysign(
+          static_cast<float>(desk::motion::rubberBand(std::abs(excess), bandDimension(), Tokens::motionRubberBand)),
+          excess
+      )
+  );
+}
+
+void ScrollView::release() {
+  const float velocity =
+      static_cast<float>(m_fingerSpeed.velocity(InputClock::now)) / MotionService::instance().speed();
+  restScroll();
+  if (m_pageStep > 0.0F) {
+    settlePage(velocity);
+  } else if (m_overscroll != 0.0F) {
+    const float excess = std::abs(m_fingerOffset - m_scrollOffset);
+    settleTo(
+        m_scrollOffset,
+        velocity * static_cast<float>(desk::motion::rubberBandSlope(excess, bandDimension(), Tokens::motionRubberBand))
+    );
+  } else {
+    glide(velocity);
+  }
+}
+
+void ScrollView::glide(float velocity) {
+  if (animationManager() == nullptr) {
+    return;
+  }
+  m_scrollAnimId = animationManager()->animateGlide(
+      m_scrollOffset, velocity, [this](float value) { glideTo(value); }, [this] { restScroll(); }, this
+  );
+  if (m_scrollAnimId != 0) {
+    m_motion = Motion::Glide;
+    markPaintDirty();
+  }
+}
+
+void ScrollView::glideTo(float position) {
+  showPosition(position);
+  if (m_overscroll != 0.0F) {
+    const float velocity = animationManager()->velocity(m_scrollAnimId);
+    stopScrollAnimation();
+    settleTo(m_scrollOffset, velocity);
+  }
+}
+
+void ScrollView::settleTo(float target, float velocity) {
+  if (animationManager() == nullptr) {
+    showPosition(target);
+    return;
+  }
+  // Rulebook 7.8: under reduced motion a release settles on `close` and carries no speed.
+  const bool reduced = MotionService::instance().reduced();
+  m_motion = Motion::Settle;
+  m_targetScrollOffset = target;
+  m_scrollAnimId = animationManager()->drive(
+      m_scrollAnimId, scrollPosition(), target, Style::spring(reduced ? Tokens::springClose : Tokens::springPage),
+      [this](float value) { showPosition(value); }, [this] { restScroll(); }, this, reduced ? 0.0F : velocity, Unit::Px
   );
   markPaintDirty();
 }
 
 void ScrollView::dragBegin(float position) {
-  stopScrollAnimation();
+  grip();
   m_pointerScroll = true;
   m_dragging = true;
-  m_dragStartPosition = position;
-  m_dragStartOffset = m_scrollOffset;
   m_lastDragPosition = position;
-  m_lastDragSampleAt = std::chrono::steady_clock::now();
-  m_dragVelocity = 0.0F;
 }
 
 void ScrollView::dragMove(float position) {
   if (!m_dragging) {
     return;
   }
-  const auto now = std::chrono::steady_clock::now();
-  const float dtMs = std::chrono::duration<float, std::milli>(now - m_lastDragSampleAt).count();
-  if (dtMs > 0.0F && dtMs < 80.0F) {
-    m_dragVelocity = (position - m_lastDragPosition) / dtMs;
+  // The app may have moved the view under the drag.
+  if (m_motion != Motion::Finger) {
+    grip();
   }
-  m_lastDragPosition = position;
-  m_lastDragSampleAt = now;
-
-  const float delta = position - m_dragStartPosition;
-  float target = m_dragStartOffset - delta;
-  if (m_pageStep > 0.0F) {
-    const float limit = target < 0.0F ? 0.0F : m_maxScrollOffset;
-    if (target < 0.0F || target > m_maxScrollOffset) {
-      // One page is the dimension the overscroll approaches.
-      target = limit + std::copysign(
-                           static_cast<float>(desk::motion::rubberBand(std::abs(target - limit), m_pageStep, Tokens::motionRubberBand)),
-                           target - limit
-                       );
-    }
-  }
-  applyScrollOffsetValue(target, true);
+  track(m_fingerOffset - (position - std::exchange(m_lastDragPosition, position)));
 }
 
 void ScrollView::setPaging(float step) { m_pageStep = std::max(step, 0.0F); }
@@ -297,83 +368,56 @@ void ScrollView::releaseDrag() {
     return;
   }
   m_dragging = false;
-  // A pointer that rested before release carries no speed.
-  const float idleMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_lastDragSampleAt).count();
-  if (idleMs > 80.0F) {
-    m_dragVelocity = 0.0F;
+  if (m_motion == Motion::Finger) {
+    release();
   }
-  m_pageStep > 0.0F ? settlePage(-m_dragVelocity) : startFling();
 }
 
 std::size_t ScrollView::pageCount() const noexcept {
   return m_pageStep > 0.0F ? static_cast<std::size_t>(std::ceil(m_maxScrollOffset / m_pageStep - 0.01F)) + 1 : 1;
 }
 
-void ScrollView::springToPage(std::size_t page, float velocityPxPerS) {
-  const float target = std::min(static_cast<float>(page) * m_pageStep, m_maxScrollOffset);
-  stopScrollAnimation();
-  m_targetScrollOffset = target;
-  if (animationManager() == nullptr) {
-    applyScrollOffsetValue(target);
-    return;
-  }
-  m_scrollAnimId = animationManager()->animateSpring(
-      m_scrollOffset, target, Style::spring(Tokens::springPage),
-      [this](float value) { applyScrollOffsetValue(value, true); }, [this] { m_scrollAnimId = 0; }, this,
-      velocityPxPerS, Unit::Px
-  );
-  markPaintDirty();
+void ScrollView::springToPage(std::size_t page, float velocity) {
+  settleTo(std::min(static_cast<float>(page) * m_pageStep, m_maxScrollOffset), velocity);
 }
 
-// A flick past the slop or the velocity threshold moves one page; otherwise the nearest page after a short projection.
-void ScrollView::settlePage(float velocityPxPerMs) {
+// Rulebook 7.7: the page nearest to the projected end, at most one from where the finger took hold.
+void ScrollView::settlePage(float velocity) {
   const auto last = static_cast<long>(pageCount()) - 1;
-  const auto start = std::clamp(static_cast<long>(std::lround(m_dragStartOffset / m_pageStep)), 0L, last);
-  const float moved = m_scrollOffset - static_cast<float>(start) * m_pageStep;
-  long target = static_cast<long>(std::lround((m_scrollOffset + velocityPxPerMs * kPageProjectionMs) / m_pageStep));
-  if (target == start && (std::abs(velocityPxPerMs) > kPageFlickVelocity || std::abs(moved) > 0.12F * m_pageStep)) {
-    target += (std::abs(velocityPxPerMs) > kPageFlickVelocity ? velocityPxPerMs : moved) > 0.0F ? 1 : -1;
+  const auto start = std::clamp(static_cast<long>(std::lround(m_gripOffset / m_pageStep)), 0L, last);
+  const auto travel =
+      static_cast<float>(desk::motion::projectedDistance(velocity / 1000.0F, Tokens::motionProjectionDecayStepped));
+  long target = std::lround((m_scrollOffset + travel) / m_pageStep);
+  if (target == start && std::abs(velocity) > kPageFlickVelocity) {
+    target += velocity > 0.0F ? 1 : -1;
   }
   target = std::clamp(target, std::max(0L, start - 1), std::min(last, start + 1));
-  springToPage(static_cast<std::size_t>(target), velocityPxPerMs * 1000.0F);
+  springToPage(static_cast<std::size_t>(target), velocity);
 }
 
-void ScrollView::startFling() {
-  if (animationManager() == nullptr) {
+void ScrollView::showPosition(float position) {
+  const float offset = clampOffset(position);
+  const float overscroll = position - offset;
+  const bool moved = std::abs(offset - m_scrollOffset) >= 0.001F;
+  if (!moved && std::abs(overscroll - m_overscroll) < 0.001F) {
     return;
   }
-
-  const float offsetVelocity = -m_dragVelocity;
-  if (std::abs(offsetVelocity) < kMinFlingVelocity) {
-    return;
+  m_overscroll = overscroll;
+  if (moved) {
+    m_scrollOffset = offset;
+    if (m_boundState != nullptr) {
+      m_boundState->offset = m_scrollOffset;
+    }
   }
-
-  const float flingDistance = (offsetVelocity * std::abs(offsetVelocity)) / (2.0F * kFlingDeceleration);
-  const float target = clampOffset(m_scrollOffset + flingDistance);
-  if (std::abs(target - m_scrollOffset) < 1.0F) {
-    return;
-  }
-
-  animateScrollTo(target, offsetVelocity * 1000.0F);
-}
-
-void ScrollView::applyScrollOffsetValue(float offset, bool allowOverscroll) {
-  // Overscroll exists only while a paging view is dragged or springs back from a drag.
-  const float overscroll = allowOverscroll ? 0.3F * m_pageStep : 0.0F;
-  const float clamped = std::clamp(offset, -overscroll, m_maxScrollOffset + overscroll);
-  if (std::abs(clamped - m_scrollOffset) < 0.001F) {
-    return;
-  }
-  m_scrollOffset = clamped;
-  if (m_boundState != nullptr) {
-    m_boundState->offset = m_scrollOffset;
+  if (m_motion != Motion::Seek && m_motion != Motion::Settle) {
+    m_targetScrollOffset = m_scrollOffset;
   }
   applyScrollOffset();
   markPaintDirty();
   if (InputDispatcher* input = m_pointerScroll ? InputDispatcher::owning(this) : nullptr) {
     input->syncPointerHover();
   }
-  if (m_onScrollChanged) {
+  if (moved && m_onScrollChanged) {
     m_onScrollChanged(m_scrollOffset);
   }
 }
@@ -682,17 +726,12 @@ void ScrollView::doLayout(Renderer& renderer) {
     }
   }
 
-  if (m_boundState != nullptr) {
-    m_scrollOffset = clampOffset(m_boundState->offset);
-    m_boundState->offset = m_scrollOffset;
-  } else {
-    m_scrollOffset = clampOffset(m_scrollOffset);
+  // A measure pass runs with another range: the scroll keeps its own.
+  if (m_measuring) {
+    return;
   }
-  if (m_scrollAnimId != 0) {
-    m_targetScrollOffset = clampOffset(m_targetScrollOffset);
-  } else {
-    m_targetScrollOffset = m_scrollOffset;
-  }
+  m_pixelScale = std::max(renderer.renderScale(), 1.0F);
+  fitScrollToRange();
   // Pending jumps consume their flags even when the requested position is
   // already current, so they cannot fire again on an unrelated layout pass.
   const std::optional<float> requestedOffset = std::exchange(m_pendingScrollOffset, std::nullopt);
@@ -704,6 +743,8 @@ void ScrollView::doLayout(Renderer& renderer) {
     nextOffset = m_maxScrollOffset;
   }
   if (nextOffset.has_value() && std::abs(*nextOffset - m_scrollOffset) >= 0.001F) {
+    stopScrollAnimation();
+    m_overscroll = 0.0F;
     m_scrollOffset = *nextOffset;
     m_targetScrollOffset = *nextOffset;
     if (m_boundState != nullptr) {
@@ -729,18 +770,61 @@ LayoutSize ScrollView::doMeasure(Renderer& renderer, const LayoutConstraints& co
   const LayoutSize measured = measureByLayout(renderer, constraints);
   m_measuring = false;
   m_maxScrollOffset = maxScrollOffset;
+  applyScrollOffset();
   return measured;
+}
+
+void ScrollView::fitScrollToRange() {
+  if (m_boundState != nullptr && m_boundState->offset != m_scrollOffset) {
+    stopScrollAnimation();
+    m_overscroll = 0.0F;
+    m_scrollOffset = m_boundState->offset;
+  }
+  const float position = scrollPosition();
+  const float offset = clampOffset(position);
+  const bool rangeMoved = offset != m_scrollOffset;
+  const bool past = m_motion == Motion::Finger || m_motion == Motion::Settle;
+  const float shown = std::abs(m_overscroll);
+  m_overscroll = past ? std::clamp(position - offset, -shown, shown) : 0.0F;
+  m_scrollOffset = offset;
+  if (m_boundState != nullptr) {
+    m_boundState->offset = offset;
+  }
+  switch (m_motion) {
+  case Motion::Rest:
+    m_targetScrollOffset = offset;
+    break;
+  case Motion::Finger:
+    if (rangeMoved) {
+      grip();
+    }
+    break;
+  case Motion::Glide:
+    if (rangeMoved) {
+      stopScrollAnimation();
+    }
+    break;
+  case Motion::Seek:
+  case Motion::Settle:
+    if (const float target = clampOffset(m_targetScrollOffset); target != m_targetScrollOffset) {
+      m_targetScrollOffset = target;
+      (void)animationManager()->retarget(m_scrollAnimId, target);
+    }
+    break;
+  }
 }
 
 void ScrollView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
 void ScrollView::applyScrollOffset() {
   if (m_content != nullptr) {
+    // Text and pictures snap to device pixels and plain shapes do not: whole-pixel steps keep them together.
+    const float shown = std::round(scrollPosition() * m_pixelScale) / m_pixelScale;
     if (m_orientation == ScrollOrientation::Horizontal) {
-      m_content->setPosition(viewportPaddingLeft() - m_scrollOffset, m_viewportPaddingV);
+      m_content->setPosition(viewportPaddingLeft() - shown, m_viewportPaddingV);
     } else {
       const float gutter = Style::rtl() && m_scrollbarShown ? scrollbarGutter() : 0.0F;
-      m_content->setPosition(viewportPaddingLeft() + gutter, m_viewportPaddingV - m_scrollOffset);
+      m_content->setPosition(viewportPaddingLeft() + gutter, m_viewportPaddingV - shown);
     }
   }
   if (m_viewportArea != nullptr) {

@@ -425,7 +425,7 @@ std::size_t VirtualGridView::currentPage() const noexcept {
   if (m_pageRows == 0 || m_pageStride <= 0.0F) {
     return 0;
   }
-  const auto page = static_cast<std::size_t>(std::lround(std::max(m_scroll->scrollOffset(), 0.0F) / m_pageStride));
+  const auto page = static_cast<std::size_t>(std::lround(m_scroll->scrollOffset() / m_pageStride));
   return std::min(page, m_pageCount - 1);
 }
 
@@ -1014,12 +1014,13 @@ void VirtualGridView::onPointerEnter(float localX, float localY) { onPointerMoti
 void VirtualGridView::onPointerMotion(float localX, float localY) {
   if (m_swipePress) {
     // Viewport coordinates: the canvas moves under the pointer while a page spring runs.
-    if (!m_swiping && std::abs(localX - m_scroll->scrollOffset() - m_swipePressViewX) >= Style::dragStartThreshold * m_scale) {
+    if (!m_swiping
+        && std::abs(localX - m_scroll->scrollPosition() - m_swipePressViewX) >= Style::dragStartThreshold * m_scale) {
       m_swiping = true;
       m_scroll->dragBegin(m_swipePressViewX);
     }
     if (m_swiping) {
-      m_scroll->dragMove(localX - m_scroll->scrollOffset());
+      m_scroll->dragMove(localX - m_scroll->scrollPosition());
       return;
     }
   }
@@ -1108,7 +1109,7 @@ void VirtualGridView::onPointerPress(float localX, float localY) {
     m_swipePress = true;
     m_swiping = false;
     m_swipePressIndex = idx;
-    m_swipePressViewX = localX - m_scroll->scrollOffset();
+    m_swipePressViewX = localX - m_scroll->scrollPosition();
   }
   if (!idx.has_value()) {
     if (m_adapter != nullptr && m_pageRows == 0 && !m_strip && m_adapter->onEmptyPointerPress(localX, localY)) {

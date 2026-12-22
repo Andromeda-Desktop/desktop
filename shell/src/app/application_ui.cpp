@@ -80,6 +80,7 @@
 #include "pipewire/sound_player.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
@@ -490,6 +491,7 @@ void Application::initLockScreenAndSession() {
 }
 
 void Application::initInputDispatch() {
+  m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
   m_wayland.setPointerEventCallback([this](const PointerEvent& event) {
     if (m_lockScreen.isActive()) {
       m_lockScreen.onPointerEvent(event);
