@@ -475,11 +475,20 @@ namespace {
   }
 
   bool barAdaptiveLiquid(const BarInstance& instance) {
-    return instance.barConfig.islands && instance.barConfig.compositorBlur && instance.dsk->hasShapes()
-        && adaptiveLiquid(instance.dsk->hasTintProperty());
+    return !instance.roleGlass && instance.barConfig.islands && instance.barConfig.compositorBlur
+        && instance.dsk->hasShapes() && adaptiveLiquid(instance.dsk->hasTintProperty());
   }
 
   void sendBarIslandMaterial(BarInstance& instance, std::size_t i) {
+    if (instance.roleGlass) {
+      auto& shape = *instance.islandShapes[i];
+      if (i >= instance.islands.size()) {
+        shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
+      }
+      shape.set(DskSurfaceClient::Property::Group, {static_cast<double>(kBarInkGroup), 0.0, 0.0, 0.0});
+      shape.set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Bar));
+      return;
+    }
     auto& appearance = instance.islandAppearances[i];
     const bool adaptive = barAdaptiveLiquid(instance);
     if (!adaptive) {
@@ -503,6 +512,7 @@ namespace {
       shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
     }
     appearance.send(shape, *instance.dsk, !Style::reduceTransparency(), instance.compositorTint, island);
+    setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
   }
 
 } // namespace
@@ -511,10 +521,9 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
   dsk_surface_manager_v1* manager = m_platform != nullptr ? m_platform->wayland().dskSurfaceManager() : nullptr;
   const bool want = instance.barConfig.islands && !Style::reduceTransparency();
   const bool bare = barIsBare(instance.barConfig);
-  if (instance.dsk == nullptr && (want || bare) && manager != nullptr && instance.surface != nullptr
+  if (instance.dsk == nullptr && (instance.barConfig.islands || bare) && manager != nullptr && instance.surface != nullptr
       && instance.surface->wlSurface() != nullptr) {
     instance.dsk = instance.surface->dsk();
-    instance.dsk->setOnDensity(barDensitySink(instance));
     instance.dsk->setOnLuminance([this, inst = &instance](float luminance) {
       if (barAdaptiveLiquid(*inst) && !inst->dsk->hasShapeLuminance() && barContentVisuallyShown(*inst)) {
         for (std::size_t i = 0; i < inst->islandShapes.size(); ++i) {
@@ -536,7 +545,16 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
       }
     });
   }
+  const bool roles = instance.dsk != nullptr && instance.dsk->hasGlassRoles() && instance.barConfig.islands
+      && instance.barConfig.compositorBlur;
+  if (instance.roleGlass && !roles && instance.sceneRoot != nullptr) {
+    instance.sceneRoot->setInkLift(std::nullopt);
+    applyIslandTone(*instance.sceneRoot);
+    applyBareInk(instance);
+  }
+  instance.roleGlass = roles;
   if (instance.dsk != nullptr) {
+    instance.dsk->setOnDensity(roles ? std::function<void(float)>{} : barDensitySink(instance));
     const bool probe = barInkFollowsBackdrop(bare, Style::reduceTransparency());
     if (probe && instance.surface != nullptr) {
       // The visible scrim can extend over a workspace. Only the backdrop directly under
@@ -551,6 +569,14 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
   instance.compositorTint = false;
   if (instance.dsk == nullptr || !instance.dsk->hasLiquidProperty()) {
     return false;
+  }
+  if (roles) {
+    if (instance.sceneRoot != nullptr) {
+      instance.glassInk.show(*instance.sceneRoot, glass::Role::Bar);
+    }
+    instance.compositorTint = true;
+    syncIslandShapes(instance, true);
+    return true;
   }
   sendIslandGlass(*instance.dsk, *instance.dsk, want);
   if (instance.dsk->hasTintProperty()) {
@@ -618,6 +644,13 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
         inst->surface->requestRedraw();
       }
     });
+    shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
+      inst->glassInk.take(ink);
+      if (inst->roleGlass && inst->sceneRoot != nullptr) {
+        inst->glassInk.show(*inst->sceneRoot, glass::Role::Bar, animate);
+        inst->surface->requestRedraw();
+      }
+    });
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
     instance.islandAppearances.emplace_back();
@@ -649,7 +682,6 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
           {instance.islandShadowStyle.has_value() ? 1.0 : 0.0, 0.0, 0.0, 0.0}
       );
       sendBarIslandMaterial(instance, i);
-      setSoftRim(shape, *instance.dsk, islandSoftRim(instance.barConfig));
     }
   }
   syncContentRegion(instance);
@@ -661,7 +693,7 @@ void Bar::applyBackgroundPalette(BarInstance& instance) {
     return;
   }
   const Node* tone = instance.sceneRoot.get();
-  if (instance.sceneRoot != nullptr) {
+  if (instance.sceneRoot != nullptr && !instance.roleGlass) {
     applyIslandTone(*instance.sceneRoot);
     applyBareInk(instance);
   }

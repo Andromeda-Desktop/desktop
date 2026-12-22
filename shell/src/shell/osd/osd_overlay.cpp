@@ -11,6 +11,7 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "shell/bar/center_island_space.h"
 #include "shell/surface/edge_inset.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -914,7 +915,8 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   material.tint = osdBackgroundOpacity(m_config);
   inst.compositorTint = inst.surface->setGlassCard(GlassCard{
       .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material, .softRim = true,
-      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get()});
+      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get(), .role = glass::Role::Bar,
+      .inkGroup = kBarInkGroup, .inkRoot = inst.sceneRoot.get()});
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   inst.glass.apply(*inst.surface, GlassSurface::Kind::Shape);
 }
