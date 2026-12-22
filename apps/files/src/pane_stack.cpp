@@ -1,25 +1,144 @@
 #include "pane_stack.h"
 
 #include "app/pane_slide.h"
-#include "ui/controls/flex.h"
+#include "render/animation/motion_service.h"
+#include "ui/controls/box.h"
 #include "ui/style.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
-PaneStack::PaneStack(std::unique_ptr<Flex> view, Flex* panes, Flex* foot, Bars bars)
+namespace {
+  void takesInput(Node& pane, bool on) {
+    pane.setHitTestVisible(on);
+    pane.setExcludeSubtreeFromTabOrder(!on);
+  }
+} // namespace
+
+FilePanes::FilePanes() {
+  setDirection(FlexDirection::Horizontal);
+  setFlexGrow(1.0F);
+  setClipChildren(true);
+}
+
+void FilePanes::setPane(std::size_t slot, std::unique_ptr<Node> pane) {
+  auto clip = std::make_unique<Node>();
+  clip->setClipChildren(true);
+  Node* content = clip->addChild(std::move(pane));
+  m_panes[slot] = {.clip = addChild(std::move(clip)), .content = content, .shown = {}};
+}
+
+void FilePanes::setRule(std::unique_ptr<Box> rule, float width) {
+  m_rule = static_cast<Box*>(addChild(std::move(rule)));
+  m_ruleWidth = width;
+}
+
+void FilePanes::dock(std::optional<std::size_t> leaving) {
+  m_leaving = leaving;
+  for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
+    if (Node* clip = m_panes[slot].clip; clip != nullptr) {
+      takesInput(*clip, slot != leaving);
+      clip->setZIndex(slot == leaving ? 1 : 0); // a pane that fades out covers the one that stays
+    }
+  }
+  markLayoutDirty();
+}
+
+std::vector<std::unique_ptr<Node>> FilePanes::take(std::size_t slot) {
+  std::vector<std::unique_ptr<Node>> out;
+  if (m_panes[slot].clip == nullptr || m_panes[1].clip == nullptr) {
+    return out;
+  }
+  out.push_back(removeChild(m_panes[slot].clip));
+  out.push_back(removeChild(std::exchange(m_rule, nullptr)));
+  m_panes[0] = m_panes[1 - slot];
+  m_panes[1] = {};
+  dock(std::nullopt);
+  return out;
+}
+
+LayoutSize FilePanes::doMeasure(Renderer& /*renderer*/, const LayoutConstraints& constraints) {
+  return constraints.constrain(LayoutSize{});
+}
+
+float FilePanes::leadWidth(float viewWidth) const noexcept {
+  return std::max(0.0F, std::round((viewWidth - m_ruleWidth) / 2.0F));
+}
+
+void FilePanes::doLayout(Renderer& renderer) {
+  const float w = width();
+  const float h = height();
+  const float lead = leadWidth(w);
+  for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
+    const Pane& pane = m_panes[slot];
+    if (pane.clip == nullptr) {
+      continue;
+    }
+    const bool alone = m_panes[1].clip == nullptr || m_leaving == 1 - slot;
+    const float x = alone || slot == 0 ? 0.0F : lead + m_ruleWidth;
+    const float paneWidth = alone ? w : slot == 0 ? lead : std::max(0.0F, w - x);
+    pane.clip->setPosition(Style::rtl() ? w - x - paneWidth : x, 0.0F);
+    pane.clip->setSize(paneWidth, h);
+    pane.content->arrange(renderer, {.x = 0.0F, .y = 0.0F, .width = paneWidth, .height = h});
+  }
+  if (m_rule != nullptr) {
+    m_rule->arrange(renderer, {.x = 0.0F, .y = 0.0F, .width = m_ruleWidth, .height = h});
+  }
+}
+
+void FilePanes::show(float viewWidth, float height, float away) {
+  const bool rtl = Style::rtl();
+  const bool fades = MotionService::instance().reduced();
+  // x: from the view's leading edge.
+  const auto place = [&](Node& node, float x, float opacity) {
+    node.setTranslation((rtl ? viewWidth - x - node.width() : x) - node.x(), 0.0F);
+    node.setOpacity(opacity);
+  };
+  const auto placePane = [&](std::size_t slot, float x, float paneWidth, float split, float opacity) {
+    Pane& pane = m_panes[slot];
+    pane.clip->setFrameSize(std::max(0.0F, paneWidth), height);
+    place(*pane.clip, x, opacity);
+    pane.content->setTranslation(rtl ? pane.clip->width() - pane.content->width() : 0.0F, 0.0F);
+    pane.shown = {.width = pane.clip->width(), .split = split};
+  };
+  if (m_panes[0].clip == nullptr) {
+    return;
+  }
+  if (m_panes[1].clip == nullptr) {
+    placePane(0, 0.0F, viewWidth, 0.0F, 1.0F);
+    return;
+  }
+  m_rule->setFrameSize(m_ruleWidth, height);
+  const float lead = leadWidth(viewWidth);
+  const float trailX = lead + m_ruleWidth;
+  const float leadShare = 1.0F - std::max(0.0F, -away); // of each pane in the view
+  const float trailShare = 1.0F - std::max(0.0F, away);
+  if (fades) {
+    placePane(0, 0.0F, m_leaving == 1 ? viewWidth : lead, trailShare, leadShare);
+    placePane(1, m_leaving == 0 ? 0.0F : trailX, m_leaving == 0 ? viewWidth : viewWidth - trailX, leadShare, trailShare);
+    place(*m_rule, lead, std::min(leadShare, trailShare));
+    return;
+  }
+  const float ruleX = away >= 0.0F ? lead + ((viewWidth - lead) * away) : lead + (trailX * away);
+  // The pane that travels keeps its width; the other one fills what is left.
+  placePane(0, away < 0.0F ? ruleX - lead : 0.0F, away < 0.0F ? lead : ruleX, trailShare, 1.0F);
+  placePane(1, ruleX + m_ruleWidth, away > 0.0F ? viewWidth - trailX : viewWidth - ruleX - m_ruleWidth, leadShare, 1.0F);
+  place(*m_rule, ruleX, 1.0F);
+}
+
+PaneStack::PaneStack(std::unique_ptr<Flex> view, FilePanes* panes, Flex* foot, Bars bars)
     : m_bars(std::move(bars)), m_panes(panes), m_foot(foot) {
   setClipChildren(true);
   setFlexGrow(1.0F);
   view->setClipChildren(true);
-  panes->setClipChildren(true);
   m_view = static_cast<Flex*>(addChild(std::move(view)));
 }
 
 void PaneStack::setDetails(std::unique_ptr<Flex> pane, float width, bool over) {
   pane->setClipChildren(true);
   pane->setZIndex(over ? 1 : 0);
-  pane->setHitTestVisible(m_detailsDocked);
+  takesInput(*pane, m_detailsDocked);
   m_details = static_cast<Flex*>(addChild(std::move(pane)));
   m_detailsWidth = width;
   m_detailsOver = over;
@@ -27,7 +146,7 @@ void PaneStack::setDetails(std::unique_ptr<Flex> pane, float width, bool over) {
 }
 
 void PaneStack::setTerminal(std::unique_ptr<Node> pane, float height) {
-  pane->setHitTestVisible(m_terminalDocked);
+  takesInput(*pane, m_terminalDocked);
   m_terminal = addChild(std::move(pane));
   m_terminalHeight = height;
   markLayoutDirty();
@@ -54,7 +173,7 @@ std::unique_ptr<Node> PaneStack::takeTerminal() {
 
 void PaneStack::dockDetails(bool docked) {
   if (m_details != nullptr) {
-    m_details->setHitTestVisible(docked);
+    takesInput(*m_details, docked);
   }
   if (std::exchange(m_detailsDocked, docked) != docked) {
     markLayoutDirty();
@@ -63,7 +182,7 @@ void PaneStack::dockDetails(bool docked) {
 
 void PaneStack::dockTerminal(bool docked) {
   if (m_terminal != nullptr) {
-    m_terminal->setHitTestVisible(docked);
+    takesInput(*m_terminal, docked);
   }
   if (std::exchange(m_terminalDocked, docked) != docked) {
     markLayoutDirty();
@@ -96,26 +215,33 @@ void PaneStack::doLayout(Renderer& renderer) {
   }
 }
 
-void PaneStack::show(float detailsShare, float terminalShare) {
+void PaneStack::show(float detailsShare, float terminalShare, float filesAway) {
   const bool rtl = Style::rtl();
-  const float side = m_details != nullptr && !m_detailsOver ? m_detailsWidth * detailsShare : 0.0F;
-  const float under = m_terminal != nullptr ? m_terminalHeight * terminalShare : 0.0F;
+  const bool fades = MotionService::instance().reduced();
+  const float detailsAt = !fades ? detailsShare : m_detailsDocked ? 1.0F : 0.0F;
+  const float terminalAt = !fades ? terminalShare : m_terminalDocked ? 1.0F : 0.0F;
+  const float side = m_details != nullptr && !m_detailsOver ? m_detailsWidth * detailsAt : 0.0F;
+  const float under = m_terminal != nullptr ? m_terminalHeight * terminalAt : 0.0F;
   const float shownWidth = std::max(0.0F, width() - side);
   const float shownHeight = std::max(0.0F, height() - under);
   const float drop = shownHeight - m_viewHeight;
-  m_view->showFrameSize(m_view->width(), shownHeight);
-  m_panes->showFrameSize(m_panes->width(), std::max(0.0F, m_panesHeight + drop));
+  const float panesHeight = std::max(0.0F, m_panesHeight + drop);
+  m_view->showFrameSize(shownWidth, shownHeight);
+  m_panes->showFrameSize(shownWidth, panesHeight);
   m_foot->setTranslation(0.0F, drop);
   for (const Bar& bar : m_bars()) {
     showPaneWidth({.pane = m_view, .header = bar.row, .trail = bar.trail, .holder = m_panes}, m_viewWidth, shownWidth, 0.0F,
-                  PaneContent::Leading);
+                  PaneContent::Placed);
   }
+  m_panes->show(shownWidth, panesHeight, filesAway);
   m_view->setTranslation(rtl ? m_viewWidth - shownWidth : 0.0F, 0.0F);
   if (m_details != nullptr) {
-    m_details->setTranslation((rtl ? -m_detailsWidth : m_detailsWidth) * (1.0F - detailsShare), 0.0F);
+    m_details->setTranslation(fades ? 0.0F : (rtl ? -m_detailsWidth : m_detailsWidth) * (1.0F - detailsShare), 0.0F);
+    m_details->setOpacity(fades ? detailsShare : 1.0F);
     m_details->showFrameSize(m_detailsWidth, shownHeight);
   }
   if (m_terminal != nullptr) {
-    m_terminal->setTranslation(0.0F, m_terminalHeight * (1.0F - terminalShare));
+    m_terminal->setTranslation(0.0F, fades ? 0.0F : m_terminalHeight * (1.0F - terminalShare));
+    m_terminal->setOpacity(fades ? terminalShare : 1.0F);
   }
 }

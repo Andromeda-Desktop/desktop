@@ -248,6 +248,8 @@ void FileColumns::update(const fs::path& location, const FileInfo* selected, con
 
 std::unique_ptr<Node> FileColumns::build(float scale) {
   m_scale = scale;
+  m_slideFrom.reset();
+  m_slideBy = {};
   for (auto& col : m_columns) {
     col->adapter.scale = scale;
     col->grid = nullptr;
@@ -406,7 +408,57 @@ void FileColumns::setViewportHeight(float height) {
   }
 }
 
+FileColumns::Drawn FileColumns::drawn() const {
+  const auto lead = [this](const Node& node) { // from the view's leading edge to the node's
+    const float right = node.width();
+    float sceneX = 0.0F;
+    float sceneY = 0.0F;
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(&node, Style::rtl() ? right : 0.0F, 0.0F, sceneX, sceneY);
+    (void)Node::mapFromScene(m_scroll, sceneX, sceneY, x, y);
+    return Style::rtl() ? m_scroll->width() - x : x;
+  };
+  Drawn out{.row = lead(*m_row)};
+  if (m_preview->visible() && !m_preview->children().empty()) {
+    out.preview = lead(*m_preview) + (m_preview->width() / 2.0F)
+        + (Style::rtl() ? -1.0F : 1.0F) * m_preview->children().front()->translationX();
+  }
+  return out;
+}
+
+void FileColumns::beginSlide() {
+  if (m_scroll != nullptr && m_preview != nullptr) {
+    m_slideFrom = drawn();
+  }
+}
+
+void FileColumns::showRoom(float room, float below, float left) {
+  if (m_scroll == nullptr || m_preview == nullptr) {
+    return;
+  }
+  const float sign = Style::rtl() ? -1.0F : 1.0F;
+  m_scroll->showRoom(room, below);
+  m_row->setTranslation(sign * m_slideBy.row * left, 0.0F);
+  for (const auto& child : m_preview->children()) {
+    child->setTranslation(sign * (m_slideBy.preview - m_slideBy.row) * left, 0.0F);
+  }
+}
+
 void FileColumns::afterLayout(bool revealCurrent) {
+  scrollToCurrent(revealCurrent);
+  if (m_scroll == nullptr || m_preview == nullptr || !m_slideFrom.has_value()) {
+    return;
+  }
+  showRoom(0.0F, 0.0F, 0.0F);
+  const Drawn now = drawn();
+  m_slideBy = {.row = m_slideFrom->row - now.row,
+               .preview = now.preview > 0.0F && m_slideFrom->preview > 0.0F ? m_slideFrom->preview - now.preview
+                                                                            : m_slideFrom->row - now.row};
+  m_slideFrom.reset();
+}
+
+void FileColumns::scrollToCurrent(bool revealCurrent) {
   if (revealCurrent && m_scroll != nullptr && currentGrid() != nullptr) {
     m_scrollPending = false;
     m_animations.cancel(m_scrollAnim);

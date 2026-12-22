@@ -5,6 +5,7 @@
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 
 #include <algorithm>
@@ -130,6 +131,21 @@ namespace {
       return static_cast<const Tile*>(grid.nodeForIndex(static_cast<std::size_t>(it - adapter.rows.begin())));
     }
     [[nodiscard]] float seenAt(std::uint64_t key) const { return tile(key)->y() + tile(key)->translationY(); }
+    [[nodiscard]] float seenAcross(std::uint64_t key) const { return tile(key)->x() + tile(key)->translationX(); }
+
+    // As many 40 px columns as fit in the 200 px view: five.
+    void useTiles() {
+      grid.setColumns(0);
+      grid.setMinCellWidth(2.0F * kRow);
+      grid.setFixedCellWidth(true);
+      grid.setColumnGap(0.0F);
+      grid.setSize(200.0F, 10.0F * kRow);
+      grid.layout(renderer);
+    }
+    void resize(float width) {
+      grid.setSize(width, 10.0F * kRow);
+      grid.layout(renderer);
+    }
   };
 
   void unchangedRowsStayBound() {
@@ -182,9 +198,64 @@ namespace {
     MotionService::instance().setReduced(false);
   }
 
+  void tilesGlideToOtherColumnsOnceWhenAsked() {
+    Bench bench(20);
+    bench.useTiles();
+    // Item 5 is the last of the first row; three columns put it in the second row.
+    expect(bench.seenAcross(5) == 160.0F && bench.seenAt(5) == 0.0F, "five columns fit at first");
+    bench.adapter.binds = 0;
+    bench.grid.glideNextLayout();
+    bench.resize(120.0F);
+    expect(bench.grid.layoutColumns() == 3, "three columns fit in the narrower view");
+    expect(std::abs(bench.seenAcross(5) - 160.0F) < 0.01F && std::abs(bench.seenAt(5)) < 0.01F,
+           "a tile of another column starts at its old place");
+    expect(bench.adapter.binds == 0, "a tile that changes its column keeps its item");
+    bench.run(60);
+    const float across = bench.seenAcross(5);
+    const float down = bench.seenAt(5);
+    expect(across > 40.0F && across < 160.0F && down > 0.0F && down < kRow, "the tile is on its way");
+
+    bench.grid.glideNextLayout();
+    bench.resize(200.0F);
+    expect(std::abs(bench.seenAcross(5) - across) < 0.01F && std::abs(bench.seenAt(5) - down) < 0.01F,
+           "the way back starts where the tile is");
+    bench.run(4);
+    expect(bench.seenAcross(5) < across, "the tile keeps its speed when it turns");
+    bench.run(2000);
+    expect(bench.seenAcross(5) == 160.0F && bench.seenAt(5) == 0.0F, "the tile comes to rest at its place");
+
+    bench.resize(120.0F);
+    expect(bench.seenAcross(5) == 40.0F && bench.seenAt(5) == kRow, "the glide was for one layout");
+  }
+
+  void resizeDoesNotGlide() {
+    Bench bench(20);
+    bench.useTiles();
+    bench.resize(120.0F);
+    expect(bench.seenAcross(5) == 40.0F && bench.seenAt(5) == kRow, "a resize puts the tiles at their places at once");
+    expect(!bench.frames.hasActive(), "a resize starts no motion");
+  }
+
+  void firstItemInViewStaysThroughAGlide() {
+    Bench bench(400);
+    bench.useTiles();
+    bench.grid.scrollView().setScrollOffset(20.0F * kRow);
+    bench.grid.layout(bench.renderer);
+    const std::uint64_t top = (20 * bench.grid.layoutColumns()) + 1;
+    bench.grid.glideNextLayout();
+    bench.resize(120.0F);
+    bench.run(2000);
+    expect(bench.tile(top) != nullptr
+               && std::abs(bench.seenAt(top) - bench.grid.scrollView().scrollOffset()) < 0.01F,
+           "the first item in view is still at the top");
+  }
+
 } // namespace
 
 int main() {
+  tilesGlideToOtherColumnsOnceWhenAsked();
+  resizeDoesNotGlide();
+  firstItemInViewStaysThroughAGlide();
   unchangedRowsStayBound();
   secondChangeGoesOnFromTheFirst();
   reducedMotionDoesNotTravel();

@@ -1,6 +1,7 @@
 #include "ui/files/file_cells.h"
 
 #include "core/files/file_info.h"
+#include "render/core/mat3.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "ui/builders.h"
@@ -93,6 +94,79 @@ namespace {
     a.disabled = state.disabled;
   }
 } // namespace
+
+ListLinePlaces drawnPlaces(const ListLine& line) {
+  const bool rtl = Style::rtl();
+  const Node& name = *line.name;
+  ListLinePlaces out;
+  if (name.clipChildren()) {
+    const DamageRect clip = name.clipBounds(Mat3::identity());
+    out.name = clip.x1 - clip.x0;
+  } else {
+    out.name = name.width();
+  }
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    const Node* column = line.columns[i];
+    if (column == nullptr || !column->visible()) {
+      continue;
+    }
+    const float x = column->x() + column->translationX();
+    out.lead[i] = rtl ? name.x() + name.width() - x - column->width() : x - name.x();
+    out.width[i] = column->width();
+    out.opacity[i] = column->opacity();
+  }
+  return out;
+}
+
+void layoutLeavingColumns(Renderer& renderer, const ListLine& line, const ListLinePlaces& from) {
+  const Node& name = *line.name;
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    Node* column = line.columns[i];
+    if (column == nullptr || column->participatesInLayout() || from.width[i] <= 0.0F) {
+      continue;
+    }
+    column->setVisible(true);
+    const float height = column->measure(renderer, LayoutConstraints::available(from.width[i], name.height())).height;
+    column->arrange(renderer, LayoutRect{
+        .x = Style::rtl() ? name.x() + name.width() - from.lead[i] - from.width[i] : name.x() + from.lead[i],
+        .y = name.y() + std::round((name.height() - height) / 2.0F),
+        .width = from.width[i],
+        .height = height,
+    });
+  }
+}
+
+void slideColumns(const ListLine& line, const ListLinePlaces& from, float left) {
+  const bool rtl = Style::rtl();
+  const float old = std::clamp(left, 0.0F, 1.0F);
+  Node& name = *line.name;
+  if (name.clipChildren()) {
+    const float in = std::min(0.0F, (from.name - name.width()) * left);
+    name.setClipOutset(rtl ? in : 0.0F, rtl ? 0.0F : in, 0.0F);
+  }
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    Node* column = line.columns[i];
+    if (column == nullptr) {
+      continue;
+    }
+    if (!column->participatesInLayout()) {
+      const float shown = from.width[i] > 0.0F ? from.opacity[i] * old : 0.0F;
+      column->setTranslation(0.0F, 0.0F);
+      column->setVisible(shown > 0.0F);
+      column->setOpacity(shown > 0.0F ? shown : 1.0F);
+      continue;
+    }
+    if (from.width[i] <= 0.0F) {
+      column->setTranslation(0.0F, 0.0F);
+      column->setOpacity(1.0F - old);
+      continue;
+    }
+    const float lead = rtl ? name.x() + name.width() - column->x() - column->width() : column->x() - name.x();
+    const float away = (from.lead[i] - lead) * left;
+    column->setTranslation(rtl ? -away : away, 0.0F);
+    column->setOpacity(1.0F + (from.opacity[i] - 1.0F) * old);
+  }
+}
 
 bool FileCellShown::matches(
     const std::shared_ptr<const FileInfo>& row, const FileCellState& now, float tileWidth, float tileHeight
@@ -309,7 +383,7 @@ FileListRow::FileListRow(float scale) : m_scale(scale) {
       .ellipsize = TextEllipsize::Middle,
       .flexGrow = 1.0F,
   })));
-  m_row->addChild(std::move(name));
+  m_nameBox = static_cast<Flex*>(m_row->addChild(std::move(name)));
   const auto column = [&](Flex* parent, TextAlign align, const char* features) {
     return static_cast<Label*>(parent->addChild(ui::label({
         .fontSize = Style::fontSizeBody * scale,
@@ -416,9 +490,15 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
   } else {
     m_background->setBorder(clearColorSpec(), 0.0F);
   }
+  m_inset = inset;
   m_row->setPosition(inset, 0.0F);
   m_row->setSize(std::max(0.0F, width - inset - inset), h);
   m_row->layout(renderer);
+  if (state.columnsFrom != nullptr) {
+    layoutLeavingColumns(renderer, line(), *state.columnsFrom);
+  } else {
+    slide({}, 0.0F, 0.0F);
+  }
 
   bool pill = false;
   if (hit) {
@@ -440,6 +520,17 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
     }
   }
   m_match->setVisible(pill);
+}
+
+ListLine FileListRow::line() const {
+  return {.name = m_nameBox, .columns = {m_where, m_date, m_size, m_kindBox, m_dimensions, m_duration, m_artistBox}};
+}
+
+void FileListRow::slide(const ListLinePlaces& from, float left, float room) {
+  slideColumns(line(), from, left);
+  const float laid = std::max(0.0F, width() - m_inset - m_inset);
+  m_background->setFrameSize(std::max(0.0F, laid + room), height());
+  m_background->setTranslation(Style::rtl() ? -room : 0.0F, 0.0F);
 }
 
 FileGroupHeader::FileGroupHeader(float scale) : m_scale(scale) {
@@ -470,4 +561,11 @@ void FileGroupHeader::bind(Renderer& renderer, const std::string& title, std::si
   const float rule = Style::borderWidth * s;
   m_rule->setPosition(inset, height - rule);
   m_rule->setSize(std::max(0.0F, width - inset - inset), rule);
+  m_rule->setTranslation(0.0F, 0.0F);
+  m_inset = inset;
+}
+
+void FileGroupHeader::slide(float room) {
+  m_rule->setFrameSize(std::max(0.0F, width() - m_inset - m_inset + room), m_rule->height());
+  m_rule->setTranslation(Style::rtl() ? -room : 0.0F, 0.0F);
 }

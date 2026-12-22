@@ -279,8 +279,7 @@ namespace {
     std::optional<DamageRect> childClip = clip;
     if (node->clipChildren()) {
       // Same rect renderNode scissors children to. Until the node has a recorded clip, children stay unclipped here.
-      DamageRect box;
-      Node::transformedBounds(node, world, box.x0, box.y0, box.x1, box.y1);
+      const DamageRect box = node->clipBounds(world);
       if (const std::optional<DamageRect>& previous = node->paintedClip(); previous) {
         const DamageRect both = uniteRects(*previous, box);
         childClip = clip ? DamageRect{std::max(both.x0, clip->x0), std::max(both.y0, clip->y0),
@@ -794,8 +793,8 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
     }
   }
   if (node->clipChildren()) {
-    clip = {std::max(clip.x0, bounds.x0), std::max(clip.y0, bounds.y0), std::min(clip.x1, bounds.x1),
-            std::min(clip.y1, bounds.y1)};
+    const DamageRect box = node->clipBounds(world);
+    clip = {std::max(clip.x0, box.x0), std::max(clip.y0, box.y0), std::min(clip.x1, box.x1), std::min(clip.y1, box.y1)};
     if (clip.empty()) {
       return;
     }
@@ -887,10 +886,11 @@ void RenderContext::renderNode(
   bool childHasClip = hasClip;
 
   if (node->clipChildren()) {
-    childClipLeft = hasClip ? std::max(childClipLeft, boundsLeft) : boundsLeft;
-    childClipTop = hasClip ? std::max(childClipTop, boundsTop) : boundsTop;
-    childClipRight = hasClip ? std::min(childClipRight, boundsRight) : boundsRight;
-    childClipBottom = hasClip ? std::min(childClipBottom, boundsBottom) : boundsBottom;
+    const DamageRect box = node->clipBounds(worldTransform);
+    childClipLeft = hasClip ? std::max(childClipLeft, box.x0) : box.x0;
+    childClipTop = hasClip ? std::max(childClipTop, box.y0) : box.y0;
+    childClipRight = hasClip ? std::min(childClipRight, box.x1) : box.x1;
+    childClipBottom = hasClip ? std::min(childClipBottom, box.y1) : box.y1;
     childHasClip = true;
   }
   const bool childrenClipped = childHasClip && (childClipRight <= childClipLeft || childClipBottom <= childClipTop);

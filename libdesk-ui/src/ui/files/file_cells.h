@@ -3,6 +3,8 @@
 #include "render/scene/node.h"
 #include "ui/palette.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -28,6 +30,27 @@ namespace file_columns {
   inline constexpr std::uint8_t kArtist = 4;
 } // namespace file_columns
 
+// The name and the columns after it in a line of the list view: a row, or the header over the rows.
+inline constexpr std::size_t kListColumns = 7;
+struct ListLine {
+  Node* name = nullptr;
+  std::array<Node*, kListColumns> columns{}; // Where, Date, Size, Kind, Dimensions, Duration, Artist
+};
+
+// Where a line is drawn. While a pane changes its width the line has its last layout already, and its columns are still
+// on the way there.
+struct ListLinePlaces {
+  float name = 0.0F;                         // its width
+  std::array<float, kListColumns> lead{};    // from the leading edge of the name
+  std::array<float, kListColumns> width{};   // 0 = not shown
+  std::array<float, kListColumns> opacity{};
+};
+[[nodiscard]] ListLinePlaces drawnPlaces(const ListLine& line);
+// After each layout of the line: gives the columns that `from` has and the layout dropped their old size and place.
+void layoutLeavingColumns(Renderer& renderer, const ListLine& line, const ListLinePlaces& from);
+// Draws the line at `left` (1..0) of the way from `from` to its layout; a turn passes `from` by a little (over 1).
+void slideColumns(const ListLine& line, const ListLinePlaces& from, float left);
+
 struct FileCellState {
   bool selected = false;
   bool hovered = false;
@@ -50,6 +73,7 @@ struct FileCellState {
   std::string duration;
   std::string artist;
   std::uint8_t extraColumns = 0; // file_columns bits shown
+  std::shared_ptr<const ListLinePlaces> columnsFrom; // list view: set while the pane moves to a new width
   ThumbnailService* thumbnails = nullptr; // image, video and PDF previews; null = drawn art only
   std::optional<ColorSpec> mark; // set: a 4 x 20 r2 bar (split-view folder compare, mockup files-v2.html §16 .cmp)
 
@@ -129,11 +153,17 @@ public:
   explicit FileListRow(float scale);
   void bind(Renderer& renderer, const FileInfo& info, float width, FileCellState state);
   [[nodiscard]] Node* nameNode() const noexcept;
+  // Draws the row `room` px wider than its layout, its columns at `left` of the way from `from` (slideColumns).
+  void slide(const ListLinePlaces& from, float left, float room);
 
 private:
+  [[nodiscard]] ListLine line() const;
+
   float m_scale;
+  float m_inset = 0.0F;
   Box* m_background = nullptr;
   Flex* m_row = nullptr;
+  Flex* m_nameBox = nullptr;
   Flex* m_indent = nullptr;
   Glyph* m_disclosure = nullptr;
   Box* m_mark = nullptr;
@@ -158,9 +188,11 @@ class FileGroupHeader final : public Node {
 public:
   explicit FileGroupHeader(float scale);
   void bind(Renderer& renderer, const std::string& title, std::size_t count, float width, float height, float inset);
+  void slide(float room); // draws the header `room` px wider than its layout
 
 private:
   float m_scale;
+  float m_inset = 0.0F;
   Label* m_title = nullptr;
   Label* m_count = nullptr;
   Box* m_rule = nullptr;

@@ -30,6 +30,7 @@ class InputArea;
 class Node;
 class Renderer;
 struct KeyboardEvent;
+struct ListLinePlaces;
 
 // One file browser (.agent/DESIGN.md "Files v2", FILES-UX.md): the listing of one folder with its history, views,
 // sort, selection and keys. The Files window, the FileChooser portal sheets and shell file dialogs host it. A host
@@ -175,9 +176,18 @@ public:
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
-  // Shows or hides the path bar and the crumb row of the content that is built.
+  // Shows or hides the path bar and the crumb row of the content that is built. A crumb row that goes stays drawn until
+  // showSlide() has its share at 0.
   void showPathBar(bool shown);
   void showCrumbs(bool shown);
+  // The pane is about to move to another width: the next layout is the one its motion ends with, and the items glide from
+  // where they are drawn to their places in it.
+  void beginSlide();
+  // Draws the content `shown` px wide with this share (0..1) of the crumb row, without a layout; runs again after each
+  // layout.
+  void showSlide(float shown, float crumbs);
+  void stopVideo(); // the Gallery's, before the pane leaves the window
+  [[nodiscard]] std::shared_ptr<const ListLinePlaces> listColumnsFrom() const; // internal: for the grid adapter
   [[nodiscard]] bool pathBarShown() const noexcept;
   // The path bar's nodes in the content: the row, its rule and the first child that stays at the trailing edge.
   struct PathBarParts {

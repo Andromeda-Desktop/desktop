@@ -159,6 +159,9 @@ public:
   void notifyItemsChanged();
   // The items are of another place (a folder, a view): what moves is at rest and the pending change shows at once.
   void settleItems();
+  // The next layout is the one a pane's motion ends with (a pane opens or closes beside this view): the items travel from
+  // where they are drawn to their place in it, and the first one in view stays in view. Any other new width shows at once.
+  void glideNextLayout();
 
   void setColumns(std::size_t columns); // 0 = auto from minCellWidth.
   void setMinCellWidth(float width);    // Used when columns == 0.
@@ -224,6 +227,9 @@ public:
   void setOnPageChanged(std::function<void(std::size_t page, std::size_t pages)> callback);
 
   [[nodiscard]] ScrollView& scrollView() noexcept { return *m_scroll; }
+  // The pooled nodes, the hidden ones too, for motion inside them.
+  [[nodiscard]] const std::vector<Node*>& tiles() const noexcept { return m_pool; }
+  [[nodiscard]] const std::vector<Node*>& sectionHeaders() const noexcept { return m_headerPool; }
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -234,6 +240,7 @@ private:
   class Canvas;
   struct Item;
   struct Origin;
+  struct Places;
   struct Reflow;
 
   [[nodiscard]] std::unique_ptr<Item> makeItem();
@@ -247,7 +254,8 @@ private:
   // Takes the tiles in view to the slots their items have now; the tiles of items that leave go to m_leaving.
   void matchItems(Reflow& reflow, std::size_t firstRow, std::size_t lastRow, std::size_t poolRows);
   void startReflow(Reflow& reflow);
-  [[nodiscard]] Origin originOf(const Item& item, float shift) const;
+  [[nodiscard]] Origin originOf(const Item& item, const Reflow& reflow, float width) const;
+  void swapPlaces(Places& places);
 
   void onScrollChanged(float offset);
   void onPointerEnter(float localX, float localY);
@@ -297,6 +305,7 @@ private:
   std::vector<std::unique_ptr<Item>> m_spare;       // hidden tiles for the slots that m_leaving empties
   bool m_stateChanged = false;
   bool m_itemsChanged = false;
+  bool m_glides = false; // glideNextLayout
 
   std::size_t m_columns = 0;
   float m_minCellWidth = 96.0F;

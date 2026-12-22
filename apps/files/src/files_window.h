@@ -355,24 +355,38 @@ private:
   // Split view (F3, FILES-UI-SPEC §13): pane 1 exists only while split. m_browser is the active pane: it takes the
   // keys, the header accessory, the title, the path bar and the status.
   std::array<std::unique_ptr<FileBrowser>, 2> m_panes;
-  std::unique_ptr<FileBrowser> m_retiredPane;
+  // A pane that slides out. It lives until its nodes have left the scene, so its listeners (folder peeks, thumbnails)
+  // never reach freed ones; until then F3 brings it back. m_panes[0] is the pane that stays.
+  struct ClosingPane {
+    std::unique_ptr<FileBrowser> pane;
+    std::size_t slot = 1;  // its side in the scene
+    bool active = false;   // it was the active pane
+    bool compared = false; // Compare was on
+  };
+  std::optional<ClosingPane> m_closingPane;
+  std::optional<std::size_t> m_arrivingPane; // slides in: F3 sends it back out
+  [[nodiscard]] std::vector<FileBrowser*> browsers() const; // with the one that slides out
+  [[nodiscard]] FileBrowser* paneIn(std::size_t slot) const; // by its side in the scene
   FileBrowser* m_browser = nullptr;
   std::size_t m_activePane = 0;
   FileBrowser::Host m_host; // copied into each pane, with its own `pressed`
   void makePane(std::size_t index);
   void toggleSplit();
+  void closePane(std::size_t slot);
+  void reopenPane();
+  void dropClosedPane();
+  void animateSplit(float target);
+  void beginPaneSlide();
   void setActivePane(std::size_t index);
   void refreshSplitStatus();
   [[nodiscard]] std::unique_ptr<class PaneStack> buildPanes();
-  void addPane(std::size_t index);
+  void addPane(FileBrowser& pane, std::size_t slot);
   void refreshHeader();
   void releaseFocus(const Node* part);
   // The scene's panes, set by buildPanes().
   class PaneStack* m_stack = nullptr;
-  Flex* m_paneRow = nullptr;
+  class FilePanes* m_filePanes = nullptr;
   Flex* m_paneBars = nullptr; // the path bars, one per pane; the active one shows
-  std::array<Node*, 2> m_paneNodes{};
-  Node* m_paneRule = nullptr;
   bool m_hoverStale = false; // the next layout finds what is under the pointer
   // Drops: the pane under the point; our own drag's paths, whichever pane started it.
   std::optional<FileBrowser::DropTarget> dragOver(float x, float y);
@@ -444,7 +458,7 @@ private:
   AnimationManager::Id m_detailsAnim = 0;
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
-  float m_splitMix = 1.0F;
+  float m_splitAway = 1.0F; // FilePanes::show: 1 while there is no split
   AnimationManager::Id m_splitAnim = 0;
   bool m_resizeJobs = false;
   std::string m_pathText;  // Go to Folder field

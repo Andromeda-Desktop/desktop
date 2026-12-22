@@ -447,6 +447,9 @@ private:
   [[nodiscard]] FileCellState stateFor(std::size_t index, bool hovered) const {
     FileCellState state = m_state && m_live ? m_state(*(*m_rows)[index], index) : FileCellState{};
     state.hovered = hovered && !state.selected && !state.disabled;
+    if (!m_icons) {
+      state.columnsFrom = m_browser.listColumnsFrom();
+    }
     return state;
   }
 
@@ -490,6 +493,12 @@ struct FileBrowser::Page {
   std::array<Button*, 4> sortButtons{};
   Button* whereHeader = nullptr; // search results (mockup §5): Where after Name
   std::array<Button*, 3> extraHeaders{}; // Dimensions, Duration, Artist (View Options columns)
+  Node* listRule = nullptr;
+
+  [[nodiscard]] ListLine headerLine() const {
+    return {.name = sortButtons[0], .columns = {whereHeader, sortButtons[1], sortButtons[2], sortButtons[3],
+                                                extraHeaders[0], extraHeaders[1], extraHeaders[2]}};
+  }
 
   // The page is opaque, so the incoming page hides the outgoing one; node opacity multiplies into each draw, so a
   // page without its own fill would show the other page's cells through its own.
@@ -515,6 +524,13 @@ struct FileBrowser::Ui {
   bool pathBarWanted = false;
   bool pathBarAbove = false;
   Flex* crumbRow = nullptr; // split pane only
+  bool crumbs = false;      // the layout has the crumb row; it is still drawn while it leaves
+  // The pane moves to the width of its layout (beginSlide, showSlide).
+  bool slidePending = false; // the layout that the motion ends with is still to come
+  bool sliding = false;
+  float slideFrom = 0.0F;  // the width on screen when the motion started; 0 = not known
+  float slideShown = 0.0F; // the width on screen now; 0 = the layout's
+  std::shared_ptr<const ListLinePlaces> columnsFrom; // where the list's columns were then
   Label* status = nullptr;
   Flex* selChip = nullptr; // "N selected" and its clear button, in place of the crumbs while items are selected
   Label* selCount = nullptr;
@@ -1807,7 +1823,13 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   content->addChild(ui::row({.out = &m_ui->crumbRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
                              .paddingH = Tokens::spaceP16 * s, .clipChildren = true, .height = kPathBar * s,
-                             .visible = crumbs}));
+                             .visible = crumbs, .participatesInLayout = crumbs}));
+  m_ui->crumbs = crumbs;
+  m_ui->slidePending = false;
+  m_ui->sliding = false;
+  m_ui->slideFrom = 0.0F;
+  m_ui->slideShown = 0.0F;
+  m_ui->columnsFrom.reset();
   // Mockup .tabs: 40 high, padding 4 8, gap 4; shown with 2 or more tabs.
   content->addChild(ui::row({.out = &m_ui->tabStrip, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
                              .padding = Tokens::spaceP4 * s, .minHeight = Tokens::spaceP40 * s,
@@ -1928,7 +1950,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
           [this](float x, float y, std::uint32_t, std::uint32_t) { columnsMenu(x, y); });
     }
     listBox->addChild(std::move(header));
-    listBox->addChild(ui::separator({.gradientEdges = false}));
+    page.listRule = listBox->addChild(ui::separator({.gradientEdges = false}));
     // Mockup .trows: 4 above the first row.
     listBox->addChild(ui::row({.minHeight = Tokens::spaceP4 * s, .maxHeight = Tokens::spaceP4 * s}));
     listBox->addChild(ui::virtualGridView({
@@ -2109,6 +2131,13 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       page.listBox->setOpacity(icons ? 1.0F - m_ui->viewMix : m_ui->viewMix);
       page.icons->arrange(renderer, LayoutRect{.x = pad, .y = top + pad, .width = w - pad - pad, .height = h - top - pad});
       page.listBox->arrange(renderer, LayoutRect{.x = 0.0F, .y = top, .width = w, .height = h - top});
+      if (m_ui->columnsFrom != nullptr) {
+        layoutLeavingColumns(renderer, page.headerLine(), *m_ui->columnsFrom);
+      }
+      if (m_ui->slideFrom > w) { // it spans every width the motion shows
+        page.listRule->arrange(renderer, LayoutRect{.x = Style::rtl() ? w - m_ui->slideFrom : 0.0F, .y = page.listRule->y(),
+                                                    .width = m_ui->slideFrom, .height = page.listRule->height()});
+      }
       page.empty->arrange(renderer, LayoutRect{.x = 0.0F, .y = top, .width = w, .height = h - top});
       if (page.emptyState != nullptr) {
         page.emptyState->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h - top});
@@ -2135,6 +2164,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       m_ui->renameBox->layout(renderer);
       m_rename->revealPending = false;
     }
+    m_ui->sliding = std::exchange(m_ui->slidePending, false) || m_ui->sliding;
     logGeometry();
   };
   content->addChild(std::move(stage));
@@ -2245,9 +2275,109 @@ void FileBrowser::showPathBar(bool shown) {
 bool FileBrowser::pathBarShown() const noexcept { return m_ui->pathBar != nullptr && m_ui->pathBar->visible(); }
 
 void FileBrowser::showCrumbs(bool shown) {
-  if (m_ui->crumbRow != nullptr && m_ui->crumbRow->visible() != shown) {
-    m_ui->crumbRow->setVisible(shown);
-    refreshChrome();
+  if (m_ui->crumbRow == nullptr || m_ui->crumbs == shown) {
+    return;
+  }
+  m_ui->crumbs = shown;
+  m_ui->crumbRow->setParticipatesInLayout(shown);
+  m_ui->crumbRow->parent()->markLayoutDirty();
+  if (shown) { // showSlide hides it once it has left
+    m_ui->crumbRow->setVisible(true);
+  }
+  refreshChrome();
+}
+
+std::shared_ptr<const ListLinePlaces> FileBrowser::listColumnsFrom() const { return m_ui->columnsFrom; }
+
+void FileBrowser::stopVideo() {
+  if (m_ui->gallery != nullptr) {
+    m_ui->gallery->stopVideo();
+  }
+}
+
+void FileBrowser::beginSlide() {
+  Ui& ui = *m_ui;
+  if (ui.stage == nullptr || ui.stageWidth <= 0.0F) {
+    return;
+  }
+  const Page& page = ui.cur();
+  ui.slideFrom = ui.slideShown > 0.0F ? ui.slideShown : ui.stageWidth;
+  ui.slidePending = true;
+  ui.columnsFrom = page.listBox->visible() ? std::make_shared<const ListLinePlaces>(drawnPlaces(page.headerLine())) : nullptr;
+  if (page.icons->visible()) {
+    page.icons->glideNextLayout();
+  }
+  if (ui.columnsNode->visible()) {
+    m_columns->beginSlide();
+  }
+}
+
+void FileBrowser::showSlide(float shown, float crumbs) {
+  Ui& ui = *m_ui;
+  if (ui.stage == nullptr || ui.slidePending || ui.stageWidth <= 0.0F) {
+    return;
+  }
+  const bool rtl = Style::rtl();
+  const bool travels = !MotionService::instance().reduced();
+  const float w = ui.stageWidth;
+  const float h = ui.stage->height();
+  const float rowHeight = ui.crumbRow->height();
+  float room = travels ? shown - w : 0.0F;
+  room = std::abs(room) < 0.01F ? 0.0F : room;
+  float drop = travels ? rowHeight * (crumbs - (ui.crumbs ? 1.0F : 0.0F)) : 0.0F;
+  drop = std::abs(drop) < 0.01F ? 0.0F : drop;
+
+  ui.crumbRow->setOpacity(crumbs);
+  if (!ui.crumbs) {
+    ui.crumbRow->setVisible(ui.crumbRow->visible() && crumbs > 0.0F);
+  }
+  if (room == 0.0F && drop == 0.0F && !ui.sliding) {
+    return;
+  }
+  ui.sliding = room != 0.0F || drop != 0.0F;
+  ui.slideShown = room != 0.0F ? shown : 0.0F;
+  // The row keeps its last layout while it leaves.
+  ui.crumbRow->setTranslation(rtl && !ui.crumbs ? w - ui.crumbRow->width() : 0.0F, 0.0F);
+  for (Node* under : {static_cast<Node*>(ui.tabStrip), static_cast<Node*>(ui.chips), static_cast<Node*>(ui.stage)}) {
+    under->setTranslation(0.0F, drop);
+  }
+
+  // A turn keeps its speed and passes the width it started from by a little.
+  constexpr float kPast = 1.5F;
+  const float way = ui.slideFrom - w;
+  const float left = ui.slideFrom > 0.0F && std::abs(way) >= 1.0F ? std::clamp(room / way, 0.0F, kPast) : 0.0F;
+  const float out = std::max(0.0F, room);
+  const float below = std::max(0.0F, -drop);
+  ui.stage->setClipOutset(rtl ? out : 0.0F, rtl ? 0.0F : out, -drop);
+  static const ListLinePlaces kLaid;
+  const ListLinePlaces& from = ui.columnsFrom != nullptr ? *ui.columnsFrom : kLaid;
+  const float columnsLeft = ui.columnsFrom != nullptr ? left : 0.0F;
+  for (Page& page : ui.pages) {
+    if (page.root == nullptr) {
+      continue;
+    }
+    page.root->setClipOutset(rtl ? out : 0.0F, rtl ? 0.0F : out, below);
+    page.background->setFrameSize(w + out, h + below);
+    page.background->setTranslation(rtl ? -out : 0.0F, 0.0F);
+    if (page.emptyState != nullptr) {
+      page.emptyState->setTranslation((rtl ? -room : room) / 2.0F, -drop / 2.0F);
+    }
+    for (VirtualGridView* grid : {page.icons, page.list}) {
+      grid->scrollView().showRoom(room, below);
+      for (Node* header : grid->sectionHeaders()) {
+        static_cast<FileGroupHeader*>(header)->slide(room);
+      }
+    }
+    slideColumns(page.headerLine(), from, columnsLeft);
+    for (Node* row : page.list->tiles()) {
+      static_cast<FileListRow*>(row)->slide(from, columnsLeft, room);
+    }
+  }
+  m_columns->showRoom(room, below, left);
+  ui.gallery->showRoom(room, -drop);
+  if (!ui.sliding) {
+    ui.columnsFrom.reset();
+    ui.slideFrom = 0.0F;
   }
 }
 
@@ -3371,7 +3501,7 @@ void FileBrowser::refreshChrome() {
     ui.zoom->setParticipatesInLayout(zoom);
   }
   // Split panes show their own paths; the bar they share holds the status.
-  const bool ownCrumbs = ui.crumbRow != nullptr && ui.crumbRow->visible();
+  const bool ownCrumbs = ui.crumbRow != nullptr && ui.crumbs;
   if (ui.selChip != nullptr) {
     const bool chip = selecting && !ui.pathBarAbove;
     ui.selChip->setVisible(chip);
@@ -3430,7 +3560,7 @@ void FileBrowser::refreshChrome() {
       }
     }
   }
-  if (ui.crumbRow != nullptr && ui.crumbRow->visible()) {
+  if (ownCrumbs) {
     // Mockup .crumb: 500 12 label_2, 12 px chevrons; the last part 600 label_1, accent text in the active pane.
     while (!ui.crumbRow->children().empty()) {
       (void)ui.crumbRow->removeChild(ui.crumbRow->children().back().get());

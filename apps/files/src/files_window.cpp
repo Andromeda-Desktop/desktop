@@ -27,6 +27,7 @@
 #include "exif_date.h"
 #include "gallery_video.h"
 #include "offline_map.h"
+#include "render/animation/motion_service.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/input.h"
 #include "system/launch_context.h"
@@ -328,6 +329,11 @@ namespace {
     struct stat sa {};
     struct stat sb {};
     return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
+  }
+
+  // Of a pane that comes or goes: with reduced motion it fades (PaneStack::show).
+  desk::motion::SpringConfig paneSpring() {
+    return Style::spring(MotionService::instance().reduced() ? Tokens::springFade : Tokens::springMove);
   }
 } // namespace
 
@@ -1109,7 +1115,13 @@ void FilesWindow::addTerminal(Renderer& renderer, float width, float height) {
 // The panes at the share their motion shows.
 void FilesWindow::showPanes() {
   if (m_stack != nullptr) {
-    m_stack->show(m_detailsMix, m_terminalMix);
+    m_stack->show(m_detailsMix, m_terminalMix, m_splitAway);
+    for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
+      if (FileBrowser* pane = paneIn(slot); pane != nullptr) {
+        const FilePanes::Shown shown = m_filePanes->shown(slot);
+        pane->showSlide(shown.width, shown.split);
+      }
+    }
   }
 }
 
@@ -1147,16 +1159,16 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   m_pickerNote = nullptr;
   m_pickerDestination = nullptr;
   m_pickerName = nullptr;
-  if (m_retiredPane != nullptr) { // the old scene, with the closed pane's nodes, is replaced when this returns
-    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-      if (!alive.expired()) {
-        m_retiredPane.reset();
-      }
-    });
+  if (m_closingPane.has_value() && m_splitAnim == 0) { // it has left; the scene with its nodes goes when this returns
+    DeferredCall::callLater([gone = std::shared_ptr<FileBrowser>(std::move(m_closingPane->pane))] {});
+    m_closingPane.reset();
+    m_splitAway = 1.0F;
   }
   registerDropTarget();
   const float s = m_window.uiScale();
-  m_browser->setScale(s);
+  for (FileBrowser* pane : browsers()) {
+    pane->setScale(s);
+  }
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   m_detailsFits = width - DetailsPane::kPaneWidth * s >= Tokens::componentFilesDetailsMinBrowseWidth * s;
   if (m_detailsFits) {
@@ -1504,6 +1516,9 @@ void FilesWindow::syncDetails() {
   syncPaneButtons();
   kLog.debug("details pane {} mode {} preference {}", show ? "on" : "off",
              !show ? "hidden" : m_detailsFits ? "docked" : "overlay", m_detailsOpen);
+  if (m_stack != nullptr && m_detailsFits && m_stack->detailsDocked() != show) {
+    beginPaneSlide();
+  }
   if (show) {
     m_window.updateInPlace([this](Renderer& /*renderer*/) {
       if (m_stack->details() == nullptr) {
@@ -1524,7 +1539,7 @@ void FilesWindow::syncDetails() {
 void FilesWindow::animateDetails(float target) {
   m_detailsTarget = target;
   m_detailsAnim = m_window.animations().drive(
-      m_detailsAnim, m_detailsMix, target, Style::spring(Tokens::springMove),
+      m_detailsAnim, m_detailsMix, target, paneSpring(),
       [this](float v) {
         m_detailsMix = std::clamp(v, 0.0F, 1.0F);
         showPanes();
@@ -1550,10 +1565,8 @@ void FilesWindow::animateDetails(float target) {
 
 void FilesWindow::searchAnswered(const fs::path& folder, const std::string& text,
                                  const std::vector<std::shared_ptr<const FileInfo>>& rows) {
-  for (const auto& pane : m_panes) {
-    if (pane != nullptr) {
-      pane->setSearchResults(folder, text, rows);
-    }
+  for (FileBrowser* pane : browsers()) {
+    pane->setSearchResults(folder, text, rows);
   }
 }
 
@@ -1663,61 +1676,154 @@ void FilesWindow::toggleSplit() {
   if (m_picker.has_value()) {
     return;
   }
+  if (m_closingPane.has_value()) {
+    reopenPane();
+    return;
+  }
   if (m_panes[1] == nullptr) {
     makePane(1);
     m_panes[1]->jump(m_browser->location());
     buildPlaces(); // for when the new pane becomes active
     kLog.debug("split view on");
-    // The new pane fades in: a width spring would reflow its grid on every frame.
-    m_splitMix = 0.0F;
+    beginPaneSlide();
     m_window.updateInPlace([this](Renderer& /*renderer*/) {
       m_panes[0]->showCrumbs(true);
-      addPane(1);
+      addPane(*m_panes[1], 1);
+      m_filePanes->dock(std::nullopt);
     });
-    m_splitAnim = m_window.animations().drive(
-        m_splitAnim, 0.0F, 1.0F, Style::spring(Tokens::springFade),
-        [this](float v) {
-          m_splitMix = v;
-          if (m_paneNodes[1] != nullptr) {
-            m_paneNodes[1]->setOpacity(v);
-          }
-          m_window.invalidate();
-        },
-        [this] { m_splitAnim = 0; }, nullptr);
+    m_arrivingPane = 1;
+    m_hoverStale = true;
+    animateSplit(0.0F);
     setActivePane(1);
     return;
   }
-  // F3 again closes the inactive pane (spec §13): the active one stays, in slot 0.
-  m_window.animations().cancel(std::exchange(m_splitAnim, 0));
-  m_splitMix = 1.0F;
-  if (m_activePane == 1) {
-    std::swap(m_panes[0], m_panes[1]);
-    std::swap(m_paneNodes[0], m_paneNodes[1]);
+  // F3 again closes the inactive pane (spec §13), or sends one back out that is still on its way in.
+  closePane(m_arrivingPane.value_or(1 - m_activePane));
+}
+
+void FilesWindow::closePane(std::size_t slot) {
+  const bool active = slot == m_activePane;
+  if (active) {
+    setActivePane(1 - slot);
   }
-  // The pane outlives its nodes, so its listeners (folder peeks, thumbnails) never reach freed ones.
-  m_retiredPane = std::move(m_panes[1]);
+  beginPaneSlide();
+  m_closingPane = ClosingPane{.pane = std::move(m_panes[slot]), .slot = slot, .active = active, .compared = m_compareOn};
+  if (slot == 0) {
+    m_panes[0] = std::move(m_panes[1]);
+  }
+  m_arrivingPane.reset();
   m_activePane = 0;
   m_browser = m_panes[0].get();
   m_browser->setStatusSuffix({});
-  m_browser->setCrumbAccent(false);
   kLog.debug("split view off");
   m_compareOn = false;
-  m_panes[0]->setRowMarks({});
+  m_browser->setRowMarks({});
+  m_closingPane->pane->stopVideo();
   m_window.updateInPlace([this](Renderer& /*renderer*/) {
+    releaseFocus(m_filePanes->pane(m_closingPane->slot));
+    m_filePanes->dock(m_closingPane->slot);
     m_browser->showCrumbs(false);
-    m_paneNodes[0]->setOpacity(1.0F);
-    {
-      const FileBrowser::PathBarParts bar = m_retiredPane->pathBar();
-      const std::array closed{m_paneRow->removeChild(std::exchange(m_paneNodes[1], nullptr)),
-                              m_paneRow->removeChild(std::exchange(m_paneRule, nullptr)), m_paneBars->removeChild(bar.row),
-                              m_paneBars->removeChild(bar.rule)};
-      m_window.input().forgetDetached(); // while the closed pane still lives
-    }
-    m_retiredPane.reset();
   });
+  m_browser->setCrumbAccent(false);
   m_hoverStale = true;
+  animateSplit(slot == 1 ? 1.0F : -1.0F);
   refreshHeader();
   m_browser->focusRename();
+}
+
+// The pane that slides out turns around.
+void FilesWindow::reopenPane() {
+  beginPaneSlide();
+  ClosingPane back = std::move(*m_closingPane);
+  m_closingPane.reset();
+  if (back.slot == 0) {
+    m_panes[1] = std::move(m_panes[0]);
+  }
+  m_panes[back.slot] = std::move(back.pane);
+  m_activePane = 1 - back.slot;
+  m_arrivingPane = back.slot;
+  buildPlaces(); // the pane missed what changed while it was on its way out
+  kLog.debug("split view on");
+  m_window.updateInPlace([this](Renderer& /*renderer*/) {
+    m_filePanes->dock(std::nullopt);
+    m_browser->showCrumbs(true);
+  });
+  m_browser->setCrumbAccent(true);
+  m_hoverStale = true;
+  animateSplit(0.0F);
+  if (back.active) {
+    setActivePane(back.slot);
+  } else {
+    refreshSplitStatus();
+    refreshHeader();
+  }
+  if (back.compared) {
+    m_compareOn = true;
+    refreshCompare();
+  }
+}
+
+void FilesWindow::dropClosedPane() {
+  m_window.updateInPlace([this](Renderer& /*renderer*/) {
+    {
+      auto closed = m_filePanes->take(m_closingPane->slot);
+      const FileBrowser::PathBarParts bar = m_closingPane->pane->pathBar();
+      closed.push_back(m_paneBars->removeChild(bar.row));
+      closed.push_back(m_paneBars->removeChild(bar.rule));
+      m_window.input().forgetDetached(); // while the closed pane still lives
+    }
+    m_closingPane.reset();
+    m_splitAway = 1.0F;
+  });
+}
+
+// target: FilePanes::show.
+void FilesWindow::animateSplit(float target) {
+  // A turn keeps its speed and may pass the place it left, but not the place at rest.
+  const float low = std::min(target, m_splitAway) < 0.0F ? -1.0F : 0.0F;
+  const float high = std::max(target, m_splitAway) > 0.0F ? 1.0F : 0.0F;
+  m_splitAnim = m_window.animations().drive(
+      m_splitAnim, m_splitAway, target, paneSpring(),
+      [this, low, high](float v) {
+        m_splitAway = std::clamp(v, low, high);
+        showPanes();
+        m_window.invalidate();
+      },
+      [this] {
+        m_splitAnim = 0;
+        m_arrivingPane.reset();
+        // Out of the animation tick: the pane's own animations go with its nodes.
+        DeferredCall::callLaterIfAlive(m_alive, [this] {
+          if (m_closingPane.has_value() && m_splitAnim == 0) {
+            dropClosedPane();
+          }
+        });
+      },
+      nullptr);
+}
+
+// Before a change of the room that the file panes have.
+void FilesWindow::beginPaneSlide() {
+  for (FileBrowser* pane : browsers()) {
+    pane->beginSlide();
+  }
+}
+
+std::vector<FileBrowser*> FilesWindow::browsers() const {
+  std::vector<FileBrowser*> out;
+  for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
+    if (FileBrowser* pane = paneIn(slot); pane != nullptr) {
+      out.push_back(pane);
+    }
+  }
+  return out;
+}
+
+FileBrowser* FilesWindow::paneIn(std::size_t slot) const {
+  if (m_closingPane.has_value()) {
+    return slot == m_closingPane->slot ? m_closingPane->pane.get() : m_panes[0].get();
+  }
+  return m_panes[slot].get();
 }
 
 void FilesWindow::setActivePane(std::size_t index) {
@@ -1725,7 +1831,7 @@ void FilesWindow::setActivePane(std::size_t index) {
     return;
   }
   if (!m_window.hasSheet()) {
-    releaseFocus(m_paneNodes[m_activePane]);
+    releaseFocus(m_stack != nullptr ? m_filePanes->pane(m_activePane) : nullptr);
     releaseFocus(m_browser->searchArea());
   }
   m_browser->showPathBar(false);
@@ -1765,9 +1871,8 @@ void FilesWindow::refreshSplitStatus() {
 // Spec §13: two panes, flex 1 each, a 0.5 px hairline between. The active pane's path bar spans both panes, under them
 // (mockup §2 .pbar); a dialog has it above.
 std::unique_ptr<PaneStack> FilesWindow::buildPanes() {
-  m_paneNodes = {};
-  m_paneRule = nullptr;
-  auto row = ui::row({.out = &m_paneRow, .align = FlexAlign::Stretch, .flexGrow = 1.0F});
+  auto row = std::make_unique<FilePanes>();
+  m_filePanes = row.get();
   auto view = ui::column({.align = FlexAlign::Stretch});
   auto bars = ui::column({.out = &m_paneBars, .align = FlexAlign::Stretch});
   auto foot = ui::column({.align = FlexAlign::Stretch});
@@ -1780,11 +1885,13 @@ std::unique_ptr<PaneStack> FilesWindow::buildPanes() {
     view->addChild(std::move(row));
     view->addChild(std::move(bars));
   }
-  addPane(0);
-  if (m_panes[1] != nullptr) {
-    addPane(1);
+  for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
+    if (FileBrowser* pane = paneIn(slot); pane != nullptr) {
+      addPane(*pane, slot);
+    }
   }
-  return std::make_unique<PaneStack>(std::move(view), m_paneRow, under, [this] {
+  m_filePanes->dock(m_closingPane.has_value() ? std::optional(m_closingPane->slot) : std::nullopt);
+  return std::make_unique<PaneStack>(std::move(view), m_filePanes, under, [this] {
     std::vector<PaneStack::Bar> shown;
     for (const auto& pane : m_panes) {
       if (pane != nullptr && pane->pathBarShown()) {
@@ -1796,10 +1903,9 @@ std::unique_ptr<PaneStack> FilesWindow::buildPanes() {
   });
 }
 
-void FilesWindow::addPane(std::size_t index) {
-  FileBrowser& pane = *m_panes[index];
-  auto content = pane.buildContent(index == m_activePane, m_panes[1] != nullptr);
-  content->setFlexGrow(1.0F);
+void FilesWindow::addPane(FileBrowser& pane, std::size_t slot) {
+  const bool active = &pane == m_browser;
+  auto content = pane.buildContent(active, m_panes[1] != nullptr || !active);
   const FileBrowser::PathBarParts bar = pane.pathBar();
   auto row = content->removeChild(bar.row);
   auto rule = content->removeChild(bar.rule);
@@ -1810,11 +1916,10 @@ void FilesWindow::addPane(std::size_t index) {
     m_paneBars->addChild(std::move(rule));
     m_paneBars->addChild(std::move(row));
   }
-  if (index == 1) {
-    m_paneRule = m_paneRow->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .width = 0.5F * m_window.uiScale()}));
-    content->setOpacity(m_splitMix);
+  if (slot == 1) {
+    m_filePanes->setRule(ui::box({.fill = colorSpecFromRole(ColorRole::Separator)}), 0.5F * m_window.uiScale());
   }
-  m_paneNodes[index] = m_paneRow->addChild(std::move(content));
+  m_filePanes->setPane(slot, std::move(content));
 }
 
 std::optional<FileBrowser::DropTarget> FilesWindow::dragOver(float x, float y) {
@@ -2010,8 +2115,8 @@ void FilesWindow::goTag(const std::string& tag) {
 
 void FilesWindow::tagsChanged() {
   buildPlaces();
-  for (const auto& pane : m_panes) {
-    if (pane != nullptr && pane->groupBy() == FileGroupBy::Tags) {
+  for (FileBrowser* pane : browsers()) {
+    if (pane->groupBy() == FileGroupBy::Tags) {
       pane->regroup();
     }
   }
@@ -2137,8 +2242,8 @@ void FilesWindow::unmounted(const fs::path& mount, const std::string& error) {
     return;
   }
   // Every pane on the drive leaves it, not only the active one.
-  for (const auto& pane : m_panes) {
-    const std::string at = pane != nullptr ? pane->location().string() : std::string();
+  for (FileBrowser* pane : browsers()) {
+    const std::string at = pane->location().string();
     if (!at.empty() && (at == mount.string() || at.starts_with(mount.string() + "/"))) {
       pane->go(g_get_home_dir());
     }
@@ -2725,7 +2830,7 @@ void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {
 
 void FilesWindow::slideTerminal(float target) {
   m_terminalAnim = m_window.animations().drive(
-      m_terminalAnim, m_terminalMix, target, Style::spring(Tokens::springMove),
+      m_terminalAnim, m_terminalMix, target, paneSpring(),
       [this](float v) {
         m_terminalMix = std::clamp(v, 0.0F, 1.0F);
         showPanes();
@@ -3160,10 +3265,10 @@ void FilesWindow::syncAdmin() {
     }
     return;
   }
-  const auto showsAdmin = [](const std::unique_ptr<FileBrowser>& pane) {
-    return pane != nullptr && std::ranges::any_of(pane->tabListingIds(), AdminView::isAdminListing);
+  const auto showsAdmin = [](const FileBrowser* pane) {
+    return std::ranges::any_of(pane->tabListingIds(), AdminView::isAdminListing);
   };
-  if (m_admin != nullptr && m_admin->serving() && std::ranges::none_of(m_panes, showsAdmin)) {
+  if (m_admin != nullptr && m_admin->serving() && std::ranges::none_of(browsers(), showsAdmin)) {
     m_admin->release();
   }
 }
@@ -3353,7 +3458,7 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
 }
 
 bool FilesWindow::storageShown() const {
-  return std::ranges::any_of(m_panes, [](const auto& pane) { return pane != nullptr && pane->listingId() == "storage"; });
+  return std::ranges::any_of(browsers(), [](const FileBrowser* pane) { return pane->listingId() == "storage"; });
 }
 
 void FilesWindow::showStorage() {
@@ -5096,10 +5201,8 @@ void FilesWindow::openJobsPopover() {
 }
 
 void FilesWindow::refreshSearches() {
-  for (const auto& pane : m_panes) {
-    if (pane != nullptr) {
-      pane->refreshSearch();
-    }
+  for (FileBrowser* pane : browsers()) {
+    pane->refreshSearch();
   }
 }
 

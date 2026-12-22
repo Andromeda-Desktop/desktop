@@ -116,6 +116,10 @@ public:
   // From the host's player.
   void setVideoProgress(bool playing, float progress, const std::string& time);
   void videoEnded();
+  void stopVideo();
+  // Draws the view `room` px wider and `below` px taller than its layout (negative: smaller): what is at a side stays
+  // there, the photo keeps the middle and the size that fits.
+  void showRoom(float room, float below);
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -133,7 +137,6 @@ private:
   void driveChrome(float target);
   void requestInfo();
   void startMotion();
-  void stopVideo();
   [[nodiscard]] bool currentIsVideo() const { return !m_itemInfo.empty() && m_itemInfo[m_current].video; }
   // Zoom (mockup section 15 right): 1 = the photo contained in the stage without chrome.
   [[nodiscard]] bool canZoom() const;
@@ -141,6 +144,7 @@ private:
   void zoomPhoto(float x, float y, float zoom);
   void resetZoom();
   void placePhoto();
+  void placeVideo();
   [[nodiscard]] float zoom100() const; // the zoom that shows one photo pixel per surface pixel
   [[nodiscard]] long zoomPercent() const;
   void buildInfoCard();
@@ -194,6 +198,7 @@ private:
   float m_stageW = 0.0F;
   float m_stageH = 0.0F;
   float m_fitShift = 0.0F; // from the stage's middle to the middle of what the chrome leaves free
+  LayoutRect m_free; // the part of the stage that the chrome leaves free
   long m_shownPercent = 0;
   int m_photoTexW = 0;
   float m_photoAspect = 0.0F; // width / height of the shown stage texture
