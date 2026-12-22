@@ -96,8 +96,9 @@ namespace {
         : face == Face::Layer ? ButtonVariant::Outline : ButtonVariant::Ghost;
     b->setVariant(variant);
     auto palette = Button::defaultPalette(variant);
-    if (face == Face::Digit || face == Face::Edit || face == Face::Operator || face == Face::Function) {
-      palette.normal.bg = face == Face::Digit ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec();
+    if (face == Face::Digit) {
+      palette.normal.bg = colorSpecFromRole(ColorRole::Fill2);
+      palette.hover.bg = palette.pressed.bg = colorSpecFromRole(ColorRole::Fill3);
     }
     if (face == Face::Layer) {
       palette.normal.bg = clearColorSpec();

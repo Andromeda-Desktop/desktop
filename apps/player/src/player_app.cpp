@@ -2245,8 +2245,7 @@ void PlayerWindow::previewAt(std::optional<double> position) {
     return;
   }
   const float s = m_window->uiScale();
-  const float t = static_cast<float>(Style::rtl() ? 1.0 - *position : *position);
-  const float x = m_seek->x() + t * m_seek->width() - m_cue->width() * 0.5F;
+  const float x = m_seek->x() + m_seek->xAt(static_cast<float>(*position)) - m_cue->width() * 0.5F;
   m_cue->setPosition(std::clamp(x, 0.0F, m_controlsBar->width() - m_cue->width()), -m_cue->height() - Tokens::spaceP20 * s);
   m_cue->setVisible(true);
   m_window->invalidate();

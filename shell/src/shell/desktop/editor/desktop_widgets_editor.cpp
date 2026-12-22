@@ -1298,7 +1298,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
                   ui::button({
                       .text = i18n::tr("desktop-widgets.editor.actions.done"),
                       .controlHeight = Style::controlHeight,
-                      .variant = ButtonVariant::Secondary,
+                      .variant = ButtonVariant::Primary,
                       .onClick = [this] { requestExit(); },
                   })
               );
