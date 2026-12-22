@@ -1,5 +1,6 @@
 #include "platform/popup_place.h"
 #include "ui/controls/context_menu_popup.h"
+#include "ui/popup_chrome.h"
 
 #include <cstdio>
 #include <random>
@@ -70,6 +71,34 @@ int main() {
     } else {
       check(box.y == anchorBottom, "a menu stays below its anchor unless flipping makes it fit", c, box);
     }
+  }
+  // A submenu card with its shadow beside a row: the card keeps its gap from the row on either side.
+  for (int i = 0; i < 20000; ++i) {
+    popup_chrome::Geometry chrome{.contentWidth = 160.0F, .contentHeight = 60.0F};
+    chrome.bleed = {.left = pick(8, 24), .right = pick(8, 24), .up = pick(8, 24), .down = pick(8, 24)};
+    chrome.surfaceWidth = 160U + static_cast<std::uint32_t>(chrome.bleed.left + chrome.bleed.right);
+    chrome.surfaceHeight = 60U + static_cast<std::uint32_t>(chrome.bleed.up + chrome.bleed.down);
+    const int gap = pick(0, 8);
+    const popup_chrome::Attachment attachment{
+        .horizontal = popup_chrome::HorizontalAttachment::Left, .vertical = popup_chrome::VerticalAttachment::Top
+    };
+    const PopupSurfaceConfig row{
+        .anchorX = pick(300, 1700), .anchorY = 400, .anchorWidth = 200, .anchorHeight = 28,
+        .anchor = PopupAnchor::TopRight, .gravity = PopupGravity::BottomRight,
+        .constraintAdjustment = PopupConstraint::FlipX, .offsetX = gap,
+    };
+    PopupSurfaceConfig c = row;
+    popup_chrome::applyToConfig(c, chrome, attachment);
+    const PopupBox box = placePopup(c, 0, 0, bounds);
+    const int cardLeft = box.x + chrome.bleed.left;
+    const bool right = popup_chrome::drawnAttachment(row, chrome, attachment, box.x, box.y).horizontal
+        == popup_chrome::HorizontalAttachment::Left;
+    check(right == (cardLeft >= row.anchorX + row.anchorWidth), "the card grows from the row's side", c, box);
+    check(
+        right ? cardLeft == row.anchorX + row.anchorWidth + gap : cardLeft + 160 == row.anchorX - gap,
+        "a flipped submenu keeps its gap from the row", c, box
+    );
+    check(box.y + chrome.bleed.up == row.anchorY, "the card stays level with its row", c, box);
   }
   const auto p = ContextMenuPopup::pointerPlacement();
   const auto at = ContextMenuPopup::pointerAnchor(950, 500);

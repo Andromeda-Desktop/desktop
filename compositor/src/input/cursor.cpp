@@ -706,12 +706,14 @@ namespace andromeda {
       beginDrag(grab);
     }
     processMotion(monotonicMsec(), m_cursor->x, m_cursor->y, false);
+    flushGrabMotion();
   }
 
   void Cursor::finishToplevelDrag(bool place) {
     if (!m_toplevelDrag) {
       return;
     }
+    flushGrabMotion();
     if (place && !m_server->sessionLocked()) {
       finishMove();
     } else {
@@ -789,6 +791,7 @@ namespace andromeda {
     // The client may already have crossed the threshold before requesting the move. Promote it now without another
     // motion event, keeping the current pointer grip instead of jumping back to the press position.
     processMotion(monotonicMsec(), m_cursor->x, m_cursor->y, false);
+    flushGrabMotion();
   }
 
   void Cursor::beginClientResize(View* view, wlr_seat_client* seatClient, uint32_t serial, uint32_t edges) {
@@ -1107,6 +1110,7 @@ namespace andromeda {
   }
 
   void Cursor::processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
+    flushGrabMotion();
     std::optional<Keybind> release;
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
       if (const auto it = m_releaseBinds.find(button); it != m_releaseBinds.end()) {
@@ -1600,6 +1604,7 @@ namespace andromeda {
   }
 
   void Cursor::handleAxis(void* data) {
+    flushGrabMotion();
     auto* event = static_cast<wlr_pointer_axis_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
@@ -1772,6 +1777,47 @@ namespace andromeda {
     wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
   }
 
+  void Cursor::deferGrabMotion() {
+    m_grabMotionPending = true;
+    const View* view = grabbedView();
+    bool drawn = false;
+    for (const auto& output : m_server->outputs()) {
+      const wlr_box screen = output->layoutBox();
+      wlr_box common{};
+      if (output->wlr()->enabled
+          && (wlr_box_contains_point(&screen, m_cursor->x, m_cursor->y)
+              || (view != nullptr && wlr_box_intersection(&common, &screen, &view->presentedBox())))) {
+        output->requestFrame();
+        drawn = true;
+      }
+    }
+    if (!drawn) {
+      flushGrabMotion();
+    }
+  }
+
+  void Cursor::flushGrabMotion() {
+    if (!std::exchange(m_grabMotionPending, false)) {
+      return;
+    }
+    if (m_server->sessionLocked()) {
+      resetMode();
+    } else if (std::holds_alternative<MoveGrab>(m_grab)) {
+      processMove();
+      updateDropTarget();
+      const auto* grab = std::get_if<MoveGrab>(&m_grab);
+      if (config().input.windowSnapping && grab != nullptr && grab->target == DragTarget::Floating && !m_toplevelDrag) {
+        updateSnapPreview();
+      } else {
+        clearSnapPreview();
+      }
+    } else if (std::holds_alternative<FloatingResizeGrab>(m_grab)) {
+      processResize();
+    } else if (std::holds_alternative<TiledResizeGrab>(m_grab)) {
+      processResizeTile();
+    }
+  }
+
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
@@ -1838,13 +1884,7 @@ namespace andromeda {
           }
           beginDrag(*grab);
         }
-        processMove();
-        updateDropTarget();
-        if (config().input.windowSnapping && grab->target == DragTarget::Floating && !m_toplevelDrag) {
-          updateSnapPreview();
-        } else {
-          clearSnapPreview();
-        }
+        deferGrabMotion();
         updateDataDragEdgeScroll();
         // A toplevel drag moves a real window while wlroots keeps delivering
         // data-device enter and motion to the surfaces underneath it.
@@ -1857,7 +1897,7 @@ namespace andromeda {
       if (m_server->sessionLocked()) {
         resetMode();
       } else {
-        processResize();
+        deferGrabMotion();
         return;
       }
     }
@@ -1865,7 +1905,7 @@ namespace andromeda {
       if (m_server->sessionLocked()) {
         resetMode();
       } else {
-        processResizeTile();
+        deferGrabMotion();
         return;
       }
     }
@@ -2393,7 +2433,7 @@ namespace andromeda {
         }
     );
     if (grab->drop.hintBox.width > 0 && grab->drop.hintBox.height > 0) {
-      m_server->insertHint().show(output, grab->drop.hintBox, config().appearance.cornerRadius);
+      m_server->insertHint().show(output, grab->drop.hintBox, windowCornerRadius());
     } else {
       m_server->hideInsertHint();
     }
@@ -2454,9 +2494,10 @@ namespace andromeda {
     if (view == nullptr || self->m_ssdButtonPress.view != nullptr || !std::holds_alternative<PassthroughGrab>(self->m_grab)) {
       return 0;
     }
+    const int offset = scaledChrome(Tokens::componentPopoverOffset);
     const auto at = view->ssdButtonBox(TitleBarButton::Maximize)
         ? std::nullopt
-        : std::optional{std::pair{static_cast<int>(self->m_cursor->x), static_cast<int>(self->m_cursor->y) + 8}};
+        : std::optional{std::pair{static_cast<int>(self->m_cursor->x), static_cast<int>(self->m_cursor->y) + offset}};
     self->m_server->openSnapLayouts(*view, false, at);
     self->m_flyoutFromHover = self->m_server->snapFlyout() != nullptr && self->m_server->snapFlyout()->active();
     return 0;

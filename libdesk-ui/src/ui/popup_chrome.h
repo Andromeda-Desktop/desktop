@@ -56,6 +56,11 @@ namespace popup_chrome {
   adjustedOffsetY(std::int32_t baseOffset, const Geometry& geometry, VerticalAttachment attachment) noexcept;
 
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept;
+  // `attachment` as the platform placed the surface at (x, y): a popup flipped past its anchor hangs from its other
+  // edge. `config` as it was before applyToConfig.
+  [[nodiscard]] Attachment drawnAttachment(
+      const PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment, std::int32_t x, std::int32_t y
+  ) noexcept;
   void setContentInputRegion(Surface& surface, const Geometry& geometry);
   // A shell popup's card as one compositor glass shape, whose ink `root` shows. When the
   // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.

@@ -180,6 +180,9 @@ namespace andromeda {
     [[nodiscard]] bool isDraggingView(const View* view) const;
     // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
     void followGrabbedSize();
+    // Motion moves or resizes a grabbed window once per frame, at the pointer's newest position. An output calls this
+    // before it arranges a frame, and whatever acts on the grab or reports the window calls it first.
+    void flushGrabMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies
     // to the drag.
@@ -359,6 +362,7 @@ namespace andromeda {
     void setSceneRefocus(SceneRefocus next);
     static void onSceneRefocusIdle(void* data);
     void applySceneRefocus();
+    void deferGrabMotion();
     void processMove();
     void presentGrabbedViewSpanning();
     // The pointer's offset in the window at the size on screen.
@@ -526,6 +530,7 @@ namespace andromeda {
 
     bool m_toplevelDrag = false;
     GrabState m_grab;
+    bool m_grabMotionPending = false;
     // Physical button that owns the current interactive pointer operation.
     uint32_t m_grabButton = 0;
     // Origin of the client-delivered press, tied to the implicit grab's serial so delayed move requests share its slop.

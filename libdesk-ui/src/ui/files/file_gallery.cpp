@@ -474,17 +474,7 @@ void FileGallery::placePhoto() {
   m_photo->setSize(box.width, box.height);
   m_photoShadow->setPosition(box.x, y + Tokens::spaceP24 * m_scale);
   m_photoShadow->setSize(box.width, box.height);
-  if (m_videoActive && m_host.placeVideo) {
-    // The video subsurface covers the photo exactly; its first placement starts it.
-    float vx = 0.0F;
-    float vy = 0.0F;
-    Node::mapToScene(m_photo, 0.0F, 0.0F, vx, vy);
-    const std::array<float, 4> rect{vx, vy, box.width, box.height};
-    if (rect != m_videoRect) {
-      m_videoRect = rect;
-      m_host.placeVideo(rect);
-    }
-  }
+  placeVideo();
   const float fx0 = std::clamp(-box.x / box.width, 0.0F, 1.0F);
   const float fx1 = std::clamp((m_stageW - box.x) / box.width, 0.0F, 1.0F);
   const float fy0 = std::clamp(-y / box.height, 0.0F, 1.0F);
@@ -496,6 +486,70 @@ void FileGallery::placePhoto() {
                             std::max(minFrame, (fy1 - fy0) * m_navigator->height()));
 }
 
+// The video subsurface covers the photo exactly; a video with no poster frame yet fits the free stage, keeping its own
+// aspect. Its first placement starts it.
+void FileGallery::placeVideo() {
+  if (!m_videoActive || !m_host.placeVideo) {
+    return;
+  }
+  const bool poster = m_photo->visible();
+  const Node* on = poster ? static_cast<const Node*>(m_photo) : this;
+  const LayoutRect local = poster ? LayoutRect{.width = m_photo->width(), .height = m_photo->height()} : m_free;
+  float x0 = 0.0F;
+  float y0 = 0.0F;
+  float x1 = 0.0F;
+  float y1 = 0.0F;
+  Node::mapToScene(on, local.x, local.y, x0, y0);
+  Node::mapToScene(on, local.x + local.width, local.y + local.height, x1, y1);
+  const std::array<float, 4> rect{x0, y0, x1 - x0, y1 - y0};
+  if (rect != m_videoRect) {
+    m_videoRect = rect;
+    m_host.placeVideo(rect);
+  }
+}
+
+void FileGallery::showRoom(float room, float below) {
+  const bool rtl = Style::rtl();
+  const float left = rtl ? -room : 0.0F;
+  const float right = rtl ? 0.0F : room;
+  const float middle = (left + right) / 2.0F;
+  const float half = below / 2.0F;
+  const float out = std::max(0.0F, room);
+  const float deeper = std::max(0.0F, below);
+  setClipOutset(rtl ? out : 0.0F, rtl ? 0.0F : out, deeper);
+  m_bg->setFrameSize(width() + out, height() + deeper);
+  m_bg->setTranslation(rtl ? -out : 0.0F, 0.0F);
+  m_title->setTranslation(left, 0.0F);
+  m_prev->setTranslation(left, half);
+  m_zoomChip->setTranslation(left, below);
+  m_actions->setTranslation(right, 0.0F);
+  m_infoCard->setTranslation(right, 0.0F);
+  m_next->setTranslation(right, half);
+  m_navigator->setTranslation(right, below);
+  m_navigatorFrame->setTranslation(right, below);
+  for (Node* n : {static_cast<Node*>(m_film), static_cast<Node*>(m_filmRing), static_cast<Node*>(m_scrub)}) {
+    n->setTranslation(middle, below);
+  }
+  for (Node* n : {static_cast<Node*>(m_photo), static_cast<Node*>(m_photoShadow), static_cast<Node*>(m_ambient),
+                  static_cast<Node*>(m_ambientOld)}) {
+    n->setTranslation(middle, half);
+  }
+  const float wide = width() > 0.0F ? (width() + out) / width() : 1.0F;
+  const float tall = height() > 0.0F ? (height() + deeper) / height() : 1.0F;
+  m_ambient->setScale(wide, tall);
+  m_ambientOld->setScale(wide, tall);
+  float fits = 1.0F;
+  if (!zoomed() && m_photoAspect > 0.0F && m_free.width > 0.0F) {
+    const auto contain = [this](float freeWidth, float freeHeight) {
+      return std::min(std::max(1.0F, freeWidth), std::max(1.0F, freeHeight) * m_photoAspect);
+    };
+    fits = contain(m_free.width + room, m_free.height + below) / contain(m_free.width, m_free.height);
+  }
+  m_photo->setScale(fits);
+  m_photoShadow->setScale(fits);
+  placeVideo();
+}
+
 FileGallery::~FileGallery() {
   *m_alive = false;
   m_slideshow.stop();
@@ -504,7 +558,8 @@ FileGallery::~FileGallery() {
     *m_state = State{.item = m_items.empty() ? fs::path() : m_items[m_current],
                      .zoom = m_zoom.place(),
                      .infoOpen = m_infoOpen,
-                     .infoFor = m_infoFor,
+                     // An answer still on its way is lost with this node: the next one asks again.
+                     .infoFor = m_infoPending ? fs::path() : m_infoFor,
                      .info = std::move(m_info),
                      .videoActive = m_videoActive,
                      .scrubPlaying = m_scrubPlaying,
@@ -545,6 +600,7 @@ void FileGallery::requestInfo() {
     return;
   }
   m_infoFor = m_items[m_current];
+  m_infoPending = true;
   const float s = m_scale;
   const int mapW = static_cast<int>(std::lround((kInfoW - Tokens::spaceP16 * 2.0F) * s));
   const int mapH = static_cast<int>(std::lround(kMapH * s));
@@ -554,6 +610,7 @@ void FileGallery::requestInfo() {
     }
     kLog.debug("gallery info for {} map {}", path.filename().string(), info.mapBgra.empty() ? "none" : info.place);
     m_info = std::move(info);
+    m_infoPending = false;
     m_mapDirty = true;
     buildInfoCard();
     refresh();
@@ -1022,16 +1079,9 @@ void FileGallery::doLayout(Renderer& renderer) {
   const float availH = std::max(1.0F, h - top - bottom);
   m_photo->setVisible(photo.id != 0);
   m_photoShadow->setVisible(photo.id != 0);
-  if (photo.id == 0 && m_videoActive && m_host.placeVideo) {
-    // A video with no poster frame yet: it fits the free stage, keeping its own aspect.
-    float vx = 0.0F;
-    float vy = 0.0F;
-    Node::mapToScene(this, side, top, vx, vy);
-    const std::array<float, 4> rect{vx, vy, availW, availH};
-    if (rect != m_videoRect) {
-      m_videoRect = rect;
-      m_host.placeVideo(rect);
-    }
+  m_free = {.x = side, .y = top, .width = availW, .height = availH};
+  if (photo.id == 0) {
+    placeVideo();
   }
   if (photo.id != 0) {
     const float aspect = static_cast<float>(photo.width) / static_cast<float>(std::max(1, photo.height));

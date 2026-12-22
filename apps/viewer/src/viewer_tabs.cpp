@@ -477,7 +477,7 @@ namespace viewer {
       doc.resizePane(width);
     } else {
       if (follows) {
-        doc.followSize(width, height);
+        doc.showWidth(m_window.contentRect().width);
       }
       doc.onLayout(m_set.focused() == id);
     }
@@ -573,6 +573,8 @@ namespace viewer {
             m_docs.at(id)->fitCaption(renderer, caption, width);
           }
         },
+        .placeAlone = [this](float shown) { return active() != nullptr && active()->showWidth(shown); },
+        .centred = true,
     };
   }
 
@@ -679,9 +681,7 @@ namespace viewer {
     const auto row = [&](std::string glyph, std::string text, bool on, ColorRole ink, std::function<void(ViewerTabs&)> run,
                          std::string name, std::optional<std::uint64_t> doc = std::nullopt) {
       auto r = documentRow(std::move(glyph), std::move(text), on, ink,
-                           on ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                              : clearColorSpec(),
-                           width, s);
+                           on ? selectionTint() : clearColorSpec(), width, s);
       auto area = ui::inputArea({.cursorShape = ::CursorShape::Pointer, .participatesInLayout = false});
       area->setSize(width, Tokens::componentSidebarRow * s);
       // A document row drags onto a pane half to join the split; a right click opens its menu.

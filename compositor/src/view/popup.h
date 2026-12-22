@@ -1,7 +1,9 @@
 #pragma once
 #include "core/animation.h"
 #include "scene/dsk_glass.h"
+#include "scene/popup_motion.h"
 #include "scene/surface_blur.h"
+#include "util/scene_node_ref.h"
 
 #include <wayland-server-core.h>
 
@@ -16,8 +18,9 @@ namespace andromeda {
   class Output;
   class Server;
 
-  // A shell popup (`server` given) draws the glass shape it declares over dsk_surface_v1, like a layer surface: true
-  // rounded corners, its tint raised by the backdrop density. Other popups draw their client blur region.
+  // A popup of this desktop's own clients draws the glass shape it declares over dsk_surface_v1, like a layer surface:
+  // true rounded corners, its tint raised by the backdrop density. Other popups draw their client blur region, and the
+  // compositor opens and closes them (PopupMotion).
   class Popup : public Animatable {
   public:
     explicit Popup(
@@ -55,6 +58,9 @@ namespace andromeda {
     bool updateShapeGlass(const SurfaceBlurOptions& options);
     // Draws the shape glass, else the client blur region.
     void updateGlass();
+    [[nodiscard]] PopupGlass popupGlass() const;
+    [[nodiscard]] PopupPlace place() const;
+    void handleUnmap();
     int pollBackdrop();
     void densityChanged(bool glides);
     void handleCommit();
@@ -72,6 +78,14 @@ namespace andromeda {
     DskGlass m_glass;
     GlassDensity m_density;
     RoleInks m_inks;
+    // The tree of the toplevel or layer surface at the root of this popup's chain, and this popup's surfaces.
+    SceneNodeRef<wlr_scene_tree> m_host;
+    SceneNodeRef<wlr_scene_tree> m_surfaces;
+    PopupMotion m_motion;
+    // Its client animates its popups itself.
+    bool m_ownClient = false;
+    // Mapped by the commit under way, whose geometry is not applied yet.
+    bool m_mapping = false;
 
     wl_listener m_commit{};
     wl_listener m_reposition{};

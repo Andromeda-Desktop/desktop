@@ -116,6 +116,8 @@ namespace viewer {
     [[nodiscard]] float builtHeight() const { return m_areaHeight; }
     // A photo takes a new pane size in place: it keeps its fit, or its zoom around the view's centre.
     void followSize(float width, float height);
+    // Shows a photo as its pane changes width on screen, without a layout. False: this document is no photo.
+    bool showWidth(float width);
     // Another tab shows: this one's scene nodes are about to go; its next build makes them again.
     void detach();
     // Sends queued render jobs while the window's budget has room.

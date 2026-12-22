@@ -415,6 +415,7 @@ struct wlr_scene_buffer {
   bool has_content_region;
   // Premultiplied colour drawn over the buffer in its own pass (wlr_scene_buffer_set_tint).
   float tint[4];
+  struct wlr_fbox exact_box; // node-local (wlr_scene_buffer_set_exact_box); width 0 = the whole node
 
   struct fx_corner_radii corners;
   /**
@@ -805,9 +806,8 @@ struct wlr_scene_surface* wlr_scene_surface_create(struct wlr_scene_tree* parent
 
 /**
  * Set a compositor opacity multiplier in [0, 1] for scene surfaces under node.
- * The closest multiplier on the node or its ancestors takes precedence. An
- * explicit 1 overrides outer multipliers. It is combined with committed client
- * alpha before updating each scene surface's buffer.
+ * The multipliers of the node and its ancestors and the committed client alpha
+ * multiply into the opacity of each scene surface's buffer.
  *
  * Changed multipliers refresh existing surfaces, including disabled nodes.
  * New surfaces inherit the multiplier when created. Plain scene buffers are
@@ -1296,6 +1296,13 @@ void wlr_scene_buffer_set_over_black(struct wlr_scene_buffer* scene_buffer, bool
  * kept.
  */
 void wlr_scene_buffer_set_tint(struct wlr_scene_buffer* scene_buffer, const float color[4]);
+
+/**
+ * Draws the buffer into `box` (node-local logical px), its edges rounded to device pixels instead of to the logical
+ * pixels a node is placed on. The node's own box stays the damaged area and has to hold `box`. NULL draws the whole
+ * node.
+ */
+void wlr_scene_buffer_set_exact_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_fbox* box);
 
 /**
  * Set the source rectangle describing the region of the buffer which will be

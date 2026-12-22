@@ -714,6 +714,15 @@ namespace andromeda {
     Always,
   };
 
+  // A rulebook spring (docs/design/rulebook.md 7.2) as a configurable curve.
+  [[nodiscard]] inline AnimationCurve tokenCurve(const Tokens::Spring& token) {
+    // The tokens are floats; the decimal they stand for, so that a config stating the same spring equals the default.
+    const auto decimal = [](float value) { return std::round(static_cast<double>(value) * 1e3) / 1e3; };
+    return {
+        .easing = Easing::Spring, .spring = {.damping = decimal(token.damping), .stiffness = decimal(token.stiffness)}
+    };
+  }
+
   struct Config {
     // Every color Andromeda draws, each an independent literal. `background`
     // through `error` are the palette Andromeda's own panels paint with: the
@@ -737,8 +746,8 @@ namespace andromeda {
       std::array<float, 4> accentSecondary{0.9607843F, 0.7882353F, 0.4196078F, 1.0F};
       std::array<float, 4> warning{0.9607843F, 0.7882353F, 0.4196078F, 1.0F};
       std::array<float, 4> error{1.0F, 0.4196078F, 0.4196078F, 1.0F};
-      // Drop-target preview during a drag.
-      std::array<float, 4> insertHint{0.4980392F, 0.7843137F, 1.0F, 0.5019608F};
+      // Drop-target preview during a drag. Unset: the accent (insertHintColor).
+      std::optional<std::array<float, 4>> insertHint;
       // Fullscreen gaps and the lock screen.
       std::array<float, 4> backdrop{0.0F, 0.0F, 0.0F, 1.0F};
       std::array<float, 4> shadow{0.0F, 0.0F, 0.0F, 0.4980392F};
@@ -906,8 +915,8 @@ namespace andromeda {
         bool enabled = true;
         // Springs derive their own length; duration_ms stays at the shared value for a duration-based curve.
         int durationMs = 250;
-        // Rulebook P15: spring `open` (k 438.6, z 0.90); a launch grows from its icon, other opens from scale 0.94.
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 0.9, .stiffness = 438.6}};
+        // Rulebook P15: a launch grows from its icon, other opens from scale 0.94.
+        AnimationCurve curve = tokenCurve(Tokens::springOpen);
         std::string style = "popin";
         double scale = 0.94;
         bool operator==(const WindowsIn&) const = default;
@@ -916,12 +925,12 @@ namespace andromeda {
       struct WindowsOut {
         std::string effect;
         bool enabled = true;
-        // A spring derives its own length. A duration_ms here or under [animation] without a curve here turns the curve
-        // into the ease-out-cubic duration curve it was before.
+        // A spring derives its own length. A duration_ms here or under [animation] without a curve here selects an
+        // ease-out-cubic duration curve; dialogs, dim_unfocused and layers do the same.
         int durationMs = 250;
-        // Rulebook spring `fade_out` (k 3948, z 1.0). Its timeline runs to 1e-4 of the travel, ~190 ms; the last
-        // visible level (1/256) is reached near 120 ms.
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 1.0, .stiffness = 3947.8}};
+        // The timeline of `fade_out` runs to 1e-4 of the travel, ~190 ms; the last visible level (1/256) is reached
+        // near 120 ms.
+        AnimationCurve curve = tokenCurve(Tokens::springFadeOut);
         std::string style = "popin";
         double scale = 0.96; // rulebook P16
         bool operator==(const WindowsOut&) const = default;
@@ -931,8 +940,7 @@ namespace andromeda {
         std::string effect;
         bool enabled = true;
         int durationMs = 250;
-        // Rulebook spring `move` (k 322, z 0.90, ~310 ms).
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 0.9, .stiffness = 322.0}};
+        AnimationCurve curve = tokenCurve(Tokens::springMove);
         bool operator==(const WindowsMove&) const = default;
       } windowsMove;
 
@@ -940,7 +948,7 @@ namespace andromeda {
       struct WindowsResize {
         bool enabled = true;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 0.9, .stiffness = 322.0}};
+        AnimationCurve curve = tokenCurve(Tokens::springMove);
         // While the size does not animate, a reflow that resizes tiles keeps showing their frames, and hides openers,
         // until every resized client has redrawn (or kRedrawWaitMs passes), then lands in one frame.
         bool waitForRedraw = false;
@@ -953,8 +961,8 @@ namespace andromeda {
         std::string effect;
         bool enabled = true;
         int durationMs = 250;
-        // Rulebook spring `page` (k 386, z 0.95, ~330 ms, carries release velocity).
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 0.95, .stiffness = 386.0}};
+        // Carries the release velocity of a gesture.
+        AnimationCurve curve = tokenCurve(Tokens::springPage);
         bool operator==(const Workspaces&) const = default;
       } workspaces;
 
@@ -962,13 +970,13 @@ namespace andromeda {
         std::string effect;
         bool enabled = true;
         int durationMs = 250;
-        // Rulebook spring `open`. While this is a spring, the close runs on `close` and a gesture release on `page`
-        // (rulebook 7.2); a duration curve drives all three.
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 0.9, .stiffness = 438.6}};
+        // While this is a spring, the close runs on `close` and a gesture release on `page` (rulebook 7.2); a duration
+        // curve drives all three.
+        AnimationCurve curve = tokenCurve(Tokens::springOpen);
         // Filmstrip movement between workspace previews, for the wheel, the keyboard and touchpad releases alike. A
         // spring curve settles from the current position and carries the release velocity of a gesture; any other
         // curve runs over duration_ms and ignores it. A card reflow runs on `move` while this is a spring, else on it.
-        AnimationCurve workspaceCurve{.easing = Easing::Spring, .spring = {.damping = 0.95, .stiffness = 386.0}};
+        AnimationCurve workspaceCurve = tokenCurve(Tokens::springPage);
         bool operator==(const Overview&) const = default;
       } overview;
 
@@ -976,7 +984,9 @@ namespace andromeda {
         std::string effect;
         bool enabled = true;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 1.0, .stiffness = 800.0}};
+        AnimationCurve curve = tokenCurve(Tokens::springOpen);
+        // Hiding; a configured curve drives it too.
+        AnimationCurve hideCurve = tokenCurve(Tokens::springClose);
         double dim = 0.8;
         bool blur = false;
         bool operator==(const Scratchpad&) const = default;
@@ -986,8 +996,9 @@ namespace andromeda {
       struct Dialogs {
         bool enabled = true;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::EaseOutCubic};
-        double dim = 0.3;
+        AnimationCurve curve = tokenCurve(Tokens::springFade);
+        // Unset: the scheme's scrim (rulebook 9.10).
+        std::optional<double> dim;
         bool operator==(const Dialogs&) const = default;
       } dialogs;
 
@@ -995,7 +1006,7 @@ namespace andromeda {
         std::string effect;
         bool enabled = true;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::Spring, .spring = {.damping = 1.0, .stiffness = 900.0}};
+        AnimationCurve curve = tokenCurve(Tokens::springFade);
         bool operator==(const Border&) const = default;
       } border;
 
@@ -1003,7 +1014,7 @@ namespace andromeda {
         std::string effect;
         bool enabled = false;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::EaseOutCubic};
+        AnimationCurve curve = tokenCurve(Tokens::springFade);
         double dim = 0.0;
         bool operator==(const DimUnfocused&) const = default;
       } dimUnfocused;
@@ -1012,7 +1023,9 @@ namespace andromeda {
         std::string effect;
         bool enabled = false;
         int durationMs = 250;
-        AnimationCurve curve{.easing = Easing::EaseOutCubic};
+        AnimationCurve curve = tokenCurve(Tokens::springFade);
+        // Unmap; a configured curve drives it too.
+        AnimationCurve hideCurve = tokenCurve(Tokens::springFadeOut);
         bool operator==(const Layers&) const = default;
       } layers;
 
@@ -1484,6 +1497,30 @@ namespace andromeda {
   [[nodiscard]] inline int windowCornerRadius(double zoom = 1.0) {
     return windowCornerRadius(config().appearance, false, zoom);
   }
+  // A length of the compositor's own chrome, from the config or a token, at appearance.ui_scale. A length that shows
+  // stays at least one pixel.
+  [[nodiscard]] inline int scaledChrome(const Config::Appearance& appearance, double length) {
+    const auto scaled = static_cast<int>(std::lround(length * appearance.uiScale));
+    return length > 0.0 ? std::max(1, scaled) : scaled;
+  }
+
+  [[nodiscard]] inline int scaledChrome(double length) { return scaledChrome(config().appearance, length); }
+
+  // The drop preview's tint: colors.insert_hint, else the accent at half strength.
+  [[nodiscard]] inline std::array<float, 4> insertHintColor(const Config::Colors& colors) {
+    constexpr float kInsertHintAlpha = 0.5F;
+    const auto& accent = colors.accentPrimary;
+    return colors.insertHint.value_or(std::array{accent[0], accent[1], accent[2], kInsertHintAlpha});
+  }
+
+  // The space between a tab bar and its window; the layout's own gap unless the config sets one.
+  [[nodiscard]] inline int tabBarGap(const Config::Appearance& appearance, int layoutGap) {
+    return appearance.tabBar.gap < 0 ? layoutGap : scaledChrome(appearance, appearance.tabBar.gap);
+  }
+
+  // The height of a title bar that shows.
+  [[nodiscard]] inline int windowTitleBarHeight() { return scaledChrome(config().appearance.titleBar.height); }
+
   // A design-token radius at appearance.corner_scale, times `factor` (a zoom or a progress).
   [[nodiscard]] inline int scaledRadius(float token, double factor = 1.0) {
     return static_cast<int>(std::lround(token * config().appearance.cornerScale * factor));

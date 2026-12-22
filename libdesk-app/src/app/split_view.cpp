@@ -614,9 +614,10 @@ void SplitView::applyCellRects(const std::vector<PaneRect>& rects) {
   }
 }
 
-bool SplitView::showWidth(float shown, float far) {
+PaneContent SplitView::showWidth(float shown, float far) {
+  const PaneContent moves = m_callbacks.centred ? PaneContent::Centred : PaneContent::Leading;
   if (m_slot == nullptr || m_cards.empty()) {
-    return false;
+    return m_callbacks.placeAlone && m_callbacks.placeAlone(shown) ? PaneContent::Placed : moves;
   }
   // The rects at both ends give every width between them; arranging m_width last leaves the tree at the laid out size.
   const std::vector<PaneRect> ends = paneRects(m_built, far);
@@ -636,9 +637,9 @@ bool SplitView::showWidth(float shown, float far) {
     cutShadow(*card.shadow, width, height);
     card.captionArea->setFrameSize(width, caption);
     showPaneWidth({.pane = card.plane, .header = card.caption, .trail = card.accessory, .holder = card.holder},
-                  card.placed.width, width, 0.0F, true);
+                  card.placed.width, width, 0.0F, moves);
   }
-  return true;
+  return PaneContent::Placed;
 }
 
 void SplitView::resize(float width, float height) {

@@ -313,6 +313,12 @@ bool isResolvedLightTheme() noexcept { return g_resolvedThemeLight; }
 
 void setResolvedThemeLight(bool light) noexcept { g_resolvedThemeLight = light; }
 
+float selectionTintAlpha() noexcept { return g_resolvedThemeLight ? 0.32F : 0.24F; }
+
+ColorSpec selectionTint() { return colorSpecFromRole(ColorRole::Accent, selectionTintAlpha()); }
+
+ColorSpec dropTint() { return colorSpecFromRole(ColorRole::Accent, 0.16F); }
+
 Signal<>& paletteChanged() {
   static Signal<> signal;
   return signal;

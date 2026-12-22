@@ -109,6 +109,12 @@ namespace andromeda {
     m_server->cursor()->beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
+  void View::leaveDrag() {
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+      cursor->resetMode();
+    }
+  }
+
   void View::setMaximized(bool maximized, bool animate) {
     if (tiled() && m_workspace != nullptr) {
       // Only scrolling columns can overhang the viewport; widening a split tile would squash its siblings.
@@ -135,6 +141,9 @@ namespace andromeda {
     if (!maximized && maximizedToEdges()) {
       setMaximizedToEdges(false, animate);
       return;
+    }
+    if (maximized) {
+      leaveDrag();
     }
     // Record the target before cancelSizeAnimation synchronizes the current
     // presentation back through ScratchpadManager.
@@ -398,6 +407,9 @@ namespace andromeda {
     }
     if (!roleInitialized() || maximized == maximizedToEdges()) {
       return;
+    }
+    if (maximized) {
+      leaveDrag();
     }
     const bool leavingFullscreen = maximized && scheduledFullscreen();
     if (leavingFullscreen) {
@@ -1038,6 +1050,9 @@ namespace andromeda {
 
   void View::setFullscreen(bool fullscreen, FullscreenExitLayout exitLayout) {
     assert(!attached());
+    if (fullscreen) {
+      leaveDrag();
+    }
     m_deferredUnfullscreen.clear();
     const bool refreshHoverFocus = !fullscreen
         && mapped()

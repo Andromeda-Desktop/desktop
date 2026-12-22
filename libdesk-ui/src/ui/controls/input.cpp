@@ -696,7 +696,7 @@ void Input::setUnderlays(std::vector<Underlay> rects) {
   std::erase_if(rects, [&](Underlay& rect) {
     const float left = std::max(rect.x, 0.0F);
     const float top = std::max(rect.y, 0.0F);
-    const float right = std::min(rect.x + rect.width, fieldWidth);
+    const float right = rect.bleeds ? 2.0F * fieldWidth : std::min(rect.x + rect.width, fieldWidth);
     const float bottom = std::min(rect.y + rect.height, fieldHeight);
     rect.x = left;
     rect.y = top;

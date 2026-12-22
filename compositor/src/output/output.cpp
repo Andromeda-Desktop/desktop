@@ -3046,6 +3046,9 @@ namespace andromeda {
     }
     m_handlingFrame = true;
 
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
+      cursor->flushGrabMotion();
+    }
     flushDirty();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -3088,8 +3091,8 @@ namespace andromeda {
     clockFrozen = m_server->animationClockFrozen();
 #endif
     AnimatedValue::setStallClamp(!clockFrozen);
-    // The frozen test clock steps whole; without a fixed refresh no period is known.
-    AnimatedValue::setFirstStep(clockFrozen || vblankNs == 0 ? 0.0 : static_cast<double>(m_refreshNs) / 1e6);
+    // The frozen test clock steps whole.
+    AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
     const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
     stepThemeFrame(sampleMsec);

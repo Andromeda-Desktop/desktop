@@ -20,6 +20,48 @@ namespace {
 
   int roundedInt(float value) noexcept { return static_cast<int>(std::lround(value)); }
 
+  // The side of the anchor a popup sits past on each axis: 1 right or below, -1 left or above, 0 over the anchor.
+  struct Beside {
+    int x = 0;
+    int y = 0;
+  };
+
+  Beside besideAnchor(const PopupSurfaceConfig& config) noexcept {
+    const auto side = []<typename T>(T value) {
+      return Beside{
+          .x = value == T::Right || value == T::TopRight || value == T::BottomRight ? 1
+              : value == T::Left || value == T::TopLeft || value == T::BottomLeft   ? -1
+                                                                                    : 0,
+          .y = value == T::Bottom || value == T::BottomLeft || value == T::BottomRight ? 1
+              : value == T::Top || value == T::TopLeft || value == T::TopRight         ? -1
+                                                                                       : 0,
+      };
+    };
+    const Beside anchor = side(config.anchor);
+    const Beside gravity = side(config.gravity);
+    return {.x = anchor.x == gravity.x ? anchor.x : 0, .y = anchor.y == gravity.y ? anchor.y : 0};
+  }
+
+  // Takes the shadow bleed less the gap off both ends of the anchor, and drops the offset: a flip keeps the sign of an
+  // offset, so only the anchor holds the gap on either side. False when the anchor has no room for it.
+  bool insetAnchor(
+      std::int32_t& start, std::int32_t& extent, std::int32_t& offset, int side, int bleedBefore, int bleedAfter
+  ) noexcept {
+    if (side == 0) {
+      return false;
+    }
+    const std::int32_t gap = offset * side;
+    const std::int32_t atStart = bleedAfter - gap;
+    const std::int32_t atEnd = bleedBefore - gap;
+    if (atStart < 0 || atEnd < 0 || extent - atStart - atEnd < 1) {
+      return false;
+    }
+    start += atStart;
+    extent -= atStart + atEnd;
+    offset = 0;
+    return true;
+  }
+
 } // namespace
 
 namespace popup_chrome {
@@ -89,8 +131,40 @@ namespace popup_chrome {
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept {
     config.width = geometry.surfaceWidth;
     config.height = geometry.surfaceHeight;
-    config.offsetX = adjustedOffsetX(config.offsetX, geometry, attachment.horizontal);
-    config.offsetY = adjustedOffsetY(config.offsetY, geometry, attachment.vertical);
+    const Beside beside = besideAnchor(config);
+    if (!insetAnchor(
+            config.anchorX, config.anchorWidth, config.offsetX, beside.x, geometry.bleed.left, geometry.bleed.right
+        )) {
+      config.offsetX = adjustedOffsetX(config.offsetX, geometry, attachment.horizontal);
+    }
+    if (!insetAnchor(
+            config.anchorY, config.anchorHeight, config.offsetY, beside.y, geometry.bleed.up, geometry.bleed.down
+        )) {
+      config.offsetY = adjustedOffsetY(config.offsetY, geometry, attachment.vertical);
+    }
+  }
+
+  Attachment drawnAttachment(
+      const PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment, std::int32_t x, std::int32_t y
+  ) noexcept {
+    const Beside beside = besideAnchor(config);
+    const auto after = [](std::int32_t start, float content, float extent, std::int32_t anchor, std::int32_t size) {
+      return static_cast<float>(start) + content + extent * 0.5F >
+             static_cast<float>(anchor) + static_cast<float>(size) * 0.5F;
+    };
+    if (beside.x != 0) {
+      attachment.horizontal =
+          after(x, geometry.contentX(), geometry.contentWidth, config.anchorX, config.anchorWidth)
+          ? HorizontalAttachment::Left
+          : HorizontalAttachment::Right;
+    }
+    if (beside.y != 0) {
+      attachment.vertical =
+          after(y, geometry.contentY(), geometry.contentHeight, config.anchorY, config.anchorHeight)
+          ? VerticalAttachment::Top
+          : VerticalAttachment::Bottom;
+    }
+    return attachment;
   }
 
   void setContentInputRegion(Surface& surface, const Geometry& geometry) {

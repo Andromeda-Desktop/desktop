@@ -92,6 +92,7 @@ public:
     float height = 0.0F;
     ColorSpec fill;
     float radius = 0.0F;
+    bool bleeds = false; // runs on past the field's right edge, up to the clip of the field's parent
   };
   // Replaces the underlays; each is clipped to the field. A caller sets them again when the viewport changes.
   void setUnderlays(std::vector<Underlay> rects);

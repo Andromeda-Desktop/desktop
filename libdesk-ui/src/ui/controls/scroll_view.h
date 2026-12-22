@@ -66,6 +66,9 @@ public:
   void setViewportPaddingV(float padding);
   // A vertical view fades its content to clear over up to `length` px at an edge with more content past it.
   void setEdgeFade(float length);
+  // Draws the view `side` px wider at its trailing edge (negative: the bar alone moves in) and `below` px taller than its
+  // layout, while a pane it is in moves to the size of that layout.
+  void showRoom(float side, float below);
   void setFill(const ColorSpec& fill);
   void setFill(const Color& fill);
   void clearFill();

@@ -1903,7 +1903,7 @@ namespace viewer {
       return;
     }
     m_photoNode->setPosition(box.x, box.y);
-    m_photoNode->setSize(box.width, box.height);
+    m_photoNode->setFrameSize(box.width, box.height);
     m_photoPlace = m_photoCanvas->pan().place();
     refreshZoom();
     m_window.invalidate();
@@ -1930,7 +1930,7 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float pad = Style::spaceLg * s;
     const float size = Tokens::sizeControlL * s;
-    m_photoArrows->setSize(m_areaWidth, m_areaHeight);
+    m_photoArrows->setFrameSize(m_areaWidth, m_areaHeight);
     if (m_photoPrev != nullptr) {
       m_photoPrev->setPosition(pad, (m_areaHeight - size) / 2.0F);
     }
@@ -1948,6 +1948,19 @@ namespace viewer {
     m_photoCanvas->setSize(width, height);
     placePhotoArrows();
     layoutPhoto();
+  }
+
+  bool ViewerWindow::showWidth(float width) {
+    if (m_photoCanvas == nullptr) {
+      return false;
+    }
+    if (width != m_areaWidth || width != m_photoCanvas->width()) {
+      m_areaWidth = width;
+      m_photoCanvas->setFrameSize(width, m_areaHeight);
+      placePhotoArrows();
+      layoutPhoto();
+    }
+    return true;
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {

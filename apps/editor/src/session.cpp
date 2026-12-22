@@ -511,6 +511,7 @@ namespace editor {
     }
     auto result = std::make_shared<Result<Loaded>>();
     auto data = std::make_shared<Page>();
+    ++m_opening;
     andromeda::runFileOpAsync([path, chunk, result, data,projectRoot,byte,waiting=m_wait!=nullptr] {
       if (projectRoot && (!projectPath(*projectRoot,path) || !resolved(path))) {
         *result=std::unexpected(Failure::Denied);
@@ -527,7 +528,9 @@ namespace editor {
       return true;
     }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
       auto s = self.lock();
-      if (!s || (projectRoot && (!s->project || s->project->root!=*projectRoot)) || (into && (!s->contains(into) || !into->readOnly || s->m_active!=into))) return;
+      if (!s) return;
+      if (--s->m_opening == 0 && s->m_tabs.empty() && s->redraw) s->redraw();
+      if ((projectRoot && (!s->project || s->project->root!=*projectRoot)) || (into && (!s->contains(into) || !into->readOnly || s->m_active!=into))) return;
       if (!into) {
         for (const auto& page : s->m_tabs) {
           if (page->path == path) {

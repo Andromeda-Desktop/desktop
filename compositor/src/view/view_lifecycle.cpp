@@ -1160,7 +1160,7 @@ namespace andromeda {
         if (!wantMaximizeToEdges
             && wantsTitleBar(titleBarModeFor(rule.titleBar, target))
             && !opensTabbed) {
-          initial.height = std::max(1, initial.height - config().appearance.titleBar.height);
+          initial.height = std::max(1, initial.height - windowTitleBarHeight());
         }
         const SizeHints hints = sizeHints();
         // A minimum larger than the output must not push the window off it: the usable area caps the opening size,
@@ -1185,8 +1185,7 @@ namespace andromeda {
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
-          const int titleBar =
-              wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? config().appearance.titleBar.height : 0;
+          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? windowTitleBarHeight() : 0;
           const wlr_box box = wantMaximizeToEdges
               ? usable
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);

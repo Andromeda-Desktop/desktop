@@ -293,6 +293,8 @@ namespace andromeda {
             || before.layout != after.layout
             || before.workspaceRules != after.workspaceRules
             || before.appearance.totalBorderWidth() != after.appearance.totalBorderWidth()
+            // Title and tab bars take their height, scaled, out of a tile.
+            || before.appearance.uiScale != after.appearance.uiScale
             || before.appearance.tabBar != after.appearance.tabBar
             || before.appearance.titleBar != after.appearance.titleBar,
         .sceneBlur = sceneBlur,

@@ -280,13 +280,6 @@ float ContextMenuControl::rowBottom(std::size_t index) const noexcept {
   return m_rows[index].y + m_rows[index].height;
 }
 
-std::size_t ContextMenuControl::rowAt(float y) const noexcept {
-  const auto it = std::ranges::find_if(m_rows, [y](const RowVisual& row) {
-    return row.interactive && y >= row.y && y < row.y + row.height;
-  });
-  return it != m_rows.end() ? static_cast<std::size_t>(it - m_rows.begin()) : kNoHighlight;
-}
-
 float ContextMenuControl::preferredHeight() const { return preferredHeight(m_entries, m_maxVisible, m_contentScale); }
 
 float ContextMenuControl::preferredWidth(

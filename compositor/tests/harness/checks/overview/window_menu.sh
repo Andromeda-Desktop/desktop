@@ -51,11 +51,11 @@ start=$(workspace_of menu-blue)
 "$ANDROMEDA" msg overview-open > /dev/null
 "$ANDROMEDA" settle
 
-# The menu opens at the pointer; its first row is 6 px of padding plus half a 32 px row below it.
+# The menu opens at the pointer; its first row is 4 px of padding plus half a 28 px row below it.
 read -r bx by < <(centre 'b > 0.9 && r < 0.1 && g < 0.1')
 pointer move "$bx" "$by" click "$BTN_RIGHT"
 "$ANDROMEDA" settle
-pointer move "$((bx + 40))" "$((by + 22))" click "$BTN_LEFT"
+pointer move "$((bx + 40))" "$((by + 18))" click "$BTN_LEFT"
 wait_for '[[ $(workspace_of menu-blue) != "$start" ]]' "Move to on the first row did not move the blue window"
 
 "$ANDROMEDA" settle

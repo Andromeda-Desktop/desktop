@@ -49,7 +49,7 @@ namespace andromeda {
       return;
     }
 
-    m_shadow.setStyle(shadowStyle(m_role == glass::Role::Panel ? Tokens::elevationE3 : Tokens::elevationE2));
+    m_shadow.setStyle(shadowStyle(glass::shadowLevel(m_role) == 2 ? Tokens::elevationE3 : Tokens::elevationE2));
     m_shadow.setAlpha(opacity);
     m_shadow.update(m_tree, box.width, box.height, 0, radius, 0, box.x, box.y);
 

@@ -914,7 +914,7 @@ namespace andromeda {
       selectRelativeWorkspace(sign, output);
       return true;
     }
-    Workspace* workspace = workspaceAtPoint(lx, ly, nullptr, nullptr, true);
+    Workspace* workspace = pointerScrollWorkspace(lx, ly);
     ScrollingLayout* scrolling = workspace != nullptr ? workspace->scrollingLayout() : nullptr;
     if (scrolling == nullptr) {
       return true;
@@ -937,6 +937,12 @@ namespace andromeda {
   Workspace* Overview::pointerScrollWorkspace(double lx, double ly) {
     if (!interactive()) {
       return nullptr;
+    }
+    OutputState* state = stateFor(m_server->outputAt(lx, ly));
+    // While the rows travel, the one under the point is only passing: the input is meant for the one they stop at.
+    if (const WorkspaceGroup* group = state != nullptr ? state->output->workspaceGroup() : nullptr;
+        group != nullptr && state->rowScroll.animating() && thumbAt(lx, ly) == nullptr) {
+      return group->active();
     }
     return workspaceAtPoint(lx, ly, nullptr, nullptr, true);
   }
@@ -968,7 +974,7 @@ namespace andromeda {
     }
     m_navigationOutput = output;
     m_navigationHorizontalWorkspaces = output->workspaceGroup()->workspaceAxis() == WorkspaceAxis::Horizontal;
-    m_navigationWorkspace = workspaceAtPoint(lx, ly, nullptr, nullptr, true);
+    m_navigationWorkspace = pointerScrollWorkspace(lx, ly);
     if (m_navigationWorkspace == nullptr || m_navigationWorkspace->group() != output->workspaceGroup()) {
       m_navigationWorkspace = output->workspaceGroup()->active();
     }

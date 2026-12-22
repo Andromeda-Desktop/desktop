@@ -1768,10 +1768,11 @@ void AppWindow::showSidebar() {
   } else {
     m_mainNode->setPosition(shown.x, m_mainNode->y());
   }
-  const bool cards = m_contentSlide && m_contentSlide(shown.width, pane(width, 1.0F - docked).width);
+  const PaneContent content =
+      m_contentSlide ? m_contentSlide(shown.width, pane(width, 1.0F - docked).width) : PaneContent::Leading;
   const float headerLead = m_nativeControlsInset > 0.0F ? headerLeading(dock) - headerLeading(full * docked) : 0.0F;
   showPaneWidth({.pane = m_mainNode, .header = m_headerNode, .trail = m_headerTrail, .holder = m_holderNode}, laid.width,
-                shown.width, headerLead, !cards);
+                shown.width, headerLead, content);
   if (m_paneTail != nullptr) {
     const float room = shown.width - laid.width;
     m_paneTail->setTranslation(0.0F, 0.0F);

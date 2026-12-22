@@ -2727,6 +2727,46 @@ static bool test_buffer_tint(struct fixture* fixture) {
   return ok;
 }
 
+// At scale 2 a buffer whose exact box starts and ends on half logical pixels fills exactly the odd device pixels between
+// them, and an opaque buffer still shows what lies around its exact box.
+static bool test_buffer_exact_box(struct fixture* fixture) {
+  static const float red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH / 2, TEST_HEIGHT / 2, blue);
+  struct wlr_buffer* icon = painted_buffer(fixture, red);
+  struct wlr_scene_buffer* node = wlr_scene_buffer_create(&scene->tree, icon);
+  wlr_scene_buffer_set_dest_size(node, TEST_WIDTH / 2, TEST_HEIGHT / 2);
+  const struct wlr_fbox exact = {.x = 1.5, .y = 1.5, .width = 5, .height = 5};
+  wlr_scene_buffer_set_exact_box(node, &exact);
+
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  wlr_output_state_set_scale(&state, 2);
+  const struct wlr_drm_format* format = get_render_format(fixture, DRM_FORMAT_ARGB8888);
+  struct wlr_swapchain* swapchain =
+      format != NULL ? wlr_swapchain_create(fixture->allocator, TEST_WIDTH, TEST_HEIGHT, format) : NULL;
+  struct wlr_scene_output_state_options options = {.swapchain = swapchain};
+  bool ok = check(
+      swapchain != NULL && wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL,
+      "scene renders"
+  );
+  static const struct {
+    int at;
+    bool inside;
+  } probes[] = {{2, false}, {3, true}, {12, true}, {13, false}};
+  for (size_t i = 0; ok && i < sizeof(probes) / sizeof(probes[0]); i++) {
+    uint8_t pixel[4];
+    ok = fixture_read_pixel(fixture, state.buffer, probes[i].at, probes[i].at, pixel)
+        && check((pixel[2] > 250 && pixel[0] < 5) == probes[i].inside, "the exact box ends on its device pixel");
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_output_state_finish(&state);
+  wlr_buffer_drop(icon);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // An opaque wallpaper under a half faded-in optimized blur, under a translucent fill, against the wallpaper and the
 // blur each tinted with the fill in its own pass: the optimized blur must sample the wallpaper untinted.
 static bool blur_tint_case(struct fixture* fixture, bool folded, uint8_t out[4]) {
@@ -4466,6 +4506,8 @@ int main(int argc, char* argv[]) {
     ok = test_shared_blur(&fixture);
   } else if (strcmp(argv[1], "buffer-tint") == 0) {
     ok = test_buffer_tint(&fixture);
+  } else if (strcmp(argv[1], "buffer-exact-box") == 0) {
+    ok = test_buffer_exact_box(&fixture);
   } else if (strcmp(argv[1], "blur-tint-fold") == 0) {
     ok = test_blur_tint_fold(&fixture);
   } else if (strcmp(argv[1], "blur-source-model") == 0) {

@@ -110,7 +110,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | window buttons | 24 circles at inset 8 (R7: 20 - 8 = 12 = circle 24), g 8, symbol 12 label_2; hover fill_1, close hover danger + white |
 | app header (our apps) | h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides. |
 | resize | 8 px outside hit band, 16 x 16 corners |
-| snap preview | a rect at the target bounds, r 12, fill_1 + 1 px stroke label_3, Grows from the pointer on open |
+| snap preview | a frosted pane at the target bounds: r 12, menu glass (§5.2) with its rim light, E3; under the dragged window; Grows from the pointer on open |
 | active state | shadow and title colour only; no accent border |
 
 ### 9.13 States

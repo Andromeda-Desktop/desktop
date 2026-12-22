@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
+#include "scene/tab_label_cache.h"
 #include "view/chrome_attachment.h"
 
 #include <array>
@@ -19,7 +20,6 @@ struct wlr_scene_buffer;
 namespace andromeda {
   class Server;
   class SsdFrame;
-  class TabLabelCache;
 
   // Ticks the title-bar hover fades (rulebook P3) of every frame that has one running; one per server.
   class TitleBarMotion final : public Animatable {
@@ -46,7 +46,7 @@ namespace andromeda {
     SsdFrame(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, wlr_scene_tree* inputParent = nullptr);
     ~SsdFrame() override;
     void layout(const ViewChromeGeometry& geometry) override;
-    void setFocused(bool focused) override;
+    void setFocusLevel(float level) override;
     void setAlpha(float alpha) override;
     // Like surface blur, backdrop blur follows lifecycle fades independently of the chrome's drag opacity.
     void setAlphas(float chromeAlpha, float blurAlpha);
@@ -89,7 +89,7 @@ namespace andromeda {
     wlr_scene_rect* m_separator = nullptr;
     SurfaceBlur m_blur;
     SurfaceBlurOptions m_blurOptions;
-    wlr_scene_buffer* m_label = nullptr;
+    InkLabel m_label;
     wlr_scene_rect* m_close = nullptr;
     wlr_scene_rect* m_maximize = nullptr;
     wlr_scene_rect* m_minimize = nullptr;
@@ -99,9 +99,10 @@ namespace andromeda {
     std::array<wlr_scene_buffer*, kTitleBarButtonCount> m_glyphs{};
     struct GlyphKey {
       int px = 0;
+      int mark = 0;
       bool mac = false;
       std::array<float, 4> ink{};
-      double scale = 0.0;
+      double lineScale = 0.0;
       bool operator==(const GlyphKey&) const = default;
     };
     std::array<GlyphKey, kTitleBarButtonCount> m_glyphKeys{};
@@ -111,7 +112,7 @@ namespace andromeda {
     std::shared_ptr<TabLabelCache> m_labels;
     ViewChromeGeometry m_geometry;
     std::string m_title;
-    bool m_focused = false;
+    float m_focusLevel = 0.0F;
     bool m_resizable = false;
     bool m_maximizeEnabled = true;
     bool m_maximized = false;

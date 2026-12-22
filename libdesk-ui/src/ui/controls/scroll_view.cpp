@@ -587,6 +587,19 @@ LayoutSize ScrollView::doMeasure(Renderer& renderer, const LayoutConstraints& co
 
 void ScrollView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
+void ScrollView::showRoom(float side, float below) {
+  const bool rtl = Style::rtl();
+  const float out = std::max(0.0F, side);
+  for (Node* clip : {static_cast<Node*>(this), static_cast<Node*>(m_viewportArea)}) {
+    clip->setClipOutset(rtl ? out : 0.0F, rtl ? 0.0F : out, below);
+  }
+  // The renderer may skip content whose own box is out of view: what comes in from the side is outside that box.
+  m_content->setPaintContained(side <= 0.0F && below <= 0.0F);
+  if (m_orientation == ScrollOrientation::Vertical) {
+    m_scrollbar->setTranslation(rtl ? -side : side, 0.0F);
+  }
+}
+
 void ScrollView::applyScrollOffset() {
   if (m_content != nullptr) {
     // Text and pictures snap to device pixels and plain shapes do not: whole-pixel steps keep them together.

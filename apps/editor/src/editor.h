@@ -66,6 +66,8 @@ namespace editor {
     // The next sync leaves the keys to the open panel's field or the focused pane.
     void focusText();
     void resizeContent(float width, float height);
+    // Shows the content `shown` px wide over its layout while the sidebar slides.
+    PaneContent slideContent(float shown);
     [[nodiscard]] desk::text::DocumentInput* focusedField() const { return m_secondary && m_second ? m_second : m_primary; }
     // `part` (null: nothing) takes the slot; what it held is freed once the input dispatcher let go of it.
     void fill(Flex& slot, std::unique_ptr<Node> part);
@@ -85,6 +87,8 @@ namespace editor {
     void find(bool reverse, bool replace = false, bool all = false);
     void changeLine(int direction);
     void layoutChip();
+    // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
+    float placeChip();
     void refreshChip();
     void metadata(std::size_t slot, float x, float y);
     void setupCommands();

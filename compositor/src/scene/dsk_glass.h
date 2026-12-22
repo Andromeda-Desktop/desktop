@@ -64,7 +64,7 @@ namespace andromeda {
       float backdrop
   );
 
-  // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding over glass::kAdaptFadeMs.
+  // How far a glass surface raises its tint over its backdrop (glass::adaptDensity), gliding on `adapt`.
   // Light glass (dark ink) answers its darkest backdrop spot, dark glass its brightest.
   class GlassDensity {
   public:
@@ -74,7 +74,13 @@ namespace andromeda {
     bool retint(const DskGlass& glass);
     // Back to no sample, as before the first map.
     void reset();
-    bool tick(double nowMsec) { return m_density.tick(nowMsec); }
+    bool tick(double nowMsec) {
+      const bool moved = m_density.tick(nowMsec);
+      if (moved) {
+        static_cast<void>(m_density.finishSpringTail(255.0));
+      }
+      return moved;
+    }
     [[nodiscard]] bool animating() const { return m_density.animating(); }
     [[nodiscard]] float target() const { return m_target; }
     // A backdrop sample has arrived since the last reset.

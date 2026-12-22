@@ -107,6 +107,7 @@ namespace editor {
   }
 
   std::unique_ptr<Node> Editor::empty() {
+    if (m_session->loading()) return ui::node({});
     const auto s = m_window->uiScale();
     const auto& warning=m_session->warning;
     std::unique_ptr<Node> action;
@@ -616,27 +617,71 @@ namespace editor {
       for (auto* input : {m_primary,m_second}) if (input) input->setBottomRightClearance(0,0);
       return;
     }
-    const auto s=m_window->uiScale();
-    auto* field=m_secondary && m_second ? m_second : m_primary;
-    // The chip follows the focused pane through sidebar and split transitions.
-    auto* pane=field->parent();
-    auto* card=m_chip->parent();
-    if (!pane || !card) return;
+    auto* field=focusedField();
+    if (!field->parent()) return;
     auto* surface=m_window->surface();
     ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
     m_chip->layout(renderer);
-    float right=0,bottom=0,left=0,top=0;
+    const auto covered=placeChip();
+    float left=0,top=0;
+    Node::mapToScene(m_chip,0,0,left,top);
+    Node::mapFromScene(field,left,top,left,top);
+    const auto safe=Style::spaceSm*m_window->uiScale();
+    field->setBottomRightClearance(covered+safe,field->height()-top+safe);
+    if (m_second) (field==m_second ? m_primary : m_second)->setBottomRightClearance(0,0);
+    refreshChip();
+  }
+
+  float Editor::placeChip() {
+    // The chip follows the focused pane through sidebar and split transitions.
+    const auto* pane=focusedField()->parent();
+    const auto* card=m_chip->parent();
+    const auto s=m_window->uiScale();
+    float right=0,bottom=0;
     Node::mapToScene(pane,pane->width(),pane->height(),right,bottom);
     Node::mapFromScene(card,right,bottom,right,bottom);
     const auto inset=(m_compactChip ? Style::spaceSm : Style::spaceMd)*s;
     const auto trailing=(right<=card->width()/2 ? right+Style::spaceXs*s : card->width())-inset;
-    m_chip->setPosition(std::max(inset,trailing-m_chip->width()),card->height()-inset-m_chip->height());
-    Node::mapToScene(m_chip,0,0,left,top);
-    Node::mapFromScene(field,left,top,left,top);
-    const auto safe=Style::spaceSm*s;
-    field->setBottomRightClearance(field->width()-left+safe,field->height()-top+safe);
-    if (m_second) (field==m_second ? m_primary : m_second)->setBottomRightClearance(0,0);
-    refreshChip();
+    const auto x=std::max(inset,trailing-m_chip->width());
+    m_chip->setPosition(x,card->height()-inset-m_chip->height());
+    return right-x;
+  }
+
+  PaneContent Editor::slideContent(float shown) {
+    if (!m_column) return PaneContent::Leading;
+    const bool rtl=Style::rtl();
+    const auto room=shown-m_width;
+    const auto lead=rtl ? room : 0.0F;
+    const auto trail=rtl ? 0.0F : room;
+    const auto inner=shown-2*Style::spaceSm*m_window->uiScale();
+    m_column->showFrameSize(shown,m_height);
+    m_quickSlot->setTranslation(lead,0.0F);
+    m_findSlot->setTranslation(trail,0.0F);
+    for (Flex* slot : {m_noticeSlot,m_barSlot}) {
+      slot->showFrameSize(inner,slot->height());
+      for (const auto& child : slot->children()) {
+        auto& row=static_cast<Flex&>(*child);
+        row.showFrameSize(inner,row.height());
+        slideRow(row,lead,trail);
+      }
+    }
+    m_area->showFrameSize(inner,m_area->height());
+    if (!m_primary) {
+      for (const auto& child : m_area->children()) child->setTranslation(room/2,0.0F);
+      return PaneContent::Placed;
+    }
+    // Two panes share the room; each keeps its leading edge and is cut or uncovered at its end.
+    const auto part=m_side2 ? room/2 : room;
+    for (const bool second : {false,true}) {
+      const auto& pane=m_panes[second ? 1 : 0];
+      if (!pane.group) continue;
+      pane.group->showFrameSize(paneWidth()+part,pane.group->height());
+      pane.group->setTranslation(m_side2 && second!=rtl ? part : 0.0F,0.0F);
+      for (const auto& child : pane.group->children()) child->setTranslation(rtl ? part : 0.0F,0.0F);
+    }
+    if (m_side2 && !m_panes[1].group) m_side2->setTranslation(part,0.0F);
+    if (m_chip) placeChip();
+    return PaneContent::Placed;
   }
 
   void Editor::syncChip(const Tab& t) {
@@ -1009,6 +1054,7 @@ namespace editor {
       m_previewDelay.stop();
       auto key=state().get("/recent",std::vector<std::string>{});
       key.push_back(m_session->warning);
+      key.emplace_back(m_session->loading() ? "loading" : "");
       if (!m_emptyKey || *m_emptyKey!=key) {
         fill(*m_area,empty());
         m_emptyKey=std::move(key);

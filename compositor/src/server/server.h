@@ -198,7 +198,9 @@ namespace andromeda {
   class ShmResidencyBarrier;
   class SyncobjSupersededRelease;
   class SyncobjUnmapRelease;
+  class GrowMotion;
   class HintRect;
+  class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
   class LayerSurface;
@@ -735,6 +737,10 @@ namespace andromeda {
     void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
     // Takes the snapshot off the screen and returns what it showed; nullopt once it has finished.
     [[nodiscard]] std::optional<WindowMotion> takeCloseSnapshot(CloseSnapshotId id);
+    // Keeps the picture of a closed popup until it has faded.
+    void showPopupReturn(std::unique_ptr<PopupReturn> picture);
+    // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
+    [[nodiscard]] std::optional<GrowMotion> takePopupReturn(const wlr_scene_tree* host, const wlr_box& box);
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
     [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
 
@@ -1565,6 +1571,7 @@ namespace andromeda {
     // unique_ptr because the registry holds raw pointers to these: a vector of
     // values would move them out from under it on reallocation.
     std::vector<std::unique_ptr<CloseSnapshot>> m_closeSnapshots;
+    std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.
     // Recreates the Wayland and IPC socket files when something deletes them (socket_recovery.h).

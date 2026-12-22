@@ -1752,7 +1752,7 @@ namespace term {
     // Rows read label_1; the selected row takes the sidebar's selection tint.
     const ColorSpec clear = clearColorSpec();
     const ColorSpec ink = colorSpecFromRole(ColorRole::Label1);
-    const ColorSpec tint = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
+    const ColorSpec tint = selectionTint();
     for (std::size_t i = 0; i < matches.size(); ++i) {
       const std::string name = "/" + matches[i].name;
       const ColorSpec bg = i == m_slashSelected ? tint : clear;
