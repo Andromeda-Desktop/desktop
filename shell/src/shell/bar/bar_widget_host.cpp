@@ -841,7 +841,7 @@ void Bar::beginAccordionAnimation(BarInstance& instance, BarCapsuleRun& run, boo
           surface->requestLayout();
         }
       },
-      [&run] { run.accordionAnimId = 0; }, run.shell, 0.0F, Unit::Progress
+      [&run] { run.accordionAnimId = 0; }, run.shell, 0.0F, Unit::Progress, true
   );
 }
 

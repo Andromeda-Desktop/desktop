@@ -4052,7 +4052,7 @@ void PanelManager::driveContentMorph(float target, bool open) {
           passContentGate();
         }
       }),
-      onSheet([this] { m_morphProgressId = 0; }), m_sceneRoot.get(), 0.0F, Unit::Progress
+      onSheet([this] { m_morphProgressId = 0; }), m_sceneRoot.get(), 0.0F, Unit::Progress, true
   );
 }
 
