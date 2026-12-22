@@ -53,7 +53,6 @@ namespace andromeda {
     }
     m_tree = wlr_scene_tree_create(m_parent);
     float color[4]{};
-    premultiplied(color, config().colors.insertHint, 0.0F);
     m_rect = wlr_scene_rect_create(m_tree, 1, 1, color);
     m_rect->accepts_input = false;
     wlr_scene_node_set_enabled(&m_tree->node, false);
@@ -65,6 +64,10 @@ namespace andromeda {
       return;
     }
 
+    // A gradient has no way from one edge to another: a new edge fades in afresh.
+    if (look == HintLook::Edge && strong != m_strong) {
+      hideImmediate();
+    }
     ensureScene();
     if (cornerRadius != m_radius) {
       m_radius = cornerRadius;
@@ -110,19 +113,17 @@ namespace andromeda {
     }
     m_strong = strong;
 
+    // Taken over while it fades out: the fade turns round from the alpha and speed on screen.
     if (!m_visible) {
       wlr_scene_node_set_enabled(&m_tree->node, true);
-      m_x.snap(box.x);
-      m_y.snap(box.y);
-      m_w.snap(box.width);
-      m_h.snap(box.height);
-      m_targetBox = box;
-      m_alpha.snap(config().animation.enabled ? 0.0 : 1.0);
       if (config().animation.enabled) {
-        m_alpha.settleSpring(1.0, motionSpring(Tokens::springFade));
+        m_alpha.steerSpring(1.0, motionSpring(Tokens::springFade));
+      } else {
+        m_alpha.snap(1.0);
       }
       m_visible = true;
-    } else if (output != m_output) {
+    }
+    if (output != m_output) {
       m_x.snap(box.x);
       m_y.snap(box.y);
       m_w.snap(box.width);
@@ -137,6 +138,19 @@ namespace andromeda {
     applyState();
     wlr_scene_node_raise_to_top(&m_tree->node);
     output->requestFrame();
+  }
+
+  void HintRect::hide() {
+    if (!m_visible) {
+      return;
+    }
+    if (!config().animation.enabled || m_output == nullptr) {
+      hideImmediate();
+      return;
+    }
+    m_visible = false;
+    m_alpha.steerSpring(0.0, motionSpring(Tokens::springFadeOut));
+    m_output->requestFrame();
   }
 
   void HintRect::hideImmediate() {
@@ -167,7 +181,9 @@ namespace andromeda {
     const bool widthTicked = tickTail(m_w, 1.0);
     const bool heightTicked = tickTail(m_h, 1.0);
     const bool geometryTicked = xTicked || yTicked || widthTicked || heightTicked;
-    if (alphaTicked || geometryTicked) {
+    if (!m_visible && m_output != nullptr && !m_alpha.animating()) {
+      hideImmediate();
+    } else if (alphaTicked || geometryTicked) {
       applyState();
     }
     return hasActiveAnimations();
@@ -198,9 +214,9 @@ namespace andromeda {
     const int width = static_cast<int>(std::max(1L, std::lround(m_w.current())));
     const int height = static_cast<int>(std::max(1L, std::lround(m_h.current())));
     wlr_scene_rect_set_size(m_rect, width, height);
-    const auto alpha = static_cast<float>(m_alpha.current());
-    const std::array<float, 4>& hint = config().colors.insertHint;
-    // Ring and Glow draw the insert-hint colour at full strength, so a user's own hint colour carries into them.
+    const auto alpha = static_cast<float>(std::clamp(m_alpha.current(), 0.0, 1.0));
+    const std::array<float, 4> hint = insertHintColor(config().colors);
+    // Ring and Glow draw the hint colour at full strength, so a user's own hint colour carries into them.
     std::array<float, 4> solid = hint;
     solid[3] = 1.0F;
     float color[4]{};

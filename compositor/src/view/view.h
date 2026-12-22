@@ -750,6 +750,8 @@ namespace andromeda {
     [[nodiscard]] ClientSize chromeContentSize() const;
     // Lay the chrome attachment out around content of that size, which is remembered for later relayouts.
     void layoutChromeAttachment(int contentWidth, int contentHeight);
+    // The title bar, tab bar and shadow at the current focus level.
+    void applyFocusLevel();
     [[nodiscard]] float chromeAlpha() const {
       return (fadeComposited() ? 1.0F : m_fadeAlpha) * static_cast<float>(m_dragOpacity.current()) * overlayOpacity();
     }
@@ -1290,6 +1292,8 @@ namespace andromeda {
     bool m_customFade = false;
     AnimatedColor m_borderColorAnim;
     AnimatedValue m_focusDim{1.0};
+    // 1 with focus, 0 without: what the title bar, tab bar and shadow cross on.
+    AnimatedValue m_focusLevel;
     float m_fadeAlpha = 1.0F;
     bool m_borderFocusedState = false;
     bool m_focusDimInitialized = false;

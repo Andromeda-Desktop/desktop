@@ -16,12 +16,6 @@
 namespace andromeda::ov {
 
   namespace {
-    // A Pango font string for a type token, in px so it does not depend on the DPI.
-    std::string tokenFont(const Tokens::Type& type, double ui) {
-      return std::format("{} {}px", Tokens::fontFamily, type.size * ui);
-    }
-
-
     constexpr int kNameHeight = 22;
     constexpr int kNameGap = 6;
     constexpr int kFieldHeight = 36;
@@ -33,20 +27,14 @@ namespace andromeda::ov {
     constexpr int kCapsuleMaxWidth = 260;
     constexpr int kCapsuleMinCard = 60; // a card narrower than this shows no title
     constexpr int kCloseMinCard = 80;   // nor, narrower than this, a close button
-    constexpr int kPlusRadius = 12;
     constexpr int kCloseSize = 24;
     constexpr int kCloseInset = 4; // the button centres this far inside the card's top-right corner
-    constexpr std::array<float, 4> kCloseRed{0.898F, 0.282F, 0.302F, 1.0F};
     constexpr int kMenuWidth = 280;
-    constexpr int kMenuPad = 6;
-    constexpr int kMenuHeadHeight = 26;
-    constexpr int kMenuRowHeight = 48;
+    constexpr int kMenuMargin = 6; // from the output's edge
     constexpr int kMenuGap = 6; // between the chip and the menu
-    constexpr int kMenuRadius = 14;
     constexpr int kMenuArtWidth = 44;
     constexpr int kMenuArtHeight = 28;
-    constexpr int kWindowMenuWidth = 240;
-    constexpr int kWindowMenuRowHeight = 32;
+    constexpr int kMenuArtRadius = 2;
 
     // One block of a row's drawing, in its 44 x 28 box (prototype MODE_SVG, cut to the box).
     struct ArtBlock {
@@ -73,10 +61,32 @@ namespace andromeda::ov {
       return lx >= box.x && lx < box.x + box.width && ly >= box.y && ly < box.y + box.height;
     }
 
-    std::array<float, 4> withAlpha(std::array<float, 4> color, float alpha) {
-      color[3] = alpha;
-      return color;
+    const Tokens::Scheme& activeScheme() {
+      return config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
     }
+
+    // Rulebook P3: a level rises on fade_out (quick) and falls on fade.
+    void steerLevel(AnimatedValue& level, bool on) {
+      const double to = on ? 1.0 : 0.0;
+      if (level.target() == to) {
+        return;
+      }
+      if (config().animation.enabled) {
+        level.steerSpring(to, motionSpring(on ? Tokens::springFadeOut : Tokens::springFade));
+      } else {
+        level.snap(to);
+      }
+    }
+
+    bool tickLevel(AnimatedValue& level, double nowMsec) {
+      const bool ticked = level.tick(nowMsec);
+      if (ticked) {
+        static_cast<void>(level.finishSpringTail(255.0));
+      }
+      return ticked;
+    }
+
+    float opacityOf(const AnimatedValue& level) { return static_cast<float>(std::clamp(level.current(), 0.0, 1.0)); }
 
     std::string span(const std::array<float, 4>& color, std::string_view weight, std::string_view text) {
       return std::format("<span foreground='{}' weight='{}'>{}</span>", rgbaHex(color), weight, escapeMarkup(text));
@@ -110,6 +120,10 @@ namespace andromeda::ov {
     }
 
   } // namespace
+
+  int plusRadius(double ui) { return scaledRadius(Tokens::radiusR12, ui); }
+
+  int titleIconSize(double ui) { return static_cast<int>(std::lround(kCapsuleIcon * ui)); }
 
   Chrome::Chrome(wlr_scene_tree* parent) : m_tree(wlr_scene_tree_create(parent)) {
     if (m_tree != nullptr) {
@@ -150,43 +164,35 @@ namespace andromeda::ov {
     return std::nullopt;
   }
 
-  int Chrome::menuRowAt(double lx, double ly) const {
-    if (!m_menuBox.has_value()) {
+  int Chrome::rowAt(bool window, double lx, double ly) const {
+    if (!menuHolds(window, lx, ly)) {
       return -1;
     }
-    for (int row = 0; row < kMenuRows; ++row) {
-      if (boxHolds(m_menuRowBoxes[static_cast<size_t>(row)], lx, ly)) {
-        return row;
-      }
-    }
-    return -1;
+    const auto row = std::ranges::find_if(m_openMenu->rows, [&](const wlr_box& box) { return boxHolds(box, lx, ly); });
+    return row != m_openMenu->rows.end() ? static_cast<int>(row - m_openMenu->rows.begin()) : -1;
   }
 
-  bool Chrome::nameAt(double lx, double ly) const { return m_nameBox.has_value() && boxHolds(*m_nameBox, lx, ly); }
+  bool Chrome::menuHolds(bool window, double lx, double ly) const {
+    return m_openMenu != nullptr && m_openMenu->id.window == window && boxHolds(m_openMenu->box, lx, ly);
+  }
 
-  bool Chrome::menuContains(double lx, double ly) const { return m_menuBox.has_value() && boxHolds(*m_menuBox, lx, ly); }
+  int Chrome::menuRowAt(double lx, double ly) const { return rowAt(false, lx, ly); }
+
+  bool Chrome::menuContains(double lx, double ly) const { return menuHolds(false, lx, ly); }
+
+  int Chrome::windowMenuRowAt(double lx, double ly) const { return rowAt(true, lx, ly); }
+
+  bool Chrome::windowMenuContains(double lx, double ly) const { return menuHolds(true, lx, ly); }
+
+  bool Chrome::nameAt(double lx, double ly) const { return m_nameBox.has_value() && boxHolds(*m_nameBox, lx, ly); }
 
   bool Chrome::plusAt(double lx, double ly) const {
     return m_plusInteractive && m_plus.tree != nullptr && m_plus.tree->node.enabled && boxHolds(m_plus.box, lx, ly);
   }
 
-  int Chrome::windowMenuRowAt(double lx, double ly) const {
-    if (!m_windowMenuBox.has_value()) {
-      return -1;
-    }
-    for (size_t row = 0; row < m_windowMenuRows.size(); ++row) {
-      if (boxHolds(m_windowMenuRows[row], lx, ly)) {
-        return static_cast<int>(row);
-      }
-    }
-    return -1;
-  }
-
-  bool Chrome::windowMenuContains(double lx, double ly) const {
-    return m_windowMenuBox.has_value() && boxHolds(*m_windowMenuBox, lx, ly);
-  }
-
-  void Chrome::setLabel(Label& label, const std::string& markup, const LabelStyle& style, double scale) {
+  void Chrome::setLabel(
+      Label& label, const std::string& markup, const LabelStyle& style, double scale, wlr_scene_tree* parent
+  ) {
     label.used = true;
     std::string key = std::format(
         "{}|{}|{}|{}|{}|{}|{}|{}|{}", markup, style.font, scale, style.padX, style.width, style.height, style.wrap,
@@ -200,7 +206,7 @@ namespace andromeda::ov {
       return;
     }
     if (label.tree == nullptr) {
-      label.tree = wlr_scene_tree_create(m_tree);
+      label.tree = wlr_scene_tree_create(parent != nullptr ? parent : m_tree);
       if (label.tree == nullptr) {
         return;
       }
@@ -243,13 +249,10 @@ namespace andromeda::ov {
         wlr_scene_rect_set_corner_radii(label.fill, corner_radii_all(label.height / 2));
       }
     }
-    label.text = wlr_scene_buffer_create(label.tree, rendered.buffer);
-    wlr_buffer_drop(rendered.buffer);
+    label.text = addTextNode(label.tree, rendered);
     if (label.text == nullptr) {
       return;
     }
-    label.text->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
-    wlr_scene_buffer_set_dest_size(label.text, label.textWidth, label.textHeight);
     const int left = style.width > 0 ? style.padX : (label.width - lead - label.textWidth) / 2;
     wlr_scene_node_set_position(&label.text->node, left + lead, (label.height - label.textHeight) / 2);
     if (style.icon != nullptr) {
@@ -324,8 +327,13 @@ namespace andromeda::ov {
       return;
     }
     wlr_scene_node_set_position(&frame.tree->node, box.x, box.y);
-    if (box.width != frame.box.width || box.height != frame.box.height) {
+    if (box.width != frame.box.width
+        || box.height != frame.box.height
+        || radius != frame.radius
+        || ringWidth != frame.ringWidth) {
       frame.box = box;
+      frame.radius = radius;
+      frame.ringWidth = ringWidth;
       if (frame.fill != nullptr) {
         wlr_scene_rect_set_size(frame.fill, box.width, box.height);
         wlr_scene_rect_set_clipped_region(frame.fill, clipped_region_get_default());
@@ -338,10 +346,12 @@ namespace andromeda::ov {
     }
     frame.box.x = box.x;
     frame.box.y = box.y;
-    if (alpha == frame.alpha) {
+    if (alpha == frame.alpha && fill == frame.fillColor && ring == frame.ringColor) {
       return;
     }
     frame.alpha = alpha;
+    frame.fillColor = fill;
+    frame.ringColor = ring;
     std::array<float, 4> fillColor{};
     std::array<float, 4> ringColor{};
     premultiplied(fillColor.data(), fill, alpha);
@@ -364,20 +374,13 @@ namespace andromeda::ov {
     const auto& colors = config().colors;
     // Ink and fills follow the scheme, as the glass pieces do: colors.* hold one scheme's values.
     const bool light = config().appearance.scheme == ColorScheme::Light;
-    const Tokens::Scheme& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
-    const auto rgba = [](std::uint32_t c) {
-      return std::array<float, 4>{
-          static_cast<float>((c >> 24) & 0xFFU) / 255.0F, static_cast<float>((c >> 16) & 0xFFU) / 255.0F,
-          static_cast<float>((c >> 8) & 0xFFU) / 255.0F, static_cast<float>(c & 0xFFU) / 255.0F
-      };
-    };
+    const Tokens::Scheme& scheme = activeScheme();
     // Name and title capsules are tint-only over the overview's cached wallpaper blur: no per-frame blur.
-    const std::array<float, 4> thick = rgba(schemePlane(scheme.tintThick, light));
-    const std::array<float, 4> thin = rgba(schemePlane(scheme.tintThin, light));
-    const std::array<float, 4> solid = rgba(schemePlane(scheme.solidRegular, light));
-    const std::array<float, 4> l1 = rgba(scheme.label1);
-    const std::array<float, 4> l2 = rgba(scheme.label2);
-    const std::array<float, 4> l3 = rgba(scheme.label3);
+    const std::array<float, 4> thick = tokenColor(schemePlane(scheme.tintThick, light));
+    const std::array<float, 4> thin = tokenColor(schemePlane(scheme.tintThin, light));
+    const std::array<float, 4> l1 = tokenColor(scheme.label1);
+    const std::array<float, 4> l2 = tokenColor(scheme.label2);
+    const std::array<float, 4> l3 = tokenColor(scheme.label3);
     const double scale = frame.scale;
     const float shown = static_cast<float>(std::clamp(frame.progress, 0.0, 1.0));
     const float late = frame.appearAlpha;
@@ -434,7 +437,7 @@ namespace andromeda::ov {
       setLabel(
           label, markup,
           {.font = tokenFont(Tokens::typeBody, m_ui),
-           .padX = capsule ? 8 : 0,
+           .padX = capsule ? u(8) : 0,
            .height = capsule ? u(kNameHeight) : 0,
            .maxWidth = u(280),
            .fill = renaming ? thick : thin},
@@ -471,7 +474,7 @@ namespace andromeda::ov {
     if (placement.filter.has_value() && filterAlpha > 0.004F) {
       // Fading out after the filter clears, the field keeps the last text instead of flashing a placeholder.
       const std::string markup = span(l1, "normal", m_shownFilter);
-      const int iconPx = std::max(1, static_cast<int>(std::lround(u(kSearchIcon) * scale)));
+      const int iconPx = rasterPixels(u(kSearchIcon), scale);
       if (m_searchIcon == nullptr || m_searchIconPx != iconPx || m_searchIconColor != l2) {
         if (m_searchIcon != nullptr) {
           wlr_buffer_drop(m_searchIcon);
@@ -562,37 +565,38 @@ namespace andromeda::ov {
       const int width = 2;
       const wlr_box& card = current->card;
       const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
-      placeFrame(m_current, box, u(kPlusRadius) + width, width, {}, l1, labelAlpha(current->kind));
+      placeFrame(m_current, box, current->radius + width, width, {}, l1, labelAlpha(current->kind));
     } else {
-      placeFrame(m_current, {}, u(kPlusRadius), 2, {}, {}, 0.0F);
+      placeFrame(m_current, {}, 0, 2, {}, {}, 0.0F);
     }
 
     m_plusInteractive = ov::thumbInteractive(frame.style, frame.thumbAlpha);
     if (placement.plus.has_value()) {
       const Rect& plus = *placement.plus;
       const wlr_box box = rideStrip(plus);
-      placeFrame(m_plus, box, u(kPlusRadius), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha);
+      placeFrame(m_plus, box, plusRadius(m_ui), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha);
       setLabel(m_plusMark, span(l2, "normal", "+"), {.font = tokenFont(Tokens::typeLarge, m_ui)}, scale);
       placeLabel(
           m_plusMark, box.x + (box.width - m_plusMark.width) / 2, box.y + (box.height - m_plusMark.height) / 2,
           frame.thumbAlpha
       );
     } else {
-      placeFrame(m_plus, {}, u(kPlusRadius), 2, {}, {}, 0.0F);
+      placeFrame(m_plus, {}, 0, 2, {}, {}, 0.0F);
       placeLabel(m_plusMark, 0, 0, 0.0F);
     }
 
-
     // Window title capsules, centred under their cards, in card stacking order.
     const int capsuleFloor = usableBottom - u(kCapsuleGap);
-    for (auto& [key, label] : m_titles) {
-      label.used = false;
+    for (auto& [key, title] : m_titles) {
+      title.label.used = false;
     }
     for (const ChromeWindow& window : frame.windows) {
       if (window.key == nullptr) {
         continue;
       }
-      Label& label = m_titles[window.key];
+      const auto [entry, added] = m_titles.try_emplace(window.key);
+      Title& title = entry->second;
+      Label& label = title.label;
       setLabel(
           label, span(l1, "600", window.title.empty() ? strings::tr("compositor.overview.untitled") : window.title),
           {.font = tokenFont(Tokens::typeFootnote, m_ui),
@@ -601,7 +605,7 @@ namespace andromeda::ov {
            .maxWidth = u(kCapsuleMaxWidth),
            .fill = thick,
            .icon = window.icon,
-           .iconSize = u(kCapsuleIcon)},
+           .iconSize = titleIconSize(m_ui)},
           scale
       );
       const int centre = window.box.x + window.box.width / 2;
@@ -623,189 +627,359 @@ namespace andromeda::ov {
       const int floor =
           window.within.has_value() ? window.within->y + window.within->height - u(kCapsuleGap) : capsuleFloor;
       const int y = std::min(window.box.y + window.box.height + u(kCapsuleGap), floor - label.height);
-      placeLabel(label, x, y, wanted ? late : 0.0F);
+      // A card that arrives brings its title along; only a change on a card that shows fades.
+      if (added) {
+        title.level.snap(wanted ? 1.0 : 0.0);
+      } else {
+        steerLevel(title.level, wanted);
+      }
+      title.x = x;
+      title.y = y;
+      title.alpha = late;
+      drawTitle(title);
       if (label.tree != nullptr) {
         wlr_scene_node_raise_to_top(&label.tree->node);
       }
     }
-    // The hovered card's close button, centred just inside its top-right corner, above every capsule.
-    const ChromeWindow* closeFor = nullptr;
-    for (const ChromeWindow& window : frame.windows) {
-      if (window.key != nullptr && window.key == frame.hovered) {
-        closeFor = &window;
-      }
-    }
-    m_closeKey = nullptr;
-    if (closeFor != nullptr
-        && !closeFor->dragged
-        && closeFor->box.width > u(kCloseMinCard)
-        && closeFor->opacity > 0.45F
-        && late > 0.5F) {
-      const std::string closeFont = tokenFont(Tokens::typeBody, m_ui);
-      const LabelStyle style{.font = closeFont, .height = u(kCloseSize), .maxWidth = u(kCloseSize), .fill = thick};
-      setLabel(m_close, span(l1, "bold", "✕"), style, scale);
-      LabelStyle hot = style;
-      hot.fill = kCloseRed;
-      setLabel(m_closeHot, span({1.0F, 1.0F, 1.0F, 1.0F}, "bold", "✕"), hot, scale);
-      m_closeBox = {
-          closeFor->box.x + closeFor->box.width - u(kCloseInset) - u(kCloseSize) / 2,
-          closeFor->box.y + u(kCloseInset) - u(kCloseSize) / 2,
-          u(kCloseSize),
-          u(kCloseSize),
-      };
-      m_closeKey = closeFor->key;
-      Label& on = frame.closeHovered ? m_closeHot : m_close;
-      Label& off = frame.closeHovered ? m_close : m_closeHot;
-      placeLabel(off, 0, 0, 0.0F);
-      placeLabel(on, m_closeBox.x, m_closeBox.y, late);
-      if (on.tree != nullptr) {
-        wlr_scene_node_raise_to_top(&on.tree->node);
-      }
-    } else {
-      placeLabel(m_close, 0, 0, 0.0F);
-      placeLabel(m_closeHot, 0, 0, 0.0F);
-    }
-
-    // The arrangement menu, under its chip (above it when the output ends first), over everything else.
-    std::optional<wlr_box> anchor;
-    if (frame.menu.has_value()) {
-      for (const auto& [workspace, box] : m_chips) {
-        if (workspace == frame.menu->workspace) {
-          anchor = box;
-        }
-      }
-    }
-    const auto raise = [](wlr_scene_tree* tree) {
-      if (tree != nullptr) {
-        wlr_scene_node_raise_to_top(&tree->node);
-      }
-    };
-    m_menuBox.reset();
-    if (anchor.has_value() && frame.workspaces.size() > frame.menu->workspace) {
-      const int height = 2 * u(kMenuPad) + u(kMenuHeadHeight) + kMenuRows * u(kMenuRowHeight);
-      const int right = frame.output.x + frame.output.width - u(kMenuPad) - u(kMenuWidth);
-      const int x = std::max(frame.output.x + u(kMenuPad), std::min(anchor->x, right));
-      int y = anchor->y + anchor->height + u(kMenuGap);
-      if (y + height > frame.output.y + frame.output.height - u(kMenuPad)) {
-        y = anchor->y - u(kMenuGap) - height;
-      }
-      m_menuBox = wlr_box{x, y, u(kMenuWidth), height};
-      // No backdrop blur under this panel, so it is near solid: the cards' edges must not show through.
-      placeFrame(m_menu, *m_menuBox, u(kMenuRadius), 1, withAlpha(solid, 0.97F), withAlpha(l1, 0.1F), 1.0F);
-      raise(m_menu.tree);
-      const std::string_view name = frame.workspaces[frame.menu->workspace].name;
-      setLabel(m_menuHead, span(l2, "600", strings::tr("compositor.overview.arrange.title", "name", name)), {.font = tokenFont(Tokens::typeCaption, m_ui), .maxWidth = u(240)}, scale);
-      placeLabel(m_menuHead, x + u(kMenuPad) + u(10), y + u(kMenuPad) + (u(kMenuHeadHeight) - m_menuHead.height) / 2, 1.0F);
-      raise(m_menuHead.tree);
-      const int textX = u(kMenuPad) + u(10) + u(kMenuArtWidth) + u(10);
-      for (size_t row = 0; row < kMenu.size(); ++row) {
-        const MenuRow& item = kMenu[row];
-        const wlr_box box{
-            x + u(kMenuPad), y + u(kMenuPad) + u(kMenuHeadHeight) + static_cast<int>(row) * u(kMenuRowHeight),
-            u(kMenuWidth) - 2 * u(kMenuPad), u(kMenuRowHeight)
-        };
-        m_menuRowBoxes[row] = box;
-        if (static_cast<int>(row) == frame.menu->hovered) {
-          placeFrame(m_menuHover, box, u(8), 1, withAlpha(l1, 0.08F), {}, 1.0F);
-          raise(m_menuHover.tree);
-        }
-        const int artX = box.x + u(10);
-        const int artY = box.y + (u(kMenuRowHeight) - u(kMenuArtHeight)) / 2;
-        for (size_t block = 0; block < m_menuArt[row].size(); ++block) {
-          Frame& art = m_menuArt[row][block];
-          if (block >= item.blocks) {
-            placeFrame(art, {}, 0, 0, {}, {}, 0.0F);
-            continue;
-          }
-          const ArtBlock& b = item.art[block];
-          placeFrame(art, {artX + u(b.x), artY + u(b.y), u(b.w), u(b.h)}, u(2), 1, colors.accentPrimary, {}, b.alpha);
-          raise(art.tree);
-        }
-        std::string markup = span(l1, "600", strings::tr(std::format("compositor.overview.arrange.{}.name", item.key)));
-        if (static_cast<int>(row) == frame.menu->current) {
-          markup += span(colors.accentPrimary, "bold", "  ✓");
-        }
-        markup += std::format(
-            "\n<span size='small' foreground='{}'>{}</span>", rgbaHex(l2), escapeMarkup(strings::tr(std::format("compositor.overview.arrange.{}.description", item.key)))
-        );
-        Label& label = m_menuLabels[row];
-        setLabel(label, markup, {.font = tokenFont(Tokens::typeFootnote, m_ui), .maxWidth = u(kMenuWidth) - textX - u(kMenuPad) - u(10), .wrap = true}, scale);
-        placeLabel(label, x + textX, box.y + (u(kMenuRowHeight) - label.height) / 2, 1.0F);
-        raise(label.tree);
-      }
-    }
-    if (!m_menuBox.has_value() || frame.menu->hovered < 0) {
-      placeFrame(m_menuHover, {}, 0, 0, {}, {}, 0.0F);
-    }
-    if (!m_menuBox.has_value()) {
-      placeFrame(m_menu, {}, 0, 0, {}, {}, 0.0F);
-      placeLabel(m_menuHead, 0, 0, 0.0F);
-      for (size_t row = 0; row < kMenu.size(); ++row) {
-        placeLabel(m_menuLabels[row], 0, 0, 0.0F);
-        for (Frame& art : m_menuArt[row]) {
-          placeFrame(art, {}, 0, 0, {}, {}, 0.0F);
-        }
-      }
-    }
-
-    // Window menu: plain text rows at the pointer, kept on the output; same panel look as the arrangement menu.
-    m_windowMenuBox.reset();
-    const size_t windowRows = frame.windowMenu.has_value() ? frame.windowMenu->rows.size() : 0;
-    if (m_windowMenuLabels.size() < windowRows) {
-      m_windowMenuLabels.resize(windowRows);
-      m_windowMenuRows.resize(windowRows);
-    }
-    if (windowRows > 0) {
-      const ChromeWindowMenu& wm = *frame.windowMenu;
-      const int height = 2 * u(kMenuPad) + static_cast<int>(windowRows) * u(kWindowMenuRowHeight);
-      const int x = std::clamp(
-          wm.x, frame.output.x + u(kMenuPad), frame.output.x + frame.output.width - u(kMenuPad) - u(kWindowMenuWidth)
-      );
-      const int y =
-          std::clamp(wm.y, frame.output.y + u(kMenuPad), frame.output.y + frame.output.height - u(kMenuPad) - height);
-      m_windowMenuBox = wlr_box{x, y, u(kWindowMenuWidth), height};
-      placeFrame(
-          m_windowMenu, *m_windowMenuBox, u(kMenuRadius), 1, withAlpha(solid, 0.97F), withAlpha(l1, 0.1F), 1.0F
-      );
-      raise(m_windowMenu.tree);
-      for (size_t row = 0; row < windowRows; ++row) {
-        const wlr_box box{
-            x + u(kMenuPad), y + u(kMenuPad) + static_cast<int>(row) * u(kWindowMenuRowHeight), u(kWindowMenuWidth) - 2 * u(kMenuPad),
-            u(kWindowMenuRowHeight)
-        };
-        m_windowMenuRows[row] = box;
-        if (static_cast<int>(row) == wm.hovered) {
-          placeFrame(m_windowMenuHover, box, 8, 1, withAlpha(l1, 0.08F), {}, 1.0F);
-          raise(m_windowMenuHover.tree);
-        }
-        const bool danger = wm.dangerFrom >= 0 && static_cast<int>(row) >= wm.dangerFrom;
-        Label& label = m_windowMenuLabels[row];
-        setLabel(
-            label, span(danger ? colors.error : l1, "normal", wm.rows[row]),
-            {.font = tokenFont(Tokens::typeBody, m_ui), .maxWidth = u(kWindowMenuWidth) - 2 * u(kMenuPad) - u(24)}, scale
-        );
-        placeLabel(label, box.x + u(12), box.y + (u(kWindowMenuRowHeight) - label.height) / 2, 1.0F);
-        raise(label.tree);
-      }
-    }
-    if (!m_windowMenuBox.has_value() || frame.windowMenu->hovered < 0) {
-      placeFrame(m_windowMenuHover, {}, 0, 0, {}, {}, 0.0F);
-    }
-    if (!m_windowMenuBox.has_value()) {
-      placeFrame(m_windowMenu, {}, 0, 0, {}, {}, 0.0F);
-    }
-    for (size_t row = windowRows; row < m_windowMenuLabels.size(); ++row) {
-      placeLabel(m_windowMenuLabels[row], 0, 0, 0.0F);
-    }
-
     for (auto it = m_titles.begin(); it != m_titles.end();) {
-      if (it->second.used) {
+      if (it->second.label.used) {
         ++it;
         continue;
       }
-      destroyNode(it->second.tree);
+      destroyNode(it->second.label.tree);
       it = m_titles.erase(it);
     }
+    updateCloseButtons(frame);
+    updateMenus(frame);
+  }
+
+  void Chrome::drawTitle(Title& title) {
+    placeLabel(title.label, title.x, title.y, title.alpha * opacityOf(title.level));
+  }
+
+  void Chrome::updateCloseButtons(const ChromeFrame& frame) {
+    // Centred just inside the card's top-right corner, above every capsule.
+    const auto boxFor = [this](const wlr_box& card) {
+      return wlr_box{
+          card.x + card.width - u(kCloseInset) - u(kCloseSize) / 2, card.y + u(kCloseInset) - u(kCloseSize) / 2,
+          u(kCloseSize), u(kCloseSize)
+      };
+    };
+    const auto windowOf = [&frame](const void* key) {
+      const auto window = std::ranges::find(frame.windows, key, &ChromeWindow::key);
+      return window != frame.windows.end() ? &*window : nullptr;
+    };
+    m_closeKey = nullptr;
+    const ChromeWindow* hovered = frame.hovered != nullptr ? windowOf(frame.hovered) : nullptr;
+    if (hovered != nullptr
+        && !hovered->dragged
+        && hovered->box.width > u(kCloseMinCard)
+        && hovered->opacity > 0.45F
+        && frame.appearAlpha > 0.5F) {
+      const Tokens::Scheme& scheme = activeScheme();
+      const std::string font = tokenFont(Tokens::typeBody, m_ui);
+      LabelStyle style{
+          .font = font,
+          .height = u(kCloseSize),
+          .maxWidth = u(kCloseSize),
+          .fill = tokenColor(schemePlane(scheme.tintThick, config().appearance.scheme == ColorScheme::Light))
+      };
+      CloseButton& button = m_closeButtons[hovered->key];
+      setLabel(button.idle, span(tokenColor(scheme.label1), "bold", "✕"), style, frame.scale);
+      style.fill = tokenColor(scheme.danger);
+      setLabel(button.hot, span({1.0F, 1.0F, 1.0F, 1.0F}, "bold", "✕"), style, frame.scale);
+      m_closeKey = hovered->key;
+      m_closeBox = boxFor(hovered->box);
+    }
+    for (auto it = m_closeButtons.begin(); it != m_closeButtons.end();) {
+      CloseButton& button = it->second;
+      const ChromeWindow* window = windowOf(it->first);
+      const bool on = it->first == m_closeKey;
+      if (window == nullptr || (!on && button.level.target() == 0.0 && !button.level.animating())) {
+        destroyNode(button.idle.tree);
+        destroyNode(button.hot.tree);
+        it = m_closeButtons.erase(it);
+        continue;
+      }
+      steerLevel(button.level, on);
+      steerLevel(button.heat, on && frame.closeHovered);
+      button.box = boxFor(window->box);
+      button.alpha = frame.appearAlpha;
+      drawClose(button);
+      for (const Label* face : {&button.idle, &button.hot}) {
+        if (face->tree != nullptr) {
+          wlr_scene_node_raise_to_top(&face->tree->node);
+        }
+      }
+      ++it;
+    }
+  }
+
+  void Chrome::drawClose(CloseButton& button) {
+    const float alpha = button.alpha * opacityOf(button.level);
+    const float heat = opacityOf(button.heat);
+    placeLabel(button.idle, button.box.x, button.box.y, heat < 1.0F ? alpha : 0.0F);
+    placeLabel(button.hot, button.box.x, button.box.y, alpha * heat);
+  }
+
+  std::optional<Chrome::MenuContent> Chrome::arrangementMenu(const ChromeFrame& frame) const {
+    if (!frame.menu.has_value() || frame.menu->workspace >= frame.workspaces.size()) {
+      return std::nullopt;
+    }
+    const auto chip = std::ranges::find(m_chips, frame.menu->workspace, &std::pair<size_t, wlr_box>::first);
+    if (chip == m_chips.end()) {
+      return std::nullopt;
+    }
+    const wlr_box& anchor = chip->second;
+    const Tokens::Scheme& scheme = activeScheme();
+    MenuContent menu{
+        .id = {.window = false, .x = static_cast<int>(frame.menu->workspace)},
+        .hovered = frame.menu->hovered,
+        .itemHeight = u(Tokens::componentMenuItemTwoLine),
+        .header = span(
+            tokenColor(scheme.label3), "600",
+            strings::tr("compositor.overview.arrange.title", "name", frame.workspaces[frame.menu->workspace].name)
+        ),
+    };
+    for (size_t row = 0; row < kMenu.size(); ++row) {
+      const std::string_view key = kMenu[row].key;
+      std::string markup = span(
+          tokenColor(scheme.label1), "600", strings::tr(std::format("compositor.overview.arrange.{}.name", key))
+      );
+      if (static_cast<int>(row) == frame.menu->current) {
+        markup += span(tokenColor(scheme.accentText), "bold", "  ✓");
+      }
+      markup += std::format(
+          "\n<span size='small' foreground='{}'>{}</span>", rgbaHex(tokenColor(scheme.label2)),
+          escapeMarkup(strings::tr(std::format("compositor.overview.arrange.{}.description", key)))
+      );
+      menu.items.push_back({.markup = std::move(markup), .art = static_cast<int>(row)});
+    }
+    // Under the chip, above it when the output ends first.
+    const int width = u(kMenuWidth);
+    const int height =
+        2 * u(Tokens::componentMenuPadding) + u(Tokens::componentMenuHeader) + kMenuRows * menu.itemHeight;
+    const int right = frame.output.x + frame.output.width - u(kMenuMargin) - width;
+    const int x = std::max(frame.output.x + u(kMenuMargin), std::min(anchor.x, right));
+    const int below = anchor.y + anchor.height + u(kMenuGap);
+    const bool fits = below + height <= frame.output.y + frame.output.height - u(kMenuMargin);
+    menu.box = {x, fits ? below : anchor.y - u(kMenuGap) - height, width, height};
+    menu.anchorX = std::clamp(anchor.x, x, x + width);
+    menu.anchorY = fits ? anchor.y + anchor.height : anchor.y;
+    return menu;
+  }
+
+  std::optional<Chrome::MenuContent> Chrome::windowMenu(const ChromeFrame& frame) const {
+    if (!frame.windowMenu.has_value() || frame.windowMenu->rows.empty()) {
+      return std::nullopt;
+    }
+    const ChromeWindowMenu& source = *frame.windowMenu;
+    const Tokens::Scheme& scheme = activeScheme();
+    MenuContent menu{
+        .id = {.window = true, .x = source.x, .y = source.y},
+        .anchorX = static_cast<double>(source.x),
+        .anchorY = static_cast<double>(source.y),
+        .hovered = source.hovered,
+        .itemHeight = u(Tokens::componentMenuItem),
+        .header = {},
+    };
+    for (size_t row = 0; row < source.rows.size(); ++row) {
+      const bool danger = source.dangerFrom >= 0 && static_cast<int>(row) >= source.dangerFrom;
+      menu.items.push_back(
+          {.markup = span(tokenColor(danger ? scheme.dangerText : scheme.label1), "normal", source.rows[row])}
+      );
+    }
+    // At the pointer, kept on the output.
+    const int width = u(Tokens::componentMenuFixedWidth);
+    const int height = 2 * u(Tokens::componentMenuPadding) + static_cast<int>(source.rows.size()) * menu.itemHeight;
+    const auto keep = [this](int at, int start, int extent, int size) {
+      return std::max(start + u(kMenuMargin), std::min(at, start + extent - u(kMenuMargin) - size));
+    };
+    menu.box = {
+        keep(source.x, frame.output.x, frame.output.width, width),
+        keep(source.y, frame.output.y, frame.output.height, height), width, height
+    };
+    return menu;
+  }
+
+  Chrome::MenuPanel& Chrome::panelFor(const MenuId& id) {
+    const auto shows = [&id](const MenuPanel& panel) { return panel.grow.shown() && panel.id == id; };
+    if (const auto panel = std::ranges::find_if(m_menuPanels, shows); panel != m_menuPanels.end()) {
+      return *panel;
+    }
+    MenuPanel& panel = &m_menuPanels.front() == m_openMenu ? m_menuPanels.back() : m_menuPanels.front();
+    panel.id = id;
+    panel.grow.close(false);
+    panel.lensLevel.snap(0.0);
+    return panel;
+  }
+
+  void Chrome::updateMenus(const ChromeFrame& frame) {
+    std::optional<MenuContent> content = windowMenu(frame);
+    if (!content.has_value()) {
+      content = arrangementMenu(frame);
+    }
+    MenuPanel* open = content.has_value() ? &panelFor(content->id) : nullptr;
+    if (m_openMenu != nullptr && m_openMenu != open) {
+      m_openMenu->grow.close();
+    }
+    m_openMenu = open;
+    if (open != nullptr) {
+      fillMenu(*open, *content, frame.scale);
+      open->grow.setAnchor(content->anchorX, content->anchorY);
+      open->grow.open();
+    }
+    for (MenuPanel& panel : m_menuPanels) {
+      if (panel.tree != nullptr && &panel != m_openMenu) {
+        wlr_scene_node_raise_to_top(&panel.tree->node);
+        drawMenu(panel);
+      }
+    }
+    if (m_openMenu != nullptr && m_openMenu->tree != nullptr) {
+      wlr_scene_node_raise_to_top(&m_openMenu->tree->node);
+      drawMenu(*m_openMenu);
+    }
+  }
+
+  void Chrome::fillMenu(MenuPanel& panel, const MenuContent& content, double scale) {
+    if (panel.tree == nullptr) {
+      panel.tree = wlr_scene_tree_create(m_tree);
+      panel.glass = std::make_unique<GlassPanel>(panel.tree, glass::Role::Menu);
+      panel.lens = std::make_unique<SelectionLens>(panel.tree);
+    }
+    panel.box = content.box;
+    panel.rows.clear();
+    panel.textCount = 0;
+    panel.blockCount = 0;
+    const int pad = u(Tokens::componentMenuPadding);
+    const int inset = u(Tokens::componentMenuItemInset);
+    const auto addText = [&](const std::string& markup, const Tokens::Type& type, int x, int top, int height, bool wrap) {
+      if (panel.textCount == panel.texts.size()) {
+        panel.texts.emplace_back();
+      }
+      MenuPanel::Text& text = panel.texts[panel.textCount++];
+      setLabel(
+          text.label, markup,
+          {.font = tokenFont(type, m_ui), .maxWidth = std::max(1, content.box.width - pad - inset - x), .wrap = wrap}, scale,
+          panel.tree
+      );
+      text.x = x;
+      text.y = top + (height - text.label.height) / 2;
+    };
+    int top = pad;
+    if (!content.header.empty()) {
+      const int height = u(Tokens::componentMenuHeader);
+      addText(content.header, Tokens::typeCaption, pad + inset, top, height, false);
+      top += height;
+    }
+    for (const MenuItem& item : content.items) {
+      const wlr_box row{pad, top, content.box.width - 2 * pad, content.itemHeight};
+      panel.rows.push_back({content.box.x + row.x, content.box.y + row.y, row.width, row.height});
+      int x = pad + inset;
+      if (item.art >= 0) {
+        const MenuRow& drawing = kMenu[static_cast<size_t>(item.art)];
+        const int artY = top + (content.itemHeight - u(kMenuArtHeight)) / 2;
+        for (size_t index = 0; index < drawing.blocks; ++index) {
+          if (panel.blockCount == panel.blocks.size()) {
+            panel.blocks.push_back({.rect = wlr_scene_rect_create(panel.tree, 1, 1, std::array<float, 4>{}.data())});
+          }
+          const ArtBlock& block = drawing.art[index];
+          MenuPanel::Block& piece = panel.blocks[panel.blockCount++];
+          piece.box = {x + u(block.x), artY + u(block.y), u(block.w), u(block.h)};
+          piece.alpha = block.alpha;
+        }
+        x += u(kMenuArtWidth) + inset;
+      }
+      addText(item.markup, item.art >= 0 ? Tokens::typeFootnote : Tokens::typeBody, x, top, content.itemHeight, item.art >= 0);
+      top += content.itemHeight;
+    }
+    const bool lit = content.hovered >= 0 && static_cast<size_t>(content.hovered) < panel.rows.size();
+    if (lit) {
+      const wlr_box& row = panel.rows[static_cast<size_t>(content.hovered)];
+      // Kept relative to the box, so a menu that moves with its chip carries its lens.
+      panel.lens->moveTo(
+          {row.x - content.box.x, row.y - content.box.y, row.width, row.height}, panel.lensLevel.current() > 0.0
+      );
+    }
+    steerLevel(panel.lensLevel, lit);
+  }
+
+  void Chrome::drawMenu(MenuPanel& panel) {
+    const bool shown = panel.grow.shown();
+    wlr_scene_node_set_enabled(&panel.tree->node, shown);
+    if (!shown) {
+      return;
+    }
+    const float opacity = panel.grow.opacity();
+    const auto placed = [&panel](const wlr_box& box) {
+      return panel.grow.apply({panel.box.x + box.x, panel.box.y + box.y, box.width, box.height});
+    };
+    panel.glass->place(panel.grow.apply(panel.box), scaledRadius(Tokens::componentMenuRadius, m_ui), opacity);
+    panel.lens->draw(
+        placed(panel.lens->box()), scaledRadius(Tokens::componentMenuItemRadius, m_ui), opacity * opacityOf(panel.lensLevel)
+    );
+    for (size_t index = 0; index < panel.blocks.size(); ++index) {
+      const MenuPanel::Block& block = panel.blocks[index];
+      if (block.rect == nullptr) {
+        continue;
+      }
+      const bool used = index < panel.blockCount;
+      wlr_scene_node_set_enabled(&block.rect->node, used);
+      if (!used) {
+        continue;
+      }
+      const wlr_box box = placed(block.box);
+      std::array<float, 4> color{};
+      premultiplied(color.data(), config().colors.accentPrimary, block.alpha * opacity);
+      wlr_scene_node_set_position(&block.rect->node, box.x, box.y);
+      wlr_scene_rect_set_size(block.rect, box.width, box.height);
+      wlr_scene_rect_set_corner_radius(block.rect, scaledRadius(kMenuArtRadius, m_ui));
+      wlr_scene_rect_set_color(block.rect, color.data());
+    }
+    for (size_t index = 0; index < panel.texts.size(); ++index) {
+      MenuPanel::Text& text = panel.texts[index];
+      const wlr_box box = placed({text.x, text.y, text.label.textWidth, text.label.textHeight});
+      placeLabel(text.label, box.x, box.y, index < panel.textCount ? opacity : 0.0F);
+      if (text.label.text != nullptr) {
+        wlr_scene_buffer_set_dest_size(text.label.text, box.width, box.height);
+      }
+    }
+  }
+
+  bool Chrome::tick(double nowMsec) {
+    for (auto& [key, title] : m_titles) {
+      if (tickLevel(title.level, nowMsec)) {
+        drawTitle(title);
+      }
+    }
+    for (auto& [key, button] : m_closeButtons) {
+      const bool faded = tickLevel(button.level, nowMsec);
+      if (tickLevel(button.heat, nowMsec) || faded) {
+        drawClose(button);
+      }
+    }
+    for (MenuPanel& panel : m_menuPanels) {
+      if (panel.tree == nullptr) {
+        continue;
+      }
+      const bool grew = panel.grow.tick(nowMsec);
+      const bool lit = tickLevel(panel.lensLevel, nowMsec);
+      if (panel.lens->tick(nowMsec) || grew || lit) {
+        drawMenu(panel);
+      }
+    }
+    return animating();
+  }
+
+  bool Chrome::animating() const {
+    return std::ranges::any_of(m_titles, [](const auto& entry) { return entry.second.level.animating(); })
+        || std::ranges::any_of(m_closeButtons, [](const auto& entry) {
+             return entry.second.level.animating() || entry.second.heat.animating();
+           })
+        || std::ranges::any_of(m_menuPanels, [](const MenuPanel& panel) {
+             return panel.tree != nullptr
+                 && (panel.grow.animating() || panel.lensLevel.animating() || panel.lens->animating());
+           });
   }
 
 } // namespace andromeda::ov

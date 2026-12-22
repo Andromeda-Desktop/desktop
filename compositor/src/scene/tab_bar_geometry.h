@@ -78,15 +78,17 @@ namespace andromeda {
   };
 
   // A cycle button is as long as the bar is thick, so it is square, but never shorter than a pointer can hit
-  // comfortably, nor longer than a wide side bar needs, nor more than a quarter of the bar.
+  // comfortably, nor longer than a wide side bar needs, nor more than a quarter of the bar. Both limits are at ui scale 1.
   inline constexpr int kTabCycleButtonMinWidth = 16;
   inline constexpr int kTabCycleButtonMaxWidth = 32;
 
-  [[nodiscard]] constexpr TabBarParts tabBarParts(int width, int height, int gap, bool scrolls) {
+  [[nodiscard]] constexpr TabBarParts tabBarParts(int width, int height, int gap, bool scrolls, double ui = 1.0) {
     if (!scrolls || width <= 0) {
       return {.buttonWidth = 0, .slotsX = 0, .slotsWidth = std::max(0, width)};
     }
-    const int button = std::min(std::clamp(height, kTabCycleButtonMinWidth, kTabCycleButtonMaxWidth), width / 4);
+    const auto limit = [ui](int length) { return static_cast<int>(length * ui + 0.5); };
+    const int button =
+        std::min(std::clamp(height, limit(kTabCycleButtonMinWidth), limit(kTabCycleButtonMaxWidth)), width / 4);
     const int spacing = std::max(0, gap);
     return {
         .buttonWidth = button,
@@ -111,11 +113,11 @@ namespace andromeda {
 
   // What lies at `x`, measured from the left edge of a bar `width` by `height` showing `strip` out of `tabs`.
   [[nodiscard]] constexpr TabBarPoint
-  tabBarPointAt(int width, int height, int gap, TabStrip strip, size_t tabs, double x) {
+  tabBarPointAt(int width, int height, int gap, TabStrip strip, size_t tabs, double x, double ui = 1.0) {
     if (width <= 0 || x < 0.0 || x >= static_cast<double>(width) || strip.count == 0) {
       return {};
     }
-    const TabBarParts parts = tabBarParts(width, height, gap, strip.count < tabs);
+    const TabBarParts parts = tabBarParts(width, height, gap, strip.count < tabs, ui);
     if (parts.buttonWidth > 0 && x < static_cast<double>(parts.buttonWidth)) {
       return {.part = TabBarPart::PreviousTab, .index = 0};
     }
@@ -150,8 +152,8 @@ namespace andromeda {
   };
 
   [[nodiscard]] constexpr TabDropPoint
-  tabBarDropAt(int width, int height, int gap, TabStrip strip, size_t tabs, double x) {
-    const TabBarParts parts = tabBarParts(width, height, gap, strip.count < tabs);
+  tabBarDropAt(int width, int height, int gap, TabStrip strip, size_t tabs, double x, double ui = 1.0) {
+    const TabBarParts parts = tabBarParts(width, height, gap, strip.count < tabs, ui);
     const size_t position = tabInsertionAt(parts.slotsWidth, strip.count, x - parts.slotsX, gap);
     const int boundary = position == 0 ? 0
         : position >= strip.count      ? parts.slotsWidth

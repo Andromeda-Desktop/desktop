@@ -1,8 +1,9 @@
 // Maps an XDG toplevel and creates a grabbed popup on its first left click. The
 // harness can then request redundant focus for the toplevel and observe whether
 // the compositor incorrectly dismisses the popup. With --popup-on-stdin it
-// instead creates an ungrabbed popup when a line arrives on stdin, so a check
-// can open one while the toplevel is not shown. With --unmap-on-close it unmaps
+// also creates an ungrabbed popup when a line arrives on stdin, so a check
+// can open one while the toplevel is not shown, and a line destroys the popup
+// that is open. With --unmap-on-close it unmaps
 // the toplevel on a close request and keeps its popup, so a check can unmap a
 // window while its popup holds the keyboard grab.
 
@@ -132,6 +133,16 @@ namespace {
       xdg_popup_grab(state.popup, state.seat, *grabSerial);
     }
     wl_surface_commit(state.popupSurface);
+  }
+
+  void destroyPopup(State& state) {
+    xdg_popup_destroy(state.popup);
+    xdg_surface_destroy(state.popupXdgSurface);
+    wl_surface_destroy(state.popupSurface);
+    state.popup = nullptr;
+    state.popupXdgSurface = nullptr;
+    state.popupSurface = nullptr;
+    state.popupMapped = false;
   }
 
   void pointerEnter(void*, wl_pointer*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t) {
@@ -342,6 +353,13 @@ int main(int argc, char** argv) {
         } else if (state.popup == nullptr) {
           createPopup(state, std::nullopt);
           std::println("popup-requested");
+          std::fflush(stdout);
+        } else {
+          destroyPopup(state);
+          if (wl_display_roundtrip(state.display) < 0) {
+            break;
+          }
+          std::println("popup-closed");
           std::fflush(stdout);
         }
       }

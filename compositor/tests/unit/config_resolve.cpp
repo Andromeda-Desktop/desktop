@@ -66,6 +66,17 @@ ANDROMEDA_TEST(tabBarGapFollowsTheWorkspaceGapUnlessSet) {
   CHECK_EQ(andromeda::resolveWorkspaceLayout(config, identity("DP-1"), "wide", 0).tabs.barGap, 0);
 }
 
+ANDROMEDA_TEST(tabBarSizesFollowTheUiScaleAndTheLayoutGapDoesNot) {
+  Config config;
+  config.layout.gap = 10;
+  config.appearance.uiScale = 1.5;
+  config.appearance.tabBar.height = 24;
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barHeight, 36);
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barGap, 10);
+  config.appearance.tabBar.gap = 6;
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barGap, 9);
+}
+
 ANDROMEDA_TEST(workspaceOverridesApplyGlobalThenOutputSpecificRules) {
   Config config;
   config.layout.gap = 8;

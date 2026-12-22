@@ -31,9 +31,6 @@ extern "C" {
 
 namespace andromeda {
   namespace {
-    // Peek fade: short enough that sweeping the pointer across preview cards never leaves windows half gone.
-    constexpr int kPeekFadeMs = 150;
-
     // A closing window's picture must not take clicks meant for the window under it.
     void makeInert(wlr_scene_node* node) {
       if (node->type == WLR_SCENE_NODE_BUFFER) {
@@ -183,7 +180,7 @@ namespace andromeda {
     }
     const auto& animation = config().animation;
     if (animation.enabled && shown()) {
-      m_peekFade.retarget(target, kPeekFadeMs, Easing::EaseOutCubic);
+      m_peekFade.steerSpring(target, motionSpring(hidden ? Tokens::springFadeOut : Tokens::springFade));
       scheduleFrame();
     } else {
       m_peekFade.snap(target);
@@ -919,7 +916,10 @@ namespace andromeda {
 
   void View::animateFadeTo(float toAlpha, int durationMs, const AnimationCurve& curve) {
     m_customFade = m_inScratchpad && effectRegistry().animationEffect(AnimationEvent::Scratchpad) != nullptr;
-    m_fade.snap(m_fadeAlpha);
+    // A running fade keeps its speed, unless it drove something other than the alpha that shows.
+    if (static_cast<float>(std::clamp(m_fade.current(), 0.0, 1.0)) != m_fadeAlpha) {
+      m_fade.snap(m_fadeAlpha);
+    }
     m_fade.retarget(toAlpha, durationMs, curve);
     scheduleFrame();
   }
@@ -1174,6 +1174,14 @@ namespace andromeda {
       setFadeAlpha(m_fadeAlpha);
       active = active || m_focusDim.animating();
     }
+    if (m_focusLevel.tick(nowMsec)) {
+      static_cast<void>(m_focusLevel.finishSpringTail(255.0));
+      applyFocusLevel();
+      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+        overview->onViewPresentationChanged(this);
+      }
+      active = active || m_focusLevel.animating();
+    }
     if (m_peekFade.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
       syncModalShade();
@@ -1245,6 +1253,7 @@ namespace andromeda {
         || m_fade.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
+        || m_focusLevel.animating()
         || m_dragOpacity.animating()
         || m_peekFade.animating()
         || m_modalShadeAlpha.animating()

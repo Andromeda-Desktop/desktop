@@ -44,6 +44,7 @@ unit_tests = [
   ['xwayland-xsettings', ['unit/xwayland_xsettings.cpp'], []],
   ['presentation', ['unit/presentation.cpp'], [andromeda_core_dep]],
   ['animation', ['unit/animation.cpp'], [andromeda_core_dep]],
+  ['grow-motion', ['unit/grow_motion.cpp'], [andromeda_core_dep]],
   ['surface-motion', ['unit/surface_motion.cpp'], [andromeda_core_dep]],
   ['tracker-motion', ['unit/tracker_motion.cpp'], [andromeda_core_dep]],
   ['application-scope', ['unit/application_scope.cpp'], [andromeda_core_dep], [], ['-Wl,--wrap=andromedaCloseRange']],

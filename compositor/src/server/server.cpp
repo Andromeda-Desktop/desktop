@@ -47,6 +47,7 @@
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
+#include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
 #include "util/private_state_file.h"
@@ -123,6 +124,15 @@ extern "C" {
 namespace andromeda {
 
   namespace {
+    void warmChromeText(std::span<const std::unique_ptr<Output>> outputs) {
+      const double ui = config().appearance.uiScale;
+      std::vector<double> scales;
+      for (const auto& output : outputs) {
+        scales.push_back(rasterScale(output->wlr()) * ui);
+      }
+      warmTextRendering(scales.empty() ? std::vector{ui} : std::move(scales));
+    }
+
     // The executable a command line starts (skipping VAR=value and env), escaped for a unit name part:
     // app-andromeda-<it>-<n>.scope follows systemd.io/DESKTOP_ENVIRONMENTS, so the shell can name a windowless app.
     std::string scopeAppPart(std::string_view command) {
@@ -1640,8 +1650,25 @@ namespace andromeda {
 
   void Server::clearCloseSnapshots() {
     m_closeSnapshots.clear();
+    m_popupReturns.clear();
     m_launchFeedback.clear();
     dropLaunchFrom();
+  }
+
+  void Server::showPopupReturn(std::unique_ptr<PopupReturn> picture) {
+    if (picture->hasActiveAnimations()) {
+      m_popupReturns.push_back(std::move(picture));
+    }
+  }
+
+  std::optional<GrowMotion> Server::takePopupReturn(const wlr_scene_tree* host, const wlr_box& box) {
+    std::optional<GrowMotion> motion;
+    for (const auto& picture : m_popupReturns) {
+      if (picture->coveredBy(host, box)) {
+        motion = picture->take();
+      }
+    }
+    return motion;
   }
 
   void Server::dropMirrorSources() {
@@ -2141,7 +2168,7 @@ namespace andromeda {
   void Server::inputSettled() {
     m_lidState.setReady();
     reconcileLidState();
-    warmTextRendering();
+    warmChromeText(m_outputs);
   }
 
   bool Server::start(const char* startupCmd) {
@@ -2465,7 +2492,7 @@ namespace andromeda {
       m_inputStart = InputStart::Deferred;
       scheduleInputStart(kInputStartFallbackMs);
     } else {
-      warmTextRendering();
+      warmChromeText(m_outputs);
     }
 
     // Move the mouse cursor to the first output with "focus_at_startup" enabled, if any.
@@ -2876,7 +2903,7 @@ namespace andromeda {
 
   void Server::hideInsertHint() {
     if (m_insertHint != nullptr) {
-      m_insertHint->hideImmediate();
+      m_insertHint->hide();
     }
   }
 
@@ -3530,6 +3557,7 @@ namespace andromeda {
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
+    std::erase_if(m_popupReturns, [](const auto& picture) { return !picture->hasActiveAnimations(); });
     // A snapshot only exists while fading out, so a settled one is finished.
     // Erasing destroys its scene tree and unregisters it.
     std::erase_if(m_closeSnapshots, [this](const std::unique_ptr<CloseSnapshot>& snap) {
@@ -3803,11 +3831,12 @@ namespace andromeda {
     }
     const wlr_box usable = view.floatingUsableArea();
     const wlr_box& box = view.presentedBox();
-    // Rulebook 9.9: the popover hangs 8 below the maximize button, centred on it, clamped to the output.
+    // Rulebook 9.9: the popover hangs below the maximize button, centred on it, clamped to the output.
+    const int offset = scaledChrome(Tokens::componentPopoverOffset);
     const auto button = view.ssdButtonBox(TitleBarButton::Maximize);
     const auto [x, y] = at.value_or(
-        button ? std::pair{button->x + button->width / 2, button->y + button->height + 8}
-               : std::pair{box.x + box.width / 2, box.y + 8}
+        button ? std::pair{button->x + button->width / 2, button->y + button->height + offset}
+               : std::pair{box.x + box.width / 2, box.y + offset}
     );
     m_snapFlyout->open(view, x, y, usable, keyboard);
   }

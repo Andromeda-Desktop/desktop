@@ -20,14 +20,14 @@ namespace andromeda {
   class Output;
   class Server;
 
-  // How the hint draws, all in colors.insert_hint: Fill is the plain tint; Ring is a solid ring over a faint fill (the
+  // How the hint draws, all in insertHintColor(): Fill is the plain tint; Ring is a solid ring over a faint fill (the
   // overview's "drops here" slot); Glow is a solid bar with a soft halo (the overview's gap between workspaces); Edge
   // fades linearly from 35 % at the box's `strong` side to clear at the opposite side (an armed auto-scroll edge).
   enum class HintLook : uint8_t { Fill, Ring, Glow, Edge };
 
-  // Animated drop-target indicator: a rounded rect that fades in on appear and morphs between target boxes. Hiding is
-  // immediate, so the hint never lingers over the window a released drag settles into. Alpha and geometry are written
-  // only from tickAnimations (plus snap points), never ad hoc.
+  // Animated drop-target indicator: a rounded rect that fades in on appear, morphs between target boxes and fades out
+  // on hide; a target found while it fades out takes it over from where it is. Alpha and geometry are written only
+  // from tickAnimations (plus snap points), never ad hoc.
   class HintRect : public Animatable {
   public:
     HintRect(Server& server, wlr_scene_tree* parent);
@@ -40,11 +40,14 @@ namespace andromeda {
         Output* output, const wlr_box& box, int cornerRadius, HintLook look = HintLook::Fill,
         wlr_edges strong = WLR_EDGE_NONE
     );
+    void hide();
+    // For an output that goes away or a surface that is torn down.
     void hideImmediate();
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     bool tickAnimations(double nowMsec) override;
     [[nodiscard]] bool hasActiveAnimations() const override;
     [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
+    // Kept until a fade out ends.
     [[nodiscard]] Output* output() const { return m_output; }
 
   private:

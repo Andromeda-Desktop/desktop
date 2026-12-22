@@ -89,14 +89,18 @@ namespace andromeda {
   }
 
   void ViewDecoration::setBorderColor(bool focused, float alpha) {
-    if (const float scale = focused || !config().appearance.shadow.dimUnfocused ? 1.0F : kInactiveShadow; scale != m_shadowFocusScale) {
-      m_shadowFocusScale = scale;
-      m_shadow.setAlpha(m_decorationAlpha * m_shadowFocusScale);
-    }
     if (m_borderTree == nullptr) {
       return;
     }
     setBorderRawColor(focused ? m_borderColors.focused : m_borderColors.unfocused, alpha);
+  }
+
+  void ViewDecoration::setFocusLevel(float level) {
+    const float scale = config().appearance.shadow.dimUnfocused ? std::lerp(kInactiveShadow, 1.0F, level) : 1.0F;
+    if (scale != m_shadowFocusScale) {
+      m_shadowFocusScale = scale;
+      m_shadow.setAlpha(m_decorationAlpha * m_shadowFocusScale);
+    }
   }
 
   void ViewDecoration::setBorderRawColor(const std::array<float, 4>& baseColor, float alpha) {

@@ -272,8 +272,7 @@ static void surface_update_opacity(struct wlr_scene_surface* surface) {
        node = node->parent != NULL ? &node->parent->node : NULL) {
     const struct surface_opacity* opacity = surface_opacity_get(node);
     if (opacity != NULL) {
-      resolved = opacity->multiplier;
-      break;
+      resolved *= opacity->multiplier;
     }
   }
   const struct wlr_alpha_modifier_surface_v1_state* client_alpha =

@@ -36,6 +36,8 @@ namespace andromeda {
     // `alpha` premultiplies the border color so a fading view's ring fades with it.
     void setBorderColor(bool focused, float alpha);
     void setBorderRawColor(const std::array<float, 4>& baseColor, float alpha);
+    // 1 for the focused window, 0 for another: the shadow follows it while [appearance.shadow] dim_unfocused is on.
+    void setFocusLevel(float level);
     // [colors.border] with the last applied rule's overrides.
     [[nodiscard]] const Config::Colors::Border& borderColors() const { return m_borderColors; }
     // [appearance] border widths and corner_radius with the last applied rule's overrides.

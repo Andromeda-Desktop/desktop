@@ -346,6 +346,7 @@ if build_tests
     'faded-blur',
     'shared-blur',
     'buffer-tint',
+    'buffer-exact-box',
     'blur-tint-fold',
     'blur-fade-source',
     'blur-source-model',

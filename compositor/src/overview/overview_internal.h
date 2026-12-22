@@ -137,8 +137,6 @@ namespace andromeda::ovimpl {
   inline constexpr int kEdgeDelayMs = 380;
   inline constexpr int kEdgeRepeatMs = 650;
   inline constexpr double kEdgePanPxPerMs = 0.55; // 22 px every 40 ms in the prototype, spread over every frame
-  // Corner radius of the ring over the new-workspace target.
-  inline constexpr int kPlusHintRadius = 14;
   // A drop on the middle of a tiled window swaps the two; the outer 28 % on each side inserts beside it (prototype),
   // and the outer 28 % at the top and bottom stacks above or below it.
   inline constexpr double kSwapZoneStart = 0.28;

@@ -1044,7 +1044,7 @@ static void scene_node_opaque_region(
       return;
     }
 
-    if (scene_buffer->opacity != 1) {
+    if (scene_buffer->opacity != 1 || !wlr_fbox_empty(&scene_buffer->exact_box)) {
       return;
     }
 
@@ -3689,6 +3689,15 @@ void wlr_scene_buffer_set_tint(struct wlr_scene_buffer* scene_buffer, const floa
   scene_node_damage_update(&scene_buffer->node, NULL);
 }
 
+void wlr_scene_buffer_set_exact_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_fbox* box) {
+  const struct wlr_fbox next = box != NULL ? *box : (struct wlr_fbox){0};
+  if (wlr_fbox_equal(&scene_buffer->exact_box, &next)) {
+    return;
+  }
+  scene_buffer->exact_box = next;
+  scene_node_update(&scene_buffer->node, NULL);
+}
+
 void wlr_scene_buffer_set_content_region(struct wlr_scene_buffer* scene_buffer, const pixman_region32_t* region) {
   scene_buffer->has_content_region = region != NULL;
   if (region != NULL) {
@@ -4593,6 +4602,14 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       struct wlr_color_luminances pq_lum;
       wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ, &pq_lum);
       luminance_multiplier *= pq_lum.reference / data->output->sdr_white_level;
+    }
+
+    if (!wlr_fbox_empty(&scene_buffer->exact_box)) {
+      const struct wlr_fbox exact = node_fbox_to_render(x, y, scene_buffer->exact_box, data);
+      dst_box.x = (int)round(exact.x);
+      dst_box.y = (int)round(exact.y);
+      dst_box.width = (int)round(exact.x + exact.width) - dst_box.x;
+      dst_box.height = (int)round(exact.y + exact.height) - dst_box.y;
     }
 
     // A destination extent is derived from logical edges, so it can differ
@@ -5809,7 +5826,7 @@ static bool plain_output_buffer(struct render_list_entry* entry, const struct re
       && b->transform == WL_OUTPUT_TRANSFORM_NORMAL
       && (wlr_fbox_empty(&b->src_box) || wlr_fbox_equal(&b->src_box, &full))
       && wlr_box_empty(&b->corner_box) && fx_corner_radii_is_empty(&b->corners)
-      && !b->is_single_pixel_buffer && b->tint[3] == 0.0f
+      && wlr_fbox_empty(&b->exact_box) && !b->is_single_pixel_buffer && b->tint[3] == 0.0f
       && b->transfer_function == 0 && !b->has_custom_primaries
       && (b->primaries == 0 || b->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB)
       && b->luminances.reference == 0.0f && b->luminance_multiplier == 1.0f && !b->absolute_luminance;
@@ -7216,6 +7233,10 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
   if (node->type != WLR_SCENE_NODE_BUFFER) {
     *status = WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
+    return SCANOUT_INELIGIBLE;
+  }
+  if (!wlr_fbox_empty(&wlr_scene_buffer_from_node(node)->exact_box)) {
+    *status = WLR_SCENE_DIRECT_SCANOUT_CROPPED;
     return SCANOUT_INELIGIBLE;
   }
   // Direct scanout bypasses node->visible, so a node cropped by an ancestor

@@ -157,7 +157,7 @@ namespace andromeda {
       if (overrides.tabs.middleClickCloses) {
         resolved.tabs.middleClickCloses = *overrides.tabs.middleClickCloses;
       }
-      resolved.tabs.barGap = config.appearance.tabBar.gap < 0 ? resolved.gap : config.appearance.tabBar.gap;
+      resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
       const int borderWidth = config.appearance.totalBorderWidth();
       resolved.totalGap = resolved.gap + 2 * borderWidth;
       resolved.edgePad = resolved.gap + borderWidth;
@@ -600,11 +600,11 @@ namespace andromeda {
     resolved.tabs.wrapFocus = config.layout.tabs.wrapFocus;
     resolved.tabs.scrollSwitchesTabs = config.layout.tabs.scrollSwitchesTabs;
     resolved.tabs.middleClickCloses = config.layout.tabs.middleClickCloses;
-    resolved.tabs.barHeight = config.appearance.tabBar.height;
+    resolved.tabs.barHeight = scaledChrome(config.appearance, config.appearance.tabBar.height);
     resolved.tabs.barPosition = config.appearance.tabBar.position;
     resolved.tabs.hideWhenSingle = config.appearance.tabBar.hideWhenSingle;
     resolved.tabs.barVisible = config.appearance.tabBar.visible;
-    resolved.tabs.barGap = config.appearance.tabBar.gap < 0 ? resolved.gap : config.appearance.tabBar.gap;
+    resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
     const int borderWidth = config.appearance.totalBorderWidth();
     resolved.totalGap = resolved.gap + 2 * borderWidth;
     resolved.edgePad = resolved.gap + borderWidth;

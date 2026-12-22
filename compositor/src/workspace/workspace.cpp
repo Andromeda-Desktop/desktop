@@ -3728,6 +3728,15 @@ namespace andromeda {
     }
   }
 
+  std::optional<WorkspaceGroup::SlidePick> WorkspaceGroup::pickSlide() {
+    std::optional<SlidePick> pick;
+    if (const Slide* slide = m_slide.data(); slide != nullptr && slide->row && m_slideAnim.animating()) {
+      pick = SlidePick{.offset = slide->progress - slideLaneOf(*slide, m_active), .velocity = m_slideAnim.velocity()};
+    }
+    slideFinish();
+    return pick;
+  }
+
   double WorkspaceGroup::slideExtent() const {
     wlr_box box{};
     wlr_output_layout_get_box(m_server->outputLayout(), m_output->wlr(), &box);
