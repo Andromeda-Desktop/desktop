@@ -2912,10 +2912,10 @@ void PanelManager::restSheetClip() {
   setSheetElevation(shadow);
 }
 
-// Sheets get the compositor's specular rim instead of a hairline; in light mode the rim adds white light, which shows
-// nothing over a white backdrop, so the hairline stays.
+// Role glass draws its own edge. Older sheet glass has a specular rim, which adds white light and shows nothing over a
+// white backdrop, so its hairline stays in light mode.
 ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
-  if (piecesActive()) {
+  if (piecesActive() || roleGlass()) {
     return clearColorSpec();
   }
   const float keep = sheetLight() ? 1.0F : 0.0F;
@@ -2968,12 +2968,14 @@ void PanelManager::syncGlassPieces(bool material) {
   };
   std::vector<Piece> pieces;
   // Clip rect in surface coordinates: x0, y0, x1, y1. A piece outside its clipping ancestors (another page) draws nothing.
-  // A piece takes its node's scale (absolutePosition already maps it about the origin) and the opacity of its path.
+  // A piece takes its node's scale (absolutePosition already maps it about the origin) and the opacity of its path. In
+  // motion the node's own opacity is its content's, and PieceRest::v is how much its glass exists.
   const auto walk = [&](const auto& self, const Node& node, float x0, float y0, float x1, float y1, float alpha) -> void {
     if (!node.visible()) {
       return;
     }
-    alpha *= node.opacity();
+    const auto rest = m_pieceRest.find(&node);
+    alpha *= rest != m_pieceRest.end() ? rest->second.v : node.opacity();
     float x = 0.0F;
     float y = 0.0F;
     Node::absolutePosition(&node, x, y);
@@ -3407,17 +3409,30 @@ std::vector<Node*> PanelManager::visiblePieces() const {
   return pieces;
 }
 
-// proto surfaces.js openLauncher: inside the growing group, the pieces fade in on spring.fade once the grow has covered
-// content_gate of its travel, in scene order and staggered. Ungated (quick scale open), they fade together as one sheet.
+// The glass of the pieces grows in from the first frame. Inside a growing group their content fades in on spring.fade
+// once the grow has covered content_gate of its travel, in scene order and staggered. Ungated (quick scale open), it
+// fades with the glass, as one sheet.
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     m_animations.cancelForOwner(piece);
     piece->setOpacity(0.0F);
+    pieceRest(*piece, true).v = 0.0F;
+    m_animations.animateSpring(
+        0.0F, 1.0F, effectsSpring(),
+        [this, piece](float v) {
+          if (auto it = m_pieceRest.find(piece); it != m_pieceRest.end()) {
+            it->second.v = v;
+          }
+          if (m_surface != nullptr) {
+            m_surface->requestRedraw();
+          }
+        },
+        {}, piece
+    );
   }
   const auto fadeIn = [this, gated] {
     int index = 0;
     for (Node* piece : visiblePieces()) {
-      m_animations.cancelForOwner(piece);
       m_animations.animateStaggered(
           gated ? index++ : 0, piece->opacity(), 1.0F, effectsSpring(),
           [this, piece](float v) {
@@ -3426,7 +3441,7 @@ void PanelManager::fadePiecesIn(bool gated) {
               m_surface->requestRedraw();
             }
           },
-          {}, piece
+          [this, piece] { m_pieceRest.erase(piece); }, piece
       );
     }
     // The gate timer fires between frames: an idle surface would leave the pieces hidden until the next input.
@@ -3493,7 +3508,8 @@ void PanelManager::pourPieces(bool open) {
       // The piece's own scale (a stack's back card) multiplies the pour's.
       const float s = std::lerp(fromScale, 1.0F, v);
       piece->setScale(rest.scaleX * s, rest.scaleY * s);
-      piece->setOpacity(v);
+      // The content comes after the glass and goes before it.
+      piece->setOpacity(std::clamp((v - Tokens::motionContentGate) / (1.0F - Tokens::motionContentGate), 0.0F, 1.0F));
       if (m_surface != nullptr) {
         m_surface->requestRedraw();
       }
@@ -3599,11 +3615,11 @@ bool PanelManager::startDetachedScaleClose(LatestRequest::Ticket gen) {
   m_dsk->animate(Property::Opacity, opacityCurve(true), {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Translate, Curve::SpringClose, m_scaleFrom->shift);
   m_dsk->animate(Property::Scale, Curve::SpringClose, {m_scaleFrom->scale, 0.0, 0.0, 0.0});
-  // Piece glass does not follow the surface opacity, so the pieces fade themselves; the panel goes once they are gone,
-  // part way into the shrink: a uniform scale cannot end in the source's shape, and the rest would be unseen work.
+  // The surface opacity takes the glass of the pieces with the shrink; their content is gone before it.
   const std::vector<Node*> pieces = visiblePieces();
   for (Node* piece : pieces) {
     m_animations.cancelForOwner(piece);
+    pieceRest(*piece, false);
   }
   m_animations.animateSpring(
       1.0F, 0.0F, Style::spring(Tokens::springFadeOut),
@@ -3615,6 +3631,10 @@ bool PanelManager::startDetachedScaleClose(LatestRequest::Ticket gen) {
           m_surface->requestRedraw();
         }
       },
+      {}, m_sceneRoot.get()
+  );
+  m_animations.animateSpring(
+      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {},
       [this, gen] {
         DeferredCall::callLaterIfAlive(m_alive, [this, gen] {
           if (m_destroy.current(gen)) {
