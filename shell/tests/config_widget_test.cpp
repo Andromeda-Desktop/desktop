@@ -156,35 +156,37 @@ int main() {
 
   BarConfig bar;
   bar.widgetCapsuleRadius = 12.0;
-  WidgetConfig launcher;
-  launcher.settings["capsule"] = true;
-  launcher.settings["capsule_radius"] = std::string("auto");
-  const WidgetBarCapsuleSpec automaticCapsule = resolveWidgetBarCapsuleSpec(bar, &launcher);
-  ok = expect(automaticCapsule.enabled, "launcher capsule is enabled with an automatic radius") && ok;
+  WidgetConfig workspaces;
+  workspaces.type = "workspaces";
+  workspaces.settings["capsule"] = true;
+  workspaces.settings["capsule_radius"] = std::string("auto");
+  const WidgetBarCapsuleSpec automaticCapsule = resolveWidgetBarCapsuleSpec(bar, &workspaces);
+  ok = expect(automaticCapsule.enabled, "workspaces capsule is enabled with an automatic radius") && ok;
   ok = expect(
            automaticCapsule.radius.has_value() && *automaticCapsule.radius == 12.0F,
            "automatic widget capsule radius keeps the bar radius"
        )
       && ok;
 
-  launcher.settings["capsule_radius"] = 7.0;
-  const WidgetBarCapsuleSpec explicitCapsule = resolveWidgetBarCapsuleSpec(bar, &launcher);
+  workspaces.settings["capsule_radius"] = 7.0;
+  const WidgetBarCapsuleSpec explicitCapsule = resolveWidgetBarCapsuleSpec(bar, &workspaces);
   ok = expect(
            explicitCapsule.radius.has_value() && *explicitCapsule.radius == 7.0F,
            "numeric widget capsule radius overrides the bar radius"
        )
       && ok;
+  ok = expect(explicitCapsule.borderWidth == Style::borderWidth, "widget capsule uses default border width") && ok;
 
-  const WidgetBarCapsuleSpec defaultBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);
-  ok = expect(defaultBorderWidth.borderWidth == Style::borderWidth, "widget capsule uses default border width") && ok;
-
-  launcher.settings["capsule_border_width"] = 1.5;
-  const WidgetBarCapsuleSpec explicitBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);
-  ok = expect(explicitBorderWidth.borderWidth == 1.5F, "widget capsule border width overrides the bar value") && ok;
-
-  launcher.settings["capsule_border_width"] = 99.0;
-  const WidgetBarCapsuleSpec clampedBorderWidth = resolveWidgetBarCapsuleSpec(bar, &launcher);
-  ok = expect(clampedBorderWidth.borderWidth == 8.0F, "widget capsule border width is clamped to 8") && ok;
+  WidgetConfig launcher;
+  launcher.type = "launcher";
+  launcher.settings["capsule"] = true;
+  launcher.settings["capsule_radius"] = 7.0;
+  const WidgetBarCapsuleSpec barRadiusCapsule = resolveWidgetBarCapsuleSpec(bar, &launcher);
+  ok = expect(
+           barRadiusCapsule.radius.has_value() && *barRadiusCapsule.radius == 12.0F,
+           "only the taskbar and workspaces read their own capsule radius"
+       )
+      && ok;
 
   BarCapsuleGroupStyle group;
   group.id = "g1";

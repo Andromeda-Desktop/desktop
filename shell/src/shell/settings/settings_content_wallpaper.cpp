@@ -2,9 +2,12 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
+#include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
@@ -52,6 +55,21 @@ namespace settings {
             }
           });
         }
+        auto keys = std::make_unique<InputArea>();
+        keys->setFocusable(true);
+        keys->setHitTestVisible(false);
+        keys->setTabFocusKey("settings.wallpaper.pictures");
+        keys->setOnFocusGain([this] {
+          m_keySlot.reset();
+          markKeySlot();
+        });
+        keys->setOnFocusLoss([this] { markKeySlot(); });
+        keys->setOnFocusVisibleChange([this] { markKeySlot(); });
+        keys->setOnKeyDown([this](const InputArea::KeyData& key) { (void)onKey(key); });
+        keys->setOnFocusMoveKey([this](const InputArea::KeyData& key) { return onKey(key); });
+        m_keys = static_cast<InputArea*>(addChild(std::move(keys)));
+        m_keys->setParticipatesInLayout(false);
+        m_keys->setZIndex(2);
       }
 
     protected:
@@ -107,12 +125,59 @@ namespace settings {
         return ptr;
       }
 
+      // A current picture past the third row takes the last place, so it is always in sight.
+      [[nodiscard]] std::size_t entryAt(std::size_t slot) const {
+        return slot + 1 == m_shape.shown && m_current.has_value() && *m_current >= m_shape.shown ? *m_current : slot;
+      }
+
+      [[nodiscard]] std::size_t keySlot() const {
+        const std::size_t last = m_shape.shown == 0 ? 0 : m_shape.shown - 1;
+        return std::min(m_keySlot.value_or(m_current.value_or(0)), last);
+      }
+
+      void markKeySlot() {
+        const bool marked = m_keys->focused() && InputDispatcher::focusVisible();
+        for (std::size_t slot = 0; slot < m_tiles.size(); ++slot) {
+          m_tiles[slot]->setSelected(marked && slot == keySlot());
+        }
+      }
+
+      // False at the grid's edge, where Up and Down leave the grid.
+      bool onKey(const InputArea::KeyData& key) {
+        if (!key.pressed || m_shape.shown == 0) {
+          return false;
+        }
+        const auto pressed = [&key](KeybindAction action) {
+          return KeybindMatcher::matches(action, key.sym, key.modifiers);
+        };
+        if (pressed(KeybindAction::Validate)) {
+          m_pick(m_entries[entryAt(keySlot())].absPath.string());
+          return true;
+        }
+        const auto columns = static_cast<std::ptrdiff_t>(m_shape.columns);
+        const std::ptrdiff_t step = pressed(KeybindAction::Left) ? -1
+            : pressed(KeybindAction::Right)                      ? 1
+            : pressed(KeybindAction::Up)                         ? -columns
+            : pressed(KeybindAction::Down)                       ? columns
+                                                                 : 0;
+        const std::ptrdiff_t next = static_cast<std::ptrdiff_t>(keySlot()) + step;
+        if (step == 0 || next < 0 || next >= static_cast<std::ptrdiff_t>(m_shape.shown)) {
+          return false;
+        }
+        m_keySlot = static_cast<std::size_t>(next);
+        markKeySlot();
+        return true;
+      }
+
       void place(Renderer& renderer) {
         if (m_uploadPending && m_thumbnails != nullptr) {
           (void)m_thumbnails->uploadPending(renderer.textureManager());
           m_uploadPending = false;
         }
-        const Shape shape = shapeFor(width());
+        m_shape = shapeFor(width());
+        const Shape& shape = m_shape;
+        m_keys->setPosition(0.0F, 0.0F);
+        m_keys->setFrameSize(width(), height());
         while (m_tiles.size() < shape.shown) {
           addTile();
         }
@@ -122,9 +187,7 @@ namespace settings {
             tile->setVisible(false);
             continue;
           }
-          // A current picture past the third row takes the last place, so it is always in sight.
-          const std::size_t index =
-              slot + 1 == shape.shown && m_current.has_value() && *m_current >= shape.shown ? *m_current : slot;
+          const std::size_t index = entryAt(slot);
           if (tile->width() != shape.cellWidth || tile->height() != shape.cellHeight) {
             tile->setCellSize(shape.cellWidth, shape.cellHeight);
           }
@@ -133,9 +196,10 @@ namespace settings {
               static_cast<float>(slot / shape.columns) * (shape.cellHeight + shape.gap)
           );
           tile->setEntry(m_entries[index], renderer);
-          tile->setSelected(m_current == index);
+          tile->setCurrent(m_current == index);
           tile->layout(renderer);
         }
+        markKeySlot();
       }
 
       std::vector<WallpaperEntry> m_entries;
@@ -145,6 +209,10 @@ namespace settings {
       std::function<void()> m_requestFrame;
       std::function<void(const std::string&)> m_pick;
       std::vector<WallpaperTile*> m_tiles;
+      // One tab stop for the grid; the arrow keys move the slot. Unset follows the current picture.
+      InputArea* m_keys = nullptr;
+      std::optional<std::size_t> m_keySlot;
+      Shape m_shape;
       ThumbnailService::Subscription m_subscription;
       bool m_uploadPending = true;
     };
@@ -205,6 +273,37 @@ namespace settings {
       card->addChild(std::move(row));
     }
 
+    const std::string current = wallpaper::selectionWallpaper(*config, picker.display);
+    if (const std::filesystem::path picture(current); picture.is_absolute()) {
+      auto row = page_rows::labelRow({}, i18n::tr("settings.schema.wallpaper.picture.label"), scale);
+      if (!picker.replaced.empty()
+          && picker.replaced.back().connector == picker.display
+          && wallpaper::samePicture(picker.replaced.back().picked, current)) {
+        row->addChild(page_rows::iconButton(
+            "arrow-back-up", i18n::tr("settings.schema.wallpaper.picture.previous"), scale,
+            [config, wayland, replaced = &picker.replaced, rebuild = ctx.requestContentRebuild] {
+              const wallpaper::ReplacedSelection last = std::move(replaced->back());
+              replaced->pop_back();
+              wallpaper::restoreSelection(
+                  *config,
+                  wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
+                                     : std::span<const WaylandOutput>(),
+                  last
+              );
+              rebuild();
+            }
+        ));
+      }
+      row->addChild(ui::label({
+          .text = picture.filename().string(),
+          .fontSize = Style::fontSizeBody * scale,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxWidth = 280.0F * scale,
+          .maxLines = 1,
+      }));
+      card->addChild(std::move(row));
+    }
+
     const WallpaperConfig& wallpaperConfig = ctx.config.wallpaper;
     const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(ctx.config.theme), picker.lightMode);
     const std::filesystem::path directory =
@@ -253,21 +352,20 @@ namespace settings {
           scale, std::move(choose)
       );
     } else {
-      const std::string current = wallpaper::selectionWallpaper(*config, picker.display);
       const auto match = std::ranges::find_if(pictures, [&current](const WallpaperEntry& e) {
         return !current.empty() && wallpaper::samePicture(e.absPath.string(), current);
       });
       const std::optional<std::size_t> currentIndex = match == pictures.end()
           ? std::nullopt
           : std::optional<std::size_t>(static_cast<std::size_t>(match - pictures.begin()));
-      auto pick = [config, wayland, connector = picker.display,
+      auto pick = [config, wayland, connector = picker.display, current, replaced = &picker.replaced,
                    rebuild = ctx.requestContentRebuild](const std::string& path) {
-        wallpaper::applySelection(
-            *config,
-            wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
-                               : std::span<const WaylandOutput>(),
-            connector, path, wallpaper::favoriteTheme(*config, path)
-        );
+        const auto displays = wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
+                                                 : std::span<const WaylandOutput>();
+        if (!current.empty() && !wallpaper::samePicture(path, current)) {
+          replaced->push_back(wallpaper::replacedSelection(*config, displays, connector, path));
+        }
+        wallpaper::applySelection(*config, displays, connector, path, wallpaper::favoriteTheme(*config, path));
         rebuild();
       };
       auto padded = ui::column({.align = FlexAlign::Stretch, .padding = Style::spaceSm * scale});

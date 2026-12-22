@@ -79,7 +79,6 @@
 #include "pipewire/sound_player.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
@@ -300,7 +299,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     m_desktopWidgetsController.toggleEdit();
     if (!wasEditing && m_desktopWidgetsController.isEditing()) {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.desktop-widgets-editor"),
+          kShellNotificationAppName, i18n::tr("notifications.internal.desktop-widgets-editor"),
           i18n::tr("notifications.internal.desktop-widgets-editor-enabled")
       );
     }
@@ -311,7 +310,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     }
     if (m_lockScreen.isActive()) {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.lockscreen-widgets-editor"),
+          kShellNotificationAppName, i18n::tr("notifications.internal.lockscreen-widgets-editor"),
           i18n::tr("notifications.internal.lockscreen-widgets-editor-blocked-locked")
       );
       return;
@@ -911,14 +910,14 @@ void Application::initPanelManagerAndPanels() {
       m_launcherPanel->clearUsage();
     }
     notify::info(
-        "Noctalia", i18n::tr("notifications.internal.launcher-usage-reset"),
+        kShellNotificationAppName, i18n::tr("notifications.internal.launcher-usage-reset"),
         i18n::tr("notifications.internal.launcher-usage-reset-success")
     );
   });
   m_settingsWindow.setResetScreenTime([this] {
     m_screenTimeService.clearAll();
     notify::info(
-        "Noctalia", i18n::tr("notifications.internal.screen-time-reset"),
+        kShellNotificationAppName, i18n::tr("notifications.internal.screen-time-reset"),
         i18n::tr("notifications.internal.screen-time-reset-success")
     );
   });
@@ -1070,7 +1069,7 @@ void Application::initNotificationAndOsd() {
     std::error_code ec;
     if (std::filesystem::remove(std::filesystem::path(runtime) / "noctalia-crashed", ec)) {
       m_notificationManager.addInternal(
-          "Noctalia", i18n::tr("notifications.internal.shell-restarted"),
+          kShellNotificationAppName, i18n::tr("notifications.internal.shell-restarted"),
           i18n::tr("notifications.internal.shell-restarted-body")
       );
     }
@@ -1512,7 +1511,6 @@ void Application::initWidgetControllersAndCallbacks() {
 
         lastShellFontFamily = newShellFontFamily;
         lastTextScale = newTextScale;
-        text::invalidateFontWeightCatalogCache();
         m_renderContext.setTextFontFamily(newShellFontFamily);
         m_renderContext.setTextScale(newTextScale);
         m_bar.reload();

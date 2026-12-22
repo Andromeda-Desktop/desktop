@@ -79,3 +79,34 @@ void wallpaper::applySelection(
       theme, displayConnectors(outputs)
   );
 }
+
+wallpaper::ReplacedSelection wallpaper::replacedSelection(
+    const ConfigService& config, std::span<const WaylandOutput> outputs, std::string_view connector,
+    std::string_view picked
+) {
+  ReplacedSelection replaced{
+      .connector = std::string(connector),
+      .picked = std::string(picked),
+      .path = selectionWallpaper(config, connector),
+      .themeMode = config.config().theme.mode,
+  };
+  if (connector.empty()) {
+    for (auto& name : displayConnectors(outputs)) {
+      std::string path = config.getWallpaperPath(name);
+      replaced.displays.emplace_back(std::move(name), std::move(path));
+    }
+  }
+  return replaced;
+}
+
+void wallpaper::restoreSelection(
+    ConfigService& config, std::span<const WaylandOutput> outputs, const ReplacedSelection& replaced
+) {
+  const WallpaperFavorite theme{.themeMode = replaced.themeMode};
+  applySelection(config, outputs, replaced.connector, replaced.path, &theme);
+  for (const auto& [name, path] : replaced.displays) {
+    if (!path.empty() && !samePicture(path, replaced.path)) {
+      applySelection(config, outputs, name, path, nullptr);
+    }
+  }
+}

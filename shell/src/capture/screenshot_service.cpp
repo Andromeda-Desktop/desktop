@@ -2308,7 +2308,7 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
   const uint32_t id = m_notifications.addOrReplace(
       NotificationRequest{
-          .appName = "Noctalia",
+          .appName = kShellNotificationAppName,
           .summary = "Screenshot saved",
           .body = path.string(),
           .origin = NotificationOrigin::Internal,
@@ -2320,7 +2320,7 @@ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
-  m_notifications.addInternal("Noctalia", "Screenshot failed", message, Urgency::Critical);
+  m_notifications.addInternal(kShellNotificationAppName, "Screenshot failed", message, Urgency::Critical);
 }
 
 void ScreenshotService::setSoundPlayer(SoundPlayer* soundPlayer) { m_soundPlayer = soundPlayer; }

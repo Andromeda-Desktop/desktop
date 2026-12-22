@@ -212,8 +212,7 @@ int main() {
   taskbar.settings["capsule"] = false;
   taskbar.settings["show_window_title"] = true;
   taskbarConfig.widgets.emplace("taskbar-test", std::move(taskbar));
-  const auto taskbarSpecs =
-      settings::widgetSettingSpecs("taskbar", &taskbarConfig.widgets.at("taskbar-test"), "sans-serif");
+  const auto taskbarSpecs = settings::widgetSettingSpecs("taskbar", &taskbarConfig.widgets.at("taskbar-test"));
   const auto settingVisible = [&](std::string_view key, bool workspaceGrouping) {
     const auto spec = std::ranges::find(taskbarSpecs, key, [](const settings::WidgetSettingSpec& candidate) {
       return std::string_view(candidate.schema.key);
@@ -233,23 +232,40 @@ int main() {
       || !settingVisible("pinned", false)
       || !settingVisible("show_running", false)
       || !settingVisible("show_window_title", false)
-      || !settingVisible("window_title_max_width", false)
-      || settingVisible("capsule_radius", false)) {
+      || !settingVisible("window_title_max_width", false)) {
     fail("taskbar", "unsupported workspace grouping did not use capability-gated defaults");
   }
-  taskbarConfig.widgets.at("taskbar-test").settings["capsule"] = true;
-  if (!settingVisible("capsule_radius", false)) {
-    fail("taskbar", "unsupported workspace grouping hid the ordinary capsule radius");
-  }
-  taskbarConfig.widgets.at("taskbar-test").settings["capsule"] = false;
   if (!settingVisible("group_by_workspace", true)
       || settingVisible("pinned", true)
-      || settingVisible("show_running", true)
-      || !settingVisible("capsule_radius", true)) {
+      || settingVisible("show_running", true)) {
     fail("taskbar", "supported workspace grouping did not expose grouped settings");
   }
   if (!taskbarConfig.widgets.at("taskbar-test").getBool("group_by_workspace", false)) {
     fail("taskbar", "capability visibility mutated persisted workspace grouping");
+  }
+
+  // The gesture row depends on `interactive`, which has no row of its own and which a spacer turns off.
+  Config spacerConfig;
+  spacerConfig.widgets.emplace("gap", WidgetConfig{});
+  spacerConfig.widgets.at("gap").type = "spacer";
+  const auto gesturesShown = [&spacerConfig] {
+    const auto specs = settings::widgetSettingSpecs("spacer", &spacerConfig.widgets.at("gap"));
+    for (const auto& row : settings::widgetSheetRows("spacer", specs)) {
+      if (row.card == settings::WidgetSheetCard::Actions) {
+        return settings::widgetSettingIsVisible(
+            spacerConfig, "gap", *row.spec, specs, settings::WidgetSettingCapabilities{}
+        );
+      }
+    }
+    fail("spacer", "the sheet has no gesture row");
+    return false;
+  };
+  if (gesturesShown()) {
+    fail("spacer", "gestures are offered on a click-through spacer");
+  }
+  spacerConfig.widgets.at("gap").settings["interactive"] = true;
+  if (!gesturesShown()) {
+    fail("spacer", "gestures are hidden on an interactive spacer");
   }
   checkDefinition("tray", trayWidgetDefinition, TrayWidgetDefinitionContext{});
   checkDefinition("volume", volumeWidgetDefinition);
@@ -293,7 +309,7 @@ int main() {
   glyphConfig.widgets.emplace("speaker", std::move(outputVolume));
   const auto hideWhenInactiveVisible = [&](std::string_view widgetName) {
     const WidgetConfig& widget = glyphConfig.widgets.at(std::string(widgetName));
-    const auto specs = settings::widgetSettingSpecs("volume", &widget, "", false);
+    const auto specs = settings::widgetSettingSpecs("volume", &widget);
     const auto spec = std::ranges::find(specs, "hide_when_inactive", [](const settings::WidgetSettingSpec& candidate) {
       return std::string_view(candidate.schema.key);
     });

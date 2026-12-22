@@ -18,6 +18,8 @@
 #include <unordered_set>
 #include <vector>
 
+inline constexpr const char* kShellNotificationAppName = "Andromeda";
+
 enum class NotificationEvent {
   Added,
   Updated,

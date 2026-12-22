@@ -743,7 +743,6 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_search.cpp',
   'src/shell/settings/settings_window_navigation.cpp',
   'src/shell/settings/font_family_catalog.cpp',
-  'src/shell/settings/font_weight_catalog.cpp',
   'src/shell/settings/widget_settings_registry.cpp',
   'src/shell/settings/widget_add_popup.cpp',
   'src/shell/settings/settings_dialog_presenter.cpp',

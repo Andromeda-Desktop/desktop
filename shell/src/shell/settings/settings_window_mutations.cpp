@@ -2,7 +2,6 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
-#include "render/text/font_weight_catalog.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/settings_window.h"
 #include "system/day_night_schedule.h"
@@ -146,9 +145,6 @@ bool SettingsWindow::commitCompositorSetting(const std::vector<std::string>& pat
 void SettingsWindow::setSettingOverride(std::vector<std::string> path, ConfigOverrideValue value) {
   if (commitCompositorSetting(path, settings::compositorSettingText(value))) {
     return;
-  }
-  if (isFontPath(path)) {
-    text::invalidateFontWeightCatalogCache();
   }
   const bool isAvatarPath = path.size() == 2 && path[0] == "shell" && path[1] == "avatar_path";
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, path = std::move(path), value = std::move(value), isAvatarPath] mutable {

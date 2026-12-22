@@ -525,7 +525,6 @@
       "auto": "Auto",
       "custom": "Custom",
       "inherit": "Inherit",
-      "inherit-value": "Inherit ({value})",
       "off": "Off",
       "on": "On"
     }
@@ -2469,12 +2468,11 @@
           "drawer-glyph-closed-description": "Glyph shown on the drawer toggle button when the panel is closed",
           "drawer-glyph-opened": "Opened Icon",
           "drawer-glyph-opened-description": "Glyph shown on the drawer toggle button when the panel is open",
-          "edit": "Edit style",
           "fill": "Background",
           "fill-description": "Capsule background color role; fixed hex colors are also supported",
           "foreground": "Foreground",
           "foreground-description": "Icon and label color role for widgets in this group",
-          "hint": "Part of a capsule group",
+          "hint": "Part of a Group",
           "label": "Group",
           "members": "{count} widgets",
           "opacity": "Opacity",
@@ -2496,7 +2494,6 @@
         "inspector": {
           "add-instance-title": "Add new named {widget} widget to {lane}",
           "add-title": "Add Widget to {lane}",
-          "move-to-lane": "Move to {lane}",
           "reset-defaults": "Reset to Defaults"
         },
         "instance": {
@@ -2535,26 +2532,9 @@
           "description": "Unsupported keys preserved from this widget config.",
           "title": "Raw Settings"
         },
-        "settings": {
-          "empty": "No settings match the current filters.",
-          "groups": {
-            "actions": "Actions",
-            "behavior": "Behavior",
-            "grouping": "Grouping",
-            "presentation": "Presentation",
-            "runtime": "Runtime",
-            "taskbar": {
-              "grouping": "Grouping",
-              "windows": "Windows",
-              "workspace-labels": "Workspace Labels"
-            },
-            "widget": "Widget",
-            "workspaces": {
-              "colors": "Colors",
-              "list": "Workspaces",
-              "pills": "Pill Style"
-            }
-          }
+        "sheet": {
+          "look": "Look",
+          "position": "Position"
         }
       }
     },
@@ -3234,21 +3214,6 @@
         "left": "Left",
         "right": "Right",
         "top": "Top"
-      },
-      "font-weight": {
-        "bold": "Bold",
-        "book": "Book",
-        "default": "Default (bar)",
-        "heavy": "Heavy",
-        "light": "Light",
-        "medium": "Medium",
-        "regular": "Regular",
-        "semi-bold": "Semi Bold",
-        "semi-light": "Semi Light",
-        "thin": "Thin",
-        "ultra-bold": "Ultra Bold",
-        "ultra-heavy": "Ultra Heavy",
-        "ultra-light": "Ultra Light"
       },
       "hot-corners": {
         "command": "Run Command",
@@ -5023,6 +4988,7 @@
           "empty-folder": "There are no pictures in the wallpaper folder.",
           "label": "Picture",
           "missing-folder": "The wallpaper folder is missing.",
+          "previous": "Use Previous Picture",
           "show-all": "Show All"
         }
       },
@@ -6001,15 +5967,12 @@
         "temp": "Temperature"
       },
       "map-placeholders": {
-        "effects-profile-name": "Profile name",
-        "glyph-name": "Glyph name",
         "key": "Key",
         "label": "Label",
         "value": "Value"
       },
       "options": {
         "always": "Always",
-        "auto": "Auto",
         "both": "Both",
         "compact": "Compact",
         "count": "Count",
@@ -6017,13 +5980,13 @@
         "dots": "Dots",
         "focus-hint": "Focus Hint",
         "full": "Full",
-        "glyph": "Glyph",
+        "glyph": "Icon",
         "graphic": "Graphic",
         "hidden": "Hidden",
         "icon-and-text": "Icon and Text",
         "icon-only": "Icon Only",
         "icons": "Icons",
-        "id": "ID",
+        "id": "Number",
         "input": "Input",
         "instance": "Per Placement",
         "minimal": "Minimal",
@@ -6033,11 +5996,9 @@
         "on-hover": "On Hover",
         "output": "Output",
         "percent": "Percent",
-        "rate": "Rate",
+        "rate": "Power",
         "regular": "Regular",
         "replace": "Replace",
-        "scroll-gesture": "Once per Gesture",
-        "scroll-steps": "Every Step",
         "shared": "Shared",
         "short": "Short",
         "text": "Text",
@@ -6050,677 +6011,197 @@
       },
       "settings": {
         "actions": {
-          "description": "What each mouse gesture does on this widget; pick a command, run a shell command, or disable it",
-          "label": "Gesture Actions"
-        },
-        "active-color": {
-          "description": "Color used for active privacy indicators; fixed hex colors are also supported",
-          "label": "Active Color"
-        },
-        "active-indicator-color": {
-          "description": "Color of the indicator below the active window icon",
-          "label": "Active Indicator Color"
-        },
-        "active-opacity": {
-          "description": "Opacity of the icon for the active (focused) window",
-          "label": "Active Icon Opacity"
-        },
-        "active-pill-size": {
-          "description": "Minimum active workspace pill length along the bar, as a multiple of pill thickness",
-          "label": "Active Pill Size",
-          "workspaces-description": "Minimum active workspace pill length along the bar, as a multiple of pill thickness; labels may expand beyond this"
+          "label": "Click and Scroll"
         },
         "album-art-only": {
-          "description": "Show only the album artwork without the track title",
           "label": "Album Art Only"
         },
-        "anchor": {
-          "description": "Pin this widget as the center alignment anchor",
-          "label": "Anchor"
-        },
-        "art-size": {
-          "description": "Media artwork size in pixels",
-          "label": "Art Size"
-        },
         "artist-first": {
-          "description": "Show the artist before the track title (Artist - Title)",
           "label": "Artist First"
         },
-        "bands": {
-          "description": "Number of visualizer bands",
-          "label": "Bands"
-        },
-        "cam-filter-regex": {
-          "description": "Regular expression for camera process names to ignore",
-          "label": "Camera Filter Regex"
+        "bar-slots": {
+          "description": "Icons beyond this number move into the drawer.",
+          "label": "Icons in Bar"
         },
         "capsule": {
-          "description": "Draw a capsule behind this widget",
-          "label": "Capsule"
-        },
-        "capsule-border": {
-          "description": "Color role for the capsule outline; fixed hex colors are also supported",
-          "label": "Capsule Border"
-        },
-        "capsule-border-width": {
-          "description": "Thickness of the capsule outline in pixels; only drawn when a capsule border color is set",
-          "label": "Capsule Border Width"
-        },
-        "capsule-fill": {
-          "description": "Color role for the capsule background; fixed hex colors are also supported",
-          "label": "Capsule Fill"
-        },
-        "capsule-foreground": {
-          "description": "Color role for content inside the capsule; fixed hex colors are also supported",
-          "label": "Capsule Foreground"
-        },
-        "capsule-opacity": {
-          "description": "Opacity of the capsule background",
-          "label": "Capsule Opacity"
-        },
-        "capsule-padding": {
-          "description": "Inner padding inside the capsule",
-          "label": "Capsule Padding"
-        },
-        "capsule-radius": {
-          "description": "Corner radius for this widget capsule; leave blank for automatic pill shape, or set 0 for square corners",
-          "label": "Capsule Radius",
-          "taskbar-description": "Corner radius for the widget capsule, workspace disc indicators, and workspace group capsules; leave blank for automatic pill shape, or set 0 for square corners",
-          "workspaces-description": "Corner radius for this widget capsule and workspace pills; leave blank for automatic pill shape, or set 0 for square corners"
-        },
-        "cell-size": {
-          "description": "Square cell for each button; 0 fits the icon",
-          "label": "Button Size"
-        },
-        "pill-width": {
-          "description": "Draw a search pill this many pixels wide with the search text; 0 shows the icon alone",
-          "label": "Search Pill Width"
-        },
-        "centered": {
-          "description": "Center visualizer bars instead of aligning them to the edge",
-          "label": "Centered"
-        },
-        "change-color-on-hover": {
-          "description": "Change a workspace's fill and label colors while the pointer hovers over it",
-          "label": "Change Color on Hover"
+          "label": "Background"
         },
         "color": {
-          "description": "Color role for this widget's icon and label; fixed hex colors are also supported",
           "label": "Color"
         },
-        "color-1": {
-          "description": "First gradient color in the visualizer",
-          "label": "Color 1"
-        },
-        "color-2": {
-          "description": "Second gradient color in the visualizer",
-          "label": "Color 2"
-        },
         "combine-apps": {
-          "description": "Show one button per app; \"When Full\" combines only when the buttons no longer fit",
+          "description": "\"When Full\" combines buttons only when they no longer fit.",
           "label": "Combine Taskbar Buttons"
         },
-        "custom-image": {
-          "description": "Path to a custom image; leave empty to use the icon glyph",
-          "dialog-title": "Select Custom Image",
-          "label": "Custom Image"
-        },
-        "custom-image-colorize": {
-          "description": "Tint the custom image with the widget Icon Color setting",
-          "label": "Colorize Custom Image"
-        },
-        "custom-label": {
-          "description": "Custom text shown beside the glyph or custom image; remains visible when Show Glyph is disabled",
-          "label": "Custom Label"
-        },
-        "detached-panel": {
-          "description": "Open the drawer as a floating panel instead of anchoring it to the bar edge",
-          "label": "Detached Panel"
-        },
         "device": {
-          "description": "Device to monitor or control",
           "label": "Device"
         },
         "display": {
-          "active-window-description": "Icon, title, or both on horizontal bars; vertical bars stay icon-only",
-          "description": "Display mode for this widget",
+          "active-window-description": "Vertical bars show only the icon.",
           "label": "Display"
         },
         "display-mode": {
-          "description": "Render the battery as a graphical shape, a Tabler icon, or label only",
-          "label": "Display Mode"
+          "label": "Icon Style"
         },
         "drawer": {
-          "description": "Show a tray button in the bar and open items in a panel",
           "label": "Use Drawer Panel"
         },
-        "bar-slots": {
-          "description": "Unpinned tray icons shown in the bar before the rest fold into the drawer",
-          "label": "Icons in Bar"
-        },
-        "drawer-columns": {
-          "description": "Number of tray icons per row in the drawer panel",
-          "label": "Drawer Columns"
-        },
-        "drawer-item-size": {
-          "description": "Size of tray icons inside the drawer panel in pixels",
-          "label": "Drawer Icon Size"
-        },
-        "effects-profile-glyphs": {
-          "description": "Map EasyEffects profile names to icon glyphs",
-          "label": "Effects Profile Glyphs"
-        },
-        "empty-color": {
-          "description": "Color role used for empty workspaces; fixed hex colors are also supported",
-          "label": "Empty Color"
-        },
-        "enable-scroll": {
-          "description": "Allow mouse wheel and trackpad scroll actions on this widget",
-          "label": "Enable Scroll"
-        },
-        "focused-color": {
-          "description": "Color role used for the focused workspace; fixed hex colors are also supported",
-          "label": "Focused Color"
-        },
-        "focused-output-only": {
-          "description": "Only highlight the active workspace on the focused monitor",
-          "label": "Highlight Focused Monitor Only",
-          "taskbar-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; active workspaces on other monitors use the occupied color and the inactive capsule style",
-          "workspaces-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; other monitors show their active workspace as occupied instead"
-        },
         "follow-time-format": {
-          "description": "Show the hour in 12 or 24 hour time as set in Settings > Date & Time, even with a format of its own",
-          "label": "Follow 24-Hour Time"
-        },
-        "font-family": {
-          "description": "Typeface for this widget; leave empty to inherit the bar font",
-          "label": "Font Family"
-        },
-        "font-scale": {
-          "description": "Scale multiplier for text in this widget, independent of the widget's overall scale",
-          "label": "Font Scale"
-        },
-        "font-weight": {
-          "description": "Default inherits the bar font weight",
-          "label": "Font Weight"
+          "label": "Follow 12/24-Hour Setting"
         },
         "format": {
-          "description": "Format string; empty follows Settings > Date & Time",
+          "description": "Leave empty to use the Date & Time settings.",
           "label": "Format"
         },
         "glyph": {
-          "description": "Icon glyph name",
-          "label": "Glyph",
-          "volume-description": "Custom icon glyph; leave empty to use the built-in dynamic icons"
-        },
-        "glyph-position": {
-          "description": "Place the glyph or custom image and custom label relative to the value or visualization",
-          "label": "Glyph Position"
+          "label": "Icon"
         },
         "group-by-workspace": {
-          "description": "Group taskbar icons into workspace capsules when compositor data is available",
           "label": "Group by Workspace"
         },
-        "group-single-icon-per-app": {
-          "description": "When grouping by workspace with icons, collapse multiple windows from the same app into one icon with a count badge",
-          "label": "Single Icon per App"
-        },
-        "height": {
-          "description": "Widget height in pixels",
-          "label": "Height"
-        },
         "hidden": {
-          "description": "Tray item IDs to hide",
+          "description": "Tray item IDs that never appear.",
           "label": "Hidden Items"
         },
-        "hidden-workspaces": {
-          "description": "Workspace names whose windows are left out of the taskbar unless that workspace is active",
-          "label": "Hidden Workspaces"
-        },
         "hide-album-art": {
-          "description": "Hide the album artwork",
           "label": "Hide Album Art"
         },
         "hide-artist": {
-          "description": "Hide the artist name and only show the track title",
           "label": "Hide Artist"
         },
-        "hide-empty-workspaces": {
-          "description": "When grouping by workspace, omit capsules that have no running windows in the taskbar list.",
-          "label": "Hide Empty Workspaces"
-        },
         "hide-inactive": {
-          "description": "Hide inactive privacy icons and hide the widget when nothing is active",
-          "label": "Hide Inactive"
+          "label": "Hide When Not in Use"
         },
         "hide-passive": {
-          "description": "Hide tray items whose StatusNotifierItem status is Passive",
-          "label": "Hide Passive Items"
+          "label": "Hide Inactive Icons"
         },
         "hide-when-adapter-off": {
-          "description": "Hide the Bluetooth widget when adapter is powered off",
-          "label": "Hide When Adapter Off"
+          "label": "Hide When Bluetooth Is Off"
         },
         "hide-when-empty": {
-          "description": "Hide workspace pills when there are no open windows",
-          "label": "Hide When Empty",
-          "workspaces-description": "Hide workspace pills that have no open windows"
+          "label": "Hide Empty Workspaces"
         },
         "hide-when-full": {
-          "description": "Hide the battery widget when fully charged",
           "label": "Hide When Full"
         },
         "hide-when-idle": {
-          "description": "Hide the widget while the active MPRIS player is paused or stopped",
-          "label": "Hide When Idle"
+          "label": "Hide When Paused"
         },
         "hide-when-inactive": {
-          "description": "Hide the microphone widget while no application is capturing audio",
-          "label": "Hide When Inactive"
+          "label": "Hide When Microphone Is Idle"
         },
         "hide-when-no-connected-device": {
-          "description": "Hide the Bluetooth widget when no device is connected",
-          "label": "Hide When No Connected Device"
+          "label": "Hide When Nothing Is Connected"
         },
         "hide-when-no-media": {
-          "description": "Hide the media widget when no MPRIS player is active",
-          "label": "Hide When No Media"
+          "label": "Hide When No Media Is Open"
         },
         "hide-when-no-unread": {
-          "description": "Hide the notifications widget when there are no unread notifications",
-          "label": "Hide When No New"
-        },
-        "show-count": {
-          "description": "Show the number of unread notifications on the bell instead of a dot",
-          "label": "Show Unread Count"
+          "label": "Hide When Nothing Is New"
         },
         "hide-when-off": {
-          "description": "Hide the lock key indicator when inactive",
           "label": "Hide When Off"
         },
         "hide-when-plugged": {
-          "description": "Hide the battery widget while connected to AC power",
           "label": "Hide When Plugged In"
         },
         "hide-when-single-layout": {
-          "description": "Hide the keyboard layout widget unless more than one layout is configured",
-          "label": "Hide When Single Layout"
-        },
-        "highlight-color": {
-          "description": "Color reached at or above the critical threshold",
-          "label": "Highlight Color"
-        },
-        "hot-reload": {
-          "description": "Reload the scripted widget when its source changes",
-          "label": "Hot Reload"
-        },
-        "icon-color": {
-          "description": "Overrides the widget color for icons only; fixed hex colors are also supported",
-          "label": "Icon Color"
-        },
-        "icon-scale": {
-          "description": "Scale of taskbar application icons relative to their default size",
-          "label": "Icon Scale"
-        },
-        "icon-size": {
-          "description": "Icon size in pixels",
-          "label": "Icon Size"
-        },
-        "icon-spacing": {
-          "description": "Spacing between privacy indicator icons in pixels",
-          "label": "Icon Spacing"
-        },
-        "inactive-color": {
-          "description": "Color used for inactive privacy indicators; fixed hex colors are also supported",
-          "label": "Inactive Color"
-        },
-        "inactive-opacity": {
-          "description": "Opacity of icons for inactive (unfocused) windows",
-          "label": "Inactive Icon Opacity"
-        },
-        "inactive-pill-size": {
-          "description": "Minimum inactive workspace pill length along the bar, as a multiple of pill thickness",
-          "label": "Inactive Pill Size",
-          "workspaces-description": "Minimum inactive workspace pill length along the bar, as a multiple of pill thickness; labels may expand beyond this"
-        },
-        "interactive": {
-          "description": "Allow pointer hover, clicks, scrolls, and tooltips for this widget",
-          "label": "Interactive"
-        },
-        "interface": {
-          "description": "Network interface to monitor; leave empty to use the total across all interfaces",
-          "label": "Interface"
-        },
-        "item-spacing": {
-          "description": "Space between taskbar items when workspace grouping is off",
-          "label": "Item Spacing"
-        },
-        "label": {
-          "description": "Optional static text shown on this button",
-          "label": "Label"
+          "label": "Hide With One Layout"
         },
         "label-content": {
-          "description": "What the battery label shows: charge percentage, time remaining, or power draw",
-          "label": "Label Content"
-        },
-        "label-min-width": {
-          "description": "Minimum label width in pixels to prevent resizing",
-          "label": "Label Min Width"
-        },
-        "label-show-units": {
-          "description": "Show units like percent / GiB / °C",
-          "label": "Show Units"
+          "label": "Label Shows"
         },
         "label-source": {
-          "description": "What workspace labels show",
-          "label": "Label Source"
+          "label": "Labels Show"
         },
         "labels-only-when-occupied": {
-          "description": "Hide workspace labels on empty, inactive workspaces",
-          "label": "Labels Only When Occupied",
-          "workspaces-description": "Show workspace ID or name labels on workspaces with open windows and on the active workspace even when it is empty; other empty tags stay unlabeled"
+          "label": "Labels Only When Occupied"
         },
         "length": {
-          "description": "Spacer length in pixels",
           "label": "Length"
         },
-        "match-adjacent-spacing": {
-          "description": "Widen gaps between inline tray icons to match the visual spacing of neighboring bar widgets (includes capsule padding)",
-          "label": "Match Adjacent Widget Spacing"
-        },
-        "max-label-chars": {
-          "description": "Maximum number of characters to show for workspace names",
-          "label": "Max Label Characters",
-          "workspaces-description": "Maximum characters for non-numeric workspace labels"
-        },
-        "max-length": {
-          "description": "Maximum widget length in pixels",
-          "label": "Max Length"
-        },
-        "mic-filter-regex": {
-          "description": "Regular expression for microphone app names to ignore",
-          "label": "Microphone Filter Regex"
-        },
-        "min-length": {
-          "description": "Minimum widget length in pixels",
-          "label": "Min Length"
-        },
-        "minimal": {
-          "description": "Show workspace ID or name labels only, without animated pills",
-          "label": "Minimal Style",
-          "taskbar-description": "Text-only workspace labels without colored disc backgrounds"
-        },
-        "mirrored": {
-          "description": "Mirror the visualizer around its center",
-          "label": "Mirrored"
-        },
-        "mute-color": {
-          "description": "Color role used for the icon and label when muted; fixed hex colors are also supported",
-          "label": "Mute Color"
-        },
-        "mute-glyph": {
-          "description": "Icon glyph used when muted or at 0% volume; leave empty to use the built-in mute icon",
-          "label": "Mute Glyph"
-        },
-        "network-speed-compact": {
-          "description": "Use short unit suffixes such as 1.2M instead of 1.2 MB/s",
-          "label": "Compact Network Speed"
-        },
-        "network-speed-decimal-places": {
-          "description": "Number of decimal places shown for compact network speeds, from 0 to 3",
-          "label": "Network Speed Decimal Places"
-        },
-        "network-speed-unit": {
-          "description": "Unit used for network receive and transmit speeds; Auto switches between B/s, kB/s, MB/s, and GB/s",
-          "label": "Network Speed Unit"
-        },
-        "occupied-color": {
-          "description": "Color role used for occupied workspaces; fixed hex colors are also supported",
-          "label": "Occupied Color"
-        },
         "only-active-workspace": {
-          "description": "Hide windows on inactive workspaces",
           "label": "Only Active Workspace"
         },
-        "path": {
-          "description": "Path used by disk statistics",
-          "label": "Path"
-        },
-        "pill-scale": {
-          "description": "Adjust the scale of workspace pills",
-          "label": "Pill Scale",
-          "workspaces-description": "Adjust the scale of workspace pills"
-        },
         "pinned": {
-          "description": "Tray item IDs that stay visible in the bar when drawer mode is enabled",
+          "description": "Tray item IDs that stay in the bar when the drawer is on.",
           "label": "Pinned Items",
-          "taskbar-description": "Desktop apps that stay on the taskbar when not running; ignored while Group by Workspace is on",
           "taskbar-label": "Pinned Apps"
         },
-        "pinned-opacity": {
-          "description": "Opacity of pinned apps that are not currently running",
-          "label": "Pinned App Opacity"
-        },
-        "prefer-symbolic-icons": {
-          "description": "Prefer -symbolic variants from the active icon theme when available, falling back to regular application icons",
-          "label": "Prefer Symbolic Icons"
-        },
-        "reversed": {
-          "description": "Reverse the low-to-high frequency order of the bars",
-          "label": "Reversed"
-        },
-        "rotate-album-art": {
-          "description": "Rotate the album artwork while media is playing",
-          "label": "Rotate Album Art"
-        },
-        "running-bar": {
-          "description": "Show a short bar below running apps",
-          "label": "Running Indicator"
-        },
         "scale": {
-          "description": "Scale this widget relative to the bar content scale",
-          "label": "Scale"
-        },
-        "scope": {
-          "description": "Run one script runtime per live widget placement, or share one runtime across bars with the same widget ID",
-          "label": "Runtime Scope"
-        },
-        "script": {
-          "description": "Path to the lua script",
-          "label": "Script"
-        },
-        "scroll-repeat": {
-          "description": "Choose whether scroll actions follow command semantics, run once per gesture, or repeat for every scroll step",
-          "label": "Scroll Repeat"
+          "label": "Size"
         },
         "show-active-indicator": {
-          "description": "Show a small dot below the active window icon in the taskbar",
-          "label": "Active Window Indicator"
+          "label": "Show Active Window Dot"
         },
         "show-all-outputs": {
-          "description": "Include windows from every monitor on this widget",
-          "label": "Show All Monitors"
+          "label": "Windows From All Displays"
         },
         "show-all-workspaces": {
-          "description": "Show workspaces from every monitor on this widget",
-          "label": "Show All Monitors"
+          "label": "Workspaces From All Displays"
         },
         "show-caps-lock": {
-          "description": "Show Caps Lock state",
           "label": "Show Caps Lock"
         },
         "show-condition": {
-          "description": "Show weather condition text",
           "label": "Show Condition"
         },
-        "show-cpu-cores": {
-          "description": "Replace the single CPU gauge with one small gauge per logical core",
-          "label": "Show Per-Core Usage"
+        "show-count": {
+          "label": "Show Unread Count"
         },
         "show-empty-label": {
-          "description": "Show placeholder text when no window is focused instead of hiding the widget",
-          "label": "Show Empty Label"
-        },
-        "show-glyph": {
-          "description": "Show the widget glyph or custom image",
-          "label": "Show Glyph"
+          "label": "Show When No Window Is Focused"
         },
         "show-icons": {
-          "description": "Show the focused app icon on the active pill",
-          "label": "Show Icons"
+          "label": "Show App Icon"
         },
         "show-label": {
-          "description": "Show the widget's text label",
           "label": "Show Label"
         },
         "show-labels": {
-          "description": "Show text labels on workspaces",
           "label": "Show Labels"
         },
         "show-num-lock": {
-          "description": "Show Num Lock state",
           "label": "Show Num Lock"
         },
         "show-progress": {
-          "description": "Fill the widget background to show playback progress",
           "label": "Show Playback Progress"
         },
         "show-running": {
-          "description": "Show running windows that are not in the pinned list",
-          "label": "Show Running"
+          "label": "Show Running Apps"
         },
         "show-scroll-lock": {
-          "description": "Show Scroll Lock state",
           "label": "Show Scroll Lock"
         },
         "show-temperature": {
-          "description": "Show current temperature text",
           "label": "Show Temperature"
         },
-        "show-tooltip": {
-          "description": "Show this widget's tooltip on hover",
-          "label": "Show Tooltip"
-        },
-        "show-unlock-hint": {
-          "description": "Show the status card above the login box for unlock hints and auth prompts; errors and Caps Lock warnings still appear when this is off",
-          "label": "Unlock Hint"
-        },
-        "show-value": {
-          "description": "Show the current value next to the visualization",
-          "label": "Show Value"
-        },
         "show-vpn-label": {
-          "description": "Replaces network label with VPN label in Replace mode; adds VPN label next to VPN icon in Both mode",
           "label": "Show VPN Label"
         },
-        "show-wave": {
-          "description": "Display as a filled-area wave instead of discrete bars",
-          "label": "Show Wave"
-        },
-        "show-when-idle": {
-          "description": "Keep the visualizer visible even when no media is playing",
-          "label": "Show When Idle"
-        },
         "show-when-unavailable": {
-          "description": "Keep the brightness widget visible when this monitor has no brightness control",
-          "label": "Show When Unavailable"
+          "label": "Show Without Brightness Control"
         },
         "show-window-title": {
-          "description": "Show the window title next to its icon (only on horizontal bars)",
           "label": "Show Window Title"
         },
-        "show-workspace-label": {
-          "description": "Show the small workspace tag on grouped taskbar capsules; turn off for icon-only groups",
-          "label": "Workspace Capsule Label"
-        },
-        "stat": {
-          "description": "System statistic to display",
-          "label": "Stat"
-        },
         "style": {
-          "description": "Workspace switcher appearance",
-          "label": "Style",
-          "workspaces-description": "Regular shows animated pills; Minimal is text-only labels; Focus Hint uses dots for inactive workspaces and an expanded active pill with the focused app icon"
-        },
-        "taskbar-max-width": {
-          "description": "Total width budget in pixels; window titles shrink to fit and hide when too narrow",
-          "label": "Taskbar Max Width"
-        },
-        "text": {
-          "description": "Text shown on the bar",
-          "label": "Text"
+          "description": "Focus Hint shows dots and widens the active workspace.",
+          "label": "Style"
         },
         "timezone": {
-          "description": "Timezone identifier (e.g. Europe/Berlin) to use for this clock; leave empty to use system local time",
-          "label": "Timezone"
+          "description": "For example Europe/Berlin; leave empty for local time.",
+          "label": "Time Zone"
         },
         "title-scroll": {
-          "description": "When the widget title should scroll",
-          "label": "Title Scroll"
-        },
-        "tooltip": {
-          "description": "Tooltip shown when hovering this button",
-          "label": "Tooltip"
-        },
-        "tooltip-format": {
-          "description": "Optional format for the tooltip",
-          "label": "Tooltip Format"
-        },
-        "type": {
-          "description": "Built-in widget type for this named widget",
-          "label": "Type"
-        },
-        "urgent-color": {
-          "description": "Color role used for urgent workspaces; fixed hex colors are also supported",
-          "label": "Urgent Color"
-        },
-        "vertical-format": {
-          "description": "Optional format used on vertical bars",
-          "label": "Vertical Format"
-        },
-        "visualization": {
-          "description": "Gauge, graph, or no data visualization",
-          "label": "Visualization"
+          "label": "Scroll Long Titles"
         },
         "vpn-status": {
-          "description": "How to display VPN status: Replace swaps the network icon for a VPN shield, Both shows them side by side, Hidden disables the VPN indicator",
+          "description": "Replace shows the VPN icon instead of the network icon.",
           "label": "VPN Status"
         },
-        "warning-color": {
-          "description": "Color applied when charge is at or below the System battery warning threshold",
-          "label": "Warning Color"
-        },
-        "width": {
-          "description": "Widget width in pixels",
-          "label": "Width"
-        },
         "window-previews": {
-          "description": "Show the app's windows when you hover its button",
           "label": "Window Previews"
-        },
-        "window-title-max-width": {
-          "description": "Maximum width in pixels for window titles",
-          "label": "Window Title Max Width"
-        },
-        "workspace-group-active-border-color": {
-          "description": "Border color for the active workspace",
-          "label": "Active Border Color"
-        },
-        "workspace-group-capsule": {
-          "description": "Draw the background and border around each grouped workspace. Turn off to keep icon grouping and workspace disc labels only.",
-          "label": "Workspace Group Capsule"
-        },
-        "workspace-group-content": {
-          "description": "What each workspace group shows: app icons, a window count, or dots (up to five, then +N for the rest)",
-          "label": "Group Content"
-        },
-        "workspace-group-inactive-border-color": {
-          "description": "Border color for inactive workspaces",
-          "label": "Inactive Border Color"
-        },
-        "workspace-label-placement": {
-          "description": "Corner, centered on the edge, or inside the pill",
-          "label": "Workspace Label Placement"
         }
       },
       "types": {

@@ -87,7 +87,6 @@
 #include "pipewire/wireplumber_mixer.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
@@ -479,7 +478,7 @@ void Application::syncNotificationDaemon() {
     m_poll.notification.setDbusService(nullptr);
     m_notificationDaemonMode = NotificationDaemonMode::Failed;
     m_notificationManager.addInternal(
-        "Noctalia", i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
+        kShellNotificationAppName, i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
     );
   }
 }
@@ -594,7 +593,7 @@ void Application::syncPolkitAgent() {
       DeferredCall::callLaterIfAlive(m_alive, [this, error] {
         if (polkit_session::isNoSessionForPidError(error)) {
           notify::error(
-              "Noctalia", i18n::tr("notifications.internal.polkit-agent"),
+              kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
               i18n::tr("notifications.internal.polkit-no-session")
           );
         }
@@ -734,7 +733,8 @@ void Application::initServices() {
   // can now be reported with a translated message.
   if (m_earlySessionBusError.has_value()) {
     m_notificationManager.addInternal(
-        "Noctalia", i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError, Urgency::Low
+        kShellNotificationAppName, i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError,
+        Urgency::Low
     );
     m_earlySessionBusError.reset();
   }
@@ -2147,7 +2147,7 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
     times += std::format("{}{:%H:%M}", times.empty() ? "" : ", ", std::chrono::floor<std::chrono::minutes>(local));
   }
   m_notificationManager.addInternal(
-      "Noctalia", i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
+      kShellNotificationAppName, i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
       i18n::tr("lockscreen.failed-unlocks.body", "times", times), Urgency::Normal
   );
 }
@@ -2485,7 +2485,7 @@ void Application::initSessionBusServices() {
       kLog.warn("mpris disabled: {}", error);
       m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &m_weatherService, &m_httpClient);
       m_notificationManager.addInternal(
-          "Noctalia", i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
+          kShellNotificationAppName, i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
       );
     }
 

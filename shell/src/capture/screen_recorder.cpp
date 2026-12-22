@@ -343,7 +343,7 @@ void ScreenRecorder::startPipeline(const Source& source) {
   setState(State::Recording);
   kLog.info("recording to {}{}", m_path, withAudio ? " with desktop audio" : "");
   m_notifications.addInternal(
-      "Noctalia", withAudio ? "Recording started" : "Recording started without audio",
+      kShellNotificationAppName, withAudio ? "Recording started" : "Recording started without audio",
       "Run screen-record-toggle again to stop and save"
   );
 }
@@ -469,7 +469,7 @@ void ScreenRecorder::finish(const std::string& error) {
   setState(State::Idle);
   if (saved) {
     kLog.info("recording saved to {}", m_path);
-    m_notifications.addInternal("Noctalia", "Recording saved", m_path);
+    m_notifications.addInternal(kShellNotificationAppName, "Recording saved", m_path);
     return;
   }
   if (hadPipeline) {
@@ -482,7 +482,7 @@ void ScreenRecorder::finish(const std::string& error) {
   }
   if (!error.empty()) {
     kLog.warn("recording failed: {}", error);
-    m_notifications.addInternal("Noctalia", "Recording failed", error);
+    m_notifications.addInternal(kShellNotificationAppName, "Recording failed", error);
   }
 }
 

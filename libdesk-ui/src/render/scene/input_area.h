@@ -128,6 +128,11 @@ public:
   void setOnKeyDown(KeyCallback callback);
   [[nodiscard]] bool handlesKeys() const noexcept { return static_cast<bool>(m_onKeyDown); }
   void setOnKeyUp(KeyCallback callback);
+  // Hosts that move focus with Up and Down ask the focused area first; true means the area used the key.
+  void setOnFocusMoveKey(std::function<bool(const KeyData&)> callback) { m_onFocusMoveKey = std::move(callback); }
+  [[nodiscard]] bool dispatchFocusMoveKey(std::uint32_t sym, std::uint32_t modifiers) {
+    return m_onFocusMoveKey && m_onFocusMoveKey(KeyData{.sym = sym, .modifiers = modifiers, .pressed = true});
+  }
   void setOnFocusGain(VoidCallback callback);
   // The focused area hears when InputDispatcher::focusVisible() changes.
   void setOnFocusVisibleChange(VoidCallback callback) { m_onFocusVisibleChange = std::move(callback); }
@@ -266,6 +271,7 @@ private:
   std::function<bool(std::uint32_t)> m_onAxisStop;
   PinchCallback m_onPinch;
   KeyCallback m_onKeyDown;
+  std::function<bool(const KeyData&)> m_onFocusMoveKey;
   KeyCallback m_onKeyUp;
   VoidCallback m_onFocusVisibleChange;
   VoidCallback m_onFocusGain;

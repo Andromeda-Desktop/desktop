@@ -83,7 +83,6 @@
 #include "render/animation/motion_service.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
@@ -304,7 +303,7 @@ Application::Application()
       apps = i18n::tr("notifications.internal.focus-summary-more", "apps", apps, "count", held.size() - 3);
     }
     (void)m_notificationManager.addInternal(
-        "Noctalia", i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
+        kShellNotificationAppName, i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
     );
   });
   m_notificationManager.setStateCallback([this] {

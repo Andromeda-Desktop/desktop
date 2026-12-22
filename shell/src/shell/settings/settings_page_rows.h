@@ -44,7 +44,10 @@ namespace settings::page_rows {
   [[nodiscard]] Flex* addTwoLineRow(Flex& card, std::string_view glyph, std::string title, std::string subtitle,
                                     float scale);
   // Accent text row ("Add Rule…") aligned with the titles of rows that have a symbol.
-  Flex* addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick);
+  Flex* addActionRow(
+      Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick,
+      ColorRole textRole = ColorRole::AccentText
+  );
   // Footnote under a card of addSettingsGroupCard, inside its group (8 below the card).
   void addFootnote(Flex& card, std::string text, float scale);
   // The arrow of a row that opens something. SettingsControlFactory::bindRowClicks makes the whole row press it; the

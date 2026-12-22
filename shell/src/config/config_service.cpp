@@ -204,17 +204,12 @@ namespace {
     return &*it;
   }
 
-  void validateWidgetColorSettingValue(
-      const WidgetSettingValue& value, const std::string& context, bool allowEmpty = false
-  ) {
+  void validateWidgetColorSettingValue(const WidgetSettingValue& value, const std::string& context) {
     const auto* raw = std::get_if<std::string>(&value);
     if (raw == nullptr) {
       throw std::runtime_error(context + ": expected string ColorSpec");
     }
     if (StringUtils::trim(*raw).empty()) {
-      if (allowEmpty) {
-        return;
-      }
       throw std::runtime_error(context + ": empty color value is not valid here");
     }
     (void)colorSpecFromConfigString(*raw, context);
@@ -226,8 +221,7 @@ namespace {
       if (findColorField(fields, key) == nullptr) {
         continue;
       }
-      const bool allowEmpty = key == "capsule_border";
-      validateWidgetColorSettingValue(value, "widget." + std::string(widgetName) + "." + key, allowEmpty);
+      validateWidgetColorSettingValue(value, "widget." + std::string(widgetName) + "." + key);
     }
   }
 
@@ -707,7 +701,7 @@ void ConfigService::notifySaveFailed(const std::filesystem::path& path) {
     m_notificationManager->close(m_saveFailedNotificationId);
   }
   m_saveFailedNotificationId = m_notificationManager->addInternal(
-      "Noctalia", i18n::tr("notifications.internal.save-failed-title"),
+      kShellNotificationAppName, i18n::tr("notifications.internal.save-failed-title"),
       i18n::tr("notifications.internal.save-failed-body", "path", path.string()), Urgency::Critical, 0
   );
 }
@@ -1348,8 +1342,9 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   const bool located = problem.origin.valid();
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
-  m_configErrorNotificationId =
-      m_notificationManager->addInternal("Noctalia", std::move(title), std::move(body), Urgency::Critical, 0);
+  m_configErrorNotificationId = m_notificationManager->addInternal(
+      kShellNotificationAppName, std::move(title), std::move(body), Urgency::Critical, 0
+  );
 }
 
 void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssues issues) {
@@ -1415,7 +1410,7 @@ void ConfigService::notifyLegacyConfigIssues() {
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
   (void)m_notificationManager->addInternal(
-      "Noctalia", std::move(title),
+      kShellNotificationAppName, std::move(title),
       i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
       Urgency::Normal
   );

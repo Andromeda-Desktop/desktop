@@ -1,5 +1,7 @@
 #include "config/config_migrations.h"
 
+#include "config/widget_config.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -220,7 +222,8 @@ namespace noctalia::config {
     }
 
     struct RetiredKey {
-      std::string_view section; // "shell", "shell.shadow", "shell.panel", "osd", "dock", or "bar"
+      // A table path; "bar" and "widget" cover each named table under them.
+      std::string_view section;
       std::string_view key;
     };
 
@@ -448,6 +451,18 @@ namespace noctalia::config {
         {"calendar", "dedupe_ignore_patterns"},
         {"lockscreen", "transition_duration"},
         {"lockscreen", "edge_smoothness"},
+        {"widget", "anchor"},
+        {"widget", "font_family"},
+        {"widget", "font_weight"},
+        {"widget", "font_scale"},
+        {"widget", "icon_color"},
+        {"widget", "capsule_border"},
+        {"widget", "capsule_border_width"},
+        {"widget", "capsule_foreground"},
+        {"widget", "capsule_padding"},
+        {"widget", "capsule_radius"},
+        {"widget", "capsule_opacity"},
+        {"widget", "scroll_repeat"},
     });
 
     [[nodiscard]] toml::table* tableAt(toml::table& root, std::string_view section) {
@@ -519,8 +534,23 @@ namespace noctalia::config {
       }
     }
 
+    // The type `[widget.<name>]` resolves to, in readBarWidgetConfig's order.
+    std::string
+    barWidgetType(std::string_view name, const toml::table& entry, const toml::table& base, const Config& seeded) {
+      if (const auto type = entry["type"].value<std::string>()) {
+        return *type;
+      }
+      if (const auto type = base["widget"][name]["type"].value<std::string>()) {
+        return *type;
+      }
+      const auto it = seeded.widgets.find(std::string(name));
+      return it != seeded.widgets.end() ? it->second.type : std::string(name);
+    }
+
     void migrateRetiredLookKeys(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
       keepBareBars(root, base, diag);
+      Config seeded;
+      seedBuiltinWidgets(seeded);
       const auto* rootShell = root["shell"].as_table();
       if (rootShell == nullptr || !rootShell->contains("borders")) {
         bool anyBorderFalse = false;
@@ -567,6 +597,26 @@ namespace noctalia::config {
                 }
               }
             }
+          }
+          continue;
+        }
+        if (entry.section == "widget") {
+          auto* widgets = root["widget"].as_table();
+          if (widgets == nullptr) {
+            continue;
+          }
+          for (auto&& [name, node] : *widgets) {
+            auto* widget = node.as_table();
+            if (widget == nullptr || !widget->contains(entry.key)) {
+              continue;
+            }
+            const std::string type = barWidgetType(name.str(), *widget, base, seeded);
+            // A plugin's manifest names its own settings, and it is not loaded while the config migrates.
+            if (type.contains(':') || (entry.key == "capsule_radius" && widgetTypeReadsCapsuleRadius(type))) {
+              continue;
+            }
+            widget->erase(entry.key);
+            diag.warn(std::format("widget.{}.{}", name.str(), entry.key), "removed retired setting");
           }
           continue;
         }
@@ -831,6 +881,9 @@ namespace noctalia::config {
         key = monRest.substr(monDot + 1);
       }
       return matchesKey("bar", key);
+    }
+    if (path.starts_with("widget.")) {
+      return matchesKey("widget", path.substr(path.rfind('.') + 1));
     }
     if (path.starts_with("dock.monitor.")) {
       const std::string_view monRest = path.substr(13);

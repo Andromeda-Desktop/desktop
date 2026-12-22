@@ -77,7 +77,6 @@
 #include "render/animation/motion_service.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
@@ -552,7 +551,7 @@ void Application::initIpc() {
       return "error: notification-show requires <summary> or <json-payload>\n";
     }
 
-    std::string appName = "Noctalia";
+    std::string appName = kShellNotificationAppName;
     std::string summary;
     std::string body;
     Urgency urgency = Urgency::Normal;

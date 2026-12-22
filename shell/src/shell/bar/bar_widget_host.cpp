@@ -283,7 +283,7 @@ void Bar::populateWidgets(BarInstance& instance) {
     widget->setConfigName(name);
     widget->applyCommonOptions(
         options, name.starts_with("island_") && name != "island_workspaces" ? FontWeight::SemiBold : labelFontWeight,
-        barFontFamily, std::format("widget.{}", name)
+        barFontFamily
     );
     widget->setActionContext(
         IpcInvocationContext{
@@ -303,9 +303,7 @@ void Bar::populateWidgets(BarInstance& instance) {
     } else if (groupForeground != nullptr && groupForeground->has_value()) {
       widget->setWidgetForeground(*groupForeground);
     }
-    if (options.iconColor.has_value()) {
-      widget->setWidgetIconColor(options.iconColor);
-    } else if (groupForeground != nullptr && groupForeground->has_value()) {
+    if (groupForeground != nullptr && groupForeground->has_value()) {
       widget->setWidgetIconColor(*groupForeground);
     }
     dest.push_back(std::move(widget));
@@ -604,8 +602,6 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       const auto& nextSpec = next.barCapsuleSpec();
       return firstSpec.enabled
           && nextSpec.enabled
-          && !first.isAnchor()
-          && !next.isAnchor()
           && !firstSpec.group.empty()
           && firstSpec.group == nextSpec.group;
     };
@@ -625,7 +621,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
         continue;
       }
 
-      if (widget->isAnchor() || cap.group.empty()) {
+      if (cap.group.empty()) {
         addSingleCapsule(*widget);
         ++index;
         continue;

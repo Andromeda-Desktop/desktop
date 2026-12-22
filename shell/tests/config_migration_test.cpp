@@ -460,9 +460,16 @@ namespace {
         "[bar.main.dead_zone.actions]\nleft = \"exec true\"\n"
         "[bar.main.monitor.DP-1]\nfont_scale = 1.1\ncapsule_opacity = 0.5\n"
         "[bar.main.monitor.DP-1.dead_zone]\nclick_through = true\n"
+        "[widget.clock]\nanchor = true\nfont_scale = 1.2\ncapsule_radius = 4\nscroll_repeat = \"steps\"\n"
+        "scale = 1.1\ncapsule_fill = \"#000000\"\n"
+        "[widget.windows_taskbar]\ncapsule_radius = 4\nicon_color = \"#aaaaaa\"\n"
+        "[widget.pills]\ntype = \"workspaces\"\ncapsule_radius = 4\n"
+        "[widget.meter]\ntype = \"me/monitor:summary\"\nfont_family = \"Inter\"\n"
+        "[widget.named]\nfont_weight = 700\ncapsule_radius = 4\n"
     );
+    const toml::table widgetBase = toml::parse("[widget.named]\ntype = \"taskbar\"\n");
     noctalia::config::schema::Diagnostics diag;
-    const int version = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 24, diag);
+    const int version = noctalia::config::applyPendingConfigMigrations(root, widgetBase, 24, diag);
     expect(version == noctalia::config::currentConfigVersion(), "retired look keys migration did not advance version");
     expect(!diag.hasErrors(), "retired look keys migration produced an error");
     expect(root["shell"]["borders"].value<bool>() == false, "any false old border key must set shell.borders = false");
@@ -480,6 +487,26 @@ namespace {
     expect(root["bar"]["main"]["margin_ends"].value<std::int64_t>() == 80, "bar layout data key was erased");
     expect(!root["bar"]["main"]["font_scale"] && !root["bar"]["main"]["dead_zone"], "retired bar keys were not erased");
     expect(!root["bar"]["main"]["monitor"]["DP-1"]["dead_zone"], "retired bar monitor dead_zone was not erased");
+    expect(
+        !root["widget"]["clock"]["anchor"]
+            && !root["widget"]["clock"]["font_scale"]
+            && !root["widget"]["clock"]["capsule_radius"]
+            && !root["widget"]["clock"]["scroll_repeat"],
+        "retired widget keys were not erased"
+    );
+    expect(root["widget"]["clock"]["scale"] && root["widget"]["clock"]["capsule_fill"], "kept widget keys were erased");
+    expect(
+        root["widget"]["windows_taskbar"]["capsule_radius"] && !root["widget"]["windows_taskbar"]["icon_color"],
+        "a seeded taskbar without a type did not keep only its capsule_radius"
+    );
+    expect(root["widget"]["pills"]["capsule_radius"].is_value(), "workspaces capsule_radius was erased");
+    expect(
+        root["widget"]["named"]["capsule_radius"] && !root["widget"]["named"]["font_weight"],
+        "the widget type from the base config was not used"
+    );
+    expect(root["widget"]["meter"]["font_family"].is_value(), "a plugin manifest's own key was erased");
+    expect(noctalia::config::isRetiredConfigPath("widget.clock.anchor"), "isRetiredConfigPath missed widget key");
+    expect(!noctalia::config::isRetiredConfigPath("widget.clock.scale"), "widget.scale should not be retired");
 
     expect(noctalia::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
     expect(noctalia::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");

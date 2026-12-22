@@ -807,7 +807,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyInfo(title, body);
     } else {
-      notify::info("Noctalia", title, body);
+      notify::info(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -818,7 +818,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyError(title, body);
     } else {
-      notify::error("Noctalia", title, body);
+      notify::error(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -3104,7 +3104,7 @@ void LuauHost::scriptNotifyInfo(std::string title, std::string body) {
     );
     return;
   }
-  notify::info("Noctalia", title, body);
+  notify::info(kShellNotificationAppName, title, body);
 }
 
 void LuauHost::scriptNotifyError(std::string title, std::string body) {
@@ -3114,7 +3114,7 @@ void LuauHost::scriptNotifyError(std::string title, std::string body) {
     );
     return;
   }
-  notify::error("Noctalia", title, body);
+  notify::error(kShellNotificationAppName, title, body);
 }
 
 bool LuauHost::scriptLoadSound(std::string name, std::string path, int callbackRef) {

@@ -903,39 +903,11 @@ namespace {
     configureSection(instance.centerSection, FlexJustify::Center);
     configureSection(instance.endSection, FlexJustify::End);
 
-    // Anchor mode: if a center widget is flagged as the anchor, pin its center to the
-    // bar midline so surrounding siblings growing/shrinking cannot drift it sideways.
-    const Node* anchorNode = nullptr;
-    for (const auto& widget : instance.centerWidgets) {
-      if (widget != nullptr && widget->isAnchor() && widget->layoutBoundsNode() != nullptr) {
-        anchorNode = widget->layoutBoundsNode();
-        break;
-      }
-    }
-
-    const float barMidline = contentMainStart + contentMainSpan * 0.5F;
     const float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-
-    float centerSlotStart;
-    float centerSlotMain;
-    float centerSectionOffset; // offset of section origin within its slot along main axis
-    if (anchorNode != nullptr) {
-      const float anchorOffsetInSection = isVertical ? anchorNode->y() : anchorNode->x();
-      const float anchorSpan = isVertical ? anchorNode->height() : anchorNode->width();
-      const float anchorCenterInSection = anchorOffsetInSection + anchorSpan * 0.5F;
-      // Place the section so that the anchor's center sits at barMidline.
-      float desiredSectionStart = barMidline - anchorCenterInSection;
-      // Clamp so the section stays within the content area.
-      const float maxStart = contentMainEnd - centerNaturalMain;
-      desiredSectionStart = std::clamp(desiredSectionStart, contentMainStart, std::max(contentMainStart, maxStart));
-      centerSlotStart = desiredSectionStart;
-      centerSlotMain = std::min(centerNaturalMain, contentMainEnd - centerSlotStart);
-      centerSectionOffset = 0.0F;
-    } else {
-      centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
-      centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
-      centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
-    }
+    const float centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
+    const float centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
+    // Offset of the section origin within its slot along the main axis.
+    const float centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
     const float centerSlotEnd = centerSlotStart + centerSlotMain;
     float startSlotMain;
     float endSlotMain;

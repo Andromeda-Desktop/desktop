@@ -100,19 +100,12 @@ namespace settings {
             -> std::unique_ptr<Node> { return factory.makeToggle(checked, true, path, clearWhenValue); },
         .makeSelect = [&factory](const SelectSetting& setting, const std::vector<std::string>& path)
             -> std::unique_ptr<Node> { return factory.makeSelect(setting, path); },
-        .makeSearchPicker = [&factory](
-                                const SearchPickerSetting& setting, std::string title, std::vector<std::string> path
-                            ) -> std::unique_ptr<Node> {
-          return factory.makeSearchPicker(setting, std::move(title), std::move(path));
-        },
         .makeSlider = [&factory](
                           double value, double minValue, double maxValue, double step,
                           const std::vector<std::string>& path, bool integerValue
                       ) -> std::unique_ptr<Node> {
           return factory.makeSlider(value, minValue, maxValue, step, path, integerValue);
         },
-        .makeOptionalStepper = [&factory](const OptionalStepperSetting& setting, const std::vector<std::string>& path)
-            -> std::unique_ptr<Node> { return factory.makeOptionalStepper(setting, path); },
         .makeStepper = [&factory](const StepperSetting& setting, const std::vector<std::string>& path)
             -> std::unique_ptr<Node> { return factory.makeStepper(setting, path); },
         .makeText = [&factory](

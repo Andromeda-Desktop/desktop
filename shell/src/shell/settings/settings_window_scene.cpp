@@ -790,7 +790,8 @@ std::vector<settings::GestureActionOption> SettingsWindow::gestureActionCatalog(
                     .label = translatedIpcActionField(handler.command, "label"),
                     .description = translatedIpcActionField(handler.command, "description"),
                 },
-            .argsSpec = std::string(handler.args),
+            // From a widget's gesture this command already targets that widget.
+            .argsSpec = handler.command == "settings-open-widget" ? std::string{} : std::string(handler.args),
         }
     );
   }

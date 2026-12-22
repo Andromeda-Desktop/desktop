@@ -355,17 +355,11 @@ struct WidgetBarCapsuleSpec {
 
 struct CommonWidgetOptions {
   bool enabled = true;
-  bool anchor = false;
   bool interactive = true;
   float contentScale = 1.0F;
-  float fontScale = 1.0F;
   bool showTooltip = true;
   std::optional<ColorSpec> color;
-  std::optional<ColorSpec> iconColor;
-  std::optional<std::int64_t> labelFontWeight;
-  std::string labelFontFamily;
   WidgetBarCapsuleSpec capsule;
-  std::string scrollRepeat = "auto";
   bool enableScroll = true;
 };
 
@@ -395,6 +389,8 @@ struct WidgetConfig {
 // Merges `[bar.*]` capsule defaults with `[widget.*]` overrides (see CONFIG.md). Size/style fields such as
 // `radius` are populated even when `enabled` is false so widgets can reuse capsule styling internally.
 [[nodiscard]] WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const WidgetConfig* widget);
+// The types that round their own pills and groups with `widget.<name>.capsule_radius`.
+[[nodiscard]] bool widgetTypeReadsCapsuleRadius(std::string_view type);
 [[nodiscard]] CommonWidgetOptions resolveCommonWidgetOptions(
     const BarConfig& bar, const WidgetConfig* widget, std::string_view widgetType, float barScale
 );
@@ -420,8 +416,6 @@ capsuleGroupRefsForMonitorScope(const BarConfig& bar, const BarMonitorOverride& 
 );
 [[nodiscard]] float
 resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std::string_view context = "widget.scale");
-[[nodiscard]] float
-resolveWidgetFontScale(float barFontScale, const WidgetConfig* widget, std::string_view context = "widget");
 
 // Shared output selector matching used by monitor-scoped config and IPC selectors.
 // Matches connector name exactly, or a word-boundary token within output description.

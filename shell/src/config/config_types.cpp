@@ -346,20 +346,13 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
   WidgetBarCapsuleSpec spec{};
   const bool widgetHasCapsuleKey = widget != nullptr && widget->hasSetting("capsule");
   const bool widgetHasFillKey = widget != nullptr && widget->hasSetting("capsule_fill");
-  const bool widgetHasBorderKey = widget != nullptr && widget->hasSetting("capsule_border");
 
   spec.enabled = widgetHasCapsuleKey ? widget->getBool("capsule", false) : false;
 
-  spec.padding = Style::barCapsuleInsetSymbol;
-  if (widget != nullptr && widget->hasSetting("capsule_padding")) {
-    spec.padding = std::clamp(
-        static_cast<float>(widget->getDouble("capsule_padding", static_cast<double>(spec.padding))), 0.0F, 48.0F
-    );
-  }
   if (bar.widgetCapsuleRadius.has_value()) {
     spec.radius = std::clamp(static_cast<float>(*bar.widgetCapsuleRadius), 0.0F, 80.0F);
   }
-  if (widget != nullptr) {
+  if (widget != nullptr && widgetTypeReadsCapsuleRadius(widget->type)) {
     const auto radius = widget->settings.find("capsule_radius");
     if (radius != widget->settings.end()
         && (std::holds_alternative<double>(radius->second) || std::holds_alternative<std::int64_t>(radius->second))) {
@@ -369,20 +362,6 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
       );
     }
   }
-  spec.borderWidth = Style::borderWidth;
-  if (widget != nullptr && widget->hasSetting("capsule_border_width")) {
-    spec.borderWidth = noctalia::config::schema::applyRange(
-        static_cast<float>(widget->getDouble("capsule_border_width", static_cast<double>(spec.borderWidth))),
-        noctalia::config::schema::kBarCapsuleBorderWidthRange
-    );
-  }
-  spec.opacity = 1.0F;
-  if (widget != nullptr && widget->hasSetting("capsule_opacity")) {
-    spec.opacity = std::clamp(
-        static_cast<float>(widget->getDouble("capsule_opacity", static_cast<double>(spec.opacity))), 0.0F, 1.0F
-    );
-  }
-  spec.hoverHighlight = true;
 
   if (!spec.enabled) {
     return spec;
@@ -390,12 +369,10 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
 
   const ColorSpec defaultFill = colorSpecFromRole(ColorRole::Fill2);
   spec.fill = widgetHasFillKey ? widget->getColorSpec("capsule_fill", defaultFill, "widget.capsule_fill") : defaultFill;
-  spec.border = widgetHasBorderKey ? widget->getOptionalColorSpec("capsule_border", "widget.capsule_border") : std::nullopt;
-  spec.foreground = (widget != nullptr && widget->hasSetting("capsule_foreground"))
-      ? widget->getOptionalColorSpec("capsule_foreground", "widget.capsule_foreground")
-      : std::nullopt;
   return spec;
 }
+
+bool widgetTypeReadsCapsuleRadius(std::string_view type) { return type == "taskbar" || type == "workspaces"; }
 
 const BarCapsuleGroupStyle* findBarCapsuleGroupStyle(const BarConfig& bar, const std::string& id) {
   if (id.empty()) {
@@ -545,31 +522,6 @@ float resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std:
   return barScale * std::clamp(static_cast<float>(widgetScale), 0.2F, 2.5F);
 }
 
-float resolveWidgetFontScale(float barFontScale, const WidgetConfig* widget, std::string_view context) {
-  if (widget == nullptr) {
-    return barFontScale;
-  }
-
-  const auto it = widget->settings.find("font_scale");
-  if (it == widget->settings.end()) {
-    return barFontScale;
-  }
-
-  double widgetFontScale = 1.0;
-  if (const auto* rawDouble = std::get_if<double>(&it->second)) {
-    if (!std::isfinite(*rawDouble)) {
-      throw std::runtime_error(std::string(context) + ".font_scale: expected finite number");
-    }
-    widgetFontScale = *rawDouble;
-  } else if (const auto* rawInt = std::get_if<std::int64_t>(&it->second)) {
-    widgetFontScale = static_cast<double>(*rawInt);
-  } else {
-    throw std::runtime_error(std::string(context) + ".font_scale: expected finite number");
-  }
-
-  return barFontScale * std::clamp(static_cast<float>(widgetFontScale), 0.2F, 2.5F);
-}
-
 CommonWidgetOptions resolveCommonWidgetOptions(
     const BarConfig& bar, const WidgetConfig* widget, std::string_view widgetType, float barScale
 ) {
@@ -577,24 +529,15 @@ CommonWidgetOptions resolveCommonWidgetOptions(
   options.interactive = widgetType != "spacer";
   options.showTooltip = bar.showTooltip;
   options.contentScale = resolveWidgetContentScale(barScale, widget);
-  options.fontScale = resolveWidgetFontScale(1.0F, widget);
   options.capsule = resolveWidgetBarCapsuleSpec(bar, widget);
   if (widget == nullptr) {
     return options;
   }
 
   options.enabled = widget->getBool("enabled", true);
-  options.anchor = widget->getBool("anchor", false);
   options.interactive = widget->getBool("interactive", options.interactive);
   options.showTooltip = widget->getBool("show_tooltip", options.showTooltip);
   options.color = widget->getOptionalColorSpec("color", "widget.color");
-  options.iconColor = widget->getOptionalColorSpec("icon_color", "widget.icon_color");
-  if (const auto* fontWeight = widget->findSetting("font_weight");
-      fontWeight != nullptr && std::holds_alternative<std::int64_t>(*fontWeight)) {
-    options.labelFontWeight = std::get<std::int64_t>(*fontWeight);
-  }
-  options.labelFontFamily = widget->getString("font_family");
-  options.scrollRepeat = widget->getString("scroll_repeat", "auto");
   options.enableScroll = widget->getBool("enable_scroll", true);
   return options;
 }

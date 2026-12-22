@@ -385,8 +385,9 @@ namespace noctalia::config {
         }
         const auto field = std::ranges::find(fields, keyStr, &schema::WidgetSettingField::key);
         if (field == fields.end()) {
-          if (flagUnknown) {
-            diag.warn(std::format("{}.{}", base, keyStr), "unknown setting");
+          const std::string path = std::format("{}.{}", base, keyStr);
+          if (flagUnknown && !isRetiredConfigPath(path)) {
+            diag.warn(path, "unknown setting");
           }
           continue;
         }

@@ -5,21 +5,18 @@
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
-#include "core/files/directory_scanner.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/settings/color_spec_picker.h"
-#include "shell/settings/font_weight_catalog.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "system/system_font.h"
 #include "ui/builders.h"
-#include "ui/controls/collapsible.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
@@ -51,6 +48,8 @@ namespace settings {
   void addSettingsRowSeparators(Flex& body, float scale);
 
   namespace {
+
+    constexpr std::string_view kLaneKeys[] = {"start", "center", "end"};
 
     struct LaneWidgetDragState {
       bool active = false;
@@ -147,45 +146,6 @@ namespace settings {
         };
         ctx.makeRow(panel, rowEntry, ctx.makeGestureActionRow(setting, rowEntry.title, path));
       }
-    }
-
-    std::string widgetSettingGroupTitle(std::string_view groupKey) {
-      return i18n::tr("settings.entities.widget.settings.groups." + std::string(groupKey));
-    }
-
-    constexpr std::string_view kGestureActionsGroup = "actions";
-
-    // The actions group is long (one row per bindable gesture) and most widgets never need it, so it
-    // starts folded. The open state lives on the settings window keyed by widget name: editing a
-    // binding rebuilds the scene, and a local flag would fold the group back up on every edit.
-    std::unique_ptr<Node> makeGestureActionsSection(
-        const BarWidgetEditorContext& ctx, const std::string& widgetName, std::unique_ptr<Node> body, bool withSeparator
-    ) {
-      // Same padding and gap as makeMiniSectionHeader, so this section sits like every other one.
-      auto section = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * ctx.scale,
-          .configure = [scale = ctx.scale](Flex& flex) { flex.setPadding(Style::spaceSm * scale, 0.0F, 0.0F, 0.0F); },
-      });
-      if (withSeparator) {
-        section->addChild(ui::separator());
-      }
-
-      auto collapsible = std::make_unique<Collapsible>();
-      collapsible->setScale(ctx.scale);
-      // Flush left, matching the plain group headers above it.
-      collapsible->setHeaderPadding(0.0F, 0.0F);
-      collapsible->setHeader(makeLabel(
-          widgetSettingGroupTitle(kGestureActionsGroup), Style::fontSizeCaption * ctx.scale,
-          colorSpecFromRole(ColorRole::AccentText), FontWeight::Bold
-      ));
-      collapsible->setBody(std::move(body));
-      collapsible->setExpandedImmediate(ctx.actionsExpandedFor == widgetName);
-      collapsible->setOnToggle([expandedFor = &ctx.actionsExpandedFor, widgetName](bool value) {
-        *expandedFor = value ? widgetName : std::string{};
-      });
-      section->addChild(std::move(collapsible));
-      return section;
     }
 
     std::unique_ptr<Node> makePathBrowseControl(
@@ -951,30 +911,6 @@ namespace settings {
       return 0.0;
     }
 
-    std::optional<double>
-    widgetSettingOptionalDouble(const Config& cfg, std::string_view widgetName, const std::string& key) {
-      if (const auto it = cfg.widgets.find(std::string(widgetName)); it != cfg.widgets.end()) {
-        if (const auto settingIt = it->second.settings.find(key); settingIt != it->second.settings.end()) {
-          if (const auto* v = std::get_if<double>(&settingIt->second)) {
-            return *v;
-          }
-          if (const auto* v = std::get_if<std::int64_t>(&settingIt->second)) {
-            return static_cast<double>(*v);
-          }
-        }
-      }
-      return std::nullopt;
-    }
-
-    std::optional<int>
-    widgetSettingOptionalStepperValue(const Config& cfg, std::string_view widgetName, const std::string& key) {
-      const auto value = widgetSettingOptionalDouble(cfg, widgetName, key);
-      if (!value.has_value()) {
-        return std::nullopt;
-      }
-      return std::clamp(static_cast<int>(std::lround(*value)), 0, 80);
-    }
-
     int inheritedCapsuleRadiusForLane(const Config& cfg, const std::vector<std::string>& lanePath) {
       if (lanePath.size() < 2 || lanePath[0] != "bar") {
         return 8;
@@ -995,82 +931,6 @@ namespace settings {
       return 8;
     }
 
-    // The value an unset bar-inherited widget setting resolves to on this lane: the lane's monitor
-    // override, then the bar itself. Nullopt off a bar lane or when the bar has no such key.
-    std::optional<bool>
-    inheritedBarBoolForLane(const Config& cfg, const std::vector<std::string>& lanePath, std::string_view key) {
-      namespace schema = noctalia::config::schema;
-      if (lanePath.size() < 2 || lanePath[0] != "bar") {
-        return std::nullopt;
-      }
-      const BarConfig* bar = findBar(cfg, lanePath[1]);
-      if (bar == nullptr) {
-        return std::nullopt;
-      }
-      if (isMonitorWidgetListPath(lanePath) && lanePath.size() >= 4) {
-        if (const auto* ovr = findMonitorOverride(*bar, lanePath[3]); ovr != nullptr) {
-          if (const auto value = schema::writeField(*ovr, schema::barMonitorOverrideSchema(), key)[key].value<bool>()) {
-            return value;
-          }
-        }
-      }
-      return schema::writeField(*bar, schema::barFieldsSchema(), key)[key].value<bool>();
-    }
-
-    // Bar-inherited settings default to the lane's bar value, so visibility conditions and the
-    // Inherit choice reflect what the widget resolves to on this bar.
-    void applyLaneBarInheritance(
-        std::vector<WidgetSettingSpec>& specs, const Config& cfg, const std::vector<std::string>& lanePath
-    ) {
-      for (auto& spec : specs) {
-        if (!spec.schema.inheritsFromBar) {
-          continue;
-        }
-        if (const auto inherited = inheritedBarBoolForLane(cfg, lanePath, spec.schema.key)) {
-          spec.schema.defaultValue = *inherited;
-        }
-      }
-    }
-
-    // Inherit (resolved value) | On | Off. Inherit drops the settings override; a value written in the
-    // config file stays authoritative, as with every other settings reset.
-    std::unique_ptr<Node> makeInheritedBoolControl(
-        const BarWidgetEditorContext& ctx, std::vector<std::string> path, std::optional<bool> explicitValue,
-        bool inherited
-    ) {
-      std::size_t selectedIndex = 0;
-      if (explicitValue.has_value()) {
-        selectedIndex = *explicitValue ? 1 : 2;
-      }
-      return ui::segmented({
-          .options =
-              std::vector<ui::SegmentedOption>{
-                  {.label = i18n::tr(
-                       "common.states.inherit-value", "value",
-                       i18n::tr(inherited ? "common.states.on" : "common.states.off")
-                   )},
-                  {.label = i18n::tr("common.states.on")},
-                  {.label = i18n::tr("common.states.off")},
-              },
-          .selectedIndex = selectedIndex,
-          .scale = ctx.scale,
-          .onChange = [configService = ctx.configService, setOverride = ctx.setOverride,
-                       clearOverride = ctx.clearOverride, requestRebuild = ctx.requestRebuild,
-                       path = std::move(path)](std::size_t index) {
-            if (index == 0) {
-              if (configService != nullptr && configService->hasOverride(path)) {
-                clearOverride(path);
-              }
-            } else {
-              setOverride(path, index == 1);
-            }
-            if (requestRebuild) {
-              requestRebuild();
-            }
-          },
-      });
-    }
-
     std::string settingValueAsString(const WidgetSettingValue& value) {
       if (const auto* v = std::get_if<std::string>(&value)) {
         return *v;
@@ -1079,33 +939,6 @@ namespace settings {
         return std::to_string(*v);
       }
       return {};
-    }
-
-    std::string widgetLabelFontWeightSelectedValue(const Config& cfg, std::string_view widgetName) {
-      const auto widgetIt = cfg.widgets.find(std::string(widgetName));
-      if (widgetIt == cfg.widgets.end()) {
-        return {};
-      }
-      const auto settingIt = widgetIt->second.settings.find("font_weight");
-      if (settingIt == widgetIt->second.settings.end()) {
-        return {};
-      }
-      return settingValueAsString(settingIt->second);
-    }
-
-    // Effective typeface for the widget's labels: its own font_family override, else the global shell font.
-    // Used to list only the weights the real font provides.
-    std::string widgetResolvedFontFamily(const Config& cfg, std::string_view widgetName) {
-      if (const auto widgetIt = cfg.widgets.find(std::string(widgetName)); widgetIt != cfg.widgets.end()) {
-        const auto it = widgetIt->second.settings.find("font_family");
-        if (it != widgetIt->second.settings.end()) {
-          const std::string family = settingValueAsString(it->second);
-          if (!family.empty()) {
-            return family;
-          }
-        }
-      }
-      return std::string(system_font::themeFamily());
     }
 
     std::vector<std::string> settingValueAsStringList(const WidgetSettingValue& value) {
@@ -1160,27 +993,6 @@ namespace settings {
       );
     }
 
-    SelectSetting labelFontWeightSelectSetting(
-        const WidgetSettingSpec& spec, std::string selectedValue, std::string_view fontFamily
-    ) {
-      std::optional<int> preserveWeight;
-      if (!selectedValue.empty()) {
-        preserveWeight = static_cast<int>(std::strtol(selectedValue.c_str(), nullptr, 10));
-      }
-
-      std::vector<SelectOption> options;
-      const auto catalogOptions =
-          buildLabelFontWeightSelectOptions(fontFamily, FontWeightSelectKind::WidgetInheritDefault, preserveWeight);
-      options.reserve(catalogOptions.size());
-      for (const auto& option : catalogOptions) {
-        options.push_back(SelectOption{option.value, i18n::tr(option.labelKey)});
-      }
-
-      SelectSetting selectSetting{std::move(options), std::move(selectedValue)};
-      selectSetting.valueType = spec.integerValue ? SelectValueType::Integer : SelectValueType::String;
-      return selectSetting;
-    }
-
     SelectSetting
     sourcedSelectSetting(const BarWidgetEditorContext& ctx, const WidgetSettingSpec& spec, std::string selectedValue) {
       std::vector<SelectOption> options;
@@ -1230,17 +1042,18 @@ namespace settings {
       return SelectSetting{std::move(options), std::move(selectedValue)};
     }
 
-    void addRawWidgetSettings(
-        Flex& panel, std::string_view widgetName, const std::vector<WidgetSettingSpec>& specs,
-        std::size_t& visibleSpecs, const BarWidgetEditorContext& ctx
+    // Keys in the widget's table that no setting declares; returns the card, or null when there are none.
+    Flex* addRawWidgetSettings(
+        Flex& body, std::string_view widgetName, const std::vector<WidgetSettingSpec>& specs,
+        const BarWidgetEditorContext& ctx
     ) {
       if (!ctx.showAdvanced) {
-        return;
+        return nullptr;
       }
 
       const auto widgetIt = ctx.config.widgets.find(std::string(widgetName));
       if (widgetIt == ctx.config.widgets.end()) {
-        return;
+        return nullptr;
       }
 
       std::unordered_set<std::string> knownKeys;
@@ -1258,25 +1071,12 @@ namespace settings {
       }
 
       if (rawKeys.empty()) {
-        return;
+        return nullptr;
       }
       std::ranges::sort(rawKeys);
 
-      panel.addChild(
-          ui::column(
-              {
-                  .align = FlexAlign::Stretch,
-                  .gap = 1.0F * ctx.scale,
-                  .paddingV = Style::spaceXs * ctx.scale,
-                  .paddingH = 0,
-              },
-              makeLabel(
-                  i18n::tr("settings.entities.widget.raw.title"), Style::fontSizeCaption * ctx.scale,
-                  colorSpecFromRole(ColorRole::Label1), FontWeight::Bold
-              ),
-              makeSettingSubtitleLabel(i18n::tr("settings.entities.widget.raw.description"), ctx.scale)
-          )
-      );
+      Flex* card = page_rows::addSection(body, i18n::tr("settings.entities.widget.raw.title"), nullptr, ctx.scale);
+      page_rows::addFootnote(*card, i18n::tr("settings.entities.widget.raw.description"), ctx.scale);
 
       for (const auto& key : rawKeys) {
         const auto valueIt = widgetIt->second.settings.find(key);
@@ -1288,23 +1088,8 @@ namespace settings {
         const bool overridden = ctx.configService != nullptr && ctx.configService->hasEffectiveOverride(path);
         const bool pendingDelete = ctx.pendingDeleteWidgetSettingPath == deleteKey;
 
-        auto row = ui::row(
-            {
-                .align = FlexAlign::Center,
-                .gap = Style::spaceSm * ctx.scale,
-                .paddingV = Style::spaceXs * ctx.scale,
-                .paddingH = 0,
-                .minHeight = Style::controlHeight * ctx.scale,
-            },
-            makeLabel(
-                key, Style::fontSizeCaption * ctx.scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Bold
-            ),
-            ui::spacer(),
-            makeLabel(
-                settingValueAsDisplayString(valueIt->second), Style::fontSizeCaption * ctx.scale,
-                colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-            )
-        );
+        auto row = page_rows::labelRow({}, key, ctx.scale);
+        row->addChild(page_rows::valueText(settingValueAsDisplayString(valueIt->second), ctx.scale));
 
         if (overridden) {
           row->addChild(
@@ -1334,386 +1119,404 @@ namespace settings {
           );
         }
 
-        panel.addChild(std::move(row));
-        ++visibleSpecs;
+        card->addChild(std::move(row));
       }
+      return card;
     }
 
-    void addWidgetSettingsPanel(
-        Flex& item, const std::string& widgetName, const std::vector<std::string>& lanePath,
-        const BarWidgetEditorContext& ctx
+    SettingEntry widgetSettingEntry(const std::string& widgetName, const WidgetSettingSpec& spec, bool caption) {
+      SettingEntry entry{
+          .section = SettingsSection::Bar,
+          .group = "widget-settings",
+          .title = !spec.literalLabel.empty() ? spec.literalLabel
+              : spec.labelKey.empty()         ? std::string{}
+                                              : i18n::tr(spec.labelKey),
+          .subtitle = {},
+          .path = widgetSettingPath(widgetName, spec.schema.key),
+          .control = TextSetting{},
+          .searchText = {},
+      };
+      if (caption) {
+        entry.subtitle = !spec.literalDescription.empty() ? spec.literalDescription
+            : spec.descriptionKey.empty()                 ? std::string{}
+                                                          : i18n::tr(spec.descriptionKey);
+      }
+      return entry;
+    }
+
+    void addWidgetOptionRow(
+        Flex& card, const WidgetSettingSpec& spec, bool caption, const std::string& widgetName,
+        const WidgetConfig* widgetConfig, const BarWidgetEditorContext& ctx
     ) {
-      const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
-      if (widgetType.empty()) {
-        return;
-      }
+      const SettingEntry entry = widgetSettingEntry(widgetName, spec, caption);
+      const std::vector<std::string>& path = entry.path;
+      const auto value = widgetSettingValue(ctx.config, widgetName, spec);
 
-      const auto widgetIt = ctx.config.widgets.find(widgetName);
-      const WidgetConfig* widgetConfig = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
-      auto specs = widgetSettingSpecs(widgetType, widgetConfig, std::string(system_font::themeFamily()));
-      applyLaneBarInheritance(specs, ctx.config, lanePath);
-      if (specs.empty()) {
-        return;
-      }
-
-      auto panel = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * ctx.scale,
-      });
-
-      std::size_t visibleSpecs = 0;
-      std::string activeGroupKey;
-      // Coalesce specs by group so each group header renders once regardless of spec declaration order.
-      const auto specOrder = coalesceByGroupKey(specs.size(), [&](std::size_t i) { return specs[i].group; });
-      const bool barHorizontal =
-          lanePath.size() >= 2 && lanePath[0] == "bar" ? isBarHorizontal(ctx.config, lanePath[1]) : true;
-      for (const std::size_t specIndex : specOrder) {
-        const auto& spec = specs[specIndex];
-        if (!spec.visibleInInspector) {
-          continue;
-        }
-        if (spec.horizontalBarOnly && !barHorizontal) {
-          continue;
-        }
-        if (!widgetSettingIsVisible(
-                ctx.config, widgetName, spec, specs,
-                WidgetSettingCapabilities{
-                    .taskbarWorkspaceGrouping = ctx.supportsTaskbarWorkspaceGrouping,
-                }
-            )) {
-          continue;
-        }
-        if (spec.advanced && !ctx.showAdvanced) {
-          continue;
-        }
-        const auto path = widgetSettingPath(widgetName, spec.schema.key);
-
-        if (spec.group != activeGroupKey) {
-          // The actions group folds, and carries its title in the collapsible's own header.
-          if (spec.group != kGestureActionsGroup) {
-            panel->addChild(makeMiniSectionHeader(widgetSettingGroupTitle(spec.group), ctx.scale, visibleSpecs > 0));
-          }
-          activeGroupKey = spec.group;
-        }
-
-        const auto value = widgetSettingValue(ctx.config, widgetName, spec);
-        SettingEntry entry{
-            .section = SettingsSection::Bar,
-            .group = "widget-settings",
-            .title = !spec.literalLabel.empty() ? spec.literalLabel
-                : spec.labelKey.empty()         ? std::string{}
-                                                : i18n::tr(spec.labelKey),
-            .subtitle = !spec.literalDescription.empty() ? spec.literalDescription
-                : spec.descriptionKey.empty()            ? std::string{}
-                                                         : i18n::tr(spec.descriptionKey),
-            .path = path,
-            .control = TextSetting{},
-            .searchText = {},
-        };
-
-        const auto makeGlyphTextControl = [&ctx, path](std::string currentValue) -> std::unique_ptr<Node> {
-          auto textNode = ctx.makeText(currentValue, {}, path);
-          return ui::row(
-              {
-                  .align = FlexAlign::Center,
-                  .gap = Style::spaceSm * ctx.scale,
-              },
-              std::move(textNode),
-              ui::button({
-                  .glyph = "apps",
-                  .glyphSize = Style::fontSizeBody * ctx.scale,
-                  .variant = ButtonVariant::Default,
-                  .minWidth = Style::controlHeight * ctx.scale,
-                  .minHeight = Style::controlHeight * ctx.scale,
-                  .paddingV = Style::spaceXs * ctx.scale,
-                  .paddingH = Style::spaceSm * ctx.scale,
-                  .radius = Style::scaledRadiusMd(ctx.scale),
-                  .onClick = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, path,
-                              currentValue = std::move(currentValue)] {
-                    GlyphPickerDialogOptions options;
-                    if (!currentValue.empty()) {
-                      options.initialGlyph = currentValue;
-                    }
-                    (void)GlyphPickerDialog::open(
-                        std::move(options),
-                        [setOverride, requestRebuild, path](std::optional<GlyphPickerResult> result) {
-                          if (!result.has_value()) {
-                            return;
-                          }
-                          setOverride(path, result->name);
-                          if (requestRebuild) {
-                            requestRebuild();
-                          }
+      const auto makeGlyphTextControl = [&ctx, path](std::string currentValue) -> std::unique_ptr<Node> {
+        auto textNode = ctx.makeText(currentValue, {}, path);
+        return ui::row(
+            {
+                .align = FlexAlign::Center,
+                .gap = Style::spaceSm * ctx.scale,
+            },
+            std::move(textNode),
+            ui::button({
+                .glyph = "apps",
+                .glyphSize = Style::fontSizeBody * ctx.scale,
+                .variant = ButtonVariant::Default,
+                .minWidth = Style::controlHeight * ctx.scale,
+                .minHeight = Style::controlHeight * ctx.scale,
+                .paddingV = Style::spaceXs * ctx.scale,
+                .paddingH = Style::spaceSm * ctx.scale,
+                .radius = Style::scaledRadiusMd(ctx.scale),
+                .onClick = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, path,
+                            currentValue = std::move(currentValue)] {
+                  GlyphPickerDialogOptions options;
+                  if (!currentValue.empty()) {
+                    options.initialGlyph = currentValue;
+                  }
+                  (void)GlyphPickerDialog::open(
+                      std::move(options), [setOverride, requestRebuild, path](std::optional<GlyphPickerResult> result) {
+                        if (!result.has_value()) {
+                          return;
                         }
-                    );
-                  },
-              })
-          );
-        };
+                        setOverride(path, result->name);
+                        if (requestRebuild) {
+                          requestRebuild();
+                        }
+                      }
+                  );
+                },
+            })
+        );
+      };
 
-        switch (spec.control) {
-        case WidgetControlKind::Bool: {
-          const bool resolved = settingValueAsBool(value);
-          if (spec.schema.inheritsFromBar) {
-            std::optional<bool> explicitValue;
-            if (widgetConfig != nullptr && widgetConfig->settings.contains(spec.schema.key)) {
-              explicitValue = resolved;
-            }
-            ctx.makeRow(
-                *panel, entry,
-                makeInheritedBoolControl(ctx, path, explicitValue, settingValueAsBool(spec.schema.defaultValue))
-            );
-            break;
-          }
-          std::optional<bool> clearWhenValue;
-          if (const auto* defaultBool = std::get_if<bool>(&spec.schema.defaultValue)) {
-            clearWhenValue = *defaultBool;
-          }
-          ctx.makeRow(*panel, entry, ctx.makeToggle(resolved, path, clearWhenValue));
-          break;
+      switch (spec.control) {
+      case WidgetControlKind::Bool: {
+        const bool resolved = settingValueAsBool(value);
+        std::optional<bool> clearWhenValue;
+        if (const auto* defaultBool = std::get_if<bool>(&spec.schema.defaultValue)) {
+          clearWhenValue = *defaultBool;
         }
-        case WidgetControlKind::Int: {
-          // A plugin manifest may declare minValue > maxValue; order the range so
-          // the clamp, stepper, and slider below all get a valid [min, max].
-          const double rawMin = spec.schema.minValue.value_or(0.0);
-          const double rawMax = spec.schema.maxValue.value_or(100.0);
-          const double minValue = std::min(rawMin, rawMax);
-          const double maxValue = std::max(rawMin, rawMax);
-          if (spec.stepper) {
-            const int minStep = static_cast<int>(std::lround(minValue));
-            const int maxStep = static_cast<int>(std::lround(maxValue));
-            const int stepValue = static_cast<int>(std::clamp(
-                settingValueAsInt(value), static_cast<std::int64_t>(minStep), static_cast<std::int64_t>(maxStep)
-            ));
-            ctx.makeRow(
-                *panel, entry,
-                ctx.makeStepper(
-                    StepperSetting{
-                        .value = stepValue,
-                        .minValue = minStep,
-                        .maxValue = maxStep,
-                        .step = static_cast<int>(std::max(1.0, spec.schema.step.value_or(1.0))),
-                        .valueSuffix = spec.valueSuffix,
-                    },
-                    path
-                )
-            );
-          } else {
-            ctx.makeRow(
-                *panel, entry,
-                ctx.makeSlider(
-                    static_cast<double>(settingValueAsInt(value)), minValue, maxValue, spec.schema.step.value_or(1.0),
-                    path, true
-                )
-            );
-          }
-          break;
-        }
-        case WidgetControlKind::Double: {
-          const double minValue = spec.schema.minValue.value_or(0.0);
-          const double maxValue = spec.schema.maxValue.value_or(1.0);
+        ctx.makeRow(card, entry, ctx.makeToggle(resolved, path, clearWhenValue));
+        break;
+      }
+      case WidgetControlKind::Int: {
+        // A plugin manifest may declare minValue > maxValue; order the range so
+        // the clamp, stepper, and slider below all get a valid [min, max].
+        const double rawMin = spec.schema.minValue.value_or(0.0);
+        const double rawMax = spec.schema.maxValue.value_or(100.0);
+        const double minValue = std::min(rawMin, rawMax);
+        const double maxValue = std::max(rawMin, rawMax);
+        if (spec.stepper) {
+          const int minStep = static_cast<int>(std::lround(minValue));
+          const int maxStep = static_cast<int>(std::lround(maxValue));
+          const int stepValue = static_cast<int>(std::clamp(
+              settingValueAsInt(value), static_cast<std::int64_t>(minStep), static_cast<std::int64_t>(maxStep)
+          ));
           ctx.makeRow(
-              *panel, entry,
-              ctx.makeSlider(
-                  settingValueAsDouble(value), minValue, maxValue, spec.schema.step.value_or(1.0), path, false
-              )
-          );
-          break;
-        }
-        case WidgetControlKind::OptionalDouble: {
-          ctx.makeRow(
-              *panel, entry,
-              ctx.makeOptionalStepper(
-                  OptionalStepperSetting{
-                      .value = widgetSettingOptionalStepperValue(ctx.config, widgetName, spec.schema.key),
-                      .minValue = static_cast<int>(std::lround(spec.schema.minValue.value_or(0.0))),
-                      .maxValue = static_cast<int>(std::lround(spec.schema.maxValue.value_or(80.0))),
+              card, entry,
+              ctx.makeStepper(
+                  StepperSetting{
+                      .value = stepValue,
+                      .minValue = minStep,
+                      .maxValue = maxStep,
                       .step = static_cast<int>(std::max(1.0, spec.schema.step.value_or(1.0))),
-                      .fallbackValue = inheritedCapsuleRadiusForLane(ctx.config, lanePath),
-                      .unsetLabel = i18n::tr("common.states.inherit"),
-                      .customLabel = i18n::tr("common.states.custom")
+                      .valueSuffix = spec.valueSuffix,
                   },
                   path
               )
           );
-          break;
-        }
-        case WidgetControlKind::String: {
-          if (spec.schema.key == "custom_image") {
-            FileDialogOptions options;
-            options.mode = FileDialogMode::Open;
-            options.defaultViewMode = FileDialogViewMode::Grid;
-            options.title = i18n::tr("settings.widgets.settings.custom-image.dialog-title");
-            options.extensions = DirectoryScanner::imageExtensionFilter(true);
-            options.startDirectory = "/usr/share/icons";
-            ctx.makeRow(
-                *panel, entry,
-                makePathBrowseControl(
-                    ctx, path, settingValueAsString(value), "photo", std::move(options), PathBrowseKind::File
-                )
-            );
-          } else {
-            ctx.makeRow(*panel, entry, ctx.makeText(settingValueAsString(value), {}, path));
-          }
-          break;
-        }
-        case WidgetControlKind::File: {
-          FileDialogOptions options;
-          options.mode = FileDialogMode::Open;
-          options.defaultViewMode = FileDialogViewMode::List;
-          options.title = i18n::tr("settings.controls.path-browse.file-title");
-          options.extensions = spec.extensions;
+        } else {
           ctx.makeRow(
-              *panel, entry,
-              makePathBrowseControl(
-                  ctx, path, settingValueAsString(value), "file-text", std::move(options), PathBrowseKind::File
+              card, entry,
+              ctx.makeSlider(
+                  static_cast<double>(settingValueAsInt(value)), minValue, maxValue, spec.schema.step.value_or(1.0),
+                  path, true
               )
           );
-          break;
         }
-        case WidgetControlKind::Folder: {
-          FileDialogOptions options;
-          options.mode = FileDialogMode::SelectFolder;
-          options.defaultViewMode = FileDialogViewMode::List;
-          options.title = i18n::tr("settings.controls.path-browse.folder-title");
-          ctx.makeRow(
-              *panel, entry,
-              makePathBrowseControl(
-                  ctx, path, settingValueAsString(value), "folder", std::move(options), PathBrowseKind::Folder
-              )
-          );
-          break;
-        }
-        case WidgetControlKind::Glyph:
-          ctx.makeRow(*panel, entry, makeGlyphTextControl(settingValueAsString(value)));
-          break;
-        case WidgetControlKind::StringList:
-          ctx.makeListBlock(*panel, entry, ListSetting{.items = settingValueAsStringList(value)});
-          break;
-        case WidgetControlKind::StringMap: {
-          // Gesture bindings have a closed key set, so they get one fixed row per gesture rather
-          // than the free-form key/value editor.
-          if (spec.schema.key == "actions") {
-            WidgetSettingStringMap defaults;
-            if (const auto* declared = std::get_if<WidgetSettingStringMap>(&spec.schema.defaultValue)) {
-              defaults = *declared;
-            }
-            WidgetSettingStringMap configured;
-            if (widgetConfig != nullptr) {
-              if (const auto tableIt = widgetConfig->tables.find(spec.schema.key);
-                  tableIt != widgetConfig->tables.end()) {
-                configured = tableIt->second;
-              }
-            }
-            auto body = ui::column({.align = FlexAlign::Stretch});
-            addGestureActionRows(
-                *body, ctx, entry, defaults, configured, noctalia::bar::reservedGesturesForType(widgetType)
-            );
-            panel->addChild(makeGestureActionsSection(ctx, widgetName, std::move(body), visibleSpecs > 0));
-            break;
-          }
-          const bool effectsProfileGlyphs = spec.schema.key == "effects_profile_glyphs";
-          WidgetSettingStringMap entries;
-          if (widgetConfig != nullptr) {
-            if (const auto tableIt = widgetConfig->tables.find(spec.schema.key);
-                tableIt != widgetConfig->tables.end()) {
-              entries = tableIt->second;
-            } else if (const auto* defaults = std::get_if<WidgetSettingStringMap>(&spec.schema.defaultValue)) {
-              entries = *defaults;
-            }
+        break;
+      }
+      case WidgetControlKind::Double: {
+        const double minValue = spec.schema.minValue.value_or(0.0);
+        const double maxValue = spec.schema.maxValue.value_or(1.0);
+        ctx.makeRow(
+            card, entry,
+            ctx.makeSlider(settingValueAsDouble(value), minValue, maxValue, spec.schema.step.value_or(1.0), path, false)
+        );
+        break;
+      }
+      case WidgetControlKind::OptionalDouble:
+        // The only optional setting is capsule_radius, which has no sheet row.
+        break;
+      case WidgetControlKind::String:
+        ctx.makeRow(card, entry, ctx.makeText(settingValueAsString(value), {}, path));
+        break;
+      case WidgetControlKind::File: {
+        FileDialogOptions options;
+        options.mode = FileDialogMode::Open;
+        options.defaultViewMode = FileDialogViewMode::List;
+        options.title = i18n::tr("settings.controls.path-browse.file-title");
+        options.extensions = spec.extensions;
+        ctx.makeRow(
+            card, entry,
+            makePathBrowseControl(
+                ctx, path, settingValueAsString(value), "file-text", std::move(options), PathBrowseKind::File
+            )
+        );
+        break;
+      }
+      case WidgetControlKind::Folder: {
+        FileDialogOptions options;
+        options.mode = FileDialogMode::SelectFolder;
+        options.defaultViewMode = FileDialogViewMode::List;
+        options.title = i18n::tr("settings.controls.path-browse.folder-title");
+        ctx.makeRow(
+            card, entry,
+            makePathBrowseControl(
+                ctx, path, settingValueAsString(value), "folder", std::move(options), PathBrowseKind::Folder
+            )
+        );
+        break;
+      }
+      case WidgetControlKind::Glyph:
+        ctx.makeRow(card, entry, makeGlyphTextControl(settingValueAsString(value)));
+        break;
+      case WidgetControlKind::StringList:
+        ctx.makeListBlock(card, entry, ListSetting{.items = settingValueAsStringList(value)});
+        break;
+      case WidgetControlKind::StringMap: {
+        WidgetSettingStringMap entries;
+        if (widgetConfig != nullptr) {
+          if (const auto tableIt = widgetConfig->tables.find(spec.schema.key); tableIt != widgetConfig->tables.end()) {
+            entries = tableIt->second;
           } else if (const auto* defaults = std::get_if<WidgetSettingStringMap>(&spec.schema.defaultValue)) {
             entries = *defaults;
           }
-          ctx.makeStringMapBlock(
-              *panel, entry,
-              StringMapSetting{
-                  .entries = std::move(entries),
-                  .suggestedKeys = {},
-                  .keyPlaceholder = i18n::tr(
-                      effectsProfileGlyphs ? "settings.widgets.map-placeholders.effects-profile-name"
-                                           : "settings.widgets.map-placeholders.key"
-                  ),
-                  .valuePlaceholder = i18n::tr(
-                      effectsProfileGlyphs ? "settings.widgets.map-placeholders.glyph-name"
-                                           : "settings.widgets.map-placeholders.value"
-                  ),
-              }
-          );
-          break;
+        } else if (const auto* defaults = std::get_if<WidgetSettingStringMap>(&spec.schema.defaultValue)) {
+          entries = *defaults;
         }
-        case WidgetControlKind::Select: {
-          SelectSetting selectSetting;
-          const std::string selectedValue = settingValueAsString(value);
-          // Font family uses the filterable search picker (catalogs can hold thousands of families).
-          if (spec.schema.key == "font_family" && ctx.makeSearchPicker) {
-            std::vector<SelectOption> familyOptions;
-            familyOptions.reserve(spec.options.size());
-            for (const auto& option : spec.options) {
-              familyOptions.push_back(
-                  SelectOption{option.value, spec.literalLabels ? option.labelKey : i18n::tr(option.labelKey)}
-              );
+        ctx.makeStringMapBlock(
+            card, entry,
+            StringMapSetting{
+                .entries = std::move(entries),
+                .suggestedKeys = {},
+                .keyPlaceholder = i18n::tr("settings.widgets.map-placeholders.key"),
+                .valuePlaceholder = i18n::tr("settings.widgets.map-placeholders.value"),
             }
-            SearchPickerSetting picker;
-            picker.options = std::move(familyOptions);
-            picker.selectedValue = selectedValue;
-            picker.placeholder = std::string(system_font::themeFamily());
-            picker.emptyText = i18n::tr("ui.controls.search-picker.empty");
-            ctx.makeRow(*panel, entry, ctx.makeSearchPicker(picker, entry.title, path));
-            break;
-          }
-          if (spec.optionSource != WidgetSettingOptionSource::Static) {
-            selectSetting = sourcedSelectSetting(ctx, spec, selectedValue);
-          } else if (spec.schema.key == "font_weight") {
-            selectSetting = labelFontWeightSelectSetting(
-                spec, widgetLabelFontWeightSelectedValue(ctx.config, widgetName),
-                widgetResolvedFontFamily(ctx.config, widgetName)
+        );
+        break;
+      }
+      case WidgetControlKind::Select: {
+        SelectSetting selectSetting;
+        const std::string selectedValue = settingValueAsString(value);
+        if (spec.optionSource != WidgetSettingOptionSource::Static) {
+          selectSetting = sourcedSelectSetting(ctx, spec, selectedValue);
+        } else {
+          std::vector<SelectOption> options;
+          options.reserve(spec.options.size());
+          for (const auto& option : spec.options) {
+            options.push_back(
+                SelectOption{option.value, spec.literalLabels ? option.labelKey : i18n::tr(option.labelKey)}
             );
-          } else {
-            std::vector<SelectOption> options;
-            options.reserve(spec.options.size());
-            for (const auto& option : spec.options) {
-              options.push_back(
-                  SelectOption{option.value, spec.literalLabels ? option.labelKey : i18n::tr(option.labelKey)}
-              );
-            }
-            selectSetting = SelectSetting{std::move(options), selectedValue};
           }
-          selectSetting.segmented = spec.segmented;
-          selectSetting.valueType = spec.integerValue ? SelectValueType::Integer : SelectValueType::String;
-          if (const auto* defaultString = std::get_if<std::string>(&spec.schema.defaultValue);
-              defaultString != nullptr) {
-            selectSetting.clearOnEmpty = defaultString->empty();
-          }
-          ctx.makeRow(*panel, entry, ctx.makeSelect(selectSetting, path));
-          break;
+          selectSetting = SelectSetting{std::move(options), selectedValue};
         }
-        case WidgetControlKind::ColorSpec: {
-          ColorSpecPickerSetting pickerSetting;
-          pickerSetting.selectedValue = settingValueAsString(value);
-          pickerSetting.allowNone = spec.advanced;
-          pickerSetting.allowCustomColor = spec.allowCustomColor;
-          ctx.makeRow(*panel, entry, ctx.makeColorSpecPicker(pickerSetting, path));
-          break;
+        selectSetting.segmented = spec.segmented;
+        selectSetting.valueType = spec.integerValue ? SelectValueType::Integer : SelectValueType::String;
+        if (const auto* defaultString = std::get_if<std::string>(&spec.schema.defaultValue); defaultString != nullptr) {
+          selectSetting.clearOnEmpty = defaultString->empty();
         }
-        }
-        ++visibleSpecs;
+        ctx.makeRow(card, entry, ctx.makeSelect(selectSetting, path));
+        break;
+      }
+      case WidgetControlKind::ColorSpec: {
+        ColorSpecPickerSetting pickerSetting;
+        pickerSetting.selectedValue = settingValueAsString(value);
+        pickerSetting.allowNone = spec.advanced;
+        pickerSetting.allowCustomColor = spec.allowCustomColor;
+        ctx.makeRow(card, entry, ctx.makeColorSpecPicker(pickerSetting, path));
+        break;
+      }
+      }
+    }
+
+    // One row per gesture is long and most widgets never need it, so it starts folded. The open state lives on
+    // the settings window: editing a binding rebuilds the scene.
+    void addGestureCard(
+        Flex& card, const WidgetSettingSpec& spec, const std::string& widgetName, std::string_view widgetType,
+        const WidgetConfig* widgetConfig, const BarWidgetEditorContext& ctx
+    ) {
+      const bool expanded = ctx.actionsExpandedFor == widgetName;
+      const SettingEntry entry = widgetSettingEntry(widgetName, spec, false);
+      auto header = page_rows::labelRow({}, entry.title, ctx.scale);
+      header->addChild(
+          page_rows::chevronButton(
+              entry.title, ctx.scale,
+              [&expandedFor = ctx.actionsExpandedFor, widgetName, expanded, requestRebuild = ctx.requestRebuild] {
+                expandedFor = expanded ? std::string{} : widgetName;
+                requestRebuild();
+              },
+              expanded ? "chevron-up" : "chevron-down"
+          )
+      );
+      card.addChild(std::move(header));
+      if (!expanded) {
+        return;
       }
 
-      addRawWidgetSettings(*panel, widgetName, specs, visibleSpecs, ctx);
+      WidgetSettingStringMap defaults;
+      if (const auto* declared = std::get_if<WidgetSettingStringMap>(&spec.schema.defaultValue)) {
+        defaults = *declared;
+      }
+      WidgetSettingStringMap configured;
+      if (widgetConfig != nullptr) {
+        if (const auto tableIt = widgetConfig->tables.find(spec.schema.key); tableIt != widgetConfig->tables.end()) {
+          configured = tableIt->second;
+        }
+      }
+      addGestureActionRows(card, ctx, entry, defaults, configured, noctalia::bar::reservedGesturesForType(widgetType));
+    }
 
-      if (visibleSpecs == 0) {
-        panel->addChild(makeLabel(
-            i18n::tr("settings.entities.widget.settings.empty"), Style::fontSizeCaption * ctx.scale,
-            colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        ));
+    // Every setting of the widget that the reset row clears, including those without a row of their own.
+    std::vector<std::vector<std::string>> overriddenWidgetPaths(
+        const std::string& widgetName, std::string_view widgetType, const WidgetConfig* widgetConfig,
+        const std::vector<WidgetSettingSpec>& specs, const BarWidgetEditorContext& ctx
+    ) {
+      std::vector<std::vector<std::string>> paths;
+      if (!ctx.clearOverrides || ctx.configService == nullptr || widgetType.empty()) {
+        return paths;
+      }
+      const auto addIfOverridden = [&](std::vector<std::string> path) {
+        if (ctx.configService->hasEffectiveOverride(path)) {
+          paths.push_back(std::move(path));
+        }
+      };
+      const noctalia::bar::GestureMask reserved = noctalia::bar::reservedGesturesForType(widgetType);
+      std::set<std::string> knownKeys;
+      for (const auto& spec : specs) {
+        knownKeys.insert(spec.schema.key);
+        if (spec.schema.key != "actions") {
+          addIfOverridden(widgetSettingPath(widgetName, spec.schema.key));
+          continue;
+        }
+        for (const auto gesture : noctalia::bar::allGestures()) {
+          if (!reserved.contains(gesture)) {
+            addIfOverridden({"widget", widgetName, "actions", std::string(noctalia::bar::gestureConfigKey(gesture))});
+          }
+        }
+      }
+      if (widgetConfig != nullptr) {
+        for (const auto& [key, value] : widgetConfig->settings) {
+          if (!knownKeys.contains(key)) {
+            addIfOverridden(widgetSettingPath(widgetName, key));
+          }
+        }
+      }
+      return paths;
+    }
+
+    std::unique_ptr<Node> makeRenameRow(const std::string& widgetName, const BarWidgetEditorContext& ctx) {
+      auto row = page_rows::row(ctx.scale);
+      row->setGap(Style::spaceSm * ctx.scale);
+
+      Input* inputPtr = nullptr;
+      auto input = ui::input({
+          .out = &inputPtr,
+          .value = widgetName,
+          .placeholder = i18n::tr("settings.entities.widget.instance.id-placeholder"),
+          .fontSize = Style::fontSizeBody * ctx.scale,
+          .controlHeight = Style::controlHeight * ctx.scale,
+          .horizontalPadding = Style::spaceSm * ctx.scale,
+          .width = 140.0F * ctx.scale,
+          .height = Style::controlHeight * ctx.scale,
+          .flexGrow = 1.0F,
+      });
+
+      auto doRename = [&editingWidgetName = ctx.editingWidgetName, &renamingWidgetName = ctx.renamingWidgetName,
+                       config = ctx.config, renameWidgetInstance = ctx.renameWidgetInstance, widgetName,
+                       inputPtr](std::string newName) mutable {
+        if (!canRenameWidgetInstance(config, widgetName, newName)) {
+          inputPtr->setInvalid(true);
+          return;
+        }
+        inputPtr->setInvalid(false);
+        auto referenceRenames = widgetReferenceRenameOverrides(config, widgetName, newName);
+        renamingWidgetName.clear();
+        if (editingWidgetName == widgetName) {
+          editingWidgetName = newName;
+        }
+        renameWidgetInstance(widgetName, std::move(newName), std::move(referenceRenames));
+      };
+
+      input->setOnChange([inputPtr](const std::string& /*text*/) { inputPtr->setInvalid(false); });
+      input->setOnSubmit([doRename](const std::string& text) mutable { doRename(text); });
+
+      row->addChild(std::move(input));
+      row->addChild(
+          page_rows::plainButton(
+              i18n::tr("settings.entities.widget.instance.rename-save"), ButtonVariant::Default, ctx.scale,
+              [doRename, inputPtr]() mutable { doRename(inputPtr->value()); }
+          )
+      );
+      row->addChild(
+          page_rows::plainButton(
+              i18n::tr("common.actions.cancel"), ButtonVariant::Ghost, ctx.scale,
+              [&renamingWidgetName = ctx.renamingWidgetName, requestRebuild = ctx.requestRebuild] {
+                renamingWidgetName.clear();
+                requestRebuild();
+              }
+          )
+      );
+      return row;
+    }
+
+    // Moves the widget between the bar's three lanes; the labels follow the bar's orientation.
+    std::unique_ptr<Node> makePositionRow(
+        const std::string& widgetName, const std::vector<std::string>& laneListPath, std::string_view currentLaneKey,
+        const BarWidgetEditorContext& ctx
+    ) {
+      std::vector<std::vector<std::string>> lanePaths;
+      std::vector<std::vector<std::string>> laneItems;
+      std::vector<ui::SegmentedOption> options;
+      std::size_t currentIndex = 0;
+      for (const auto laneKey : kLaneKeys) {
+        if (laneKey == currentLaneKey) {
+          currentIndex = lanePaths.size();
+        }
+        lanePaths.push_back(pathWithLastSegment(laneListPath, std::string(laneKey)));
+        laneItems.push_back(barWidgetItemsForPath(ctx.config, lanePaths.back()));
+        options.push_back(ui::SegmentedOption{.label = barLaneLabel(ctx.config, lanePaths.back())});
       }
 
-      item.addChild(std::move(panel));
+      auto row = page_rows::labelRow({}, i18n::tr("settings.entities.widget.sheet.position"), ctx.scale);
+      row->addChild(
+          ui::segmented({
+              .options = std::move(options),
+              .selectedIndex = currentIndex,
+              .scale = ctx.scale,
+              .onChange = [setOverrides = ctx.setOverrides, lanePaths, laneItems, currentIndex,
+                           widgetName](std::size_t index) {
+                if (index == currentIndex || index >= lanePaths.size()) {
+                  return;
+                }
+                auto sourceItems = laneItems[currentIndex];
+                const auto it = std::ranges::find(sourceItems, widgetName);
+                if (it == sourceItems.end()) {
+                  return;
+                }
+                sourceItems.erase(it);
+                auto targetItems = laneItems[index];
+                targetItems.push_back(widgetName);
+                setOverrides({{lanePaths[currentIndex], sourceItems}, {lanePaths[index], targetItems}});
+              },
+          })
+      );
+      return row;
     }
 
     void addInspectorPane(Flex& body, const std::vector<std::string>& laneListPath, const BarWidgetEditorContext& ctx) {
-      static constexpr std::string_view kLaneKeys[] = {"start", "center", "end"};
-
       if (ctx.editingWidgetName.empty()) {
         return;
       }
@@ -1723,18 +1526,13 @@ namespace settings {
         const bool guiManaged = isGuiManagedNamedWidgetInstance(ctx, widgetName);
 
         std::string currentLaneKey;
-        std::vector<std::string> currentLanePath;
-        std::vector<std::string> currentLaneItems;
         bool currentLaneInherited = false;
         for (const auto laneKey : kLaneKeys) {
-          auto p = pathWithLastSegment(laneListPath, std::string(laneKey));
-          auto items = barWidgetItemsForPath(ctx.config, p);
-          if (std::ranges::contains(items, widgetName)) {
+          const auto lanePath = pathWithLastSegment(laneListPath, std::string(laneKey));
+          if (std::ranges::contains(barWidgetItemsForPath(ctx.config, lanePath), widgetName)) {
             currentLaneKey = std::string(laneKey);
-            currentLanePath = std::move(p);
-            currentLaneItems = std::move(items);
-            currentLaneInherited = isMonitorWidgetListPath(currentLanePath)
-                && !monitorWidgetListHasExplicitValue(ctx.config, currentLanePath);
+            currentLaneInherited =
+                isMonitorWidgetListPath(lanePath) && !monitorWidgetListHasExplicitValue(ctx.config, lanePath);
             break;
           }
         }
@@ -1747,274 +1545,134 @@ namespace settings {
             break;
           }
         }
-        if (!capsuleGroup.empty()) {
-          auto groupRow = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * ctx.scale, .fillWidth = true});
-          groupRow->addChild(
-              makeGlyph("stack-2", Style::fontSizeCaption * ctx.scale, colorSpecFromRole(ColorRole::AccentText))
-          );
-          auto hint = makeLabel(
-              i18n::tr("settings.entities.widget.group.hint"), Style::fontSizeCaption * ctx.scale,
-              colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-          );
-          hint->setFlexGrow(1.0F);
-          groupRow->addChild(std::move(hint));
-          const std::string& editGroupId = capsuleGroup;
-          groupRow->addChild(
-              ui::button({
-                  .text = i18n::tr("settings.entities.widget.group.edit"),
-                  .fontSize = Style::fontSizeCaption * ctx.scale,
-                  .variant = ButtonVariant::Ghost,
-                  .minHeight = Style::controlHeight * ctx.scale,
-                  .paddingV = Style::spaceXs * ctx.scale,
-                  .paddingH = Style::spaceSm * ctx.scale,
-                  .radius = Style::scaledRadiusSm(ctx.scale),
-                  .onClick = [openCapsuleGroupInspector = ctx.openCapsuleGroupInspector, laneListPath, editGroupId] {
-                    if (openCapsuleGroupInspector) {
-                      openCapsuleGroupInspector(laneListPath, editGroupId);
+        const bool renaming = ctx.renamingWidgetName == widgetName;
+        const bool movable = !currentLaneInherited && !currentLaneKey.empty();
+
+        std::vector<Flex*> cards;
+        const auto addCard = [&] {
+          cards.push_back(page_rows::addCard(body, ctx.scale));
+          return cards.back();
+        };
+
+        if (!capsuleGroup.empty() || movable) {
+          Flex& card = *addCard();
+          if (!capsuleGroup.empty()) {
+            const std::string title = i18n::tr("settings.entities.widget.group.hint");
+            auto groupRow = page_rows::labelRow({}, title, ctx.scale);
+            groupRow->addChild(
+                page_rows::chevronButton(
+                    title, ctx.scale,
+                    [openCapsuleGroupInspector = ctx.openCapsuleGroupInspector, laneListPath, capsuleGroup] {
+                      if (openCapsuleGroupInspector) {
+                        openCapsuleGroupInspector(laneListPath, capsuleGroup);
+                      }
                     }
-                  },
-              })
-          );
-          body.addChild(std::move(groupRow));
+                )
+            );
+            card.addChild(std::move(groupRow));
+          }
+          if (movable) {
+            card.addChild(makePositionRow(widgetName, laneListPath, currentLaneKey, ctx));
+          }
         }
 
-        const bool renaming = ctx.renamingWidgetName == widgetName;
-
-        if (!currentLaneInherited && !currentLaneKey.empty()) {
-          auto actionRow = ui::row({
-              .align = FlexAlign::Center,
-              .gap = Style::spaceXs * ctx.scale,
-          });
-
-          actionRow->addChild(ui::spacer());
-
-          for (const auto targetLane : kLaneKeys) {
-            if (targetLane == currentLaneKey) {
+        const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
+        const auto widgetIt = ctx.config.widgets.find(widgetName);
+        const WidgetConfig* widgetConfig = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
+        std::vector<WidgetSettingSpec> specs;
+        if (!widgetType.empty()) {
+          specs = widgetSettingSpecs(widgetType, widgetConfig);
+          const bool barHorizontal =
+              laneListPath.size() < 2 || laneListPath[0] != "bar" || isBarHorizontal(ctx.config, laneListPath[1]);
+          Flex* options = nullptr;
+          Flex* look = nullptr;
+          for (const auto& row : widgetSheetRows(widgetType, specs)) {
+            if ((row.spec->horizontalBarOnly && !barHorizontal)
+                || !widgetSettingIsVisible(
+                    ctx.config, widgetName, *row.spec, specs,
+                    WidgetSettingCapabilities{.taskbarWorkspaceGrouping = ctx.supportsTaskbarWorkspaceGrouping}
+                )) {
               continue;
             }
-            auto sourceItems = currentLaneItems;
-            auto sourcePath = currentLanePath;
-            auto targetPath = pathWithLastSegment(laneListPath, std::string(targetLane));
-            auto targetItems = barWidgetItemsForPath(ctx.config, targetPath);
-            actionRow->addChild(
-                ui::button({
-                    .text = i18n::tr(
-                        "settings.entities.widget.inspector.move-to-lane", "lane", barLaneLabel(ctx.config, targetPath)
-                    ),
-                    .fontSize = Style::fontSizeCaption * ctx.scale,
-                    .variant = ButtonVariant::Ghost,
-                    .minHeight = Style::controlHeight * ctx.scale,
-                    .paddingV = Style::spaceXs * ctx.scale,
-                    .paddingH = Style::spaceSm * ctx.scale,
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [setOverrides = ctx.setOverrides, sourceItems, sourcePath, targetItems, targetPath,
-                                widgetName] mutable {
-                      auto it = std::ranges::find(sourceItems, widgetName);
-                      if (it == sourceItems.end()) {
-                        return;
+            switch (row.card) {
+            case WidgetSheetCard::Options:
+              if (options == nullptr) {
+                options = addCard();
+              }
+              addWidgetOptionRow(*options, *row.spec, row.caption, widgetName, widgetConfig, ctx);
+              break;
+            case WidgetSheetCard::Look:
+              if (look == nullptr) {
+                look = page_rows::addSection(body, i18n::tr("settings.entities.widget.sheet.look"), nullptr, ctx.scale);
+                cards.push_back(look);
+              }
+              addWidgetOptionRow(*look, *row.spec, row.caption, widgetName, widgetConfig, ctx);
+              break;
+            case WidgetSheetCard::Actions:
+              addGestureCard(*addCard(), *row.spec, widgetName, widgetType, widgetConfig, ctx);
+              break;
+            }
+          }
+          if (Flex* raw = addRawWidgetSettings(body, widgetName, specs, ctx); raw != nullptr) {
+            cards.push_back(raw);
+          }
+        }
+
+        std::vector<std::vector<std::string>> resetPaths =
+            overriddenWidgetPaths(widgetName, widgetType, widgetConfig, specs, ctx);
+        const bool editable = guiManaged && movable;
+        if (renaming || editable || !resetPaths.empty()) {
+          Flex& card = *addCard();
+          if (renaming) {
+            card.addChild(makeRenameRow(widgetName, ctx));
+          } else if (editable) {
+            page_rows::addActionRow(
+                card, i18n::tr("settings.entities.widget.instance.rename"), false, ctx.scale,
+                [&renamingWidgetName = ctx.renamingWidgetName, widgetName, requestRebuild = ctx.requestRebuild] {
+                  renamingWidgetName = widgetName;
+                  requestRebuild();
+                }
+            );
+          }
+          if (editable) {
+            page_rows::addActionRow(
+                card, i18n::tr("settings.entities.widget.instance.delete"), false, ctx.scale,
+                [confirmDelete = ctx.confirmDelete, &renamingWidgetName = ctx.renamingWidgetName, config = &ctx.config,
+                 widgetName, clearOverride = ctx.clearOverride, setOverrides = ctx.setOverrides,
+                 closeHostedEditor = ctx.closeHostedEditor] {
+                  confirmDelete(
+                      i18n::tr("settings.entities.widget.instance.delete-confirm-title", "name", widgetName),
+                      i18n::tr("settings.entities.widget.instance.delete-confirm-desc"),
+                      i18n::tr("settings.entities.widget.instance.delete"),
+                      [&renamingWidgetName, config, widgetName, clearOverride, setOverrides, closeHostedEditor] {
+                        renamingWidgetName.clear();
+                        // The config as it is now: the content may have rebuilt while the alert was open.
+                        auto referenceRemovals = widgetReferenceRemovalOverrides(*config, widgetName);
+                        if (!referenceRemovals.empty()) {
+                          setOverrides(std::move(referenceRemovals));
+                        }
+                        clearOverride({"widget", widgetName});
+                        if (closeHostedEditor) {
+                          closeHostedEditor();
+                        }
                       }
-                      sourceItems.erase(it);
-                      targetItems.push_back(widgetName);
-                      setOverrides({{sourcePath, sourceItems}, {targetPath, targetItems}});
-                    },
-                })
+                  );
+                },
+                ColorRole::DangerText
             );
           }
-
-          if (guiManaged) {
-            actionRow->addChild(
-                ui::button({
-                    .text = i18n::tr("settings.entities.widget.instance.rename"),
-                    .fontSize = Style::fontSizeCaption * ctx.scale,
-                    .variant = ButtonVariant::Ghost,
-                    .minHeight = Style::controlHeight * ctx.scale,
-                    .paddingV = Style::spaceXs * ctx.scale,
-                    .paddingH = Style::spaceSm * ctx.scale,
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [&renamingWidgetName = ctx.renamingWidgetName, widgetName,
-                                requestRebuild = ctx.requestRebuild] {
-                      renamingWidgetName = widgetName;
-                      requestRebuild();
-                    },
-                })
-            );
-
-            actionRow->addChild(
-                ui::button({
-                    .text = i18n::tr("settings.entities.widget.instance.delete"),
-                    .glyph = "trash",
-                    .fontSize = Style::fontSizeCaption * ctx.scale,
-                    .glyphSize = Style::fontSizeCaption * ctx.scale,
-                    .variant = ButtonVariant::Ghost,
-                    .minHeight = Style::controlHeight * ctx.scale,
-                    .paddingV = Style::spaceXs * ctx.scale,
-                    .paddingH = Style::spaceSm * ctx.scale,
-                    .radius = Style::scaledRadiusSm(ctx.scale),
-                    .onClick = [confirmDelete = ctx.confirmDelete, &renamingWidgetName = ctx.renamingWidgetName,
-                                config = &ctx.config, widgetName, clearOverride = ctx.clearOverride,
-                                setOverrides = ctx.setOverrides, closeHostedEditor = ctx.closeHostedEditor] {
-                      confirmDelete(
-                          i18n::tr("settings.entities.widget.instance.delete-confirm-title", "name", widgetName),
-                          i18n::tr("settings.entities.widget.instance.delete-confirm-desc"),
-                          i18n::tr("settings.entities.widget.instance.delete"),
-                          [&renamingWidgetName, config, widgetName, clearOverride, setOverrides, closeHostedEditor] {
-                            renamingWidgetName.clear();
-                            // The config as it is now: the content may have rebuilt while the alert was open.
-                            auto referenceRemovals = widgetReferenceRemovalOverrides(*config, widgetName);
-                            if (!referenceRemovals.empty()) {
-                              setOverrides(std::move(referenceRemovals));
-                            }
-                            clearOverride({"widget", widgetName});
-                            if (closeHostedEditor) {
-                              closeHostedEditor();
-                            }
-                          }
-                      );
-                    },
-                })
+          if (!resetPaths.empty()) {
+            page_rows::addActionRow(
+                card, i18n::tr("settings.entities.widget.inspector.reset-defaults"), false, ctx.scale,
+                [clearOverrides = ctx.clearOverrides, paths = std::move(resetPaths)] { clearOverrides(paths); }
             );
           }
-
-          body.addChild(std::move(actionRow));
         }
 
-        if (renaming) {
-          auto renameRow = ui::row({
-              .align = FlexAlign::Center,
-              .gap = Style::spaceXs * ctx.scale,
-          });
-
-          Input* inputPtr = nullptr;
-          auto input = ui::input({
-              .out = &inputPtr,
-              .value = widgetName,
-              .placeholder = i18n::tr("settings.entities.widget.instance.id-placeholder"),
-              .fontSize = Style::fontSizeCaption * ctx.scale,
-              .controlHeight = Style::controlHeight * ctx.scale,
-              .horizontalPadding = Style::spaceXs * ctx.scale,
-              .width = 140.0F * ctx.scale,
-              .height = Style::controlHeight * ctx.scale,
-              .flexGrow = 1.0F,
-          });
-
-          auto doRename = [&editingWidgetName = ctx.editingWidgetName, &renamingWidgetName = ctx.renamingWidgetName,
-                           config = ctx.config, renameWidgetInstance = ctx.renameWidgetInstance, widgetName,
-                           inputPtr](std::string newName) mutable {
-            if (!canRenameWidgetInstance(config, widgetName, newName)) {
-              inputPtr->setInvalid(true);
-              return;
-            }
-            inputPtr->setInvalid(false);
-            auto referenceRenames = widgetReferenceRenameOverrides(config, widgetName, newName);
-            renamingWidgetName.clear();
-            if (editingWidgetName == widgetName) {
-              editingWidgetName = newName;
-            }
-            renameWidgetInstance(widgetName, std::move(newName), std::move(referenceRenames));
-          };
-
-          input->setOnChange([inputPtr](const std::string& /*text*/) { inputPtr->setInvalid(false); });
-          input->setOnSubmit([doRename](const std::string& text) mutable { doRename(text); });
-
-          renameRow->addChild(std::move(input));
-          renameRow->addChild(
-              ui::button({
-                  .text = i18n::tr("settings.entities.widget.instance.rename-save"),
-                  .fontSize = Style::fontSizeCaption * ctx.scale,
-                  .variant = ButtonVariant::Default,
-                  .minHeight = Style::controlHeight * ctx.scale,
-                  .paddingV = Style::spaceXs * ctx.scale,
-                  .paddingH = Style::spaceSm * ctx.scale,
-                  .radius = Style::scaledRadiusSm(ctx.scale),
-                  .onClick = [doRename, inputPtr] mutable { doRename(inputPtr->value()); },
-              })
-          );
-          renameRow->addChild(
-              ui::button({
-                  .text = i18n::tr("common.actions.cancel"),
-                  .fontSize = Style::fontSizeCaption * ctx.scale,
-                  .variant = ButtonVariant::Ghost,
-                  .minHeight = Style::controlHeight * ctx.scale,
-                  .paddingV = Style::spaceXs * ctx.scale,
-                  .paddingH = Style::spaceSm * ctx.scale,
-                  .radius = Style::scaledRadiusSm(ctx.scale),
-                  .onClick = [&renamingWidgetName = ctx.renamingWidgetName, requestRebuild = ctx.requestRebuild] {
-                    renamingWidgetName.clear();
-                    requestRebuild();
-                  },
-              })
-          );
-          body.addChild(std::move(renameRow));
+        for (Flex* card : cards) {
+          addSettingsRowSeparators(*card, ctx.scale);
         }
-
-        // The panel only needs the bar and monitor the lane belongs to; currentLanePath is empty for widgets
-        // that sit inside a capsule group.
-        addWidgetSettingsPanel(body, widgetName, laneListPath, ctx);
-
-        // Reset to Defaults button — collects all currently overridden setting paths for this widget.
-        if (ctx.clearOverrides && ctx.configService != nullptr) {
-          const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
-          if (!widgetType.empty()) {
-            std::vector<std::vector<std::string>> resetPaths;
-            const auto widgetIt = ctx.config.widgets.find(widgetName);
-            const WidgetConfig* widgetCfg = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
-            const noctalia::bar::GestureMask reserved = noctalia::bar::reservedGesturesForType(widgetType);
-            auto specs = widgetSettingSpecs(widgetType, widgetCfg, std::string(system_font::themeFamily()));
-            for (const auto& spec : specs) {
-              if (spec.schema.key == "actions") {
-                for (const auto gesture : noctalia::bar::allGestures()) {
-                  if (reserved.contains(gesture)) {
-                    continue;
-                  }
-                  std::vector<std::string> gesturePath = {
-                      "widget", widgetName, "actions", std::string(noctalia::bar::gestureConfigKey(gesture))
-                  };
-                  if (ctx.configService->hasEffectiveOverride(gesturePath)) {
-                    resetPaths.push_back(std::move(gesturePath));
-                  }
-                }
-              } else {
-                auto path = widgetSettingPath(std::string(widgetName), spec.schema.key);
-                if (ctx.configService->hasEffectiveOverride(path)) {
-                  resetPaths.push_back(std::move(path));
-                }
-              }
-            }
-            if (widgetCfg != nullptr) {
-              std::set<std::string> knownKeys;
-              for (const auto& spec : specs) {
-                knownKeys.insert(spec.schema.key);
-              }
-              for (const auto& [key, value] : widgetCfg->settings) {
-                if (knownKeys.contains(key)) {
-                  continue;
-                }
-                auto path = widgetSettingPath(std::string(widgetName), key);
-                if (ctx.configService->hasEffectiveOverride(path)) {
-                  resetPaths.push_back(std::move(path));
-                }
-              }
-            }
-            if (!resetPaths.empty()) {
-              body.addChild(
-                  ui::row(
-                      {
-                          .justify = FlexJustify::End,
-                          .paddingV = Style::spaceXs * ctx.scale,
-                          .fillWidth = true,
-                      },
-                      ui::button({
-                          .text = i18n::tr("settings.entities.widget.inspector.reset-defaults"),
-                          .variant = ButtonVariant::Ghost,
-                          .onClick = [clearOverrides = ctx.clearOverrides, paths = std::move(resetPaths)] mutable {
-                            clearOverrides(std::move(paths));
-                          },
-                      })
-                  )
-              );
-            }
-          }
-        }
+        SettingsControlFactory::bindRowClicks(body);
       }
     }
 
@@ -2508,8 +2166,6 @@ namespace settings {
     content.addChild(std::move(sectionColumn));
     Flex* lastLane = nullptr;
     bool canDrag = false;
-
-    static constexpr std::string_view kLaneKeys[] = {"start", "center", "end"};
 
     auto zones = std::make_shared<std::vector<DropZone>>();
 

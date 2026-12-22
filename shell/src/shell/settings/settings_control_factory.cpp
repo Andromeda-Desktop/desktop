@@ -1287,16 +1287,21 @@ namespace {
     }
     const bool execMode = actionVerb == kActionExecOption;
 
+    std::string defaultLabel = i18n::tr("settings.widgets.actions.unset");
+    if (!setting.defaultAction.empty()) {
+      const auto parsedDefault = noctalia::bar::parseWidgetAction(setting.defaultAction);
+      const auto known = std::ranges::find_if(*catalog, [&parsedDefault](const GestureActionOption& action) {
+        return parsedDefault.has_value() && action.option.value == parsedDefault->verb;
+      });
+      defaultLabel = std::format(
+          "{} ({})", i18n::tr("settings.widgets.actions.default"),
+          known != catalog->end() ? known->option.label : setting.defaultAction
+      );
+    }
+
     std::vector<SelectOption> options;
     options.reserve(ctx.actionCatalog.size() + 3);
-    options.push_back(
-        SelectOption{
-            .value = {},
-            .label = setting.defaultAction.empty()
-                ? i18n::tr("settings.widgets.actions.unset")
-                : std::format("{} ({})", i18n::tr("settings.widgets.actions.default"), setting.defaultAction),
-        }
-    );
+    options.push_back(SelectOption{.value = {}, .label = std::move(defaultLabel)});
     options.push_back(
         SelectOption{
             .value = std::string(noctalia::bar::kNoneVerb),

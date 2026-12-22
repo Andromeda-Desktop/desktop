@@ -178,7 +178,9 @@ namespace settings::page_rows {
     return static_cast<Flex*>(card.addChild(std::move(r)));
   }
 
-  Flex* addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick) {
+  Flex* addActionRow(
+      Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick, ColorRole textRole
+  ) {
     auto r = row(scale);
     if (indent) {
       r->addChild(ui::row({.width = Tokens::sizeSymbol * scale}));
@@ -196,7 +198,7 @@ namespace settings::page_rows {
     });
     auto palette = Button::defaultPalette(ButtonVariant::Ghost);
     for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-      state->label = colorSpecFromRole(ColorRole::AccentText);
+      state->label = colorSpecFromRole(textRole);
     }
     button->setCustomPalette(palette);
     button->setStateFillless(true);

@@ -4,6 +4,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class ConfigService;
@@ -35,6 +36,23 @@ namespace wallpaper {
   void applySelection(
       ConfigService& config, std::span<const WaylandOutput> outputs, std::string_view connector,
       const std::string& path, const WallpaperFavorite* theme
+  );
+
+  // What one pick replaces, so the pick can be taken back.
+  struct ReplacedSelection {
+    std::string connector;
+    std::string picked;
+    std::string path;
+    std::vector<std::pair<std::string, std::string>> displays; // connector and picture
+    ThemeMode themeMode{};
+  };
+
+  [[nodiscard]] ReplacedSelection replacedSelection(
+      const ConfigService& config, std::span<const WaylandOutput> outputs, std::string_view connector,
+      std::string_view picked
+  );
+  void restoreSelection(
+      ConfigService& config, std::span<const WaylandOutput> outputs, const ReplacedSelection& replaced
   );
 
 } // namespace wallpaper

@@ -28,7 +28,6 @@
 #include "net/url_open.h"
 #include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_registry.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
@@ -1497,7 +1496,6 @@ void SettingsWindow::requestRedraw() {
 }
 
 void SettingsWindow::onFontChanged() {
-  text::invalidateFontWeightCatalogCache();
   if (isOpen()) {
     if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
       m_widgetAddPopup->requestLayout();

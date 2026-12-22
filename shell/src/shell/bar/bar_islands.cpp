@@ -231,7 +231,7 @@ namespace {
     }
 
     // Routed through a scene-less InputArea for detent accumulation. Cycle actions fire once per
-    // gesture; other actions fire for every step, matching a widget's `scroll_repeat = "auto"`.
+    // gesture; other actions fire for every step, matching a widget's scroll bindings.
     instance.deadZoneAxisSink.setOnAxisHandler([&](const InputArea::PointerData& data) {
       const auto gesture = noctalia::bar::gestureForScroll(data.axis, data.scrollSteps());
       if (!gesture.has_value()) {
