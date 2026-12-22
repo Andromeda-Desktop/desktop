@@ -1,13 +1,13 @@
 ---
 title: FAQ
-description: Frequently asked questions for Noctalia.
+description: Frequently asked questions for Andromeda.
 sidebar:
   order: 99
 ---
 
 import FaqItem from '../../../../components/FaqItem.astro';
 
-Find answers to common setup and troubleshooting questions for Noctalia.
+Find answers to common setup and troubleshooting questions for Andromeda.
 
 ## Setup
 
@@ -17,7 +17,7 @@ Find answers to common setup and troubleshooting questions for Noctalia.
   See the [Installation guide](/noctalia/getting-started/installation/) for distro-specific commands and manual install steps.
 </FaqItem>
 
-<FaqItem question="Does Noctalia support touchscreen scrolling?">
+<FaqItem question="Does Andromeda support touchscreen scrolling?">
   Yes. Tap controls normally. In a scrollable view, drag vertically over rows, buttons, or other controls to scroll; a fast release continues with a fling. On a vertical page, a horizontal drag remains with an axis-specific control such as a slider.
 
   Touch dragging requires the compositor to send `wl_touch.motion` events. If taps work but dragging never moves content, run `wev` and drag inside its window. A trace containing only `wl_touch.down` and `wl_touch.up` means the compositor or input stack is not forwarding touch motion to clients.
@@ -39,21 +39,21 @@ Find answers to common setup and troubleshooting questions for Noctalia.
   If you are using the Quickshell-based version, use the [v4 documentation](/noctalia-shell-legacy/) instead.
 </FaqItem>
 
-<FaqItem question="How do I start Noctalia automatically?">
-  Noctalia does not manage session autostart from its Settings app. Use your compositor's autostart mechanism instead.
+<FaqItem question="How do I start Andromeda automatically?">
+  Andromeda does not manage session autostart from its Settings app. Use your compositor's autostart mechanism instead.
 
   Example for Andromeda:
 
   :::note[Andromeda]
-  Add `noctalia` to the existing `autostart` array under `[general]` in `~/.config/andromeda/config.toml`. Preserve any commands already in the array:
+  Add `andromeda-shell` to the existing `autostart` array under `[general]` in `~/.config/andromeda/config.toml`. Preserve any commands already in the array:
 
   ```toml
   [general]
-  autostart = ["noctalia"]
+  autostart = ["andromeda-shell"]
   ```
   :::
 
-  If your compositor expects startup commands to return after the shell has initialized, use `noctalia --daemon`. See the [Running Noctalia](/noctalia/getting-started/running-the-shell/) page for details.
+  If your compositor expects startup commands to return after the shell has initialized, use `andromeda-shell --daemon`. See the [Running Andromeda](/noctalia/getting-started/running-the-shell/) page for details.
 </FaqItem>
 
 ## Configuration
@@ -61,15 +61,15 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 <FaqItem question="Where should I put my config, and why is my setting ignored?">
   If you only use Settings, you normally do not need to edit config files. Settings writes your changes to `~/.local/state/andromeda/shell/overrides.toml`.
 
-  If you write config by hand, put it in `~/.config/andromeda/shell/`. Noctalia reads every `*.toml` file in that directory, sorted alphabetically, and merges them.
+  If you write config by hand, put it in `~/.config/andromeda/shell/`. Andromeda reads every `*.toml` file in that directory, sorted alphabetically, and merges them.
 
   Settings changes load after hand-written config, so they win when both layers define the same setting. If a value in your file looks ignored, check Settings first, or inspect `~/.local/state/andromeda/shell/overrides.toml`.
 
   See [How configuration works](/noctalia/configuration/) for the full load order and export options.
 </FaqItem>
 
-<FaqItem question="How does Noctalia resolve application icons?">
-  Noctalia resolves application icons through GTK's icon-theme support. The dock, taskbar, launcher, and other shell surfaces use the active GTK icon theme; configuring an icon theme only in a Qt control center does not change Noctalia's application icons.
+<FaqItem question="How does Andromeda resolve application icons?">
+  Andromeda resolves application icons through GTK's icon-theme support. The dock, taskbar, launcher, and other shell surfaces use the active GTK icon theme; configuring an icon theme only in a Qt control center does not change Andromeda's application icons.
 
   Configure and apply the icon theme through your system's GTK settings, for example with `nwg-look`.
 </FaqItem>
@@ -98,9 +98,9 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 </FaqItem>
 
 <FaqItem question="How do I choose Monday or Sunday as the first day of the week?">
-  This is not a Noctalia setting. There is no Settings toggle or TOML key for it in v5.
+  This is not an Andromeda setting. There is no Settings toggle or TOML key for it in v5.
 
-  Noctalia follows your system locale, so set the first day of the week through your system's `LC_TIME` locale.
+  Andromeda follows your system locale, so set the first day of the week through your system's `LC_TIME` locale.
 
   This is different from v4, which had a Noctalia-specific override. In v5, calendar and localized date behavior come from the active system locale.
 </FaqItem>
@@ -108,7 +108,7 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 <FaqItem question="How can I make the UI bigger or smaller?">
   Start with compositor output scaling. That is the correct way to handle HiDPI monitors and affects all Wayland clients consistently.
 
-  For Noctalia-specific sizing in Settings:
+  For Andromeda-specific sizing in Settings:
 
   - Use **Appearance → Interface → UI scale** for non-bar shell UI such as panels, launcher, clipboard, and settings.
   - Use **Bar → Layout → Content scale** for bar widget content.
@@ -137,8 +137,8 @@ Find answers to common setup and troubleshooting questions for Noctalia.
   See [Bars](/noctalia/bar/) for the full per-bar and per-monitor field list.
 </FaqItem>
 
-<FaqItem question="How can I get Noctalia to display in my language?">
-  Noctalia follows your system locale by default.
+<FaqItem question="How can I get Andromeda to display in my language?">
+  Andromeda follows your system locale by default.
 
   In Settings, use **Appearance → Interface → Language**.
 
@@ -149,7 +149,7 @@ Find answers to common setup and troubleshooting questions for Noctalia.
   lang = "fr"
   ```
 
-  If a translation is not available for that language, untranslated strings fall back to English. Language values may use BCP-47 tags such as `pt-BR` and `zh-Hans`, or POSIX locale names such as `pt_BR.UTF-8`. For Chinese locales without an explicit script, Noctalia derives the script from the region: for example `zh_CN` matches `zh-Hans`.
+  If a translation is not available for that language, untranslated strings fall back to English. Language values may use BCP-47 tags such as `pt-BR` and `zh-Hans`, or POSIX locale names such as `pt_BR.UTF-8`. For Chinese locales without an explicit script, Andromeda derives the script from the region: for example `zh_CN` matches `zh-Hans`.
 </FaqItem>
 
 ## Troubleshooting
@@ -157,18 +157,18 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 <FaqItem question="Why aren't my keybinds working?">
   Check these points first:
 
-  1. Make sure Noctalia is running.
-  2. Use v5 IPC commands in the form `noctalia msg ...`.
+  1. Make sure Andromeda is running.
+  2. Use v5 IPC commands in the form `andromeda-shell msg ...`.
   3. Verify that your compositor bind syntax is correct.
   4. Test the command in a terminal before putting it in a compositor config.
 
-  Noctalia Settings does not create compositor keybinds. Keybinds belong in your compositor's configuration; Noctalia only receives the IPC command.
+  Andromeda Settings does not create compositor keybinds. Keybinds belong in your compositor's configuration; Andromeda only receives the IPC command.
 
   See the [IPC overview](/noctalia/ipc/) and [Shell commands](/noctalia/ipc/shell/).
 </FaqItem>
 
 <FaqItem question="Why don't I hear notification or volume sounds?">
-  Noctalia plays its sounds as a PipeWire stream with `media.role=Notification`. WirePlumber stores one shared volume, mute state, and output device for every Notification-role stream (the "System Sounds" slider in pavucontrol, GNOME, and KDE). Plain `pw-play` uses the `Music` role, so it working does not rule this out.
+  Andromeda plays its sounds as a PipeWire stream with `media.role=Notification`. WirePlumber stores one shared volume, mute state, and output device for every Notification-role stream (the "System Sounds" slider in pavucontrol, GNOME, and KDE). Plain `pw-play` uses the `Music` role, so it working does not rule this out.
 
   1. Compare both roles with the same file. If only the second one is silent, the problem is your Notification routing:
 
@@ -186,9 +186,9 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 
      Raise "System Sounds" in pavucontrol, or delete that line and run `systemctl --user restart wireplumber`.
 
-  3. Watch where the stream goes: keep `pw-top` open and run `noctalia msg volume-up 5`. A `noctalia-sound` node should appear on your output device.
+  3. Watch where the stream goes: keep `pw-top` open and run `andromeda-shell msg volume-up 5`. An `andromeda-sound` node should appear on your output device.
 
-  4. Run Noctalia with `ANDROMEDA_LOG_LEVEL=debug` to log each sound stream's state changes and node id (use `wpctl inspect <id>`). A warning that a stream "was never linked to an output" means WirePlumber found no sink for it.
+  4. Run Andromeda with `ANDROMEDA_LOG_LEVEL=debug` to log each sound stream's state changes and node id (use `wpctl inspect <id>`). A warning that a stream "was never linked to an output" means WirePlumber found no sink for it.
 
   Effect chains such as EasyEffects may not process notification streams, so they play without its gain. Also note that `sound_volume = 0.5` is about -13 dB because of the perceptual curve.
 </FaqItem>
@@ -208,7 +208,7 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 </FaqItem>
 
 <FaqItem question="Why won't an app appear in the launcher or dock?">
-  Noctalia discovers desktop applications from `.desktop` files in standard application directories. If an app is missing, verify that it installs a desktop entry under a path such as:
+  Andromeda discovers desktop applications from `.desktop` files in standard application directories. If an app is missing, verify that it installs a desktop entry under a path such as:
 
   - `/usr/share/applications/`
   - `~/.local/share/applications/`
@@ -239,11 +239,11 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 
   If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack.
 
-  After a successful PAM unlock, Noctalia asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
+  After a successful PAM unlock, Andromeda asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
 </FaqItem>
 
 <FaqItem question="Does the lock screen engage before suspend?">
-  By default yes, when the lock screen is enabled. Noctalia holds a logind sleep delay inhibitor and locks the session on `PrepareForSleep` before allowing suspend or hibernate to proceed (including lid-close sleep). You do not need a separate idle daemon for lock-before-sleep.
+  By default yes, when the lock screen is enabled. Andromeda holds a logind sleep delay inhibitor and locks the session on `PrepareForSleep` before allowing suspend or hibernate to proceed (including lid-close sleep). You do not need a separate idle daemon for lock-before-sleep.
 
   To suspend without locking (for example lid close or `systemctl suspend`), set `[lockscreen].lock_before_suspend = false` in Settings → System → Security → Lock Screen, or in TOML. Explicit **Lock and Suspend** session/idle actions still lock first.
 </FaqItem>
@@ -303,11 +303,11 @@ Find answers to common setup and troubleshooting questions for Noctalia.
 </FaqItem>
 
 <FaqItem question="Why does connecting to Wi-Fi hang or fail as not authorized?" id="networkmanager-polkit">
-  Some distributions, openSUSE among them, require polkit authorization before NetworkManager adds or activates a connection. If no polkit agent answers that prompt, the request either fails as not authorized or waits until the D-Bus timeout (about 25 seconds) and then fails. Noctalia shows a notification in both cases.
+  Some distributions, openSUSE among them, require polkit authorization before NetworkManager adds or activates a connection. If no polkit agent answers that prompt, the request either fails as not authorized or waits until the D-Bus timeout (about 25 seconds) and then fails. Andromeda shows a notification in both cases.
 
-  **Option 1: enable Noctalia's polkit agent (recommended)**
+  **Option 1: enable Andromeda's polkit agent (recommended)**
 
-  Set `shell.polkit_agent = true` (Settings → System → Security). Noctalia then shows the authentication prompt itself. Your system's polkit policy stays unchanged. Skip this if another desktop agent already handles prompts in your session.
+  Set `shell.polkit_agent = true` (Settings → System → Security). Andromeda then shows the authentication prompt itself. Your system's polkit policy stays unchanged. Skip this if another desktop agent already handles prompts in your session.
 
   **Option 2: allow NetworkManager actions without a prompt**
 

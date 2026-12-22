@@ -1188,7 +1188,7 @@ meson.add_install_script(_cursor_builder, get_option('datadir') / 'icons',
 install_subdir(_assets_dir,
   install_dir: get_option('datadir') / 'noctalia' / 'assets',
   strip_directory: true,
-  exclude_files: ['dev.noctalia.Noctalia.desktop', 'dev.noctalia.Noctalia.Annotator.desktop', 'dev.andromeda.Activity.desktop',
+  exclude_files: ['dev.andromeda.Settings.desktop', 'dev.andromeda.Annotator.desktop', 'dev.andromeda.Activity.desktop',
                   'dev.andromeda.Wallpaper.desktop'],
 )
 

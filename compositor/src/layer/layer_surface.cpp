@@ -846,17 +846,17 @@ namespace andromeda {
 
   LayerSurface::Stacking LayerSurface::stacking() const {
     static constexpr std::array<std::string_view, 3> kStatus = {
-        "noctalia-live-activity", "noctalia-osd", "noctalia-notification"};
+        "andromeda-live-activity", "andromeda-osd", "andromeda-notification"};
     const char* ns = m_layerSurface != nullptr ? m_layerSurface->namespace_ : nullptr;
     if (ns == nullptr) {
       return Stacking::Normal;
     }
-    const std::string_view name(ns);
-    if (name == "noctalia-screenshot-region") {
+    const std::string name = currentLayerNamespace(ns);
+    if (name == "andromeda-screenshot-region") {
       return Stacking::Cover;
     }
-    return name.starts_with("noctalia-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
-                                                                                                   : Stacking::Normal;
+    return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
+                                                                                                    : Stacking::Normal;
   }
 
   void LayerSurface::raise() {
@@ -1299,7 +1299,7 @@ namespace andromeda {
     std::vector<std::optional<std::size_t>> mergedInto;
     const char* ns = m_layerSurface->namespace_;
     // The switcher's cards are a stack of separate rounded glasses: they never merge, and a card hides the glass under it.
-    const bool switcher = ns != nullptr && std::string_view(ns) == kWindowSwitcherNamespace;
+    const bool switcher = ns != nullptr && currentLayerNamespace(ns) == kWindowSwitcherNamespace;
     std::vector<pixman_region32_t> glassOcclusion;
     // A card's weight in the surface density: the part the cards above leave visible.
     const auto uncoveredArea = [&glassOcclusion](int area, std::size_t shape) {

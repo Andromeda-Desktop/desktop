@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/crash_capture.h"
+#include "protocols/greeter_state.h"
 #include "protocols/heap.h"
 #include "core/ui_phase.h"
 #include "dbus/network/network_lock_client.h"
@@ -71,11 +72,9 @@ namespace {
 
   constexpr Logger kLog("greeter");
   // Root-owned, written by the appearance sync helper; the only config greeter mode reads.
-  constexpr const char* kDefaultStateDir = "/var/lib/noctalia-greeter";
-
   std::filesystem::path stateDir() {
-    const char* dir = (std::getenv("ANDROMEDA_GREETER_STATE_DIR") ? std::getenv("ANDROMEDA_GREETER_STATE_DIR") : std::getenv("NOCTALIA_GREETER_STATE_DIR"));
-    return dir != nullptr && dir[0] != '\0' ? dir : kDefaultStateDir;
+    const char* dir = greeter_state::directoryOverride();
+    return dir != nullptr ? dir : greeter_state::directory();
   }
 
   std::string readState(const char* name) {
@@ -649,7 +648,7 @@ namespace {
         view->surface = std::make_unique<LayerSurface>(
             m_wayland,
             LayerSurfaceConfig{
-                .nameSpace = "noctalia-greeter",
+                .nameSpace = "andromeda-greeter",
                 .layer = LayerShellLayer::Overlay,
                 .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left
                     | LayerShellAnchor::Right,
@@ -1249,7 +1248,7 @@ int runGreeterHost(int argc, char* argv[]) {
     if (std::strcmp(argv[i], "--user") == 0 && i + 1 < argc) {
       user = argv[++i];
     } else {
-      std::println(stderr, "usage: noctalia greeter [--user NAME]");
+      std::println(stderr, "usage: andromeda-shell greeter [--user NAME]");
       return 2;
     }
   }

@@ -272,7 +272,7 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
   );
 
   auto surfaceConfig = LayerSurfaceConfig{
-      .nameSpace = "noctalia-bar-" + barConfig.name,
+      .nameSpace = "andromeda-bar-" + barConfig.name,
       .layer = restingBarLayer(barConfig),
       .anchor = anchor,
       .width = surfaceSpec.surfaceWidth,

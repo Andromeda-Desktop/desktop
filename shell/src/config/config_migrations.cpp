@@ -232,7 +232,38 @@ namespace noctalia::config {
     return appliedVersion;
   }
 
+  namespace {
+
+    // Pinned lists written by earlier releases name Settings by its old app id.
+    void renamePinnedSettings(toml::table* owner) {
+      toml::array* pinned = owner != nullptr ? (*owner)["pinned"].as_array() : nullptr;
+      if (pinned == nullptr) {
+        return;
+      }
+      for (toml::node& entry : *pinned) {
+        if (auto* id = entry.as_string(); id != nullptr && id->get() == "dev.noctalia.Noctalia") {
+          id->get() = "dev.andromeda.Settings";
+        }
+      }
+    }
+
+    void renameSettingsAppId(toml::table& root) {
+      renamePinnedSettings(root["dock"].as_table());
+      renamePinnedSettings(root["shell"]["launcher"].as_table());
+      for (toml::table* group : {root["dock"]["monitor"].as_table(), root["widget"].as_table()}) {
+        if (group == nullptr) {
+          continue;
+        }
+        for (auto&& [name, entry] : *group) {
+          renamePinnedSettings(entry.as_table());
+        }
+      }
+    }
+
+  } // namespace
+
   void normalizeLegacyConfig(toml::table& root, LegacyConfigIssues& issues) {
+    renameSettingsAppId(root);
     migrateLockscreenTheme(root, false, [&issues](const std::string& path) {
       issues.push_back({
           .migrationVersion = kLockscreenThemeMigrationVersion,

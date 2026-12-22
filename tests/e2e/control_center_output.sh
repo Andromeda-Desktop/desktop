@@ -36,7 +36,7 @@ TOML
 
 with_noctalia '
   layers() { "$ANDROMEDA" layers --json; }
-  bars() { layers | jq -c "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)] | sort_by(.x)"; }
+  bars() { layers | jq -c "[.[] | select(.namespace == \"andromeda-bar-main\" and .mapped)] | sort_by(.x)"; }
   ready() { bars | jq -e "length == 2 and .[0].x < .[1].x" >/dev/null; }
   fail() { echo "FAIL: $*" >&2; layers; "$NOCTALIA" msg panel-state; exit 1; }
   wait_for "expected two bars" ready
@@ -48,7 +48,7 @@ with_noctalia '
   }
   shown() {
     [[ $("$NOCTALIA" msg panel-state) == "control-center $2" ]] &&
-      layers | jq -e --arg target "$1" "[.[] | select((.namespace == \"noctalia-attached-panel\" or .namespace == \"noctalia-panel\") and .mapped) | .output] == [\$target]" >/dev/null
+      layers | jq -e --arg target "$1" "[.[] | select((.namespace == \"andromeda-attached-panel\" or .namespace == \"andromeda-panel\") and .mapped) | .output] == [\$target]" >/dev/null
   }
   expect() {
     local output

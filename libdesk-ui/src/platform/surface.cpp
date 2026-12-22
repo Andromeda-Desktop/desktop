@@ -452,12 +452,11 @@ void Surface::setSceneRoot(Node* root) {
     if (!m_accessibleTitle.empty()) {
       return m_accessibleTitle;
     }
-    // "layer:noctalia-launcher" -> "Launcher".
+    // "layer:andromeda-launcher" -> "Launcher".
     std::string title = m_debugName.substr(m_debugName.find(':') + 1);
-    for (const std::string_view prefix : {"noctalia-", "andromeda-"}) {
-      if (title.starts_with(prefix)) {
-        title.erase(0, prefix.size());
-      }
+    if (constexpr std::string_view prefix = "andromeda-";
+        title.starts_with(prefix)) {
+      title.erase(0, prefix.size());
     }
     std::ranges::replace(title, '-', ' ');
     if (!title.empty()) {

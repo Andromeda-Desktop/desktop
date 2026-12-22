@@ -63,7 +63,7 @@ TOML
 with_noctalia '
   layers() { "$ANDROMEDA" layers --json; }
   fail() { echo "FAIL: $*" >&2; layers; exit 1; }
-  bars() { layers | jq -c "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)]"; }
+  bars() { layers | jq -c "[.[] | select(.namespace == \"andromeda-bar-main\" and .mapped)]"; }
   bars_ready() { bars | jq -e "length == 2 and ([.[].output] | sort) == [\"HEADLESS-1\", \"HEADLESS-2\"]" >/dev/null; }
   wait_for "missing clock bars" bars_ready
   bars > "$OUT/bars.json"
@@ -73,7 +73,7 @@ with_noctalia '
     "$POINTER" 2560 720 move "$x" "$y" click 272 >/dev/null
   }
   panels() {
-    layers | jq -c "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)]"
+    layers | jq -c "[.[] | select((.namespace == \"andromeda-panel\" or .namespace == \"andromeda-attached-panel\") and .mapped)]"
   }
   calendar_rect() {
     local left top width height output bx by

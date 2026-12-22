@@ -7,7 +7,7 @@ sidebar:
 
 # Desktop Widgets
 
-Desktop widgets are configured through the normal Noctalia config stack. Declare layouts in `~/.config/andromeda/shell/*.toml`; the interactive editor writes its layout overrides to `overrides.toml`.
+Desktop widgets are configured through the normal Andromeda config stack. Declare layouts in `~/.config/andromeda/shell/*.toml`; the interactive editor writes its layout overrides to `overrides.toml`.
 
 - Declarative config: `[desktop_widgets]` in `~/.config/andromeda/shell/*.toml`
 - GUI/editor overrides: `$ANDROMEDA_STATE_HOME/andromeda/shell/overrides.toml`, `$XDG_STATE_HOME/andromeda/shell/overrides.toml`, or `~/.local/state/andromeda/shell/overrides.toml`
@@ -31,7 +31,7 @@ flip_y   = false
 format = "{:%H:%M}"
 ```
 
-When enabled, Noctalia renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The current implementation ships `button`, `calendar`, `clock`, `label`, `audio_visualizer`, `fancy_audio_visualizer`, `sticker`, `weather`, `media_player`, `volume`, and `sysmon` widget types plus an interactive edit mode.
+When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The current implementation ships `button`, `calendar`, `clock`, `label`, `audio_visualizer`, `fancy_audio_visualizer`, `sticker`, `weather`, `media_player`, `volume`, and `sysmon` widget types plus an interactive edit mode.
 
 ---
 
@@ -40,12 +40,12 @@ When enabled, Noctalia renders each desktop widget as its own tightly-sized laye
 ### IPC
 
 ```sh
-noctalia msg desktop-widgets-edit
-noctalia msg desktop-widgets-exit
-noctalia msg desktop-widgets-toggle-edit
+andromeda-shell msg desktop-widgets-edit
+andromeda-shell msg desktop-widgets-exit
+andromeda-shell msg desktop-widgets-toggle-edit
 ```
 
-You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. Noctalia shows a short internal notification and you should switch to an **empty workspace** (no windows covering the desktop) so the editor overlay is visible.
+You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. Andromeda shows a short internal notification and you should switch to an **empty workspace** (no windows covering the desktop) so the editor overlay is visible.
 
 Widget previews are non-interactive in edit mode. Clicking anywhere within a widget selects or moves it instead of activating its buttons or other controls; normal widget interaction resumes after you exit the editor.
 
@@ -126,7 +126,7 @@ enabled = false   # hidden, but preserved
 
 `output` uses the same monitor matcher as bar and dock overrides: an exact connector name, or a case-sensitive, whole-token substring of the monitor's description, make, model, or serial. For example, `output = "HP E273q"` follows that monitor when docking changes its connector name. Use a serial reported by your compositor to distinguish identical monitors. An exact connector name takes precedence over identity matches.
 
-Each widget targets one monitor. If an identity selector matches multiple connected monitors, the widget stays hidden and Noctalia logs a warning; make the selector more specific. If no monitor matches, its saved layout is retained until the monitor returns. Widgets with no `output` keep the existing first-available-monitor behavior.
+Each widget targets one monitor. If an identity selector matches multiple connected monitors, the widget stays hidden and Andromeda logs a warning; make the selector more specific. If no monitor matches, its saved layout is retained until the monitor returns. Widgets with no `output` keep the existing first-available-monitor behavior.
 
 The editor preserves a description or serial selector when moving, resizing, or copying a widget on the same monitor. Moving or pasting it onto a different monitor assigns that monitor's connector name.
 

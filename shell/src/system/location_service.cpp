@@ -41,7 +41,7 @@ namespace {
   constexpr auto kGeoclueLocation = "org.freedesktop.GeoClue2.Location";
   constexpr auto kProperties = "org.freedesktop.DBus.Properties";
   // GeoClue lets a client through by the desktop file it names; weather and night light need no more than a city.
-  constexpr auto kGeoclueDesktopId = "dev.noctalia.Noctalia";
+  constexpr auto kGeoclueDesktopId = "dev.andromeda.Settings";
   constexpr std::uint32_t kGeoclueAccuracyCity = 4;
 
   double readNumber(const nlohmann::json& json, const char* key) {

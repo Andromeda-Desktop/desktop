@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 // Process-lifetime single-instance guard backed by flock(2).
 //
@@ -10,7 +11,7 @@
 // instance never leaves a stale lock behind — no manual cleanup, no PID probing.
 //
 // The lock is scoped per Wayland display (matching the IPC socket naming) and is
-// independent of IPC: it exists purely to answer "am I the only noctalia on this
+// independent of IPC: it exists purely to answer "am I the only shell on this
 // display?" and must be claimed before any shell/Wayland init so the answer is
 // settled before bars or surfaces are created.
 class SingleInstanceLock {
@@ -32,7 +33,8 @@ public:
 
 private:
   void release() noexcept;
-  static std::string resolveLockPath();
+  static bool heldElsewhere(const std::string& path);
+  static std::string resolveLockPath(std::string (*name)(std::string_view, std::string_view));
 
   int m_fd = -1;
   std::string m_path;

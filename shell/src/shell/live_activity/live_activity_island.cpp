@@ -668,7 +668,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->surface = std::make_unique<LayerSurface>(
         *m_wayland,
         LayerSurfaceConfig{
-            .nameSpace = "noctalia-live-activity",
+            .nameSpace = "andromeda-live-activity",
             .layer = LayerShellLayer::Overlay,
             .anchor = islandAnchor(*space),
             .width = surfaceW,

@@ -615,6 +615,25 @@ ANDROMEDA_TEST(terminalsNeverThrottleUnlessAUserRuleSaysOtherwise) {
   CHECK(resolve("foot") == andromeda::qos::Rule::Normal);
 }
 
+ANDROMEDA_TEST(shellRulesWrittenWithTheOldNamesStillApply) {
+  Config config;
+  LayerRule bar;
+  bar.namespacePatterns.add("^noctalia-bar-");
+  bar.blur = true;
+  config.layerRules.push_back(std::move(bar));
+  WindowRule settings;
+  settings.appIdPatterns.add("^dev.noctalia.Noctalia$");
+  settings.focusOnActivate = false;
+  config.windowRules.push_back(std::move(settings));
+
+  const auto layer = andromeda::resolveLayerRules(config, "andromeda-bar-main", andromeda::LayerShellLayer::Top, 0);
+  CHECK(layer.blur && *layer.blur);
+  const auto window = andromeda::resolveWindowRules(
+      config, "dev.andromeda.Settings", std::nullopt, std::nullopt, ContentType::None, {}, 0
+  );
+  CHECK(window.focusOnActivate && !*window.focusOnActivate);
+}
+
 ANDROMEDA_TEST(windowRulesMergeMatchingFieldsInOrder) {
   Config config;
 

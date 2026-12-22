@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "core/process/process.h"
+#include "hooks/legacy_env.h"
 
 #include <algorithm>
 #include <chrono>
@@ -98,6 +99,9 @@ void HookManager::runDirHooks(HookKind kind, std::span<const EnvVar> env, std::f
   std::vector<std::string> envArgs;
   for (const auto& [key, value] : env) {
     envArgs.push_back(std::string("--setenv=") + key + "=" + value);
+    if (const auto old = hook_env::legacy(key, value)) {
+      envArgs.push_back("--setenv=" + old->first + "=" + old->second);
+    }
   }
   struct Chain {
     std::vector<std::filesystem::path> scripts;
@@ -210,9 +214,15 @@ void HookManager::fireWithEnv(HookKind kind, std::span<const EnvVar> env) const 
   runDirHooks(kind, env, {});
   for (const auto& [key, value] : env) {
     ::setenv(key, value.c_str(), 1);
+    if (const auto old = hook_env::legacy(key, value)) {
+      ::setenv(old->first.c_str(), old->second.c_str(), 1);
+    }
   }
   (void)fireWithRunner(kind, m_runner);
   for (const auto& [key, value] : env) {
     ::unsetenv(key);
+    if (const auto old = hook_env::legacy(key, value)) {
+      ::unsetenv(old->first.c_str());
+    }
   }
 }

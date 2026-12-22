@@ -41,7 +41,7 @@ void GreeterSync::onConfigReload() {
 
 void GreeterSync::reportFailure(bool quiet) {
   if (quiet) {
-    notify::error("Noctalia", i18n::tr("notifications.internal.greeter-sync"), i18n::tr("settings.errors.sync-greeter"));
+    notify::error("Andromeda", i18n::tr("notifications.internal.greeter-sync"), i18n::tr("settings.errors.sync-greeter"));
   } else {
     m_hooks.settingsError(i18n::tr("settings.errors.sync-greeter"));
   }
@@ -69,7 +69,7 @@ void GreeterSync::sync(bool quiet) {
       if (success) {
         if (!quiet) {
           notify::info(
-              "Noctalia", i18n::tr("notifications.internal.greeter-sync"),
+              "Andromeda", i18n::tr("notifications.internal.greeter-sync"),
               i18n::tr("notifications.internal.greeter-sync-success")
           );
         }
@@ -93,7 +93,7 @@ void GreeterSync::sync(bool quiet) {
       scheduleAuto();
     } else {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.greeter-sync"),
+          "Andromeda", i18n::tr("notifications.internal.greeter-sync"),
           i18n::tr("notifications.internal.greeter-sync-pending")
       );
     }
@@ -114,7 +114,7 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
       reportFailure(quiet);
     } else {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.greeter-sync"),
+          "Andromeda", i18n::tr("notifications.internal.greeter-sync"),
           i18n::tr("notifications.internal.greeter-sync-pending-manual")
       );
     }
@@ -134,7 +134,7 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
   } else if (!legacySync && !customPrivilege && !polkitAgentActive) {
     pendingBodyKey = "notifications.internal.greeter-sync-pending-console";
   }
-  notify::info("Noctalia", i18n::tr("notifications.internal.greeter-sync"), i18n::tr(pendingBodyKey));
+  notify::info("Andromeda", i18n::tr("notifications.internal.greeter-sync"), i18n::tr(pendingBodyKey));
 
   m_timeoutTimer.start(std::chrono::seconds(90), [this, generation, inSessionPolkit, legacySync] {
     if (generation != m_generation) {
@@ -145,7 +145,7 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
         return;
       }
       notify::error(
-          "Noctalia", i18n::tr("notifications.internal.greeter-sync"),
+          "Andromeda", i18n::tr("notifications.internal.greeter-sync"),
           i18n::tr(
               inSessionPolkit  ? "notifications.internal.greeter-sync-timeout"
                   : legacySync ? "notifications.internal.greeter-sync-timeout-manual"

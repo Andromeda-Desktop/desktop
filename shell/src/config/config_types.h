@@ -821,7 +821,7 @@ struct DockConfig {
   std::string launcherCustomImage;          // image path; overrides launcherIcon glyph when set
   bool launcherCustomImageColorize = false; // tint the custom image with the icon color role
   // The desktop's own apps: Settings ships with the shell; Files and Terminal with the andromeda package.
-  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.noctalia.Noctalia"};
+  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"};
   std::vector<DockMonitorOverride> monitorOverrides;
   float scale = 1.0F; // resolved accessibility.ui_scale for fixed-size marks; not a config key
   bool operator==(const DockConfig&) const = default;

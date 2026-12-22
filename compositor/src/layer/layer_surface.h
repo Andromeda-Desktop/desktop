@@ -33,7 +33,7 @@ struct wlr_xdg_popup;
 namespace andromeda {
 
   // The shell's Alt-Tab switcher layer (shell/src/shell/switcher/window_switcher.cpp), open only while it shows.
-  inline constexpr std::string_view kWindowSwitcherNamespace = "noctalia-window-switcher";
+  inline constexpr std::string_view kWindowSwitcherNamespace = "andromeda-window-switcher";
 
   class Output;
   class Server;

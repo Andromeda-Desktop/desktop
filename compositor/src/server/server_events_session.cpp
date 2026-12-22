@@ -98,7 +98,7 @@ namespace andromeda {
         surface->setSandboxApp(std::move(app));
       }
     }
-    if (wlrLayer->namespace_ != nullptr && std::string_view(wlrLayer->namespace_) == kWindowSwitcherNamespace) {
+    if (wlrLayer->namespace_ != nullptr && currentLayerNamespace(wlrLayer->namespace_) == kWindowSwitcherNamespace) {
       // The shell's app switcher lives exactly as long as this surface: frozen apps thaw while it is open.
       struct ThawWatch {
         Server* server = nullptr;
