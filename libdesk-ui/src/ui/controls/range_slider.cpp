@@ -3,13 +3,11 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
-#include "core/input/cursor_shape.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/clamp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -81,16 +79,22 @@ RangeSlider::RangeSlider() {
       m_activeThumb = data.localX < lowX ? ActiveThumb::Low : ActiveThumb::High;
     }
     applyVisualState();
-    updateFromLocalX(data.localX);
+    const float offset = data.localX - (m_activeThumb == ActiveThumb::Low ? lowX : highX);
+    const bool onKnob = std::abs(offset) <= m_thumbSizePx * 0.5F;
+    m_grabOffset = onKnob ? offset : 0.0F;
+    if (!onKnob) {
+      updateFromLocalX(data.localX);
+    }
     markPaintDirty();
   });
   area->setOnMotion([this](const InputArea::PointerData& data) {
     if (!m_enabled || m_inputArea == nullptr || !m_inputArea->pressed()) {
       return;
     }
-    updateFromLocalX(data.localX);
+    updateFromLocalX(data.localX - m_grabOffset);
   });
   area->setFocusable(true);
+  area->setOnFocusVisibleChange([this] { syncFocusRing(); });
   area->setOnFocusGain([this] {
     if (m_activeThumb == ActiveThumb::None) {
       m_activeThumb = ActiveThumb::Low;
@@ -154,7 +158,6 @@ RangeSlider::RangeSlider() {
     markPaintDirty();
   });
   m_inputArea = static_cast<InputArea*>(addChild(std::move(area)));
-  m_inputArea->setCursorShape(CursorShape::Pointer);
 
   applyVisualState();
 }
@@ -228,6 +231,7 @@ void RangeSlider::setEnabled(bool enabled) {
     return;
   }
   m_enabled = enabled;
+  setOpacity(Style::enabledOpacity(enabled));
   applyVisualState();
   markPaintDirty();
 }
@@ -277,10 +281,8 @@ void RangeSlider::updateGeometry() {
   const float trackY = (heightPx - m_trackHeight) * 0.5F;
   const float trackX = Style::sliderHorizontalPadding;
   const float trackW = std::max(0.0F, widthPx - Style::sliderHorizontalPadding * 2.0F);
-  const float lowT = normalized(m_low);
-  const float highT = normalized(m_high);
-  const float lowX = trackX + (Style::rtl() ? 1.0F - lowT : lowT) * trackW;
-  const float highX = trackX + (Style::rtl() ? 1.0F - highT : highT) * trackW;
+  const float lowX = thumbCenterX(m_low);
+  const float highX = thumbCenterX(m_high);
   const float thumbY = (heightPx - m_thumbSizePx) * 0.5F;
 
   m_track->setPosition(trackX, trackY);
@@ -290,24 +292,38 @@ void RangeSlider::updateGeometry() {
   m_fill->setPosition(fillX, trackY);
   m_fill->setFrameSize(std::abs(highX - lowX), m_trackHeight);
 
-  const float maxThumbX = trackX + trackW - m_thumbSizePx;
-  m_lowThumb->setPosition(util::clampOrdered(lowX - m_thumbSizePx * 0.5F, trackX, maxThumbX), thumbY);
+  m_lowThumb->setPosition(lowX - m_thumbSizePx * 0.5F, thumbY);
   m_lowThumb->setFrameSize(m_thumbSizePx, m_thumbSizePx);
-  m_highThumb->setPosition(util::clampOrdered(highX - m_thumbSizePx * 0.5F, trackX, maxThumbX), thumbY);
+  m_highThumb->setPosition(highX - m_thumbSizePx * 0.5F, thumbY);
   m_highThumb->setFrameSize(m_thumbSizePx, m_thumbSizePx);
 
   m_inputArea->setPosition(0.0F, 0.0F);
   m_inputArea->setFrameSize(widthPx, heightPx);
+  syncFocusRing();
+}
+
+RangeSlider::Travel RangeSlider::travel() const noexcept {
+  const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
+  const float trackW = std::max(0.0F, widthPx - Style::sliderHorizontalPadding * 2.0F);
+  const float inset = std::min(m_thumbSizePx, trackW) * 0.5F;
+  return {.start = Style::sliderHorizontalPadding + inset, .length = trackW - inset * 2.0F};
+}
+
+void RangeSlider::syncFocusRing() {
+  const RectNode& thumb = m_activeThumb == ActiveThumb::High ? *m_highThumb : *m_lowThumb;
+  m_focusRing.sync(
+      *this, m_enabled && m_activeThumb != ActiveThumb::None && FocusRing::wanted(m_inputArea),
+      {.x = thumb.x(), .y = thumb.y(), .width = m_thumbSizePx, .height = m_thumbSizePx,
+       .radius = m_thumbSizePx * 0.5F}
+  );
 }
 
 void RangeSlider::updateFromLocalX(float x) {
-  const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
-  const float trackX = Style::sliderHorizontalPadding;
-  const float trackW = std::max(0.0F, widthPx - Style::sliderHorizontalPadding * 2.0F);
-  if (trackW <= 0.0F || m_activeThumb == ActiveThumb::None) {
+  const auto [start, length] = travel();
+  if (length <= 0.0F || m_activeThumb == ActiveThumb::None) {
     return;
   }
-  const double raw = static_cast<double>(std::clamp((x - trackX) / trackW, 0.0F, 1.0F));
+  const double raw = static_cast<double>(std::clamp((x - start) / length, 0.0F, 1.0F));
   const double t = Style::rtl() ? 1.0 - raw : raw;
   const double value = m_min + t * (m_max - m_min);
   if (m_activeThumb == ActiveThumb::Low) {
@@ -319,44 +335,16 @@ void RangeSlider::updateFromLocalX(float x) {
 
 void RangeSlider::applyVisualState() {
   const bool hovering = m_inputArea != nullptr && m_inputArea->hovered();
-  const bool focused = m_inputArea != nullptr && m_inputArea->focused();
 
-  Color trackColor = resolved(ColorRole::Stroke);
-  Color fillColor = resolved(ColorRole::Accent);
-  Color thumbColor = resolved(ColorRole::OnAccent);
-  Color thumbBorder = resolved(ColorRole::Stroke);
+  m_track->setStyle(solidStyle(resolved(ColorRole::Stroke), m_trackHeight * 0.5F));
+  m_fill->setStyle(solidStyle(resolved(ColorRole::Accent), m_trackHeight * 0.5F));
 
-  m_lowThumb->setVisible(m_enabled);
-  m_highThumb->setVisible(m_enabled);
-
-  if (!m_enabled) {
-    trackColor = resolved(ColorRole::Stroke, Style::disabledOutlineAlpha);
-    fillColor = resolved(ColorRole::Accent, 0.5F);
-  } else if (focused) {
-    thumbBorder = resolveColorSpec(focusRingColorSpec());
-  } else if (hovering) {
-    thumbBorder = resolved(ColorRole::Fill3);
-  }
-
-  m_track->setStyle(solidStyle(trackColor, m_trackHeight * 0.5F));
-  m_fill->setStyle(solidStyle(fillColor, m_trackHeight * 0.5F));
-
-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
-  thumbStyle.border = thumbBorder;
-  thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+  auto thumbStyle = solidStyle(resolved(ColorRole::OnAccent), m_thumbSizePx * 0.5F);
+  thumbStyle.border = resolved(m_enabled && hovering ? ColorRole::Fill3 : ColorRole::Stroke);
+  thumbStyle.borderWidth = Style::borderWidth;
   m_lowThumb->setStyle(thumbStyle);
   m_highThumb->setStyle(thumbStyle);
-
-  if (m_enabled && focused && m_activeThumb != ActiveThumb::None) {
-    auto activeStyle = thumbStyle;
-    activeStyle.border = resolveColorSpec(focusRingColorSpec());
-    activeStyle.borderWidth = Style::focusRingWidth;
-    if (m_activeThumb == ActiveThumb::Low) {
-      m_lowThumb->setStyle(activeStyle);
-    } else {
-      m_highThumb->setStyle(activeStyle);
-    }
-  }
+  syncFocusRing();
 }
 
 float RangeSlider::normalized(double value) const noexcept {
@@ -367,11 +355,9 @@ float RangeSlider::normalized(double value) const noexcept {
 }
 
 float RangeSlider::thumbCenterX(double value) const noexcept {
-  const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
-  const float trackX = Style::sliderHorizontalPadding;
-  const float trackW = std::max(0.0F, widthPx - Style::sliderHorizontalPadding * 2.0F);
+  const auto [start, length] = travel();
   const float t = normalized(value);
-  return trackX + (Style::rtl() ? 1.0F - t : t) * trackW;
+  return start + (Style::rtl() ? 1.0F - t : t) * length;
 }
 
 double RangeSlider::snapped(double value) const noexcept {

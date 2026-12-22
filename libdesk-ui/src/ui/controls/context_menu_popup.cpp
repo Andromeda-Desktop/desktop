@@ -34,12 +34,15 @@ ContextMenuPopup::~ContextMenuPopup() {
   if (m_alive != nullptr) {
     *m_alive = false;
   }
-  close();
+  closeMenu(Exit::Cut);
 }
 
 void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   const auto alive = m_alive;
-  close();
+  if (!request.grow) {
+    popup_return::endOver(request.parent.surface);
+  }
+  closeMenu(request.grow ? Exit::Return : Exit::Cut);
   if (!*alive || isOpen()) {
     return; // The dismissal callback destroyed this owner or opened a replacement.
   }
@@ -72,6 +75,8 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   }
   const auto chrome =
       popup_chrome::computeGeometry(menuWidth, menuHeight, m_shadowConfig, Style::popupShadowsEnabled());
+  m_place = {.parent = m_parentMenu != nullptr ? m_parentMenu->m_place.parent : request.parent};
+  m_chrome = chrome;
   m_contentScale = contentScale;
   m_contentX = chrome.contentX();
   m_contentY = chrome.contentY();
@@ -291,42 +296,17 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   s_openMenus.push_back(this);
 }
 
-void ContextMenuPopup::fadeOut(std::function<void()> then) {
-  m_animations.cancel(m_scaleAnim);
-  m_animations.cancel(m_opacityAnim);
-  m_scaleAnim = m_opacityAnim = 0;
-  if (m_opacity <= 0.01F || m_surface == nullptr) {
-    // An animation that hasn't painted yet has nothing to fade.
-    if (then) {
-      DeferredCall::callLater(std::move(then));
-    }
-    return;
-  }
-  m_opacityAnim = m_animations.animateSpring(
-      m_opacity, 0.0F, Style::spring(Tokens::springFadeOut),
-      [this](float v) {
-        m_opacity = v;
-        applyTransform();
-      },
-      [this, then = std::move(then)]() mutable {
-        m_opacityAnim = 0;
-        if (then) {
-          DeferredCall::callLater(std::move(then)); // out of the animation tick: the action may close this popup
-        }
-      }
-  );
-  m_surface->requestRedraw(); // an idle popup has no frame loop running: the spring ticks on frames
-}
+void ContextMenuPopup::close() { closeMenu(Exit::Return); }
 
-void ContextMenuPopup::close() {
-  // An item already picked still runs when the owner closes the menu during the fade; a dismissal cancels it.
+void ContextMenuPopup::closeMenu(Exit exit) {
+  // An item already picked still runs when the owner closes the menu first; a dismissal cancels it.
   auto pending = std::exchange(m_pendingActivation, std::nullopt);
   const bool keep = pending.has_value() && m_closing && !m_dismissRequested && !m_compositorDismissed
       && pending->accepted() && pending->onActivate;
   const std::weak_ptr<bool> alive = m_alive;
   const LatestRequest::Ticket epoch{m_openEpoch.ticket().id + 1};
-  closeChain();
-  if (!keep) {
+  closeChain(exit);
+  if (!keep || alive.expired()) {
     return;
   }
   DeferredCall::callLater([this, alive, epoch, pending = std::move(*pending)] {
@@ -337,30 +317,63 @@ void ContextMenuPopup::close() {
   });
 }
 
-void ContextMenuPopup::closeChain() {
-  const bool wasOpen = m_surface != nullptr;
+void ContextMenuPopup::closeChain(Exit exit) {
+  updatePlace();
+  std::unique_ptr<Popup> surface = std::move(m_surface);
+  std::unique_ptr<Node> scene = std::move(m_sceneRoot);
+  const bool wasOpen = surface != nullptr;
   if (wasOpen) {
     m_openEpoch.advance();
   }
+  const popup_return::Motion motion{
+      .originX = m_originX,
+      .originY = m_originY,
+      .scale = m_scale,
+      .opacity = m_opacity,
+      .scaleVelocity = m_animations.velocity(m_scaleAnim),
+      .opacityVelocity = m_animations.velocity(m_opacityAnim),
+  };
   m_closing = false;
   m_dismissRequested = false;
   m_compositorDismissed = false;
   m_animations.cancelAll();
   m_scaleAnim = m_opacityAnim = 0;
-  // xdg_popup: the topmost popup goes first.
-  closeSubmenu();
   std::erase(s_openMenus, this);
-  restoreParentKeyboardInteractivity();
   m_menu = nullptr;
   m_scrollView = nullptr;
   m_glassConn.disconnect();
   m_cardGlass.reset();
-  m_sceneRoot.reset();
-  m_surface.reset();
   m_pointerParentSurface = nullptr;
   m_pointerInside = false;
+  m_submenuTimer.stop();
+  m_hoveredRow = ContextMenuControl::kNoHighlight;
+  m_aim.reset();
+  if (wasOpen && scene != nullptr && exit == Exit::Return) {
+    popup_return::play(
+        m_display, m_renderContext, *surface, *scene, m_place, motion,
+        popup_chrome::menuCardShape(m_chrome, m_contentScale, m_shellLayer)
+    );
+  }
+  scene.reset();
+  // xdg_popup: the topmost popup goes first.
+  closeSubmenu(exit);
+  restoreParentKeyboardInteractivity();
+  surface.reset();
   if (wasOpen && m_onDismissed) {
     m_onDismissed();
+  }
+}
+
+void ContextMenuPopup::updatePlace() {
+  if (m_surface == nullptr) {
+    return;
+  }
+  m_place.x = m_surface->configuredX();
+  m_place.y = m_surface->configuredY();
+  if (m_parentMenu != nullptr) {
+    m_parentMenu->updatePlace();
+    m_place.x += m_parentMenu->m_place.x;
+    m_place.y += m_parentMenu->m_place.y;
   }
 }
 
@@ -396,12 +409,9 @@ void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
   const auto sourceEpoch = m_openEpoch.ticket();
   auto onActivate = root->m_onActivate;
 
-  // Fade the whole chain, but let the original root close it once, topmost first.
   for (auto* menu = root; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
     menu->m_closing = true;
-    if (menu != root) {
-      menu->fadeOut({});
-    }
+    menu->m_submenuTimer.stop();
   }
   root->m_pendingActivation = PendingActivation{
       .source = this,
@@ -410,7 +420,8 @@ void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
       .onActivate = std::move(onActivate),
       .entry = std::move(entry),
   };
-  root->fadeOut([root, alive, epoch] {
+  // Out of the input dispatch of the scene that closes. The pick never waits for the way out.
+  DeferredCall::callLater([root, alive, epoch] {
     const auto token = alive.lock();
     if (token == nullptr || !*token || !root->m_openEpoch.current(epoch) || root->m_dismissRequested) {
       return;
@@ -419,7 +430,7 @@ void ContextMenuPopup::deferActivation(ContextMenuControlEntry entry) {
     const bool accepted = pending.has_value() && pending->accepted();
     // Run only after closing the grabbed chain. The action may open another popup.
     const LatestRequest::Ticket justClosed{epoch.id + 1};
-    root->closeChain();
+    root->closeChain(Exit::Return);
     if (*token && root->m_openEpoch.current(justClosed) && accepted && pending->onActivate) {
       pending->onActivate(pending->entry);
     }
@@ -432,7 +443,7 @@ bool ContextMenuPopup::PendingActivation::accepted() const {
 }
 
 void ContextMenuPopup::deferClose(bool compositorDismissal) {
-  // A compositor dismissal of a submenu during an activation cancels the whole fading chain.
+  // A compositor dismissal of a submenu during an activation cancels the whole chain.
   auto* target = m_closing ? rootMenu() : this;
   // popup_done takes effect immediately, even if the close is already queued
   // behind keyboard navigation. Escape keeps its original queue ordering.
@@ -512,6 +523,8 @@ bool ContextMenuPopup::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Leave:
     if (onPopup) {
       m_pointerInside = false;
+      m_submenuTimer.stop();
+      m_hoveredRow = ContextMenuControl::kNoHighlight;
       // A captured drag survives leaving the surface; the deferred leave is delivered on release.
       if (!captured) {
         m_inputDispatcher.pointerLeave();
@@ -524,14 +537,8 @@ bool ContextMenuPopup::onPointerEvent(const PointerEvent& event) {
         m_pointerInside = true;
       }
       m_inputDispatcher.pointerMotion(localX, localY, 0);
-      // macOS: resting on a submenu row opens it, another row closes it.
-      if (onPopup && m_menu != nullptr && m_menu->highlightedIndex() != m_childIndex) {
-        const std::size_t index = m_menu->highlightedIndex();
-        if (canOpenSubmenu(index)) {
-          openSubmenu(index);
-        } else {
-          closeSubmenu();
-        }
+      if (onPopup) {
+        trackSubmenuHover(localX, localY);
       }
       return true;
     }
@@ -618,17 +625,19 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
 
   if (KeybindMatcher::matches(KeybindAction::Down, sym, modifiers)) {
     if (m_menu->moveHighlight(1)) {
-      closeSubmenu();
       m_highlightedIndex = m_menu->highlightedIndex();
       ensureHighlightedVisible();
       requestVisualUpdate();
+      m_submenuTimer.stop();
+      closeSubmenu();
     }
   } else if (KeybindMatcher::matches(KeybindAction::Up, sym, modifiers)) {
     if (m_menu->moveHighlight(-1)) {
-      closeSubmenu();
       m_highlightedIndex = m_menu->highlightedIndex();
       ensureHighlightedVisible();
       requestVisualUpdate();
+      m_submenuTimer.stop();
+      closeSubmenu();
     }
   } else if (KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers)) {
     (void)m_menu->activateHighlighted();
@@ -697,6 +706,7 @@ void ContextMenuPopup::openSubmenu(std::size_t index, bool fromKeyboard) {
       rootMenu()->m_dismissRequested || !canOpenSubmenu(index) || m_childIndex == index) {
     return;
   }
+  m_submenuTimer.stop();
   closeSubmenu();
   m_childIndex = index;
   if (!m_loadSubmenu) {
@@ -736,6 +746,7 @@ void ContextMenuPopup::showSubmenu(
   m_child->setOnDismissed([this, alive] {
     const auto token = alive.lock();
     if (token != nullptr && *token) {
+      m_hoveredRow = ContextMenuControl::kNoHighlight;
       closeSubmenu();
     }
   });
@@ -764,15 +775,82 @@ void ContextMenuPopup::showSubmenu(
   });
 }
 
-void ContextMenuPopup::closeSubmenu() {
+void ContextMenuPopup::closeSubmenu(Exit exit) {
   m_childRequest.cancel();
   const auto previous = std::exchange(m_childIndex, static_cast<std::size_t>(-1));
   if (m_child != nullptr && m_child->isOpen()) {
-    m_child->close();
+    m_child->closeMenu(exit);
   }
   if (m_submenuClosed && previous < m_entries.size()) {
     m_submenuClosed(m_entries[previous].id);
   }
+}
+
+void ContextMenuPopup::trackSubmenuHover(float x, float y) {
+  if (m_menu == nullptr || m_closing || m_dismissRequested) {
+    return;
+  }
+  const float offset = m_scrollView != nullptr ? m_scrollView->scrollOffset() : 0.0F;
+  const std::size_t row = m_menu->rowAt(y - m_contentY + offset);
+  if (row == ContextMenuControl::kNoHighlight) {
+    return; // between rows: the last one stays current
+  }
+  const auto rest = std::chrono::milliseconds(Tokens::componentMenuSubmenuDelayMs);
+  if (row != m_childIndex && headsForSubmenu(x, y)) {
+    // The rows on the way stay quiet; a rest on one of them takes it after all.
+    m_hoveredRow = ContextMenuControl::kNoHighlight;
+    m_menu->setHighlightedIndex(m_childIndex);
+    m_submenuTimer.start(rest, [this, row] { restOnRow(row); });
+    return;
+  }
+  m_aim = AimTip{x, y};
+  if (row == m_hoveredRow) {
+    return;
+  }
+  m_hoveredRow = row;
+  m_submenuTimer.stop();
+  if (row == m_childIndex) {
+    return;
+  }
+  m_menu->setHighlightedIndex(row);
+  if (canOpenSubmenu(row)) {
+    m_submenuTimer.start(rest, [this, row] { restOnRow(row); });
+  }
+  closeSubmenu();
+}
+
+void ContextMenuPopup::restOnRow(std::size_t index) {
+  if (m_menu == nullptr || m_closing || m_dismissRequested) {
+    return;
+  }
+  m_hoveredRow = index;
+  m_menu->setHighlightedIndex(index);
+  if (canOpenSubmenu(index)) {
+    openSubmenu(index);
+  } else {
+    closeSubmenu();
+  }
+}
+
+bool ContextMenuPopup::headsForSubmenu(float x, float y) const {
+  if (!m_aim.has_value() || m_child == nullptr || !m_child->isOpen()) {
+    return false;
+  }
+  // The card of the submenu in this menu's surface, and its edge toward this menu.
+  const float left = static_cast<float>(m_child->m_surface->configuredX()) + m_child->m_contentX;
+  const float top = static_cast<float>(m_child->m_surface->configuredY()) + m_child->m_contentY;
+  const float bottom = top + m_child->m_chrome.contentHeight;
+  const bool right = left + m_child->m_contentWidth * 0.5F > m_contentX + m_contentWidth * 0.5F;
+  const float edge = right ? left : left + m_child->m_contentWidth;
+  const float direction = right ? 1.0F : -1.0F;
+  const float reach = (edge - m_aim->x) * direction;
+  const float done = (x - m_aim->x) * direction;
+  if (reach <= 0.0F || done <= 0.0F) {
+    return false;
+  }
+  const float t = std::min(done / reach, 1.0F);
+  const float slack = Tokens::motionSlop * m_contentScale;
+  return y >= m_aim->y + (top - m_aim->y) * t - slack && y <= m_aim->y + (bottom - m_aim->y) * t + slack;
 }
 
 bool ContextMenuPopup::dispatchKeyboardEvent(const KeyboardEvent& event) {

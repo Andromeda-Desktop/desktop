@@ -26,6 +26,14 @@ namespace Style {
   inline constexpr float focusRingGap = 2.0F;
   inline constexpr float progressMarkerWidth = 2.0F;
   inline constexpr float disabledOutlineAlpha = 0.5F;
+  // The strength of a whole item: a disabled one fades (rulebook 6).
+  [[nodiscard]] inline float enabledOpacity(bool enabled) noexcept {
+    return enabled ? 1.0F : Tokens::stateDisabledOpacity;
+  }
+  // The scale of a pressed item whose longer side is `size` px (rulebook P2).
+  [[nodiscard]] inline float pressScale(float size) noexcept {
+    return size <= 96.0F ? Tokens::motionPressScaleSmall : size <= 240.0F ? Tokens::motionPressScaleMedium : 1.0F;
+  }
 
   inline constexpr const float& spaceXs = Tokens::spaceP4;
   inline constexpr const float& spaceSm = Tokens::spaceP8;

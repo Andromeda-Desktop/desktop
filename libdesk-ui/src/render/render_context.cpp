@@ -1203,6 +1203,7 @@ void RenderContext::drawNodeSelf(
               .transform = imageTransform,
               .scrim = img->scrim(),
               .uvRect = img->uvRect(),
+              .premultiplied = img->premultiplied(),
           }
       );
     }

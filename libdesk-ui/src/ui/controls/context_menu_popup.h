@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/timer_manager.h"
+#include "ui/popup_return.h"
 #include "ui/shadow_style.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
@@ -58,7 +60,8 @@ struct ContextMenuPopupRequest {
   // callers retain the previous last-input-serial behavior.
   std::optional<std::uint32_t> inputSerial = std::nullopt;
   std::optional<ContextMenuPopupPlacement> placement = std::nullopt;
-  // Grow from the anchor (P10). False when a menu bar switches menus while tracking: they swap at once, as on macOS.
+  // Grow from the anchor (P10). False when a menu bar switches menus while tracking: they swap at once, as on macOS,
+  // so the menu before this one does not return either.
   bool grow = true;
   std::function<void()> onFirstPresent;
 };
@@ -87,6 +90,8 @@ public:
   }
 
   void open(ContextMenuPopupRequest request);
+  // The menu is closed when this returns: its grab and input are gone, and only a picture of it is on its way out
+  // (popup_return).
   void close();
   [[nodiscard]] bool isOpen() const noexcept;
 
@@ -126,12 +131,12 @@ private:
   std::size_t m_highlightedIndex = ContextMenuControl::kNoHighlight;
   Surface* m_pointerParentSurface = nullptr;
   bool m_pointerInside = false;
-  bool m_closing = false; // fading out after an activation: input is ignored
+  bool m_closing = false; // an item was picked: input is ignored until the chain closes on the next loop turn
   bool m_dismissRequested = false;
   bool m_compositorDismissed = false;
   RequestEpoch m_openEpoch;
 
-  // The item picked on the root menu, run when its fade ends or the owner closes the menu first.
+  // The item picked on the root menu, run on the next loop turn, right after the chain closed.
   struct PendingActivation {
     ContextMenuPopup* source = nullptr;
     std::weak_ptr<bool> sourceAlive;
@@ -143,20 +148,27 @@ private:
   std::optional<PendingActivation> m_pendingActivation;
 
   [[nodiscard]] ContextMenuPopup* rootMenu() noexcept;
-  void closeChain();
+  // Return: P10. Cut: gone in one frame, for a swap or the end of the owner.
+  enum class Exit : std::uint8_t { Return, Cut };
+  void closeMenu(Exit exit);
+  void closeChain(Exit exit);
+  void updatePlace();
 
   void restoreParentKeyboardInteractivity();
+  // Pointer at a popup-local point: a submenu row opens after a rest on it, and an open submenu stays while the
+  // pointer heads for it (rulebook 9.9).
+  void trackSubmenuHover(float x, float y);
+  void restOnRow(std::size_t index);
+  [[nodiscard]] bool headsForSubmenu(float x, float y) const;
   // Opens the children of row `index` in a nested grab popup beside the row; closes any other submenu first.
   // A submenu opened from the keyboard highlights its first enabled row, so Enter can pick it.
   [[nodiscard]] bool canOpenSubmenu(std::size_t index) const;
   void showSubmenu(std::size_t index, bool fromKeyboard, const std::vector<ContextMenuControlEntry>& children);
   void openSubmenu(std::size_t index, bool fromKeyboard = false);
-  void closeSubmenu();
+  void closeSubmenu(Exit exit = Exit::Return);
   void ensureHighlightedVisible();
   void requestVisualUpdate();
   void deferActivation(ContextMenuControlEntry entry);
-  void fadeOut(std::function<void()> then);
-  // Grab popups close at once: during a fade the grab would keep the keys and block a second grabbing popup.
   void deferClose(bool compositorDismissal = false);
   void applyTransform();
 
@@ -180,6 +192,17 @@ private:
   Surface* m_keyboardParent = nullptr;
 
   std::vector<ContextMenuControlEntry> m_entries;
+  // What the chain hangs from (the root menu's parent for every submenu) and this menu's surface relative to it.
+  popup_return::Place m_place;
+  popup_chrome::Geometry m_chrome;
+  Timer m_submenuTimer;
+  std::size_t m_hoveredRow = ContextMenuControl::kNoHighlight;
+  // Where the pointer last was before it headed for the open submenu: the tip of the safe triangle.
+  struct AimTip {
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+  std::optional<AimTip> m_aim;
   float m_contentScale = 1.0F;
   float m_contentX = 0.0F;
   float m_contentY = 0.0F;

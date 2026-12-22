@@ -529,7 +529,7 @@ void AppWindow::openPopover(LayoutRect anchor, float width, float height,
   }
   if (m_popover == nullptr) {
     m_popover = std::make_unique<AppPopover>(m_loop.display(), m_loop.renderContext());
-    // The popover reports its close while its surface still exists: look again once it is gone.
+    // The popover also closes with this window, when the sidebar is gone.
     m_popover->setOnClosed([this, alive = std::weak_ptr<bool>(m_alive)] {
       if (const SourceOpen source = std::exchange(m_popoverSource, {})) {
         source(false);
@@ -1979,7 +1979,7 @@ void AppWindow::setCaption(Caption caption) {
 }
 
 void AppWindow::applyCaption() {
-  const ColorSpec ink = colorSpecFromRole(m_caption.danger ? ColorRole::Danger : ColorRole::Label2);
+  const ColorSpec ink = colorSpecFromRole(m_caption.danger ? ColorRole::DangerText : ColorRole::Label2);
   if (m_captionSymbol != nullptr) {
     const bool shown = !m_headerSearch && !m_caption.spinning && GlyphRegistry::contains(m_caption.symbol);
     if (shown) {
