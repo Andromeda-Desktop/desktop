@@ -1712,8 +1712,9 @@ namespace andromeda {
     if (zoomTicked || rowTicked || appearTicked || m_cardPresentationDirty) {
       applyProgress();
     }
-    if (rowTicked && dragCard() != nullptr) {
-      // Rows slide under a held card while the edge steps them; the target follows what is under it.
+    if ((rowTicked || m_cardPresentationDirty) && dragCard() != nullptr) {
+      // Rows slide under a held card while the edge steps them, and the other cards close up behind a lifted one; the
+      // target follows what is under it.
       retargetDrop(m_dragX, m_dragY);
     }
     m_cardPresentationDirty = false;

@@ -91,7 +91,7 @@ While filtering, Enter opens the selected match. If no window matches and the No
 
 Drag a window onto another workspace preview to move it. In a dynamic workspace list, dropping into a gap creates a workspace at that position. Static workspace inventories accept drops only onto existing previews.
 
-The destination layout shows an insertion preview before the drop. Empty dynamic workspaces may disappear immediately after their last window is moved or closed.
+The destination layout shows an insertion preview before the drop. In the `spaces` style, a drop on the left or right side of a window puts the two side by side, a drop on its top or bottom stacks them, and a drop on its middle swaps them. Empty dynamic workspaces may disappear immediately after their last window is moved or closed.
 
 ### Appearance
 
