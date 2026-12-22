@@ -1921,8 +1921,9 @@ void PanelManager::endClosingPanels() {
 
 bool PanelManager::reopenReturning(std::string_view panelId, const PanelOpenRequest& request) {
   const auto turnsBack = [&](const PanelSheet& sheet) {
-    // A drag places its sheet under the finger, from the island on.
-    return request.tracker.expired() && request.output == sheet.m_output;
+    // A drag places its sheet under the finger, from the island on; another bar opens it at its own place.
+    return request.tracker.expired() && request.output == sheet.m_output
+        && (request.sourceBarName.empty() || request.sourceBarName == sheet.m_sourceBarName);
   };
   if (m_lifecycle.closing() && m_activePanelId == panelId) {
     if (!turnsBack(*this) || !m_lifecycle.apply(panel_lifecycle::Reopen{}).accepted) {
@@ -1956,7 +1957,7 @@ bool PanelManager::reopenReturning(std::string_view panelId, const PanelOpenRequ
   m_destroy.advance();
   takeInput();
   turnCloseAround();
-  if (!request.context.empty() && !m_activePanel->isContextActive(request.context)) {
+  if (!m_activePanel->isContextActive(request.context)) {
     m_activePanel->onOpen(request.context);
   }
   refresh();
