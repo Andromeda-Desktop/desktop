@@ -34,11 +34,9 @@ namespace andromeda::index {
       CREATE VIRTUAL TABLE IF NOT EXISTS content USING fts5(body, content='', contentless_delete=1,
                                                             tokenize='unicode61 remove_diacritics 2', prefix='3');
     )sql";
-    // Version 2: content index with word positions (BM25 ranking) and a 3-letter prefix index.
-    // Version 3: is_dir 2 marks a repository folder (EntryType::Repo).
-    constexpr int kSchemaVersion = 3;
-    constexpr int kRepoVersion = 3;
-    constexpr const char* kDropContent = "DROP TABLE IF EXISTS content; DROP TABLE IF EXISTS extracted;";
+    // Raised when the tables or the rules for what is indexed change; an index of another version is built again.
+    // Version 4: the entries of repositories are indexed.
+    constexpr int kSchemaVersion = 4;
 
     std::uint32_t seconds(std::int64_t nanos) {
       return static_cast<std::uint32_t>(std::clamp<std::int64_t>(nanos / 1'000'000'000, 0, UINT32_MAX));
@@ -50,11 +48,6 @@ namespace andromeda::index {
       const int version = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : 0;
       sqlite3_finalize(stmt);
       return version;
-    }
-
-    // A content index older than version 2 is dropped; the content worker reads the documents again.
-    bool migrateContent(sqlite3* db, int version) {
-      return version >= 2 || sqlite3_exec(db, kDropContent, nullptr, nullptr, nullptr) == SQLITE_OK;
     }
 
     void extractableFunction(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
@@ -187,8 +180,30 @@ namespace andromeda::index {
       return nullptr;
     }
 
-    // Typo hits rank after every letters-in-order hit (whose rank grows with its span).
+    // Name hits: exact, prefix, substring, then words spread over the name and its folders. The same groups follow for
+    // files inside a repository, except that its exact names come before substrings elsewhere: a whole name was typed.
+    constexpr std::size_t kExactRank = 0;
+    constexpr std::size_t kPrefixRank = 1;
+    constexpr std::size_t kProjectExactRank = 2;
+    constexpr std::size_t kSubstringRank = 3;
+    constexpr std::size_t kWordsRank = 4;
+    constexpr std::size_t kProjectRanks = 4;
+    // Letters-in-order hits rank from here by their span, typo hits after all of them.
+    constexpr std::size_t kGappedRank = 9;
     constexpr std::size_t kTypoRank = 1'000'000;
+    constexpr std::size_t kMaxWords = 8; // one bit each
+
+    std::vector<std::string_view> wordsOf(std::string_view text) {
+      std::vector<std::string_view> words;
+      while (!text.empty()) {
+        const std::string_view word = text.substr(0, text.find(' '));
+        text.remove_prefix(std::min(text.size(), word.size() + 1));
+        if (!word.empty()) {
+          words.push_back(word);
+        }
+      }
+      return words;
+    }
 
     // Fewest edits (insert, delete, replace, swap of neighbours) that turn a prefix of [at, end) into needle (1-64
     // bytes): Myers' bit-parallel edit distance with Hyyro's swap step, one step per byte, anchored at `at`.
@@ -259,17 +274,11 @@ namespace andromeda::index {
     // The timeout comes first: the schema writes below race the other connections (content worker lanes).
     const bool opened = sqlite3_open(file.c_str(), &m_db) == SQLITE_OK && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK;
     const int version = opened ? schemaVersion(m_db) : 0;
+    // Only a new file gets this version: an older one keeps its own, so indexIsCurrent() still sees it.
+    const std::string stamp = version == 0 ? std::format("PRAGMA user_version = {}", kSchemaVersion) : std::string();
     if (!opened || sqlite3_exec(m_db, pragmas, nullptr, nullptr, nullptr) != SQLITE_OK
-        || !migrateContent(m_db, version) || sqlite3_exec(m_db, kSchema, nullptr, nullptr, nullptr) != SQLITE_OK) {
-      std::fprintf(stderr, "andromeda-index: %s: %s\n", file.c_str(), m_db != nullptr ? sqlite3_errmsg(m_db) : "open failed");
-      sqlite3_close(m_db);
-      m_db = nullptr;
-      return;
-    }
-    // The version is written after the repo pass: a failed or interrupted pass runs again on the next open.
-    if ((version >= kRepoVersion || markRepos())
-        && sqlite3_exec(m_db, std::format("PRAGMA user_version = {}", kSchemaVersion).c_str(), nullptr, nullptr, nullptr)
-        != SQLITE_OK) {
+        || sqlite3_exec(m_db, kSchema, nullptr, nullptr, nullptr) != SQLITE_OK
+        || sqlite3_exec(m_db, stamp.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
       std::fprintf(stderr, "andromeda-index: %s: %s\n", file.c_str(), m_db != nullptr ? sqlite3_errmsg(m_db) : "open failed");
       sqlite3_close(m_db);
       m_db = nullptr;
@@ -379,7 +388,7 @@ namespace andromeda::index {
     }
     insert(id, parent, name, mtime, size, type);
     if (m_loaded) {
-      appendName(id, name, mtime, type);
+      appendName(id, parent, name, mtime, type);
     }
     return id;
   }
@@ -404,50 +413,39 @@ namespace andromeda::index {
     sqlite3_bind_int(stmt, 2, static_cast<int>(type));
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-    if (NameEntry* entry = entryOf(id)) {
-      entry->kind = fileKind({}, type);
+    NameEntry* entry = entryOf(id);
+    const FileKind kind = fileKind({}, type);
+    if (entry == nullptr || entry->kind == kind) {
+      return;
+    }
+    entry->kind = kind;
+    for (std::size_t i = static_cast<std::size_t>(entry - m_entries.data()) + 1; i < m_entries.size(); ++i) {
+      m_entries[i].project = belowRepo(i);
     }
   }
 
-  bool IndexDb::markRepos() {
-    std::vector<std::int64_t> roots;
-    sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db, "SELECT id FROM files WHERE parent = 0", -1, &stmt, nullptr);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-      roots.push_back(sqlite3_column_int64(stmt, 0));
-    }
-    sqlite3_finalize(stmt);
-    // A repo was a folder without rows below it (its .git marker skipped the rest), so only those are checked. A root
-    // is never a repo: markers do not skip a root.
-    std::vector<std::int64_t> repos;
-    for (const Folder& folder : folders()) {
-      std::error_code ec;
-      if (std::ranges::contains(roots, folder.id)
-          || !std::filesystem::exists(std::filesystem::path(folder.path) / kRepoMarker, ec) || !children(folder.id).empty()) {
-        continue;
+  bool indexIsCurrent(const std::filesystem::path& file, const std::vector<std::filesystem::path>& roots) {
+    sqlite3* db = nullptr;
+    std::vector<std::string> held;
+    int version = 0;
+    if (sqlite3_open_v2(file.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) {
+      sqlite3_busy_timeout(db, 5000);
+      version = schemaVersion(db);
+      sqlite3_stmt* stmt = nullptr;
+      sqlite3_prepare_v2(db, "SELECT name FROM files WHERE parent = 0", -1, &stmt, nullptr);
+      while (sqlite3_step(stmt) == SQLITE_ROW) {
+        held.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
       }
-      repos.push_back(folder.id);
+      sqlite3_finalize(stmt);
     }
-    if (repos.empty()) {
-      return true;
+    sqlite3_close(db);
+    std::vector<std::string> wanted;
+    for (const std::filesystem::path& root : roots) {
+      wanted.push_back(root.string());
     }
-    if (sqlite3_exec(m_db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) {
-      return false;
-    }
-    sqlite3_prepare_v2(m_db, "UPDATE files SET is_dir = ?2 WHERE id = ?1", -1, &stmt, nullptr);
-    bool stored = stmt != nullptr;
-    for (const std::int64_t id : repos) {
-      sqlite3_bind_int64(stmt, 1, id);
-      sqlite3_bind_int(stmt, 2, static_cast<int>(EntryType::Repo));
-      stored = stored && sqlite3_step(stmt) == SQLITE_DONE;
-      sqlite3_reset(stmt);
-    }
-    sqlite3_finalize(stmt);
-    if (stored && sqlite3_exec(m_db, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK) {
-      return true;
-    }
-    sqlite3_exec(m_db, "ROLLBACK", nullptr, nullptr, nullptr);
-    return false;
+    std::ranges::sort(held);
+    std::ranges::sort(wanted);
+    return version == kSchemaVersion && held == wanted;
   }
 
   std::vector<FileRow> IndexDb::newestFiles(std::string_view folder, int limit) const {
@@ -570,20 +568,41 @@ namespace andromeda::index {
       m_folded.reserve(static_cast<std::size_t>(sqlite3_column_int64(stmt, 0) + sqlite3_column_int64(stmt, 1)) + 4096);
     }
     sqlite3_finalize(stmt);
-    sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, is_dir FROM files ORDER BY id", -1, &stmt, nullptr);
+    sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, is_dir, parent FROM files ORDER BY id", -1, &stmt, nullptr);
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
-      appendName(sqlite3_column_int64(stmt, 0), {name, static_cast<std::size_t>(sqlite3_column_bytes(stmt, 1))},
-                 sqlite3_column_int64(stmt, 2), entryTypeOf(sqlite3_column_int(stmt, 3)));
+      appendName(sqlite3_column_int64(stmt, 0), sqlite3_column_int64(stmt, 4),
+                 {name, static_cast<std::size_t>(sqlite3_column_bytes(stmt, 1))}, sqlite3_column_int64(stmt, 2),
+                 entryTypeOf(sqlite3_column_int(stmt, 3)));
     }
     sqlite3_finalize(stmt);
     m_loaded = true;
   }
 
-  void IndexDb::appendName(std::int64_t id, std::string_view name, std::int64_t mtime, EntryType type) const {
+  bool IndexDb::belowRepo(std::size_t position) const {
+    const std::uint32_t parent = m_entries[position].parent;
+    return parent != position && (m_entries[parent].project || m_entries[parent].kind == FileKind::Repo);
+  }
+
+  void IndexDb::appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime,
+                           EntryType type) const {
     const std::string folded = foldName(name);
-    m_entries.push_back({.id = static_cast<std::uint32_t>(id), .mtime = seconds(mtime), .kind = fileKind(name, type),
-                         .removed = false});
+    const std::size_t position = m_entries.size();
+    std::size_t above = position;
+    if (parent != 0 && !m_entries.empty()) {
+      // Entries of one folder mostly follow each other.
+      const std::uint32_t last = m_entries.back().parent;
+      const auto it = m_entries[last].id == parent
+          ? m_entries.begin() + last
+          : std::ranges::lower_bound(m_entries, static_cast<std::uint32_t>(parent), {}, &NameEntry::id);
+      if (it != m_entries.end() && it->id == parent) {
+        above = static_cast<std::size_t>(it - m_entries.begin());
+      }
+    }
+    m_entries.push_back({.id = static_cast<std::uint32_t>(id), .mtime = seconds(mtime),
+                         .parent = static_cast<std::uint32_t>(above), .kind = fileKind(name, type), .removed = false,
+                         .project = false, .elsewhere = above == position ? position != 0 : m_entries[above].elsewhere});
+    m_entries.back().project = belowRepo(position);
     m_offsets.push_back(static_cast<std::uint32_t>(m_folded.size()));
     m_masks.push_back({.letters = letterMask(folded), .starts = startMask(folded)});
     m_folded += folded;
@@ -598,17 +617,32 @@ namespace andromeda::index {
     return it != m_entries.end() && it->id == id ? &*it : nullptr;
   }
 
-  std::vector<FileRow> IndexDb::queryNames(std::string_view text, int limit, FileKind kind) const {
+  std::vector<FileRow> IndexDb::queryNames(std::string_view text, int limit, FileKind kind,
+                                           std::optional<std::int64_t> under) const {
     const std::string needle = foldName(trimmed(text));
     const bool anyKind = kind == FileKind::Any;
     if ((anyKind && needle.empty()) || m_db == nullptr) {
       return {};
     }
     loadNames();
-    // A 1-2 letter needle matches only at word starts: inside words it would match nearly every name.
-    const bool shortNeedle = needle.size() < 3;
+    std::vector<bool> below; // with `under`: the entries inside that folder
+    if (under) {
+      const NameEntry* folder = entryOf(*under);
+      if (folder == nullptr) {
+        return {};
+      }
+      const auto top = static_cast<std::size_t>(folder - m_entries.data());
+      below.resize(m_entries.size());
+      for (std::size_t i = top + 1; i < m_entries.size(); ++i) {
+        const std::uint32_t parent = m_entries[i].parent;
+        below[i] = parent != i && (parent == top || below[parent]);
+      }
+    }
+    const auto wanted = [&](std::size_t i) {
+      return !m_entries[i].removed && kindMatches(m_entries[i].kind, kind) && (!under || below[i]);
+    };
     struct Hit {
-      std::size_t rank; // 0 exact name, 1 name prefix, 2 substring, 3 + extra span for letters in order with gaps
+      std::size_t rank;
       std::uint32_t mtime;
       std::int64_t id;
     };
@@ -628,54 +662,76 @@ namespace andromeda::index {
         std::ranges::push_heap(hits, better);
       }
     };
-    if (needle.empty()) {
-      for (const NameEntry& entry : m_entries) {
-        if (!entry.removed && kindMatches(entry.kind, kind)) {
-          offer({.rank = 0, .mtime = entry.mtime, .id = entry.id});
+    const auto offerAt = [&](std::size_t i, std::size_t rank) {
+      const NameEntry& e = m_entries[i];
+      const std::size_t group = !e.project ? rank : rank == kExactRank ? kProjectExactRank : rank + kProjectRanks;
+      offer({.rank = 2 * group + (e.elsewhere ? 1 : 0), .mtime = e.mtime, .id = e.id});
+    };
+    if (needle.empty()) { // the newest entries, wherever they are
+      for (std::size_t i = 0; i < m_entries.size(); ++i) {
+        if (wanted(i)) {
+          offer({.rank = m_entries[i].project ? 1U : 0U, .mtime = m_entries[i].mtime, .id = m_entries[i].id});
         }
       }
     }
     const char* const begin = m_folded.data();
     const char* const end = begin + m_folded.size();
-    auto entry = m_offsets.begin();
-    for (const char* at = needle.empty() ? end : begin; at < end;) {
-      const char* found = shortNeedle ? findWordStart(begin, at, end, needle) : findIn(at, end, needle);
-      if (found == nullptr) {
-        break;
+    // Calls hit(position, first match) once for each name that holds `part`. A part of 1-2 letters matches only at
+    // word starts: inside words it would match nearly every name.
+    const auto eachName = [&](std::string_view part, const auto& hit) {
+      auto entry = m_offsets.begin();
+      for (const char* at = begin; at < end;) {
+        const char* found = part.size() < 3 ? findWordStart(begin, at, end, part) : findIn(at, end, part);
+        if (found == nullptr) {
+          break;
+        }
+        const auto offset = static_cast<std::uint32_t>(found - begin);
+        // Hits come in offset order and `entry` only moves forward: a near hit is a few steps away, a far one is
+        // found by binary search (a walk over sparse hits would read every entry).
+        for (int step = 0; step < 8 && entry + 1 != m_offsets.end() && *(entry + 1) <= offset; ++step) {
+          ++entry;
+        }
+        if (entry + 1 != m_offsets.end() && *(entry + 1) <= offset) {
+          entry = std::upper_bound(entry, m_offsets.end(), offset) - 1;
+        }
+        const auto next = entry + 1;
+        at = next != m_offsets.end() ? begin + *next : end;
+        hit(static_cast<std::size_t>(entry - m_offsets.begin()), found);
       }
-      const auto offset = static_cast<std::uint32_t>(found - begin);
-      // Hits come in offset order and `entry` only moves forward: a near hit is a few steps away, a far one is
-      // found by binary search (a walk over sparse hits would read every entry).
-      for (int step = 0; step < 8 && entry + 1 != m_offsets.end() && *(entry + 1) <= offset; ++step) {
-        ++entry;
-      }
-      if (entry + 1 != m_offsets.end() && *(entry + 1) <= offset) {
-        entry = std::upper_bound(entry, m_offsets.end(), offset) - 1;
-      }
-      const auto next = entry + 1;
-      at = next != m_offsets.end() ? begin + *next : end;
-      const NameEntry& e = m_entries[static_cast<std::size_t>(entry - m_offsets.begin())];
-      if (e.removed || !kindMatches(e.kind, kind)) {
-        continue;
-      }
-      const std::size_t rank = offset != *entry ? 2 : (found[needle.size()] == '\0' ? 0 : 1);
-      offer({.rank = rank, .mtime = e.mtime, .id = e.id});
-    }
-    const auto seenIds = [&] {
-      std::vector<std::int64_t> seen;
-      for (const Hit& hit : hits) {
-        seen.push_back(hit.id);
-      }
-      std::ranges::sort(seen);
-      return seen;
     };
+    if (!needle.empty()) {
+      eachName(needle, [&](std::size_t i, const char* found) {
+        if (wanted(i)) {
+          offerAt(i, found != begin + m_offsets[i] ? kSubstringRank : (found[needle.size()] == '\0' ? kExactRank : kPrefixRank));
+        }
+      });
+    }
+    if (const std::vector<std::string_view> words = wordsOf(needle); words.size() > 1 && words.size() <= kMaxWords) {
+      std::vector<std::uint8_t> held(m_entries.size()); // bit w: word w is in the name; after its turn, or above it
+      for (std::size_t w = 0; w < words.size(); ++w) {
+        eachName(words[w], [&](std::size_t i, const char*) { held[i] |= static_cast<std::uint8_t>(1U << w); });
+      }
+      const auto all = static_cast<std::uint8_t>((1U << words.size()) - 1);
+      for (std::size_t i = 0; i < held.size(); ++i) {
+        const std::uint32_t parent = m_entries[i].parent;
+        if (parent == i) {
+          held[i] = 0; // a root's name is a whole path, which every entry below it would match
+          continue;
+        }
+        const bool own = held[i] != 0;
+        held[i] |= held[parent];
+        const char* name = begin + m_offsets[i];
+        if (own && held[i] == all && wanted(i) && std::string_view(name).find(needle) == std::string_view::npos) {
+          offerAt(i, kWordsRank);
+        }
+      }
+    }
     const std::uint64_t letters = letterMask(needle);
-    // Few substring hits: names with a word that starts with the needle's first byte and from there holds the
-    // needle's letters in order ("dwnhelp" -> "download-helper"), or begins within 1 edit of it (2 from 9 bytes; a
-    // swapped pair is one edit). Names with a substring hit are skipped; the masks skip a name with no such word start,
-    // or missing more needle letters than the edits allow, without reading it.
-    if (!shortNeedle && hits.size() < keep) {
-      const std::vector<std::int64_t> seen = seenIds();
+    // No hit at all: names with a word that starts with the needle's first byte and from there holds the needle's
+    // letters in order ("dwnhelp" -> "download-helper") with at most as many letters between them as the needle has,
+    // or begins within 1 edit of it (2 from 9 bytes; a swapped pair is one edit). The masks skip a name with no such
+    // word start, or missing more needle letters than the edits allow, without reading it.
+    if (needle.size() >= 3 && hits.empty()) {
       const bool typos = needle.size() >= 4 && needle.size() <= 64;
       const int most = !typos ? 0 : needle.size() >= 9 ? 2 : 1;
       const std::size_t window = needle.size() + static_cast<std::size_t>(most);
@@ -690,8 +746,7 @@ namespace andromeda::index {
         for (int k = 0; k < most && absent != 0; ++k) {
           absent &= absent - 1;
         }
-        const NameEntry& e = m_entries[i];
-        if (absent != 0 || e.removed || !kindMatches(e.kind, kind)) {
+        if (absent != 0 || !wanted(i)) {
           continue;
         }
         const bool missing = (letters & ~m_masks[i].letters) != 0;
@@ -699,8 +754,8 @@ namespace andromeda::index {
         const char* nameEnd = i + 1 < m_offsets.size() ? begin + m_offsets[i + 1] - 1 : end - 1;
         std::size_t rank = SIZE_MAX;
         if (!missing) {
-          if (const std::size_t span = subsequenceSpan(begin, name, needle); span != 0) {
-            rank = 3 + span - needle.size();
+          if (const std::size_t span = subsequenceSpan(begin, name, needle); span != 0 && span <= 2 * needle.size()) {
+            rank = kGappedRank + span - needle.size();
           }
         }
         for (const char* p = name; typos && rank >= kTypoRank && p < nameEnd; ++p) {
@@ -710,8 +765,8 @@ namespace andromeda::index {
             }
           }
         }
-        if (rank != SIZE_MAX && !std::ranges::binary_search(seen, static_cast<std::int64_t>(e.id))) {
-          offer({.rank = rank, .mtime = e.mtime, .id = e.id});
+        if (rank != SIZE_MAX) {
+          offerAt(i, rank);
         }
       }
     }
@@ -815,32 +870,46 @@ namespace andromeda::index {
   }
 
   std::vector<FileRow> IndexDb::queryContent(std::string_view text, int limit,
-                                             const std::vector<std::string>& excludePaths) const {
+                                             const std::vector<std::string>& excludePaths, std::string_view under) const {
+    constexpr int kScan = 1000; // the best hits looked at for files outside repositories and below `under`
     const std::string match = contentMatch(text);
     if (match.empty() || limit <= 0) {
       return {};
     }
+    loadNames();
+    const std::string inside = under.empty() || under.ends_with('/') ? std::string(under) : std::string(under) + "/";
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
                        "SELECT f.id, f.name, f.mtime, f.size FROM content c JOIN files f ON f.id = c.rowid "
                        "WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
                        -1, &stmt, nullptr);
     sqlite3_bind_text(stmt, 1, match.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 2, limit + static_cast<int>(excludePaths.size()));
+    sqlite3_bind_int(stmt, 2, kScan);
+    const auto most = static_cast<std::size_t>(limit);
     std::vector<FileRow> rows;
-    while (sqlite3_step(stmt) == SQLITE_ROW && static_cast<int>(rows.size()) < limit) {
+    std::vector<FileRow> inProjects;
+    while (rows.size() < most && sqlite3_step(stmt) == SQLITE_ROW) {
+      const std::int64_t id = sqlite3_column_int64(stmt, 0);
+      const NameEntry* entry = entryOf(id);
+      std::vector<FileRow>& list = entry != nullptr && entry->project ? inProjects : rows;
+      if (list.size() >= most) {
+        continue;
+      }
       FileRow row{
-          .path = pathOf(sqlite3_column_int64(stmt, 0)),
+          .path = pathOf(id),
           .name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)),
           .mtime = sqlite3_column_int64(stmt, 2),
           .size = sqlite3_column_int64(stmt, 3),
           .type = EntryType::File,
       };
-      if (std::ranges::find(excludePaths, row.path) == excludePaths.end()) {
-        rows.push_back(std::move(row));
+      if (row.path.starts_with(inside) && std::ranges::find(excludePaths, row.path) == excludePaths.end()) {
+        list.push_back(std::move(row));
       }
     }
     sqlite3_finalize(stmt);
+    for (std::size_t i = 0; i < inProjects.size() && rows.size() < most; ++i) {
+      rows.push_back(std::move(inProjects[i]));
+    }
     return rows;
   }
 

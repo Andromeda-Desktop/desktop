@@ -267,7 +267,7 @@ with_noctalia '
   if [[ ${SHELF_TEST_LOCAL_ONLY:-0} == 1 ]]; then exit 0; fi
 
   # Actual per-user Search service; names first, same paths as Files, then content-only result.
-  XDG_STATE_HOME="$H/.local/state" "$INDEX" serve > "$OUT/index.log" 2>&1 &
+  XDG_STATE_HOME="$H/.local/state" "$INDEX" serve "$HOME" > "$OUT/index.log" 2>&1 &
   index_pid=$!
   wait_for "Indexer did not start" test -S "$RUNTIME/andromeda-index.sock"
   # Ensure content extraction is ready before testing the UI; no canned socket and no whole-disk scan.

@@ -4,6 +4,7 @@
 #include "live_index.h"
 #include "protocols/xdg_dirs.h"
 #include "query_server.h"
+#include "roots.h"
 
 #include "protocols/heap.h"
 
@@ -36,8 +37,13 @@ namespace {
     return 2;
   }
 
+  // The folder the caller names, else everything This PC covers.
+  std::vector<std::filesystem::path> rootsFrom(int argc, char** argv) {
+    return argc > 2 ? std::vector<std::filesystem::path>{argv[2]} : andromeda::index::searchRoots(xdg::home());
+  }
+
   // A crawl builds a fresh file and swaps it in, so readers never see a half-built index.
-  bool crawlInto(const std::filesystem::path& target, const std::filesystem::path& root) {
+  bool crawlInto(const std::filesystem::path& target, const std::vector<std::filesystem::path>& roots) {
     std::filesystem::path fresh = target;
     fresh += ".new";
     std::filesystem::create_directories(target.parent_path());
@@ -49,8 +55,14 @@ namespace {
       if (!bulk.ok()) {
         return false;
       }
-      stats = andromeda::index::crawl(bulk, root);
+      stats = andromeda::index::crawl(bulk, roots);
       bulk.finishBulk();
+    }
+    // The write-ahead log of the file being replaced must not be replayed into the new one.
+    for (const char* suffix : {"-wal", "-shm"}) {
+      std::filesystem::path old = target;
+      old += suffix;
+      std::filesystem::remove(old);
     }
     std::filesystem::rename(fresh, target);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
@@ -71,8 +83,7 @@ int main(int argc, char** argv) {
   }
   const std::string command = argv[1];
   if (command == "crawl") {
-    const std::filesystem::path root = argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path(xdg::home());
-    return crawlInto(dbPath(), root) ? 0 : 1;
+    return crawlInto(dbPath(), rootsFrom(argc, argv)) ? 0 : 1;
   }
   if (command == "watch" || command == "serve") {
     constexpr int kQuietMs = 200;
@@ -84,14 +95,14 @@ int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     // One heap for both threads, so malloc_trim gives back what the content worker freed.
     mallopt(M_ARENA_MAX, 1);
-    const std::filesystem::path root = argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path(xdg::home());
+    const std::vector<std::filesystem::path> roots = rootsFrom(argc, argv);
     // The socket listens before the first crawl, so early clients wait in the backlog instead of failing.
     const int listenFd = serve ? QueryServer::listenSocket(socketPath()) : -1;
     if (serve && listenFd < 0) {
       std::perror("andromeda-index: socket");
       return 1;
     }
-    if (!std::filesystem::exists(dbPath()) && !crawlInto(dbPath(), root)) {
+    if (!indexIsCurrent(dbPath(), roots) && !crawlInto(dbPath(), roots)) {
       return 1;
     }
     IndexDb db(dbPath());
@@ -105,7 +116,7 @@ int main(int argc, char** argv) {
       server.emplace(db, listenFd);
       content.emplace(dbPath());
     }
-    LiveIndex live(db, root);
+    LiveIndex live(db, roots);
     const int fd = live.start();
     if (fd < 0) {
       return 1;

@@ -6,8 +6,8 @@
 
 namespace andromeda::index {
 
-  // What an index row is; the value is stored in files.is_dir. A Repo is a folder that holds .git: it is indexed,
-  // but nothing below it.
+  // What an index row is; the value is stored in files.is_dir. A Repo is a folder that holds .git; search
+  // lists the files below it after all others.
   enum class EntryType : std::uint8_t { File = 0, Folder = 1, Repo = 2 };
 
   // What a query's kind:<word> filter selects. Files are sorted by extension; Other matches no filter.

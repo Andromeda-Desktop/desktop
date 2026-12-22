@@ -75,11 +75,11 @@ int main() {
   makeOld(root / "Archive");
   {
     IndexDb bulk(root / "state/index.db", true);
-    crawl(bulk, root);
+    crawl(bulk, {root});
     bulk.finishBulk();
   }
   IndexDb db(root / "state/index.db");
-  LiveIndex live(db, root);
+  LiveIndex live(db, {root});
   const int fd = live.start();
   check(fd >= 0, "inotify starts");
 
@@ -123,7 +123,7 @@ int main() {
   check(found(db, "code-file", "code-file.c"), "file in a plain folder is found");
   write(root / "Documents/repo/.git/HEAD");
   settle(live, fd);
-  check(!found(db, "code-file", "code-file.c"), "a folder that becomes a git checkout is emptied");
+  check(found(db, "code-file", "code-file.c"), "a folder that becomes a git checkout keeps its files");
   check(isRepo(db, "repo"), "a folder that becomes a git checkout is a repo");
   fs::remove_all(root / "Documents/repo/.git");
   settle(live, fd);

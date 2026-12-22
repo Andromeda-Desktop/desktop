@@ -3,6 +3,7 @@
 #include "crawler.h"
 #include "index_db.h"
 #include "query_server.h"
+#include "roots.h"
 
 #include <sqlite3.h>
 
@@ -65,11 +66,22 @@ int main() {
   touch(root / ".git/HEAD");
   touch(root / "code/cached-repo/CACHEDIR.TAG");
   touch(root / "code/cached-repo/.git/HEAD");
+  touch(root / "code/cached-repo/cached-report.c");
+  touch(root / "code/repo-copy/copied-report.c");
+  std::ofstream(root / "code/repo-copy/.git") << "gitdir: " << (root / "code/repo/.git/worktrees/repo-copy").string() << "\n";
+  touch(root / "code/repo/learning/roadmap.md");
+  touch(root / "Documents/learning/roadmap.md");
+  touch(root / "Documents/plans/old-roadmap.md.txt");
+  touch(root / "go/pkg/mod/cache/download/list");
+  touch(root / "go/pkg/mod/lib@v1/gostored.go");
+  touch(root / "Android/.knownPackages");
+  touch(root / "Android/platform-tools/platform-readme.txt");
+  touch(root / "Sdk/ic_media_route_disabled_mtrl_alpha.png");
 
   {
     IndexDb db(root / "state/index.db", true);
     check(db.ok(), "database opens");
-    crawl(db, root);
+    crawl(db, {root});
     const auto folder = (root / "Documents").string();
     const auto report = db.idOf(folder + "/Quarterly Report.pdf");
     check(report.has_value(), "indexed report");
@@ -86,7 +98,26 @@ int main() {
 
     check(found(db, "report", "Quarterly Report.pdf"), "substring match, case-insensitive");
     check(found(db, "quart", "Quarterly Report.pdf"), "name prefix");
-    check(!found(db, "report", "secret-report.c"), "folder with .git is skipped");
+    check(found(db, "report", "secret-report.c"), "a file in a repository is found");
+    check(!found(db, "report", "copied-report.c"), "a linked worktree is skipped");
+    check(!found(db, "report", "cached-report.c"), "a repository with a skip marker keeps its files out");
+    const auto roadmaps = db.queryNames("learning roadmap", 10);
+    check(roadmaps.size() == 2 && roadmaps[0].path == (root / "Documents/learning/roadmap.md").string()
+              && roadmaps[1].path == (root / "code/repo/learning/roadmap.md").string(),
+          "words match the name and its folders, a repository last");
+    check(db.queryNames("roadmap learning", 10).size() == 2, "the order of the words does not matter");
+    check(db.queryNames("learning zzqxwv", 10).empty(), "every word must match");
+    check(!found(db, "roadmap", "ic_media_route_disabled_mtrl_alpha.png"), "letters spread over a long name do not match");
+    const auto reports = db.queryNames("report", 50);
+    const auto typed = db.queryNames("roadmap.md", 10);
+    check(typed.size() == 3 && typed[1].path.starts_with((root / "code/repo").string()) && typed[2].name == "old-roadmap.md.txt",
+          "a whole name typed finds the file in a repository before names that only contain it");
+    check(!found(db, "gostored", "gostored.go"), "Go's module store is skipped");
+    check(!found(db, "platform-readme", "platform-readme.txt"), "an Android SDK is skipped");
+    const auto inRepo = std::ranges::find(reports, "secret-report.c", &FileRow::name);
+    check(inRepo != reports.end() && std::ranges::all_of(inRepo, reports.end(), [&](const FileRow& r) {
+      return r.path.starts_with((root / "code/repo").string());
+    }), "files of a repository come after all others");
     check(!found(db, "report", "report.txt"), "hidden folder is skipped");
     check(!found(db, "report", "report.js"), "node_modules is skipped");
     check(found(db, "notice-tools", "NOTICE-tools.txt"), "a folder named build-something is indexed");
@@ -135,6 +166,12 @@ int main() {
     const std::string repoByName = server.answer("query 20 cached-repo");
     check(repoByName.find("\tr\tn\n") != std::string::npos, "a repo found by name carries kind r");
 
+    const std::string within = server.answer("within 20 " + (root / "code").string() + "\treport");
+    check(within.find("/code/repo/secret-report.c\t") != std::string::npos && within.find("/Documents/") == std::string::npos,
+          "a folder search finds files below it only");
+    check(server.answer("within 20 " + (root / ".hidden").string() + "\treport") == "unindexed\n\n",
+          "a folder outside the index says so");
+
     const auto rows = db.queryNames("report", 10);
     check(!rows.empty() && rows.front().name == "Report", "exact name ranks first");
 
@@ -154,36 +191,37 @@ int main() {
     check(!found(db, "quart", "Quarterly Report.pdf"), "removed tree is gone");
   }
 
-  // An index written before repos had their own type (version 2) marks them on open.
+  // An index of another version, or over other folders, is built again.
   {
+    const fs::path file = root / "state/index.db";
+    check(indexIsCurrent(file, {root}), "a fresh index is current");
+    check(!indexIsCurrent(file, {root, "/elsewhere"}), "an index that misses a folder is not current");
     sqlite3* raw = nullptr;
-    sqlite3_open((root / "state/index.db").c_str(), &raw);
-    sqlite3_exec(raw, "UPDATE files SET is_dir = 1 WHERE is_dir = 2; PRAGMA user_version = 2;", nullptr, nullptr, nullptr);
+    sqlite3_open(file.c_str(), &raw);
+    sqlite3_exec(raw, "PRAGMA user_version = 3;", nullptr, nullptr, nullptr);
     sqlite3_close(raw);
-    const IndexDb db(root / "state/index.db");
-    const auto repos = db.queryNames("repo", 50, FileKind::Repo);
-    check(std::ranges::any_of(repos, [](const FileRow& r) { return r.name == "repo" && r.type == EntryType::Repo; }),
-          "an old index marks its repos on open");
-    check(std::ranges::none_of(db.queryNames("code", 50, FileKind::Repo), [](const FileRow& r) { return r.name == "code"; }),
-          "a folder with rows below it is not a repo");
+    { const IndexDb db(file); }
+    check(!indexIsCurrent(file, {root}), "an index of an older version is not current, opened or not");
+    check(!indexIsCurrent(root / "state/absent.db", {root}), "a missing index is not current");
   }
 
-  // A root that is a checkout with only hidden entries has no rows below it, and is still no repo after the upgrade.
+  // Two roots in one index, and which folders become roots.
   {
-    const fs::path dots = root / "dotfiles";
-    touch(dots / ".git/HEAD");
-    touch(dots / ".bashrc");
+    const fs::path home = root / "top/home";
+    touch(home / "letter-home.txt");
+    touch(root / "top/data/letter-data.txt");
     {
-      IndexDb bulk(root / "state/dots.db", true);
-      crawl(bulk, dots);
+      IndexDb bulk(root / "state/two.db", true);
+      crawl(bulk, {home, root / "top/data"});
       bulk.finishBulk();
     }
-    sqlite3* raw = nullptr;
-    sqlite3_open((root / "state/dots.db").c_str(), &raw);
-    sqlite3_exec(raw, "PRAGMA user_version = 2;", nullptr, nullptr, nullptr);
-    sqlite3_close(raw);
-    const IndexDb db(root / "state/dots.db");
-    check(db.queryNames("dotfiles", 50, FileKind::Repo).empty(), "the root is no repo after the upgrade");
+    const IndexDb db(root / "state/two.db");
+    const auto letters = db.queryNames("letter", 10);
+    check(letters.size() == 2 && letters[0].name == "letter-home.txt", "both roots are searched, home first");
+    fs::create_symlink(root / "Documents", root / "top/link");
+    const auto roots = searchRoots(home, root / "top");
+    check(roots.front() == home && std::ranges::count(roots, home) == 1, "home is the first root, once");
+    check(std::ranges::none_of(roots, [](const fs::path& p) { return p.filename() == "link"; }), "a link is no root");
   }
 
   // The content worker pauses only for a discharging battery under the limit.
