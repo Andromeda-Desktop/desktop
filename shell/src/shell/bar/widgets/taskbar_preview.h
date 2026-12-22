@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "system/icon_resolver.h"
+#include "ui/controls/lens_track.h"
 #include "ui/popup_chrome.h"
 #include "ui/popup_parent.h"
 #include "ui/signal.h"
@@ -18,6 +19,7 @@
 #include <vector>
 
 class Box;
+class Button;
 class CompositorPlatform;
 class ConfigService;
 class Node;
@@ -110,7 +112,7 @@ private:
   void driveShown(bool shown);
   void applyTransform();
   void moveLens(std::size_t slot);
-  void applyLens();
+  void applyHover();
   // Runs `fn` on the next main-loop turn unless this preview is gone by then.
   void defer(std::function<void()> fn);
   // Peeks the windows of `slot` after the pointer rests on it; at once while a peek already shows.
@@ -150,22 +152,17 @@ private:
   bool m_hasHover = false;
   bool m_dirty = false;
   bool m_buttonHeld = false;
-  // Grow / Return (P10) on the scene root, and the lens edges (P1); kept across scene rebuilds.
+  // Grow / Return (P10) on the scene root; kept across scene rebuilds.
   AnimationManager m_animations;
   AnimationManager::Id m_scaleAnim = 0;
   AnimationManager::Id m_opacityAnim = 0;
-  AnimationManager::Id m_lensLeadAnim = 0;
-  AnimationManager::Id m_lensTrailAnim = 0;
-  AnimationManager::Id m_lensFadeAnim = 0;
   float m_scale = 1.0F;
   float m_opacity = 1.0F;
   float m_originX = 0.0F;
   float m_originY = 0.0F;
-  float m_lensLeft = 0.0F;
-  float m_lensRight = 0.0F;
-  float m_lensOpacity = 1.0F;
   bool m_closing = false;
   popup_chrome::CardGlass m_cardGlass;
-  Box* m_lens = nullptr;
+  LensTrack m_lens; // the hovered card's pane, travels per P1
+  std::vector<std::pair<std::size_t, Button*>> m_closeButtons; // by slot
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

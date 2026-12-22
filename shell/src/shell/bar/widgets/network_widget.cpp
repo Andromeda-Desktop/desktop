@@ -260,31 +260,22 @@ void NetworkWidget::doLayout(Renderer& renderer, float containerWidth, float con
 }
 
 void NetworkWidget::setCycling(bool cycling) {
-  if (!cycling || m_animations == nullptr) {
-    if (m_cycleAnim != 0 && m_animations != nullptr) {
-      m_animations->cancel(m_cycleAnim);
-    }
-    m_cycleAnim = 0;
+  if (!cycling) {
+    m_cycleTimer.stop();
     return;
   }
-  if (m_cycleAnim != 0) {
+  if (m_cycleTimer.active()) {
     return;
   }
-  constexpr float kCycleMs = 1200.0F;
-  constexpr auto kSteps = static_cast<float>(std::size(network_display::kWifiCycle));
-  m_cycleAnim = m_animations->animateTimer(
-      0.0F, kSteps, kCycleMs, Easing::Linear,
-      [this](float step) {
-        const auto index = std::min(static_cast<std::size_t>(step), std::size(network_display::kWifiCycle) - 1);
-        m_glyph->setGlyph(network_display::kWifiCycle[index]);
-        requestRedraw();
-      },
-      [this] {
-        m_cycleAnim = 0;
-        setCycling(true);
-      },
-      this
-  );
+  constexpr std::chrono::milliseconds kCycle{1200};
+  constexpr std::size_t kSteps = std::size(network_display::kWifiCycle);
+  m_cycleStep = 0;
+  m_glyph->setGlyph(network_display::kWifiCycle[0]);
+  m_cycleTimer.startRepeating(kCycle / kSteps, [this] {
+    m_cycleStep = (m_cycleStep + 1) % kSteps;
+    m_glyph->setGlyph(network_display::kWifiCycle[m_cycleStep]);
+    requestRedraw();
+  });
 }
 
 void NetworkWidget::doUpdate(Renderer& renderer) { syncState(renderer); }

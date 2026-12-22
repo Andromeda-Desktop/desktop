@@ -1,7 +1,7 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
-#include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "ui/tooltip_content.h"
 
@@ -52,7 +52,8 @@ private:
   Glyph* m_underGlyph = nullptr; // dim full Wi-Fi under a weaker one: the unlit arcs
   Glyph* m_glyph = nullptr;
   Glyph* m_vpnGlyph = nullptr;
-  AnimationManager::Id m_cycleAnim = 0; // arcs cycling while Wi-Fi connects
+  Timer m_cycleTimer; // arcs cycling while Wi-Fi connects
+  std::size_t m_cycleStep = 0;
   Spinner* m_spinner = nullptr;
   Label* m_label = nullptr;
   Label* m_vpnLabel = nullptr;
