@@ -1551,7 +1551,7 @@ static bool blur_samples_cache(const struct wlr_scene_blur* blur) {
 // The node draws blur this frame; matches should_blur_node_extend_damage, which sets up the offscreen buffers.
 // Glass draws its tint, rim and lens even when its strength leaves no blur pass.
 static bool blur_node_is_glass(const struct wlr_scene_blur* blur) {
-  return blur->liquid > 0.0f || blur->rim > 0.0f || blur->tint_mix[3] > 0.0f;
+  return blur->glass.on || blur->liquid > 0.0f || blur->rim > 0.0f || blur->tint_mix[3] > 0.0f;
 }
 
 static bool blur_node_draws(const struct wlr_scene_blur* blur, struct blur_data* scene_blur_data) {
@@ -1565,12 +1565,15 @@ static bool blur_node_draws(const struct wlr_scene_blur* blur, struct blur_data*
   return is_scene_blur_enabled(&blur_data) || blur_node_is_glass(blur);
 }
 
-// How far, in px at `scale`, a liquid glass node reads its backdrop outside its shape (fx_lens_reach).
+// How far, in px at `scale`, a glass node's edge reads its backdrop away from the pixel it draws.
 static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
   int width = blur->liquid_box.width;
   int height = blur->liquid_box.height;
   if (wlr_box_empty(&blur->liquid_box)) {
     scene_node_get_size(&blur->node, &width, &height);
+  }
+  if (blur->glass.on) {
+    return fx_glass_reach(&blur->glass, fminf((float)width, (float)height) * scale, scale * blur->content_scale);
   }
   return fx_lens_reach(fminf((float)width, (float)height) * scale, blur->liquid, blur->lens,
                        scale * blur->content_scale);
@@ -3108,6 +3111,20 @@ void wlr_scene_blur_set_fade_from_source(struct wlr_scene_blur* blur, bool fade_
     return;
   }
   blur->fade_from_source = fade_from_source;
+  scene_node_update(&blur->node, NULL);
+}
+
+static bool glass_equal(const struct fx_glass* a, const struct fx_glass* b) {
+  return a->on == b->on && a->ink == b->ink && a->appear == b->appear && a->bezel == b->bezel && a->bend == b->bend
+      && a->rim == b->rim && a->shadow == b->shadow && memcmp(a->white, b->white, sizeof(a->white)) == 0
+      && memcmp(a->black, b->black, sizeof(a->black)) == 0;
+}
+
+void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass) {
+  if (glass_equal(&blur->glass, glass)) {
+    return;
+  }
+  blur->glass = *glass;
   scene_node_update(&blur->node, NULL);
 }
 
@@ -4966,6 +4983,9 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .ignore_alpha = mask != NULL ? blur->ignore_alpha : 0.0f,
         .blur_strength = blur->strength,
         .blur_full_strength = blur->full_strength,
+        .glass = blur->glass,
+        // A quarter turn of the output puts the screen's vertical on the render x axis.
+        .glass_up = {data->transform % 2 == 1 ? 1.0f : 0.0f, data->transform % 2 == 1 ? 0.0f : 1.0f},
         .liquid = blur->liquid,
         .rim = blur->rim,
         .soft_rim = blur->soft_rim,

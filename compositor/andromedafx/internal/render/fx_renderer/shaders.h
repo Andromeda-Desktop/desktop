@@ -324,4 +324,53 @@ bool link_blur2_composite_program(
 );
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 
+enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_INTERIOR };
+
+// glass.frag. The uniforms past `linear` are -1 in the interior variants.
+struct glass_shader {
+  GLuint program;
+  struct {
+    bool upsample; // reads the half-resolution level, else a finished blur
+    bool flares;
+    bool interior; // the flat face past the bezel and corners (glass_interior)
+    bool link_failed;
+  } variant;
+  GLint proj;
+  GLint tex_proj;
+  GLint pos_attrib;
+  GLint tex;
+  GLint alpha;
+  GLint radius;
+  GLint halfpixel;
+  GLint sample_bounds;
+  GLint source_tex;
+  GLint source_mix;
+  GLint white;
+  GLint black;
+  GLint state;
+  GLint linear;
+  GLint texel;
+  GLint scale;
+  GLint edge;
+  GLint line;
+  GLint up;
+  GLint light;
+  GLint count;
+  GLint shapes;
+  GLint radii;
+  GLint merge;
+  GLint rotation;
+  GLint size;
+  GLint position;
+  struct shader_corner_radii corners;
+  GLint exact_outline;
+  GLint flare_across;
+  GLint clip_size;
+  GLint clip_position;
+  struct shader_corner_radii clip_corners;
+};
+
+// Links the recorded variant if it has no program yet; a failed link is logged once and never retried.
+bool ensure_glass_program(struct glass_shader* shader);
+
 #endif

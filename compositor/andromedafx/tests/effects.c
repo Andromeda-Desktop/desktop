@@ -3752,6 +3752,126 @@ static bool test_glass_split_full_corners(struct fixture* fixture) {
   return ok;
 }
 
+static const struct fx_glass kRoleGlass = {
+    .on = true,
+    .white = {0.12f, 0.50f, 1.9f, 1.75f},
+    .black = {0.42f, 0.96f, 1.8f, 1.2f},
+    .appear = 1.0f,
+    .bezel = 13.0f,
+    .bend = 100.0f,
+    .rim = 1.0f,
+    .shadow = 0.10f,
+};
+
+// Role glass over one flat colour, one px inside the canvas on every side.
+static bool role_glass_case(
+    struct fixture* fixture, const float backdrop[4], const struct fx_glass* glass, bool split, float scale,
+    enum wl_output_transform transform, uint8_t out[TEST_WIDTH * TEST_HEIGHT][4]
+) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1.04f, 0.95f, 1.25f);
+  const int size = (int)lroundf(TEST_WIDTH / scale);
+  const float px = 1.0f / scale;
+  wlr_scene_rect_create(&scene->tree, size, size, backdrop);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, size, size);
+  const struct wlr_fbox shape = {.x = px, .y = px, .width = size - 2 * px, .height = size - 2 * px};
+  wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f * px, 0.0f);
+  wlr_scene_blur_set_glass(blur, glass);
+  fx_renderer_split_blur_composite_for_test(fixture->renderer, split);
+  struct wlr_buffer* rendered = render_transformed(fixture, output, scale, transform);
+  fx_renderer_split_blur_composite_for_test(fixture->renderer, false);
+  bool ok = check(rendered != NULL, "role glass renders");
+  if (rendered != NULL) {
+    ok &= check(read_buffer(fixture, rendered, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, out), "pixel readback");
+    wlr_buffer_unlock(rendered);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+static float test_luma(const uint8_t pixel[4]) {
+  return (0.2126f * pixel[0] + 0.7152f * pixel[1] + 0.0722f * pixel[2]) / 255.0f;
+}
+
+// The flat face shows the role's brightness curve for any backdrop, ink and blur path, whatever the blur recipe grades.
+static bool test_glass_role_tone(struct fixture* fixture) {
+  static const float backdrops[][4] = {
+      {0, 0, 0, 1}, {0.25f, 0.25f, 0.25f, 1}, {0.5f, 0.5f, 0.5f, 1}, {1, 1, 1, 1}, {0.7f, 0.3f, 0.3f, 1}, {0.2f, 0.4f, 0.7f, 1},
+  };
+  bool ok = true;
+  for (size_t b = 0; b < sizeof(backdrops) / sizeof(backdrops[0]); b++) {
+    for (int ink = 0; ink <= 2; ink++) {
+      for (int split = 0; split <= 1; split++) {
+        uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+        struct fx_glass glass = kRoleGlass;
+        glass.ink = (float)ink / 2.0f;
+        if (!role_glass_case(fixture, backdrops[b], &glass, split != 0, 0.25f, WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+          return false;
+        }
+        const float v = 0.2126f * backdrops[b][0] + 0.7152f * backdrops[b][1] + 0.0722f * backdrops[b][2];
+        const float white = 0.12f + 0.38f * (1.0f - powf(1.0f - v, 1.9f));
+        const float black = 0.96f - 0.54f * (1.0f - powf(v, 1.8f));
+        const float expected = white + (black - white) * glass.ink;
+        const float shown = test_luma(pixels[TEST_WIDTH * TEST_HEIGHT / 2 + TEST_WIDTH / 2]);
+        if (fabsf(shown - expected) > 0.008f) {
+          fprintf(stderr, "  backdrop %zu ink %.1f split %d: shows %.3f, the curve gives %.3f\n", b, glass.ink, split,
+                  shown, expected);
+          ok = false;
+        }
+      }
+    }
+  }
+  return check(ok, "the face shows its brightness curve");
+}
+
+// The light lies on the screen's top and bottom edges and the dark line outside its left and right ones, also on an
+// output turned a quarter.
+static bool test_glass_role_edge(struct fixture* fixture) {
+  static const float grey[4] = {0.5f, 0.5f, 0.5f, 1};
+  bool ok = true;
+  for (int turned = 0; turned <= 1; turned++) {
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+    if (!role_glass_case(fixture, grey, &kRoleGlass, false, 1.0f,
+                         turned ? WL_OUTPUT_TRANSFORM_90 : WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+      return false;
+    }
+    const int middle = TEST_WIDTH / 2, last = TEST_WIDTH - 1;
+    // Index of the pixel `in` px from the edge the screen shows at its top (or bottom), or at its left (or right).
+    const int step = turned ? 1 : TEST_WIDTH, along = turned ? TEST_WIDTH : 1;
+    const float top = test_luma(pixels[1 * step + middle * along]);
+    const float bottom = test_luma(pixels[(last - 1) * step + middle * along]);
+    const float left = test_luma(pixels[middle * step + 1 * along]);
+    const float over = test_luma(pixels[0 * step + middle * along]);
+    const float beside = test_luma(pixels[middle * step + 0 * along]);
+    const float beyond = test_luma(pixels[middle * step + last * along]);
+    fprintf(stderr, "  turned %d: top %.3f bottom %.3f left %.3f, outside: top %.3f left %.3f right %.3f\n", turned, top,
+            bottom, left, over, beside, beyond);
+    ok &= check(top > left + 0.1f && bottom > left + 0.1f, "the light lies on the top and bottom edges");
+    ok &= check(fabsf(over - 0.5f) < 0.01f, "nothing darkens the backdrop above the glass");
+    ok &= check(beside < 0.45f && beyond < 0.45f, "the dark line lies outside the side edges");
+  }
+  return ok;
+}
+
+// Glass that does not exist yet shows the backdrop as it is.
+static bool test_glass_role_appear(struct fixture* fixture) {
+  static const float colour[4] = {0.8f, 0.4f, 0.2f, 1};
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+  struct fx_glass glass = kRoleGlass;
+  glass.appear = 0.0f;
+  if (!role_glass_case(fixture, colour, &glass, false, 1.0f, WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+    return false;
+  }
+  bool ok = true;
+  for (size_t i = 0; i < TEST_WIDTH * TEST_HEIGHT; i++) {
+    for (int ch = 0; ch < 3; ch++) {
+      ok &= fabsf((float)pixels[i][ch] / 255.0f - colour[ch]) < 0.01f;
+    }
+  }
+  return check(ok, "glass at appear 0 is invisible");
+}
+
 // Exercise dynamic sampling of every entry, interpolation and clamps.
 static bool test_audio_spectrum(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
@@ -4278,6 +4398,12 @@ int main(int argc, char* argv[]) {
     ok = test_glass_turned_output_probe(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
+  } else if (strcmp(argv[1], "glass-role-tone") == 0) {
+    ok = test_glass_role_tone(&fixture);
+  } else if (strcmp(argv[1], "glass-role-edge") == 0) {
+    ok = test_glass_role_edge(&fixture);
+  } else if (strcmp(argv[1], "glass-role-appear") == 0) {
+    ok = test_glass_role_appear(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
     ok = test_audio_spectrum(&fixture);
   } else if (strcmp(argv[1], "output-effects") == 0) {

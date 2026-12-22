@@ -21,6 +21,7 @@
 #include "box_shadow_frag_src.h"
 #include "common_vert_src.h"
 #include "corner_alpha_frag_src.h"
+#include "glass_frag_src.h"
 #include "gradient_frag_src.h"
 #include "output_frag_src.h"
 #include "quad_frag_src.h"
@@ -642,6 +643,75 @@ bool link_blur2_composite_program(
   shader->glass.liquid_radii = glGetUniformLocation(prog, "liquid_radii");
   shader->glass.liquid_merge = glGetUniformLocation(prog, "liquid_merge");
 
+  return true;
+}
+
+static bool link_glass_program(struct glass_shader* shader) {
+  GLchar frag_src_part[sizeof(glass_frag_src)];
+  GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
+  const bool edge = !shader->variant.interior;
+  snprintf(frag_src_part, sizeof(frag_src_part), glass_frag_src, shader->variant.upsample, edge);
+  snprintf(
+      frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, edge && shader->variant.flares ? kFlaresDefine : "",
+      edge ? corner_alpha_frag_src : ""
+  );
+  GLuint prog = link_program(frag_src);
+  shader->program = prog;
+  if (prog == 0) {
+    return false;
+  }
+  shader->proj = glGetUniformLocation(prog, "proj");
+  shader->tex_proj = glGetUniformLocation(prog, "tex_proj");
+  shader->pos_attrib = glGetAttribLocation(prog, "pos");
+  shader->tex = glGetUniformLocation(prog, "tex");
+  shader->alpha = glGetUniformLocation(prog, "alpha");
+  shader->radius = glGetUniformLocation(prog, "radius");
+  shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
+  shader->sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->source_tex = glGetUniformLocation(prog, "source_tex");
+  shader->source_mix = glGetUniformLocation(prog, "source_mix");
+  shader->white = glGetUniformLocation(prog, "glass_white");
+  shader->black = glGetUniformLocation(prog, "glass_black");
+  shader->state = glGetUniformLocation(prog, "glass_state");
+  shader->linear = glGetUniformLocation(prog, "glass_linear");
+  shader->texel = glGetUniformLocation(prog, "glass_texel");
+  shader->scale = glGetUniformLocation(prog, "glass_scale");
+  shader->edge = glGetUniformLocation(prog, "glass_edge");
+  shader->line = glGetUniformLocation(prog, "glass_line");
+  shader->up = glGetUniformLocation(prog, "glass_up");
+  shader->light = glGetUniformLocation(prog, "light");
+  shader->count = glGetUniformLocation(prog, "glass_count");
+  shader->shapes = glGetUniformLocation(prog, "glass_shapes");
+  shader->radii = glGetUniformLocation(prog, "glass_radii");
+  shader->merge = glGetUniformLocation(prog, "glass_merge");
+  shader->rotation = glGetUniformLocation(prog, "glass_rotation");
+  shader->size = glGetUniformLocation(prog, "size");
+  shader->position = glGetUniformLocation(prog, "position");
+  shader->corners.top_left = glGetUniformLocation(prog, "radius_top_left");
+  shader->corners.top_right = glGetUniformLocation(prog, "radius_top_right");
+  shader->corners.bottom_left = glGetUniformLocation(prog, "radius_bottom_left");
+  shader->corners.bottom_right = glGetUniformLocation(prog, "radius_bottom_right");
+  shader->exact_outline = glGetUniformLocation(prog, "exact_outline");
+  shader->flare_across = glGetUniformLocation(prog, "flare_across");
+  shader->clip_size = glGetUniformLocation(prog, "clip_size");
+  shader->clip_position = glGetUniformLocation(prog, "clip_position");
+  shader->clip_corners.top_left = glGetUniformLocation(prog, "clip_radius_top_left");
+  shader->clip_corners.top_right = glGetUniformLocation(prog, "clip_radius_top_right");
+  shader->clip_corners.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
+  shader->clip_corners.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
+  return true;
+}
+
+bool ensure_glass_program(struct glass_shader* shader) {
+  if (shader->program != 0 || shader->variant.link_failed) {
+    return shader->program != 0;
+  }
+  if (!link_glass_program(shader)) {
+    shader->variant.link_failed = true;
+    wlr_log(WLR_ERROR, "Could not link glass shader (upsample %d flares %d interior %d)", shader->variant.upsample,
+        shader->variant.flares, shader->variant.interior);
+    return false;
+  }
   return true;
 }
 

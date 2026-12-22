@@ -22,6 +22,7 @@
 #include "andromedafx/render/backdrop_probe.h"
 #include "andromedafx/types/fx/blur_data.h"
 #include "andromedafx/types/fx/clipped_region.h"
+#include "andromedafx/types/fx/glass.h"
 #include "andromedafx/types/linked_node.h"
 
 #include <pixman.h>
@@ -284,6 +285,7 @@ struct wlr_scene_blur {
   float full_strength; // the strength a fade scales toward, 0 = not fading; see wlr_scene_blur_set_full_strength
   float alpha;
   float ignore_alpha;
+  struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
   float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
   bool soft_rim; // dsk_surface_v1 soft_rim: one wide edge reflection, no hairline and no rim shade
@@ -1073,6 +1075,12 @@ struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_
  * fade-out effect.
  */
 void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha);
+
+/**
+ * Draws the node as role glass. The dark line on its edge lies half outside the shape: a node that shows it is larger
+ * than its liquid shape by a pixel on each side.
+ */
+void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass);
 
 /**
  * Sets the liquid glass strength, 0 to 1: refraction at the rim and a soft specular rim.

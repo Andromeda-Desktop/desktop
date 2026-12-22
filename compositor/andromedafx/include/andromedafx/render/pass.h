@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <andromedafx/render/effect.h>
 #include <andromedafx/types/fx/blur_data.h>
+#include <andromedafx/types/fx/glass.h>
 #include <wlr/render/color.h>
 #include <wlr/render/interface.h>
 #include <wlr/render/pass.h>
@@ -250,6 +251,10 @@ struct fx_render_box_shadow_options {
 struct fx_backdrop_probe;
 
 struct fx_render_blur_pass_options {
+  // On: glass.frag draws the node, and liquid, rim, lens, vibrancy and tint_mix are ignored.
+  struct fx_glass glass;
+  // The screen's vertical in render space, for the light at the top and bottom edges; {0, 0} = {0, 1}.
+  float glass_up[2];
   struct fx_render_texture_options tex_options;
   struct fx_framebuffer* current_buffer;
   struct blur_data* blur_data;
@@ -356,6 +361,11 @@ void fx_render_pass_add_box_shadow(
  * How far, in render px, liquid glass with this short side reads its backdrop outside its shape.
  */
 int fx_lens_reach(float short_side, float liquid, float lens, float scale);
+
+/**
+ * How far, in render px, role glass with this short side (render px) reads its backdrop toward its middle.
+ */
+int fx_glass_reach(const struct fx_glass* glass, float short_side, float scale);
 
 /**
  * Render blur.
