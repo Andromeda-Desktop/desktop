@@ -217,6 +217,7 @@ namespace editor {
     w.setContentSlide([this](float shown, float) { return slideContent(shown); });
     w.setLayoutCallback([this] {
       layoutChip();
+      layoutPalette();
       if (std::exchange(m_renumber,false)) {
         number(false);
         number(true);
@@ -225,6 +226,10 @@ namespace editor {
       if (std::exchange(m_hoverStale,false)) m_window->input().syncPointerHover();
       if (!m_focus) return;
       m_focus = false;
+      if (m_palette) {
+        m_window->input().setFocus(m_palette->ui->focusArea());
+        return;
+      }
       if (std::exchange(m_focusMetadata,false) && m_position && m_chip && m_chip->visible()) {
         m_window->input().setKeyboardFocus(m_position->inputArea());
         return;
@@ -517,6 +522,7 @@ namespace editor {
 
   void Editor::show(Panel panel, std::string query) {
     remember();
+    if (m_palette) m_palette->ui->detach();
     m_panel = panel;
     m_query = std::move(query);
     m_queryShown = false;
@@ -594,17 +600,5 @@ namespace editor {
     const auto parsed=std::from_chars(m_query.data()+1,end,line);
     if (parsed.ec!=std::errc{} || parsed.ptr!=end || !line || line>t->buffer->text().lines()) return {};
     return t->buffer->text().lineStart(line-1);
-  }
-
-  void Editor::jump() {
-    auto t=m_session->active();
-    const auto target=lineTarget(t);
-    if (!target) return;
-    m_panel=Panel::None;
-    t->activeView()={*target,*target};
-    t->activeViewport().reset();
-    m_focus=true;
-    m_session->viewChanged();
-    redraw();
   }
 }

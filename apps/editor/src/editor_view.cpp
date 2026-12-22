@@ -21,7 +21,6 @@
 #include <charconv>
 #include <format>
 #include "core/input/key_symbols.h"
-#include <glib.h>
 
 namespace editor {
   namespace {
@@ -31,10 +30,21 @@ namespace editor {
     // Line numbers for a pane that grows are made for this much more height, so a window resize rarely makes them again.
     constexpr float kGutterRoom=1.25F;
 
-    std::string folded(std::string_view value) {
-      const std::unique_ptr<gchar, decltype(&g_free)> result(
-          g_utf8_casefold(value.data(), static_cast<gssize>(value.size())), g_free);
-      return result.get();
+    const char* languageSymbol(std::string_view language) {
+      return language=="Markdown" ? "markdown" : language=="Plain text" || language=="Log" ? "file-text" : "file-code";
+    }
+
+    // The folder of `file`: from the project's root inside it, else the full path.
+    std::string folderOf(const Path& file, const Path& root) {
+      if (!root.empty()) {
+        const auto inside=file.lexically_relative(root);
+        if (!inside.empty() && *inside.begin()!="..") return inside.parent_path().string();
+      }
+      return tildePath(file.parent_path());
+    }
+
+    std::string shownPath(const Path& file, const Path& root) {
+      return (Path(folderOf(file,root))/file.filename()).string();
     }
 
     std::unique_ptr<Button> item(std::string title, float scale, std::function<void()> action, bool selected = false) {
@@ -233,8 +243,7 @@ namespace editor {
       const bool active=t && (tab ? tab==t : path==t->path);
       if (active) selected=row;
       if (tab) {
-        row->setData({.symbol=!tab->conflictPath.empty() ? "alert-circle" : tab->language=="Markdown" ? "markdown" :
-            (tab->language=="Plain text" || tab->language=="Log") ? "file-text" : "file-code",
+        row->setData({.symbol=!tab->conflictPath.empty() ? "alert-circle" : languageSymbol(tab->language),
             .symbolDanger=tab->failed || !tab->conflictPath.empty(), .name=tab->title(),
             .status=tab->status(m_settings.autosave), .selected=active});
       } else if (active!=(row==m_sideSelected)) {
@@ -351,97 +360,249 @@ namespace editor {
     return rows;
   }
 
-  std::vector<Editor::Choice> Editor::choices() {
-    std::vector<Choice> result;
-    const auto t = m_session->active();
-    const bool symbols = m_panel==Panel::Quick && m_query.starts_with('@');
-    auto key = folded(m_query);
-    if (symbols) key.erase(0,1);
-    const bool keys=m_panel==Panel::Keys;
-    if (keys) std::erase(key,' ');
-    const auto add = [&](const std::string& label, std::function<void()> action) {
-      auto search=folded(label);
-      if (keys) std::erase(search,' ');
-      if ((keys || result.size()<8) && search.contains(key))
-        result.emplace_back(label,[this,action=std::move(action)] { show(Panel::None); action(); });
+  Editor::ListMode Editor::listMode() const {
+    if (m_panel==Panel::Keys) return ListMode::Keys;
+    if (m_panel==Panel::Commands || m_query.starts_with('>')) return ListMode::Commands;
+    return m_query.starts_with('@') ? ListMode::Symbols : m_query.starts_with(':') ? ListMode::Line : ListMode::Files;
+  }
+
+  Editor::ListKey Editor::listKey() {
+    ListKey key{.mode=listMode()};
+    const auto t=m_session->active();
+    switch (key.mode) {
+    case ListMode::Files:
+      key.tabs=m_session->tabs();
+      for (const auto& tab : key.tabs) {
+        key.names.push_back(tab->title());
+        key.names.push_back(tab->path.string());
+        key.names.push_back(tab->language);
+      }
+      key.project=m_session->project;
+      key.files=key.project ? key.project->files.size() : 0;
+      break;
+    case ListMode::Symbols:
+      key.page=t;
+      key.version=t && t->symbolVersion==t->buffer->revision() ? t->symbolVersion : Page::kNoOutline;
+      if (t) key.names.push_back(t->language);
+      break;
+    case ListMode::Line:
+      key.page=t;
+      key.version=t ? t->buffer->revision() : 0;
+      key.line=lineTarget(t);
+      break;
+    case ListMode::Commands:
+    case ListMode::Keys:
+      for (const auto& command : commands().commands()) {
+        if (!commands().isEnabled(command.id) || (key.mode==ListMode::Keys && !command.shortcut && !command.alternate)) continue;
+        key.names.push_back(command.id);
+        key.names.push_back(command.shortcut ? keyChordDisplayLabel(*command.shortcut) : std::string{});
+        key.names.push_back(command.alternate ? keyChordDisplayLabel(*command.alternate) : std::string{});
+      }
+      break;
+    }
+    return key;
+  }
+
+  void Editor::fillList(ListKey key) {
+    std::vector<desk::palette::Item> items;
+    auto& runs=m_palette->runs;
+    runs.clear();
+    const auto add=[&](desk::palette::Item entry, std::function<void()> run) {
+      runs.emplace(entry.id,std::move(run));
+      items.push_back(std::move(entry));
     };
-    if (m_panel==Panel::Commands || keys) {
-      for (const auto& cmd : commands().commands()) {
-        if (!commands().isEnabled(cmd.id) || (keys && !cmd.shortcut && !cmd.alternate)) continue;
-        auto label=cmd.label;
-        if (cmd.shortcut) label+="    "+keyChordDisplayLabel(*cmd.shortcut);
-        if (cmd.alternate) label+="    "+keyChordDisplayLabel(*cmd.alternate);
-        add(label,[this,cmdId=cmd.id]{ commands().run(cmdId); });
+    const auto& t=key.page;
+    std::string help;
+    switch (key.mode) {
+    case ListMode::Files: {
+      help=i18n::tr("editor.quick.help");
+      const auto root=key.project ? key.project->root : Path{};
+      std::set<Path> open;
+      for (const auto& tab : key.tabs) {
+        const bool draft=tab->path.empty();
+        if (!draft) open.insert(tab->path);
+        add({.id=draft ? std::format("draft:{}",static_cast<const void*>(tab.get())) : "file:"+tab->path.string(),
+             .label=tab->title(),.sub=draft ? std::string{} : folderOf(tab->path,root),
+             .glyph=languageSymbol(tab->language),.subAtEnd=true,.terms=draft ? std::string{} : shownPath(tab->path,root)},
+            [this,tab]{ m_session->focus(tab); });
       }
-    } else if (m_query.starts_with(':')) {
-      if (const auto offset=lineTarget(t)) {
+      if (key.project) for (const auto& path : key.project->files) {
+        if (open.contains(path)) continue;
+        add({.id="file:"+path.string(),.label=path.filename().string(),.sub=folderOf(path,root),
+             .glyph=languageSymbol(detectLanguage(path,{})),.subAtEnd=true,.terms=shownPath(path,root)},
+            [this,path,root]{ m_session->open(path,0,{},root); });
+      }
+      if (!m_wait) add({.id="open-file",.label=i18n::tr("editor.quick.open-file"),.glyph="folder-open"},[this]{ choose(false); });
+      break;
+    }
+    case ListMode::Symbols:
+      help=i18n::tr("editor.quick.help-symbols");
+      if (key.version!=Page::kNoOutline) for (const auto& [name,offset] : t->symbols)
+        add({.id=std::format("symbol:{}:{}",offset,name),.label=name,
+             .trailing=i18n::tr("editor.quick.symbol-line","line",t->buffer->text().lineAt(offset)+1),.glyph="hash"},
+            [this,t,offset,revision=key.version]{ m_session->gotoSymbol(t,revision,offset); });
+      break;
+    case ListMode::Line:
+      if (t) help=i18n::tr("editor.quick.help-lines","count",t->buffer->text().lines());
+      if (key.line) {
         const auto& text=t->buffer->text();
-        const auto line=text.lineAt(*offset);
-        auto end=std::min(text.lineStart(line+1),*offset+96);
+        const auto offset=*key.line;
+        const auto line=text.lineAt(offset);
+        auto end=std::min(text.lineStart(line+1),offset+96);
         while (!text.boundary(end)) --end;
-        auto preview=text.read(*offset,end-*offset);
+        auto preview=text.read(offset,end-offset);
         if (preview.ends_with('\n')) preview.pop_back();
-        result.emplace_back(i18n::tr("editor.quick.line","line",line+1,"count",text.lines(),"text",preview),[this]{ jump(); });
+        add({.id="line",.label=i18n::tr("editor.quick.line","line",line+1,"count",text.lines()),.sub=std::move(preview),
+             .glyph="hash",.subAtEnd=true},[this,t,offset] {
+          if (m_session->active()!=t) return;
+          t->activeView()={offset,offset};
+          t->activeViewport().reset();
+          m_session->viewChanged();
+          redraw();
+        });
       }
-    } else if (symbols && t) {
-      if (t->symbolVersion==t->buffer->revision()) for (const auto& [name,offset] : t->symbols)
-        add(name,[this,t,offset,revision=t->symbolVersion]{ m_session->gotoSymbol(t,revision,offset); });
-    } else {
-      for (const auto& tab : m_session->tabs()) add(tab->title(),[this,tab]{ m_session->focus(tab); });
-      if (const auto project=m_session->project) for (const auto& path : project->files) {
-        const auto root=project->root;
-        if (!t || path!=t->path) add(path.lexically_relative(root).string(),[this,path,root]{m_session->open(path,0,{},root);});
+      break;
+    case ListMode::Commands:
+    case ListMode::Keys:
+      help=i18n::tr("editor.quick.help-commands");
+      for (std::size_t i=0;i<key.names.size();i+=3) {
+        const auto* command=commands().find(key.names[i]);
+        if (!command) continue;
+        const auto& chord=command->shortcut ? command->shortcut : command->alternate;
+        add({.id="command:"+command->id,.label=command->label,.keys=chord ? chordKeys(*chord) : std::vector<std::string>{},
+             .glyph=key.mode==ListMode::Keys ? "keyboard" : "player-play",.terms=key.names[i+1]+" "+key.names[i+2]},
+            [this,id=command->id]{ commands().run(id); });
       }
-      if (!m_wait) add(i18n::tr("editor.quick.open-file"),[this]{ choose(false); });
+      break;
     }
-    return result;
+    m_palette->key=std::move(key);
+    m_palette->ui->setHelp(help);
+    m_palette->ui->setItems(std::move(items));
   }
 
-  std::unique_ptr<Node> Editor::quick() {
-    const auto s = m_window->uiScale();
-    auto box = ui::column({.align=FlexAlign::Stretch, .gap=Style::spaceXs*s, .padding=Style::spaceSm*s,
-        .fill=colorSpecFromRole(ColorRole::SolidRegular), .radius=Style::scaledRadiusLg(s)});
-    box->addChild(ui::input({.out=&m_prompt,.value=m_query,
-       .placeholder=i18n::tr(m_panel==Panel::Keys ? "editor.commands.shortcuts" : m_panel==Panel::Commands ? "editor.quick.command"
-                                                                                                          : "editor.quick.placeholder"),
-       .onChange=[this](const std::string& q){ m_query=q; scheduleSync(); },
-       .onSubmit=[this](const std::string&){ auto results=choices(); if (!results.empty()) results.front().second(); }}));
-    auto list=ui::column({.out=&m_choiceList,.align=FlexAlign::Stretch,.gap=m_panel==Panel::Keys ? 0.0F : Style::spaceXs*s});
-    if (m_panel==Panel::Keys) {
-      auto scroll=ui::scrollView({.out=&m_choiceScroll});
-      scroll->content()->setAlign(FlexAlign::Stretch);
-      scroll->content()->addChild(std::move(list));
-      box->addChild(std::move(scroll));
-    } else box->addChild(std::move(list));
-    return box;
+  void Editor::syncPalette(bool asked) {
+    const bool first=!m_palette;
+    if (m_palette && (!listing() || asked || m_palette->panel!=m_panel)) closePalette(!listing());
+    if (!listing()) return;
+    // A scene that has no layout yet is a rebuilt one: its palette was open.
+    if (!m_palette) openPalette(first && m_area->height()>0.0F);
+    else if (auto key=listKey(); key!=m_palette->key) fillList(std::move(key));
   }
 
-  void Editor::fillChoices() {
-    const auto s = m_window->uiScale();
-    m_choices=choices();
-    for (std::size_t i=0;i<m_choices.size();++i) {
-      if (i<m_choiceButtons.size()) {
-        m_choiceButtons[i]->setText(m_choices[i].first);
-        continue;
-      }
-      auto button=item(m_choices[i].first,s,[this,i]{
-        if (i>=m_choices.size()) return;
-        const auto run=m_choices[i].second;
-        run();
+  void Editor::openPalette(bool grows) {
+    const bool quick=m_panel==Panel::Quick;
+    CommandPalette::Host host{
+      .run=[this](const desk::palette::Item& picked) {
+        if (!m_palette) return;
+        auto run=m_palette->runs.extract(picked.id);
+        if (run.empty()) return;
+        show(Panel::None);
+        run.mapped()();
+      },
+      .close=[this]{ if (!InputDispatcher::inSceneTeardown()) dismissPalette(); },
+      .relayout=[this] {
+        m_window->updateInPlace([this](Renderer& renderer) {
+          if (!m_palette || !m_palette->laidOut) return;
+          m_palette->root->layout(renderer);
+          m_palette->ui->afterLayout(true);
+        });
+      },
+      .placeholder=i18n::tr(quick ? "editor.quick.placeholder" : m_panel==Panel::Keys ? "editor.commands.shortcuts"
+                                                                                      : "editor.quick.command"),
+      .query=[this](const std::string& text) -> std::string {
+        const bool wasLine=listMode()==ListMode::Line;
+        m_query=text;
+        const auto mode=listMode();
+        if (wasLine || mode==ListMode::Line) scheduleSync(); // the pane shows the line
+        if (mode==ListMode::Line || !m_palette->key || m_palette->key->mode!=mode) fillList(listKey());
+        if (mode==ListMode::Line) return {};
+        const bool marked=mode==ListMode::Symbols || (mode!=ListMode::Files && text.starts_with('>'));
+        return marked ? text.substr(1) : text;
+      },
+      .text=m_query,
+      .glyph=quick ? "search" : "command",
+      .list=true};
+    auto& open=m_palette.emplace();
+    open.ui=std::make_shared<CommandPalette>(m_window->animations(),std::vector<desk::palette::Item>{},std::vector<std::string>{},
+                                             std::move(host));
+    open.panel=m_panel;
+    open.grows=grows;
+    open.place=palettePlace(m_width);
+    auto root=open.ui->build(m_window->uiScale(),open.place.width,open.place.height,open.place.dim,open.place.dock);
+    root->setZIndex(2); // over the chip
+    open.root=m_column->addChild(std::move(root));
+  }
+
+  void Editor::closePalette(bool fades) {
+    auto closing=std::move(*m_palette);
+    m_palette.reset();
+    closing.ui->detach();
+    if (m_window->input().focusedArea()==closing.ui->focusArea()) m_focus=true;
+    if (!fades) {
+      drop(closing.root);
+      DeferredCall::callLater([ui=std::move(closing.ui)]{});
+      return;
+    }
+    closing.root->setHitTestVisible(false);
+    closing.ui->shrink([this,ui=closing.ui,root=closing.root,scene=std::weak_ptr<int>(m_scene)] {
+      // Later: the root's destructor cancels the animation that runs this.
+      DeferredCall::callLaterIfAlive(scene,[this,ui,root] {
+        m_window->updateInPlace([this,root](Renderer&) {
+          drop(root);
+          freeDropped();
+        });
       });
-      m_choiceButtons.push_back(button.get());
-      m_choiceList->addChild(std::move(button));
+    });
+  }
+
+  void Editor::dismissPalette() {
+    if (!m_palette) return;
+    m_palette->ui->detach();
+    m_panel=Panel::None;
+    m_query.clear();
+    redraw();
+  }
+
+  bool Editor::PalettePlace::operator==(const PalettePlace& other) const {
+    const auto same=[](const LayoutRect& a, const LayoutRect& b) {
+      return a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;
+    };
+    return width==other.width && height==other.height && same(dim,other.dim) && same(dock,other.dock);
+  }
+
+  Editor::PalettePlace Editor::palettePlace(float width) const {
+    const auto s=m_window->uiScale();
+    // The pane reaches the content's edges, half the gap to its neighbour, and what sits above it.
+    const auto top=std::max(0.0F,m_area->y()-Style::spaceSm*s);
+    LayoutRect pane{0.0F,top,width,std::max(0.0F,m_height-top)};
+    if (m_side2) {
+      pane.width=width/2;
+      if ((m_secondary && m_second!=nullptr)!=Style::rtl()) pane.x=width/2;
     }
-    while (m_choiceButtons.size()>m_choices.size()) {
-      drop(m_choiceButtons.back());
-      m_choiceButtons.pop_back();
-    }
-    m_choiceList->setVisible(!m_choices.empty());
-    if (m_choiceScroll) {
-      const float height=Style::controlHeight*s*static_cast<float>(std::min<std::size_t>(6,m_choices.size()));
-      if (m_choiceScroll->height()!=height) m_choiceScroll->setSize(m_choiceScroll->width(),height);
-      m_choiceScroll->setVisible(!m_choices.empty());
-    }
+    const bool narrow=(m_side2 ? m_width/2 : m_width)<Tokens::componentCommandPaletteNarrow*s;
+    return {width,m_height,pane,narrow ? LayoutRect{0.0F,0.0F,width,m_height} : pane};
+  }
+
+  void Editor::layoutPalette() {
+    if (!m_palette || m_area->height()<=0.0F) return;
+    const auto place=palettePlace(m_width);
+    const bool moved=place!=m_palette->place;
+    if (m_palette->laidOut && !moved) return;
+    if (moved) m_palette->ui->place(place.width,place.height,place.dim,place.dock);
+    m_palette->place=place;
+    auto* surface=m_window->surface();
+    ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
+    m_palette->root->layout(renderer);
+    m_palette->ui->afterLayout(false);
+    m_palette->laidOut=true;
+    if (std::exchange(m_palette->grows,false)) m_palette->ui->grow();
+    if (m_room!=0.0F) slidePalette();
+  }
+
+  void Editor::slidePalette() {
+    if (!m_palette || !m_palette->laidOut) return;
+    const auto shown=palettePlace(m_width+m_room);
+    m_palette->ui->slide(shown.dim,shown.dock);
   }
 
   std::unique_ptr<Node> Editor::search() {
@@ -599,7 +760,8 @@ namespace editor {
   void Editor::refreshChip() {
     if (!m_chip || !m_window || !m_primary) return;
     auto* input=m_secondary && m_second ? m_second : m_primary;
-    bool hide=m_chipDelay.active() || input->composing();
+    // Under the palette the chip only hides: without it the field's clearance would change and the text scroll.
+    bool hide=listing() || m_chipDelay.active() || input->composing();
     if (const auto stop=input->visibleAt(input->selection().caret)) {
       float x=0,y=0,left=0,top=0;
       Node::mapToScene(input,stop->x,stop->y,x,y);
@@ -655,7 +817,8 @@ namespace editor {
     const auto trail=rtl ? 0.0F : room;
     const auto inner=shown-2*Style::spaceSm*m_window->uiScale();
     m_column->showFrameSize(shown,m_height);
-    m_quickSlot->setTranslation(lead,0.0F);
+    m_room=room;
+    slidePalette();
     m_findSlot->setTranslation(trail,0.0F);
     for (Flex* slot : {m_noticeSlot,m_barSlot}) {
       slot->showFrameSize(inner,slot->height());
@@ -685,7 +848,7 @@ namespace editor {
   }
 
   void Editor::syncChip(const Tab& t) {
-    if (!t || listing() || t->original.bytes>kEditableBytes) {
+    if (!t || t->original.bytes>kEditableBytes) {
       if (m_chip) drop(m_chip);
       m_chip=nullptr;
       m_position=m_textButton=nullptr;
@@ -905,11 +1068,17 @@ namespace editor {
 
   void Editor::forgetContent() {
     m_previewDelay.stop();
-    m_column=m_quickSlot=m_noticeSlot=m_barSlot=m_findSlot=m_area=m_findBox=m_choiceList=nullptr;
+    if (m_palette) {
+      // Its nodes can outlive this call: they must not reach a freed palette.
+      m_palette->ui->detach();
+      DeferredCall::callLater([ui=std::move(m_palette->ui)]{});
+      m_palette.reset();
+    }
+    m_scene.reset();
+    m_room=0.0F;
+    m_column=m_noticeSlot=m_barSlot=m_findSlot=m_area=m_findBox=nullptr;
     m_replaceRow=m_side2=m_chip=nullptr;
-    m_choiceScroll=m_previewScroll=nullptr;
-    m_choiceButtons.clear();
-    m_choices.clear();
+    m_previewScroll=nullptr;
     m_prompt=nullptr;
     m_primary=m_second=m_disk=nullptr;
     m_panes={};
@@ -941,11 +1110,12 @@ namespace editor {
 
   std::unique_ptr<Node> Editor::content(float width, float height) {
     forgetContent();
+    m_scene=std::make_shared<int>(0);
     m_width=width;
     m_height=height;
     const auto gap=Style::spaceSm*m_window->uiScale();
     auto col=ui::column({.out=&m_column,.align=FlexAlign::Stretch,.gap=gap,.padding=gap,.clipChildren=true,.width=width,.height=height});
-    for (Flex** slot : {&m_quickSlot,&m_noticeSlot,&m_barSlot})
+    for (Flex** slot : {&m_noticeSlot,&m_barSlot})
       col->addChild(ui::column({.out=slot,.align=FlexAlign::Stretch,.visible=false}));
     col->addChild(ui::row({.out=&m_findSlot,.align=FlexAlign::Center,.justify=FlexJustify::End,.visible=false}));
     col->addChild(ui::row({.out=&m_area,.align=FlexAlign::Stretch,.gap=gap,.clipChildren=true,.flexGrow=1.0F}));
@@ -976,7 +1146,13 @@ namespace editor {
     if (m_findTool) m_findTool->setEnabled(m_built!=nullptr);
     syncSidebar();
     freeDropped();
-    if (m_window->input().focusedArea()==nullptr) m_focus=true;
+    if (m_window->input().focusedArea()==nullptr && !m_window->hasSheet()) m_focus=true;
+    if (m_palette) {
+      // It takes the keys now: over the column, it needs no layout of the text below.
+      layoutPalette();
+      m_window->input().setFocus(m_palette->ui->focusArea());
+      m_focus=false;
+    }
     if (m_focus) m_column->markLayoutDirty(); // the layout callback sets the focus
   }
 
@@ -984,34 +1160,28 @@ namespace editor {
     const auto t=m_session->active();
     if (std::exchange(m_built,t)!=t) m_chipDelay.stop();
     m_secondary=t && t->split && t->secondary;
-    m_linePreview=lineTarget(t);
+    const bool previewed=std::exchange(m_linePreview,lineTarget(t)).has_value();
     const auto panel=t || listing() ? m_panel : Panel::None;
     if (std::exchange(m_shownPanel,panel)!=panel) {
       const bool find=panel==Panel::Find || panel==Panel::Replace;
-      if (m_choiceList) {
-        fill(*m_quickSlot,nullptr);
-        m_choiceList=nullptr;
-        m_choiceScroll=nullptr;
-        m_choiceButtons.clear();
-        m_prompt=nullptr;
-      }
       if (m_findBox && !find) {
         fill(*m_findSlot,nullptr);
         m_findBox=nullptr;
         m_replaceRow=nullptr;
         m_prompt=nullptr;
       }
-      if (listing()) fill(*m_quickSlot,quick());
       if (find && !m_findBox) fill(*m_findSlot,search());
       if (m_replaceRow) m_replaceRow->setVisible(panel==Panel::Replace);
-      m_focus=true;
+      if (find) m_focus=true;
     }
-    if (!std::exchange(m_queryShown,true) && m_prompt && m_prompt->value()!=m_query) m_prompt->setValue(m_query);
-    if (m_choiceList) fillChoices();
+    const bool asked=!std::exchange(m_queryShown,true);
+    if (asked && m_prompt && m_prompt->value()!=m_query) m_prompt->setValue(m_query);
     syncNotice(t);
     syncBar(t);
-    syncArea(t);
+    syncArea(t,previewed);
     syncChip(t);
+    syncPalette(asked);
+    refreshChip();
   }
 
   void Editor::syncNotice(const Tab& t) {
@@ -1043,7 +1213,7 @@ namespace editor {
     fill(*m_noticeSlot,std::move(band));
   }
 
-  void Editor::syncArea(const Tab& t) {
+  void Editor::syncArea(const Tab& t, bool previewed) {
     if (!t) {
       m_primary=m_second=m_disk=nullptr;
       m_side2=nullptr;
@@ -1059,7 +1229,6 @@ namespace editor {
         fill(*m_area,empty());
         m_emptyKey=std::move(key);
       }
-      m_area->children().front()->setVisible(m_shownPanel==Panel::None);
       return;
     }
     const bool fresh=!m_primary || m_shownBuffer!=t->buffer || m_shownPage!=t;
@@ -1113,7 +1282,7 @@ namespace editor {
       const auto viewport=line ? std::nullopt : second ? t->otherViewport : t->viewport;
       pane.field->setReadOnly(t->readOnly || line);
       if (pane.view!=view || pane.viewport!=viewport) {
-        if (second==m_secondary) m_focus=true;
+        if (second==m_secondary && !previewed) m_focus=true; // leaving a line preview moves no focus
         showView(second);
       } else if (!pane.field->current()) showView(second);
     }

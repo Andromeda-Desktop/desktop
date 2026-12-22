@@ -1,7 +1,7 @@
 #include "browse_model.h"
 
+#include "app/palette_model.h"
 #include "i18n/i18n.h"
-#include "palette_model.h"
 
 #include <algorithm>
 
@@ -347,9 +347,9 @@ namespace term::browse {
       }
       if (jump->text.empty()) {
         scored.push_back({0.0F, i});
-      } else if (const auto name = palette::fuzzy(jump->text, m_folders[i].filename().string())) {
+      } else if (const auto name = desk::palette::fuzzy(jump->text, m_folders[i].filename().string())) {
         scored.push_back({kNameBonus + name->score, i}); // the folder's own name beats letters spread over the path
-      } else if (const auto path = palette::fuzzy(jump->text, m_folders[i].string())) {
+      } else if (const auto path = desk::palette::fuzzy(jump->text, m_folders[i].string())) {
         scored.push_back({path->score, i});
       }
     }
