@@ -59,14 +59,8 @@ namespace {
 
   constexpr Logger kLog("desktop-icons");
 
-  // DESIGN.md "Desktop icons": 96 x 104 cells 16 from the usable-area edge; icon on a 72 plate (r 8) with the name 4
-  // below, 2 lines (all lines while selected) in a 92 wide pill (r 4).
-  constexpr int kMargin = 16;
-  constexpr int kPlateRound = 8;
-  constexpr int kNameGap = 4;
-  constexpr int kNamePad = 4;
-  constexpr int kNameRound = 4;
-  constexpr int kBandRound = 4;
+  // DESIGN.md "Desktop icons" at interface scale 1: 96 x 104 cells 16 from the usable-area edge; icon on a 72 plate
+  // (r 8) with the name 4 below, 2 lines (all lines while selected) in a 92 wide pill (r 4).
   constexpr float kDragSlop = 8.0F; // rulebook 7.7
   constexpr float kDraggedOpacity = 0.5F;
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
@@ -341,12 +335,12 @@ std::optional<std::size_t> DesktopIcons::folderAt(float x, float y) const {
 }
 
 DesktopIcons::Slot DesktopIcons::slotAt(float x, float y) const {
-  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * kMargin) / m_cellH);
-  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * kMargin) / m_cellW);
+  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
+  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
   const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
-  const float fromEdge = fromRight ? static_cast<float>(m_surface->width()) - kMargin - x : x - kMargin;
+  const float fromEdge = fromRight ? static_cast<float>(m_surface->width()) - m_margin - x : x - m_margin;
   return {.column = std::clamp(static_cast<int>(fromEdge / m_cellW), 0, columns - 1),
-          .row = std::clamp(static_cast<int>((y - kMargin) / m_cellH), 0, rows - 1)};
+          .row = std::clamp(static_cast<int>((y - m_margin) / m_cellH), 0, rows - 1)};
 }
 
 void DesktopIcons::setDropHighlight(std::optional<std::size_t> index) {
@@ -391,7 +385,7 @@ void DesktopIcons::startSystemDrag() {
   m_dragIcon.reset();
   m_dragImage.reset();
   const Cell& pressed = m_cells[*m_pressIndex];
-  const int iconSize = m_config->config().desktopIcons.iconSize;
+  const int iconSize = m_icon;
   const std::string& type = pressed.info->contentType;
   const bool shortcut = !pressed.info->isDir && pressed.info->name.ends_with(".desktop");
   // A picture drags as itself; an app shortcut as its app icon; anything else as its Files icon, as on the desktop.
@@ -403,7 +397,7 @@ void DesktopIcons::startSystemDrag() {
   const int scale = std::max(1, static_cast<int>(std::ceil(m_surface->effectiveBufferScale())));
   // Several files: the Files count pill on the icon's top-right corner, so the surface grows by the pill's overhang.
   const std::size_t count = paths.size();
-  const int badge = count > 1 ? static_cast<int>(std::ceil(Tokens::spaceP24)) : 0;
+  const int badge = count > 1 ? static_cast<int>(std::ceil(Tokens::spaceP24 * m_scale)) : 0;
   const float top = static_cast<float>(badge / 2);
   auto icon = std::make_unique<DragIconSurface>(*m_wayland, iconSize + badge, iconSize + badge / 2, scale);
   icon->setRenderContext(m_renderContext);
@@ -434,10 +428,10 @@ void DesktopIcons::startSystemDrag() {
     }
     if (count > 1) {
       const auto size = static_cast<float>(badge);
-      auto pill = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingH = Tokens::spaceP8,
+      auto pill = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingH = Tokens::spaceP8 * m_scale,
                            .fill = colorSpecFromRole(ColorRole::Accent), .radius = size / 2.0F, .minWidth = size,
                            .height = size, .participatesInLayout = false});
-      pill->addChild(ui::label({.text = std::to_string(count), .fontSize = Style::fontSizeCaption,
+      pill->addChild(ui::label({.text = std::to_string(count), .fontSize = Style::fontSizeCaption * m_scale,
                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::OnAccent)}));
       pill->layout(renderer);
       pill->setPosition(static_cast<float>(iconSize) - size / 2.0F, 0.0F);
@@ -912,25 +906,30 @@ void DesktopIcons::close() {
 
 float DesktopIcons::slotX(int column) const {
   const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
-  return fromRight ? static_cast<float>(static_cast<int>(m_surface->width()) - kMargin - (column + 1) * m_cellW)
-                   : static_cast<float>(kMargin + column * m_cellW);
+  return fromRight ? static_cast<float>(static_cast<int>(m_surface->width()) - m_margin - (column + 1) * m_cellW)
+                   : static_cast<float>(m_margin + column * m_cellW);
 }
 
-float DesktopIcons::slotY(int row) const { return static_cast<float>(kMargin + row * m_cellH); }
+float DesktopIcons::slotY(int row) const { return static_cast<float>(m_margin + row * m_cellH); }
 
 void DesktopIcons::rebuildCells() {
   // The 64 grid is 96 x 104 cells with a 72 plate; other icon sizes keep its gaps.
-  const int icon = m_config->config().desktopIcons.iconSize;
-  m_plate = icon + 8;
-  m_cellH = icon + 40;
-  m_cellW = std::max(96, icon + 24);
-  m_nameW = m_cellW - 4;
+  m_scale = std::max(0.1F, m_config->config().accessibility.uiScale);
+  const auto px = [this](float logical) { return static_cast<int>(std::lround(logical * m_scale)); };
+  const auto icon = static_cast<float>(m_config->config().desktopIcons.iconSize);
+  m_icon = px(icon);
+  m_margin = px(Tokens::spaceP16);
+  m_nameGap = px(Tokens::spaceP4);
+  m_plate = px(icon + 8.0F);
+  m_cellH = px(icon + 40.0F);
+  m_cellW = px(std::max(96.0F, icon + 24.0F));
+  m_nameW = m_cellW - m_nameGap;
   m_cells.clear();
   if (m_view == nullptr || m_surface == nullptr || m_surface->height() == 0) {
     return;
   }
-  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * kMargin) / m_cellH);
-  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * kMargin) / m_cellW);
+  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
+  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
   if (m_config->config().desktopIcons.stacks) {
     layoutStacks(rows);
   } else {
@@ -1104,8 +1103,8 @@ void DesktopIcons::drop() {
   const InputArea& moved = *m_cells[selected.front()].area;
   const float dx = moved.x() - m_cells[selected.front()].x;
   const float dy = moved.y() - m_cells[selected.front()].y;
-  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * kMargin) / m_cellH);
-  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * kMargin) / m_cellW);
+  const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
+  const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
   const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
   std::set<std::pair<int, int>> taken;
   for (const Cell& cell : m_cells) {
@@ -1180,16 +1179,16 @@ void DesktopIcons::requestBuild() {
 std::filesystem::path DesktopIcons::pathOf(const FileInfo& info) const { return m_dir / info.name; }
 
 std::string DesktopIcons::iconPathFor(const FileInfo& info) {
-  constexpr int kIcon = 64;
+  const int size = std::max(64, m_icon);
   if (!info.isDir && info.name.ends_with(".desktop")) {
     if (const auto entry = loadDesktopFile(pathOf(info)); entry.has_value() && !entry->icon.empty()) {
-      if (const std::string& path = m_iconResolver.resolve(entry->icon, kIcon); !path.empty()) {
+      if (const std::string& path = m_iconResolver.resolve(entry->icon, size); !path.empty()) {
         return path;
       }
     }
   }
   for (const std::string& name : mimeIconNames(info)) {
-    if (const std::string& path = m_iconResolver.resolve(name, kIcon); !path.empty()) {
+    if (const std::string& path = m_iconResolver.resolve(name, size); !path.empty()) {
       return path;
     }
   }
@@ -1346,23 +1345,23 @@ void DesktopIcons::build() {
     area->addChild(ui::box({
         .out = &m_cells[i].plate,
         .fill = colorSpecFromRole(ColorRole::Fill2),
-        .radius = static_cast<float>(kPlateRound),
+        .radius = Style::scaledRadius(Tokens::radiusR8, m_scale),
         .width = static_cast<float>(m_plate),
         .height = static_cast<float>(m_plate),
         .visible = on,
         .participatesInLayout = false,
         .configure = [plateX](Box& box) { box.setPosition(plateX, 0.0F); },
     }));
-    const int iconSize = m_config->config().desktopIcons.iconSize;
+    const int iconSize = m_icon;
     if (cell.stack) {
       // Two cards behind the newest file read as a pile (FILES-UI-SPEC §20).
-      const float card = static_cast<float>(iconSize - 8);
-      for (const auto& [offset, alpha] : {std::pair{6.0F, 0.30F}, std::pair{3.0F, 0.55F}}) {
+      const float card = static_cast<float>(iconSize) - 8.0F * m_scale;
+      for (const auto& [offset, alpha] : {std::pair{6.0F * m_scale, 0.30F}, std::pair{3.0F * m_scale, 0.55F}}) {
         const float cardX = static_cast<float>(m_cellW) * 0.5F - card * 0.5F + offset;
         const float cardY = static_cast<float>(m_plate) * 0.5F - card * 0.5F - offset;
         area->addChild(ui::box({
             .fill = fixedColorSpec(Color{1.0F, 1.0F, 1.0F, alpha}),
-            .radius = static_cast<float>(kPlateRound),
+            .radius = Style::scaledRadius(Tokens::radiusR8, m_scale),
             .width = card,
             .height = card,
             .participatesInLayout = false,
@@ -1395,10 +1394,10 @@ void DesktopIcons::build() {
     // Names: white with a soft shadow on any wallpaper; the accent pill and every line while selected.
     auto name = ui::label({
         .text = cell.stack ? stackName(*cell.stack) : labelFor(*cell.info),
-        .fontSize = Style::fontSizeCaption,
+        .fontSize = Style::fontSizeCaption * m_scale,
         .fontWeight = FontWeight::Medium,
         .color = fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.92F}),
-        .maxWidth = static_cast<float>(m_nameW - 2 * kNamePad),
+        .maxWidth = static_cast<float>(m_nameW - 2 * m_nameGap),
         .maxLines = on ? 4 : 2,
         .textAlign = TextAlign::Center,
         .ellipsize = TextEllipsize::End,
@@ -1406,14 +1405,14 @@ void DesktopIcons::build() {
     });
     name->setShadow(Color{0.0F, 0.0F, 0.0F, 0.6F}, 0.0F, 1.0F);
     name->measure(renderer);
-    const float nameW = name->width() + 2 * kNamePad;
+    const float nameW = name->width() + 2 * m_nameGap;
     const float nameX = std::round((m_cellW - nameW) * 0.5F);
-    const float nameY = m_plate + kNameGap;
+    const float nameY = m_plate + m_nameGap;
     m_cells[i].drawnBottom = nameY + name->height();
     if (on) {
       area->addChild(ui::box({
           .fill = colorSpecFromRole(ColorRole::Accent, 0.24F),
-          .radius = static_cast<float>(kNameRound),
+          .radius = Style::scaledRadius(Tokens::radiusR4, m_scale),
           .width = nameW,
           .height = name->height(),
           .participatesInLayout = false,
@@ -1423,7 +1422,7 @@ void DesktopIcons::build() {
     if (cell.stack) {
       auto count = ui::label({
           .text = i18n::tr("desktop-icons.stack-items", "count", cell.members.size()),
-          .fontSize = Style::fontSizeCaption,
+          .fontSize = Style::fontSizeCaption * m_scale,
           .color = fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.70F}),
           .textAlign = TextAlign::Center,
           .participatesInLayout = false,
@@ -1446,7 +1445,7 @@ void DesktopIcons::build() {
       area->addChild(ui::input({
           .out = &m_renameInput,
           .value = *m_renameText,
-          .fontSize = Style::fontSizeCaption,
+          .fontSize = Style::fontSizeCaption * m_scale,
           .textAlign = TextAlign::Center,
           .width = static_cast<float>(m_nameW),
           .participatesInLayout = false,
@@ -1461,7 +1460,7 @@ void DesktopIcons::build() {
           },
       }));
     } else {
-      name->setPosition(nameX + kNamePad, nameY);
+      name->setPosition(nameX + m_nameGap, nameY);
       area->addChild(std::move(name));
     }
   }
@@ -1472,7 +1471,7 @@ void DesktopIcons::build() {
       .fill = colorSpecFromRole(ColorRole::Accent, 0.12F),
       .border = colorSpecFromRole(ColorRole::Accent, 0.40F),
       .borderWidth = 1.0F,
-      .radius = static_cast<float>(kBandRound),
+      .radius = Style::scaledRadius(Tokens::radiusR4, m_scale),
       .visible = false,
       .participatesInLayout = false,
   }));
