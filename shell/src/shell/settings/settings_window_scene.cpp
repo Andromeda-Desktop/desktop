@@ -21,6 +21,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget_action.h"
+#include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/font_family_catalog.h"
@@ -691,6 +692,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
+    env.layoutGlassStashed = m_config->hasStash(desktop_layout::kGlassStash);
   }
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {
     env.compositorSettings = m_compositorSettings.get();

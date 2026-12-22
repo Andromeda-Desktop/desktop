@@ -34,13 +34,16 @@ namespace desktop_layout {
     std::vector<BarConfig> bars;
     std::vector<std::string> workspaceModes; // compositor "workspace.<N>.layout.mode" keys that hold a value
     std::vector<std::pair<std::string, std::string>> glass; // customized compositor glass keys
+    bool glassStashed = false; // the Windows layout set the glass now in use; kGlassStash holds the user's own
     bool dock = false;
   };
+  inline constexpr std::string_view kGlassStash = "desktop_layout_glass";
   // The parts the "custom" card draws (board section 6: after a later change it shows the current mix).
   void setCustomMix(const Snapshot& now);
   // The custom card's footnote: its parts joined by " + " ("Windows taskbar + dock").
   [[nodiscard]] std::string customMixLabel();
-  [[nodiscard]] Snapshot snapshot(const Config& cfg, const SettingsControl* compositor);
+  // `glassStashed`: ConfigService::hasStash(kGlassStash).
+  [[nodiscard]] Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed);
 
   // The values that apply `preset`; empty for an unknown name. The first bar moves edge and, for Windows, becomes
   // the taskbar row.

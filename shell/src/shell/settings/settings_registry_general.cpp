@@ -64,7 +64,7 @@ namespace settings {
         options.push_back(SelectOption{std::string(preset), tr("settings.desktop-layout.options." + std::string(preset))});
       }
       const auto now = std::make_shared<const desktop_layout::Snapshot>(
-          desktop_layout::snapshot(cfg, env.compositorSettings)
+          desktop_layout::snapshot(cfg, env.compositorSettings, env.layoutGlassStashed)
       );
       // Board section 6: after a later change no preset is selected and a fifth card shows the current mix.
       if (current == desktop_layout::kCustom) {
