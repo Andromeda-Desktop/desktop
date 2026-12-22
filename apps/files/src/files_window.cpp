@@ -338,7 +338,8 @@ namespace {
 } // namespace
 
 FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mode mode)
-    : m_app(app), m_window(window), m_photos(mode == Mode::Photos) {
+    : m_app(app), m_photos(mode == Mode::Photos), m_window(window),
+      m_toast(window.animations(), [this] { m_window.invalidate(); }, [this] { syncToast(); }) {
   if (mode == Mode::Picker) {
     m_picker.emplace();
   }
@@ -1217,41 +1218,9 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   if (m_picker.has_value()) {
     content->addChild(ui::separator({}));
     content->addChild(buildPickerFooter(renderer, s, width));
-  } else if (!m_toast.empty()) {
-    // Mockup toast: a capsule floating 44 above the bottom edge, centred, menu material.
-    const float h = Tokens::componentToastHeight * s;
-    auto toast = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .fill = colorSpecFromRole(ColorRole::Popover),
-                          .radius = h / 2.0F, .maxWidth = width - Tokens::spaceP32 * s, .height = h,
-                          .participatesInLayout = false});
-    toast->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP16 * s);
-    float available = width - (Tokens::spaceP32 + Tokens::spaceP16 + Tokens::spaceP8) * s;
-    std::unique_ptr<Button> action;
-    if (m_toastAction) {
-      action = ui::button({.text = m_toastActionLabel, .variant = ButtonVariant::Default,
-                           .radius = Tokens::sizeControlS * s / 2.0F, .height = Tokens::sizeControlS * s,
-                           .onClick = [this] {
-                             if (auto invoke = std::exchange(m_toastAction, {})) {
-                               invoke();
-                             }
-                           }});
-      available -= action->measure(renderer, {}).width + Tokens::spaceP12 * s;
-    }
-    toast->addChild(ui::label({
-        .text = m_toast,
-        .fontSize = Style::fontSizeBody * s,
-        .fontWeight = FontWeight::Medium,
-        .color = colorSpecFromRole(ColorRole::Label1),
-        .maxWidth = std::max(1.0F, available),
-        .maxLines = 1,
-        .ellipsize = TextEllipsize::End,
-    }));
-    if (action) {
-      toast->addChild(std::move(action));
-    }
-    toast->layout(renderer);
-    toast->setPosition(std::round((width - toast->width()) / 2.0F), std::round(height - (Tokens::spaceP40 + Tokens::spaceP4) * s - h));
-    toast->setZIndex(30);
-    content->addChild(std::move(toast));
+    m_toast.detach();
+  } else {
+    m_toast.attach(*content, renderer, s, width, height);
   }
   return content;
 }
@@ -2371,6 +2340,7 @@ void FilesWindow::toggleStar() {
   if (m_browser->listingId() == "starred") {
     goStarred();
   }
+  rebuild(); // the tiles draw their star when they are built
 }
 
 bool FilesWindow::selectionPinned() const {
@@ -5307,18 +5277,21 @@ void FilesWindow::showOperationError(const std::string& reason, std::function<vo
 }
 
 void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry) {
-  m_toast = std::move(text);
   if (undo) {
-    m_toastAction = [this] { this->undo(); };
-    m_toastActionLabel = i18n::tr("files.window.undo");
+    m_toast.show(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
   } else {
-    m_toastAction = std::move(retry);
-    m_toastActionLabel = i18n::tr("files.getinfo.retry");
+    m_toast.show(std::move(text), i18n::tr("files.getinfo.retry"), std::move(retry));
   }
-  m_toastTimer.start(kToastTime, [this] {
-    m_toast.clear();
-    m_toastAction = {};
-    rebuild();
+  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  syncToast();
+}
+
+// Out of the current event: the button of the message it replaces may be what runs.
+void FilesWindow::syncToast() {
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    m_window.updateInPlace([this](Renderer& renderer) {
+      const std::unique_ptr<Node> old = m_toast.sync(renderer);
+      m_window.input().forgetDetached(); // while the old capsule still lives
+    });
   });
-  rebuild();
 }
