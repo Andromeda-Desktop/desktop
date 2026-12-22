@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/timer_manager.h"
 #include "ui/shadow_style.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/menu_aim.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/popup_chrome.h"
 #include "platform/popup.h"
@@ -152,6 +154,12 @@ private:
   void showSubmenu(std::size_t index, bool fromKeyboard, const std::vector<ContextMenuControlEntry>& children);
   void openSubmenu(std::size_t index, bool fromKeyboard = false);
   void closeSubmenu();
+  // True while the pointer crosses other rows on its way to the open submenu: those rows do not react yet.
+  [[nodiscard]] bool holdForSubmenu(menu_aim::Point p);
+  void releaseHold();
+  // The submenu follows the highlighted row once the pointer has rested on it.
+  void followHover();
+  void settleHover();
   void ensureHighlightedVisible();
   void requestVisualUpdate();
   void deferActivation(ContextMenuControlEntry entry);
@@ -184,6 +192,7 @@ private:
   float m_contentX = 0.0F;
   float m_contentY = 0.0F;
   float m_contentWidth = 0.0F;
+  float m_contentHeight = 0.0F;
   OutputId m_output = OutputId::None;
   SubmenuLoader m_loadSubmenu;
   std::function<void(std::int32_t)> m_submenuClosed;
@@ -191,6 +200,12 @@ private:
   std::unique_ptr<ContextMenuPopup> m_child;
   std::size_t m_childIndex = static_cast<std::size_t>(-1);
   ContextMenuPopup* m_parentMenu = nullptr;
+  Timer m_hoverRest;
+  std::size_t m_hoverRestIndex = static_cast<std::size_t>(-1);
+  bool m_holding = false;
+  menu_aim::Point m_aimFrom;
+  menu_aim::Point m_held;
+  float m_aimNearest = 0.0F;
   bool m_shellLayer = false;
   popup_chrome::CardGlass m_cardGlass;
   PaletteTone m_tone = PaletteTone::Scheme;
