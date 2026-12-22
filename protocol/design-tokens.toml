@@ -658,11 +658,13 @@ sidebar_drop_line = 2.0  # accent line where a dragged row lands in the sidebar 
 workspace_dot = 6.0  # failed / running dot at a foot-bar workspace symbol's top end, inset by its own size
 split_min_columns = 20.0  # a divider stops where a pane would show fewer columns
 split_min_rows = 5.0  # and fewer rows
-palette_dim = 0.55  # shadow alpha over the pane the command palette acts on (design-palette B)
-palette_header = 24.0  # the palette's "Sessions", "Recent" and "N more" lines
-palette_rows = 8  # palette results shown at once; the rest scroll
-palette_narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
-palette_off_opacity = 0.38  # a palette row that cannot run now
+
+[component.command_palette]  # the command palette of Terminal and the Text Editor (libdesk-app CommandPalette)
+dim = 0.55  # shadow alpha over the pane the palette acts on (design-palette B)
+header = 24.0  # the "Sessions", "Recent" and "N more" lines
+rows = 8  # results shown at once; the rest scroll
+narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
+off_opacity = 0.38  # a row that cannot run now
 
 [component.prefs]  # the Preferences inspector of Terminal and the Text Editor (libdesk-app PrefsInspector)
 column = 360.0  # the settings column beside the live preview (design-terminal-prefs A)

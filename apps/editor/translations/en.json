@@ -70,7 +70,12 @@
     "placeholder": "File, @symbol or :line",
     "command": "Run a command",
     "open-file": "Open file…",
-    "line": "Line {line} / {count}    {text}"
+    "help": "@ symbols · : line",
+    "help-symbols": "Symbols in this file",
+    "help-lines": "1–{count}",
+    "help-commands": "Commands",
+    "line": "Line {line} / {count}",
+    "symbol-line": "Line {line}"
   },
   "find": {
     "match-case": "Match case",

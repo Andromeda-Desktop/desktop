@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/command_palette.h"
 #include "app/config_file.h"
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
@@ -12,6 +13,7 @@
 #include <array>
 #include <optional>
 #include <set>
+#include <unordered_map>
 
 class MarkdownView;
 class Button;
@@ -53,15 +55,19 @@ namespace editor {
     void askClose(Tab page, std::function<void(Session::Answer)> respond);
     void saveActive();
     void conflict(Tab page, Path path, std::optional<Version> latest);
-    // Shows the session's state in the scene after the current event. The scene is one column of slots (quick panel,
-    // notice, read-only bar, find bar, panes) with the chip over it; sync() fills only the slots whose state changed.
+    // Shows the session's state in the scene after the current event. The scene is one column of slots (notice,
+    // read-only bar, find bar, panes) with the chip and the command palette over it; sync() fills only the slots whose
+    // state changed.
     void redraw();
     void sync();
     void syncContent();
     void syncNotice(const Tab& t);
     void syncBar(const Tab& t);
-    void syncArea(const Tab& t);
+    // previewed: the last sync showed the line a ":line" query named.
+    void syncArea(const Tab& t, bool previewed);
     void syncChip(const Tab& t);
+    // asked: show() opened the panel since the last sync.
+    void syncPalette(bool asked);
     void syncSidebar();
     // The next sync leaves the keys to the open panel's field or the focused pane.
     void focusText();
@@ -83,7 +89,6 @@ namespace editor {
     void rememberPane(const Tab& page,desk::text::DocumentInput* input,bool second);
     void show(Panel panel, std::string query = {});
     std::optional<std::size_t> lineTarget(const Tab& t) const;
-    void jump();
     void find(bool reverse, bool replace = false, bool all = false);
     void changeLine(int direction);
     void layoutChip();
@@ -107,14 +112,51 @@ namespace editor {
     [[nodiscard]] float paneWidth() const;
     [[nodiscard]] float findWidth() const;
     std::unique_ptr<Node> search();
-    std::unique_ptr<Node> quick();
-    void fillChoices();
     std::unique_ptr<Node> empty();
     std::unique_ptr<Node> sideSearch();
     std::unique_ptr<Node> sideList();
     std::unique_ptr<Node> actionButton(std::string text, std::string glyph, std::string command);
-    using Choice = std::pair<std::string, std::function<void()>>;
-    std::vector<Choice> choices();
+
+    // The command palette of Panel::Quick, Commands and Keys.
+    enum class ListMode { Files, Symbols, Line, Commands, Keys };
+    // What the palette's items are made of; they are built again when it changes.
+    struct ListKey {
+      ListMode mode = ListMode::Files;
+      std::vector<std::string> names;
+      std::vector<Tab> tabs;
+      std::shared_ptr<Session::Project> project;
+      std::size_t files = 0;
+      Tab page;
+      std::uint64_t version = 0;
+      std::optional<std::size_t> line;
+      bool operator==(const ListKey&) const = default;
+    };
+    // The palette in a content `width` wide: the pane it dims and the area it docks to.
+    struct PalettePlace {
+      float width = 0.0F, height = 0.0F;
+      LayoutRect dim, dock;
+      bool operator==(const PalettePlace& other) const;
+    };
+    struct PaletteOpen {
+      std::shared_ptr<CommandPalette> ui; // shared: the close motion keeps it until its root leaves the scene
+      Node* root = nullptr;
+      Panel panel = Panel::None;
+      std::optional<ListKey> key;
+      std::unordered_map<std::string, std::function<void()>> runs; // by item id
+      PalettePlace place;
+      bool laidOut = false;
+      bool grows = false; // opens with motion
+    };
+    [[nodiscard]] ListMode listMode() const;
+    [[nodiscard]] ListKey listKey();
+    void fillList(ListKey key);
+    void openPalette(bool grows);
+    void closePalette(bool fades);
+    // Escape in the palette's field, or focus left it.
+    void dismissPalette();
+    [[nodiscard]] PalettePlace palettePlace(float width) const;
+    void layoutPalette();
+    void slidePalette();
 
     struct Pane {
       desk::text::DocumentInput* field = nullptr;
@@ -177,7 +219,10 @@ namespace editor {
     std::shared_ptr<Session> m_session;
     std::unique_ptr<desk::FileChooser> m_chooser;
     AppWindow* m_window = nullptr;
-    Input* m_prompt = nullptr;
+    Input* m_prompt = nullptr; // the find bar's field
+    std::optional<PaletteOpen> m_palette;
+    std::shared_ptr<int> m_scene; // lives as long as the content's scene
+    float m_room = 0.0F;          // how much wider than its layout a sliding sidebar shows the content
     desk::text::DocumentInput* m_primary = nullptr;
     desk::text::DocumentInput* m_second = nullptr;
     MarkdownView* m_preview = nullptr;
@@ -187,18 +232,13 @@ namespace editor {
     Path m_lastFile;
     // The content's scene; null until the first build.
     Flex* m_column = nullptr;
-    Flex* m_quickSlot = nullptr;
     Flex* m_noticeSlot = nullptr;
     Flex* m_barSlot = nullptr;
     Flex* m_findSlot = nullptr;
     Flex* m_area = nullptr;
     Flex* m_findBox = nullptr;
     Node* m_replaceRow = nullptr;
-    Flex* m_choiceList = nullptr;
-    ScrollView* m_choiceScroll = nullptr; // the shortcut list is longer than its box
-    std::vector<Button*> m_choiceButtons;
-    std::vector<Choice> m_choices; // what m_choiceButtons run
-    Node* m_side2 = nullptr;       // the split pane, the preview or the disk copy
+    Node* m_side2 = nullptr; // the split pane, the preview or the disk copy
     ScrollView* m_previewScroll = nullptr;
     std::array<Pane, 2> m_panes;
     std::vector<std::unique_ptr<Node>> m_dropped;

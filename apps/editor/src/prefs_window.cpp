@@ -26,24 +26,6 @@ namespace editor {
   namespace {
     using Source = ResolvedIndent::Source;
 
-    std::string tildePath(const std::filesystem::path& path) {
-      const char* home = std::getenv("HOME");
-      const std::string text = path.string();
-      if (home != nullptr && *home != '\0' && text.starts_with(home)) return "~" + text.substr(std::string_view(home).size());
-      return text;
-    }
-
-    std::vector<std::string> chordKeys(const KeyChord& chord) {
-      std::vector<std::string> keys;
-      const std::string label = keyChordDisplayLabel(chord);
-      for (std::string_view rest = label; !rest.empty();) {
-        const auto cut = rest.find(" + ");
-        keys.emplace_back(rest.substr(0, cut));
-        rest = cut == std::string_view::npos ? std::string_view() : rest.substr(cut + 3);
-      }
-      return keys;
-    }
-
     std::string indentSummary(const Page& page) {
       return page.indent.style == IndentStyle::Tabs ? i18n::tr("editor.properties.tabs")
                                                     : i18n::tr("editor.properties.spaces", "count", page.indent.width);
@@ -84,6 +66,24 @@ namespace editor {
 
     std::vector<std::string> styleNames() { return texts({"editor.prefs.indent.spaces", "editor.properties.tabs"}); }
   } // namespace
+
+  std::string tildePath(const std::filesystem::path& path) {
+    const char* home = std::getenv("HOME");
+    const std::string text = path.string();
+    if (home != nullptr && *home != '\0' && text.starts_with(home)) return "~" + text.substr(std::string_view(home).size());
+    return text;
+  }
+
+  std::vector<std::string> chordKeys(const KeyChord& chord) {
+    std::vector<std::string> keys;
+    const std::string label = keyChordDisplayLabel(chord);
+    for (std::string_view rest = label; !rest.empty();) {
+      const auto cut = rest.find(" + ");
+      keys.emplace_back(rest.substr(0, cut));
+      rest = cut == std::string_view::npos ? std::string_view() : rest.substr(cut + 3);
+    }
+    return keys;
+  }
 
   std::unique_ptr<Flex> keycaps(const KeyChord& chord, float s) {
     auto caps = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});

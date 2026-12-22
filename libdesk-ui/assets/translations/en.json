@@ -7332,6 +7332,14 @@
       "go": "Go",
       "view": "View",
       "window": "Window"
+    },
+    "palette": {
+      "more": "{count} more · ↑ scrolls",
+      "sessions": "Sessions",
+      "recent": "Recent",
+      "show": "Show ↩",
+      "apply": "Apply ↩",
+      "run": "Run ↩"
     }
   }
 }

@@ -622,6 +622,7 @@ void LibraryPane::buildList() {
   list->setContentScale(s);
   list->scrollView().setViewportPaddingV(Tokens::spaceP12 * s);
   list->scrollView().setFill(colorSpecFromRole(ColorRole::SolidRegular));
+  list->scrollView().setRadius(0.0F);
   list->bindScrollState(&m_place->scroll);
   list->setAdapter(m_rowAdapter.get());
   m_list = static_cast<VirtualListView*>(addChild(std::move(list)));
@@ -644,6 +645,7 @@ void LibraryPane::buildGrid() {
   grid->scrollView().setViewportPaddingH(textLine(s) - kTilePadding * s);
   grid->scrollView().setViewportPaddingV(Tokens::spaceP12 * s);
   grid->scrollView().setFill(colorSpecFromRole(ColorRole::SolidRegular));
+  grid->scrollView().setRadius(0.0F);
   grid->bindScrollState(&m_place->scroll);
   grid->setAdapter(m_tileAdapter.get());
   grid->setSelectedIndex(m_place->cursor, false);

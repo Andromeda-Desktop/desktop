@@ -356,6 +356,12 @@ namespace andromeda {
         target->exitFullscreenForIncomingView(view);
       }
     }
+    if (view->scheduledFullscreen()) {
+      resetMode();
+      view->applyFullscreenLayout(true);
+      m_server->focusView(view, FocusReason::DragDrop);
+      return;
+    }
     // Commit the final position after any workspace transfer, including drags whose target was deferred until
     // release, so later restores use the dropped origin. A free drop settles into the grabbable margin here (animated,
     // exactly at release), since the drag itself may have parked the window mostly out of frame.
