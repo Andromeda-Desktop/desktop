@@ -84,6 +84,7 @@ protected:
   Box* m_previewHost = nullptr;
   Image* m_thumbnail = nullptr;
   Box* m_toneOverlay = nullptr;
+  Box* m_ring = nullptr;
   Box* m_minimizeIndicator = nullptr;
   Image* m_icon = nullptr;
   Glyph* m_fallbackGlyph = nullptr;
