@@ -176,7 +176,9 @@ namespace andromeda {
             || wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr);
     m_server->focusView(this, FocusReason::ForeignActivation);
     Overview* overview = m_server->overview();
-    if (config().input.cursor.followsFocus && !fromShellClick && (overview == nullptr || !overview->active())) {
+    const auto& pointer = config().input.cursor;
+    const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
+    if (follows && !fromShellClick && (overview == nullptr || !overview->active())) {
       m_server->cursor()->warpToView(*this);
     }
   }

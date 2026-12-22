@@ -1951,8 +1951,13 @@ namespace andromeda {
       // it even when no workspace activates: a switch to a workspace already active elsewhere only warps the cursor.
       m_server->scheduleIpcWorkspacesEvent();
       wlr_seat* seat = m_server->seat()->wlr();
+      const WorkspaceGroup* group = under != nullptr ? under->workspaceGroup() : nullptr;
+      const Workspace* workspace = group != nullptr ? group->active() : nullptr;
+      const auto& focus = config().input.focus;
+      const bool follows =
+          workspace != nullptr ? focus.followsMouseIn(workspace->layoutMode()) : focus.followsMouseEnabled();
       if (allowFocusChange
-          && config().input.focus.followsMouseEnabled()
+          && follows
           && !wlr_seat_pointer_has_grab(seat)
           && !wlr_seat_keyboard_has_grab(seat)
           && !m_server->sessionLocked()
@@ -1978,6 +1983,9 @@ namespace andromeda {
       return view;
     }
     Workspace* workspace = view->workspace();
+    if (workspace != nullptr && !config().input.focus.followsMouseIn(workspace->layoutMode())) {
+      return view;
+    }
     const bool scrollRefocus = workspace != nullptr && workspace->scrollHoverFocusDeferred();
     if (scrollRefocus) {
       // Keep the refresh through rapid scroll retargets and zero-distance synthetic motion, such as button release.
@@ -2113,6 +2121,9 @@ namespace andromeda {
         || layer != nullptr
         || view == nullptr
         || !view->mapped()) {
+      return;
+    }
+    if (view->workspace() != nullptr && !config().input.focus.followsMouseIn(view->workspace()->layoutMode())) {
       return;
     }
     m_hoverView = view;

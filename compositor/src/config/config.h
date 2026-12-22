@@ -1311,6 +1311,11 @@ namespace andromeda {
         bool hardwareCursor = true;
         // Warp to the window selected by explicit focus-navigation actions.
         bool followsFocus = false;
+        // Whether followsFocus also holds on a workspace in the floating layout.
+        bool followsFocusFloating = false;
+        bool followsFocusIn(LayoutMode mode) const {
+          return followsFocus && (mode != LayoutMode::Floating || followsFocusFloating);
+        }
         bool hideWhenTyping = false;
         // Milliseconds without pointer activity before hiding the cursor. Zero disables it.
         int hideTimeoutMs = 0;
@@ -1329,6 +1334,12 @@ namespace andromeda {
       struct Focus {
         FollowsMouse followsMouse = FollowsMouse::Off;
         bool followsMouseEnabled() const { return followsMouse != FollowsMouse::Off; }
+        // Whether followsMouse also holds on a workspace in the floating layout, where windows overlap and a pointer on
+        // its way to one crosses others.
+        bool followsMouseFloating = false;
+        bool followsMouseIn(LayoutMode mode) const {
+          return followsMouseEnabled() && (mode != LayoutMode::Floating || followsMouseFloating);
+        }
         std::optional<double> followsMouseMaxScroll;
         // false narrows hover to focus alone: raising is left to clicks, keybinds, and activation, so sweeping the
         // pointer across a larger window underneath cannot bury the window above it.
