@@ -261,8 +261,8 @@ namespace andromeda {
         || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
     // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
     const auto roleGlass = [](const Config::Appearance& a) {
-      return std::tie(a.scheme, a.glass, a.liquidTint, a.liquidBlur, a.liquid, a.edgeReflection, a.reduceTransparency,
-                      a.increaseContrast);
+      return std::tie(a.scheme, a.glass, a.frost, a.liquidTint, a.liquidBlur, a.liquid, a.edgeReflection,
+                      a.reduceTransparency, a.increaseContrast);
     };
     const bool focusDim = before.animation.enabled != after.animation.enabled
         || before.animation.dimUnfocused != after.animation.dimUnfocused;

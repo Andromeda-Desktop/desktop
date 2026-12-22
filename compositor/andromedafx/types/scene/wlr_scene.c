@@ -1590,24 +1590,56 @@ static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
                        scale * blur->content_scale);
 }
 
-// Adds the visible part of every enabled blur node that samples the optimized cache: the cache must be right only
-// where they sample it (pending is grown by the reach when marked); a blurred bezel reflects at its shape's edge
-// (lens_bend_inside), so it reads none outside. A node hidden under an opaque window (a bar island under fullscreen
-// video) needs no cache until it shows again.
-static void scene_blur_cache_consumers(struct wlr_scene_node* node, int x, int y, pixman_region32_t* out) {
+// How far, in layout px, a glass node's edge reads its backdrop away from the pixel it draws, on any output.
+static int scene_blur_lens_reach_logical(struct wlr_scene* scene, struct wlr_scene_blur* blur) {
+  int reach = 0;
+  struct wlr_scene_output* scene_output;
+  wl_list_for_each(scene_output, &scene->outputs, link) {
+    const float scale = scene_output->output->scale;
+    if (scale > 0.0f) {
+      const int output_reach = (int)ceilf((float)scene_blur_lens_reach(blur, scale) / scale);
+      if (output_reach > reach) {
+        reach = output_reach;
+      }
+    }
+  }
+  return reach;
+}
+
+// Adds the part of the optimized cache that every enabled blur node samples (pending is grown by the blur's reach when
+// marked): its visible part, and what a bent edge reads from there, for role glass only inside the node. A node hidden
+// under an opaque window (a bar island under fullscreen video) needs no cache until it shows again.
+static void scene_blur_cache_consumers(
+    struct wlr_scene* scene, struct wlr_scene_node* node, int x, int y, pixman_region32_t* out
+) {
   if (!node->enabled) {
     return;
   }
   if (node->type == WLR_SCENE_NODE_TREE) {
     struct wlr_scene_node* child;
     wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
-      scene_blur_cache_consumers(child, x + child->x, y + child->y, out);
+      scene_blur_cache_consumers(scene, child, x + child->x, y + child->y, out);
     }
   } else if (node->type == WLR_SCENE_NODE_BLUR) {
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
-    if (blur->should_only_blur_bottom_layer || blur->adaptive) {
-      pixman_region32_union(out, out, &node->visible);
+    if (!blur->should_only_blur_bottom_layer && !blur->adaptive) {
+      return;
     }
+    pixman_region32_t reads;
+    pixman_region32_init(&reads);
+    pixman_region32_copy(&reads, &node->visible);
+    if (pixman_region32_not_empty(&reads)) {
+      const int reach = scene_blur_lens_reach_logical(scene, blur);
+      if (blur->glass.on) {
+        struct wlr_box box = {.x = x, .y = y};
+        scene_node_get_size(node, &box.width, &box.height);
+        fx_glass_expand_reads(&reads, reach, &box);
+      } else if (blur->lens > 0.0f && reach > 0) {
+        wlr_region_expand(&reads, &reads, reach);
+      }
+    }
+    pixman_region32_union(out, out, &reads);
+    pixman_region32_fini(&reads);
   }
 }
 
@@ -1636,7 +1668,7 @@ static const pixman_region32_t* optimized_blur_consumers(struct wlr_scene_optimi
   struct wlr_scene* scene = scene_node_get_root(&blur->node);
   if (!blur->consumers_valid || blur->consumers_serial != scene->update_serial) {
     pixman_region32_clear(&blur->consumers);
-    scene_blur_cache_consumers(&scene->tree.node, 0, 0, &blur->consumers);
+    scene_blur_cache_consumers(scene, &scene->tree.node, 0, 0, &blur->consumers);
     blur->consumers_serial = scene->update_serial;
     blur->consumers_valid = true;
   }

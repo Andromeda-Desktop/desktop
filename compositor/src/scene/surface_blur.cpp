@@ -125,11 +125,20 @@ namespace andromeda {
       }
       return 0.0;
     };
-    // The Blur slider's default and everything lower is each role's own blur.
-    constexpr double kDefaultBlur = 0.1;
+    // Each style's Blur slider at its default gives each role its own blur; Tinted shows no slider.
+    const auto blur = [&a]() -> double {
+      constexpr double kDefaultBlur = 0.1;
+      switch (static_cast<glass::Style>(a.glassStyle)) {
+      case glass::Style::Clear:
+      case glass::Style::Liquid: return 0.5 + 0.5 * std::max(0.0, a.liquidBlur - kDefaultBlur) / (1.0 - kDefaultBlur);
+      case glass::Style::Frosted: return 0.5 * a.frost;
+      case glass::Style::Tinted: break;
+      }
+      return 0.5;
+    };
     return {
         .tint = static_cast<float>(tint()),
-        .blur = static_cast<float>(0.5 + 0.5 * std::max(0.0, a.liquidBlur - kDefaultBlur) / (1.0 - kDefaultBlur)),
+        .blur = static_cast<float>(blur()),
         .lens = static_cast<float>(a.liquid),
         .edgeLight = a.edgeReflection,
         .reduceTransparency = a.reduceTransparency || !a.blur.enabled,
