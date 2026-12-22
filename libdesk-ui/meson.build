@@ -232,6 +232,12 @@ _protocol_headers += custom_target('tabler-glyphs-header',
   command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@OUTPUT@'],
 )
 
+_protocol_headers += custom_target('symbols-header',
+  input: ['protocols/gen-symbols.py', 'data/symbols.toml', 'data/tabler.json'],
+  output: 'symbols.h',
+  command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '@OUTPUT@'],
+)
+
 _protocol_headers += custom_target('design-tokens-header',
   input: ['protocols/gen-design-tokens.py', 'protocols/design-tokens.toml', 'protocols/theme-vocabulary.toml'],
   output: 'design_tokens.h',
