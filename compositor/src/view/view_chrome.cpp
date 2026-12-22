@@ -181,7 +181,9 @@ namespace andromeda {
     const double focusLevel = focused ? 1.0 : 0.0;
     const Overview* overview = m_server->overview();
     const bool visible = shown() || (overview != nullptr && overview->active() && m_workspace != nullptr);
-    if (!mapped() || !animation.enabled || opening || !visible) {
+    // A window with no title bar, tab bar or dimming shadow looks the same at every level: its frames would be wasted.
+    const bool levelShows = titleBarHeight() > 0 || m_chromeAttachment != nullptr || m_decoration.focusLevelShows();
+    if (!mapped() || !animation.enabled || opening || !visible || !levelShows) {
       m_focusLevel.snap(focusLevel);
     } else if (m_focusLevel.target() != focusLevel) {
       m_focusLevel.steerSpring(focusLevel, motionSpring(Tokens::springFade));

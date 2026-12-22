@@ -103,6 +103,10 @@ namespace andromeda {
     }
   }
 
+  bool ViewDecoration::focusLevelShows() const {
+    return config().appearance.shadow.dimUnfocused && m_shadow.node() != nullptr && m_shadow.node()->node.enabled;
+  }
+
   void ViewDecoration::setBorderRawColor(const std::array<float, 4>& baseColor, float alpha) {
     if (m_border == nullptr) {
       return;
