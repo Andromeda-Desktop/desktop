@@ -230,6 +230,11 @@ void setLightPalette(const Palette& p);
 // Set by ThemeService from resolved light/dark mode (not inferred from palette colors).
 [[nodiscard]] bool isResolvedLightTheme() noexcept;
 void setResolvedThemeLight(bool light) noexcept;
+// The accent fill of a selected row, item, tab or chip, and its alpha for an app tint of another hue.
+[[nodiscard]] float selectionTintAlpha() noexcept;
+[[nodiscard]] ColorSpec selectionTint();
+// The accent fill of a place a drag is over and of the rubber band.
+[[nodiscard]] ColorSpec dropTint();
 
 void setPalette(const Palette& p);
 

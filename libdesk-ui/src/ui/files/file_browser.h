@@ -175,6 +175,19 @@ public:
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
+  // Shows or hides the path bar and the crumb row of the content that is built.
+  void showPathBar(bool shown);
+  void showCrumbs(bool shown);
+  [[nodiscard]] bool pathBarShown() const noexcept;
+  // The path bar's nodes in the content: the row, its rule and the first child that stays at the trailing edge.
+  struct PathBarParts {
+    Flex* row = nullptr;
+    Node* rule = nullptr;
+    const Node* trail = nullptr;
+  };
+  [[nodiscard]] PathBarParts pathBar() const noexcept;
+  [[nodiscard]] InputArea* searchArea() const noexcept; // null while another browser has the header
+  void focusRename(); // a running rename field takes the keys back
   // Text after the status ("N items · free"), e.g. the other split pane's folder; empty = none.
   void setStatusSuffix(std::string suffix);
   void setCrumbAccent(bool accent); // the active split pane shows its last crumb in accent text
@@ -347,6 +360,8 @@ public:
   void onBandEnd(bool icons);
   // Icons view press feedback: the pressed cell runs to 0.98 and back on spring.press.
   void pressItem(std::optional<std::size_t> index);
+  // The scale of the cell of `name` now, for a cell bound again during the press.
+  [[nodiscard]] float pressScaleOf(const std::string& name) const { return name == m_pressName ? m_pressScale : 1.0F; }
   // List view (FB2): a folder row expands in place, its items 16 further in; Right/Left keys and the triangle.
   void setExpanded(std::size_t index, bool expanded);
   [[nodiscard]] bool expanded(const std::string& name) const { return m_expanded.contains(name); }
@@ -372,7 +387,9 @@ private:
   void updateStatDemand(bool selecting);
   void present(Motion motion);
   void refreshRows();
-  void rebindPages();
+  [[nodiscard]] Node* pressedTile() const;
+  void rebindPages(); // the state of some cells changed (selection, cursor, marks): only those are bound again
+  void redrawPages(); // icons or thumbnails changed: every cell is bound again
   void select(std::size_t index, std::uint32_t modifiers);
   void moveCursor(std::ptrdiff_t delta, std::uint32_t modifiers);
   void setCursor(std::size_t index, bool scroll);
@@ -391,6 +408,14 @@ private:
   void querySearch();
   void syncSearchView();
   void refreshSidebar();
+  void releaseSidebar();
+  [[nodiscard]] bool sidebarRail() const;
+  [[nodiscard]] std::unique_ptr<Node> buildSidebarCaption(const std::string& text, bool first) const;
+  [[nodiscard]] std::unique_ptr<Node> buildSidebarRow();
+  void fillSidebarRow(Node& node, const Place& place);
+  void selectSidebarRow(bool animate);
+  [[nodiscard]] const Place* sidebarPlace(const Node* row) const;
+  std::optional<std::pair<Place, bool>> markReorder(const Place& dragged, std::optional<std::pair<float, float>> scene);
   void showSkeleton(bool show);
   void applyViewMix();
   void notifyChanged();
@@ -402,6 +427,7 @@ private:
   [[nodiscard]] std::size_t columns() const;
   void setDropCue(std::optional<std::string> item);
   void setPlaceCue(Node* row);
+  void showPlaceCue(Node* row, bool on);
   [[nodiscard]] class VirtualGridView* activeGrid() const;
   void syncColumns();
   void syncGallery();
@@ -413,6 +439,7 @@ private:
   void springLoad();
   void placeRenameField();
   void restoreRename();
+  void syncPathBar();
   void commitRename(bool next);
   void cancelRename();
   void startRename(std::size_t index, bool all);
@@ -489,6 +516,7 @@ private:
   [[nodiscard]] bool expandable() const;
   bool m_active = true;
   std::string m_pressName;
+  std::optional<std::size_t> m_pressIndex; // of m_pressName in m_rows
   float m_pressScale = 1.0F;
   std::uint32_t m_pressAnim = 0;
   bool m_keyboardCursor = false; // the focus ring shows after a key moved the cursor, not after a click
@@ -508,7 +536,6 @@ private:
   // Write access per drop folder for the drag in progress: one access() per folder, not per motion (NFS, FUSE).
   std::map<std::filesystem::path, bool> m_dropWritable;
   Node* m_placeCue = nullptr;                    // the Place::dropFiles row with the drop cue
-  ColorSpec m_placeCueFill;                      // its fill before the cue (the selected row's tint)
   std::optional<std::string> m_dropItem;         // the folder row with the drop cue
   std::string m_statusSuffix;
   // The status bar's free space, read off the UI thread (statvfs blocks on a hung network mount); one read at a time.

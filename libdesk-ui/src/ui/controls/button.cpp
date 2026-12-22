@@ -115,8 +115,7 @@ namespace {
     }
     case ButtonVariant::TabActive: {
       // The selected tab uses the Settings sidebar selection: an accent tint with label_1 content, never a solid fill.
-      const ColorSpec tint = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
-      const auto normal = makeState(tint, clearColorSpec(), label1);
+      const auto normal = makeState(selectionTint(), clearColorSpec(), label1);
       return Button::ButtonPalette{
           .borderWidth = 0.0F,
           .normal = normal,

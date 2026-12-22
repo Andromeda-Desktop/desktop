@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 #include <glib.h>
@@ -93,7 +94,55 @@ namespace {
   }
 } // namespace
 
-ColorSpec selectionTint() { return colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F); }
+bool FileCellShown::matches(
+    const std::shared_ptr<const FileInfo>& row, const FileCellState& now, float tileWidth, float tileHeight
+) const {
+  return info != nullptr && width == tileWidth && height == tileHeight && light == isResolvedLightTheme()
+      && (info == row || *info == *row) && state == now;
+}
+
+void FileCellShown::set(std::shared_ptr<const FileInfo> row, FileCellState now, float tileWidth, float tileHeight) {
+  info = std::move(row);
+  state = std::move(now);
+  width = tileWidth;
+  height = tileHeight;
+  light = isResolvedLightTheme();
+}
+
+std::uint64_t fileRowKey(const std::filesystem::path& location, const FileInfo& row) {
+  std::uint64_t hash = 0xcbf29ce484222325ULL; // FNV-1a, so the location and the name hash as one path
+  const auto add = [&hash](std::string_view text) {
+    for (const char c : text) {
+      hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3ULL;
+    }
+  };
+  if (!row.name.starts_with('/')) {
+    add(location.native());
+    if (!location.native().ends_with('/')) {
+      add("/");
+    }
+  }
+  add(row.name);
+  return hash != 0 ? hash : 1;
+}
+
+std::vector<std::optional<std::size_t>> findFileRows(
+    const std::vector<std::shared_ptr<const FileInfo>>& rows, const std::filesystem::path& location,
+    std::span<const std::uint64_t> keys
+) {
+  std::vector<std::optional<std::size_t>> out(keys.size());
+  std::unordered_map<std::uint64_t, std::size_t> wanted;
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    wanted.emplace(keys[i], i);
+  }
+  for (std::size_t i = 0; i < rows.size() && !wanted.empty(); ++i) {
+    if (const auto it = wanted.find(fileRowKey(location, *rows[i])); it != wanted.end()) {
+      out[it->second] = i;
+      wanted.erase(it);
+    }
+  }
+  return out;
+}
 
 std::string shownFileName(const FileInfo& info, bool hideExtension) {
   if (!hideExtension || info.isDir) {
@@ -134,7 +183,6 @@ void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, f
   setSize(width, height);
   setOpacity(itemOpacity(state));
   setTransformOrigin(width / 2.0F, height / 2.0F);
-  setScale(state.pressScale);
 
   const float iconSize = iconOf(state);
   const float plateW = std::round((iconSize + kPlateW - kIcon) * s);
@@ -144,7 +192,7 @@ void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, f
   m_plate->setPosition(plateX, plateY);
   m_plate->setSize(plateW, plateH);
   m_plate->setFill(state.dropTarget ? selectionTint()
-                   : state.selected || state.pressScale < 1.0F ? colorSpecFromRole(ColorRole::Fill2)
+                   : state.selected || state.pressed ? colorSpecFromRole(ColorRole::Fill2)
                    : state.hovered ? colorSpecFromRole(ColorRole::Fill1)
                                    : clearColorSpec());
 

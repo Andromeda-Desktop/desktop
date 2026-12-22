@@ -25,6 +25,7 @@
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/segmented.h"
+#include "ui/controls/selection_list.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/files/file_cells.h"
@@ -195,11 +196,11 @@ namespace {
     return static_cast<std::uint64_t>(st.f_bavail) * st.f_frsize;
   }
 
-  // Lays its children out to fill it; the browser positions the pages for the slide.
-  // A sidebar row: a flex body with an input area over all of it (hover, click, drop target).
+  // A sidebar row or tab: a flex body with an input area over all of it (hover, click, drop target).
   class SidebarRow final : public Flex {
   public:
     InputArea* area = nullptr;
+    Glyph* glyph = nullptr; // the symbol of a place without art: label_1 while selected
     Node* dropLine = nullptr; // the insertion line of a pin drag, at the top or bottom edge
 
     void showDropLine(std::optional<bool> after) {
@@ -234,6 +235,14 @@ namespace {
     }
   };
 
+  // The two places draw the same sidebar row (SidebarRow keeps its place's callbacks apart from its look).
+  bool sameLook(const FileBrowser::Place& a, const FileBrowser::Place& b) {
+    return a.label == b.label && a.glyph == b.glyph && a.caption == b.caption && a.art == b.art && a.dot == b.dot
+        && a.usage == b.usage && (a.eject && a.onEject) == (b.eject && b.onEject)
+        && static_cast<bool>(a.onReorder) == static_cast<bool>(b.onReorder);
+  }
+
+  // Lays its children out to fill it; the browser positions the pages for the slide.
   class FillNode final : public Node {
   public:
     std::function<void(Renderer&, float, float)> onLayout;
@@ -255,7 +264,12 @@ class FileItemAdapter final : public VirtualGridAdapter {
 public:
   FileItemAdapter(FileBrowser& browser, bool icons) : m_browser(browser), m_icons(icons) {}
 
-  void setRows(const std::vector<std::shared_ptr<const FileInfo>>* rows) { m_rows = rows; }
+  using Rows = std::vector<std::shared_ptr<const FileInfo>>;
+  // `before`: the rows of the last layout while a change waits for the next one.
+  void setRows(const Rows* rows, std::optional<Rows>* before) {
+    m_rows = rows;
+    m_before = before;
+  }
   void setGroups(const std::vector<std::pair<std::size_t, std::string>>* groups) { m_groups = groups; }
   void setRenderer(Renderer* renderer) { m_renderer = renderer; }
   void setScale(float scale) { m_scale = scale; }
@@ -273,16 +287,54 @@ public:
     if (m_renderer == nullptr || m_rows == nullptr || index >= m_rows->size()) {
       return;
     }
-    const FileInfo& info = *(*m_rows)[index];
-    if (info.pendingStat && m_live) {
-      m_browser.wantStat((*m_rows)[index]);
+    const std::shared_ptr<const FileInfo>& row = (*m_rows)[index];
+    if (row->pendingStat && m_live) {
+      m_browser.wantStat(row);
     }
-    FileCellState state = m_state && m_live ? m_state(info, index) : FileCellState{};
-    state.hovered = hovered && !state.selected && !state.disabled;
+    FileCellState state = stateFor(index, hovered);
+    const float width = tile.width();
+    const float height = tile.height();
     if (m_icons) {
-      static_cast<FileIconCell&>(tile).bind(*m_renderer, info, tile.width(), tile.height(), state);
+      auto& cell = static_cast<FileIconCell&>(tile);
+      cell.bind(*m_renderer, *row, width, height, state);
+      cell.setScale(m_live ? m_browser.pressScaleOf(row->name) : 1.0F);
+      cell.shown.set(row, std::move(state), width, height);
     } else {
-      static_cast<FileListRow&>(tile).bind(*m_renderer, info, tile.width(), state);
+      auto& cell = static_cast<FileListRow&>(tile);
+      cell.bind(*m_renderer, *row, width, state);
+      cell.shown.set(row, std::move(state), width, height);
+    }
+  }
+  [[nodiscard]] std::uint64_t itemKey(std::size_t index) const override {
+    return m_rows != nullptr && index < m_rows->size() ? fileRowKey(m_browser.location(), *(*m_rows)[index]) : 0;
+  }
+  [[nodiscard]] std::uint64_t sectionKey(std::size_t section) const override {
+    return m_groups != nullptr && section < m_groups->size() ? std::hash<std::string>{}((*m_groups)[section].second) | 1U : 0;
+  }
+  [[nodiscard]] bool tileShows(const Node& tile, std::size_t index, bool /*selected*/, bool hovered) const override {
+    if (m_rows == nullptr || index >= m_rows->size()) {
+      return false;
+    }
+    const std::shared_ptr<const FileInfo>& row = (*m_rows)[index];
+    const FileCellShown& shown =
+        m_icons ? static_cast<const FileIconCell&>(tile).shown : static_cast<const FileListRow&>(tile).shown;
+    if (!shown.matches(row, stateFor(index, hovered), tile.width(), tile.height())
+        || (m_icons && tile.scale() != (m_live ? m_browser.pressScaleOf(row->name) : 1.0F))) {
+      return false;
+    }
+    if (row->pendingStat && m_live && shown.info != row) { // a new listing: its model has not been asked yet
+      m_browser.wantStat(row);
+    }
+    return true;
+  }
+  [[nodiscard]] std::vector<std::optional<std::size_t>>
+  findItems(std::span<const std::uint64_t> keys, bool before) const override {
+    const bool old = before && m_before != nullptr && m_before->has_value();
+    return findFileRows(old ? **m_before : *m_rows, m_browser.location(), keys);
+  }
+  void changeShown() override {
+    if (m_before != nullptr) {
+      m_before->reset();
     }
   }
   bool onPointerPress(std::size_t index, float x, float y, float, float) override {
@@ -392,12 +444,19 @@ public:
   }
 
 private:
+  [[nodiscard]] FileCellState stateFor(std::size_t index, bool hovered) const {
+    FileCellState state = m_state && m_live ? m_state(*(*m_rows)[index], index) : FileCellState{};
+    state.hovered = hovered && !state.selected && !state.disabled;
+    return state;
+  }
+
   FileBrowser& m_browser;
   bool m_icons;
   bool m_live = false;
   float m_scale = 1.0F;
   Renderer* m_renderer = nullptr;
-  const std::vector<std::shared_ptr<const FileInfo>>* m_rows = nullptr;
+  const Rows* m_rows = nullptr;
+  std::optional<Rows>* m_before = nullptr;
   const std::vector<std::pair<std::size_t, std::string>>* m_groups = nullptr;
   std::function<FileCellState(const FileInfo&, std::size_t)> m_state;
   std::function<void(std::size_t, float, float)> m_menu;
@@ -407,6 +466,7 @@ private:
 
 struct FileBrowser::Page {
   std::vector<std::shared_ptr<const FileInfo>> rows;
+  std::optional<std::vector<std::shared_ptr<const FileInfo>>> before; // FileItemAdapter::setRows
   std::vector<std::pair<std::size_t, std::string>> groups; // Group By: first row and title of each group
   std::unique_ptr<FileItemAdapter> iconsAdapter;
   std::unique_ptr<FileItemAdapter> listAdapter;
@@ -420,15 +480,13 @@ struct FileBrowser::Page {
   Flex* listBox = nullptr;
   VirtualGridView* list = nullptr;
   Node* skeleton = nullptr;
-  Flex* empty = nullptr;
+  InputArea* empty = nullptr; // the view with nothing to show: the background menu opens on all of it
+  Node* emptyState = nullptr;
+  std::string emptyKey; // what emptyState says
   Node* custom = nullptr;  // Listing::page while that listing shows
   std::string customId;    // its listing id
   Node* banner = nullptr;  // Listing::banner
   std::string bannerId;
-  Glyph* emptyGlyph = nullptr;
-  Label* emptyTitle = nullptr;
-  Label* emptyBody = nullptr;
-  Button* emptyAction = nullptr; // "Search This PC" under no results
   std::array<Button*, 4> sortButtons{};
   Button* whereHeader = nullptr; // search results (mockup §5): Where after Name
   std::array<Button*, 3> extraHeaders{}; // Dimensions, Duration, Artist (View Options columns)
@@ -451,7 +509,7 @@ struct FileBrowser::Ui {
   InputArea* focus = nullptr;
   FillNode* stage = nullptr;
   Flex* pathRow = nullptr;
-  Node* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
+  Flex* pathBar = nullptr;  // the rule and the bar: hidden in the immersive Gallery (mockup section 15)
   Node* pathRule = nullptr;
   bool showEmptyDropHint = true;
   bool pathBarWanted = false;
@@ -471,8 +529,12 @@ struct FileBrowser::Ui {
   bool searchMode = false;
   Slider* zoom = nullptr;
   Button* sortButton = nullptr;
-  Flex* sidebarList = nullptr;
+  SelectionList* sidebarList = nullptr;
   float sidebarWidth = 0.0F;
+  std::vector<std::string> sidebarKeys; // the captions and places of sidebarList in order; the same = no new rows
+  std::vector<Node*> sidebarCaptions;
+  Node* sidebarCurrent = nullptr;       // the selected row
+  const Node* sidebarPick = nullptr;    // the row clicked last
   bool searchFocused = false;
   std::vector<std::pair<Node*, Place>> sidebarRows;           // drop targets
   std::vector<std::pair<Node*, fs::path>> segments;           // path-bar drop targets
@@ -499,7 +561,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
     page.iconsAdapter = std::make_unique<FileItemAdapter>(*this, true);
     page.listAdapter = std::make_unique<FileItemAdapter>(*this, false);
     for (FileItemAdapter* a : {page.iconsAdapter.get(), page.listAdapter.get()}) {
-      a->setRows(&page.rows);
+      a->setRows(&page.rows, &page.before);
       a->setGroups(&page.groups);
       a->setScale(m_ui->scale);
       a->setStateFn([this](const FileInfo& info, std::size_t index) {
@@ -551,9 +613,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
                              : m_expanded.contains(info.name) ? FileCellState::Disclosure::Expanded
                                                               : FileCellState::Disclosure::Collapsed;
         }
-        if (!m_pressName.empty() && info.name == m_pressName) {
-          state.pressScale = m_pressScale;
-        }
+        state.pressed = !m_pressName.empty() && info.name == m_pressName && !state.selected && !state.dropTarget;
         (void)index;
         return state;
       });
@@ -566,7 +626,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
   }
   m_ui->cur().iconsAdapter->setLive(true);
   m_ui->cur().listAdapter->setLive(true);
-  m_peekListener = FileIcon::addPeekListener([this] { rebindPages(); });
+  m_peekListener = FileIcon::addPeekListener([this] { redrawPages(); });
   if (m_options.thumbnails != nullptr) {
     // A finished decode only wakes us: the next layout uploads it with the render context current.
     auto sub = std::make_shared<ThumbnailService::Subscription>(m_options.thumbnails->subscribePendingUpload([this] {
@@ -974,7 +1034,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
             focusSearch();
           },
   }));
-  auto hit = ui::inputArea({.cursorShape = CursorShape::Pointer, .participatesInLayout = false});
+  auto hit = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
   hit->setVisible(false);
   hit->setOnClick([this, accessory = row.get()](const InputArea::PointerData&) {
     accessory->setCollapsed(false);
@@ -1269,7 +1329,7 @@ void FileBrowser::refreshChips() {
   auto kinds = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
   const auto chip = [&](std::string text, bool on, std::function<void()> click) {
     // Mockup .findbar .chip: 24 high r12, padding 0 10, 500 12; off no fill, label_2; on the selection tint, label_1.
-    const ColorSpec tint = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
+    const ColorSpec tint = selectionTint();
     const Button::ButtonStateColors colors{.bg = on ? tint : clearColorSpec(), .border = clearColorSpec(),
                                            .label = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2)};
     Button::ButtonStateColors hover = colors;
@@ -1357,17 +1417,26 @@ void FileBrowser::focusList() {
 
 std::unique_ptr<Node> FileBrowser::buildSidebar(float width) {
   const float s = m_ui->scale;
+  releaseSidebar();
   m_ui->sidebarWidth = width;
-  auto list = ui::column({.out = &m_ui->sidebarList, .align = FlexAlign::Stretch,
-                          .padding = Tokens::componentSidebarPadding * s, .width = width});
+  auto side = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::componentSidebarPadding * s, .width = width});
+  m_ui->sidebarList = static_cast<SelectionList*>(side->addChild(std::make_unique<SelectionList>(s)));
   refreshSidebar();
-  return list;
+  return side;
+}
+
+void FileBrowser::releaseSidebar() {
+  m_ui->sidebarList = nullptr;
+  m_ui->sidebarKeys.clear();
+  m_ui->sidebarRows.clear();
+  m_ui->sidebarCaptions.clear();
+  m_ui->sidebarCurrent = nullptr;
+  m_ui->sidebarPick = nullptr;
+  m_placeCue = nullptr;
 }
 
 void FileBrowser::releaseChrome() {
-  m_ui->sidebarList = nullptr;
-  m_ui->sidebarRows.clear();
-  m_placeCue = nullptr;
+  releaseSidebar();
   m_ui->viewButtons = {};
   m_ui->viewShadows = {};
   m_ui->galleryMarks = {};
@@ -1384,265 +1453,13 @@ void FileBrowser::refreshSidebar() {
   if (list == nullptr) {
     return;
   }
-  const float s = m_ui->scale;
-  while (!list->children().empty()) {
-    (void)list->removeChild(list->children().back().get());
-  }
-  m_ui->sidebarRows.clear();
-  m_placeCue = nullptr;
-  // Mockup .ghd: 600 11/16 label_2, padding 16 8 4 (12 on top for the first); the last group has no caption.
-  // A narrow window gives an icon rail (AppWindow compact width): icons only, groups split by space.
-  const bool rail = m_ui->sidebarWidth < 120.0F * s;
-  const auto caption = [&](const char* text) {
-    const bool first = list->children().empty();
-    if (rail) {
-      if (!first) {
-        list->addChild(ui::row({.height = Tokens::spaceP12 * s}));
-      }
-      return;
-    }
-    auto head = ui::row({.align = FlexAlign::Center});
-    const float top = first ? Tokens::spaceP12 : Tokens::componentSidebarGroupTop;
-    head->setPadding(top * s, Tokens::spaceP8 * s, Tokens::componentSidebarGroupBottom * s, Tokens::spaceP8 * s);
-    if (*text != '\0') {
-      head->addChild(ui::label({
-          .text = std::string(text),
-          .fontSize = Tokens::typeCaption.size * s,
-          .fontWeight = FontWeight::SemiBold,
-          .color = colorSpecFromRole(ColorRole::Label2),
-          .maxLines = 1,
-      }));
-    } else {
-      head->setPadding(top * s, 0.0F, 0.0F, 0.0F);
-    }
-    list->addChild(std::move(head));
+  struct Entry { // a place, or the caption of a group
+    std::string caption;
+    std::optional<Place> place;
   };
-  const auto row = [&](const Place& place) {
-    const bool current = place.id.empty() ? (!m_listing.has_value() && !place.path.empty() && place.path == m_location)
-                                          : place.id == m_listingId;
-    // Mockup .srow: 32 high, r 8, place art 20, label 13/500, trailing meta label_3; selected = accent tint.
-    auto flex = std::make_unique<SidebarRow>();
-    flex->setDirection(FlexDirection::Horizontal);
-    flex->setAlign(FlexAlign::Center);
-    flex->setGap(Tokens::spaceP8 * s);
-    flex->setPadding(0.0F, Tokens::spaceP8 * s);
-    if (rail) {
-      flex->setJustify(FlexJustify::Center);
-    }
-    flex->setFill(current ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F) : clearColorSpec());
-    flex->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
-    flex->setMinHeight(kSidebarRow * s);
-    flex->setMaxHeight(kSidebarRow * s);
-    auto areaOwned = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
-    InputArea* area = areaOwned.get();
-    flex->area = area;
-    if (rail) {
-      area->setTooltip(place.label); // the rail shows no labels
-    }
-    if (place.dot.has_value()) {
-      // Tags: a 12 px dot centred in the 20 px icon slot.
-      auto slot = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = Tokens::spaceP20 * s,
-                           .height = Tokens::spaceP20 * s});
-      const float dot = Tokens::componentFilesTagDot * s;
-      slot->addChild(ui::box({.fill = fixedColorSpec(*place.dot), .radius = dot / 2.0F, .width = dot, .height = dot}));
-      flex->addChild(std::move(slot));
-    } else if (!place.art.empty()) {
-      flex->addChild(std::make_unique<PlaceIcon>(place.art, Tokens::spaceP20 * s));
-    } else {
-      flex->addChild(ui::glyph({.glyph = place.glyph, .glyphSize = Tokens::sizeSymbol * s,
-                                .color = colorSpecFromRole(current ? ColorRole::Label1 : ColorRole::AccentText)}));
-    }
-    if (!rail) {
-      flex->addChild(ui::label({.text = place.label, .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::Medium,
-                                .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1,
-                                .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
-    }
-    if (!place.caption.empty() && !rail) {
-      flex->addChild(ui::label({.text = place.caption, .fontSize = Style::fontSizeCaption * s,
-                                .color = colorSpecFromRole(ColorRole::Label3)}));
-    }
-    if (place.usage.has_value() && !rail) {
-      // Mockup .use: 40 x 4 r2 fill_2 track, accent level.
-      const float useW = Tokens::componentFilesUsageWidth * s;
-      const float useH = Tokens::componentFilesUsageHeight * s;
-      auto track = ui::row({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill2), .radius = useH / 2.0F,
-                            .clipChildren = true, .width = useW, .height = useH});
-      track->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .radius = useH / 2.0F,
-                               .width = std::round(useW * std::clamp(*place.usage, 0.0F, 1.0F)), .height = useH}));
-      flex->addChild(std::move(track));
-    }
-    Button* eject = nullptr;
-    if (place.eject && place.onEject && !rail) {
-      flex->addChild(ui::button({
-          .out = &eject,
-          .glyph = std::string("player-eject"),
-          .glyphSize = Tokens::sizeSymbolInline * s,
-          .variant = ButtonVariant::Ghost,
-          .tooltip = std::string("Eject"),
-          .radius = Tokens::spaceP20 * s / 2.0F,
-          .width = Tokens::spaceP20 * s,
-          .height = Tokens::spaceP20 * s,
-          .onClick = [run = place.onEject] { DeferredCall::callLater(run); },
-      }));
-      eject->setZIndex(1); // above the row's input area
-    }
-    Flex* rowBody = flex.get();
-    if (eject != nullptr) {
-      eject->setOnEnter([this, rowBody, current] {
-        if (!current) {
-          rowBody->setFill(colorSpecFromRole(ColorRole::Fill1));
-        }
-        if (m_host.invalidate) {
-          m_host.invalidate();
-        }
-      });
-      eject->setOnLeave([this, rowBody, current] {
-        if (!current) {
-          rowBody->setFill(clearColorSpec());
-        }
-        if (m_host.invalidate) {
-          m_host.invalidate();
-        }
-      });
-    }
-    area->setOnEnter([this, rowBody, current](const InputArea::PointerData&) {
-      if (!current) {
-        rowBody->setFill(colorSpecFromRole(ColorRole::Fill1));
-      }
-      if (m_host.invalidate) {
-        m_host.invalidate();
-      }
-    });
-    area->setOnLeave([this, rowBody, current] {
-      if (!current) {
-        rowBody->setFill(clearColorSpec());
-      }
-      if (m_host.invalidate) {
-        m_host.invalidate();
-      }
-    });
-    // A reorderable row: a press, a move past the slop, then the release drops
-    // it next to the row under the pointer.
-    enum class Drag : std::uint8_t { Idle, Pressed, Moving, Dropped };
-    struct Reorder {
-      Drag phase = Drag::Idle;
-      float x = 0.0F;
-      float y = 0.0F;
-    };
-    auto drag = std::make_shared<Reorder>();
-    if (place.onReorder && !rail) {
-      Box *line = nullptr;
-      flex->addChild(ui::box({.out = &line,
-                              .fill = colorSpecFromRole(ColorRole::Accent),
-                              .radius = Style::focusRingWidth * s / 2.0F,
-                              .height = Style::focusRingWidth * s,
-                              .visible = false,
-                              .participatesInLayout = false}));
-      flex->dropLine = line;
-      // Marks the insertion line on the row under the pointer and returns it;
-      // nullopt clears every line.
-      const auto mark = [this,
-                         place](std::optional<std::pair<float, float>> scene) {
-        std::optional<std::pair<Place, bool>> hit;
-        for (const auto &[node, other] : m_ui->sidebarRows) {
-          if (!other.onReorder || other.group != place.group) {
-            continue;
-          }
-          std::optional<bool> after;
-          float lx = 0.0F;
-          float ly = 0.0F;
-          if (scene.has_value() && other.id != place.id &&
-              Node::mapFromScene(node, scene->first, scene->second, lx, ly) &&
-              ly >= 0.0F && ly < node->height()) {
-            after = ly >= node->height() / 2.0F;
-            hit = {other, *after};
-          }
-          static_cast<SidebarRow *>(node)->showDropLine(after);
-        }
-        if (m_host.invalidate) {
-          m_host.invalidate();
-        }
-        return hit;
-      };
-      area->setOnMotion([drag, mark, s](const InputArea::PointerData &d) {
-        if (drag->phase == Drag::Pressed &&
-            std::hypot(d.sceneX - drag->x, d.sceneY - drag->y) >
-                Style::dragStartThreshold * s) {
-          drag->phase = Drag::Moving;
-        }
-        if (drag->phase == Drag::Moving) {
-          (void)mark(std::pair{d.sceneX, d.sceneY});
-        }
-      });
-      area->setOnPress(
-          [this, rowBody, current, drag, mark,
-           onReorder = place.onReorder](const InputArea::PointerData &d) {
-            if (d.pressed) {
-              if (d.button == BTN_LEFT) {
-                *drag = {.phase = Drag::Pressed, .x = d.sceneX, .y = d.sceneY};
-              }
-              if (!current) {
-                rowBody->setFill(colorSpecFromRole(ColorRole::Fill2));
-              }
-              return;
-            }
-            if (drag->phase != Drag::Moving) {
-              drag->phase = Drag::Idle;
-              return;
-            }
-            drag->phase = Drag::Dropped;
-            const auto hit = mark(std::pair{d.sceneX, d.sceneY});
-            (void)mark(std::nullopt);
-            if (hit.has_value()) {
-              // The host rebuilds the sidebar, which destroys this row.
-              DeferredCall::callLater([onReorder, hit = *hit,
-                                       alive = std::weak_ptr<bool>(m_alive)] {
-                if (!alive.expired()) {
-                  onReorder(hit.first, hit.second);
-                }
-              });
-            }
-          });
-    } else {
-      area->setOnPress([rowBody, current](const InputArea::PointerData &) {
-        if (!current) {
-          rowBody->setFill(colorSpecFromRole(ColorRole::Fill2));
-        }
-      });
-    }
-    // The navigation rebuilds the sidebar, which destroys this row: run it
-    // after the click returns.
-    area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
-    area->setOnClick([this, place, drag](const InputArea::PointerData &d) {
-      if (std::exchange(drag->phase, Drag::Idle) == Drag::Dropped) {
-        return;
-      }
-      if (d.button == BTN_RIGHT) {
-        if (m_host.placeMenu) {
-          m_host.placeMenu(place, d.sceneX, d.sceneY);
-        }
-        return;
-      }
-      DeferredCall::callLater([this, place, alive = std::weak_ptr<bool>(m_alive)] {
-        if (alive.expired()) {
-          return;
-        }
-        if (place.onClick) {
-          place.onClick();
-        } else {
-          jump(place.path);
-        }
-      });
-    });
-    Accessible& a = area->accessibleState();
-    a.role = AccessibleRole::ListItem;
-    a.name = place.label;
-    a.selected = current;
-    flex->addChild(std::move(areaOwned));
-    m_ui->sidebarRows.emplace_back(flex.get(), place);
-    list->addChild(std::move(flex));
-  };
-
+  std::vector<Entry> entries;
+  const auto row = [&](Place place) { entries.push_back({.caption = {}, .place = std::move(place)}); };
+  const auto caption = [&](const char* text) { entries.push_back({.caption = text, .place = std::nullopt}); };
   const auto rowsOf = [&](Place::Group group) {
     for (const Place& place : m_options.extraPlaces) {
       if (place.group == group) {
@@ -1682,6 +1499,302 @@ void FileBrowser::refreshSidebar() {
     caption(""); // a gap: the last group has no title
     rowsOf(Place::Group::Last);
   }
+  std::vector<std::string> keys;
+  for (const Entry& entry : entries) {
+    keys.push_back(entry.place.has_value() ? std::format("{}\n{}", entry.place->id, entry.place->path.string())
+                                           : "caption " + entry.caption);
+  }
+
+  if (keys == m_ui->sidebarKeys) { // the same places: a row changes in place, so the selection slides to the new one
+    std::size_t at = 0;
+    for (Entry& entry : entries) {
+      if (entry.place.has_value()) {
+        auto& [node, place] = m_ui->sidebarRows[at++];
+        const bool same = sameLook(place, *entry.place);
+        place = std::move(*entry.place);
+        if (!same) {
+          fillSidebarRow(*node, place);
+        }
+      }
+    }
+    selectSidebarRow(true);
+    return;
+  }
+
+  for (const auto& [node, place] : m_ui->sidebarRows) {
+    (void)list->removeChild(node);
+  }
+  for (Node* node : std::exchange(m_ui->sidebarCaptions, {})) {
+    (void)list->removeChild(node);
+  }
+  m_ui->sidebarRows.clear();
+  m_ui->sidebarCurrent = nullptr;
+  m_ui->sidebarPick = nullptr;
+  m_placeCue = nullptr;
+  for (Entry& entry : entries) {
+    if (entry.place.has_value()) {
+      Node* node = list->addChild(buildSidebarRow());
+      m_ui->sidebarRows.emplace_back(node, std::move(*entry.place));
+      fillSidebarRow(*node, m_ui->sidebarRows.back().second);
+    } else {
+      m_ui->sidebarCaptions.push_back(list->addChild(buildSidebarCaption(entry.caption, m_ui->sidebarRows.empty())));
+    }
+  }
+  m_ui->sidebarKeys = std::move(keys);
+  selectSidebarRow(false);
+}
+
+// A narrow window gives an icon rail (AppWindow compact width): icons only, groups split by space.
+bool FileBrowser::sidebarRail() const { return m_ui->sidebarWidth < 120.0F * m_ui->scale; }
+
+// Mockup .ghd: 600 11/16 label_2, padding 16 8 4 (12 on top for the first); the last group has no caption.
+std::unique_ptr<Node> FileBrowser::buildSidebarCaption(const std::string& text, bool first) const {
+  const float s = m_ui->scale;
+  if (sidebarRail()) {
+    return ui::row({.height = first ? 0.0F : Tokens::spaceP12 * s});
+  }
+  auto head = ui::row({.align = FlexAlign::Center});
+  const float top = (first ? Tokens::spaceP12 : Tokens::componentSidebarGroupTop) * s;
+  if (text.empty()) {
+    head->setPadding(top, 0.0F, 0.0F, 0.0F);
+    return head;
+  }
+  head->setPadding(top, Tokens::spaceP8 * s, Tokens::componentSidebarGroupBottom * s, Tokens::spaceP8 * s);
+  head->addChild(ui::label({
+      .text = text,
+      .fontSize = Tokens::typeCaption.size * s,
+      .fontWeight = FontWeight::SemiBold,
+      .color = colorSpecFromRole(ColorRole::Label2),
+      .maxLines = 1,
+  }));
+  return head;
+}
+
+const FileBrowser::Place* FileBrowser::sidebarPlace(const Node* row) const {
+  const auto it = std::ranges::find(m_ui->sidebarRows, row, [](const auto& entry) { return static_cast<const Node*>(entry.first); });
+  return it != m_ui->sidebarRows.end() ? &it->second : nullptr;
+}
+
+// Marks the insertion line on the reorderable row under the scene point, next to `dragged`, and returns that place and
+// whether the line is after it; nullopt clears every line.
+std::optional<std::pair<FileBrowser::Place, bool>>
+FileBrowser::markReorder(const Place& dragged, std::optional<std::pair<float, float>> scene) {
+  std::optional<std::pair<Place, bool>> hit;
+  for (const auto& [node, other] : m_ui->sidebarRows) {
+    if (!other.onReorder || other.group != dragged.group) {
+      continue;
+    }
+    std::optional<bool> after;
+    float lx = 0.0F;
+    float ly = 0.0F;
+    if (scene.has_value() && other.id != dragged.id && Node::mapFromScene(node, scene->first, scene->second, lx, ly)
+        && ly >= 0.0F && ly < node->height()) {
+      after = ly >= node->height() / 2.0F;
+      hit = {other, *after};
+    }
+    static_cast<SidebarRow*>(node)->showDropLine(after);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+  return hit;
+}
+
+// Mockup .srow: 32 high, r 8. The list draws the hover and selection; the row's place is sidebarPlace(row).
+std::unique_ptr<Node> FileBrowser::buildSidebarRow() {
+  const float s = m_ui->scale;
+  auto flex = std::make_unique<SidebarRow>();
+  flex->setDirection(FlexDirection::Horizontal);
+  flex->setAlign(FlexAlign::Center);
+  flex->setGap(Tokens::spaceP8 * s);
+  flex->setPadding(0.0F, Tokens::spaceP8 * s);
+  if (sidebarRail()) {
+    flex->setJustify(FlexJustify::Center);
+  }
+  flex->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
+  flex->setMinHeight(kSidebarRow * s);
+  flex->setMaxHeight(kSidebarRow * s);
+  const Node* row = flex.get();
+  auto area = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
+  // A reorderable row: a press, a move past the slop, then the release drops it next to the row under the pointer.
+  enum class Drag : std::uint8_t { Idle, Pressed, Moving, Dropped };
+  struct Reorder {
+    Drag phase = Drag::Idle;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+  auto drag = std::make_shared<Reorder>();
+  area->setOnMotion([this, row, drag, s](const InputArea::PointerData& d) {
+    if (drag->phase == Drag::Pressed
+        && std::hypot(d.sceneX - drag->x, d.sceneY - drag->y) > Style::dragStartThreshold * s) {
+      drag->phase = Drag::Moving;
+    }
+    if (const Place* place = sidebarPlace(row); place != nullptr && drag->phase == Drag::Moving) {
+      (void)markReorder(*place, std::pair{d.sceneX, d.sceneY});
+    }
+  });
+  area->setOnPress([this, row, drag](const InputArea::PointerData& d) {
+    const Place* place = sidebarPlace(row);
+    if (place == nullptr || !place->onReorder || sidebarRail()) {
+      return;
+    }
+    if (d.pressed) {
+      if (d.button == BTN_LEFT) {
+        *drag = {.phase = Drag::Pressed, .x = d.sceneX, .y = d.sceneY};
+      }
+      return;
+    }
+    if (drag->phase != Drag::Moving) {
+      drag->phase = Drag::Idle;
+      return;
+    }
+    drag->phase = Drag::Dropped;
+    const auto hit = markReorder(*place, std::pair{d.sceneX, d.sceneY});
+    (void)markReorder(*place, std::nullopt);
+    if (hit.has_value()) {
+      // The host changes the places, which can destroy this row.
+      DeferredCall::callLater([onReorder = place->onReorder, hit = *hit, alive = std::weak_ptr<bool>(m_alive)] {
+        if (!alive.expired()) {
+          onReorder(hit.first, hit.second);
+        }
+      });
+    }
+  });
+  area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+  area->setOnClick([this, row, drag](const InputArea::PointerData& d) {
+    if (std::exchange(drag->phase, Drag::Idle) == Drag::Dropped) {
+      return;
+    }
+    const Place* found = sidebarPlace(row);
+    if (found == nullptr) {
+      return;
+    }
+    if (d.button == BTN_RIGHT) {
+      if (m_host.placeMenu) {
+        m_host.placeMenu(Place(*found), d.sceneX, d.sceneY);
+      }
+      return;
+    }
+    m_ui->sidebarPick = row;
+    // A place can change the sidebar, which can destroy this row: it opens after the click returns.
+    DeferredCall::callLater([this, place = *found, alive = std::weak_ptr<bool>(m_alive)] {
+      if (alive.expired()) {
+        return;
+      }
+      if (place.onClick) {
+        place.onClick();
+      } else {
+        jump(place.path);
+      }
+    });
+  });
+  area->accessibleState().role = AccessibleRole::ListItem;
+  flex->area = static_cast<InputArea*>(flex->addChild(std::move(area)));
+  return flex;
+}
+
+// What a row shows: place art 20, label 13/500, trailing meta label_3, usage, eject.
+void FileBrowser::fillSidebarRow(Node& node, const Place& place) {
+  auto& row = static_cast<SidebarRow&>(node);
+  const float s = m_ui->scale;
+  const bool rail = sidebarRail();
+  for (std::size_t i = row.children().size(); i-- > 0;) {
+    if (Node* child = row.children()[i].get(); child != row.area) {
+      (void)row.removeChild(child);
+    }
+  }
+  row.glyph = nullptr;
+  row.dropLine = nullptr;
+  row.area->setTooltip(rail ? place.label : std::string()); // the rail shows no labels
+  row.area->accessibleState().name = place.label;
+  if (place.dot.has_value()) {
+    // Tags: a 12 px dot centred in the 20 px icon slot.
+    auto slot = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = Tokens::spaceP20 * s,
+                         .height = Tokens::spaceP20 * s});
+    const float dot = Tokens::componentFilesTagDot * s;
+    slot->addChild(ui::box({.fill = fixedColorSpec(*place.dot), .radius = dot / 2.0F, .width = dot, .height = dot}));
+    row.addChild(std::move(slot));
+  } else if (!place.art.empty()) {
+    row.addChild(std::make_unique<PlaceIcon>(place.art, Tokens::spaceP20 * s));
+  } else {
+    row.addChild(ui::glyph({.out = &row.glyph, .glyph = place.glyph, .glyphSize = Tokens::sizeSymbol * s,
+                            .color = colorSpecFromRole(&node == m_ui->sidebarCurrent ? ColorRole::Label1 : ColorRole::AccentText)}));
+  }
+  if (!rail) {
+    row.addChild(ui::label({.text = place.label, .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::Medium,
+                            .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1,
+                            .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+  }
+  if (!place.caption.empty() && !rail) {
+    row.addChild(ui::label({.text = place.caption, .fontSize = Style::fontSizeCaption * s,
+                            .color = colorSpecFromRole(ColorRole::Label3)}));
+  }
+  if (place.usage.has_value() && !rail) {
+    // Mockup .use: 40 x 4 r2 fill_2 track, accent level.
+    const float useW = Tokens::componentFilesUsageWidth * s;
+    const float useH = Tokens::componentFilesUsageHeight * s;
+    auto track = ui::row({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill2), .radius = useH / 2.0F,
+                          .clipChildren = true, .width = useW, .height = useH});
+    track->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .radius = useH / 2.0F,
+                             .width = std::round(useW * std::clamp(*place.usage, 0.0F, 1.0F)), .height = useH}));
+    row.addChild(std::move(track));
+  }
+  if (place.eject && place.onEject && !rail) {
+    Button* eject = nullptr;
+    row.addChild(ui::button({
+        .out = &eject,
+        .glyph = std::string("player-eject"),
+        .glyphSize = Tokens::sizeSymbolInline * s,
+        .variant = ButtonVariant::Ghost,
+        .tooltip = std::string("Eject"),
+        .radius = Tokens::spaceP20 * s / 2.0F,
+        .width = Tokens::spaceP20 * s,
+        .height = Tokens::spaceP20 * s,
+        .onClick =
+            [this, at = &node] {
+              if (const Place* found = sidebarPlace(at); found != nullptr && found->onEject) {
+                DeferredCall::callLater(found->onEject);
+              }
+            },
+    }));
+    eject->setZIndex(1); // above the row's input area
+  }
+  if (place.onReorder && !rail) {
+    Box* line = nullptr;
+    row.addChild(ui::box({.out = &line,
+                          .fill = colorSpecFromRole(ColorRole::Accent),
+                          .radius = Style::focusRingWidth * s / 2.0F,
+                          .height = Style::focusRingWidth * s,
+                          .visible = false,
+                          .participatesInLayout = false}));
+    row.dropLine = line;
+  }
+}
+
+// The row of the folder or listing on screen takes the selection.
+void FileBrowser::selectSidebarRow(bool animate) {
+  // A pinned folder can also have a row of its own: the one clicked wins, then the one that has the selection.
+  Node* current = nullptr;
+  for (const auto& [node, place] : m_ui->sidebarRows) {
+    const bool shows = place.id.empty() ? !m_listing.has_value() && !place.path.empty() && place.path == m_location
+                                        : place.id == m_listingId;
+    if (shows && (current == nullptr || node == m_ui->sidebarPick || (node == m_ui->sidebarCurrent && current != m_ui->sidebarPick))) {
+      current = node;
+    }
+  }
+  for (const auto& entry : m_ui->sidebarRows) {
+    auto* row = static_cast<SidebarRow*>(entry.first);
+    const bool on = row == current;
+    row->area->accessibleState().selected = on;
+    if (row->glyph != nullptr) {
+      row->glyph->setColor(colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::AccentText));
+    }
+  }
+  Node* cue = std::exchange(m_placeCue, nullptr);
+  showPlaceCue(cue, false);
+  m_ui->sidebarCurrent = current;
+  m_ui->sidebarList->setSelected(current, animate);
+  setPlaceCue(cue);
   if (m_host.invalidate) {
     m_host.invalidate();
   }
@@ -1692,11 +1805,9 @@ void FileBrowser::setPathBarAbove(bool above) { m_ui->pathBarAbove = above; }
 std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   const float s = m_ui->scale;
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  m_ui->crumbRow = nullptr;
-  if (crumbs) {
-    content->addChild(ui::row({.out = &m_ui->crumbRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
-                               .paddingH = Tokens::spaceP16 * s, .clipChildren = true, .height = kPathBar * s}));
-  }
+  content->addChild(ui::row({.out = &m_ui->crumbRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
+                             .paddingH = Tokens::spaceP16 * s, .clipChildren = true, .height = kPathBar * s,
+                             .visible = crumbs}));
   // Mockup .tabs: 40 high, padding 4 8, gap 4; shown with 2 or more tabs.
   content->addChild(ui::row({.out = &m_ui->tabStrip, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
                              .padding = Tokens::spaceP4 * s, .minHeight = Tokens::spaceP40 * s,
@@ -1857,28 +1968,17 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
     page.skeleton = skeleton.get();
     root->addChild(std::move(skeleton));
 
-    auto empty = ui::column({.out = &page.empty, .align = FlexAlign::Center, .justify = FlexJustify::Center,
-                             .gap = Style::spaceSm * s, .flexGrow = 1.0F, .visible = false});
-    auto emptyArea = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
-    emptyArea->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
-    emptyArea->setOnPress([this](const InputArea::PointerData& d) {
+    auto empty = ui::inputArea({.cursorShape = CursorShape::Default});
+    empty->setVisible(false);
+    empty->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+    empty->setOnPress([this](const InputArea::PointerData& d) {
       if (d.pressed && d.button == BTN_RIGHT) {
         backgroundMenu(d.sceneX, d.sceneY);
       }
     });
-    empty->setCover(std::move(emptyArea));
-    empty->addChild(ui::glyph({.out = &page.emptyGlyph, .glyph = std::string("folder"), .glyphSize = Tokens::spaceP48 * s,
-                               .color = colorSpecFromRole(ColorRole::Label3)}));
-    empty->addChild(ui::label({.out = &page.emptyTitle, .fontSize = Tokens::typeTitle3.size * s,
-                               .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
-    empty->addChild(ui::label({.out = &page.emptyBody, .fontSize = Style::fontSizeBody * s,
-                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 3,
-                               .textAlign = TextAlign::Center}));
-    empty->addChild(ui::button({.out = &page.emptyAction, .text = std::string("Search This PC"),
-                                .variant = ButtonVariant::Default, .visible = false,
-                                .onClick = [this] { setSearchScope(SearchScope::Everywhere); }}));
-    page.emptyAction->setZIndex(2);
-    root->addChild(std::move(empty));
+    page.emptyState = nullptr;
+    page.emptyKey.clear();
+    page.empty = static_cast<InputArea*>(root->addChild(std::move(empty)));
     stage->addChild(std::move(root));
   }
 
@@ -1974,7 +2074,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       syncListHeader(); // before the pages arrange below, so a narrow split pane drops Date and Kind at once
     }
     if (m_options.thumbnails != nullptr && m_options.thumbnails->uploadPending(renderer.textureManager())) {
-      rebindPages();
+      redrawPages();
     }
     const float pad = kContentPad * m_ui->scale;
     for (std::size_t i = 0; i < 2; ++i) {
@@ -2010,6 +2110,9 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       page.icons->arrange(renderer, LayoutRect{.x = pad, .y = top + pad, .width = w - pad - pad, .height = h - top - pad});
       page.listBox->arrange(renderer, LayoutRect{.x = 0.0F, .y = top, .width = w, .height = h - top});
       page.empty->arrange(renderer, LayoutRect{.x = 0.0F, .y = top, .width = w, .height = h - top});
+      if (page.emptyState != nullptr) {
+        page.emptyState->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h - top});
+      }
       page.skeleton->setSize(w, h);
       page.skeleton->layout(renderer);
     }
@@ -2039,7 +2142,6 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 
   auto rule = ui::separator({.gradientEdges = false});
   m_ui->pathBarWanted = pathBar;
-  rule->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
   m_ui->pathRule = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(rule)) : content->addChild(std::move(rule));
   // Command bar (.agent/scratch/design-files-selbar concept B): one row high in every state, so the grid never moves.
   // Crumbs and status, or the selection chip and its size; then the icon-size slider and the host's commands.
@@ -2087,8 +2189,9 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       refreshBarActions();
     }
   });
-  path->setVisible(pathBar && (m_ui->pathBarAbove || m_options.view != View::Gallery));
-  m_ui->pathBar = m_ui->pathBarAbove ? content->insertChildAt(0, std::move(path)) : content->addChild(std::move(path));
+  m_ui->pathBar = static_cast<Flex*>(m_ui->pathBarAbove ? content->insertChildAt(0, std::move(path))
+                                                        : content->addChild(std::move(path)));
+  syncPathBar();
 
   // The old nodes owned the running springs, and their completions were dropped with them: settle at the targets.
   ++m_presentGen;
@@ -2107,6 +2210,10 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   }
   m_ui->viewAnim = 0;
   m_ui->viewMix = 1.0F;
+  m_pressAnim = 0;
+  m_pressScale = 1.0F;
+  m_pressName.clear();
+  m_pressIndex.reset();
   applyViewMix();
   if (m_location.empty() && !m_listing.has_value()) {
     navigate({.path = g_get_home_dir()}, Motion::None);
@@ -2120,6 +2227,44 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   }
   restoreRename();
   return content;
+}
+
+void FileBrowser::syncPathBar() {
+  const bool shown = m_ui->pathBarWanted && (m_ui->pathBarAbove || m_options.view != View::Gallery);
+  m_ui->pathBar->setVisible(shown);
+  m_ui->pathRule->setVisible(shown);
+}
+
+void FileBrowser::showPathBar(bool shown) {
+  m_ui->pathBarWanted = shown;
+  if (m_ui->pathBar != nullptr) {
+    syncPathBar();
+  }
+}
+
+bool FileBrowser::pathBarShown() const noexcept { return m_ui->pathBar != nullptr && m_ui->pathBar->visible(); }
+
+void FileBrowser::showCrumbs(bool shown) {
+  if (m_ui->crumbRow != nullptr && m_ui->crumbRow->visible() != shown) {
+    m_ui->crumbRow->setVisible(shown);
+    refreshChrome();
+  }
+}
+
+FileBrowser::PathBarParts FileBrowser::pathBar() const noexcept {
+  // A selection's chip and size lead the row; without one the status is the first of the trailing controls.
+  const Node* trail = m_ui->selGrow->visible() ? static_cast<const Node*>(m_ui->zoom) : m_ui->status;
+  return {.row = m_ui->pathBar, .rule = m_ui->pathRule, .trail = trail};
+}
+
+InputArea* FileBrowser::searchArea() const noexcept {
+  return m_ui->searchField != nullptr ? m_ui->searchField->inputArea() : nullptr;
+}
+
+void FileBrowser::focusRename() {
+  if (m_rename.has_value() && !m_rename->busy && m_ui->renameField != nullptr && m_host.focus) {
+    m_host.focus(m_ui->renameField->inputArea());
+  }
 }
 
 void FileBrowser::restoreRename() {
@@ -2704,6 +2849,11 @@ void FileBrowser::present(Motion motion) {
   in.iconsScroll = {};
   in.listScroll = {};
   refreshRows();
+  if (in.icons != nullptr) { // another folder: its rows do not move from the places of the last one's
+    in.icons->settleItems();
+    in.list->settleItems();
+    in.before.reset();
+  }
 
   Page& out = ui.other();
   const std::uint64_t gen = ++m_presentGen;
@@ -2739,6 +2889,7 @@ void FileBrowser::present(Motion motion) {
     gone.root->setVisible(false);
     clearSkeleton(gone);
     gone.rows.clear();
+    gone.before.reset();
     gone.icons->notifyDataChanged();
     gone.list->notifyDataChanged();
   };
@@ -2933,7 +3084,13 @@ void FileBrowser::refreshRows() {
   groupRows();
 
   Page& page = m_ui->cur();
+  if (!page.before.has_value()) {
+    page.before = std::move(page.rows);
+  }
   page.rows = m_rows;
+  if (!m_pressName.empty()) {
+    m_pressIndex = indexOf(m_pressName);
+  }
   const FileModel::Status st = status();
   const bool answerDue = searchingHost() && m_searchText != m_filter; // "No results" waits for the answer
   page.status = answerDue && (st == FileModel::Status::Ready || st == FileModel::Status::Loading) ? ""
@@ -2943,6 +3100,7 @@ void FileBrowser::refreshRows() {
       : st == FileModel::Status::Ready && m_rows.empty() && !(m_listing.has_value() && m_listing->page && m_filter.empty()) ? "empty"
                                                   : "";
   syncCustomPage(page);
+  bool reflows = false;
   if (page.icons != nullptr && page.custom != nullptr) {
     page.empty->setVisible(false);
     page.icons->setVisible(false);
@@ -2955,24 +3113,45 @@ void FileBrowser::refreshRows() {
     }
     page.icons->setSections(starts, Tokens::componentFilesGroupHeader * m_ui->scale);
     page.list->setSections(std::move(starts), std::ceil(Tokens::sizeRowCompact * m_ui->scale));
-    page.icons->notifyDataChanged();
-    page.list->notifyDataChanged();
     const bool showRows = page.status.empty() && !m_skeletonShown;
     page.empty->setVisible(!page.status.empty() && !m_skeletonShown);
-    page.icons->setVisible(showRows && (m_options.view == View::Icons || m_ui->viewAnim != 0));
-    page.listBox->setVisible(showRows && (m_options.view == View::List || m_ui->viewAnim != 0));
-    const auto setEmpty = [&](const char* glyph, std::string title, std::string body) {
-      page.emptyGlyph->setGlyph(glyph);
-      page.emptyTitle->setText(title);
-      page.emptyBody->setText(body);
+    const auto show = [&](VirtualGridView& grid, Node& box, View view) {
+      const bool wasShown = box.visible();
+      box.setVisible(showRows && (m_options.view == view || m_ui->viewAnim != 0));
+      grid.notifyItemsChanged();
+      if (wasShown && box.visible()) {
+        reflows = true;
+      } else {
+        grid.settleItems(); // the rows of another view or of an empty page: nothing to move from
+      }
     };
-    page.emptyAction->setVisible(false);
+    show(*page.icons, *page.icons, View::Icons);
+    show(*page.list, *page.listBox, View::List);
+    const auto setEmpty = [&](const char* glyph, std::string title, std::string body, bool searchAll = false) {
+      std::string key = std::format("{}\n{}\n{}\n{}", glyph, title, body, searchAll);
+      if (key == page.emptyKey) {
+        return;
+      }
+      page.emptyKey = std::move(key);
+      if (page.emptyState != nullptr) {
+        (void)page.empty->removeChild(page.emptyState);
+      }
+      std::unique_ptr<Node> action;
+      if (searchAll) {
+        // The wider search shows another empty view or none: it starts after the click returns.
+        action = ui::button({.text = std::string("Search This PC"), .variant = ButtonVariant::Default, .onClick = [this] {
+                               DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
+                             }});
+      }
+      page.emptyState = page.empty->addChild(ui::emptyState({.glyph = glyph, .title = std::move(title), .body = std::move(body),
+                                                             .action = std::move(action), .scale = m_ui->scale}));
+    };
     if (page.status == "empty" && !m_filter.empty()) {
       setEmpty("search", std::format("No results for “{}”", m_filter),
                searchingEverywhere() ? std::string("Searched This PC.")
                : searchingHost()     ? std::format("Searched {} and the folders inside it.", title())
-                                     : std::format("Searched {}.", title()));
-      page.emptyAction->setVisible(m_host.search && !searchingEverywhere());
+                                     : std::format("Searched {}.", title()),
+               m_host.search && !searchingEverywhere());
     } else if (page.status == "empty") {
       setEmpty(m_listingId == "trash" ? "trash" : "folder", m_listingId == "trash" ? "Trash is empty" : "Folder is empty",
                m_listing.has_value() || !m_ui->showEmptyDropHint ? std::string() : std::string("Drop files here or press Ctrl+V."));
@@ -2983,6 +3162,12 @@ void FileBrowser::refreshRows() {
     } else if (page.status == "error") {
       setEmpty("alert-triangle", "Can’t read this folder", m_model != nullptr ? m_model->error() : std::string());
     }
+  }
+  if (!reflows) {
+    page.before.reset();
+  }
+  if (VirtualGridView* column = m_options.view == View::Columns ? m_columns->currentGrid() : nullptr) {
+    column->notifyItemsChanged();
   }
 
   if (m_rename.has_value() && !indexOf(m_rename->name).has_value() && !m_rename->busy) {
@@ -3103,17 +3288,29 @@ void FileBrowser::syncCustomPage(Page& page) {
   }
 }
 
+void FileBrowser::redrawPages() {
+  const Page& page = m_ui->cur();
+  if (page.icons != nullptr) {
+    page.icons->notifyDataChanged();
+    page.list->notifyDataChanged();
+  }
+  if (VirtualGridView* column = m_options.view == View::Columns ? m_columns->currentGrid() : nullptr) {
+    column->notifyDataChanged();
+  }
+  rebindPages();
+}
+
 void FileBrowser::rebindPages() {
-  if (m_options.view == View::Columns) {
-    m_columns->refreshCurrent();
+  if (VirtualGridView* column = m_options.view == View::Columns ? m_columns->currentGrid() : nullptr) {
+    column->notifyStateChanged();
   }
   if (m_options.view == View::Gallery && m_ui->gallery != nullptr) {
     m_ui->gallery->markLayoutDirty(); // a thumbnail arrived
   }
-  Page& page = m_ui->cur();
+  const Page& page = m_ui->cur();
   if (page.icons != nullptr) {
-    page.icons->notifyDataChanged();
-    page.list->notifyDataChanged();
+    page.icons->notifyStateChanged();
+    page.list->notifyStateChanged();
   }
   if (m_host.invalidate) {
     m_host.invalidate();
@@ -3173,11 +3370,13 @@ void FileBrowser::refreshChrome() {
     ui.zoom->setVisible(zoom);
     ui.zoom->setParticipatesInLayout(zoom);
   }
+  // Split panes show their own paths; the bar they share holds the status.
+  const bool ownCrumbs = ui.crumbRow != nullptr && ui.crumbRow->visible();
   if (ui.selChip != nullptr) {
     const bool chip = selecting && !ui.pathBarAbove;
     ui.selChip->setVisible(chip);
-    ui.selGrow->setVisible(chip);
-    ui.pathRow->setVisible(!chip);
+    ui.selGrow->setVisible(chip || ownCrumbs);
+    ui.pathRow->setVisible(!chip && !ownCrumbs);
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
@@ -3187,10 +3386,10 @@ void FileBrowser::refreshChrome() {
       (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
     }
     ui.segments.clear();
-    if (m_listing.has_value()) {
+    if (!ownCrumbs && m_listing.has_value()) {
       ui.pathRow->addChild(ui::label({.text = m_listing->title, .fontSize = Style::fontSizeCaption * s,
                                       .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1)}));
-    } else {
+    } else if (!ownCrumbs) {
       const auto segments = pathSegments(m_location);
       for (std::size_t i = 0; i < segments.size(); ++i) {
         if (i > 0) {
@@ -3231,7 +3430,7 @@ void FileBrowser::refreshChrome() {
       }
     }
   }
-  if (ui.crumbRow != nullptr) {
+  if (ui.crumbRow != nullptr && ui.crumbRow->visible()) {
     // Mockup .crumb: 500 12 label_2, 12 px chevrons; the last part 600 label_1, accent text in the active pane.
     while (!ui.crumbRow->children().empty()) {
       (void)ui.crumbRow->removeChild(ui.crumbRow->children().back().get());
@@ -3596,8 +3795,7 @@ void FileBrowser::setView(View view) {
     }
     m_ui->viewMix = 1.0F;
     m_ui->cur().root->setVisible(!own(view));
-    m_ui->pathBar->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
-    m_ui->pathRule->setVisible(m_ui->pathBarWanted && (m_ui->pathBarAbove || view != View::Gallery));
+    syncPathBar();
     syncColumns();
     syncGallery();
     refreshRows();
@@ -4096,7 +4294,17 @@ void FileBrowser::onItemPress(std::size_t index) {
 void FileBrowser::pressItem(std::optional<std::size_t> index) {
   const bool down = index.has_value() && *index < m_rows.size();
   if (down) {
-    m_pressName = m_rows[*index]->name;
+    if (m_rows[*index]->name != m_pressName) {
+      if (Node* released = pressedTile()) {
+        released->setScale(1.0F);
+      }
+      m_animations.cancel(m_pressAnim);
+      m_pressAnim = 0;
+      m_pressScale = 1.0F;
+      m_pressName = m_rows[*index]->name;
+    }
+    m_pressIndex = index;
+    rebindPages();
   } else if (m_pressName.empty()) {
     return;
   }
@@ -4106,20 +4314,24 @@ void FileBrowser::pressItem(std::optional<std::size_t> index) {
       m_pressAnim, m_pressScale, down ? press : 1.0F, Style::spring(Tokens::springPress),
       [this](float v) {
         m_pressScale = v;
-        if (m_ui->cur().icons != nullptr) {
-          m_ui->cur().icons->notifyDataChanged();
-        }
-        if (m_host.invalidate) {
-          m_host.invalidate();
+        if (Node* tile = pressedTile()) {
+          tile->setScale(v);
         }
       },
       [this] {
         m_pressAnim = 0;
         if (m_pressScale >= 1.0F) {
           m_pressName.clear();
+          m_pressIndex.reset();
+          rebindPages(); // the plate of an unselected item loses its fill
         }
       },
       m_ui->cur().icons, 0.0F, Unit::Px);
+}
+
+Node* FileBrowser::pressedTile() const {
+  const VirtualGridView* icons = m_ui->cur().icons;
+  return icons != nullptr && m_pressIndex.has_value() ? icons->nodeForIndex(*m_pressIndex) : nullptr;
 }
 
 bool FileBrowser::expandable() const {
@@ -4673,6 +4885,9 @@ void FileBrowser::logGeometry() {
     walk(banner);
   }
   for (const auto& [node, path] : m_ui->segments) {
+    if (!pathBarShown()) {
+      break;
+    }
     const auto [x, y] = centre(node);
     out += std::format("segment {} {} {}\n", path.string(), x, y);
   }
@@ -4819,7 +5034,7 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
     }
   }
   for (const auto& [node, path] : m_ui->segments) {
-    if (contains(node, sceneX, sceneY)) {
+    if (pathBarShown() && contains(node, sceneX, sceneY)) {
       target = accept(path);
       if (path != m_location) {
         spring = Spring{.target = DropTarget{.folder = path}};
@@ -4888,20 +5103,19 @@ void FileBrowser::setPlaceCue(Node* row) {
   if (row == m_placeCue) {
     return;
   }
-  if (auto* old = dynamic_cast<Flex*>(m_placeCue)) {
-    old->setFill(m_placeCueFill);
-    old->setBorder(clearColorSpec(), 0.0F);
-  }
+  showPlaceCue(m_placeCue, false);
   m_placeCue = row;
-  if (auto* cue = dynamic_cast<Flex*>(row)) {
-    const float s = m_ui->scale;
-    m_placeCueFill = cue->fill();
-    cue->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
-    cue->setFill(colorSpecFromRole(ColorRole::Accent, 0.16F));
-    cue->setBorder(colorSpecFromRole(ColorRole::Accent), 2.0F * s);
-  }
+  showPlaceCue(row, true);
   if (m_host.invalidate) {
     m_host.invalidate();
+  }
+}
+
+void FileBrowser::showPlaceCue(Node* row, bool on) {
+  if (auto* cue = static_cast<SidebarRow*>(row)) {
+    // The selected row already has the list's tint under it.
+    cue->setFill(on && row != m_ui->sidebarCurrent ? dropTint() : clearColorSpec());
+    cue->setBorder(on ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec(), on ? Style::focusRingWidth * m_ui->scale : 0.0F);
   }
 }
 
@@ -5071,6 +5285,11 @@ void FileBrowser::placeRenameField() {
   (void)Node::mapFromScene(ui.stage, sx, sy, x, y);
   Node::mapToScene(cell, 0.0F, 0.0F, sx, sy);
   (void)Node::mapFromScene(ui.stage, sx, sy, cx, cy);
+  // The place at rest of a cell that is still moving there.
+  x -= cell->translationX();
+  y -= cell->translationY();
+  cx -= cell->translationX();
+  cy -= cell->translationY();
   const float fieldH = Tokens::sizeControlS * s;
   float width = 0.0F;
   float left = 0.0F;

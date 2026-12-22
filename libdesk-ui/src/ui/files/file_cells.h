@@ -5,8 +5,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 class Box;
 class Flex;
@@ -24,9 +28,6 @@ namespace file_columns {
   inline constexpr std::uint8_t kArtist = 4;
 } // namespace file_columns
 
-// The fill of selected items and of the selection chip.
-ColorSpec selectionTint();
-
 struct FileCellState {
   bool selected = false;
   bool hovered = false;
@@ -36,7 +37,7 @@ struct FileCellState {
   bool dropTarget = false; // a drag hovers this folder: accent ring + tint (mockup §22)
   bool inactive = false;   // selection in a column that is not the current one: grey fill_2 (mockup §22)
   bool nameOnly = false;   // columns view: icon and name, no Date/Size/Kind, a chevron on folders
-  float pressScale = 1.0F; // icons view: the pressed cell runs 1 -> 0.98 on spring.press
+  bool pressed = false;    // icons view: held down (fill_2), as long as nothing stronger shows
   float iconSize = 0.0F;   // icons view icon in logical px (zoom 48-128); 0 = component.grid.icon
   int depth = 0;           // list view: expanded-in-place level, indented 16 per level
   enum class Disclosure : std::uint8_t { None, Leaf, Collapsed, Expanded } disclosure = Disclosure::None; // list view
@@ -51,13 +52,37 @@ struct FileCellState {
   std::uint8_t extraColumns = 0; // file_columns bits shown
   ThumbnailService* thumbnails = nullptr; // image, video and PDF previews; null = drawn art only
   std::optional<ColorSpec> mark; // set: a 4 x 20 r2 bar (split-view folder compare, mockup files-v2.html §16 .cmp)
+
+  bool operator==(const FileCellState&) const = default;
 };
+
+// What a cell was last bound to: a cell that would look the same is not bound again.
+struct FileCellShown {
+  std::shared_ptr<const FileInfo> info;
+  FileCellState state;
+  float width = 0.0F;
+  float height = 0.0F;
+  bool light = false; // the theme's selection tint differs
+
+  [[nodiscard]] bool matches(const std::shared_ptr<const FileInfo>& row, const FileCellState& now, float tileWidth,
+                             float tileHeight) const;
+  void set(std::shared_ptr<const FileInfo> row, FileCellState now, float tileWidth, float tileHeight);
+};
+
+// VirtualGridAdapter::itemKey of a row of `location`: the hash of its absolute path, never 0. A row name is a path under
+// `location` or an absolute one.
+[[nodiscard]] std::uint64_t fileRowKey(const std::filesystem::path& location, const FileInfo& row);
+// VirtualGridAdapter::findItems over `rows`.
+[[nodiscard]] std::vector<std::optional<std::size_t>> findFileRows(
+    const std::vector<std::shared_ptr<const FileInfo>>& rows, const std::filesystem::path& location,
+    std::span<const std::uint64_t> keys);
 
 // Icons view cell (mockup §1, .icw): 96 x 112 at icon 64; a 72 x 68 plate 4 from the top (hover fill_1, press fill_2,
 // selected fill_2), name 500 12/16 two lines 4 below in an accent pill when selected (fill_2 when inactive), middle
 // ellipsis on line 2 (D4). Cell size, plate and label width follow the icon size.
 class FileIconCell final : public Node {
 public:
+  FileCellShown shown; // set by the adapter that binds it
 
   // Cell size for an icon size in logical px (0 = component.grid.icon), scaled.
   [[nodiscard]] static float cellWidth(float iconSize, float scale);
@@ -83,6 +108,8 @@ private:
 // Columns drop as the pane narrows: Kind first, then Date (FILES-UX 2.9); Name keeps >= 120.
 class FileListRow final : public Node {
 public:
+  FileCellShown shown; // set by the adapter that binds it
+
   struct Columns {
     float date = 0.0F; // 0 = hidden
     float size = 0.0F;
