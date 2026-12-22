@@ -1226,6 +1226,7 @@ struct LiveActivityIsland::MorphHost {
   Instance& inst;
 
   static std::uint32_t nowMs() { return monotonicMs(); }
+  static double speed() { return MotionService::instance().speed(); }
   AnimationManager::Id startDriver() { return self.startMirrorDriver(inst); }
   void cancel(AnimationManager::Id driver) { inst.animations.cancel(driver); }
   // AnimationManager cannot cancel a driver from inside its own tick.
@@ -1589,7 +1590,7 @@ AnimationManager::Id LiveActivityIsland::startMirrorDriver(Instance& inst) {
   auto* instPtr = &inst;
   auto id = std::make_shared<AnimationManager::Id>(0);
   *id = inst.animations.animateTimer(
-      0.0F, 1.0F, kMirrorMaxMs, Easing::Linear, [this, instPtr](float) { stepMirror(*instPtr); },
+      0.0F, 1.0F, kMirrorMaxMs / MotionService::instance().speed(), Easing::Linear, [this, instPtr](float) { stepMirror(*instPtr); },
       [this, instPtr, id] { driverDone(*instPtr, *id); }, &inst
   );
   return *id;
@@ -2911,11 +2912,19 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
       opacity = 1.0F;
       scale = 1.0F;
     }
+    const Rect r = cardRect(inst, f);
+    float moveX = 0.0F;
+    float moveY = 0.0F;
+    if (f != Face::Rest && !inst.morph.settled() && r.w > 0.0F && r.h > 0.0F) {
+      // 7.4: a face stays inside the moving shape: on its centre and never larger than it.
+      scale = std::min({scale, cur.w / r.w, cur.h / r.h});
+      moveX = cur.x - r.x + (cur.w - r.w) * 0.5F;
+      moveY = cur.y - r.y + (cur.h - r.h) * 0.5F;
+    }
     node->setVisible(opacity > 0.0F);
     node->setOpacity(opacity);
     node->setTransformOrigin(node->width() * 0.5F, node->height() * 0.5F);
     node->setScale(MotionService::instance().enabled() ? scale : 1.0F);
-    const Rect r = cardRect(inst, f);
     if (f == Face::Rest) {
       node->setPosition(
           std::round(
@@ -2924,7 +2933,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
           std::round(restR.y + (inLane(inst) ? inst.restPadTop : (restR.h - node->height()) * 0.5F) - pillBox.y)
       );
     } else {
-      node->setPosition(r.x - box.x, r.y - box.y);
+      node->setPosition(r.x + moveX - box.x, r.y + moveY - box.y);
     }
   }
 

@@ -3160,7 +3160,7 @@ std::chrono::milliseconds PanelManager::openContentGate(const Tokens::Spring& sp
   for (int ms = 1; ms < 1000; ++ms) {
     if (desk::motion::solveSpringPhysics(0.0, 1.0, 0.0, static_cast<double>(ms) / 1000.0, config) >=
         Tokens::motionContentGate) {
-      return std::chrono::milliseconds(ms);
+      return std::chrono::milliseconds(std::lround(static_cast<float>(ms) / MotionService::instance().speed()));
     }
   }
   return std::chrono::milliseconds(0);

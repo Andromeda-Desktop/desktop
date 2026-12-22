@@ -58,8 +58,10 @@ namespace {
     std::map<std::uint32_t, std::uint32_t> live; // driver -> start time
     bool reapPending = false;
     float revealed = 1.0F;
+    double rate = 1.0;
 
     [[nodiscard]] std::uint32_t nowMs() const { return now; }
+    [[nodiscard]] double speed() const { return rate; }
     std::uint32_t startDriver() {
       live[nextId] = now;
       return nextId++;
@@ -80,6 +82,8 @@ namespace {
   public:
     using Driver = IslandMorphDriver<Face, Rect, std::uint32_t>;
     using Morph = Driver::Morph;
+
+    explicit Island(double speed = 1.0) { host.rate = speed; }
 
     void want(Face face, bool rectChanged) {
       if (face == d.shown()) {
@@ -271,6 +275,21 @@ namespace {
     TEST_CHECK(sim.settled() && ms < 2000);
   }
 
+  // The compositor slows the shape by the speed setting: a face that ran ahead would stand outside its glass.
+  void faceFollowsTheSpeedSetting() {
+    Island normal;
+    Island slow(0.25);
+    normal.want(Face::Banner, true);
+    slow.want(Face::Banner, true);
+    normal.started(0);
+    slow.started(0);
+    for (int i = 0; i < 10; ++i) {
+      normal.tick(16);
+      slow.tick(64);
+      TEST_CHECK(std::abs(normal.revealT() - slow.revealT()) < 0.01F);
+    }
+  }
+
   // With no `started`, the morph waits kStartWaitMs, then runs on its own.
   void startWaitTimesOut() {
     using Morph = Island::Morph;
@@ -303,6 +322,7 @@ int main() {
   osdHideThroughStallSettles();
   staleStartedIsRejected();
   springsSettleBeforeCap();
+  faceFollowsTheSpeedSetting();
   startWaitTimesOut();
   TEST_CHECK(!fuzz<Island>(5000).has_value());
   return 0;
