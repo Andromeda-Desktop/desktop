@@ -732,6 +732,9 @@ namespace andromeda {
     if (m_toplevelThumbnails != nullptr) {
       m_toplevelThumbnails->rendererChanged(newAllocator, newRenderer);
     }
+    if (m_overview != nullptr) {
+      m_overview->rendererChanged(newAllocator, newRenderer);
+    }
 
     wlr_allocator_destroy(oldAllocator);
     wlr_renderer_destroy(oldRenderer);

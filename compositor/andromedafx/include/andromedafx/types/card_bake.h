@@ -18,7 +18,9 @@ struct andromedafx_card_bake_event {
 
 /**
  * A fixed region of the scene rendered into its own offscreen buffer. The region lies where no real output does, so
- * only the bake draws it. It re-renders when scene damage reaches it and hands out the finished buffer.
+ * only the bake draws it. It has no clock of its own: when scene damage reaches it, or a surface in it waits for a frame
+ * callback, it emits `frame_due`, and its owner calls andromedafx_card_bake_frame on the frame of the display that shows
+ * the buffer.
  */
 struct andromedafx_card_bake {
   // The offscreen output that draws the region; scene frame_done events name it.
@@ -26,6 +28,8 @@ struct andromedafx_card_bake {
   struct {
     // struct andromedafx_card_bake_event*: the buffer is valid for the emit; lock it to keep it.
     struct wl_signal baked;
+    // No data: a frame waits for andromedafx_card_bake_frame.
+    struct wl_signal frame_due;
   } events;
 };
 
@@ -35,6 +39,14 @@ struct andromedafx_card_bake* andromedafx_card_bake_create(
 );
 
 void andromedafx_card_bake_destroy(struct andromedafx_card_bake* bake);
+
+/**
+ * Moves the bake to another renderer and drops the buffer the old one drew. The next render draws the whole region
+ * again. Returns false when the renderer cannot drive the output.
+ */
+bool andromedafx_card_bake_init_render(
+    struct andromedafx_card_bake* bake, struct wlr_allocator* allocator, struct wlr_renderer* renderer
+);
 
 /**
  * Points the bake at `region` (scene coordinates) at `scale` buffer pixels per scene pixel. The next render, a flush or
@@ -53,5 +65,11 @@ void andromedafx_card_bake_set_frozen(struct andromedafx_card_bake* bake, bool f
  * to render into or the render failed.
  */
 bool andromedafx_card_bake_flush(struct andromedafx_card_bake* bake);
+
+/**
+ * Draws the frame `frame_due` announced: renders if the content changed, and sends the surfaces their frame callbacks.
+ * Does nothing when none is due.
+ */
+void andromedafx_card_bake_frame(struct andromedafx_card_bake* bake);
 
 #endif

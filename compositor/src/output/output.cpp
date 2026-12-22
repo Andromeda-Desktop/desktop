@@ -3132,6 +3132,9 @@ namespace andromeda {
     // The frozen test clock steps whole; without a fixed refresh no period is known.
     AnimatedValue::setFirstStep(clockFrozen || vblankNs == 0 ? 0.0 : static_cast<double>(m_refreshNs) / 1e6);
     m_server->tickAnimations(m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6));
+    if (Overview* overview = m_server->overview()) {
+      overview->drawDeckFrame(this);
+    }
     if (stampEffectTime && m_outputEffectsTimed) {
       applyOutputEffects();
     }

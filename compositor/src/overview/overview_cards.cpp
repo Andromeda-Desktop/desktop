@@ -178,6 +178,10 @@ namespace andromeda {
     // A card the layout hides (a desktop beyond the deck's cards in view, a faded-out window) draws nothing to update.
     if (card->tree->node.enabled) {
       card->owner->output->requestFrame();
+      // A commit that only asks for a frame callback damages nothing, so the card's bake has to be told.
+      if (card->frameOutput != nullptr && !wl_list_empty(&entry->surface->current.frame_callback_list)) {
+        Output::requestFrameOn(card->frameOutput);
+      }
     }
   }
 

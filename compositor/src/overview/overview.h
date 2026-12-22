@@ -33,7 +33,9 @@ extern "C" {
 }
 
 struct andromedafx_card_bake;
+struct wlr_allocator;
 struct wlr_output;
+struct wlr_renderer;
 struct wlr_scene_buffer;
 struct wlr_scene_border;
 struct wlr_scene_blur;
@@ -122,6 +124,10 @@ namespace andromeda {
     void onFocusChanged();
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
+    // Moves the deck's cards to the renderer that replaces a lost one.
+    void rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer);
+    // Draws the deck cards that wait for a frame, on the frame of the output that shows them.
+    void drawDeckFrame(const Output* output);
     // After a reload that moved only looks (colours, glass, corners, shadow shape) and refreshed the live chrome.
     void refreshLook();
     // Coalesce card geometry refreshes from view resize animation ticks. Views
@@ -351,6 +357,7 @@ namespace andromeda {
       // Close snapshots in `tree`: they go with the slot's desktop, never into the next one's card.
       std::vector<CloseSnapshotId> closing;
       Listener baked;
+      Listener frameDue;
     };
 
     // Deck: a drawn card as the pointer sees it. `card.inverseHomography` maps layout coordinates onto the unit card;
@@ -594,6 +601,7 @@ namespace andromeda {
     // Gives every card and background back to the output tree and frees every slot.
     void releaseDeck(OutputState& state);
     static void onDeckBaked(DeckSlot* slot, void* data);
+    static void onDeckFrameDue(DeckSlot* slot, void* data);
     // Whether `output` is a deck bake's offscreen output rather than a real one.
     [[nodiscard]] static bool isDeckOutput(const OutputState& state, const wlr_output* output);
     void layoutChrome(OutputState& state, const View* liveTarget);
