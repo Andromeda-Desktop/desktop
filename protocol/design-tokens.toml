@@ -237,28 +237,15 @@ noise = 0.02
 brightness = 1.04
 contrast = 0.95
 saturation = 1.25
-# The faint ink shadow reaches full opacity at this brightness, fading in over the knee below it.
-ink_ceiling = 0.46
-ink_knee = 0.16
-
-# Soft-edged backdrop blur behind a Control Center's glass pieces (dsk_surface_v1 feather): the blur grows this far past
-# the pieces' union and fades in over the feather, so the wallpaper softens toward the panel with no visible edge.
-[glass]
-backdrop_feather = 44
-backdrop_margin = 36
 
 # Liquid glass lens: refractive index of the bezel (Snell's law; crown glass 1.5).
 [lens]
 ior = 1.5
-# Glass thickness over the dome, in bezel widths: the convex face pulls the backdrop in from the centre, more when
-# thicker, so the middle magnifies and the rim shows what lies further inside.
-depth = 5.0
-# The dome's slope at the rim, as the sine of its tilt (0 flat, toward 1 vertical): its slope s / sqrt(1 - s^2) rises
-# linearly from the centre, so the whole face magnifies evenly and the bend gathers steeply at the rim.
-dome = 0.85
-# Liquid bezel width, at most this fraction of the short side: a capsule or circle is one dome edge to edge; a tall
-# panel keeps band_max and a flat face.
-band = 0.5
+# Glass slab under the bezel, in bezel widths: a thicker slab bends the backdrop further at the rim.
+depth = 3.5
+# Liquid bezel width, at most this fraction of the short side: the face inside it is flat and shows the backdrop 1:1
+# and sharp, like a water surface; a whole-height lens magnifies and smears it.
+band = 0.25
 # Liquid bezel width at full Liquid, logical px (a third of it at none): a tall panel (menu, launcher) keeps the bezel
 # of a capsule, so its face stays flat instead of mirroring the backdrop across its body.
 band_max = 24.0
@@ -266,24 +253,18 @@ band_max = 24.0
 rim_width = 1.0
 # The specular rim fades from the edge to nothing over this many logical px (smoothstep): a glow, not a drawn line.
 rim_falloff = 3.0
-# The outer hairline darkens the backdrop by this fraction where no key light faces the edge and not at all where one
-# does, so the edge reads as light on a curve, never as an outline.
+# The rim line darkens the backdrop by up to this fraction where no key light faces it, so the edge reads over a bright
+# backdrop.
 rim_shade = 0.12
 # The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
 # the key and fill lights keep a continuous line and read as curves, not a cut.
 rim_ambient = 0.375
-# Soft rim (dsk_surface_v1 soft_rim; the top bar's pills, the live activity island, OSDs): no hairline and no rim shade,
-# only the glow, at this strength (the standard glow peaks at 0.5).
-soft_rim_glow = 0.58
-# The soft rim's key and fill lights are as wide as this, degrees either side of their direction: the bright peaks
-# soften and the weak diagonal curves fill, a straight edge keeps its light.
-soft_rim_spread = 30.0
 # Pointer light added to the rim right at the pointer (the key glint peaks at 1), a Gaussian to 2 % at kPointerLightReach.
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
 dispersion = 0.04
 # Liquid rim light: the key and fill light the corners that face them; a straight edge toward the key keeps this much
-# light, the other straight edges liquid_rim_ambient, squared, so the rim reads as light on a curve, not an even border.
+# light, the other straight edges liquid_rim_ambient, so the rim reads as light on a curve, not an even border.
 liquid_rim_edge = 0.45
 liquid_rim_ambient = 0.3
 # The liquid rim's glow fades over this many logical px inside the hairline: a thin specular line.
@@ -416,9 +397,11 @@ spinner_arc = 270.0      # degrees of the spinner ring that draw
 # expression so it cannot drift from its container.
 [component.island]  # 9.1
 height = 32.0
-inset_symbol = 8.0   # R5: (32 - 16) / 2
-inset_text = 12.0    # R5: 32 x 3/8
-gap = 8.0            # inside a group
+end_inset = 14.0     # bar island end to its first or last item
+symbol_gap = 12.0    # between two bar items
+inset_symbol = 8.0   # R5: (32 - 16) / 2, a widget capsule
+inset_text = 12.0    # R5: 32 x 3/8, a widget capsule
+gap = 8.0            # a symbol and its label; two islands side by side
 group_gap = 12.0     # between groups (R3)
 icon = 16.0
 cell = 24.0          # workspace cell, capsule
@@ -968,6 +951,23 @@ row_avatar = 56.0
 row_selected = 0.12
 row_dim = 0.6
 idle_warning_dim = 0.6  # idle warning: the black overlay alpha the screen dims to before the idle action
+# White ink and dark glass over the wallpaper, in both schemes; what is not here comes from scheme.dark (lock_ink.h).
+ink_1 = "#fffffff5"
+ink_2 = "#ffffffb3"
+ink_3 = "#ffffff75"
+glass = "#1c1c2066"         # chips, cards and the password capsule
+glass_thick = "#2020248f"   # menus, the call card
+glass_editor = "#2020249e"  # editor panels: the preview behind them is the same surface, out of the blur's reach
+edge = "#ffffff24"
+well = "#ffffff24"          # a well inside a card
+row_on = "#ffffff1f"        # the highlighted row of a corner menu
+picked = "#ffffffeb"        # the picked editor chip, and its ink
+picked_ink = "#141418ff"
+slot_edge = "#ffffff8c"     # a free editor slot's dashed edge
+zone_edge = "#ffffff4d"
+text_shadow = "#0000004d"
+avatar_from = "#8c85ffff"
+avatar_to = "#ff5fa2ff"
 
 [component.player]  # D9, labeled Tracks
 capsule_width = 720.0

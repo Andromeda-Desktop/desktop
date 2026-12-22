@@ -31,6 +31,9 @@ extern "C" {
 
 namespace andromeda {
   namespace {
+    // Peek fade: short enough that sweeping the pointer across preview cards never leaves windows half gone.
+    constexpr int kPeekFadeMs = 150;
+
     // A closing window's picture must not take clicks meant for the window under it.
     void makeInert(wlr_scene_node* node) {
       if (node->type == WLR_SCENE_NODE_BUFFER) {
@@ -97,7 +100,7 @@ namespace andromeda {
 
   float View::opacityWithoutFade() const {
     const float ruleOpacity = scheduledFullscreen() && config().appearance.opaqueFullscreen ? 1.0F : m_ruleOpacity;
-    return ruleOpacity * m_dragOpacity * m_overviewOpacity * static_cast<float>(m_focusDim.current());
+    return ruleOpacity * m_dragOpacity * overlayOpacity() * static_cast<float>(m_focusDim.current());
   }
 
   float View::effectiveOpacity() const {
@@ -149,7 +152,7 @@ namespace andromeda {
     // The analytic fallback still follows the lifecycle fade. Shader-shaped
     // shadows get their opacity from captured pixels instead of this multiplier.
     const float shadowOpacity = fadeComposited() ? effective * m_fadeAlpha : effective;
-    m_decoration.setAlpha(shadowOpacity, m_fadeAlpha * m_overviewOpacity);
+    m_decoration.setAlpha(shadowOpacity, m_fadeAlpha * overlayOpacity());
     if (shapeGlassState() != nullptr) {
       updateShapeGlass();
     }
@@ -157,7 +160,7 @@ namespace andromeda {
       m_chromeAttachment->setAlpha(chromeAlpha());
     }
     if (m_ssdFrame != nullptr)
-      m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * m_overviewOpacity);
+      m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
   }
 
   void View::setOverviewOpacity(float opacity) {
@@ -167,6 +170,32 @@ namespace andromeda {
     }
     m_overviewOpacity = clamped;
     setFadeAlpha(m_fadeAlpha);
+    syncModalShade();
+  }
+
+  void View::setPeekHidden(bool hidden) {
+    const double target = hidden ? 0.0 : 1.0;
+    if (m_peekFade.target() == target) {
+      return;
+    }
+    const auto& animation = config().animation;
+    if (animation.enabled && shown()) {
+      m_peekFade.retarget(target, kPeekFadeMs, Easing::EaseOutCubic);
+      scheduleFrame();
+    } else {
+      m_peekFade.snap(target);
+      peekFadeSettled();
+    }
+    setFadeAlpha(m_fadeAlpha);
+    syncModalShade();
+  }
+
+  void View::peekFadeSettled() {
+    // A window below full opacity gets a glass node (SurfaceBlur::update); decide again at the fade's end, so a window
+    // back at full opacity drops the node instead of keeping it until its next commit.
+    if (mapped()) {
+      updateBlur();
+    }
   }
 
   void View::applyEffectiveOpacity() {
@@ -1134,6 +1163,14 @@ namespace andromeda {
       setFadeAlpha(m_fadeAlpha);
       active = active || m_focusDim.animating();
     }
+    if (m_peekFade.tick(nowMsec)) {
+      setFadeAlpha(m_fadeAlpha);
+      syncModalShade();
+      if (!m_peekFade.animating()) {
+        peekFadeSettled();
+      }
+      active = active || m_peekFade.animating();
+    }
     if (m_modalShadeAlpha.tick(nowMsec)) {
       syncModalShade();
       active = active || m_modalShadeAlpha.animating();
@@ -1168,6 +1205,7 @@ namespace andromeda {
         dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
       updateShapeGlass();
     }
+    m_decoration.tickShapeGlass(nowMsec);
     active = shapeGlassAnimating() || active;
     syncAnimationEffects();
     if (!active && mapped() && m_xsurface != nullptr) {
@@ -1196,6 +1234,7 @@ namespace andromeda {
         || m_fade.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
+        || m_peekFade.animating()
         || m_modalShadeAlpha.animating()
         || m_dragPhysics.active()
         || shapeGlassAnimating();
@@ -1209,6 +1248,9 @@ namespace andromeda {
   }
 
   bool View::shapeGlassAnimating() const {
+    if (m_decoration.shapeGlassAnimating()) {
+      return true;
+    }
     const DskSurfaceManager::State* state = shapeGlassState();
     if (state == nullptr) {
       return false;
@@ -1232,6 +1274,7 @@ namespace andromeda {
         m_captureScene != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_captureScene->tree.node) : nullptr,
         surface, state, wlr_box{0, 0, surface->current.width, surface->current.height}
     );
+    m_decoration.sendShapeInks(surface, *m_server->dskSurfaces());
   }
 
   wlr_box View::fullscreenArea() const {

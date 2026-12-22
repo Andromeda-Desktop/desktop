@@ -928,7 +928,7 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
 
 void NetworkManagerService::setJoinFailure(std::optional<JoinFailure> failure) {
   m_joinFailure = std::move(failure);
-  ++m_joinFailureGeneration;
+  m_joinFailureEpoch.advance();
 }
 
 void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
@@ -940,10 +940,10 @@ void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
 }
 
 void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt) {
-  const std::uint64_t generation = m_joinFailureGeneration;
+  const LatestRequest::Ticket ticket = m_joinFailureEpoch.ticket();
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
-  const auto rejected = [this, lifetimeToken, ssid, attempt, generation] {
-    if (lifetimeToken.expired() || m_joinFailureGeneration != generation) {
+  const auto rejected = [this, lifetimeToken, ssid, attempt, ticket] {
+    if (lifetimeToken.expired() || !m_joinFailureEpoch.current(ticket)) {
       return;
     }
     publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
@@ -955,11 +955,11 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
         .callMethodAsync("ServerCertificates")
         .onInterface(kSystem1NetworkInterface)
         .withArguments(sdbus::ObjectPath{attempt.devicePath})
-        .uponReplyInvoke([this, lifetimeToken, ssid, attempt, generation, rejected](
+        .uponReplyInvoke([this, lifetimeToken, ssid, attempt, ticket, rejected](
                              std::optional<sdbus::Error> err, const std::string& seenSsid, const std::string& verdict,
                              const std::vector<ChainEntry>& chain
                          ) {
-          if (lifetimeToken.expired() || m_joinFailureGeneration != generation) {
+          if (lifetimeToken.expired() || !m_joinFailureEpoch.current(ticket)) {
             return;
           }
           if (err.has_value()) {
@@ -991,7 +991,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
 }
 
 void NetworkManagerService::clearJoinFailure(const std::string& ssid) {
-  ++m_joinFailureGeneration;
+  m_joinFailureEpoch.advance();
   if (m_joinFailure.has_value() && m_joinFailure->ssid == ssid) {
     setJoinFailure(std::nullopt);
   }

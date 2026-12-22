@@ -232,9 +232,6 @@ namespace shell::dock {
     // Compositor blur is independent of scene opacity — clear it while auto-hide
     // has faded the dock out so a transparent buffer does not leave a blur halo.
     const bool visible = dockGlassVisible(instance, cfg);
-    if (instance.dsk != nullptr) {
-      instance.dsk->setBackdropProbe(visible && adaptiveLiquid(instance.dsk->hasTintProperty()));
-    }
     if (!visible) {
       if (instance.shape != nullptr) {
         setDockShapeClip(instance, cfg, {});
@@ -279,21 +276,13 @@ namespace shell::dock {
     }
     if (instance.dsk == nullptr) {
       instance.dsk = instance.surface->dsk();
-      if (instance.dsk != nullptr && !instance.dsk->hasShapeLuminance()) {
-        instance.dsk->setOnLuminance([inst = &instance](float value) {
-          if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true)
-              && inst->liquidAppearance.sample({value, value, value})) {
-            applyPanelPalette(*inst, inst->config);
-            inst->surface->requestRedraw();
-          }
-        });
-      }
     }
     if (instance.dsk != nullptr && instance.dsk->hasShapes() && instance.shape == nullptr) {
       instance.shape = std::make_unique<DskShapeClient>(*instance.dsk);
-      instance.shape->setOnLuminance([inst = &instance](glass::BackdropSample sample) {
-        if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true) && inst->liquidAppearance.sample(sample)) {
-          applyPanelPalette(*inst, inst->config);
+      instance.shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
+        inst->glassInk.take(ink);
+        if (inst->sceneRoot != nullptr) {
+          inst->glassInk.show(*inst->sceneRoot, glass::Role::Dock, animate);
           inst->surface->requestRedraw();
         }
       });
@@ -530,24 +519,29 @@ namespace shell::dock {
   void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
     if (instance.panel == nullptr)
       return;
+    if (instance.shape != nullptr && instance.dsk->hasGlassRoles() && cfg.compositorBlur) {
+      instance.shape->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Dock));
+      if (instance.sceneRoot != nullptr) {
+        instance.glassInk.show(*instance.sceneRoot, glass::Role::Dock);
+      }
+      instance.panel->setFill(clearColorSpec());
+      instance.panel->setBorder(cfg.border, cfg.borderWidth);
+      return;
+    }
     const bool liquid = instance.dsk != nullptr && instance.dsk->hasLiquidProperty() && !Style::reduceTransparency();
     const bool compositorTint = liquid && instance.dsk->hasTintProperty() && cfg.compositorBlur && Style::compositorDrawsTint();
-    auto& appearance = instance.liquidAppearance;
-    if (!adaptiveLiquid(compositorTint)) {
-      appearance.reset();
-    }
     if (instance.sceneRoot != nullptr) {
-      appearance.apply(*instance.sceneRoot);
+      applyIslandTone(*instance.sceneRoot);
     }
-    const auto material = Style::contentGlass();
+    const Node* root = instance.sceneRoot.get();
     if (instance.shape != nullptr) {
-      appearance.send(*instance.shape, *instance.dsk, material, liquid, compositorTint, instance.sceneRoot.get());
-    } else if (instance.dsk != nullptr && instance.dsk->hasLiquidProperty()) {
-      appearance.send(*instance.dsk, *instance.dsk, material, liquid, compositorTint, instance.sceneRoot.get());
+      sendPlainGlass(*instance.shape, *instance.dsk, Style::islandGlass(), liquid, compositorTint, root);
+    } else if (liquid) {
+      sendPlainGlass(*instance.dsk, *instance.dsk, Style::islandGlass(), true, compositorTint, root);
     }
     // The compositor draws the tint (dsk v9): the dock paints no material fill.
     const float opacity = compositorTint ? 0.0F
-        : liquid                         ? material.tint
+        : liquid                         ? Style::islandGlass().tint
                                          : Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity);
     instance.panel->setFill(colorSpecFromRole(materialRole(), opacity));
     instance.panel->setBorder(cfg.border, cfg.borderWidth);

@@ -85,7 +85,7 @@ Set `shortcuts = false` to disable badges. A normal keybind takes precedence ove
 | Backspace           | Remove the last character from the filter.                                              |
 | Escape              | Clear the filter, or close the overview when there is none.                             |
 
-While filtering, Enter opens the selected match. If no window matches and the Noctalia shell is running, Enter opens the launcher with the same text.
+While filtering, Enter opens the selected match. If no window matches and the Andromeda shell is running, Enter opens the launcher with the same text.
 
 ### Move windows
 

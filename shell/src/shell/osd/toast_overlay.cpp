@@ -94,7 +94,7 @@ ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()>
     break;
   case Phase::Hiding:
     // The fade-out retargets to 1; the compositor keeps the current opacity as the start.
-    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
+    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));
     break;
   case Phase::Shown:
     break;
@@ -145,7 +145,7 @@ void ToastOverlay::createSurface() {
   const float s = uiScale();
   const auto height = static_cast<std::uint32_t>(std::ceil(Tokens::componentToastHeight * s));
   auto config = LayerSurfaceConfig{
-      .nameSpace = "noctalia-toast",
+      .nameSpace = "andromeda-toast",
       .layer = LayerShellLayer::Overlay,
       .anchor = LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,
@@ -259,7 +259,9 @@ void ToastOverlay::prepareFrame() {
       .radius = height * 0.5F,
       .material = material,
       .node = row,
-      .adaptiveRoot = row,
+      .role = glass::Role::Notice,
+      .shadow = true,
+      .inkRoot = row,
   });
   row->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   m_glass.apply(*m_surface, GlassSurface::Kind::Shape);
@@ -267,6 +269,6 @@ void ToastOverlay::prepareFrame() {
     m_glass.set(Property::Scale, scalar(kScaleFrom));
     m_glass.set(Property::Opacity, scalar(0.0));
     m_glass.animate(Property::Scale, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
-    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
+    m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));
   }
 }

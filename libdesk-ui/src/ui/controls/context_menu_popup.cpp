@@ -79,7 +79,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   m_output = request.parent.output;
   m_shellLayer = m_parentMenu != nullptr ? m_parentMenu->m_shellLayer
                                          : request.parent.surface == nullptr || request.parent.surface->isShellLayer();
-  m_tone = glassTone(glass::Kind::Menu);
+  m_tone = m_shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme;
   m_scrollState = {};
   m_scrollView = nullptr;
   m_menu = nullptr;
@@ -201,11 +201,9 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     self->m_sceneRoot->setTransformOrigin(self->m_originX, self->m_originY);
     self->m_sceneRoot->setScale(self->m_scale);
     self->m_sceneRoot->setOpacity(self->m_opacity);
-    if (Style::popupShadowsEnabled()) {
-      (void)popup_chrome::addShadow(
-          *self->m_sceneRoot, chrome, self->m_shadowConfig, Style::scaledMenuRadius(contentScale)
-      );
-    }
+    popup_chrome::addShadow(
+        *self->m_sceneRoot, self->m_surface.get(), chrome, self->m_shadowConfig, Style::scaledMenuRadius(contentScale)
+    );
     Box* card = popup_chrome::addCardBackground(*self->m_sceneRoot, chrome, contentScale, self->m_shellLayer);
     if (self->m_surface != nullptr) {
       self->m_cardGlass.build(

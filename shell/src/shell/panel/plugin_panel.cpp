@@ -524,7 +524,7 @@ void PluginPanel::reloadScript() {
   auto name = m_sourcePath.filename().string();
   if (source.empty() || m_runtime == nullptr) {
     kLog.warn("hot reload: failed to reload '{}'", name);
-    notify::error("Noctalia", i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error("Andromeda", i18n::tr("bar.widgets.scripted.reload-failed"), name);
     return;
   }
 
@@ -540,5 +540,5 @@ void PluginPanel::reloadScript() {
   }
   startTickTimer();
   kLog.info("hot reload: reloaded '{}'", name);
-  notify::info("Noctalia", i18n::tr("bar.widgets.scripted.reloaded"), name);
+  notify::info("Andromeda", i18n::tr("bar.widgets.scripted.reloaded"), name);
 }

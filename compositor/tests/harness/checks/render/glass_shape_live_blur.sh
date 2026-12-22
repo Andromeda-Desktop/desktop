@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# dsk glass shapes blur the live content behind them with no layer rule, as blur regions do: glass over a white window
-# reports a shadow strength of at least 0.35 although the optimized wallpaper cache holds only the black backdrop (0.00).
+# dsk glass shapes blur the live content behind them with no layer rule, as blur regions do: dark glass over a white
+# window gets density above 0.5 although the optimized wallpaper cache holds only the black backdrop.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -43,10 +43,10 @@ layer_command dsk-set dark-tint 8 0 0 0 0.5
 layer_command dsk-shape a-liquid 6 1 1 0 0
 layer_command dsk-shape a-tint 8 0 0 0 0.5
 layer_command dsk-shape a-clip 3 20 20 100 50
-last_shadow() { awk '$1 == "dsk-shadow" { v = $2 } END { print v + 0 }' "$LAYER_LOG"; }
+last_density() { awk '$1 == "dsk-density" { v = $2 } END { print v + 0 }' "$LAYER_LOG"; }
 for _ in $(seq 60); do
-  awk -v s="$(last_shadow)" 'BEGIN { exit !(s >= 0.35) }' && exit 0
+  awk -v d="$(last_density)" 'BEGIN { exit !(d >= 0.5) }' && exit 0
   sleep 0.1
 done
-echo "a glass shape over a white window stayed below shadow strength 0.35 (wallpaper cache blur?): $(grep dsk-shadow "$LAYER_LOG" | tr '\n' ' ')"
+echo "dark glass shape over a white window stayed below density 0.5 (wallpaper cache blur?): $(grep dsk-density "$LAYER_LOG" | tr '\n' ' ')"
 exit 1

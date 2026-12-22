@@ -71,7 +71,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 
 | Part | Spec |
 |---|---|
-| menu | r 18, p 4, thick glass, E3; width 160 to 320, from the longest item |
+| menu | r 18, p 4, menu glass (§5.2), E3; width 160 to 320, from the longest item |
 | item | h 28, r 14 (R7: 18 - 4), p 0 / 8, so text sits 12 from the menu edge; body label_1 |
 | check column | 16 wide, reserved when any item can check; check symbol 12 accent_text |
 | symbol | 16, g 8 |
@@ -81,7 +81,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | header | h 24, caption 600 label_3 |
 | current item | the lens (keyboard and pointer); disabled 38 % |
 | destructive item | label danger_text |
-| popover | r 20, p 12, thick glass, E3; 8 from its anchor; content rows r 8 (R7: 20 - 12) |
+| popover | r 20, p 12, menu glass (§5.2), E3; 8 from its anchor; content rows r 8 (R7: 20 - 12) |
 
 ### 9.10 Dialogs and alerts
 
@@ -99,7 +99,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | banner | §9.2; timeout 5 s, hover pauses, calls stay until answered; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes |
 | notification center | sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group |
 | toast (in an app) | h 40 capsule, thick glass, E3; symbol 16 inset 12 (R5), g 8, body, text end 16 (R5); 24 above the window's bottom edge, centred |
-| tooltip | h 24, r 8, p 4 / 8, thick glass, E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows |
+| tooltip | h 24, r 8, p 4 / 8, tip glass (§5.2), E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows |
 
 ### 9.12 Windows
 

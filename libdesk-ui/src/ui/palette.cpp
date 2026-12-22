@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "design_tokens.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "protocols/pure_black.h"
 #include "util/string_utils.h"
 
@@ -182,7 +183,6 @@ const Palette& paletteForTone(PaletteTone tone) noexcept {
   case PaletteTone::Scheme:
     return palette;
   case PaletteTone::Dark:
-  case PaletteTone::Glass:
     return g_darkPalette;
   case PaletteTone::Light:
     return g_lightPalette;
@@ -202,8 +202,8 @@ const Color& colorForRole(ColorRole role, const Palette& p) noexcept { return ro
 
 const Color& colorForRole(ColorRole role, PaletteTone tone) noexcept { return roleIn(paletteForTone(tone), role); }
 
-PaletteTone glassTone(glass::Kind) noexcept {
-  return Style::reduceTransparency() ? PaletteTone::Scheme : PaletteTone::Glass;
+PaletteTone glassTone(glass::Kind kind) noexcept {
+  return glass::tone(kind, Style::glassStyle()) == glass::Tone::Dark ? PaletteTone::Dark : PaletteTone::Scheme;
 }
 
 const Color& colorForRole(ColorRole role, const Node* node) noexcept {
@@ -276,20 +276,34 @@ Color resolveColorSpec(const ColorSpec& color) noexcept {
 
 Color resolveColorSpec(const ColorSpec& color, const Node* node) noexcept {
   Color resolved = color.role.has_value() ? colorForRole(*color.role, node) : color.fixed;
+  float alpha = color.alpha;
+  if (color.dense > 0.0F && node != nullptr) {
+    if (const auto lift = node->inkLift(); lift.has_value()) {
+      alpha = glass::denser(alpha, *lift, color.dense);
+    }
+  }
   if (color.role.has_value() && node != nullptr) {
     if (const auto fade = node->paletteToneFade(); fade.has_value()) {
       resolved = lerpColor(roleIn(paletteForTone(fade->from), *color.role), resolved, fade->progress);
     }
     const ColorRole role = *color.role;
-    if (node->paletteTone() == PaletteTone::Glass
-        && (role == ColorRole::Label1 || role == ColorRole::Label2 || role == ColorRole::Label3)) {
-      const float alpha = role == ColorRole::Label1 ? 1.0F
-          : role == ColorRole::Label2              ? std::max(resolved.a, glass::kGlassLabel2)
-                                                   : resolved.a;
-      resolved = rgba(1.0F, 1.0F, 1.0F, alpha);
+    if (const auto lift = node->inkLift();
+        lift.has_value() && (role == ColorRole::Label1 || role == ColorRole::Label2 || role == ColorRole::Label3)) {
+      if (role == ColorRole::Label1) {
+        resolved.a = std::max(resolved.a, glass::kGlassInk1);
+      } else {
+        if (role == ColorRole::Label2) {
+          resolved.a = std::max(resolved.a, glass::kGlassInk2);
+        }
+        // Labels are black or white at an opacity: light ink sits on dark glass.
+        const bool white = resolved.r + resolved.g + resolved.b > 1.5F;
+        const float legible = role == ColorRole::Label2 ? glass::secondaryAlpha(white ? glass::Ink::White : glass::Ink::Black)
+                                                        : glass::kLegibleInk3[white ? 1 : 0];
+        resolved.a = std::max(resolved.a, std::lerp(resolved.a, legible, *lift));
+      }
     }
   }
-  resolved.a *= color.alpha;
+  resolved.a *= alpha;
   return resolved;
 }
 

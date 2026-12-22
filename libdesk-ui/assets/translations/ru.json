@@ -912,7 +912,7 @@
       "calendar-reminder-open": "Открыть",
       "calendar-reminder-untitled": "Событие без названия",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Обновите {path} в исходном файле. Andromeda применяет эту замену временно. Выполните «noctalia config validate», чтобы просмотреть список всех необходимых изменений.",
+      "config-migration-body": "Обновите {path} в исходном файле. Andromeda применяет эту замену временно. Выполните «andromeda-shell config validate», чтобы просмотреть список всех необходимых изменений.",
       "config-migration-title": "Требуется обновление конфигурации",
       "dbus-disabled": "DBus-уведомления отключены",
       "desktop-widgets-editor": "Редактор виджетов",
@@ -921,12 +921,12 @@
       "greeter-sync-pending": "Синхронизация внешнего вида с экраном входа. Если появится запрос администратора, подтвердите его; авторизация без пароля зависит от системной политики.",
       "greeter-sync-pending-console": "Синхронизация внешнего вида с экраном входа. Если потребуется авторизация, подтвердите запрос polkit в Andromeda, в TTY или в консоли.",
       "greeter-sync-pending-legacy": "Синхронизация через устаревший модуль с авторизацией. Требуется подтверждение администратора.",
-      "greeter-sync-pending-manual": "Файлы подготовлены для устаревшей синхронизации с аутентификацией. Запустите консольную утилиту применения в терминале (сохранив переменную NOCTALIA_GREETER_STATE_DIR, если вы используете кастомный путь) или настройте параметр shell.greeter_sync.privilege_command и повторите синхронизацию.",
-      "greeter-sync-pending-manual-pkexec": "Синхронизация внешнего вида с экраном входа. Если требуется авторизация администратора, а запрос не появляется, выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\".",
+      "greeter-sync-pending-manual": "Файлы подготовлены для устаревшей синхронизации с аутентификацией. Запустите консольную утилиту применения в терминале (сохранив переменную ANDROMEDA_GREETER_STATE_DIR, если вы используете кастомный путь) или настройте параметр shell.greeter_sync.privilege_command и повторите синхронизацию.",
+      "greeter-sync-pending-manual-pkexec": "Синхронизация внешнего вида с экраном входа. Если требуется авторизация администратора, а запрос не появляется, выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\".",
       "greeter-sync-success": "Внешний вид синхронизирован. Изменения вступят в силу на следующем экране входа.",
       "greeter-sync-timeout": "Синхронизация с экраном входа всё ещё ожидает авторизации. Проверьте TTY или консоль на наличие запроса polkit, включите агент polkit в разделе «Безопасность» или выполните pkexec вручную.",
-      "greeter-sync-timeout-manual": "Для устаревшей синхронизации с аутентификацией по-прежнему требуется подтверждение администратора. Запустите позиционный вспомогательный инструмент применения (apply helper) в терминале, сохранив переменную NOCTALIA_GREETER_STATE_DIR, если вы используете нестандартный путь.",
-      "greeter-sync-timeout-manual-pkexec": "Синхронизация с экраном входа всё ещё требует авторизации. Выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "Для устаревшей синхронизации с аутентификацией по-прежнему требуется подтверждение администратора. Запустите позиционный вспомогательный инструмент применения (apply helper) в терминале, сохранив переменную ANDROMEDA_GREETER_STATE_DIR, если вы используете нестандартный путь.",
+      "greeter-sync-timeout-manual-pkexec": "Синхронизация с экраном входа всё ещё требует авторизации. Выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Это сочетание клавиш принимает одну клавишу без модификаторов.",
       "keybind-invalid-printable": "Печатные клавиши (буквы, цифры, символы) требуют модификатор, например Ctrl или Alt.",
@@ -1312,8 +1312,8 @@
       "support-report": "Не удалось сохранить отчёт поддержки.",
       "sync-greeter": "Не удалось синхронизировать внешний вид с Andromeda Greeter.",
       "sync-greeter-timeout": "Синхронизация с экраном входа всё ещё ожидает авторизации. Проверьте TTY или консоль на наличие запроса polkit, включите агент polkit в разделе «Безопасность» или выполните pkexec вручную.",
-      "sync-greeter-timeout-manual": "Для устаревшей синхронизации с аутентификацией по-прежнему требуется подтверждение администратора. Запустите позиционный вспомогательный инструмент применения (apply helper) в терминале, сохранив переменную NOCTALIA_GREETER_STATE_DIR, если вы используете нестандартный путь.",
-      "sync-greeter-timeout-manual-pkexec": "Синхронизация с экраном входа всё ещё требует авторизации. Выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "Для устаревшей синхронизации с аутентификацией по-прежнему требуется подтверждение администратора. Запустите позиционный вспомогательный инструмент применения (apply helper) в терминале, сохранив переменную ANDROMEDA_GREETER_STATE_DIR, если вы используете нестандартный путь.",
+      "sync-greeter-timeout-manual-pkexec": "Синхронизация с экраном входа всё ещё требует авторизации. Выполните в терминале: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Не удалось переименовать виджет."
       },
@@ -1791,8 +1791,8 @@
         },
         "kind-label": "Тип",
         "location-label": "Местоположение",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "ID источника",
         "name-placeholder": "my-plugins",
         "precedence-hint": "Источники, расположенные ниже, имеют приоритет над высшими при совпадении плагинов.",
@@ -1887,7 +1887,7 @@
           "label": "Скругление углов"
         },
         "custom-palette": {
-          "description": "Выберите палитру из ~/.config/noctalia/palettes/",
+          "description": "Выберите палитру из ~/.config/andromeda/shell/palettes/",
           "label": "Пользовательская палитра",
           "search-placeholder": "Поиск пользовательских палитр…"
         },
@@ -2406,7 +2406,7 @@
             "label": "При изменении режима темы"
           },
           "wallpaper-changed": {
-            "description": "Команда, запускаемая при смене обоев; предоставляет NOCTALIA_WALLPAPER_PATH и NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Команда, запускаемая при смене обоев; предоставляет ANDROMEDA_WALLPAPER_PATH и ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "При смене обоев"
           },
           "wifi-disabled": {
@@ -3059,7 +3059,7 @@
           "placeholder": "Город, страна"
         },
         "location-auto-locate": {
-          "description": "Автоматически определять местоположение по IP-адресу через noctalia.dev",
+          "description": "Использовать системную службу определения местоположения (GeoClue)",
           "label": "Автоматическое определение местоположения (IP)"
         },
         "longitude": {
@@ -3301,10 +3301,6 @@
         "date-format": {
           "description": "Формат даты по умолчанию для интерфейса оболочки, если нет отдельной настройки",
           "label": "Формат даты"
-        },
-        "external-ip": {
-          "description": "Определять публичный WAN-адрес подключения (через api.noctalia.dev) и показывать его в Центре управления во вкладке \"Сеть\"",
-          "label": "Показывать WAN IP"
         },
         "greeter-sync-auto": {
           "description": "Автоматически синхронизировать Greeter при каждом изменении обоев, цветов, режима темы или шрифта. Авторизация по-прежнему определяется системной политикой; эта настройка не включает синхронизацию без пароля.",
@@ -5056,7 +5052,7 @@
       "export-config": "Экспортировать конфигурацию…",
       "export-config-saved": "Экспорт конфигурации сохранён.",
       "filter-overridden": "Измененные",
-      "legacy-config-warning": "Устаревшая настройка: {issue}. Отредактируйте эту запись в исходном файле; Andromeda применяет замену только временно. Выполните «noctalia config validate», чтобы просмотреть список всех необходимых изменений.",
+      "legacy-config-warning": "Устаревшая настройка: {issue}. Отредактируйте эту запись в исходном файле; Andromeda применяет замену только временно. Выполните «andromeda-shell config validate», чтобы просмотреть список всех необходимых изменений.",
       "native-title": "Настройки Andromeda",
       "no-results": "Настройки не найдены",
       "no-results-hint": "Попробуйте другое имя параметра или ключ конфигурации.",

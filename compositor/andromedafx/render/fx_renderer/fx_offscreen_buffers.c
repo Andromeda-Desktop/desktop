@@ -79,9 +79,6 @@ static void clear_target_buffers(struct fx_target_buffers* buffers) {
   clear_animation_buffers(buffers);
   // Lives with the effects buffers: a liquid node copies into it every frame, so dropping it per frame reallocated 8 MB.
   drop_framebuffer(&buffers->lens_source);
-  drop_framebuffer(&buffers->feather_levels[0]);
-  drop_framebuffer(&buffers->feather_levels[1]);
-  drop_framebuffer(&buffers->feather_image);
   drop_framebuffer(&buffers->effects_buffer);
   drop_framebuffer(&buffers->effects_buffer_swapped);
 }
@@ -91,9 +88,6 @@ static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
   clear_target_buffers(&fbos->group);
   drop_framebuffer(&fbos->optimized_blur_buffer);
   drop_framebuffer(&fbos->optimized_no_blur_buffer);
-  drop_framebuffer(&fbos->feather_cache.buffers[0]);
-  drop_framebuffer(&fbos->feather_cache.buffers[1]);
-  pixman_region32_clear(&fbos->feather_cache.valid);
   for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
     drop_framebuffer(&fbos->strength_blurs[i].buffer);
     pixman_region32_clear(&fbos->strength_blurs[i].valid);
@@ -121,7 +115,6 @@ static void addon_handle_destroy(struct wlr_addon* addon) {
   for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
     pixman_region32_fini(&fbos->strength_blurs[i].valid);
   }
-  pixman_region32_fini(&fbos->feather_cache.valid);
   drop_framebuffer(&fbos->sdr_capture_buffer);
   drop_framebuffer(&fbos->blend_buffer);
 
@@ -214,7 +207,6 @@ create_new:;
   for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
     pixman_region32_init(&fbos->strength_blurs[i].valid);
   }
-  pixman_region32_init(&fbos->feather_cache.valid);
 
   if (!fx_offscreen_buffers_assign(output, fbos)) {
     wlr_log(WLR_ERROR, "Could not assign fx_offscreen_buffers to output: '%s'", output->name);

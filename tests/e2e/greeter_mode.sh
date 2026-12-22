@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shell greeter mode (`noctalia greeter`, .agent/DESIGN.md "Shell greeter mode") against mock_greetd.py: the greeter
+# Shell greeter mode (`andromeda-shell greeter`, .agent/DESIGN.md "Shell greeter mode") against mock_greetd.py: the greeter
 # opens a session for the user at start and opens a new one after a greetd error; a wrong password is posted, rejected, and a new session opens; the right
 # password starts the session from andromeda.desktop and the greeter exits 0; the cursor stays visible (G0). Writes requests.jsonl and greeter.log
 # to $OUT.
@@ -36,6 +36,11 @@ run wtype "wrong" -k Return
 wait_for "the wrong password was not posted" posted wrong
 wait_for "no new session after the wrong password" atleast create_session 3
 atleast start_session 1 && fail "a wrong password started the session"
+# greetd's failed cancel after the wrong password is expected (its worker has ended): logged, not shown, not a refusal.
+grep -q "session had already ended when it was cancelled" "$OUT/greeter.log" \
+  || fail "the cancel after the wrong password was not treated as an ended session"
+[[ $(grep -c "greetd refused a session" "$OUT/greeter.log") -eq 1 ]] \
+  || fail "the failed cancel counted as a refused session (only the broken start should)"
 
 run wtype "right" -k Return
 wait_for "the right password was not posted" posted right

@@ -36,6 +36,11 @@ struct WindowSwitcherEntry {
   std::optional<WindowMinimizeState> minimizeState;
 };
 
+// What a tile paints behind its preview and caption: its own solid plate, nothing (the compositor draws glass there), or a
+// fill on the glass of the box around the tiles.
+enum class WindowSwitcherPlate : std::uint8_t { Solid, Glass, Fill };
+[[nodiscard]] ColorSpec windowSwitcherPlateColor(WindowSwitcherPlate plate);
+
 // Preview card shared by window-switcher presentation styles.
 class WindowSwitcherTile : public InputArea {
 public:
@@ -47,8 +52,7 @@ public:
   [[nodiscard]] const Box* captionBadge() const noexcept { return m_captionBadge; }
   [[nodiscard]] Box* frame() noexcept { return m_frame; }
   [[nodiscard]] Box* captionBadge() noexcept { return m_captionBadge; }
-  // True while the compositor draws the frame and caption plate tint: their own fills go clear.
-  void setGlassDrawn(bool drawn);
+  void setPlate(WindowSwitcherPlate plate);
   void setShadowStyle(const RoundedRectStyle& style);
   void setShowCaption(bool show);
   void setShowAppIcon(bool show);
@@ -80,6 +84,7 @@ protected:
   Box* m_previewHost = nullptr;
   Image* m_thumbnail = nullptr;
   Box* m_toneOverlay = nullptr;
+  Box* m_ring = nullptr;
   Box* m_minimizeIndicator = nullptr;
   Image* m_icon = nullptr;
   Glyph* m_fallbackGlyph = nullptr;
@@ -97,7 +102,7 @@ protected:
   bool m_captionVisible = false;
   bool m_wideCaption = false;
   bool m_showAppIcon = true;
-  bool m_glassDrawn = false;
+  WindowSwitcherPlate m_plate = WindowSwitcherPlate::Solid;
   WindowSwitcherHorizontalPlacement m_iconPlacement = WindowSwitcherHorizontalPlacement::Left;
   WindowSwitcherHorizontalPlacement m_closePlacement = WindowSwitcherHorizontalPlacement::Right;
   WindowSwitcherTileDepth m_depth = WindowSwitcherTileDepth::Far;

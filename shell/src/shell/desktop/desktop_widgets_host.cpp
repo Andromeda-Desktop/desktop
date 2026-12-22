@@ -44,7 +44,7 @@ namespace {
     if (uid.starts_with(kIdPrefix)) {
       uid.remove_prefix(kIdPrefix.size());
     }
-    return "noctalia-desktop-widget-" + state.type + "-" + std::string(uid);
+    return "andromeda-desktop-widget-" + state.type + "-" + std::string(uid);
   }
 
 } // namespace
@@ -590,7 +590,8 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
         .rotation = instance.state.rotationRad,
         .material = material,
         .node = themedTint ? instance.sceneRoot.get() : nullptr,
-        .adaptiveRoot = themedTint ? instance.sceneRoot.get() : nullptr,
+        .role = themedTint ? std::optional(glass::Role::Module) : std::nullopt,
+        .inkRoot = themedTint ? instance.sceneRoot.get() : nullptr,
     });
     instance.widget->setGlassDrawn(themedTint && compositorTint);
     instance.glass.apply(*instance.surface, GlassSurface::Kind::Shape);

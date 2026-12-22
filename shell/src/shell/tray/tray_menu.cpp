@@ -892,11 +892,10 @@ void TrayMenu::buildScene(MenuInstance& inst, uint32_t width, uint32_t height) {
   inst.sceneRoot = ui::node({});
   inst.glassConn = bindIslandTone(inst.sceneRoot);
   inst.sceneRoot->setSize(w, h);
-  if (Style::popupShadowsEnabled()) {
-    (void)popup_chrome::addShadow(
-        *inst.sceneRoot, inst.chrome, popupShadowConfig(m_config), Style::scaledMenuRadius(contentScale())
-    );
-  }
+  popup_chrome::addShadow(
+      *inst.sceneRoot, inst.surface.get(), inst.chrome, popupShadowConfig(m_config),
+      Style::scaledMenuRadius(contentScale())
+  );
   Box* card = popup_chrome::addCardBackground(*inst.sceneRoot, inst.chrome, contentScale(), true);
   if (inst.surface != nullptr) {
     popup_chrome::setCardGlass(*inst.surface, inst.chrome, contentScale(), *card, *inst.sceneRoot);
@@ -1251,11 +1250,10 @@ void TrayMenu::buildSubmenuScene(std::size_t levelIndex, MenuInstance& inst, uin
   inst.sceneRoot = ui::node({});
   inst.glassConn = bindIslandTone(inst.sceneRoot);
   inst.sceneRoot->setSize(w, h);
-  if (Style::popupShadowsEnabled()) {
-    (void)popup_chrome::addShadow(
-        *inst.sceneRoot, inst.chrome, popupShadowConfig(m_config), Style::scaledMenuRadius(contentScale())
-    );
-  }
+  popup_chrome::addShadow(
+      *inst.sceneRoot, inst.surface.get(), inst.chrome, popupShadowConfig(m_config),
+      Style::scaledMenuRadius(contentScale())
+  );
   Box* card = popup_chrome::addCardBackground(*inst.sceneRoot, inst.chrome, contentScale(), true);
   if (inst.surface != nullptr) {
     popup_chrome::setCardGlass(*inst.surface, inst.chrome, contentScale(), *card, *inst.sceneRoot);

@@ -611,6 +611,20 @@ struct LockscreenConfig {
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
+  // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
+  // with an animation at the moments switched on below.
+  bool greeting = false;
+  std::string greetingText = "Hello";
+  // flowing | handwritten | elegant | brush | serif | rounded | clock
+  std::string greetingFont = "flowing";
+  // write | rise | blur | type | shimmer
+  std::string greetingAnimation = "write";
+  // stay: the line stays after it plays; fade: it shows only while it plays.
+  std::string greetingAfter = "stay";
+  // Plays on the login screen, after waking from sleep, and on every other lock.
+  bool greetingOnStartup = true;
+  bool greetingOnWake = true;
+  bool greetingOnLock = false;
   // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
   std::string clockStyle = "classic";
   std::string clockSize;
@@ -807,7 +821,7 @@ struct DockConfig {
   std::string launcherCustomImage;          // image path; overrides launcherIcon glyph when set
   bool launcherCustomImageColorize = false; // tint the custom image with the icon color role
   // The desktop's own apps: Settings ships with the shell; Files and Terminal with the andromeda package.
-  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.noctalia.Noctalia"};
+  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"};
   std::vector<DockMonitorOverride> monitorOverrides;
   float scale = 1.0F; // resolved accessibility.ui_scale for fixed-size marks; not a config key
   bool operator==(const DockConfig&) const = default;

@@ -39,6 +39,7 @@ public:
   void clearBlurRegion() override;
   bool setGlassCards(std::span<const GlassCard> cards) override;
   bool supportsPopupGlassMotion() override;
+  bool supportsGlassRoles() override;
   void moveGlassCard(const GlassRect& rect, float radius, float opacity) override;
   void clearGlassCard() override;
 
@@ -103,7 +104,6 @@ private:
   // One dsk shape per glass card, with the last value sent per property: an unchanged card sends nothing.
   struct CardShape;
   std::vector<CardShape> m_cardShapes;
-  bool m_cardProbe = false;
   // Where the glass cards live: dsk shapes, or a blur region on a compositor without them (or without rotation or
   // corners).
   enum class CardMode : std::uint8_t { None, Shapes, Region };

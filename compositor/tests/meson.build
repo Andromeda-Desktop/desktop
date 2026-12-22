@@ -112,6 +112,8 @@ unit_tests = [
   ['tabbed-layout', ['unit/tabbed_layout.cpp'], []],
   ['border-ring', ['unit/border_ring.cpp'], []],
   ['glass-adapt', ['unit/glass_adapt.cpp'], []],
+  ['glass-role', ['unit/glass_role.cpp'], []],
+  ['role-inks', ['unit/role_inks.cpp'], [andromeda_core_dep]],
   ['rounded-glass-coverage', ['unit/rounded_glass_coverage.cpp'], []],
   ['effect-draw', ['unit/effect_draw.cpp'], []],
   ['ssd-frame-geometry', ['unit/ssd_frame_geometry.cpp'], []],

@@ -1,11 +1,11 @@
 #pragma once
 
+#include "protocols/glass_role.h"
 #include "ui/shadow_style.h"
 #include "ui/popup_motion.h"
 #include "ui/surface_shadow.h"
 
 #include <cstdint>
-#include <functional>
 
 class Box;
 class Node;
@@ -57,15 +57,17 @@ namespace popup_chrome {
 
   void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept;
   void setContentInputRegion(Surface& surface, const Geometry& geometry);
-  // A shell popup's card as one compositor glass shape (popover glass). When the compositor draws the tint, `card`
-  // drops its own fill. `root` must outlive the surface or be passed again.
+  // A shell popup's card as one compositor glass shape, whose ink `root` shows. When the
+  // compositor draws the tint, `card` drops its own fill. `root` must outlive the surface or be passed again.
   void setCardGlass(Surface& surface, const Geometry& geometry, float contentScale, Box& card, Node& root);
-  // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. A shell layer card takes
-  // the popover glass; an app card takes glass::kBlurOnly under its own fill.
+  // A popup card's glass at rest: a whole-pixel surface-local rect and its corner radius. It is `role` glass; on a
+  // compositor without glass roles a shell layer card takes the popover glass and an app card glass::kBlurOnly under its
+  // own fill.
   struct CardShape {
     popup_motion::Rect rect;
     float radius = 0.0F;
     bool shellLayer = true;
+    glass::Role role = glass::Role::Menu;
   };
   // The menu card of `geometry` (content rect, Style::scaledMenuRadius).
   [[nodiscard]] CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer);
@@ -102,8 +104,10 @@ namespace popup_chrome {
     bool m_motion = false;
     bool m_staticShown = false;
   };
-  [[nodiscard]] RectNode* addShadow(
-      Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
+  // The shadow of a popup card. Null when popup shadows are off, or when the compositor draws the shadow of the glass card
+  // on `glass`; pass null there for a card that is not glass.
+  RectNode* addShadow(
+      Node& parent, Surface* glass, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity = 1.0F
   );
   // Rounded popup card background at the fixed content rect. Hosts that scroll a

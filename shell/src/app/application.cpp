@@ -179,7 +179,7 @@ namespace {
 } // namespace
 
 void Application::writeShellHandoff() const {
-  const std::filesystem::path path = runtimePath("noctalia/handoff.json");
+  const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   const std::string& panel = m_panelManager.activePanelId();
   if (path.empty() || panel.empty() || m_panelManager.activePanel() == nullptr) {
     return;
@@ -196,7 +196,7 @@ void Application::writeShellHandoff() const {
 }
 
 void Application::restoreShellHandoff() {
-  const std::filesystem::path path = runtimePath("noctalia/handoff.json");
+  const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   std::error_code ec;
   if (path.empty() || !std::filesystem::exists(path, ec)) {
     return;
@@ -304,7 +304,7 @@ Application::Application()
       apps = i18n::tr("notifications.internal.focus-summary-more", "apps", apps, "count", held.size() - 3);
     }
     (void)m_notificationManager.addInternal(
-        "Noctalia", i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
+        "Andromeda", i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
     );
   });
   m_notificationManager.setStateCallback([this] {
@@ -351,7 +351,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   initLogFile("shell/noctalia.log");
   andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
   initLogLevelFromEnvironment();
-  kLog.info("noctalia {}", noctalia::build_info::displayVersion());
+  kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
     return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
   });

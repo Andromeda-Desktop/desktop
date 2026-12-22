@@ -136,8 +136,8 @@ namespace Style {
   Signal<>& glassChanged();
   // True when the compositor draws the glass tint a surface sends (dsk v9): the client then paints no material fill.
   [[nodiscard]] bool compositorDrawsTint() noexcept;
-  // A backdrop of `luminance` as the glass passes it at the current Tint (glass::transmission).
-  [[nodiscard]] float glassTransmitted(float luminance) noexcept;
+  // The active glass style.
+  [[nodiscard]] glass::Style glassStyle() noexcept;
   // The one glass mapping (protocols/glass_material.h) for the current slider, scheme and reduce transparency.
   // Shell glass: the tone of glass::tone.
   [[nodiscard]] glass::Material glassMaterial(glass::Kind kind) noexcept;
@@ -149,12 +149,11 @@ namespace Style {
   [[nodiscard]] glass::Material islandGlassUntinted() noexcept;
   // Shell popover glass (glass::popover) in the island tone.
   [[nodiscard]] glass::Material popoverMaterial() noexcept;
-  // Glass under shell content panels (glass::content) in the island tone.
-  [[nodiscard]] glass::Material contentGlass() noexcept;
   // Tint alpha for a configured `opacity` relative to glass::referenceOpacity (1 = solid).
   [[nodiscard]] float glassTint(glass::Kind kind, float opacity) noexcept;
   // The tint of a glass app window (scheme tone): the sheet tint.
-  // The fill of an app window's glass: the panel material at the window tint (or `alpha`).
+  // The fill of an app window's glass: the panel material at the window tint (or `alpha`), thickened by the window
+  // root's ink lift (Surface::setGlassDensity).
   [[nodiscard]] ColorSpec windowGlassFill(std::optional<float> alpha = std::nullopt) noexcept;
   [[nodiscard]] bool reduceTransparency() noexcept;
 

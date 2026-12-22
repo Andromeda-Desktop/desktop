@@ -218,7 +218,7 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
   instance->fillHeight = fillHeight;
 
   auto surfaceConfig = LayerSurfaceConfig{
-      .nameSpace = "noctalia-panel",
+      .nameSpace = "andromeda-panel",
       .layer = panel->layer(),
       .anchor = anchor,
       .width = requestedWidth,
@@ -261,7 +261,6 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
   instance->surface->setInputRegion(
       {InputRect{instance->insetX, instance->insetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
   );
-  instance->surface->setBlurRegion({});
   instance->surface->requestRedraw();
 
   m_instances.push_back(std::move(instance));
@@ -340,7 +339,6 @@ void PersistentPanelHost::buildScene(Instance& instance, std::uint32_t width, st
   if (hasDecoration) {
     auto bg = ui::box({});
     bg->setPanelStyle(m_config->config().shell.panel.borders);
-    bg->setFill(colorSpecFromRole(materialRole(), Style::islandGlass().tint));
     if (m_config->config().shell.panel.borders) {
       bg->setBorder(
           shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)
@@ -417,7 +415,7 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
     const auto& shadowConfig = m_config->config().shell.shadow;
     const bool panelShadow =
         m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    instance.shadowNode->setVisible(panelShadow);
+    instance.shadowNode->setVisible(panelShadow && !instance.surface->supportsGlassRoles());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     instance.shadowNode->setPosition(
         panelX + static_cast<float>(shadowOff.x), panelY + static_cast<float>(shadowOff.y)
@@ -437,6 +435,20 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
   if (instance.bgNode != nullptr) {
     instance.bgNode->setPosition(panelX, panelY);
     instance.bgNode->setSize(panelW, panelH);
+    const glass::Material material = Style::islandGlass();
+    const bool compositorTint = instance.surface->setGlassCard(GlassCard{
+        .rect = {panelX, panelY, panelW, panelH},
+        .radius = Style::scaledRadiusXl(instance.panel->contentScale()),
+        .material = material,
+        .node = instance.sceneRoot.get(),
+        .role = glass::Role::Panel,
+        .shadow = m_config->config().shell.panel.shadow,
+        .inkRoot = instance.sceneRoot.get(),
+    });
+    instance.bgNode->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
+    if (DskSurfaceClient::managerHasGlassRoles(m_platform->wayland().dskSurfaceManager())) {
+      instance.bgNode->clearBorder();
+    }
   }
 
   const float padding = instance.panel->hasDecoration() ? instance.panel->contentScale() * Style::panelPadding : 0.0F;
@@ -623,7 +635,6 @@ void PersistentPanelHost::onConfigReloaded() {
     instance->panel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, backgroundOpacity));
     if (instance->bgNode != nullptr) {
       instance->bgNode->setPanelStyle(m_config->config().shell.panel.borders);
-      instance->bgNode->setFill(colorSpecFromRole(materialRole(), Style::islandGlass().tint));
       if (m_config->config().shell.panel.borders) {
         instance->bgNode->setBorder(
             shell::panel_surface::borderColor(m_config, backgroundOpacity), shell::panel_surface::borderWidth(m_config)

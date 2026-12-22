@@ -325,6 +325,8 @@ private:
   // The compositor draws the sheet's hairline while a clip cuts the bg box edge, in the bg border's colour.
   void sendSheetStroke();
   [[nodiscard]] bool sheetShadowOn() const;
+  // Whether the panel draws its shadow itself, in m_panelShadowNode.
+  [[nodiscard]] bool ownShadowOn() const;
   void setSheetElevation(bool on);
   void restSheetClip();
   // Grows or shrinks a detached card as one compositor clip on the open spring; false = no dsk surface.
@@ -368,24 +370,23 @@ private:
   [[nodiscard]] const Tokens::Spring& openSpringToken() const;
   // Floating panel material: the island's glass for a panel grown from one, else shell.panel transparency.
   [[nodiscard]] float detachedBackgroundOpacity() const;
-  // The detached fill: the material role; the compositor draws the tint.
+  // The detached fill: the material role; the compositor draws the tint and its density.
   [[nodiscard]] ColorSpec detachedFill() const;
   [[nodiscard]] ColorSpec detachedBorder(float backgroundOpacity) const;
   void bindBackdrop();
-  // Resets a detached sheet's fill and card opacity from the glass settings.
-  void syncSheetFill();
+  // Shows the open sheet's ink, glass and fill again after a palette or glass change.
+  void refreshSheet();
+  // dsk v32: the compositor draws the glass of sheetRole() and names its ink.
+  [[nodiscard]] bool roleGlass() const;
+  [[nodiscard]] glass::Role sheetRole() const;
+  void showSheetInk(bool animate = false);
   // True when the compositor draws this sheet's tint (dsk v9); the sheet then paints no material fill.
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
   [[nodiscard]] float sheetTintAlpha() const;
-  // True when the active panel takes glass::content instead of the island glass.
-  [[nodiscard]] bool contentGlass() const;
-  [[nodiscard]] glass::Material sheetMaterial() const;
-  // Sends sheetMaterial's liquid and blur to the sheet surface.
+  // Sends the sheet's role, or the island glass to a compositor without roles, to the body card, the pieces and the
+  // surface.
   void sendSheetGlass();
-  // Sends the sheet tint to the compositor; `animate` runs it on the open spring.
-  void sendSheetTint(bool animate = false);
-  // The sheet and its content take the sheet's glass::tone.
   [[nodiscard]] bool piecesActive() const;
   void syncGlassPieces(bool material);
   // Attached panels keep the bar-joined radius; floating panels are sheets (component.sheet.radius).
@@ -464,11 +465,6 @@ private:
   std::vector<std::unique_ptr<DskShapeClient>> m_pieceShapes;
   std::vector<DskSurfaceClient::Value> m_pieceClips;
   std::vector<float> m_pieceOpacity;
-  // The soft-edged backdrop blur under the pieces: created before the first piece shape, so it draws lowest.
-  std::unique_ptr<DskShapeClient> m_backdropShape;
-  DskSurfaceClient::Value m_backdropClip{};
-  float m_backdropRadius = -1.0F;
-  float m_backdropOpacity = -1.0F;
   bool m_piecesShown = false;
   BodyGlass m_bodyGlass = BodyGlass::None; // of m_surface
   GlassCard m_bodyCard{};                  // Card: rect and corners, surface-local
@@ -501,6 +497,7 @@ private:
   std::int32_t m_morphMarginUp = 0;
   bool m_morphFromBottomBar = false;
   std::optional<float> m_islandBackgroundOpacity;
+  GlassInk m_sheetInk;
   Signal<>::ScopedConnection m_glassPaletteConn;
   Signal<>::ScopedConnection m_glassToneConn;
   LayerSurface* m_layerSurface = nullptr;

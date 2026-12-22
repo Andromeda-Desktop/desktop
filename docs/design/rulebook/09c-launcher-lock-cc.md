@@ -8,7 +8,7 @@ it; never merge them into one surface (user, 2026-11-19). The pill and grow rows
 
 | Part | Spec |
 |---|---|
-| pill | w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3 |
+| pill | w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3 |
 | grow | typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back |
 | results | hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2) |
 | footer | h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc" |
@@ -30,7 +30,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fonts | the one exception to §3: the clock uses its clock style's font; "Text font" (bundled OFL, Inter default) sets the date, name, cards and widgets at the §3 sizes, weights <= 600; the password field always stays Inter |
 | clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
 | date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
-| materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick |
+| materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 
@@ -50,6 +50,10 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | idle, face enrolled | placeholder, face symbol | "Looking for you…" while the camera scans |
 | idle, no face enrolled | placeholder, fingerprint symbol or none | none |
 | fingerprint ready | placeholder, fingerprint symbol | "Touch the sensor" |
+| fingerprint reading | as fingerprint ready | "Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts |
+| fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
+| too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock." |
+| reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | as fingerprint ready; the reader is tried again quietly |
 | typing | dots, go button | none |
 | caps lock | as typing | "⇪ Caps Lock is on" |
 | wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
@@ -106,10 +110,8 @@ countdown ticks without motion. Reduce motion: the sheet and the shake become fa
 
 One thick-glass sheet that Grows out of the right island (P5). The layout of 9.3 stays; this section adds pages,
 detail pages, editing and every state. Mockup: `.agent/mockups/cc-v2-final.html`.
-No dim layer over the desktop. Behind the pieces a soft-edged backdrop blur (dsk_surface_v1 `feather`) reaches
-glass.backdrop_margin past their union: sharp at its edge, it blurs inward through the blur's half- and
-quarter-resolution levels, always lighter than the pieces, so the glass stands out (user, 2026-12-20). Each piece
-keeps text >= 4.5:1 with its own density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
+No dim or blur layer over the desktop: it stays sharp, as on macOS; each piece keeps text >= 4.5:1 with its own
+density layer. Wi-Fi and Bluetooth share one row. Round toggles get no status sentence: the fill shows on or off,
 the name shows on hover. A detail page Grows from its tile at the tile radius; no circle-to-card morph (user,
 2026-11-18).
 

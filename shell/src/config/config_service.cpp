@@ -741,7 +741,7 @@ void ConfigService::notifySaveFailed(const std::filesystem::path& path) {
     m_notificationManager->close(m_saveFailedNotificationId);
   }
   m_saveFailedNotificationId = m_notificationManager->addInternal(
-      "Noctalia", i18n::tr("notifications.internal.save-failed-title"),
+      "Andromeda", i18n::tr("notifications.internal.save-failed-title"),
       i18n::tr("notifications.internal.save-failed-body", "path", path.string()), Urgency::Critical, 0
   );
 }
@@ -883,9 +883,9 @@ std::string ConfigService::buildSupportReport() const {
 
   toml::table report;
   report.insert_or_assign("format_version", std::int64_t{1});
-  report.insert_or_assign("generated_by", "noctalia");
+  report.insert_or_assign("generated_by", "andromeda-shell");
   report.insert_or_assign("generated_at_utc", utcTimestamp());
-  report.insert_or_assign("noctalia_version", std::string(noctalia::build_info::version()));
+  report.insert_or_assign("andromeda_version", std::string(noctalia::build_info::version()));
   report.insert_or_assign("git_revision", std::string(noctalia::build_info::revision()));
   root.insert_or_assign("report", std::move(report));
 
@@ -1265,7 +1265,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
       // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
       resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandGap);
+        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
       }
     }
   }
@@ -1463,7 +1463,7 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
   m_configErrorNotificationId =
-      m_notificationManager->addInternal("Noctalia", std::move(title), std::move(body), Urgency::Critical, 0);
+      m_notificationManager->addInternal("Andromeda", std::move(title), std::move(body), Urgency::Critical, 0);
 }
 
 void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssues issues) {
@@ -1529,7 +1529,7 @@ void ConfigService::notifyLegacyConfigIssues() {
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
   (void)m_notificationManager->addInternal(
-      "Noctalia", std::move(title),
+      "Andromeda", std::move(title),
       i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
       Urgency::Normal
   );

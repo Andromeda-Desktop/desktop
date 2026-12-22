@@ -62,12 +62,12 @@ desk_ui_assets_dir = meson.current_source_dir() / 'assets'
 desk_ui_themes_dir = meson.current_source_dir() / 'themes'
 # The meson sandbox lets another project name these files only as File objects from here.
 desk_ui_asset_desktop_entries = files(
-  'assets/dev.noctalia.Noctalia.desktop',
-  'assets/dev.noctalia.Noctalia.Annotator.desktop',
+  'assets/dev.andromeda.Settings.desktop',
+  'assets/dev.andromeda.Annotator.desktop',
   'assets/dev.andromeda.Activity.desktop',
   'assets/dev.andromeda.Wallpaper.desktop',
 )
-desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.noctalia.Settings.svg')
+desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.andromeda.Settings.svg')
 
 # Windows builds only the event loop core and its tests.
 if is_win32
@@ -379,6 +379,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/status_row.cpp',
   'protocols/dwindle_tree.cpp',
   'protocols/glass_material.cpp',
+  'protocols/glass_role.cpp',
   'protocols/i18n_catalog.cpp',
   'src/ui/controls/stepper.cpp',
   'src/ui/controls/toggle.cpp',

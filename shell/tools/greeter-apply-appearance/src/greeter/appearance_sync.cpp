@@ -4,6 +4,7 @@
 #include "greeter/greetd_user.h"
 #include "greeter/greeter_preferences.h"
 #include "greeter/privileged_state_paths.h"
+#include "protocols/greeter_state.h"
 
 #include <array>
 #include <cctype>
@@ -406,11 +407,11 @@ namespace greeter::appearance {
   }
 
   std::filesystem::path syncedDataDirectory() {
-    const char* overrideDir = std::getenv(kSyncedDataDirEnv);
-    if (overrideDir != nullptr && overrideDir[0] != '\0') {
+    const char* overrideDir = greeter_state::directoryOverride();
+    if (overrideDir != nullptr) {
       return std::filesystem::path(overrideDir);
     }
-    return std::filesystem::path(kDefaultSyncedDataDir);
+    return std::filesystem::path(greeter_state::directory());
   }
 
   std::filesystem::path packageConfPath() { return syncedDataDirectory() / kGreeterTomlFileName; }

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <tuple>
 
 namespace andromeda {
   namespace {
@@ -256,9 +257,13 @@ namespace andromeda {
         || !sameDynamicWorkspaceDeclarations(before, after);
     const bool outputLayout = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLayout);
     const bool sceneBlur =
-        before.appearance.blur != after.appearance.blur || before.appearance.liquidTint != after.appearance.liquidTint
-        || before.appearance.increaseContrast != after.appearance.increaseContrast
+        before.appearance.blur != after.appearance.blur || before.appearance.glassStyle != after.appearance.glassStyle
         || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
+    // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
+    const auto roleGlass = [](const Config::Appearance& a) {
+      return std::tie(a.scheme, a.glass, a.liquidTint, a.liquidBlur, a.liquid, a.edgeReflection, a.reduceTransparency,
+                      a.increaseContrast);
+    };
     const bool focusDim = before.animation.enabled != after.animation.enabled
         || before.animation.dimUnfocused != after.animation.dimUnfocused;
     const bool effectsChanged = before.effects != after.effects
@@ -294,7 +299,8 @@ namespace andromeda {
         // [colors] owns the border, backdrop, insert-hint, and shadow colors, so
         // any color edit refreshes window chrome.
         .viewChrome = viewChrome,
-        .layerEffects = sceneBlur || before.layerRules != after.layerRules,
+        .layerEffects = sceneBlur || roleGlass(before.appearance) != roleGlass(after.appearance)
+            || before.layerRules != after.layerRules,
         .animation = before.animation != after.animation,
         .input = before.input != after.input || before.hotCorners != after.hotCorners,
         .overview = overview,

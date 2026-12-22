@@ -215,6 +215,10 @@ private:
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  // lockscreen.greeting is on (Andromeda theme) and `when` picks one of its play moments.
+  [[nodiscard]] bool greetingOn(bool (*when)(const LockscreenConfig&)) const;
+  // Plays the greeting on every lock surface now, or, while the screens are off, once they come back on.
+  void playGreetingWhenSeen();
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
   [[nodiscard]] bool faceEnabled() const;
@@ -289,6 +293,8 @@ private:
   Timer m_outputPowerOffTimer;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
   std::int64_t m_wokeAtMillis = 0;
+  // A greeting asked for while the screens were off (resume, a lock that turns them off); it plays when they wake.
+  bool m_greetingWhenScreenOn = false;
   double m_pointerEnterX = 0.0;
   double m_pointerEnterY = 0.0;
   Timer m_unlockTransitionTimer;

@@ -1,5 +1,6 @@
 #include "server/surface_motion.h"
 
+#include "config/config.h"
 #include "design_tokens.h"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ namespace andromeda {
     case Curve::SpringAdapt: token = &Tokens::springAdapt; break;
     default: break;
     }
-    return {.damping = token->damping, .stiffness = token->stiffness};
+    return motionSpring(*token);
   }
 
   SurfaceMotion::SurfaceMotion() {

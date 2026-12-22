@@ -1,4 +1,3 @@
-#extension GL_OES_standard_derivatives : enable
 #define SOURCE % d
 #define EFFECTS % d
 #define SAMPLE_CLAMP % d
@@ -34,8 +33,6 @@ uniform int target_tf;
 uniform bool map_hdr_to_sdr;
 // The colour mixed toward the tint colour (rgb) by a: glass density over its backdrop, or a fill folded into a buffer.
 uniform vec4 tint_mix;
-// The split face omits EFFECTS but still needs the work buffer's transfer function.
-uniform vec3 transmission;
 // Share of source_tex (a blur's sharp source, same size and orientation) under the texture, 0 = off.
 uniform sampler2D source_tex;
 uniform float source_mix;
@@ -66,9 +63,6 @@ uniform float clip_radius_bottom_right;
 uniform float liquid;
 // Specular rim alone (0 = off) for frosted shapes: the rim draws at max(liquid, rim), refraction only with liquid.
 uniform float rim;
-uniform bool soft_rim;
-// Px over which the composite fades from 0 at the shape's edge to full inside (0 = off).
-uniform float feather;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
 uniform sampler2D lens_tex;
@@ -76,6 +70,8 @@ uniform sampler2D lens_tex;
 // lens_grade_tf names the linear-light encoding of the texture; identity = none.
 uniform mat4 lens_grade;
 uniform int lens_grade_tf;
+// The texture holds only what lies behind the shape: the bend reflects at the edge (lens_bend_inside).
+uniform bool bend_inside;
 // UV step of one framebuffer pixel; the y sign follows the texture orientation.
 uniform vec2 liquid_texel;
 // The shape whose edge gets the rim; liquid_radius < 0 = the quad's own corners.
@@ -222,19 +218,15 @@ vec2 rounded_rect_normal_at(
     vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
 vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
-vec3 glass_highlight(vec4 color, vec2 specular, float light);
-float glass_transmit(float y, vec2 curve);
+float rim_band(vec2 size, float liquid, float scale);
 float liquid_band(vec2 size, float liquid, float scale);
-float lens_shift(float t, float band, vec2 size);
+float lens_shift(float t);
 vec2 lens_mirror(vec2 uv);
+float lens_bend_inside(float d, float bend);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float rim_width(float scale);
-float rim_line(float covered, float inner);
-float glass_shade(float on, float line, vec2 normal, bool soft);
-vec2 glass_specular(
-    float shine, float d, float line, float band, float scale, vec2 normal, float near, bool soft, float liquid
-);
+float glass_shade(float on, float d, float scale, vec2 normal);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, float liquid);
 float pointer_near(vec2 p, vec4 light);
 float smooth_union(float a, float b, float k);
 
@@ -314,46 +306,18 @@ vec2 liquid_unframe(vec2 v) {
   }
   return vec2(liquid_rotation.x * v.x - liquid_rotation.y * v.y, liquid_rotation.y * v.x + liquid_rotation.x * v.y);
 }
-
-// The glass outline's anti-aliased coverage of this fragment with the outline moved `inset` px in: the quad's
-// surface_alpha, and for merged or rotated shapes the liquid outline. The composite multiplies it in at 0; the rim
-// line (rim_line) is the part between 0 and its width.
-float glass_coverage(float inset) {
-  float coverage = surface_alpha(
-      size - 2.0 * inset, position + inset, max(radius_top_left - inset, 0.0), max(radius_top_right - inset, 0.0),
-      max(radius_bottom_left - inset, 0.0), max(radius_bottom_right - inset, 0.0)
-  );
-  if (liquid_count >= 2 || liquid_rotation.y != 0.0) {
-    coverage *= clamp(0.5 - inset - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0);
-  }
-  return coverage;
-}
-
-// The liquid outline is not the quad's (rim_on_liquid in fx_pass.c).
-uniform bool rim_on_liquid;
-
-// The rim line of this fragment (rim_line): along the quad's outline when it is the liquid shape, else along the
-// liquid outline at distance d, which a clip box larger than the shape would leave fully covered.
-float glass_rim_line(float d, float width) {
-  if (rim_on_liquid) {
-    return rim_line(clamp(0.5 - d, 0.0, 1.0), clamp(0.5 - width - d, 0.0, 1.0));
-  }
-  return rim_line(glass_coverage(0.0), glass_coverage(width));
-}
 #endif
 
 void main() {
   vec2 uv = v_texcoord;
 #if EFFECTS
-  vec2 specular = vec2(0.0);
-  float light_level = 0.0;
+  float specular = 0.0;
   float shade = 0.0;
   float lens_weight = 0.0;
   vec2 lens_uv = uv;
   vec2 lens_bend = vec2(0.0);
-  // Lens (liquid) bends and shades the bezel; only Edge reflection (rim) lights it.
-  float shine = rim;
-  if (liquid > 0.0 || shine > 0.0) {
+  float shine = max(liquid, rim);
+  if (shine > 0.0) {
     // t = 1 at the edge, 0 at the band's inner end.
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
@@ -363,20 +327,20 @@ void main() {
     if (d > -band) {
       vec2 normal = liquid_unframe(liquid_normal(lp));
       float t = clamp(1.0 + d / band, 0.0, 1.0);
-      // Refraction through the dome: the backdrop is sampled from further in, so the face magnifies (lens_shift).
-      float shift = lens_shift(t, band, liquid_size);
-      // lens_bend sets the colour fringe.
-      lens_uv = lens_mirror(uv - normal * (shift * liquid) * liquid_texel);
-      uv = lens_uv;
-      lens_bend = normal * (shift * lens) * liquid_texel;
+      // Refraction through the bezel: the backdrop is sampled from further out (fx_lens_reach), squeezed toward the rim.
+      float shift = lens_shift(t) * band;
+      // The sharp layer bends outward; lens_bend sets the colour fringe.
+      lens_uv = lens_mirror(uv + normal * (shift * liquid) * liquid_texel);
+      float bend = bend_inside ? lens_bend_inside(d, shift * liquid) : shift * liquid;
+      uv = lens_mirror(uv + normal * bend * liquid_texel);
+      lens_bend = -normal * (shift * lens) * liquid_texel;
       lens_weight = lens_cover(t, lens);
       // Specular: a reflection, not an outline: a bright line on the outermost pixels over a soft inner glow
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      float line = glass_rim_line(d, rim_width(liquid_scale));
-      specular = glass_specular(shine, d, line, band, liquid_scale, normal, near, soft_rim, liquid);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, line, normal, soft_rim);
+      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
     }
   }
 #endif
@@ -389,32 +353,16 @@ void main() {
   if (lens_weight > 0.0) {
     base = mix(base, lens_graded(lens_sample(lens_tex, lens_uv, lens_bend)), lens_weight);
   }
-  if (transmission.x > 0.0 && base.a > 0.0) {
-    vec3 rgb = max(base.rgb / base.a, vec3(0.0));
-    int tf = int(transmission.z);
-    if (tf == TRANSFER_FUNCTION_GAMMA22) {
-      rgb = linear_color_to_gamma22(rgb);
-    } else if (tf == TRANSFER_FUNCTION_SRGB) {
-      rgb = linear_color_to_srgb(rgb);
-    }
-    float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-    light_level = y;
-    rgb *= glass_transmit(y, transmission.xy);
-    if (tf == TRANSFER_FUNCTION_GAMMA22) {
-      rgb = pow(rgb, vec3(2.2));
-    } else if (tf == TRANSFER_FUNCTION_SRGB) {
-      rgb = srgb_color_to_linear(rgb);
-    }
-    base.rgb = rgb * base.a;
-  }
 #endif
   vec4 color = convert_color(base);
+  // A neutral grade must preserve negative scRGB channels until output conversion.
   if (tint_mix.a != 0.0) {
-    color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+    color.rgb = mix(max(color.rgb, 0.0), tint_mix.rgb * color.a, tint_mix.a);
   }
 #if EFFECTS
   color.rgb *= 1.0 - shade;
-  color.rgb = glass_highlight(color, specular, light_level);
+  // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
+  color.rgb += specular * (color.a - color.rgb);
   float quad_corner_alpha = surface_alpha(
       size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );
@@ -429,9 +377,6 @@ void main() {
   float merged_alpha = liquid_count >= 2 || liquid_rotation.y != 0.0
       ? clamp(0.5 - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0)
       : 1.0;
-  if (feather > 0.0) {
-    merged_alpha *= smoothstep(0.0, feather, -liquid_distance(liquid_frame(gl_FragCoord.xy)));
-  }
   gl_FragColor = color * alpha * quad_corner_alpha * clip_corner_alpha * merged_alpha;
 #else
   gl_FragColor = color * alpha;

@@ -417,7 +417,7 @@ namespace shelf {
     const auto material = Style::islandGlass();
     const bool tint = m_surface->setGlassCard(GlassCard{
         .rect = GlassRect::from(bounds), .radius = GlassCorners{.radii = radii}, .material = material, .node = m_card,
-        .adaptiveRoot = m_root.get()});
+        .role = glass::Role::Dock, .shadow = true, .inkRoot = m_root.get()});
     m_card->setFill(tint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
     m_glass.apply(*m_surface, GlassSurface::Kind::Shape);
     if (first) {
@@ -426,7 +426,7 @@ namespace shelf {
         m_glass.animate(Property::Translate, Curve::SpringOpen, {});
       }
       m_glass.set(Property::Opacity, {});
-      m_glass.animate(Property::Opacity, Curve::SpringOpen, {1.0});
+      m_glass.animate(Property::Opacity, Curve::SpringEffects, {1.0});
     }
   }
 
@@ -528,7 +528,7 @@ namespace shelf {
     const auto material = Style::islandGlass();
     const bool tint = m_surface->setGlassCard(GlassCard{
         .rect = GlassRect::from(bounds), .radius = radius, .material = material, .node = m_card,
-        .adaptiveRoot = m_root.get()});
+        .role = glass::Role::Dock, .shadow = true, .inkRoot = m_root.get()});
     m_card->setFill(tint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
     m_glass.apply(*m_surface, GlassSurface::Kind::Shape);
     if (first) {
@@ -537,7 +537,7 @@ namespace shelf {
         m_glass.animate(Property::Translate, Curve::SpringOpen, {});
       }
       m_glass.set(Property::Opacity, {});
-      m_glass.animate(Property::Opacity, Curve::SpringOpen, {1.0});
+      m_glass.animate(Property::Opacity, Curve::SpringEffects, {1.0});
     }
   }
 }

@@ -130,7 +130,7 @@ namespace andromeda {
         })) {
     if (m_tree != nullptr) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
-      m_scrim = std::make_unique<GlassPanel>(m_tree, glass::Kind::Sheet);
+      m_scrim = std::make_unique<GlassPanel>(m_tree, glass::Role::Panel);
       const float clear[4]{};
       m_lensShadowTree = wlr_scene_tree_create(m_tree);
       m_lensShadow.setStyle(shadowStyle(Tokens::elevationE1));

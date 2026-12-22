@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/glass_role.h"
 #include "server/surface_motion.h"
 #include "server/tracker_motion.h"
 #include "view/presence.h"
@@ -46,7 +47,7 @@ namespace andromeda {
       SurfaceMotion motion;
       std::optional<bool> cardFrame;
       int frameRadius = -1;
-      float shadowStrength = -1.0F; // last dsk_surface_v1.shadow_strength sent, -1 = none yet
+      float density = -1.0F; // last dsk_surface_v1.density sent, -1 = none yet
       std::optional<wlr_box> probeRect; // v25: surface-local, measurement only
       bool probe = false; // dsk_surface_v1.set_backdrop_probe (v21)
       std::optional<Presence> presence; // last dsk_surface_v1.presence sent (v20)
@@ -127,11 +128,11 @@ namespace andromeda {
     // Also advances the trackers of `surface` and writes their bound values.
     bool tick(wlr_surface* surface, uint32_t nowMs) const;
     void sendFrameRadius(wlr_surface* surface, int radius) const;
-    // dsk_surface_v1.shadow_strength (v16), 0 to 1.
-    void sendShadowStrength(wlr_surface* surface, float strength) const;
+    void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.
     void sendLuminance(wlr_surface* surface, float luminance) const;
-    void sendShapeLuminance(wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high) const;
+    // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
+    void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).

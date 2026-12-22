@@ -69,6 +69,19 @@ namespace {
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
+  void checkPinnedSettingsKeepsItsPin() {
+    toml::table pinned = toml::parse(
+        "[dock]\npinned = [\"foot\", \"dev.noctalia.Noctalia\"]\n[widget.apps]\npinned = [\"dev.noctalia.Noctalia\"]\n"
+    );
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(pinned, issues);
+    expect(pinned["dock"]["pinned"][1].value<std::string>() == "dev.andromeda.Settings", "the dock lost Settings");
+    expect(pinned["dock"]["pinned"][0].value<std::string>() == "foot", "another dock pin changed");
+    expect(
+        pinned["widget"]["apps"]["pinned"][0].value<std::string>() == "dev.andromeda.Settings", "a widget lost Settings"
+    );
+  }
+
   void checkVersionGating() {
     toml::table legacy = toml::parse("[lockscreen]\nstyle = \"classic\"\n");
     noctalia::config::schema::Diagnostics diag;
@@ -329,6 +342,7 @@ int main() {
   checkAccentSourceMigration();
   checkTaskbarCombineMigration();
   checkLockscreenThemeMigration();
+  checkPinnedSettingsKeepsItsPin();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

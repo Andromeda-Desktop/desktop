@@ -93,13 +93,15 @@ struct BarInstance {
   bool compositorSliding = false;
   AnimationManager::Id slideAnimId = 0;
   bool compositorTint = false; // the compositor draws the island tint (dsk v9); islands paint no fill
+  // dsk v32: the islands are glass of the bar role, all in the one ink the compositor picks.
+  bool roleGlass = false;
+  GlassInk glassInk;
   // Bare bar (dsk v21 backdrop probe): ink from the luminance under the bar; the scrim follows it.
   BarInk ink = BarInk::Light;
   Box* scrim = nullptr;
   bar_scrim::Rect scrimMenu;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
-  std::vector<LiquidAppearance> islandAppearances; // parallel to islandShapes
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;

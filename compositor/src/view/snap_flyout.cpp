@@ -55,7 +55,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_enabled(&m_tree->node, false);
-    m_panel = std::make_unique<GlassPanel>(m_tree, glass::Kind::Shape);
+    m_panel = std::make_unique<GlassPanel>(m_tree, glass::Role::Panel);
     for (size_t layout = 0; layout < kSnapLayouts; ++layout) {
       for (size_t zone = 0; zone < snapLayoutZones(layout); ++zone) {
         m_zoneRects.push_back(roundRect(m_tree, kZoneRadius));
@@ -131,10 +131,6 @@ namespace andromeda {
     scheduleFrame();
   }
 
-  int SnapFlyout::pollBackdrop() {
-    return active() && m_panel != nullptr ? m_panel->pollBackdrop() : 0;
-  }
-
   void SnapFlyout::scheduleFrame() {
     // Every output: the sheet's own output can be unknown or gone, and a fade must still finish.
     for (const auto& output : m_server.outputs()) {
@@ -143,8 +139,8 @@ namespace andromeda {
   }
 
   void SnapFlyout::retargetZones(bool animate) {
-    // Zones sit on the flyout's glass, so they take its fills: the dark set unless Reduce Transparency makes it light.
-    const auto& scheme = configGlassLight(glass::Kind::Shape) ? Tokens::schemeLight : Tokens::schemeDark;
+    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
     const bool springs = animate && config().animation.enabled;
     size_t index = 0;
     for (const Mini& mini : m_minis) {

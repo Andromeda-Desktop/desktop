@@ -15,9 +15,11 @@
 // `c` commits the child's current buffer again, without a parent commit. Each prints child-hidden, child-detached,
 // child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed or child-committed once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
+// DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
 // CHILD_BELOW places the child below a transparent parent, as a video player places its video. DSK_SHAPE="x y w h r g b a"
-// gives the parent one dsk_shape_v1 glass shape with that clip and tint.
+// gives the parent one dsk_shape_v1 glass shape with that clip and tint; DSK_ROLE=<role> gives that shape a glass role and
+// prints each ink event as "dsk-ink white|black". CHILD_COLOR=0xAARRGGBB fills a child below.
 // Usage: subsurface-client [title [width height [animate]]]. The dimensions are a fallback: a configure adopts it.
 
 #include "dsk-surface-v1-client-protocol.h"
@@ -162,7 +164,9 @@ namespace {
 
     const uint32_t parentColor =
         state.transparentContent || state.translucentContent || state.childBelow ? 0x00000000 : 0xFFFF0000;
-    const uint32_t childColor = state.transparentContent ? 0x00000000
+    const char* color = std::getenv("CHILD_COLOR");
+    const uint32_t childColor = color != nullptr ? static_cast<uint32_t>(std::strtoul(color, nullptr, 0))
+        : state.transparentContent                       ? 0x00000000
         : state.translucentContent                       ? 0x80800080
                                                          : 0xFF0000FF;
     // The child always covers the whole window box. In offset mode the parent gives up the margin the child occupies
@@ -338,7 +342,9 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U) : 14U;
+      const uint32_t bound = std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
+          : std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
+          : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
           wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, bound)
       );
@@ -352,7 +358,10 @@ namespace {
       .done = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
       .clip_mapped = [](void*, dsk_surface_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
       .backdrop = [](void*, dsk_surface_v1*, uint32_t) {},
-      .shadow_strength = [](void*, dsk_surface_v1*, wl_fixed_t) {},
+      .density = [](void*, dsk_surface_v1*, wl_fixed_t density) {
+        std::println("dsk-density {:.2f}", wl_fixed_to_double(density));
+        std::fflush(stdout);
+      },
       .presence = [](void*, dsk_surface_v1*, uint32_t) {},
       .backdrop_luminance = [](void*, dsk_surface_v1*, wl_fixed_t) {},
       .shape_luminance = [](void*, dsk_surface_v1*, dsk_shape_v1*, wl_fixed_t, wl_fixed_t, wl_fixed_t) {},
@@ -364,6 +373,10 @@ namespace {
       .document_offer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
+      .ink = [](void*, dsk_surface_v1*, dsk_shape_v1*, uint32_t ink, uint32_t) {
+        std::println("dsk-ink {}", ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white");
+        std::fflush(stdout);
+      },
   };
 
   constexpr wl_registry_listener kRegistryListener = {
@@ -440,9 +453,9 @@ int main(int argc, char** argv) {
   }
   dsk_surface_v1* parentDsk = nullptr;
   const char* frame = std::getenv("DSK_FRAME");
-  if (frame != nullptr) {
+  if (std::getenv("DSK_DENSITY") != nullptr || frame != nullptr) {
     if (state.dskManager == nullptr) {
-      std::println(stderr, "subsurface-client: DSK_FRAME needs dsk_surface_manager_v1");
+      std::println(stderr, "subsurface-client: DSK_DENSITY and DSK_FRAME need dsk_surface_manager_v1");
       return EXIT_FAILURE;
     }
     parentDsk = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
@@ -475,6 +488,15 @@ int main(int argc, char** argv) {
         shape, DSK_SURFACE_V1_PROPERTY_TINT, wl_fixed_from_double(v[4]), wl_fixed_from_double(v[5]),
         wl_fixed_from_double(v[6]), wl_fixed_from_double(v[7])
     );
+    if (const char* role = std::getenv("DSK_ROLE")) {
+      if (dsk_surface_v1_get_version(parentDsk) < DSK_SURFACE_V1_INK_SINCE_VERSION) {
+        std::println(stderr, "subsurface-client: DSK_ROLE needs dsk_surface_manager_v1 version 32");
+        return EXIT_FAILURE;
+      }
+      dsk_surface_v1_add_listener(parentDsk, &kDskSurfaceListener, &state);
+      const wl_fixed_t value = wl_fixed_from_int(std::atoi(role));
+      dsk_shape_v1_set(shape, DSK_SURFACE_V1_PROPERTY_ROLE, value, value, 0, 0);
+    }
   }
 
   if (state.fixedSize) {

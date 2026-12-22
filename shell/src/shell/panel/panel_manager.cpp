@@ -440,20 +440,15 @@ namespace {
 void PanelManager::initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext) {
   m_glassPaletteConn = paletteChanged().connect([this] {
     if (isOpen()) {
-      if (m_dsk != nullptr && m_dsk->hasLiquidProperty()) {
-        sendSheetGlass();
-      }
-      sendSheetTint();
+      refreshSheet();
     }
   });
   m_glassToneConn = Style::glassChanged().connect([this] {
-    if (m_sceneRoot != nullptr) {
-      applyIslandTone(*m_sceneRoot);
-    }
     if (isOpen()) {
-      syncSheetFill();
-      sendSheetTint();
+      refreshSheet();
       sendSheetStroke();
+    } else {
+      showSheetInk();
     }
   });
   m_platform = &platform;
@@ -1188,7 +1183,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   }
 
   auto surfaceConfig = LayerSurfaceConfig{
-      .nameSpace = "noctalia-panel",
+      .nameSpace = "andromeda-panel",
       .layer = floatingPanelLayer,
       .anchor = standaloneAnchor,
       .width = requestedSurfaceWidth,
@@ -1472,7 +1467,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
 
     auto attachedConfig = LayerSurfaceConfig{
-        .nameSpace = "noctalia-attached-panel",
+        .nameSpace = "andromeda-attached-panel",
         .layer = panelLayer,
         .anchor = attachedAnchor,
         .width = surfaceWidth,
@@ -1976,10 +1971,6 @@ void PanelManager::destroyPanel() {
   m_selectPopup.reset();
   m_panelMenu.reset();
   m_sceneRoot.reset();
-  m_backdropShape.reset();
-  m_backdropClip = {};
-  m_backdropRadius = -1.0F;
-  m_backdropOpacity = -1.0F;
   m_pieceShapes.clear();
   m_pieceClips.clear();
   m_pieceOpacity.clear();
@@ -2865,7 +2856,7 @@ float PanelManager::panelRadius() const {
 }
 
 float PanelManager::detachedBackgroundOpacity() const {
-  return m_islandBackgroundOpacity.value_or(sheetMaterial().tint);
+  return m_islandBackgroundOpacity.value_or(Style::islandGlass().tint);
 }
 
 void PanelManager::sendSheetStroke() {
@@ -2892,8 +2883,15 @@ void PanelManager::setSheetElevation(bool on) {
   m_sheetElevated = on;
   m_dsk->set(DskSurfaceClient::Property::Elevation, {on ? 2.0 : 0.0, 0.0, 0.0, 0.0});
   if (m_panelShadowNode != nullptr) {
-    m_panelShadowNode->setVisible(!on && sheetShadowOn() && !piecesActive());
+    m_panelShadowNode->setVisible(ownShadowOn());
   }
+}
+
+bool PanelManager::ownShadowOn() const {
+  // The compositor draws the shadow of role glass, of an elevated sheet and of glass pieces.
+  const bool compositorShadow = roleGlass() || m_sheetElevated || piecesActive();
+  return !compositorShadow && m_config != nullptr && m_config->config().shell.panel.shadow &&
+      ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
 }
 
 // At rest a sheet keeps its clip on the sheet rect, so the compositor shadow stays on it; pieces have no sheet clip.
@@ -2914,10 +2912,10 @@ void PanelManager::restSheetClip() {
   setSheetElevation(shadow);
 }
 
-// Sheets get the compositor's specular rim instead of a hairline; in light mode the rim adds white light, which shows
-// nothing over a white backdrop, so the hairline stays.
+// Role glass draws its own edge. Older sheet glass has a specular rim, which adds white light and shows nothing over a
+// white backdrop, so its hairline stays in light mode.
 ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
-  if (piecesActive()) {
+  if (piecesActive() || roleGlass()) {
     return clearColorSpec();
   }
   const float keep = sheetLight() ? 1.0F : 0.0F;
@@ -2925,7 +2923,7 @@ ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
 }
 
 ColorSpec PanelManager::detachedFill() const {
-  // The compositor draws the tint (dsk v9); without it the sheet paints the slider tint.
+  // The compositor draws the tint and its density (dsk v9); without it the sheet paints the slider tint.
   return compositorTint() || piecesActive() ? clearColorSpec() : colorSpecFromRole(materialRole(), sheetTintAlpha());
 }
 
@@ -2945,11 +2943,8 @@ void PanelManager::syncGlassPieces(bool material) {
         bg->setBorder(detachedBorder(detachedBackgroundOpacity()), shell::panel_surface::borderWidth(m_config));
       }
     }
-    if (m_panelShadowNode != nullptr && m_config != nullptr) {
-      m_panelShadowNode->setVisible(
-          !active && !m_sheetElevated && m_config->config().shell.panel.shadow &&
-          ui::surface_shadow::enabled(true, m_config->config().shell.shadow)
-      );
+    if (m_panelShadowNode != nullptr) {
+      m_panelShadowNode->setVisible(ownShadowOn());
     }
     sendSheetStroke();
     reapplyBodyGlass();
@@ -2958,10 +2953,6 @@ void PanelManager::syncGlassPieces(bool material) {
     }
   }
   if (!active) {
-    m_backdropShape.reset();
-    m_backdropClip = {};
-    m_backdropRadius = -1.0F;
-    m_backdropOpacity = -1.0F;
     m_pieceShapes.clear();
     m_pieceClips.clear();
     m_pieceOpacity.clear();
@@ -2974,12 +2965,14 @@ void PanelManager::syncGlassPieces(bool material) {
   };
   std::vector<Piece> pieces;
   // Clip rect in surface coordinates: x0, y0, x1, y1. A piece outside its clipping ancestors (another page) draws nothing.
-  // A piece takes its node's scale (absolutePosition already maps it about the origin) and the opacity of its path.
+  // A piece takes its node's scale (absolutePosition already maps it about the origin) and the opacity of its path. In
+  // motion the node's own opacity is its content's, and PieceRest::v is how much its glass exists.
   const auto walk = [&](const auto& self, const Node& node, float x0, float y0, float x1, float y1, float alpha) -> void {
     if (!node.visible()) {
       return;
     }
-    alpha *= node.opacity();
+    const auto rest = m_pieceRest.find(&node);
+    alpha *= rest != m_pieceRest.end() ? rest->second.v : node.opacity();
     float x = 0.0F;
     float y = 0.0F;
     Node::absolutePosition(&node, x, y);
@@ -3021,29 +3014,7 @@ void PanelManager::syncGlassPieces(bool material) {
       m_pieceShapes[0]->set(DskSurfaceClient::Property::Opacity, {0.0, 0.0, 0.0, 0.0});
       m_pieceOpacity[0] = 0.0F;
     }
-    if (m_backdropShape != nullptr && m_backdropOpacity != 0.0F) {
-      m_backdropShape->set(DskSurfaceClient::Property::Opacity, {0.0, 0.0, 0.0, 0.0});
-      m_backdropOpacity = 0.0F;
-    }
     return;
-  }
-  // The compositor draws shapes in creation order, the first lowest: a backdrop created after the pieces would cover
-  // them, so the pieces are made again above a new one.
-  // The feathered blur around a pieces panel is off until it is redone (.agent/DECISIONS.md).
-  constexpr bool kBackdropBlur = false;
-  const bool backdrop =
-      kBackdropBlur && m_dsk->hasFeatherProperty() && !Style::reduceTransparency() && !pieces.empty();
-  if (!backdrop && m_backdropShape != nullptr) {
-    m_backdropShape.reset();
-    m_backdropClip = {};
-    m_backdropRadius = -1.0F;
-    m_backdropOpacity = -1.0F;
-  } else if (backdrop && m_backdropShape == nullptr) {
-    m_pieceShapes.clear();
-    m_pieceClips.clear();
-    m_pieceOpacity.clear();
-    m_backdropShape = std::make_unique<DskShapeClient>(*m_dsk);
-    material = true;
   }
   if (pieces.size() != m_pieceShapes.size()) {
     material = true;
@@ -3074,55 +3045,11 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
-      // A sheet is large glass: it keeps white ink over any backdrop; its tint thickens with the backdrop instead.
-      glass::Material pieceGlass = Style::islandGlass();
-      pieceGlass.dense = glass::kPanelDense;
-      LiquidAppearance{}.send(
-          shape, *m_dsk, pieceGlass, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get()
-      );
-    }
-  }
-  if (!backdrop) {
-    return;
-  }
-  const float scale = m_activePanel != nullptr ? m_activePanel->contentScale() : 1.0F;
-  const float margin = static_cast<float>(Tokens::glassBackdropMargin) * scale;
-  double left = pieces[0].clip[0];
-  double top = pieces[0].clip[1];
-  double right = pieces[0].clip[0] + pieces[0].clip[2];
-  double bottom = pieces[0].clip[1] + pieces[0].clip[3];
-  float radius = 0.0F;
-  float opacity = 0.0F;
-  for (const Piece& piece : pieces) {
-    left = std::min(left, piece.clip[0]);
-    top = std::min(top, piece.clip[1]);
-    right = std::max(right, piece.clip[0] + piece.clip[2]);
-    bottom = std::max(bottom, piece.clip[1] + piece.clip[3]);
-    radius = std::max(radius, piece.radius);
-    opacity = std::max(opacity, piece.opacity);
-  }
-  const DskSurfaceClient::Value clip{left - margin, top - margin, right - left + 2.0 * margin, bottom - top + 2.0 * margin};
-  DskShapeClient& shape = *m_backdropShape;
-  if (clip != m_backdropClip || radius != m_backdropRadius) {
-    shape.set(DskSurfaceClient::Property::Clip, clip);
-    shape.set(DskSurfaceClient::Property::Radius, {radius, 0.0, 0.0, 0.0});
-    shape.set(
-        DskSurfaceClient::Property::Feather, {static_cast<double>(Tokens::glassBackdropFeather) * scale, 0.0, 0.0, 0.0}
-    );
-    m_backdropClip = clip;
-    m_backdropRadius = radius;
-  }
-  if (opacity != m_backdropOpacity) {
-    shape.set(DskSurfaceClient::Property::Opacity, {opacity, 0.0, 0.0, 0.0});
-    m_backdropOpacity = opacity;
-  }
-  if (material) {
-    sendIslandBackdrop(shape, *m_dsk);
-    if (m_dsk->hasTintProperty()) {
-      shape.set(DskSurfaceClient::Property::Tint, {0.0, 0.0, 0.0, 0.0});
-    }
-    if (m_dsk->hasSoloProperty()) {
-      shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
+      if (roleGlass()) {
+        shape.set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(sheetRole()));
+        continue;
+      }
+      sendPlainGlass(shape, *m_dsk, Style::islandGlass(), true, compositorTint(), m_sceneRoot.get());
     }
   }
 }
@@ -3132,60 +3059,71 @@ void PanelManager::bindBackdrop() {
     return;
   }
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
-  // One glass system: every sheet, detached or bar-attached, carries the slider's material.
-  if (m_dsk->hasLiquidProperty()) {
-    sendSheetGlass();
+  if (roleGlass()) {
+    m_sheetInk = {};
+    m_dsk->setOnInk([this](glass::Ink ink, bool animate) {
+      m_sheetInk.take(ink);
+      showSheetInk(animate);
+      if (m_surface != nullptr) {
+        m_surface->requestRedraw();
+      }
+    });
+    showSheetInk();
   }
-  sendSheetTint();
+  sendSheetGlass();
+}
+
+void PanelManager::refreshSheet() {
+  showSheetInk();
+  sendSheetGlass();
+  if (!m_attachedToBar && m_bgNode != nullptr) {
+    static_cast<Box*>(m_bgNode)->setFill(detachedFill());
+  }
+}
+
+// The manager version, not m_dsk: the fill and the ink are built before the sheet's dsk client exists.
+bool PanelManager::roleGlass() const {
+  return wayland() != nullptr && DskSurfaceClient::managerHasGlassRoles(wayland()->dskSurfaceManager());
+}
+
+glass::Role PanelManager::sheetRole() const {
+  return m_activePanel != nullptr ? m_activePanel->glassRole() : glass::Role::Panel;
+}
+
+void PanelManager::showSheetInk(bool animate) {
+  if (m_sceneRoot == nullptr) {
+    return;
+  }
+  if (roleGlass()) {
+    m_sheetInk.show(*m_sceneRoot, sheetRole(), animate);
+  } else {
+    applyIslandTone(*m_sceneRoot);
+  }
 }
 
 bool PanelManager::compositorTint() const {
-  // The manager version, not m_dsk: the fill is built before the sheet's dsk client exists.
   dsk_surface_manager_v1* manager = wayland() != nullptr ? wayland()->dskSurfaceManager() : nullptr;
-  return DskSurfaceClient::managerHasTint(manager) && Style::compositorDrawsTint();
+  return roleGlass() || (DskSurfaceClient::managerHasTint(manager) && Style::compositorDrawsTint());
 }
 
 float PanelManager::sheetTintAlpha() const {
   if (Style::reduceTransparency()) {
     return glass::thickOpacity(m_attachedToBar ? m_attachedBackgroundOpacity : detachedBackgroundOpacity());
   }
-  return sheetMaterial().tint;
+  return Style::islandGlass().tint;
 }
 
-bool PanelManager::contentGlass() const {
-  return m_activePanel != nullptr && m_activePanel->usesContentGlass();
-}
-
-glass::Material PanelManager::sheetMaterial() const {
-  return sheetGlass(contentGlass());
-}
-
-void PanelManager::sendSheetGlass() { ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass()); }
-
-void PanelManager::sendSheetTint(bool animate) {
+void PanelManager::sendSheetGlass() {
   sendBodyCard();
-  if (m_dsk == nullptr || !m_dsk->hasTintProperty()) {
+  if (m_dsk == nullptr || !m_dsk->hasLiquidProperty()) {
     return;
   }
   syncGlassPieces(true);
-  const DskSurfaceClient::Value tint = glassTintValue(
-      materialRole(), compositorTint() ? sheetTintAlpha() : 0.0F, m_sceneRoot.get()
-  );
-  if (animate) {
-    m_dsk->animate(DskSurfaceClient::Property::Tint, openCurve(), tint);
-  } else {
-    m_dsk->set(DskSurfaceClient::Property::Tint, tint);
-  }
-}
-
-void PanelManager::syncSheetFill() {
-  if (m_attachedToBar || m_bgNode == nullptr) {
+  if (roleGlass()) {
+    m_dsk->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(sheetRole()));
     return;
   }
-  static_cast<Box*>(m_bgNode)->setFill(detachedFill());
-  if (m_activePanel != nullptr) {
-    m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, detachedBackgroundOpacity()));
-  }
+  sendPlainGlass(*m_dsk, *m_dsk, Style::islandGlass(), true, compositorTint(), m_sceneRoot.get());
 }
 
 // Shell springs and compositor curves of one open use the same pair (proto motion.js S.open).
@@ -3222,7 +3160,7 @@ std::chrono::milliseconds PanelManager::openContentGate(const Tokens::Spring& sp
   for (int ms = 1; ms < 1000; ++ms) {
     if (desk::motion::solveSpringPhysics(0.0, 1.0, 0.0, static_cast<double>(ms) / 1000.0, config) >=
         Tokens::motionContentGate) {
-      return std::chrono::milliseconds(ms);
+      return std::chrono::milliseconds(std::lround(static_cast<float>(ms) / MotionService::instance().speed()));
     }
   }
   return std::chrono::milliseconds(0);
@@ -3276,8 +3214,8 @@ bool PanelManager::startDetachedMorph() {
   startContentGate();
   m_morphSourceRadius = std::min(r[2], r[3]) * 0.5F;
   m_dsk->set(Property::Radius, {m_morphSourceRadius, 0.0, 0.0, 0.0});
-  // The shape fades in while it grows, the mirror of the return; opaque from frame 1, the sheet glass covered the
-  // island as an empty pill.
+  // The shape fades in while it grows, the mirror of the return; opaque from frame 1, the denser sheet glass covered
+  // the island as an empty pill.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   if (!m_gestureTracker.expired()) {
     // The finger drives it: bind once the compositor reports where the island sits in this surface.
@@ -3398,17 +3336,30 @@ std::vector<Node*> PanelManager::visiblePieces() const {
   return pieces;
 }
 
-// proto surfaces.js openLauncher: inside the growing group, the pieces fade in on spring.fade once the grow has covered
-// content_gate of its travel, in scene order and staggered. Ungated (quick scale open), they fade together as one sheet.
+// The glass of the pieces grows in from the first frame. Inside a growing group their content fades in on spring.fade
+// once the grow has covered content_gate of its travel, in scene order and staggered. Ungated (quick scale open), it
+// fades with the glass, as one sheet.
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     m_animations.cancelForOwner(piece);
     piece->setOpacity(0.0F);
+    pieceRest(*piece, true).v = 0.0F;
+    m_animations.animateSpring(
+        0.0F, 1.0F, effectsSpring(),
+        [this, piece](float v) {
+          if (auto it = m_pieceRest.find(piece); it != m_pieceRest.end()) {
+            it->second.v = v;
+          }
+          if (m_surface != nullptr) {
+            m_surface->requestRedraw();
+          }
+        },
+        {}, piece
+    );
   }
   const auto fadeIn = [this, gated] {
     int index = 0;
     for (Node* piece : visiblePieces()) {
-      m_animations.cancelForOwner(piece);
       m_animations.animateStaggered(
           gated ? index++ : 0, piece->opacity(), 1.0F, effectsSpring(),
           [this, piece](float v) {
@@ -3417,7 +3368,7 @@ void PanelManager::fadePiecesIn(bool gated) {
               m_surface->requestRedraw();
             }
           },
-          {}, piece
+          [this, piece] { m_pieceRest.erase(piece); }, piece
       );
     }
     // The gate timer fires between frames: an idle surface would leave the pieces hidden until the next input.
@@ -3484,7 +3435,8 @@ void PanelManager::pourPieces(bool open) {
       // The piece's own scale (a stack's back card) multiplies the pour's.
       const float s = std::lerp(fromScale, 1.0F, v);
       piece->setScale(rest.scaleX * s, rest.scaleY * s);
-      piece->setOpacity(v);
+      // The content comes after the glass and goes before it.
+      piece->setOpacity(std::clamp((v - Tokens::motionContentGate) / (1.0F - Tokens::motionContentGate), 0.0F, 1.0F));
       if (m_surface != nullptr) {
         m_surface->requestRedraw();
       }
@@ -3573,7 +3525,7 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
     fadePiecesIn(fade == ScaleOpenFade::GatedPieces);
     return true;
   }
-  // The compositor draws the glass in the frame it samples the backdrop, so the open starts at once.
+  // The compositor adds the glass density in the frame it samples the backdrop, so the open starts at once.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Opacity, opacityCurve(false), {1.0, 0.0, 0.0, 0.0});
   return true;
@@ -3590,11 +3542,11 @@ bool PanelManager::startDetachedScaleClose(LatestRequest::Ticket gen) {
   m_dsk->animate(Property::Opacity, opacityCurve(true), {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Translate, Curve::SpringClose, m_scaleFrom->shift);
   m_dsk->animate(Property::Scale, Curve::SpringClose, {m_scaleFrom->scale, 0.0, 0.0, 0.0});
-  // Piece glass does not follow the surface opacity, so the pieces fade themselves; the panel goes once they are gone,
-  // part way into the shrink: a uniform scale cannot end in the source's shape, and the rest would be unseen work.
+  // The surface opacity takes the glass of the pieces with the shrink; their content is gone before it.
   const std::vector<Node*> pieces = visiblePieces();
   for (Node* piece : pieces) {
     m_animations.cancelForOwner(piece);
+    pieceRest(*piece, false);
   }
   m_animations.animateSpring(
       1.0F, 0.0F, Style::spring(Tokens::springFadeOut),
@@ -3606,6 +3558,10 @@ bool PanelManager::startDetachedScaleClose(LatestRequest::Ticket gen) {
           m_surface->requestRedraw();
         }
       },
+      {}, m_sceneRoot.get()
+  );
+  m_animations.animateSpring(
+      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {},
       [this, gen] {
         DeferredCall::callLaterIfAlive(m_alive, [this, gen] {
           if (m_destroy.current(gen)) {
@@ -4151,11 +4107,12 @@ void PanelManager::sendBodyCard() {
   if (m_surface == nullptr || m_bodyGlass != BodyGlass::Card) {
     return;
   }
-  // The sheet's material and tint, as bindBackdrop and sendSheetTint send them to a surface glass.
   GlassCard card = m_bodyCard;
-  card.material = sheetMaterial();
-  card.material.tint = compositorTint() ? sheetTintAlpha() : 0.0F;
+  card.material = Style::islandGlass();
   card.node = m_sceneRoot.get();
+  card.role = sheetRole();
+  // A sheet with a clip is not a body card: setSheetElevation casts its shadow.
+  card.shadow = m_config != nullptr && m_config->config().shell.panel.shadow;
   m_surface->setGlassCards({&card, 1});
 }
 
@@ -4176,20 +4133,16 @@ void PanelManager::applyAttachedDecorationStyle() {
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
-    if (panelShadow) {
-      const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
-          shadowConfig, m_attachedBackgroundOpacity,
-          ui::surface_shadow::Shape{
-              .corners = attached_panel::cornerShapes(m_attachedBarPosition),
-              .logicalInset = attached_panel::logicalInset(m_attachedBarPosition, radius),
-              .radius = Radii{radius, radius, radius, radius},
-          }
-      );
-      m_panelShadowNode->setStyle(shadowStyle);
-    }
+    m_panelShadowNode->setVisible(ownShadowOn());
+    const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
+        shadowConfig, m_attachedBackgroundOpacity,
+        ui::surface_shadow::Shape{
+            .corners = attached_panel::cornerShapes(m_attachedBarPosition),
+            .logicalInset = attached_panel::logicalInset(m_attachedBarPosition, radius),
+            .radius = Radii{radius, radius, radius, radius},
+        }
+    );
+    m_panelShadowNode->setStyle(shadowStyle);
   }
 
   if (m_panelContactShadowNode != nullptr) {
@@ -4287,10 +4240,8 @@ void PanelManager::onConfigReloaded() {
   }
   if (m_panelShadowNode != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
-    if (!m_attachedToBar && panelShadow) {
+    m_panelShadowNode->setVisible(ownShadowOn());
+    if (!m_attachedToBar) {
       const float shadowRadius = panelRadius();
       m_panelShadowNode->setStyle(
           ui::surface_shadow::style(
@@ -4319,7 +4270,7 @@ void PanelManager::onConfigReloaded() {
     const float newOpacity = Style::glassTint(glass::Kind::Shape, barConfig.backgroundOpacity);
     if (std::abs(newOpacity - m_attachedBackgroundOpacity) >= 0.001F) {
       m_attachedBackgroundOpacity = newOpacity;
-      sendSheetTint();
+      sendSheetGlass();
       m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, m_attachedBackgroundOpacity));
       changed = true;
     }
@@ -4349,7 +4300,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
 
   if (m_sceneRoot == nullptr) {
     m_sceneRoot = ui::node({});
-    applyIslandTone(*m_sceneRoot);
+    showSheetInk();
     m_sceneRoot->setAnimationManager(&m_animations);
     if (m_modeCard && ensureDsk()) restSheetClip();
     if (m_layerSurface != nullptr && m_renderContext != nullptr) {
@@ -4385,7 +4336,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
       auto shadow = ui::box({});
       m_panelShadowNode = static_cast<Box*>(sceneParent->addChild(std::move(shadow)));
       m_panelShadowNode->setZIndex(-1);
-      m_panelShadowNode->setVisible(m_config->config().shell.panel.shadow);
+      m_panelShadowNode->setVisible(ownShadowOn());
     }
 
     if (hasDecoration) {
@@ -4558,15 +4509,13 @@ void PanelManager::placePanelChrome() {
 
   if (m_panelShadowNode != nullptr && m_config != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
-    const bool panelShadow =
-        m_config->config().shell.panel.shadow && ui::surface_shadow::enabled(true, shadowConfig);
-    m_panelShadowNode->setVisible(panelShadow && !piecesActive() && !m_sheetElevated);
+    m_panelShadowNode->setVisible(ownShadowOn());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);
     const auto shadowOffsetX = static_cast<float>(shadowOff.x);
     const auto shadowOffsetY = static_cast<float>(shadowOff.y);
     m_panelShadowNode->setPosition(bgX + shadowOffsetX, bgY + shadowOffsetY);
     m_panelShadowNode->setFrameSize(bgW, bgH);
-    if (!m_attachedToBar && panelShadow) {
+    if (!m_attachedToBar) {
       const float shadowRadius = panelRadius();
       const float panelBackgroundOpacity = detachedBackgroundOpacity();
       m_panelShadowNode->setStyle(

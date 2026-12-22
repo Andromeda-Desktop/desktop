@@ -14,7 +14,6 @@
 namespace {
   wl_fixed_t fixed(double value) { return wl_fixed_from_double(value); }
 
-
   void noteUncommitted(wl_surface* surface) {
     if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
       owner->noteUncommittedState();
@@ -33,7 +32,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .done = handleDone,
     .clip_mapped = handleClipMapped,
     .backdrop = handleBackdrop,
-    .shadow_strength = handleShadowStrength,
+    .density = handleDensity,
     .presence = handlePresence,
     .backdrop_luminance = handleBackdropLuminance,
     .shape_luminance = handleShapeLuminance,
@@ -42,6 +41,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_offer = handleDocumentOffer,
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
+    .ink = handleInk,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -49,9 +49,7 @@ DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* 
   dsk_surface_v1_add_listener(m_surface, &kListener, this);
 }
 
-DskSurfaceClient::~DskSurfaceClient() {
-  dsk_surface_v1_destroy(m_surface);
-}
+DskSurfaceClient::~DskSurfaceClient() { dsk_surface_v1_destroy(m_surface); }
 
 bool DskSurfaceClient::requestAttention() {
   if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_REQUEST_ATTENTION_SINCE_VERSION) {
@@ -175,10 +173,6 @@ bool DskSurfaceClient::setBackdropProbe(bool enabled) {
     noteUncommitted(m_wlSurface);
   }
   return true;
-}
-
-bool DskSurfaceClient::hasShapeLuminance() const {
-  return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SHAPE_LUMINANCE_SINCE_VERSION;
 }
 
 bool DskSurfaceClient::setBackdropProbeRect(const InputRect& rect) {
@@ -341,8 +335,8 @@ bool DskSurfaceClient::hasRotationProperty() const { return dsk_surface_v1_get_v
 
 bool DskSurfaceClient::hasCornersProperty() const { return dsk_surface_v1_get_version(m_surface) >= 23; }
 bool DskSurfaceClient::hasGlassProperty() const { return dsk_surface_v1_get_version(m_surface) >= 24; }
-bool DskSurfaceClient::hasSoftRimProperty() const { return dsk_surface_v1_get_version(m_surface) >= 26; }
-bool DskSurfaceClient::hasFeatherProperty() const { return dsk_surface_v1_get_version(m_surface) >= 32; }
+
+bool DskSurfaceClient::hasGlassRoles() const { return dsk_surface_v1_get_version(m_surface) >= 32; }
 
 bool DskSurfaceClient::hasPopupGlassMotion() const { return dsk_surface_v1_get_version(m_surface) >= 27; }
 
@@ -354,6 +348,10 @@ bool DskSurfaceClient::hasShapes() const { return dsk_surface_v1_get_version(m_s
 
 bool DskSurfaceClient::managerHasTint(dsk_surface_manager_v1* manager) {
   return manager != nullptr && dsk_surface_manager_v1_get_version(manager) >= 9;
+}
+
+bool DskSurfaceClient::managerHasGlassRoles(dsk_surface_manager_v1* manager) {
+  return manager != nullptr && dsk_surface_manager_v1_get_version(manager) >= 32;
 }
 
 DskSurfaceClient::Curve DskSurfaceClient::effectiveCurve(Curve curve) const {
@@ -409,11 +407,11 @@ void DskSurfaceClient::handleClipMapped(
 
 void DskSurfaceClient::handleBackdrop(void* /*data*/, dsk_surface_v1* /*surface*/, uint32_t /*tone*/) {}
 
-void DskSurfaceClient::handleShadowStrength(void* data, dsk_surface_v1* /*surface*/, int32_t strength) {
+void DskSurfaceClient::handleDensity(void* data, dsk_surface_v1* /*surface*/, int32_t density) {
   auto* self = static_cast<DskSurfaceClient*>(data);
-  self->m_shadowStrength = static_cast<float>(wl_fixed_to_double(strength));
-  if (self->m_onShadowStrength) {
-    self->m_onShadowStrength(self->m_shadowStrength);
+  self->m_density = static_cast<float>(wl_fixed_to_double(density));
+  if (self->m_onDensity) {
+    self->m_onDensity(self->m_density);
   }
 }
 
@@ -425,17 +423,18 @@ void DskSurfaceClient::handleBackdropLuminance(void* data, dsk_surface_v1* /*sur
 }
 
 void DskSurfaceClient::handleShapeLuminance(
-    void* data, dsk_surface_v1* /*surface*/, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
+    void* /*data*/, dsk_surface_v1* /*surface*/, dsk_shape_v1* /*shape*/, int32_t /*mean*/, int32_t /*darkest*/,
+    int32_t /*brightest*/
+) {}
+
+void DskSurfaceClient::handleInk(
+    void* data, dsk_surface_v1* /*surface*/, dsk_shape_v1* shape, uint32_t ink, uint32_t animate
 ) {
-  if (shape == nullptr || !static_cast<DskSurfaceClient*>(data)->m_backdropProbe) {
-    return;
-  }
-  auto* client = static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape));
-  if (client != nullptr && client->m_onLuminance) {
-    client->m_onLuminance({
-        static_cast<float>(wl_fixed_to_double(mean)), static_cast<float>(wl_fixed_to_double(darkest)),
-        static_cast<float>(wl_fixed_to_double(brightest)),
-    });
+  const glass::Ink value = ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White;
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  auto* client = shape != nullptr ? static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape)) : nullptr;
+  if (const auto& callback = client != nullptr ? client->m_onInk : self->m_onInk) {
+    callback(value, animate != 0);
   }
 }
 
@@ -468,9 +467,7 @@ DskShapeClient::DskShapeClient(const DskSurfaceClient& surface)
   dsk_shape_v1_add_listener(m_shape, &kListener, this);
 }
 
-DskShapeClient::~DskShapeClient() {
-  dsk_shape_v1_destroy(m_shape);
-}
+DskShapeClient::~DskShapeClient() { dsk_shape_v1_destroy(m_shape); }
 
 void DskShapeClient::set(Property property, const Value& value) {
   dsk_shape_v1_set(

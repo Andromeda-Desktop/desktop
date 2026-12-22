@@ -92,7 +92,7 @@ struct Accessible;
 
 // The palette a subtree resolves colour roles from. Scheme: the light or dark scheme. Dark: the dark palette in either
 // scheme (small liquid shapes, glass::tone).
-enum class PaletteTone : std::uint8_t { Scheme, Dark, Light, Glass };
+enum class PaletteTone : std::uint8_t { Scheme, Dark, Light };
 
 class Node {
 public:
@@ -204,13 +204,11 @@ public:
   };
   // The running fade of the node that decides paletteTone(); nullopt when settled.
   [[nodiscard]] std::optional<PaletteToneFade> paletteToneFade() const noexcept;
-  // 0..1 in 1/32 steps, how strong the dark halo under the ink on glass is (glass::kHaloOpacity); nullopt inherits the
-  // parent's. A change re-resolves the subtree's ink and ends a running glide.
-  void setHaloStrength(std::optional<float> strength);
-  [[nodiscard]] std::optional<float> haloStrength() const noexcept;
-  // Moves this node's own halo strength to `target` on `spring`; the first value applies at once. One glide per node,
-  // cancelled with the node.
-  void glideHaloStrength(float target, const desk::motion::SpringConfig& spring);
+  // 0..1, how far label_2 and label_3 rise to the legible ink over dense glass (glass::kLegibleInk2/3); nullopt
+  // inherits the parent's lift. A subtree with a lift is on glass; with none inkLift() is nullopt. A change re-resolves
+  // the subtree's colours.
+  void setInkLift(std::optional<float> lift);
+  [[nodiscard]] std::optional<float> inkLift() const noexcept;
   [[nodiscard]] bool excludeSubtreeFromTabOrder() const noexcept { return m_excludeSubtreeFromTabOrder; }
 
   virtual Node* addChild(std::unique_ptr<Node> child);
@@ -375,9 +373,7 @@ private:
   std::unique_ptr<Accessible> m_accessible;
   std::optional<PaletteTone> m_paletteTone;
   std::optional<PaletteToneFade> m_paletteToneFade;
-  std::optional<float> m_haloStrength;
-  std::optional<float> m_haloGlideTarget; // set while the glide owns m_haloStrength
-  std::uint32_t m_haloGlide = 0;
+  std::optional<float> m_inkLift;
   // The inherited tone this subtree last resolved with while detached (the default, or the value at removeChild);
   // attachChild re-resolves when the new parent's differs.
   PaletteTone m_detachedTone{};
@@ -387,8 +383,7 @@ private:
   void notifyInvalidated(NodeInvalidation invalidation);
   void attachChild(Node* child);
   void notifyPaletteTone();
-  void applyHaloStrength(std::optional<float> strength);
-  void notifyHaloStrength();
+  void notifyInkLift();
 };
 
 // Paints an existing retained subtree a second time at this node's transform.

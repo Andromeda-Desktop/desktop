@@ -303,7 +303,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     m_desktopWidgetsController.toggleEdit();
     if (!wasEditing && m_desktopWidgetsController.isEditing()) {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.desktop-widgets-editor"),
+          "Andromeda", i18n::tr("notifications.internal.desktop-widgets-editor"),
           i18n::tr("notifications.internal.desktop-widgets-editor-enabled")
       );
     }
@@ -314,7 +314,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     }
     if (m_lockScreen.isActive()) {
       notify::info(
-          "Noctalia", i18n::tr("notifications.internal.lockscreen-widgets-editor"),
+          "Andromeda", i18n::tr("notifications.internal.lockscreen-widgets-editor"),
           i18n::tr("notifications.internal.lockscreen-widgets-editor-blocked-locked")
       );
       return;
@@ -924,14 +924,14 @@ void Application::initPanelManagerAndPanels() {
       m_launcherPanel->clearUsage();
     }
     notify::info(
-        "Noctalia", i18n::tr("notifications.internal.launcher-usage-reset"),
+        "Andromeda", i18n::tr("notifications.internal.launcher-usage-reset"),
         i18n::tr("notifications.internal.launcher-usage-reset-success")
     );
   });
   m_settingsWindow.setResetScreenTime([this] {
     m_screenTimeService.clearAll();
     notify::info(
-        "Noctalia", i18n::tr("notifications.internal.screen-time-reset"),
+        "Andromeda", i18n::tr("notifications.internal.screen-time-reset"),
         i18n::tr("notifications.internal.screen-time-reset-success")
     );
   });
@@ -1078,12 +1078,12 @@ void Application::initNotificationAndOsd() {
   m_configService.setNotificationManager(&m_notificationManager);
   m_notificationManager.setSoundPlayer(m_soundPlayer.get());
 
-  // session/noctalia.service writes this marker when the previous run failed.
+  // session/andromeda-shell.service writes this marker when the previous run failed.
   if (const std::string runtime = xdg::runtimeDir(); !runtime.empty()) {
     std::error_code ec;
-    if (std::filesystem::remove(std::filesystem::path(runtime) / "noctalia-crashed", ec)) {
+    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)) {
       m_notificationManager.addInternal(
-          "Noctalia", i18n::tr("notifications.internal.shell-restarted"),
+          "Andromeda", i18n::tr("notifications.internal.shell-restarted"),
           i18n::tr("notifications.internal.shell-restarted-body")
       );
     }
@@ -1671,8 +1671,8 @@ void Application::initWidgetControllersAndCallbacks() {
   });
   m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
     kLog.info(
-        "live appearance: glass={:.2f} frost={:.2f} liquid_tint={:.2f} liquid_blur={:.2f} liquid={:.2f} reduce_transparency={} increase_contrast={} reduce_motion={} accent={}",
-        appearance.glass.tint, appearance.glass.frost,
+        "live appearance: glass_style={} glass={:.2f} frost={:.2f} liquid_tint={:.2f} liquid_blur={:.2f} liquid={:.2f} reduce_transparency={} increase_contrast={} reduce_motion={} accent={}",
+        static_cast<int>(appearance.glass.style), appearance.glass.tint, appearance.glass.frost,
         appearance.glass.liquidTint, appearance.glass.liquidBlur, appearance.glass.lens, appearance.glass.reduceTransparency,
         appearance.increaseContrast, appearance.reduceMotion, appearance.accent
     );
@@ -1691,7 +1691,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setReducedMotion(appearance.reduceMotion);
       const glass::Settings& g = appearance.glass;
       m_settingsPortal->setGlass(g.tint, g.frost, g.lens, g.reduceTransparency, appearance.blurEnabled);
-      m_settingsPortal->setGlassStyle(1, g.edgeReflection, g.liquidTint, g.liquidBlur);
+      m_settingsPortal->setGlassStyle(static_cast<std::uint32_t>(g.style), g.edgeReflection, g.liquidTint, g.liquidBlur);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
       m_settingsPortal->publish();
     }

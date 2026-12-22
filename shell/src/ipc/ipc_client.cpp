@@ -2,6 +2,7 @@
 
 #include "cli/schema_msg.h"
 #include "protocols/ipc_channel.h"
+#include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
 
 #include <cerrno>
@@ -44,7 +45,7 @@ namespace {
     if (display == nullptr || display[0] == '\0') {
       display = "wayland-0";
     }
-    return runtime + "/noctalia-" + display + ".sock";
+    return shell_runtime::clientSocketPath(runtime, display);
   }
 
 } // namespace
@@ -81,7 +82,7 @@ int IpcClient::send(const std::string& command, bool stream) {
       case ipc::Status::Ok:
         break;
       case ipc::Status::NoServer:
-        std::println(stderr, "error: noctalia is not running");
+        std::println(stderr, "error: andromeda-shell is not running");
         return 1;
       case ipc::Status::TimedOut:
         std::println(stderr, "error: no reply within {} s", timeout.count());
@@ -97,7 +98,7 @@ int IpcClient::send(const std::string& command, bool stream) {
   } else {
     const ipc::Fd fd = ipc::connectTo(path, deadline);
     if (!fd) {
-      std::println(stderr, "error: noctalia is not running");
+      std::println(stderr, "error: andromeda-shell is not running");
       return 1;
     }
     if (!ipc::writeAll(fd.get(), line, deadline) || ::shutdown(fd.get(), SHUT_WR) < 0) {

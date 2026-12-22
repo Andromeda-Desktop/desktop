@@ -23,7 +23,6 @@ namespace {
 WindowSwitcherTile::WindowSwitcherTile(float contentScale)
     : m_contentScale(contentScale) {
   const float cardRadius = Style::scaledRadiusXl(m_contentScale);
-  const float previewRadius = std::max(0.0F, cardRadius - Style::spaceXs * m_contentScale);
 
   setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
   setCursorShape(CursorShape::Pointer);
@@ -57,7 +56,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
       ui::box({
           .out = &m_previewHost,
           .fill = colorSpecFromRole(ColorRole::Fill2),
-          .radius = previewRadius,
+          .radius = cardRadius,
           .participatesInLayout = false,
           .configure = [](Box& box) { box.setClipChildren(true); },
       })
@@ -65,8 +64,8 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
   m_previewHost->addChild(
       ui::image({
           .out = &m_thumbnail,
-          .fit = ImageFit::Contain,
-          .radius = previewRadius,
+          .fit = ImageFit::Stretch,
+          .radius = cardRadius,
           .visible = false,
           .participatesInLayout = false,
       })
@@ -75,7 +74,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
       ui::box({
           .out = &m_toneOverlay,
           .fill = clearColorSpec(),
-          .radius = previewRadius,
+          .radius = cardRadius,
           .participatesInLayout = false,
       })
   );
@@ -111,6 +110,14 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
               m_onClose();
             }
           },
+      })
+  );
+  m_frame->addChild(
+      ui::box({
+          .out = &m_ring,
+          .fill = clearColorSpec(),
+          .radius = cardRadius,
+          .participatesInLayout = false,
       })
   );
   const float closeHitSlop = Style::spaceXs * m_contentScale;
@@ -295,31 +302,40 @@ bool WindowSwitcherTile::refreshIcon(Renderer& renderer) {
   return ready;
 }
 
-void WindowSwitcherTile::setGlassDrawn(bool drawn) {
-  if (drawn == m_glassDrawn) {
+void WindowSwitcherTile::setPlate(WindowSwitcherPlate plate) {
+  if (plate == m_plate) {
     return;
   }
-  m_glassDrawn = drawn;
+  m_plate = plate;
   applyVisualState();
 }
 
+ColorSpec windowSwitcherPlateColor(WindowSwitcherPlate plate) {
+  switch (plate) {
+    case WindowSwitcherPlate::Glass:
+      return clearColorSpec();
+    case WindowSwitcherPlate::Fill:
+      return colorSpecFromRole(ColorRole::Fill1);
+    case WindowSwitcherPlate::Solid:
+      break;
+  }
+  return colorSpecFromRole(ColorRole::SolidRegular);
+}
+
 void WindowSwitcherTile::applyVisualState() {
-  const ColorSpec plate = m_glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular);
+  const ColorSpec plate = windowSwitcherPlateColor(m_plate);
   m_frame->setFill(plate);
   if (m_captionBadge != nullptr) {
     m_captionBadge->setFill(plate);
   }
   if (m_selected) {
-    m_frame->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
+    m_ring->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
   } else if (m_pointerHovered) {
-    m_frame->setBorder(colorSpecFromRole(ColorRole::Fill3), Style::emphasizedBorderWidth);
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
+    m_ring->setBorder(colorSpecFromRole(ColorRole::Fill3), Style::emphasizedBorderWidth);
   } else {
-    m_frame->setBorder(
+    m_ring->setBorder(
         scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha), Style::borderWidth
     );
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
   }
   if (m_toneOverlay != nullptr) {
     const float tone = m_depth == WindowSwitcherTileDepth::Far
@@ -339,14 +355,13 @@ void WindowSwitcherTile::applyVisualState() {
 }
 
 void WindowSwitcherTile::layoutContent(Renderer& renderer) {
-  const float outerPad = Style::spaceXs * m_contentScale;
-  const float innerW = std::max(0.0F, m_cardWidth - outerPad * 2.0F);
+  const float innerW = std::max(0.0F, m_cardWidth);
   const float captionH = m_captionVisible && m_showCaption
       ? std::min(Style::windowSwitcherCaptionHeight * m_contentScale, m_cardHeight)
       : 0.0F;
   const float captionGap = captionH > 0.0F ? Style::spaceMd * m_contentScale : 0.0F;
   const float frameH = std::max(0.0F, m_cardHeight - captionGap - captionH);
-  const float previewH = std::max(0.0F, frameH - outerPad * 2.0F);
+  const float previewH = frameH;
 
   if (m_shadow != nullptr) {
     m_shadow->setPosition(m_shadowStyle.shadowCutoutOffsetX, m_shadowStyle.shadowCutoutOffsetY);
@@ -354,21 +369,25 @@ void WindowSwitcherTile::layoutContent(Renderer& renderer) {
   }
   m_frame->setPosition(0.0F, 0.0F);
   m_frame->setFrameSize(m_cardWidth, frameH);
-  m_previewHost->setPosition(outerPad, outerPad);
+  m_ring->setPosition(0.0F, 0.0F);
+  m_ring->setFrameSize(m_cardWidth, frameH);
+  m_previewHost->setPosition(0.0F, 0.0F);
   m_previewHost->setFrameSize(innerW, previewH);
-  // The shot keeps its aspect and covers the frame top-anchored, so a tall window keeps its title; the host clips it.
-  float thumbW = innerW;
-  float thumbH = previewH;
+  // The shot keeps its aspect and covers the frame top-anchored, so a tall window keeps its title. The image
+  // crops itself, which keeps its round corners.
+  float cropW = 1.0F;
+  float cropH = 1.0F;
   if (m_thumbnailImage != nullptr && m_thumbnailImage->width > 0 && m_thumbnailImage->height > 0 && previewH > 0.0F) {
     const float aspect = static_cast<float>(m_thumbnailImage->width) / static_cast<float>(m_thumbnailImage->height);
     if (aspect < innerW / previewH) {
-      thumbH = innerW / aspect;
+      cropH = aspect * previewH / innerW;
     } else {
-      thumbW = previewH * aspect;
+      cropW = innerW / (previewH * aspect);
     }
   }
-  m_thumbnail->setPosition(std::round((innerW - thumbW) * 0.5F), 0.0F);
-  m_thumbnail->setSize(thumbW, thumbH);
+  m_thumbnail->setPosition(0.0F, 0.0F);
+  m_thumbnail->setSize(innerW, previewH);
+  m_thumbnail->setUvRect({(1.0F - cropW) * 0.5F, 0.0F, cropW, cropH});
   m_toneOverlay->setPosition(0.0F, 0.0F);
   m_toneOverlay->setFrameSize(innerW, previewH);
   const float indicatorWidth = Style::spaceMd * m_contentScale;

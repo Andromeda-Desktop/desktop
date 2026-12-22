@@ -73,6 +73,15 @@ namespace settings {
       for (const auto* key : {"clock_style", "clock_size", "clock_seconds", "notification_content", "owner_message"}) {
         lockRow(key, andromedaOn);
       }
+      lockRow("greeting", andromedaOn);
+      const SettingVisibility greetingOn = [](const Config& c) {
+        return c.lockscreen.enabled && c.lockscreen.theme == "andromeda" && c.lockscreen.greeting;
+      };
+      for (const auto* key :
+           {"greeting_text", "greeting_font", "greeting_animation", "greeting_after", "greeting_on_startup",
+            "greeting_on_wake", "greeting_on_lock"}) {
+        lockRow(key, greetingOn);
+      }
     }
     lockRow("allow_empty_password", lockscreenOn);
     if (env.screencopySupported) {

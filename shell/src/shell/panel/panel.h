@@ -89,8 +89,8 @@ public:
   [[nodiscard]] virtual bool hasDecoration() const { return true; }
   // True: the panel draws no sheet; each node marked with Node::setGlassPiece is its own glass shape.
   [[nodiscard]] virtual bool usesGlassPieces() const { return false; }
-  // Content panels (lists, grids, long text) take glass::content instead of the island glass.
-  [[nodiscard]] virtual bool usesContentGlass() const { return false; }
+  // The role of the panel's glass, sheet and pieces alike (protocol/glass_role.h).
+  [[nodiscard]] virtual glass::Role glassRole() const { return glass::Role::Panel; }
   // How glass pieces pour in on open: each piece travels xShare of its x distance to the anchor (the pieces' right
   // end, or left start when towardLeft) and yShare of its y distance to the surface top plus lift px, from fromScale.
   // Grow: the pieces as one group grow out of the open request's source rect and return into it (proto M.grow, P19);

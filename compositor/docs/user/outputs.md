@@ -394,7 +394,7 @@ The bare actions target every configured output. Input wakes all monitors when e
 
 ## Live reconfiguration
 
-Tools such as `wlr-randr`, `kanshi`, `wdisplays`, and Noctalia's Displays page
+Tools such as `wlr-randr`, `kanshi`, `wdisplays`, and Andromeda's Displays page
 can change enabled state, mode, position, scale, transform, and adaptive sync
 while Andromeda is running.
 

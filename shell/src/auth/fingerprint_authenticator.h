@@ -35,6 +35,8 @@ public:
 
   void start();
   void stop();
+  // A new lock: misses from the previous one no longer keep fingerprint off.
+  void resetAttempts();
   // The session goes to sleep (true) or resumes (false).
   void onSleep(bool sleeping);
 
@@ -49,7 +51,9 @@ private:
   void stopVerify();
   void releaseDevice();
   void handleVerifyStatus(const std::string& result, bool done);
+  void handleFingerPresent(bool present);
   void emitStatus(const std::string& message, bool isError);
+  void clearStatus();
 
   SystemBus& m_bus;
   NameOwnerWatch m_fprintOwner;
@@ -64,5 +68,9 @@ private:
   fingerprint_auth::Machine m_machine;
   // The available() value the callback last reported; only edge detection, never read as state.
   bool m_reportedAvailable = false;
+  // What this authenticator last put on screen: "Reading fingerprint" (cleared when the finger lifts) or an error
+  // (kept through the re-arm after a miss).
+  bool m_presentShown = false;
+  bool m_errorShown = false;
   AvailabilityCallback m_onAvailability;
 };

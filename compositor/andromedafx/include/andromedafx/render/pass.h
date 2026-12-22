@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <andromedafx/render/effect.h>
 #include <andromedafx/types/fx/blur_data.h>
+#include <andromedafx/types/fx/glass.h>
 #include <wlr/render/color.h>
 #include <wlr/render/interface.h>
 #include <wlr/render/pass.h>
@@ -161,19 +162,17 @@ struct fx_render_texture_options {
   float liquid;
   // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
   float rim;
-  bool soft_rim; // replace the sharp hairline with only the wider reflection
-  // Render px over which the composite fades from 0 at the shape's edge to full inside; 0 = the 1 px anti-aliased edge.
-  float feather;
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
-  // Encoded RGB multiplier a - b * luma, disabled when a is zero.
-  float transmission[2];
   // Backdrop pre-mix toward the tint colour: rgb, a = amount 0 to 1 (glass density over a same-tone backdrop).
   float tint_mix[4];
   // Sharp backdrop for the liquid lens, same size and orientation as texture; NULL = no lens.
   struct wlr_texture* lens_texture;
   // The blur's colour grade, given to the sharp lens layer too so bezel and body meet without a step; NULL = none.
   const struct blur_data* lens_grade;
+  // The texture holds only what lies behind the shape: the bezel's bend reflects at the shape's edge instead of
+  // reading outside it, where neighbouring glass may already be drawn.
+  bool bend_inside;
   // A blur's sharp source, same size and orientation as texture, mixed under it by source_mix (0 to 1).
   struct wlr_texture* source_texture;
   float source_mix;
@@ -249,9 +248,13 @@ struct fx_render_box_shadow_options {
 struct fx_backdrop_probe;
 
 struct fx_render_blur_pass_options {
+  // On: glass.frag draws the node, and liquid, rim, lens and tint_mix are ignored.
+  struct fx_glass glass;
+  // The screen's vertical in render space, for the light at the top and bottom edges; {0, 0} = {0, 1}.
+  float glass_up[2];
   struct fx_render_texture_options tex_options;
   struct fx_framebuffer* current_buffer;
-  const struct blur_data* blur_data;
+  struct blur_data* blur_data;
   bool use_optimized_blur;
   float ignore_alpha; // 0.0 = blur whole box; >0 = skip pixels with mask alpha < value
   float blur_strength;
@@ -261,13 +264,7 @@ struct fx_render_blur_pass_options {
   struct clipped_fregion clipped_region;
   float liquid; // 0 to 1, see fx_render_texture_options.liquid
   float rim;    // 0 to 1, see fx_render_texture_options.rim
-  bool soft_rim;
-  // Px over which the node blurs in from the sharp scene at its edge to its deepest feather level (0 = off).
-  float feather;
-  // Render px per logical px of the output: a feather's levels sit past the passes this scale adds to the blur.
-  float feather_scale;
   float lens;   // 0 to 1, see fx_render_texture_options.lens
-  float transmission[2];
   float tint_mix[4]; // see fx_render_texture_options.tint_mix
   struct wlr_box liquid_box;
   float liquid_frac[4]; // see fx_render_texture_options.liquid_frac
@@ -356,15 +353,14 @@ void fx_render_pass_add_box_shadow(
 );
 
 /**
- * Adds to `interior` the part of `box` (render px) that a shape with these corners (smoothed, radius in render px)
- * covers fully, anti-aliasing included.
- */
-void fx_rounded_interior(const struct wlr_box* box, float radius, pixman_region32_t* interior);
-
-/**
  * How far, in render px, liquid glass with this short side reads its backdrop outside its shape.
  */
 int fx_lens_reach(float short_side, float liquid, float lens, float scale);
+
+/**
+ * How far, in render px, role glass with this short side (render px) reads its backdrop toward its middle.
+ */
+int fx_glass_reach(const struct fx_glass* glass, float short_side, float scale);
 
 /**
  * Render blur.
@@ -378,7 +374,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
  * False, with nothing shared, inside a capture or an animation, or when the blur or the copy fails.
  */
 bool fx_render_pass_begin_shared_blur(
-    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, const struct blur_data* blur_data, float strength,
+    struct fx_gles_render_pass* pass, const pixman_region32_t* clip, struct blur_data* blur_data, float strength,
     pixman_region32_t* lens_region
 );
 void fx_render_pass_end_shared_blur(struct fx_gles_render_pass* pass);

@@ -26,7 +26,7 @@ namespace {
   std::string_view powerProfileOriginName(PowerProfilesChangeOrigin origin) {
     switch (origin) {
     case PowerProfilesChangeOrigin::Noctalia:
-      return "noctalia";
+      return "andromeda";
     case PowerProfilesChangeOrigin::External:
       return "external";
     }

@@ -59,7 +59,7 @@ interval=${2:-30}
 mkdir -p "$out"
 tsv=$out/samples.tsv
 tick=$(getconf CLK_TCK)
-re='^(andromeda|noctalia|xdg-desktop-por|avahi-daemon|Xwayland|xwayland-sat|pipewire|wireplumber)'
+re='^(andromeda|xdg-desktop-por|avahi-daemon|Xwayland|xwayland-sat|pipewire|wireplumber)'
 declare -A pcpu pwk pname known
 
 [[ -s $tsv ]] || printf 't\tkind\tpid\tname\tcpu_ms\twakeups\tthreads\tfds\tpss_kb\tpdirty_kb\tanon_kb\tgpu_kb\tgpu_res_kb\tpower_w\tload1\tmemavail_kb\tswap_kb\ttemp_c\tnote\n' >"$tsv"
@@ -97,7 +97,7 @@ while :; do
       read -r comm 2>/dev/null <"$d/comm" || continue
       [[ $comm =~ $re ]] || continue
       n=$(procname "$p") || continue
-      [[ $n =~ ^(andromeda|noctalia|avahi-daemon|Xwayland|xwayland-satellite|pipewire|wireplumber|xdg-desktop-portal-andromeda) ]] || continue
+      [[ $n =~ ^(andromeda|avahi-daemon|Xwayland|xwayland-satellite|pipewire|wireplumber|xdg-desktop-portal-andromeda) ]] || continue
       read -r stat 2>/dev/null <"$d/stat" || continue
       read -ra s <<<"${stat##*) }"
       cpu=$(( (s[11] + s[12]) * 1000 / tick ))

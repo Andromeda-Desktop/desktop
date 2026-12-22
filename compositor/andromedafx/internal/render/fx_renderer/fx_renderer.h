@@ -386,9 +386,8 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_with_effects_glass_composite_flares;
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
-    struct blur2_composite_shader blur2_feather_image;
-    struct blur2_composite_shader blur2_feather_draw;
-    struct blur2_composite_shader blur2_with_effects_feather_draw;
+    // Role glass (glass.frag), by blur source (0 finished, 1 half resolution) and part (enum glass_part).
+    struct glass_shader glass[2][3];
   } shaders;
 
   bool animation_shadow_attempted;

@@ -166,6 +166,7 @@ foreach shader : [
   'box_shadow.frag',
   'common.vert',
   'effect_light.frag',
+  'glass.frag',
   'gradient.frag',
   'output.frag',
   'quad.frag',
@@ -343,7 +344,6 @@ if build_tests
     'backdrop-probe',
     'backdrop-probe-batch',
     'faded-blur',
-    'glass-transmission',
     'shared-blur',
     'buffer-tint',
     'blur-tint-fold',
@@ -353,11 +353,7 @@ if build_tests
     'blur-strength-partial',
     'blur-pending-flush',
     'corner-split',
-    'lens-inward',
     'glass-split',
-    'glass-soft-rim',
-    'glass-rim-smooth',
-    'glass-feather',
     'glass-split-full-corners',
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',
@@ -367,7 +363,9 @@ if build_tests
     'glass-rotated-probe',
     'glass-flare-across',
     'glass-turned-output-probe',
-    'blur-scale',
+    'glass-role-tone',
+    'glass-role-edge',
+    'glass-role-appear',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')
   endforeach

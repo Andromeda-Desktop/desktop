@@ -11,6 +11,7 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "shell/bar/center_island_space.h"
 #include "shell/surface/edge_inset.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -621,7 +622,7 @@ void OsdOverlay::ensureSurfaces() {
     }
 
     auto surfaceConfig = LayerSurfaceConfig{
-        .nameSpace = "noctalia-osd",
+        .nameSpace = "andromeda-osd",
         .layer = LayerShellLayer::Overlay,
         .anchor = anchor,
         .width = surfaceWidth,
@@ -809,7 +810,7 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   const float ph = progressHeight(s);
   auto progress = ui::progressBar({
       .out = &inst.progress,
-      .fill = colorSpecFromRole(ColorRole::SliderFill),
+      .fill = colorSpecFromRole(ColorRole::Label1),
       .track = colorSpecFromRole(ColorRole::SliderTrack),
       .radius = osdProgressRadius(s),
       .orientation = vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal,
@@ -858,7 +859,7 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
   inst.glyph->setGlyph(m_content.icon);
   inst.glyph->setColor(colorSpecFromRole(glyphRole));
   inst.progress->setVisible(m_content.showProgress);
-  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::SliderFill));
+  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::Label1));
   inst.progress->setOrientation(vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal);
   inst.row->setJustify((vertical || !m_content.showProgress) ? FlexJustify::Center : FlexJustify::Start);
   inst.value->setFontSize(valueFontSize(s));
@@ -913,8 +914,9 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   glass::Material material = Style::islandGlass();
   material.tint = osdBackgroundOpacity(m_config);
   inst.compositorTint = inst.surface->setGlassCard(GlassCard{
-      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material, .softRim = true,
-      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get()});
+      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material,
+      .node = inst.background, .role = glass::Role::Bar, .shadow = true,
+      .inkGroup = kBarInkGroup, .inkRoot = inst.sceneRoot.get()});
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   inst.glass.apply(*inst.surface, GlassSurface::Kind::Shape);
 }

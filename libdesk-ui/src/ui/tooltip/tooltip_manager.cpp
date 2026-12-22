@@ -762,7 +762,7 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
   m_sceneRoot = ui::node({});
   // Shell tooltips take the one island glass; app tooltips keep the tooltip material.
   const bool shellLayer = m_activeParent == nullptr || m_activeParent->isShellLayer();
-  m_sceneRoot->setPaletteTone(glassTone(glass::Kind::Tooltip));
+  m_sceneRoot->setPaletteTone(shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme);
   m_sceneRoot->setSize(w, h);
   m_sceneRoot->setHitTestVisible(false);
   m_surface->setSceneRoot(m_sceneRoot.get());
@@ -786,7 +786,8 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
   m_cardGlass.build(
       *m_surface,
       popup_chrome::CardShape{
-          .rect = {0.0F, 0.0F, std::round(w), std::round(h)}, .radius = radius, .shellLayer = shellLayer
+          .rect = {0.0F, 0.0F, std::round(w), std::round(h)}, .radius = radius, .shellLayer = shellLayer,
+          .role = glass::Role::Tip
       },
       *m_card, *m_sceneRoot, 0.0F, 0.0F, 1.0F, opacity
   );

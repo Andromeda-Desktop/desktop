@@ -113,7 +113,7 @@ namespace andromeda::ov {
 
   Chrome::Chrome(wlr_scene_tree* parent) : m_tree(wlr_scene_tree_create(parent)) {
     if (m_tree != nullptr) {
-      m_filterGlass = std::make_unique<GlassPanel>(m_tree, glass::Kind::Shape);
+      m_filterGlass = std::make_unique<GlassPanel>(m_tree, glass::Role::Menu);
       m_filterGlass->setBottomLayerOnly(config().appearance.blur.optimized);
       m_filterGlass->setEnabled(false);
     }
@@ -362,13 +362,8 @@ namespace andromeda::ov {
     }
     const Placement& placement = *frame.placement;
     const auto& colors = config().colors;
-    // Glass pieces are tint-only over the overview's cached wallpaper blur: no per-frame blur (overview handoff perf).
-    // The bar islands' glass and ink: Clear glass is dark in both schemes.
-    const bool light = configGlassLight(glass::Kind::Shape);
-    const std::uint32_t tint = schemePlane((light ? Tokens::schemeLight : Tokens::schemeDark).tintThick, light);
-    const auto channel = [tint](int shift) { return static_cast<float>((tint >> shift) & 0xFFU) / 255.0F; };
-    const std::array<float, 4> thick{channel(24), channel(16), channel(8), configGlass(glass::Kind::Shape).tint};
-    // Ink and fills follow the scheme, as the glass tint does: colors.* hold one scheme's values.
+    // Ink and fills follow the scheme, as the glass pieces do: colors.* hold one scheme's values.
+    const bool light = config().appearance.scheme == ColorScheme::Light;
     const Tokens::Scheme& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
     const auto rgba = [](std::uint32_t c) {
       return std::array<float, 4>{
@@ -376,6 +371,8 @@ namespace andromeda::ov {
           static_cast<float>((c >> 8) & 0xFFU) / 255.0F, static_cast<float>(c & 0xFFU) / 255.0F
       };
     };
+    // Name and title capsules are tint-only over the overview's cached wallpaper blur: no per-frame blur.
+    const std::array<float, 4> thick = rgba(schemePlane(scheme.tintThick, light));
     const std::array<float, 4> thin = rgba(schemePlane(scheme.tintThin, light));
     const std::array<float, 4> solid = rgba(schemePlane(scheme.solidRegular, light));
     const std::array<float, 4> l1 = rgba(scheme.label1);
@@ -513,7 +510,7 @@ namespace andromeda::ov {
     while (m_empties.size() < frame.workspaces.size()) {
       // Made before its label's lazy tree, so the glass sits under the text. It blurs the whole scene: the thumb's
       // wallpaper mirror under it is not the bottom layer.
-      m_emptyGlass.push_back(std::make_unique<GlassPanel>(m_tree, glass::Kind::Shape));
+      m_emptyGlass.push_back(std::make_unique<GlassPanel>(m_tree, glass::Role::Menu));
       m_emptyGlass.back()->setEnabled(false);
       m_empties.emplace_back();
     }

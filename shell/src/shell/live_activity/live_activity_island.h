@@ -358,10 +358,12 @@ private:
     bool arriving = false;
     Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
-    LiquidAppearance restAppearance; // the resting pill, measured at rest
-    // An open card: starts from the pill's ink and, measured under the card, only ever turns to white ink.
-    LiquidAppearance cardAppearance;
-    bool cardMeasuring = false; // cardAppearance holds the pill's ink for the card shown now
+    // dsk v32 (roleGlass): the pill and its cards are bar glass, a banner is notice glass, and an OSD keeps the glass
+    // of the face it covers. Each face shows the ink of its own role.
+    glass::Role cardRole = glass::Role::Bar;
+    glass::Role osdRole = glass::Role::Bar;
+    GlassInk barInk;
+    GlassInk noticeInk;
   };
 
   struct BannerItem {
@@ -424,8 +426,6 @@ private:
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  // `card`: the sample is the card shape's (not the lane pill's).
-  void onBackdrop(Instance& inst, glass::BackdropSample sample, bool card);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
@@ -457,6 +457,15 @@ private:
   bool syncDsk(Instance& inst, bool animate, bool continueMirror);
   // The glass tint of `face`: the pill material at rest, the sheet tint expanded; alpha 0 when the shell paints it.
   [[nodiscard]] DskSurfaceClient::Value islandTint(const Instance& inst, Face face) const;
+  [[nodiscard]] static bool roleGlass(const Instance& inst);
+  // The property that carries the card's look into `face` on the spring of its clip: the role, or the tint before v32;
+  // nullopt when the measured tone sets the tint.
+  struct CardLook {
+    DskSurfaceClient::Property property;
+    DskSurfaceClient::Value value;
+  };
+  [[nodiscard]] std::optional<CardLook> cardLook(const Instance& inst, Face face) const;
+  void showInks(Instance& inst, bool animate = false);
   void startMirror(Instance& inst, const Rect& target, bool grow, bool continueFrom);
   void stepMirror(Instance& inst);
   [[nodiscard]] AnimationManager::Id startMirrorDriver(Instance& inst);

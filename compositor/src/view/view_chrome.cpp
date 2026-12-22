@@ -138,7 +138,7 @@ namespace andromeda {
     syncTitleBarButtons();
     m_ssdFrame->setMaximized(scheduledMaximized() || floatingMaximized());
     m_ssdFrame->setFocused(m_borderFocusedState);
-    m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * m_overviewOpacity);
+    m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
     m_ssdFrame->setBlurLive(m_server->cursor() != nullptr && m_server->cursor()->isDraggingView(this));
     const wlr_box content =
@@ -336,12 +336,17 @@ namespace andromeda {
       pixman_region32_copy(&region, surfaceRegion);
       pixman_region32_translate(&region, -geometryBox().x, -geometryBox().y);
     }
+    // The same blur alpha setFadeAlpha gives: a window the overview or a peek fades out takes its glass with it, or the
+    // next commit or title change would put its blurred backdrop back over the windows under it.
     m_decoration.updateBlur(
         m_contentTree, rootSurface(), nodeBox, geometryBox(), corners, nullptr,
-        fadeInPlace() ? 1.0F : effectiveOpacity(), m_fadeAlpha,
+        fadeInPlace() ? 1.0F : effectiveOpacity(), m_fadeAlpha * overlayOpacity(),
         surfaceRegion != nullptr ? &region : nullptr, m_cardFrame.has_value()
     );
     pixman_region32_fini(&region);
+    // Only a client with a dsk surface draws its tint from the density; other windows keep theirs.
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    m_decoration.setDensityProbe(dsk != nullptr && rootSurface() != nullptr && dsk->state(rootSurface()) != nullptr);
   }
 
   int View::pollBackdrop() {
@@ -349,7 +354,12 @@ namespace andromeda {
     if (dsk == nullptr || rootSurface() == nullptr) {
       return 0;
     }
-    return m_decoration.pollShapeBackdrop(rootSurface(), *dsk);
+    const int recheckMs = m_decoration.pollDensity(rootSurface(), *dsk);
+    // A density glide or an ink turn of the shape glass moves over a still window.
+    if (m_decoration.shapeGlassAnimating()) {
+      scheduleFrame();
+    }
+    return recheckMs;
   }
 
   void View::updateShadow() {

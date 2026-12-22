@@ -24,13 +24,10 @@ Labels and fills are black (light) or white (dark) at an opacity, so they work o
 | warning | #b45309 | #f5a524 | low battery, risky settings |
 | success | #1a7f37 | #3fb950 | done, connected-and-verified |
 
-**Ink on shell glass is white in both schemes** (§5.3): the label rows above apply to solid planes and window glass;
-on shell glass label_1 is white, label_2 white at 0.95 alpha or more, each with a faint shadow. The bar islands and
-the centre pill take the light rows (no shadow) over bright backdrops (§5.3).
-
-**Light is not inverted dark.** Light mode does not reuse the dark alpha steps. Light window glass over a mid-tone
-wallpaper reads mid-grey, so light labels sit one step darker (label_2 72 %, label_3 48 %). Nothing on a light
-sheet is pure white except a toggle knob: a white slider level or white row glares.
+**Light is not inverted dark.** Light mode does not reuse the dark alpha steps. Light glass over a mid-tone
+wallpaper reads mid-grey, so light labels sit one step darker (label_2 72 %, label_3 48 %), cards on glass are
+lighter than the sheet (glass_card), and every glass shape keeps a visible hairline. Nothing on a light sheet is
+pure white except a toggle knob: a white slider level or white row glares.
 
 **Fill ladder.** Hover moves an item one step up the ladder (none -> fill_1 -> fill_2 -> fill_3); pressed moves two.
 There is no other hover colour.
@@ -42,8 +39,8 @@ a hovered item, a header, a badge count or a decoration.
 ### 4.2 Contrast (computed, WCAG 2)
 
 label_1 18.4:1 light card, 13.7:1 dark card. label_2 7.3:1 light card, 6.6:1 light plane, 6.2:1 dark card.
-label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. Over glass the tint rule in §5.3 keeps
-label_2 at 4.5:1 or more.
+label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. For text over
+glass see §5.3.
 
 
 ### 4.3 Pure black

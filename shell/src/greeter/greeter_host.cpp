@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/crash_capture.h"
+#include "protocols/greeter_state.h"
 #include "protocols/heap.h"
 #include "core/ui_phase.h"
 #include "dbus/network/network_lock_client.h"
@@ -71,11 +72,9 @@ namespace {
 
   constexpr Logger kLog("greeter");
   // Root-owned, written by the appearance sync helper; the only config greeter mode reads.
-  constexpr const char* kDefaultStateDir = "/var/lib/noctalia-greeter";
-
   std::filesystem::path stateDir() {
-    const char* dir = (std::getenv("ANDROMEDA_GREETER_STATE_DIR") ? std::getenv("ANDROMEDA_GREETER_STATE_DIR") : std::getenv("NOCTALIA_GREETER_STATE_DIR"));
-    return dir != nullptr && dir[0] != '\0' ? dir : kDefaultStateDir;
+    const char* dir = greeter_state::directoryOverride();
+    return dir != nullptr ? dir : greeter_state::directory();
   }
 
   std::string readState(const char* name) {
@@ -110,6 +109,12 @@ namespace {
     std::string clockColor;
     std::string clockMaterial;
     bool clockMotion = true;
+    bool greeting = false;
+    std::string greetingText;
+    std::string greetingFont;
+    std::string greetingAnimation;
+    std::string greetingAfter;
+    bool greetingOnStartup = true;
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -147,6 +152,12 @@ namespace {
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
       config.clockMotion = lock->clockMotion;
+      config.greeting = lock->greeting;
+      config.greetingText = lock->greetingText;
+      config.greetingFont = lock->greetingFont;
+      config.greetingAnimation = lock->greetingAnimation;
+      config.greetingAfter = lock->greetingAfter;
+      config.greetingOnStartup = lock->greetingOnStartup;
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
         if (hex.size() != 7 || std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ec != std::errc{}) {
@@ -637,7 +648,7 @@ namespace {
         view->surface = std::make_unique<LayerSurface>(
             m_wayland,
             LayerSurfaceConfig{
-                .nameSpace = "noctalia-greeter",
+                .nameSpace = "andromeda-greeter",
                 .layer = LayerShellLayer::Overlay,
                 .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left
                     | LayerShellAnchor::Right,
@@ -746,6 +757,17 @@ namespace {
            .motion = clockMotion()},
           m_config.clockInkFrom, m_config.clockInkTo
       );
+      // The greeting plays once per display when the login screen first shows it.
+      fillAuthGreeting(
+          state,
+          {.enabled = m_config.greeting,
+           .text = m_config.greetingText,
+           .font = m_config.greetingFont,
+           .animation = m_config.greetingAnimation,
+           .after = m_config.greetingAfter,
+           .motion = !m_powerSaver,
+           .play = m_config.greetingOnStartup ? 1U : 0U}
+      );
       state.status = m_status;
       if (m_wayland.keyboardLayoutNames().size() > 1) {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
@@ -756,6 +778,7 @@ namespace {
           .sh = h,
           .scale = 1.0F,
           .pointerMoved = m_pointerMoved,
+          .greeting = !state.greetingText.empty(),
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
@@ -787,7 +810,30 @@ namespace {
     void setHint(std::string hint, bool error) {
       m_hint = std::move(hint);
       m_hintError = error;
+      m_hintUntilPrompt = false;
       relayout();
+    }
+
+    static const char* phaseName(Phase phase) {
+      switch (phase) {
+      case Phase::Idle:
+        return "idle";
+      case Phase::Creating:
+        return "creating a session";
+      case Phase::Waiting:
+        return "waiting for the password";
+      case Phase::Posting:
+        return "checking the password";
+      case Phase::Starting:
+        return "starting the session";
+      case Phase::Cancelling:
+        return "cancelling a session";
+      case Phase::Superseded:
+        return "replacing a session";
+      case Phase::Dropping:
+        return "dropping a session";
+      }
+      return "unknown";
     }
 
     void relayout() {
@@ -822,6 +868,9 @@ namespace {
     void onKey(const KeyboardEvent& event) {
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
+      }
+      for (auto& view : m_views) {
+        view->auth.finishGreeting();
       }
       if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
         submit();
@@ -1043,6 +1092,9 @@ namespace {
             || response.authMessage.type == GreetdAuthMessageType::Visible) {
           m_phase = Phase::Waiting;
           m_failedSessions = 0;
+          if (m_hintUntilPrompt) {
+            setHint({}, false);
+          }
           if (m_submitQueued) {
             postPassword();
           }
@@ -1078,6 +1130,15 @@ namespace {
         }
         break;
       case GreetdResponseType::Error:
+        // greetd takes the session under configuration before it tells that session's worker to stop. After a wrong
+        // password the worker has already ended, so the cancel that follows fails with "unable to send message:
+        // Connection refused (os error 111)" although the session is gone, which is all the cancel was for. Open the
+        // next one at once and keep the hint ("Wrong password").
+        if (m_phase == Phase::Cancelling) {
+          kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
+          createSession();
+          break;
+        }
         if (response.error.type == GreetdErrorType::AuthError) {
           setHint("Wrong password", true);
           for (auto& view : m_views) {
@@ -1088,11 +1149,23 @@ namespace {
             }
           }
         } else {
-          setHint(response.error.description, true);
+          // greetd's own text names sockets and errno values: it goes to the log, and the screen says what happened.
+          const bool retrying = m_phase == Phase::Creating || m_phase == Phase::Dropping;
+          if (!retrying) { // a refused session is logged below
+            kLog.error("greetd error while {}: {}", phaseName(m_phase), response.error.description);
+          }
+          setHint(
+              retrying                       ? "Login isn't ready yet. Trying again…"
+                  : m_phase == Phase::Starting ? "Couldn't start your session. Try again."
+                                               : "Couldn't check your password. Try again.",
+              true
+          );
+          // Cleared when the new session asks for the password, so it never sits over a working prompt.
+          m_hintUntilPrompt = retrying;
         }
-        // A failed create_session or cancel leaves no session, so no password could ever be posted: open a new one
-        // after a pause (greetd's worker can die with the user session, "unable to send msg: os error").
-        if (m_phase == Phase::Creating || m_phase == Phase::Cancelling || m_phase == Phase::Dropping) {
+        // A failed create_session leaves no session, so no password could ever be posted: open a new one after a
+        // pause (greetd's worker can die with the user session: "unable to send message: ...").
+        if (m_phase == Phase::Creating || m_phase == Phase::Dropping) {
           kLog.error("greetd refused a session for '{}': {}", m_user, response.error.description);
           m_phase = Phase::Idle;
           ++m_failedSessions;
@@ -1131,6 +1204,8 @@ namespace {
     std::string m_password;
     std::string m_hint;
     bool m_hintError = false;
+    // The hint reports a session being opened again: the next password prompt clears it.
+    bool m_hintUntilPrompt = false;
     bool m_submitQueued = false;
     bool m_sessionStarted = false;
     static constexpr std::chrono::milliseconds kSessionRetryDelay{1000};
@@ -1173,7 +1248,7 @@ int runGreeterHost(int argc, char* argv[]) {
     if (std::strcmp(argv[i], "--user") == 0 && i + 1 < argc) {
       user = argv[++i];
     } else {
-      std::println(stderr, "usage: noctalia greeter [--user NAME]");
+      std::println(stderr, "usage: andromeda-shell greeter [--user NAME]");
       return 2;
     }
   }

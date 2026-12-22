@@ -4,6 +4,7 @@
 #include "shell/auth/analog_clock.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
+#include "shell/auth/greeting_line.h"
 
 #include <array>
 #include <cstddef>
@@ -114,6 +115,17 @@ public:
     // so the clock still shows where the compositor draws no glass.
     bool clockGlass = false;
     std::string date;
+    // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
+    // greetingMotion off shows it at rest instead.
+    std::string greetingText;
+    std::string greetingFamily;
+    int greetingWeight = 400;
+    // Text size at scale 1.
+    float greetingSize = 56.0F;
+    GreetingAnimation greetingAnimation = GreetingAnimation::Write;
+    bool greetingFade = false;
+    std::uint32_t greetingPlay = 0;
+    bool greetingMotion = true;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -143,6 +155,8 @@ public:
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
   // Empty unless the state asks for glass and a clock line shows (after layout()).
   [[nodiscard]] GlassMask clockGlassMask(Renderer& renderer) const;
+  // A key press or touch: a playing greeting jumps to its end.
+  void finishGreeting();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
@@ -231,6 +245,9 @@ private:
   Label* m_clockSeconds = nullptr;
   AnalogClock m_analog;
   FlipClock m_flip;
+  GreetingLine m_greeting;
+  // The greetingPlay last started.
+  std::uint32_t m_greetingPlayed = 0;
   Rect m_capsuleRect;
   float m_shakeAmplitude = 8.0F;
 };

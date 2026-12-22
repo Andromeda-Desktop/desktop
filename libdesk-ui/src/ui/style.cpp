@@ -2,7 +2,6 @@
 
 #include "design_tokens.h"
 #include "render/scene/node.h"
-#include "ui/controls/ink_shadow.h"
 #include "ui/palette.h"
 
 #include <algorithm>
@@ -87,17 +86,7 @@ namespace Style {
 
   bool compositorDrawsTint() noexcept { return g_compositorBlur && !g_glass.reduceTransparency; }
 
-  float glassTransmitted(float luminance) noexcept {
-    const auto curve = glass::transmission(g_glass.liquidTint);
-    return luminance * (curve.a - curve.b * luminance);
-  }
-
-  float glassInkOpacity(float strength) noexcept {
-    const float lit = glassTransmitted(strength);
-    const float knee = Tokens::blurInkCeiling - Tokens::blurInkKnee;
-    const float t = std::clamp((lit - knee) / Tokens::blurInkKnee, 0.0F, 1.0F);
-    return std::lerp(glass::kHaloOpacity[0], glass::kHaloOpacity[1], t * t * (3.0F - 2.0F * t));
-  }
+  glass::Style glassStyle() noexcept { return g_glass.style; }
 
   bool reduceTransparency() noexcept { return g_glass.reduceTransparency; }
 
@@ -120,15 +109,15 @@ namespace Style {
     return material;
   }
 
-  glass::Material contentGlass() noexcept { return glassMaterial(glass::Kind::Sheet); }
-
   glass::Material popoverMaterial() noexcept {
     return glass::popover(g_glass, lightTone(glassTone(glass::Kind::Shape)));
   }
 
   ColorSpec windowGlassFill(std::optional<float> alpha) noexcept {
-    const glass::Material material = glass::windowMaterial(g_glass, isLightPalette());
-    return colorSpecFromRole(panelMaterialRole(), alpha.value_or(material.tint));
+    const glass::Material material = glass::material(glass::Kind::Sheet, glass::windowSettings(g_glass), isLightPalette());
+    ColorSpec fill = colorSpecFromRole(panelMaterialRole(), alpha.value_or(material.tint));
+    fill.dense = material.dense;
+    return fill;
   }
 
   float glassTint(glass::Kind kind, float opacity) noexcept {

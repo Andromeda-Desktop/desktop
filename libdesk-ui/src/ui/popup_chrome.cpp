@@ -133,20 +133,29 @@ namespace popup_chrome {
 
   void CardGlass::setFullCard() {
     const auto& r = m_shape.rect;
+    const bool roleGlass = m_surface->supportsGlassRoles();
     const GlassCard card{
         .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
         .radius = m_shape.radius,
-        .material = Style::popoverMaterial(),
-        .node = m_root,
+        .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
+        .node = m_shape.shellLayer ? m_root : nullptr,
+        .role = m_shape.role,
+        .shadow = Style::popupShadowsEnabled(),
+        .inkRoot = m_shape.shellLayer || roleGlass ? m_root : nullptr,
     };
-    if (m_surface->setGlassCard(card) && !Style::reduceTransparency()) {
+    if (m_surface->setGlassCard(card) && (m_shape.shellLayer || roleGlass)) {
       m_card->setFill(clearColorSpec());
+    }
+    if (roleGlass) {
+      m_card->clearBorder();
     }
   }
 
   void CardGlass::clearCard() {
     m_surface->clearGlassCard();
-    m_card->setGlassFill(glass::Kind::Menu);
+    if (m_shape.shellLayer) {
+      m_card->setGlassFill(glass::Kind::Shape);
+    }
   }
 
   void CardGlass::apply(float scale, float opacity) {
@@ -198,10 +207,11 @@ namespace popup_chrome {
   }
 
   RectNode* addShadow(
-      Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
+      Node& parent, Surface* glass, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity
   ) {
-    if (!ui::surface_shadow::enabled(true, shadow)) {
+    if (!ui::surface_shadow::enabled(Style::popupShadowsEnabled(), shadow)
+        || (glass != nullptr && glass->supportsGlassRoles())) {
       return nullptr;
     }
 
@@ -221,6 +231,8 @@ namespace popup_chrome {
   }
 
   Box* addCardBackground(Node& parent, const Geometry& geometry, float contentScale, bool shellLayer) {
+    // App menus are over-plane surfaces: thick glass with a hairline stroke (rulebook 5, 9 menu); shell menus take the
+    // one island glass.
     auto box = ui::box({});
     box->setGlassFill(shellLayer ? glass::Kind::Shape : glass::Kind::Menu);
     box->setBorder(colorSpecFromRole(ColorRole::Stroke), Style::borderWidth);

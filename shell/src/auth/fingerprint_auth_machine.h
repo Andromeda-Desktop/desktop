@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 
 // The fingerprint unlock state. One attempt runs GetDefaultDevice -> Claim -> VerifyStart. Device and VerifyStart
@@ -18,10 +20,12 @@ namespace fingerprint_auth {
     ReclaimWait,
     // The system sleeps; the next attempt starts at wake.
     Sleeping,
-    // A match, too many misses or a failed call: the next attempt starts at wake.
+    // A match, too many misses or a failed call: the next attempt starts at wake, except after too many misses, which
+    // wait for resetAttempts().
     Idle,
-    // verify-disconnected: no attempt until the next start().
-    Aborted,
+    // verify-disconnected or verify-unknown-error: fprintd reports libfprint's TOO_HOT cutoff, USB protocol errors and
+    // a removed reader this way. The device is released, then requested and claimed again after cooldownDelay().
+    Cooldown,
   };
 
   // The fprintd calls to send, in this bit order.
@@ -38,6 +42,9 @@ namespace fingerprint_auth {
   enum class Status : std::uint8_t { Match, NoMatch, Error, InPlace, Disconnected, Invalid };
 
   inline constexpr int kMaxRetries = 3;
+  // The first cooldown; each further device failure in a row doubles it, up to kMaxCooldown.
+  inline constexpr std::chrono::milliseconds kFirstCooldown{5000};
+  inline constexpr std::chrono::milliseconds kMaxCooldown{60000};
 
   class Machine {
   public:
@@ -46,23 +53,33 @@ namespace fingerprint_auth {
     [[nodiscard]] std::uint64_t attempt() const noexcept { return m_attempt; }
     [[nodiscard]] int retries() const noexcept { return m_retries; }
     [[nodiscard]] bool active() const noexcept { return m_phase != Phase::Off; }
+    // Too many misses: fingerprint stays off, across stop()/start(), sleep and fprintd restarts, until resetAttempts().
+    [[nodiscard]] bool lockedOut() const noexcept { return m_lockedOut; }
     // The sensor verified in this run (so a finger is enrolled) and will listen again without a new start().
     [[nodiscard]] bool available() const noexcept {
-      return m_verified && m_phase != Phase::Off && m_phase != Phase::Idle && m_phase != Phase::Aborted;
+      return m_verified && m_phase != Phase::Off && m_phase != Phase::Idle;
+    }
+    [[nodiscard]] std::chrono::milliseconds cooldownDelay() const noexcept {
+      const int doublings = std::clamp(m_failures - 1, 0, 4);
+      return std::min(kFirstCooldown * (1 << doublings), kMaxCooldown);
     }
     [[nodiscard]] bool current(std::uint64_t attempt, Phase expected) const noexcept {
       return attempt == m_attempt && m_phase == expected;
     }
 
     Commands start() {
-      if (active()) {
+      if (active() || m_lockedOut) {
         return None;
       }
       m_retries = 0;
+      m_failures = 0;
       m_reclaimed = false;
       m_verified = false;
       return begin(false);
     }
+
+    // A new lock: the misses of the previous one no longer count.
+    void resetAttempts() noexcept { m_lockedOut = false; }
 
     Commands stop() {
       if (!active()) {
@@ -76,7 +93,7 @@ namespace fingerprint_auth {
     // fprintd handles sleep itself and a call sent now may never be answered, so sleep sends nothing.
     Commands sleep() {
       m_asleep = true;
-      if (m_phase != Phase::Off && m_phase != Phase::Aborted) {
+      if (m_phase != Phase::Off && !m_lockedOut) {
         ++m_attempt;
         m_phase = Phase::Sleeping;
       }
@@ -157,7 +174,7 @@ namespace fingerprint_auth {
       m_deviceKnown = false;
       m_reclaimed = false;
       m_verified = false;
-      if (m_phase == Phase::Off || m_phase == Phase::Aborted || m_phase == Phase::Sleeping) {
+      if (m_phase == Phase::Off || m_phase == Phase::Sleeping || m_lockedOut) {
         return None;
       }
       return begin(false);
@@ -172,6 +189,13 @@ namespace fingerprint_auth {
         m_deviceKnown = false;
         return begin(false);
       }
+      if (m_phase == Phase::Cooldown) {
+        // The reader may have come back under another device object: give the claim back and ask fprintd again.
+        const Commands release = m_claimed ? Release : None;
+        m_claimed = false;
+        m_deviceKnown = false;
+        return release | begin(false);
+      }
       return None;
     }
 
@@ -184,17 +208,25 @@ namespace fingerprint_auth {
       }
       switch (status) {
       case Status::Match:
+        m_failures = 0;
         ++m_attempt;
         m_phase = Phase::Idle;
         return VerifyStop;
       case Status::NoMatch:
-      case Status::Error:
+        m_failures = 0;
         ++m_attempt;
-        m_phase = m_retries >= kMaxRetries ? Phase::Idle : Phase::RetryWait;
+        if (m_retries >= kMaxRetries) {
+          lockOut();
+        } else {
+          m_phase = Phase::RetryWait;
+        }
         return VerifyStop;
+      // The reader failed, not the finger: no miss is counted, and the reader is tried again after a cooldown.
+      case Status::Error:
       case Status::Disconnected:
+        ++m_failures;
         ++m_attempt;
-        m_phase = Phase::Aborted;
+        m_phase = Phase::Cooldown;
         return VerifyStop;
       case Status::Invalid:
         if (!done) {
@@ -202,11 +234,12 @@ namespace fingerprint_auth {
         }
         if (m_retries >= kMaxRetries) {
           ++m_attempt;
-          m_phase = Phase::Idle;
+          lockOut();
           return VerifyStop;
         }
         return VerifyStop | begin(true);
       case Status::InPlace:
+        m_failures = 0;
         break;
       }
       return None;
@@ -233,6 +266,11 @@ namespace fingerprint_auth {
       }
       m_phase = Phase::StartingVerify;
       return VerifyStart;
+    }
+
+    void lockOut() noexcept {
+      m_phase = Phase::Idle;
+      m_lockedOut = true;
     }
 
     Commands claim() {
@@ -267,6 +305,9 @@ namespace fingerprint_auth {
     // Mirrors the session sleep, so an attempt that starts during sleep waits for wake.
     bool m_asleep = false;
     bool m_verified = false;
+    bool m_lockedOut = false;
+    // Device failures (verify-disconnected, verify-unknown-error) since the sensor last saw a finger.
+    int m_failures = 0;
   };
 
 } // namespace fingerprint_auth

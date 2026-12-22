@@ -1,5 +1,6 @@
 #include "scene/dsk_glass.h"
 
+#include "config/config.h"
 #include "protocols/glass_material.h"
 #include "wlr.h"
 
@@ -12,25 +13,79 @@ namespace andromeda {
     const auto unit = [](double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); };
     const auto& liquid = motion.value(SurfaceMotion::Property::Liquid);
     const auto& tint = motion.value(SurfaceMotion::Property::Tint);
-    const bool refracting = liquid[0] > 0.0;
+    // Blur [0] is v15; an older client's blur gets lighter with its refraction, liquid [0]. Lens [2] is v9; an older
+    // client gets it at the refraction strength.
     const auto& blur = motion.value(state.version >= 15 ? SurfaceMotion::Property::Blur : SurfaceMotion::Property::Liquid);
     return {
         .liquid = unit(liquid[0]),
         .rim = unit(liquid[1]),
-        .lens = 0.0F,
-        .clarity = unit(blur[0]),
+        .lens = state.version >= 9 ? unit(liquid[2]) : unit(liquid[0]),
         .dense = unit(liquid[3]),
+        .clarity = unit(blur[0]),
         .tint = {static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2]), unit(tint[3])},
-        .softRim = !refracting && motion.value(SurfaceMotion::Property::SoftRim)[0] >= 0.5,
-        .feather = static_cast<float>(std::max(motion.value(SurfaceMotion::Property::Feather)[0], 0.0)),
     };
   }
 
+  std::optional<RoleGlass> readRoleGlass(const SurfaceMotion& motion) {
+    const auto role = [](double value) -> std::optional<glass::Role> {
+      const auto index = std::lround(value) - 1;
+      return index >= 0 && index < glass::kRoleCount ? std::optional(static_cast<glass::Role>(index)) : std::nullopt;
+    };
+    const auto& value = motion.value(SurfaceMotion::Property::Role);
+    const auto from = role(value[0]);
+    if (!from) {
+      return std::nullopt;
+    }
+    const glass::Role to = role(value[1]).value_or(*from);
+    return RoleGlass{
+        .from = *from,
+        .to = to,
+        .progress = static_cast<float>(std::clamp(value[2], 0.0, 1.0)),
+        .becomes = motion.target(SurfaceMotion::Property::Role)[2] >= 0.5 ? to : *from,
+        .group = static_cast<std::uint32_t>(std::max(0.0, motion.value(SurfaceMotion::Property::Group)[0])),
+    };
+  }
+
+  GlassLook roleLook(const RoleGlass& glass, float ink) {
+    const glass::RoleSettings settings = configRoleSettings();
+    return {
+        .recipe = glass::mix(glass::recipe(glass.from, settings), glass::recipe(glass.to, settings), glass.progress),
+        .ink = ink,
+    };
+  }
+
+  std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide) {
+    const bool tinted = glass.tint[3] > 0.0F;
+    if (!config().appearance.blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
+      return std::nullopt;
+    }
+    // An island that grows into a sheet, at least twice kBarSide, crosses from one role to the other with its size.
+    using glass::kBarSide;
+    const glass::RoleSettings settings = configRoleSettings();
+    const glass::Recipe recipe = popup
+        ? glass::recipe(glass::Role::Menu, settings)
+        : glass::mix(glass::recipe(glass::Role::Bar, settings), glass::recipe(glass::Role::Panel, settings),
+                     (shortSide - kBarSide) / kBarSide);
+    const float tone = 0.2126F * glass.tint[0] + 0.7152F * glass.tint[1] + 0.0722F * glass.tint[2];
+    // A tint on its way between the schemes crosses the inks with it.
+    return GlassLook{.recipe = recipe, .ink = std::clamp((tone - 0.35F) / 0.3F, 0.0F, 1.0F)};
+  }
+
+  void applyDskGlass(SurfaceBlur& blur, const DskGlass& glass, const std::optional<GlassLook>& look) {
+    blur.setLiquid(glass.liquid);
+    blur.setClarity(glass.clarity);
+    blur.setRim(glass.rim);
+    blur.setLens(glass.lens);
+    blur.setGlass(look);
+  }
+
   DskGlass drawDskShape(
-      SurfaceBlur& blur, const DskSurfaceManager::State& state, const SurfaceMotion& shape, wlr_scene_tree* parent,
-      wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox, SurfaceBlurOptions options, float alpha
+      SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
+      wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
+      SurfaceBlurOptions options, float alpha, const RoleInks* inks
   ) {
-    const DskGlass glass = readDskGlass(state, shape);
+    const auto role = inks != nullptr ? readRoleGlass(shape) : std::nullopt;
+    const DskGlass glass = role ? DskGlass{} : readDskGlass(state, shape);
     const auto& clip = shape.value(SurfaceMotion::Property::Clip);
     const double rotation = shape.value(SurfaceMotion::Property::Rotation)[0];
     const wlr_fbox exact{clip[0], clip[1], clip[2], clip[3]};
@@ -38,15 +93,25 @@ namespace andromeda {
     const double opacity = motion ? std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0) : 1.0;
     const bool pixelAligned = std::ranges::all_of(clip, [](double v) { return v == std::round(v); });
     // A moving or fading shape follows its exact outline; at rest the pixel box keeps one px of corner slack under the client's.
-    const bool precise = motion && (opacity < 1.0 || !pixelAligned);
+    std::optional<GlassLook> look;
+    if (role) {
+      look = roleLook(*role, inks->shown(shape.identity));
+    } else if (inks != nullptr) {
+      look = materialLook(glass, true, static_cast<float>(std::min(exact.width, exact.height)));
+    }
+    // Role glass draws its own edge, so it always follows the outline.
+    const bool precise = look || (motion && (opacity < 1.0 || !pixelAligned));
     // A rotated shape's box bounds it; the shader draws its outline.
     const auto x = static_cast<int>(std::floor(exact.x));
     const auto y = static_cast<int>(std::floor(exact.y));
-    const wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
+    wlr_box box = rotation != 0.0 ? SurfaceBlur::rotatedBounds(exact, rotation)
         : precise ? wlr_box{x, y, static_cast<int>(std::ceil(exact.x + exact.width)) - x,
                            static_cast<int>(std::ceil(exact.y + exact.height)) - y}
                   : wlr_box{static_cast<int>(std::lround(clip[0])), static_cast<int>(std::lround(clip[1])),
                             static_cast<int>(std::lround(clip[2])), static_cast<int>(std::lround(clip[3]))};
+    if (look) {
+      box = {box.x - 1, box.y - 1, box.width + 2, box.height + 2};
+    }
     const auto cardRadius = static_cast<float>(shape.value(SurfaceMotion::Property::Radius)[0]);
     blur.setExactShape(
         precise || rotation != 0.0 ? std::optional<wlr_fbox>{exact} : std::nullopt, cardRadius,
@@ -55,12 +120,7 @@ namespace andromeda {
     const int radius = precise || rotation != 0.0 ? 0 : static_cast<int>(std::ceil(cardRadius)) + 1;
     alpha *= static_cast<float>(opacity);
     blur.setAlpha(alpha);
-    blur.setLiquid(glass.liquid);
-    blur.setClarity(glass.clarity);
-    blur.setRim(glass.rim);
-    blur.setSoftRim(glass.softRim);
-    blur.setFeather(glass.feather);
-    blur.setLens(glass.lens);
+    applyDskGlass(blur, glass, look);
     blur.setBackdropSampling(glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F));
     options.enabled = alpha > 0.0F;
     options.ignoreAlpha = 0.0F;
@@ -68,29 +128,73 @@ namespace andromeda {
     return glass;
   }
 
-  bool BackdropShadow::sample(float target) {
-    if (!m_measured) {
-      // The first sample lands 1-3 frames after map, inside the open fade: apply it at once.
-      m_measured = true;
-      m_target = target;
-      m_shadow.snap(target);
-      return false;
-    }
-    // Jitter inside the deadband is ignored, so the shadow does not pulse over video.
-    if (std::abs(target - m_target) > glass::kAdaptDeadband || target == 0.0F || target == 1.0F) {
-      m_target = target;
-    }
-    if (m_shadow.target() == m_target) {
-      return false;
-    }
-    m_shadow.retarget(m_target, glass::kAdaptFadeMs);
-    return true;
+  bool castsShadow(const SurfaceMotion& shape) {
+    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
+    return clip[2] > 0.0 && clip[3] > 0.0 && shape.value(SurfaceMotion::Property::Elevation)[0] >= 0.005
+        && shape.value(SurfaceMotion::Property::Rotation)[0] == 0.0;
   }
 
-  void BackdropShadow::reset() {
-    m_measured = false;
+  void drawDskShapeShadow(
+      SurfaceShadow& shadow, const SurfaceMotion& shape, wlr_scene_tree* parent, int x, int y, double scale, float opacity,
+      float backdrop
+  ) {
+    const auto px = [scale](double v) { return static_cast<int>(std::lround(v * scale)); };
+    const auto& clip = shape.value(SurfaceMotion::Property::Clip);
+    const auto& corners = shape.value(SurfaceMotion::Property::Corners);
+    double radius = shape.value(SurfaceMotion::Property::Radius)[0];
+    std::optional<std::array<int, 4>> hole;
+    if (std::ranges::any_of(corners, [](double corner) { return corner != 0.0; })) {
+      // The blurred shadow has one radius, the roundest corner. A negative corner is a flare outside the clip.
+      radius = std::max(0.0, std::ranges::max(corners));
+      hole.emplace();
+      std::ranges::transform(corners, hole->begin(), [&px](double corner) { return px(std::max(0.0, corner)); });
+    }
+    shadow.setHoleCorners(hole);
+    shadow.setStyle(elevationStyle(std::min(shape.value(SurfaceMotion::Property::Elevation)[0], 2.0)));
+    shadow.setBackdropLuminance(backdrop);
+    shadow.setAlpha(opacity);
+    shadow.update(parent, px(clip[2]), px(clip[3]), 0, px(radius), 0, x + px(clip[0]), y + px(clip[1]));
+  }
+
+  bool GlassDensity::sample(const DskGlass& glass, float darkest, float brightest) {
+    const bool first = !m_backdrop.has_value();
+    m_backdrop = Backdrop{.darkest = darkest, .brightest = brightest};
+    if (first) {
+      // The first sample lands 1-3 frames after map, inside the open fade: apply it at once.
+      apply(glass);
+      m_density.snap(m_target);
+      return false;
+    }
+    return apply(glass);
+  }
+
+  bool GlassDensity::retint(const DskGlass& glass) { return m_backdrop.has_value() && apply(glass); }
+
+  void GlassDensity::reset() {
+    m_backdrop.reset();
     m_target = 0.0F;
-    m_shadow.snap(0.0);
+    m_density.snap(0.0);
+  }
+
+  float GlassDensity::amount(float alpha, float dense) const {
+    return alpha <= 0.0F ? 0.0F : glass::denser(alpha, static_cast<float>(m_density.current()), dense);
+  }
+
+  bool GlassDensity::apply(const DskGlass& glass) {
+    const auto& tint = glass.tint;
+    const bool light = 0.2126F * tint[0] + 0.7152F * tint[1] + 0.0722F * tint[2] > 0.5F;
+    const float threat = light ? m_backdrop->darkest : m_backdrop->brightest;
+    const float target = glass.seeThrough() && tint[3] > 0.0F ? glass::adaptDensity(light, threat) : 0.0F;
+    // A light/dark switch takes the new target at once; within a tone, jitter inside the deadband is ignored.
+    if (light != m_light || std::abs(target - m_target) > glass::kAdaptDeadband || target == 0.0F || target == 1.0F) {
+      m_light = light;
+      m_target = target;
+    }
+    if (m_density.target() == m_target) {
+      return false;
+    }
+    m_density.retarget(m_target, glass::kAdaptFadeMs);
+    return true;
   }
 
 } // namespace andromeda

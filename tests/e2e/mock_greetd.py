@@ -10,9 +10,10 @@ pam_gaze (sequential) then pam_unix:
   nopass   success at once (an account with no password)
   deaf     a secret "Password:" prompt, then greetd stops reading (shutdown SHUT_RD, socket kept open): the
            greeter's next write fails with EPIPE and no hangup reaches its poll loop
-  broken   create_session fails with greetd's own error (its session worker is gone: "unable to send msg: os error")
+  broken   create_session fails with greetd's own error (its session worker is gone)
 The password "right" succeeds, and in race so does GAZE_CONFIRMED (the host saw gazed's match); anything else is an
-auth_error. start_session and cancel_session always succeed.
+auth_error. start_session succeeds. cancel_session succeeds, except after an auth_error: as in greetd, the session
+worker has ended with the failed PAM run, so telling it to stop fails although greetd dropped the session.
 """
 import json
 import os
@@ -45,6 +46,9 @@ def info(text):
     return {"type": "auth_message", "auth_message_type": "info", "auth_message": text}
 
 
+# greetd's text when the session worker's socket has no reader (ECONNREFUSED on its datagram pair).
+WORKER_GONE = {"type": "error", "error_type": "error",
+               "description": "unable to send message: Connection refused (os error 111)"}
 SECRET = {"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password:"}
 SUCCESS = {"type": "success"}
 
@@ -65,6 +69,7 @@ def steps(name):
 
 def run(conn):
     queue = []
+    worker_gone = False
     while True:
         request = recv(conn)
         if request is None:
@@ -74,7 +79,7 @@ def run(conn):
             name = scenarios.pop(0) if scenarios else "plain"
             if name == "broken":
                 queue = []
-                send(conn, {"type": "error", "error_type": "error", "description": "unable to send msg: os error"})
+                send(conn, WORKER_GONE)
                 continue
             if name == "deaf":
                 send(conn, SECRET)
@@ -84,7 +89,8 @@ def run(conn):
             queue = steps(name)
         elif kind == "cancel_session":
             queue = []
-            send(conn, SUCCESS)
+            send(conn, WORKER_GONE if worker_gone else SUCCESS)
+            worker_gone = False
             continue
         elif kind == "start_session":
             send(conn, SUCCESS)
@@ -94,6 +100,7 @@ def run(conn):
             if request.get("response") in accepted:
                 send(conn, SUCCESS)
             else:
+                worker_gone = True
                 send(conn, {"type": "error", "error_type": "auth_error", "description": "Authentication failed"})
             continue
         while queue and isinstance(queue[0], tuple):

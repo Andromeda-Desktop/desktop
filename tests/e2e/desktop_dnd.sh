@@ -126,7 +126,7 @@ with_noctalia '
   f=$(win Docs)
   [[ -n $f ]] || f=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]")
   read -r rx ry <<< "$(grep -E "geometry item report.txt " "$OUT/files.log" | tail -n 1 | awk "{print \$(NF-1), \$NF}")"
-  dock=$(layer noctalia-dock)
+  dock=$(layer andromeda-dock)
   read -r ix iy iw ih <<< "$(grep -E "dock item dropcatch " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")"
   [[ -n ${ix:-} ]] || fail "the dock logged no item rect for dropcatch"
   # The dock auto-hides: the drag first reaches the bottom edge, where the hidden dock keeps its strip, then the app.

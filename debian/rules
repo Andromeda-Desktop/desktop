@@ -25,8 +25,12 @@ override_dh_auto_install:
 # the journal exists, waits on the commit that waits on the postinst. The helper is D-Bus activated and idles out.
 # An app release (ANDROMEDA_APP) or a unit release without system leaves andromeda-system empty: dh_installsystemd
 # fails on a named unit it lacks. Any other build must ship the units.
+# greetd runs the login screen and every login's session: debhelper's default restart on upgrade switches the screen
+# to a fresh greeter on top of the running session, and a start on install fights the display manager in use. The
+# new greetd takes over at the next boot; andromeda-greeter's postinst enables it.
 override_dh_installsystemd:
-	dh_installsystemd -Nandromeda-system
+	dh_installsystemd -Nandromeda-system -Nandromeda-greetd
+	dh_installsystemd -pandromeda-greetd --no-start --no-stop-on-upgrade --no-restart-after-upgrade
 	if [ -z "$$ANDROMEDA_APP" ] && { [ -z "$$ANDROMEDA_ONLY" ] || case " $$ANDROMEDA_ONLY " in *" system "*) true ;; *) false ;; esac; }; then \
 	  dh_installsystemd -pandromeda-system andromeda-system.service andromeda-update-tonight.timer && \
 	  dh_installsystemd -pandromeda-system --no-start --no-stop-on-upgrade andromeda-update-helper.service andromeda-update-recover.service andromeda-update-tonight.service; \

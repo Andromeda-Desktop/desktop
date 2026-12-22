@@ -54,6 +54,8 @@ namespace {
   constexpr auto kRefresh = std::chrono::milliseconds(1000);
   // Longest a switch keeps the previous button's cards while the new snapshots arrive.
   constexpr auto kSwapWait = std::chrono::milliseconds(120);
+  // How long the pointer rests on a card before its windows peek, so a sweep across the cards shows none of them.
+  constexpr auto kPeekDelay = std::chrono::milliseconds(300);
 } // namespace
 
 TaskbarPreview::TaskbarPreview(CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext)
@@ -93,6 +95,7 @@ void TaskbarPreview::open(Request request) {
   if (!reuse) {
     closeNow();
   }
+  // A peek in place stays: the same popover reopens when a peeked window only changed its title.
   std::vector<Card> previous = std::move(m_cards);
   m_request = std::move(request);
   m_cards.clear();
@@ -250,6 +253,7 @@ void TaskbarPreview::releaseInput() {
   if (m_surface == nullptr) {
     return;
   }
+  endPeek();
   m_pointerInside = false;
   m_surface->setInputRegion({});
 }
@@ -261,6 +265,7 @@ void TaskbarPreview::close() {
   m_closing = true;
   m_swapPending = false;
   m_swapTimer.stop();
+  endPeek();
   m_refresh.stop();
   m_capture->cancelInFlight();
   m_pointerInside = false;
@@ -276,6 +281,7 @@ void TaskbarPreview::closeNow() {
   m_closing = false;
   m_swapPending = false;
   m_swapTimer.stop();
+  endPeek();
   m_refresh.stop();
   m_capture->cancelInFlight();
   m_input.setSceneRoot(nullptr);
@@ -402,6 +408,47 @@ bool TaskbarPreview::capturable(const ToplevelInfo& window) const {
   return handleLive(window.extHandle) && !(window.minimizeState.has_value() && window.minimizeState->minimized);
 }
 
+void TaskbarPreview::schedulePeek(std::size_t slot) {
+  if (m_peeking) {
+    peek(slot);
+    return;
+  }
+  m_peekTimer.start(kPeekDelay, [this, slot] {
+    if (isOpen() && m_pointerInside && m_hasHover && m_hovered == slot) {
+      peek(slot);
+    }
+  });
+}
+
+void TaskbarPreview::peek(std::size_t slot) {
+  m_peekTimer.stop();
+  // The group card shows every member; any other card its own window.
+  std::vector<const ToplevelInfo*> windows;
+  if (hasGroup() && slot == 0) {
+    for (const GroupMember& member : m_group) {
+      windows.push_back(&member.window);
+    }
+  } else if (const std::size_t index = m_group.size() + slot - (hasGroup() ? 1 : 0); index < m_cards.size()) {
+    windows.push_back(&m_cards[index].window);
+  }
+  ShellWaylandConnection& wayland = m_platform.wayland();
+  // A peek in place ends first, so only this card's windows stay.
+  wayland.endPeek();
+  for (const ToplevelInfo* window : windows) {
+    // Only an exact compositor window id names one window; an app id and title may name several.
+    if (window->exactIdentity && !window->identifier.empty()) {
+      m_peeking = wayland.peekWindow(window->identifier) || m_peeking;
+    }
+  }
+}
+
+void TaskbarPreview::endPeek() {
+  m_peekTimer.stop();
+  if (std::exchange(m_peeking, false)) {
+    m_platform.wayland().endPeek();
+  }
+}
+
 void TaskbarPreview::captureNext() {
   if (!isOpen() || m_capture->busy()) {
     return;
@@ -480,9 +527,9 @@ void TaskbarPreview::build() {
   }
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
-  if (Style::popupShadowsEnabled()) {
-    (void)popup_chrome::addShadow(*m_sceneRoot, m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s));
-  }
+  popup_chrome::addShadow(
+      *m_sceneRoot, m_surface.get(), m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s)
+  );
   Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
   m_cardGlass.build(
       *m_surface, popup_chrome::menuCardShape(m_chrome, s, true), *card, *m_sceneRoot, m_originX, m_originY, m_scale,
@@ -587,6 +634,7 @@ void TaskbarPreview::build() {
         m_hasHover = true;
         m_hovered = slot;
         requestRebuild();
+        schedulePeek(slot);
       }
     });
     // Activating one member restores and raises its whole snap group (compositor View::raiseToTop).
@@ -725,6 +773,7 @@ bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
     }
     m_pointerInside = false;
     m_buttonHeld = false;
+    endPeek();
     m_input.pointerLeave();
     if (m_hasHover) {
       m_hasHover = false;

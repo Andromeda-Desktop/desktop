@@ -527,10 +527,9 @@ void DialogPopupHost::buildScene(std::uint32_t width, std::uint32_t height) {
 }
 
 void DialogPopupHost::buildCard(Node& root) {
-  if (Style::popupShadowsEnabled()) {
-    m_panelShadow =
-        popup_chrome::addShadow(root, m_chrome, shadowStyle(), Style::scaledRadius(Tokens::componentDialogRadius));
-  }
+  m_panelShadow = popup_chrome::addShadow(
+      root, nullptr, m_chrome, shadowStyle(), Style::scaledRadius(Tokens::componentDialogRadius)
+  );
   auto bg = ui::box({
       .configure = [](Box& box) { box.setDialogStyle(); },
   });

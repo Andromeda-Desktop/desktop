@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "platform/surface.h"
 #include "render/core/renderer.h"
+#include "render/scene/rect_node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -209,7 +210,13 @@ namespace settings {
         .radius = radius,
         .material = Style::popoverMaterial(),
         .node = m_sceneRoot.get(),
+        .role = glass::Role::Panel,
+        .shadow = Style::popupShadowsEnabled(),
+        .inkRoot = m_sceneRoot.get(),
     });
+    if (m_panelShadow != nullptr) {
+      m_panelShadow->setVisible(!m_surface->supportsGlassRoles());
+    }
     if (compositorTint) {
       m_bgNode->setFill(clearColorSpec());
     }

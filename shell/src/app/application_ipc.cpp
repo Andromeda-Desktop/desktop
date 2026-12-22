@@ -14,6 +14,7 @@
 #include "application_internal.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
+#include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
@@ -196,7 +197,7 @@ void Application::initIpc() {
         i18n::tr("notifications.internal.config"),
         i18n::tr(error ? "notifications.internal.config-errors-title" : "notifications.internal.config-warnings-title"),
         body, error ? Urgency::Critical : Urgency::Normal, error ? 0 : kDefaultNotificationTimeout,
-        std::string("noctalia-glyph:settings"), std::nullopt, std::nullopt, std::nullopt,
+        std::string("andromeda-glyph:settings"), std::nullopt, std::nullopt, std::nullopt,
         error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect
     );
     return "ok\n";
@@ -552,7 +553,7 @@ void Application::initIpc() {
       return "error: notification-show requires <summary> or <json-payload>\n";
     }
 
-    std::string appName = "Noctalia";
+    std::string appName = "Andromeda";
     std::string summary;
     std::string body;
     Urgency urgency = Urgency::Normal;
@@ -663,12 +664,12 @@ void Application::initIpc() {
 
     if (icon.has_value()) {
       const std::string& iconValue = *icon;
-      const bool hasExplicitPrefix = iconValue.starts_with("noctalia-glyph:");
+      const bool hasExplicitPrefix = glyphIconName(iconValue).has_value();
       const bool looksLikePath = iconValue.starts_with('/') || iconValue.starts_with("~/") || iconValue.contains('/');
       const bool looksLikeFileUri = iconValue.starts_with("file:");
       const bool looksLikeRemoteUrl = iconValue.starts_with("http://") || iconValue.starts_with("https://");
       if (!hasExplicitPrefix && !looksLikePath && !looksLikeFileUri && !looksLikeRemoteUrl) {
-        icon = "noctalia-glyph:" + iconValue;
+        icon = "andromeda-glyph:" + iconValue;
       }
     }
 

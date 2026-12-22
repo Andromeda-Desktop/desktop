@@ -10,6 +10,7 @@
 // IslandMorph and the mirror of the compositor's clip springs (x, y, w, h, radius) and the face fade, on the clock and
 // drivers of a Host:
 //   std::uint32_t nowMs();       monotonic milliseconds
+//   double speed();              the animation speed setting, which the compositor's clip springs follow too
 //   Driver startDriver();        a capped timer: step() each tick, driverDone(id) when it ends on its own
 //   void cancel(Driver);         stops a driver at once (not from inside its own tick); zero is a no-op
 //   void reapSoon();             calls reap() on a later turn
@@ -112,12 +113,12 @@ public:
     const double shapeSec = secondsSince(now, m_startMs);
     bool done = true;
     for (auto& spring : m_shape) {
-      spring.step(shapeSec - m_shapeSec);
+      spring.step((shapeSec - m_shapeSec) * host.speed());
       done = done && spring.settled();
     }
     m_shapeSec = shapeSec;
     const double fadeSec = secondsSince(now, m_fadeStartMs);
-    m_fade.step(fadeSec - m_fadeSec);
+    m_fade.step((fadeSec - m_fadeSec) * host.speed());
     m_fadeSec = fadeSec;
     if (done && m_fade.settled()) {
       cancelLater(host, m_morph.apply(typename Morph::Settle{}).cancel);
