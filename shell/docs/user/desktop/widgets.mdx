@@ -224,7 +224,7 @@ font_family       = ""
 | `show_week_numbers` | bool   | `false` | Show ISO week numbers beside the month grid                      |
 | `font_family`       | string | `""`    | Typeface for calendar text; empty inherits the global shell font |
 
-The event list uses the shared `event_date_format` and `event_time_format` from [`[calendar]`](/noctalia/services/calendar/), so the desktop widget and control center use the same event formatting. It also follows [`hide_past_events` and `past_events_threshold_minutes`](/noctalia/control-center/#calendar) from `[control_center.calendar]` when deciding which of today's finished events to list.
+The desktop widget and control center use the same event formatting, and both dim finished events.
 
 Use the arrow buttons or vertical scrolling to change months. Select a day to update the event list; selecting a day from the preceding or following month also navigates to that month. Select the date or month heading to return to today.
 
@@ -505,7 +505,7 @@ background   = true
 
 ### sysmon
 
-System monitor widget with graph or pill-gauge display modes. Uses the shared `SystemMonitorService`. Poll intervals are configured globally under [`[system.monitor]`](/noctalia/services/system-monitor/), not in the widget settings below.
+System monitor widget with graph or pill-gauge display modes. Uses the shared `SystemMonitorService`. Sampling intervals are fixed; see [System monitor](/noctalia/services/system-monitor/).
 
 ```toml
 [desktop_widgets.widget.sysmon_main]
@@ -547,7 +547,7 @@ background     = true
 | `network_speed_decimal_places` | int    | `1`            | Number of decimal places for compact `net_rx`/`net_tx` values, from `0` to `3`                                                                     |
 | `color`                        | string | `"primary"`    | Primary color role (graph line or gauge fill); fixed hex colors are also supported                                                                 |
 | `color2`                       | string | `"secondary"`  | Graph mode only. Secondary line color role when `stat2` is set                                                                                     |
-| `highlight_color`              | string | `"error"`      | Gauge mode only. Color role used when the stat crosses activity/critical thresholds from `[system.monitor]`                                        |
+| `highlight_color`              | string | `"error"`      | Gauge mode only. Color role used when the stat crosses the fixed activity/critical levels of [System monitor](/noctalia/services/system-monitor/)                                        |
 | `show_label`                   | bool   | `true`         | Show the current value as text                                                                                                                     |
 | `label_min_width`              | int    | `0`            | Gauge mode only. Minimum width for the value label in logical pixels (`0` = auto)                                                                  |
 

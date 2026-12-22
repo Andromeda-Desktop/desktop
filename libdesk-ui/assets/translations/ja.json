@@ -1271,13 +1271,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "オフ",
-          "on": "オン",
-          "smart": "スマート"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1585,9 +1578,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "オフではバーを常に表示。オンではポインターを画面端に移動するまで非表示。スマートでは空のワークスペースでバーを表示し、ウィンドウが開いているときは非表示"
-        },
         "background-opacity": {
           "description": "バーの背景不透明度"
         },
@@ -1707,15 +1697,8 @@
         "position": {
           "description": "バーを配置する画面端"
         },
-        "reserve-space": {
-          "description": "バー側の画面端からウィンドウを離す"
-        },
         "shadow": {
           "description": "バーから全体のサーフェスシャドウを表示"
-        },
-        "show-on-workspace-switch": {
-          "description": "アクティブなワークスペースが切り替わったときにバーを一時的に表示",
-          "label": "ワークスペース切替時に表示"
         },
         "start-widgets": {
           "description": "バー始端側（左／上）のウィジェット",
@@ -1807,9 +1790,6 @@
         "active-monitor-only": {
           "description": "使用中の画面で実行中のアプリのみ表示",
           "label": "使用中の画面のみ"
-        },
-        "auto-hide": {
-          "description": "オフではドックを常に表示。オンではポインターを画面端に移動するまで非表示。スマートでは空のワークスペースでドックを表示し、ウィンドウが開いているときは非表示"
         },
         "background-opacity": {
           "description": "ドックの背景不透明度"
@@ -1907,9 +1887,6 @@
         },
         "position": {
           "description": "ドックを配置する画面端"
-        },
-        "reserve-space": {
-          "description": "ウィンドウがドックに重ならないようにする"
         },
         "shadow": {
           "description": "ドックに全体の影を表示"
@@ -2618,9 +2595,6 @@
         },
         "ends-margin": {
           "label": "両端の余白"
-        },
-        "reserve-space": {
-          "label": "予約領域"
         },
         "shadow-direction": {
           "label": "影の方向"

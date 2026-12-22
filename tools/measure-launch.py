@@ -20,7 +20,7 @@ NOCTALIA = os.environ["NOCTALIA"]
 OUT = os.environ["OUT"]
 RUNS = int(os.environ.get("RUNS", "5"))
 APPS = os.environ.get("APPS", "foot gnome-calculator dolphin").split()
-MODES = os.environ.get("MODES", "Clipboard Emoji Gifs Stickers Symbols").split()
+MODES = os.environ.get("MODES", "Clipboard Emoji Stickers Symbols").split()
 REOPEN_IDLE_S = int(os.environ.get("REOPEN_IDLE_S", "0"))
 SETTINGS = os.environ.get("SETTINGS", "0") == "1"
 SOCK = os.path.join(os.environ["XDG_RUNTIME_DIR"], "andromeda-shell-" + os.environ["WAYLAND_DISPLAY"] + ".sock")

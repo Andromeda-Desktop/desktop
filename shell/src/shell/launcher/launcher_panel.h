@@ -4,7 +4,6 @@
 #include "launcher/launcher_provider.h"
 #include "launcher/search_broker.h"
 #include "launcher/usage_tracker.h"
-#include "render/core/texture_handle.h"
 #include "shell/launcher/launcher_view.h"
 #include "shell/panel/panel.h"
 #include "system/desktop_entry.h"
@@ -37,7 +36,6 @@ class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
 class FilesProvider;
-class KlipyProvider;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -202,12 +200,9 @@ private:
   [[nodiscard]] bool modeDropOn(std::size_t index) const;
   void toggleModeDrop(std::size_t index);
   void syncEmojiStrip();
-  void syncPackStrip();
   [[nodiscard]] bool pillExpanded() const;
   void activatePreviewAction();
   [[nodiscard]] FilesProvider* filesProvider() const;
-  [[nodiscard]] KlipyProvider* stickersProvider() const;
-  void setStickerPack(std::size_t index);
   void deleteSelectedClipboardEntry();
   void openSelectedClipboardImage();
   void copySelectedClipboardPaths();
@@ -296,7 +291,6 @@ private:
     // Media modes (DESIGN.md "Launcher media modes"): the provider the tabs scope the search to; empty = search.
     Flex* modeTabs = nullptr;
     Flex* emojiStrip = nullptr;
-    Flex* packStrip = nullptr;
     // Direction C preview pane (right of the result list).
     Flex* previewPane = nullptr;
     Image* previewImage = nullptr;
@@ -364,22 +358,8 @@ private:
   float m_modeTabsWidth = 0.0F; // the mode tabs' natural width, measured in the clipboard split
   std::string m_previewShotId;
   // Last liquid strength sent to the panel surface; -1 = none since open.
-  // Frames of the animated GIF preview; the textures belong to the panel and unload on change or close.
-  struct PreviewFrame {
-    TextureHandle handle;
-    std::chrono::milliseconds duration{0};
-  };
-  std::vector<PreviewFrame> m_previewFrames;
-  std::size_t m_previewFrame = 0;
-  std::string m_previewGifPath;
-  Renderer* m_previewRenderer = nullptr;
-  Timer m_previewFrameTimer;
-  bool playPreviewGif(Renderer& renderer, const std::string& path);
-  void stopPreviewGif();
-  void showNextPreviewFrame();
   std::string m_previewIconPath;
   std::size_t m_kindIndex = 0; // index into kFileKinds
-  std::size_t m_packIndex = 0;
   launcher_view::State<BrowserViewState> m_view;
   [[nodiscard]] bool filesScope() const noexcept { return m_view.is<launcher_view::Files>(); }
   [[nodiscard]] bool appsView() const noexcept { return m_view.is<launcher_view::Apps>(); }
@@ -394,10 +374,7 @@ private:
   // Leaves a provider view for plain search; the Files and overview views stay.
   void leaveProviderView();
   bool m_launcherShowIcons = true;
-  bool m_launcherShowAppOriginIndicator = true;
-  bool m_launcherCompact = false;
   bool m_launcherAppGrid = false;
-  bool m_launcherListItemBackground = false;
   bool m_usingAppGrid = false;
   ResultsTransition m_pendingResultsTransition = ResultsTransition::None;
   float m_launcherRowHeight = 0.0F;

@@ -14,6 +14,7 @@
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -25,7 +26,6 @@
 #include "ui/controls/label.h"
 #include "ui/controls/list_editor.h"
 #include "ui/controls/radio_button.h"
-#include "ui/controls/range_slider.h"
 #include "ui/controls/search_picker.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
@@ -71,8 +71,8 @@ namespace {
     }
     return dynamic_cast<Toggle*>(node) != nullptr || dynamic_cast<Select*>(node) != nullptr
         || dynamic_cast<Button*>(node) != nullptr || dynamic_cast<Input*>(node) != nullptr
-        || dynamic_cast<Slider*>(node) != nullptr || dynamic_cast<RangeSlider*>(node) != nullptr
-        || dynamic_cast<Segmented*>(node) != nullptr || dynamic_cast<Stepper*>(node) != nullptr
+        || dynamic_cast<Slider*>(node) != nullptr || dynamic_cast<Segmented*>(node) != nullptr
+        || dynamic_cast<Stepper*>(node) != nullptr
         || dynamic_cast<Checkbox*>(node) != nullptr || dynamic_cast<RadioButton*>(node) != nullptr
         || dynamic_cast<ColorPicker*>(node) != nullptr || dynamic_cast<SearchPicker*>(node) != nullptr
         || dynamic_cast<GlyphPicker*>(node) != nullptr || dynamic_cast<InputArea*>(node) != nullptr;
@@ -99,27 +99,46 @@ namespace {
     }
   }
 
+  // A row with an arrow: a press anywhere on it opens it, and its other controls stay above the press area.
+  bool bindRowOpener(Flex& row) {
+    page_rows::RowOpener* opener = nullptr;
+    std::vector<Node*> controls;
+    for (const auto& child : row.children()) {
+      if (auto* found = dynamic_cast<page_rows::RowOpener*>(child.get())) {
+        opener = found;
+        continue;
+      }
+      RowScan scan;
+      scanRow(*child, child.get(), scan);
+      if (isRowControl(child.get()) || scan.controls > 0) {
+        controls.push_back(child.get());
+      }
+    }
+    if (opener == nullptr) {
+      return false;
+    }
+    for (Node* control : controls) {
+      control->setZIndex(2);
+    }
+    opener->setHitTestVisible(false);
+    const auto fill = [&row](ColorSpec color) { row.setFill(color); };
+    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
+    area->setOnClick([opener](const InputArea::PointerData&) { opener->open(); });
+    area->setOnEnter([fill](const InputArea::PointerData&) { fill(colorSpecFromRole(ColorRole::Fill1)); });
+    area->setOnLeave([fill] { fill(clearColorSpec()); });
+    area->setOnPress([fill](const InputArea::PointerData& press) {
+      fill(colorSpecFromRole(press.pressed ? ColorRole::Fill2 : ColorRole::Fill1));
+    });
+    row.setRadius(opener->radius());
+    row.setRowOutset(opener->rowOutset());
+    row.setCover(std::move(area));
+    return true;
+  }
+
 } // namespace
 
   namespace {
     constexpr std::chrono::milliseconds kTextSaveDelay{700};
-    // Fixed-width slot so unit suffixes (%, °C, MB/s, s) left-align into one column across rows,
-    // keeping every slider's value box at the same right edge.
-    constexpr float kSuffixSlotWidth = 36.0F;
-
-    std::unique_ptr<Node> makeSuffixSlot(std::string suffix, float scale) {
-      if (suffix.empty()) {
-        return nullptr;
-      }
-      return ui::row(
-          {.align = FlexAlign::Center, .justify = FlexJustify::Start, .width = kSuffixSlotWidth * scale},
-          ui::label({
-              .text = std::move(suffix),
-              .fontSize = Style::fontSizeCaption * scale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-          })
-      );
-    }
 
     // Horizontal space the leading invert slot occupies: corner glyph + gap + a Small toggle.
     // Invertible sliders give this much (plus the row gap) back from their track so the toggle tucks
@@ -295,9 +314,9 @@ namespace {
     constexpr float kModeThumbWidth = 116.0F;
     constexpr float kModeThumbHeight = 74.0F;
     // Desktop Layout gallery cards (board desktop-layouts.html section 6): 200 x 124 pictures.
-    constexpr int kLayoutCardW = 200;
-    constexpr int kLayoutCardH = 124;
-    constexpr float kModeThumbGap = 22.0F;
+    constexpr float kLayoutCardW = 200.0F;
+    constexpr float kLayoutCardH = 124.0F;
+    constexpr float kMinPictureWidth = 92.0F;
 
     std::unique_ptr<RectNode> modeLayer(float x, float y, float w, float h, float radius, std::array<Color, 3> stops,
                                         bool split) {
@@ -320,10 +339,10 @@ namespace {
       return rect;
     }
 
-    std::unique_ptr<Flex> makeModePreview(std::string_view value, float scale) {
+    std::unique_ptr<Flex> makeModePreview(std::string_view value, float w, float uiScale) {
       const bool dark = value == "dark";
       const bool split = value == "auto";
-      const float w = kModeThumbWidth * scale;
+      const float scale = w / kModeThumbWidth;
       const float h = kModeThumbHeight * scale;
       const Color wpLight0 = rgbHex(0xF6C9A8);
       const Color wpLight1 = rgbHex(0x9FB6FF);
@@ -337,16 +356,16 @@ namespace {
       const Color pillDark{28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.75F};
 
       auto thumb = ui::column({
-          .radius = kPreviewRadius * scale,
+          .radius = kPreviewRadius * uiScale,
           .border = colorSpecFromRole(ColorRole::Separator),
-          .borderWidth = 0.5F * scale,
+          .borderWidth = 0.5F * uiScale,
           .width = w,
           .height = h,
       });
       std::array<Color, 3> wallpaper = dark ? std::array{wpDark0, wpDark1, wpDark2}
           : split                         ? std::array{wpLight0, wpLight0, wpDark1}
                                           : std::array{wpLight0, wpLight1, wpLight2};
-      thumb->addChild(modeLayer(0.0F, 0.0F, w, h, kPreviewRadius * scale, wallpaper, split));
+      thumb->addChild(modeLayer(0.0F, 0.0F, w, h, kPreviewRadius * uiScale, wallpaper, split));
       const float pillW = 22.0F * scale;
       const float pillH = 7.0F * scale;
       const float inset = 6.0F * scale;
@@ -401,9 +420,8 @@ namespace {
       return {{6, 6, 32, 28}, {41, 6, 17, 8}, {41, 16, 17, 8}, {41, 26, 17, 8}};
     }
 
-    std::unique_ptr<Flex> makeArrangementPreview(std::string_view value, float scale) {
-      const float w = kModeThumbWidth * scale;
-      const float h = kModeThumbHeight * scale;
+    std::unique_ptr<Flex> makeArrangementPreview(std::string_view value, float w, float scale) {
+      const float h = w * kModeThumbHeight / kModeThumbWidth;
       auto thumb = ui::column({
           .fill = colorSpecFromRole(ColorRole::Fill2),
           .radius = kPreviewRadius * scale,
@@ -429,6 +447,78 @@ namespace {
       return thumb;
     }
 
+    // The picture tiles of one choice. As many equal columns as the width holds, in rows of even length, each picture
+    // redrawn for its column up to its natural width: no window size cuts a tile or leaves a hole beside the tiles.
+    class TileGallery final : public Flex {
+    public:
+      using Draw = std::function<std::unique_ptr<Node>(float width)>;
+
+      TileGallery(float naturalWidth, float minWidth, float ring)
+          : m_naturalWidth(naturalWidth), m_minWidth(minWidth), m_ring(ring) {
+        setWrap(true);
+        setAlign(FlexAlign::Start);
+        setJustify(FlexJustify::Center);
+        setWidthPolicy(FlexSizePolicy::Fill);
+      }
+
+      void addTile(std::unique_ptr<Node> cell, Button& button, Draw draw) {
+        m_tiles.push_back({.button = &button, .picture = button.addChild(draw(m_naturalWidth)), .draw = std::move(draw)});
+        addChild(std::move(cell));
+      }
+
+    private:
+      struct Tile {
+        Button* button;
+        Node* picture;
+        Draw draw;
+      };
+
+      LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+        if (constraints.hasExactWidth()) {
+          fit(constraints.maxWidth);
+        }
+        return Flex::doMeasure(renderer, constraints);
+      }
+
+      void doLayout(Renderer& renderer) override {
+        fit(width());
+        Flex::doLayout(renderer);
+      }
+
+      void fit(float available) {
+        available -= paddingLeft() + paddingRight();
+        const std::size_t count = m_tiles.size();
+        if (count == 0 || available <= 0.0F) {
+          return;
+        }
+        const float ring = 2.0F * m_ring;
+        const auto widthFor = [&](std::size_t columns) {
+          const auto n = static_cast<float>(columns);
+          return std::floor((available - gap() * (n - 1.0F)) / n - ring);
+        };
+        std::size_t columns = count;
+        while (columns > 1 && widthFor(columns) < m_minWidth) {
+          --columns;
+        }
+        const std::size_t rows = (count + columns - 1) / columns;
+        const float tileWidth = std::clamp(widthFor((count + rows - 1) / rows), 1.0F, m_naturalWidth);
+        if (tileWidth == m_tileWidth) {
+          return;
+        }
+        m_tileWidth = tileWidth;
+        for (Tile& tile : m_tiles) {
+          tile.button->removeChild(tile.picture);
+          tile.picture = tile.button->addChild(tile.draw(tileWidth));
+        }
+      }
+
+      float m_naturalWidth;
+      float m_minWidth;
+      float m_ring;
+      float m_tileWidth = 0.0F;
+      std::vector<Tile> m_tiles;
+    };
+
   } // namespace
 
   namespace {
@@ -446,8 +536,6 @@ namespace {
     auto& ctx = m_ctx;
     const float scale = m_scale;
     const Config& cfg = m_ctx.config;
-    // Range sliders own a second config path (high/critical); both reset and report "override" together.
-    const auto* rangeSlider = std::get_if<RangeSliderSetting>(&entry.control);
     const auto* selectSetting = std::get_if<SelectSetting>(&entry.control);
     const bool overridden = ctx.configService != nullptr
         && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
@@ -465,12 +553,6 @@ namespace {
     titleRow->addChild(fittedTitle(
         makeLabel(entry.title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
     ));
-    if (overridden && ctx.rowScope == RowScope::Expert) {
-      titleRow->addChild(makeLabel(
-          i18n::tr("settings.expert.changed-mark"), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Accent),
-          FontWeight::Normal
-      ));
-    }
     if (monitorExplicit) {
       titleRow->addChild(makeStatusBadge(
           i18n::tr("settings.badges.monitor"), colorSpecFromRole(ColorRole::Fill1),
@@ -485,14 +567,14 @@ namespace {
 
     auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
     if (overridden) {
-      if (rangeSlider != nullptr) {
-        actions->addChild(
-            makeGroupedResetButton(std::vector<std::vector<std::string>>{entry.path, rangeSlider->highPath})
-        );
-      } else if (selectSetting != nullptr && !selectSetting->linkedPath.empty()) {
-        actions->addChild(
-            makeGroupedResetButton(std::vector<std::vector<std::string>>{entry.path, selectSetting->linkedPath})
-        );
+      if (!entry.resetWrites.empty()) {
+        actions->addChild(makeGroupedResetButton({}, [setOverrides = ctx.setOverrides, writes = entry.resetWrites] {
+          setOverrides(writes);
+        }));
+      } else if (!entry.linkedPaths.empty()) {
+        auto paths = entry.linkedPaths;
+        paths.push_back(entry.path);
+        actions->addChild(makeGroupedResetButton(std::move(paths)));
       } else {
         actions->addChild(makeResetButton(entry.path));
       }
@@ -543,7 +625,7 @@ namespace {
     }
     auto* row = dynamic_cast<Flex*>(&root);
     if (row != nullptr && row->direction() == FlexDirection::Horizontal) {
-      if (row->hasCover()) {
+      if (row->hasCover() || bindRowOpener(*row)) {
         return;
       }
       RowScan scan;
@@ -810,8 +892,6 @@ namespace {
         return strip;
       }
       // Appearance thumbnails: a miniature screen per mode, the chosen one ringed.
-      auto strip = ui::row({.align = FlexAlign::Start, .justify = FlexJustify::Center, .gap = kModeThumbGap * scale,
-                            .fillWidth = true});
       const bool arrangement = isDrawnPickerPath(path);
       // Desktop Layout cards (rulebook 9.7 thumbnail grid): a 2 px accent ring at a 2 px gap, label 600.
       const bool layoutPicker = path == std::vector<std::string>{"shell", "desktop_layout"};
@@ -824,7 +904,11 @@ namespace {
       // Layout cards move the accent ring in place on the click (the button crosses it on fade, P3), before the write
       // rebuilds the page with the same ring, so the selection never jumps.
       auto layoutTiles = std::make_shared<std::vector<std::pair<Button*, std::string>>>();
-      std::vector<std::unique_ptr<Node>> cells;
+      const float ringPad = (Style::focusRingWidth + Style::focusRingGap) * scale;
+      auto gallery = std::make_unique<TileGallery>(
+          (layoutPicker ? kLayoutCardW : kModeThumbWidth) * scale, kMinPictureWidth * scale, ringPad
+      );
+      gallery->setGap(Style::spaceMd * scale);
       for (const auto& opt : ordered) {
         const bool selected = opt.value == setting.selectedValue;
         Button* tileButton = nullptr;
@@ -832,7 +916,7 @@ namespace {
             .out = &tileButton,
             .variant = ButtonVariant::Ghost,
             .customPalette = ringed(selected, colorSpecFromRole(layoutPicker ? ColorRole::Accent : ColorRole::Label1)),
-            .padding = (Style::focusRingWidth + Style::focusRingGap) * scale,
+            .padding = ringPad,
             .radius = metrics::kPickerRadius * scale,
             .onClick = [commit, value = opt.value, layoutPicker, layoutTiles, ringed] {
               if (layoutPicker) {
@@ -842,7 +926,7 @@ namespace {
               }
               commit(value);
             },
-            .configure = [value = opt.value, label = opt.label, scale, selected, arrangement, layoutPicker](Button& button) {
+            .configure = [label = opt.label, scale, selected, arrangement, layoutPicker](Button& button) {
               // The arrangement picks are the page's main control, so they take keyboard focus and read as radios.
               button.setTabStop(arrangement);
               if (arrangement) {
@@ -851,13 +935,6 @@ namespace {
                 );
               }
               button.setFlexGrow(0.0F);
-              if (layoutPicker) {
-                button.addChild(desktop_layout::preview(
-                    value, static_cast<float>(kLayoutCardW) * scale, static_cast<float>(kLayoutCardH) * scale, scale
-                ));
-              } else {
-                button.addChild(arrangement ? makeArrangementPreview(value, scale) : makeModePreview(value, scale));
-              }
               // macOS marks the mode by an accent ring alone; a badge would cover the bar pill. Layout cards draw the
               // ring as the palette border, which fades when the click moves it.
               if (!layoutPicker) {
@@ -891,33 +968,16 @@ namespace {
               )
           );
         }
-        // Layout cards: the board measures gaps from the picture; the tile pads it by the ring and its gap.
-        const float ringPad = layoutPicker ? Style::focusRingWidth + Style::focusRingGap : 0.0F;
         auto cell = ui::column(
-            {.align = FlexAlign::Center, .gap = (Style::spaceSm - ringPad) * scale}, std::move(tile), std::move(name)
+            {.align = FlexAlign::Center, .gap = Style::spaceXs * scale}, std::move(tile), std::move(name)
         );
-        cells.push_back(std::move(cell));
+        gallery->addTile(std::move(cell), *tileButton, [value = opt.value, scale, arrangement, layoutPicker](float width) {
+          return layoutPicker ? desktop_layout::preview(value, width, width * kLayoutCardH / kLayoutCardW, scale)
+              : arrangement   ? std::unique_ptr<Node>(makeArrangementPreview(value, width, scale))
+                              : std::unique_ptr<Node>(makeModePreview(value, width, scale));
+        });
       }
-      if (!layoutPicker) {
-        for (auto& cell : cells) {
-          strip->addChild(std::move(cell));
-        }
-        return strip;
-      }
-      // Board section 6: a 2-column grid of 200 x 124 cards, the Custom card fifth.
-      // Board section 6: rows 16 apart, columns 24 apart.
-      // Columns lose the ring padding of both pictures, rows only that of the picture under the gap.
-      const float ringPad = Style::focusRingWidth + Style::focusRingGap;
-      auto grid = ui::column({.align = FlexAlign::Start, .gap = (Style::spaceLg - ringPad) * scale});
-      for (std::size_t i = 0; i < cells.size(); i += 2) {
-        auto row = ui::row({.align = FlexAlign::Start, .gap = (Tokens::spaceP24 - ringPad - ringPad) * scale});
-        row->addChild(std::move(cells[i]));
-        if (i + 1 < cells.size()) {
-          row->addChild(std::move(cells[i + 1]));
-        }
-        grid->addChild(std::move(row));
-      }
-      return grid;
+      return gallery;
     }
     if (setting.segmented) {
       const auto& options = setting.options;
@@ -1071,6 +1131,10 @@ namespace {
 
     // The value reads as text beside the track; arrow keys on the slider step it exactly.
     const auto valueText = [integerValue, valueSuffix](double v) {
+      // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
+      if (!integerValue && valueSuffix.empty()) {
+        return std::format("{} %", std::llround(v * 100.0));
+      }
       return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
     };
     auto valueLabel = makeLabel(valueText(sliderValue), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2));
@@ -1123,11 +1187,10 @@ namespace {
     }
 
     const std::string joined = joinSettingPath(path);
-    // The tint, blur and liquid sliders have a detent at 0.5, the design values.
-    const bool glassDetent =
-        joined == "appearance.glass" || joined == "appearance.frost" || joined == "appearance.liquid";
-    slider->setOnDragEnd([commitValue, sliderPtr, glassDetent] {
-      if (glassDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
+    // The glass tint has a detent at 0.5, the design value.
+    const bool tintDetent = joined == "andromeda.appearance.liquid_tint";
+    slider->setOnDragEnd([commitValue, sliderPtr, tintDetent] {
+      if (tintDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
         sliderPtr->setValue(0.5);
       }
       commitValue(sliderPtr->value());
@@ -1138,13 +1201,16 @@ namespace {
       wrap->addChild(std::move(invert));
     }
     std::pair<std::string, std::string> ends;
-    if (joined == "accessibility.text_scale") {
+    const bool letters = joined == "accessibility.text_scale";
+    if (letters) {
       ends = {"A", "A"};
     } else if (joined == "accessibility.ui_scale") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
-    } else if (glassDetent) {
-      ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.frosted")};
-    } else if (joined == "theme-overrides.dock.icon") {
+    } else if (joined == "andromeda.appearance.liquid_tint" || joined == "andromeda.appearance.glass") {
+      ends = {i18n::tr("settings.sliders.clearer"), i18n::tr("settings.sliders.darker")};
+    } else if (joined == "andromeda.appearance.liquid_blur" || joined == "andromeda.appearance.frost") {
+      ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
+    } else if (joined == "theme-overrides.dock.icon" || (path.front() == "bar" && path.back() == "thickness")) {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
     }
     const bool labelled = !ends.first.empty();
@@ -1159,123 +1225,9 @@ namespace {
     }
     wrap->addChild(std::move(slider));
     if (labelled) {
-      wrap->addChild(endLabel(ends.second, true));
+      wrap->addChild(endLabel(ends.second, letters));
     } else {
       wrap->addChild(std::move(valueLabel));
-    }
-    return wrap;
-  }
-
-  std::unique_ptr<Flex>
-  SettingsControlFactory::makeRangeSlider(const RangeSliderSetting& setting, const std::vector<std::string>& lowPath) {
-    auto& ctx = m_ctx;
-    const float scale = m_scale;
-    const bool integerValue = setting.integerValue;
-    const std::vector<std::string> highPath = setting.highPath;
-    auto wrap = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-
-    auto makeValueInput = [&](double value, Input** out) {
-      return ui::input({
-          .out = out,
-          .value = formatSliderValue(value, integerValue),
-          .fontSize = Style::fontSizeCaption * scale,
-          .controlHeight = Style::controlHeight * scale,
-          .horizontalPadding = Style::spaceXs * scale,
-          .width = Tokens::sizeControlXl * scale,
-          .height = Style::controlHeight * scale,
-      });
-    };
-
-    Input* lowInputPtr = nullptr;
-    Input* highInputPtr = nullptr;
-    auto lowInput = makeValueInput(setting.lowValue, &lowInputPtr);
-    auto highInput = makeValueInput(setting.highValue, &highInputPtr);
-
-    RangeSlider* sliderPtr = nullptr;
-    auto slider = ui::rangeSlider({
-        .out = &sliderPtr,
-        .minValue = setting.minValue,
-        .maxValue = setting.maxValue,
-        .step = setting.step,
-        .lowValue = setting.lowValue,
-        .highValue = setting.highValue,
-        .trackHeight = Style::sliderTrackHeight * scale,
-        .thumbSize = Style::sliderThumbSize * scale,
-        .controlHeight = Tokens::componentRangeHit * scale,
-        .width = Style::sliderDefaultWidth * scale,
-        .height = Tokens::componentRangeHit * scale,
-        .onLowChanged =
-            [lowInputPtr, integerValue](double next) {
-              lowInputPtr->setInvalid(false);
-              lowInputPtr->setValue(formatSliderValue(next, integerValue));
-            },
-        .onHighChanged =
-            [highInputPtr, integerValue](double next) {
-              highInputPtr->setInvalid(false);
-              highInputPtr->setValue(formatSliderValue(next, integerValue));
-            },
-    });
-    lowInputPtr->setValue(formatSliderValue(sliderPtr->lowValue(), integerValue));
-    highInputPtr->setValue(formatSliderValue(sliderPtr->highValue(), integerValue));
-
-    const auto commitTo = [setOverride = ctx.setOverride,
-                           integerValue](const std::vector<std::string>& path, double v) {
-      ConfigOverrideValue value =
-          integerValue ? ConfigOverrideValue{static_cast<std::int64_t>(std::lround(v))} : ConfigOverrideValue{v};
-      setOverride(path, std::move(value));
-    };
-
-    // Drag commits both ends together — they are one linked pair (reset clears both).
-    slider->setOnDragEnd([commitTo, sliderPtr, lowPath, highPath] {
-      commitTo(lowPath, sliderPtr->lowValue());
-      commitTo(highPath, sliderPtr->highValue());
-    });
-
-    const auto commitInput = [commitTo, sliderPtr, integerValue](
-                                 Input* input, const std::vector<std::string>& path, double minValue, double maxValue,
-                                 bool isLow
-                             ) {
-      const auto parsed = parseDoubleInput(input->value());
-      if (!parsed.has_value() || *parsed < minValue || *parsed > maxValue) {
-        input->setInvalid(true);
-        return false;
-      }
-      input->setInvalid(false);
-      if (isLow) {
-        sliderPtr->setLowValue(*parsed);
-        input->setValue(formatSliderValue(sliderPtr->lowValue(), integerValue));
-        commitTo(path, sliderPtr->lowValue());
-      } else {
-        sliderPtr->setHighValue(*parsed);
-        input->setValue(formatSliderValue(sliderPtr->highValue(), integerValue));
-        commitTo(path, sliderPtr->highValue());
-      }
-      return true;
-    };
-
-    const double minValue = setting.minValue;
-    const double maxValue = setting.maxValue;
-    lowInput->setOnChange([lowInputPtr](const std::string& /*text*/) { lowInputPtr->setInvalid(false); });
-    lowInput->setOnSubmit([commitInput, lowInputPtr, lowPath, minValue, maxValue](const std::string& /*text*/) {
-      (void)commitInput(lowInputPtr, lowPath, minValue, maxValue, true);
-    });
-    lowInput->setOnFocusLoss([commitInput, lowInputPtr, lowPath, minValue, maxValue] {
-      (void)commitInput(lowInputPtr, lowPath, minValue, maxValue, true);
-    });
-    highInput->setOnChange([highInputPtr](const std::string& /*text*/) { highInputPtr->setInvalid(false); });
-    highInput->setOnSubmit([commitInput, highInputPtr, highPath, minValue, maxValue](const std::string& /*text*/) {
-      (void)commitInput(highInputPtr, highPath, minValue, maxValue, false);
-    });
-    highInput->setOnFocusLoss([commitInput, highInputPtr, highPath, minValue, maxValue] {
-      (void)commitInput(highInputPtr, highPath, minValue, maxValue, false);
-    });
-
-    wrap->addChild(std::move(slider));
-    wrap->addChild(std::move(lowInput));
-    wrap->addChild(makeLabel("–", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
-    wrap->addChild(std::move(highInput));
-    if (auto suffix = makeSuffixSlot(setting.valueSuffix, scale)) {
-      wrap->addChild(std::move(suffix));
     }
     return wrap;
   }
@@ -1335,16 +1287,21 @@ namespace {
     }
     const bool execMode = actionVerb == kActionExecOption;
 
+    std::string defaultLabel = i18n::tr("settings.widgets.actions.unset");
+    if (!setting.defaultAction.empty()) {
+      const auto parsedDefault = noctalia::bar::parseWidgetAction(setting.defaultAction);
+      const auto known = std::ranges::find_if(*catalog, [&parsedDefault](const GestureActionOption& action) {
+        return parsedDefault.has_value() && action.option.value == parsedDefault->verb;
+      });
+      defaultLabel = std::format(
+          "{} ({})", i18n::tr("settings.widgets.actions.default"),
+          known != catalog->end() ? known->option.label : setting.defaultAction
+      );
+    }
+
     std::vector<SelectOption> options;
     options.reserve(ctx.actionCatalog.size() + 3);
-    options.push_back(
-        SelectOption{
-            .value = {},
-            .label = setting.defaultAction.empty()
-                ? i18n::tr("settings.widgets.actions.unset")
-                : std::format("{} ({})", i18n::tr("settings.widgets.actions.default"), setting.defaultAction),
-        }
-    );
+    options.push_back(SelectOption{.value = {}, .label = std::move(defaultLabel)});
     options.push_back(
         SelectOption{
             .value = std::string(noctalia::bar::kNoneVerb),
@@ -1555,55 +1512,6 @@ namespace {
     );
   }
 
-  std::unique_ptr<Input> SettingsControlFactory::makeOptionalNumber(
-      const OptionalNumberSetting& setting, const std::vector<std::string>& path
-  ) {
-    auto& ctx = m_ctx;
-    const float scale = m_scale;
-    Input* inputPtr = nullptr;
-    auto input = ui::input({
-        .out = &inputPtr,
-        .value = setting.value.has_value() ? std::format("{}", *setting.value) : "",
-        .placeholder = setting.placeholder,
-        .fontSize = Style::fontSizeBody * scale,
-        .controlHeight = Style::controlHeight * scale,
-        .horizontalPadding = Style::spaceSm * scale,
-        .width = settings::metrics::kSelectWidth * scale,
-        .height = Style::controlHeight * scale,
-    });
-    auto submit = std::make_shared<std::function<void(const std::string&)>>(
-        [configService = ctx.configService, clearOverride = ctx.clearOverride, setOverride = ctx.setOverride, path,
-         inputPtr, minValue = setting.minValue, maxValue = setting.maxValue](const std::string& text) {
-      if (isBlankInput(text)) {
-        inputPtr->setInvalid(false);
-        if (configService != nullptr && configService->hasOverride(path)) {
-          clearOverride(path);
-        }
-        return;
-      }
-
-      const auto parsed = parseDoubleInput(text);
-      if (!parsed.has_value() || *parsed < minValue || *parsed > maxValue) {
-        inputPtr->setInvalid(true);
-        return;
-      }
-
-      inputPtr->setInvalid(false);
-      setOverride(path, *parsed);
-    });
-    // Saves after a typing pause, as makeText does: closing or locking never loses the value.
-    auto saveTimer = std::make_shared<Timer>();
-    input->setOnChange([inputPtr, submit, saveTimer](const std::string& text) {
-      inputPtr->setInvalid(false);
-      saveTimer->start(kTextSaveDelay, [submit, text] { (*submit)(text); });
-    });
-    input->setOnSubmit([submit, saveTimer](const std::string& text) {
-      saveTimer->stop();
-      (*submit)(text);
-    });
-    return input;
-  }
-
   std::unique_ptr<Stepper>
   SettingsControlFactory::makeStepper(const StepperSetting& setting, const std::vector<std::string>& path) {
     auto& ctx = m_ctx;
@@ -1699,63 +1607,37 @@ namespace {
     );
   }
 
-  std::unique_ptr<Flex> SettingsControlFactory::makeCollectionBlock(
-      const SettingEntry& entry, bool overridden, bool reserveTitleHeight, bool titleMaxTwoLines, bool fillWidth,
-      bool flexGrow, bool compactTitleDescription
-  ) {
+  std::unique_ptr<Flex> SettingsControlFactory::makeCollectionBlock(const SettingEntry& entry, bool overridden) {
     const float scale = m_scale;
-    ui::FlexProps blockProps{
+    auto block = ui::column({
         .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
         .paddingV = Style::spaceXs * scale,
         .paddingH = 0.0F,
-        .fillWidth = fillWidth ? std::optional<bool>{true} : std::nullopt,
-        .flexGrow = flexGrow ? std::optional<float>{1.0F} : std::nullopt,
-    };
-    if (!compactTitleDescription) {
-      blockProps.gap = Style::spaceXs * scale;
-    }
-    auto block = ui::column(blockProps);
-
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceSm * scale,
-        .minHeight = reserveTitleHeight ? std::optional<float>{Style::controlHeight * scale} : std::nullopt,
-        .fillWidth = compactTitleDescription ? std::optional<bool>{true} : std::nullopt,
     });
+
+    auto titleRow = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
     titleRow->addChild(
         ui::label({
             .text = entry.title,
             .fontSize = Style::fontSizeBody * scale,
             .fontWeight = FontWeight::Normal,
             .color = colorSpecFromRole(ColorRole::Label1),
-            .maxLines = titleMaxTwoLines ? std::optional<int>{2} : std::nullopt,
         })
     );
 
-    std::unique_ptr<Flex> overrideActions;
-    if (overridden && !compactTitleDescription) {
-      overrideActions = makeOverrideResetActions(entry.path);
-    }
-
-    ui::FlexProps copyProps{.align = FlexAlign::Start, .fillWidth = true};
-    if (!compactTitleDescription) {
-      copyProps.gap = Style::spaceXs * scale;
-      copyProps.flexGrow = 1.0F;
-    }
-    auto copy = ui::column(copyProps);
+    auto copy = ui::column(
+        {.align = FlexAlign::Start, .gap = Style::spaceXs * scale, .fillWidth = true, .flexGrow = 1.0F}
+    );
     copy->addChild(std::move(titleRow));
     if (settingEntryShowsCaption(entry) && !entry.subtitle.empty()) {
-      auto subtitle = makeSettingSubtitleLabel(entry.subtitle, scale);
-      if (compactTitleDescription) {
-        subtitle->setFlexGrow(1.0F);
-      }
-      copy->addChild(std::move(subtitle));
+      copy->addChild(makeSettingSubtitleLabel(entry.subtitle, scale));
     }
 
-    if (!compactTitleDescription && overrideActions != nullptr) {
+    if (overridden) {
       auto header = ui::row({.align = FlexAlign::Start, .gap = Style::spaceSm * scale, .fillWidth = true});
       header->addChild(std::move(copy));
-      header->addChild(std::move(overrideActions));
+      header->addChild(makeOverrideResetActions(entry.path));
       block->addChild(std::move(header));
     } else {
       block->addChild(std::move(copy));

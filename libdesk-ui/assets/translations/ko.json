@@ -1362,13 +1362,6 @@
         "end": "첫 번째 위젯 뒤",
         "start": "첫 번째 위젯 전"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "꺼짐",
-          "on": "켜짐",
-          "smart": "자동"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1731,9 +1724,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "'끄기'는 바를 항상 표시합니다. '켜기'는 포인터를 화면 가장자리로 이동할 때까지 바를 숨깁니다. '스마트'는 빈 워크스페이스에서 바를 표시하고 창이 열려 있을 때는 숨깁니다."
-        },
         "background-opacity": {
           "description": "바의 배경 불투명도"
         },
@@ -1852,15 +1842,8 @@
         "position": {
           "description": "바가 위치할 화면 가장자리"
         },
-        "reserve-space": {
-          "description": "창을 바 가장자리에서 밀어냅니다"
-        },
         "shadow": {
           "description": "바에서 전역 표면 그림자를 드리웁니다"
-        },
-        "show-on-workspace-switch": {
-          "description": "활성 작업 공간이 변경될 때 바를 잠깐 표시",
-          "label": "작업 공간 전환 시 표시"
         },
         "start-widgets": {
           "description": "바의 시작 (왼쪽/위) 쪽에 위치한 위젯",
@@ -1959,9 +1942,6 @@
           "description": "활성 모니터에서 실행 중인 앱만 표시",
           "label": "활성 모니터만"
         },
-        "auto-hide": {
-          "description": "끄기는 독을 항상 표시합니다. 켜기는 포인터를 화면 가장자리로 이동할 때까지 독을 숨깁니다. 스마트는 빈 워크스페이스에서 독을 표시하고 창이 열려 있을 때는 숨깁니다"
-        },
         "background-opacity": {
           "description": "독의 배경 불투명도"
         },
@@ -2058,9 +2038,6 @@
         },
         "position": {
           "description": "독이 위치할 화면 가장자리"
-        },
-        "reserve-space": {
-          "description": "창을 독 가장자리에서 밀어냅니다"
         },
         "shadow": {
           "description": "독에서 전역 표면 그림자를 드리웁니다"
@@ -2763,9 +2740,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "자동 숨기기"
-        },
         "background-opacity": {
           "label": "배경 불투명도"
         },
@@ -2807,9 +2781,6 @@
         },
         "position": {
           "label": "위치"
-        },
-        "reserve-space": {
-          "label": "공간 예약"
         },
         "shadow": {
           "label": "그림자"

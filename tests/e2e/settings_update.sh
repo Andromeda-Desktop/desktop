@@ -29,13 +29,13 @@ BEFORE_NOCTALIA='
     grim "$OUT/update-news-$mode.png"
   done
   # Positions on the 1280x720 headless output (screenshots in $OUT show them).
-  "$POINTER" 1280 720 move 983 225 click 272 > /dev/null    # I Have Read This
+  "$POINTER" 1280 720 move 985 249 click 272 > /dev/null    # I Have Read This
   wait_calls HelperMarkNewsRead 1
   wait_calls "^MarkNewsRead" 1
   wait_calls GetAll 2
   sleep 0.5
   grim "$OUT/update-available-dark.png"
-  "$POINTER" 1280 720 move 998 230 click 272 > /dev/null    # Update Now
+  "$POINTER" 1280 720 move 1000 173 click 272 > /dev/null    # Update Now
   wait_calls "^Upgrade False" 1
   wait_calls "^flatpak update --noninteractive -y" 1
   wait_calls "^Check" 1
@@ -45,8 +45,8 @@ BEFORE_NOCTALIA='
   sleep 0.5
   grim "$OUT/update-running-dark.png"
   helper org.andromeda.UpdateHelper1 /org/andromeda/UpdateHelper1 org.andromeda.UpdateHelper1.Upgrade boolean:false
-  wait_calls "^Check" 2
-  sleep 0.5
+  wait_calls "^Check" 3
+  sleep 1.6  # real time: the mock answers a check after 1 s
   grim "$OUT/update-restart-dark.png"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   sleep 0.5

@@ -1319,13 +1319,6 @@
         "end": "Etter fyrste nøytel",
         "start": "Før fyrste nøytel"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Av",
-          "on": "På",
-          "smart": "Sløg"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1673,9 +1666,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Av held stonga synleg; På gøymer henne fram til du rører peikaren til skjermranda; Sløg syner stonga på tome arbeidsrom og gøymer henne når ruter er opne"
-        },
         "background-opacity": {
           "description": "Bakgrunnsuklårleik til stonga"
         },
@@ -1791,15 +1781,8 @@
         "position": {
           "description": "Kva for skjerm stonga sit på"
         },
-        "reserve-space": {
-          "description": "Skyv ruter bort frå stongranda"
-        },
         "shadow": {
           "description": "Kasta den ålmenne flateskuggen frå stonga"
-        },
-        "show-on-workspace-switch": {
-          "description": "Openberr stonga ein augneblink når arbeidsromet med åtgaum skifter",
-          "label": "Vis når arbeidsrom skifter"
         },
         "start-widgets": {
           "description": "Nøytlar på byrjinga (venstre / topp) av stonga",
@@ -1898,9 +1881,6 @@
           "description": "Vis berre applikasjonar som køyrer på den aktive skjermen",
           "label": "Berre den aktive skjermen"
         },
-        "auto-hide": {
-          "description": "Av held festepunktet synleg; På gøymer det fram til du rører peikaren til skjermranda; Sløg syner festepunktet på tome arbeidsrom og gøymer det når ruter er opne"
-        },
         "background-opacity": {
           "description": "Bakgrunnsuklårleik til festepunktet"
         },
@@ -1997,9 +1977,6 @@
         },
         "position": {
           "description": "Kva for skjermrand festepunktet sit på"
-        },
-        "reserve-space": {
-          "description": "Skyv ruter bort frå festepunktsranda"
         },
         "shadow": {
           "description": "Kasta den ålmenne flateskuggen frå festepunktet"
@@ -2695,9 +2672,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Gøym automatisk"
-        },
         "background-opacity": {
           "label": "Bakgrunnsuklårleik"
         },
@@ -2739,9 +2713,6 @@
         },
         "position": {
           "label": "Stad"
-        },
-        "reserve-space": {
-          "label": "Haldt av rom"
         },
         "shadow": {
           "label": "Skugge"

@@ -201,45 +201,11 @@ namespace {
     return path.size() == 3 && path[0] == "plugin_settings";
   }
 
-  bool keybindSetEqual(const std::vector<KeyChord>& a, const std::vector<KeyChord>& b, KeybindAction action) {
-    if (a == b) {
-      return true;
-    }
-    if (a.empty()) {
-      return b == defaultKeybindSet(action);
-    }
-    if (b.empty()) {
-      return a == defaultKeybindSet(action);
-    }
-    return false;
-  }
-
-  bool keybindsConfigEqual(const KeybindsConfig& a, const KeybindsConfig& b) {
-    if (a == b) {
-      return true;
-    }
-    return keybindSetEqual(a.validate, b.validate, KeybindAction::Validate)
-        && keybindSetEqual(a.cancel, b.cancel, KeybindAction::Cancel)
-        && keybindSetEqual(a.left, b.left, KeybindAction::Left)
-        && keybindSetEqual(a.right, b.right, KeybindAction::Right)
-        && keybindSetEqual(a.up, b.up, KeybindAction::Up)
-        && keybindSetEqual(a.down, b.down, KeybindAction::Down)
-        && keybindSetEqual(a.tabNext, b.tabNext, KeybindAction::TabNext)
-        && keybindSetEqual(a.tabPrevious, b.tabPrevious, KeybindAction::TabPrevious)
-        && keybindSetEqual(a.deleteEntry, b.deleteEntry, KeybindAction::Delete)
-        && keybindSetEqual(a.copy, b.copy, KeybindAction::Copy)
-        && keybindSetEqual(a.save, b.save, KeybindAction::Save)
-        && keybindSetEqual(a.selectAll, b.selectAll, KeybindAction::SelectAll)
-        && keybindSetEqual(a.categoryNext, b.categoryNext, KeybindAction::CategoryNext)
-        && keybindSetEqual(a.categoryPrevious, b.categoryPrevious, KeybindAction::CategoryPrevious);
-  }
-
   // Override-effectiveness equality. Every config section uses its compiler-generated operator== (exact
   // member-wise compare) so that adding a field cannot silently break override persistence. The only
   // exceptions are the sections whose comparison carries semantics operator== can't express:
   //   - bars: monitor overrides are resolved + clamped before comparing (barConfigEqual)
   //   - widgets / desktop widgets: settings compared with int/double coercion (widgetMapEqual / desktopWidgetEqual)
-  //   - keybinds: an empty configured set and its built-in default set have the same runtime behavior
   bool configEqual(const Config& a, const Config& b) {
     return vectorEqual(a.bars, b.bars, barConfigEqual)
         && widgetMapEqual(a.widgets, b.widgets)
@@ -261,7 +227,6 @@ namespace {
         && a.brightness == b.brightness
         && a.battery == b.battery
         && a.bluetooth == b.bluetooth
-        && keybindsConfigEqual(a.keybinds, b.keybinds)
         && a.nightlight == b.nightlight
         && a.location == b.location
         && a.idle == b.idle
@@ -495,16 +460,6 @@ namespace {
             if (key == "filter") {
               table.insert_or_assign("filter_order", std::move(filterOrder));
             }
-          } else if constexpr (std::is_same_v<T, std::vector<KeyChord>>) {
-            toml::array array;
-            for (const auto& item : concrete) {
-              std::string serialized = keyChordToString(item);
-              if (serialized.empty()) {
-                continue;
-              }
-              array.push_back(std::move(serialized));
-            }
-            table.insert_or_assign(key, std::move(array));
           } else {
             table.insert_or_assign(key, concrete);
           }
@@ -755,7 +710,6 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .brightness = !(prev.brightness == next.brightness),
       .battery = !(prev.battery == next.battery),
       .bluetooth = !(prev.bluetooth == next.bluetooth),
-      .keybinds = !keybindsConfigEqual(prev.keybinds, next.keybinds),
       .nightlight = !(prev.nightlight == next.nightlight),
       .location = !(prev.location == next.location),
       .idle = !(prev.idle == next.idle),
@@ -1104,6 +1058,15 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
   const bool effective = overridePathEffectiveInTable(path, m_overridesTable, &m_config);
   m_effectiveOverrideCache[key] = effective;
   return effective;
+}
+
+std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std::string>& path) const {
+  toml::table without = m_overridesTable;
+  eraseOverridePath(without, path, overridePreserveDepthForPath(path));
+  if (path.size() == 2 && path[0] == "idle" && path[1] == "behavior") {
+    eraseOverridePath(without, {"idle", "behavior_order"}, overridePreserveDepthForPath(path));
+  }
+  return configForOverrides(without);
 }
 
 bool ConfigService::hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const {

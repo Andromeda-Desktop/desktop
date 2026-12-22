@@ -30,7 +30,17 @@
     "shuffle": "Shuffle",
     "sections": "Library",
     "playing": "Playing",
-    "paused": "Paused"
+    "paused": "Paused",
+    "empty": {
+      "music": "No music",
+      "music-hint": "Songs in your Music folder appear here",
+      "albums": "No albums",
+      "artists": "No artists",
+      "untagged-hint": "Songs without album details are in Songs",
+      "songs": "No songs",
+      "playlists": "No playlists",
+      "playlists-hint": "Playlists in Music/Playlists appear here"
+    }
   },
   "pip": {
     "title": "Picture in Picture",

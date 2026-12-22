@@ -296,20 +296,7 @@ std::string formatKeyboardLayoutLabel(const std::string& layoutName, KeyboardLay
   return shortLayoutLabel(layoutName);
 }
 
-std::string resolveKeyboardLayoutLabel(
-    const std::string& layoutName, KeyboardLayoutDisplayMode displayMode,
-    const std::unordered_map<std::string, std::string>& customLabels
-) {
-  if (const auto it = customLabels.find(layoutName); it != customLabels.end() && !it->second.empty()) {
-    return it->second;
-  }
-  return formatKeyboardLayoutLabel(layoutName, displayMode);
-}
-
-std::string resolveInputMethodLabel(
-    const std::string& inputMethodName, KeyboardLayoutDisplayMode displayMode,
-    const std::unordered_map<std::string, std::string>& customLabels
-) {
-  std::string label = resolveKeyboardLayoutLabel(inputMethodName, displayMode, customLabels);
+std::string resolveInputMethodLabel(const std::string& inputMethodName, KeyboardLayoutDisplayMode displayMode) {
+  std::string label = formatKeyboardLayoutLabel(inputMethodName, displayMode);
   return label == kUnknownLabel ? inputMethodName : label;
 }

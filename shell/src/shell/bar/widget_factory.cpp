@@ -315,8 +315,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"keyboard_layout", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<KeyboardLayoutWidget>(
                 context.contentScale, f.m_platform, f.m_tray,
-                keyboardLayoutWidgetDefinition().resolve(context.config, context.settingContext),
-                f.m_config.shell.keyboardLayout.customLabels
+                keyboardLayoutWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"launcher", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
@@ -443,7 +442,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"weather", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<WeatherWidget>(
                 context.contentScale, f.m_weather, context.output,
-                weatherWidgetDefinition().resolve(context.config, context.settingContext)
+                weatherWidgetDefinition().resolve(context.config, context.settingContext),
+                f.m_configService.config().shell.timeFormat
             );
           }},
       {"workspaces", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

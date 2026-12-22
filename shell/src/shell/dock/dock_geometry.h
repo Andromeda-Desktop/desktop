@@ -1,7 +1,6 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "render/core/render_styles.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,13 +29,10 @@ namespace shell::dock {
     std::int32_t exclusiveZone = 0;
   };
 
-  struct DockConcaveShape {
-    CornerShapes corners{};
-    Radii radii;
-    RectInsets logicalInset{};
-  };
-
-  [[nodiscard]] DockConcaveShape dockConcaveShape(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockPadding(const DockConfig& cfg) noexcept;
+  [[nodiscard]] std::int32_t dockItemSpacing(const DockConfig& cfg) noexcept;
+  [[nodiscard]] std::int32_t dockMarginEdge(const DockConfig& cfg) noexcept;
+  [[nodiscard]] float dockCornerRadius(const DockConfig& cfg);
 
   [[nodiscard]] std::uint32_t positionToAnchor(DockEdge edge);
   [[nodiscard]] bool isVerticalEdge(DockEdge edge);

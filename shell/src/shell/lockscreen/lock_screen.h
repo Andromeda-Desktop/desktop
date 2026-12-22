@@ -1,5 +1,6 @@
 #pragma once
 
+#include "auth/biometric_activity.h"
 #include "auth/pam_authenticator.h"
 #include "capture/screencopy_capture.h"
 #include "core/latest_request.h"
@@ -214,6 +215,7 @@ private:
   void startFingerprint();
   void stopFingerprint();
   void handleBiometricStatus(const std::string& message, bool isError);
+  void handleBiometricActivity(bool face, BiometricActivity activity);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
   // lockscreen.greeting is on (Andromeda theme) and `when` picks one of its play moments.
   [[nodiscard]] bool greetingOn(bool (*when)(const LockscreenConfig&)) const;
@@ -258,6 +260,12 @@ private:
   // Who wrote m_status, and whether it is an error: a biometric hint must not replace a password failure.
   enum class StatusKind : std::uint8_t { Info, PasswordError, BiometricError };
   StatusKind m_statusKind = StatusKind::Info;
+  // What face and fingerprint are doing now, for the unlock glyphs; a miss count goes up on every miss so the glyph
+  // flashes once per miss.
+  BiometricActivity m_faceActivity = BiometricActivity::Idle;
+  BiometricActivity m_fingerprintActivity = BiometricActivity::Idle;
+  std::uint32_t m_faceMisses = 0;
+  std::uint32_t m_fingerprintMisses = 0;
   bool m_authenticating = false;
   LatestRequest m_authRequest;
   LockLifecycle m_lifecycle;
@@ -267,7 +275,6 @@ private:
   bool m_unlockFinishQueued = false;
   std::optional<LockscreenTransition> m_activeTransition;
   LockscreenTransitionParams m_transitionParams;
-  float m_transitionDurationMs = 1500.0F;
   std::function<void()> m_pendingAfterLocked;
   RequestEpoch m_afterLockedEpoch;
   std::function<void(bool)> m_pendingOutputPowerOff;

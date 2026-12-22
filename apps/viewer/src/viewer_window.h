@@ -208,6 +208,7 @@ namespace viewer {
     void highlightSelection();
     void fail(std::string reason);
     void dropHelper();
+    void unloadTextures();
     void requestVisiblePages();
     void requestThumbs();
     void queueTiles();

@@ -1132,10 +1132,7 @@ namespace {
         }
         break;
       case GreetdResponseType::Error:
-        // greetd takes the session under configuration before it tells that session's worker to stop. After a wrong
-        // password the worker has already ended, so the cancel that follows fails with "unable to send message:
-        // Connection refused (os error 111)" although the session is gone, which is all the cancel was for. Open the
-        // next one at once and keep the hint ("Wrong password").
+        // After a wrong password greetd's worker has already ended, so a cancel fails although the session is gone.
         if (m_phase == Phase::Cancelling) {
           kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
           createSession();

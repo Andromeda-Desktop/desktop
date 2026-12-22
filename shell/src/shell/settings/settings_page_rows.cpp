@@ -121,8 +121,24 @@ namespace settings::page_rows {
     return r;
   }
 
-  std::unique_ptr<Node> chevronButton(std::string tooltip, float scale, std::function<void()> onClick) {
-    return iconButton("chevron-right", std::move(tooltip), scale, std::move(onClick));
+  RowOpener::RowOpener(float scale, std::function<void()> open)
+      : m_open(std::move(open)), m_rowOutset(Style::spaceSm * scale) {
+    setVariant(ButtonVariant::Ghost);
+    setContentAlign(ButtonContentAlign::End);
+    setGlyphSize(Tokens::sizeSymbolInline * scale);
+    setGlyphColor(colorSpecFromRole(ColorRole::Label3));
+    setMinHeight(Tokens::sizeControlS * scale);
+    setPadding(0.0F);
+    setRadius(Style::scaledRadiusMd(scale));
+    setOnClick(m_open);
+  }
+
+  std::unique_ptr<Node> chevronButton(std::string name, float scale, std::function<void()> onClick,
+                                      std::string_view glyph) {
+    auto opener = std::make_unique<RowOpener>(scale, std::move(onClick));
+    opener->setGlyph(glyph == "chevron-right" && Style::rtl() ? "chevron-left" : glyph);
+    opener->setTooltip(name);
+    return opener;
   }
 
   void addInfoRow(Flex& card, std::string_view glyph, std::string label, std::string value, float scale,
@@ -162,7 +178,9 @@ namespace settings::page_rows {
     return static_cast<Flex*>(card.addChild(std::move(r)));
   }
 
-  void addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick) {
+  Flex* addActionRow(
+      Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick, ColorRole textRole
+  ) {
     auto r = row(scale);
     if (indent) {
       r->addChild(ui::row({.width = Tokens::sizeSymbol * scale}));
@@ -175,16 +193,17 @@ namespace settings::page_rows {
         .variant = ButtonVariant::Ghost,
         .minHeight = Tokens::sizeControlS * scale,
         .padding = 0.0F,
+        .flexGrow = 1.0F,
         .onClick = std::move(onClick),
     });
     auto palette = Button::defaultPalette(ButtonVariant::Ghost);
     for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-      state->label = colorSpecFromRole(ColorRole::AccentText);
+      state->label = colorSpecFromRole(textRole);
     }
     button->setCustomPalette(palette);
     button->setStateFillless(true);
     r->addChild(std::move(button));
-    card.addChild(std::move(r));
+    return static_cast<Flex*>(card.addChild(std::move(r)));
   }
 
   void addFootnote(Flex& card, std::string text, float scale) {
@@ -223,6 +242,9 @@ namespace settings::page_rows {
     }
     if (hero.onToggle) {
       r->addChild(ui::toggle({.checked = hero.on, .scale = scale, .onChange = std::move(hero.onToggle)}));
+    }
+    if (hero.onOpen) {
+      r->addChild(chevronButton(hero.title, scale, std::move(hero.onOpen)));
     }
     card->addChild(std::move(r));
     return card;

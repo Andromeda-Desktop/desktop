@@ -50,9 +50,8 @@ std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool pr
     return {};
   }
 
-  static const std::vector<std::string> kNoIgnored;
-  const std::vector<std::string>& ignored =
-      m_config != nullptr ? m_config->config().shell.launcher.panels.ignored : kNoIgnored;
+  static const std::vector<std::string> kIgnoredPanels{"polkit", "setup-wizard", "test", "launcher"};
+  const std::vector<std::string>& ignored = kIgnoredPanels;
 
   std::vector<std::pair<std::string, panel_catalog::Description>> entries;
   const auto ids = prefixed ? m_panelManager->availablePanelIds() : std::vector<std::string>{};

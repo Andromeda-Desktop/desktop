@@ -109,7 +109,7 @@ namespace {
         "a user's own group changed"
     );
     const auto widget = saved["widget"];
-    expect(widget["notifications"]["capsule_padding"].value<int>() == 12, "the taskbar bell kept its narrow cell");
+    expect(widget["notifications"]["cell_size"].value<int>() == 40, "the taskbar bell kept its narrow cell");
     expect(widget["launcher_button"]["cell_size"].value<int>() == 16, "the menu bar search kept its wide cell");
     expect(widget["control_center_button"]["cell_size"].value<int>() == 32, "a user's cell size changed");
     expect(number("edited", "capsule_radius") == 6.0 && number("edited", "padding") == 4.0, "a user's value changed");
@@ -290,6 +290,125 @@ namespace {
     expect(hasIssuePath(issues, "theme.accent_source"), "config.toml color gave no reminder");
   }
 
+  void checkChromeHideMigration() {
+    toml::table root = toml::parse(
+        "config_version = 23\n"
+        "[bar.smart]\n"
+        "smart_auto_hide = true\n"
+        "auto_hide = true\n"
+        "reserve_space = false\n"
+        "auto_hide_delay_ms = 500\n"
+        "show_on_workspace_switch = false\n"
+        "[bar.auto]\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = false\n"
+        "[bar.off]\n"
+        "auto_hide = false\n"
+        "smart_auto_hide = false\n"
+        "[bar.reserve_only]\n"
+        "reserve_space = false\n"
+        "[bar.explicit]\n"
+        "hide = \"never\"\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = true\n"
+        "[bar.smart.monitor.\"DP-1\"]\n"
+        "auto_hide = false\n"
+        "[dock]\n"
+        "smart_auto_hide = true\n"
+        "auto_hide = true\n"
+        "reserve_space = true\n"
+        "[dock.monitor.laptop]\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = false\n"
+    );
+    noctalia::config::schema::Diagnostics diag;
+    const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 23, diag);
+    expect(applied == noctalia::config::currentConfigVersion(), "hide migration did not reach current version");
+    expect(root["bar"]["smart"]["hide"].value<std::string>() == "covered", "smart did not win over auto");
+    for (const char* key : {"auto_hide", "smart_auto_hide", "reserve_space", "auto_hide_delay_ms",
+                            "show_on_workspace_switch"}) {
+      expect(!root["bar"]["smart"][key], std::format("old key {} was not erased from bar.smart", key));
+    }
+    expect(root["bar"]["auto"]["hide"].value<std::string>() == "always", "auto_hide true did not become always");
+    expect(root["bar"]["off"]["hide"].value<std::string>() == "never", "both false did not become never");
+    expect(!root["bar"]["reserve_only"]["hide"], "reserve_space alone invented hide");
+    expect(!root["bar"]["reserve_only"]["reserve_space"], "reserve_space alone was not erased");
+    expect(root["bar"]["explicit"]["hide"].value<std::string>() == "never", "existing hide was overwritten");
+    expect(!root["bar"]["explicit"]["auto_hide"], "old auto_hide stayed next to explicit hide");
+    expect(!root["bar"]["explicit"]["smart_auto_hide"], "old smart_auto_hide stayed next to explicit hide");
+    expect(
+        root["bar"]["smart"]["monitor"]["DP-1"]["hide"].value<std::string>() == "covered",
+        "monitor override did not inherit parent smart_auto_hide"
+    );
+    expect(root["dock"]["hide"].value<std::string>() == "covered", "dock smart did not win over auto");
+    expect(!root["dock"]["reserve_space"], "dock reserve_space was not erased");
+    expect(
+        root["dock"]["monitor"]["laptop"]["hide"].value<std::string>() == "always",
+        "dock monitor override smart=false auto=true did not become always"
+    );
+
+    const toml::table base = toml::parse(
+        "[bar.smart_in_base]\n"
+        "smart_auto_hide = true\n"
+        "[bar.auto_in_base]\n"
+        "auto_hide = true\n"
+        "[dock]\n"
+        "smart_auto_hide = true\n"
+    );
+    toml::table partial = toml::parse(
+        "config_version = 23\n"
+        "[bar.smart_in_base]\n"
+        "auto_hide = false\n"
+        "[bar.auto_in_base]\n"
+        "smart_auto_hide = false\n"
+        "[dock]\n"
+        "auto_hide = true\n"
+    );
+    (void)noctalia::config::applyPendingConfigMigrations(partial, base, 23, diag);
+    expect(
+        partial["bar"]["smart_in_base"]["hide"].value<std::string>() == "covered",
+        "override setting only auto_hide did not read smart_auto_hide from base"
+    );
+    expect(
+        partial["bar"]["auto_in_base"]["hide"].value<std::string>() == "always",
+        "override setting only smart_auto_hide did not read auto_hide from base"
+    );
+    expect(
+        partial["dock"]["hide"].value<std::string>() == "covered",
+        "dock override setting only auto_hide did not read smart_auto_hide from base"
+    );
+
+    toml::table handWritten = toml::parse(
+        "[bar.main]\n"
+        "auto_hide = true\n"
+        "[bar.main.monitor.\"DP-2\"]\n"
+        "smart_auto_hide = true\n"
+        "[dock]\n"
+        "auto_hide = false\n"
+        "smart_auto_hide = false\n"
+    );
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    expect(handWritten["bar"]["main"]["hide"].value<std::string>() == "always", "config.toml auto_hide did not migrate");
+    expect(!handWritten["bar"]["main"]["auto_hide"], "config.toml auto_hide was not erased");
+    expect(
+        handWritten["bar"]["main"]["monitor"]["DP-2"]["hide"].value<std::string>() == "covered",
+        "config.toml bar monitor smart_auto_hide did not migrate"
+    );
+    expect(handWritten["dock"]["hide"].value<std::string>() == "never", "config.toml dock did not migrate");
+    expect(hasIssuePath(issues, "bar.main"), "config.toml bar.main gave no reminder");
+    expect(hasIssuePath(issues, "bar.main.monitor.DP-2"), "config.toml bar monitor gave no reminder");
+    expect(hasIssuePath(issues, "dock"), "config.toml dock gave no reminder");
+
+    toml::table current = toml::parse(std::format(
+        "config_version = {}\n[dock]\nauto_hide = true\n", noctalia::config::currentConfigVersion()
+    ));
+    (void)noctalia::config::applyPendingConfigMigrations(
+        current, kNoBase, noctalia::config::currentConfigVersion(), diag
+    );
+    expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
+  }
+
   void checkHiddenCenterWidgetsMigration() {
     toml::table root = toml::parse(
         "config_version = 21\n"
@@ -379,10 +498,182 @@ namespace {
     expect(resolveBar(flat).endWidgets == kPreviousDefaultEnd, "a non-islands bar end lane was upgraded");
   }
 
+  void checkRetiredLookKeysMigration() {
+    toml::table root = toml::parse(
+        "config_version = 24\n"
+        "[shell]\nshow_close_buttons = false\npopup_shadows = false\nbutton_borders = true\n"
+        "card_borders = false\ninput_borders = true\npopup_borders = true\n"
+        "[shell.shadow]\ndirection = \"up_left\"\nalpha = 0.4\n"
+        "[shell.panel]\nfloating_layer = \"top\"\nborders = false\nlauncher_placement = \"attached\"\n"
+        "launcher_position = \"center\"\nfloating_offset = 12\ncontrol_center_placement = \"floating\"\n"
+        "open_near_click_control_center = false\n"
+        "[osd]\nborder = true\n"
+        "[theme]\nsync_color_scheme = false\ntoolkit_themes = false\n"
+        "[dock]\nlayer = \"overlay\"\nshow_instance_count = false\nmain_axis_padding = 4\n"
+        "radius_top_left = 10\nborder_width = 2.0\nshadow = false\nactive_scale = 1.2\n"
+        "[dock.monitor.DP-1]\nlayer = \"overlay\"\ninactive_opacity = 0.5\n"
+        "[bar.main]\nlayer = \"overlay\"\nfont_scale = 1.2\nmargin_opposite_edge = 4\nradius = 12\n"
+        "concave_edge_corners = false\nborder = \"#112233\"\ncontact_shadow = true\npanel_overlap = 2\n"
+        "font_family = \"Inter\"\nfont_weight = 600\ncolor = \"#ffffff\"\nicon_color = \"#aaaaaa\"\n"
+        "hover_highlight = false\ncapsule = true\ncapsule_fill = \"#000000\"\nmargin_ends = 80\n"
+        "[bar.main.dead_zone]\nclick_through = true\n"
+        "[bar.main.dead_zone.actions]\nleft = \"exec true\"\n"
+        "[bar.main.monitor.DP-1]\nfont_scale = 1.1\ncapsule_opacity = 0.5\n"
+        "[bar.main.monitor.DP-1.dead_zone]\nclick_through = true\n"
+        "[widget.clock]\nanchor = true\nfont_scale = 1.2\ncapsule_radius = 4\nscroll_repeat = \"steps\"\n"
+        "scale = 1.1\ncapsule_fill = \"#000000\"\n"
+        "[widget.windows_taskbar]\ncapsule_radius = 4\nicon_color = \"#aaaaaa\"\n"
+        "[widget.pills]\ntype = \"workspaces\"\ncapsule_radius = 4\n"
+        "[widget.meter]\ntype = \"me/monitor:summary\"\nfont_family = \"Inter\"\n"
+        "[widget.named]\nfont_weight = 700\ncapsule_radius = 4\n"
+    );
+    const toml::table widgetBase = toml::parse("[widget.named]\ntype = \"taskbar\"\n");
+    noctalia::config::schema::Diagnostics diag;
+    const int version = noctalia::config::applyPendingConfigMigrations(root, widgetBase, 24, diag);
+    expect(version == noctalia::config::currentConfigVersion(), "retired look keys migration did not advance version");
+    expect(!diag.hasErrors(), "retired look keys migration produced an error");
+    expect(root["shell"]["borders"].value<bool>() == false, "any false old border key must set shell.borders = false");
+    expect(!root["shell"]["button_borders"] && !root["shell"]["card_borders"], "old shell border keys were not erased");
+    expect(!root["osd"]["border"], "osd.border was not erased");
+    expect(!root["shell"]["show_close_buttons"] && !root["shell"]["popup_shadows"], "retired shell keys were not erased");
+    expect(!root["shell"]["shadow"]["direction"] && root["shell"]["shadow"]["alpha"].value<double>() == 0.4, "shadow migration mismatch");
+    expect(!root["shell"]["panel"]["floating_layer"] && !root["shell"]["panel"]["borders"], "retired panel keys were not erased");
+    expect(root["shell"]["panel"]["launcher_position"].value<std::string>() == "center", "layout data key was erased");
+    expect(root["shell"]["panel"]["open_near_click_control_center"].value<bool>() == false, "kept panel key was erased");
+    expect(!root["dock"]["layer"] && !root["dock"]["shadow"] && !root["dock"]["active_scale"], "retired dock keys were not erased");
+    expect(!root["dock"]["monitor"]["DP-1"]["layer"], "retired dock monitor key was not erased");
+    expect(!root["bar"]["main"]["layer"], "retired bar.layer was not erased");
+    expect(!root["theme"]["sync_color_scheme"] && root["theme"]["toolkit_themes"].value<bool>() == false, "theme migration mismatch");
+    expect(root["bar"]["main"]["margin_ends"].value<std::int64_t>() == 80, "bar layout data key was erased");
+    expect(!root["bar"]["main"]["font_scale"] && !root["bar"]["main"]["dead_zone"], "retired bar keys were not erased");
+    expect(!root["bar"]["main"]["monitor"]["DP-1"]["dead_zone"], "retired bar monitor dead_zone was not erased");
+    expect(
+        !root["widget"]["clock"]["anchor"]
+            && !root["widget"]["clock"]["font_scale"]
+            && !root["widget"]["clock"]["capsule_radius"]
+            && !root["widget"]["clock"]["scroll_repeat"],
+        "retired widget keys were not erased"
+    );
+    expect(root["widget"]["clock"]["scale"] && root["widget"]["clock"]["capsule_fill"], "kept widget keys were erased");
+    expect(
+        root["widget"]["windows_taskbar"]["capsule_radius"] && !root["widget"]["windows_taskbar"]["icon_color"],
+        "a seeded taskbar without a type did not keep only its capsule_radius"
+    );
+    expect(root["widget"]["pills"]["capsule_radius"].is_value(), "workspaces capsule_radius was erased");
+    expect(
+        root["widget"]["named"]["capsule_radius"] && !root["widget"]["named"]["font_weight"],
+        "the widget type from the base config was not used"
+    );
+    expect(root["widget"]["meter"]["font_family"].is_value(), "a plugin manifest's own key was erased");
+    expect(noctalia::config::isRetiredConfigPath("widget.clock.anchor"), "isRetiredConfigPath missed widget key");
+    expect(!noctalia::config::isRetiredConfigPath("widget.clock.scale"), "widget.scale should not be retired");
+
+    expect(noctalia::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
+    expect(noctalia::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
+    expect(noctalia::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
+    expect(noctalia::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
+    expect(noctalia::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");
+    expect(noctalia::config::isRetiredConfigPath("theme.sync_color_scheme"), "isRetiredConfigPath missed theme key");
+    expect(!noctalia::config::isRetiredConfigPath("bar.main.margin_ends"), "bar.main.margin_ends should not be retired");
+    expect(!noctalia::config::isRetiredConfigPath("shell.unknown_typo"), "isRetiredConfigPath matched unknown typo");
+
+    toml::table opacity = toml::parse(
+        "config_version = 24\n"
+        "[bar.bare]\nbackground_opacity = 0.0\n"
+        "[bar.glassy]\nbackground_opacity = 0.5\nislands = false\n"
+        "[bar.pills]\nbackground_opacity = 0.0\n"
+        "[bar.pills.monitor.DP-1]\nbackground_opacity = 0.2\n"
+    );
+    const toml::table opacityBase = toml::parse("[bar.bare]\nislands = false\n");
+    (void)noctalia::config::applyPendingConfigMigrations(opacity, opacityBase, 24, diag);
+    expect(!opacity["bar"]["bare"]["background_opacity"] && !opacity["bar"]["glassy"]["background_opacity"]
+               && !opacity["bar"]["pills"]["monitor"]["DP-1"]["background_opacity"],
+           "background_opacity was not erased");
+    expect(opacity["bar"]["bare"]["solid_opacity"].value<double>() == 0.0, "a bare bar lost its missing surface");
+    expect(!opacity["bar"]["glassy"]["solid_opacity"] && !opacity["bar"]["pills"]["solid_opacity"],
+           "a bar with a surface must follow Glass Tint");
+
+    toml::table allTrue = toml::parse(
+        "config_version = 24\n"
+        "[shell]\nbutton_borders = true\ncard_borders = true\ninput_borders = true\npopup_borders = true\n"
+        "[osd]\nborder = true\n"
+    );
+    (void)noctalia::config::applyPendingConfigMigrations(allTrue, kNoBase, 24, diag);
+    expect(!allTrue["shell"]["borders"], "shell.borders must stay unset when no old border key was false");
+
+    toml::table retiredRest = toml::parse(
+        "config_version = 24\n"
+        "[wallpaper]\ntransition_duration = 800\nedge_smoothness = 0.5\n"
+        "[wallpaper.automation]\nrecursive = true\npause_on_fullscreen = true\n"
+        "[shell.launcher]\nshow_navigation_labels = false\nprovider_prefix = \".\"\n"
+        "[shell.launcher.panels]\nignored = [\"test\"]\n"
+        "[shell.launcher.providers.emoji]\nprefix = \"e\"\n"
+        "[lockscreen]\nmonitors = [\"DP-1\"]\n"
+        "[shell.privacy]\nmic_filter_regex = \"foo\"\n"
+        "[shell]\nreadline_shortcuts = true\nshow_location = false\n"
+        "[shell.keyboard_layout.custom_labels]\nus = \"EN\"\n"
+        "[shell.screenshot]\nconfirm_region = true\nquality = 75\n"
+        "[shell.window_switcher]\nshow_caption = false\n"
+        "[keybinds]\nvalidate = [\"Return\"]\n"
+        "[system.monitor]\nenabled = false\ncpu_poll_seconds = 5.0\n"
+        "[weather]\neffects = false\nrefresh_minutes = 60\n"
+        "[calendar]\nrefresh_minutes = 30\nevent_time_format = \"%I:%M\"\n"
+        "[calendar.reminders]\nuse_event_reminders = false\nall_day_digest_time = \"08:00\"\n"
+        "[control_center.calendar]\nhide_past_events = true\npast_events_threshold_minutes = 10\n"
+        "[audio]\nenable_power_sounds = false\nsound_theme = \"ocean\"\n"
+        "[shell.session]\nshow_shortcuts = false\n"
+        "[idle]\npre_action_fade_seconds = 5.0\n"
+        "[notification]\nshow_actions = false\n"
+        "[osd]\norientation = \"vertical\"\nhide_delay_ms = 2000\nmonitors = [\"DP-1\"]\n"
+        "[osd.kinds]\nvolume = false\ncustom = false\npower_profile = false\nkeyboard_backlight = false\n"
+        "[location]\nlatitude = 1.0\nlongitude = 2.0\n"
+    );
+    retiredRest["system"]["monitor"].as_table()->insert_or_assign("cpu_usage_activity_threshold", 40.0);
+    retiredRest["shell"]["launcher"].as_table()->insert_or_assign("gif_api_key", "key");
+    retiredRest["calendar"].as_table()->insert_or_assign("dedupe_ignore_patterns", toml::array{"x"});
+    retiredRest["lockscreen"].as_table()->insert_or_assign("transition_duration", 900);
+    retiredRest["lockscreen"].as_table()->insert_or_assign("edge_smoothness", 0.5);
+    (void)noctalia::config::applyPendingConfigMigrations(retiredRest, kNoBase, 24, diag);
+    expect(!diag.hasErrors(), "retired rest keys migration produced an error");
+    expect(!retiredRest["wallpaper"]["transition_duration"], "wallpaper.transition_duration not erased");
+    expect(!retiredRest["wallpaper"]["automation"]["recursive"], "wallpaper.automation.recursive not erased");
+    expect(!retiredRest["shell"]["launcher"]["show_navigation_labels"], "launcher.show_navigation_labels not erased");
+    expect(!retiredRest["shell"]["launcher"]["providers"]["emoji"]["prefix"], "providers.emoji.prefix not erased");
+    expect(!retiredRest["shell"]["launcher"]["panels"]["ignored"], "launcher.panels.ignored not erased");
+    expect(!retiredRest["lockscreen"]["monitors"], "lockscreen.monitors not erased");
+    expect(!retiredRest["shell"]["privacy"]["mic_filter_regex"], "privacy.mic_filter_regex not erased");
+    expect(!retiredRest["shell"]["readline_shortcuts"], "shell.readline_shortcuts not erased");
+    expect(!retiredRest["shell"]["screenshot"]["quality"], "screenshot.quality not erased");
+    expect(!retiredRest["shell"]["window_switcher"]["show_caption"], "window_switcher.show_caption not erased");
+    expect(!retiredRest["keybinds"]["validate"], "keybinds.validate not erased");
+    expect(!retiredRest["system"]["monitor"]["cpu_poll_seconds"], "system.monitor.cpu_poll_seconds not erased");
+    expect(!retiredRest["weather"]["effects"], "weather.effects not erased");
+    expect(!retiredRest["calendar"]["reminders"]["all_day_digest_time"], "all_day_digest_time not erased");
+    expect(!retiredRest["control_center"]["calendar"]["hide_past_events"], "hide_past_events not erased");
+    expect(!retiredRest["audio"]["sound_theme"], "audio.sound_theme not erased");
+    expect(!retiredRest["shell"]["session"]["show_shortcuts"], "shell.session.show_shortcuts not erased");
+    expect(!retiredRest["idle"]["pre_action_fade_seconds"], "idle.pre_action_fade_seconds not erased");
+    expect(!retiredRest["notification"]["show_actions"], "notification.show_actions not erased");
+    expect(!retiredRest["osd"]["hide_delay_ms"], "osd.hide_delay_ms not erased");
+    expect(!retiredRest["osd"]["kinds"], "osd.kinds not erased");
+    expect(!retiredRest["system"]["monitor"]["cpu_usage_activity_threshold"], "activity threshold not erased");
+    expect(!retiredRest["shell"]["launcher"]["gif_api_key"], "launcher.gif_api_key not erased");
+    expect(!retiredRest["location"]["latitude"], "location.latitude not erased");
+    expect(!retiredRest["location"]["longitude"], "location.longitude not erased");
+    expect(!retiredRest["calendar"]["dedupe_ignore_patterns"], "dedupe_ignore_patterns not erased");
+    expect(!retiredRest["lockscreen"]["transition_duration"], "lockscreen.transition_duration not erased");
+    expect(!retiredRest["lockscreen"]["edge_smoothness"], "lockscreen.edge_smoothness not erased");
+    expect(noctalia::config::isRetiredConfigPath("shell.launcher.show_navigation_labels"), "missed launcher retired path");
+    expect(noctalia::config::isRetiredConfigPath("osd.kinds.volume"), "missed osd.kinds.volume retired path");
+    expect(noctalia::config::isRetiredConfigPath("keybinds.validate"), "missed keybinds.validate retired path");
+  }
+
 } // namespace
 
 int main() {
+  checkChromeHideMigration();
   checkHiddenCenterWidgetsMigration();
+  checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();
   checkPreviousDefaultEndLaneUpgrades();
   checkCustomEndLaneUntouched();

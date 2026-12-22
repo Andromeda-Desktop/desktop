@@ -249,6 +249,7 @@ struct blur_shader {
   GLint radius;
   GLint halfpixel;
   GLint sample_bounds;
+  GLint single_tap; // blur2 only
 };
 
 bool link_blur1_program(struct blur_shader* shader);
@@ -339,6 +340,7 @@ struct glass_shader {
   GLint radius;
   GLint halfpixel;
   GLint sample_bounds;
+  GLint single_tap;
   GLint source_tex;
   GLint source_mix;
   GLint white;

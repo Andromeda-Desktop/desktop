@@ -87,9 +87,8 @@ namespace {
   }
 
   [[nodiscard]] int dockIconDecodeTargetSize(const DockConfig& cfg) {
-    const float baseScale = std::max(cfg.activeScale, cfg.inactiveScale);
     const float hoverScale = cfg.magnification ? std::max(1.0F, cfg.magnificationScale) : 1.0F;
-    const float peakScale = std::max(1.0F, baseScale * hoverScale);
+    const float peakScale = std::max(1.0F, hoverScale);
     return std::max(1, static_cast<int>(std::round(static_cast<float>(cfg.iconSize) * peakScale)));
   }
 
@@ -110,17 +109,11 @@ namespace {
                            : std::round((static_cast<float>(cfg.iconSize) - glyphCell(cfg)) * 0.5F));
   }
 
-  [[nodiscard]] float launcherIconSize(const DockConfig& cfg) {
-    return cfg.launcherCustomImage.empty() ? glyphCell(cfg) : static_cast<float>(cfg.iconSize);
-  }
+  [[nodiscard]] float launcherIconSize(const DockConfig& cfg) { return glyphCell(cfg); }
 
-  [[nodiscard]] float launcherIconBaseX(const DockConfig& cfg) {
-    return cfg.launcherCustomImage.empty() ? glyphBaseX(cfg) : kCellPad;
-  }
+  [[nodiscard]] float launcherIconBaseX(const DockConfig& cfg) { return glyphBaseX(cfg); }
 
-  [[nodiscard]] float launcherIconBaseY(const DockConfig& cfg) {
-    return cfg.launcherCustomImage.empty() ? glyphBaseY(cfg) : kCellPad;
-  }
+  [[nodiscard]] float launcherIconBaseY(const DockConfig& cfg) { return glyphBaseY(cfg); }
 
   void applyHoverIconVisual(Node* iconNode, DockEdge edge, float baseX, float baseY, float iconSize, float scale) {
     if (iconNode == nullptr) {
@@ -342,36 +335,10 @@ namespace {
     return text;
   }
 
-  void applyAnimatedIconScale(
-      shell::dock::DockInstance& instance, Node* iconNode, float& visualScale, AnimationManager::Id& animId,
-      float targetScale
-  ) {
-    if (iconNode == nullptr) {
-      return;
-    }
-    if (visualScale < 0.0F) {
-      visualScale = targetScale;
-      iconNode->setScale(targetScale);
-      return;
-    }
-    if (std::abs(visualScale - targetScale) <= 0.001F) {
-      return;
-    }
-    const Tokens::Spring& token = targetScale < visualScale ? Tokens::springPress : Tokens::springRelease;
-    animId = instance.animations.drive(
-        animId, visualScale, targetScale, Style::spring(token),
-        [node = iconNode, visualScalePtr = &visualScale](float value) {
-          *visualScalePtr = value;
-          node->setScale(value);
-        },
-        [animIdPtr = &animId] { *animIdPtr = 0; }, nullptr, 0.0F, Unit::Scale, true
-    );
-  }
-
   [[nodiscard]] bool applyHoverIconScale(
       Node* iconNode, float& visualScale, AnimationManager::Id& animId, shell::dock::DockInstance& instance,
-      float targetScale, float restScale, float lerpFactor, DockEdge edge, float baseX, float baseY, float iconSize,
-      Box* badge, float badgeSize, bool relaid
+      float targetScale, float lerpFactor, DockEdge edge, float baseX, float baseY, float iconSize, Box* badge,
+      float badgeSize, bool relaid
   ) {
     if (iconNode == nullptr) {
       return false;
@@ -381,8 +348,8 @@ namespace {
       animId = 0;
     }
     if (visualScale < 0.0F) {
-      visualScale = restScale;
-      applyHoverItemVisual(iconNode, badge, edge, baseX, baseY, iconSize, badgeSize, restScale);
+      visualScale = 1.0F;
+      applyHoverItemVisual(iconNode, badge, edge, baseX, baseY, iconSize, badgeSize, 1.0F);
     } else if (relaid) {
       applyHoverItemVisual(iconNode, badge, edge, baseX, baseY, iconSize, badgeSize, visualScale);
     }
@@ -426,15 +393,14 @@ namespace shell::dock {
   }
 
   std::unique_ptr<Flex> makeDockItemRow(const DockConfig& cfg, bool vertical) {
-    const auto mainPad = static_cast<float>(cfg.mainAxisPadding);
-    const auto crossPad = static_cast<float>(cfg.crossAxisPadding);
+    const auto pad = static_cast<float>(shell::dock::dockPadding(cfg));
     auto row = ui::flex(
         vertical ? FlexDirection::Vertical : FlexDirection::Horizontal,
         {
             .align = FlexAlign::Center,
-            .gap = static_cast<float>(cfg.itemSpacing),
-            .paddingV = vertical ? mainPad : crossPad,
-            .paddingH = vertical ? crossPad : mainPad,
+            .gap = static_cast<float>(shell::dock::dockItemSpacing(cfg)),
+            .paddingV = pad,
+            .paddingH = pad,
         }
     );
     row->setMirrorInRtl(false);
@@ -470,15 +436,13 @@ namespace shell::dock {
   }
 
   std::unique_ptr<InputArea> createLauncherButton(
-      DockInstance& instance, const DockConfig& cfg, Renderer& renderer,
-      const std::shared_ptr<DockItemClickContext>& clickContext
+      DockInstance& instance, const DockConfig& cfg, const std::shared_ptr<DockItemClickContext>& clickContext
   ) {
     const DockEdge edge = cfg.position;
     const bool vert = shell::dock::isVerticalEdge(edge);
     const auto iSize = static_cast<float>(cfg.iconSize);
     const float cellMain = launcherIconSize(cfg) + 2.0F * kCellPad;
     const float cellCross = iSize + 2.0F * kCellPad;
-    const int iconDecodeTarget = dockIconDecodeTargetSize(cfg);
 
     auto areaNode = ui::inputArea({});
     if (!vert) {
@@ -487,42 +451,24 @@ namespace shell::dock {
       areaNode->setSize(cellCross, cellMain);
     }
 
-    if (!cfg.launcherCustomImage.empty()) {
-      auto launcherImage = ui::image({
-          .fit = ImageFit::Contain,
-          .width = iSize,
-          .height = iSize,
-          .configure = [&cfg, iSize, &renderer, iconDecodeTarget](Image& image) {
-            image.load(renderer, cfg.launcherCustomImage, {.targetSize = iconDecodeTarget, .mipmap = true});
-            image.setForegroundTint(
-                cfg.launcherCustomImageColorize ? std::optional<ColorSpec>{colorSpecFromRole(ColorRole::Label1)}
-                                                : std::nullopt
-            );
-            image.setPosition(kCellPad, kCellPad);
-          },
-      });
-      instance.launcherIconNode = static_cast<Image*>(launcherImage.get());
-      areaNode->addChild(std::move(launcherImage));
-    } else {
-      const float g = glyphCell(cfg);
-      auto launcherGlyph = ui::glyph({
-          .glyphSize = g,
-          .color = colorSpecFromRole(ColorRole::Label1),
-          .width = g,
-          .height = g,
-          .configure = [&cfg](Glyph& glyph) {
-            if (!glyph.setGlyph(dockLauncherIconGlyph(cfg))) {
-              glyph.setGlyph("grain");
-            }
-            glyph.setPosition(glyphBaseX(cfg), glyphBaseY(cfg));
-          },
-      });
-      instance.launcherIconNode = static_cast<Glyph*>(launcherGlyph.get());
-      areaNode->addChild(std::move(launcherGlyph));
-    }
+    const float g = glyphCell(cfg);
+    auto launcherGlyph = ui::glyph({
+        .glyphSize = g,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .width = g,
+        .height = g,
+        .configure = [&cfg](Glyph& glyph) {
+          if (!glyph.setGlyph(dockLauncherIconGlyph(cfg))) {
+            glyph.setGlyph("grain");
+          }
+          glyph.setPosition(glyphBaseX(cfg), glyphBaseY(cfg));
+        },
+    });
+    instance.launcherIconNode = static_cast<Glyph*>(launcherGlyph.get());
+    areaNode->addChild(std::move(launcherGlyph));
     instance.launcherArea = areaNode.get();
-    instance.launcherVisualScale = cfg.inactiveScale;
-    instance.launcherIconNode->setScale(cfg.inactiveScale);
+    instance.launcherVisualScale = 1.0F;
+    instance.launcherIconNode->setScale(1.0F);
     if (instance.launcherScaleAnimId != 0) {
       instance.animations.cancel(instance.launcherScaleAnimId);
       instance.launcherScaleAnimId = 0;
@@ -530,10 +476,13 @@ namespace shell::dock {
 
     auto* instPtr = &instance;
     configureDockTooltip(*areaNode, cfg, i18n::tr("dock.launcher"));
-    areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT}));
+    areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
     areaNode->setOnClick([instPtr, clickContext](const InputArea::PointerData& d) {
       if (d.button == BTN_LEFT && clickContext->callbacks.togglePanel) {
         clickContext->callbacks.togglePanel(*instPtr, instPtr->launcherArea, "apps");
+      } else if (d.button == BTN_RIGHT && clickContext->callbacks.openDockMenu) {
+        dismissDockTooltipImpl();
+        clickContext->callbacks.openDockMenu(*instPtr, false);
       }
     });
 
@@ -593,8 +542,8 @@ namespace shell::dock {
     areaNode->addChild(std::move(icon));
     instance.trash.area = areaNode.get();
     applyTrashIcon(instance);
-    instance.trash.visualScale = cfg.inactiveScale;
-    instance.trash.icon->setScale(cfg.inactiveScale);
+    instance.trash.visualScale = 1.0F;
+    instance.trash.icon->setScale(1.0F);
 
     auto* instPtr = &instance;
     configureDockTooltip(*areaNode, cfg, i18n::tr("dock.trash"));
@@ -602,9 +551,9 @@ namespace shell::dock {
     areaNode->setOnClick([instPtr, clickContext](const InputArea::PointerData& d) {
       if (d.button == BTN_LEFT && clickContext->callbacks.openTrash) {
         clickContext->callbacks.openTrash(*instPtr);
-      } else if (d.button == BTN_RIGHT && clickContext->callbacks.openTrashMenu) {
+      } else if (d.button == BTN_RIGHT && clickContext->callbacks.openDockMenu) {
         dismissDockTooltipImpl();
-        clickContext->callbacks.openTrashMenu(*instPtr);
+        clickContext->callbacks.openDockMenu(*instPtr, true);
       }
     });
     return areaNode;
@@ -685,10 +634,6 @@ namespace shell::dock {
         instance.animations.cancel(item.scaleAnimId);
         item.scaleAnimId = 0;
       }
-      if (item.opacityAnimId != 0) {
-        instance.animations.cancel(item.opacityAnimId);
-        item.opacityAnimId = 0;
-      }
     }
 
     // Clear previous items by recreating the row.
@@ -720,7 +665,7 @@ namespace shell::dock {
     const auto& itemModels = snapshot.items;
 
     if (launcherPosition == DockLauncherPosition::Start) {
-      instance.row->addChild(createLauncherButton(instance, cfg, renderer, clickContext));
+      instance.row->addChild(createLauncherButton(instance, cfg, clickContext));
     }
 
     // Reserve up-front so emplace_back never reallocates while lambdas hold raw pointers.
@@ -1028,21 +973,20 @@ namespace shell::dock {
           }
         }
       }
-      const float iconScale = model.active ? cfg.activeScale : cfg.inactiveScale;
       if (cfg.magnification) {
         Node* iconNode =
             item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
-          item.visualScale = iconScale;
+          item.visualScale = 1.0F;
           item.hoverMainOffset = 0.0F;
           const float badgeSize = std::max(kBadgeMinSize, iSize * kBadgeSizeRatio);
-          applyHoverItemVisual(iconNode, item.badge, edge, kCellPad, kCellPad, iSize, badgeSize, iconScale);
+          applyHoverItemVisual(iconNode, item.badge, edge, kCellPad, kCellPad, iSize, badgeSize, 1.0F);
         }
       }
     }
 
     if (launcherPosition == DockLauncherPosition::End) {
-      instance.row->addChild(createLauncherButton(instance, cfg, renderer, clickContext));
+      instance.row->addChild(createLauncherButton(instance, cfg, clickContext));
     }
 
     if (instance.hasTrash) {
@@ -1051,19 +995,17 @@ namespace shell::dock {
     }
 
     if (cfg.magnification && instance.trash.icon != nullptr) {
-      instance.trash.visualScale = cfg.inactiveScale;
+      instance.trash.visualScale = 1.0F;
       applyHoverItemVisual(
-          instance.trash.icon, nullptr, edge, glyphBaseX(cfg), glyphBaseY(cfg), glyphCell(cfg), 0.0F,
-          cfg.inactiveScale
+          instance.trash.icon, nullptr, edge, glyphBaseX(cfg), glyphBaseY(cfg), glyphCell(cfg), 0.0F, 1.0F
       );
     }
 
     if (cfg.magnification && instance.launcherIconNode != nullptr) {
-      const float launcherScale = cfg.inactiveScale;
-      instance.launcherVisualScale = launcherScale;
+      instance.launcherVisualScale = 1.0F;
       applyHoverItemVisual(
           instance.launcherIconNode, nullptr, edge, launcherIconBaseX(cfg), launcherIconBaseY(cfg),
-          launcherIconSize(cfg), 0.0F, launcherScale
+          launcherIconSize(cfg), 0.0F, 1.0F
       );
     }
 
@@ -1092,23 +1034,13 @@ namespace shell::dock {
       const auto& model = snapshot.items[itemIndex];
       const bool dragActive = instance.drag.active();
       const bool isDraggedItem = dragActive && itemIndex == instance.drag.sourceIndex;
-      const float iconScale = model.active ? cfg.activeScale : cfg.inactiveScale;
-      const float iconOpacity = model.active ? cfg.activeOpacity : cfg.inactiveOpacity;
       applyShellAppIconColorization(item.iconImage, shell);
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
 
       if (iconNode != nullptr) {
-        if (!cfg.magnification) {
-          if (!isDraggedItem) {
-            iconNode->setPosition(kCellPad, kCellPad);
-          }
-          if (item.visualScale < 0.0F) {
-            item.visualScale = iconScale;
-            iconNode->setScale(iconScale);
-          } else if (!isDraggedItem && std::abs(item.visualScale - iconScale) > 0.001F) {
-            applyAnimatedIconScale(instance, iconNode, item.visualScale, item.scaleAnimId, iconScale);
-          }
+        if (!cfg.magnification && !isDraggedItem) {
+          iconNode->setPosition(kCellPad, kCellPad);
         }
 
         if (item.badge != nullptr && !cfg.magnification) {
@@ -1121,26 +1053,6 @@ namespace shell::dock {
           applyItemMainOffset(item.area, shell::dock::isVerticalEdge(edge), item.glideMainOffset);
           if (item.area != nullptr) {
             item.area->setZIndex(0);
-          }
-        }
-
-        if (!isDraggedItem) {
-          if (item.visualOpacity < 0.0F) {
-            item.visualOpacity = iconOpacity;
-            iconNode->setOpacity(iconOpacity);
-          } else if (std::abs(item.visualOpacity - iconOpacity) > 0.001F) {
-            if (item.opacityAnimId != 0) {
-              instance.animations.cancel(item.opacityAnimId);
-            }
-            item.opacityAnimId = instance.animations.animateSpatial(
-                item.visualOpacity, iconOpacity,
-                Style::spring(Tokens::springFade),
-                [node = iconNode, itemPtr = &item](float value) {
-                  itemPtr->visualOpacity = value;
-                  node->setOpacity(value);
-                },
-                [itemPtr = &item] { itemPtr->opacityAnimId = 0; }
-            );
           }
         }
       }
@@ -1217,7 +1129,7 @@ namespace shell::dock {
         // Unread notifications take the badge before the window count.
         const bool unread = model.unreadCount > 0;
         const std::size_t shown = model.held ? model.held : (unread ? model.unreadCount : count);
-        const bool show = model.held || unread || (cfg.showInstanceCount && count >= 2);
+        const bool show = model.held || unread || count >= 2;
         item.badge->setVisible(show);
         item.badgeLabel->setVisible(show);
         if (show) {
@@ -1241,28 +1153,11 @@ namespace shell::dock {
 
     if (!cfg.magnification && instance.trash.icon != nullptr) {
       instance.trash.icon->setPosition(glyphBaseX(cfg), glyphBaseY(cfg));
-      if (instance.trash.visualScale < 0.0F) {
-        instance.trash.visualScale = cfg.inactiveScale;
-        instance.trash.icon->setScale(cfg.inactiveScale);
-      } else if (std::abs(instance.trash.visualScale - cfg.inactiveScale) > 0.001F) {
-        applyAnimatedIconScale(
-            instance, instance.trash.icon, instance.trash.visualScale, instance.trash.scaleAnimId, cfg.inactiveScale
-        );
-      }
       instance.trash.hoverMainOffset = 0.0F;
     }
 
     if (!cfg.magnification && instance.launcherIconNode != nullptr) {
-      const float iconScale = cfg.inactiveScale;
       instance.launcherIconNode->setPosition(launcherIconBaseX(cfg), launcherIconBaseY(cfg));
-      if (instance.launcherVisualScale < 0.0F) {
-        instance.launcherVisualScale = iconScale;
-        instance.launcherIconNode->setScale(iconScale);
-      } else if (std::abs(instance.launcherVisualScale - iconScale) > 0.001F) {
-        applyAnimatedIconScale(
-            instance, instance.launcherIconNode, instance.launcherVisualScale, instance.launcherScaleAnimId, iconScale
-        );
-      }
       instance.launcherHoverMainOffset = 0.0F;
       if (instance.launcherArea != nullptr) {
         instance.launcherArea->setZIndex(0);
@@ -1299,8 +1194,8 @@ namespace shell::dock {
       return ends;
     }
     const bool vertical = shell::dock::isVerticalEdge(cfg.position);
-    const auto spacing = static_cast<float>(cfg.itemSpacing);
-    const auto mainPad = static_cast<float>(cfg.mainAxisPadding);
+    const auto spacing = static_cast<float>(shell::dock::dockItemSpacing(cfg));
+    const auto mainPad = static_cast<float>(shell::dock::dockPadding(cfg));
     const float viewLength = vertical ? instance.viewport->height() : instance.viewport->width();
     ends.active = true;
     ends.startPin = instance.scrollOffset;
@@ -1349,7 +1244,7 @@ namespace shell::dock {
 
     const bool vertical = shell::dock::isVerticalEdge(cfg.position);
     const float cellMain = static_cast<float>(cfg.iconSize) + 2.0F * kCellPad;
-    const float itemPitch = cellMain + static_cast<float>(cfg.itemSpacing);
+    const float itemPitch = cellMain + static_cast<float>(shell::dock::dockItemSpacing(cfg));
     const float mainPad = itemPitch * kHoverZoomInfluence;
     const float crossPad = static_cast<float>(shell::dock::dockHoverZoomCrossPad(cfg)) + kCellPad;
     const float main = vertical ? localY : localX;
@@ -1411,9 +1306,8 @@ namespace shell::dock {
     const bool vertical = shell::dock::isVerticalEdge(edge);
     const auto iSize = static_cast<float>(cfg.iconSize);
     const float cellMain = iSize + 2.0F * kCellPad;
-    const float itemPitch = cellMain + static_cast<float>(cfg.itemSpacing);
+    const float itemPitch = cellMain + static_cast<float>(shell::dock::dockItemSpacing(cfg));
     const float badgeSize = std::max(kBadgeMinSize, iSize * kBadgeSizeRatio);
-    const float baseLauncherScale = cfg.inactiveScale;
     const bool pointerActive = instance.pointerInside && instance.hoverPointerValid && !instance.drag.active();
     const std::size_t itemCount = std::min(instance.items.size(), snapshot.items.size());
     bool needsMoreFrames = false;
@@ -1443,7 +1337,6 @@ namespace shell::dock {
       AnimationManager::Id* scaleAnimId = nullptr;
       float restMainPos = 0.0F;
       float glideOffset = 0.0F;
-      float baseScale = 1.0F;
       float targetScale = 1.0F;
       float targetMainOffset = 0.0F;
       float restCenterMain = 0.0F;
@@ -1468,7 +1361,6 @@ namespace shell::dock {
               .hoverMainOffset = &instance.launcherHoverMainOffset,
               .scaleAnimId = &instance.launcherScaleAnimId,
               .restMainPos = instance.launcherRestMainPos + launcherPin,
-              .baseScale = baseLauncherScale,
               .restCenterMain = itemRestCenterMain(instance.launcherRestMainPos + launcherPin, launcherIconSize(cfg)),
               .iconBaseX = launcherIconBaseX(cfg),
               .iconBaseY = launcherIconBaseY(cfg),
@@ -1480,7 +1372,6 @@ namespace shell::dock {
     }
     for (std::size_t itemIndex = 0; itemIndex < itemCount; ++itemIndex) {
       auto& item = instance.items[itemIndex];
-      const auto& model = snapshot.items[itemIndex];
       const float glideOffset = item.glideMainOffset + item.dragMainOffset;
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
@@ -1494,7 +1385,6 @@ namespace shell::dock {
               .scaleAnimId = &item.scaleAnimId,
               .restMainPos = item.restMainPos + glideOffset,
               .glideOffset = glideOffset,
-              .baseScale = model.active ? cfg.activeScale : cfg.inactiveScale,
               .restCenterMain = itemRestCenterMain(item.restMainPos, cellMain),
               .size = iSize,
               .carried = item.carried,
@@ -1510,7 +1400,6 @@ namespace shell::dock {
               .hoverMainOffset = &instance.launcherHoverMainOffset,
               .scaleAnimId = &instance.launcherScaleAnimId,
               .restMainPos = instance.launcherRestMainPos + launcherPin,
-              .baseScale = baseLauncherScale,
               .restCenterMain = itemRestCenterMain(instance.launcherRestMainPos + launcherPin, launcherIconSize(cfg)),
               .iconBaseX = launcherIconBaseX(cfg),
               .iconBaseY = launcherIconBaseY(cfg),
@@ -1530,7 +1419,6 @@ namespace shell::dock {
               .hoverMainOffset = &instance.trash.hoverMainOffset,
               .scaleAnimId = &instance.trash.scaleAnimId,
               .restMainPos = instance.trash.restMainPos + ends.endPin,
-              .baseScale = baseLauncherScale,
               .restCenterMain = itemRestCenterMain(instance.trash.restMainPos + ends.endPin, glyphCell(cfg)),
               .iconBaseX = glyphBaseX(cfg),
               .iconBaseY = glyphBaseY(cfg),
@@ -1550,7 +1438,7 @@ namespace shell::dock {
                                                )
                                              : 1.0F;
       const float hoverMultiplier = 1.0F + (fullMultiplier - 1.0F) * amount;
-      slot.targetScale = slot.baseScale * hoverMultiplier;
+      slot.targetScale = hoverMultiplier;
       slotScales.push_back(slot.targetScale);
     }
 
@@ -1596,7 +1484,7 @@ namespace shell::dock {
           const float center = slot.restMainPos + slot.size * 0.5F + offsets[k] * factor;
           const float weight =
               slot.restMainPos < ends.lo - 0.5F || slot.restMainPos + slot.size > ends.hi + 0.5F
-                  ? std::clamp((scales[k] / slot.baseScale - 1.0F) / zoomRange, 0.0F, 1.0F)
+                  ? std::clamp((scales[k] - 1.0F) / zoomRange, 0.0F, 1.0F)
                   : 1.0F;
           low = std::min(low, lo + (center - slot.size * scales[k] * 0.5F - lo) * weight);
           high = std::max(high, hi + (center + slot.size * scales[k] * 0.5F - hi) * weight);
@@ -1635,7 +1523,7 @@ namespace shell::dock {
       }
       targetOffsets = shell::dock::hoverSpreadOffsets(slotScales, sizes);
       const float rowMainSize = vertical ? instance.row->height() : instance.row->width();
-      const auto mainPad = static_cast<float>(cfg.mainAxisPadding);
+      const auto mainPad = static_cast<float>(shell::dock::dockPadding(cfg));
       // A dock that fits grows its pill into the surface's zoom room; a scrolling dock spreads inside its row.
       const float growRoom =
           instance.maxScrollOffset > 0.0F ? 0.0F : static_cast<float>(shell::dock::dockHoverZoomMainPad(cfg));
@@ -1657,8 +1545,7 @@ namespace shell::dock {
       applyItemMainOffset(slot.area, vertical, slot.pin + slot.glideOffset + *slot.hoverMainOffset);
 
       if (applyHoverIconScale(
-              slot.iconNode, *slot.visualScale, *slot.scaleAnimId, instance, slot.targetScale, slot.baseScale,
-              lerpFactor, edge, slot.iconBaseX, slot.iconBaseY, slot.size, slot.badge, badgeSize, relaid
+              slot.iconNode, *slot.visualScale, *slot.scaleAnimId, instance, slot.targetScale, lerpFactor, edge, slot.iconBaseX, slot.iconBaseY, slot.size, slot.badge, badgeSize, relaid
           )) {
         needsMoreFrames = true;
       }
@@ -1674,7 +1561,7 @@ namespace shell::dock {
 
     // Drawn main extent of a slot's icon: live (current offset and scale) or at rest.
     const auto slotEdge = [&](const HoverSlot& slot, bool live, float side) {
-      const float scale = !live ? slot.baseScale : (*slot.visualScale > 0.0F ? *slot.visualScale : slot.targetScale);
+      const float scale = !live ? 1.0F : (*slot.visualScale > 0.0F ? *slot.visualScale : slot.targetScale);
       return slot.restMainPos + slot.size * 0.5F + (live ? *slot.hoverMainOffset : 0.0F) +
              side * slot.size * scale * 0.5F;
     };
@@ -1710,7 +1597,7 @@ namespace shell::dock {
     // The pill follows the drawn icons past its rest ends, so a magnified end icon never leaves the glass.
     if (instance.maxScrollOffset <= 0.0F) {
       const float rowMainSize = vertical ? instance.row->height() : instance.row->width();
-      const auto mainPad = static_cast<float>(cfg.mainAxisPadding);
+      const auto mainPad = static_cast<float>(shell::dock::dockPadding(cfg));
       float low = mainPad;
       float high = rowMainSize - mainPad;
       for (const HoverSlot& slot : slots) {
@@ -1873,7 +1760,7 @@ namespace shell::dock {
       return 0;
     }
     const float cellMain = static_cast<float>(cfg.iconSize) + 2.0F * kCellPad;
-    const float pitch = cellMain + static_cast<float>(cfg.itemSpacing);
+    const float pitch = cellMain + static_cast<float>(shell::dock::dockItemSpacing(cfg));
 
     std::size_t target = 0;
     const std::size_t limit = std::min(pinnedCount, instance.items.size());
@@ -1936,7 +1823,7 @@ namespace shell::dock {
     }
     const bool vertical = shell::dock::isVerticalEdge(cfg.position);
     const float cellMain = static_cast<float>(cfg.iconSize) + 2.0F * kCellPad;
-    const float pitch = cellMain + static_cast<float>(cfg.itemSpacing);
+    const float pitch = cellMain + static_cast<float>(shell::dock::dockItemSpacing(cfg));
     const std::size_t pinnedCount = cfg.pinned.size();
     const std::size_t source = instance.drag.sourceIndex;
     const std::size_t target = instance.drag.targetIndex;
@@ -1974,14 +1861,14 @@ namespace shell::dock {
         Node* iconNode =
             item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
-          iconNode->setOpacity(item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F);
+          iconNode->setOpacity(1.0F);
         }
       } else {
         item.area->setZIndex(0);
         Node* iconNode =
             item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
         if (iconNode != nullptr) {
-          iconNode->setOpacity(item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F);
+          iconNode->setOpacity(1.0F);
         }
       }
 
@@ -2016,8 +1903,7 @@ namespace shell::dock {
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
       if (iconNode != nullptr) {
-        const float opacity = item.visualOpacity >= 0.0F ? item.visualOpacity : 1.0F;
-        iconNode->setOpacity(opacity);
+        iconNode->setOpacity(1.0F);
       }
     }
   }

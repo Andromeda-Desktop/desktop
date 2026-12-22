@@ -3137,6 +3137,90 @@ static bool test_blur_pending_flush(struct fixture* fixture) {
   return ok;
 }
 
+// The largest channel difference between the frame drawn from its damage alone and the same scene drawn whole, or -1.
+static int partial_frame_error(
+    struct fixture* fixture, struct wlr_scene_output* output, struct wlr_swapchain* swapchain
+) {
+  uint8_t partial[TEST_WIDTH * TEST_HEIGHT * 4], whole[TEST_WIDTH * TEST_HEIGHT * 4];
+  struct wlr_output_state state;
+  struct wlr_buffer* buffer = render_frame(output, swapchain, &state);
+  bool ok = buffer != NULL && read_buffer(fixture, buffer, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, partial);
+  if (buffer != NULL) {
+    wlr_buffer_unlock(buffer);
+  }
+  wlr_output_state_finish(&state);
+  if (!ok || !blur_model_render(fixture, output, whole)) {
+    return -1;
+  }
+  int error = 0;
+  for (size_t i = 0; i < sizeof(whole); i++) {
+    const int difference = abs((int)partial[i] - (int)whole[i]);
+    error = difference > error ? difference : error;
+  }
+  return error;
+}
+
+// Damage above a live blur redraws only itself; damage below one grows by the blur's reach. Either way the partial frame
+// equals the scene drawn whole.
+static bool test_blur_backdrop_damage(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  // One pass of radius 1 reaches 4 px.
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_rect* below = wlr_scene_rect_create(&scene->tree, 1, 1, red);
+  wlr_scene_node_set_position(&below->node, 2, 2);
+  struct wlr_scene_tree* panel = wlr_scene_tree_create(&scene->tree);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(panel, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_scene_rect* above = wlr_scene_rect_create(panel, 2, 2, blue);
+  wlr_scene_node_set_position(&above->node, 7, 7);
+  bool ok = check(swapchain != NULL, "backdrop damage swapchain") && warm_up(output, swapchain);
+
+  wlr_scene_node_set_position(&above->node, 8, 7);
+  // The frame also draws, and puts back, the reach around what it changes.
+  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above a live blur changes only itself");
+  ok = ok && warm_up(output, swapchain);
+  wlr_scene_node_set_position(&below->node, 3, 2);
+  ok = ok && frame_damage_is(output, swapchain, 0, 0, 12, 11, "a move below a live blur grows by its reach");
+  ok = ok && warm_up(output, swapchain);
+  wlr_scene_update_batch_begin(scene);
+  wlr_scene_node_set_position(&above->node, 7, 7);
+  wlr_scene_update_batch_end(scene);
+  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above it in a batch changes only itself");
+
+  uint32_t seed = 20261223;
+  struct wlr_scene_rect* rects[2] = {below, above};
+  for (int step = 0; ok && step < 200; step++) {
+    struct wlr_scene_rect* rect = rects[blur_model_next(&seed) % 2];
+    const uint32_t op = blur_model_next(&seed) % 6;
+    const int x = (int)(blur_model_next(&seed) % TEST_WIDTH), y = (int)(blur_model_next(&seed) % TEST_HEIGHT);
+    if (op <= 1) {
+      wlr_scene_node_set_position(&rect->node, x, y);
+    } else if (op == 2) {
+      const float colour[4] = {x / 16.0f, y / 16.0f, 0.5f, 1};
+      wlr_scene_rect_set_color(rect, colour);
+    } else if (op == 3) {
+      wlr_scene_node_set_enabled(&rect->node, !rect->node.enabled);
+    } else if (op == 4) {
+      // Over the blur and under it by turns.
+      wlr_scene_node_reparent(&above->node, above->node.parent == panel ? &scene->tree : panel);
+      wlr_scene_node_place_below(&above->node, above->node.parent == panel ? &blur->node : &panel->node);
+    } else if (above->node.parent == panel) {
+      wlr_scene_node_place_above(&above->node, &blur->node);
+    }
+    const int error = partial_frame_error(fixture, output, swapchain);
+    if (error < 0 || error > 1) {
+      fprintf(stderr, "  step %d op %u: error %d\n", step, op, error);
+      ok = check(false, "a frame drawn from its damage equals the scene drawn whole");
+    }
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Two glass nodes at one strength over a still backdrop share one whole-output blur. A small backdrop change far from
 // one node, then a move of that node, blurs only what the change touched: not the whole output again.
 static bool test_blur_strength_partial(struct fixture* fixture) {
@@ -4518,6 +4602,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_pending_flush(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {
     ok = test_blur_strength_partial(&fixture);
+  } else if (strcmp(argv[1], "blur-backdrop-damage") == 0) {
+    ok = test_blur_backdrop_damage(&fixture);
   } else if (strcmp(argv[1], "blur-fade-source") == 0) {
     ok = test_blur_fade_source(&fixture);
   } else if (strcmp(argv[1], "corner-split") == 0) {

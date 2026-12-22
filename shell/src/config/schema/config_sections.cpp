@@ -63,7 +63,6 @@ namespace noctalia::config::schema {
         t.push_back(makeSection("nightlight", &Config::nightlight, nightlightSchema()));
         t.push_back(makeSection("location", &Config::location, locationSchema()));
         t.push_back(makeSection("idle", &Config::idle, idleSchema()));
-        t.push_back(makeSection("keybinds", &Config::keybinds, keybindsSchema()));
         t.push_back(makeSection("dock", &Config::dock, dockSchema()));
         t.push_back(makeSection("desktop_icons", &Config::desktopIcons, desktopIconsSchema()));
         t.push_back(makeSection("hot_corners", &Config::hotCorners, hotCornersSchema()));
@@ -87,7 +86,7 @@ namespace noctalia::config::schema {
   }
 
   std::span<const std::string_view> customRootKeys() {
-    static constexpr std::array<std::string_view, 9> kKeys = {
+    static constexpr std::array<std::string_view, 10> kKeys = {
         "bar",
         "widget",
         "desktop_widgets",
@@ -95,10 +94,11 @@ namespace noctalia::config::schema {
         "plugin_settings",
         "include",
         "config_version",
-        // Retired [config] (template palette custom_colors) and [backdrop] sections: read and dropped so old
-        // configs load without a warning.
+        // Retired [config] (template palette custom_colors), [backdrop] and [keybinds] sections: read and dropped so
+        // old configs load without a warning.
         "config",
         "backdrop",
+        "keybinds",
     };
     return kKeys;
   }

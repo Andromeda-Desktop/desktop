@@ -188,6 +188,8 @@ struct wlr_scene {
     int update_batch_depth;
     pixman_region32_t batch_update;
     pixman_region32_t batch_damage;
+    // The part of batch_damage that lies under live glass.
+    pixman_region32_t batch_backdrop_damage;
 
     // Painted where no node covers the output. A rect matching it exactly
     // is dropped from the render list instead of drawn.
@@ -555,6 +557,9 @@ struct wlr_scene_output {
     const void* overlay_candidate;
     uint32_t overlay_candidate_seq;
     uint8_t overlay_candidate_still;
+    // The damage that can change what a live blur reads: only this grows by the blur's reach. Damage counts as such
+    // unless its node is known to lie above every live blur near it.
+    struct wlr_damage_ring backdrop_damage_ring;
     // Damage history of the overlay swapchain. The overlay draws the entries under it only inside its clip, so the
     // buffer content damage of those entries goes to under_damage_ring and counts only inside the clip.
     struct wlr_damage_ring overlay_damage_ring;

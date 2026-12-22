@@ -39,10 +39,8 @@ public:
   virtual void beforeOutputRetarget() {}
   virtual void onIconThemeChanged() {}
   virtual void scrollFocusedInputIntoView(InputArea* area) { (void)area; }
-  [[nodiscard]] virtual bool isContextActive(std::string_view context) const {
-    (void)context;
-    return false;
-  }
+  // The empty context is the panel's first page, the only one here.
+  [[nodiscard]] virtual bool isContextActive(std::string_view context) const { return context.empty(); }
   // The page or tab the open panel shows, as its open context names it; empty when it has none.
   [[nodiscard]] virtual std::string activeContext() const { return {}; }
   // The open context that brings this panel back as it is now after a shell restart (docs/resilience.md §7).

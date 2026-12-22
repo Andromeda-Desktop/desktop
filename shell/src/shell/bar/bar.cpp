@@ -97,48 +97,10 @@ namespace {
     return false;
   }
 
-  [[nodiscard]] bool activeWorkspaceHasWindows(const CompositorPlatform& platform, wl_output* output) {
-    const auto workspaces = platform.workspaces(output);
-    const Workspace* active = nullptr;
-    for (const auto& workspace : workspaces) {
-      if (workspace.active) {
-        active = &workspace;
-        break;
-      }
-    }
-    if (active == nullptr) {
-      return false;
-    }
-
-    const auto assignments = platform.workspaceWindowAssignments(output);
-    for (const auto& assignment : assignments) {
-      if (assignment.minimizeState.has_value() && assignment.minimizeState->minimized) {
-        continue;
-      }
-      if (workspaceKeyMatchesAssignment(assignment.workspaceKey, *active)) {
-        return true;
-      }
-    }
-    if (!assignments.empty()) {
-      return false;
-    }
-    if (platform.hasUnminimizedToplevels(output) == false) {
-      return false;
-    }
-    return active->occupied;
-  }
-
 
 } // namespace
 
 namespace bar_detail {
-
-  [[nodiscard]] bool smartAutoHideWantsPinnedVisible(const CompositorPlatform& platform, wl_output* output) {
-    if (platform.hasOverviewState() && platform.isOverviewOpen()) {
-      return true;
-    }
-    return !activeWorkspaceHasWindows(platform, output);
-  }
 
 
 } // namespace
@@ -159,9 +121,7 @@ namespace {
     return a.name == b.name
         && a.position == b.position
         && a.enabled == b.enabled
-        && a.autoHide == b.autoHide
-        && a.smartAutoHide == b.smartAutoHide
-        && a.reserveSpace == b.reserveSpace
+        && a.hide == b.hide
         && a.layer == b.layer
         && a.thickness == b.thickness
         && a.scale == b.scale
@@ -170,7 +130,6 @@ namespace {
         && a.radiusTopRight == b.radiusTopRight
         && a.radiusBottomLeft == b.radiusBottomLeft
         && a.radiusBottomRight == b.radiusBottomRight
-        && a.concaveEdgeCorners == b.concaveEdgeCorners
         && a.marginEnds == b.marginEnds
         && a.marginEdge == b.marginEdge
         && a.shadow == b.shadow
@@ -471,68 +430,18 @@ void Bar::onWorkspaceChanged() {
   if (anyChanged) {
     m_workspaceRevealDebounce.start(kWorkspaceRevealDebounce, [this] { applyPendingWorkspaceReveal(); });
   }
-  scheduleSmartAutoHideReevaluation();
+  scheduleHidingUpdate();
 }
 
-void Bar::scheduleSmartAutoHideReevaluation() {
-  if (m_smartAutoHideReevalQueued) {
+void Bar::scheduleHidingUpdate() {
+  if (m_hidingUpdateQueued) {
     return;
   }
-  m_smartAutoHideReevalQueued = true;
+  m_hidingUpdateQueued = true;
   DeferredCall::callLaterIfAlive(m_alive, [this] {
-    m_smartAutoHideReevalQueued = false;
-    reevaluateSmartAutoHide();
+    m_hidingUpdateQueued = false;
+    updateHiding();
   });
-}
-
-void Bar::reevaluateSmartAutoHide() {
-  if (m_platform == nullptr || m_overlayDisplaySuppressed) {
-    return;
-  }
-
-  for (const auto& instanceUp : m_instances) {
-    BarInstance* instance = instanceUp.get();
-    if (instance == nullptr
-        || !instance->barConfig.enabled
-        || !instance->barConfig.smartAutoHide
-        || instance->surface == nullptr) {
-      continue;
-    }
-
-    const bool wantsPinned = smartAutoHideWantsPinnedVisible(*m_platform, instance->output);
-    const bool pinnedChanged = wantsPinned != instance->smartAutoHidePinnedVisible;
-    instance->smartAutoHidePinnedVisible = wantsPinned;
-
-    const bool suppressAutoHide =
-        (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*instance) : false;
-
-    bool needsRedraw = pinnedChanged;
-    if (wantsPinned) {
-      if (instance->hideOpacity < 1.0F || pinnedChanged) {
-        revealAutoHideBar(*instance);
-        syncBarAutoHideInputRegion(*instance);
-        syncBarSurfaceChrome(*instance);
-        needsRedraw = true;
-      }
-    } else if (
-        !instance->pointerInside
-        && instance->attachedPopupCount == 0
-        && !suppressAutoHide
-        && (instance->hideOpacity > 0.0F || pinnedChanged)
-        && (!instance->barConfig.showOnWorkspaceSwitch || !isWorkspacePeekActive())
-    ) {
-      startHideFadeOut(*instance);
-      needsRedraw = true;
-    }
-
-    if (needsRedraw && instance->surface != nullptr) {
-      instance->surface->requestRedraw();
-    }
-  }
-}
-
-bool Bar::isWorkspacePeekActive() const noexcept {
-  return m_workspaceRevealDebounce.active() || m_workspacePeekHideTimer.active();
 }
 
 void Bar::applyPendingWorkspaceReveal() {
@@ -543,51 +452,26 @@ void Bar::applyPendingWorkspaceReveal() {
   const auto pendingOutputs = std::move(m_pendingWorkspaceRevealOutputs);
   m_pendingWorkspaceRevealOutputs.clear();
 
-  std::vector<BarInstance*> peeked;
-  peeked.reserve(m_instances.size());
-  for (const std::uint32_t outputName : pendingOutputs) {
-    for (const auto& instanceUp : m_instances) {
-      auto* instance = instanceUp.get();
-      if (instance == nullptr
-          || instance->outputName != outputName
-          || !instance->barConfig.enabled
-          || !instance->barConfig.isAutoHideEnabled()
-          || !instance->barConfig.showOnWorkspaceSwitch
-          || instance->surface == nullptr) {
-        continue;
-      }
-
-      revealAutoHideBar(*instance);
-      if (instance->pointerInside) {
-        continue;
-      }
-      const bool suppressAutoHide =
-          (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*instance) : false;
-      if (!suppressAutoHide) {
-        peeked.push_back(instance);
-      }
+  bool peeked = false;
+  for (const auto& instance : m_instances) {
+    if (instance != nullptr && pendingOutputs.contains(instance->outputName) && instance->barConfig.enabled
+        && barSupportsSlideBehavior(instance->barConfig)) {
+      instance->peeking = true;
+      updateHiding(*instance);
+      peeked = true;
     }
   }
-
-  if (peeked.empty()) {
-    return;
+  if (peeked) {
+    startPeekEnd();
   }
+}
 
-  m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this, peeked = std::move(peeked)] {
-    for (BarInstance* instance : peeked) {
-      // Instances can be rebuilt or their output removed during the hold: touch only ones that still exist.
-      const bool live =
-          std::ranges::any_of(m_instances, [instance](const auto& owned) { return owned.get() == instance; });
-      if (!live || !instance->barConfig.isAutoHideEnabled() || instance->pointerInside) {
-        continue;
-      }
-      if (instance->barConfig.smartAutoHide && instance->smartAutoHidePinnedVisible) {
-        continue;
-      }
-      const bool suppressAutoHide =
-          (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*instance) : false;
-      if (!suppressAutoHide) {
-        startHideFadeOut(*instance, true);
+void Bar::startPeekEnd() {
+  m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this] {
+    for (const auto& instance : m_instances) {
+      if (instance->peeking) {
+        instance->peeking = false;
+        updateHiding(*instance);
       }
     }
   });
@@ -669,9 +553,8 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
           .restless = restless,
           .lane = cfg.position == "right" ? IslandLane::Right : IslandLane::Left,
           .scale = cfg.scale,
-          .opacity = instance->hideOpacity,
-          .backgroundOpacity = cfg.backgroundOpacity,
-          .border = cfg.border,
+          .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
+          .border = colorSpecFromRole(ColorRole::Stroke),
           .borderWidth = cfg.borderWidth,
       };
       return instance->centerSpace;
@@ -704,9 +587,8 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .bottom = cfg.position == "bottom",
         .restless = restless,
         .scale = cfg.scale,
-        .opacity = instance->hideOpacity,
-        .backgroundOpacity = cfg.backgroundOpacity,
-        .border = cfg.border,
+        .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
+        .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
     };
     return instance->centerSpace;
@@ -735,8 +617,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .end = true,
         .restless = true,
         .scale = cfg.scale,
-        .backgroundOpacity = cfg.backgroundOpacity,
-        .border = cfg.border,
+        .border = colorSpecFromRole(ColorRole::Stroke),
         .borderWidth = cfg.borderWidth,
     };
   }
@@ -747,19 +628,17 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
       .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - kGap - kGap),
       .restless = true,
       .scale = defaults.scale * (m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F),
-      .backgroundOpacity = defaults.backgroundOpacity,
-      .border = defaults.border,
+      .border = colorSpecFromRole(ColorRole::Stroke),
       .borderWidth = defaults.borderWidth,
   };
 }
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 6> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
-    key = {space->width,       space->height,           static_cast<float>(space->edgeMargin),
-           space->opacity,     space->backgroundOpacity, space->borderWidth,
-           space->restless ? 1.0F : 0.0F};
+    key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
+           space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
@@ -772,23 +651,6 @@ void Bar::notifyCenterIslandSpace(BarInstance& instance) {
 
 void Bar::setAutoHideSuppressionCallback(std::function<bool(const BarInstance&)> callback) {
   m_autoHideSuppressionCallback = std::move(callback);
-}
-
-void Bar::reevaluateAutoHide() {
-  for (const auto& instance : m_instances) {
-    if (instance == nullptr
-        || !barPointerHideAllowed(*instance)
-        || instance->pointerInside
-        || instance->attachedPopupCount > 0) {
-      continue;
-    }
-    const bool suppressAutoHide =
-        (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*instance) : false;
-    if (suppressAutoHide || instance->hideOpacity <= 0.001F) {
-      continue;
-    }
-    startHideFadeOut(*instance);
-  }
 }
 
 void Bar::rearmTooltipForHoveredWidget() {
@@ -832,7 +694,7 @@ void Bar::reevaluateAutoHideAfterPopup() {
     }
     instance->surface->requestRedraw();
   }
-  reevaluateAutoHide();
+  updateHiding();
 }
 
 bool Bar::isRunning() const noexcept {
@@ -867,10 +729,11 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
     return;
   }
   if (barSupportsSlideBehavior(instance.barConfig)) {
+    instance.forcedHidden = !visible;
+    instance.peeking = visible;
+    updateHiding(instance);
     if (visible) {
-      revealAutoHideBar(instance);
-    } else {
-      startHideFadeOut(instance, true);
+      startPeekEnd();
     }
     return;
   }
@@ -941,7 +804,7 @@ bool Bar::shouldReserveExclusiveZone(const BarInstance& instance) const noexcept
   if (instance.ipcLayoutReleased) {
     return false;
   }
-  return instance.barConfig.reserveSpace;
+  return shell::chromeReservesEdge(instance.barConfig.hide);
 }
 
 void Bar::syncBarExclusiveZone(BarInstance& instance) {
@@ -1350,18 +1213,6 @@ bool Bar::isAttachedPanelBarSettled(wl_output* output, std::string_view barName)
   return barSettledShown(*instance);
 }
 
-bool Bar::barSettledShown(const BarInstance& instance) noexcept {
-  constexpr float kSettledThreshold = 0.999F;
-  return !instance.compositorSliding && instance.hideOpacity >= kSettledThreshold;
-}
-
-void Bar::revealAutoHideForAttachedPanel(wl_output* output, std::string_view barName) {
-  BarInstance* instance = instanceForBar(output, barName);
-  if (instance != nullptr) {
-    revealAutoHideBar(*instance);
-  }
-}
-
 LayerShellLayer Bar::restingBarLayer(const BarConfig& config) {
   return config.layer == "auto" ? LayerShellLayer::Top : layerShellLayerFromConfig(config.layer);
 }
@@ -1396,19 +1247,10 @@ void Bar::setAttachedPanelOpen(wl_output* output, std::string_view barName, bool
   instance->autoLayer = AutoLayer::Resting;
   if (instance->barConfig.layer == "auto" && barSupportsSlideBehavior(instance->barConfig)
       && instance->hideOpacity > 0.0F) {
-    const bool suppressAutoHide = m_autoHideSuppressionCallback != nullptr && m_autoHideSuppressionCallback(*instance);
-    const bool shouldHide = barPointerHideAllowed(*instance)
-        && !instance->pointerInside
-        && instance->attachedPopupCount == 0
-        && !suppressAutoHide;
-    // An auto-hide bar still hides or finishes its reveal; it stays above fullscreen windows until that settles.
-    if (shouldHide || instance->hideOpacity < 1.0F) {
+    updateHiding(*instance);
+    // It stays above fullscreen windows until its hide or reveal settles.
+    if (!barSettledShown(*instance)) {
       instance->autoLayer = AutoLayer::Demoting;
-      if (shouldHide) {
-        startHideFadeOut(*instance);
-      } else {
-        revealAutoHideBar(*instance);
-      }
       return;
     }
   }
@@ -1416,9 +1258,7 @@ void Bar::setAttachedPanelOpen(wl_output* output, std::string_view barName, bool
 }
 
 void Bar::finishAutoLayerTransition(BarInstance& instance) {
-  // A delayed hide still to come means the bar has not reached its final state.
-  if (instance.autoLayer != BarInstance::AutoLayer::Demoting || instance.surface == nullptr
-      || instance.autoHideDelayTimer.active()) {
+  if (instance.autoLayer != BarInstance::AutoLayer::Demoting || instance.surface == nullptr) {
     return;
   }
   instance.autoLayer = BarInstance::AutoLayer::Settling;
@@ -1482,14 +1322,7 @@ void Bar::endAttachedPopup(Surface* surface) {
   } else if (instance->pointerInside) {
     m_hoveredInstance = instance;
   }
-  if (!barPointerHideAllowed(*instance) || instance->pointerInside) {
-    return;
-  }
-  const bool suppressAutoHide =
-      (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*instance) : false;
-  if (!suppressAutoHide) {
-    startHideFadeOut(*instance);
-  }
+  updateHiding(*instance);
 }
 
 void Bar::show() {
@@ -1529,7 +1362,7 @@ void Bar::unsuppressDisplay() {
     show();
   }
   // The overview may have opened or closed while suppressed.
-  scheduleSmartAutoHideReevaluation();
+  scheduleHidingUpdate();
 }
 
 void Bar::toggle() {

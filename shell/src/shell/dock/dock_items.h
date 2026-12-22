@@ -47,9 +47,7 @@ namespace shell::dock {
     AnimationManager::Id dragAnimId = 0;
     bool isDragGhost = false;    // drawn at reduced opacity as the placeholder slot
     float visualScale = -1.0F;
-    float visualOpacity = -1.0F;
     AnimationManager::Id scaleAnimId = 0;
-    AnimationManager::Id opacityAnimId = 0;
     float pressScale = 1.0F;
     AnimationManager::Id pressAnimId = 0;
     bool runningShown = false;
@@ -84,7 +82,7 @@ namespace shell::dock {
     std::function<void(DockInstance&, const DockItemAction&)> activateOrLaunch;
     std::function<void(DockInstance&, Node*, std::string_view)> togglePanel;
     std::function<void(DockInstance&)> openTrash;
-    std::function<void(DockInstance&)> openTrashMenu;
+    std::function<void(DockInstance&, bool onTrash)> openDockMenu;
     std::function<void(DockInstance&, const DockItemAction&)> openItemMenu;
     // Drag-to-reorder: only called when the source item is pinned.
     std::function<void(DockInstance&, std::size_t itemIndex, float mainPos)> beginDrag;

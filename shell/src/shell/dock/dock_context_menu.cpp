@@ -30,6 +30,7 @@ namespace shell::dock {
     constexpr std::int32_t kMenuPinToggleId = -4;
     constexpr std::int32_t kMenuOpenTrashId = -5;
     constexpr std::int32_t kMenuHideTrashId = -6;
+    constexpr std::int32_t kMenuDockSettingsId = -7;
 
     bool isWindowClosable(const ToplevelInfo& window) {
       if (window.handle != nullptr) {
@@ -216,20 +217,24 @@ namespace shell::dock {
     );
   }
 
-  std::unique_ptr<DockPopup> createTrashMenu(
+  std::unique_ptr<DockPopup> createDockMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockTrashMenuCallbacks& callbacks
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockOwnMenuCallbacks& callbacks
   ) {
-    const std::vector<ContextMenuControlEntry> entries{
-        {.id = kMenuOpenTrashId, .label = i18n::tr("dock.trash-menu.open"), .enabled = callbacks.openTrash != nullptr},
-        {.id = kMenuSeparatorId, .label = {}, .enabled = false, .separator = true},
-        {.id = kMenuHideTrashId, .label = i18n::tr("dock.trash-menu.hide"), .enabled = callbacks.hideTrash != nullptr},
-    };
+    std::vector<ContextMenuControlEntry> entries;
+    if (callbacks.openTrash) {
+      entries.push_back({.id = kMenuOpenTrashId, .label = i18n::tr("dock.trash-menu.open")});
+      entries.push_back({.id = kMenuSeparatorId, .label = {}, .enabled = false, .separator = true});
+      entries.push_back({.id = kMenuHideTrashId, .label = i18n::tr("dock.trash-menu.hide")});
+    }
+    entries.push_back({.id = kMenuDockSettingsId, .label = i18n::tr("dock.settings")});
     auto onActivate = [callbacks](std::int32_t id) {
       if (id == kMenuOpenTrashId && callbacks.openTrash) {
         callbacks.openTrash();
       } else if (id == kMenuHideTrashId && callbacks.hideTrash) {
         callbacks.hideTrash();
+      } else if (id == kMenuDockSettingsId) {
+        callbacks.openSettings();
       }
     };
     return showMenu(

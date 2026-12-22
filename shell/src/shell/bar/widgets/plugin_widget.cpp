@@ -353,7 +353,6 @@ void PluginWidget::doLayout(Renderer& renderer, float containerWidth, float cont
   if (m_tree.has_value() && m_uiHost != nullptr) {
     m_uiHost->setDirection(m_isVertical ? FlexDirection::Vertical : FlexDirection::Horizontal);
     m_reconciler.setScale(contentScale());
-    m_reconciler.setFontScale(fontScaleMultiplier());
     m_reconciler.setTextDefaults(labelFontFamily(), labelFontWeight());
     m_reconciler.setColorDefaults(widgetForegroundOr(fallback), widgetIconColorOr(fallback));
     (void)m_reconciler.reconcile(*m_uiHost, *m_tree, renderer);
@@ -795,7 +794,7 @@ void PluginWidget::reloadScript() {
   auto name = m_sourcePath.filename().string();
   if (source.empty() || !m_runtime) {
     kLog.warn("hot reload: failed to reload '{}'", name);
-    notify::error("Andromeda", i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
     return;
   }
 
@@ -839,5 +838,5 @@ void PluginWidget::reloadScript() {
   m_updateTimer.start();
   requestRedraw();
   kLog.info("hot reload: reloaded '{}'", name);
-  notify::info("Andromeda", i18n::tr("bar.widgets.scripted.reloaded"), name);
+  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name);
 }

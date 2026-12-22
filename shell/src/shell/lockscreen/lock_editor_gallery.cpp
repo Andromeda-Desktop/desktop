@@ -108,7 +108,8 @@ namespace {
   }
 
   bool isSerif(const ClockStyle& style) {
-    return style.file.starts_with("Fraunces") || style.file.starts_with("InstrumentSerif");
+    return style.file.starts_with("Fraunces") || style.file.starts_with("InstrumentSerif")
+        || style.file.starts_with("CormorantGaramond");
   }
 
   std::string axisText(int axis, float value) {

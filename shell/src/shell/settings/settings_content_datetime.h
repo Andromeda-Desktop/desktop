@@ -19,6 +19,8 @@ namespace settings {
     std::function<void(bool)> setNtp;
     std::function<void(std::string)> setTimeText; // "YYYY-MM-DD HH:MM:SS" UTC
     std::function<void(std::vector<std::string>, ConfigOverrideValue)> setOverride;
+    std::function<bool(const std::vector<std::string>&)> isOverridden;
+    std::function<void(std::vector<std::string>)> clearOverride;
     struct Account {
       std::string name;
       // Sync state ("Synced 5 min ago").

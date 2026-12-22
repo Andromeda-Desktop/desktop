@@ -93,6 +93,7 @@ namespace viewer {
     ViewerWindow::RenderBudget m_budget; // before the documents: they give their jobs back on destruction
     TabSet m_set;
     std::unordered_map<std::uint64_t, std::unique_ptr<ViewerWindow>> m_docs;
+    std::vector<std::unique_ptr<ViewerWindow>> m_closed; // the scene still holds their nodes, which call into them
     std::uint64_t m_nextId = 1;
     SplitView m_split;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.

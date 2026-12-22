@@ -77,7 +77,7 @@ public:
   [[nodiscard]] bool isVisible() const noexcept;
   void onOutputChange();
   void onWorkspaceChanged();
-  void scheduleSmartAutoHideReevaluation();
+  void scheduleHidingUpdate();
   void onSecondTick();
   // True when any bar widget renders a value that changes every second, so the
   // time source should wake on second boundaries.
@@ -93,7 +93,7 @@ public:
   void setCenterIslandSpaceCallback(std::function<void()> callback) { m_centerIslandSpaceCallback = std::move(callback); }
   void setAutoHideSuppressionCallback(std::function<bool(const BarInstance&)> callback);
   // Re-run auto-hide after a panel closes so unrelated bars are not left visible.
-  void reevaluateAutoHide();
+  void updateHiding();
   // A panel closed without the pointer moving (key press, etc.). Hover state is
   // unchanged, so no hover event will re-arm the tooltip for the widget the pointer
   // is still sitting on — do it here. No-op when the pointer is not on a bar.
@@ -194,10 +194,18 @@ private:
   static void autoLayerMotionStarted(BarInstance& instance);
   // A hide or reveal settled: a demoting bar drops to Top after its next frame.
   void finishAutoLayerTransition(BarInstance& instance);
-  [[nodiscard]] bool isWorkspacePeekActive() const noexcept;
   void applyPendingWorkspaceReveal();
-  void reevaluateSmartAutoHide();
-  void startHideFadeOut(BarInstance& instance, bool immediate = false);
+  void startPeekEnd();
+  // Decides what of the bar shows (shell/chrome_hiding.h) and slides each piece that changed.
+  void updateHiding(BarInstance& instance);
+  void placeHidingPieces(BarInstance& instance);
+  void readCoveredPieces(BarInstance& instance);
+  [[nodiscard]] bool pieceHeld(const BarInstance& instance, std::size_t piece) const;
+  [[nodiscard]] bool pieceWanted(const BarInstance& instance, std::size_t piece) const;
+  static void syncShownFromPieces(BarInstance& instance);
+  void islandsSettled(BarInstance& instance);
+  [[nodiscard]] std::vector<InputRect> hidingInputRegion(const BarInstance& instance, int surfW, int surfH) const;
+  void startHideFadeOut(BarInstance& instance);
   void applyBackgroundPalette(BarInstance& instance);
   // Turns liquid glass on for an islands bar; true when the compositor runs it.
   bool syncIslandLiquid(BarInstance& instance);
@@ -208,8 +216,7 @@ private:
   [[nodiscard]] std::string showBarIpc(std::string_view args);
   [[nodiscard]] std::string hideBarIpc(std::string_view args);
   [[nodiscard]] std::string toggleBarIpc(std::string_view args);
-  [[nodiscard]] std::string toggleBarReserveSpaceIpc(std::string_view args);
-  [[nodiscard]] std::string setBarAutoHideIpc(std::string_view args);
+  [[nodiscard]] std::string setBarHideIpc(std::string_view args);
   [[nodiscard]] std::string setBarLayerIpc(std::string_view args);
   [[nodiscard]] std::optional<std::string> collectBarIpcInstances(
       std::optional<std::string> barName, std::optional<std::string> monitorSelector,
@@ -288,6 +295,6 @@ private:
   std::unordered_map<std::uint32_t, std::string> m_lastActiveWorkspaceByOutput;
   bool m_overlayDisplaySuppressed = false;
   bool m_wasVisibleBeforeOverlaySuppress = false;
-  bool m_smartAutoHideReevalQueued = false;
+  bool m_hidingUpdateQueued = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

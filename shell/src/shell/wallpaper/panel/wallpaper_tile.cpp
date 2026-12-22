@@ -310,6 +310,13 @@ void WallpaperTile::setShowName(bool showName) {
   setCellSize(m_cellWidth, m_cellHeight);
 }
 
+void WallpaperTile::setShowStar(bool showStar) {
+  m_showStar = showStar;
+  if (m_starGlyph != nullptr) {
+    m_starGlyph->setVisible(showStar && m_hasEntry && !m_entry.isDir);
+  }
+}
+
 void WallpaperTile::setCellSize(float cellWidth, float cellHeight) {
   m_cellWidth = cellWidth;
   m_cellHeight = cellHeight;
@@ -376,7 +383,7 @@ void WallpaperTile::setEntry(const WallpaperEntry& entry, Renderer& renderer) {
   setAccessible({.role = AccessibleRole::ListItem, .name = entry.name, .actionName = "activate"});
 
   if (m_starGlyph != nullptr) {
-    m_starGlyph->setVisible(!entry.isDir);
+    m_starGlyph->setVisible(m_showStar && !entry.isDir);
   }
 
   if (entry.isDir) {
@@ -560,7 +567,7 @@ void WallpaperTile::setFavoriteState(bool favorited, std::optional<ThemeMode> th
   m_favorited = favorited;
   m_themeModeBadge = themeModeBadge;
   if (m_starGlyph != nullptr) {
-    m_starGlyph->setVisible(m_hasEntry && !m_entry.isDir);
+    m_starGlyph->setVisible(m_showStar && m_hasEntry && !m_entry.isDir);
   }
   if (m_modeBadge != nullptr) {
     if (themeModeBadge == ThemeMode::Light) {

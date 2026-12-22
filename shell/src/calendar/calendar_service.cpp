@@ -590,8 +590,8 @@ void CalendarService::onVdirEvent(const std::filesystem::path& path, DirectoryWa
 }
 
 void CalendarService::scheduleNextRefresh() {
-  const int minutes = std::max<std::int32_t>(1, m_activeConfig.refreshMinutes);
-  m_nextRefreshAt = std::chrono::steady_clock::now() + std::chrono::minutes{minutes};
+  constexpr int kCalendarRefreshMinutes = 15;
+  m_nextRefreshAt = std::chrono::steady_clock::now() + std::chrono::minutes{kCalendarRefreshMinutes};
 }
 
 void CalendarService::requestRefresh() {
@@ -776,9 +776,7 @@ void CalendarService::rebuildSnapshot() {
     it = stillConfigured ? std::next(it) : m_discoveredVdirPathsByAccount.erase(it);
   }
 
-  m_snapshot.events = calendar::mergeCalendarEvents(
-      m_eventsByAccount, m_activeConfig.dedupeEvents, m_activeConfig.dedupeIgnorePatterns
-  );
+  m_snapshot.events = calendar::mergeCalendarEvents(m_eventsByAccount, m_activeConfig.dedupeEvents);
   m_snapshot.valid = true;
 }
 

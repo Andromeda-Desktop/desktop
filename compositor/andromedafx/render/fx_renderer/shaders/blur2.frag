@@ -20,6 +20,8 @@ uniform sampler2D tex;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// The level below is smooth enough to be read once per pixel (blur_reads_once).
+uniform bool single_tap;
 
 #if EFFECTS
 uniform float brightness;
@@ -257,17 +259,22 @@ void main() {
 #endif
   vec2 uv = texcoord / 2.0;
 
-  vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
+  vec4 color;
+  if (single_tap) {
+    color = sample_texel(uv);
+  } else {
+    vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
 
-  sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
-  sum += sample_texel(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
-  sum += sample_texel(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
-  sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
+    sum += sample_texel(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
+    sum += sample_texel(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
+    sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
 
-  vec4 color = sum / 12.0;
+    color = sum / 12.0;
+  }
 #if COMPOSITE && GLASS
   // The outer bezel shows the sharp backdrop copy (full size), bent, over the blur, and takes the blur's grade below.
   if (lens_weight > 0.0) {

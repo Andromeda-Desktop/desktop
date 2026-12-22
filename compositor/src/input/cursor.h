@@ -180,8 +180,7 @@ namespace andromeda {
     [[nodiscard]] bool isDraggingView(const View* view) const;
     // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
     void followGrabbedSize();
-    // Motion moves or resizes a grabbed window once per frame, at the pointer's newest position. An output calls this
-    // before it arranges a frame, and whatever acts on the grab or reports the window calls it first.
+    // Moves or resizes the grabbed window to the pointer's newest position: call it before a frame or any use of the grab.
     void flushGrabMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies

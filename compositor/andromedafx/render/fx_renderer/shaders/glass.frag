@@ -18,6 +18,8 @@ uniform float alpha;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// The level is smooth enough to be read once per pixel (blur_reads_once).
+uniform bool single_tap;
 #else
 // The blur's sharp source, mixed over it by source_mix.
 uniform sampler2D source_tex;
@@ -198,6 +200,9 @@ vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, s
 
 vec4 backdrop(vec2 texcoord) {
   vec2 uv = texcoord / 2.0;
+  if (single_tap) {
+    return sample_texel(uv);
+  }
   vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
   sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
   sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);

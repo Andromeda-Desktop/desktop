@@ -37,7 +37,6 @@ struct CenterIslandSpace {
   IslandLane lane = IslandLane::Row;
   float scale = 1.0F;             // the bar's content scale (ui_scale included): the island's layout scale
   float opacity = 1.0F;           // follows the bar's auto-hide fade
-  float backgroundOpacity = 1.0F; // the bar's island material
   ColorSpec border;
   float borderWidth = 0.0F;
 };

@@ -265,11 +265,14 @@ public:
   FileItemAdapter(FileBrowser& browser, bool icons) : m_browser(browser), m_icons(icons) {}
 
   using Rows = std::vector<std::shared_ptr<const FileInfo>>;
-  // `before`: the rows of the last layout while a change waits for the next one.
-  void setRows(const Rows* rows, std::optional<Rows>* before) {
-    m_rows = rows;
-    m_before = before;
+  void setRows(const Rows* rows) { m_rows = rows; }
+  // The rows of this view's last layout, until its grid shows the change; the first of several changes counts.
+  void keepBefore(const std::shared_ptr<const Rows>& before) {
+    if (m_before == nullptr) {
+      m_before = before;
+    }
   }
+  void dropBefore() { m_before.reset(); }
   void setGroups(const std::vector<std::pair<std::size_t, std::string>>* groups) { m_groups = groups; }
   void setRenderer(Renderer* renderer) { m_renderer = renderer; }
   void setScale(float scale) { m_scale = scale; }
@@ -329,14 +332,9 @@ public:
   }
   [[nodiscard]] std::vector<std::optional<std::size_t>>
   findItems(std::span<const std::uint64_t> keys, bool before) const override {
-    const bool old = before && m_before != nullptr && m_before->has_value();
-    return findFileRows(old ? **m_before : *m_rows, m_browser.location(), keys);
+    return findFileRows(before && m_before != nullptr ? *m_before : *m_rows, m_browser.location(), keys);
   }
-  void changeShown() override {
-    if (m_before != nullptr) {
-      m_before->reset();
-    }
-  }
+  void changeShown() override { dropBefore(); }
   bool onPointerPress(std::size_t index, float x, float y, float, float) override {
     m_band = false;
     if (!m_icons && m_live && m_rows != nullptr && index < m_rows->size() && (*m_rows)[index]->isDir &&
@@ -459,7 +457,7 @@ private:
   float m_scale = 1.0F;
   Renderer* m_renderer = nullptr;
   const Rows* m_rows = nullptr;
-  std::optional<Rows>* m_before = nullptr;
+  std::shared_ptr<const Rows> m_before;
   const std::vector<std::pair<std::size_t, std::string>>* m_groups = nullptr;
   std::function<FileCellState(const FileInfo&, std::size_t)> m_state;
   std::function<void(std::size_t, float, float)> m_menu;
@@ -469,7 +467,6 @@ private:
 
 struct FileBrowser::Page {
   std::vector<std::shared_ptr<const FileInfo>> rows;
-  std::optional<std::vector<std::shared_ptr<const FileInfo>>> before; // FileItemAdapter::setRows
   std::vector<std::pair<std::size_t, std::string>> groups; // Group By: first row and title of each group
   std::unique_ptr<FileItemAdapter> iconsAdapter;
   std::unique_ptr<FileItemAdapter> listAdapter;
@@ -505,6 +502,7 @@ struct FileBrowser::Page {
   Box* background = nullptr;
   float opacity = 1.0F;
   AnimationManager::Id fadeAnim = 0;
+  AnimationManager::Id emptyAnim = 0;
 };
 
 struct FileBrowser::Ui {
@@ -577,7 +575,7 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
     page.iconsAdapter = std::make_unique<FileItemAdapter>(*this, true);
     page.listAdapter = std::make_unique<FileItemAdapter>(*this, false);
     for (FileItemAdapter* a : {page.iconsAdapter.get(), page.listAdapter.get()}) {
-      a->setRows(&page.rows, &page.before);
+      a->setRows(&page.rows);
       a->setGroups(&page.groups);
       a->setScale(m_ui->scale);
       a->setStateFn([this](const FileInfo& info, std::size_t index) {
@@ -2982,7 +2980,10 @@ void FileBrowser::present(Motion motion) {
   if (in.icons != nullptr) { // another folder: its rows do not move from the places of the last one's
     in.icons->settleItems();
     in.list->settleItems();
-    in.before.reset();
+    in.iconsAdapter->dropBefore();
+    in.listAdapter->dropBefore();
+    m_animations.cancel(in.emptyAnim); // the whole page fades
+    in.empty->setOpacity(1.0F);
   }
 
   Page& out = ui.other();
@@ -3019,7 +3020,8 @@ void FileBrowser::present(Motion motion) {
     gone.root->setVisible(false);
     clearSkeleton(gone);
     gone.rows.clear();
-    gone.before.reset();
+    gone.iconsAdapter->dropBefore();
+    gone.listAdapter->dropBefore();
     gone.icons->notifyDataChanged();
     gone.list->notifyDataChanged();
   };
@@ -3052,6 +3054,23 @@ void FileBrowser::present(Motion motion) {
   }
   refreshChrome();
   notifyChanged();
+}
+
+void FileBrowser::showEmpty(Page& page, bool show, bool replacesRows) {
+  if (page.empty->visible() == show) {
+    return;
+  }
+  page.empty->setVisible(show);
+  m_animations.cancel(page.emptyAnim);
+  page.emptyAnim = 0;
+  const bool fades = show && replacesRows;
+  page.empty->setOpacity(fades ? 0.0F : 1.0F);
+  if (fades) {
+    page.emptyAnim = m_animations.drive(
+        0, 0.0F, 1.0F, Style::spring(Tokens::springFade), [empty = page.empty](float v) { empty->setOpacity(v); }, {},
+        page.empty
+    );
+  }
 }
 
 void FileBrowser::clearSkeleton(Page& page) {
@@ -3214,9 +3233,7 @@ void FileBrowser::refreshRows() {
   groupRows();
 
   Page& page = m_ui->cur();
-  if (!page.before.has_value()) {
-    page.before = std::move(page.rows);
-  }
+  const auto before = std::make_shared<const std::vector<std::shared_ptr<const FileInfo>>>(std::move(page.rows));
   page.rows = m_rows;
   if (!m_pressName.empty()) {
     m_pressIndex = indexOf(m_pressName);
@@ -3230,11 +3247,12 @@ void FileBrowser::refreshRows() {
       : st == FileModel::Status::Ready && m_rows.empty() && !(m_listing.has_value() && m_listing->page && m_filter.empty()) ? "empty"
                                                   : "";
   syncCustomPage(page);
-  bool reflows = false;
   if (page.icons != nullptr && page.custom != nullptr) {
     page.empty->setVisible(false);
     page.icons->setVisible(false);
     page.listBox->setVisible(false);
+    page.iconsAdapter->dropBefore();
+    page.listAdapter->dropBefore();
   } else if (page.icons != nullptr) {
     std::vector<std::size_t> starts;
     starts.reserve(page.groups.size());
@@ -3244,19 +3262,20 @@ void FileBrowser::refreshRows() {
     page.icons->setSections(starts, Tokens::componentFilesGroupHeader * m_ui->scale);
     page.list->setSections(std::move(starts), std::ceil(Tokens::sizeRowCompact * m_ui->scale));
     const bool showRows = page.status.empty() && !m_skeletonShown;
-    page.empty->setVisible(!page.status.empty() && !m_skeletonShown);
-    const auto show = [&](VirtualGridView& grid, Node& box, View view) {
+    showEmpty(page, !page.status.empty() && !m_skeletonShown, !before->empty());
+    const auto show = [&](VirtualGridView& grid, FileItemAdapter& adapter, Node& box, View view) {
       const bool wasShown = box.visible();
       box.setVisible(showRows && (m_options.view == view || m_ui->viewAnim != 0));
       grid.notifyItemsChanged();
       if (wasShown && box.visible()) {
-        reflows = true;
+        adapter.keepBefore(before);
       } else {
         grid.settleItems(); // the rows of another view or of an empty page: nothing to move from
+        adapter.dropBefore();
       }
     };
-    show(*page.icons, *page.icons, View::Icons);
-    show(*page.list, *page.listBox, View::List);
+    show(*page.icons, *page.iconsAdapter, *page.icons, View::Icons);
+    show(*page.list, *page.listAdapter, *page.listBox, View::List);
     const auto setEmpty = [&](const char* glyph, std::string title, std::string body, bool searchAll = false) {
       std::string key = std::format("{}\n{}\n{}\n{}", glyph, title, body, searchAll);
       if (key == page.emptyKey) {
@@ -3292,9 +3311,6 @@ void FileBrowser::refreshRows() {
     } else if (page.status == "error") {
       setEmpty("alert-triangle", "Can’t read this folder", m_model != nullptr ? m_model->error() : std::string());
     }
-  }
-  if (!reflows) {
-    page.before.reset();
   }
   if (VirtualGridView* column = m_options.view == View::Columns ? m_columns->currentGrid() : nullptr) {
     column->notifyItemsChanged();

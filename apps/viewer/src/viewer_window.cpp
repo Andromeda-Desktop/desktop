@@ -278,6 +278,26 @@ namespace viewer {
     m_decoder.cancel();
     dropHelper();
     m_budget.inFlight -= m_inFlight;
+    unloadTextures();
+  }
+
+  void ViewerWindow::unloadTextures() {
+    std::vector<TextureHandle> textures = std::move(m_dropped);
+    textures.push_back(m_photo.texture);
+    for (const auto* pages : {&m_pages, &m_thumbs}) {
+      std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
+    }
+    for (const auto& [key, tile] : m_tiles) {
+      textures.push_back(tile.px.texture);
+    }
+    std::erase_if(textures, [](const TextureHandle& texture) { return !texture.valid(); });
+    if (textures.empty()) {
+      return;
+    }
+    TextureManager& manager = m_loop.renderContext().textureManager();
+    for (TextureHandle& texture : textures) {
+      manager.unload(texture);
+    }
   }
 
   void ViewerWindow::dropHelper() {

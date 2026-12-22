@@ -41,6 +41,9 @@ public:
   void play(bool motion);
   // Jumps a running play to its end (a key press, a touch): the line is still at once.
   void finish();
+  // A play is on its way (the screen is still dark, or the lock transition still runs): the line stays hidden until
+  // it starts, so the whole line never shows first and then vanishes to be written again.
+  void setWaiting(bool waiting);
   [[nodiscard]] bool playing() const noexcept { return m_phase == Phase::Playing; }
 
 private:
@@ -72,6 +75,7 @@ private:
 
   Look m_look;
   AuthRect m_box;
+  bool m_waiting = false;
   std::vector<std::string> m_clusters;
   // Right edge of each prefix of clusters, from the line's left.
   std::vector<float> m_prefix;

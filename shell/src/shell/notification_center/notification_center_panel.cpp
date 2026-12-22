@@ -449,10 +449,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   }
   // Up to three named actions as pills under the text; "default" is the card click. A one-time code in the text adds
   // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
-  const bool actionsShown = m_config == nullptr || m_config->config().notification.showActions;
-  const std::optional<VerificationCode> code =
-      actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-  const bool appActions = actionsShown && m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
+  const std::optional<VerificationCode> code = m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+  const bool appActions = m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
   if (appActions || code.has_value()) {
     auto named = appActions ? namedActions(n, code.has_value() ? 2 : 3) : std::vector<std::pair<std::string, std::string>>{};
     if (code.has_value()) {

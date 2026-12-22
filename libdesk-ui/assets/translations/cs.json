@@ -1439,9 +1439,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Automaticky skrýt lištu, když se nepoužívá"
-        },
         "background-opacity": {
           "description": "Průhlednost pozadí lišty"
         },
@@ -1546,15 +1543,8 @@
         "position": {
           "description": "Na kterém okraji obrazovky lišta sedí"
         },
-        "reserve-space": {
-          "description": "Odsunout okna od okraje lišty"
-        },
         "shadow": {
           "description": "Vrhat globální stín povrchu z lišty"
-        },
-        "show-on-workspace-switch": {
-          "description": "Krátce zobrazit lištu při změně aktivní plochy",
-          "label": "Zobrazit při přepnutí plochy"
         },
         "start-widgets": {
           "description": "Widgety na začátku (vlevo/nahoře) lišty",
@@ -1649,9 +1639,6 @@
           "description": "Zobrazit pouze aplikace běžící na aktivním monitoru",
           "label": "Pouze aktivní monitor"
         },
-        "auto-hide": {
-          "description": "Automaticky skrýt dock, když se nepoužívá"
-        },
         "background-opacity": {
           "description": "Průhlednost pozadí docku"
         },
@@ -1723,9 +1710,6 @@
         },
         "position": {
           "description": "Na kterém okraji obrazovky dock sedí"
-        },
-        "reserve-space": {
-          "description": "Odsunout okna od okraje docku"
         },
         "shadow": {
           "description": "Vrhat globální stín povrchu z docku"
@@ -2258,9 +2242,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Automaticky skrýt"
-        },
         "background-opacity": {
           "label": "Průhlednost pozadí"
         },
@@ -2302,9 +2283,6 @@
         },
         "position": {
           "label": "Pozice"
-        },
-        "reserve-space": {
-          "label": "Rezervovat prostor"
         },
         "shadow": {
           "label": "Stín"

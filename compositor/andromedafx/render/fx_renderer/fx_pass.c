@@ -1262,6 +1262,9 @@ static void light_blur(
   glBindTexture(GL_TEXTURE_2D, cache->textures[source]);
   glUniform1i(shader->tex, 0);
   glUniform1f(shader->radius, offset);
+  if (!down) {
+    glUniform1i(shader->single_tap, false);
+  }
   const float ws = cache->widths[source], hs = cache->heights[source];
   glUniform2f(shader->halfpixel, 0.5f / ws, 0.5f / hs);
   glUniform4f(shader->sample_bounds, 0.5f / ws, 0.5f / hs, 1 - 0.5f / ws, 1 - 0.5f / hs);
@@ -3244,6 +3247,18 @@ void fx_render_pass_add_box_shadow(
 
 // Renders the blur for each damaged rect and swaps the buffer. A non-NULL
 // blur_with_effects_shader also applies the blur effects when they are enabled.
+// The last upsample reads the half-resolution level once per pixel: its kernel holds 8 % of the blur's variance after two
+// passes and 2 % after three, for eight reads at full resolution. blur_widen_for_single_read puts it into the others.
+static bool blur_reads_once(const struct blur_data* blur_data) { return blur_data->num_passes >= 2; }
+
+static void blur_widen_for_single_read(struct blur_data* blur_data) {
+  if (blur_reads_once(blur_data)) {
+    // The kernels' variance in radius^2 (blur_data_sigma), and the last upsample's share of it.
+    const float all = (powf(4.0f, (float)blur_data->num_passes) - 1.0f) * 5.0f / 18.0f;
+    blur_data->radius *= sqrtf(all / (all - 1.0f / 3.0f));
+  }
+}
+
 static void render_blur_segments(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct blur_shader* blur_shader,
     struct blur2_with_effects_shader* blur_with_effects_shader, int sample_divisor, struct fx_framebuffer* target
@@ -3325,6 +3340,7 @@ static void render_blur_segments(
     glUniform2f(shader->halfpixel, 0.5f / (options->texture->width / 2.0f), 0.5f / (options->texture->height / 2.0f));
   } else {
     glUniform2f(shader->halfpixel, 0.5f / (options->texture->width * 2.0f), 0.5f / (options->texture->height * 2.0f));
+    glUniform1i(shader->single_tap, sample_divisor == 2 && blur_reads_once(blur_data));
   }
 
   set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
@@ -3368,6 +3384,7 @@ static struct fx_framebuffer* get_main_buffer_blur(
   if (fx_options->blur_strength <= 0 || !is_scene_blur_enabled(&blur_data)) {
     return NULL;
   }
+  blur_widen_for_single_read(&blur_data);
   fx_options->blur_data = &blur_data;
 
   const pixman_region32_t* clip = fx_options->tex_options.base.clip;
@@ -3743,6 +3760,7 @@ static void render_blur_composite(
     glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
     glUniform1i(blur->tex, 0);
+    glUniform1i(blur->single_tap, blur_reads_once(blur_data));
     glUniform1f(blur->radius, blur_data->radius);
     // The half-resolution level occupies the top-left of the full-size texture.
     const int sample_width = width / 2 + width % 2;
@@ -3984,6 +4002,7 @@ static void render_glass(
       // The half-resolution level occupies the top-left of the full-size texture.
       const int sample_width = width / 2 + width % 2;
       const int sample_height = height / 2 + height % 2;
+      glUniform1i(shader->single_tap, blur_reads_once(level));
       glUniform1f(shader->radius, level->radius);
       glUniform4f(shader->sample_bounds, 0.5f / width, 0.5f / height, (sample_width - 0.5f) / width,
                   (sample_height - 0.5f) / height);

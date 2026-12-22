@@ -778,6 +778,7 @@ void LockSurface::setLockedState(bool locked) {
     focusPasswordField();
   } else {
     m_greetingAfterEnter = false;
+    m_greetingHeld = false;
     m_inputDispatcher.setFocus(nullptr);
   }
   requestUpdate();
@@ -895,12 +896,11 @@ void LockSurface::setDesktopCapture(std::optional<ScreencopyImage> capture) {
 }
 
 void LockSurface::configureTransition(
-    std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params, float durationMs
+    std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params
 ) {
   invalidateSleepFrame();
   cancelTransitionAnimation();
   m_transitionParams = params;
-  m_transitionDurationMs = std::max(0.0F, durationMs);
   m_transitionProgress = 1.0F;
   m_enterTransitionRequested = false;
 
@@ -968,8 +968,8 @@ void LockSurface::startExitTransition() {
 
   m_transitionPhase = TransitionPhase::Exiting;
   syncTransitionCover();
-  const float durationMs = m_transitionDurationMs * m_transitionProgress;
-  // Timer: the shader transition runs for the user-configured duration.
+  const float durationMs = kLockTransitionDurationMs * m_transitionProgress;
+  // Timer: the shader transition runs for its full duration.
   m_transitionAnimation = m_animations.animateTimer(
       m_transitionProgress, 0.0F, durationMs, Easing::EaseInOutCubic,
       [this](float progress) {
@@ -1336,9 +1336,9 @@ void LockSurface::beginEnterAnimation() {
   m_transitionPhase = TransitionPhase::Entering;
   m_transitionProgress = 0.0F;
   syncTransitionCover();
-  // Timer: the shader transition runs for the user-configured duration.
+  // Timer: the shader transition runs for its full duration.
   m_transitionAnimation = m_animations.animateTimer(
-      0.0F, 1.0F, m_transitionDurationMs, Easing::EaseInOutCubic,
+      0.0F, 1.0F, kLockTransitionDurationMs, Easing::EaseInOutCubic,
       [this](float progress) {
         m_transitionProgress = progress;
         syncTransitionCover();
@@ -1886,15 +1886,25 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (!m_error && typing && m_capsLock) {
       state.hint = i18n::tr("lockscreen.caps-lock-on");
     }
+    // The unlock glyphs show only the ways in that are set up: a laptop with a reader and no face sees fingerprint
+    // alone.
+    state.face = {
+        .shown = m_authExtras.face,
+        .activity = m_authExtras.faceActivity,
+        .misses = m_authExtras.faceMisses,
+    };
+    state.fingerprint = {
+        .shown = m_authExtras.fingerprint,
+        .activity = m_authExtras.fingerprintActivity,
+        .misses = m_authExtras.fingerprintMisses,
+    };
     if (m_authenticating) {
       state.trailing = AuthColumn::Trailing::Checking;
       state.hint.clear();
     } else if (typing) {
       state.trailing = AuthColumn::Trailing::Go;
-    } else if (m_authExtras.face) {
-      state.trailing = AuthColumn::Trailing::Face;
-    } else if (m_authExtras.fingerprint) {
-      state.trailing = AuthColumn::Trailing::Fingerprint;
+    } else if (m_authExtras.face || m_authExtras.fingerprint) {
+      state.trailing = AuthColumn::Trailing::Methods;
     }
     state.status = m_statusIsland;
     state.status.layoutLabel = m_hasMultipleLayouts ? m_layoutLabel : std::string{};
@@ -1904,7 +1914,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                                      : "lockscreen.glance-hint-face"
     );
     fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
-    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay));
+    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay, m_greetingHeld || m_greetingAfterEnter));
     // Typing (on any display) ends a playing greeting at once.
     if (typing) {
       andromeda.column.finishGreeting();
@@ -2169,7 +2179,7 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
   };
 }
 
-AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play) {
+AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting) {
   return {
       .enabled = lock.greeting,
       .text = lock.greetingText,
@@ -2179,18 +2189,29 @@ AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint3
       // A one-off of a few seconds: power saver, which stills the clock's endless motion, leaves it playing.
       .motion = MotionService::instance().enabled() && !MotionService::instance().reduced(),
       .play = play,
+      .waiting = waiting,
   };
 }
 
 void LockSurface::playGreeting() {
-  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows.
+  m_greetingHeld = false;
+  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows, and
+  // stays hidden until then.
   if (enterTransitionShowing()) {
     m_greetingAfterEnter = true;
+    requestLayout();
     return;
   }
   m_greetingAfterEnter = false;
   ++m_greetingPlay;
   requestLayout();
+}
+
+void LockSurface::holdGreeting() {
+  if (!m_greetingHeld) {
+    m_greetingHeld = true;
+    requestLayout();
+  }
 }
 
 bool LockSurface::enterTransitionShowing() const noexcept {
@@ -2345,7 +2366,7 @@ void LockSurface::rebuildSessionButtons() {
   }
 
   const auto actions = resolveSessionActions();
-  const bool showShortcuts = m_config == nullptr || m_config->config().shell.session.showShortcuts;
+  constexpr bool showShortcuts = true;
   std::vector<std::string> badges;
   badges.reserve(actions.size());
   std::vector<std::string> keys;
@@ -2502,7 +2523,7 @@ void LockSurface::syncRegularExtras(Renderer& renderer) {
             ? "mph"
             : (snapshot.currentUnits.windSpeed.empty() ? "km/h" : snapshot.currentUnits.windSpeed.c_str());
         metaText = std::format("{} {}", static_cast<int>(std::lround(wind)), windUnit);
-        const bool showLocation = m_config == nullptr || m_config->config().shell.showLocation;
+        constexpr bool showLocation = true;
         if (showLocation && !snapshot.locationName.empty()) {
           metaText = std::format("{} · {}", metaText, snapshot.locationName);
         }

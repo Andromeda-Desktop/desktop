@@ -71,8 +71,8 @@ namespace {
         .scale = scale,
         .windowCount = windowCount,
         .selectedIndex = selectedIndex,
-        .showCaption = config.showCaption,
-        .showCount = config.showCount,
+        .showCaption = true,
+        .showCount = true,
     };
     if (config.style == ShellConfig::WindowSwitcherStyle::Compact) {
       return computeWindowSwitcherCompactLayout(context);
@@ -644,9 +644,6 @@ struct WindowSwitcher::Instance {
   enum class OpacityDriver : std::uint8_t { Frames, Compositor };
   OpacityDriver opacityDriver = OpacityDriver::Frames;
   ShellConfig::WindowSwitcherStyle style = ShellConfig::WindowSwitcherStyle::Carousel;
-  bool showCaption = true;
-  bool showCount = true;
-  bool showAppIcon = true;
 
   void placeCarousel() const {
     for (const CardTransition& card : carouselCards) {
@@ -1937,10 +1934,7 @@ void WindowSwitcher::prepareFrame(Instance& instance, bool /*needsUpdate*/, bool
       || static_cast<std::uint32_t>(std::round(instance.sceneRoot->width())) != width
       || static_cast<std::uint32_t>(std::round(instance.sceneRoot->height())) != height
       || instance.tiles.size() != m_windows.size()
-      || instance.style != switcherConfig.style
-      || instance.showCaption != switcherConfig.showCaption
-      || instance.showCount != switcherConfig.showCount
-      || instance.showAppIcon != switcherConfig.showAppIcon;
+      || instance.style != switcherConfig.style;
   if (needsSceneBuild) {
     instance.styleLayout = layout;
     buildScene(instance, width, height);
@@ -2144,9 +2138,6 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   const ShellConfig::WindowSwitcherConfig switcherConfig =
       m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{};
   instance.style = switcherConfig.style;
-  instance.showCaption = switcherConfig.showCaption;
-  instance.showCount = switcherConfig.showCount;
-  instance.showAppIcon = switcherConfig.showAppIcon;
   if (!m_windows.empty()) {
     for (std::size_t windowIndex = 0; windowIndex < m_windows.size(); ++windowIndex) {
       auto tile = std::make_unique<WindowSwitcherTile>(scale);
@@ -2157,8 +2148,8 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
       tile->setAppIconColorizeTint(iconTint);
       tile->setShadowStyle(selectedShadowStyle);
       tile->setPlate(instance.tilePlate);
-      tile->setShowCaption(switcherConfig.showCaption);
-      tile->setShowAppIcon(switcherConfig.showAppIcon);
+      tile->setShowCaption(true);
+      tile->setShowAppIcon(true);
       tile->setOnInvalidate([this] { requestSceneUpdate(); });
       tile->setOnActivate([this, windowIndex] {
         setSelectedIndex(windowIndex);
@@ -2171,7 +2162,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   }
   panel->addChild(std::move(strip));
 
-  if (switcherConfig.showCount) {
+  if (true) {
     auto countBackground = ui::box({
         .out = &instance.countBackground,
         .fill = windowSwitcherPlateColor(instance.tilePlate),

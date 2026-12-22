@@ -20,7 +20,7 @@ public:
     bool showTemperature = true;
   };
 
-  WeatherWidget(WeatherService* weather, wl_output* output, Options options);
+  WeatherWidget(WeatherService* weather, wl_output* output, Options options, std::string timeFormat);
 
   void create() override;
 
@@ -33,6 +33,7 @@ private:
   float m_maxWidth = 160.0F;
   bool m_showCondition = true;
   bool m_showTemperature = true;
+  std::string m_timeFormat;
   InputArea* m_area = nullptr;
   Glyph* m_glyph = nullptr;
   Label* m_label = nullptr;

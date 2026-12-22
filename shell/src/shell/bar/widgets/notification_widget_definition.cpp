@@ -13,6 +13,12 @@ const noctalia::bar::WidgetDefinition<NotificationWidget::Options>& notification
           field<&Options::showCount>({
               .key = "show_count",
           }),
+          field<&Options::cellSize>({
+              .key = "cell_size",
+              .minValue = 0.0,
+              .maxValue = 96.0,
+              .step = 4.0,
+          }),
       },
   };
   return definition;

@@ -1505,13 +1505,6 @@
         "end": "După primul widget",
         "start": "Înainte de primul widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Oprit",
-          "on": "Pornit",
-          "smart": "Inteligent"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1974,13 +1967,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Oprit menține bara vizibilă; Pornit o ascunde până când muți cursorul la marginea ecranului; Inteligent arată bara pe un spațiu de lucru gol și o ascunde când ferestrele sunt deschise"
-        },
-        "auto-hide-delay": {
-          "description": "Așteaptă acest număr de milisecunde după ce cursorul pleacă înainte de a ascunde bara; 0 ascunde imediat (doar modul Pornit)",
-          "label": "Întârziere ascundere automată"
-        },
         "background-opacity": {
           "description": "Opacitatea fundalului barei"
         },
@@ -2112,15 +2098,8 @@
         "position": {
           "description": "Pe ce muchie a ecranului se află bara"
         },
-        "reserve-space": {
-          "description": "Împinge ferestrele departe de muchia barei"
-        },
         "shadow": {
           "description": "Aruncă umbra globală a suprafețelor din bară"
-        },
-        "show-on-workspace-switch": {
-          "description": "Arată scurt bara când se schimbă spațiul de lucru activ",
-          "label": "Arată la schimbarea spațiului de lucru"
         },
         "show-tooltip": {
           "description": "Arată sfaturi la hover pentru widgeturile acestei bare; setarea Arată sfatul a widgetului individual o suprascrie",
@@ -2223,9 +2202,6 @@
           "description": "Arată doar aplicațiile care rulează pe monitorul activ",
           "label": "Doar monitorul activ"
         },
-        "auto-hide": {
-          "description": "Oprit menține dock-ul vizibil; Pornit îl ascunde până când muți cursorul la marginea ecranului; Inteligent arată dock-ul pe un spațiu de lucru gol și îl ascunde când ferestrele sunt deschise"
-        },
         "background-opacity": {
           "description": "Opacitatea fundalului dock-ului"
         },
@@ -2322,9 +2298,6 @@
         },
         "position": {
           "description": "Pe ce muchie a ecranului se află dock-ul"
-        },
-        "reserve-space": {
-          "description": "Împinge ferestrele departe de muchia dock-ului"
         },
         "shadow": {
           "description": "Aruncă umbra globală a suprafețelor din dock"
@@ -3197,9 +3170,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Ascundere automată"
-        },
         "background-opacity": {
           "label": "Opacitatea fundalului"
         },
@@ -3241,9 +3211,6 @@
         },
         "position": {
           "label": "Poziție"
-        },
-        "reserve-space": {
-          "label": "Rezervă spațiu"
         },
         "shadow": {
           "label": "Umbră"

@@ -380,7 +380,6 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
       std::max(0.0F, m_content->width() - (m_content->paddingLeft() + m_content->paddingRight()));
   const float bodyWidth = m_tabBodies->width();
   const float bodyHeight = m_tabBodies->height();
-  const float bodyContentHeight = tabContentHeight(bodyHeight);
 
   if (m_contentDismissArea != nullptr) {
     m_contentDismissArea->setPosition(0.0F, 0.0F);
@@ -393,12 +392,12 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
 
   layoutTabContainers(bodyWidth, bodyHeight);
 
-  const auto layoutTab = [this, bodyWidth, bodyContentHeight, &renderer](TabId tabId) {
+  const auto layoutTab = [this, bodyWidth, &renderer](TabId tabId) {
     const std::size_t idx = tabIndex(tabId);
     if (m_tabs[idx] == nullptr || m_tabContainers[idx] == nullptr || !m_tabContainers[idx]->visible()) {
       return;
     }
-    m_tabs[idx]->layout(renderer, bodyWidth, bodyContentHeight);
+    m_tabs[idx]->layout(renderer, bodyWidth, m_tabContainers[idx]->height());
   };
 
   for (const auto& entry : m_strip.entries()) {
@@ -472,6 +471,11 @@ bool ControlCenterPanel::hopDetail(TabId page, bool open) {
   } else if (m_hop->page != page) {
     m_hop->page = page;
     m_hop->pageFace = MotionPresence(0.0F);
+  }
+  if (!m_hop->tileKey.empty() && m_hop->tileKey != key) {
+    restHopTile(m_hop->tileKey);
+    // The new tile starts as visible as the sheet around it.
+    m_hop->tileFace = MotionPresence(m_hop->tiles.value());
   }
   m_hop->tileKey = key;
   m_hop->pageFace.begin();
@@ -613,6 +617,16 @@ void ControlCenterPanel::restContainer(Flex& container) {
   container.setHitTestVisible(true);
 }
 
+void ControlCenterPanel::restHopTile(std::string_view key) {
+  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
+  if (Label* source = quick.sharedTitleFor(key); source != nullptr) {
+    source->setOpacity(1.0F);
+  }
+  if (Node* tile = quick.pieceFor(key); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
+    tile->setOpacity(1.0F);
+  }
+}
+
 void ControlCenterPanel::endHop() {
   if (!m_hop.has_value()) {
     return;
@@ -621,13 +635,7 @@ void ControlCenterPanel::endHop() {
   if (hop.title != nullptr) {
     (void)m_rootLayout->removeChild(hop.title);
   }
-  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
-  if (Label* source = quick.sharedTitleFor(hop.tileKey); source != nullptr) {
-    source->setOpacity(1.0F);
-  }
-  if (Node* tile = quick.pieceFor(hop.tileKey); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
-    tile->setOpacity(1.0F);
-  }
+  restHopTile(hop.tileKey);
   m_contentTitle->setOpacity(1.0F);
   m_contentHeader->setParticipatesInLayout(true);
   restContainer(*m_contentHeader);
@@ -829,7 +837,9 @@ void ControlCenterPanel::layoutTabContainers(float bodyWidth, float bodyHeight) 
       }
       continue;
     }
-    container->setSize(bodyWidth, contentHeight);
+    // A page that slides away keeps its height: the next page's may not hold its content.
+    const bool leaves = tabId != m_activeTab && m_strip.running() && container->height() > 0.0F;
+    container->setSize(bodyWidth, leaves ? container->height() : contentHeight);
 
     float offsetX = 0.0F;
     float opacity = 1.0F;

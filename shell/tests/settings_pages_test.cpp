@@ -44,7 +44,7 @@ int main() {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
   }
-  for (const std::string_view section : {"keybinds", "shortcuts", "input"}) {
+  for (const std::string_view section : {"shortcuts", "input"}) {
     check(selectedPageShows("keyboard", section), "the keyboard page does not show " + std::string(section));
   }
   // Page reset and page filters use settingEntryOnPage: every section of a merged page must count as on that page.
@@ -68,7 +68,6 @@ int main() {
   face.path = {"lockscreen", "face"};
   check(settingEntryOnPage(face, "lock-screen", "", ""), "lock screen rows are not on the Lock Screen page");
   check(!settingEntryOnPage(face, "privacy", "", ""), "lock screen rows are still on the Privacy page");
-  check(!settingEntryIsExpert(face), "face unlock is still an expert row");
   check(settingsPageFromId("unknown-page") == nullptr, "an unknown id opened a page");
   return 0;
 }

@@ -318,12 +318,13 @@ namespace settings {
       // With 2+ bars each bar has a child row, and the selection look moves to that row.
       const bool barRows = pageId == "bar" && selected && ctx.availableBars.size() > 1;
       const auto onClick = [navigate, pageId]() { navigate(pageId, {}); };
-      addNavButton(
-          *nav,
-          makePageRow(page->glyph, i18n::tr(settingsPageLabelKey(*page)), scale, selected && !barRows, onClick,
-                      ctx.compact),
-          onClick
+      auto pageRow = makePageRow(
+          page->glyph, i18n::tr(settingsPageLabelKey(*page)), scale, selected && !barRows, onClick, ctx.compact
       );
+      if (selected && ctx.outSelected != nullptr) {
+        *ctx.outSelected = pageRow.get();
+      }
+      addNavButton(*nav, std::move(pageRow), onClick);
 
       // The rail has no room for the per-bar rows; the Bar page lists the bars itself.
       if (pageId != "bar" || !selected || ctx.compact) {

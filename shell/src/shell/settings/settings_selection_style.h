@@ -34,9 +34,8 @@ namespace settings {
     inline constexpr float kCardBorderWidth = 0.5F;
     inline constexpr float kCardFillOpacity = 0.4F;
     inline constexpr float kRowSeparatorThickness = 1.0F;
-    // The page column follows the window up to kContentMaxWidth, the column the pages are designed at. A wider window
-    // (maximized, fullscreen) grows it on to kContentWideMaxWidth, and spare width past that is shared on both sides,
-    // so the page stays centred in the pane instead of leaving most of the window empty at its far end.
+    // The page column follows the window up to kContentMaxWidth, so a row's control stays near its label. Pages that draw
+    // pictures or charts (settingsPageIsWide) grow on to kContentWideMaxWidth. Spare width is shared on both sides.
     inline constexpr const float& kContentMaxWidth = Tokens::componentPageColumn;
     inline constexpr const float& kContentWideMaxWidth = Tokens::componentPageColumnWide;
     // The column width the current pages were built for, in logical px; set by the Settings window before a build.
@@ -63,23 +62,11 @@ namespace settings {
     [[nodiscard]] inline bool sidebarShowsLabels(SidebarMode mode) {
       return mode == SidebarMode::Full || mode == SidebarMode::RailExpanded;
     }
-    // More options: its cluster index sits beside the sidebar on wide windows and takes the sidebar's place below
-    // kMoreBesideBreak (logical px of window width).
-    enum class MorePlacement : std::uint8_t { BesideSidebar, InSidebar };
-    inline constexpr float kMoreBesideBreak = 1400.0F;
-    inline constexpr const float& kMoreIndexWidth = Tokens::componentSidebarMoreIndexWidth;
-    [[nodiscard]] inline MorePlacement morePlacementFor(float windowWidth) {
-      return windowWidth >= kMoreBesideBreak ? MorePlacement::BesideSidebar : MorePlacement::InSidebar;
-    }
     // The column width for a window `windowWidth` logical px wide, on the 8 grid; narrow windows go below the cap.
-    // Where More's index can sit beside the sidebar its width is kept out of the pane, so the column a page is built
-    // for never runs wider than the space left when the index is shown.
-    [[nodiscard]] inline float contentWidthFor(float windowWidth, SidebarMode mode) {
+    [[nodiscard]] inline float contentWidthFor(float windowWidth, SidebarMode mode, bool widePage) {
       const float sidebar = sidebarShowsLabels(mode) ? kSidebarWidth : mode == SidebarMode::Rail ? kRailWidth : 0.0F;
-      const float moreIndex =
-          morePlacementFor(windowWidth) == MorePlacement::BesideSidebar ? kMoreIndexWidth + kPagePadding : 0.0F;
-      const float pane = std::max(0.0F, windowWidth - sidebar - moreIndex - 2.0F * kPagePadding);
-      return std::floor(std::min(pane, kContentWideMaxWidth) / 8.0F) * 8.0F;
+      const float pane = std::max(0.0F, windowWidth - sidebar - 2.0F * kPagePadding);
+      return std::floor(std::min(pane, widePage ? kContentWideMaxWidth : kContentMaxWidth) / 8.0F) * 8.0F;
     }
     inline constexpr float kRowHeight = 40.0F;
     inline constexpr float kRowHeightTwoLine = 56.0F;

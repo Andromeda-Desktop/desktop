@@ -26,10 +26,8 @@
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
-#include "idle/idle_manager.h"
 #include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
-#include "render/text/font_weight_catalog.h"
 #include "scripting/plugin_registry.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
@@ -211,11 +209,10 @@ void SettingsWindow::setCalendarService(CalendarService* service) {
 
 void SettingsWindow::initialize(
     ShellWaylandConnection& wayland, ConfigService* config, RenderContext* renderContext, DependencyService* dependencies,
-    UPowerService* upower, IdleManager* idleManager, CompositorPlatform* platform, AccountsService* accounts
+    UPowerService* upower, CompositorPlatform* platform, AccountsService* accounts
 ) {
   m_wayland = &wayland;
   m_platform = platform;
-  m_idleManager = idleManager;
   m_config = config;
   m_renderContext = renderContext;
   m_dependencies = dependencies;
@@ -484,11 +481,10 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   }
   TooltipManager::instance().forceDestroy();
 
-  // Context forms: "bar:<name>", "search:<query>", "<page or legacy section id>" with an optional "/expert" suffix.
+  // Context forms: "bar:<name>", "search:<query>", "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
-  bool expert = false;
   std::string detail;
   bool openedEntry = false;
   if (context.starts_with("entry:") && m_config != nullptr) {
@@ -512,18 +508,13 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   } else if (context.starts_with("search:")) {
     search = context.substr(7);
   } else if (!context.empty()) {
-    constexpr std::string_view kExpertSuffix = "/expert";
-    expert = context.ends_with(kExpertSuffix);
-    if (expert) {
-      context.resize(context.size() - kExpertSuffix.size());
-    }
     if (const auto* target = settings::settingsPageFromId(context)) {
       page = target->id;
     }
   }
   const bool navigate = openedEntry || !page.empty() || !search.empty();
   if (!page.empty()) {
-    navigateTo(page, bar, expert);
+    navigateTo(page, bar);
     // A section id opens the page that holds it, scrolled to that section.
     if (page != context && settings::settingsSectionFromId(context).has_value()) {
       m_scrollSection = context;
@@ -676,7 +667,6 @@ void SettingsWindow::openToBarWidget(std::string barName, std::string widgetName
   navigateTo("bar", std::move(barName));
   m_pendingOpenWidgetInspectorName = std::move(widgetName);
   m_contentScrollState.offset = 0.0F;
-  m_sidebarScrollState.offset = 0.0F;
 
   const bool wasOpen = isOpen();
   open();
@@ -698,7 +688,6 @@ bool SettingsWindow::openToPlugin(std::string pluginId) {
   navigateTo("plugins");
   m_pendingOpenPluginSettingsId = std::move(pluginId);
   m_contentScrollState.offset = 0.0F;
-  m_sidebarScrollState.offset = 0.0F;
 
   const bool wasOpen = isOpen();
   open();
@@ -779,7 +768,6 @@ void SettingsWindow::destroyWindow() {
     m_inputDispatcher.setSceneRoot(nullptr);
     m_surface->setSceneRoot(nullptr);
   }
-  m_idleLiveStatusLabel = nullptr;
   m_displayConfirmLabel = nullptr;
   m_mainContainer = nullptr;
   m_headerRow = nullptr;
@@ -794,12 +782,10 @@ void SettingsWindow::destroyWindow() {
   m_settingsSearchInput = nullptr;
   m_panelBackground = nullptr;
   m_sidebarNode = nullptr;
+  m_sidebarSelected = nullptr;
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
-  m_moreIndex = nullptr;
-  m_moreIndexScroll = nullptr;
-  m_moreIndexRows.clear();
   m_sessionActionSummaryLabels.clear();
   if (m_actionsMenuPopup != nullptr) {
     m_actionsMenuPopup->close();
@@ -852,21 +838,19 @@ void SettingsWindow::destroyWindow() {
   m_selectedMonitorOverride.clear();
   m_navHistory.clear();
   m_navIndex = 0;
-  m_expertOpen = false;
   m_detail.clear();
-  m_expertQuery.clear();
   m_highlightKey.clear();
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
-  m_selectedLaneWidgets.clear();
   m_pendingDeleteWidgetSettingPath.clear();
   m_renamingWidgetName.clear();
   m_pendingGestureKey.clear();
   m_pendingGestureVerb.clear();
   m_actionsExpandedFor.clear();
   m_sidebarScrollState = {};
+  m_sidebarScrolledPage.clear();
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
 
@@ -917,22 +901,17 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
       requestSceneRebuild();
     }
   }
-  if (const auto placement = settings::metrics::morePlacementFor(static_cast<float>(width) / scale);
-      placement != m_morePlacement) {
-    m_morePlacement = placement;
-    if (!firstBuild && m_expertOpen) {
-      requestSceneRebuild();
-    }
-  }
   // Grow, clamp, then centre: the column follows the window at once (layout only); pages with art sized to the column
   // (charts) rebuild once the size rests, so a window animation causes no rebuild storm.
-  if (const float column = settings::metrics::contentWidthFor(static_cast<float>(width) / scale, m_sidebarMode);
+  if (const float column = settings::metrics::contentWidthFor(
+          static_cast<float>(width) / scale, m_sidebarMode, settings::settingsPageIsWide(m_selectedSection)
+      );
       column != settings::metrics::liveContentWidth()) {
     settings::metrics::liveContentWidth() = column;
     if (m_contentScrollView != nullptr) {
       m_contentScrollView->setMaxContentWidth(column * scale, ScrollView::ContentAlign::Centre);
     }
-    if (!firstBuild) {
+    if (sizeChanged) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
     }
   }
@@ -1018,15 +997,6 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     logSettingsProfile("prepareFrame layout", phaseProfileWatch);
     phaseProfileWatch.reset();
     applyPendingContentScrollTarget(Style::spaceMd * uiScale());
-    if (!m_morePendingJump.empty()) {
-      const auto it = std::ranges::find(m_moreGroups, m_morePendingJump, &settings::MoreGroup::key);
-      m_morePendingJump.clear();
-      if (it != m_moreGroups.end()) {
-        scrollToMoreGroup(*it);
-      }
-    }
-    // A rebuild keeps the last mark; the laid-out cards say whether the scroll offset moved it.
-    markMoreIndexCurrent();
     logSettingsProfile("prepareFrame scrollTarget", phaseProfileWatch);
     m_lastSceneWidth = width;
     m_lastSceneHeight = height;
@@ -1165,7 +1135,6 @@ void SettingsWindow::clearTransientSettingsState() {
   m_pendingOpenPluginSettingsId.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
-  m_selectedLaneWidgets.clear();
   m_renamingWidgetName.clear();
   m_pendingDeleteWidgetSettingPath.clear();
   m_creatingBarName.clear();
@@ -1178,9 +1147,7 @@ void SettingsWindow::clearTransientSettingsState() {
   m_actionsExpandedFor.clear();
   m_pendingResetPageScope.clear();
   m_pendingEncryptedStorageReset = false;
-  m_expertOpen = false;
   m_detail.clear();
-  m_expertQuery.clear();
   m_highlightKey.clear();
   if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
     m_widgetAddPopup->close();
@@ -1293,6 +1260,14 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
         m_pointerInside = true;
       }
       m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
+      const bool back = event.button == BTN_SIDE || event.button == BTN_BACK;
+      if (back || event.button == BTN_EXTRA || event.button == BTN_FORWARD) {
+        if (pressed) {
+          navigateHistory(back ? -1 : 1);
+        }
+        consumed = true;
+        break;
+      }
       if (pressed
           && event.button == BTN_LEFT
           && m_inputDispatcher.hoveredArea() == nullptr
@@ -1397,7 +1372,6 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     }
     if (!m_editingWidgetName.empty()
         || !m_editingCapsuleGroupId.empty()
-        || !m_selectedLaneWidgets.empty()
         || !m_renamingWidgetName.empty()
         || !m_pendingDeleteWidgetSettingPath.empty()
         || !m_creatingBarName.empty()
@@ -1407,7 +1381,6 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
         || !m_pendingGestureKey.empty()) {
       m_editingWidgetName.clear();
       m_editingCapsuleGroupId.clear();
-      m_selectedLaneWidgets.clear();
       m_renamingWidgetName.clear();
       m_pendingDeleteWidgetSettingPath.clear();
       m_creatingBarName.clear();
@@ -1420,6 +1393,15 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       requestRebuild();
       return;
     }
+    const InputArea* focused = m_inputDispatcher.focusedArea();
+    if (m_searchQuery.empty() && (focused == nullptr || focused->textInputClient() == nullptr) && navigateUp()) {
+      return;
+    }
+  }
+  if (event.pressed && !event.preedit && event.modifiers == KeyMod::Alt
+      && (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right)) {
+    navigateHistory((event.sym == XKB_KEY_Left) != Style::rtl() ? -1 : 1);
+    return;
   }
   if (event.pressed
       && !event.preedit
@@ -1514,7 +1496,6 @@ void SettingsWindow::requestRedraw() {
 }
 
 void SettingsWindow::onFontChanged() {
-  text::invalidateFontWeightCatalogCache();
   if (isOpen()) {
     if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
       m_widgetAddPopup->requestLayout();
@@ -1544,42 +1525,6 @@ void SettingsWindow::onPluginsChanged() {
 
 void SettingsWindow::invalidatePluginSourceCache(const std::string& sourceName) {
   m_pluginFileCache.invalidateSource(sourceName);
-}
-
-void SettingsWindow::refreshIdleLiveStatusText() {
-  if (m_idleLiveStatusLabel == nullptr) {
-    return;
-  }
-
-  const std::int64_t sec = m_idleManager != nullptr ? m_idleManager->liveIdleSeconds() : 0;
-  if (sec <= 0) {
-    m_idleLiveStatusLabel->setColor(colorSpecFromRole(ColorRole::Label2));
-    m_idleLiveStatusLabel->setText(i18n::tr("settings.idle.live-status.active"));
-    return;
-  }
-
-  m_idleLiveStatusLabel->setColor(colorSpecFromRole(ColorRole::AccentText));
-  if (sec == 1) {
-    m_idleLiveStatusLabel->setText(i18n::tr("settings.idle.live-status.idle-for-one"));
-  } else {
-    m_idleLiveStatusLabel->setText(
-        i18n::tr("settings.idle.live-status.idle-for-seconds", "seconds", std::to_string(sec))
-    );
-  }
-}
-
-void SettingsWindow::onIdleLiveStatusChanged() {
-  if (m_idleLiveStatusLabel == nullptr || m_surface == nullptr) {
-    return;
-  }
-  refreshIdleLiveStatusText();
-  m_surface->requestRedraw();
-}
-
-void SettingsWindow::onSecondTick() { onIdleLiveStatusChanged(); }
-
-bool SettingsWindow::wantsSecondTicks() const noexcept {
-  return m_idleLiveStatusLabel != nullptr && m_surface != nullptr;
 }
 
 void SettingsWindow::syncSidebarBlur() {

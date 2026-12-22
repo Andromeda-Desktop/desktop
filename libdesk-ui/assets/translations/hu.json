@@ -1276,13 +1276,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "Kikapcsolva",
-          "on": "Bekapcsolva",
-          "smart": "Okos"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1621,9 +1614,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "A „Kikapcsolva” beállításnál a sáv látható marad; a „Bekapcsolva” beállításnál el van rejtve, amíg az egérmutatót a képernyő széléhez nem viszed; az „Okos” beállításnál a sáv üres munkaterületen megjelenik, nyitott ablakok esetén pedig el van rejtve"
-        },
         "background-opacity": {
           "description": "A sáv háttér-átlátszatlansága"
         },
@@ -1736,15 +1726,8 @@
         "position": {
           "description": "A sáv melyik képernyőszélen helyezkedik el"
         },
-        "reserve-space": {
-          "description": "Eltolja az ablakokat a sáv szélétől"
-        },
         "shadow": {
           "description": "A sávból vetíti a globális felületi árnyékot"
-        },
-        "show-on-workspace-switch": {
-          "description": "Az aktív munkaterület megváltozásakor rövid ideig mutassa a sávot",
-          "label": "Megjelenítés a munkaterület-váltáskor"
         },
         "start-widgets": {
           "description": "Widgetek a sáv kezdő (bal/felső) oldalán",
@@ -1843,9 +1826,6 @@
           "description": "Csak az aktív monitoron futó alkalmazásokat mutassa",
           "label": "Csak aktív monitoron"
         },
-        "auto-hide": {
-          "description": "A „Kikapcsolva” beállításnál a dokk látható marad; a „Bekapcsolva” beállításnál el van rejtve, amíg az egérmutatót a képernyő széléhez nem viszed; az „Okos” beállításnál a dokk üres munkaterületen megjelenik, nyitott ablakok esetén pedig el van rejtve"
-        },
         "background-opacity": {
           "description": "A dokk háttér átlátszósága"
         },
@@ -1938,9 +1918,6 @@
         },
         "position": {
           "description": "Melyik képernyőszélen van a dokk"
-        },
-        "reserve-space": {
-          "description": "Foglaljon le képernyőterületet a dokknak"
         },
         "shadow": {
           "description": "A dokk vetítse a globális felületi árnyékot"
@@ -2602,9 +2579,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Automatikus elrejtés"
-        },
         "background-opacity": {
           "label": "Háttér átlátszatlansága"
         },
@@ -2646,9 +2620,6 @@
         },
         "position": {
           "label": "Pozíció"
-        },
-        "reserve-space": {
-          "label": "Helyfoglalás"
         },
         "shadow": {
           "label": "Árnyék"

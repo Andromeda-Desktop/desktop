@@ -66,6 +66,7 @@ namespace settings {
 
       const AudioNode* node = output ? audio->defaultSink() : audio->defaultSource();
       if (node == nullptr) {
+        addSettingsRowSeparators(*card, scale);
         return;
       }
       auto volume = row(scale);
@@ -102,6 +103,7 @@ namespace settings {
           },
       }));
       card->addChild(std::move(mute));
+      addSettingsRowSeparators(*card, scale);
     }
 
     // One row per playing program: name, its own volume, and a mute button.
@@ -140,6 +142,7 @@ namespace settings {
         }
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
 

@@ -1195,13 +1195,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "Desactivado",
-          "on": "Activado",
-          "smart": "Intelixente"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1512,9 +1505,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Oculta automaticamente a barra cando non se use"
-        },
         "background-opacity": {
           "description": "Opacidade do fondo da barra"
         },
@@ -1627,15 +1617,8 @@
         "position": {
           "description": "Bordo da pantalla no que se coloca a barra"
         },
-        "reserve-space": {
-          "description": "Aparta as xanelas do bordo da barra"
-        },
         "shadow": {
           "description": "Proxecta a sombra global da superficie desde a barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostra brevemente a barra cando cambia o espazo de traballo activo",
-          "label": "Mostrar ao cambiar de espazo"
         },
         "start-widgets": {
           "description": "Widgets no lado inicial (esquerda/arriba) da barra",
@@ -1730,9 +1713,6 @@
           "description": "Mostra só as aplicacións en execución no monitor activo",
           "label": "Só monitor activo"
         },
-        "auto-hide": {
-          "description": "Oculta automaticamente o Dock cando non se use"
-        },
         "background-opacity": {
           "description": "Opacidade do fondo do Dock"
         },
@@ -1817,9 +1797,6 @@
         },
         "position": {
           "description": "Bordo da pantalla no que se coloca o Dock"
-        },
-        "reserve-space": {
-          "description": "Aparta as xanelas do bordo do Dock"
         },
         "shadow": {
           "description": "Proxecta a sombra global da superficie desde o Dock"
@@ -2364,9 +2341,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Ocultación automática"
-        },
         "background-opacity": {
           "label": "Opacidade do fondo"
         },
@@ -2408,9 +2382,6 @@
         },
         "position": {
           "label": "Posición"
-        },
-        "reserve-space": {
-          "label": "Reservar espazo"
         },
         "shadow": {
           "label": "Sombra"

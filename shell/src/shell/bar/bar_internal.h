@@ -16,9 +16,9 @@
 
 #include "ui/style.h"
 
-// The bar body's tint alpha: the fixed solid_opacity when set, else glass at background_opacity.
+// The bar body's tint alpha: the fixed solid_opacity when set, else the Glass Tint.
 [[nodiscard]] inline float barBodyTint(const BarConfig& bar) {
-  return bar.solidOpacity.value_or(Style::glassTint(glass::Kind::Shape, std::clamp(bar.backgroundOpacity, 0.0F, 1.0F)));
+  return bar.solidOpacity.value_or(Style::islandGlass().tint);
 }
 #include <vector>
 #include <wayland-client-protocol.h>
@@ -35,15 +35,17 @@ namespace bar_detail {
   constexpr float kWidgetPressFillAlpha = 0.06F;
   constexpr float kGroupHoverCrossInset = 2.0F;
 
-  [[nodiscard]] inline bool barConfigUsesSlideSurface(const BarConfig& cfg) noexcept { return cfg.isAutoHideEnabled(); }
+  [[nodiscard]] inline bool barConfigUsesSlideSurface(const BarConfig& cfg) noexcept {
+    return !shell::chromeReservesEdge(cfg.hide);
+  }
 
-  [[nodiscard]] inline bool barSupportsSlideBehavior(const BarConfig& cfg) noexcept { return cfg.isAutoHideEnabled(); }
+  [[nodiscard]] inline bool barSupportsSlideBehavior(const BarConfig& cfg) noexcept {
+    return barConfigUsesSlideSurface(cfg);
+  }
 
-  [[nodiscard]] inline bool barPointerHideAllowed(const BarInstance& instance) noexcept {
-    if (instance.barConfig.smartAutoHide) {
-      return !instance.smartAutoHidePinnedVisible;
-    }
-    return instance.barConfig.autoHide;
+  // Islands leave and return one by one; any other bar moves as one piece.
+  [[nodiscard]] inline bool barHidesByIsland(const BarConfig& cfg) noexcept {
+    return cfg.islands && barConfigUsesSlideSurface(cfg);
   }
 
   [[nodiscard]] inline int barAutoHideEdgeGutter(const BarConfig& cfg) noexcept {
@@ -75,7 +77,6 @@ namespace bar_detail {
       float innerSurfaceExtension = 0.0F
   );
   [[nodiscard]] std::string activeWorkspaceId(const std::vector<Workspace>& workspaces);
-  [[nodiscard]] bool smartAutoHideWantsPinnedVisible(const CompositorPlatform& platform, wl_output* output);
   bool pointInsideNode(const Node* node, float sceneX, float sceneY);
   void applyBarWidgetHitTargets(Node* node, const Node* slot, bool isVertical);
   Widget* widgetAtPoint(const std::vector<std::unique_ptr<Widget>>& widgets, float sceneX, float sceneY);

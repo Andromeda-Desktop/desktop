@@ -573,6 +573,7 @@ static bool link_blur2_variant(
   shader->base.radius = glGetUniformLocation(prog, "radius");
   shader->base.halfpixel = glGetUniformLocation(prog, "halfpixel");
   shader->base.sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->base.single_tap = glGetUniformLocation(prog, "single_tap");
 
   shader->linear = glGetUniformLocation(prog, "linear");
   shader->noise = glGetUniformLocation(prog, "noise");
@@ -664,6 +665,7 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->radius = glGetUniformLocation(prog, "radius");
   shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
   shader->sample_bounds = glGetUniformLocation(prog, "sample_bounds");
+  shader->single_tap = glGetUniformLocation(prog, "single_tap");
   shader->source_tex = glGetUniformLocation(prog, "source_tex");
   shader->source_mix = glGetUniformLocation(prog, "source_mix");
   shader->white = glGetUniformLocation(prog, "glass_white");

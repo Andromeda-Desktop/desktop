@@ -45,8 +45,7 @@ start_corner = "top_right"
 
 [dock]
 enabled = true
-auto_hide = true
-smart_auto_hide = false
+hide = "always"
 pinned = ["dropcatch"]
 CONFIG
 

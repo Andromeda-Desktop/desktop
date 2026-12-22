@@ -62,6 +62,7 @@ namespace {
 struct MusicLibrary::Result {
   std::vector<MusicTrack> tracks;
   std::vector<MusicAlbum> albums;
+  std::vector<std::size_t> songs;
   std::vector<MusicPlaylist> playlists;
 };
 
@@ -187,6 +188,21 @@ std::vector<MusicAlbum> MusicLibrary::groupAlbums(const std::vector<MusicTrack>&
       return std::tie(x.disc, x.track, x.path) < std::tie(y.disc, y.track, y.path);
     });
     out.push_back(std::move(album));
+  }
+  return out;
+}
+
+std::vector<std::size_t> MusicLibrary::songOrder(const std::vector<MusicTrack>& tracks,
+                                                 const std::vector<MusicAlbum>& albums) {
+  std::vector<std::size_t> out;
+  out.reserve(tracks.size());
+  for (const MusicAlbum& album : albums) {
+    out.insert(out.end(), album.tracks.begin(), album.tracks.end());
+  }
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    if (tracks[i].album.empty()) {
+      out.push_back(i);
+    }
   }
   return out;
 }
@@ -377,6 +393,7 @@ void MusicLibrary::scan(std::function<void()> done) {
     }
     std::ranges::sort(result->tracks, {}, &MusicTrack::path);
     result->albums = groupAlbums(result->tracks);
+    result->songs = songOrder(result->tracks, result->albums);
     for (MusicAlbum& album : result->albums) {
       if (stop.stop_requested()) {
         return;
@@ -405,6 +422,7 @@ void MusicLibrary::scan(std::function<void()> done) {
       }
       m_tracks = std::move(result->tracks);
       m_albums = std::move(result->albums);
+      m_songs = std::move(result->songs);
       m_playlists = std::move(result->playlists);
       m_scanning = false;
       kLog.info("library: {} albums, {} tracks, {} playlists", m_albums.size(), m_tracks.size(), m_playlists.size());

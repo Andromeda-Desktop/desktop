@@ -167,9 +167,11 @@ bool LockScreen::initialize(
       handleBiometricStatus(message, isError);
     });
     m_fingerprint->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
+    m_fingerprint->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(false, activity); });
     m_face = std::make_unique<FaceAuthenticator>(*m_systemBus, m_user);
     m_face->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
     m_face->setAuthenticatedCallback([this] { acceptBiometric(); });
+    m_face->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(true, activity); });
     m_face->setStatusCallback([this](const std::string& message, bool isError) {
       handleBiometricStatus(message, isError);
     });
@@ -385,7 +387,7 @@ void LockScreen::unlock() {
   }
   tryFinishAnimatedUnlock();
   if (unlocking()) {
-    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(m_transitionDurationMs)) + 1000;
+    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(kLockTransitionDurationMs)) + 1000;
     m_unlockTransitionTimer.start(std::chrono::milliseconds(timeoutMs), [this] {
       if (!unlocking()) {
         return;
@@ -857,6 +859,11 @@ void LockScreen::playGreetingWhenSeen() {
   if (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition()) {
     kLog.debug("greeting waits for the screens to come on");
     m_greetingWhenScreenOn = true;
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->holdGreeting();
+      }
+    }
     return;
   }
   m_greetingWhenScreenOn = false;
@@ -1060,7 +1067,7 @@ void LockScreen::armSleepReadyTimeout() {
     return;
   }
   const auto animationMs =
-      m_activeTransition.has_value() ? static_cast<std::int64_t>(std::ceil(m_transitionDurationMs)) : 0;
+      m_activeTransition.has_value() ? static_cast<std::int64_t>(std::ceil(kLockTransitionDurationMs)) : 0;
   m_suspendTimeoutTimer.start(std::chrono::milliseconds(animationMs) + std::chrono::seconds(3), [this] {
     if (!m_lifecycle.locked() || unlocking()) {
       return;
@@ -1245,10 +1252,22 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   }
   if (greet) {
     self->playGreetingWhenSeen();
+  } else if (
+      self->m_lifecycle.reason() == LockLifecycle::Relock::Sleep
+      && self->greetingOn([](const LockscreenConfig& c) { return c.greetingOnWake; })
+  ) {
+    // The frame left on screen at suspend is the first one seen on wake: keep the greeting off it, so it is written
+    // when the screen comes on rather than shown whole and then written again.
+    for (auto& instance : self->m_instances) {
+      instance.surface->holdGreeting();
+    }
   }
 
   self->armSleepReadyTimeout();
 
+  // A new lock: no glyph carries a scan or a verdict from the last one.
+  self->m_faceActivity = BiometricActivity::Idle;
+  self->m_fingerprintActivity = BiometricActivity::Idle;
   self->updatePromptOnSurfaces();
   self->updateIndicatorsOnSurfaces();
   // A new lock gets a fresh set of fingerprint tries; a wrong password within one lock does not.
@@ -1476,7 +1495,6 @@ bool LockScreen::captureDesktopSnapshots() {
 void LockScreen::chooseTransition() {
   m_activeTransition.reset();
   m_transitionParams = {};
-  m_transitionDurationMs = 1500.0F;
   if (m_transitionSuppressed) {
     return;
   }
@@ -1485,7 +1503,6 @@ void LockScreen::chooseTransition() {
   }
 
   const auto& config = m_configService->config().lockscreen;
-  m_transitionDurationMs = config.transitionDurationMs;
   if (config.transitions.empty()) {
     return;
   }
@@ -1495,7 +1512,7 @@ void LockScreen::chooseTransition() {
       static_cast<std::size_t>(std::floor(Random::randomFloat(0.0F, static_cast<float>(config.transitions.size()))))
   );
   m_activeTransition = config.transitions[index];
-  m_transitionParams.smoothness = config.edgeSmoothness;
+  m_transitionParams.smoothness = kLockTransitionEdgeSmoothness;
 
   switch (*m_activeTransition) {
   case LockscreenTransition::Wipe:
@@ -1550,29 +1567,8 @@ void LockScreen::applyLockscreenStyle(LockSurface& surface) const {
   surface.setBackgroundStyle(lockscreen.blurIntensity, lockscreen.tintIntensity);
 }
 
-bool LockScreen::isInteractiveOutput(const WaylandOutput& output) const {
-  if (m_configService == nullptr) {
-    return true;
-  }
-
-  const auto& selectedMonitors = m_configService->config().lockscreen.monitors;
-  if (selectedMonitors.empty()) {
-    return true;
-  }
-
-  const bool anyConfiguredPresent =
-      m_wayland != nullptr && std::ranges::any_of(m_wayland->outputs(), [&](const WaylandOutput& candidate) {
-        return candidate.output != nullptr && std::ranges::any_of(selectedMonitors, [&](const std::string& match) {
-                 return outputMatchesSelector(match, candidate);
-               });
-      });
-  if (!anyConfiguredPresent) {
-    return true;
-  }
-
-  return std::ranges::any_of(selectedMonitors, [&](const std::string& match) {
-    return outputMatchesSelector(match, output);
-  });
+bool LockScreen::isInteractiveOutput(const WaylandOutput&) const {
+  return true;
 }
 
 void LockScreen::applyOutputRestriction() {
@@ -1707,7 +1703,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   }
   const std::optional<LockscreenTransitionKind> transition =
       m_activeTransition.has_value() ? std::optional{renderTransitionKind(*m_activeTransition)} : std::nullopt;
-  surface->configureTransition(transition, m_transitionParams, m_transitionDurationMs);
+  surface->configureTransition(transition, m_transitionParams);
   surface->setSleepReadyCallback([this] { handleSleepReady(); });
   surface->setTransitionCallback([this] { handleTransitionStateChanged(); });
   surface->setOnLogin([this] { tryAuthenticate(); });
@@ -1766,6 +1762,10 @@ void LockScreen::updatePromptOnSurfaces() {
       .face = m_face != nullptr && faceEnabled() && m_face->available(),
       .faceOnRequest = faceOnRequest(),
       .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
+      .faceActivity = m_faceActivity,
+      .fingerprintActivity = m_fingerprintActivity,
+      .faceMisses = m_faceMisses,
+      .fingerprintMisses = m_fingerprintMisses,
   };
   for (auto& instance : m_instances) {
     instance.surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
@@ -1784,11 +1784,7 @@ void LockScreen::applyIndicatorsToSurface(LockSurface& surface) const {
     hasMultipleLayouts = m_compositorPlatform->keyboardLayoutNames().size() > 1;
     switchable = m_compositorPlatform->hasKeyboardLayoutBackend();
     const std::string layoutName = m_compositorPlatform->currentKeyboardLayoutName();
-    layoutLabel = m_configService != nullptr
-        ? resolveKeyboardLayoutLabel(
-              layoutName, KeyboardLayoutDisplayMode::Short, m_configService->config().shell.keyboardLayout.customLabels
-          )
-        : formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
+    layoutLabel = formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
   }
   surface.setKeyboardIndicators(capsLock, hasMultipleLayouts, switchable, std::move(layoutLabel));
 }
@@ -1985,6 +1981,16 @@ void LockScreen::requestFace() {
 void LockScreen::stopFace() {
   if (m_face != nullptr) {
     m_face->stop();
+  }
+}
+
+void LockScreen::handleBiometricActivity(bool face, BiometricActivity activity) {
+  (face ? m_faceActivity : m_fingerprintActivity) = activity;
+  if (activity == BiometricActivity::Miss) {
+    ++(face ? m_faceMisses : m_fingerprintMisses);
+  }
+  if (isActive()) {
+    updatePromptOnSurfaces();
   }
 }
 

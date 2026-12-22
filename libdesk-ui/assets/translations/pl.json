@@ -1326,9 +1326,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Automatycznie ukryj pasek, gdy nie jest używany"
-        },
         "background-opacity": {
           "description": "Krycie tła paska"
         },
@@ -1422,9 +1419,6 @@
         "position": {
           "description": "Która krawędź ekranu znajduje się pasek"
         },
-        "reserve-space": {
-          "description": "Odsuń okna od krawędzi paska"
-        },
         "shadow": {
           "description": "Rzuć globalny cień powierzchni z paska"
         },
@@ -1480,9 +1474,6 @@
         "active-monitor-only": {
           "description": "pokazuj tylko aplikacje uruchomione na aktywnym monitorze",
           "label": "Tylko aktywny monitor"
-        },
-        "auto-hide": {
-          "description": "automatycznie ukryj dock, gdy się go nie używa"
         },
         "background-opacity": {
           "description": "krycie tła docka"
@@ -1555,9 +1546,6 @@
         },
         "position": {
           "description": "na której krawędzi ekranu znajduje się dock"
-        },
-        "reserve-space": {
-          "description": "Odpychaj okna od krawędzi paska"
         },
         "shadow": {
           "description": "rzuć globalny cień powierzchni z docka"
@@ -2001,9 +1989,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Auto-ukrywanie"
-        },
         "background-opacity": {
           "label": "Krycie tła"
         },
@@ -2042,9 +2027,6 @@
         },
         "position": {
           "label": "Pozycja"
-        },
-        "reserve-space": {
-          "label": "Zarezerwuj miejsce"
         },
         "shadow": {
           "label": "Cień"

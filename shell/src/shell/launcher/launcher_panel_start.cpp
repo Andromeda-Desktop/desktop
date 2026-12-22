@@ -173,7 +173,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
   }));
   content->addChild(std::move(pinnedHead));
 
-  LauncherListStyle tileStyle = launcherListStyleFrom(false, true, m_config, scale, panelCardOpacity());
+  LauncherListStyle tileStyle = launcherListStyleFrom(false, true, m_config, scale);
   m_startPinnedAdapter = std::make_unique<LauncherAppGridAdapter>(tileStyle);
   m_startPinnedAdapter->setResults(&m_startPinned);
   // Pinned tiles stand for rows of the home list: the home shows every app, so each pin is one of m_results.

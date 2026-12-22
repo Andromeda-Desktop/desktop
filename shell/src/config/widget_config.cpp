@@ -81,7 +81,6 @@ namespace noctalia::config {
     start.settings["glyph"] = std::string("layout-grid");
     start.settings["icon_size"] = std::int64_t{20};
     start.settings["cell_size"] = std::int64_t{40};
-    start.settings["capsule_padding"] = std::int64_t{0};
     start.tables["actions"]["left"] = "panel-toggle launcher apps";
     seed("start", std::move(start));
 
@@ -91,7 +90,6 @@ namespace noctalia::config {
     taskView.settings["glyph"] = std::string("layout-board-split");
     taskView.settings["icon_size"] = std::int64_t{20};
     taskView.settings["cell_size"] = std::int64_t{40};
-    taskView.settings["capsule_padding"] = std::int64_t{0};
     taskView.tables["actions"]["left"] = "overview-toggle";
     seed("task_view", std::move(taskView));
 

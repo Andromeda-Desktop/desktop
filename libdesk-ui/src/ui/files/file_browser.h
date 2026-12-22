@@ -390,6 +390,7 @@ private:
   void pushHistory();
   void goSelecting(const std::filesystem::path& dir, std::vector<std::string> select);
   void clearSkeleton(Page& page);
+  void showEmpty(Page& page, bool show, bool replacesRows);
   void attachModel();
   void onModelChanged();
   void onRowsPatched(std::span<const std::size_t> rows);

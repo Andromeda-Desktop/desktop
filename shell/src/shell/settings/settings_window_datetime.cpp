@@ -82,6 +82,9 @@ void SettingsWindow::addDateTimeContent(float scale) {
               },
           .setOverride = [this](std::vector<std::string> path,
                                 ConfigOverrideValue value) { setSettingOverride(std::move(path), std::move(value)); },
+          .isOverridden = [this](const std::vector<std::string>& path
+                          ) { return m_config != nullptr && m_config->hasEffectiveOverride(path); },
+          .clearOverride = [this](std::vector<std::string> path) { clearSettingOverride(std::move(path)); },
           .accounts = std::move(accounts),
           .addAccount = [this] { openCalendarAccountEditor(std::nullopt); },
           .openRegion = [this] { navigateTo("language"); },
