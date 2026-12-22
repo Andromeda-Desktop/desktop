@@ -7,11 +7,12 @@
 
 namespace {
 
-  constexpr std::array<ClockStyle, 28> kStyles{{
+  constexpr std::array<ClockStyle, 29> kStyles{{
       {.id = "classic", .family = "Inter", .file = "", .weight = 300},
       {.id = "bold", .family = "Inter", .file = "", .weight = 600, .tracking = -0.03F},
       {.id = "editorial", .family = "Fraunces", .file = "Fraunces-Variable.ttf", .weight = 300},
       {.id = "italic", .family = "Instrument Serif", .file = "InstrumentSerif-Italic.ttf", .weight = 400},
+      {.id = "cormorant", .family = "Cormorant Garamond", .file = "CormorantGaramond-Variable.ttf", .weight = 400},
       {.id = "stacked", .family = "Space Grotesk", .file = "SpaceGrotesk-Variable.ttf", .weight = 600,
        .layout = ClockLayout::Stacked},
       {.id = "wide", .family = "Unbounded", .file = "Unbounded-Variable.ttf", .weight = 300, .tracking = 0.02F},
@@ -120,6 +121,9 @@ ClockFontAxes clockFontAxes(const ClockStyle& style) noexcept {
   }
   if (file.starts_with("Fraunces")) {
     return {.weightMin = 100, .weightMax = 900, .roundMax = 100, .roundTag = "SOFT"};
+  }
+  if (file.starts_with("CormorantGaramond")) {
+    return {.weightMin = 300, .weightMax = 700};
   }
   if (file.starts_with("JetBrainsMono")) {
     return {.weightMin = 100, .weightMax = 800};
