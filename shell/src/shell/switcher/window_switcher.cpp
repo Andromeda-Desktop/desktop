@@ -609,6 +609,7 @@ struct WindowSwitcher::Instance {
   bool pointerInside = false;
   bool revealStarted = false;
   bool glassDrawn = false;
+  WindowSwitcherPlate tilePlate = WindowSwitcherPlate::Solid;
   float shownOpacity = 0.0F;
   float shownScale = Style::windowSwitcherRevealScale;
   AnimationManager::Id shownOpacityAnim = 0;
@@ -1928,10 +1929,12 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     );
   }
 
-  // Each card takes its ink from the backdrop under it, like the bar; the carousel spreads cards over different ones.
+  // Panel glass is in one ink. Before v32 each card takes its ink from the backdrop under it.
+  const DskSurfaceClient* dsk = instance.surface->dsk();
+  const bool roles = dsk != nullptr && dsk->hasGlassRoles();
   const glass::Material material = Style::islandGlass();
   std::vector<GlassCard> cards;
-  const auto card = [&cards, &material](Node& node, float radius) {
+  const auto card = [&cards, &material, &instance](Node& node, float radius) {
     float left = 0.0F, top = 0.0F, right = 0.0F, bottom = 0.0F;
     Node::transformedBounds(&node, left, top, right, bottom);
     const float width = right - left;
@@ -1946,17 +1949,21 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
         .material = material,
         .node = &node,
         .adaptiveRoot = &node,
+        .role = glass::Role::Panel,
+        .inkRoot = cards.empty() ? instance.sceneRoot.get() : nullptr,
     });
   };
   const float tileRadius = Style::scaledRadiusXl(instance.uiLayoutScale);
   if (layout.boxed && instance.panelBackground != nullptr) {
     card(*instance.panelBackground, tileRadius);
   }
-  // Every card keeps its own rounded glass, back to front; the compositor hides the covered part.
+  // Every card keeps its own rounded glass, back to front; the compositor hides the covered part. Tiles in a glass box
+  // are fills on it.
+  const bool tileFills = roles && layout.boxed;
   std::vector<WindowSwitcherTile*> visible;
   visible.reserve(instance.tiles.size());
   for (WindowSwitcherTile* tile : instance.tiles) {
-    if (tile != nullptr && tile->visible() && tile->opacity() > kVisibleOpacityThreshold) {
+    if (!tileFills && tile != nullptr && tile->visible() && tile->opacity() > kVisibleOpacityThreshold) {
       visible.push_back(tile);
     }
   }
@@ -1968,7 +1975,7 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
       }
     }
   }
-  if (instance.countBackground != nullptr) {
+  if (!tileFills && instance.countBackground != nullptr) {
     card(*instance.countBackground, Style::scaledRadiusMd(instance.uiLayoutScale));
   }
   const bool glassDrawn = instance.surface->setGlassCards(cards);
@@ -1979,12 +1986,15 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
     if (instance.panelBackground != nullptr) {
       instance.panelBackground->setFill(plate);
     }
-    if (instance.countBackground != nullptr) {
-      instance.countBackground->setFill(plate);
-    }
-    for (WindowSwitcherTile* tile : instance.tiles) {
-      tile->setGlassDrawn(glassDrawn);
-    }
+  }
+  instance.tilePlate = tileFills ? WindowSwitcherPlate::Fill
+      : glassDrawn               ? WindowSwitcherPlate::Glass
+                                 : WindowSwitcherPlate::Solid;
+  if (instance.countBackground != nullptr) {
+    instance.countBackground->setFill(windowSwitcherPlateColor(instance.tilePlate));
+  }
+  for (WindowSwitcherTile* tile : instance.tiles) {
+    tile->setPlate(instance.tilePlate);
   }
 }
 
@@ -2089,7 +2099,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
       tile->setVisible(false);
       tile->setAppIconColorizeTint(iconTint);
       tile->setShadowStyle(selectedShadowStyle);
-      tile->setGlassDrawn(instance.glassDrawn);
+      tile->setPlate(instance.tilePlate);
       tile->setShowCaption(switcherConfig.showCaption);
       tile->setShowAppIcon(switcherConfig.showAppIcon);
       tile->setOnInvalidate([this] { requestSceneUpdate(); });
@@ -2107,7 +2117,7 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   if (switcherConfig.showCount) {
     auto countBackground = ui::box({
         .out = &instance.countBackground,
-        .fill = instance.glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular),
+        .fill = windowSwitcherPlateColor(instance.tilePlate),
         .border = scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha),
         .borderWidth = Style::borderWidth,
         .radius = Style::scaledRadiusMd(scale),

@@ -295,16 +295,28 @@ bool WindowSwitcherTile::refreshIcon(Renderer& renderer) {
   return ready;
 }
 
-void WindowSwitcherTile::setGlassDrawn(bool drawn) {
-  if (drawn == m_glassDrawn) {
+void WindowSwitcherTile::setPlate(WindowSwitcherPlate plate) {
+  if (plate == m_plate) {
     return;
   }
-  m_glassDrawn = drawn;
+  m_plate = plate;
   applyVisualState();
 }
 
+ColorSpec windowSwitcherPlateColor(WindowSwitcherPlate plate) {
+  switch (plate) {
+    case WindowSwitcherPlate::Glass:
+      return clearColorSpec();
+    case WindowSwitcherPlate::Fill:
+      return colorSpecFromRole(ColorRole::Fill1);
+    case WindowSwitcherPlate::Solid:
+      break;
+  }
+  return colorSpecFromRole(ColorRole::SolidRegular);
+}
+
 void WindowSwitcherTile::applyVisualState() {
-  const ColorSpec plate = m_glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular);
+  const ColorSpec plate = windowSwitcherPlateColor(m_plate);
   m_frame->setFill(plate);
   if (m_captionBadge != nullptr) {
     m_captionBadge->setFill(plate);
