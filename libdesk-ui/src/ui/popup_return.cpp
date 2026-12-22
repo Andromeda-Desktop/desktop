@@ -85,12 +85,7 @@ namespace {
   TextureId drawPicture(RenderContext& context, Popup& popup, Node& scene, RenderTarget& frame) {
     scene.setScale(1.0F);
     scene.setOpacity(1.0F);
-    const RenderTarget& from = popup.renderTarget();
-    frame.createOffscreen(context);
-    frame.setContentScale(from.contentScale());
-    frame.setLogicalSize(popup.width(), popup.height());
-    frame.resize(from.bufferWidth(), from.bufferHeight());
-    return context.renderScene(frame, &scene) ? context.finishedOffscreenTexture(frame) : TextureId{};
+    return context.renderStill(frame, popup.renderTarget(), scene);
   }
 
 } // namespace

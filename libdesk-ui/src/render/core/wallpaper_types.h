@@ -32,6 +32,8 @@ enum class WallpaperTransition : std::uint8_t {
 enum class WallpaperSourceKind : std::uint8_t {
   Image = 0,
   Color = 1,
+  // A drawn frame of the surface itself (RenderContext::renderStill): it covers the surface in every fill mode.
+  Frame = 2,
 };
 
 struct TransitionParams {

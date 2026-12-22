@@ -429,6 +429,17 @@ TextureId RenderContext::finishedOffscreenTexture(RenderTarget& target) {
   return m_backend != nullptr && !m_graphicsResetPending ? m_backend->finishedOffscreenTexture(target) : TextureId{};
 }
 
+TextureId RenderContext::renderStill(RenderTarget& still, RenderTarget& shown, Node& scene) {
+  still.createOffscreen(*this);
+  still.setContentScale(shown.contentScale());
+  still.setLogicalSize(shown.logicalWidth(), shown.logicalHeight());
+  still.resize(shown.bufferWidth(), shown.bufferHeight());
+  const bool drawn = renderScene(still, &scene);
+  // The still took the scene's pending damage, which `shown` has not drawn.
+  shown.forgetPixels();
+  return drawn ? finishedOffscreenTexture(still) : TextureId{};
+}
+
 void RenderContext::setTextFontFamily(std::string family) {
   if (family.empty()) {
     family = "sans-serif";
