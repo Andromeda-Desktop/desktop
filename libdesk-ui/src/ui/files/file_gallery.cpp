@@ -493,7 +493,8 @@ FileGallery::~FileGallery() {
                      .panX = m_panX,
                      .panY = m_panY,
                      .infoOpen = m_infoOpen,
-                     .infoFor = m_infoFor,
+                     // An answer still on its way is lost with this node: the next one asks again.
+                     .infoFor = m_infoPending ? fs::path() : m_infoFor,
                      .info = std::move(m_info),
                      .videoActive = m_videoActive,
                      .scrubPlaying = m_scrubPlaying,
@@ -536,6 +537,7 @@ void FileGallery::requestInfo() {
     return;
   }
   m_infoFor = m_items[m_current];
+  m_infoPending = true;
   const float s = m_scale;
   const int mapW = static_cast<int>(std::lround((kInfoW - Tokens::spaceP16 * 2.0F) * s));
   const int mapH = static_cast<int>(std::lround(kMapH * s));
@@ -545,6 +547,7 @@ void FileGallery::requestInfo() {
     }
     kLog.debug("gallery info for {} map {}", path.filename().string(), info.mapBgra.empty() ? "none" : info.place);
     m_info = std::move(info);
+    m_infoPending = false;
     m_mapDirty = true;
     buildInfoCard();
     refresh();

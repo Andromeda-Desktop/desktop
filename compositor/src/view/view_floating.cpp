@@ -91,7 +91,7 @@ namespace andromeda {
   }
 
   FloatingPoint View::grabbableOrigin(FloatingPoint origin, const wlr_box& usable) const {
-    return keepTitleBarReachable(clampFloatingOrigin(origin, geometryBox(), usable), titleBarHeight(), usable);
+    return keepTitleBarReachable(clampFloatingOrigin(origin, committedContentBox(), usable), titleBarHeight(), usable);
   }
 
   FloatingPoint View::settleFloatingDrop(int x, int y) {
@@ -117,7 +117,7 @@ namespace andromeda {
     if (usable.width <= 0 || usable.height <= 0 || width <= 0 || height <= 0) {
       return std::nullopt;
     }
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     const wlr_box box{.x = geo.x, .y = geo.y, .width = width, .height = height};
     const FloatingPoint clamped = keepTitleBarReachable(
         resize ? clampFloatingOriginForResize(origin, box, usable) : clampFloatingOrigin(origin, box, usable),
@@ -133,7 +133,7 @@ namespace andromeda {
     // Mid-tween the clamp applies to where the tween is headed and retargets it. Skipping instead would spend the
     // usable-change check on a target that settles out of the margin, and the change is never re-checked.
     const bool animating = m_posX.animating() || m_posY.animating();
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     const FloatingPoint origin{
         .x = animating ? layoutTargetX() : layoutX(),
         .y = animating ? layoutTargetY() : layoutY(),
@@ -186,7 +186,7 @@ namespace andromeda {
       return false;
     }
     const wlr_box usable = floatingUsableArea();
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     if (usable.width <= 0 || usable.height <= 0 || geo.width <= 0 || geo.height <= 0) {
       return false;
     }
@@ -219,7 +219,7 @@ namespace andromeda {
     if (!mapped() || tiled() || scheduledFullscreen() || currentFullscreen()) {
       return false;
     }
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     const wlr_box usable = floatingUsableArea();
     if (usable.width <= 0 || usable.height <= 0 || geo.width <= 0 || geo.height <= 0) {
       return false;
@@ -236,7 +236,7 @@ namespace andromeda {
     if (!mapped() || tiled() || scheduledFullscreen() || currentFullscreen()) {
       return false;
     }
-    const wlr_box& geo = geometryBox();
+    const wlr_box& geo = committedContentBox();
     const wlr_box usable = floatingUsableArea();
     if (usable.width <= 0 || usable.height <= 0 || geo.width <= 0 || geo.height <= 0) {
       return false;
@@ -283,7 +283,7 @@ namespace andromeda {
       w = (*size)[0];
       h = (*size)[1];
     } else {
-      const wlr_box& geo = geometryBox();
+      const wlr_box& geo = committedContentBox();
       w = geo.width > 0 ? geo.width : usable.width;
       h = geo.height > 0 ? geo.height : usable.height;
     }
@@ -385,7 +385,7 @@ namespace andromeda {
       // Where the parent is headed, not where its node is mid-animation right after it mapped. A fullscreen parent
       // shows over any panel, so the whole output counts as visible for it.
       const wlr_box shownIn = parent->scheduledFullscreen() ? parent->fullscreenArea() : usable;
-      const wlr_box& geo = geometryBox();
+      const wlr_box& geo = committedContentBox();
       const int width = geo.width > 0 ? geo.width : usable.width;
       const int height = geo.height > 0 ? geo.height : usable.height;
       origin = centeredOverShown(parent->targetBox(), shownIn, width, height);
@@ -457,6 +457,27 @@ namespace andromeda {
     };
   }
 
+  void View::trackDeclaredGeometry() {
+    const wlr_surface* surface = rootSurface();
+    if (m_toplevel == nullptr || surface == nullptr) {
+      return;
+    }
+    const wlr_box& geometry = geometryBox();
+    const ClientSize drawn{.width = surface->current.width, .height = surface->current.height};
+    const bool redrawn = drawn.width != m_drawnSize.width || drawn.height != m_drawnSize.height;
+    const ClientSize asked = currentSize();
+    if (!wlr_box_equal(&geometry, &m_declaredGeometry)) {
+      m_staleGeometry.reset();
+    } else if (redrawn
+        && asked.width > 0
+        && asked.height > 0
+        && (asked.width != geometry.width || asked.height != geometry.height)) {
+      m_staleGeometry = geometry;
+    }
+    m_declaredGeometry = geometry;
+    m_drawnSize = drawn;
+  }
+
   void View::commitFloatingSize() {
     if (!m_floatingSizeConfigure || !configureSettled(m_floatingSizeConfigure->serial)) {
       return;
@@ -499,8 +520,8 @@ namespace andromeda {
     if (const auto& pending = m_floating.pendingSize()) {
       return *pending;
     }
-    const wlr_box& geo = geometryBox();
-    return {geo.width, geo.height};
+    const wlr_box content = committedContentBox();
+    return {content.width, content.height};
   }
 
   std::optional<std::array<int, 2>> View::floatingAxisBasis(bool width) const {
@@ -590,7 +611,7 @@ namespace andromeda {
       }
     }
     if (width <= 0 || height <= 0) {
-      const wlr_box& geo = geometryBox();
+      const wlr_box& geo = committedContentBox();
       width = geo.width;
       height = geo.height;
     }
@@ -725,7 +746,7 @@ namespace andromeda {
     if (!retireFloatingSizeRequest()) {
       return;
     }
-    const wlr_box geo = geometryBox();
+    const wlr_box geo = committedContentBox();
     if (geo.width <= 0 || geo.height <= 0) {
       return;
     }

@@ -1078,7 +1078,7 @@ namespace andromeda {
       return m_workspace->presentedTiledBox(this);
     }
     // A float's scheduled size is the one a maximize or resize is taking it to, and the client's own once it settled.
-    const wlr_box& geometry = geometryBox();
+    const wlr_box& geometry = committedContentBox();
     const int width = scheduledSize().width > 0 ? scheduledSize().width : geometry.width;
     const int height = scheduledSize().height > 0 ? scheduledSize().height : geometry.height;
     return {layoutTargetX(), layoutTargetY(), width, height};
@@ -1151,7 +1151,7 @@ namespace andromeda {
     // itself is flush with the output edge. Vertically, use the output working area. Floating popups can use the whole
     // area. The box is in root toplevel surface coordinates. The xdg scene root is positioned at the window geometry,
     // not at the surface origin.
-    const wlr_box& geometry = geometryBox();
+    const wlr_box& geometry = committedContentBox();
     const wlr_box box{
         .x = tiled() ? geometry.x : target.x - lx + geometry.x,
         .y = target.y - ly + geometry.y,
