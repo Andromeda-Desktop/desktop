@@ -231,6 +231,8 @@ private:
   void layoutHopTitle(Renderer& renderer);
   void placeHopTitle(float grown);
   void endHop();
+  // The tile a hop belonged to and its title show at full strength again.
+  void restHopTile(std::string_view key);
   void restContainer(Flex& container);
   ConfigService* m_config = nullptr;
   MprisService* m_mpris = nullptr;

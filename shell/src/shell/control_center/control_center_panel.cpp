@@ -473,6 +473,11 @@ bool ControlCenterPanel::hopDetail(TabId page, bool open) {
     m_hop->page = page;
     m_hop->pageFace = MotionPresence(0.0F);
   }
+  if (!m_hop->tileKey.empty() && m_hop->tileKey != key) {
+    restHopTile(m_hop->tileKey);
+    // The new tile starts as visible as the sheet around it.
+    m_hop->tileFace = MotionPresence(m_hop->tiles.value());
+  }
   m_hop->tileKey = key;
   m_hop->pageFace.begin();
   m_hop->tiles.begin();
@@ -613,6 +618,16 @@ void ControlCenterPanel::restContainer(Flex& container) {
   container.setHitTestVisible(true);
 }
 
+void ControlCenterPanel::restHopTile(std::string_view key) {
+  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
+  if (Label* source = quick.sharedTitleFor(key); source != nullptr) {
+    source->setOpacity(1.0F);
+  }
+  if (Node* tile = quick.pieceFor(key); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
+    tile->setOpacity(1.0F);
+  }
+}
+
 void ControlCenterPanel::endHop() {
   if (!m_hop.has_value()) {
     return;
@@ -621,13 +636,7 @@ void ControlCenterPanel::endHop() {
   if (hop.title != nullptr) {
     (void)m_rootLayout->removeChild(hop.title);
   }
-  SheetPage& quick = *m_tabs[tabIndex(TabId::Quick)];
-  if (Label* source = quick.sharedTitleFor(hop.tileKey); source != nullptr) {
-    source->setOpacity(1.0F);
-  }
-  if (Node* tile = quick.pieceFor(hop.tileKey); tile != nullptr && !PanelManager::instance().pieceInMotion(*tile)) {
-    tile->setOpacity(1.0F);
-  }
+  restHopTile(hop.tileKey);
   m_contentTitle->setOpacity(1.0F);
   m_contentHeader->setParticipatesInLayout(true);
   restContainer(*m_contentHeader);
