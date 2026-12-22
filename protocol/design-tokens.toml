@@ -403,9 +403,11 @@ spinner_arc = 270.0      # degrees of the spinner ring that draw
 # expression so it cannot drift from its container.
 [component.island]  # 9.1
 height = 32.0
-inset_symbol = 8.0   # R5: (32 - 16) / 2
-inset_text = 12.0    # R5: 32 x 3/8
-gap = 8.0            # inside a group
+end_inset = 14.0     # bar island end to its first or last item
+symbol_gap = 12.0    # between two bar items
+inset_symbol = 8.0   # R5: (32 - 16) / 2, a widget capsule
+inset_text = 12.0    # R5: 32 x 3/8, a widget capsule
+gap = 8.0            # a symbol and its label; two islands side by side
 group_gap = 12.0     # between groups (R3)
 icon = 16.0
 cell = 24.0          # workspace cell, capsule

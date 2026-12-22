@@ -250,33 +250,18 @@ namespace {
   }
 
 
-  // Island content inset from its pill edge; the bar's main-axis padding equals it so the pill's outer edge sits at
-  // the bar's end margin.
-  float barIslandInset(const BarConfig& config) {
-    return std::round(Tokens::componentIslandInsetText * config.scale);
-  }
-
-  // R5: each island end is concentric with the item at that end: symbol ends 8 ((32 - 16) / 2), text ends 12.
+  // Island content inset from its pill edge. The bar's main-axis padding equals it, so the pill's outer edge sits at the
+  // bar's end margin.
   struct IslandInsets {
     float start;
     float end;
   };
 
   IslandInsets barIslandInsets(const BarConfig& config, std::size_t island) {
-    const float symbol = std::round(Tokens::componentIslandInsetSymbol * config.scale);
-    const float text = barIslandInset(config);
+    const float inset = std::round(Tokens::componentIslandEndInset * config.scale);
     const bool vertical = config.position == "left" || config.position == "right";
-    switch (island) {
-    case 0:
-      // The workspace dots lead: (32 - 7) / 2 rounds to the text inset. The app title ends a horizontal island; a
-      // vertical one ends at the app icon, whose 16 box carries about 2 of clear margin, so its ink also sits 12 in.
-      return {text, vertical ? std::round((Tokens::componentIslandInsetSymbol + 2.0F) * config.scale) : text};
-    case 2:
-      // Status symbols lead; the notification and mark symbols end it.
-      return {symbol, symbol};
-    default:
-      return {text, text};
-    }
+    // A vertical left island ends at the app icon, whose 16 box carries about 2 of clear margin.
+    return {inset, island == 0 && vertical ? std::round((Tokens::componentIslandEndInset - 2.0F) * config.scale) : inset};
   }
 
 

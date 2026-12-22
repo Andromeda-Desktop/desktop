@@ -1265,7 +1265,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
       // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
       resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandGap);
+        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
       }
     }
   }
