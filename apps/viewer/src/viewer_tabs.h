@@ -62,7 +62,7 @@ namespace viewer {
     [[nodiscard]] std::optional<std::uint64_t> idOf(const ViewerWindow* tab) const;
     void step(int direction);
     void updateTitle();
-    // After a tab event: title, the window's frame (cards while a split shows) and a rebuild.
+    // After a tab event: title, the window's frame (cards while a split shows) and what fills it.
     void changed();
     // Ctrl+click: a free row joins the shown document's split, a member leaves it; else the row shows.
     void clickRow(std::uint64_t id);
@@ -71,10 +71,13 @@ namespace viewer {
     // `id` joins the focused document's split, or the half of a pane it was dropped on.
     void join(std::uint64_t id, const std::optional<ui::SplitDrop>& drop);
     void leave(std::uint64_t id);
-    // One pane's pages rebuild in place; the whole window when `id` shows alone, unless only its size changed.
-    void rebuildPane(std::uint64_t id, bool sizeOnly);
-    // rebuildPane once, after the current event; a request for more than the size wins.
-    void schedulePane(std::uint64_t id, bool sizeOnly = false);
+    // The shown documents fill the emptied slot, with the focused one's caption and sidebar; the window keeps its scene.
+    void refill();
+    void fillSlot(Renderer& renderer, float width, float height);
+    // These ViewerWindow::Part of a shown document build again in place.
+    void rebuildPane(std::uint64_t id, unsigned parts);
+    // rebuildPane once, after the current event, with every part asked for until then.
+    void schedulePane(std::uint64_t id, unsigned parts);
     // `id`'s pane is now width x height px and at rest: its pages rebuild for it when they depend on the size.
     void settlePane(std::uint64_t id, float width, float height);
     // A Documents row dragged to the scene point: the drop preview, and on drop the join.
@@ -97,7 +100,9 @@ namespace viewer {
     Node* m_caption = nullptr; // the header accessory of the last build
     wl_surface* m_dropSurface = nullptr;
     bool m_immersive = false;
-    std::unordered_map<std::uint64_t, bool> m_pendingPanes; // panes that rebuild after the current event; true: size only
+    Flex* m_slot = nullptr; // holds the split view; null while the never-opened document shows
+    bool m_refill = false;  // the slot shows documents of before the last tab event until refill()
+    std::unordered_map<std::uint64_t, unsigned> m_pendingPanes; // the parts each document builds again after this event
     bool m_dragGhost = false; // a dragged Documents row shows its ghost
     float m_rowWidth = 0.0F;  // a Documents row's width, for its drag ghost
     bool m_allDocuments = false;

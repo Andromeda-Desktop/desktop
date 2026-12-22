@@ -34,6 +34,7 @@ class Node;
 class Renderer;
 class LinkShare;
 class ScrollView;
+class Segmented;
 class SelectionList;
 class StateStore;
 struct KeyboardEvent;
@@ -97,12 +98,18 @@ namespace viewer {
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
     void onLayout(bool active);
     void resizeUnlock(float width, float height);
+    // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
+    void resizePane(float width);
     void retainNoteEditor();
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
-    // Rebuilds only this document's pages (zoom, fit, a new pane size); unset: the whole window rebuilds.
-    void setContentRebuild(std::function<void()> rebuild) { m_contentRebuild = std::move(rebuild); }
+    // The parts of the window a document draws; a change builds again only the ones it touches.
+    enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
+    // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
+    void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
+    // The caption shows a find button while the sidebar is hidden.
+    void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
     [[nodiscard]] bool widthBound() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] float builtWidth() const { return m_areaWidth; }
@@ -172,6 +179,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildThumbs(Renderer& renderer, float width);
     [[nodiscard]] std::unique_ptr<Node> buildNoteField(std::size_t page, annot::Point at, float pageWidth);
     [[nodiscard]] float pageAreaWidth() const;
+    [[nodiscard]] float pagesWidth(float paneWidth) const; // without the padding beside the pages
     float m_areaWidth = 0.0F; // the width of the last build: the window's content or this document's pane
     float m_areaHeight = 0.0F;
     [[nodiscard]] std::unique_ptr<Node> buildOutline(float width);
@@ -222,8 +230,7 @@ namespace viewer {
     void beginSelect(std::size_t page, float x, float y);
     void updateSelect(float x, float y);
     void requestSelect();
-    void rebuild();
-    void rebuildContent();
+    void rebuild(unsigned parts = kAllParts);
     [[nodiscard]] std::size_t currentPage() const;
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
@@ -307,6 +314,18 @@ namespace viewer {
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
+    // The switch and the list under it follow m_sidebarView and the views there are; the rest of the sidebar stays.
+    void refreshSidebarList();
+    void fillSidebarList(Renderer& renderer);
+    void forgetLists();
+    Flex* m_sidebarColumn = nullptr; // holds the switch and the list
+    float m_sidebarWidth = 0.0F;
+    Segmented* m_viewSwitch = nullptr; // null while there is one view
+    std::vector<SidebarView> m_views; // the switch's options
+    Node* m_listNode = nullptr;
+    SidebarView m_listView = SidebarView::Pages; // what m_listNode shows
+    bool m_listFilled = false; // the next layout asks for what the new list shows
+    std::array<Button*, 2> m_searchArrows{}; // previous, next: shown while a search is open
     // Result rows of the last sidebar build, in page order: at most kMaxResultRows from the first hit.
     struct ResultRow {
       std::size_t page = 0;
@@ -353,6 +372,9 @@ namespace viewer {
     Button* m_zoomLabel = nullptr;
     Button* m_zoomOut = nullptr;
     Button* m_zoomIn = nullptr;
+    Button* m_findButton = nullptr;
+    Segmented* m_toolSwitch = nullptr; // the tools of a caption with room for all; null in a split pane
+    Button* m_toolButton = nullptr;    // the current tool in a split pane's caption
     void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
@@ -369,6 +391,8 @@ namespace viewer {
     void settleColumn();
     void showColumn();
     void resetColumn();
+    // `apply` changes the model's zoom or width for a view `viewWidth` px wide. False: there is no page geometry yet.
+    bool relayoutColumn(const std::function<void()>& apply, float viewWidth, float anchorX, float anchorY);
     // (anchorX, anchorY): the viewport point that stays in place (negative = the middle).
     void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F);
     void pinch(const InputArea::PinchData& data);
@@ -419,6 +443,10 @@ namespace viewer {
       std::unique_ptr<Node> editor = nullptr;
     };
     std::optional<PendingNote> m_pendingNote;
+    Node* m_noteCard = nullptr; // the note field on its page
+    // The note's pin and field join its page, or leave it, in place.
+    void showNote();
+    void endNote();
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;
@@ -435,7 +463,7 @@ namespace viewer {
     };
     std::optional<StampFocus> m_stamp;
     std::function<void()> m_titleChanged;
-    std::function<void()> m_contentRebuild;
+    std::function<void(unsigned)> m_rebuild;
     std::string m_shownTitle;
     bool m_signing = false;
     std::vector<annot::Stroke> m_padStrokes;
