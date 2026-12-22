@@ -2272,14 +2272,14 @@ fi)", {path, prompt})});
     focusGrid();
   }
 
-  std::vector<palette::Item> TerminalWindow::paletteItems(PaletteTarget target,
-                                                          std::unordered_map<std::string, std::function<void()>>& runs) {
-    std::vector<palette::Item> items;
+  std::vector<desk::palette::Item>
+  TerminalWindow::paletteItems(PaletteTarget target, std::unordered_map<std::string, std::function<void()>>& runs) {
+    std::vector<desk::palette::Item> items;
     const std::uint64_t shown = m_sessions.shown().value_or(0);
     const auto sessionItem = [&](TerminalWindow& window, std::uint64_t id, std::string trailing) {
       const SessionInfo* info = window.m_sessions.find(id);
       const StatusRow::Data data = window.rowData(*info);
-      items.push_back({.kind = palette::Kind::Session, .id = std::format("session:{}", id), .label = data.name,
+      items.push_back({.kind = desk::palette::Kind::Session, .id = std::format("session:{}", id), .label = data.name,
                        .sub = data.status, .trailing = std::move(trailing),
                        .glyph = data.spinning ? std::string("loader") : data.symbol, .danger = data.symbolDanger});
       return items.back().id;
@@ -2308,7 +2308,7 @@ fi)", {path, prompt})});
     const Keybindings& keys = m_settings.settings().keys;
     const auto addAction = [&](std::string id, std::string label, std::vector<std::string> caps, std::string off,
                                std::function<void()> run) {
-      items.push_back({.kind = palette::Kind::Action, .id = id, .label = std::move(label), .keys = std::move(caps),
+      items.push_back({.kind = desk::palette::Kind::Action, .id = id, .label = std::move(label), .keys = std::move(caps),
                        .off = std::move(off), .glyph = "player-play"});
       runs[std::move(id)] = std::move(run);
     };
@@ -2387,7 +2387,7 @@ fi)", {path, prompt})});
     for (const themes::ThemeChoice& choice : themes::themeChoices(m_settings.themes())) {
       const ThemePalette colours = themes::themePalette(choice.spec);
       std::string id = "theme:" + choice.id;
-      items.push_back({.kind = palette::Kind::Theme, .id = id, .label = choice.name,
+      items.push_back({.kind = desk::palette::Kind::Theme, .id = id, .label = choice.name,
                        .trailing = choice.id == current ? "current" : "",
                        .swatch = {pack(colours.view), pack(colours.accent), pack(colours.ansi[3])}});
       runs[std::move(id)] = [this, theme = choice.id] {
@@ -2411,13 +2411,13 @@ fi)", {path, prompt})});
       closeFind();
     }
     PaletteOpen open;
-    std::vector<palette::Item> items = paletteItems(target, open.runs);
+    std::vector<desk::palette::Item> items = paletteItems(target, open.runs);
     const bool any = target == PaletteTarget::Any;
     open.ui = std::make_shared<CommandPalette>(
         m_window.animations(), std::move(items), any && m_loadRecent ? m_loadRecent() : std::vector<std::string>{},
         CommandPalette::Host{
             .run =
-                [this, any](const palette::Item& item) {
+                [this, any](const desk::palette::Item& item) {
                   auto* now = std::get_if<PaletteOpen>(&m_palette);
                   if (now == nullptr) {
                     return;
@@ -2428,7 +2428,7 @@ fi)", {path, prompt})});
                   }
                   std::function<void()> run = std::move(it->second);
                   // Session ids are per run: a saved one could name another session after a restart.
-                  if (any && item.kind != palette::Kind::Session && m_loadRecent && m_saveRecent) {
+                  if (any && item.kind != desk::palette::Kind::Session && m_loadRecent && m_saveRecent) {
                     std::vector<std::string> recent = m_loadRecent();
                     std::erase(recent, item.id);
                     recent.insert(recent.begin(), item.id);
@@ -2444,14 +2444,19 @@ fi)", {path, prompt})});
                   const std::uint64_t id = openSession(NewShell{});
                   apply(session_event::Rename{id, query});
                 },
+            .noMatch =
+                [](const std::string& query) {
+                  return CommandPalette::NoMatch{.title = i18n::tr("terminal.palette.no-match", "query", query),
+                                                 .hint = i18n::tr("terminal.palette.new-named", "query", query)};
+                },
             .current =
-                [this](const palette::Item* item) {
+                [this](const desk::palette::Item* item) {
                   auto* now = std::get_if<PaletteOpen>(&m_palette);
                   if (now == nullptr) {
                     return;
                   }
                   std::optional<std::string> preview;
-                  if (item != nullptr && item->kind == palette::Kind::Theme) {
+                  if (item != nullptr && item->kind == desk::palette::Kind::Theme) {
                     preview = item->id.substr(std::string_view("theme:").size());
                   }
                   if (preview != now->preview) {
@@ -2470,6 +2475,7 @@ fi)", {path, prompt})});
                   });
                   m_window.invalidate();
                 },
+            .placeholder = i18n::tr("terminal.palette.placeholder"),
         });
     const float s = m_window.uiScale();
     const CommandPalette::Rect slot{0.0F, 0.0F, m_contentWidth, m_contentHeight};
@@ -2480,7 +2486,7 @@ fi)", {path, prompt})});
       const PaneRect& r = *card;
       const float caption = Tokens::componentWindowCaption * s;
       dim = {r.x, r.y + caption, r.width, r.height - caption};
-      if (r.width >= Tokens::componentTerminalPaletteNarrow * s) {
+      if (r.width >= Tokens::componentCommandPaletteNarrow * s) {
         dock = {r.x, r.y, r.width, r.height};
       }
     }
