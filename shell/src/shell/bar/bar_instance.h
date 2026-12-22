@@ -178,6 +178,8 @@ struct BarInstance {
   // Maps each widget's root node to its Widget so hover-change events resolve to the owning widget.
   std::unordered_map<const Node*, Widget*> widgetByRoot;
   Widget* hoverHighlightWidget = nullptr;
+  // The press spring of each area, so a release continues its own press.
+  std::unordered_map<const InputArea*, AnimationManager::Id> pressAnims;
 
   Signal<>::ScopedConnection paletteConn;
   Signal<>::ScopedConnection glassConn;

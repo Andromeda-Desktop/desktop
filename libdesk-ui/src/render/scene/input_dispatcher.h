@@ -27,6 +27,8 @@ public:
   using FocusChangeCallback = std::function<void(InputArea* oldArea, InputArea* newArea)>;
   // Every button press at scene x, y, before it reaches its area.
   using PressCallback = std::function<void(float x, float y)>;
+  // An area takes a held button, or gives it up on release or cancel (button 0); called before the area hears of it.
+  using PressChangeCallback = std::function<void(InputArea& area, std::uint32_t button, bool pressed)>;
   struct TabFocusSnapshot {
     std::optional<std::size_t> index;
     std::optional<std::string> key;
@@ -55,6 +57,7 @@ public:
   void setCursorShapeCallback(CursorShapeCallback callback);
   void setHoverChangeCallback(HoverChangeCallback callback);
   void setFocusChangeCallback(FocusChangeCallback callback);
+  void setPressChangeCallback(PressChangeCallback callback) { m_pressChangeCallback = std::move(callback); }
   void setPressCallback(PressCallback callback);
   void setTextInputContext(
       Surface* surface, TextInputService* service, bool keyboardFocusActivation = false,
@@ -137,6 +140,7 @@ private:
   HoverChangeCallback m_hoverChangeCallback;
   FocusChangeCallback m_focusChangeCallback;
   PressCallback m_pressCallback;
+  PressChangeCallback m_pressChangeCallback;
   Surface* m_textInputSurface = nullptr;
   TextInputService* m_textInputService = nullptr;
   bool m_textInputKeyboardFocusActivation = false;

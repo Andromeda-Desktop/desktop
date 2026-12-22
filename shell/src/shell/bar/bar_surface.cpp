@@ -1006,9 +1006,10 @@ namespace {
           }
           float rootX = 0.0F;
           float rootY = 0.0F;
-          Node::absolutePosition(root, rootX, rootY);
-          rootX -= underlayX;
-          rootY -= underlayY;
+          // From the centre, which a press scale leaves in place.
+          Node::mapToScene(root, root->width() * 0.5F, root->height() * 0.5F, rootX, rootY);
+          rootX -= underlayX + root->width() * 0.5F;
+          rootY -= underlayY + root->height() * 0.5F;
           const float mainExtent = isVertical ? root->height() : root->width();
           const float pad = mainExtent > 0.5F ? widget->barCapsuleSpec().padding * widget->contentScale() : 0.0F;
           const float hoverW = isVertical ? hoverCross : root->width() + 2.0F * pad;
@@ -1261,6 +1262,14 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
       updateWidgetHoverHighlight(*inst, next);
       updateAccordionExpansion(*inst, next);
     });
+    instance.inputDispatcher.setPressChangeCallback(
+        [this, inst = &instance](InputArea& area, std::uint32_t button, bool pressed) {
+          // The release of any button ends the hold, so it ends the press too.
+          if (button == BTN_LEFT || !pressed) {
+            animateAreaPress(*inst, area, pressed);
+          }
+        }
+    );
 
     if (instance.barConfig.smartAutoHide && m_platform != nullptr) {
       instance.smartAutoHidePinnedVisible = smartAutoHideWantsPinnedVisible(*m_platform, instance.output);

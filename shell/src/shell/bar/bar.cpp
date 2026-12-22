@@ -1207,8 +1207,11 @@ namespace bar_detail {
     }
     float x = 0.0F;
     float y = 0.0F;
-    Node::absolutePosition(node, x, y);
-    return std::array<float, 4>{x, y, node->width(), node->height()};
+    // From the centre, which a press scale leaves in place.
+    Node::mapToScene(node, node->width() * 0.5F, node->height() * 0.5F, x, y);
+    return std::array<float, 4>{
+        x - node->width() * 0.5F, y - node->height() * 0.5F, node->width(), node->height()
+    };
   }
 
   bool inCenterLane(const BarInstance& instance, const Widget& widget) {

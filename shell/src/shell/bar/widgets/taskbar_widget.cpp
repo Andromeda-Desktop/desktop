@@ -772,34 +772,6 @@ void TaskbarWidget::glideSpacer(Box* spacer, float from, float to, bool leaving)
   requestFrameTick();
 }
 
-// Press (P2): 0.96 up to 96 px, 0.98 up to 240 px, none above; down on press, back on release.
-void TaskbarWidget::pressTile(InputArea& tile, bool pressed) {
-  const float s = m_contentScale;
-  const float size = std::max(tile.width(), tile.height());
-  const float depth = size <= 96.0F * s ? 0.96F : size <= 240.0F * s ? 0.98F : 1.0F;
-  if (m_animations == nullptr || depth == 1.0F) {
-    return;
-  }
-  tile.setTransformOrigin(tile.width() * 0.5F, tile.height() * 0.5F);
-  InputArea* node = &tile;
-  // A release continues the press of the same tile at its speed; a tile pressed again later starts over.
-  if (m_pressedTile != node) {
-    m_animations->cancelForOwner(node);
-    m_pressedTile = node;
-    m_pressAnim = 0;
-  }
-  m_pressAnim = m_animations->drive(
-      m_pressAnim, tile.scale(), pressed ? depth : 1.0F,
-      Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
-      [this, node](float v) {
-        node->setScale(v);
-        requestRedraw();
-      },
-      {}, node, 0.0F, Unit::Scale, true
-  );
-  requestFrameTick();
-}
-
 bool TaskbarWidget::taskMatchesDesktopEntry(const TaskModel& task, const DesktopEntry& entry) {
   const std::string entryIdLower = StringUtils::toLower(entry.id);
   if (!entryIdLower.empty()
@@ -1485,9 +1457,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       if (*pressBox != nullptr && data.button == BTN_LEFT) {
         (*pressBox)->setFill(colorSpecFromRole(data.pressed ? ColorRole::Fill3 : ColorRole::Fill2));
         requestRedraw();
-      }
-      if (data.button == BTN_LEFT) {
-        pressTile(*dragArea, data.pressed);
       }
       // m_drag.area is set on press and cleared when the gesture ends, so pointer identity alone
       // says whether this tile owns the live gesture.

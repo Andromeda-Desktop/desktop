@@ -133,6 +133,8 @@ public:
   [[nodiscard]] Box* barHoverBox() const noexcept { return m_hoverBox; }
   void setBarHoverProgress(float progress) noexcept { m_hoverProgress = progress; }
   [[nodiscard]] float barHoverProgress() const noexcept { return m_hoverProgress; }
+  void setBarPressProgress(float progress) noexcept { m_pressProgress = progress; }
+  [[nodiscard]] float barPressProgress() const noexcept { return m_pressProgress; }
   void setBarHoverAnimation(AnimationManager::Id id) noexcept { m_hoverAnim = id; }
   [[nodiscard]] AnimationManager::Id barHoverAnimation() const noexcept { return m_hoverAnim; }
   // Outermost node for flex layout / anchor alignment (capsule shell when enabled).
@@ -198,6 +200,7 @@ protected:
   Box* m_capsuleBox = nullptr;
   Box* m_hoverBox = nullptr;
   float m_hoverProgress = 0.0F;
+  float m_pressProgress = 0.0F;
   AnimationManager::Id m_hoverAnim = 0;
 
 private:

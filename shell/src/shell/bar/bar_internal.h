@@ -31,6 +31,8 @@ namespace bar_detail {
   // Hover highlight: peak fill alpha of the widget-foreground tint, and the cross-axis inset
   // (logical px, content-scaled) of per-member pills inside capsule groups.
   constexpr float kWidgetHoverFillAlpha = 0.1F;
+  // What a held button adds to it: the next step of the fill ladder.
+  constexpr float kWidgetPressFillAlpha = 0.06F;
   constexpr float kGroupHoverCrossInset = 2.0F;
 
   [[nodiscard]] inline bool barConfigUsesSlideSurface(const BarConfig& cfg) noexcept { return cfg.isAutoHideEnabled(); }

@@ -163,6 +163,7 @@ private:
   void attachWidgetsToSections(BarInstance& instance);
   void updateWidgetHoverHighlight(BarInstance& instance, InputArea* hoveredArea);
   void animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, bool hovered);
+  void animateAreaPress(BarInstance& instance, InputArea& area, bool pressed);
   void updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea);
   void beginAccordionAnimation(BarInstance& instance, BarCapsuleRun& run, bool expanded);
   void rebuildInstanceContents(BarInstance& instance, const BarConfig& newConfig);

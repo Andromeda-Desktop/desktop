@@ -282,7 +282,10 @@ void InputArea::dispatchPress(
       m_onPress(data);
     }
   } else {
-    const bool releasedInside = containsLocalPoint(localX, localY, true);
+    // An area that shrinks under the press still takes a release at the edge it was pressed on.
+    const float restX = transformOriginX() + (localX - transformOriginX()) * scaleX();
+    const float restY = transformOriginY() + (localY - transformOriginY()) * scaleY();
+    const bool releasedInside = containsLocalPoint(localX, localY, true) || containsLocalPoint(restX, restY, true);
     const bool shouldClick = m_pressed && m_pressedButton == button && releasedInside && m_onClick;
     m_pressed = false;
     m_pressedButton = 0;

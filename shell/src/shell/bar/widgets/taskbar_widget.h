@@ -305,7 +305,6 @@ private:
   void endDrag(bool commit);
   void applyDragLayout();
   void glideSpacer(Box* spacer, float from, float to, bool leaving);
-  void pressTile(InputArea& tile, bool pressed);
   void requestDragLayout();
   [[nodiscard]] static bool taskMatchesDesktopEntry(const TaskModel& task, const DesktopEntry& entry);
   void setEntryPinned(const DesktopEntry& entry, bool pinned);
@@ -357,8 +356,6 @@ private:
   // pin-list write lands, otherwise it snaps back to the pre-write order for a frame.
   bool m_dragParked = false;
   bool m_suppressTileClick = false;
-  const InputArea* m_pressedTile = nullptr;
-  AnimationManager::Id m_pressAnim = 0;
   // Guards deferred callbacks: writing the pin list reloads the bar, which destroys this widget.
   std::shared_ptr<void> m_aliveGuard = std::make_shared<int>(0);
 
