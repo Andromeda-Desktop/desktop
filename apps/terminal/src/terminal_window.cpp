@@ -100,6 +100,11 @@ namespace term {
   namespace {
     constexpr Logger kLog("terminal");
 
+    // The broken-settings line beside its symbol and button.
+    float bannerTextWidth(float width, float s) {
+      return width - (Tokens::spaceP12 * 2.0F + Tokens::sizeSymbolInline + Tokens::spaceP64 + Tokens::spaceP8 * 3.0F) * s;
+    }
+
     // The status comes first, so truncation removes the command, never the outcome.
     std::string withCommand(const std::string& status, const std::string& command) {
       return command.empty() ? status : status + " · " + command;
@@ -152,8 +157,6 @@ namespace term {
       m_split.repaintFocus();
     });
     m_window.setSceneSource([this] { return windowScene(m_settings); });
-    // Split cards are placed for the content width at build: the settled sidebar width needs a new layout.
-    m_window.setSidebarSettled([this] { m_window.requestRebuild(); });
     // The content is a slot: a session switch swaps the view inside it in place, so the sidebar keeps its nodes.
     m_window.setContentBuilder([this](Renderer& renderer, float width, float height) -> std::unique_ptr<Node> {
       m_bandStatus = nullptr; // the header rebuilds after the content and sets it again
@@ -170,24 +173,26 @@ namespace term {
       m_contentWidth = width;
       m_contentHeight = height - bannerH;
       m_bannerHeight = bannerH;
+      m_bannerText = nullptr;
       fillSlot(renderer);
       registerDropTarget();
       if (invalid == nullptr) {
         return slot;
       }
       // A broken terminal.toml: one line above the sessions until the file parses again.
-      const float pad = Tokens::spaceP12 * s;
       const std::string name = m_settings.path().filename().string();
-      auto banner = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = pad, .width = width, .height = bannerH});
+      auto banner = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP12 * s, .width = width,
+                             .height = bannerH});
       banner->setFill(colorSpecFromRole(ColorRole::SolidRegular));
       banner->addChild(ui::glyph({.glyph = "alert-triangle",
                                   .glyphSize = Tokens::sizeSymbolInline * s,
                                   .color = colorSpecFromRole(ColorRole::DangerText)}));
-      banner->addChild(ui::label({.text = i18n::tr(invalid->error.line > 0 ? "terminal.window.settings-error-line" : "terminal.window.settings-error",
+      banner->addChild(ui::label({.out = &m_bannerText,
+                                  .text = i18n::tr(invalid->error.line > 0 ? "terminal.window.settings-error-line" : "terminal.window.settings-error",
                                           "name", name, "line", invalid->error.line, "message", invalid->error.message),
                                   .fontSize = Tokens::typeFootnote.size * s,
                                   .color = colorSpecFromRole(ColorRole::Label1),
-                                  .maxWidth = width - pad * 2.0F - (Tokens::sizeSymbolInline + Tokens::spaceP64 + Tokens::spaceP8 * 3.0F) * s,
+                                  .maxWidth = bannerTextWidth(width, s),
                                   .maxLines = 1,
                                   .ellipsize = TextEllipsize::End,
                                   .flexGrow = 1.0F}));
@@ -464,12 +469,17 @@ namespace term {
         }
       }
     });
-    // A window size change keeps the scene: the slot's size moves to the split (its cards settle their views) or to
+    // A new content size keeps the scene: the slot's size moves to the split (its cards settle their views) or to
     // the view that shows alone.
-    m_window.setLayoutCallback([this] {
-      const AppWindow::Rect rect = m_window.contentRect();
-      m_contentWidth = rect.width;
-      m_contentHeight = std::max(0.0F, rect.height - m_bannerHeight);
+    m_window.setContentSizeCallback([this](float width, float height) {
+      // Both are placed over the panes for the size they opened at.
+      closePalette();
+      closeBrowse();
+      if (m_bannerText != nullptr) {
+        m_bannerText->setMaxWidth(bannerTextWidth(width, m_window.uiScale()));
+      }
+      m_contentWidth = width;
+      m_contentHeight = std::max(0.0F, height - m_bannerHeight);
       m_split.resize(m_contentWidth, m_contentHeight);
       if (m_split.split()) {
         return;

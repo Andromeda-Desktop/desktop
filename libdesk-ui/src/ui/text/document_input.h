@@ -18,6 +18,9 @@ namespace desk::text {
     [[nodiscard]] std::string selectedText() const override;
     [[nodiscard]] Selection selection() const;
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
+    // False once the document changed outside this field: its text and offsets are old until the next reveal().
+    [[nodiscard]] bool current() const;
+    void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
     // What the user typed: one printable ASCII character (`text`), Enter, or Backspace without Ctrl/Alt/Super.

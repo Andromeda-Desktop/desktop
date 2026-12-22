@@ -54,7 +54,7 @@ namespace editor {
     Timer autosaveTimer; // runs only in Autosave::Armed
     unsigned prompts=0;  // save sheets and confirmations open for this tab
     [[nodiscard]] Draft capture() const { return {path, original, view, buffer->text(), bom, ending, sequence, split, split && secondary, split ? other : Selection{},encoding}; }
-    [[nodiscard]] std::string title() const { return path.empty() ? "Untitled" : path.filename().string(); }
+    [[nodiscard]] std::string title() const;
     // Autosave waits for the user's choice after another program changed the file; a Conflict with autosave off is
     // kept for when it turns back on, but nothing is paused.
     [[nodiscard]] bool paused(bool autosaving) const { return autosaving && autosave==Autosave::Conflict; }

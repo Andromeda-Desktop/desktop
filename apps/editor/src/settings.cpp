@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "i18n/i18n.h"
 #include "ui/themes/theme_package.h"
 
 #define TOML_HEADER_ONLY 1
@@ -59,7 +60,7 @@ namespace editor {
           return nullptr;
         }
         if (!t->is_table()) {
-          fail(*t, "[" + std::string(table) + "] must be a table");
+          fail(*t, i18n::tr("editor.settings-error.table", "name", table));
           return nullptr;
         }
         return t->as_table()->get(key);
@@ -80,7 +81,7 @@ namespace editor {
           if (const auto v = n->value_exact<bool>()) {
             out = *v;
           } else {
-            fail(*n, where(table, key) + " must be true or false");
+            fail(*n, i18n::tr("editor.settings-error.boolean", "key", where(table, key)));
           }
         }
       }
@@ -90,7 +91,7 @@ namespace editor {
           if (const auto v = n->value_exact<std::int64_t>()) {
             out = static_cast<int>(std::clamp<std::int64_t>(*v, min, max));
           } else {
-            fail(*n, where(table, key) + " must be a whole number");
+            fail(*n, i18n::tr("editor.settings-error.number", "key", where(table, key)));
           }
         }
       }
@@ -100,7 +101,7 @@ namespace editor {
           if (const auto v = n->value_exact<std::string>()) {
             out = *v;
           } else {
-            fail(*n, where(table, key) + " must be a string");
+            fail(*n, i18n::tr("editor.settings-error.text", "key", where(table, key)));
           }
         }
       }
@@ -110,7 +111,7 @@ namespace editor {
           if (const auto v = n->value_exact<std::string>(); v && desk::themes::isThemeId(*v)) {
             out = *v;
           } else {
-            fail(*n, where(table, key) + " must be a theme id such as \"system\" or a theme folder name");
+            fail(*n, i18n::tr("editor.settings-error.theme", "key", where(table, key)));
           }
         }
       }
@@ -125,7 +126,7 @@ namespace editor {
             }
           }
         }
-        fail(n, std::string(what) + " must be one of " + choiceList(names));
+        fail(n, i18n::tr("editor.settings-error.choice", "key", what, "choices", choiceList(names)));
         return false;
       }
 
@@ -144,7 +145,7 @@ namespace editor {
         return;
       }
       if (!t->is_table()) {
-        r.fail(*t, "[indent.languages] must be a table");
+        r.fail(*t, i18n::tr("editor.settings-error.table", "name", "indent.languages"));
         return;
       }
       out.clear();
@@ -153,13 +154,13 @@ namespace editor {
         const std::string where = "indent.languages." + name;
         const toml::table* entry = node.as_table();
         if (entry == nullptr) {
-          r.fail(node, where + " must be { style = \"spaces\" or \"tabs\", width = 1 to 8 }");
+          r.fail(node, i18n::tr("editor.settings-error.language", "key", where));
           return;
         }
         const toml::node* style = entry->get("style");
         const toml::node* width = entry->get("width");
         if (style == nullptr || width == nullptr) {
-          r.fail(node, where + " needs both style and width");
+          r.fail(node, i18n::tr("editor.settings-error.language-parts", "key", where));
           return;
         }
         IndentRule rule;
@@ -168,7 +169,7 @@ namespace editor {
         }
         const auto w = width->value_exact<std::int64_t>();
         if (!w) {
-          r.fail(*width, where + ".width must be a whole number");
+          r.fail(*width, i18n::tr("editor.settings-error.number", "key", where + ".width"));
           return;
         }
         rule.width = static_cast<int>(std::clamp<std::int64_t>(*w, SettingsLimits::kIndentWidthMin, SettingsLimits::kIndentWidthMax));
@@ -182,14 +183,14 @@ namespace editor {
         return;
       }
       if (!t->is_table()) {
-        r.fail(*t, "[keys] must be a table");
+        r.fail(*t, i18n::tr("editor.settings-error.table", "name", "keys"));
         return;
       }
       for (const auto& [key, node] : *t->as_table()) {
         const std::string where = "keys." + std::string(key.str());
         const auto spec = node.value_exact<std::string>();
         if (!spec) {
-          r.fail(node, where + " must be a key like \"ctrl+f\", or \"\" to remove the shortcut");
+          r.fail(node, i18n::tr("editor.settings-error.key", "key", where));
           return;
         }
         if (spec->empty()) {
@@ -202,7 +203,7 @@ namespace editor {
         } catch (const std::runtime_error&) {
         }
         if (!chord) {
-          r.fail(node, where + " must be a key like \"ctrl+shift+f\" (ctrl, shift, alt), or \"\" to remove the shortcut");
+          r.fail(node, i18n::tr("editor.settings-error.chord", "key", where));
           return;
         }
         out[std::string(key.str())] = *chord;
