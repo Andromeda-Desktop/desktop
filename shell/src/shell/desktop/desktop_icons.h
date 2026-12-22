@@ -224,7 +224,7 @@ private:
   void glide(InputArea& area, const std::string& name, float x, float y);
   // Saved grid places by file name (DESIGN.md: positions per output, $XDG_STATE_HOME/andromeda/desktop-icons.json).
   std::map<std::string, Slot> m_slots;
-  // Snap to Grid off: the icon's top-left in px, x measured from the start corner's side. Its slot stays the nearest
+  // Snap to Grid off: the icon's top-left in px at interface scale 1, x measured from the start corner's side. Its slot stays the nearest
   // grid cell, so new files fill around it.
   std::map<std::string, std::pair<float, float>> m_freeAt;
   std::optional<bool> m_snapToGrid;

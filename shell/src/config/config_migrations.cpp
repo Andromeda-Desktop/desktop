@@ -130,9 +130,7 @@ namespace noctalia::config {
           && std::ranges::any_of(*list, [entry](const toml::node& node) { return node.value<std::string_view>() == entry; });
     }
 
-    // The Windows and macOS layouts save their bar geometry with the bar, so a new default reaches a saved bar only here:
-    // cells and the status group round at 12 (was 8), the taskbar starts 12 from its end (was 0) with its status symbols
-    // 16 apart (was 8), and the bell, search and Control Center cells follow their row. A value the user changed stays.
+    // The Windows and macOS layouts save their bar geometry with the bar, so a new default reaches a saved bar only here.
     void migrateDesktopLayoutBars(toml::table& root, const toml::table&, schema::Diagnostics&) {
       auto* bars = root["bar"].as_table();
       if (bars == nullptr) {

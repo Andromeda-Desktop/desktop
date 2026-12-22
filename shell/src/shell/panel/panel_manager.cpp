@@ -889,9 +889,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       || (activePlacement == PanelPlacement::Attached
           && m_attachedPanelAvailabilityCallback != nullptr
           && !m_attachedPanelAvailabilityCallback(request.output, m_sourceBarName));
+  const bool hangsFromAnchor =
+      request.hasAnchorPosition && !(request.fromCenterLane && m_activePanel->centersWithCenterLane());
   const bool useFloatingAnchor = !useCenterScreenLayout
-      && request.hasAnchorPosition
-      && !(request.fromCenterLane && m_activePanel->centersWithCenterLane())
+      && hangsFromAnchor
       && (morphFromIsland || openNearClickEnabled(m_activePanel, m_activePanelId, m_config));
   const auto barRect = resolveBarVisibleRect(barConfig, outputWidth, outputHeight);
   // A content-fitted slot reserves the panel's maximum height up front, so it must fit
@@ -1321,7 +1322,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     std::int32_t visualX = 0;
     std::int32_t visualY = 0;
     const bool useAnchorForAttached =
-        request.hasAnchorPosition && openNearClickEnabled(m_activePanel, m_activePanelId, m_config);
+        hangsFromAnchor && openNearClickEnabled(m_activePanel, m_activePanelId, m_config);
     // A position on the bar's own edge aligns the panel to that end of the bar, at the
     // same inset bound the click anchor clamps to; anything else stays bar-centered.
     const auto attachedAlign = shell::attachedPositionAlign(panelPosition, barPosition);

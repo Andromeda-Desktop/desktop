@@ -1946,6 +1946,7 @@ namespace shell::dock {
       }
 
       float extraOffset = 0.0F;
+      item.carried = i == source;
       if (i == source) {
         if (item.dragAnimId != 0) {
           instance.animations.cancel(item.dragAnimId);
@@ -1953,7 +1954,6 @@ namespace shell::dock {
         }
         item.dragMainOffset = instance.drag.currentMain - instance.drag.startMain;
         item.dragTarget = item.dragMainOffset;
-        item.carried = true;
         item.area->setZIndex(200);
         Node* iconNode =
             item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);

@@ -30,6 +30,10 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 
 - Rulebook 7.9 (step on the frame clock, never a wall-clock timer): theme transitions step on a 16 ms wall timer (`shell/src/theme/theme_service.cpp:303`), because ThemeService owns no surface. The timer runs only during a transition, so idle wakeups stay at zero. All other shell animations step on `wl_callback` time (b2f463c8b).
 
+## Connecting Wi-Fi symbol (2026-12-22)
+
+- Looping animations run in the compositor frame loop: the bar's connecting Wi-Fi symbol steps on a 1.2 s cycle timer (`NetworkWidget::setCycling`), because the compositor loops properties of a whole surface, not one symbol inside the bar. It redraws only when the symbol changes, and only while connecting.
+
 ## Share picker (2026-11-15)
 
 - Thumbnails fit inside the tile (contain), not the mockup's cover crop from the top left: real windows have any aspect

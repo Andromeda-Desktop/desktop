@@ -727,7 +727,7 @@ void DesktopIcons::placeAt(const std::string& name, float x, float y) {
     const float top = std::clamp(y - static_cast<float>(m_plate) / 2.0F, 0.0F,
                                  static_cast<float>(m_surface->height()) - static_cast<float>(m_cellH));
     const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
-    m_freeAt[name] = {fromRight ? w - static_cast<float>(m_cellW) - left : left, top};
+    m_freeAt[name] = {(fromRight ? w - static_cast<float>(m_cellW) - left : left) / m_scale, top / m_scale};
   } else {
     m_freeAt.erase(name);
   }
@@ -945,10 +945,13 @@ void DesktopIcons::rebuildCells() {
   for (Cell& cell : m_cells) {
     cell.x = slotX(cell.slot.column);
     cell.y = slotY(cell.slot.row);
-    if (const auto it = m_freeAt.find(cell.info->name); free && !cell.stack && it != m_freeAt.end()) {
-      // Kept inside the surface when the output shrinks.
-      cell.x = std::clamp(fromRight ? maxX - it->second.first : it->second.first, 0.0F, std::max(0.0F, maxX));
-      cell.y = std::clamp(it->second.second, 0.0F, std::max(0.0F, maxY));
+    // An icon whose saved cell is off this screen has a grid place instead, so such icons do not pile up at the edge.
+    const auto saved = m_slots.find(cell.info->name);
+    if (const auto it = m_freeAt.find(cell.info->name); free && !cell.stack && it != m_freeAt.end()
+        && saved != m_slots.end() && saved->second == cell.slot) {
+      const float x = it->second.first * m_scale;
+      cell.x = std::clamp(fromRight ? maxX - x : x, 0.0F, std::max(0.0F, maxX));
+      cell.y = std::clamp(it->second.second * m_scale, 0.0F, std::max(0.0F, maxY));
     }
   }
   std::set<std::string> present;
@@ -1125,7 +1128,7 @@ void DesktopIcons::drop() {
     if (free) {
       const float x = std::clamp(cell.x + dx, 0.0F, std::max(0.0F, maxX));
       const float y = std::clamp(cell.y + dy, 0.0F, std::max(0.0F, maxY));
-      m_freeAt[cell.info->name] = {fromRight ? maxX - x : x, y};
+      m_freeAt[cell.info->name] = {(fromRight ? maxX - x : x) / m_scale, y / m_scale};
       m_slots[cell.info->name] =
           slotAt(x + static_cast<float>(m_cellW) / 2.0F, y + static_cast<float>(m_plate) / 2.0F);
       continue;
