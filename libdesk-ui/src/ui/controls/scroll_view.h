@@ -1,5 +1,6 @@
 #pragma once
 
+#include "motion/desk_motion.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/scrollbar.h"
@@ -77,7 +78,7 @@ public:
   void setCardStyle(float scale = 1.0F, float fillOpacity = 1.0F, bool showBorder = Style::cardBordersEnabled());
   void bindState(ScrollViewState* state);
   // Paging: the view rests on multiples of `step` (0 = off). A release or a wheel gesture springs to one page
-  // (spring.page, carrying the release velocity); the ends rubber-band while dragging.
+  // (spring.page, carrying the release velocity).
   void setPaging(float step);
   void scrollToPage(std::size_t page);
   void setOnScrollChanged(std::function<void(float)> callback);
@@ -91,7 +92,10 @@ public:
   void dragMove(float position);
   void dragEnd() { releaseDrag(); }
 
+  // Always within 0 and maxScrollOffset().
   [[nodiscard]] float scrollOffset() const noexcept { return m_scrollOffset; }
+  // Where the content is drawn: past the range while an end gives way to a finger or springs back.
+  [[nodiscard]] float scrollPosition() const noexcept { return m_scrollOffset + m_overscroll; }
   [[nodiscard]] float maxScrollOffset() const noexcept { return m_maxScrollOffset; }
   [[nodiscard]] bool scrollable() const noexcept { return m_maxScrollOffset > 0.0F; }
   [[nodiscard]] ScrollOrientation orientation() const noexcept { return m_orientation; }
@@ -120,14 +124,27 @@ private:
   void applyPalette();
   void onPaletteToneChanged() override { applyPalette(); }
   void applyScrollOffset();
-  void applyScrollOffsetValue(float offset, bool allowOverscroll = false);
+  // Rest: nothing moves the view. Finger: a touchpad, touch or drag holds it, 1:1 (rulebook 7.7). Glide: it slows
+  // down freely after a release. Settle: a spring brings it to a page or back from past an end. Seek: a wheel step or
+  // the app sends it to m_targetScrollOffset.
+  enum class Motion : std::uint8_t { Rest, Finger, Glide, Settle, Seek };
+  void grip();
+  void track(float offset);
+  // Velocities are px/s.
+  void release();
+  void glide(float velocity);
+  void glideTo(float position);
+  void settleTo(float target, float velocity);
+  void settlePage(float velocity);
+  void springToPage(std::size_t page, float velocity);
+  void showPosition(float position);
+  void fitScrollToRange();
+  [[nodiscard]] float bandDimension() const noexcept;
   void releaseDrag();
   void stopScrollAnimation();
+  void restScroll();
   void jumpTo(float offset);
-  void animateScrollTo(float target, float velocityPxPerS = 0.0F);
-  void startFling();
-  void settlePage(float velocityPxPerMs);
-  void springToPage(std::size_t page, float velocityPxPerS);
+  void animateScrollTo(float target);
   [[nodiscard]] std::size_t pageCount() const noexcept;
   void updateTouchScrollAxis();
   [[nodiscard]] float clampOffset(float offset) const noexcept;
@@ -160,11 +177,13 @@ private:
   bool m_measuring = false;
   float m_contentScale = 1.0F;
   float m_scrollWheelStep = Style::scrollWheelStep;
-  float m_dragStartPosition = 0.0F;
-  float m_dragStartOffset = 0.0F;
+  float m_overscroll = 0.0F;   // signed px shown past the nearest end
+  float m_fingerOffset = 0.0F; // where the finger would have the view without the give at the ends
+  float m_gripOffset = 0.0F;
+  desk::motion::VelocityTracker m_fingerSpeed;
   float m_lastDragPosition = 0.0F;
-  float m_dragVelocity = 0.0F;
-  std::chrono::steady_clock::time_point m_lastDragSampleAt;
+  float m_pixelScale = 1.0F;
+  Motion m_motion = Motion::Rest;
   std::uint32_t m_scrollAnimId = 0;
   std::weak_ptr<const ScrollView*> m_hoverToken;
   std::uint32_t m_hoverAnim = 0;
