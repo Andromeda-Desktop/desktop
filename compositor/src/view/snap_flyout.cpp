@@ -2,8 +2,9 @@
 
 #include "config/config.h"
 #include "design_tokens.h"
-#include "scene/glass_panel.h"
 #include "output/output.h"
+#include "scene/color.h"
+#include "scene/glass_panel.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -16,36 +17,19 @@
 
 namespace andromeda {
   namespace {
-    // Board desktop-layouts.html section 3 (radius set B): popover r 12, p 8, holding prototype SNAP_LAYOUTS as 3 x 2
-    // minis of a 16:10 screen, 64 x 40, zones r 4 and 4 apart, layouts 8 apart.
-    constexpr int kPad = 8;
-    constexpr int kMiniW = 64;
-    constexpr int kMiniH = 40;
-    constexpr int kGap = 8;
-    constexpr int kZoneGap = 4;
+    // Board desktop-layouts.html section 3: a popover holding prototype SNAP_LAYOUTS as 3 x 2 minis of a 16:10 screen.
     constexpr int kColumns = 3;
-    constexpr int kSheetRadius = 12;
-    constexpr int kZoneRadius = 4;
-    constexpr int kSheetW = 2 * kPad + kColumns * kMiniW + (kColumns - 1) * kGap;
-    constexpr int kSheetH = 2 * kPad + 2 * kMiniH + kGap;
 
     std::array<float, 4> token(std::uint32_t value) {
-      const auto channel = [value](int shift) { return static_cast<float>((value >> shift) & 0xFFU) / 255.0F; };
-      const float a = channel(0);
-      return {channel(24) * a, channel(16) * a, channel(8) * a, a};
+      std::array<float, 4> color{};
+      premultiplied(color.data(), tokenColor(value), 1.0F);
+      return color;
     }
 
     bool holds(const wlr_box& box, double x, double y) {
       return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
     }
 
-    wlr_scene_rect* roundRect(wlr_scene_tree* parent, int radius) {
-      wlr_scene_rect* rect = wlr_scene_rect_create(parent, 1, 1, std::array<float, 4>{}.data());
-      if (rect != nullptr) {
-        wlr_scene_rect_set_corner_radius(rect, radius);
-      }
-      return rect;
-    }
   } // namespace
 
   SnapFlyout::SnapFlyout(Server& server, wlr_scene_tree* parent)
@@ -58,7 +42,7 @@ namespace andromeda {
     m_panel = std::make_unique<GlassPanel>(m_tree, glass::Role::Panel);
     for (size_t layout = 0; layout < kSnapLayouts; ++layout) {
       for (size_t zone = 0; zone < snapLayoutZones(layout); ++zone) {
-        m_zoneRects.push_back(roundRect(m_tree, kZoneRadius));
+        m_zoneRects.push_back(wlr_scene_rect_create(m_tree, 1, 1, std::array<float, 4>{}.data()));
       }
     }
     m_zoneFill.resize(m_zoneRects.size());
@@ -72,34 +56,38 @@ namespace andromeda {
       return;
     }
     m_view = Ref<View>(&view);
-    const int left = std::clamp(x - kSheetW / 2, bounds.x, std::max(bounds.x, bounds.x + bounds.width - kSheetW));
-    const int top = std::clamp(y, bounds.y, std::max(bounds.y, bounds.y + bounds.height - kSheetH));
-    m_box = {left, top, kSheetW, kSheetH};
+    const int pad = scaledChrome(Tokens::componentSnapFlyoutPadding);
+    const int gap = scaledChrome(Tokens::componentSnapFlyoutGap);
+    const int zoneGap = scaledChrome(Tokens::componentSnapFlyoutZoneGap);
+    const int miniW = scaledChrome(Tokens::componentSnapFlyoutMiniWidth);
+    const int miniH = scaledChrome(Tokens::componentSnapFlyoutMiniHeight);
+    const int rows = (static_cast<int>(kSnapLayouts) + kColumns - 1) / kColumns;
+    const int width = 2 * pad + kColumns * miniW + (kColumns - 1) * gap;
+    const int height = 2 * pad + rows * miniH + (rows - 1) * gap;
+    const int left = std::clamp(x - width / 2, bounds.x, std::max(bounds.x, bounds.x + bounds.width - width));
+    const int top = std::clamp(y, bounds.y, std::max(bounds.y, bounds.y + bounds.height - height));
+    const wlr_box box{left, top, width, height};
+    if (!wlr_box_equal(&box, &m_box)) {
+      m_grow.close(false);
+    }
+    m_box = box;
     for (size_t layout = 0; layout < kSnapLayouts; ++layout) {
       const int column = static_cast<int>(layout) % kColumns;
       const int row = static_cast<int>(layout) / kColumns;
       Mini& mini = m_minis[layout];
-      mini.box = {left + kPad + column * (kMiniW + kGap), top + kPad + row * (kMiniH + kGap), kMiniW, kMiniH};
+      mini.box = {left + pad + column * (miniW + gap), top + pad + row * (miniH + gap), miniW, miniH};
       mini.zones.clear();
       for (size_t zone = 0; zone < snapLayoutZones(layout); ++zone) {
         const SnapZone id{.layout = static_cast<uint8_t>(layout), .zone = static_cast<uint8_t>(zone)};
-        mini.zones.emplace_back(id, snapZoneBox(mini.box, id, kZoneGap));
+        mini.zones.emplace_back(id, snapZoneBox(mini.box, id, zoneGap));
       }
     }
-    const Output* output = m_server.outputAt(m_box.x + m_box.width / 2.0, m_box.y);
-    m_output = output != nullptr ? output->wlr() : nullptr;
     m_open = true;
     m_lit = keyboard ? std::optional<SnapZone>(SnapZone{}) : std::nullopt;
-    // P10 Grow: scale 0.92 -> 1 on open with opacity on fade; reduced motion keeps only the fade (7.8).
-    const auto& anim = config().animation;
-    const bool reduced = config().appearance.reduceMotion;
-    m_scale.snap(anim.enabled && !reduced ? 0.92 : 1.0);
-    m_opacity.snap(anim.enabled ? 0.0 : 1.0);
-    if (anim.enabled) {
-      m_scale.settleSpring(1.0, motionSpring(Tokens::springOpen));
-      m_opacity.settleSpring(1.0, motionSpring(Tokens::springFade));
-    }
-    retargetZones(false);
+    retargetZones(m_grow.shown());
+    // It grows from its top centre, under the button that opened it.
+    m_grow.setAnchor(m_box.x + m_box.width / 2.0, m_box.y);
+    m_grow.open();
     wlr_scene_node_raise_to_top(&m_tree->node);
     wlr_scene_node_set_enabled(&m_tree->node, true);
     draw();
@@ -107,27 +95,17 @@ namespace andromeda {
   }
 
   void SnapFlyout::close(bool animate) {
-    const bool wasOpen = m_open;
     m_open = false;
     m_lit.reset();
     m_view = Ref<View>();
     if (m_tree == nullptr) {
       return;
     }
-    // P10 Return: opacity on fade_out, scale 1 -> 0.96 toward the anchor on close; the tree hides once it is clear.
-    const auto& anim = config().animation;
-    if (!wasOpen || !anim.enabled || !animate) {
-      m_opacity.snap(0.0);
-      m_scale.snap(1.0);
+    m_grow.close(animate);
+    if (!m_grow.shown()) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
       return;
     }
-    if (!config().appearance.reduceMotion) {
-      m_scale.settleSpring(0.96, motionSpring(Tokens::springClose));
-    }
-    m_opacity.settleSpring(
-        0.0, motionSpring(Tokens::springFadeOut)
-    );
     scheduleFrame();
   }
 
@@ -166,7 +144,9 @@ namespace andromeda {
         const auto& spring = rising ? Tokens::springFadeOut : Tokens::springFade;
         for (size_t channel = 0; channel < fill.size(); ++channel) {
           if (springs) {
-            fill[channel].settleSpring(color[channel], motionSpring(spring));
+            if (fill[channel].target() != color[channel]) {
+              fill[channel].steerSpring(color[channel], motionSpring(spring));
+            }
           } else {
             fill[channel].snap(color[channel]);
           }
@@ -176,23 +156,30 @@ namespace andromeda {
   }
 
   bool SnapFlyout::tickAnimations(double nowMsec) {
-    bool running = m_scale.tick(nowMsec);
-    running = m_opacity.tick(nowMsec) || running;
+    bool moved = m_grow.tick(nowMsec);
     for (auto& fill : m_zoneFill) {
       for (auto& channel : fill) {
-        running = channel.tick(nowMsec) || running;
+        if (channel.tick(nowMsec)) {
+          moved = true;
+          static_cast<void>(channel.finishSpringTail(255.0));
+        }
       }
     }
-    if (m_tree != nullptr && !m_open && !m_opacity.animating()) {
+    if (m_tree != nullptr && !m_grow.shown()) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
-    } else {
+      for (auto& fill : m_zoneFill) {
+        for (auto& channel : fill) {
+          channel.snap(channel.target());
+        }
+      }
+    } else if (moved) {
       draw();
     }
-    return running;
+    return hasActiveAnimations();
   }
 
   bool SnapFlyout::hasActiveAnimations() const {
-    return m_scale.animating() || m_opacity.animating()
+    return m_grow.animating()
         || std::ranges::any_of(m_zoneFill, [](const auto& fill) {
              return std::ranges::any_of(fill, [](const AnimatedValue& channel) { return channel.animating(); });
            });
@@ -203,21 +190,12 @@ namespace andromeda {
   }
 
   void SnapFlyout::draw() {
-    // Scaled about the anchor, the sheet's top centre under the button that opened it.
-    const double scale = m_scale.current();
-    const auto opacity = static_cast<float>(std::clamp(m_opacity.current(), 0.0, 1.0));
-    const double anchorX = m_box.x + m_box.width / 2.0;
-    const double anchorY = m_box.y;
-    const auto grown = [&](const wlr_box& box) {
-      const double x = anchorX + (box.x - anchorX) * scale;
-      const double y = anchorY + (box.y - anchorY) * scale;
-      return wlr_box{static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
-                     std::max(1, static_cast<int>(std::lround(box.width * scale))),
-                     std::max(1, static_cast<int>(std::lround(box.height * scale)))};
-    };
+    const float opacity = m_grow.opacity();
+    const double ui = config().appearance.uiScale;
     if (m_panel != nullptr) {
-      m_panel->place(grown(m_box), kSheetRadius, opacity);
+      m_panel->place(m_grow.apply(m_box), scaledRadius(Tokens::componentSnapFlyoutRadius, ui), opacity);
     }
+    const int zoneRadius = scaledRadius(Tokens::componentSnapFlyoutZoneRadius, ui);
     size_t index = 0;
     for (const Mini& mini : m_minis) {
       for (const auto& [zone, box] : mini.zones) {
@@ -226,10 +204,10 @@ namespace andromeda {
         if (rect == nullptr) {
           continue;
         }
-        const wlr_box placed = grown(box);
+        const wlr_box placed = m_grow.apply(box);
         wlr_scene_node_set_position(&rect->node, placed.x, placed.y);
         wlr_scene_rect_set_size(rect, placed.width, placed.height);
-        wlr_scene_rect_set_corner_radius(rect, kZoneRadius);
+        wlr_scene_rect_set_corner_radius(rect, zoneRadius);
         const auto& fill = m_zoneFill[index - 1];
         std::array<float, 4> color{};
         for (size_t channel = 0; channel < color.size(); ++channel) {
@@ -253,8 +231,8 @@ namespace andromeda {
   bool SnapFlyout::contains(double lx, double ly) const { return active() && holds(m_box, lx, ly); }
 
   bool SnapFlyout::reaches(double lx, double ly) const {
-    constexpr int kBridge = 12;
-    return active() && holds({m_box.x, m_box.y - kBridge, m_box.width, m_box.height + kBridge}, lx, ly);
+    const int bridge = scaledChrome(Tokens::componentSnapFlyoutBridge);
+    return active() && holds({m_box.x, m_box.y - bridge, m_box.width, m_box.height + bridge}, lx, ly);
   }
 
   std::optional<SnapZone> SnapFlyout::zoneAt(double lx, double ly) const {

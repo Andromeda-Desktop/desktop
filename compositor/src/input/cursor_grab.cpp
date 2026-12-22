@@ -176,6 +176,7 @@ namespace andromeda {
   }
 
   void Cursor::resetMode() {
+    m_grabMotionPending = false;
     clearSnapPreview();
     m_server->hideInsertHint();
     cancelDataDragEdgeScroll();
@@ -290,7 +291,9 @@ namespace andromeda {
     if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && grab->floatingLayout) {
       const wlr_box usable = output->usableArea();
       if (edge == SnapRegion::Top && !flyout->active()) {
-        flyout->open(*grab->view, usable.x + usable.width / 2, usable.y + 8, usable, false);
+        flyout->open(
+            *grab->view, usable.x + usable.width / 2, usable.y + scaledChrome(Tokens::componentPopoverOffset), usable, false
+        );
       }
       if (flyout->active() && flyout->view() == grab->view) {
         if (const std::optional<SnapZone> zone = flyout->zoneAt(m_cursor->x, m_cursor->y)) {
@@ -322,7 +325,11 @@ namespace andromeda {
     content->height += bar;
     grab->snap = hit;
     grab->snapOutput = output;
-    m_server->insertHint().show(output, *content, config().appearance.cornerRadius);
+    // The scheme's own pane unless the config picks a colour for drop targets.
+    m_server->insertHint().show(
+        output, *content, windowCornerRadius(), config().colors.insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
+        HintRect::Point{m_cursor->x, m_cursor->y}
+    );
   }
 
   void Cursor::finishFloatMove(int x, int y) {

@@ -790,6 +790,30 @@ radius = 12.0  # radius set B (user, 2026-11-08)
 padding = 12.0
 offset = 8.0
 
+[component.snap_flyout]  # radius set B: a popover of small screens, their zones the drop targets
+radius = "= component.popover.radius"
+padding = 8.0
+mini_width = 64.0
+mini_height = 40.0
+gap = 8.0
+zone_gap = 4.0
+zone_radius = "= component.snap_flyout.radius - component.snap_flyout.padding"
+bridge = 12.0  # the way from the button that opened it down to the flyout
+
+[component.snap_assist]  # the scrim takes the snapped window's own corner
+sole_padding = 24.0
+padding = 16.0
+gap = 8.0
+card_max = 200.0
+card_min = 96.0
+thumb_radius = 4.0
+icon = 16.0
+icon_gap = 8.0
+label = 16.0
+label_gap = 8.0
+lens_padding = 4.0
+lens_radius = "= component.snap_assist.thumb_radius + component.snap_assist.lens_padding"
+
 [component.dialog]  # 9.10
 alert_width = 320.0
 alert_padding = 24.0

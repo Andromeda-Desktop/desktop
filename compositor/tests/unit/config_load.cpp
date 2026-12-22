@@ -1229,7 +1229,10 @@ ANDROMEDA_TEST(overviewWorkspaceCurveLoadsAndFallsBackToItsSpring) {
   file.write("[animation.overview]\nduration_ms = 300\n");
   CHECK(store.reload().success);
   CHECK(store.config().animation.overview.workspaceCurve.easing == andromeda::Easing::Spring);
-  CHECK_EQ(store.config().animation.overview.workspaceCurve.spring.stiffness, 386.0);
+  CHECK_EQ(
+      store.config().animation.overview.workspaceCurve.spring.stiffness,
+      andromeda::tokenCurve(Tokens::springPage).spring.stiffness
+  );
 }
 
 ANDROMEDA_TEST(durationBesideASpringCurveIsReportedAsInert) {
@@ -1321,6 +1324,47 @@ ANDROMEDA_TEST(windowCloseDurationsWithoutACurveStillApply) {
   CHECK(containsDiagnostic(store, "animation.windows_out.duration_ms has no effect"));
 }
 
+ANDROMEDA_TEST(aConfiguredCurveOrDurationDrivesALayerBothWays) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  const auto& layers = store.config().animation.layers;
+
+  file.write("[animation.layers]\ncurve = \"spring:0.6,120\"\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(layers.curve.spring.stiffness, 120.0);
+  CHECK_EQ(layers.hideCurve.spring.stiffness, 120.0);
+
+  file.write("[animation.layers]\nduration_ms = 250\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(layers.durationMs, 250);
+  CHECK(layers.curve.easing != andromeda::Easing::Spring);
+  CHECK(layers.hideCurve.easing != andromeda::Easing::Spring);
+  CHECK(!containsDiagnostic(store, "has no effect"));
+
+  file.write("[animation]\ncurve = \"linear\"\n");
+  CHECK(store.reload().success);
+  CHECK(layers.hideCurve.easing == andromeda::Easing::Linear);
+
+  file.write("");
+  CHECK(store.reload().success);
+  CHECK_EQ(layers.curve.spring.stiffness, andromeda::tokenCurve(Tokens::springFade).spring.stiffness);
+  CHECK_EQ(layers.hideCurve.spring.stiffness, andromeda::tokenCurve(Tokens::springFadeOut).spring.stiffness);
+}
+
+ANDROMEDA_TEST(theDropPreviewFollowsTheAccentUntilTheConfigSetsAColor) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  file.write("[appearance]\naccent = \"#336699\"\n");
+  CHECK(store.reload().success);
+  const auto tint = andromeda::insertHintColor(store.config().colors);
+  const auto& accent = store.config().colors.accentPrimary;
+  CHECK_EQ(tint[0], accent[0]);
+  CHECK_EQ(tint[1], accent[1]);
+  CHECK_EQ(tint[2], accent[2]);
+}
+
 ANDROMEDA_TEST(workspaceRevealRequiresAnAnimationShader) {
   const TempConfigTree tree;
   tree.write("wipe.glsl", "vec4 animation(vec2 uv) { return andromeda_sample(uv); }");
@@ -1405,7 +1449,8 @@ ANDROMEDA_TEST(colorsSectionOwnsEveryColor) {
   );
   CHECK(store.reload().success);
   const auto& colors = store.config().colors;
-  CHECK_EQ(colors.insertHint[0], 17.0F / 255.0F);
+  CHECK(colors.insertHint.has_value());
+  CHECK_EQ(andromeda::insertHintColor(colors)[0], 17.0F / 255.0F);
   CHECK_EQ(colors.backdrop[1], 102.0F / 255.0F);
   CHECK_EQ(colors.shadow[3], 204.0F / 255.0F);
   CHECK_EQ(colors.border.focused[3], 4.0F / 255.0F);
@@ -3480,7 +3525,10 @@ blur = true
   CHECK(animation.overview.curve.easing == andromeda::Easing::CustomBezier);
   // The shared curve reaches every duration-based event, but the filmstrip settle keeps its spring until asked.
   CHECK(animation.overview.workspaceCurve.easing == andromeda::Easing::Spring);
-  CHECK_EQ(animation.overview.workspaceCurve.spring.stiffness, 386.0);
+  CHECK_EQ(
+      animation.overview.workspaceCurve.spring.stiffness,
+      andromeda::tokenCurve(Tokens::springPage).spring.stiffness
+  );
   CHECK_EQ(animation.windowsMove.durationMs, 320);
   CHECK_EQ(animation.scratchpad.dim, 0.4);
   CHECK(animation.scratchpad.blur);

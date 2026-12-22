@@ -261,6 +261,9 @@ ANDROMEDA_TEST(themeLooksKeepTheOverviewAndLayoutFieldsCloseIt) {
   Config scaled = theme;
   scaled.appearance.uiScale = 1.25;
   CHECK(ConfigEffects::between(before, scaled).invalidatesOverview());
+  // The title and tab bars above the tiles change their height with it.
+  CHECK(!themeEffects.workspaceLayout);
+  CHECK(ConfigEffects::between(before, scaled).workspaceLayout);
   Config unblurred = theme;
   unblurred.appearance.blur.enabled = false;
   CHECK(ConfigEffects::between(before, unblurred).invalidatesOverview());

@@ -33,7 +33,7 @@ namespace andromeda {
         || (tiled() && m_workspace != nullptr && m_workspace->inTabGroup(this))) {
       return 0;
     }
-    return config().appearance.titleBar.height;
+    return windowTitleBarHeight();
   }
 
   TitleBarMode View::titleBarModeFor(std::optional<TitleBarMode> rule, const Workspace* workspace) {
@@ -137,7 +137,7 @@ namespace andromeda {
     m_ssdFrame->setMaximizeEnabled(!fixed);
     syncTitleBarButtons();
     m_ssdFrame->setMaximized(scheduledMaximized() || floatingMaximized());
-    m_ssdFrame->setFocused(m_borderFocusedState);
+    m_ssdFrame->setFocusLevel(static_cast<float>(m_focusLevel.current()));
     m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
     m_ssdFrame->setBlurLive(m_server->cursor() != nullptr && m_server->cursor()->isDraggingView(this));
@@ -174,13 +174,21 @@ namespace andromeda {
   void View::setBorderFocused(bool focused) {
     const bool focusChanged = m_borderFocusedState != focused;
     m_borderFocusedState = focused;
-    if (m_chromeAttachment != nullptr) {
-      m_chromeAttachment->setFocused(focused);
-    }
-    if (m_ssdFrame != nullptr)
-      m_ssdFrame->setFocused(focused);
+    // A window that still fades in takes its focus look at once: a transition would outlast the fade by ~250 ms.
+    const bool opening = m_fade.animating() && m_fade.target() > m_fade.from();
 
     const auto& animation = config().animation;
+    const double focusLevel = focused ? 1.0 : 0.0;
+    const Overview* overview = m_server->overview();
+    const bool visible = shown() || (overview != nullptr && overview->active() && m_workspace != nullptr);
+    if (!mapped() || !animation.enabled || opening || !visible) {
+      m_focusLevel.snap(focusLevel);
+    } else if (m_focusLevel.target() != focusLevel) {
+      m_focusLevel.steerSpring(focusLevel, motionSpring(Tokens::springFade));
+      scheduleFrame();
+    }
+    applyFocusLevel();
+
     const auto& dim = animation.dimUnfocused;
     if (focusChanged || !m_focusDimInitialized) {
       m_focusDimInitialized = true;
@@ -199,8 +207,6 @@ namespace andromeda {
 
     // A window without a drawn border has nothing to fade, and an invisible transition would still keep frames coming.
     const auto& border = animation.border;
-    // A window that still fades in takes its focus color at once: a transition would outlast the fade by ~250 ms.
-    const bool opening = m_fade.animating() && m_fade.target() > m_fade.from();
     const bool borderAnimates = mapped() && animation.enabled && border.enabled && borderInset() > 0 && !opening;
     if (borderAnimates && focusChanged) {
       m_borderColorAnim.retarget(targetBase, border.durationMs, border.curve);
@@ -222,12 +228,25 @@ namespace andromeda {
     }
   }
 
+  void View::applyFocusLevel() {
+    const auto level = static_cast<float>(m_focusLevel.current());
+    m_decoration.setFocusLevel(level);
+    if (m_chromeAttachment != nullptr) {
+      m_chromeAttachment->setFocusLevel(level);
+    }
+    if (m_ssdFrame != nullptr) {
+      m_ssdFrame->setFocusLevel(level);
+    }
+  }
+
   void View::settleFocusChrome() {
-    if (!m_borderColorAnim.animating() && !m_focusDim.animating()) {
+    if (!m_borderColorAnim.animating() && !m_focusDim.animating() && !m_focusLevel.animating()) {
       return;
     }
     m_borderColorAnim.snap(m_borderColorAnim.target());
     m_focusDim.snap(m_focusDim.target());
+    m_focusLevel.snap(m_focusLevel.target());
+    applyFocusLevel();
     setFadeAlpha(m_fadeAlpha);
     syncAnimationEffects();
   }
@@ -407,7 +426,7 @@ namespace andromeda {
     if (m_chromeAttachment == nullptr) {
       return;
     }
-    m_chromeAttachment->setFocused(m_borderFocusedState);
+    m_chromeAttachment->setFocusLevel(static_cast<float>(m_focusLevel.current()));
     m_chromeAttachment->setAlpha(chromeAlpha());
     if (m_chromeContentWidth <= 0 || m_chromeContentHeight <= 0) {
       const wlr_box content = committedContentBox();

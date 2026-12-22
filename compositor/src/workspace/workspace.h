@@ -534,6 +534,13 @@ namespace andromeda {
     // per second, and starts the settle from that speed instead of from rest; callers that are not a gesture pass 0.
     void slideSettle(int delta, double velocity = 0);
     void slideFinish();
+    // Ends the slide for the overview, whose filmstrip carries it on: where it was, in rows from the active workspace,
+    // and its speed in rows per second. Nothing when no slide moved along the row.
+    struct SlidePick {
+      double offset = 0;
+      double velocity = 0;
+    };
+    [[nodiscard]] std::optional<SlidePick> pickSlide();
     void sendSlideFrameDone(timespec* now) const;
     // Refresh the native pair bindings and shader inputs before output composition.
     void refreshReveal();

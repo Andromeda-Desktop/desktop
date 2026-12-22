@@ -246,6 +246,14 @@ ANDROMEDA_TEST(aScrollingBarPutsAButtonAtEachEnd) {
   CHECK_EQ(andromeda::tabBarParts(400, 4, 0, true).buttonWidth, andromeda::kTabCycleButtonMinWidth);
 }
 
+ANDROMEDA_TEST(aScrollingBarScalesItsButtonsWithTheUi) {
+  for (const double ui : {1.0, 1.25, 1.5, 2.0}) {
+    const auto px = [ui](int length) { return static_cast<int>(length * ui); };
+    CHECK_EQ(andromeda::tabBarParts(px(600), px(160), 0, true, ui).buttonWidth, px(andromeda::kTabCycleButtonMaxWidth));
+    CHECK_EQ(andromeda::tabBarParts(px(400), px(4), 0, true, ui).buttonWidth, px(andromeda::kTabCycleButtonMinWidth));
+  }
+}
+
 ANDROMEDA_TEST(pointsOnAScrollingBarFindItsButtonsAndShownTabs) {
   // Tabs 2 and 3 of 6 show in two 173-pixel slots between 24-pixel buttons.
   const andromeda::TabStrip strip{.first = 2, .count = 2};

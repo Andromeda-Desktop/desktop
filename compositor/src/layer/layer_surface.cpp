@@ -20,6 +20,7 @@ extern "C" {
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/border_rect.h"
+#include "scene/buffer_copy.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "view/popup.h"
@@ -513,13 +514,7 @@ namespace andromeda {
       m_shapeBlurs[i].setAlpha(alpha * (i < m_shapeBlurOpacity.size() ? m_shapeBlurOpacity[i] : 1.0F));
     }
     for (auto* tree : {m_scene->tree, m_popupTree}) {
-      wlr_scene_node_for_each_buffer(
-          &tree->node,
-          [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
-            wlr_scene_buffer_set_opacity(buffer, *static_cast<float*>(data));
-          },
-          &alpha
-      );
+      wlr_scene_node_set_surface_opacity(&tree->node, alpha);
     }
     if (alpha != m_surfaceAlpha) {
       m_surfaceAlpha = alpha;
@@ -720,50 +715,7 @@ namespace andromeda {
     }
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
 
-    struct CopyCtx {
-      wlr_scene_tree* snap;
-      int rootX;
-      int rootY;
-      int buffersCopied;
-      DskSurfaceManager* dsk;
-    };
-    CopyCtx ctx{snap, tree->node.x, tree->node.y, 0, m_server->dskSurfaces()};
-    wlr_scene_node_for_each_buffer(
-        &tree->node,
-        [](wlr_scene_buffer* src, int sx, int sy, void* data) {
-          auto* c = static_cast<CopyCtx*>(data);
-          if (src->buffer == nullptr || !src->node.enabled) {
-            return;
-          }
-          wlr_scene_buffer* copy = wlr_scene_buffer_create(c->snap, src->buffer);
-          if (copy == nullptr) {
-            return;
-          }
-          wlr_scene_node_set_position(&copy->node, sx - c->rootX, sy - c->rootY);
-          if (src->dst_width > 0 && src->dst_height > 0) {
-            wlr_scene_buffer_set_dest_size(copy, src->dst_width, src->dst_height);
-          }
-          if (src->src_box.width > 0 && src->src_box.height > 0) {
-            wlr_scene_buffer_set_source_box(copy, &src->src_box);
-          }
-          wlr_scene_buffer_set_fill_box(copy, &src->fill_box);
-          wlr_scene_buffer_set_transform(copy, src->transform);
-          wlr_scene_buffer_set_corner_radii(copy, src->corners);
-          wlr_scene_buffer_set_corner_box(copy, &src->corner_box);
-          wlr_scene_buffer_set_opacity(copy, src->opacity);
-          wlr_scene_buffer_copy_color(copy, src);
-          if (c->dsk != nullptr) {
-            const wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(src);
-            if (sceneSurface != nullptr ? c->dsk->secureTree(sceneSurface->surface) : c->dsk->secureCopy(src)) {
-              c->dsk->markSecureCopy(copy);
-            }
-          }
-          ++c->buffersCopied;
-        },
-        &ctx
-    );
-
-    if (ctx.buffersCopied == 0) {
+    if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
       wlr_scene_node_destroy(&snap->node);
       return;
     }
@@ -772,7 +724,7 @@ namespace andromeda {
     (void)m_server->animateCloseSnapshot(
         out, snap, snap, {}, {},
         Server::CloseSnapshotOverrides{
-            .durationMs = layers.durationMs, .curve = layers.curve, .style = "fade", .event = AnimationEvent::Layers
+            .durationMs = layers.durationMs, .curve = layers.hideCurve, .style = "fade", .event = AnimationEvent::Layers
         }
     );
     out->requestFrame();

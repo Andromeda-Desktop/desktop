@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/animation.h"
+#include "scene/grow_motion.h"
 #include "util/tracked.h"
 #include "view/snap.h"
 
@@ -11,7 +12,6 @@
 #include <optional>
 #include <vector>
 
-struct wlr_output;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
 
@@ -42,7 +42,7 @@ namespace andromeda {
 
     [[nodiscard]] std::optional<SnapZone> zoneAt(double lx, double ly) const;
     [[nodiscard]] bool contains(double lx, double ly) const;
-    // The sheet plus the 8 px bridge above it to the button that opened it.
+    // The sheet plus the bridge above it to the button that opened it.
     [[nodiscard]] bool reaches(double lx, double ly) const;
     // Lights the zone under the point (none outside a zone); returns it.
     std::optional<SnapZone> hover(double lx, double ly);
@@ -75,9 +75,7 @@ namespace andromeda {
 
     Server& m_server;
     wlr_scene_tree* m_tree = nullptr;
-    wlr_output* m_output = nullptr;
-    AnimatedValue m_scale{1.0};
-    AnimatedValue m_opacity{0.0};
+    GrowMotion m_grow;
     // One premultiplied RGBA per zone rect, in m_zoneRects order.
     std::vector<std::array<AnimatedValue, 4>> m_zoneFill;
     std::unique_ptr<GlassPanel> m_panel;

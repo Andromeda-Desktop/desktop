@@ -177,7 +177,8 @@ namespace andromeda {
   }
 
   float GlassDensity::amount(float alpha, float dense) const {
-    return alpha <= 0.0F ? 0.0F : glass::denser(alpha, static_cast<float>(m_density.current()), dense);
+    const auto density = static_cast<float>(std::clamp(m_density.current(), 0.0, 1.0));
+    return alpha <= 0.0F ? 0.0F : glass::denser(alpha, density, dense);
   }
 
   bool GlassDensity::apply(const DskGlass& glass) {
@@ -193,7 +194,7 @@ namespace andromeda {
     if (m_density.target() == m_target) {
       return false;
     }
-    m_density.retarget(m_target, glass::kAdaptFadeMs);
+    m_density.steerSpring(m_target, motionSpring(Tokens::springAdapt));
     return true;
   }
 
