@@ -412,6 +412,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/theme_palette.cpp',
   'src/ui/themes/theme_package.cpp',
   'src/ui/themes/theme_store.cpp',
+  'src/ui/hover_fade.cpp',
   'src/ui/palette.cpp',
   'src/ui/popup_chrome.cpp',
   'src/ui/popup_return.cpp',

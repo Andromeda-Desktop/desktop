@@ -8,6 +8,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "render/scene/input_dispatcher.h"
+#include "ui/hover_fade.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
@@ -351,6 +352,14 @@ void Button::setStateFillless(bool fillless) {
   applyVisualState();
 }
 
+void Button::setOnHoverFade(std::function<void(float)> callback) {
+  m_hoverFade = std::make_unique<HoverFade>(*this, std::move(callback));
+}
+
+bool Button::showsHover() const noexcept {
+  return m_enabled && (m_hoveredVisual || (!m_hoverSuppressed && hovered()));
+}
+
 void Button::setHoveredVisual(bool hovered) {
   if (m_hoveredVisual == hovered) {
     return;
@@ -668,7 +677,7 @@ void Button::resolveVisualStateColors(Color& targetBg, Color& targetBorder, Colo
       && (m_variant == ButtonVariant::TabActive
           || m_variant == ButtonVariant::Tab
           || m_variant == ButtonVariant::Ghost);
-  bool isHovered = m_enabled && (m_hoveredVisual || (!m_hoverSuppressed && hovered()));
+  bool isHovered = showsHover();
   if (isInputFocused && !keyboardNavFocus && !InputDispatcher::focusVisible()) {
     isHovered = true;
   }
@@ -736,6 +745,9 @@ void Button::applyPressScale() {
 
 void Button::applyVisualState() {
   applyPressScale();
+  if (m_hoverFade != nullptr) {
+    m_hoverFade->set(showsHover());
+  }
   const bool ring = m_enabled && m_inputArea != nullptr && m_inputArea->focused() && InputDispatcher::focusVisible()
       && !(m_keyboardFocusHint
            && (m_variant == ButtonVariant::TabActive || m_variant == ButtonVariant::Tab
@@ -795,11 +807,9 @@ void Button::applyVisualState() {
     m_targetLabel = targetLabel;
   }
 
-  const bool toActive =
-      m_enabled && (m_hoveredVisual || m_pressedVisual || (!m_hoverSuppressed && hovered()) || pressed());
+  const bool toActive = showsHover() || (m_enabled && (m_pressedVisual || pressed()));
   m_animId = animationManager()->drive(
-      m_animId, m_blendReversed ? 1.0F : 0.0F, m_blendReversed ? 0.0F : 1.0F,
-      Style::spring(toActive ? Tokens::springFadeOut : Tokens::springFade),
+      m_animId, m_blendReversed ? 1.0F : 0.0F, m_blendReversed ? 0.0F : 1.0F, HoverFade::spring(toActive),
       [this](float value) {
         const float t = m_blendReversed ? 1.0F - value : value;
         applyColors(
