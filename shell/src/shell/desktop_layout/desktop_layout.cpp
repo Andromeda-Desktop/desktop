@@ -69,7 +69,7 @@ namespace desktop_layout {
       std::int64_t widgetSpacing; // between widgets in a lane
       double capsuleThickness;    // capsule and hover height as a fraction of thickness
       double capsuleRadius;       // capsule and hover corner radius; the default is a pill
-      bool bare = false;          // no surface: background, blur, shadow and border off (macOS menu bar)
+      bool bare = false;          // no surface: body tint, blur, shadow and border off (macOS menu bar)
     };
     struct RowInt {
       std::string_view key;
@@ -151,7 +151,7 @@ namespace desktop_layout {
           {Path{"shell", "panel", "floating_offset"}, std::int64_t{12}},
       };
     }
-    constexpr std::array<std::string_view, 4> kBareKeys{"background_opacity", "compositor_blur", "shadow", "border_width"};
+    constexpr std::array<std::string_view, 3> kBareKeys{"compositor_blur", "shadow", "border_width"};
 
     std::span<const std::string_view> capsuledWidgets(std::string_view preset) {
       static constexpr std::array<std::string_view, 2> kWindows{"windows_clock", "notifications"};
@@ -438,7 +438,7 @@ namespace desktop_layout {
           out.emplace_back(Path{"bar", first, "solid_opacity"}, *row->solidOpacity);
         }
         if (row->bare) {
-          out.emplace_back(Path{"bar", first, "background_opacity"}, 0.0);
+          out.emplace_back(Path{"bar", first, "solid_opacity"}, 0.0);
           out.emplace_back(Path{"bar", first, "compositor_blur"}, false);
           out.emplace_back(Path{"bar", first, "shadow"}, false);
           out.emplace_back(Path{"bar", first, "border_width"}, 0.0);

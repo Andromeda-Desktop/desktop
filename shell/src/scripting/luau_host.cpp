@@ -398,19 +398,10 @@ namespace {
     return 1;
   }
 
-  // The host's system monitor, or nullptr when it is unavailable: either it failed to construct or
-  // [system.monitor] is disabled, in which case latest() would serve zeros that a plugin could not
-  // tell apart from a real idle reading.
+  // The host's system monitor, or nullptr when it failed to construct.
   [[nodiscard]] SystemMonitorService* runningMonitorForState(lua_State* L) {
     auto* host = hostForState(L);
-    if (host == nullptr) {
-      return nullptr;
-    }
-    auto* monitor = host->api().systemMonitor();
-    if (monitor == nullptr || !monitor->isRunning()) {
-      return nullptr;
-    }
-    return monitor;
+    return host == nullptr ? nullptr : host->api().systemMonitor();
   }
 
   // systemStats() -> a snapshot of the host's system monitor, or nil when it is unavailable.
@@ -816,7 +807,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyInfo(title, body);
     } else {
-      notify::info("Andromeda", title, body);
+      notify::info(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -827,7 +818,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyError(title, body);
     } else {
-      notify::error("Andromeda", title, body);
+      notify::error(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -3116,7 +3107,7 @@ void LuauHost::scriptNotifyInfo(std::string title, std::string body) {
     );
     return;
   }
-  notify::info("Andromeda", title, body);
+  notify::info(kShellNotificationAppName, title, body);
 }
 
 void LuauHost::scriptNotifyError(std::string title, std::string body) {
@@ -3126,7 +3117,7 @@ void LuauHost::scriptNotifyError(std::string title, std::string body) {
     );
     return;
   }
-  notify::error("Andromeda", title, body);
+  notify::error(kShellNotificationAppName, title, body);
 }
 
 bool LuauHost::scriptLoadSound(std::string name, std::string path, int callbackRef) {

@@ -295,11 +295,10 @@ int main() {
     }
   }
 
-  // Content scale affects every size-like prop; font scale affects text only.
+  // Content scale affects every size-like prop.
   {
     ui::UiTreeReconciler reconciler;
     reconciler.setScale(2.0F);
-    reconciler.setFontScale(1.5F);
     Flex host;
 
     ui::UiTreeNode tree = makeNode("column");
@@ -311,8 +310,8 @@ int main() {
 
     auto* column = dynamic_cast<Flex*>(host.children().front().get());
     auto* scaled = column != nullptr ? dynamic_cast<Label*>(column->children()[0].get()) : nullptr;
-    ok = expect(scaled != nullptr && scaled->fontSize() == 30.0F, "fontSize includes the text-only scale") && ok;
-    ok = expect(column != nullptr && column->gap() == 8.0F, "font scale does not affect spacing") && ok;
+    ok = expect(scaled != nullptr && scaled->fontSize() == 20.0F, "fontSize follows the content scale") && ok;
+    ok = expect(column != nullptr && column->gap() == 8.0F, "spacing follows the content scale") && ok;
   }
 
   // Button onClick routes through the callback sink.
@@ -373,7 +372,7 @@ int main() {
         && ok;
   }
 
-  // The global button-border style updates existing buttons and preserves custom widths.
+  // The global button-border style updates existing buttons; a custom palette keeps its own border.
   {
     Style::setButtonBordersEnabled(true);
     Button button;
@@ -388,16 +387,16 @@ int main() {
 
     ok = expect(backgroundBorderWidth() == Style::borderWidth, "button border enabled by default") && ok;
 
-    Button::ButtonPalette custom = Button::defaultPalette(ButtonVariant::Default);
-    custom.borderWidth = 4.0F;
-    button.setCustomPalette(custom);
-    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width applied") && ok;
-
     Style::setButtonBordersEnabled(false);
     ok = expect(backgroundBorderWidth() == 0.0F, "button border removed by global style") && ok;
 
+    Button::ButtonPalette custom = Button::defaultPalette(ButtonVariant::Default);
+    custom.borderWidth = 4.0F;
+    button.setCustomPalette(custom);
+    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border kept without global borders") && ok;
+
     Style::setButtonBordersEnabled(true);
-    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width restored") && ok;
+    ok = expect(backgroundBorderWidth() == 4.0F, "custom button border width applied") && ok;
   }
 
   // Toggling a box's onClick across reconciles rebuilds it: a clickable box is

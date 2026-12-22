@@ -231,7 +231,7 @@ void Bar::populateWidgets(BarInstance& instance) {
   instance.deadZoneBindings.resolve(
       noctalia::bar::WidgetActionBindings::Inputs{
           .widgetDefaults = noctalia::bar::deadZoneGestureDefaults(),
-          .widgetActions = &instance.barConfig.deadZone.actions,
+          .widgetActions = nullptr,
           .widgetContext = "bar." + instance.barConfig.name + ".dead_zone",
           .widgetName = instance.barConfig.name,
           .widgetType = "dead zone",
@@ -255,10 +255,8 @@ void Bar::populateWidgets(BarInstance& instance) {
   }
 
   const auto& widgetConfigs = m_config->config().widgets;
-  const auto labelFontWeight = static_cast<FontWeight>(instance.barConfig.fontWeight);
-  const std::string barFontFamily = (instance.barConfig.fontFamily && !instance.barConfig.fontFamily->empty())
-      ? *instance.barConfig.fontFamily
-      : std::string(system_font::themeFamily());
+  constexpr auto labelFontWeight = FontWeight::Medium;
+  const std::string barFontFamily(system_font::themeFamily());
   // Creates one widget for `name`. When `groupSpec` is set the widget is a member of a capsule group and
   // takes the group's capsule style + foreground; otherwise it resolves its own per-widget/bar capsule.
   auto createWidget = [&](const std::string& name, const WidgetBarCapsuleSpec* groupSpec,
@@ -285,7 +283,7 @@ void Bar::populateWidgets(BarInstance& instance) {
     widget->setConfigName(name);
     widget->applyCommonOptions(
         options, name.starts_with("island_") && name != "island_workspaces" ? FontWeight::SemiBold : labelFontWeight,
-        barFontFamily, std::format("widget.{}", name)
+        barFontFamily
     );
     widget->setActionContext(
         IpcInvocationContext{
@@ -304,15 +302,9 @@ void Bar::populateWidgets(BarInstance& instance) {
       widget->setWidgetForeground(options.color);
     } else if (groupForeground != nullptr && groupForeground->has_value()) {
       widget->setWidgetForeground(*groupForeground);
-    } else if (instance.barConfig.widgetColor.has_value()) {
-      widget->setWidgetForeground(instance.barConfig.widgetColor);
     }
-    if (options.iconColor.has_value()) {
-      widget->setWidgetIconColor(options.iconColor);
-    } else if (groupForeground != nullptr && groupForeground->has_value()) {
+    if (groupForeground != nullptr && groupForeground->has_value()) {
       widget->setWidgetIconColor(*groupForeground);
-    } else if (instance.barConfig.widgetIconColor.has_value()) {
-      widget->setWidgetIconColor(instance.barConfig.widgetIconColor);
     }
     dest.push_back(std::move(widget));
   };
@@ -379,7 +371,6 @@ void Bar::populateWidgets(BarInstance& instance) {
   );
   if (debugWidget != nullptr) {
     debugWidget->setConfigName("debug_indicator");
-    debugWidget->setFontScale(instance.barConfig.fontScale);
     debugWidget->setLabelFontWeight(labelFontWeight);
     debugWidget->setLabelFontFamily(barFontFamily);
     debugWidget->create();
@@ -392,7 +383,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   const bool isVertical = instance.barConfig.position == "left" || instance.barConfig.position == "right";
   const auto widgetSpacing = static_cast<float>(instance.barConfig.widgetSpacing);
   // Island items show no hover pill: a circle inside the island glass reads as a second shape (deviations.md).
-  const bool hoverHighlight = instance.barConfig.hoverHighlight && !instance.barConfig.islands;
+  const bool hoverHighlight = !instance.barConfig.islands;
 
   instance.widgetByRoot.clear();
   instance.hoverHighlightWidget = nullptr;
@@ -611,8 +602,6 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       const auto& nextSpec = next.barCapsuleSpec();
       return firstSpec.enabled
           && nextSpec.enabled
-          && !first.isAnchor()
-          && !next.isAnchor()
           && !firstSpec.group.empty()
           && firstSpec.group == nextSpec.group;
     };
@@ -632,7 +621,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
         continue;
       }
 
-      if (widget->isAnchor() || cap.group.empty()) {
+      if (cap.group.empty()) {
         addSingleCapsule(*widget);
         ++index;
         continue;
@@ -870,12 +859,6 @@ void Bar::updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea
 void Bar::rebuildInstanceContents(BarInstance& instance, const BarConfig& newConfig) {
   noctalia::profiling::ScopedTimer t(kLog, std::format("bar: rebuild contents [{}]", newConfig.name));
 
-  const bool restartHideDelay =
-      instance.autoHideDelayTimer.active() && instance.barConfig.autoHideDelayMs != newConfig.autoHideDelayMs;
-  if (restartHideDelay) {
-    instance.autoHideDelayTimer.stop();
-  }
-
   // Drop any pointer hover/capture state pointing into the widgets we're about
   // to destroy. Hover will be re-acquired on the next pointer motion.
   instance.inputDispatcher.pointerLeave();
@@ -937,12 +920,7 @@ void Bar::rebuildInstanceContents(BarInstance& instance, const BarConfig& newCon
     }
     instance.surface->requestLayout();
   }
-  if (restartHideDelay
-      && !instance.pointerInside
-      && instance.attachedPopupCount == 0
-      && barPointerHideAllowed(instance)) {
-    startHideFadeOut(instance);
-  }
+  updateHiding(instance);
 }
 
 void Bar::tickWidgets(std::vector<std::unique_ptr<Widget>>& widgets, float deltaMs) { ::tickWidgets(widgets, deltaMs); }

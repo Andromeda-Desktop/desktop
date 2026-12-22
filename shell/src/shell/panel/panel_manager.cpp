@@ -307,20 +307,11 @@ namespace {
       return "auto";
     }
     const auto& pc = configService->config().shell.panel;
-    if (panelId == "control-center") {
-      return pc.controlCenterPosition;
-    }
     if (panelId == "launcher") {
       return pc.launcherPosition;
     }
-    if (panelId == "clipboard") {
-      return pc.clipboardPosition;
-    }
-    if (panelId == "wallpaper") {
-      return pc.wallpaperPosition;
-    }
-    if (panelId == "polkit") {
-      return pc.polkitPosition;
+    if (panelId == "clipboard" || panelId == "polkit") {
+      return "center";
     }
     return "auto";
   }
@@ -334,9 +325,9 @@ namespace {
   }
 
   [[nodiscard]] LayerShellLayer
-  resolveFloatingPanelLayer(const ConfigService* configService, std::string_view panelId, const Panel& panel) {
-    if (configService != nullptr && usesConfiguredFloatingLayer(panelId)) {
-      return layerShellLayerFromConfig(configService->config().shell.panel.floatingLayer);
+  resolveFloatingPanelLayer(std::string_view panelId, const Panel& panel) {
+    if (usesConfiguredFloatingLayer(panelId)) {
+      return LayerShellLayer::Overlay;
     }
     return panel.layer();
   }
@@ -370,22 +361,8 @@ namespace {
     if (configService == nullptr) {
       return false;
     }
-    const auto& pc = configService->config().shell.panel;
-    // A floating panel pinned to a fixed screen position ignores open-near-click.
-    const auto pinned = [](PanelPlacement placement, const std::string& position) {
-      return placement == PanelPlacement::Floating && position != "auto";
-    };
     if (panelId == "control-center") {
-      return !pinned(pc.controlCenterPlacement, pc.controlCenterPosition) && pc.openNearClickControlCenter;
-    }
-    if (panelId == "launcher") {
-      return !pinned(pc.launcherPlacement, pc.launcherPosition) && pc.openNearClickLauncher;
-    }
-    if (panelId == "clipboard") {
-      return !pinned(pc.clipboardPlacement, pc.clipboardPosition) && pc.openNearClickClipboard;
-    }
-    if (panelId == "wallpaper") {
-      return !pinned(pc.wallpaperPlacement, pc.wallpaperPosition) && pc.openNearClickWallpaper;
+      return configService->config().shell.panel.openNearClickControlCenter;
     }
     return false;
   }
@@ -955,7 +932,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const bool useReservedEdgePlacement = !useCenterScreenLayout
       && !useScreenPosition
       && multipleBarsOnEdge
-      && barConfig.reserveSpace
+      && shell::chromeReservesEdge(barConfig.hide)
       && barConfig.thickness > 0;
   const auto marginLeftFromAnchor = clampMargin(
       panelLeftFromAnchor(request, static_cast<float>(panelWidth)), static_cast<std::int32_t>(panelWidth), outputWidth,
@@ -1104,7 +1081,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const bool useBarRelativeDetached = !useCenterScreenLayout && !useScreenPosition && !useReservedEdgePlacement;
   if (useBarRelativeDetached) {
     const std::int32_t barReserved =
-        barConfig.reserveSpace ? reservedBarEdgeDistance(barConfig, m_config->config().shell.shadow) : 0;
+        shell::chromeReservesEdge(barConfig.hide) ? reservedBarEdgeDistance(barConfig, m_config->config().shell.shadow)
+                                                  : 0;
     const auto sw = static_cast<std::int32_t>(detachedSurfaceWidth);
     const auto sh = static_cast<std::int32_t>(detachedSurfaceHeight);
     if (isBottom) {
@@ -1169,7 +1147,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   // It keeps the island's glass, as an attached panel keeps the bar's.
   m_islandBackgroundOpacity = morphFromIsland && m_activePanel->inheritsBarBackgroundOpacity()
-      ? std::optional<float>{Style::glassTint(glass::Kind::Shape, barConfig.backgroundOpacity)}
+      ? std::optional<float>{Style::islandGlass().tint}
       : std::nullopt;
   const bool useAttachedPlacement = activePlacement == PanelPlacement::Attached
       && !morphFromIsland
@@ -1178,7 +1156,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       && barConfig.thickness > 0
       && outputWidth > 0
       && outputHeight > 0;
-  const LayerShellLayer floatingPanelLayer = resolveFloatingPanelLayer(m_config, m_activePanelId, *m_activePanel);
+  const LayerShellLayer floatingPanelLayer = resolveFloatingPanelLayer(m_activePanelId, *m_activePanel);
   const LayerShellLayer panelLayer =
       useAttachedPlacement ? attachedPanelLayerFromBarSetting(barConfig.layer) : floatingPanelLayer;
   m_panelLayer = panelLayer;
@@ -1309,8 +1287,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     );
     const auto totalStartInset = computeTotalInset(barRStart);
     const auto totalEndInset = computeTotalInset(barREnd);
-    // Logical px the attached panel overlaps the bar edge to hide the seam (per-bar/per-monitor tunable).
-    const std::int32_t panelOverlap = barConfig.panelOverlap;
+    constexpr std::int32_t panelOverlap = 1;
     std::int32_t visualX = 0;
     std::int32_t visualY = 0;
     const bool useAnchorForAttached =
@@ -1364,9 +1341,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     m_panelVisualWidth = panelWidth;
     m_panelVisualHeight = panelHeight;
     m_attachedBackgroundOpacity = m_activePanel->inheritsBarBackgroundOpacity()
-        ? Style::glassTint(glass::Kind::Shape, barConfig.backgroundOpacity)
+        ? Style::islandGlass().tint
         : m_activePanel->attachedBackgroundOpacityOverride();
-    m_attachedContactShadow = barConfig.contactShadow;
     m_attachedRevealProgress = 0.0F;
     m_attachedRevealDirection = attached_panel::revealDirection(barPosition);
     m_keyboardRelaxTimer.stop();
@@ -1427,7 +1403,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     // config edge; subtracting the bar's own reservation on the main axis avoids
     // double-counting it. With no other reservation this matches the old absolute
     // placement; it self-corrects by the external reservation when one exists.
-    const std::int32_t barReserved = barConfig.reserveSpace ? reservedBarEdgeDistance(barConfig, shadowConfig) : 0;
+    const std::int32_t barReserved =
+        shell::chromeReservesEdge(barConfig.hide) ? reservedBarEdgeDistance(barConfig, shadowConfig) : 0;
     std::uint32_t attachedAnchor = LayerShellAnchor::Top | LayerShellAnchor::Left;
     std::int32_t attachedMarginTop = surfaceY;
     std::int32_t attachedMarginRight = 0;
@@ -1532,7 +1509,6 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     m_panelVisualWidth = 0;
     m_panelVisualHeight = 0;
     m_attachedBackgroundOpacity = 1.0F;
-    m_attachedContactShadow = false;
     m_attachedRevealProgress = 1.0F;
     m_detachedRevealProgress = 1.0F;
     m_attachedRevealDirection = AttachedRevealDirection::Down;
@@ -1578,7 +1554,6 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   m_detachedBleedRight = detachedShadowBleed.right;
   m_detachedBleedBottom = detachedShadowBleed.down;
   m_attachedBackgroundOpacity = 1.0F;
-  m_attachedContactShadow = false;
   m_attachedRevealProgress = 1.0F;
   // This path publishes the compositor blur region before the first scene build.
   // Keep detached panels hidden until buildScene applies the opening reveal.
@@ -2983,9 +2958,6 @@ void PanelManager::applyAttachedReveal(float progress) {
   if (m_panelShadowNode != nullptr) {
     m_panelShadowNode->setOpacity(m_attachedRevealProgress);
   }
-  if (m_panelContactShadowNode != nullptr) {
-    m_panelContactShadowNode->setOpacity(m_attachedRevealProgress);
-  }
 
   publishAttachedPanelGeometry(m_attachedRevealProgress);
   const int bodyX = m_panelInsetX + static_cast<int>(std::lround(contentX));
@@ -3070,14 +3042,12 @@ void PanelManager::sendSheetStroke() {
   if (m_dsk == nullptr || !m_dsk->hasStrokeProperty() || m_attachedToBar) {
     return;
   }
-  const bool borders = m_config != nullptr && m_config->config().shell.panel.borders;
-  const Color c = borders ? resolveColorSpec(detachedBorder(detachedBackgroundOpacity()), m_sceneRoot.get())
-                          : Color{};
+  const Color c = resolveColorSpec(detachedBorder(detachedBackgroundOpacity()), m_sceneRoot.get());
   m_dsk->set(DskSurfaceClient::Property::Stroke, {c.r, c.g, c.b, c.a});
 }
 
 bool PanelManager::sheetShadowOn() const {
-  return !m_attachedToBar && m_dsk != nullptr && m_config != nullptr && m_config->config().shell.panel.shadow &&
+  return !m_attachedToBar && m_dsk != nullptr && m_config != nullptr &&
       ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
 }
 
@@ -3096,8 +3066,7 @@ void PanelManager::setSheetElevation(bool on) {
 bool PanelManager::ownShadowOn() const {
   // The compositor draws the shadow of role glass, of an elevated sheet and of glass pieces.
   const bool compositorShadow = roleGlass() || m_sheetElevated || piecesActive();
-  return !compositorShadow && m_config != nullptr && m_config->config().shell.panel.shadow &&
-      ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
+  return !compositorShadow && m_config != nullptr && ui::surface_shadow::enabled(true, m_config->config().shell.shadow);
 }
 
 // At rest a sheet keeps its clip on the sheet rect, so the compositor shadow stays on it; pieces have no sheet clip.
@@ -3129,7 +3098,7 @@ ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
 }
 
 ColorSpec PanelManager::detachedFill() const {
-  // The compositor draws the tint and its density (dsk v9); without it the sheet paints the slider tint.
+  // The compositor draws the tint (dsk v9); without it the sheet paints the slider tint.
   return compositorTint() || piecesActive() ? clearColorSpec() : colorSpecFromRole(materialRole(), sheetTintAlpha());
 }
 
@@ -3146,9 +3115,7 @@ void PanelManager::syncGlassPieces(bool material) {
     if (!m_attachedToBar && m_bgNode != nullptr && m_config != nullptr) {
       auto* bg = static_cast<Box*>(m_bgNode);
       bg->setFill(detachedFill());
-      if (m_config->config().shell.panel.borders) {
-        bg->setBorder(detachedBorder(detachedBackgroundOpacity()), shell::panel_surface::borderWidth(m_config));
-      }
+      bg->setBorder(detachedBorder(detachedBackgroundOpacity()), shell::panel_surface::borderWidth(m_config));
     }
     if (m_panelShadowNode != nullptr) {
       m_panelShadowNode->setVisible(ownShadowOn());
@@ -3796,7 +3763,7 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
     fadePiecesIn(fade == ScaleOpenFade::GatedPieces);
     return true;
   }
-  // The compositor adds the glass density in the frame it samples the backdrop, so the open starts at once.
+  // The compositor draws the glass in the frame it samples the backdrop, so the open starts at once.
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, {1.0, 0.0, 0.0, 0.0});
   return true;
@@ -4385,7 +4352,7 @@ void PanelManager::sendBodyCard() {
   card.node = m_sceneRoot.get();
   card.role = sheetRole();
   // A sheet with a clip is not a body card: setSheetElevation casts its shadow.
-  card.shadow = m_config != nullptr && m_config->config().shell.panel.shadow;
+  card.shadow = true;
   m_surface->setGlassCards({&card, 1});
 }
 
@@ -4416,35 +4383,6 @@ void PanelManager::applyAttachedDecorationStyle() {
         }
     );
     m_panelShadowNode->setStyle(shadowStyle);
-  }
-
-  if (m_panelContactShadowNode != nullptr) {
-    const float contactAlpha = 0.16F * std::clamp(m_attachedBackgroundOpacity, 0.0F, 1.0F);
-    const bool barIsBottom = m_attachedBarPosition == "bottom";
-    const bool barIsRight = m_attachedBarPosition == "right";
-    const bool barIsVertical = m_attachedBarPosition == "left" || m_attachedBarPosition == "right";
-    // Gradient runs perpendicular to the bar edge, dark next to the bar, transparent toward
-    // the panel interior. For top/left: dark at start. For bottom/right: dark at end.
-    const bool darkAtStart = !(barIsBottom || barIsRight);
-    const Color darkColor = rgba(0.0F, 0.0F, 0.0F, contactAlpha);
-    const Color clearGradient = rgba(0.0F, 0.0F, 0.0F, 0.0F);
-    const Color startColor = darkAtStart ? darkColor : clearGradient;
-    const Color endColor = darkAtStart ? clearGradient : darkColor;
-    const RoundedRectStyle contactStyle{
-        .fill = startColor,
-        .border = clearColor(),
-        .fillMode = FillMode::LinearGradient,
-        .gradientDirection = barIsVertical ? GradientDirection::Horizontal : GradientDirection::Vertical,
-        .gradientStops =
-            {GradientStop{0.0F, startColor}, GradientStop{0.0F, startColor}, GradientStop{1.0F, endColor},
-             GradientStop{1.0F, endColor}},
-        .corners = attached_panel::cornerShapes(m_attachedBarPosition),
-        .logicalInset = attached_panel::logicalInset(m_attachedBarPosition, radius),
-        .radius = Radii{radius, radius, radius, radius},
-        .softness = 1.0F,
-        .borderWidth = 0.0F,
-    };
-    m_panelContactShadowNode->setStyle(contactStyle);
   }
 }
 
@@ -4484,7 +4422,7 @@ void PanelManager::onConfigReloaded() {
     }
   }
   if (!m_attachedToBar && m_layerSurface != nullptr) {
-    const LayerShellLayer panelLayer = resolveFloatingPanelLayer(m_config, m_activePanelId, *m_activePanel);
+    const LayerShellLayer panelLayer = resolveFloatingPanelLayer(m_activePanelId, *m_activePanel);
     if (panelLayer != m_panelLayer) {
       m_clickShield.setLayer(panelLayer);
       m_layerSurface->setLayer(panelLayer);
@@ -4502,14 +4440,9 @@ void PanelManager::onConfigReloaded() {
   m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, panelBackgroundOpacity));
   if (!m_attachedToBar && m_bgNode != nullptr) {
     auto* bg = static_cast<Box*>(m_bgNode);
-    bg->setPanelStyle(m_config->config().shell.panel.borders);
+    bg->setPanelStyle(true);
     bg->setFill(detachedFill());
-    if (m_config->config().shell.panel.borders) {
-      bg->setBorder(
-          detachedBorder(panelBackgroundOpacity),
-          shell::panel_surface::borderWidth(m_config)
-      );
-    }
+    bg->setBorder(detachedBorder(panelBackgroundOpacity), shell::panel_surface::borderWidth(m_config));
   }
   if (m_panelShadowNode != nullptr) {
     const auto& shadowConfig = m_config->config().shell.shadow;
@@ -4528,29 +4461,18 @@ void PanelManager::onConfigReloaded() {
     m_surface->requestUpdate();
   }
 
-  // The remaining work is bar-config-driven and only applies to attached panels.
-  if (!isAttachedOpen() || m_output == nullptr) {
+  // The remaining work only applies to attached panels that keep the bar's glass.
+  if (!isAttachedOpen() || m_output == nullptr || !m_activePanel->inheritsBarBackgroundOpacity()) {
     return;
   }
 
-  const auto barConfigOpt = resolvePanelBarConfig(m_config, m_platform, m_output, m_barConfigProvider, m_sourceBarName);
-  if (!barConfigOpt.has_value()) {
+  const float newOpacity = Style::islandGlass().tint;
+  if (std::abs(newOpacity - m_attachedBackgroundOpacity) < 0.001F) {
     return;
   }
-  const auto& barConfig = *barConfigOpt;
-  bool changed = false;
-  if (m_activePanel->inheritsBarBackgroundOpacity()) {
-    const float newOpacity = Style::glassTint(glass::Kind::Shape, barConfig.backgroundOpacity);
-    if (std::abs(newOpacity - m_attachedBackgroundOpacity) >= 0.001F) {
-      m_attachedBackgroundOpacity = newOpacity;
-      sendSheetGlass();
-      m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, m_attachedBackgroundOpacity));
-      changed = true;
-    }
-  }
-  if (!changed) {
-    return;
-  }
+  m_attachedBackgroundOpacity = newOpacity;
+  sendSheetGlass();
+  m_activePanel->setPanelCardOpacity(shell::panel_surface::cardOpacity(m_config, m_attachedBackgroundOpacity));
 
   applyAttachedDecorationStyle();
   if (m_surface != nullptr) {
@@ -4614,7 +4536,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
 
     if (hasDecoration) {
       auto bg = ui::box({});
-      const bool panelBorders = m_config != nullptr && m_config->config().shell.panel.borders;
+      constexpr bool panelBorders = true;
       bg->setPanelStyle(panelBorders);
       if (m_attachedToBar) {
         const float radius = Style::scaledRadiusXl(m_activePanel->contentScale());
@@ -4635,11 +4557,6 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
         }
       }
       m_bgNode = sceneParent->addChild(std::move(bg));
-    }
-
-    if (hasDecoration && m_attachedToBar && m_attachedContactShadow) {
-      auto contactShadow = ui::box({});
-      m_panelContactShadowNode = static_cast<Box*>(sceneParent->addChild(std::move(contactShadow)));
     }
 
     // Create panel content inside a wrapper node for staggered fade-in
@@ -4804,33 +4721,7 @@ void PanelManager::placePanelChrome() {
     animateMorphClip();
   }
 
-  if (m_panelContactShadowNode != nullptr) {
-    constexpr float kContactShadowBaseThickness = 16.0F;
-    const float scale = m_activePanel->contentScale();
-    const float contactThickness =
-        std::min(std::max(kContactShadowBaseThickness * scale, attachedRadius * 2.0F), barIsVertical ? bgW : bgH);
-    const bool barIsBottom = m_attachedBarPosition == "bottom";
-    const bool barIsRight = m_attachedBarPosition == "right";
-    float contactX = bgX;
-    float contactY = bgY;
-    float contactW = bgW;
-    float contactH = bgH;
-    if (barIsVertical) {
-      contactW = contactThickness;
-      if (barIsRight) {
-        contactX = bgX + bgW - contactThickness;
-      }
-    } else {
-      contactH = contactThickness;
-      if (barIsBottom) {
-        contactY = bgY + bgH - contactThickness;
-      }
-    }
-    m_panelContactShadowNode->setPosition(contactX, contactY);
-    m_panelContactShadowNode->setFrameSize(contactW, contactH);
-  }
-
-  // Re-apply opacity-dependent styling for bg, shadow, and contact-shadow.
+  // Re-apply opacity-dependent styling for bg and shadow.
   // Ensures these stay in sync if the bar config changed.
   if (m_attachedToBar) {
     applyAttachedDecorationStyle();

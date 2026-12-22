@@ -88,6 +88,9 @@ void FingerprintAuthenticator::setStatusCallback(StatusCallback callback) { m_on
 void FingerprintAuthenticator::start() {
   m_errorShown = false;
   m_presentShown = false;
+  if (!m_machine.active()) {
+    m_activity = BiometricActivity::Idle;
+  }
   run(m_machine.start());
 }
 
@@ -98,6 +101,11 @@ void FingerprintAuthenticator::resetAttempts() { m_machine.resetAttempts(); }
 void FingerprintAuthenticator::stop() { run(m_machine.stop()); }
 
 void FingerprintAuthenticator::run(fingerprint_auth::Commands commands) {
+  runCommands(commands);
+  settleActivity();
+}
+
+void FingerprintAuthenticator::runCommands(fingerprint_auth::Commands commands) {
   const std::uint64_t attempt = m_machine.attempt();
   if ((commands & fingerprint_auth::VerifyStop) != 0) {
     stopVerify();
@@ -315,6 +323,12 @@ void FingerprintAuthenticator::handleVerifyStatus(const std::string& result, boo
   }
 
   const bool exhausted = m_machine.lockedOut();
+  // The finger is read: the glyph shows the verdict, or rests for a scan to retry.
+  setActivity(
+      match == MatchResult::Matched   ? BiometricActivity::Match
+          : match == MatchResult::NoMatch ? BiometricActivity::Miss
+                                          : BiometricActivity::Idle
+  );
   switch (match) {
   case MatchResult::Invalid:
     kLog.warn("unknown fingerprint verify status: {}", result);
@@ -362,16 +376,39 @@ void FingerprintAuthenticator::handleVerifyStatus(const std::string& result, boo
 void FingerprintAuthenticator::handleFingerPresent(bool present) {
   if (present) {
     if (m_machine.phase() == Phase::Verifying) {
+      setActivity(BiometricActivity::Active);
       emitStatus(i18n::tr("auth.fingerprint.present"), false);
       m_presentShown = true;
     }
-  } else if (m_presentShown) {
-    clearStatus(); // lifted with no verify result: back to the prompt
+  } else {
+    if (m_activity == BiometricActivity::Active) {
+      setActivity(BiometricActivity::Idle);
+    }
+    if (m_presentShown) {
+      clearStatus(); // lifted with no verify result: back to the prompt
+    }
   }
 }
 
 void FingerprintAuthenticator::clearStatus() { emitStatus({}, false); }
 
+
+void FingerprintAuthenticator::setActivity(BiometricActivity activity) {
+  // Match and Miss are events: a second miss in a row still flashes.
+  if (m_activity == activity && activity != BiometricActivity::Match && activity != BiometricActivity::Miss) {
+    return;
+  }
+  m_activity = activity;
+  if (m_onActivity) {
+    m_onActivity(activity);
+  }
+}
+
+void FingerprintAuthenticator::settleActivity() {
+  if (m_activity == BiometricActivity::Active && m_machine.phase() != Phase::Verifying) {
+    setActivity(BiometricActivity::Idle);
+  }
+}
 
 void FingerprintAuthenticator::emitStatus(const std::string& message, bool isError) {
   m_presentShown = false;

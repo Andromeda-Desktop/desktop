@@ -351,7 +351,9 @@ void SessionActionRunner::invoke(
   }
   if (cfg.action == "lock") {
     if (!lock()) {
-      notify::error("Andromeda", i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body"));
+      notify::error(
+          kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body")
+      );
     }
     return;
   }

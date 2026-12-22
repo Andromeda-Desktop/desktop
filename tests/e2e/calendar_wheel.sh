@@ -33,7 +33,6 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<TOML
 
 [control_center.calendar]
 nepali_calendar = ${NEPALI:-false}
-hide_past_events = false
 show_events_card = true
 show_week_numbers = false
 

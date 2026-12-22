@@ -253,6 +253,7 @@ namespace settings {
       );
 
       addToggleRow(*body, "settings.input.pointer.middle-click-paste", "input.middle_click_paste", ctx);
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     void addTabletCard(Flex& content, const SettingsInputContext& ctx) {
@@ -264,6 +265,7 @@ namespace settings {
       Flex* body = addSettingsCard(content, i18n::tr("settings.input.tablet"), ctx.scale);
       addToggleRow(*body, "settings.input.tablet.enabled", "input.tablet.enabled", ctx);
       addToggleRow(*body, "settings.input.touchpad.left-handed", "input.tablet.left_handed", ctx);
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     void addTouchscreenCard(Flex& content, const SettingsInputContext& ctx) {
@@ -413,12 +415,14 @@ namespace settings {
           i18n::tr("settings.input.keyboard.mac-edit-shortcuts-subtitle")
       ));
 
-      addChoiceRow(
-          *body, "settings.input.keyboard.track-layout", "input.keyboard.track_layout", {"global", "window"},
-          {i18n::tr("settings.input.keyboard.track-layout.global"),
-           i18n::tr("settings.input.keyboard.track-layout.window")},
-          ctx
-      );
+      if (sources.size() > 1) {
+        addChoiceRow(
+            *body, "settings.input.keyboard.track-layout", "input.keyboard.track_layout", {"global", "window"},
+            {i18n::tr("settings.input.keyboard.track-layout.global"),
+             i18n::tr("settings.input.keyboard.track-layout.window")},
+            ctx
+        );
+      }
 
       // Caps Lock and Compose key behavior, from the two matching XKB option groups.
       for (const std::string_view group : {"caps", "compose"}) {
@@ -439,7 +443,7 @@ namespace settings {
           labels.push_back(option.description);
         }
         body->addChild(makeInputRow(
-            optionGroup->description,
+            i18n::tr(group == "caps" ? "settings.input.keyboard.caps-lock" : "settings.input.keyboard.compose"),
             makeInputSelect(
                 std::move(labels), selected, ctx.scale,
                 [set = ctx.set, group = std::string(group), values = std::move(values),
@@ -450,6 +454,7 @@ namespace settings {
             optionsKey, ctx
         ));
       }
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     void addTouchpadCard(Flex& content, const SettingsInputContext& ctx) {
@@ -541,6 +546,7 @@ namespace settings {
           ),
           scrollKey, ctx
       ));
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     void addMouseCard(Flex& content, const SettingsInputContext& ctx) {
@@ -586,6 +592,7 @@ namespace settings {
           ),
           sensitivityKey, ctx
       ));
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
   } // namespace

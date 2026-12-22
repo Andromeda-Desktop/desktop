@@ -144,8 +144,7 @@ void CalculatorService::syncDefinitions() {
 
 void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> complete) {
   using desk_calc::RateStatus;
-  if (m_http == nullptr || m_config == nullptr || m_config->config().shell.offlineMode
-      || !m_config->config().shell.launcher.fetchExchangeRates) {
+  if (m_http == nullptr || m_config == nullptr || m_config->config().shell.offlineMode) {
     if (complete) {
       complete(RateStatus::Offline);
     }
@@ -162,7 +161,7 @@ void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> 
     return;
   }
   m_worker.queryRateSources([this](desk_calc::RateSources sources) {
-    if (m_config->config().shell.offlineMode || !m_config->config().shell.launcher.fetchExchangeRates) {
+    if (m_config->config().shell.offlineMode) {
       ratesFinished(RateStatus::Offline);
       return;
     }
@@ -203,7 +202,7 @@ void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> 
 void CalculatorService::fetchRateSource(
     std::filesystem::path path, std::vector<std::string> urls, std::function<void(bool)> complete
 ) {
-  if (urls.empty() || m_config->config().shell.offlineMode || !m_config->config().shell.launcher.fetchExchangeRates) {
+  if (urls.empty() || m_config->config().shell.offlineMode) {
     complete(false);
     return;
   }

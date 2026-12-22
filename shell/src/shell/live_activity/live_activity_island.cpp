@@ -376,13 +376,11 @@ bool LiveActivityIsland::showOsd(const OsdContent& content) {
 }
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
-  const NotificationConfig* shown = m_config != nullptr ? &m_config->config().notification : nullptr;
-  const auto item = [this, &n, shown] {
-    const bool actionsShown = shown == nullptr || shown->showActions;
+  const auto item = [this, &n] {
     // A one-time code in the text puts a Copy action first; the shell takes it, the app never sees it.
     const std::optional<VerificationCode> code =
-        actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-    auto actions = actionsShown ? namedActions(n, code.has_value() ? 2 : 3) : decltype(namedActions(n, 3)){};
+        m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+    auto actions = namedActions(n, code.has_value() ? 2 : 3);
     if (code.has_value()) {
       actions.insert(actions.begin(), {std::string(kCopyCodeAction), i18n::tr("notifications.copy-code.button", "code", code->code)});
     }
@@ -391,7 +389,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .title = n.summary.empty() || n.hideContent ? notificationDisplayAppName(n) : n.summary,
         .body = n.hideContent ? std::string{} : n.body,
         .defaultAction = hasAction(n, "default"),
-        .appName = shown == nullptr || shown->showAppName ? notificationDisplayAppName(n) : std::string{},
+        .appName = notificationDisplayAppName(n),
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
@@ -553,28 +551,15 @@ std::vector<island_privacy::Row> LiveActivityIsland::privacyRowsNow() {
   if (pipewire == nullptr || m_config == nullptr) {
     return {};
   }
-  const ShellConfig::PrivacyConfig& privacy = m_config->config().shell.privacy;
-  m_micFilter.update("shell.privacy.mic_filter_regex", privacy.micFilterRegex);
-  m_camFilter.update("shell.privacy.cam_filter_regex", privacy.camFilterRegex);
-  m_screenFilter.update("shell.privacy.screen_filter_regex", privacy.screenFilterRegex);
   std::vector<island_privacy::Capture> captures;
   for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
     island_privacy::Kind kind = island_privacy::Microphone;
-    bool filtered = false;
     switch (capture.kind) {
-    case PrivacyCaptureKind::Microphone: filtered = m_micFilter.matches(capture.appName); break;
-    case PrivacyCaptureKind::Camera:
-      kind = island_privacy::Camera;
-      filtered = m_camFilter.matches(capture.appName);
-      break;
-    case PrivacyCaptureKind::Screen:
-      kind = island_privacy::Screen;
-      filtered = m_screenFilter.matches(capture.appName);
-      break;
+    case PrivacyCaptureKind::Microphone: break;
+    case PrivacyCaptureKind::Camera: kind = island_privacy::Camera; break;
+    case PrivacyCaptureKind::Screen: kind = island_privacy::Screen; break;
     }
-    if (!filtered) {
-      captures.push_back({.kind = kind, .appName = capture.appName, .processId = capture.processId});
-    }
+    captures.push_back({.kind = kind, .appName = capture.appName, .processId = capture.processId});
   }
   const std::vector<island_privacy::Viewer> viewers =
       m_privacyActions.remoteViewers ? m_privacyActions.remoteViewers() : std::vector<island_privacy::Viewer>{};
@@ -868,7 +853,7 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
         inst->arriving = false;
         inst->dskOpacity = 1.0F;
         if (inst->surface != nullptr) {
-          inst->surface->requestRedraw();
+          inst->surface->requestLayout();
         }
       }
       m_transition.arrived(id);
@@ -879,7 +864,8 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
         if (Instance* done = shell::chromeFind(m_instances, id); done != nullptr) {
           done->arriving = false;
           done->dskOpacity = 1.0F;
-          done->surface->requestRedraw();
+          // Layout, not redraw: the bar may have hidden the island during the arrival, and only layout sends its opacity.
+          done->surface->requestLayout();
         }
         m_transition.arrived(id);
       });
@@ -960,18 +946,18 @@ LiveActivityIsland::Rect LiveActivityIsland::cardRect(const Instance& inst, Face
 LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face face) const {
   float w = inst.liveWidth;
   float h = kHeight;
-  float radius = kLiveRadius;
+  float radius = Style::scaledRadius(kLiveRadius);
   switch (face) {
   case Face::Rest:
     if (inLane(inst)) {
       w = lanePillWidth(inst.space, inst.scale);
       h = std::max(w, inst.restLength);
-      radius = w * 0.5F;
+      radius = Style::pillRadius(w, w);
       break;
     }
     h = restPillHeight(inst.space, inst.scale);
     w = inst.restWidth;
-    radius = h * 0.5F;
+    radius = Style::pillRadius(h, h);
     break;
   case Face::HoverIdle:
     w = std::max(inst.restWidth, std::min(inst.faceWidth[static_cast<std::size_t>(face)], inst.liveWidth));
@@ -980,7 +966,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     // Concept C: every OSD is a 40 high capsule (a level OSD 240 wide, a text OSD hugs its text).
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], inst.restWidth, inst.liveWidth);
     h = inst.faceHeight[static_cast<std::size_t>(face)];
-    radius = h * 0.5F;
+    radius = Style::pillRadius(h, h);
     break;
   case Face::HoverMedia:
   case Face::Banner:
@@ -989,7 +975,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     // The card sizes to its content: 240..360 wide, 56 or more high on the 4 grid; a 56 card is a capsule.
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], kMinCardWidth, inst.liveWidth);
     h = std::max(kMinCardHeight, inst.faceHeight[static_cast<std::size_t>(face)]);
-    radius = h <= kMinCardHeight ? h * 0.5F : cardRadius(h);
+    radius = h <= kMinCardHeight ? Style::pillRadius(h, h) : cardRadius(h);
     break;
   }
   if (inLane(inst)) {
@@ -1680,7 +1666,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
 
   auto shadowBox = ui::box({.out = &inst.shadow});
   shadowBox->setStyle(ui::surface_shadow::style(
-      m_config->config().shell.shadow, Style::glassTint(glass::Kind::Shape, inst.space.backgroundOpacity), ui::surface_shadow::Shape{}
+      m_config->config().shell.shadow, Style::islandGlass().tint, ui::surface_shadow::Shape{}
   ));
   auto material = ui::box({.out = &inst.material});
   material->setClipChildren(true);
@@ -2382,13 +2368,8 @@ bool LiveActivityIsland::syncBannerSwap(Instance& inst) {
 void LiveActivityIsland::applyContent(Instance& inst) {
   Renderer& renderer = inst.surface->renderTarget().renderer();
   syncAppearance(inst);
-  const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
   inst.material->setFill(
-      inst.compositorTint ? colorSpecFromRole(materialRole(), 0.0F)
-                          : colorSpecFromRole(
-                                materialRole(), liquid ? Style::islandGlass().tint
-                                                       : Style::glassTint(glass::Kind::Shape, inst.space.backgroundOpacity)
-                            )
+      colorSpecFromRole(materialRole(), inst.compositorTint ? 0.0F : Style::islandGlass().tint)
   );
   inst.tint->setFill(colorSpecFromRole(
       materialRole(), inst.compositorTint ? 0.0F : Style::islandGlass().tint
@@ -2566,7 +2547,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.faceHeight[static_cast<std::size_t>(Face::HoverMedia)] = static_cast<float>(kBannerHeight);
 
   // Idle hover face.
-  inst.idleTime->setText(timeText());
+  inst.idleTime->setText(clockTime());
   inst.idleDate->setText(fullDateText(nepaliCalendar()));
   std::string event;
   if (m_calendar != nullptr && m_calendar->enabled() && m_calendar->hasData()) {
@@ -2580,12 +2561,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     if (next != nullptr) {
       event = next->title;
       if (!next->allDay) {
-        const std::time_t t = std::chrono::system_clock::to_time_t(next->start);
-        std::tm local{};
-        localtime_r(&t, &local);
-        std::array<char, 16> buffer{};
-        const std::size_t n = std::strftime(buffer.data(), buffer.size(), "%H:%M", &local);
-        event = std::string(buffer.data(), n) + "  " + event;
+        const std::string format = m_config != nullptr ? m_config->config().shell.timeFormat : "%H:%M";
+        event = formatLocalUnixTime(std::chrono::system_clock::to_time_t(next->start), format) + "  " + event;
       }
     }
   }

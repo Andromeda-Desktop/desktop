@@ -179,6 +179,8 @@ namespace Style {
   // Rulebook R7: the radius of a shape `padding` inside a shape of the already scaled radius `outer`. At least 4, but
   // never rounder than `outer`, so square corners stay square.
   [[nodiscard]] float innerRadius(float outer, float padding, float localScale = 1.0F) noexcept;
+  // The corner of a pill: fully round by default, squarer when the corner setting is below 1.
+  [[nodiscard]] float pillRadius(float width, float height) noexcept;
   [[nodiscard]] float scaledRadiusSm(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusMd(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusLg(float localScale = 1.0F) noexcept;

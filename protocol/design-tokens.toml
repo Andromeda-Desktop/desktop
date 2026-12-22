@@ -1163,4 +1163,4 @@ level_gap = 12.0     # Home: gap between the media tile and the two level pills
 padding = 24.0
 padding_compact = 16.0
 column = 640.0
-column_wide = 960.0  # Settings: the column's cap in a wide window (maximized, fullscreen), centred in the pane
+column_wide = 960.0  # Settings: the column's cap on picture and chart pages in a wide window, centred in the pane

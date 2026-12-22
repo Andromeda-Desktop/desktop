@@ -5,19 +5,23 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "notification/notification_filter.h"
+#include "shell/dock/pinned_apps.h"
 #include "shell/settings/bar_widget_editor.h"
+#include "shell/settings/idle_times.h"
+#include "shell/settings/notification_apps.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_control_factory.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
-#include "shell/settings/keybind_recorder.h"
 #include "ui/controls/label.h"
 #include "ui/controls/list_editor.h"
+#include "ui/controls/reorder_controller.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
 #include "ui/controls/toggle.h"
@@ -48,21 +52,6 @@ namespace settings {
       return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
     }
 
-    void addIdleLiveStatusPanel(Flex& section, SettingsContentContext& ctx, float scale) {
-      Label* linePtr = nullptr;
-      auto line = ui::label({
-          .out = &linePtr,
-          .text = "",
-          .fontSize = Style::fontSizeBody * scale,
-          .color = colorSpecFromRole(ColorRole::Label2),
-      });
-      if (ctx.registerIdleLiveStatusLabel) {
-        ctx.registerIdleLiveStatusLabel(linePtr);
-      }
-      // As tall as a one-line row, so the line keeps a row's air from the card edge and the divider.
-      section.addChild(ui::row({.align = FlexAlign::Center, .minHeight = metrics::kRowHeight * scale}, std::move(line)));
-    }
-
   } // namespace
 
   BarWidgetEditorContext makeBarWidgetEditorContext(SettingsControlFactory& factory) {
@@ -75,7 +64,6 @@ namespace settings {
         .batteryDeviceOptions = ctx.batteryDeviceOptions,
         .editingWidgetName = ctx.editingWidgetName,
         .editingCapsuleGroupId = ctx.editingCapsuleGroupId,
-        .selectedLaneWidgets = ctx.selectedLaneWidgets,
         .pendingDeleteWidgetSettingPath = ctx.pendingDeleteWidgetSettingPath,
         .renamingWidgetName = ctx.renamingWidgetName,
         .makeGestureActionRow = [&factory](
@@ -112,21 +100,12 @@ namespace settings {
             -> std::unique_ptr<Node> { return factory.makeToggle(checked, true, path, clearWhenValue); },
         .makeSelect = [&factory](const SelectSetting& setting, const std::vector<std::string>& path)
             -> std::unique_ptr<Node> { return factory.makeSelect(setting, path); },
-        .makeSearchPicker = [&factory](
-                                const SearchPickerSetting& setting, std::string title, std::vector<std::string> path
-                            ) -> std::unique_ptr<Node> {
-          return factory.makeSearchPicker(setting, std::move(title), std::move(path));
-        },
         .makeSlider = [&factory](
                           double value, double minValue, double maxValue, double step,
                           const std::vector<std::string>& path, bool integerValue
                       ) -> std::unique_ptr<Node> {
           return factory.makeSlider(value, minValue, maxValue, step, path, integerValue);
         },
-        .makeOptionalNumber = [&factory](const OptionalNumberSetting& setting, const std::vector<std::string>& path)
-            -> std::unique_ptr<Node> { return factory.makeOptionalNumber(setting, path); },
-        .makeOptionalStepper = [&factory](const OptionalStepperSetting& setting, const std::vector<std::string>& path)
-            -> std::unique_ptr<Node> { return factory.makeOptionalStepper(setting, path); },
         .makeStepper = [&factory](const StepperSetting& setting, const std::vector<std::string>& path)
             -> std::unique_ptr<Node> { return factory.makeStepper(setting, path); },
         .makeText = [&factory](
@@ -142,35 +121,6 @@ namespace settings {
                               ) { factory.makeStringMapBlock(section, entry, map); },
         .supportsTaskbarWorkspaceGrouping = ctx.supportsTaskbarWorkspaceGrouping,
     };
-  }
-
-  bool settingsPageAddsContentAfterRows(std::string_view selectedSection) {
-    return std::ranges::any_of(
-        std::array{"displays", "input", "shortcuts", "date-time", "language", "default-apps", "devices"},
-        [&](std::string_view sectionId) { return selectedPageShows(selectedSection, sectionId); }
-    );
-  }
-
-  void
-  addSettingsExpertRow(Flex& content, const std::vector<SettingEntry>& registry, const SettingsContentContext& ctx) {
-    if (ctx.rowScope != RowScope::Main || !ctx.openExpert) {
-      return;
-    }
-    const std::string_view selectedBarName =
-        ctx.selectedBar != nullptr ? std::string_view{ctx.selectedBar->name} : std::string_view{};
-    const std::size_t count = static_cast<std::size_t>(std::ranges::count_if(registry, [&](const SettingEntry& entry) {
-      return settingEntryIsExpert(entry)
-          && settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, ctx.selectedMonitorOverride)
-          && (!entry.visibleWhen || entry.visibleWhen(ctx.config)) && !settingEntryDrawnByPage(entry);
-    }));
-    if (count == 0) {
-      return;
-    }
-    // Rare rows wait behind one row at the page end; it opens the page's expert view.
-    addSettingsGroupCard(content, {}, ctx.scale)
-        ->addChild(makeSettingsLinkRow(i18n::tr("settings.expert.row"),
-                                       (count == 1 ? i18n::tr("settings.expert.count-one") : i18n::tr("settings.expert.count", "count", std::to_string(count))), ctx.scale,
-                                       ctx.openExpert));
   }
 
   std::size_t
@@ -211,11 +161,6 @@ namespace settings {
           value, minValue, maxValue, step, path, integerValue, linkedCommit, std::move(valueSuffix), invertSlot,
           invertEnabled
       );
-    };
-
-    const auto makeRangeSlider = [&](const RangeSliderSetting& setting,
-                                     const std::vector<std::string>& lowPath) -> std::unique_ptr<Node> {
-      return factory.makeRangeSlider(setting, lowPath);
     };
 
     const auto makeText = [&](const std::string& value, const std::string& placeholder,
@@ -261,10 +206,6 @@ namespace settings {
       return wrap;
     };
 
-    const auto makeOptionalNumber = [&](const OptionalNumberSetting& setting, const std::vector<std::string>& path) {
-      return factory.makeOptionalNumber(setting, path);
-    };
-
     const auto makeStepper = [&](const StepperSetting& setting, const std::vector<std::string>& path) {
       return factory.makeStepper(setting, path);
     };
@@ -283,12 +224,8 @@ namespace settings {
       return factory.makeSearchPicker(setting, entry.title, entry.path);
     };
 
-    const auto makeCollectionBlock = [&](const SettingEntry& entry, bool overridden, bool reserveTitleHeight = false,
-                                         bool titleMaxTwoLines = false, bool fillWidth = false, bool flexGrow = false,
-                                         bool compactTitleDescription = false) {
-      return factory.makeCollectionBlock(
-          entry, overridden, reserveTitleHeight, titleMaxTwoLines, fillWidth, flexGrow, compactTitleDescription
-      );
+    const auto makeCollectionBlock = [&](const SettingEntry& entry, bool overridden) {
+      return factory.makeCollectionBlock(entry, overridden);
     };
 
     const auto makeMultiSelectBlock = [&](Flex& section, const SettingEntry& entry, const MultiSelectSetting& setting) {
@@ -364,153 +301,72 @@ namespace settings {
       factory.makeListBlock(section, entry, list);
     };
 
-    const auto makeKeybindListBlock = [&](Flex& section, const SettingEntry& entry,
-                                          const KeybindListSetting& keybinds) {
-      const bool overridden = ctx.configService != nullptr
-          && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
+    const auto makePinnedAppsBlock = [&](Flex& card, const SettingEntry& entry, const ListSetting& pinned) {
+      auto state = std::make_shared<std::vector<std::string>>(pinned.items);
+      const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
+        setOverride(path, *state);
+        req();
+      };
 
-      auto block = makeCollectionBlock(entry, false, true, true, true, true, true);
-      block->setClipChildren(true);
-      block->setMinWidth(0.0F);
-      block->setGap(Style::spaceXs * scale);
-
-      auto list = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * scale,
-          .fillWidth = true,
-          .clipChildren = true,
+      auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
+        if (applyReorder(*state, move)) {
+          commit();
+        }
       });
-
-      const auto configureGridRecorder = [](KeybindRecorder& recorder) {
-        recorder.setMinWidth(0.0F);
-        recorder.setFillWidth(true);
-        recorder.setClipChildren(true);
-      };
-
-      const auto keybindTabFocusKey = [&entry](std::string_view suffix) {
-        std::string key;
-        for (std::size_t i = 0; i < entry.path.size(); ++i) {
-          if (i > 0) {
-            key += '.';
-          }
-          key += entry.path[i];
+      list->setAlign(FlexAlign::Stretch);
+      std::vector<Node*> rows;
+      // The launcher's own lookup: an app that is not installed keeps its id as its name.
+      const std::vector<DesktopEntry> apps = shell::dock::pinned_apps::resolveEntries(*state);
+      for (std::size_t idx = 0; idx < apps.size(); ++idx) {
+        auto row = page_rows::row(scale);
+        row->setGap(Style::spaceMd * scale);
+        if (apps.size() > 1) {
+          row->addChild(list->reorder().makeHandle(idx, i18n::tr("settings.controls.list.drag")));
         }
-        key += suffix;
-        return key;
-      };
-
-      // An empty list clears the override so defaults take effect again; never persist as "disabled".
-      // If no GUI override exists, request a rebuild so the UI snaps back to the underlying default.
-      const auto commitItems = [configService = ctx.configService, setOverride = ctx.setOverride,
-                                clearOverride = ctx.clearOverride, requestRebuild = ctx.requestRebuild,
-                                path = entry.path](std::vector<KeyChord> items) {
-        if (items.empty()) {
-          if (configService != nullptr && configService->hasOverride(path)) {
-            if (clearOverride) {
-              clearOverride(path);
+        std::unique_ptr<Node> icon = ctx.appIcon ? ctx.appIcon(apps[idx], Tokens::sizeSymbol * scale) : nullptr;
+        if (icon == nullptr) {
+          icon = page_rows::symbol("apps", Tokens::sizeSymbol * scale, ColorRole::Label2);
+        }
+        row->addChild(std::move(icon));
+        row->addChild(page_rows::title(apps[idx].name, scale));
+        row->addChild(page_rows::iconButton(
+            "trash", i18n::tr("settings.app-picker.remove"), scale, [state, commit, idx] {
+              state->erase(state->begin() + static_cast<std::ptrdiff_t>(idx));
+              commit();
             }
-          } else if (requestRebuild) {
-            requestRebuild();
+        ));
+        rows.push_back(list->addChild(std::move(row)));
+      }
+      if (!rows.empty()) {
+        addSettingsRowSeparators(*list, scale);
+        std::vector<Node*> separators;
+        for (const auto& child : list->children()) {
+          if (std::ranges::find(rows, child.get()) == rows.end()) {
+            separators.push_back(child.get());
           }
-          return;
         }
-        setOverride(path, items);
-      };
-
-      for (std::size_t i = 0; i < keybinds.items.size(); ++i) {
-        auto row = ui::row({
-            .align = FlexAlign::Center,
-            .gap = Style::spaceXs * scale,
-            .fillWidth = true,
-        });
-
-        auto recorder = ui::keybindRecorder({
-            .chord = keybinds.items[i],
-            .scale = scale,
-            .unsetPlaceholder = i18n::tr("settings.controls.keybind.unset-placeholder"),
-            .recordingPlaceholder = i18n::tr("settings.controls.keybind.recording-placeholder"),
-            .flexGrow = 1.0F,
-            .onCommit =
-                [commitItems, items = keybinds.items, i](KeyChord chord) mutable {
-                  if (i < items.size()) {
-                    items[i] = chord;
-                    commitItems(std::move(items));
-                  }
-                },
-            .configure = configureGridRecorder,
-        });
-        row->addChild(std::move(recorder));
-
-        auto removeBtn = ui::button({
-            .glyph = "close",
-            .glyphSize = Style::fontSizeCaption * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = Style::controlHeight * scale,
-            .minHeight = Style::controlHeight * scale,
-            .maxWidth = Style::controlHeight * scale,
-            .maxHeight = Style::controlHeight * scale,
-            .padding = Style::spaceXs * scale,
-            .radius = Style::scaledRadiusSm(scale),
-            .onClick = [commitItems, items = keybinds.items, i] mutable {
-              if (i >= items.size()) {
-                return;
-              }
-              items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
-              commitItems(std::move(items));
-            },
-        });
-        row->addChild(std::move(removeBtn));
-
-        list->addChild(std::move(row));
+        list->reorder().attach(*list, std::move(rows), std::move(separators));
+        card.addChild(std::move(list));
       }
 
-      const bool canAdd = (keybinds.maxItems == 0 || keybinds.items.size() < keybinds.maxItems);
-      if (canAdd) {
-        // Trailing recorder is UI-only; it only joins the persisted list once a chord is recorded.
-        auto addRow = ui::row({
-            .align = FlexAlign::Center,
-            .gap = Style::spaceXs * scale,
-            .fillWidth = true,
-        });
-
-        auto addRecorder = ui::keybindRecorder({
-            .scale = scale,
-            .unsetPlaceholder = i18n::tr("settings.controls.keybind.add"),
-            .recordingPlaceholder = i18n::tr("settings.controls.keybind.recording-placeholder"),
-            .flexGrow = 1.0F,
-            .onCommit =
-                [commitItems, items = keybinds.items](KeyChord chord) mutable {
-                  items.push_back(chord);
-                  commitItems(std::move(items));
-                },
-            .configure =
-                [configureGridRecorder, focusKey = keybindTabFocusKey(".add")](KeybindRecorder& recorder) {
-                  configureGridRecorder(recorder);
-                  recorder.setTabFocusKey(focusKey);
-                },
-        });
-        addRow->addChild(std::move(addRecorder));
-        // Reserve the remove-button column so the add recorder lines up with the recorded ones.
-        addRow->addChild(ui::row({.width = Style::controlHeight * scale}));
-
-        list->addChild(std::move(addRow));
+      Flex* addRow = page_rows::addActionRow(
+          card, i18n::tr("settings.app-picker.add"), !state->empty(), scale,
+          [open = ctx.openSearchPickerPopup, state, commit] {
+            open(appPickerRequest(*desktopEntriesSnapshot(), *state, [state, commit](const std::string& id) {
+              state->push_back(id);
+              commit();
+            }));
+          }
+      );
+      if (ctx.configService != nullptr && ctx.configService->hasEffectiveOverride(entry.path)) {
+        addRow->addChild(factory.makeResetButton(entry.path));
       }
-
-      block->addChild(std::move(list));
-
-      if (overridden) {
-        block->addChild(factory.makeOverrideResetActions(entry.path));
-      }
-
-      section.addChild(std::move(block));
     };
 
-    const auto makeSessionActionsInlineBlock = [&](Flex& section, const SettingEntry& entry,
+    const auto makeSessionActionsInlineBlock = [&](Flex& card, const SettingEntry& entry,
                                                    const SessionPanelActionsSetting& sa) {
       const bool overridden = ctx.configService != nullptr
           && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-
-      auto block = makeCollectionBlock(entry, overridden);
 
       const std::vector<SelectOption> kindOptions = settings::sessionActionKindOptions();
 
@@ -523,23 +379,17 @@ namespace settings {
         req();
       };
 
-      const float iconBtnH = Tokens::sizeControlS * scale;
       auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
         if (applyReorder(*state, move)) {
           commit();
         }
       });
       list->setAlign(FlexAlign::Stretch);
-      list->setGap(Style::spaceXs * scale);
       std::vector<Node*> rows;
 
       for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        auto row = ui::row({
-            .align = FlexAlign::Center,
-            .justify = FlexJustify::SpaceBetween,
-            .gap = Style::spaceSm * scale,
-            .minHeight = metrics::kRowHeight * scale,
-        });
+        auto row = page_rows::row(scale);
+        row->setGap(Style::spaceMd * scale);
 
         if (state->size() > 1) {
           row->addChild(list->reorder().makeHandle(idx, i18n::tr("settings.controls.list.drag")));
@@ -558,23 +408,6 @@ namespace settings {
         }
         row->addChild(std::move(summary));
 
-
-        auto entrySettings = ui::button({
-            .glyph = "settings",
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = iconBtnH,
-            .minHeight = iconBtnH,
-            .padding = 0.0F,
-            .radius = Style::scaledRadiusMd(scale),
-            .onClick = [openEntry = ctx.openSessionActionEntryEditor, rowIndex = idx] {
-              if (openEntry) {
-                openEntry(rowIndex);
-              }
-            },
-        });
-        row->addChild(std::move(entrySettings));
-
         auto enabledToggle = ui::toggle({
             .checked = (*state)[idx].enabled,
             .scale = scale,
@@ -588,121 +421,14 @@ namespace settings {
                          ) { toggle.setTabFocusKey("settings.session-actions." + std::to_string(idx) + ".enabled"); },
         });
         row->addChild(std::move(enabledToggle));
-
-        rows.push_back(list->addChild(std::move(row)));
-      }
-      if (!rows.empty()) {
-        addSettingsRowSeparators(*list, scale);
-        std::vector<Node*> separators;
-        for (const auto& child : list->children()) {
-          if (std::ranges::find(rows, child.get()) == rows.end()) {
-            separators.push_back(child.get());
-          }
-        }
-        list->reorder().attach(*list, std::move(rows), std::move(separators));
-        block->addChild(std::move(list));
-      }
-
-      auto addBtn = ui::button({
-          .text = i18n::tr("settings.session-actions.add"),
-          .glyph = "add",
-          .fontSize = Style::fontSizeBody * scale,
-          .glyphSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Default,
-          .minHeight = Style::controlHeight * scale,
-          .paddingV = Style::spaceSm * scale,
-          .paddingH = Style::spaceMd * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [state, commit] {
-            state->push_back(
-                SessionPanelActionConfig{
-                    .action = "command",
-                    .command = "notify-send 'Andromeda' 'Custom session entry'",
-                }
-            );
-            commit();
-          },
-      });
-      block->addChild(ui::row({.paddingV = Style::spaceXs * scale}, std::move(addBtn)));
-
-      addSettingsRowSeparators(*block, scale);
-      section.addChild(std::move(block));
-    };
-
-    const auto makeIdleBehaviorsInlineBlock = [&](Flex& section, const SettingEntry& entry,
-                                                  const IdleBehaviorsSetting& idle) {
-      const bool overridden = ctx.configService != nullptr
-          && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-
-      auto block = makeCollectionBlock(entry, overridden);
-
-      auto state = std::make_shared<std::vector<IdleBehaviorConfig>>(idle.items);
-      normalizeIdleBehaviorNames(*state);
-      const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
-        normalizeIdleBehaviorNames(*state);
-        setOverride(path, *state);
-        req();
-      };
-
-      const float iconBtnH = Tokens::sizeControlS * scale;
-      auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
-        if (applyReorder(*state, move)) {
-          commit();
-        }
-      });
-      list->setAlign(FlexAlign::Stretch);
-      list->setGap(Style::spaceXs * scale);
-      std::vector<Node*> rows;
-      for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        auto row = ui::row({
-            .align = FlexAlign::Center,
-            .justify = FlexJustify::SpaceBetween,
-            .gap = Style::spaceSm * scale,
-            .minHeight = metrics::kRowHeight * scale,
-        });
-
-        if (state->size() > 1) {
-          row->addChild(list->reorder().makeHandle(idx, i18n::tr("settings.controls.list.drag")));
-        }
-
-        auto summary = ui::label({
-            .text = idleBehaviorRowSummary((*state)[idx]),
-            .fontSize = Style::fontSizeBody * scale,
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .flexGrow = 1.0F,
-        });
-        row->addChild(std::move(summary));
-
-
-        auto entrySettings = ui::button({
-            .glyph = "settings",
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = iconBtnH,
-            .minHeight = iconBtnH,
-            .padding = 0.0F,
-            .radius = Style::scaledRadiusMd(scale),
-            .onClick = [openEntry = ctx.openIdleBehaviorEntryEditor, rowIndex = idx] {
+        row->addChild(page_rows::chevronButton(
+            sessionActionRowSummary(kindOptions, (*state)[idx]), scale,
+            [openEntry = ctx.openSessionActionEntryEditor, idx] {
               if (openEntry) {
-                openEntry(rowIndex);
+                openEntry(idx);
               }
-            },
-        });
-        row->addChild(std::move(entrySettings));
-
-        auto enabledToggle = ui::toggle({
-            .checked = (*state)[idx].enabled,
-            .scale = scale,
-            .onChange =
-                [state, rowIndex = idx, commit](bool v) {
-                  (*state)[rowIndex].enabled = v;
-                  commit();
-                },
-            .configure = [idx](
-                             Toggle& toggle
-                         ) { toggle.setTabFocusKey("settings.idle.behavior." + std::to_string(idx) + ".enabled"); },
-        });
-        row->addChild(std::move(enabledToggle));
+            }
+        ));
 
         rows.push_back(list->addChild(std::move(row)));
       }
@@ -715,37 +441,28 @@ namespace settings {
           }
         }
         list->reorder().attach(*list, std::move(rows), std::move(separators));
-        block->addChild(std::move(list));
+        card.addChild(std::move(list));
       }
 
-      auto addBtn = ui::button({
-          .text = i18n::tr("settings.idle.behavior.add"),
-          .glyph = "add",
-          .fontSize = Style::fontSizeBody * scale,
-          .glyphSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Default,
-          .minHeight = Style::controlHeight * scale,
-          .paddingV = Style::spaceSm * scale,
-          .paddingH = Style::spaceMd * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [openCreate = ctx.openIdleBehaviorCreateEditor] {
-            if (openCreate) {
-              openCreate();
+      Flex* addRow = page_rows::addActionRow(
+          card, i18n::tr("settings.session-actions.add"), false, scale,
+          [state, commit, openEntry = ctx.openSessionActionEntryEditor] {
+            state->push_back(SessionPanelActionConfig{.action = "command"});
+            commit();
+            if (openEntry) {
+              openEntry(state->size() - 1);
             }
-          },
-      });
-      block->addChild(ui::row({.paddingV = Style::spaceXs * scale}, std::move(addBtn)));
-
-      addSettingsRowSeparators(*block, scale);
-      section.addChild(std::move(block));
+          }
+      );
+      if (overridden) {
+        addRow->addChild(factory.makeResetButton(entry.path));
+      }
     };
 
-    const auto makeNotificationFiltersInlineBlock = [&](Flex& section, const SettingEntry& entry,
+    const auto makeNotificationFiltersInlineBlock = [&](Flex& card, const SettingEntry& entry,
                                                         const NotificationFiltersSetting& filters) {
       const bool overridden = ctx.configService != nullptr
           && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-
-      auto block = makeCollectionBlock(entry, overridden);
 
       auto state = std::make_shared<std::vector<NotificationFilterConfig>>(filters.items);
       normalizeNotificationFilterNames(*state);
@@ -755,37 +472,26 @@ namespace settings {
         req();
       };
 
+      const auto apps = desktopEntriesSnapshot();
+      std::vector<std::string> listed;
       for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        auto row = ui::row({
-            .align = FlexAlign::Center,
-            .justify = FlexJustify::SpaceBetween,
-            .gap = Style::spaceSm * scale,
-            .minHeight = Style::controlHeight * scale,
-        });
-
-        auto summary = ui::label({
-            .text = notificationFilterRowSummary((*state)[idx]),
-            .fontSize = Style::fontSizeBody * scale,
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .flexGrow = 1.0F,
-        });
-        row->addChild(std::move(summary));
-
-        auto entrySettings = ui::button({
-            .glyph = "settings",
-            .glyphSize = Style::fontSizeCaption * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = Style::controlHeight * scale,
-            .minHeight = Style::controlHeight * scale,
-            .padding = Style::spaceXs * scale,
-            .radius = Style::scaledRadiusSm(scale),
-            .onClick = [openEntry = ctx.openNotificationFilterEntryEditor, rowIndex = idx] {
-              if (openEntry) {
-                openEntry(rowIndex);
-              }
-            },
-        });
-        row->addChild(std::move(entrySettings));
+        const NotificationFilterConfig& rule = (*state)[idx];
+        const DesktopEntry* app = notification_apps::appOf(*apps, rule);
+        const std::string name = notification_apps::title(*apps, rule);
+        std::unique_ptr<Node> icon;
+        if (app != nullptr) {
+          listed.push_back(app->id);
+          if (ctx.appIcon) {
+            icon = ctx.appIcon(*app, Tokens::sizeSymbol * scale);
+          }
+        }
+        if (icon == nullptr) {
+          icon = page_rows::symbol("notifications", Tokens::sizeSymbol * scale, ColorRole::Label2);
+        }
+        auto row = page_rows::row(scale);
+        row->setGap(Style::spaceMd * scale);
+        row->addChild(std::move(icon));
+        row->addChild(page_rows::title(name, scale));
 
         auto enabledToggle = ui::toggle({
             .checked = (*state)[idx].enabled,
@@ -801,30 +507,32 @@ namespace settings {
                 },
         });
         row->addChild(std::move(enabledToggle));
-
-        block->addChild(std::move(row));
+        row->addChild(page_rows::chevronButton(
+            name, scale, [openEntry = ctx.openNotificationFilterEntryEditor, idx] {
+              if (openEntry) {
+                openEntry(idx);
+              }
+            }
+        ));
+        card.addChild(std::move(row));
       }
 
-      auto addBtn = ui::button({
-          .text = i18n::tr("settings.notifications.filter.add"),
-          .glyph = "add",
-          .fontSize = Style::fontSizeBody * scale,
-          .glyphSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Default,
-          .minHeight = Style::controlHeight * scale,
-          .paddingV = Style::spaceSm * scale,
-          .paddingH = Style::spaceMd * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [openCreate = ctx.openNotificationFilterCreateEditor] {
-            if (openCreate) {
-              openCreate();
-            }
-          },
-      });
-      block->addChild(std::move(addBtn));
-
-      addSettingsRowSeparators(*block, scale);
-      section.addChild(std::move(block));
+      const auto add = [state, commit](const std::string& id) {
+        const auto entries = desktopEntriesSnapshot();
+        if (const auto app = std::ranges::find(*entries, id, &DesktopEntry::id); app != entries->end()) {
+          state->push_back(notification_apps::ruleFor(*app));
+          commit();
+        }
+      };
+      Flex* addRow = page_rows::addActionRow(
+          card, i18n::tr("settings.app-picker.add"), !state->empty(), scale,
+          [open = ctx.openSearchPickerPopup, listed, add] {
+            open(appPickerRequest(*desktopEntriesSnapshot(), listed, add));
+          }
+      );
+      if (overridden) {
+        addRow->addChild(factory.makeResetButton(entry.path));
+      }
     };
 
     const auto makeControl = [&](const SettingEntry& entry) -> std::unique_ptr<Node> {
@@ -842,6 +550,16 @@ namespace settings {
                     },
                 });
               }
+              if (control.groupedCommit) {
+                return ui::toggle({
+                    .checked = control.checked,
+                    .enabled = control.enabled,
+                    .scale = scale,
+                    .onChange = [commit = control.groupedCommit, setOverrides = ctx.setOverrides](bool value) {
+                      setOverrides(commit(value));
+                    },
+                });
+              }
               if (!control.valuePath.empty()) {
                 return factory.makeValueToggle(control.checked, control.valuePath, control.onValue, control.offValue);
               }
@@ -853,8 +571,6 @@ namespace settings {
                   control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
                   control.valueSuffix, control.linkedCommit, control.invertSlot, control.invertEnabled
               );
-            } else if constexpr (std::is_same_v<T, RangeSliderSetting>) {
-              return makeRangeSlider(control, entry.path);
             } else if constexpr (std::is_same_v<T, TextSetting>) {
               if (isDockLauncherIconPath(entry.path)) {
                 return makeGlyphText(control, entry.path);
@@ -863,8 +579,6 @@ namespace settings {
                 return makeTextWithPathBrowse(control, entry.path);
               }
               return makeText(control.value, control.placeholder, entry.path, control.width, control.emptyValue);
-            } else if constexpr (std::is_same_v<T, OptionalNumberSetting>) {
-              return makeOptionalNumber(control, entry.path);
             } else if constexpr (std::is_same_v<T, OptionalStepperSetting>) {
               return makeOptionalStepper(control, entry.path);
             } else if constexpr (std::is_same_v<T, StepperSetting>) {
@@ -877,11 +591,7 @@ namespace settings {
               return nullptr;
             } else if constexpr (std::is_same_v<T, StringMapSetting>) {
               return nullptr;
-            } else if constexpr (std::is_same_v<T, KeybindListSetting>) {
-              return nullptr;
             } else if constexpr (std::is_same_v<T, SessionPanelActionsSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, IdleBehaviorsSetting>) {
               return nullptr;
             } else if constexpr (std::is_same_v<T, NotificationFiltersSetting>) {
               return nullptr;
@@ -920,16 +630,12 @@ namespace settings {
       );
     };
 
-    std::string activeSectionKey;
+    std::vector<SettingsSection> shownSections;
     std::string activeGroupKey;
     Flex* activeGroupBody = nullptr;
     bool sectionTargeted = false;
-    constexpr std::size_t kKeybindsPerRow = 2;
-    Flex* activeKeybindRow = nullptr;
-    std::size_t activeKeybindRowCount = 0;
     std::size_t visibleEntries = 0;
     std::vector<Flex*> cardBodies;
-    const std::string normalizedPageQuery = normalizedSettingQuery(ctx.pageQuery);
 
     BarWidgetEditorContext barWidgetEditorCtx = makeBarWidgetEditorContext(factory);
 
@@ -945,93 +651,63 @@ namespace settings {
       return settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
           && isEntryVisible(entry) && !settingEntryDrawnByPage(entry);
     };
-    const std::size_t expertEntryCount = static_cast<std::size_t>(std::ranges::count_if(
-        registry, [&](const SettingEntry& entry) { return settingEntryIsExpert(entry) && entryOnOpenPage(entry); }
-    ));
-
-    // Coalesce entries by (content section, group) so each group renders once even if its entries were
-    // declared non-contiguously in the registry. See coalesceByGroupKey().
-    auto entryOrder = coalesceByGroupKey(registry.size(), [&](std::size_t i) {
-      return barSettingContentSectionKey(registry[i]) + '\x1F' + registry[i].group;
-    });
     const auto* openPage = settingsPageFromId(ctx.selectedSection);
-    // In More, a group the page lists as a cluster gathers its rows from every section of the page.
-    const auto clusterIndex = [&](const SettingEntry& entry) -> std::optional<std::size_t> {
-      if (ctx.rowScope != RowScope::Expert || openPage == nullptr) {
-        return std::nullopt;
+    // A card stands where its first listed row does and joins its rows from every section of the page.
+    std::unordered_map<std::string_view, std::size_t> cardPlace;
+    for (const auto& entry : registry) {
+      if (const std::size_t place = settingRowPlace(entry); place != kUnplacedRow && entryOnOpenPage(entry)) {
+        const auto [it, added] = cardPlace.try_emplace(entry.group, place);
+        it->second = std::min(it->second, place);
       }
-      const auto it = std::ranges::find(openPage->moreClusters, entry.group);
-      if (it == openPage->moreClusters.end()) {
-        return std::nullopt;
-      }
-      return static_cast<std::size_t>(it - openPage->moreClusters.begin());
-    };
-    // A merged page shows its sections in the page's order (Bar before Control Center), not the registry's;
-    // its listed clusters come first, in the listed order.
-    if (openPage != nullptr) {
-      const auto rank = [&](const SettingEntry& entry) {
-        if (const auto cluster = clusterIndex(entry)) {
-          return *cluster;
-        }
-        return openPage->moreClusters.size()
-            + static_cast<std::size_t>(
-                   std::ranges::find(openPage->sections, entry.section) - openPage->sections.begin()
-            );
-      };
-      std::ranges::stable_sort(entryOrder, {}, [&](std::size_t i) { return rank(registry[i]); });
     }
-    const auto entryChanged = [&](const SettingEntry& entry) {
-      return ctx.configService != nullptr
-          && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-    };
     const auto groupKeyOf = [&](const SettingEntry& entry) {
-      return clusterIndex(entry) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
+      return cardPlace.contains(entry.group) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
     };
+    // Coalesce entries by card so each one renders once even if its entries were declared non-contiguously in the
+    // registry. See coalesceByGroupKey(). Cards without a listed row follow in the page's section order.
+    auto entryOrder = coalesceByGroupKey(registry.size(), [&](std::size_t i) { return groupKeyOf(registry[i]); });
+    std::ranges::stable_sort(entryOrder, {}, [&](std::size_t i) {
+      const auto& entry = registry[i];
+      if (const auto card = cardPlace.find(entry.group); card != cardPlace.end()) {
+        return std::pair{card->second, settingRowPlace(entry)};
+      }
+      const std::size_t section = openPage == nullptr
+          ? 0
+          : static_cast<std::size_t>(std::ranges::find(openPage->sections, entry.section) - openPage->sections.begin());
+      return std::pair{kUnplacedRow, section};
+    });
     const auto groupCaption = [&](const SettingEntry& entry) {
       return entry.group.empty() || entry.group.front() == '~' ? std::string{} : groupLabel(entry.group);
     };
-    const auto entryPassesFilters = [&](const SettingEntry& entry) -> bool {
-      if (!entryOnOpenPage(entry)) {
-        return false;
-      }
-      if (ctx.rowScope == RowScope::Main) {
-        return !settingEntryIsExpert(entry);
-      }
-      return settingEntryIsExpert(entry) && matchesNormalizedSettingQuery(entry, normalizedPageQuery)
-          && (ctx.moreFilter == MoreFilter::All || entryChanged(entry));
-    };
-    // The index lists every cluster with its counts, whatever the filter and query hide.
-    if (ctx.rowScope == RowScope::Expert && ctx.moreGroups != nullptr) {
-      ctx.moreGroups->clear();
-      for (const std::size_t entryIndex : entryOrder) {
-        const auto& entry = registry[entryIndex];
-        if (!settingEntryIsExpert(entry) || !entryOnOpenPage(entry)) {
-          continue;
-        }
-        std::string key = groupKeyOf(entry);
-        if (ctx.moreGroups->empty() || ctx.moreGroups->back().key != key) {
-          ctx.moreGroups->push_back(MoreGroup{.key = std::move(key), .label = groupCaption(entry)});
-        }
-        ++ctx.moreGroups->back().rows;
-        ctx.moreGroups->back().changed += entryChanged(entry) ? 1 : 0;
-      }
-    }
 
-    if (ctx.rowScope == RowScope::Main && selectedPageShows(ctx.selectedSection, "dock")) {
-      addSettingsGroupCard(content, {}, scale)->addChild(makeDockPreview(ctx.config.dock, scale));
+    if (selectedPageShows(ctx.selectedSection, "dock")) {
+      content.addChild(makeDockPreview(ctx.config.dock, scale));
     }
 
     for (const std::size_t entryIndex : entryOrder) {
       const auto& entry = registry[entryIndex];
-      if (!entryPassesFilters(entry)) {
+      if (!entryOnOpenPage(entry)) {
         continue;
       }
 
-      const std::string contentSectionKey = barSettingContentSectionKey(entry);
-      if (contentSectionKey != activeSectionKey) {
-        activeSectionKey = contentSectionKey;
-        activeKeybindRow = nullptr;
-        activeKeybindRowCount = 0;
+      // The bar's lanes are cards of their own under one heading, not rows of a card.
+      if (isBarWidgetListPath(entry.path)) {
+        if (isFirstBarWidgetListPath(entry.path)) {
+          Flex* lanes = addBarWidgetLaneEditor(content, entry, barWidgetEditorCtx);
+          activeGroupBody = nullptr;
+          if (!ctx.highlightKey.empty() && ctx.highlightKey.starts_with("bar.") && ctx.setScrollTarget) {
+            const std::string_view lane = ctx.highlightKey.substr(ctx.highlightKey.rfind('.') + 1);
+            if (lane == "start" || lane == "center" || lane == "end") {
+              ctx.setScrollTarget(lanes);
+            }
+          }
+        }
+        ++visibleEntries;
+        continue;
+      }
+
+      if (!std::ranges::contains(shownSections, entry.section)) {
+        shownSections.push_back(entry.section);
         if (ctx.config.shell.offlineMode && settingsSectionNeedsOfflineModeNotice(entry.section)) {
           const bool showDisableHint = entry.section != SettingsSection::Security;
           content.addChild(makeOfflineModeNotice(scale, offlineModeNoticeMessage(entry.section), showDisableHint));
@@ -1039,8 +715,6 @@ namespace settings {
       }
       if (activeGroupBody == nullptr || groupKeyOf(entry) != activeGroupKey) {
         activeGroupKey = groupKeyOf(entry);
-        activeKeybindRow = nullptr;
-        activeKeybindRowCount = 0;
         activeGroupBody = addSettingsGroupCard(content, groupCaption(entry), scale);
         cardBodies.push_back(activeGroupBody);
         if (!sectionTargeted && !ctx.scrollSection.empty() && ctx.scrollSection == settingsSectionId(entry.section)
@@ -1048,59 +722,35 @@ namespace settings {
           sectionTargeted = true;
           ctx.setScrollTarget(content.children().back().get());
         }
-        if (ctx.rowScope == RowScope::Expert && ctx.moreGroups != nullptr) {
-          const std::string key = groupKeyOf(entry);
-          if (auto it = std::ranges::find(*ctx.moreGroups, key, &MoreGroup::key); it != ctx.moreGroups->end()) {
-            it->card = activeGroupBody;
+        if (entry.section == SettingsSection::Power && entry.group == "~idle-lock") {
+          if (const auto custom = idle_times::customRuleCount(ctx.config.idle.behaviors); custom > 0) {
+            page_rows::addFootnote(
+                *activeGroupBody, i18n::trp("settings.idle.custom-rules", static_cast<long>(custom)), scale
+            );
           }
-        }
-        if (entry.section == SettingsSection::Power && entry.group == "idle") {
-          addIdleLiveStatusPanel(*activeGroupBody, ctx, scale);
         }
         if (entry.section == SettingsSection::Screenshot && entry.group == "screenshot-output") {
           page_rows::addFootnote(*activeGroupBody, i18n::tr("settings.schema.shell.screenshot-output.description"), scale);
         }
       }
-      if (!std::holds_alternative<KeybindListSetting>(entry.control)) {
-        activeKeybindRow = nullptr;
-        activeKeybindRowCount = 0;
-      }
       const std::size_t childrenBefore = activeGroupBody->children().size();
       if (const auto* list = std::get_if<ListSetting>(&entry.control)) {
-        if (isFirstBarWidgetListPath(entry.path)) {
-          addBarWidgetLaneEditor(*activeGroupBody, entry, barWidgetEditorCtx);
-        } else if (!isBarWidgetListPath(entry.path)) {
+        if (entry.path == std::vector<std::string>{"shell", "launcher", "pinned"}) {
+          makePinnedAppsBlock(*activeGroupBody, entry, *list);
+        } else {
           makeListBlock(*activeGroupBody, entry, *list);
         }
       } else if (const auto* map = std::get_if<StringMapSetting>(&entry.control)) {
         factory.makeStringMapBlock(*activeGroupBody, entry, *map);
-      } else if (const auto* keybindList = std::get_if<KeybindListSetting>(&entry.control)) {
-        if (activeKeybindRow == nullptr || activeKeybindRowCount >= kKeybindsPerRow) {
-          auto row = ui::row({
-              .align = FlexAlign::Start,
-              .gap = Style::spaceMd * scale,
-              .fillWidth = true,
-          });
-          activeKeybindRow = static_cast<Flex*>(activeGroupBody->addChild(std::move(row)));
-          activeKeybindRowCount = 0;
-        }
-        makeKeybindListBlock(*activeKeybindRow, entry, *keybindList);
-        ++activeKeybindRowCount;
       } else if (const auto* sessionActs = std::get_if<SessionPanelActionsSetting>(&entry.control)) {
         makeSessionActionsInlineBlock(*activeGroupBody, entry, *sessionActs);
-      } else if (const auto* idle = std::get_if<IdleBehaviorsSetting>(&entry.control)) {
-        makeIdleBehaviorsInlineBlock(*activeGroupBody, entry, *idle);
       } else if (const auto* filters = std::get_if<NotificationFiltersSetting>(&entry.control)) {
         makeNotificationFiltersInlineBlock(*activeGroupBody, entry, *filters);
       } else if (const auto* tiles = std::get_if<SelectSetting>(&entry.control);
                  tiles != nullptr && tiles->tiles
                  && (entry.path.back() == "mode" || entry.path.back() == "desktop_layout")) {
-        // Board section 6: the layout gallery sits under its caption, inset 16 / 24, from the leading edge.
-        const bool gallery = entry.path.back() == "desktop_layout";
         activeGroupBody->addChild(ui::column(
-            {.align = gallery ? FlexAlign::Start : FlexAlign::Stretch,
-             .paddingV = (gallery ? Style::spaceLg : Style::spaceSm) * scale,
-             .paddingH = (gallery ? Tokens::spaceP24 : Style::spaceSm) * scale},
+            {.align = FlexAlign::Stretch, .paddingV = Style::spaceSm * scale},
             factory.makeSelect(*tiles, entry.path)
         ));
       } else if (const auto* picker = std::get_if<SearchPickerSetting>(&entry.control)) {
@@ -1127,18 +777,8 @@ namespace settings {
       ++visibleEntries;
     }
 
-    if (activeKeybindRow != nullptr && activeKeybindRowCount > 0 && activeKeybindRowCount < kKeybindsPerRow) {
-      while (activeKeybindRowCount < kKeybindsPerRow) {
-        activeKeybindRow->addChild(ui::row({.fillWidth = true, .flexGrow = 1.0F}));
-        ++activeKeybindRowCount;
-      }
-    }
     for (Flex* body : cardBodies) {
       addSettingsRowSeparators(*body, scale);
-    }
-
-    if (!settingsPageAddsContentAfterRows(ctx.selectedSection)) {
-      addSettingsExpertRow(content, registry, ctx);
     }
 
     // Pages with custom content (addSettingsPlugins and the window's add*Content) fill the rest of the page.
@@ -1148,7 +788,7 @@ namespace settings {
         [&](std::string_view sectionId) { return selectedPageShows(ctx.selectedSection, sectionId); }
     ) || settingsPageHasOwnContent(ctx.selectedSection);
     const bool placeholderPage = openPage != nullptr && openPage->sections.empty();
-    if (visibleEntries == 0 && !customPage && (ctx.rowScope == RowScope::Expert || expertEntryCount == 0)) {
+    if (visibleEntries == 0 && !customPage) {
       // Empty state (rulebook 9.13): symbol 48 label_3, title-3, one footnote line; no card.
       auto emptyState = ui::column({
           .align = FlexAlign::Center,
@@ -1157,28 +797,23 @@ namespace settings {
           .padding = Tokens::spaceP48 * scale,
           .fillWidth = true,
       });
-      const bool nothingChanged =
-          ctx.rowScope == RowScope::Expert && ctx.moreFilter == MoreFilter::Changed && ctx.pageQuery.empty();
       emptyState->addChild(ui::glyph({
           .glyph = std::string(
-              nothingChanged ? "check" : placeholderPage && !openPage->glyph.empty() ? openPage->glyph : "search"
+              placeholderPage && !openPage->glyph.empty() ? openPage->glyph : "search"
           ),
           .glyphSize = 48.0F * scale,
           .color = colorSpecFromRole(ColorRole::Label3),
       }));
       emptyState->addChild(makeLabel(
           i18n::tr(
-              nothingChanged ? "settings.expert.changed-empty"
-                  : placeholderPage ? "settings.pages.empty-title" : "settings.window.no-results"
+              placeholderPage ? "settings.pages.empty-title" : "settings.window.no-results"
           ),
           Tokens::typeTitle3.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
       ));
-      if (!nothingChanged) {
-        emptyState->addChild(makeLabel(
-            i18n::tr(placeholderPage ? "settings.pages.empty-hint" : "settings.window.no-results-hint"),
-            Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        ));
-      }
+      emptyState->addChild(makeLabel(
+          i18n::tr(placeholderPage ? "settings.pages.empty-hint" : "settings.window.no-results-hint"),
+          Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
+      ));
       content.addChild(std::move(emptyState));
     }
 

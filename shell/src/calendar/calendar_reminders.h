@@ -46,6 +46,9 @@ namespace calendar {
   // Start instant embedded in a reminder key, or nullopt when the key is malformed.
   [[nodiscard]] std::optional<std::chrono::system_clock::time_point> reminderKeyStart(std::string_view key);
 
+  // Local time of the once-a-day digest of all-day events.
+  inline constexpr std::string_view kAllDayDigestTime = "09:00";
+
   // Local wall-clock instant of `hhmm` ("HH:MM") on the local date containing `now`. DST-safe: a time
   // inside a spring-forward gap resolves to the earliest valid instant rather than throwing.
   [[nodiscard]] std::optional<std::chrono::system_clock::time_point>

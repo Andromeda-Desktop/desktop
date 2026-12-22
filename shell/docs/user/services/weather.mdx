@@ -8,9 +8,7 @@ sidebar:
 ```toml
 [weather]
 enabled         = true
-refresh_minutes = 30
 unit            = "metric"      # metric | imperial
-effects         = true          # visual weather effects
 ```
 
 Weather consumes the coordinates resolved by [`[location]`](/noctalia/services/location/) - set `auto_locate` or `address` there. When a location is available, Andromeda fetches current weather plus a 6-day forecast. Configure under **Settings → System → Location → Weather**.

@@ -41,6 +41,8 @@ struct AuthGreetingOptions {
   bool motion = true;
   // Bumped each time the greeting should play.
   std::uint32_t play = 0;
+  // A play is on its way: hidden until `play` moves.
+  bool waiting = false;
 };
 
 // The greeting fields of the auth column state (lock screen, its editor, greeter).

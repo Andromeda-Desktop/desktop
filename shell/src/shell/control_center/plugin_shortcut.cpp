@@ -163,14 +163,14 @@ void PluginShortcut::reloadScript(bool notifyUser) {
   if (code.empty()) {
     kLog.warn("shortcut '{}': failed to reload '{}'", m_entryId, m_sourcePath.string());
     if (notifyUser) {
-      notify::error("Andromeda", i18n::tr("bar.widgets.scripted.reload-failed"), name);
+      notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
     }
     return;
   }
   if (m_runtime == nullptr) {
     kLog.warn("shortcut '{}': runtime unavailable for reload", m_entryId);
     if (notifyUser) {
-      notify::error("Andromeda", i18n::tr("bar.widgets.scripted.reload-failed"), name);
+      notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
     }
     return;
   }
@@ -183,7 +183,7 @@ void PluginShortcut::reloadScript(bool notifyUser) {
   PanelManager::instance().refresh();
   kLog.info("hot reload: reloaded shortcut '{}'", m_entryId);
   if (notifyUser) {
-    notify::info("Andromeda", i18n::tr("bar.widgets.scripted.reloaded"), name);
+    notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name);
   }
 }
 

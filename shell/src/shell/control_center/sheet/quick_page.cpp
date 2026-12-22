@@ -447,12 +447,13 @@ std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
   card->setMaxWidth(size);
   card->setMinHeight(size);
   card->setMaxHeight(size);
-  card->setRadius(size * 0.5F);
-  card->setGlassPiece(size * 0.5F);
+  const float radius = Style::pillRadius(size, size);
+  card->setRadius(radius);
+  card->setGlassPiece(radius);
   addSingleRow(*card, std::move(row));
   // The toggle fills the whole drop, so its on state colours the drop (concept C), not a disc inside it.
   body->setPadding(0.0F);
-  body->setRadius(size * 0.5F);
+  body->setRadius(radius);
   tile.icon->setControlHeight(size);
   tile.icon->setMinWidth(size);
   tile.icon->setGlyphSize(Tokens::componentTileDropGlyph * s);
@@ -460,7 +461,7 @@ std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
     const float px = Tokens::componentTileDropGlyph * s;
     tile.image->setSize(px, px);
   }
-  tile.icon->setRadius(size * 0.5F);
+  tile.icon->setRadius(radius);
   tile.card = card.get();
   return card;
 }
@@ -958,7 +959,7 @@ void QuickPage::buildPages(const std::vector<std::string>& order) {
   std::ranges::sort(connectivity, std::greater<>{}); // "wifi" before "bluetooth"
 
   const auto addCapsule = [this, s](Flex& pair, std::unique_ptr<Flex> card) {
-    const float radius = Tokens::componentTileHeight * s * 0.5F;
+    const float radius = Style::pillRadius(Tokens::componentTileHeight * s, Tokens::componentTileHeight * s);
     const float inset = (Tokens::componentTileHeight - kRoundIcon) * s * 0.5F;
     auto* body = m_extras.back().body;
     card->setRadius(radius);

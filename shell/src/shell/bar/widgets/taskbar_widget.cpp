@@ -898,7 +898,6 @@ void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWind
   const std::string appId = action.has_value() ? entry->id : std::string{};
   desktop_entry_launch::LaunchOptions options{
       .runAsSystemdService = m_configService.config().shell.launchAppsAsSystemdServices,
-      .customCommand = m_configService.config().shell.launchAppsCustomCommand,
       .dbusActivatable = entry->dbusActivatable,
       .dbusAppId = entry->id,
   };
@@ -3618,7 +3617,6 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
           auto launch = [action, appName, workingDir, terminal,
                          options = desktop_entry_launch::LaunchOptions{
                              .runAsSystemdService = configService.config().shell.launchAppsAsSystemdServices,
-                             .customCommand = configService.config().shell.launchAppsCustomCommand,
                              .dbusActivatable = dbusActivatable,
                              .dbusAppId = appName,
                          }](std::string token) mutable {

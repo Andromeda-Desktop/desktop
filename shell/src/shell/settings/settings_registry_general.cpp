@@ -17,7 +17,8 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/settings/color_spec_picker.h"
-#include "shell/settings/font_weight_catalog.h"
+#include "shell/settings/duration_choices.h"
+#include "shell/settings/settings_choices.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
@@ -86,16 +87,6 @@ namespace settings {
           "desktop layout preset macos windows taskbar tiling dock bar look like"
       ));
     }
-    entries.push_back(makeEntry(
-        SettingsSection::Appearance, "theme", tr("settings.schema.appearance.palette-inspector.label"),
-        tr("settings.schema.appearance.palette-inspector.description"), {},
-        ButtonSetting{
-            .label = tr("settings.schema.appearance.palette-inspector.button"),
-            .action = {},
-            .glyph = "color-swatch",
-        },
-        "palette inspector template tokens colors swatches hex terminal ansi", true
-    ));
     appendGroup(entries, themeRows, "theme");
     {
       const std::string systemFontLabel = tr("settings.schema.appearance.font-family.system");
@@ -138,7 +129,6 @@ namespace settings {
       e.visibleWhen = colorizeOn;
       entries.push_back(std::move(e));
     }
-    appendRow(entries, shellRows, "show_close_buttons");
     auto accessibilityRows =
         generateSchemaEntries(noctalia::config::schema::accessibilitySchema(), cfg.accessibility, {"accessibility"});
     appendRow(entries, accessibilityRows, "text_scale");
@@ -147,14 +137,11 @@ namespace settings {
     if (env.compositorSettings == nullptr) {
       appendRow(entries, accessibilityRows, "high_contrast");
     }
-    for (const auto* key : {"button_borders", "input_borders", "popup_borders", "card_borders"}) {
-      appendRow(entries, shellRows, key);
-    }
+    appendRow(entries, shellRows, "borders");
+    entries.back().section = SettingsSection::WindowStyle;
     auto shadowRows =
         generateSchemaEntries(noctalia::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"});
-    appendRow(entries, shadowRows, "direction");
     appendRow(entries, shadowRows, "alpha");
-    appendRow(entries, shellRows, "popup_shadows");
   }
 
   void registry_detail::add_wallpaper_settings(RegistryContext& ctx) {
@@ -185,15 +172,22 @@ namespace settings {
         theme.preview.swatches.push_back(fixedColorSpec(color));
       }
       std::vector<SelectOption> options{std::move(theme)};
+      bool preset = false;
       for (const auto& [name, rgb] : kAccentPresets) {
         const Color color = rgbHex(rgb);
+        std::string value = StringUtils::toLower(formatRgbHex(color));
+        const bool stored = value == env.customAccent;
+        preset = preset || stored;
+        // Indigo repeats the theme's circle (the light theme's is a shade darker): it shows only while it is the choice.
+        if ((name == "indigo" || value == env.themeAccent) &&!(stored && source == AccentSource::Custom)) {
+          continue;
+        }
         options.push_back(SelectOption{
-            .value = StringUtils::toLower(formatRgbHex(color)),
+            .value = std::move(value),
             .label = tr(swatchKey + std::string(name)),
             .preview = {.swatches = {fixedColorSpec(color)}},
         });
       }
-      const bool preset = std::ranges::any_of(options, [&](const SelectOption& o) { return o.value == env.customAccent; });
       SelectOption wallpaper{.value = "wallpaper", .label = tr(swatchKey + "wallpaper")};
       if (Color picked; tryParseHexColor(env.wallpaperAccent, picked)) {
         wallpaper.preview.swatches.push_back(fixedColorSpec(picked));
@@ -234,9 +228,24 @@ namespace settings {
     auto automationRows = generateSchemaEntries(
         noctalia::config::schema::wallpaperAutomationRowsSchema(), cfg.wallpaper.automation, {"wallpaper", "automation"}
     );
+    const auto fillLeavesSpace = [](const Config& c) {
+      return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
+    };
+    const auto slideshowOn = SettingVisibility{[](const Config& c) { return c.wallpaper.automation.enabled; }};
+    const bool severalDisplays =
+        std::ranges::count_if(env.availableOutputs, [](const SelectOption& o) { return !o.value.empty(); }) > 1;
+
+    // The picture picker is drawn by the page; this row is how Search finds it.
+    entries.push_back(makeEntry(
+        SettingsSection::Wallpaper, "~picture", tr("settings.schema.wallpaper.picture.label"), {},
+        {"wallpaper", "picture"}, ButtonSetting{}, "picture image photo background desktop folder browse"
+    ));
     appendRow(entries, wallpaperRows, "enabled");
     appendRow(entries, wallpaperRows, "fill_mode");
     appendRow(entries, wallpaperRows, "fill_color");
+    if (entries.back().path.back() == "fill_color") {
+      entries.back().visibleWhen = fillLeavesSpace;
+    }
     entries.push_back(makeEntry(
         SettingsSection::Wallpaper, "directories", tr("settings.schema.wallpaper.directory.label"),
         tr("settings.schema.wallpaper.directory.description"), {"wallpaper", "directory"},
@@ -249,6 +258,11 @@ namespace settings {
         "folder path"
     ));
     appendGroup(entries, wallpaperRows, "directories");
+    const std::vector<std::string> perDisplayFolders{"wallpaper", "per_monitor_directories"};
+    if (const auto it = std::ranges::find(entries, perDisplayFolders, &SettingEntry::path);
+        it != entries.end() && !severalDisplays) {
+      it->visibleWhen = [](const Config& c) { return c.wallpaper.perMonitorDirectories; };
+    }
     for (const auto& outputOpt : env.availableOutputs) {
       const std::string& connector = outputOpt.value;
       if (connector.empty()) {
@@ -275,8 +289,14 @@ namespace settings {
             colorSpecPicker(
                 ovr != nullptr ? ovr->fillColor : std::optional<ColorSpec>{}, true, tr("common.states.inherit")
             ),
-            "monitor background solid color", true
+            "monitor background solid color"
         );
+        // With one display the page's own Fill Color is the same choice; a stored one stays reachable.
+        if (severalDisplays || (ovr != nullptr && ovr->fillColor.has_value())) {
+          e.visibleWhen = fillLeavesSpace;
+        } else {
+          e.visibleWhen = [](const Config&) { return false; };
+        }
         entries.push_back(std::move(e));
       }
       {
@@ -304,7 +324,7 @@ namespace settings {
                 .browseMode = TextSettingBrowseMode::SelectFolder,
                 .browseFileExtensions = {}
             },
-            "monitor light folder", true
+            "monitor light folder"
         );
         e.visibleWhen = perMonOn;
         entries.push_back(std::move(e));
@@ -319,39 +339,58 @@ namespace settings {
                 .browseMode = TextSettingBrowseMode::SelectFolder,
                 .browseFileExtensions = {}
             },
-            "monitor dark folder", true
+            "monitor dark folder"
         );
         e.visibleWhen = perMonOn;
         entries.push_back(std::move(e));
       }
     }
     {
-      MultiSelectSetting transitions;
-      transitions.options.reserve(std::size(kWallpaperTransitions));
+      const std::string choice = transitionChoice(cfg.wallpaper.transitions);
+      std::vector<SelectOption> options{
+          {std::string(kTransitionRandom), tr("settings.schema.wallpaper.transitions.random")}
+      };
       for (const auto& opt : kWallpaperTransitions) {
-        transitions.options.push_back(SelectOption{std::string(opt.key), tr(opt.labelKey)});
+        options.push_back(SelectOption{std::string(opt.key), tr(opt.labelKey)});
       }
-      transitions.selectedValues.reserve(cfg.wallpaper.transitions.size());
-      for (const auto& t : cfg.wallpaper.transitions) {
-        transitions.selectedValues.emplace_back(enumToKey(kWallpaperTransitions, t));
+      options.push_back({std::string(kTransitionNone), tr("settings.schema.wallpaper.transitions.none")});
+      if (choice == kTransitionSeveral) {
+        options.push_back({std::string(kTransitionSeveral), tr("settings.schema.wallpaper.transitions.several")});
       }
+      SelectSetting select{std::move(options), choice};
+      select.groupedCommit = [stored = cfg.wallpaper.transitions](
+                                 std::string_view value, const std::vector<std::string>& primaryPath
+                             ) {
+        return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
+            {primaryPath, transitionKeys(value, stored)}
+        };
+      };
       entries.push_back(makeEntry(
-          SettingsSection::Wallpaper, "transition", tr("settings.schema.wallpaper.transitions.label"),
-          tr("settings.schema.wallpaper.transitions.description"), {"wallpaper", "transition"}, std::move(transitions),
-          "effects animation pool"
+          SettingsSection::Wallpaper, "transition", tr("settings.schema.wallpaper.transitions.label"), {},
+          {"wallpaper", "transition"}, std::move(select), "effects animation pool random"
       ));
     }
     appendGroup(entries, wallpaperRows, "transition");
     appendRow(entries, automationRows, "enabled");
-    appendRow(entries, automationRows, "interval_seconds");
+    {
+      static constexpr std::array<double, 8> kIntervals{300, 600, 900, 1800, 3600, 10800, 43200, 86400};
+      auto row = makeEntry(
+          SettingsSection::Wallpaper, "automation", tr("settings.schema.wallpaper.automation-interval.label"), {},
+          {"wallpaper", "automation", "interval_seconds"},
+          durationSelect(kIntervals, cfg.wallpaper.automation.intervalSeconds, 1, {}), "rotate slideshow interval"
+      );
+      row.visibleWhen = slideshowOn;
+      entries.push_back(std::move(row));
+    }
     appendRow(entries, automationRows, "order");
-    appendGroup(entries, automationRows, "automation");
+    if (entries.back().path.back() == "order") {
+      entries.back().visibleWhen = slideshowOn;
+    }
   }
 
   void registry_detail::add_dock_settings(RegistryContext& ctx) {
     using i18n::tr;
     const auto& cfg = ctx.cfg;
-    const auto& env = ctx.env;
     auto& entries = ctx.entries;
 
     // Dock and per-monitor dock pages share the same controls. Override pages display effective values while
@@ -375,17 +414,28 @@ namespace settings {
       auto dockRows = generateSchemaEntries(noctalia::config::schema::dockSchema(), dock, root);
       appendRow(entries, dockRows, "enabled");
       appendRow(entries, dockRows, "active_monitor_only");
-      entries.push_back(makeEntry(
-          SettingsSection::Dock, "behavior", tr("settings.schema.shared.auto-hide.label"),
-          tr("settings.schema.dock.auto-hide.description"), path("auto_hide"),
-          autoHideModeSelect(barAutoHideMode(dock.autoHide, dock.smartAutoHide), path("smart_auto_hide")),
-          "autohide smart workspace"
-      ));
-      appendRow(entries, dockRows, "reserve_space");
-      appendRow(entries, dockRows, "layer");
+      appendRow(entries, dockRows, "hide");
       appendGroup(entries, dockRows, "behavior");
-      for (const auto* key : {"show_dots", "running_bar", "show_instance_count"}) {
-        appendRow(entries, dockRows, key);
+      {
+        SelectSetting indicator{
+            {{.value = "none", .label = tr("settings.schema.dock.running-indicator.options.none")},
+             {.value = "dots", .label = tr("settings.schema.dock.running-indicator.options.dots")},
+             {.value = "bar", .label = tr("settings.schema.dock.running-indicator.options.bar")}},
+            dock.showDots ? "dots" : dock.runningBar ? "bar" : "none"
+        };
+        indicator.segmented = true;
+        const auto barPath = path("running_bar");
+        indicator.groupedCommit = [barPath](std::string_view value, const std::vector<std::string>& dotsPath) {
+          return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
+              {dotsPath, value == "dots"}, {barPath, value == "bar"}
+          };
+        };
+        entries.push_back(makeEntry(
+            SettingsSection::Dock, "dock-items", tr("settings.schema.dock.running-indicator.label"),
+            tr("settings.schema.dock.running-indicator.description"), path("show_dots"), std::move(indicator),
+            "running dots indicator bar open apps"
+        ));
+        entries.back().linkedPaths = {barPath};
       }
       appendRow(entries, dockRows, "launcher_position");
       const SettingVisibility dockLauncherEnabled = [currentDock](const Config& current) {
@@ -395,26 +445,8 @@ namespace settings {
       };
       appendRow(entries, dockRows, "launcher_icon");
       entries.back().visibleWhen = dockLauncherEnabled;
-      {
-        auto entry = makeEntry(
-            SettingsSection::Dock, "dock-launcher", tr("settings.schema.dock.launcher-custom-image.label"),
-            tr("settings.schema.dock.launcher-custom-image.description"), path("launcher_custom_image"),
-            TextSetting{
-                .value = dock.launcherCustomImage,
-                .placeholder = tr("settings.schema.dock.launcher-custom-image.placeholder"),
-                .browseMode = TextSettingBrowseMode::OpenFile,
-                .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),
-                .browseFallbackDirectory = "/usr/share/icons",
-            },
-            "launcher apps image picture logo"
-        );
-        entry.visibleWhen = dockLauncherEnabled;
-        entries.push_back(std::move(entry));
-      }
-      appendRow(entries, dockRows, "launcher_custom_image_colorize");
-      entries.back().visibleWhen = dockLauncherEnabled;
       appendRow(entries, dockRows, "position");
-      // Global rows write the theme value; a monitor override keeps its own icon_size and radius.
+      // The global row writes the theme value; a monitor override keeps its own icon_size.
       namespace schema = noctalia::config::schema;
       const auto themeOrMonitor = [&](std::string_view themeKey, std::string monitorKey) {
         return monitorTable ? path(std::move(monitorKey))
@@ -428,37 +460,8 @@ namespace settings {
                        : themeSlider("dock.icon", Tokens::componentDockIcon),
           "apps"
       ));
-      appendRow(entries, dockRows, "main_axis_padding");
-      appendRow(entries, dockRows, "cross_axis_padding");
-      appendRow(entries, dockRows, "item_spacing");
-      appendRow(entries, dockRows, "margin_ends");
-      appendRow(entries, dockRows, "margin_edge");
-      entries.push_back(makeEntry(
-          SettingsSection::Dock, "corners", tr("settings.schema.shared.corner-radius.label"),
-          tr("settings.schema.dock.corner-radius.description"), themeOrMonitor("dock.corner", "radius"),
-          monitorTable ? SliderSetting{dock.radius, *schema::kDockRadiusRange.min, *schema::kDockRadiusRange.max, 1, true}
-                       : themeSlider("dock.corner", Tokens::componentDockRadius),
-          "rounded"
-      ));
-      appendRow(entries, dockRows, "radius_top_left");
-      appendRow(entries, dockRows, "radius_top_right");
-      appendRow(entries, dockRows, "radius_bottom_left");
-      appendRow(entries, dockRows, "radius_bottom_right");
-      appendRow(entries, dockRows, "concave_edge_corners");
-      entries.back().visibleWhen = [currentDock](const Config& current) {
-        return currentDock(current).marginEdge == 0;
-      };
-      appendRow(entries, dockRows, "border");
-      appendRow(entries, dockRows, "border_width");
-      appendRow(entries, dockRows, "background_opacity");
-      if (env.backgroundEffectBlurSupported) {
-        appendRow(entries, dockRows, "compositor_blur");
-      }
-      appendRow(entries, dockRows, "shadow");
       appendRow(entries, dockRows, "magnification");
       appendRow(entries, dockRows, "magnification_scale");
-      appendGroup(entries, dockRows, "focus-styling");
-      appendRow(entries, dockRows, "pinned");
     };
 
     addDockSettings(cfg.dock, {"dock"}, std::nullopt);
@@ -469,56 +472,12 @@ namespace settings {
     }
   }
 
-  namespace {
-    // Shown while a click on the panel's bar widget can move it: attached, or floating at "auto".
-    void appendOpenNearClickRow(
-        std::vector<SettingEntry>& entries, std::vector<SettingEntry>& panelRows, std::string_view panelKey,
-        PanelPlacement ShellConfig::PanelConfig::* placement, std::string ShellConfig::PanelConfig::* position
-    ) {
-      appendRow(entries, panelRows, "open_near_click_" + std::string(panelKey));
-      entries.back().visibleWhen = [placement, position](const Config& c) {
-        const auto& panel = c.shell.panel;
-        return panel.*placement == PanelPlacement::Attached
-            || (panel.*placement == PanelPlacement::Floating && panel.*position == "auto");
-      };
-    }
-  } // namespace
-
   void registry_detail::add_panels_settings(RegistryContext& ctx) {
     using i18n::tr;
     const auto& cfg = ctx.cfg;
     auto& entries = ctx.entries;
-    auto& panelRows = ctx.panelRows;
 
     // Panels
-    {
-      SelectSetting anchorBarSelect;
-      for (const auto& name : barNames(cfg)) {
-        anchorBarSelect.options.push_back(SelectOption{name, name});
-      }
-      anchorBarSelect.selectedValue = cfg.shell.panelAnchorBar;
-      anchorBarSelect.allowEmptySelection = true;
-      entries.push_back(makeEntry(
-          SettingsSection::Panels, "panel-placement", tr("settings.schema.panels.panel-anchor-bar.label"),
-          tr("settings.schema.panels.panel-anchor-bar.description"), {"shell", "panel_anchor_bar"},
-          std::move(anchorBarSelect), "anchor attach bar panel wallpaper launcher"
-      ));
-    }
-    panelRows =
-        generateSchemaEntries(noctalia::config::schema::panelSchema(), cfg.shell.panel, {"shell", "panel"});
-    appendRow(entries, panelRows, "floating_layer");
-    appendRow(entries, panelRows, "borders");
-    appendRow(entries, panelRows, "border_color");
-    appendRow(entries, panelRows, "border_width");
-    appendRow(entries, panelRows, "shadow");
-    appendGroup(entries, panelRows, "panel-look");
-
-    appendRow(entries, panelRows, "launcher_placement");
-    appendRow(entries, panelRows, "launcher_position");
-    appendOpenNearClickRow(
-        entries, panelRows, "launcher", &ShellConfig::PanelConfig::launcherPlacement,
-        &ShellConfig::PanelConfig::launcherPosition
-    );
     const SettingVisibility launcherFull = [](const Config& c) {
       return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full;
     };
@@ -543,11 +502,7 @@ namespace settings {
     entries.back().visibleWhen = [](const Config& c) {
       return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full || c.shell.launcher.categories;
     };
-    for (const auto* key : {"show_navigation_labels", "show_session_button"}) {
-      appendRow(entries, launcherRows, key);
-      entries.back().visibleWhen = launcherFull;
-    }
-    for (const auto* key : {"show_icons", "show_app_origin_indicator", "app_grid", "compact"}) {
+    for (const auto* key : {"show_icons", "app_grid"}) {
       appendRow(entries, launcherRows, key);
     }
     for (auto& row : launcherRows) {
@@ -558,74 +513,29 @@ namespace settings {
     appendGroup(entries, launcherRows, "behavior");
     appendGroup(entries, launcherRows, "history");
     appendRow(entries, launcherRows, "pinned");
-    appendGroup(entries, launcherRows, "providers");
     for (const auto& provider : kLauncherProviderSettings) {
       const auto it = std::ranges::find(cfg.shell.launcher.providers, provider.name, &LauncherProviderConfig::name);
       const LauncherProviderConfig* stored = it != cfg.shell.launcher.providers.end() ? &*it : nullptr;
 
-      const std::string prefix = stored != nullptr ? stored->prefix : std::string();
       const bool global =
           stored != nullptr ? stored->global.value_or(provider.globalByDefault) : provider.globalByDefault;
 
-      const std::string prefixKey = std::format("settings.schema.panels.launcher-prefix-{}", provider.name);
       const std::string globalKey = std::format("settings.schema.panels.launcher-global-{}", provider.name);
 
-      entries.push_back(makeEntry(
-          SettingsSection::Launcher, "providers", tr(prefixKey + ".label"), tr(prefixKey + ".description"),
-          {"shell", "launcher", "providers", std::string(provider.name), "prefix"},
-          TextSetting{.value = prefix, .placeholder = std::string(provider.prefixPlaceholder)},
-          std::format("launcher {} prefix trigger", provider.name)
-      ));
       entries.push_back(makeEntry(
           SettingsSection::Launcher, "providers", tr(globalKey + ".label"), tr(globalKey + ".description"),
           {"shell", "launcher", "providers", std::string(provider.name), "global"}, ToggleSetting{global},
           std::format("launcher {} global search unprefixed", provider.name)
       ));
-      if (provider.name == "panels") {
-        ListSetting ignoredPanels;
-        ignoredPanels.items = cfg.shell.launcher.panels.ignored;
-        const auto knownPanelIds = panel_catalog::allKnownIds();
-        ignoredPanels.suggestedOptions.reserve(knownPanelIds.size());
-        for (const auto& panelId : knownPanelIds) {
-          ignoredPanels.suggestedOptions.push_back(SelectOption{panelId, panel_catalog::describe(panelId).title});
-        }
-        entries.push_back(makeEntry(
-            SettingsSection::Launcher, "providers", tr("settings.schema.panels.launcher-ignored-panels.label"),
-            tr("settings.schema.panels.launcher-ignored-panels.description"),
-            {"shell", "launcher", "panels", "ignored"}, std::move(ignoredPanels),
-            "launcher panels ignore hide exclude noise polkit setup wizard test"
-        ));
-      }
     }
-    appendRow(entries, panelRows, "clipboard_placement");
-    appendRow(entries, panelRows, "clipboard_position");
-    appendOpenNearClickRow(
-        entries, panelRows, "clipboard", &ShellConfig::PanelConfig::clipboardPlacement,
-        &ShellConfig::PanelConfig::clipboardPosition
-    );
-    appendRow(entries, panelRows, "polkit_placement");
-    appendRow(entries, panelRows, "polkit_position");
-    appendRow(entries, panelRows, "wallpaper_placement");
-    appendRow(entries, panelRows, "wallpaper_position");
-    appendOpenNearClickRow(
-        entries, panelRows, "wallpaper", &ShellConfig::PanelConfig::wallpaperPlacement,
-        &ShellConfig::PanelConfig::wallpaperPosition
-    );
   }
 
   void registry_detail::add_controlcenter_settings(RegistryContext& ctx) {
     using i18n::tr;
     const auto& cfg = ctx.cfg;
     auto& entries = ctx.entries;
-    auto& panelRows = ctx.panelRows;
 
     // Control Center
-    appendRow(entries, panelRows, "control_center_placement");
-    appendRow(entries, panelRows, "control_center_position");
-    appendOpenNearClickRow(
-        entries, panelRows, "control_center", &ShellConfig::PanelConfig::controlCenterPlacement,
-        &ShellConfig::PanelConfig::controlCenterPosition
-    );
     auto controlCenterRows =
         generateSchemaEntries(noctalia::config::schema::controlCenterSchema(), cfg.controlCenter, {"control_center"});
     appendGroup(entries, controlCenterRows, "layout");

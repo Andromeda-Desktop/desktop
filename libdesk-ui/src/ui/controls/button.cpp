@@ -666,7 +666,7 @@ void Button::applyColors(const Color& bg, const Color& border, const Color& labe
 }
 
 float Button::effectiveBorderWidth() const noexcept {
-  return Style::buttonBordersEnabled() ? m_palette.borderWidth : 0.0F;
+  return m_customPalette.has_value() || Style::buttonBordersEnabled() ? m_palette.borderWidth : 0.0F;
 }
 
 void Button::resolveVisualStateColors(Color& targetBg, Color& targetBorder, Color& targetLabel) const {

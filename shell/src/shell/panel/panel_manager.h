@@ -631,7 +631,7 @@ private:
   // Slides the attached surface between hidden (0) and shown (1) on the compositor, from where it is.
   void slideAttached(bool shown);
   void publishAttachedPanelGeometry(float revealProgress);
-  // Restyle the attached-panel decoration nodes (bg fill, drop shadow, contact shadow)
+  // Restyle the attached-panel decoration nodes (bg fill, drop shadow)
   // using the cached attached background opacity and bar position. Geometry/positions are not touched.
   // Safe to call any time after buildScene has run.
   void applyAttachedDecorationStyle();

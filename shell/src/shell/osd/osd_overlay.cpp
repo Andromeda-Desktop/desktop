@@ -36,68 +36,26 @@ namespace {
       return 1.0F;
     }
     const auto& accessibility = config->config().accessibility;
-    const auto& osd = config->config().osd;
-    return std::max(0.1F, accessibility.uiScale * osd.scale);
-  }
-
-  [[nodiscard]] bool isOsdKindEnabled(const OsdKindsConfig& kinds, OsdKind kind) {
-    switch (kind) {
-    case OsdKind::Volume:
-      return kinds.volume && kinds.volumeOutput;
-    case OsdKind::Microphone:
-      return kinds.volume && kinds.volumeInput;
-    case OsdKind::Brightness:
-      return kinds.brightness;
-    case OsdKind::Wifi:
-      return kinds.wifi;
-    case OsdKind::Bluetooth:
-      return kinds.bluetooth;
-    case OsdKind::PowerProfile:
-      return kinds.powerProfile;
-    case OsdKind::Caffeine:
-      return kinds.caffeine;
-    case OsdKind::NightLight:
-      return kinds.nightlight;
-    case OsdKind::Dnd:
-      return kinds.dnd;
-    case OsdKind::LockKeys:
-      return kinds.lockKeys;
-    case OsdKind::KeyboardLayout:
-      return kinds.keyboardLayout;
-    case OsdKind::Media:
-      return kinds.media;
-    case OsdKind::MediaVolume:
-      return kinds.media && kinds.mediaVolume;
-    case OsdKind::Privacy:
-      return kinds.privacy;
-    case OsdKind::KeyboardBacklight:
-      return kinds.keyboardBacklight;
-    case OsdKind::Custom:
-      return kinds.custom;
-    }
-    return true;
+    return std::max(0.1F, accessibility.uiScale);
   }
 
   [[nodiscard]] float osdBackgroundOpacity(const ConfigService* config) {
     if (config == nullptr) {
       return 0.97F;
     }
-    return Style::glassTint(glass::Kind::Shape, std::clamp(config->config().osd.backgroundOpacity, 0.0F, 1.0F));
+    constexpr float kOsdBackgroundOpacity = 0.70F;
+    return Style::glassTint(glass::Kind::Shape, kOsdBackgroundOpacity);
   }
 
-  [[nodiscard]] ColorSpec osdBorderColor(const ConfigService* config) {
-    if (config == nullptr) {
-      return colorSpecFromRole(ColorRole::Stroke);
-    }
-    return config->config().osd.borderColor;
+  [[nodiscard]] ColorSpec osdBorderColor(const ConfigService*) {
+    return colorSpecFromRole(ColorRole::Stroke);
   }
 
   [[nodiscard]] float osdBorderWidth(const ConfigService* config, float scale) {
     if (config == nullptr) {
       return Style::borderWidth * scale;
     }
-    const auto& osd = config->config().osd;
-    return osd.border ? std::max(0.0F, osd.borderWidth) * scale : 0.0F;
+    return config->config().shell.borders ? Style::borderWidth * scale : 0.0F;
   }
 
   [[nodiscard]] bool isVerticalOrientation(const std::string& orientation) { return orientation == "vertical"; }
@@ -335,17 +293,10 @@ void OsdOverlay::show(const OsdContent& content) {
   if (!isEnabled()) {
     return;
   }
-  if (m_config != nullptr && !isOsdKindEnabled(m_config->config().osd.kinds, content.kind)) {
-    return;
-  }
   if (m_islandShow && m_islandShow(content)) {
     return;
   }
 
-  const bool followFocusedOutput = m_config != nullptr && m_config->config().osd.followFocusedOutput;
-  if (followFocusedOutput && !isVisible() && m_platform != nullptr) {
-    m_targetOutput = m_platform->preferredInteractiveOutput();
-  }
   m_content = content;
   ensureSurfaces();
   for (auto& inst : m_instances) {
@@ -372,8 +323,8 @@ bool OsdOverlay::isVisible() const {
 }
 
 OsdOverlay::SurfaceMargins OsdOverlay::surfaceMarginsForPosition(const std::string& position) const {
-  const int marginH = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetX) : 0;
-  const int marginV = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetY) : 0;
+  constexpr int marginH = 20;
+  constexpr int marginV = 8;
   const float layoutScale = osdUiScale(m_config);
   const std::int32_t sideMargin = shell::surface_edge_inset::resolve(marginH, Style::spaceMd * layoutScale).layerMargin;
 
@@ -414,10 +365,7 @@ OsdOverlay::SurfaceMargins OsdOverlay::surfaceMarginsForPosition(const std::stri
 }
 
 std::vector<std::string> OsdOverlay::osdMonitors() const {
-  if (m_config == nullptr) {
-    return {};
-  }
-  return m_config->config().osd.monitors;
+  return {};
 }
 
 bool OsdOverlay::shouldRenderOnOutput(const WaylandOutput& output) const {
@@ -468,28 +416,17 @@ void OsdOverlay::ensureSurfaces() {
     return;
   }
 
-  const std::string configOrientation = (m_config != nullptr && !m_config->config().osd.orientation.empty())
-      ? m_config->config().osd.orientation
-      : "horizontal";
+  const std::string configOrientation = "horizontal";
   const std::string horizontalPosition = (m_config != nullptr && !m_config->config().osd.position.empty())
       ? m_config->config().osd.position
       : "top_center";
-  const std::string verticalPosition = (m_config != nullptr && !m_config->config().osd.positionVertical.empty())
-      ? m_config->config().osd.positionVertical
-      : "top_center";
+  const std::string verticalPosition = "top_center";
   const bool showProgress = m_content.showProgress;
   const std::string orientation = effectiveOsdOrientation(m_content, configOrientation);
   const std::string position = effectiveOsdPosition(orientation, horizontalPosition, verticalPosition);
   const float layoutScale = osdUiScale(m_config);
-  m_followFocusedOutput = m_config != nullptr && m_config->config().osd.followFocusedOutput;
-  if (!m_followFocusedOutput) {
-    m_targetOutput = nullptr;
-  } else {
-    const WaylandOutput* targetOutput = m_targetOutput != nullptr ? m_wayland->findOutputByWl(m_targetOutput) : nullptr;
-    if (targetOutput == nullptr || !targetOutput->done || !targetOutput->hasUsableGeometry()) {
-      m_targetOutput = m_platform != nullptr ? m_platform->preferredInteractiveOutput() : nullptr;
-    }
-  }
+  m_followFocusedOutput = false;
+  m_targetOutput = nullptr;
   const auto selectedMonitors = m_followFocusedOutput ? std::vector<std::string>{} : osdMonitors();
 
   if (!m_instances.empty()
@@ -508,7 +445,7 @@ void OsdOverlay::ensureSurfaces() {
     destroySurfaces();
   }
 
-  const int marginH = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetX) : 0;
+  constexpr int marginH = 20;
   const float horizontalInnerPad =
       shell::surface_edge_inset::resolve(marginH, Style::spaceMd * layoutScale).innerPadding;
   const auto surfaceWidth = osdSurfaceWidth(layoutScale, orientation, horizontalInnerPad);
@@ -992,8 +929,8 @@ void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
       // Asked for again before its hide drew a frame.
       moveCard(inst, true, {});
     }
-    const auto hideDelayMs = m_config != nullptr ? m_config->config().osd.hideDelayMs : OsdConfig{}.hideDelayMs;
-    inst.hold.start(std::chrono::milliseconds(hideDelayMs), [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
+    constexpr std::chrono::milliseconds kHold{1400};
+    inst.hold.start(kHold, [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
     return;
   }
   case OsdReveal::Cmd::Hide:

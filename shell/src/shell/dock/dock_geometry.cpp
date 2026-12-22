@@ -25,14 +25,15 @@ namespace shell::dock {
     TOKENS_LIVE(kBadgeCornerOverhang, Tokens::componentBadgeOverhang / Tokens::componentBadgeHeight);
 
     [[nodiscard]] int dockAutoHideEdgeGutter(const DockConfig& cfg) noexcept {
-      if ((!cfg.autoHide && !cfg.smartAutoHide) || cfg.marginEdge <= 0) {
+      const std::int32_t mEdge = dockMarginEdge(cfg);
+      if (shell::chromeReservesEdge(cfg.hide) || mEdge <= 0) {
         return 0;
       }
-      return cfg.marginEdge;
+      return mEdge;
     }
 
     [[nodiscard]] std::int32_t dockScreenEdgeOverlap(const DockConfig& cfg, bool fractionalScale) noexcept {
-      const bool flush = cfg.marginEdge <= 0 && dockAutoHideEdgeGutter(cfg) == 0;
+      const bool flush = dockMarginEdge(cfg) <= 0 && dockAutoHideEdgeGutter(cfg) == 0;
       return flush && fractionalScale ? kScreenEdgeOverlapPx : 0;
     }
 
@@ -45,8 +46,7 @@ namespace shell::dock {
       if (outputLength <= 0) {
         return;
       }
-      const std::int32_t availableLength = std::max(1, outputLength - cfg.marginEnds * 2);
-      const auto maximumLength = static_cast<std::uint32_t>(availableLength);
+      const auto maximumLength = static_cast<std::uint32_t>(std::max(1, outputLength));
       if (vertical) {
         geometry.surfaceH = std::min(geometry.surfaceH, maximumLength);
       } else {
@@ -58,14 +58,10 @@ namespace shell::dock {
       if (!cfg.magnification || cfg.magnificationScale <= 1.0F) {
         return 1.0F;
       }
-      const float baseScale = std::max(cfg.activeScale, cfg.inactiveScale);
-      return std::max(1.0F, baseScale * std::max(1.0F, cfg.magnificationScale));
+      return std::max(1.0F, cfg.magnificationScale);
     }
 
     [[nodiscard]] float dockHoverZoomBadgeOverhang(const DockConfig& cfg) noexcept {
-      if (!cfg.showInstanceCount) {
-        return 0.0F;
-      }
       const float peak = dockHoverZoomPeakScale(cfg);
       if (peak <= 1.0F) {
         return 0.0F;
@@ -76,53 +72,19 @@ namespace shell::dock {
 
   } // namespace
 
-  DockConcaveShape dockConcaveShape(const DockConfig& cfg) {
-    DockConcaveShape g;
-    g.radii = Radii{
-        Style::scaledRadius(static_cast<float>(cfg.radiusTopLeft)),
-        Style::scaledRadius(static_cast<float>(cfg.radiusTopRight)),
-        Style::scaledRadius(static_cast<float>(cfg.radiusBottomRight)),
-        Style::scaledRadius(static_cast<float>(cfg.radiusBottomLeft)),
-    };
-
-    if (!cfg.concaveEdgeCorners || cfg.marginEdge > 0) {
-      return g;
-    }
-
-    // Ceil so logicalInset is integral: surface sizing, panel placement, and blur
-    // tessellation all consume it and must agree on whole pixels.
-    const float cap = static_cast<float>(dockThickness(cfg)) * 0.5F;
-    const auto capped = [&](float v) { return std::ceil(std::min(cap, v)); };
-
-    // Carve concavity only on corners facing the screen edge.
-    switch (cfg.position) {
-    case DockEdge::Bottom:
-      g.corners.bl = CornerShape::Concave;
-      g.corners.br = CornerShape::Concave;
-      g.logicalInset.left = capped(g.radii.bl);
-      g.logicalInset.right = capped(g.radii.br);
-      break;
-    case DockEdge::Top:
-      g.corners.tl = CornerShape::Concave;
-      g.corners.tr = CornerShape::Concave;
-      g.logicalInset.left = capped(g.radii.tl);
-      g.logicalInset.right = capped(g.radii.tr);
-      break;
-    case DockEdge::Left:
-      g.corners.tl = CornerShape::Concave;
-      g.corners.bl = CornerShape::Concave;
-      g.logicalInset.top = capped(g.radii.tl);
-      g.logicalInset.bottom = capped(g.radii.bl);
-      break;
-    case DockEdge::Right:
-      g.corners.tr = CornerShape::Concave;
-      g.corners.br = CornerShape::Concave;
-      g.logicalInset.top = capped(g.radii.tr);
-      g.logicalInset.bottom = capped(g.radii.br);
-      break;
-    }
-    return g;
+  std::int32_t dockPadding(const DockConfig& cfg) noexcept {
+    return static_cast<std::int32_t>(std::lround(Tokens::componentDockPadding * cfg.scale));
   }
+
+  std::int32_t dockItemSpacing(const DockConfig& cfg) noexcept {
+    return static_cast<std::int32_t>(std::lround(Tokens::componentDockGap * cfg.scale));
+  }
+
+  std::int32_t dockMarginEdge(const DockConfig& cfg) noexcept {
+    return static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * cfg.scale));
+  }
+
+  float dockCornerRadius(const DockConfig& cfg) { return Style::scaledRadius(static_cast<float>(cfg.radius)); }
 
   std::uint32_t positionToAnchor(DockEdge edge) {
     if (edge == DockEdge::Top) {
@@ -174,15 +136,17 @@ namespace shell::dock {
   ) {
     const auto n = static_cast<std::int32_t>(itemCount);
     const std::int32_t cellSize = cfg.iconSize + kCellPad * 2;
+    const std::int32_t mainPad = dockPadding(cfg);
     if (n == 0) {
-      return cellSize + cfg.mainAxisPadding * 2;
+      return cellSize + mainPad * 2;
     }
-    const auto sepSize = static_cast<std::int32_t>(separators) * (1 + cfg.itemSpacing);
+    const std::int32_t spacing = dockItemSpacing(cfg);
+    const auto sepSize = static_cast<std::int32_t>(separators) * (1 + spacing);
     const auto glyphShrink = static_cast<std::int32_t>(glyphCells) * (cellSize - dockGlyphCellSize(cfg));
-    return n * cellSize - glyphShrink + std::max(0, n - 1) * cfg.itemSpacing + sepSize + cfg.mainAxisPadding * 2;
+    return n * cellSize - glyphShrink + std::max(0, n - 1) * spacing + sepSize + mainPad * 2;
   }
 
-  std::int32_t dockThickness(const DockConfig& cfg) { return cfg.iconSize + kCellPad * 2 + cfg.crossAxisPadding * 2; }
+  std::int32_t dockThickness(const DockConfig& cfg) { return cfg.iconSize + kCellPad * 2 + dockPadding(cfg) * 2; }
 
   std::int32_t dockHoverZoomCrossPad(const DockConfig& cfg) {
     const float peak = dockHoverZoomPeakScale(cfg);
@@ -233,7 +197,7 @@ namespace shell::dock {
   ) {
     const auto floor =
         std::min(restIconSize, static_cast<std::int32_t>(std::lround(Tokens::componentDockIconMin * cfg.scale)));
-    const std::int32_t available = outputLength - cfg.marginEdge * 2;
+    const std::int32_t available = outputLength - dockMarginEdge(cfg) * 2;
     DockConfig probe = cfg;
     for (std::int32_t size = restIconSize; size > floor; --size) {
       probe.iconSize = size;
@@ -251,7 +215,7 @@ namespace shell::dock {
   std::size_t dockLauncherButtonCount(const DockConfig& cfg) { return dockLauncherButtonCount(cfg.launcherPosition); }
 
   std::size_t dockGlyphCells(const DockConfig& cfg, std::size_t trashCells) {
-    return (cfg.launcherCustomImage.empty() ? dockLauncherButtonCount(cfg) : 0U) + trashCells;
+    return dockLauncherButtonCount(cfg) + trashCells;
   }
 
   DockSurfaceGeometry computeSurfaceGeometry(
@@ -260,27 +224,20 @@ namespace shell::dock {
   ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
-    const auto sb = ui::surface_shadow::bleed(cfg.shadow, shadow);
-    const auto concave = dockConcaveShape(cfg);
-    const int insetL = static_cast<int>(concave.logicalInset.left);
-    const int insetT = static_cast<int>(concave.logicalInset.top);
-    const int insetR = static_cast<int>(concave.logicalInset.right);
-    const int insetB = static_cast<int>(concave.logicalInset.bottom);
+    const auto sb = ui::surface_shadow::bleed(true, shadow);
     const auto panelW = dockContentSize(cfg, itemCount, separators, glyphCells);
     const auto panelH = dockThickness(cfg);
     const std::int32_t zoomPad = dockHoverZoomCrossPad(cfg);
     const std::int32_t mainPad = dockHoverZoomMainPad(cfg);
     const bool isBottom = edge == DockEdge::Bottom;
     const bool isRight = edge == DockEdge::Right;
-    const std::int32_t mEdge = cfg.marginEdge;
+    const std::int32_t mEdge = dockMarginEdge(cfg);
     const int edgeGutter = dockAutoHideEdgeGutter(cfg);
     const std::int32_t edgeOverlap = dockScreenEdgeOverlap(cfg, fractionalScale);
 
     DockSurfaceGeometry geometry;
     if (!vertical) {
-      geometry.surfaceW = static_cast<std::uint32_t>(panelW + sb.left + sb.right + insetL + insetR + mainPad * 2);
-      geometry.marginLeft = cfg.marginEnds;
-      geometry.marginRight = cfg.marginEnds;
+      geometry.surfaceW = static_cast<std::uint32_t>(panelW + sb.left + sb.right + mainPad * 2);
       if (isBottom) {
         if (edgeGutter > 0) {
           geometry.surfaceH = static_cast<std::uint32_t>(sb.up + panelH + edgeGutter + zoomPad);
@@ -288,7 +245,7 @@ namespace shell::dock {
           geometry.marginBottom = mEdge <= 0 ? -edgeOverlap : std::max(0, mEdge - sb.down);
           geometry.surfaceH = static_cast<std::uint32_t>(sb.up + panelH + std::min(mEdge, sb.down) + zoomPad);
         }
-        geometry.exclusiveZone = cfg.reserveSpace ? (panelH + std::min(mEdge, sb.down)) : 0;
+        geometry.exclusiveZone = shell::chromeReservesEdge(cfg.hide) ? (panelH + std::min(mEdge, sb.down)) : 0;
       } else {
         if (edgeGutter > 0) {
           geometry.surfaceH = static_cast<std::uint32_t>(sb.down + panelH + edgeGutter + zoomPad);
@@ -296,15 +253,13 @@ namespace shell::dock {
           geometry.marginTop = mEdge <= 0 ? -edgeOverlap : std::max(0, mEdge - sb.up);
           geometry.surfaceH = static_cast<std::uint32_t>(std::min(mEdge, sb.up) + panelH + sb.down + zoomPad);
         }
-        geometry.exclusiveZone = cfg.reserveSpace ? (std::min(mEdge, sb.up) + panelH) : 0;
+        geometry.exclusiveZone = shell::chromeReservesEdge(cfg.hide) ? (std::min(mEdge, sb.up) + panelH) : 0;
       }
       constrainMainAxisToOutput(geometry, cfg, outputLogicalWidth, outputLogicalHeight);
       return geometry;
     }
 
-    geometry.marginTop = cfg.marginEnds;
-    geometry.marginBottom = cfg.marginEnds;
-    geometry.surfaceH = static_cast<std::uint32_t>(panelW + sb.up + sb.down + insetT + insetB + mainPad * 2);
+    geometry.surfaceH = static_cast<std::uint32_t>(panelW + sb.up + sb.down + mainPad * 2);
     if (isRight) {
       if (edgeGutter > 0) {
         geometry.surfaceW = static_cast<std::uint32_t>(sb.left + panelH + edgeGutter + zoomPad);
@@ -312,7 +267,7 @@ namespace shell::dock {
         geometry.marginRight = mEdge <= 0 ? -edgeOverlap : std::max(0, mEdge - sb.right);
         geometry.surfaceW = static_cast<std::uint32_t>(sb.left + panelH + std::min(mEdge, sb.right) + zoomPad);
       }
-      geometry.exclusiveZone = cfg.reserveSpace ? (panelH + std::min(mEdge, sb.right)) : 0;
+      geometry.exclusiveZone = shell::chromeReservesEdge(cfg.hide) ? (panelH + std::min(mEdge, sb.right)) : 0;
     } else {
       if (edgeGutter > 0) {
         geometry.surfaceW = static_cast<std::uint32_t>(sb.right + panelH + edgeGutter + zoomPad);
@@ -320,7 +275,7 @@ namespace shell::dock {
         geometry.marginLeft = mEdge <= 0 ? -edgeOverlap : std::max(0, mEdge - sb.left);
         geometry.surfaceW = static_cast<std::uint32_t>(std::min(mEdge, sb.left) + panelH + sb.right + zoomPad);
       }
-      geometry.exclusiveZone = cfg.reserveSpace ? (std::min(mEdge, sb.left) + panelH) : 0;
+      geometry.exclusiveZone = shell::chromeReservesEdge(cfg.hide) ? (std::min(mEdge, sb.left) + panelH) : 0;
     }
     constrainMainAxisToOutput(geometry, cfg, outputLogicalWidth, outputLogicalHeight);
     return geometry;
@@ -335,7 +290,7 @@ namespace shell::dock {
     );
     return LayerSurfaceConfig{
         .nameSpace = "andromeda-dock",
-        .layer = layerShellLayerFromConfig(cfg.layer),
+        .layer = LayerShellLayer::Top,
         .anchor = positionToAnchor(cfg.position),
         .width = geometry.surfaceW,
         .height = geometry.surfaceH,
@@ -353,17 +308,12 @@ namespace shell::dock {
   computePanelGeometry(const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
-    const auto sb = ui::surface_shadow::bleed(cfg.shadow, shadow);
-    const auto concave = dockConcaveShape(cfg);
-    const float insetL = concave.logicalInset.left;
-    const float insetT = concave.logicalInset.top;
-    const float insetR = concave.logicalInset.right;
-    const float insetB = concave.logicalInset.bottom;
+    const auto sb = ui::surface_shadow::bleed(true, shadow);
     const auto bleedL = static_cast<float>(sb.left);
     const auto bleedR = static_cast<float>(sb.right);
     const auto bleedU = static_cast<float>(sb.up);
     const auto bleedD = static_cast<float>(sb.down);
-    const auto mEdge = static_cast<float>(cfg.marginEdge);
+    const auto mEdge = static_cast<float>(dockMarginEdge(cfg));
     const bool isBottom = edge == DockEdge::Bottom;
     const bool isRight = edge == DockEdge::Right;
     const auto panelThickness = static_cast<float>(dockThickness(cfg));
@@ -379,9 +329,9 @@ namespace shell::dock {
         }
       }
       return DockPanelGeometry{
-          .panelX = bleedL + insetL + mainPad,
+          .panelX = bleedL + mainPad,
           .panelY = y,
-          .panelW = surfaceW - bleedL - bleedR - insetL - insetR - mainPad * 2.0F,
+          .panelW = surfaceW - bleedL - bleedR - mainPad * 2.0F,
           .panelH = panelThickness,
       };
     }
@@ -396,9 +346,9 @@ namespace shell::dock {
     }
     return DockPanelGeometry{
         .panelX = x,
-        .panelY = bleedU + insetT + mainPad,
+        .panelY = bleedU + mainPad,
         .panelW = panelThickness,
-        .panelH = surfaceH - bleedU - bleedD - insetT - insetB - mainPad * 2.0F,
+        .panelH = surfaceH - bleedU - bleedD - mainPad * 2.0F,
     };
   }
 
@@ -410,7 +360,7 @@ namespace shell::dock {
     float contentTop = panel.panelY;
     float contentRight = panel.panelX + panel.panelW;
     float contentBottom = panel.panelY + panel.panelH;
-    if (ui::surface_shadow::enabled(cfg.shadow, shadow)) {
+    if (ui::surface_shadow::enabled(true, shadow)) {
       const auto offset = shadowDirectionOffset(shadow.direction);
       const float sx = panel.panelX + static_cast<float>(offset.x);
       const float sy = panel.panelY + static_cast<float>(offset.y);
@@ -481,8 +431,6 @@ namespace shell::dock {
   bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next) {
     DockConfig comparable = next;
     comparable.compositorBlur = current.compositorBlur;
-    comparable.border = current.border;
-    comparable.borderWidth = current.borderWidth;
     return comparable == current;
   }
 

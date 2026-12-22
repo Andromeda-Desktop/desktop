@@ -881,25 +881,16 @@ void CalendarPage::rebuildEventList(float scale) {
   if (m_eventsScroll == nullptr || m_config == nullptr) {
     return;
   }
-  const auto& calendarConfig = m_config->config().calendar;
-  const auto& tabConfig = m_config->config().controlCenter.calendarTab;
   calendar_view::rebuildEventList({
       .scroll = *m_eventsScroll,
       .title = m_eventsTitle,
       .snapshot = m_calendar != nullptr ? &m_calendar->snapshot() : nullptr,
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},
       .scale = scale,
-      .dateFormat = calendarConfig.eventDateFormat,
-      .timeFormat = calendarConfig.eventTimeFormat,
+      .dateFormat = "%A %e %B",
+      .timeFormat = m_config->config().shell.timeFormat,
       .state = &m_eventListState,
       .platform = m_platform,
-      .hidePastEvents = tabConfig.hidePastEvents,
-      .pastEventsThresholdMinutes = tabConfig.pastEventsThresholdMinutes,
-      .onToggleHiddenPast =
-          [this] {
-            m_eventsDirty = true;
-            PanelManager::instance().refresh();
-          },
       .requestRedraw = [] { PanelManager::instance().requestRedraw(); },
   });
   // The sheet header already shows today's date: the caption says "Today" instead of repeating it.
@@ -979,11 +970,11 @@ void CalendarPage::addEventsEmptyState(float scale) {
   if (dayHasEvents || next == nullptr) {
     return;
   }
-  const std::string when = formatLocalUnixTime(
-      duration_cast<seconds>(next->start.time_since_epoch()).count(),
-      next->allDay ? m_config->config().calendar.eventDateFormat
-                   : m_config->config().calendar.eventDateFormat + " " + m_config->config().calendar.eventTimeFormat
-  );
+  const auto start = duration_cast<seconds>(next->start.time_since_epoch()).count();
+  std::string when = formatLocalUnixTime(start, "%A %e %B");
+  if (!next->allDay && m_config != nullptr) {
+    when += " " + formatLocalUnixTime(start, m_config->config().shell.timeFormat);
+  }
   content->addChild(headline(i18n::tr("control-center.calendar.next-event", "title", next->title, "when", when),
                              ColorRole::Label2, Tokens::typeFootnote, FontWeight::Medium));
 }

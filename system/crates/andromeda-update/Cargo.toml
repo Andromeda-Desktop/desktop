@@ -13,6 +13,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "allo
 log.workspace = true
 quick-xml = "0.41"
 rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zbus.workspace = true

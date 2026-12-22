@@ -202,62 +202,26 @@ location = "https://example.invalid/bad"
     bar.name = "default";
     bar.position = "bottom";
     bar.enabled = false;
-    bar.autoHide = true;
-    bar.autoHideDelayMs = 300000;
-    bar.smartAutoHide = false;
-    bar.showOnWorkspaceSwitch = true;
-    bar.reserveSpace = false;
-    bar.layer = "auto";
+    bar.hide = shell::ChromeHiding::Always;
     bar.thickness = 44;
-    bar.backgroundOpacity = 0.85F;
     bar.compositorBlur = false;
-    bar.border = colorSpecFromConfigString("#123456");
     bar.borderWidth = 2.0F;
-    bar.radius = 18;
     bar.radiusTopLeft = 4;
     bar.radiusTopRight = 6;
     bar.radiusBottomLeft = 8;
     bar.radiusBottomRight = 10;
-    bar.concaveEdgeCorners = true;
     bar.marginEnds = 100;
     bar.marginEdge = 5;
-    bar.marginOppositeEdge = 12;
     bar.actions = {{"middle", "none"}, {"right", "media toggle"}};
-    bar.deadZone.actions = {
-        {"left", "exec notify-send bar-left"},
-        {"right", "exec notify-send bar-right"},
-        {"middle", "exec notify-send bar-middle"},
-        {"scroll_up", "exec notify-send bar-scroll-up"},
-        {"scroll_down", "exec notify-send bar-scroll-down"},
-        {"back", "media previous"},
-        {"forward", "media next"},
-    };
-    bar.deadZone.clickThrough = true;
     bar.padding = 12;
     bar.widgetSpacing = 8;
     bar.shadow = false;
-    bar.contactShadow = true;
-    bar.panelOverlap = 2;
     bar.capsuleThickness = 0.5F;
     bar.scale = 2.0F;
-    bar.fontScale = 1.5F;
-    bar.fontWeight = 600;
-    bar.fontFamily = "Inter";
     bar.startWidgets = {"launcher"};
     bar.centerWidgets = {"clock", "weather"};
     bar.endWidgets = {"battery"};
-    bar.widgetCapsuleDefault = true;
-    bar.widgetCapsuleFill = colorSpecFromConfigString("#abcdef");
-    bar.widgetCapsuleForeground = colorSpecFromConfigString("#fedcba");
-    bar.widgetColor = colorSpecFromConfigString("#0a0b0c");
-    bar.widgetIconColor = colorSpecFromConfigString("#0c0b0a");
-    bar.widgetCapsulePadding = 16.0F;
     bar.widgetCapsuleRadius = 12.0;
-    bar.widgetCapsuleOpacity = 0.9F;
-    bar.widgetCapsuleBorderSpecified = true;
-    bar.widgetCapsuleBorder = colorSpecFromConfigString("#111213");
-    bar.widgetCapsuleBorderWidth = 2.5F;
-    bar.hoverHighlight = false;
     bar.showTooltip = false;
     BarCapsuleGroupStyle group;
     group.id = "grp1";
@@ -279,51 +243,24 @@ location = "https://example.invalid/bad"
     ovr.match = "DP-1";
     ovr.position = "top";
     ovr.enabled = true;
-    ovr.autoHide = false;
-    ovr.autoHideDelayMs = 5000;
-    ovr.smartAutoHide = false;
-    ovr.showOnWorkspaceSwitch = true;
-    ovr.reserveSpace = true;
-    ovr.layer = "auto";
+    ovr.hide = shell::ChromeHiding::Never;
     ovr.thickness = 50;
-    ovr.backgroundOpacity = 0.7F;
     ovr.compositorBlur = true;
-    ovr.border = colorSpecFromConfigString("#a1a2a3");
     ovr.borderWidth = 3.0F;
-    ovr.radius = 22;
     ovr.radiusTopLeft = 1;
     ovr.radiusTopRight = 2;
     ovr.radiusBottomLeft = 3;
     ovr.radiusBottomRight = 4;
-    ovr.concaveEdgeCorners = false;
     ovr.marginEnds = 70;
     ovr.marginEdge = 9;
-    ovr.marginOppositeEdge = 4;
-    ovr.deadZone.actions = std::unordered_map<std::string, std::string>{
-        {"left", "exec notify-send bar-left"},
-        {"right", "exec notify-send bar-right"},
-    };
-    ovr.deadZone.clickThrough = false;
     ovr.padding = 11;
     ovr.widgetSpacing = 7;
     ovr.shadow = true;
-    ovr.contactShadow = false;
-    ovr.panelOverlap = -1;
     ovr.capsuleThickness = 0.25F;
     ovr.scale = 1.5F;
-    ovr.fontScale = 1.5F;
-    ovr.fontFamily = "Fira Sans";
     ovr.startWidgets = std::vector<std::string>{"tray"};
     ovr.centerWidgets = std::vector<std::string>{"media"};
     ovr.endWidgets = std::vector<std::string>{"volume"};
-    ovr.widgetCapsuleDefault = false;
-    ovr.widgetCapsuleFill = colorSpecFromConfigString("#b1b2b3");
-    ovr.widgetCapsuleBorderSpecified = true;
-    ovr.widgetCapsuleBorder = colorSpecFromConfigString("#c1c2c3");
-    ovr.widgetCapsuleForeground = colorSpecFromConfigString("#d1d2d3");
-    ovr.widgetColor = colorSpecFromConfigString("#e1e2e3");
-    ovr.widgetIconColor = colorSpecFromConfigString("#e3e2e1");
-    ovr.hoverHighlight = true;
     ovr.showTooltip = true;
     BarCapsuleGroupStyle ogroup;
     ogroup.id = "ogrp";
@@ -337,10 +274,7 @@ location = "https://example.invalid/bad"
     ogroup.radius = 9.0F;
     ogroup.opacity = 0.6F;
     ovr.widgetCapsuleGroups = std::vector<BarCapsuleGroupStyle>{ogroup};
-    ovr.widgetCapsulePadding = 24.0;
-    ovr.widgetCapsuleBorderWidth = 4.0F;
     ovr.widgetCapsuleRadius = 30.0;
-    ovr.widgetCapsuleOpacity = 0.5;
     bar.monitorOverrides = {ovr};
     return bar;
   }
@@ -354,57 +288,28 @@ location = "https://example.invalid/bad"
         .enableSounds = true,
         .enableVolumeSounds = false,
         .enableNotificationSounds = false,
-        .enablePowerSounds = false,
         .enableScreenshotSounds = false,
         .soundVolume = 0.73F,
-        .soundTheme = "freedesktop"
     };
-    c.weather = WeatherConfig{false, false, 17, "imperial"};
+    c.weather = WeatherConfig{false, "imperial"};
     c.osd.position = "bottom_left";
-    c.osd.positionVertical = "top_right";
-    c.osd.orientation = "vertical";
-    c.osd.hideDelayMs = 2750;
-    c.osd.scale = 1.4F;
-    c.osd.backgroundOpacity = 0.42F;
-    c.osd.border = false;
-    c.osd.followFocusedOutput = true;
-    c.osd.offsetX = 33;
-    c.osd.offsetY = 11;
-    c.osd.monitors = {"DP-1", "HDMI-A-1"};
-    c.osd.kinds.lockKeys = false;
-    c.osd.kinds.keyboardLayout = false;
-    c.osd.kinds.mediaVolume = false;
-    c.osd.kinds.custom = false;
     c.lockscreen = LockscreenConfig{
         .lockBeforeSuspend = false,
         .dnd = true,
         .gracePeriodSeconds = 3,
         .transitions = {LockscreenTransition::Disc, LockscreenTransition::Zoom},
-        .transitionDurationMs = 900.0F,
-        .edgeSmoothness = 0.7F,
         .blurIntensity = 0.6F,
         .tintIntensity = 0.25F,
-        .monitors = {"DP-1"}
     };
-    c.system.monitor.enabled = false;
-    c.system.monitor.cpuTempSensorPath = "/sys/class/hwmon/hwmon3/temp1_input";
-    c.system.monitor.cpuPollSeconds = 5.0F;
-    c.system.monitor.gpuPollSeconds = 4.0F;
-    c.system.monitor.memoryPollSeconds = 6.0F;
-    c.system.monitor.networkPollSeconds = 7.0F;
-    c.system.monitor.diskPollSeconds = 12.0F;
     c.nightlight = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
     c.location.autoLocate = true;
     c.location.address = "Berlin";
     c.location.customSchedule = true;
     c.location.sunset = "20:30";
     c.location.sunrise = "06:15";
-    c.location.latitude = 52.52;
-    c.location.longitude = 13.405;
     c.notification = NotificationConfig{
         .enableDaemon = false,
         .showAppName = false,
-        .showActions = false,
         .historyRetentionHours = 48,
         .filters = {NotificationFilterConfig{
             .name = "discord",
@@ -424,12 +329,6 @@ location = "https://example.invalid/bad"
     c.desktopIcons.snapToGrid = false;
     c.dock.enabled = true;
     c.dock.position = DockEdge::Left;
-    c.dock.border = colorSpecFromRole(ColorRole::Accent);
-    c.dock.borderWidth = 1.5F;
-    c.dock.radiusTopLeft = 10;
-    c.dock.radiusTopRight = 12;
-    c.dock.radiusBottomLeft = 14;
-    c.dock.radiusBottomRight = 16;
     c.dock.launcherPosition = DockLauncherPosition::None;
     c.dock.pinned = {"firefox.desktop"};
     c.dock.monitorOverrides = {DockMonitorOverride{
@@ -438,7 +337,7 @@ location = "https://example.invalid/bad"
         .enabled = false,
         .position = DockEdge::Left,
         .iconSize = 36,
-        .autoHide = true,
+        .hide = shell::ChromeHiding::Always,
         .launcherPosition = DockLauncherPosition::End,
         .pinned = std::vector<std::string>{"org.gnome.Nautilus.desktop"},
     }};
@@ -458,14 +357,8 @@ location = "https://example.invalid/bad"
     c.controlCenter.calendarTab.nepaliCalendar = true;
     c.calendar.enabled = true;
     c.calendar.dedupeEvents = true;
-    c.calendar.dedupeIgnorePatterns = {R"(\s*\(.*\)$)", " - tentative"};
-    c.calendar.refreshMinutes = 30;
-    c.calendar.eventDateFormat = "%Y-%m-%d";
-    c.calendar.eventTimeFormat = "%I:%M %p";
     c.calendar.reminders.enabled = false;
-    c.calendar.reminders.useEventReminders = false;
     c.calendar.reminders.defaultLeadMinutes = 25;
-    c.calendar.reminders.allDayDigestTime = "07:45";
     c.calendar.accounts = {
         {"acc1", "google", "Work", "#ff0000", "", "", "", {}},
         {"acc2",
@@ -479,24 +372,8 @@ location = "https://example.invalid/bad"
          CalendarCredentialSource::File,
          "/run/agenix/noctalia-caldav"},
     };
-    // Explicit chords so write→read round-trips (empty would emit defaults instead).
-    c.keybinds.validate = {*parseKeyChordSpec("Return")};
-    c.keybinds.cancel = {*parseKeyChordSpec("Escape")};
-    c.keybinds.left = {*parseKeyChordSpec("Left")};
-    c.keybinds.right = {*parseKeyChordSpec("Right")};
-    c.keybinds.up = {*parseKeyChordSpec("Up")};
-    c.keybinds.down = {*parseKeyChordSpec("Down")};
-    c.keybinds.tabNext = defaultKeybindSet(KeybindAction::TabNext);
-    c.keybinds.tabPrevious = defaultKeybindSet(KeybindAction::TabPrevious);
-    c.keybinds.deleteEntry = defaultKeybindSet(KeybindAction::Delete);
-    c.keybinds.copy = defaultKeybindSet(KeybindAction::Copy);
-    c.keybinds.save = defaultKeybindSet(KeybindAction::Save);
-    c.keybinds.selectAll = {*parseKeyChordSpec("Ctrl+Shift+A")};
-    c.keybinds.categoryNext = defaultKeybindSet(KeybindAction::CategoryNext);
-    c.keybinds.categoryPrevious = defaultKeybindSet(KeybindAction::CategoryPrevious);
     c.hooks.commands[0] = {"notify-send hi"};
     c.hooks.commands[2] = {"cmd-a", "cmd-b"};
-    c.idle.preActionFadeSeconds = 3.0F;
     // Explicit normalized actions so normalizeIdleBehaviorAction is a no-op on read.
     c.idle.behaviors = {
         {"dim", true, 60, "lock", "", "", true},
@@ -505,8 +382,6 @@ location = "https://example.invalid/bad"
     c.wallpaper.enabled = false;
     c.wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
     c.wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
-    c.wallpaper.transitionDurationMs = 2000.0F;
-    c.wallpaper.edgeSmoothness = 0.5F;
     c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
     c.wallpaper.automation.enabled = true;
     c.wallpaper.automation.intervalSeconds = 30;
@@ -515,30 +390,22 @@ location = "https://example.invalid/bad"
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
     c.accessibility.uiScale = 1.25F;
-    c.shell.buttonBorders = false;
-    c.shell.showCloseButtons = false;
+    c.shell.borders = false;
     c.shell.lang = "en_US";
     c.shell.timeFormat = "{:%H:%M:%S}";
     c.shell.passwordMaskStyle = PasswordMaskStyle::RandomIcons;
-    c.shell.readlineShortcuts = true;
     c.shell.clipboardHistoryMaxEntries = 80;
     c.shell.clipboardAutoPaste = ClipboardAutoPasteMode::CtrlV;
     c.storage.keySource = StorageKeySource::File;
     c.storage.keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
-    c.shell.shadow.direction = ShadowDirection::UpLeft;
-    c.shell.panel.floatingLayer = "top";
-    c.shell.panel.launcherPlacement = PanelPlacement::Floating;
     c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     c.shell.launcher.layout = ShellConfig::LauncherLayout::Simple;
     c.shell.launcher.width = 680;
     c.shell.launcher.defaultView = ShellConfig::LauncherDefaultView::Categories;
     c.shell.launcher.categories = false;
     c.shell.launcher.categoryIconsOnly = true;
-    c.shell.launcher.showNavigationLabels = false;
-    c.shell.launcher.showSessionButton = false;
-    c.shell.launcher.compact = true;
     c.shell.launcher.trackUsage = false;
     c.shell.launcher.sortByUsage = false;
     DmenuEntryConfig notifyDmenu;
@@ -549,30 +416,16 @@ location = "https://example.invalid/bad"
     notifyDmenu.glyph = std::string("bell");
     notifyDmenu.freeform = true;
     c.shell.launcher.dmenu.entries = {notifyDmenu};
-    c.shell.launcher.providerPrefix = ".";
     c.shell.launcher.providers = {
         LauncherProviderConfig{"session", "s", true}, LauncherProviderConfig{"wallpaper", "w"}
     };
-    c.shell.keyboardLayout.customLabels = {{"English (US)", "US"}, {"German", "DE"}};
     c.shell.windowSwitcher.style = ShellConfig::WindowSwitcherStyle::Compact;
     c.shell.windowSwitcher.mru = true;
-    c.shell.windowSwitcher.showCaption = false;
-    c.shell.windowSwitcher.showCount = false;
-    c.shell.windowSwitcher.showAppIcon = false;
     c.shell.mpris.blacklist = {"firefox"};
     c.shell.screenshot.directory = "/shots";
     c.shell.screenshot.pipeToCommand = true;
-    c.shell.screenshot.skipAnnotateOnCopySave = true;
-    c.shell.screenshot.closeOnSave = false; // non-default (default is true) so the round-trip exercises it
-    c.shell.screenshot.copyOnClose = true;
     c.shell.screenshot.appendModeSuffix = false;
-    c.shell.screenshot.regionModifier = ScreenshotRegionModifier::Super;
-    c.shell.screenshot.regionBorderWidth = 4.0F;
-    c.shell.screenshot.regionDimOpacity = 0.8F;
-    c.shell.screenshot.showRegionHint = false;
-    c.shell.screenshot.showRegionDimensions = false;
     c.shell.screenshot.format = ScreenshotFormat::Webp;
-    c.shell.screenshot.quality = 75;
     c.shell.session.actions = {
         SessionPanelActionConfig{
             "lock",
@@ -610,6 +463,8 @@ location = "https://example.invalid/bad"
     c.plugins.enabled = {"noctalia/notes"};
     c.plugins.autoUpdate = PluginAutoUpdateMode::None; // non-default (default is All) so the round-trip exercises it
 
+    c.system.background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
+
     c.bars = {makeProbeBar()};
     return c;
   }
@@ -635,52 +490,14 @@ location = "https://example.invalid/bad"
         fail("audio.sound_volume clamp: expected 1.0");
       }
     }
-    // osd.offset_x has a min-only floor at 0.
+    // An empty lockscreen effect pool is the explicit way to disable animation.
     {
-      auto t = toml::parse("offset_x = -5");
-      OsdConfig o{};
-      Diagnostics d;
-      readInto(t, o, osdSchema(), "osd", d);
-      if (o.offsetX != 0) {
-        fail("osd.offset_x floor: expected 0");
-      }
-    }
-    // Unknown enum-like string is left untouched on a plain string field (no enum here),
-    // so just verify osd.scale below the min clamps up.
-    {
-      auto t = toml::parse("scale = 0.1");
-      OsdConfig o{};
-      Diagnostics d;
-      readInto(t, o, osdSchema(), "osd", d);
-      if (o.scale != 0.5F) {
-        fail("osd.scale clamp: expected 0.5");
-      }
-    }
-    // Bar font_scale uses the same lower bound exposed by the Settings slider.
-    {
-      auto t = toml::parse("font_scale = 0.1");
-      BarConfig b{};
-      Diagnostics d;
-      readInto(t, b, barFieldsSchema(), "bar", d);
-      if (b.fontScale != *kBarFontScaleRange.min) {
-        fail("bar.font_scale clamp: expected 0.2");
-      }
-    }
-    // Lockscreen transitions own their duration range and retain an empty effect
-    // pool as the explicit way to disable animation.
-    {
-      auto t = toml::parse("transition = []\ntransition_duration = 25\nedge_smoothness = 2.0");
+      auto t = toml::parse("transition = []");
       LockscreenConfig lockscreen{};
       Diagnostics d;
       readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
       if (!lockscreen.transitions.empty()) {
         fail("lockscreen.transition: empty pool did not disable transitions");
-      }
-      if (lockscreen.transitionDurationMs != *kLockscreenTransitionDurationRange.min) {
-        fail("lockscreen.transition_duration clamp: expected 100");
-      }
-      if (lockscreen.edgeSmoothness != 1.0F) {
-        fail("lockscreen.edge_smoothness clamp: expected 1.0");
       }
     }
     // Invalid transition values are surfaced instead of silently changing the
@@ -769,19 +586,6 @@ width = 700
         fail("shell.launcher: retired keys produced diagnostics or hid a live key");
       }
     }
-    {
-      const toml::table t = toml::parse(R"(
-[monitor]
-disk_used_pct_activity_threshold = 10
-disk_free_critical_threshold = 99
-)");
-      SystemConfig sys;
-      Diagnostics d;
-      readInto(t, sys, systemSchema(), "system", d);
-      if (!d.entries.empty()) {
-        fail("system.monitor: retired disk thresholds produced diagnostics");
-      }
-    }
   }
 
   void checkMonitorOverrideChangeSet() {
@@ -793,10 +597,10 @@ disk_free_critical_threshold = 99
     bar.monitorOverrides.push_back(monitor);
     before.bars.push_back(bar);
 
-    Config fontScaleChanged = before;
-    fontScaleChanged.bars.front().monitorOverrides.front().fontScale = 1.5F;
-    if (!computeConfigChangeSet(before, fontScaleChanged).bars) {
-      fail("monitor font_scale override did not mark bars changed");
+    Config scaleChanged = before;
+    scaleChanged.bars.front().monitorOverrides.front().scale = 1.5F;
+    if (!computeConfigChangeSet(before, scaleChanged).bars) {
+      fail("monitor scale override did not mark bars changed");
     }
 
     Config blurChanged = before;
@@ -987,36 +791,6 @@ credential_source = "automatic"
     }
   }
 
-  void checkPanelFloatingLayerValidation() {
-    const auto parse = [](std::string_view panelConfig, ShellConfig& shell) {
-      const toml::table table = toml::parse(panelConfig);
-      Diagnostics diagnostics;
-      readInto(table, shell, shellSchema(), "shell", diagnostics);
-      return diagnostics;
-    };
-
-    ShellConfig validShell;
-    const Diagnostics valid = parse("[panel]\nfloating_layer = \"top\"", validShell);
-    if (valid.hasErrors() || validShell.panel.floatingLayer != "top") {
-      fail("shell.panel.floating_layer: valid top layer was rejected");
-    }
-
-    ShellConfig invalidShell;
-    const Diagnostics invalid = parse("[panel]\nfloating_layer = \"bottom\"", invalidShell);
-    if (invalidShell.panel.floatingLayer != "overlay") {
-      fail("shell.panel.floating_layer: invalid value replaced the overlay default");
-    }
-    bool sawWarning = false;
-    for (const auto& entry : invalid.entries) {
-      if (entry.severity == Diagnostics::Severity::Warning && entry.path == "shell.panel.floating_layer") {
-        sawWarning = true;
-      }
-    }
-    if (!sawWarning) {
-      fail("shell.panel.floating_layer: invalid value did not produce a warning");
-    }
-  }
-
   void checkStorageKeySourceValidation() {
     const auto parse = [](std::string_view storageConfig) {
       const toml::table table = toml::parse(storageConfig);
@@ -1082,52 +856,27 @@ int main() {
       R"(order = [ "default" ]
 
 [default]
-auto_hide = true
-auto_hide_delay_ms = 300000
-background_opacity = 0.85000002384185791
-border = "#123456"
 border_width = 2.0
-capsule = true
-capsule_border = "#111213"
-capsule_border_width = 2.5
-capsule_fill = "#ABCDEF"
-capsule_foreground = "#FEDCBA"
-capsule_opacity = 0.89999997615814209
-capsule_padding = 16.0
 capsule_radius = 12.0
 capsule_thickness = 0.5
 center = [ "clock", "weather" ]
-color = "#0A0B0C"
 compositor_blur = false
-concave_edge_corners = true
-contact_shadow = true
 enabled = false
 end = [ "battery" ]
-font_family = "Inter"
-font_scale = 1.5
-font_weight = 600
-hover_highlight = false
-icon_color = "#0C0B0A"
+hide = "always"
 islands = true
-layer = "auto"
 margin_edge = 5
 margin_ends = 100
-margin_opposite_edge = 12
 padding = 12
 padding_end = -1
-panel_overlap = 2
 position = "bottom"
-radius = 18
 radius_bottom_left = 8
 radius_bottom_right = 10
 radius_top_left = 4
 radius_top_right = 6
-reserve_space = false
 scale = 2.0
 shadow = false
-show_on_workspace_switch = true
 show_tooltip = false
-smart_auto_hide = false
 start = [ "launcher" ]
 thickness = 44
 widget_spacing = 8
@@ -1136,66 +885,29 @@ widget_spacing = 8
     middle = "none"
     right = "media toggle"
 
-    [default.dead_zone]
-    click_through = true
-
-        [default.dead_zone.actions]
-        back = "media previous"
-        forward = "media next"
-        left = "exec notify-send bar-left"
-        middle = "exec notify-send bar-middle"
-        right = "exec notify-send bar-right"
-        scroll_down = "exec notify-send bar-scroll-down"
-        scroll_up = "exec notify-send bar-scroll-up"
-
     [default.monitor.DP-1]
-    auto_hide = false
-    auto_hide_delay_ms = 5000
-    background_opacity = 0.69999998807907104
-    border = "#A1A2A3"
     border_width = 3.0
-    capsule = false
-    capsule_border = "#C1C2C3"
-    capsule_border_width = 4.0
-    capsule_fill = "#B1B2B3"
-    capsule_foreground = "#D1D2D3"
-    capsule_opacity = 0.5
-    capsule_padding = 24.0
     capsule_radius = 30.0
     capsule_thickness = 0.25
     center = [ "media" ]
-    color = "#E1E2E3"
     compositor_blur = true
-    concave_edge_corners = false
-    contact_shadow = false
     enabled = true
     end = [ "volume" ]
-    font_family = "Fira Sans"
-    font_scale = 1.5
-    font_weight = 600
-    hover_highlight = true
-    icon_color = "#E3E2E1"
+    hide = "never"
     islands = true
-    layer = "auto"
     margin_edge = 9
     margin_ends = 70
-    margin_opposite_edge = 4
     match = "DP-1"
     padding = 11
     padding_end = -1
-    panel_overlap = -1
     position = "top"
-    radius = 22
     radius_bottom_left = 3
     radius_bottom_right = 4
     radius_top_left = 1
     radius_top_right = 2
-    reserve_space = true
     scale = 1.5
     shadow = true
-    show_on_workspace_switch = true
     show_tooltip = true
-    smart_auto_hide = false
     start = [ "tray" ]
     thickness = 50
     widget_spacing = 7
@@ -1203,13 +915,6 @@ widget_spacing = 8
         [default.monitor.DP-1.actions]
         middle = "none"
         right = "media toggle"
-
-        [default.monitor.DP-1.dead_zone]
-        click_through = false
-
-            [default.monitor.DP-1.dead_zone.actions]
-            left = "exec notify-send bar-left"
-            right = "exec notify-send bar-right"
 
         [[default.monitor.DP-1.capsule_group]]
         accordion = false
@@ -1343,7 +1048,6 @@ widget_spacing = 8
   checkPluginSourceNameValidation();
   checkCalendarCredentialSourceValidation();
   checkStorageKeySourceValidation();
-  checkPanelFloatingLayerValidation();
   checkClamps();
   checkRetiredKeysLoadSilently();
   checkMonitorOverrideChangeSet();

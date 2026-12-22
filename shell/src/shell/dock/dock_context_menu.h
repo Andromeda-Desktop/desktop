@@ -37,9 +37,11 @@ namespace shell::dock {
     std::function<void()> onFirstPresent;
   };
 
-  struct DockTrashMenuCallbacks {
+  // The dock's own menu: Dock Settings, and the Trash entries when openTrash is set.
+  struct DockOwnMenuCallbacks {
     std::function<void()> openTrash;
     std::function<void()> hideTrash;
+    std::function<void()> openSettings;
     std::function<void()> closeMenu;
   };
 
@@ -52,10 +54,9 @@ namespace shell::dock {
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   );
 
-  [[nodiscard]] std::unique_ptr<DockPopup> createTrashMenu(
+  [[nodiscard]] std::unique_ptr<DockPopup> createDockMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockConfig& dockConfig,
-      const DockTrashMenuCallbacks& callbacks
+      Surface* parent, wl_output* output, const DockOwnMenuCallbacks& callbacks
   );
 
 } // namespace shell::dock

@@ -221,7 +221,7 @@ void CalendarReminderMonitor::fireReminder(
 ) {
   const CalendarEvent& event = *due.event;
   const std::string timeText = formatLocalUnixTime(
-      std::chrono::system_clock::to_time_t(event.start), m_configService.config().calendar.eventTimeFormat
+      std::chrono::system_clock::to_time_t(event.start), m_configService.config().shell.timeFormat
   );
 
   NotificationRequest request;

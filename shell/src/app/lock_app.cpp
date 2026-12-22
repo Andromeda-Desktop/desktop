@@ -157,8 +157,8 @@ namespace {
     void applyStyle() {
       const auto& shell = m_config.config().shell;
       Style::setCornerRadiusScale(shell.cornerRadiusScale);
-      Style::setInputBordersEnabled(shell.inputBorders);
-      Style::setButtonBordersEnabled(shell.buttonBorders);
+      Style::setInputBordersEnabled(shell.borders);
+      Style::setButtonBordersEnabled(shell.borders);
       Input::setPasswordMaskStyle(
           shell.passwordMaskStyle == PasswordMaskStyle::RandomIcons ? Input::PasswordMaskStyle::RandomIcons
                                                                     : Input::PasswordMaskStyle::CircleFilled

@@ -44,6 +44,7 @@ void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& optio
   state.greetingFade = options.after == "fade";
   state.greetingMotion = options.motion;
   state.greetingPlay = options.play;
+  state.greetingWaiting = options.waiting;
 }
 
 void fillAuthClock(

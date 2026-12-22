@@ -1328,13 +1328,6 @@
         "end": "Nach dem ersten Widget",
         "start": "Vor dem ersten Widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Aus",
-          "on": "An",
-          "smart": "Smart"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Strg+Umschalt+V",
@@ -1689,9 +1682,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "„Aus“ lässt die Leiste sichtbar; „An“ blendet sie aus, bis du den Mauszeiger an den Bildschirmrand bewegst; „Smart“ zeigt die Leiste auf einem leeren Arbeitsbereich und blendet sie aus, wenn Fenster geöffnet sind"
-        },
         "background-opacity": {
           "description": "Hintergrunddeckkraft der Leiste"
         },
@@ -1811,15 +1801,8 @@
         "position": {
           "description": "An welchem Bildschirmrand die Leiste sitzt"
         },
-        "reserve-space": {
-          "description": "Schiebe Fenster vom Leistenrand weg"
-        },
         "shadow": {
           "description": "Aktiviere den globalen Oberflächenschatten für die Leiste"
-        },
-        "show-on-workspace-switch": {
-          "description": "Zeige die Leiste kurz, wenn sich der aktive Arbeitsbereich ändert",
-          "label": "Bei Arbeitsbereichswechsel anzeigen"
         },
         "start-widgets": {
           "description": "Widgets am Anfang (links/oben) der Leiste",
@@ -1918,9 +1901,6 @@
           "description": "Zeige nur Anwendungen, die auf dem aktiven Monitor laufen",
           "label": "Nur aktiver Monitor"
         },
-        "auto-hide": {
-          "description": "„Aus“ lässt das Dock sichtbar; „An“ blendet es aus, bis du den Mauszeiger an den Bildschirmrand bewegst; „Smart“ zeigt das Dock auf einem leeren Arbeitsbereich und blendet es aus, wenn Fenster geöffnet sind"
-        },
         "background-opacity": {
           "description": "Hintergrunddeckkraft des Docks"
         },
@@ -2017,9 +1997,6 @@
         },
         "position": {
           "description": "An welchem Bildschirmrand das Dock sitzt"
-        },
-        "reserve-space": {
-          "description": "Schiebe Fenster vom Dock-Rand weg"
         },
         "shadow": {
           "description": "Aktiviere den globalen Oberflächenschatten für das Dock"
@@ -2723,9 +2700,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Automatisch ausblenden"
-        },
         "background-opacity": {
           "label": "Hintergrunddeckkraft"
         },
@@ -2767,9 +2741,6 @@
         },
         "position": {
           "label": "Position"
-        },
-        "reserve-space": {
-          "label": "Platz reservieren"
         },
         "shadow": {
           "label": "Schatten"

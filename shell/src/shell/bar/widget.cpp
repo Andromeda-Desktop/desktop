@@ -9,7 +9,6 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
-#include "util/string_utils.h"
 
 #include <algorithm>
 #include <format>
@@ -41,8 +40,6 @@ ColorSpec Widget::widgetForegroundOr(const ColorSpec& fallback) const noexcept {
 }
 
 ColorSpec Widget::widgetIconColorOr(const ColorSpec& fallback) const noexcept {
-  // `icon_color` overrides; otherwise the icon inherits the full foreground chain
-  // (`color` → `capsule_foreground` → fallback), so a bare `color` still tints icons.
   if (m_widgetIconColor.has_value()) {
     return *m_widgetIconColor;
   }
@@ -70,7 +67,7 @@ bool Widget::shouldShowBarCapsule() const {
 float Widget::resolvedBarCapsuleRadius(float width, float height) const noexcept {
   const float maxRadius = std::max(0.0F, std::min(width, height) * 0.5F);
   if (!m_barCapsuleSpec.radius.has_value()) {
-    return maxRadius;
+    return Style::pillRadius(width, height);
   }
   return std::clamp(*m_barCapsuleSpec.radius * m_contentScale, 0.0F, maxRadius);
 }
@@ -188,29 +185,12 @@ void Widget::requestPanelToggle(
 }
 
 void Widget::applyCommonOptions(
-    const CommonWidgetOptions& options, FontWeight barFontWeight, const std::string& barFontFamily,
-    std::string_view logContext
+    const CommonWidgetOptions& options, FontWeight barFontWeight, const std::string& barFontFamily
 ) {
-  setAnchor(options.anchor);
   setNonInteractive(!options.interactive);
   m_showTooltip = options.showTooltip;
-  m_labelFontWeight =
-      options.labelFontWeight.has_value() ? static_cast<FontWeight>(*options.labelFontWeight) : barFontWeight;
-  std::string labelFontFamily = StringUtils::trim(options.labelFontFamily);
-  if (labelFontFamily.empty()) {
-    m_labelFontFamily = barFontFamily;
-  } else {
-    m_labelFontFamily = std::move(labelFontFamily);
-  }
-
-  m_fontScale = options.fontScale;
-
-  m_scrollRepeatMode = noctalia::bar::ScrollRepeatMode::Auto;
-  if (const auto mode = noctalia::bar::parseScrollRepeatMode(options.scrollRepeat); mode.has_value()) {
-    m_scrollRepeatMode = *mode;
-  } else {
-    kLog.error("{}.scroll_repeat: unknown mode \"{}\"", logContext, options.scrollRepeat);
-  }
+  m_labelFontWeight = barFontWeight;
+  m_labelFontFamily = barFontFamily;
 }
 
 void Widget::resolveGestureBindings(
@@ -319,8 +299,7 @@ void Widget::installGestureHandlers() {
 
 bool Widget::bindingRepeatsEveryScrollStep(noctalia::bar::Gesture gesture) const {
   const auto* action = m_gestureBindings.find(gesture);
-  const bool actionCycles = action != nullptr && m_actionDispatcher != nullptr && m_actionDispatcher->cycles(*action);
-  return noctalia::bar::scrollRepeatsEveryStep(m_scrollRepeatMode, actionCycles);
+  return action == nullptr || m_actionDispatcher == nullptr || !m_actionDispatcher->cycles(*action);
 }
 
 bool Widget::dispatchGesture(noctalia::bar::Gesture gesture) {

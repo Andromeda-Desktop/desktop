@@ -66,31 +66,6 @@ namespace {
 
 namespace {
 
-  constexpr std::int32_t kAutoHideTriggerPx = 3;
-
-  [[nodiscard]] std::vector<InputRect>
-  barAutoHideSurfaceInputRegion(const BarConfig& cfg, int surfW, int surfH, bool fullSurface) {
-    if (surfW <= 0 || surfH <= 0) {
-      return {};
-    }
-    if (fullSurface) {
-      return {InputRect{0, 0, surfW, surfH}};
-    }
-
-    const int strip = std::min(kAutoHideTriggerPx, cfg.position == "left" || cfg.position == "right" ? surfW : surfH);
-    if (cfg.position == "bottom") {
-      return {InputRect{0, surfH - strip, surfW, strip}};
-    }
-    if (cfg.position == "left") {
-      return {InputRect{0, 0, strip, surfH}};
-    }
-    if (cfg.position == "right") {
-      return {InputRect{surfW - strip, 0, strip, surfH}};
-    }
-    return {InputRect{0, 0, surfW, strip}};
-  }
-
-
   std::uint32_t positionToAnchor(const std::string& position) {
     if (position == "bottom") {
       return LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right;
@@ -118,45 +93,6 @@ namespace {
         static_cast<int>(barVisual.height)
     };
   }
-
-  // Click-through dead zone: one rect per interactive widget, spanning the bar's thickness and padded
-  // along the bar by the capsule padding that widens widget hit targets past their bounds. Spacers and
-  // passive widgets are dead zone (see widgetAtPoint), so they pass through too.
-  [[nodiscard]] std::vector<InputRect> barWidgetsInputRegion(const BarInstance& instance, const InputRect& bar) {
-    const bool isVertical = (instance.barConfig.position == "left" || instance.barConfig.position == "right");
-    const float pad = instance.barConfig.widgetCapsulePadding;
-    std::vector<InputRect> rects;
-    for (const auto* widgets : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
-      for (const auto& widget : *widgets) {
-        const Node* node = widget != nullptr ? widget->outerNode() : nullptr;
-        if (node == nullptr
-            || widget->isBarClickThrough()
-            || !node->visible()
-            || node->width() <= 0.0F
-            || node->height() <= 0.0F) {
-          continue;
-        }
-        float x = 0.0F;
-        float y = 0.0F;
-        Node::absolutePosition(node, x, y);
-        if (isVertical) {
-          const int top = std::max(bar.y, static_cast<int>(std::floor(y - pad)));
-          const int bottom = std::min(bar.y + bar.height, static_cast<int>(std::ceil(y + node->height() + pad)));
-          if (bottom > top) {
-            rects.push_back(InputRect{bar.x, top, bar.width, bottom - top});
-          }
-        } else {
-          const int left = std::max(bar.x, static_cast<int>(std::floor(x - pad)));
-          const int right = std::min(bar.x + bar.width, static_cast<int>(std::ceil(x + node->width() + pad)));
-          if (right > left) {
-            rects.push_back(InputRect{left, bar.y, right - left, bar.height});
-          }
-        }
-      }
-    }
-    return rects;
-  }
-
 
 } // namespace
 
@@ -247,7 +183,7 @@ void Bar::syncInstances() {
   }
 
   syncIdleInhibitorAnchors();
-  reevaluateSmartAutoHide();
+  updateHiding();
 }
 
 void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, const BarConfig& barConfig) {
@@ -268,7 +204,7 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
   kLog.info(
       "creating #{} \"{}\" on {} ({}), thickness={} position={} reserve_space={} exclusive_zone={}", barIndex,
       barConfig.name, output.connectorName, output.description, barConfig.thickness, barConfig.position,
-      barConfig.reserveSpace, surfaceSpec.exclusiveZone
+      shell::chromeReservesEdge(barConfig.hide), surfaceSpec.exclusiveZone
   );
 
   auto surfaceConfig = LayerSurfaceConfig{
@@ -378,7 +314,6 @@ bool Bar::retireInstance(std::unique_ptr<BarInstance> instance) {
     m_hoveredInstance = nullptr;
   }
   inst.arrivalTimer.stop();
-  inst.autoHideDelayTimer.stop();
   if (inst.surface != nullptr) {
     inst.surface->setConfigureCallback({});
     inst.surface->setPrepareFrameCallback({});
@@ -433,9 +368,7 @@ void Bar::beginArrival(BarInstance& instance) {
   const ChromeArrivalPlan plan = chromeArrivalPlan(ChromeRole::Bar, motion.enabled(), motion.reduced(), motion.speed());
   DskSurfaceClient* dsk = instance.surface != nullptr ? instance.surface->dsk() : nullptr;
   // A bar that starts hidden has no resting pose to arrive at; a smart auto-hide bar over an empty workspace rests shown.
-  const bool restsHidden = instance.barConfig.smartAutoHide
-      ? !smartAutoHideWantsPinnedVisible(*m_platform, instance.output)
-      : instance.barConfig.autoHide;
+  const bool restsHidden = instance.hideOpacity < 0.5F;
   if (!m_arrivalsEnabled || !plan.animate || dsk == nullptr || restsHidden) {
     m_transition.arrived(id);
     return;
@@ -449,7 +382,8 @@ void Bar::beginArrival(BarInstance& instance) {
       m_transition.arrived(id);
       return;
     }
-    chromeAnimateArrival(*client, translate, [this, id] {
+    // A hide or reveal that began during the delay owns Translate; the arrival only fades the bar in.
+    chromeAnimateArrival(*client, translate && !inst->compositorSlide, [this, id] {
       DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
     });
     inst->surface->requestRedraw();
@@ -594,6 +528,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     });
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
+    instance.islandShapeRadii.push_back(0.0F);
     material = true;
   }
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {
@@ -609,11 +544,13 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     }
     // A moved island resends only its own material: the others did not change.
     bool shapeMaterial = material;
-    if (clip != instance.islandShapeClips[i]) {
+    const float radius = Style::pillRadius(static_cast<float>(clip[2]), static_cast<float>(clip[3]));
+    if (clip != instance.islandShapeClips[i] || radius != instance.islandShapeRadii[i]) {
       shapeMaterial = true;
       shape.set(DskSurfaceClient::Property::Clip, clip);
-      shape.set(DskSurfaceClient::Property::Radius, {std::min(clip[2], clip[3]) * 0.5, 0.0, 0.0, 0.0});
+      shape.set(DskSurfaceClient::Property::Radius, {radius, 0.0, 0.0, 0.0});
       instance.islandShapeClips[i] = clip;
+      instance.islandShapeRadii[i] = radius;
     }
     if (shapeMaterial) {
       // Level 1 = the float plane (tokens elevation.e2), the island shadow of the rulebook.
@@ -646,7 +583,7 @@ void Bar::applyBackgroundPalette(BarInstance& instance) {
   const auto applyMaterial = [&](Box* box, bool painted) {
     auto style = box->style();
     style.fill = painted ? (box == instance.bg ? material : islandMaterial) : rgba(0.0F, 0.0F, 0.0F, 0.0F);
-    style.border = resolveColorSpec(instance.barConfig.border, tone);
+    style.border = resolveColorSpec(colorSpecFromRole(ColorRole::Stroke), tone);
     style.borderWidth = painted ? instance.barConfig.borderWidth : 0.0F;
     if (painted && instance.barConfig.islands) {
       style.borderWidth = islandStrokeWidth(style.borderWidth);
@@ -668,41 +605,22 @@ void Bar::syncBarAutoHideInputRegion(BarInstance& instance) const {
   const int surfW = static_cast<int>(instance.surface->width());
   const int surfH = static_cast<int>(instance.surface->height());
   if (!instanceAcceptsPointerInput(instance)) {
-    instance.clickThroughInputRegion.reset();
     instance.surface->setInputRegion({});
     return;
   }
   if (barConfigUsesSlideSurface(instance.barConfig)) {
-    const bool fullSurface = instance.pointerInside
-        || instance.attachedPopupCount > 0
-        || instance.hideOpacity > 0.5F
-        || (instance.barConfig.smartAutoHide && instance.smartAutoHidePinnedVisible);
-    instance.clickThroughInputRegion.reset();
-    instance.surface->setInputRegion(barAutoHideSurfaceInputRegion(instance.barConfig, surfW, surfH, fullSurface));
+    instance.surface->setInputRegion(hidingInputRegion(instance, surfW, surfH));
     return;
   }
   const auto barRect = barContentInputRegion(instance.barConfig, m_config->config().shell.shadow, surfW, surfH);
-  if (instance.barConfig.deadZone.clickThrough) {
-    auto rects = barWidgetsInputRegion(instance, barRect);
-    if (instance.clickThroughInputRegion != rects) {
-      instance.surface->setInputRegion(rects);
-      instance.clickThroughInputRegion = std::move(rects);
-    }
-    return;
-  }
-  instance.clickThroughInputRegion.reset();
   instance.surface->setInputRegion({barRect});
 }
 
 void Bar::revealAutoHideBar(BarInstance& instance) {
-  if (instance.autoHideDisablePending) {
-    return;
-  }
   if (!barSupportsSlideBehavior(instance.barConfig) || instance.surface == nullptr || instance.slideRoot == nullptr) {
     return;
   }
 
-  instance.autoHideDelayTimer.stop();
   instance.ipcLayoutReleased = false;
   autoLayerMotionStarted(instance);
   const float current = instance.hideOpacity;
@@ -716,10 +634,7 @@ void Bar::revealAutoHideBar(BarInstance& instance) {
   // hideOpacity stays 1 while a compositor hide slides the bar out: that bar is not shown, and the reveal must retarget
   // the slide, or the hide finishes with the pointer inside and the attached panel never hears the bar settle.
   if (barSettledShown(instance)) {
-    const int surfW = static_cast<int>(instance.surface->width());
-    const int surfH = static_cast<int>(instance.surface->height());
-    instance.clickThroughInputRegion.reset();
-    instance.surface->setInputRegion(barAutoHideSurfaceInputRegion(instance.barConfig, surfW, surfH, true));
+    syncBarAutoHideInputRegion(instance);
     syncBarSurfaceChrome(instance);
     instance.surface->requestRedraw();
     notifyAttachedPanel();
@@ -737,10 +652,7 @@ void Bar::revealAutoHideBar(BarInstance& instance) {
         notifyAttachedPanel, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
     );
   }
-  const int surfW = static_cast<int>(instance.surface->width());
-  const int surfH = static_cast<int>(instance.surface->height());
-  instance.clickThroughInputRegion.reset();
-  instance.surface->setInputRegion(barAutoHideSurfaceInputRegion(instance.barConfig, surfW, surfH, true));
+  syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);
   instance.surface->requestRedraw();
 }
@@ -797,12 +709,11 @@ void Bar::syncBarSlideLayerTransform(BarInstance& instance) const {
   if (instance.slideRoot == nullptr) {
     return;
   }
-  if (instance.compositorSlide) {
+  if (instance.compositorSlide || barHidesByIsland(instance.barConfig)) {
     instance.slideRoot->setPosition(0.0F, 0.0F);
     return;
   }
-  if (instance.barConfig.autoHide
-      || instance.barConfig.smartAutoHide
+  if (barSupportsSlideBehavior(instance.barConfig)
       || instance.ipcLayoutReleased
       || instance.hideOpacity < 0.999F) {
     const float t = 1.0F - instance.hideOpacity;
@@ -844,7 +755,9 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
-      cards.push_back(card({x, y, island->width(), island->height()}, std::min(island->width(), island->height()) * 0.5F));
+      cards.push_back(
+          card({x, y, island->width(), island->height()}, Style::pillRadius(island->width(), island->height()))
+      );
     }
   } else {
     float absX = 0.0F;
@@ -865,34 +778,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   instance.surface->setGlassCards(cards);
 }
 
-void Bar::startHideFadeOut(BarInstance& instance, bool immediate) {
-  if (instance.autoHideDisablePending || instance.smartAutoHidePinnedVisible) {
-    return;
-  }
-  if (!immediate
-      && instance.barConfig.autoHide
-      && !instance.barConfig.smartAutoHide
-      && instance.barConfig.autoHideDelayMs > 0) {
-    if (!instance.autoHideDelayTimer.active()) {
-      instance.autoHideDelayTimer.start(
-          std::chrono::milliseconds(instance.barConfig.autoHideDelayMs), [this, inst = &instance] {
-            if (inst->pointerInside || inst->attachedPopupCount > 0 || !barPointerHideAllowed(*inst)) {
-              finishAutoLayerTransition(*inst);
-              return;
-            }
-            const bool suppressed =
-                (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*inst) : false;
-            if (!suppressed) {
-              startHideFadeOut(*inst, true);
-            } else {
-              finishAutoLayerTransition(*inst);
-            }
-          }
-      );
-    }
-    return;
-  }
-  instance.autoHideDelayTimer.stop();
+void Bar::startHideFadeOut(BarInstance& instance) {
   autoLayerMotionStarted(instance);
   const auto settled = [inst = &instance, this] {
     if (inst->surface == nullptr) {

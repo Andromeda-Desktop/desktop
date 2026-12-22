@@ -892,6 +892,7 @@ namespace settings {
             ctx.scale, i18n::tr(subtitleKey)
         ));
       }
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     std::string headSummary(

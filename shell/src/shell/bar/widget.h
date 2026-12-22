@@ -86,10 +86,8 @@ public:
       const noctalia::bar::WidgetActionBindings::ActionTable* barActions, std::string_view barContext,
       const noctalia::bar::WidgetActionDispatcher* dispatcher
   );
-  void applyCommonOptions(
-      const CommonWidgetOptions& options, FontWeight barFontWeight, const std::string& barFontFamily,
-      std::string_view logContext
-  );
+  void
+  applyCommonOptions(const CommonWidgetOptions& options, FontWeight barFontWeight, const std::string& barFontFamily);
   void setActionContext(IpcInvocationContext context) { m_actionContext = std::move(context); }
   [[nodiscard]] const noctalia::bar::WidgetActionBindings& gestureBindings() const noexcept {
     return m_gestureBindings;
@@ -102,17 +100,13 @@ public:
   void setPanelToggleCallback(PanelToggleCallback callback);
   void setContentScale(float scale) noexcept { m_contentScale = scale; }
   [[nodiscard]] float contentScale() const noexcept { return m_contentScale; }
-  void setFontScale(float scale) noexcept { m_fontScale = scale; }
-  [[nodiscard]] float fontScale() const noexcept { return m_contentScale * m_fontScale; }
-  [[nodiscard]] float fontScaleMultiplier() const noexcept { return m_fontScale; }
+  [[nodiscard]] float fontScale() const noexcept { return m_contentScale; }
   void setLabelFontWeight(FontWeight fontWeight) noexcept { m_labelFontWeight = fontWeight; }
   [[nodiscard]] FontWeight labelFontWeight() const noexcept { return m_labelFontWeight; }
   void setLabelFontFamily(std::string family) noexcept { m_labelFontFamily = std::move(family); }
   [[nodiscard]] const std::string& labelFontFamily() const noexcept { return m_labelFontFamily; }
   void setConfigName(std::string name) { m_configName = std::move(name); }
   [[nodiscard]] std::string_view configName() const noexcept { return m_configName; }
-  void setAnchor(bool anchor) noexcept { m_anchor = anchor; }
-  [[nodiscard]] bool isAnchor() const noexcept { return m_anchor; }
   // Bar-owned gate: when false the bar never shows this widget's tooltips; widgets keep setting their content.
   [[nodiscard]] bool showsTooltip() const noexcept { return m_showTooltip; }
 
@@ -132,7 +126,7 @@ public:
   [[nodiscard]] Box* barHoverBox() const noexcept { return m_hoverBox; }
   void setBarHoverProgress(float progress) noexcept { m_hoverProgress = progress; }
   [[nodiscard]] float barHoverProgress() const noexcept { return m_hoverProgress; }
-  // Outermost node for flex layout / anchor alignment (capsule shell when enabled).
+  // Outermost node for flex layout (capsule shell when enabled).
   [[nodiscard]] Node* layoutBoundsNode() const noexcept {
     return m_capsuleShell != nullptr ? m_capsuleShell : outerNode();
   }
@@ -144,8 +138,7 @@ public:
   // Resolved primary label color: `[widget.*] color` when set, else `capsule_foreground` when capsule styling is
   // enabled, else `fallback` (e.g. colorSpecFromRole(OnSurface)).
   [[nodiscard]] ColorSpec widgetForegroundOr(const ColorSpec& fallback) const noexcept;
-  // Resolved icon color: `[widget.*] icon_color` when set, else the foreground chain
-  // (`color` → `capsule_foreground` → `fallback`), so a bare `color` still tints icons.
+  // Resolved icon color: the capsule group's foreground when the group has one, else the label color chain.
   [[nodiscard]] ColorSpec widgetIconColorOr(const ColorSpec& fallback) const noexcept;
 
 protected:
@@ -175,11 +168,9 @@ protected:
   virtual void doUpdate(Renderer& renderer) { (void)renderer; }
 
   float m_contentScale = 1.0F;
-  float m_fontScale = 1.0F;
   FontWeight m_labelFontWeight = FontWeight::Medium;
   std::string m_labelFontFamily; // empty = inherit renderer-global family
   std::string m_configName;
-  bool m_anchor = false;
   bool m_showTooltip = true;
   AnimationManager* m_animations = nullptr;
   UpdateCallback m_updateCallback;
@@ -217,7 +208,6 @@ private:
   std::uint32_t m_innerBaseButtons = 0;
   std::uint32_t m_innerBaseScrollDirections = 0;
   noctalia::bar::WidgetActionBindings m_gestureBindings;
-  noctalia::bar::ScrollRepeatMode m_scrollRepeatMode = noctalia::bar::ScrollRepeatMode::Auto;
   const noctalia::bar::WidgetActionDispatcher* m_actionDispatcher = nullptr;
   IpcInvocationContext m_actionContext;
 };

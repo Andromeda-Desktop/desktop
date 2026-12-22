@@ -59,12 +59,17 @@ struct SessionPanelActionConfig;
 
 class LockscreenWidgetsHost;
 
+inline constexpr float kLockTransitionDurationMs = 1500.0F;
+inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
+
 // The power-saver profile is active: clock motion stops (set by Application::syncLockStreamPause).
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
 // The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
-[[nodiscard]] AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play);
+// `waiting`: a play is on its way, so the greeting stays hidden until it starts.
+[[nodiscard]] AuthGreetingOptions
+lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
 // The lockscreen.widgets / bottom_slot choice and the widget values (battery, weather) for LockCards.
 void fillLockWidgetData(
     LockCards::Data& data, const LockscreenConfig& lock, const WeatherService* weather, const AuthColumn::Status& status
@@ -90,6 +95,11 @@ public:
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
+    BiometricActivity faceActivity = BiometricActivity::Idle;
+    BiometricActivity fingerprintActivity = BiometricActivity::Idle;
+    std::uint32_t faceMisses = 0;
+    std::uint32_t fingerprintMisses = 0;
     bool operator==(const AuthExtras&) const = default;
   };
   void setAuthExtras(const AuthExtras& extras);
@@ -105,9 +115,7 @@ public:
   void setWallpaperFillColor(Color fillColor);
   // The desktop snapshot taken before lock, used only by the entry transition.
   void setDesktopCapture(std::optional<ScreencopyImage> capture);
-  void configureTransition(
-      std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params, float durationMs
-  );
+  void configureTransition(std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params);
   void startEnterTransition();
   void suppressEntryTransition();
   void startExitTransition();
@@ -138,6 +146,8 @@ public:
   // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
   void playGreeting();
   void finishGreeting();
+  // Hides the greeting until the next playGreeting: the lock waits for the screens to come on before it plays.
+  void holdGreeting();
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -316,6 +326,8 @@ private:
   std::uint32_t m_greetingPlay = 0;
   // A play asked for while the enter transition still covers the column waits for it to end.
   bool m_greetingAfterEnter = false;
+  // holdGreeting: a play waits for the screens to come on.
+  bool m_greetingHeld = false;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;
@@ -339,7 +351,6 @@ private:
   TransitionPhase m_transitionPhase = TransitionPhase::Disabled;
   AnimationManager::Id m_transitionAnimation = 0;
   float m_transitionProgress = 1.0F;
-  float m_transitionDurationMs = 1500.0F;
   float m_blurIntensity = 0.5F;
   float m_tintIntensity = 0.3F;
   float m_regularContentScale = 1.0F;

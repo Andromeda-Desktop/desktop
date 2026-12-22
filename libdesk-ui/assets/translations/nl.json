@@ -1355,9 +1355,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Verberg de balk automatisch wanneer deze niet in gebruik is"
-        },
         "background-opacity": {
           "description": "Achtergrondtransparantie van de balk"
         },
@@ -1451,9 +1448,6 @@
         "position": {
           "description": "Op welke schermrand de balk zich bevindt"
         },
-        "reserve-space": {
-          "description": "Houd vensters weg van de balkrand"
-        },
         "shadow": {
           "description": "Werp de wereldwijde oppervlakteschaduw vanaf de balk"
         },
@@ -1513,9 +1507,6 @@
         "active-monitor-only": {
           "description": "Toon alleen applicaties die op de actieve monitor draaien",
           "label": "Alleen actieve monitor"
-        },
-        "auto-hide": {
-          "description": "Verberg de dock automatisch wanneer deze niet in gebruik is"
         },
         "background-opacity": {
           "description": "Achtergrondtransparantie van het dock"
@@ -1588,9 +1579,6 @@
         },
         "position": {
           "description": "Op welke schermrand het dock zich bevindt"
-        },
-        "reserve-space": {
-          "description": "Reserveer schermruimte voor het dock"
         },
         "shadow": {
           "description": "Werp de wereldwijde oppervlakteschaduw vanaf het dock"
@@ -2051,9 +2039,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Automatisch verbergen"
-        },
         "background-opacity": {
           "label": "Achtergrondtransparantie"
         },
@@ -2092,9 +2077,6 @@
         },
         "position": {
           "label": "Positie"
-        },
-        "reserve-space": {
-          "label": "Ruimte reserveren"
         },
         "shadow": {
           "label": "Schaduw"

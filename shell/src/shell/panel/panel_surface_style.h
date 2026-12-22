@@ -47,17 +47,12 @@ namespace shell::panel_surface {
   [[nodiscard]] inline float backgroundOpacity() noexcept { return Style::islandGlass().tint; }
 
   [[nodiscard]] inline ColorSpec
-  borderColor(const ConfigService* configService, float panelBackgroundOpacity) noexcept {
-    const ColorSpec spec = configService != nullptr ? configService->config().shell.panel.borderColor
-                                                    : colorSpecFromRole(ColorRole::Stroke);
-    return scaleAlpha(spec, panelBackgroundOpacity);
+  borderColor(const ConfigService* /*configService*/, float panelBackgroundOpacity) noexcept {
+    return scaleAlpha(colorSpecFromRole(ColorRole::Stroke), panelBackgroundOpacity);
   }
 
-  [[nodiscard]] inline float borderWidth(const ConfigService* configService) noexcept {
-    if (configService == nullptr) {
-      return Style::borderWidth;
-    }
-    return std::max(0.0F, configService->config().shell.panel.borderWidth);
+  [[nodiscard]] inline float borderWidth(const ConfigService* /*configService*/) noexcept {
+    return Style::borderWidth;
   }
 
   // Cards draw their translucent fill token as is; the compositor tint under them follows the glass slider.

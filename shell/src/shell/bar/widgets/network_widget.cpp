@@ -494,7 +494,7 @@ std::vector<TooltipRow> NetworkWidget::buildTooltipRows() const {
       rows.push_back({i18n::tr("bar.widgets.network.ip"), s.ipv4});
     }
 
-    if (m_monitor != nullptr && m_monitor->isRunning()) {
+    if (m_monitor != nullptr) {
       m_monitor->touchSampling();
       const SystemStats stats = m_monitor->latest();
       rows.push_back(

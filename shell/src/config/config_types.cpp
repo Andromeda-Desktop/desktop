@@ -346,24 +346,13 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
   WidgetBarCapsuleSpec spec{};
   const bool widgetHasCapsuleKey = widget != nullptr && widget->hasSetting("capsule");
   const bool widgetHasFillKey = widget != nullptr && widget->hasSetting("capsule_fill");
-  const bool widgetHasBorderKey = widget != nullptr && widget->hasSetting("capsule_border");
 
-  if (widgetHasCapsuleKey) {
-    spec.enabled = widget->getBool("capsule", false);
-  } else {
-    spec.enabled = bar.widgetCapsuleDefault;
-  }
+  spec.enabled = widgetHasCapsuleKey ? widget->getBool("capsule", false) : false;
 
-  spec.padding = bar.widgetCapsulePadding;
-  if (widget != nullptr && widget->hasSetting("capsule_padding")) {
-    spec.padding = std::clamp(
-        static_cast<float>(widget->getDouble("capsule_padding", static_cast<double>(spec.padding))), 0.0F, 48.0F
-    );
-  }
   if (bar.widgetCapsuleRadius.has_value()) {
     spec.radius = std::clamp(static_cast<float>(*bar.widgetCapsuleRadius), 0.0F, 80.0F);
   }
-  if (widget != nullptr) {
+  if (widget != nullptr && widgetTypeReadsCapsuleRadius(widget->type)) {
     const auto radius = widget->settings.find("capsule_radius");
     if (radius != widget->settings.end()
         && (std::holds_alternative<double>(radius->second) || std::holds_alternative<std::int64_t>(radius->second))) {
@@ -373,48 +362,17 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
       );
     }
   }
-  spec.borderWidth = bar.widgetCapsuleBorderWidth;
-  if (widget != nullptr && widget->hasSetting("capsule_border_width")) {
-    spec.borderWidth = noctalia::config::schema::applyRange(
-        static_cast<float>(widget->getDouble("capsule_border_width", static_cast<double>(spec.borderWidth))),
-        noctalia::config::schema::kBarCapsuleBorderWidthRange
-    );
-  }
-  spec.opacity = bar.widgetCapsuleOpacity;
-  if (widget != nullptr && widget->hasSetting("capsule_opacity")) {
-    spec.opacity = std::clamp(
-        static_cast<float>(widget->getDouble("capsule_opacity", static_cast<double>(spec.opacity))), 0.0F, 1.0F
-    );
-  }
-  spec.hoverHighlight = bar.hoverHighlight;
 
   if (!spec.enabled) {
     return spec;
   }
 
-  if (widgetHasFillKey) {
-    spec.fill = widget->getColorSpec("capsule_fill", bar.widgetCapsuleFill, "widget.capsule_fill");
-  } else {
-    spec.fill = bar.widgetCapsuleFill;
-  }
-
-  if (widgetHasBorderKey) {
-    spec.border = widget->getOptionalColorSpec("capsule_border", "widget.capsule_border");
-  } else if (bar.widgetCapsuleBorderSpecified) {
-    spec.border = bar.widgetCapsuleBorder;
-  } else {
-    spec.border = std::nullopt;
-  }
-
-  if (widget != nullptr && widget->hasSetting("capsule_foreground")) {
-    spec.foreground = widget->getOptionalColorSpec("capsule_foreground", "widget.capsule_foreground");
-  } else if (bar.widgetCapsuleForeground.has_value()) {
-    spec.foreground = bar.widgetCapsuleForeground;
-  } else {
-    spec.foreground = std::nullopt;
-  }
+  const ColorSpec defaultFill = colorSpecFromRole(ColorRole::Fill2);
+  spec.fill = widgetHasFillKey ? widget->getColorSpec("capsule_fill", defaultFill, "widget.capsule_fill") : defaultFill;
   return spec;
 }
+
+bool widgetTypeReadsCapsuleRadius(std::string_view type) { return type == "taskbar" || type == "workspaces"; }
 
 const BarCapsuleGroupStyle* findBarCapsuleGroupStyle(const BarConfig& bar, const std::string& id) {
   if (id.empty()) {
@@ -522,7 +480,7 @@ WidgetBarCapsuleSpec capsuleSpecFromGroup(const BarConfig& bar, const BarCapsule
       : std::nullopt;
   spec.widgetSpacing =
       group.widgetSpacing.has_value() ? std::optional<float>{static_cast<float>(*group.widgetSpacing)} : std::nullopt;
-  spec.hoverHighlight = bar.hoverHighlight;
+  spec.hoverHighlight = true;
   return spec;
 }
 
@@ -564,31 +522,6 @@ float resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std:
   return barScale * std::clamp(static_cast<float>(widgetScale), 0.2F, 2.5F);
 }
 
-float resolveWidgetFontScale(float barFontScale, const WidgetConfig* widget, std::string_view context) {
-  if (widget == nullptr) {
-    return barFontScale;
-  }
-
-  const auto it = widget->settings.find("font_scale");
-  if (it == widget->settings.end()) {
-    return barFontScale;
-  }
-
-  double widgetFontScale = 1.0;
-  if (const auto* rawDouble = std::get_if<double>(&it->second)) {
-    if (!std::isfinite(*rawDouble)) {
-      throw std::runtime_error(std::string(context) + ".font_scale: expected finite number");
-    }
-    widgetFontScale = *rawDouble;
-  } else if (const auto* rawInt = std::get_if<std::int64_t>(&it->second)) {
-    widgetFontScale = static_cast<double>(*rawInt);
-  } else {
-    throw std::runtime_error(std::string(context) + ".font_scale: expected finite number");
-  }
-
-  return barFontScale * std::clamp(static_cast<float>(widgetFontScale), 0.2F, 2.5F);
-}
-
 CommonWidgetOptions resolveCommonWidgetOptions(
     const BarConfig& bar, const WidgetConfig* widget, std::string_view widgetType, float barScale
 ) {
@@ -596,24 +529,15 @@ CommonWidgetOptions resolveCommonWidgetOptions(
   options.interactive = widgetType != "spacer";
   options.showTooltip = bar.showTooltip;
   options.contentScale = resolveWidgetContentScale(barScale, widget);
-  options.fontScale = resolveWidgetFontScale(bar.fontScale, widget);
   options.capsule = resolveWidgetBarCapsuleSpec(bar, widget);
   if (widget == nullptr) {
     return options;
   }
 
   options.enabled = widget->getBool("enabled", true);
-  options.anchor = widget->getBool("anchor", false);
   options.interactive = widget->getBool("interactive", options.interactive);
   options.showTooltip = widget->getBool("show_tooltip", options.showTooltip);
   options.color = widget->getOptionalColorSpec("color", "widget.color");
-  options.iconColor = widget->getOptionalColorSpec("icon_color", "widget.icon_color");
-  if (const auto* fontWeight = widget->findSetting("font_weight");
-      fontWeight != nullptr && std::holds_alternative<std::int64_t>(*fontWeight)) {
-    options.labelFontWeight = std::get<std::int64_t>(*fontWeight);
-  }
-  options.labelFontFamily = widget->getString("font_family");
-  options.scrollRepeat = widget->getString("scroll_repeat", "auto");
   options.enableScroll = widget->getBool("enable_scroll", true);
   return options;
 }
@@ -680,71 +604,22 @@ DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorO
     resolved.activeMonitorOnly = *override.activeMonitorOnly;
   if (override.iconSize)
     resolved.iconSize = *override.iconSize;
-  if (override.mainAxisPadding)
-    resolved.mainAxisPadding = *override.mainAxisPadding;
-  if (override.crossAxisPadding)
-    resolved.crossAxisPadding = *override.crossAxisPadding;
-  if (override.itemSpacing)
-    resolved.itemSpacing = *override.itemSpacing;
-  if (override.backgroundOpacity)
-    resolved.backgroundOpacity = *override.backgroundOpacity;
   if (override.compositorBlur)
     resolved.compositorBlur = *override.compositorBlur;
-  if (override.border)
-    resolved.border = *override.border;
-  if (override.borderWidth)
-    resolved.borderWidth = *override.borderWidth;
-  if (override.radius) {
+  if (override.radius)
     resolved.radius = *override.radius;
-    resolved.radiusTopLeft = *override.radius;
-    resolved.radiusTopRight = *override.radius;
-    resolved.radiusBottomLeft = *override.radius;
-    resolved.radiusBottomRight = *override.radius;
-  }
-  if (override.radiusTopLeft)
-    resolved.radiusTopLeft = *override.radiusTopLeft;
-  if (override.radiusTopRight)
-    resolved.radiusTopRight = *override.radiusTopRight;
-  if (override.radiusBottomLeft)
-    resolved.radiusBottomLeft = *override.radiusBottomLeft;
-  if (override.radiusBottomRight)
-    resolved.radiusBottomRight = *override.radiusBottomRight;
-  if (override.concaveEdgeCorners)
-    resolved.concaveEdgeCorners = *override.concaveEdgeCorners;
-  if (override.marginEnds)
-    resolved.marginEnds = *override.marginEnds;
-  if (override.marginEdge)
-    resolved.marginEdge = *override.marginEdge;
-  if (override.shadow)
-    resolved.shadow = *override.shadow;
   if (override.showRunning)
     resolved.showRunning = *override.showRunning;
-  if (override.autoHide)
-    resolved.autoHide = *override.autoHide;
-  if (override.smartAutoHide)
-    resolved.smartAutoHide = *override.smartAutoHide;
-  if (override.layer)
-    resolved.layer = *override.layer;
-  if (override.reserveSpace)
-    resolved.reserveSpace = *override.reserveSpace;
-  if (override.activeScale)
-    resolved.activeScale = *override.activeScale;
-  if (override.inactiveScale)
-    resolved.inactiveScale = *override.inactiveScale;
+  if (override.hide)
+    resolved.hide = *override.hide;
   if (override.magnification)
     resolved.magnification = *override.magnification;
   if (override.magnificationScale)
     resolved.magnificationScale = *override.magnificationScale;
-  if (override.activeOpacity)
-    resolved.activeOpacity = *override.activeOpacity;
-  if (override.inactiveOpacity)
-    resolved.inactiveOpacity = *override.inactiveOpacity;
   if (override.showDots)
     resolved.showDots = *override.showDots;
   if (override.runningBar)
     resolved.runningBar = *override.runningBar;
-  if (override.showInstanceCount)
-    resolved.showInstanceCount = *override.showInstanceCount;
   if (override.showTrash)
     resolved.showTrash = *override.showTrash;
   if (override.showStacks)
@@ -753,10 +628,6 @@ DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorO
     resolved.launcherPosition = *override.launcherPosition;
   if (override.launcherIcon)
     resolved.launcherIcon = *override.launcherIcon;
-  if (override.launcherCustomImage)
-    resolved.launcherCustomImage = *override.launcherCustomImage;
-  if (override.launcherCustomImageColorize)
-    resolved.launcherCustomImageColorize = *override.launcherCustomImageColorize;
   if (override.pinned)
     resolved.pinned = *override.pinned;
 
@@ -772,45 +643,17 @@ BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverr
   if (ovr.enabled) {
     resolved.enabled = *ovr.enabled;
   }
-  if (ovr.autoHide) {
-    resolved.autoHide = *ovr.autoHide;
-  }
-  if (ovr.autoHideDelayMs) {
-    resolved.autoHideDelayMs = *ovr.autoHideDelayMs;
-  }
-  if (ovr.smartAutoHide) {
-    resolved.smartAutoHide = *ovr.smartAutoHide;
-  }
-  if (ovr.showOnWorkspaceSwitch) {
-    resolved.showOnWorkspaceSwitch = *ovr.showOnWorkspaceSwitch;
-  }
-  if (ovr.reserveSpace) {
-    resolved.reserveSpace = *ovr.reserveSpace;
-  }
-  if (ovr.layer) {
-    resolved.layer = *ovr.layer;
+  if (ovr.hide) {
+    resolved.hide = *ovr.hide;
   }
   if (ovr.thickness) {
     resolved.thickness = *ovr.thickness;
   }
-  if (ovr.backgroundOpacity) {
-    resolved.backgroundOpacity = *ovr.backgroundOpacity;
-  }
   if (ovr.compositorBlur) {
     resolved.compositorBlur = *ovr.compositorBlur;
   }
-  if (ovr.border) {
-    resolved.border = *ovr.border;
-  }
   if (ovr.borderWidth) {
     resolved.borderWidth = *ovr.borderWidth;
-  }
-  if (ovr.radius) {
-    resolved.radius = *ovr.radius;
-    resolved.radiusTopLeft = *ovr.radius;
-    resolved.radiusTopRight = *ovr.radius;
-    resolved.radiusBottomLeft = *ovr.radius;
-    resolved.radiusBottomRight = *ovr.radius;
   }
   if (ovr.radiusTopLeft) {
     resolved.radiusTopLeft = *ovr.radiusTopLeft;
@@ -824,17 +667,11 @@ BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverr
   if (ovr.radiusBottomRight) {
     resolved.radiusBottomRight = *ovr.radiusBottomRight;
   }
-  if (ovr.concaveEdgeCorners) {
-    resolved.concaveEdgeCorners = *ovr.concaveEdgeCorners;
-  }
   if (ovr.marginEnds) {
     resolved.marginEnds = *ovr.marginEnds;
   }
   if (ovr.marginEdge) {
     resolved.marginEdge = *ovr.marginEdge;
-  }
-  if (ovr.marginOppositeEdge) {
-    resolved.marginOppositeEdge = *ovr.marginOppositeEdge;
   }
   if (ovr.padding) {
     resolved.padding = *ovr.padding;
@@ -845,17 +682,8 @@ BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverr
   if (ovr.shadow) {
     resolved.shadow = *ovr.shadow;
   }
-  if (ovr.contactShadow) {
-    resolved.contactShadow = *ovr.contactShadow;
-  }
-  if (ovr.panelOverlap) {
-    resolved.panelOverlap = *ovr.panelOverlap;
-  }
   if (ovr.capsuleThickness) {
     resolved.capsuleThickness = *ovr.capsuleThickness;
-  }
-  if (ovr.fontFamily) {
-    resolved.fontFamily = *ovr.fontFamily;
   }
   if (ovr.startWidgets) {
     resolved.startWidgets = *ovr.startWidgets;
@@ -869,56 +697,14 @@ BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverr
   if (ovr.scale) {
     resolved.scale = *ovr.scale;
   }
-  if (ovr.fontScale) {
-    resolved.fontScale = *ovr.fontScale;
-  }
-  if (ovr.widgetCapsuleDefault) {
-    resolved.widgetCapsuleDefault = *ovr.widgetCapsuleDefault;
-  }
-  if (ovr.widgetCapsuleFill) {
-    resolved.widgetCapsuleFill = *ovr.widgetCapsuleFill;
-  }
-  if (ovr.widgetCapsuleBorderSpecified) {
-    resolved.widgetCapsuleBorderSpecified = true;
-    resolved.widgetCapsuleBorder = ovr.widgetCapsuleBorder;
-  }
-  if (ovr.widgetCapsuleForeground) {
-    resolved.widgetCapsuleForeground = *ovr.widgetCapsuleForeground;
-  }
-  if (ovr.widgetColor) {
-    resolved.widgetColor = *ovr.widgetColor;
-  }
-  if (ovr.widgetIconColor) {
-    resolved.widgetIconColor = *ovr.widgetIconColor;
-  }
   if (ovr.widgetCapsuleGroups) {
     resolved.widgetCapsuleGroups = *ovr.widgetCapsuleGroups;
-  }
-  if (ovr.widgetCapsulePadding) {
-    resolved.widgetCapsulePadding = std::clamp(static_cast<float>(*ovr.widgetCapsulePadding), 0.0F, 48.0F);
   }
   if (ovr.widgetCapsuleRadius.has_value()) {
     resolved.widgetCapsuleRadius = std::clamp(*ovr.widgetCapsuleRadius, 0.0, 80.0);
   }
-  if (ovr.widgetCapsuleOpacity) {
-    resolved.widgetCapsuleOpacity = std::clamp(static_cast<float>(*ovr.widgetCapsuleOpacity), 0.0F, 1.0F);
-  }
-  if (ovr.widgetCapsuleBorderWidth) {
-    resolved.widgetCapsuleBorderWidth = noctalia::config::schema::applyRange(
-        *ovr.widgetCapsuleBorderWidth, noctalia::config::schema::kBarCapsuleBorderWidthRange
-    );
-  }
-  if (ovr.hoverHighlight) {
-    resolved.hoverHighlight = *ovr.hoverHighlight;
-  }
   if (ovr.showTooltip) {
     resolved.showTooltip = *ovr.showTooltip;
-  }
-  if (ovr.deadZone.actions) {
-    resolved.deadZone.actions = *ovr.deadZone.actions;
-  }
-  if (ovr.deadZone.clickThrough) {
-    resolved.deadZone.clickThrough = *ovr.deadZone.clickThrough;
   }
   return resolved;
 }

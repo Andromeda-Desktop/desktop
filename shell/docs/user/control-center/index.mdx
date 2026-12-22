@@ -26,7 +26,7 @@ The network, Bluetooth, battery and volume bar widgets open the quick sheet; eac
 
 Set `sidebar_section` for opens that jump straight to a tab (media and microphone bar widgets, or `andromeda-shell msg panel-toggle control-center audio`).
 
-Keyboard navigation uses the global [`[keybinds]`](/noctalia/configuration/shell/#keybinds) actions: `tab_next` / `tab_previous` switch between the sidebar and the active tab body; arrow keys move within the focused pane. In the notifications tab, `delete` removes the topmost notification.
+Keyboard navigation uses fixed [bindings](/noctalia/configuration/shell/#keybinds): `Tab` / `Shift+Tab` switch between the sidebar and the active tab body; arrow keys move within the focused pane. In the notifications tab, `delete` removes the topmost notification.
 
 ```toml
 [control_center]
@@ -98,7 +98,7 @@ The Monitor tab exposes brightness controls when Andromeda has a controllable ba
 
 The System tab summarizes the machine and live resource usage. It shows distribution/kernel details, board/CPU/GPU information, uptime, install age, load averages, memory and swap, and graphs driven by the shared system monitor service.
 
-System monitor sampling is configured globally under `[system.monitor]`; see [System monitor](/noctalia/services/system-monitor/).
+See [System monitor](/noctalia/services/system-monitor/) for sampling intervals.
 
 ## Network
 
@@ -155,15 +155,13 @@ The Calendar tab shows the month view and events from configured calendar accoun
 
 Right-click a day to launch the application registered for the `text/calendar` MIME type. The Calendar panel closes after a successful launch.
 
-`[control_center.calendar]` holds how the tab is drawn; `[calendar]` holds whether events are synced and the shared event date and time formats.
+`[control_center.calendar]` holds how the tab is drawn; `[calendar]` holds whether events are synced.
 
 ```toml
 [control_center.calendar]
 show_events_card  = true
 show_week_numbers = false       # ISO 8601 week numbers in the month grid
 nepali_calendar   = false       # Bikram Sambat month grid
-hide_past_events  = false       # hide today's finished events from the event list
-past_events_threshold_minutes = 30
 ```
 
 | Option                          | Type | Default | Description                                                                                                                                                                                                                                                                                                                                            |
@@ -171,10 +169,8 @@ past_events_threshold_minutes = 30
 | `show_events_card`              | bool | `true`  | Show the event list beside the month grid. Also toggled from the calendar button in the tab header.                                                                                                                                                                                                                                                    |
 | `show_week_numbers`             | bool | `false` | Show a column of ISO 8601 week numbers to the left of the month grid, separated from it by a divider. Each row is numbered by the week its Thursday falls in.                                                                                                                                                                                          |
 | `nepali_calendar`               | bool | `false` | Show the month grid in the Nepali Bikram Sambat calendar, with Sunday first. Click the month heading, or press `N`, to switch between it and the Gregorian calendar. The date pill of the center island then shows the B.S. date too (Wed 1 Poush); bar clock widgets keep the Gregorian date. Dates from 2000 to 2090 B.S. (1943 to 2034) are covered. |
-| `hide_past_events`              | bool | `false` | Hide today's events that have already ended from the event list. When `false`, every event of the day is shown and finished ones are dimmed. Other days are not affected. The desktop calendar widget follows this option too. While events are hidden, a **Show N past events** row at the top of the list reveals them; click it again to hide them. |
-| `past_events_threshold_minutes` | int  | `30`    | With `hide_past_events` on, an event stays visible for this many minutes after it ends (0–1440). `0` hides it as soon as it ends.                                                                                                                                                                                                                      |
 
-The shared `event_date_format` and `event_time_format` options are documented under [Calendar](/noctalia/services/calendar/). Week numbers are a decoration of the month grid, so they work with `[calendar].enabled = false` and no accounts configured.
+Every event of the day is listed and finished ones are dimmed. Week numbers are a decoration of the month grid, so they work with `[calendar].enabled = false` and no accounts configured.
 
 ## Notifications
 

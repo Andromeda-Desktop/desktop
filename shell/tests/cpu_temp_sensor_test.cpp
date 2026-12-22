@@ -82,9 +82,8 @@ namespace {
     writeText(zone / "temp", std::to_string(raw));
   }
 
-  noctalia::system::cpu_temp::ProbeResult
-  readFixture(const std::filesystem::path& root, const std::string& configuredPath = "") {
-    return noctalia::system::cpu_temp::read(root / "hwmon", root / "thermal", configuredPath);
+  noctalia::system::cpu_temp::ProbeResult readFixture(const std::filesystem::path& root) {
+    return noctalia::system::cpu_temp::read(root / "hwmon", root / "thermal");
   }
 
   void checkAmdPrefersTctl() {
@@ -126,32 +125,6 @@ namespace {
     std::filesystem::remove_all(root, ec);
   }
 
-  void checkManualPathWins() {
-    const auto root = makeTempDir();
-    addHwmon(root / "hwmon", "hwmon2", "k10temp", {{1, "Tctl", 58000}});
-    const auto manual = addHwmon(root / "hwmon", "hwmon5", "custom", {{2, "Manual Sensor", 42000}});
-
-    const auto result = readFixture(root, (manual / "temp2_input").string());
-    expectTemp(result, 42.0, "configured sensor path should win over auto detection");
-    expect(
-        result.reading.has_value() && result.reading->source.contains("configured"),
-        "manual source should be marked configured"
-    );
-    std::error_code ec;
-    std::filesystem::remove_all(root, ec);
-  }
-
-  void checkManualInvalidDoesNotFallback() {
-    const auto root = makeTempDir();
-    addHwmon(root / "hwmon", "hwmon2", "k10temp", {{1, "Tctl", 58000}});
-
-    const auto result = readFixture(root, (root / "hwmon" / "hwmon2" / "missing_input").string());
-    expect(!result.reading.has_value(), "invalid configured sensor should not fall back to auto");
-    expect(result.error.contains("temp*_input"), "invalid configured path should explain filename");
-    std::error_code ec;
-    std::filesystem::remove_all(root, ec);
-  }
-
   void checkZeroAutoCandidateIsSkipped() {
     const auto root = makeTempDir();
     addHwmon(root / "hwmon", "hwmon2", "k10temp", {{1, "Tctl", 0}, {3, "Tccd1", 48000}});
@@ -186,8 +159,6 @@ int main() {
   checkAmdPrefersTctl();
   checkMotherboardCpuLabelIsIgnored();
   checkIntelPackageWins();
-  checkManualPathWins();
-  checkManualInvalidDoesNotFallback();
   checkZeroAutoCandidateIsSkipped();
   checkThermalFallback();
 

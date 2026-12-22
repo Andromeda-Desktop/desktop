@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/chrome_hiding.h"
 #include "shell/bar/center_island_space.h"
 
 #include "config/config_service.h"
@@ -103,20 +104,30 @@ struct BarInstance {
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
+  std::vector<float> islandShapeRadii;                   // last radius sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
   // bar-hide/toggle IPC on non-autohide bars: release compositor exclusive zone until bar-show (v4 isVisible=false).
   bool ipcLayoutReleased = false;
-  // bar-auto-hide-set off keeps autoHide true until the reveal completes; block hover helpers from replacing it.
-  bool autoHideDisablePending = false;
-  Timer autoHideDelayTimer;
+  // One sliding part of a bar that hides: an island lane (start 0, center 1, end 2), or the whole bar in pieces[0].
+  struct HidingPiece {
+    // Where it rests when shown, in surface coordinates.
+    shell::ChromeRect rest;
+    bool covered = false;
+    bool wanted = true;
+    float shown = 1.0F;
+    AnimationManager::Id anim = 0;
+  };
+  std::array<HidingPiece, 3> pieces{};
+  // The short look after a workspace change.
+  bool peeking = false;
+  // Hidden by the bar-hide command or by a full-screen overlay until shown again.
+  bool forcedHidden = false;
   // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
   // arrives from and leaves to, and the wait before it arrives.
   shell::ChromeTransition::Id transitionId = 0;
   shell::ChromeOffset chromeOffset;
   Timer arrivalTimer;
-  // smart_auto_hide: active workspace empty (or overview open) — keep the bar visible.
-  bool smartAutoHidePinnedVisible = false;
   bool pointerInside = false;
   float lastPointerSx = 0.0F;
   float lastPointerSy = 0.0F;
@@ -126,8 +137,6 @@ struct BarInstance {
   // ended; the bar drops to Top after its next frame.
   enum class AutoLayer : std::uint8_t { Resting, Promoted, Demoting, Settling };
   AutoLayer autoLayer = AutoLayer::Resting;
-  // Last region sent for dead_zone.click_through; skips resending an unchanged region every layout pass.
-  std::optional<std::vector<InputRect>> clickThroughInputRegion;
 
   // Bar background, shadow, and layout sections (start/center/end along main axis)
   Box* bg = nullptr;
@@ -149,7 +158,7 @@ struct BarInstance {
   std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 6> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
   Box* shadow = nullptr;
   Node* shadowLeftClip = nullptr;

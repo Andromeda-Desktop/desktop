@@ -11,7 +11,6 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
 
 [shell.panel]
 control_center_placement = "attached"
-control_center_position = "auto"
 open_near_click_control_center = true
 
 [bar.main]
@@ -36,7 +35,7 @@ position = "left"
 thickness = 64
 margin_ends = 0
 margin_edge = 0
-reserve_space = true
+hide = "never"
 shadow = false
 islands = false
 start = ["clock"]
