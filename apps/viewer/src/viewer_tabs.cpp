@@ -322,7 +322,7 @@ namespace viewer {
     }
     m_split.noteClosing(id);
     m_set.apply(tab_event::Close{id});
-    m_docs.erase(id);
+    m_closed.push_back(std::move(m_docs.extract(id).mapped()));
     changed();
   }
 
@@ -362,6 +362,9 @@ namespace viewer {
       m_slot->markLayoutDirty();
     });
     m_window.rebuildSidebar();
+    if (!m_refill) { // else the window builds its whole scene again, and build() drops them
+      m_closed.clear();
+    }
   }
 
   void ViewerTabs::fillSlot(Renderer& renderer, float width, float height) {
@@ -614,6 +617,7 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerTabs::build(Renderer& renderer, float width, float height) {
+    m_closed.clear(); // the window dropped the old scene before this build
     registerDropTarget();
     syncImmersive();
     if (active() == nullptr) {
