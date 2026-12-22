@@ -142,6 +142,9 @@ namespace viewer {
       std::uint32_t w = 0;
       std::uint32_t h = 0;
       std::uint64_t key = 0;
+      // The order in the queue: a page without pixels is blank, a page without tiles only soft.
+      enum class Need : std::uint8_t { PageInView, TileInView, PageAhead, PageBehind, TileNear, Thumb };
+      Need need = Need::PageInView;
     };
     struct Tile {
       std::size_t page = 0;
@@ -329,6 +332,8 @@ namespace viewer {
     void follow(const Link& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
     std::vector<Job> m_jobs;
+    float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
+    bool m_scrollsUp = false;
     int m_inFlight = 0; // this document's share of m_budget.inFlight
     RenderBudget& m_budget;
     void takeJob();

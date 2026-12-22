@@ -195,7 +195,7 @@ void ZoomPan::release() {
 
 bool ZoomPan::releaseAxis(std::uint32_t axis) { return (axis == PointerAxis::Vertical ? m_y : m_x).fingerUp(); }
 
-void ZoomPan::step(float dx, float dy) {
-  m_x.step(-dx);
-  m_y.step(-dy);
+void ZoomPan::step(float dx, float dy, float notches) {
+  m_x.step(-dx, notches);
+  m_y.step(-dy, notches);
 }

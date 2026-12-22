@@ -735,7 +735,15 @@ namespace viewer {
     // The queue holds what the view needs now, most needed first; what scrolled away is never sent.
     m_jobs.clear();
     const float top = m_scroll->scrollOffset();
-    auto [first, last] = m_model.visiblePages(top, top + m_scroll->height() * 1.5F);
+    if (top != m_queuedTop) {
+      m_scrollsUp = top < m_queuedTop;
+      m_queuedTop = top;
+    }
+    const float view = m_scroll->height();
+    const auto [viewFirst, viewLast] = m_model.visiblePages(top, top + view);
+    // A whole view ahead in the scroll direction and half a view behind it.
+    const auto [first, last] = m_model.visiblePages(top - view * (m_scrollsUp ? 1.0F : 0.5F),
+                                                    top + view * (m_scrollsUp ? 1.5F : 2.0F));
     const float scale = m_window.uiScale();
     // Keep a few rendered pages around the view; a long document must not hold every page in memory.
     constexpr std::size_t kKeep = 3;
@@ -747,7 +755,10 @@ namespace viewer {
         }
       }
     }
-    for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
+    const auto queuePage = [&](std::size_t i, Job::Need need) {
+      if (i >= m_pages.size()) {
+        return;
+      }
       requestLinks(i);
       const RectF box = m_model.pageBox(i);
       // Past kBaseWidth the whole page stays at that width and tiles carry the detail in view.
@@ -755,12 +766,23 @@ namespace viewer {
       // Render again only when the zoom changed the width noticeably.
       if (m_pages[i].requestedWidth != 0 && std::abs(static_cast<float>(m_pages[i].requestedWidth) - static_cast<float>(width))
                                                 < 0.1F * static_cast<float>(width)) {
-        continue;
+        return;
       }
-      m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width});
+      m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width, .need = need});
+    };
+    for (std::size_t i = viewFirst; i <= viewLast; ++i) {
+      queuePage(i, Job::Need::PageInView);
+    }
+    // Outward from the view, the nearest page first.
+    for (std::size_t i = viewLast + 1; i <= last; ++i) {
+      queuePage(i, m_scrollsUp ? Job::Need::PageBehind : Job::Need::PageAhead);
+    }
+    for (std::size_t i = viewFirst; i-- > first;) {
+      queuePage(i, m_scrollsUp ? Job::Need::PageAhead : Job::Need::PageBehind);
     }
     queueTiles();
     queueThumbs();
+    std::ranges::stable_sort(m_jobs, {}, &Job::need);
     pump();
   }
 
@@ -799,9 +821,14 @@ namespace viewer {
           if (const auto it = m_tiles.find(key); it != m_tiles.end() && it->second.pageWidth == pageWidth) {
             continue;
           }
+          // x0..y1 reach one tile past the view on each side.
+          const bool inView = static_cast<float>((tx + 1) * kTile) > (left - pageX) * px
+              && static_cast<float>(tx * kTile) < (left + viewW - pageX) * px
+              && static_cast<float>((ty + 1) * kTile) > (top - box.y0) * px
+              && static_cast<float>(ty * kTile) < (top + viewH - box.y0) * px;
           m_jobs.push_back({.kind = Job::Kind::Tile, .page = i, .width = pageWidth, .x = tx * kTile, .y = ty * kTile,
                             .w = std::min(kTile, pageWidth - tx * kTile), .h = std::min(kTile, pageHeight - ty * kTile),
-                            .key = key});
+                            .key = key, .need = inView ? Job::Need::TileInView : Job::Need::TileNear});
         }
       }
     }
@@ -837,7 +864,7 @@ namespace viewer {
           }
         }
       } else if (m_thumbs[i].requestedWidth == 0) {
-        m_jobs.push_back({.kind = Job::Kind::Thumb, .page = i, .width = width});
+        m_jobs.push_back({.kind = Job::Kind::Thumb, .page = i, .width = width, .need = Job::Need::Thumb});
       }
       y += h + Style::spaceMd * s;
     }

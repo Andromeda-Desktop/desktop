@@ -94,6 +94,19 @@ namespace {
         finger(pxPerSecond * kStepMs / 1000.0F);
       }
     }
+    // Turns a wheel by `notches` in events of `part` notches, `gapMs` per notch; returns how far the view goes, px.
+    float wheel(float notches, float gapMs, float part = 1.0F) {
+      const float before = view.scrollOffset();
+      const int events = static_cast<int>(std::lround(std::abs(notches) / part));
+      for (int i = 0; i < events; ++i) {
+        InputClock::now += static_cast<std::uint32_t>(std::lround(gapMs * part));
+        const float lines = std::copysign(part, notches);
+        (void)input.pointerAxis(100.0F, 100.0F, PointerAxis::Vertical, AxisSource::Wheel, 15.0 * lines, 0,
+                                static_cast<std::int32_t>(std::lround(120.0F * lines)), lines);
+      }
+      rest();
+      return view.scrollOffset() - before;
+    }
     void lift(std::uint32_t restMs = 8) {
       InputClock::now += restMs;
       InputDispatcher::axisStopped(
@@ -247,6 +260,24 @@ namespace {
     MotionService::instance().setReduced(false);
   }
 
+  void fastWheelGoesFarther() {
+    const float notch = Bench(200000.0F).wheel(1.0F, 1000.0F);
+    expect(notch > 0.0F, "a notch must scroll");
+    expect(std::abs(Bench(200000.0F).wheel(8.0F, 250.0F) - 8.0F * notch) < 0.5F,
+           "notches turned slowly must each scroll the plain distance");
+    const float medium = Bench(200000.0F).wheel(12.0F, 80.0F);
+    const float fast = Bench(200000.0F).wheel(12.0F, 30.0F);
+    expect(medium > 13.0F * notch && fast > 1.5F * medium, "the faster the wheel turns, the farther a notch must go");
+    expect(fast < 12.0F * 5.0F * notch + 0.5F, "the speed-up must have a limit");
+    const float parts = Bench(200000.0F).wheel(12.0F, 40.0F, 0.125F);
+    const float whole = Bench(200000.0F).wheel(12.0F, 40.0F);
+    expect(std::abs(parts - whole) < 0.1F * whole, "a wheel that reports parts of a notch must go as far as one that reports whole ones");
+
+    Bench turned(200000.0F);
+    (void)turned.wheel(20.0F, 30.0F);
+    expect(std::abs(turned.wheel(-1.0F, 30.0F) + notch) < 0.5F, "turning back must drop the speed-up at once");
+  }
+
   void glideCanEndOnAStep() {
     AnimationManager frames;
     auto time = std::chrono::steady_clock::now();
@@ -279,6 +310,7 @@ int main() {
   jumpToTheEndIsNotPulledBack();
   pagesFollowTheFinger();
   reducedMotionDoesNotGlide();
+  fastWheelGoesFarther();
   glideCanEndOnAStep();
   return gFailures == 0 ? 0 : 1;
 }

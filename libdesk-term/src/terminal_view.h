@@ -23,6 +23,7 @@
 #include "design_tokens.h"
 #include "ui/text_input_client.h"
 #include "ui/controls/multi_click.h"
+#include "ui/controls/wheel_gain.h"
 #include "ui/tooltip_content.h"
 
 #include <array>
@@ -356,6 +357,7 @@ namespace term {
     float m_pointerX = 0.0F; // last pointer position, local px: wheel reports need one
     float m_pointerY = 0.0F;
     float m_wheelRemainder = 0.0F;
+    WheelGain m_wheelGain; // the scrollback only: a program that takes the wheel counts its notches itself
     float m_reportPx = 0.0F; // finger travel not yet sent as wheel reports
     // Rest: the view sits on a whole row and follows ghostty. Finger: a touchpad tracks 1:1. Gliding: it slows down
     // freely after a release. Settling: a spring runs toward m_scrollTarget, a whole row.

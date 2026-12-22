@@ -2518,7 +2518,8 @@ namespace term {
     }
     if (notches != 0) {
       const float from = m_scrollMotion == ScrollMotion::Settling ? m_scrollTarget : std::round(m_scrollPx / cellH) * cellH;
-      animateScroll(from + static_cast<float>(notches * rowsPerNotch) * cellH, Tokens::springMove, 0.0F, true);
+      const float gain = m_wheelGain.next(static_cast<float>(notches), d.time);
+      animateScroll(from + static_cast<float>(notches * rowsPerNotch) * cellH * gain, Tokens::springMove, 0.0F, true);
     }
     return true;
   }

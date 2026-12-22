@@ -361,7 +361,7 @@ Input::Input()
       if (data.axisSource == AxisSource::Finger) {
         scroll.fingerMove(distance);
       } else {
-        scroll.step(distance);
+        scroll.step(distance, data.axisLines);
       }
       return true;
     }
