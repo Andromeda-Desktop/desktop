@@ -253,7 +253,7 @@ void ToastOverlay::prepareFrame() {
     }
     row->addChild(ui::button({
         .out = &m_action,
-        .text = i18n::tr("settings.power.undo"),
+        .text = i18n::tr("osd.toast.undo"),
         .fontSize = Tokens::typeBody.size * s,
         .controlHeight = Tokens::componentButtonHeightS * s,
         .customPalette = palette,
