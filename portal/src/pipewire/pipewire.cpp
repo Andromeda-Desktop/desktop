@@ -843,6 +843,8 @@ namespace xdpu {
 
   pw_loop* PipeWireContext::pwLoop() const { return m_impl->pwLoop; }
 
+  pw_context* PipeWireContext::context() const { return m_impl->context; }
+
   void PipeWireContext::processPending() {
     if (m_impl->pwLoop == nullptr) {
       return;
