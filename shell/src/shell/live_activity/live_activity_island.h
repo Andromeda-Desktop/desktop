@@ -8,6 +8,7 @@
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
+#include "shell/live_activity/island_banner_swap.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
@@ -305,6 +306,9 @@ private:
     // The pointer is over the island (rest area or close button), whatever face it shows.
     bool pointerOver = false;
     bool bannerCloseOn = false; // the close button is shown or fading in
+    IslandBannerSwap bannerSwap;
+    AnimationManager::Id bannerSwapId = 0;
+    std::uint32_t pressedBanner = 0; // the banner the card drew at the last press
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -425,6 +429,10 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
+  bool syncBannerSwap(Instance& inst);
+  // The card draws m_banner, so its buttons act on what the user reads.
+  [[nodiscard]] bool drawsBanner(const Instance& inst) const;
   void applyContent(Instance& inst);
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.

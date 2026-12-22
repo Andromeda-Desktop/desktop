@@ -1375,6 +1375,7 @@ if build_tests
     'island_queue',
     'island_morph',
     'island_lane_layout',
+    'island_banner_swap',
     'island_banner_swipe',
     'island_privacy_rows',
     'latest_request_model',
