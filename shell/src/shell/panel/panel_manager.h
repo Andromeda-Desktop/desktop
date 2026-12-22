@@ -374,6 +374,10 @@ private:
   void bindBackdrop();
   // Fades m_glassDark to the compositor's density (cards follow it); instant skips the cross-fade.
   void updateGlassDensity(bool instant = false);
+  // dsk v32: the compositor draws the glass of sheetRole() and names its ink.
+  [[nodiscard]] bool roleGlass() const;
+  [[nodiscard]] glass::Role sheetRole() const;
+  void showSheetInk(bool animate = false);
   // True when the compositor draws this sheet's tint (dsk v9); the sheet then paints no material fill.
   [[nodiscard]] bool compositorTint() const;
   // The sheet tint alpha: the island tint, or the solid fill's alpha under reduce transparency.
@@ -502,6 +506,7 @@ private:
   float m_densityTarget = 0.0F; // dsk_surface_v1.density
   float m_glassDark = 0.0F;     // 0..1, the shown density, see updateGlassDensity
   AnimationManager::Id m_glassDarkAnimation = 0;
+  GlassInk m_sheetInk;
   Signal<>::ScopedConnection m_glassPaletteConn;
   Signal<>::ScopedConnection m_glassToneConn;
   LayerSurface* m_layerSurface = nullptr;

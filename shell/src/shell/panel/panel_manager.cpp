@@ -448,9 +448,7 @@ void PanelManager::initialize(CompositorPlatform& platform, ConfigService* confi
     }
   });
   m_glassToneConn = Style::glassChanged().connect([this] {
-    if (m_sceneRoot != nullptr) {
-      applyIslandTone(*m_sceneRoot);
-    }
+    showSheetInk();
     if (isOpen()) {
       updateGlassDensity();
       sendSheetTint();
@@ -3048,6 +3046,10 @@ void PanelManager::syncGlassPieces(bool material) {
       if (m_dsk->hasSoloProperty()) {
         shape.set(DskSurfaceClient::Property::Solo, {1.0, 0.0, 0.0, 0.0});
       }
+      if (roleGlass()) {
+        shape.set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(sheetRole()));
+        continue;
+      }
       // A sheet is large glass: it keeps the scheme tone over any backdrop; only its density adapts.
       LiquidAppearance{}.send(shape, *m_dsk, !Style::reduceTransparency(), compositorTint(), m_sceneRoot.get());
     }
@@ -3058,8 +3060,21 @@ void PanelManager::bindBackdrop() {
   if (m_dsk == nullptr) {
     return;
   }
-  m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
   m_dsk->setOnHasClip([this] { reapplyBodyGlass(); });
+  if (roleGlass()) {
+    m_sheetInk = {};
+    m_dsk->setOnInk([this](glass::Ink ink, bool animate) {
+      m_sheetInk.take(ink);
+      showSheetInk(animate);
+      if (m_surface != nullptr) {
+        m_surface->requestRedraw();
+      }
+    });
+    showSheetInk();
+    sendSheetTint();
+    return;
+  }
+  m_dsk->setOnDensity([this](float density) { onGlassDensity(density); });
   // One glass system: every sheet, detached or bar-attached, carries the slider's material.
   if (m_dsk->hasLiquidProperty()) {
     sendSheetGlass();
@@ -3075,10 +3090,29 @@ void PanelManager::onGlassDensity(float density) {
   updateGlassDensity(first);
 }
 
+// The manager version, not m_dsk: the fill and the ink are built before the sheet's dsk client exists.
+bool PanelManager::roleGlass() const {
+  return wayland() != nullptr && DskSurfaceClient::managerHasGlassRoles(wayland()->dskSurfaceManager());
+}
+
+glass::Role PanelManager::sheetRole() const {
+  return m_activePanel != nullptr ? m_activePanel->glassRole() : glass::Role::Panel;
+}
+
+void PanelManager::showSheetInk(bool animate) {
+  if (m_sceneRoot == nullptr) {
+    return;
+  }
+  if (roleGlass()) {
+    m_sheetInk.show(*m_sceneRoot, sheetRole(), animate);
+  } else {
+    applyIslandTone(*m_sceneRoot);
+  }
+}
+
 bool PanelManager::compositorTint() const {
-  // The manager version, not m_dsk: the fill is built before the sheet's dsk client exists.
   dsk_surface_manager_v1* manager = wayland() != nullptr ? wayland()->dskSurfaceManager() : nullptr;
-  return DskSurfaceClient::managerHasTint(manager) && Style::compositorDrawsTint();
+  return roleGlass() || (DskSurfaceClient::managerHasTint(manager) && Style::compositorDrawsTint());
 }
 
 float PanelManager::sheetTintAlpha() const {
@@ -3096,7 +3130,11 @@ glass::Material PanelManager::sheetMaterial() const {
   return contentGlass() ? Style::contentGlass() : Style::islandGlass();
 }
 
-void PanelManager::sendSheetGlass() { ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass()); }
+void PanelManager::sendSheetGlass() {
+  if (!roleGlass()) {
+    ::sendSheetGlass(*m_dsk, *m_dsk, contentGlass());
+  }
+}
 
 void PanelManager::sendSheetTint(bool animate) {
   sendBodyCard();
@@ -3104,6 +3142,10 @@ void PanelManager::sendSheetTint(bool animate) {
     return;
   }
   syncGlassPieces(true);
+  if (roleGlass()) {
+    m_dsk->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(sheetRole()));
+    return;
+  }
   const DskSurfaceClient::Value tint = glassTintValue(
       materialRole(), compositorTint() ? sheetTintAlpha() : 0.0F, m_sceneRoot.get()
   );
@@ -3124,7 +3166,9 @@ void PanelManager::updateGlassDensity(bool instant) {
   const float target = Style::reduceTransparency() ? 0.0F : m_densityTarget;
   const auto apply = [this](float v) {
     m_glassDark = std::clamp(v, 0.0F, 1.0F);
-    if (m_sceneRoot != nullptr) {
+    if (roleGlass()) {
+      showSheetInk();
+    } else if (m_sceneRoot != nullptr) {
       // 1/32 steps: each step re-resolves every label of the sheet.
       m_sceneRoot->setInkLift(std::round(m_glassDark * 32.0F) / 32.0F);
     }
@@ -4122,6 +4166,7 @@ void PanelManager::sendBodyCard() {
   card.material.tint = compositorTint() ? sheetTintAlpha() : 0.0F;
   card.node = m_sceneRoot.get();
   card.onDensity = [this](float density) { onGlassDensity(density); };
+  card.role = sheetRole();
   m_surface->setGlassCards({&card, 1});
 }
 
@@ -4316,7 +4361,7 @@ void PanelManager::buildScene(std::uint32_t width, std::uint32_t height) {
 
   if (m_sceneRoot == nullptr) {
     m_sceneRoot = ui::node({});
-    applyIslandTone(*m_sceneRoot);
+    showSheetInk();
     m_sceneRoot->setAnimationManager(&m_animations);
     if (m_modeCard && ensureDsk()) restSheetClip();
     if (m_layerSurface != nullptr && m_renderContext != nullptr) {
