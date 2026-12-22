@@ -208,6 +208,7 @@ namespace {
     auto& state = *static_cast<State*>(data);
     xdg_surface_ack_configure(xdgSurface, serial);
     if (state.mapped) {
+      wl_surface_commit(state.surface);
       return;
     }
 

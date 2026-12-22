@@ -82,7 +82,7 @@ done
 # animation.dialogs.dim.
 expect_attached "keyboard"
 expect_parent_colour "shaded in dark" $((170 * 6 / 10))
-sed '/^\[appearance\]$/a scheme = "light"' "$BASE_CONFIG" > "$ANDROMEDA_CONFIG"
+printf '\n[appearance]\nscheme = "light"\n' | cat "$BASE_CONFIG" - > "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 expect_parent_colour "shaded in light" $((170 * 8 / 10))
 printf '\n[animation.dialogs]\ndim = 0.6\n' | cat "$BASE_CONFIG" - > "$ANDROMEDA_CONFIG"
