@@ -782,14 +782,20 @@ void TaskbarWidget::pressTile(InputArea& tile, bool pressed) {
   }
   tile.setTransformOrigin(tile.width() * 0.5F, tile.height() * 0.5F);
   InputArea* node = &tile;
-  m_animations->cancelForOwner(node);
-  m_animations->animateSpatial(
-      tile.scale(), pressed ? depth : 1.0F, Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
+  // A release continues the press of the same tile at its speed; a tile pressed again later starts over.
+  if (m_pressedTile != node) {
+    m_animations->cancelForOwner(node);
+    m_pressedTile = node;
+    m_pressAnim = 0;
+  }
+  m_pressAnim = m_animations->drive(
+      m_pressAnim, tile.scale(), pressed ? depth : 1.0F,
+      Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
       [this, node](float v) {
         node->setScale(v);
         requestRedraw();
       },
-      {}, node
+      {}, node, 0.0F, Unit::Scale, true
   );
   requestFrameTick();
 }
@@ -1356,10 +1362,10 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
   const float tileWidthWithTitle = tileSize + (showWindowTitle ? windowTitleWidth + windowTitleGap : 0.0F);
 
   auto attachHover = [this](InputArea& area, float width, float height, std::function<void(bool)> onHover = nullptr) {
-    // Running-bar mode (board 1) uses r 8 cells with a fill_2 hover; the default keeps the bar capsule shape.
+    // Running-bar mode (board 1) lights its cells with fill_2, as the buttons beside them.
     const bool cells = m_configOptions.runningBar;
     auto hoverBox = ui::box({
-        .radius = cells ? Style::spaceSm * m_contentScale : resolvedBarCapsuleRadius(width, height),
+        .radius = resolvedBarCapsuleRadius(width, height),
         .width = width,
         .height = height,
         .configure = [](Box& box) { box.setZIndex(-1); },

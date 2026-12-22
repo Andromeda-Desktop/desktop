@@ -98,11 +98,11 @@ namespace desktop_layout {
           {"weather"}, {"start", "search_pill", "task_view", "windows_taskbar"},
           {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
            "show_desktop"},
-          48, std::nullopt, 0, 0, 4, 40.0 / 48.0, Tokens::radiusR8
+          48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
           {"brand", "macos_app"}, {}, {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
-          32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR8, true
+          32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
     }
@@ -126,14 +126,19 @@ namespace desktop_layout {
       std::variant<bool, std::int64_t, std::string_view> value;
     };
     std::span<const WidgetSetting> widgetSettings(std::string_view preset) {
-      static const std::array<WidgetSetting, 3> kWindows{{
+      // Symbols keep one pitch: the Windows bell gets the 40 cell of its neighbours, the macOS search and Control Center
+      // the 16 symbol box of the status row.
+      static const std::array<WidgetSetting, 4> kWindows{{
           {"status_battery", "show_label", true},
           {"tray", "bar_slots", std::int64_t{3}},
           {"notifications", "show_count", true},
+          {"notifications", "capsule_padding", std::int64_t{12}},
       }};
-      static const std::array<WidgetSetting, 3> kMacos{{
+      static const std::array<WidgetSetting, 5> kMacos{{
           {"status_battery", "show_label", true},
           {"launcher_button", "glyph", std::string_view("search")},
+          {"launcher_button", "cell_size", std::int64_t{16}},
+          {"control_center_button", "cell_size", std::int64_t{16}},
           {"tray", "bar_slots", std::int64_t{5}},
       }};
       return preset == "windows" ? std::span<const WidgetSetting>(kWindows)
@@ -189,17 +194,15 @@ namespace desktop_layout {
       return out;
     }
 
-    BarCapsuleGroupStyle statusGroup(std::string_view preset) {
+    BarCapsuleGroupStyle statusGroup() {
       BarCapsuleGroupStyle group;
       group.id = "status";
       group.members = {"status_network", "status_volume", "status_battery"};
       group.fill = clearColorSpec();
-      group.radius = Style::spaceSm;
+      group.radius = Tokens::radiusR12;
       // Each icon opens its own page, so each lights alone.
       group.hoverAsOne = false;
-      if (preset == "windows") {
-        group.widgetSpacing = static_cast<std::int32_t>(Style::spaceSm);
-      }
+      group.widgetSpacing = static_cast<std::int32_t>(Tokens::spaceP16);
       return group;
     }
 
@@ -431,7 +434,7 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup(preset)});
+        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup()});
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {

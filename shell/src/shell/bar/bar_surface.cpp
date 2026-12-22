@@ -670,8 +670,9 @@ namespace {
     }
 
     // An island has no neighbour to separate at its edges: a spacer with no visible widget on one side adds only an
-    // empty strip, so it collapses. Every island_break is an island edge.
-    auto collapseEdgeSpacers = [](std::vector<std::unique_ptr<Widget>>& widgets) {
+    // empty strip, so it collapses. Every island_break is an island edge. On a full-width bar a plain spacer at a lane's
+    // edge is the user's own inset and stays; a divider there separates nothing and collapses.
+    auto collapseEdgeSpacers = [dividersOnly = !instance.barConfig.islands](std::vector<std::unique_ptr<Widget>>& widgets) {
       const auto isBreak = [](const std::unique_ptr<Widget>& w) {
         const auto* spacer = dynamic_cast<SpacerWidget*>(w.get());
         return spacer != nullptr && spacer->isIslandBreak();
@@ -684,18 +685,17 @@ namespace {
         const auto first = std::find_if(begin, end, isContent);
         const auto last = std::find_if(std::make_reverse_iterator(end), std::make_reverse_iterator(begin), isContent).base();
         for (auto it = begin; it != end; ++it) {
-          if (dynamic_cast<SpacerWidget*>(it->get()) != nullptr && (*it)->root() != nullptr) {
+          const auto* spacer = dynamic_cast<SpacerWidget*>(it->get());
+          if (spacer != nullptr && (*it)->root() != nullptr && (spacer->isDivider() || !dividersOnly)) {
             (*it)->root()->setVisible(first != end && it > first && it < last);
           }
         }
         begin = end == widgets.end() ? end : std::next(end);
       }
     };
-    if (instance.barConfig.islands) {
-      collapseEdgeSpacers(instance.startWidgets);
-      collapseEdgeSpacers(instance.centerWidgets);
-      collapseEdgeSpacers(instance.endWidgets);
-    }
+    collapseEdgeSpacers(instance.startWidgets);
+    collapseEdgeSpacers(instance.centerWidgets);
+    collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = instance.barConfig.widgetCapsulePadding,

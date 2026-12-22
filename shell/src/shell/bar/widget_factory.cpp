@@ -319,9 +319,18 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 f.m_config.shell.keyboardLayout.customLabels
             );
           }},
-      {"launcher", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
+      {"launcher", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            auto target = LauncherWidget::Target::Launcher;
+            if (context.config != nullptr) {
+              if (const auto actions = context.config->tables.find("actions"); actions != context.config->tables.end()) {
+                const auto left = actions->second.find("left");
+                if (left != actions->second.end() && left->second.starts_with("overview-")) {
+                  target = LauncherWidget::Target::Overview;
+                }
+              }
+            }
             return createWidget<LauncherWidget>(
-                context.contentScale, context.output,
+                context.contentScale, f.m_platform, target,
                 launcherWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},

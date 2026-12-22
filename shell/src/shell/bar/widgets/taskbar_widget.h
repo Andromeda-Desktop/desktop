@@ -2,6 +2,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "core/timer_manager.h"
+#include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -356,6 +357,8 @@ private:
   // pin-list write lands, otherwise it snaps back to the pre-write order for a frame.
   bool m_dragParked = false;
   bool m_suppressTileClick = false;
+  const InputArea* m_pressedTile = nullptr;
+  AnimationManager::Id m_pressAnim = 0;
   // Guards deferred callbacks: writing the pin list reloads the bar, which destroys this widget.
   std::shared_ptr<void> m_aliveGuard = std::make_shared<int>(0);
 

@@ -74,13 +74,14 @@ namespace noctalia::config {
     date.settings["display"] = std::string("date");
     seed("date", std::move(date));
 
-    // Desktop Layouts v2, Windows: the Start button (layout-grid glyph) opens the launcher's apps grid in the 44 px
+    // Desktop Layouts v2, Windows: the Start button (layout-grid glyph) opens the launcher's apps grid in the 40 px
     // cell of the taskbar apps.
     WidgetConfig start;
     start.type = "launcher";
     start.settings["glyph"] = std::string("layout-grid");
-    start.settings["icon_size"] = std::int64_t{24};
-    start.settings["cell_size"] = std::int64_t{44};
+    start.settings["icon_size"] = std::int64_t{20};
+    start.settings["cell_size"] = std::int64_t{40};
+    start.settings["capsule_padding"] = std::int64_t{0};
     start.tables["actions"]["left"] = "panel-toggle launcher apps";
     seed("start", std::move(start));
 
@@ -88,16 +89,17 @@ namespace noctalia::config {
     WidgetConfig taskView;
     taskView.type = "launcher";
     taskView.settings["glyph"] = std::string("layout-board-split");
-    taskView.settings["icon_size"] = std::int64_t{24};
-    taskView.settings["cell_size"] = std::int64_t{44};
+    taskView.settings["icon_size"] = std::int64_t{20};
+    taskView.settings["cell_size"] = std::int64_t{40};
+    taskView.settings["capsule_padding"] = std::int64_t{0};
     taskView.tables["actions"]["left"] = "overview-toggle";
     seed("task_view", std::move(taskView));
 
-    // Desktop Layouts, Windows: 28 px icons in 44 px cells over a running bar, window previews on hover.
+    // Desktop Layouts, Windows: 24 px icons in 40 px cells over a running bar, window previews on hover.
     WidgetConfig windowsTaskbar;
     windowsTaskbar.type = "taskbar";
-    windowsTaskbar.settings["icon_scale"] = 1.75;
-    windowsTaskbar.settings["cell_size"] = std::int64_t{44};
+    windowsTaskbar.settings["icon_scale"] = 1.5;
+    windowsTaskbar.settings["cell_size"] = std::int64_t{40};
     windowsTaskbar.settings["running_bar"] = true;
     windowsTaskbar.settings["window_previews"] = true;
     windowsTaskbar.settings["combine_apps"] = std::string("always");

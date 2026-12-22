@@ -23,6 +23,7 @@ namespace noctalia::config {
     // Fingerprint id for the [shell.screen_corners] reminder; no stored-file migration carries this number.
     constexpr int kShellScreenCornersIssueVersion = 22;
     constexpr int kHiddenCenterWidgetsMigrationVersion = 23;
+    constexpr int kDesktopLayoutBarsMigrationVersion = 24;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -123,6 +124,64 @@ namespace noctalia::config {
       }
     }
 
+    bool listContains(const toml::table& table, std::string_view key, std::string_view entry) {
+      const auto* list = table[key].as_array();
+      return list != nullptr
+          && std::ranges::any_of(*list, [entry](const toml::node& node) { return node.value<std::string_view>() == entry; });
+    }
+
+    // The Windows and macOS layouts save their bar geometry with the bar, so a new default reaches a saved bar only here:
+    // cells and the status group round at 12 (was 8), the taskbar starts 12 from its end (was 0) with its status symbols
+    // 16 apart (was 8), and the bell, search and Control Center cells follow their row. A value the user changed stays.
+    void migrateDesktopLayoutBars(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr) {
+          continue;
+        }
+        const bool taskbar = listContains(*bar, "center", "windows_taskbar");
+        if (!taskbar && !listContains(*bar, "start", "macos_app")) {
+          continue;
+        }
+        const auto replace = [](toml::table& table, std::string_view key, double from, double to) {
+          if (table[key].value<double>() == from) {
+            table.insert_or_assign(key, to);
+          }
+        };
+        replace(*bar, "capsule_radius", 8.0, 12.0);
+        if (auto* groups = (*bar)["capsule_group"].as_array()) {
+          for (toml::node& group : *groups) {
+            if (auto* table = group.as_table(); table != nullptr && (*table)["id"].value<std::string_view>() == "status") {
+              replace(*table, "radius", 8.0, 12.0);
+              if ((*table)["widget_spacing"].value<std::int64_t>() == 8) {
+                table->insert_or_assign("widget_spacing", 16);
+              }
+            }
+          }
+        }
+        const auto seedWidget = [&root](std::string_view widget, std::string_view key, std::int64_t value) {
+          auto* widgets = root.insert("widget", toml::table{}).first->second.as_table();
+          auto* table = widgets != nullptr ? widgets->insert(widget, toml::table{}).first->second.as_table() : nullptr;
+          if (table != nullptr) {
+            table->insert(key, value);
+          }
+        };
+        if (!taskbar) {
+          seedWidget("launcher_button", "cell_size", 16);
+          seedWidget("control_center_button", "cell_size", 16);
+          continue;
+        }
+        seedWidget("notifications", "capsule_padding", 12);
+        if ((*bar)["padding"].value<std::int64_t>() == 0) {
+          bar->insert_or_assign("padding", 12);
+        }
+      }
+    }
+
     std::uint64_t stableIssueHash(int migrationVersion, std::string_view path) {
       constexpr std::uint64_t kOffset = 14695981039346656037ULL;
       constexpr std::uint64_t kPrime = 1099511628211ULL;
@@ -179,6 +238,11 @@ namespace noctalia::config {
             .toVersion = kHiddenCenterWidgetsMigrationVersion,
             .summary = "bar: center widgets an islands bar never showed are removed",
             .apply = migrateHiddenCenterWidgets,
+        },
+        {
+            .toVersion = kDesktopLayoutBarsMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts round their cells at 12",
+            .apply = migrateDesktopLayoutBars,
         },
     };
     return migrations;
