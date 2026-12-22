@@ -352,6 +352,7 @@ if build_tests
     'blur-source-model',
     'blur-strength-model',
     'blur-strength-partial',
+    'blur-backdrop-damage',
     'blur-pending-flush',
     'corner-split',
     'glass-split',
