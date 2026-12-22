@@ -694,6 +694,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_clockSeconds->setPosition(snap(first->x() + first->width() + 4.0F * s), snap(first->y() + 8.0F * s));
   }
   // Greeting: the clock's ink, centred like the clock or starting where it starts.
+  m_greeting.setWaiting(m_state.greetingWaiting);
   m_greeting.layout(
       renderer, place.greeting,
       {.text = m_state.greetingText,

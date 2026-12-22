@@ -126,6 +126,8 @@ public:
     bool greetingFade = false;
     std::uint32_t greetingPlay = 0;
     bool greetingMotion = true;
+    // A play is on its way: the greeting stays hidden until greetingPlay moves.
+    bool greetingWaiting = false;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;

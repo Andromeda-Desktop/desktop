@@ -147,7 +147,10 @@ void GreetingLine::layout(Renderer& renderer, const AuthRect& box, const Look& l
 }
 
 void GreetingLine::apply(const GreetingFrame& frame) {
-  const bool visible = m_phase != Phase::Gone && (m_phase != Phase::Rest || !m_look.fade) && !m_clusters.empty();
+  const bool visible = m_phase != Phase::Gone
+      && (m_phase != Phase::Rest || !m_look.fade)
+      && (!m_waiting || m_phase == Phase::Playing)
+      && !m_clusters.empty();
   m_root->setVisible(visible);
   if (!visible) {
     return;
@@ -227,8 +230,11 @@ void GreetingLine::cancel() {
   m_anim = 0;
 }
 
+void GreetingLine::setWaiting(bool waiting) { m_waiting = waiting; }
+
 void GreetingLine::play(bool motion) {
   cancel();
+  m_waiting = false;
   m_holdAlpha = 1.0F;
   if (m_clusters.empty() || m_animations == nullptr) {
     return;
