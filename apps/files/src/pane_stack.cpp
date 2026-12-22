@@ -108,7 +108,7 @@ void PaneStack::show(float detailsShare, float terminalShare) {
   m_foot->setTranslation(0.0F, drop);
   for (const Bar& bar : m_bars()) {
     showPaneWidth({.pane = m_view, .header = bar.row, .trail = bar.trail, .holder = m_panes}, m_viewWidth, shownWidth, 0.0F,
-                  true);
+                  PaneContent::Leading);
   }
   m_view->setTranslation(rtl ? m_viewWidth - shownWidth : 0.0F, 0.0F);
   if (m_details != nullptr) {
