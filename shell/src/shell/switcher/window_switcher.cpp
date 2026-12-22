@@ -622,6 +622,8 @@ struct WindowSwitcher::Instance {
   Label* counterLabel = nullptr;
   Box* countBackground = nullptr;
   Label* emptyLabel = nullptr;
+  InputArea* captionArea = nullptr;
+  WindowSwitcherCaption caption;
   InputDispatcher inputDispatcher;
   WindowSwitcherStyleLayout styleLayout;
   // One step of the carousel: every card is at lerp(from, to, progress) + speed * momentum. Both springs share one
@@ -1334,6 +1336,17 @@ void WindowSwitcher::syncSelection(bool animate) {
         static_cast<float>(m_instance->surface->width()), static_cast<float>(m_instance->surface->height()),
         m_instance->uiLayoutScale, m_windows.size(), m_selectedIndex, switcherConfig
     );
+    if (m_instance->caption.plate() != nullptr) {
+      const WindowSwitcherStyleLayout& layout = m_instance->styleLayout;
+      const bool shown = layout.captionWidth > 0.0F && m_selectedIndex < m_windows.size();
+      m_instance->caption.setVisible(shown);
+      if (shown) {
+        m_instance->caption.setEntry(m_windows[m_selectedIndex]);
+        m_instance->caption.place(
+            m_instance->surface->renderTarget().renderer(), 0.0F, 0.0F, layout.captionWidth, layout.captionHeight
+        );
+      }
+    }
     positionPanel(
         *m_instance, static_cast<float>(m_instance->surface->width()), static_cast<float>(m_instance->surface->height())
     );
@@ -1363,8 +1376,7 @@ void WindowSwitcher::syncSelection(bool animate) {
 
     if (target.visible) {
       tile->bind(
-          renderer, m_windows[windowIndex], target.depth, target.showCaption, target.wideCaption, target.iconPlacement,
-          target.closePlacement
+          renderer, m_windows[windowIndex], target.depth, target.showCaption, target.iconPlacement, target.closePlacement
       );
       tile->setCardSize(target.width, target.height);
       tile->setZIndex(target.zIndex);
@@ -1980,6 +1992,10 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
         (layout.countHeight - instance.counterLabel->height()) * 0.5F
     );
   }
+  if (instance.captionArea != nullptr) {
+    instance.captionArea->setPosition(layout.captionX, layout.captionY);
+    instance.captionArea->setFrameSize(layout.captionWidth, layout.captionHeight);
+  }
   if (instance.emptyLabel != nullptr) {
     instance.emptyLabel->setPosition(
         layout.stripX + (layout.stripWidth - instance.emptyLabel->width()) * 0.5F,
@@ -2023,11 +2039,12 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
   }
   std::ranges::stable_sort(visible, {}, [](const WindowSwitcherTile* tile) { return tile->zIndex(); });
   for (WindowSwitcherTile* tile : visible) {
-    for (Node* part : {static_cast<Node*>(tile->frame()), static_cast<Node*>(tile->captionBadge())}) {
-      if (part != nullptr && part->visible()) {
-        card(*part, tileRadius);
-      }
+    if (tile->frame()->visible()) {
+      card(*tile->frame(), tileRadius);
     }
+  }
+  if (instance.caption.plate() != nullptr && instance.caption.plate()->visible()) {
+    card(*instance.caption.plate(), tileRadius);
   }
   if (!tileFills && instance.countBackground != nullptr) {
     card(*instance.countBackground, Style::scaledRadiusMd(instance.uiLayoutScale));
@@ -2046,6 +2063,9 @@ void WindowSwitcher::positionPanel(Instance& instance, float screenW, float scre
                                  : WindowSwitcherPlate::Solid;
   if (instance.countBackground != nullptr) {
     instance.countBackground->setFill(windowSwitcherPlateColor(instance.tilePlate));
+  }
+  if (instance.caption.plate() != nullptr) {
+    instance.caption.setFill(windowSwitcherPlateColor(instance.tilePlate));
   }
   for (WindowSwitcherTile* tile : instance.tiles) {
     tile->setPlate(instance.tilePlate);
@@ -2148,7 +2168,6 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
       tile->setAppIconColorizeTint(iconTint);
       tile->setShadowStyle(selectedShadowStyle);
       tile->setPlate(instance.tilePlate);
-      tile->setShowCaption(true);
       tile->setShowAppIcon(true);
       tile->setOnInvalidate([this] { requestSceneUpdate(); });
       tile->setOnActivate([this, windowIndex] {
@@ -2161,6 +2180,16 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
     }
   }
   panel->addChild(std::move(strip));
+
+  auto captionArea = ui::inputArea({
+      .out = &instance.captionArea,
+      .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
+      .cursorShape = CursorShape::Pointer,
+      .participatesInLayout = false,
+  });
+  captionArea->setOnClick([this](const InputArea::PointerData&) { activateSelected(); });
+  captionArea->addChild(instance.caption.build(scale));
+  panel->addChild(std::move(captionArea));
 
   if (true) {
     auto countBackground = ui::box({

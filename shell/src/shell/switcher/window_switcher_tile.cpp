@@ -1,7 +1,6 @@
 #include "shell/switcher/window_switcher_tile.h"
 
 #include "core/input/cursor_shape.h"
-#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "ui/builders.h"
@@ -141,45 +140,9 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
   m_close->setOnEnter([this] { setPointerHovered(true); });
   m_close->setOnLeave([this] { setPointerHovered(false); });
 
-  auto captionBadge = ui::box({
-      .out = &m_captionBadge,
-      .fill = colorSpecFromRole(ColorRole::SolidRegular),
-      .border = scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha),
-      .borderWidth = Style::borderWidth,
-      .radius = cardRadius,
-      .visible = false,
-      .participatesInLayout = false,
-  });
-  captionBadge->addChild(
-      ui::column(
-          {
-              .out = &m_caption,
-              .align = FlexAlign::Stretch,
-              .justify = FlexJustify::Center,
-              .gap = Style::windowSwitcherCaptionLineGap * m_contentScale,
-              .participatesInLayout = false,
-          },
-          ui::label({
-              .out = &m_title,
-              .fontSize = Style::fontSizeCaption * m_contentScale,
-              .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
-              .color = colorSpecFromRole(ColorRole::Label1),
-              .maxLines = 1,
-              .textAlign = TextAlign::Center,
-              .ellipsize = TextEllipsize::End,
-          }),
-          ui::label({
-              .out = &m_subtitle,
-              .fontSize = Style::fontSizeMini * m_contentScale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-              .maxLines = 1,
-              .textAlign = TextAlign::Center,
-              .ellipsize = TextEllipsize::End,
-          })
-      )
-  );
-  captionBadge->setZIndex(2);
-  addChild(std::move(captionBadge));
+  auto caption = m_caption.build(m_contentScale);
+  caption->setZIndex(2);
+  addChild(std::move(caption));
 
   m_icon->setAsyncReadyCallback([this] {
     if (!m_showAppIcon || m_icon == nullptr || m_fallbackGlyph == nullptr || !m_icon->hasImage()) {
@@ -210,12 +173,6 @@ void WindowSwitcherTile::setShadowStyle(const RoundedRectStyle& style) {
   applyVisualState();
 }
 
-void WindowSwitcherTile::setShowCaption(bool show) {
-  m_showCaption = show;
-  applyVisualState();
-  markLayoutDirty();
-}
-
 void WindowSwitcherTile::setShowAppIcon(bool show) {
   m_showAppIcon = show;
   if (!show) {
@@ -227,25 +184,16 @@ void WindowSwitcherTile::setShowAppIcon(bool show) {
 
 void WindowSwitcherTile::bind(
     Renderer& renderer, const WindowSwitcherEntry& entry, WindowSwitcherTileDepth depth, bool showCaption,
-    bool wideCaption, WindowSwitcherHorizontalPlacement iconPlacement, WindowSwitcherHorizontalPlacement closePlacement
+    WindowSwitcherHorizontalPlacement iconPlacement, WindowSwitcherHorizontalPlacement closePlacement
 ) {
   m_hasEntry = true;
   m_depth = depth;
   m_selected = depth == WindowSwitcherTileDepth::Selected;
   m_captionVisible = showCaption;
-  m_wideCaption = wideCaption;
   m_iconPlacement = iconPlacement;
   m_closePlacement = closePlacement;
-  m_title->setText(entry.title.empty() ? entry.appLabel : entry.title);
-  m_subtitle->setText(entry.appLabel.empty() ? entry.appId : entry.appLabel);
-  const bool minimized = entry.minimizeState.has_value() && entry.minimizeState->minimized;
-  m_minimizeIndicator->setVisible(minimized);
-  if (minimized) {
-    const auto appLabel = entry.appLabel.empty() ? entry.appId : entry.appLabel;
-    m_subtitle->setText(
-        appLabel.empty() ? i18n::tr("common.minimized") : appLabel + " · " + i18n::tr("common.minimized")
-    );
-  }
+  m_caption.setEntry(entry);
+  m_minimizeIndicator->setVisible(entry.minimizeState.has_value() && entry.minimizeState->minimized);
 
   if (entry.iconPath != m_iconPath) {
     m_iconPath = entry.iconPath;
@@ -325,9 +273,7 @@ ColorSpec windowSwitcherPlateColor(WindowSwitcherPlate plate) {
 void WindowSwitcherTile::applyVisualState() {
   const ColorSpec plate = windowSwitcherPlateColor(m_plate);
   m_frame->setFill(plate);
-  if (m_captionBadge != nullptr) {
-    m_captionBadge->setFill(plate);
-  }
+  m_caption.setFill(plate);
   if (m_selected) {
     m_ring->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
   } else if (m_pointerHovered) {
@@ -343,9 +289,7 @@ void WindowSwitcherTile::applyVisualState() {
         : (m_depth == WindowSwitcherTileDepth::Near ? kNearToneAlpha : 0.0F);
     m_toneOverlay->setFill(scaleAlpha(colorSpecFromRole(ColorRole::Shadow), tone));
   }
-  if (m_captionBadge != nullptr) {
-    m_captionBadge->setVisible(m_captionVisible && m_showCaption);
-  }
+  m_caption.setVisible(m_captionVisible);
   if (m_shadow != nullptr) {
     m_shadow->setVisible(m_selected && m_shadowConfigured);
   }
@@ -356,8 +300,8 @@ void WindowSwitcherTile::applyVisualState() {
 
 void WindowSwitcherTile::layoutContent(Renderer& renderer) {
   const float innerW = std::max(0.0F, m_cardWidth);
-  const float captionH = m_captionVisible && m_showCaption
-      ? std::min(Style::windowSwitcherCaptionHeight * m_contentScale, m_cardHeight)
+  const float captionH = m_captionVisible
+      ?std::min(Style::windowSwitcherCaptionHeight * m_contentScale, m_cardHeight)
       : 0.0F;
   const float captionGap = captionH > 0.0F ? Style::spaceMd * m_contentScale : 0.0F;
   const float frameH = std::max(0.0F, m_cardHeight - captionGap - captionH);
@@ -437,22 +381,8 @@ void WindowSwitcherTile::layoutContent(Renderer& renderer) {
   m_close->setPosition(std::round(closeX), std::round(closeInset));
   m_close->setSize(closeSize, closeSize);
 
-  if (m_captionBadge != nullptr && m_captionVisible && m_showCaption) {
-    const float captionPad = Style::spaceLg * m_contentScale;
-    const float captionMargin = m_wideCaption ? 0.0F : Style::spaceLg * m_contentScale;
-    const float maxCaptionW = std::max(0.0F, m_cardWidth - captionMargin * 2.0F);
-    m_title->setMaxWidth(std::max(0.0F, maxCaptionW - captionPad * 2.0F));
-    m_subtitle->setMaxWidth(std::max(0.0F, maxCaptionW - captionPad * 2.0F));
-    m_title->measure(renderer);
-    m_subtitle->measure(renderer);
-    const float contentCaptionW = std::max(m_title->width(), m_subtitle->width()) + captionPad * 2.0F;
-    const float captionW = m_wideCaption ? maxCaptionW : std::min(maxCaptionW, contentCaptionW);
-    const float captionX = (m_cardWidth - captionW) * 0.5F;
-    const float captionY = frameH + captionGap;
-    m_captionBadge->setPosition(captionX, captionY);
-    m_captionBadge->setFrameSize(captionW, captionH);
-    m_caption->setPosition(captionPad, 0.0F);
-    m_caption->setFrameSize(std::max(0.0F, captionW - captionPad * 2.0F), captionH);
+  if (m_captionVisible) {
+    m_caption.place(renderer, 0.0F, frameH + captionGap, m_cardWidth, captionH);
   }
 }
 
