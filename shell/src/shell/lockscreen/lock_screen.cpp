@@ -167,9 +167,11 @@ bool LockScreen::initialize(
       handleBiometricStatus(message, isError);
     });
     m_fingerprint->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
+    m_fingerprint->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(false, activity); });
     m_face = std::make_unique<FaceAuthenticator>(*m_systemBus, m_user);
     m_face->setAvailabilityCallback([this] { updatePromptOnSurfaces(); });
     m_face->setAuthenticatedCallback([this] { acceptBiometric(); });
+    m_face->setActivityCallback([this](BiometricActivity activity) { handleBiometricActivity(true, activity); });
     m_face->setStatusCallback([this](const std::string& message, bool isError) {
       handleBiometricStatus(message, isError);
     });
@@ -1263,6 +1265,9 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
 
   self->armSleepReadyTimeout();
 
+  // A new lock: no glyph carries a scan or a verdict from the last one.
+  self->m_faceActivity = BiometricActivity::Idle;
+  self->m_fingerprintActivity = BiometricActivity::Idle;
   self->updatePromptOnSurfaces();
   self->updateIndicatorsOnSurfaces();
   // A new lock gets a fresh set of fingerprint tries; a wrong password within one lock does not.
@@ -1780,6 +1785,10 @@ void LockScreen::updatePromptOnSurfaces() {
       .face = m_face != nullptr && faceEnabled() && m_face->available(),
       .faceOnRequest = faceOnRequest(),
       .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
+      .faceActivity = m_faceActivity,
+      .fingerprintActivity = m_fingerprintActivity,
+      .faceMisses = m_faceMisses,
+      .fingerprintMisses = m_fingerprintMisses,
   };
   for (auto& instance : m_instances) {
     instance.surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
@@ -1999,6 +2008,16 @@ void LockScreen::requestFace() {
 void LockScreen::stopFace() {
   if (m_face != nullptr) {
     m_face->stop();
+  }
+}
+
+void LockScreen::handleBiometricActivity(bool face, BiometricActivity activity) {
+  (face ? m_faceActivity : m_fingerprintActivity) = activity;
+  if (activity == BiometricActivity::Miss) {
+    ++(face ? m_faceMisses : m_fingerprintMisses);
+  }
+  if (isActive()) {
+    updatePromptOnSurfaces();
   }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "auth/biometric_activity.h"
 #include "auth/face_auth_machine.h"
 #include "core/timer_manager.h"
 #include "dbus/name_owner_watch.h"
@@ -22,6 +23,7 @@ public:
   using AuthenticatedCallback = std::function<void()>;
   using StatusCallback = std::function<void(const std::string& message, bool isError)>;
   using AvailabilityCallback = std::function<void()>;
+  using ActivityCallback = std::function<void(BiometricActivity activity)>;
 
   FaceAuthenticator(SystemBus& bus, std::string user);
   ~FaceAuthenticator();
@@ -32,6 +34,9 @@ public:
   void setAuthenticatedCallback(AuthenticatedCallback callback);
   void setStatusCallback(StatusCallback callback);
   void setAvailabilityCallback(AvailabilityCallback callback) { m_onAvailability = std::move(callback); }
+  // Active while the camera looks for a face; Match or Miss when a verify judged one.
+  void setActivityCallback(ActivityCallback callback) { m_onActivity = std::move(callback); }
+  [[nodiscard]] BiometricActivity activity() const noexcept { return m_activity; }
   // Asks gazed whether the user has a face enrolled; the camera stays off.
   void probe();
   // gazed runs and the user has a face enrolled (false until a probe or a scan answers).
@@ -57,6 +62,10 @@ private:
   bool ensureProxy();
   // Sends the calls a machine transition asked for and keeps the retry timer in step with the phase.
   void run(face_auth::Commands commands);
+  void runCommands(face_auth::Commands commands);
+  void setActivity(BiometricActivity activity);
+  // A scan that is no longer running rests: stop, sleep, a lost daemon or a failed call ends Active.
+  void settleActivity();
   void callAsync(const char* method, std::uint64_t attempt);
   void handleFaceStatus(const std::string& status);
   void handleVerifyStatus(const std::string& result, bool judged, const std::string& rgb, const std::string& ir);
@@ -72,6 +81,8 @@ private:
   AuthenticatedCallback m_onAuthenticated;
   StatusCallback m_onStatus;
   AvailabilityCallback m_onAvailability;
+  ActivityCallback m_onActivity;
+  BiometricActivity m_activity = BiometricActivity::Idle;
 
   Timer m_retryTimer;
 

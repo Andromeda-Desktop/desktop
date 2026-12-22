@@ -92,6 +92,11 @@ public:
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
+    BiometricActivity faceActivity = BiometricActivity::Idle;
+    BiometricActivity fingerprintActivity = BiometricActivity::Idle;
+    std::uint32_t faceMisses = 0;
+    std::uint32_t fingerprintMisses = 0;
     bool operator==(const AuthExtras&) const = default;
   };
   void setAuthExtras(const AuthExtras& extras);

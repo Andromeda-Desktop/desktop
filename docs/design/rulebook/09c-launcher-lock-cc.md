@@ -38,7 +38,8 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 |---|---|
 | column | avatar 64 (circle), g 12, name title-3, g 16, password capsule, g 12, hint, g 24, owner message |
 | capsule | w 240, h 40, r 20, thick glass; text inset 16 (R5), trailing inset 8; placeholder "Password" body label_3; typed dots 15 px, tracking 3 |
-| trailing | idle: face symbol 16 label_2 (face enrolled) or fingerprint symbol 16 label_2 (reader present); typing: go button 24 circle, accent, white arrow 12 |
+| trailing | idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12 |
+| unlock glyphs | face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock |
 | hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
 | owner message | footnote label_2, two lines max, max width 320 |
 | reason card | lock from phone: thick glass, w 360, r 24, p 16; symbol 24, g 12, title-3 "Locked from <device>" + footnote label_2 "<time> · Face unlock off until you type your password"; 32 above the account column |
@@ -47,9 +48,9 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | State | Capsule | Hint |
 |---|---|---|
-| idle, face enrolled | placeholder, face symbol | "Looking for you…" while the camera scans |
+| idle, face enrolled | placeholder, face glyph (scans while the camera looks) | "Looking for you…" while the camera scans |
 | idle, no face enrolled | placeholder, fingerprint symbol or none | none |
-| fingerprint ready | placeholder, fingerprint symbol | "Touch the sensor" |
+| fingerprint ready | placeholder, fingerprint glyph (reads while a finger is on the sensor) | "Touch the sensor" |
 | fingerprint reading | as fingerprint ready | "Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts |
 | fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
 | too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock." |

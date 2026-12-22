@@ -1887,15 +1887,25 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (!m_error && typing && m_capsLock) {
       state.hint = i18n::tr("lockscreen.caps-lock-on");
     }
+    // The unlock glyphs show only the ways in that are set up: a laptop with a reader and no face sees fingerprint
+    // alone.
+    state.face = {
+        .shown = m_authExtras.face,
+        .activity = m_authExtras.faceActivity,
+        .misses = m_authExtras.faceMisses,
+    };
+    state.fingerprint = {
+        .shown = m_authExtras.fingerprint,
+        .activity = m_authExtras.fingerprintActivity,
+        .misses = m_authExtras.fingerprintMisses,
+    };
     if (m_authenticating) {
       state.trailing = AuthColumn::Trailing::Checking;
       state.hint.clear();
     } else if (typing) {
       state.trailing = AuthColumn::Trailing::Go;
-    } else if (m_authExtras.face) {
-      state.trailing = AuthColumn::Trailing::Face;
-    } else if (m_authExtras.fingerprint) {
-      state.trailing = AuthColumn::Trailing::Fingerprint;
+    } else if (m_authExtras.face || m_authExtras.fingerprint) {
+      state.trailing = AuthColumn::Trailing::Methods;
     }
     state.status = m_statusIsland;
     state.status.layoutLabel = m_hasMultipleLayouts ? m_layoutLabel : std::string{};
