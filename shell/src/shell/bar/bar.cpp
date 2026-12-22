@@ -1187,6 +1187,14 @@ namespace {
 
 namespace bar_detail {
 
+  // From the centre, which a press scale leaves in place.
+  std::array<float, 4> unpressedRect(const Node& node) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(&node, node.width() * 0.5F, node.height() * 0.5F, x, y);
+    return {x - node.width() * 0.5F, y - node.height() * 0.5F, node.width(), node.height()};
+  }
+
   std::optional<std::array<float, 4>> widgetSourceRect(const BarInstance& instance, const Widget& widget) {
     if (widget.root() == nullptr || !widget.root()->visible()) {
       return std::nullopt;
@@ -1205,13 +1213,7 @@ namespace bar_detail {
     if (node->width() <= 0.0F || node->height() <= 0.0F) {
       return std::nullopt;
     }
-    float x = 0.0F;
-    float y = 0.0F;
-    // From the centre, which a press scale leaves in place.
-    Node::mapToScene(node, node->width() * 0.5F, node->height() * 0.5F, x, y);
-    return std::array<float, 4>{
-        x - node->width() * 0.5F, y - node->height() * 0.5F, node->width(), node->height()
-    };
+    return unpressedRect(*node);
   }
 
   bool inCenterLane(const BarInstance& instance, const Widget& widget) {
@@ -1241,8 +1243,13 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     }
     if (!instance->barConfig.islands) {
       if (const Widget* widget = widgetOpeningPanel(*instance, panelId, request.context)) {
+        // The drawer hangs from its arrow, as after a click on it.
+        const auto* tray = panelId == "tray-drawer" ? dynamic_cast<const TrayWidget*>(widget) : nullptr;
+        const Node* arrow = tray != nullptr ? tray->drawerButton() : nullptr;
         fillWidgetSource(
-            request, *instance, m_platform, *widgetSourceRect(*instance, *widget), inCenterLane(*instance, *widget)
+            request, *instance, m_platform,
+            arrow != nullptr ? unpressedRect(*arrow) : *widgetSourceRect(*instance, *widget),
+            inCenterLane(*instance, *widget)
         );
         return;
       }

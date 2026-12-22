@@ -197,10 +197,13 @@ TrayWidget::TrayWidget(ConfigService& config, TrayService* tray, Options options
 }
 
 float TrayWidget::resolvedInlineEntryGap() const {
-  if (!m_matchAdjacentSpacing) {
-    return m_inlineEntryGap;
-  }
   const auto& cap = barCapsuleSpec();
+  if (!m_matchAdjacentSpacing) {
+    // Bare icons stand at least far enough apart that their hover cells do not overlap.
+    return m_hoverCells && cap.hoverHighlight && !cap.enabled && !m_panelGridMode
+        ? std::max(m_inlineEntryGap, 2.0F * cap.padding * m_contentScale)
+        : m_inlineEntryGap;
+  }
   const float pad = cap.enabled ? cap.padding * m_contentScale : 0.0F;
   return m_inlineEntryGap + 2.0F * pad;
 }
@@ -283,7 +286,11 @@ void TrayWidget::doLayout(Renderer& renderer, float containerWidth, float contai
     m_appIconColorizeDirty = false;
   }
 
-  m_container->setGap(resolvedInlineEntryGap());
+  const float gap = resolvedInlineEntryGap();
+  m_container->setGap(gap);
+  // The row keeps the room its icons need at its ends too.
+  const float end = m_matchAdjacentSpacing ? 0.0F : (gap - m_inlineEntryGap) * 0.5F;
+  m_container->setPadding(m_isVertical ? end : 0.0F, m_isVertical ? 0.0F : end);
   m_container->layout(renderer);
   layoutHoverOverlays();
 }
@@ -430,7 +437,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
   }
 
   auto attachHover = [this](InputArea& area, float size) {
-    if (!barCapsuleSpec().hoverHighlight) {
+    if (!m_hoverCells || !barCapsuleSpec().hoverHighlight) {
       return;
     }
 

@@ -514,6 +514,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       });
       if (auto* tray = dynamic_cast<TrayWidget*>(widget.get())) {
         tray->setHoverOverlayParent(instance.hoverUnderlay);
+        tray->setHoverCells(hoverHighlight);
       }
 
       widget->create();
