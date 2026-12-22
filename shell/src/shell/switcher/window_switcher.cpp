@@ -601,6 +601,9 @@ struct WindowSwitcher::Instance {
     float speedScaleX = 0.0F;
     float speedScaleY = 0.0F;
     bool hideOnComplete = false;
+    // The side a card enters on (-1 left, 1 right) when it goes from one end of a row to the other: it fades out where it
+    // is, then in at its new place. 0: it travels.
+    float wrapSide = 0.0F;
   };
 
   wl_output* output = nullptr;
@@ -649,6 +652,10 @@ struct WindowSwitcher::Instance {
 
   void placeCarousel() const {
     for (const CardTransition& card : carouselCards) {
+      if (card.wrapSide != 0.0F) {
+        placeWrapping(card);
+        continue;
+      }
       card.tile->setPosition(
           std::lerp(card.fromX, card.toX, carouselProgress) + card.speedX * carouselMomentum,
           std::lerp(card.fromY, card.toY, carouselProgress) + card.speedY * carouselMomentum
@@ -658,6 +665,26 @@ struct WindowSwitcher::Instance {
           std::lerp(card.fromScaleY, card.toScaleY, carouselProgress) + card.speedScaleY * carouselMomentum
       );
       card.tile->setOpacity(std::lerp(card.fromOpacity, card.toOpacity, carouselProgress));
+    }
+  }
+
+  void placeWrapping(const CardTransition& card) const {
+    const float progress = std::clamp(carouselProgress, 0.0F, 1.0F);
+    const bool leaving = progress < 0.5F;
+    const float part = leaving ? progress * 2.0F : progress * 2.0F - 1.0F;
+    const float width = card.tile->width();
+    if (leaving) {
+      card.tile->setPosition(
+          card.fromX - card.wrapSide * width * Style::windowSwitcherOutgoingCardSlide * part, card.fromY
+      );
+      card.tile->setScale(card.fromScaleX, card.fromScaleY);
+      card.tile->setOpacity(std::lerp(card.fromOpacity, 0.0F, part));
+    } else {
+      card.tile->setPosition(
+          card.toX + card.wrapSide * width * Style::windowSwitcherIncomingCardSlide * (1.0F - part), card.toY
+      );
+      card.tile->setScale(card.toScaleX, card.toScaleY);
+      card.tile->setOpacity(std::lerp(0.0F, card.toOpacity, part));
     }
   }
 
@@ -671,6 +698,9 @@ struct WindowSwitcher::Instance {
     carouselMomentumId = 0;
     std::vector<CardTransition> cards = std::exchange(carouselCards, {});
     for (CardTransition& card : cards) {
+      if (card.wrapSide != 0.0F) {
+        continue;
+      }
       card.speedX = (card.toX - card.fromX) * rate + card.speedX * momentumRate;
       card.speedY = (card.toY - card.fromY) * rate + card.speedY * momentumRate;
       card.speedScaleX = (card.toScaleX - card.fromScaleX) * rate + card.speedScaleX * momentumRate;
@@ -1355,6 +1385,16 @@ void WindowSwitcher::syncSelection(bool animate) {
   Renderer& renderer = m_instance->surface->renderTarget().renderer();
   const std::vector<WindowSwitcherCardTarget>& targets = m_instance->styleLayout.cards;
 
+  // The way the row moves: the newly selected card always goes to the middle. In a row, a card that goes the other way
+  // wraps round.
+  float rowTravel = 0.0F;
+  if (animate && m_instance->styleLayout.boxed && m_selectedIndex < m_instance->tiles.size()) {
+    const WindowSwitcherTile* selected = m_instance->tiles[m_selectedIndex];
+    if (selected != nullptr && selected->visible()) {
+      rowTravel = targets[m_selectedIndex].x - selected->x();
+    }
+  }
+
   std::vector<CardTransition> transitions;
   transitions.reserve(m_instance->tiles.size());
   for (std::size_t windowIndex = 0; windowIndex < m_instance->tiles.size(); ++windowIndex) {
@@ -1416,7 +1456,11 @@ void WindowSwitcher::syncSelection(bool animate) {
       transition.toX = target.x;
       transition.toY = target.y;
       transition.toOpacity = target.opacity;
-      if (wasVisible) {
+      const float travel = transition.toX - transition.fromX;
+      if (wasVisible && std::abs(rowTravel) >= 1.0F && std::abs(travel) >= 1.0F && travel * rowTravel < 0.0F) {
+        transition.wrapSide = travel > 0.0F ? 1.0F : -1.0F;
+        transition.fromOpacity = oldOpacity;
+      } else if (wasVisible) {
         keepSpeed(transition, oldW / std::max(1.0F, target.width), oldH / std::max(1.0F, target.height));
       }
       transitions.push_back(transition);
