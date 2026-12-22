@@ -47,7 +47,20 @@ namespace settings::page_rows {
   void addActionRow(Flex& card, std::string text, bool indent, float scale, std::function<void()> onClick);
   // Footnote under a card of addSettingsGroupCard, inside its group (8 below the card).
   void addFootnote(Flex& card, std::string text, float scale);
-  [[nodiscard]] std::unique_ptr<Node> chevronButton(std::string tooltip, float scale, std::function<void()> onClick);
+  // The arrow of a row that opens something. SettingsControlFactory::bindRowClicks makes the whole row press it; the
+  // row's other controls keep their own clicks.
+  class RowOpener final : public Button {
+  public:
+    RowOpener(float scale, std::function<void()> open);
+    void open() const { m_open(); }
+    [[nodiscard]] float rowOutset() const noexcept { return m_rowOutset; }
+
+  private:
+    std::function<void()> m_open;
+    float m_rowOutset;
+  };
+  [[nodiscard]] std::unique_ptr<Node> chevronButton(std::string name, float scale, std::function<void()> onClick,
+                                                    std::string_view glyph = "chevron-right");
 
   struct Hero {
     std::string glyph;
@@ -58,6 +71,8 @@ namespace settings::page_rows {
     std::unique_ptr<Node> action;
     // No toggle when empty.
     std::function<void(bool)> onToggle;
+    // The card's row opens this.
+    std::function<void()> onOpen;
   };
   // Returns the hero's card, for rows that belong with it (a progress bar).
   Flex* addHero(Flex& content, Hero hero, float scale);

@@ -1316,13 +1316,6 @@
         "end": "אחרי הוידג'ט הראשון",
         "start": "לפני הווידג'ט הראשון"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "כבוי",
-          "on": "מופעל",
-          "smart": "חכם"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1677,9 +1670,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "כבוי משאיר את הסרגל גלוי; מופעל מסתיר אותו עד שמזיזים את הסמן לקצה המסך; חכם מציג את הסרגל בסביבת עבודה ריקה ומסתיר אותו כשיש חלונות פתוחים"
-        },
         "background-opacity": {
           "description": "אטימות הרקע של הסרגל"
         },
@@ -1799,15 +1789,8 @@
         "position": {
           "description": "באיזה קצה של המסך הסרגל יוצג"
         },
-        "reserve-space": {
-          "description": "דחיית חלונות מקצה הסרגל"
-        },
         "shadow": {
           "description": "הטל צל גלובלי מהסרגל"
-        },
-        "show-on-workspace-switch": {
-          "description": "חשיפה קצרה של הסרגל בעת החלפת סביבת עבודה",
-          "label": "הצג בהחלפת סביבת עבודה"
         },
         "start-widgets": {
           "description": "וידג'טים בצד ההתחלתי (שמאל/למעלה) של הסרגל",
@@ -1906,9 +1889,6 @@
           "description": "הצג רק יישומים הפועלים על הצג הפעיל",
           "label": "בצג הפעיל בלבד"
         },
-        "auto-hide": {
-          "description": "כבוי משאיר את ה־Dock גלוי; פועל מסתיר אותו עד שתזיז את הסמן לקצה המסך; חכם מציג את ה־Dock בסביבת עבודה ריקה ומסתיר אותו כשיש חלונות פתוחים"
-        },
         "background-opacity": {
           "description": "שקיפות הרקע של ה-Dock"
         },
@@ -2005,9 +1985,6 @@
         },
         "position": {
           "description": "באיזה צד של המסך ימוקם ה-Dock"
-        },
-        "reserve-space": {
-          "description": "דחיית חלונות מקצה ה-Dock"
         },
         "shadow": {
           "description": "הטלת צל כללי מה-Dock"
@@ -2711,9 +2688,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "הסתרה אוטומטית"
-        },
         "background-opacity": {
           "label": "אטימות הרקע"
         },
@@ -2755,9 +2729,6 @@
         },
         "position": {
           "label": "מיקום"
-        },
-        "reserve-space": {
-          "label": "שמור מקום"
         },
         "shadow": {
           "label": "צל"

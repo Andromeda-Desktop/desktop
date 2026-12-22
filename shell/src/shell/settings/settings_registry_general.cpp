@@ -375,13 +375,7 @@ namespace settings {
       auto dockRows = generateSchemaEntries(noctalia::config::schema::dockSchema(), dock, root);
       appendRow(entries, dockRows, "enabled");
       appendRow(entries, dockRows, "active_monitor_only");
-      entries.push_back(makeEntry(
-          SettingsSection::Dock, "behavior", tr("settings.schema.shared.auto-hide.label"),
-          tr("settings.schema.dock.auto-hide.description"), path("auto_hide"),
-          autoHideModeSelect(barAutoHideMode(dock.autoHide, dock.smartAutoHide), path("smart_auto_hide")),
-          "autohide smart workspace"
-      ));
-      appendRow(entries, dockRows, "reserve_space");
+      appendRow(entries, dockRows, "hide");
       appendRow(entries, dockRows, "layer");
       appendGroup(entries, dockRows, "behavior");
       for (const auto* key : {"show_dots", "running_bar", "show_instance_count"}) {

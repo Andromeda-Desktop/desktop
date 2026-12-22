@@ -63,7 +63,7 @@ namespace settings {
                                                   : i18n::tr("settings.wifi.not-connected");
       auto r = serviceRow(state.wirelessEnabled ? network_display::wifiGlyphForSignal(state.signalStrength) : "wifi-off",
                           wifiUp, i18n::tr("settings.pages.wifi"), std::move(status), scale);
-      r->addChild(iconButton("chevron-right", i18n::tr("settings.pages.wifi"), scale,
+      r->addChild(chevronButton(i18n::tr("settings.pages.wifi"), scale,
                              [open = ctx.openPage] { open("wifi"); }));
       services->addChild(std::move(r));
     }

@@ -1438,13 +1438,6 @@
         "end": "Después del primer widget",
         "start": "Antes del primer widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Apagado",
-          "on": "Encendido",
-          "smart": "Inteligente"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1827,9 +1820,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Desactivado mantiene la barra visible; Activado la oculta hasta que mueva el puntero al borde de la pantalla; Inteligente muestra la barra en un espacio de trabajo vacío y la oculta cuando hay ventanas abiertas"
-        },
         "background-opacity": {
           "description": "Opacidad de fondo de la barra"
         },
@@ -1957,15 +1947,8 @@
         "position": {
           "description": "En qué borde de pantalla se sitúa la barra"
         },
-        "reserve-space": {
-          "description": "Alejar las ventanas del borde de la barra"
-        },
         "shadow": {
           "description": "Proyectar la sombra global de superficie desde la barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostrar brevemente la barra cuando cambia el espacio de trabajo activo",
-          "label": "Mostrar al cambiar de espacio de trabajo"
         },
         "show-tooltip": {
           "description": "Mostrar información emergente al pasar el cursor sobre los widgets en esta barra; la configuración Mostrar información sobre herramientas de un widget anula esta configuración",
@@ -2068,9 +2051,6 @@
           "description": "Mostrar solo las aplicaciones en ejecución en el monitor activo",
           "label": "Solo monitor activo"
         },
-        "auto-hide": {
-          "description": "Desactivado mantiene el dock visible; Activado lo oculta hasta que mueva el puntero al borde de la pantalla; Inteligente muestra el dock en un espacio de trabajo vacío y lo oculta cuando hay ventanas abiertas"
-        },
         "background-opacity": {
           "description": "Opacidad de fondo del dock"
         },
@@ -2167,9 +2147,6 @@
         },
         "position": {
           "description": "En qué borde de pantalla se sitúa el dock"
-        },
-        "reserve-space": {
-          "description": "Alejar las ventanas del borde del dock"
         },
         "shadow": {
           "description": "Proyectar la sombra global de superficie desde el dock"
@@ -2966,9 +2943,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Ocultar automáticamente"
-        },
         "background-opacity": {
           "label": "Opacidad del fondo"
         },
@@ -3010,9 +2984,6 @@
         },
         "position": {
           "label": "Posición"
-        },
-        "reserve-space": {
-          "label": "Reservar espacio"
         },
         "shadow": {
           "label": "Sombra"

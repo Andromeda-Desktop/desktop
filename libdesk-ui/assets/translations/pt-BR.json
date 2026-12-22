@@ -1505,13 +1505,6 @@
         "end": "Depois do primeiro widget",
         "start": "Antes do primeiro widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Desligado",
-          "on": "Ligado",
-          "smart": "Inteligente"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1974,13 +1967,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Desligado mantém a barra visível; Ligado a oculta até que você mova o ponteiro para a borda da tela; Inteligente mostra a barra em um espaço de trabalho vazio e a oculta quando há janelas abertas"
-        },
-        "auto-hide-delay": {
-          "description": "Aguardar esta quantidade de milissegundos depois que o ponteiro sair antes de ocultar a barra; 0 oculta imediatamente (somente no modo Ligado)",
-          "label": "Atraso de Auto-Ocultação"
-        },
         "background-opacity": {
           "description": "Opacidade do plano de fundo da barra"
         },
@@ -2112,15 +2098,8 @@
         "position": {
           "description": "Em qual borda da tela a barra está posicionada"
         },
-        "reserve-space": {
-          "description": "Afastar as janelas da borda da barra"
-        },
         "shadow": {
           "description": "Projete a sombra da superfície global a partir da barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostra brevemente a barra quando o espaço de trabalho ativo é alterado",
-          "label": "Mostrar na Transição de Espaço de Trabalho"
         },
         "show-tooltip": {
           "description": "Mostrar dicas ao passar o mouse sobre os widgets nesta barra; a configuração “Mostrar Dica” do próprio widget tem prioridade sobre esta",
@@ -2223,9 +2202,6 @@
           "description": "Exibir somente os aplicativos em execução no monitor ativo",
           "label": "Somente Monitor Ativo"
         },
-        "auto-hide": {
-          "description": "Desligado mantém o Dock visível; Ligado o oculta até que você mova o ponteiro para a borda da tela; Inteligente mostra o Dock em um espaço de trabalho vazio e o oculta quando há janelas abertas"
-        },
         "background-opacity": {
           "description": "Opacidade do plano de fundo do dock"
         },
@@ -2322,9 +2298,6 @@
         },
         "position": {
           "description": "Em qual borda de tela o Dock ficará"
-        },
-        "reserve-space": {
-          "description": "Afastar as janelas da borda do Dock"
         },
         "shadow": {
           "description": "Projeta a sombra global da superfície a partir do Dock"
@@ -3197,9 +3170,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Auto-Ocultar"
-        },
         "background-opacity": {
           "label": "Opacidade do Plano de Fundo"
         },
@@ -3241,9 +3211,6 @@
         },
         "position": {
           "label": "Posição"
-        },
-        "reserve-space": {
-          "label": "Reservar Espaço"
         },
         "shadow": {
           "label": "Sombra"

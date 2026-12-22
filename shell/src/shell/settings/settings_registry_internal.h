@@ -70,8 +70,6 @@ namespace settings {
     StepperSetting barPanelOverlapStepper(std::int32_t value);
     SelectSetting
     plainSelect(std::initializer_list<std::pair<std::string_view, std::string_view>> items, std::string_view selected);
-    [[nodiscard]] std::string_view barAutoHideMode(bool autoHide, bool smartAutoHide);
-    [[nodiscard]] SelectSetting autoHideModeSelect(std::string_view mode, std::vector<std::string> smartPath);
     [[nodiscard]] inline bool
     hasFeature(const RegistryEnvironment& env, noctalia::config::schema::RowSpec::Needs needs) {
       using Needs = noctalia::config::schema::RowSpec::Needs;

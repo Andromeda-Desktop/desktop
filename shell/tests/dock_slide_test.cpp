@@ -74,7 +74,7 @@ namespace {
     cfg.iconSize = iconSize;
     cfg.marginEdge = marginEdge;
     cfg.shadow = shadowOn;
-    cfg.autoHide = true;
+    cfg.hide = shell::ChromeHiding::Always;
     ShellConfig::ShadowConfig shadow;
     shadow.direction = shadowToward(edge);
 

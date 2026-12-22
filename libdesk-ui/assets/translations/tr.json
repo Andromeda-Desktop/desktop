@@ -1317,13 +1317,6 @@
         "end": "İlk araçtan sonra",
         "start": "İlk araçtan önce"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Kapalı",
-          "on": "Açık",
-          "smart": "Akıllı"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1686,9 +1679,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "'Kapalı' çubuğu hep görünür tutar; 'Açık' imleci ekran kenarına götürene kadar çubuğu gizler; 'Akıllı' boş çalışma alanında gösterip pencereler açıkken gizler"
-        },
         "background-opacity": {
           "description": "Çubuğun arka plan şeffaflığı"
         },
@@ -1804,15 +1794,8 @@
         "position": {
           "description": "Çubuğun ekranın hangi kenarında duracağı"
         },
-        "reserve-space": {
-          "description": "Pencereleri çubuk kenarından uzağa it"
-        },
         "shadow": {
           "description": "Genel yüzey gölgesini çubuktan düşür"
-        },
-        "show-on-workspace-switch": {
-          "description": "Aktif çalışma alanı değiştiğinde çubuğu kısa süreliğine göster",
-          "label": "Çalışma Alanı Değişiminde Göster"
         },
         "start-widgets": {
           "description": "Çubuğun başındaki (sol/üst) araçlar",
@@ -1911,9 +1894,6 @@
           "description": "Yalnızca aktif monitörde çalışan uygulamaları göster",
           "label": "Yalnızca Aktif Monitör"
         },
-        "auto-hide": {
-          "description": "'Kapalı' rıhtımı hep görünür tutar; 'Açık' imleci ekran kenarına götürene kadar gizler; 'Akıllı' boş çalışma alanında gösterip pencereler açıkken gizler"
-        },
         "background-opacity": {
           "description": "Rıhtımın arka plan şeffaflığı"
         },
@@ -2010,9 +1990,6 @@
         },
         "position": {
           "description": "Rıhtımın ekranın hangi kenarında duracağı"
-        },
-        "reserve-space": {
-          "description": "Pencereleri rıhtım kenarından uzağa it"
         },
         "shadow": {
           "description": "Genel yüzey gölgesini rıhtımdan düşür"
@@ -2712,9 +2689,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Otomatik Gizle"
-        },
         "background-opacity": {
           "label": "Arka Plan Şeffaflığı"
         },
@@ -2756,9 +2730,6 @@
         },
         "position": {
           "label": "Konum"
-        },
-        "reserve-space": {
-          "label": "Alan Ayır"
         },
         "shadow": {
           "label": "Gölge"

@@ -941,7 +941,7 @@ void Application::initPanelManagerAndPanels() {
   reloadPluginLayers();
   m_configService.addReloadCallback([this] { m_pluginLayerHost.onConfigReload(); });
   m_compositorPlatform.setOverviewChangeCallback([this] {
-    m_bar.scheduleSmartAutoHideReevaluation();
+    m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
   });
   m_panelManager.setPanelOpenedCallback([this] {
@@ -959,7 +959,7 @@ void Application::initPanelManagerAndPanels() {
   });
   m_panelManager.setPanelClosedCallback([this] {
     m_bar.rearmTooltipForHoveredWidget();
-    m_bar.reevaluateAutoHide();
+    m_bar.updateHiding();
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
   });

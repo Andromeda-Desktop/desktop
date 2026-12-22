@@ -1,5 +1,7 @@
 #include "shell/settings/settings_content_common.h"
 
+#include "shell/settings/settings_page_rows.h"
+
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
@@ -47,20 +49,8 @@ namespace settings {
     if (key == "enabled") {
       return override->enabled.has_value();
     }
-    if (key == "auto_hide") {
-      return override->autoHide.has_value();
-    }
-    if (key == "auto_hide_delay_ms") {
-      return override->autoHideDelayMs.has_value();
-    }
-    if (key == "smart_auto_hide") {
-      return override->smartAutoHide.has_value();
-    }
-    if (key == "show_on_workspace_switch") {
-      return override->showOnWorkspaceSwitch.has_value();
-    }
-    if (key == "reserve_space") {
-      return override->reserveSpace.has_value();
+    if (key == "hide") {
+      return override->hide.has_value();
     }
     if (key == "thickness") {
       return override->thickness.has_value();
@@ -350,32 +340,14 @@ namespace settings {
     }
   }
 
-  std::unique_ptr<Button>
+  std::unique_ptr<Flex>
   makeSettingsLinkRow(std::string_view label, std::string_view trailing, float scale, std::function<void()> onClick,
                       std::string_view glyph) {
-    auto row = ui::button({
-        .text = std::string(label),
-        .fontSize = Style::fontSizeBody * scale,
-        .contentAlign = ButtonContentAlign::Start,
-        .variant = ButtonVariant::Tab,
-        .minHeight = Style::controlHeight * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = 0.0F,
-        .gap = Style::spaceSm * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = std::move(onClick),
-    });
-    row->addChild(ui::spacer());
+    auto row = page_rows::labelRow({}, std::string(label), scale);
     if (!trailing.empty()) {
-      row->addChild(makeLabel(trailing, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2)));
+      row->addChild(page_rows::valueText(std::string(trailing), scale));
     }
-    row->addChild(
-        ui::glyph({
-            .glyph = std::string(glyph),
-            .glyphSize = Style::fontSizeBody * scale,
-            .color = colorSpecFromRole(ColorRole::Label3),
-        })
-    );
+    row->addChild(page_rows::chevronButton(std::string(label), scale, std::move(onClick), glyph));
     return row;
   }
 

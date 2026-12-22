@@ -168,7 +168,7 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale, .color = colorSpecFromRole(ColorRole::Label2),
       }));
       if (ctx.openDetail) {
-        r->addChild(iconButton("chevron-right", i18n::tr("settings.power.app-rules"), scale, [open = ctx.openDetail] {
+        r->addChild(chevronButton(i18n::tr("settings.power.app-rules"), scale, [open = ctx.openDetail] {
           open("app-rules:" + i18n::tr("settings.power.app-rules"));
         }));
       }
@@ -1538,14 +1538,14 @@ namespace settings {
             .color = colorSpecFromRole(ColorRole::Label1),
         }));
         if (ctx.openActivity) {
-          r->addChild(iconButton("chevron-right", id.name, scale, [open = ctx.openActivity, key = app->key] { open(key); }));
+          r->addChild(chevronButton(id.name, scale, [open = ctx.openActivity, key = app->key] { open(key); }));
         }
         card->addChild(std::move(r));
       }
       auto all = row(scale);
       all->addChild(title(i18n::tr("settings.power.all-apps"), scale));
       if (ctx.openActivity) {
-        all->addChild(iconButton("chevron-right", i18n::tr("settings.power.all-apps"), scale,
+        all->addChild(chevronButton(i18n::tr("settings.power.all-apps"), scale,
                                  [open = ctx.openActivity] { open(""); }));
       }
       card->addChild(std::move(all));

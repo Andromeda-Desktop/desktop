@@ -161,7 +161,7 @@ int main() {
   // pushed past the output edge cannot be hovered.
   {
     DockConfig cfg = flushDock(DockEdge::Bottom);
-    cfg.autoHide = true;
+    cfg.hide = shell::ChromeHiding::Always;
     const auto integerRegion =
         shell::dock::computeInputRegion(cfg, shell::dock::DockPanelGeometry{}, 200, 60, true, false);
     const auto fractionalRegion =

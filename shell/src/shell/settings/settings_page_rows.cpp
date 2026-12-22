@@ -121,8 +121,24 @@ namespace settings::page_rows {
     return r;
   }
 
-  std::unique_ptr<Node> chevronButton(std::string tooltip, float scale, std::function<void()> onClick) {
-    return iconButton("chevron-right", std::move(tooltip), scale, std::move(onClick));
+  RowOpener::RowOpener(float scale, std::function<void()> open)
+      : m_open(std::move(open)), m_rowOutset(Style::spaceSm * scale) {
+    setVariant(ButtonVariant::Ghost);
+    setContentAlign(ButtonContentAlign::End);
+    setGlyphSize(Tokens::sizeSymbolInline * scale);
+    setGlyphColor(colorSpecFromRole(ColorRole::Label3));
+    setMinHeight(Tokens::sizeControlS * scale);
+    setPadding(0.0F);
+    setRadius(Style::scaledRadiusMd(scale));
+    setOnClick(m_open);
+  }
+
+  std::unique_ptr<Node> chevronButton(std::string name, float scale, std::function<void()> onClick,
+                                      std::string_view glyph) {
+    auto opener = std::make_unique<RowOpener>(scale, std::move(onClick));
+    opener->setGlyph(glyph == "chevron-right" && Style::rtl() ? "chevron-left" : glyph);
+    opener->setTooltip(name);
+    return opener;
   }
 
   void addInfoRow(Flex& card, std::string_view glyph, std::string label, std::string value, float scale,
@@ -223,6 +239,9 @@ namespace settings::page_rows {
     }
     if (hero.onToggle) {
       r->addChild(ui::toggle({.checked = hero.on, .scale = scale, .onChange = std::move(hero.onToggle)}));
+    }
+    if (hero.onOpen) {
+      r->addChild(chevronButton(hero.title, scale, std::move(hero.onOpen)));
     }
     card->addChild(std::move(r));
     return card;

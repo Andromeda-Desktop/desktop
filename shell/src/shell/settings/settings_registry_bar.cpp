@@ -107,24 +107,12 @@ namespace settings {
           section, "general", tr("settings.schema.shared.position.label"),
           tr("settings.schema.bar.position.description"), path("position"), positionSelect(bar.position), "edge"
       ));
-      entries.push_back(makeEntry(
-          section, "general", tr("settings.schema.shared.auto-hide.label"),
-          tr("settings.schema.bar.auto-hide.description"), path("auto_hide"),
-          autoHideModeSelect(barAutoHideMode(bar.autoHide, bar.smartAutoHide), path("smart_auto_hide")),
-          "autohide smart workspace"
-      ));
-      appendRow(entries, barRows, "auto_hide_delay_ms");
-      entries.back().visibleWhen = [barName = bar.name](const Config& c) {
+      appendRow(entries, barRows, "hide");
+      const SettingVisibility reservesEdge = [barName = bar.name](const Config& c) {
         const BarConfig* b = findBar(c, barName);
-        return b != nullptr && b->autoHide && !b->smartAutoHide;
+        return b != nullptr && shell::chromeReservesEdge(b->hide);
       };
-      const SettingVisibility autoHideOn = [barName = bar.name](const Config& c) {
-        const BarConfig* b = findBar(c, barName);
-        return b != nullptr && b->isAutoHideEnabled();
-      };
-      appendRow(entries, barRows, "show_on_workspace_switch");
-      entries.back().visibleWhen = autoHideOn;
-      for (const auto* key : {"reserve_space", "layer", "thickness", "scale", "font_scale", "margin_ends", "margin_edge",
+      for (const auto* key : {"layer", "thickness", "scale", "font_scale", "margin_ends", "margin_edge",
                               "margin_opposite_edge", "padding", "radius", "radius_top_left", "radius_top_right",
                               "radius_bottom_left", "radius_bottom_right"}) {
         appendRow(entries, barRows, key);
@@ -200,7 +188,7 @@ namespace settings {
           noctalia::config::schema::barDeadZoneSchema(), bar.deadZone, std::vector<std::string>{"bar", bar.name, "dead_zone"}
       );
       appendRow(entries, deadZoneRows, "click_through");
-      entries.back().visibleWhen = [autoHideOn](const Config& c) { return !autoHideOn(c); };
+      entries.back().visibleWhen = reservesEdge;
       // One row per gesture, from the same closed set widget actions use. An unset row shows the
       // built-in default as its placeholder, so "empty" never reads as "does nothing".
       for (const auto gesture : noctalia::bar::allGestures()) {
@@ -251,38 +239,17 @@ namespace settings {
             tr("settings.schema.bar.position.description"), monitorPath("position"),
             positionSelect(ovr.position.value_or(bar.position)), "edge"
         ));
-        entries.push_back(makeEntry(
-            section, "general", tr("settings.schema.shared.auto-hide.label"),
-            tr("settings.schema.bar.auto-hide.description"), monitorPath("auto_hide"),
-            autoHideModeSelect(
-                barAutoHideMode(ovr.autoHide.value_or(bar.autoHide), ovr.smartAutoHide.value_or(bar.smartAutoHide)),
-                monitorPath("smart_auto_hide")
-            ),
-            "autohide smart workspace"
-        ));
-        appendRow(entries, ovrRows, "auto_hide_delay_ms");
-        entries.back().visibleWhen = [barName = bar.name, match = ovr.match](const Config& c) {
+        appendRow(entries, ovrRows, "hide");
+        const SettingVisibility monitorReservesEdge = [barName = bar.name, match = ovr.match](const Config& c) {
           const BarConfig* b = findBar(c, barName);
           if (b == nullptr) {
             return false;
           }
           const BarMonitorOverride* o = findMonitorOverride(*b, match);
-          const bool autoHide = o != nullptr ? o->autoHide.value_or(b->autoHide) : b->autoHide;
-          const bool smartAutoHide = o != nullptr ? o->smartAutoHide.value_or(b->smartAutoHide) : b->smartAutoHide;
-          return autoHide && !smartAutoHide;
+          return shell::chromeReservesEdge(o != nullptr ? o->hide.value_or(b->hide) : b->hide);
         };
-        const SettingVisibility monitorAutoHideOn = [barName = bar.name, match = ovr.match](const Config& c) {
-          const BarConfig* b = findBar(c, barName);
-          if (b == nullptr) {
-            return false;
-          }
-          const BarMonitorOverride* o = findMonitorOverride(*b, match);
-          return o != nullptr ? o->isAutoHideEnabled(b->autoHide, b->smartAutoHide) : b->isAutoHideEnabled();
-        };
-        appendRow(entries, ovrRows, "show_on_workspace_switch");
-        entries.back().visibleWhen = monitorAutoHideOn;
         for (const auto* key :
-             {"reserve_space", "layer", "thickness", "scale", "font_scale", "margin_ends", "margin_edge",
+             {"layer", "thickness", "scale", "font_scale", "margin_ends", "margin_edge",
               "margin_opposite_edge", "padding", "radius", "radius_top_left", "radius_top_right", "radius_bottom_left",
               "radius_bottom_right"}) {
           appendRow(entries, ovrRows, key);
@@ -354,7 +321,7 @@ namespace settings {
             std::vector<std::string>{"bar", bar.name, "monitor", ovr.match, "dead_zone"}
         );
         appendRow(entries, ovrDeadZoneRows, "click_through");
-        entries.back().visibleWhen = [monitorAutoHideOn](const Config& c) { return !monitorAutoHideOn(c); };
+        entries.back().visibleWhen = monitorReservesEdge;
         for (const auto gesture : noctalia::bar::allGestures()) {
           const std::string key(noctalia::bar::gestureConfigKey(gesture));
           std::vector<std::string> gesturePath = root;

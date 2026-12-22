@@ -1129,16 +1129,8 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
       resolved.position = *ovr.position;
     if (ovr.enabled)
       resolved.enabled = *ovr.enabled;
-    if (ovr.autoHide)
-      resolved.autoHide = *ovr.autoHide;
-    if (ovr.autoHideDelayMs)
-      resolved.autoHideDelayMs = *ovr.autoHideDelayMs;
-    if (ovr.smartAutoHide)
-      resolved.smartAutoHide = *ovr.smartAutoHide;
-    if (ovr.showOnWorkspaceSwitch)
-      resolved.showOnWorkspaceSwitch = *ovr.showOnWorkspaceSwitch;
-    if (ovr.reserveSpace)
-      resolved.reserveSpace = *ovr.reserveSpace;
+    if (ovr.hide)
+      resolved.hide = *ovr.hide;
     if (ovr.layer)
       resolved.layer = *ovr.layer;
     if (ovr.thickness)

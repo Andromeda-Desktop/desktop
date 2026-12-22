@@ -4193,8 +4193,7 @@ namespace noctalia::config::schema {
           optionalIntField(&DockMonitorOverride::marginEdge, "margin_edge", kDockMarginEdgeRange),
           optionalBoolField(&DockMonitorOverride::shadow, "shadow"),
           optionalBoolField(&DockMonitorOverride::showRunning, "show_running"),
-          optionalBoolField(&DockMonitorOverride::autoHide, "auto_hide"),
-          optionalBoolField(&DockMonitorOverride::smartAutoHide, "smart_auto_hide"),
+          optionalEnumField(&DockMonitorOverride::hide, "hide", kChromeHidings),
           custom<DockMonitorOverride>(
               "layer",
               [](const toml::table& tbl, DockMonitorOverride& out, std::string_view parentPath, Diagnostics& diag) {
@@ -4214,7 +4213,6 @@ namespace noctalia::config::schema {
                 }
               }
           ),
-          optionalBoolField(&DockMonitorOverride::reserveSpace, "reserve_space"),
           optionalFloatField(&DockMonitorOverride::activeScale, "active_scale", kDockActiveScaleRange),
           optionalFloatField(&DockMonitorOverride::inactiveScale, "inactive_scale", kDockInactiveScaleRange),
           optionalBoolField(&DockMonitorOverride::magnification, "magnification"),
@@ -4394,8 +4392,17 @@ namespace noctalia::config::schema {
         field(
             &DockConfig::showRunning, "show_running", RowSpec{.section = "dock", .group = "behavior", .tags = "windows"}
         ),
-        field(&DockConfig::autoHide, "auto_hide"),
-        field(&DockConfig::smartAutoHide, "smart_auto_hide"),
+        enumField(
+            &DockConfig::hide, "hide", kChromeHidings,
+            RowSpec{
+                .kind = RowSpec::Kind::Select,
+                .section = "dock",
+                .group = "behavior",
+                .title = "shared.hide",
+                .tags = "autohide auto hide covered overlap window",
+                .segmented = true,
+            }
+        ),
         custom<DockConfig>(
             "layer",
             [](const toml::table& tbl, DockConfig& out, std::string_view parentPath, Diagnostics& diag) {
@@ -4418,10 +4425,6 @@ namespace noctalia::config::schema {
                 .segmented = true,
                 .choices = layerChoices(),
             }
-        ),
-        field(
-            &DockConfig::reserveSpace, "reserve_space",
-            RowSpec{.section = "dock", .group = "behavior", .title = "shared.reserve-space", .tags = "exclusive zone"}
         ),
         field(
             &DockConfig::activeScale, "active_scale", kDockActiveScaleRange,
@@ -4605,26 +4608,16 @@ namespace noctalia::config::schema {
             &BarConfig::enabled, "enabled",
             RowSpec{.section = "bar", .group = "general", .title = "shared.enabled", .tags = "visible"}
         ),
-        field(&BarConfig::autoHide, "auto_hide"),
-        field(
-            &BarConfig::autoHideDelayMs, "auto_hide_delay_ms", kBarAutoHideDelayMsRange,
+        enumField(
+            &BarConfig::hide, "hide", kChromeHidings,
             RowSpec{
-                .kind = RowSpec::Kind::Stepper,
+                .kind = RowSpec::Kind::Select,
                 .section = "bar",
                 .group = "general",
-                .label = "bar.auto-hide-delay",
-                .tags = "autohide delay wait",
-                .suffix = "ms",
+                .title = "shared.hide",
+                .tags = "autohide auto hide covered overlap window",
+                .segmented = true,
             }
-        ),
-        field(&BarConfig::smartAutoHide, "smart_auto_hide"),
-        field(
-            &BarConfig::showOnWorkspaceSwitch, "show_on_workspace_switch",
-            RowSpec{.section = "bar", .group = "general", .tags = "workspace reveal peek autohide"}
-        ),
-        field(
-            &BarConfig::reserveSpace, "reserve_space",
-            RowSpec{.section = "bar", .group = "general", .title = "shared.reserve-space", .tags = "exclusive zone"}
         ),
         barLayerField(),
         field(
@@ -4882,11 +4875,7 @@ namespace noctalia::config::schema {
         field(&BarMonitorOverride::match, "match"),
         field(&BarMonitorOverride::position, "position"),
         optionalBoolField(&BarMonitorOverride::enabled, "enabled"),
-        optionalBoolField(&BarMonitorOverride::autoHide, "auto_hide"),
-        optionalIntField(&BarMonitorOverride::autoHideDelayMs, "auto_hide_delay_ms", kBarAutoHideDelayMsRange),
-        optionalBoolField(&BarMonitorOverride::smartAutoHide, "smart_auto_hide"),
-        optionalBoolField(&BarMonitorOverride::showOnWorkspaceSwitch, "show_on_workspace_switch"),
-        optionalBoolField(&BarMonitorOverride::reserveSpace, "reserve_space"),
+        optionalEnumField(&BarMonitorOverride::hide, "hide", kChromeHidings),
         // layer accepts top|overlay|auto; anything else warns and leaves it unset.
         custom<BarMonitorOverride>(
             "layer",

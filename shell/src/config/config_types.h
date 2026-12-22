@@ -6,6 +6,7 @@
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
 #include "render/core/wallpaper_types.h"
+#include "shell/chrome_hiding.h"
 #include "system/sysmon_threshold_profile.h"
 #include "ui/shadow_style.h"
 #include "ui/style.h"
@@ -76,11 +77,7 @@ struct BarMonitorOverride {
   std::string match;
   std::optional<std::string> position;
   std::optional<bool> enabled;
-  std::optional<bool> autoHide;
-  std::optional<std::int32_t> autoHideDelayMs;
-  std::optional<bool> smartAutoHide;
-  std::optional<bool> showOnWorkspaceSwitch;
-  std::optional<bool> reserveSpace;
+  std::optional<shell::ChromeHiding> hide;
   std::optional<std::string> layer; // top | overlay | auto
   std::optional<std::int32_t> thickness;
   std::optional<float> backgroundOpacity;
@@ -124,10 +121,6 @@ struct BarMonitorOverride {
   std::optional<bool> showTooltip;
   BarDeadZoneOverride deadZone;
 
-  [[nodiscard]] bool isAutoHideEnabled(bool baseAutoHide, bool baseSmartAutoHide) const noexcept {
-    return autoHide.value_or(baseAutoHide) || smartAutoHide.value_or(baseSmartAutoHide);
-  }
-
   bool operator==(const BarMonitorOverride&) const = default;
 };
 
@@ -149,13 +142,7 @@ struct BarConfig {
   std::string name = "default";
   std::string position = "top";
   bool enabled = true;
-  bool autoHide = false;             // slide out when the pointer leaves; reveal on edge approach
-  std::int32_t autoHideDelayMs = 0;  // wait after pointer leaves before hiding; 0 hides immediately
-  bool smartAutoHide = false;        // hide while the active workspace has windows; show when it is empty
-  bool showOnWorkspaceSwitch = true; // with auto_hide: briefly reveal when the active workspace changes
-
-  [[nodiscard]] constexpr bool isAutoHideEnabled() const noexcept { return autoHide || smartAutoHide; }
-  bool reserveSpace = true;  // reserve compositor exclusive zone; applies with or without auto_hide
+  shell::ChromeHiding hide = shell::ChromeHiding::Never;
   std::string layer = "top"; // top | overlay | auto (Top, Overlay while an attached panel is open); attached panels use the same layer
   std::int32_t thickness = static_cast<std::int32_t>(Style::barThicknessDefault);
   float backgroundOpacity = 0.70F; // tint_regular token alpha (0xb3)
@@ -707,6 +694,12 @@ enum class DockLauncherPosition : std::uint8_t {
   End = 2,
 };
 
+constexpr EnumOption<shell::ChromeHiding> kChromeHidings[] = {
+    {shell::ChromeHiding::Never, "never", "settings.options.chrome-hide.never"},
+    {shell::ChromeHiding::WhenCovered, "covered", "settings.options.chrome-hide.covered"},
+    {shell::ChromeHiding::Always, "always", "settings.options.chrome-hide.always"},
+};
+
 constexpr EnumOption<DockLauncherPosition> kDockLauncherPositions[] = {
     {DockLauncherPosition::None, "none", "settings.options.dock-launcher-position.none"},
     {DockLauncherPosition::Start, "start", "settings.options.dock-launcher-position.start"},
@@ -738,10 +731,8 @@ struct DockMonitorOverride {
   std::optional<std::int32_t> marginEdge;
   std::optional<bool> shadow;
   std::optional<bool> showRunning;
-  std::optional<bool> autoHide;
-  std::optional<bool> smartAutoHide;
+  std::optional<shell::ChromeHiding> hide;
   std::optional<std::string> layer;
-  std::optional<bool> reserveSpace;
   std::optional<float> activeScale;
   std::optional<float> inactiveScale;
   std::optional<bool> magnification;
@@ -785,12 +776,8 @@ struct DockConfig {
   std::int32_t marginEdge = static_cast<std::int32_t>(Tokens::spaceChromeGap);       // distance from the nearest screen edge (floats the dock when > 0)
   bool shadow = true;                  // use the global shell shadow
   bool showRunning = true;             // also show running apps not in pinned list
-  bool autoHide = false;               // slide out when not hovered (overlay mode)
-  bool smartAutoHide = false;          // hide while the active workspace has windows; show when it is empty
+  shell::ChromeHiding hide = shell::ChromeHiding::Never;
   std::string layer = "top";           // top | overlay
-
-  [[nodiscard]] constexpr bool isAutoHideEnabled() const noexcept { return autoHide || smartAutoHide; }
-  bool reserveSpace = true;         // reserve compositor exclusive zone; applies with or without auto_hide
   float activeScale = 1.0F;         // focused app icon scale
   float inactiveScale = 1.0F;       // non-focused app icon scale
   bool magnification = true;        // magnify icons near the pointer (macOS-style)

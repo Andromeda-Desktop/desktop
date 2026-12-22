@@ -1483,13 +1483,6 @@
         "end": "Trước widget đầu tiên",
         "start": "Sau widget đầu tiên"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Tắt",
-          "on": "Bật",
-          "smart": "Thông minh"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1917,9 +1910,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Tự động ẩn thanh khi không sử dụng"
-        },
         "background-opacity": {
           "description": "Độ mờ nền của thanh"
         },
@@ -2038,15 +2028,8 @@
         "position": {
           "description": "Thanh nằm ở cạnh màn hình nào"
         },
-        "reserve-space": {
-          "description": "Đẩy cửa sổ ra xa khỏi mép thanh Bar"
-        },
         "shadow": {
           "description": "Đổ bóng bề mặt toàn cục từ thanh Bar"
-        },
-        "show-on-workspace-switch": {
-          "description": "Tạm hiện thanh khi active workspace thay đổi",
-          "label": "Hiển thị khi chuyển workspace"
         },
         "start-widgets": {
           "description": "Widgets ở phía đầu (trái/trên) của thanh",
@@ -2144,9 +2127,6 @@
           "description": "Chỉ hiển thị các ứng dụng đang chạy trên màn hình đang hoạt động.",
           "label": "Chỉ màn hình đang hoạt động"
         },
-        "auto-hide": {
-          "description": "Tự động ẩn Dock khi không sử dụng"
-        },
         "background-opacity": {
           "description": "Độ mờ nền của Dock"
         },
@@ -2241,9 +2221,6 @@
         },
         "position": {
           "description": "Cạnh màn hình mà Dock nằm trên đó"
-        },
-        "reserve-space": {
-          "description": "Dành riêng không gian màn hình cho Dock"
         },
         "shadow": {
           "description": "Đổ bóng bề mặt toàn cục từ dock"
@@ -2815,9 +2792,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Tự động ẩn"
-        },
         "background-opacity": {
           "label": "Độ mờ nền"
         },
@@ -2859,9 +2833,6 @@
         },
         "position": {
           "label": "Vị trí"
-        },
-        "reserve-space": {
-          "label": "Dành không gian"
         },
         "shadow": {
           "label": "Bóng đổ"

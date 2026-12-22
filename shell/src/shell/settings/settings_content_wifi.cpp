@@ -63,10 +63,9 @@ namespace settings {
       } else {
         status = i18n::tr("settings.wifi.not-connected");
       }
-      std::unique_ptr<Node> details;
+      std::function<void()> onOpen;
       if (state.connected && !state.ssid.empty()) {
-        details = plainButton(i18n::tr("settings.wifi.details"), ButtonVariant::Ghost, scale,
-                              [open = ctx.openDetail, ssid = state.ssid] { open("wifi:" + ssid); });
+        onOpen = [open = ctx.openDetail, ssid = state.ssid] { open("wifi:" + ssid); };
       }
       addHero(
           content,
@@ -75,8 +74,8 @@ namespace settings {
               .on = state.wirelessEnabled,
               .title = i18n::tr("settings.pages.wifi"),
               .status = std::move(status),
-              .action = std::move(details),
               .onToggle = [network = ctx.network](bool on) { network->setWirelessEnabled(on); },
+              .onOpen = std::move(onOpen),
           },
           scale
       );
@@ -163,7 +162,7 @@ namespace settings {
                                         network->activateAccessPoint(ap);
                                       }
                                     }));
-          r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
+          r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
                                    [open = ctx.openDetail, ssid = ap.ssid] { open("wifi:" + ssid); }));
           card->addChild(std::move(r));
           addSignInRow(*card, ap, ctx);

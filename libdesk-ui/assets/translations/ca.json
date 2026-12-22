@@ -1299,13 +1299,6 @@
         "end": "Després del primer giny",
         "start": "Abans del primer giny"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Desactivat",
-          "on": "Activat",
-          "smart": "Intel·ligent"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Maj+V",
@@ -1653,9 +1646,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Desactivat manté la barra visible; Activat l'amaga fins que mous el punter a la vora de la pantalla; Intel·ligent mostra la barra en un espai de treball buit i l'amaga quan hi ha finestres obertes"
-        },
         "background-opacity": {
           "description": "Opacitat del fons de la barra"
         },
@@ -1771,15 +1761,8 @@
         "position": {
           "description": "A quina vora de la pantalla se situa la barra"
         },
-        "reserve-space": {
-          "description": "Empeny les finestres lluny de la vora de la barra"
-        },
         "shadow": {
           "description": "Projecta l'ombra global de la superfície des de la barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostra breument la barra quan canvia l'espai de treball actiu",
-          "label": "Mostra en canviar d'espai de treball"
         },
         "start-widgets": {
           "description": "Widgets a l'inici (esquerra/amunt) de la barra",
@@ -1878,9 +1861,6 @@
           "description": "Mostra només les aplicacions en execució al monitor actiu",
           "label": "Només al monitor actiu"
         },
-        "auto-hide": {
-          "description": "Desactivat manté el dock visible; Activat l'amaga fins que mous el punter a la vora de la pantalla; Intel·ligent mostra el dock en un espai de treball buit i l'amaga quan hi ha finestres obertes"
-        },
         "background-opacity": {
           "description": "Opacitat del fons del dock"
         },
@@ -1977,9 +1957,6 @@
         },
         "position": {
           "description": "A quina vora de la pantalla se situa el dock"
-        },
-        "reserve-space": {
-          "description": "Empeny les finestres lluny de la vora del dock"
         },
         "shadow": {
           "description": "Projecta l'ombra global de la superfície des del dock"
@@ -2683,9 +2660,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Amagat automàtic"
-        },
         "background-opacity": {
           "label": "Opacitat del fons"
         },
@@ -2727,9 +2701,6 @@
         },
         "position": {
           "label": "Posició"
-        },
-        "reserve-space": {
-          "label": "Reserva espai"
         },
         "shadow": {
           "label": "Ombra"

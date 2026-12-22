@@ -37,7 +37,7 @@ namespace settings {
       r->addChild(title(label, scale));
       r->addChild(valueLabel(std::move(value), scale));
       if (enabled) {
-        r->addChild(iconButton("chevron-right", std::move(label), scale,
+        r->addChild(chevronButton(std::move(label), scale,
                                [open = ctx.openDetail, detail = std::move(detail)] { open(detail); }));
       }
       card.addChild(std::move(r));
@@ -367,8 +367,8 @@ namespace settings {
         header->setGap(Style::spaceMd * scale);
         header->setMinHeight(Tokens::sizeRowTwo * scale);
         const std::string name = ctx.appName(app.id);
-        header->addChild(iconButton(open ? "chevron-down" : "chevron-right", name, scale,
-                                    [toggle = ctx.toggleShortcutApp, id = app.id] { toggle(id); }));
+        header->addChild(chevronButton(name, scale, [toggle = ctx.toggleShortcutApp, id = app.id] { toggle(id); },
+                                       open ? "chevron-down" : "chevron-right"));
         if (auto icon = ctx.appIcon(app.id, Tokens::componentListAppIcon * scale); icon != nullptr) {
           header->addChild(std::move(icon));
         }

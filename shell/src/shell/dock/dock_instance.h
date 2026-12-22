@@ -148,10 +148,9 @@ namespace shell::dock {
     TrashCell trash;
     [[nodiscard]] std::size_t trashCells() const { return hasTrash ? 1U : 0U; }
     [[nodiscard]] std::size_t separatorCount() const { return (snapshot.hasSeparator() ? 1U : 0U) + trashCells(); }
-    // Auto-hide: tracks visibility [0,1] driven by hover.
+    // Auto-hide: tracks visibility [0,1] driven by chromeShown.
     float hideOpacity = 1.0F;
-    // smart_auto_hide: active workspace empty (or a Niri overview open) — keep the dock visible.
-    bool smartAutoHidePinnedVisible = false;
+    bool shown = true;
     // Aside: the Andromeda overview is open, the dock slides away on the auto-hide path and takes no input.
     // Following: an overview swipe drives hideOpacity from its rest (closed) to 0 (open).
     DockVisibility visibility;
@@ -222,8 +221,11 @@ namespace shell::dock {
   // Slides the dock away while the overview is open, whatever its auto-hide mode, and back when it closes.
   void setOverviewSteppedAside(DockInstance& instance, bool aside);
 
-  [[nodiscard]] bool activeWorkspaceHasWindows(const CompositorPlatform& platform, wl_output* output);
-  // True when smart auto-hide keeps the dock shown on `output`: no unminimized window on its active workspace.
-  [[nodiscard]] bool smartAutoHideWantsPinnedVisible(const CompositorPlatform& platform, wl_output* output);
+  [[nodiscard]] ChromeRect
+  dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig);
+  [[nodiscard]] bool dockShouldShow(
+      const DockInstance& instance, const CompositorPlatform& platform,
+      const ShellConfig::ShadowConfig& shadowConfig, bool held
+  );
 
 } // namespace shell::dock

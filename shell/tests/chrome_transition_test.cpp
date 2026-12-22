@@ -346,7 +346,7 @@ namespace {
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, opacity));
 
     DockConfig mixed = blur;
-    mixed.autoHide = !base.autoHide;
+    mixed.hide = shell::ChromeHiding::Always;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, mixed));
   }
 

@@ -870,12 +870,6 @@ void Bar::updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea
 void Bar::rebuildInstanceContents(BarInstance& instance, const BarConfig& newConfig) {
   noctalia::profiling::ScopedTimer t(kLog, std::format("bar: rebuild contents [{}]", newConfig.name));
 
-  const bool restartHideDelay =
-      instance.autoHideDelayTimer.active() && instance.barConfig.autoHideDelayMs != newConfig.autoHideDelayMs;
-  if (restartHideDelay) {
-    instance.autoHideDelayTimer.stop();
-  }
-
   // Drop any pointer hover/capture state pointing into the widgets we're about
   // to destroy. Hover will be re-acquired on the next pointer motion.
   instance.inputDispatcher.pointerLeave();
@@ -937,12 +931,7 @@ void Bar::rebuildInstanceContents(BarInstance& instance, const BarConfig& newCon
     }
     instance.surface->requestLayout();
   }
-  if (restartHideDelay
-      && !instance.pointerInside
-      && instance.attachedPopupCount == 0
-      && barPointerHideAllowed(instance)) {
-    startHideFadeOut(instance);
-  }
+  updateHiding(instance);
 }
 
 void Bar::tickWidgets(std::vector<std::unique_ptr<Widget>>& widgets, float deltaMs) { ::tickWidgets(widgets, deltaMs); }

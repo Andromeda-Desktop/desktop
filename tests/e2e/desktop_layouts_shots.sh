@@ -27,8 +27,7 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 
 [dock]
 enabled = true
-auto_hide = false
-smart_auto_hide = false
+hide = "never"
 pinned = []
 # The Windows status cell; the islands bar shows it only once section 4 lists "group:status".
 [[bar.default.capsule_group]]

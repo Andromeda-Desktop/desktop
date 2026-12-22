@@ -1,6 +1,7 @@
 #include "config/config_migrations.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -23,6 +24,7 @@ namespace noctalia::config {
     // Fingerprint id for the [shell.screen_corners] reminder; no stored-file migration carries this number.
     constexpr int kShellScreenCornersIssueVersion = 22;
     constexpr int kHiddenCenterWidgetsMigrationVersion = 23;
+    constexpr int kChromeHideMigrationVersion = 24;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -123,6 +125,99 @@ namespace noctalia::config {
       }
     }
 
+    constexpr std::array<std::string_view, 5> kOldChromeHideKeys = {
+        "auto_hide", "smart_auto_hide", "reserve_space", "auto_hide_delay_ms", "show_on_workspace_switch",
+    };
+
+    [[nodiscard]] std::optional<bool> boolValue(const toml::table* table, std::string_view key) {
+      return table != nullptr ? (*table)[key].value<bool>() : std::nullopt;
+    }
+
+    template <typename OnChanged>
+    void migrateChromeHideTable(
+        toml::table& table, const toml::table* baseTable, const toml::table* parentTable,
+        const toml::table* baseParentTable, std::string_view path, OnChanged&& onChanged
+    ) {
+      const bool hasHide = table.contains("hide");
+      const bool hasSmart = table.contains("smart_auto_hide");
+      const bool hasAuto = table.contains("auto_hide");
+      const auto resolve = [&](std::string_view key) {
+        if (const auto v = table[key].value<bool>()) {
+          return *v;
+        }
+        if (const auto v = boolValue(baseTable, key)) {
+          return *v;
+        }
+        if (const auto v = boolValue(parentTable, key)) {
+          return *v;
+        }
+        return boolValue(baseParentTable, key).value_or(false);
+      };
+      bool changed = false;
+      if (!hasHide && (hasSmart || hasAuto)) {
+        const bool smart = resolve("smart_auto_hide");
+        const bool autoHide = resolve("auto_hide");
+        const std::string_view hide = smart ? "covered" : (autoHide ? "always" : "never");
+        table.insert_or_assign("hide", hide);
+        changed = true;
+      }
+      for (const std::string_view key : kOldChromeHideKeys) {
+        if (table.erase(key) > 0) {
+          changed = true;
+        }
+      }
+      if (changed) {
+        onChanged(std::string(path));
+      }
+    }
+
+    template <typename OnChanged>
+    void migrateChromeHideSection(
+        toml::table& section, const toml::table* baseSection, std::string_view path, OnChanged&& onChanged
+    ) {
+      if (auto* monitors = section["monitor"].as_table()) {
+        const toml::table* baseMonitors = baseSection != nullptr ? (*baseSection)["monitor"].as_table() : nullptr;
+        for (auto&& [match, monitor] : *monitors) {
+          auto* table = monitor.as_table();
+          if (table == nullptr) {
+            continue;
+          }
+          const toml::table* baseMonitor = baseMonitors != nullptr ? (*baseMonitors)[match.str()].as_table() : nullptr;
+          migrateChromeHideTable(
+              *table, baseMonitor, &section, baseSection, std::format("{}.monitor.{}", path, match.str()), onChanged
+          );
+        }
+      }
+      migrateChromeHideTable(section, baseSection, nullptr, nullptr, path, onChanged);
+    }
+
+    template <typename OnChanged>
+    void migrateChromeHide(toml::table& root, const toml::table& base, OnChanged&& onChanged) {
+      if (auto* bars = root["bar"].as_table()) {
+        const toml::table* baseBars = base["bar"].as_table();
+        for (auto&& [name, node] : *bars) {
+          auto* bar = node.as_table();
+          if (bar == nullptr) {
+            continue;
+          }
+          const toml::table* baseBar = baseBars != nullptr ? (*baseBars)[name.str()].as_table() : nullptr;
+          migrateChromeHideSection(*bar, baseBar, std::format("bar.{}", name.str()), onChanged);
+        }
+      }
+      if (auto* dock = root["dock"].as_table()) {
+        migrateChromeHideSection(*dock, base["dock"].as_table(), "dock", onChanged);
+      }
+    }
+
+    constexpr std::string_view kChromeHideMessage =
+        "auto_hide, smart_auto_hide, reserve_space, auto_hide_delay_ms and show_on_workspace_switch are replaced by hide = \"never\" | \"covered\" | \"always\"";
+
+    void migrateChromeHideSidecar(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
+      migrateChromeHide(root, base, [&diag](const std::string& path) {
+        diag.warn(path, std::string(kChromeHideMessage));
+      });
+    }
+
     std::uint64_t stableIssueHash(int migrationVersion, std::string_view path) {
       constexpr std::uint64_t kOffset = 14695981039346656037ULL;
       constexpr std::uint64_t kPrime = 1099511628211ULL;
@@ -179,6 +274,11 @@ namespace noctalia::config {
             .toVersion = kHiddenCenterWidgetsMigrationVersion,
             .summary = "bar: center widgets an islands bar never showed are removed",
             .apply = migrateHiddenCenterWidgets,
+        },
+        {
+            .toVersion = kChromeHideMigrationVersion,
+            .summary = "bar/dock: auto_hide, smart_auto_hide, reserve_space, auto_hide_delay_ms and show_on_workspace_switch are now hide",
+            .apply = migrateChromeHideSidecar,
         },
     };
     return migrations;
@@ -269,6 +369,14 @@ namespace noctalia::config {
                                  legacy.section, legacy.key, legacy.themeKey),
       });
     }
+    const toml::table noBase;
+    migrateChromeHide(root, noBase, [&issues](const std::string& path) {
+      issues.push_back({
+          .migrationVersion = kChromeHideMigrationVersion,
+          .path = path,
+          .message = std::string(kChromeHideMessage),
+      });
+    });
   }
 
   std::vector<std::pair<std::string, std::string>> legacyShellAnimationSettings(const toml::table& root) {

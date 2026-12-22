@@ -1487,13 +1487,6 @@
         "end": "Dopo il primo widget",
         "start": "Prima del primo widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Off",
-          "on": "On",
-          "smart": "Smart"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1950,13 +1943,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Off mantiene la barra visibile; On la nasconde finché non sposti il ​​puntatore sul bordo dello schermo; Smart mostra la barra su un'area di lavoro vuota e la nasconde quando le finestre sono aperte"
-        },
-        "auto-hide-delay": {
-          "description": "Attendi questo numero di millisecondi dopo che il puntatore esce prima di nascondere la barra; 0 nasconde immediatamente (solo in modalità attiva)",
-          "label": "Ritardo auto-hide"
-        },
         "background-opacity": {
           "description": "Opacità dello sfondo della barra"
         },
@@ -2084,15 +2070,8 @@
         "position": {
           "description": "Su quale bordo dello schermo si trova la barra"
         },
-        "reserve-space": {
-          "description": "Allontana le finestre dal bordo della barra"
-        },
         "shadow": {
           "description": "Proietta l'ombra globale della superficie dalla barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostra brevemente la barra quando l'area di lavoro attiva cambia",
-          "label": "Mostra al cambio area di lavoro"
         },
         "show-tooltip": {
           "description": "Mostra i tooltip al passaggio del mouse per i widget su questa barra; l'impostazione Mostra tooltip del widget stesso ha la precedenza su questa",
@@ -2195,9 +2174,6 @@
           "description": "Mostra le applicazioni in esecuzione solo sul monitor attivo",
           "label": "Solo monitor attivo"
         },
-        "auto-hide": {
-          "description": "Off mantiene il dock visibile; On lo nasconde finché non sposti il ​​puntatore sul bordo dello schermo; Smart mostra il dock su un'area di lavoro vuota e lo nasconde quando le finestre sono aperte"
-        },
         "background-opacity": {
           "description": "Opacità dello sfondo della dock"
         },
@@ -2294,9 +2270,6 @@
         },
         "position": {
           "description": "Su quale bordo dello schermo si trova la dock"
-        },
-        "reserve-space": {
-          "description": "Allontana le finestre dal bordo del dock"
         },
         "shadow": {
           "description": "Proietta l'ombra globale della superficie dalla dock"
@@ -3141,9 +3114,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Nascondi automaticamente"
-        },
         "background-opacity": {
           "label": "Opacità sfondo"
         },
@@ -3185,9 +3155,6 @@
         },
         "position": {
           "label": "Posizione"
-        },
-        "reserve-space": {
-          "label": "Riserva spazio"
         },
         "shadow": {
           "label": "Ombra"

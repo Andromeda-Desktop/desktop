@@ -277,7 +277,7 @@ namespace settings {
       r->addChild(ui::label({.text = roleText(user), .fontSize = Style::fontSizeBody * scale,
                              .color = colorSpecFromRole(ColorRole::Label2)}));
       if (ctx.deleteUser) {
-        r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
+        r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
                                [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] {
                                  open(detail);
                                }));

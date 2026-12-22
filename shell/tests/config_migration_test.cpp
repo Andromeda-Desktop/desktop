@@ -230,6 +230,125 @@ namespace {
     expect(hasIssuePath(issues, "theme.accent_source"), "config.toml color gave no reminder");
   }
 
+  void checkChromeHideMigration() {
+    toml::table root = toml::parse(
+        "config_version = 23\n"
+        "[bar.smart]\n"
+        "smart_auto_hide = true\n"
+        "auto_hide = true\n"
+        "reserve_space = false\n"
+        "auto_hide_delay_ms = 500\n"
+        "show_on_workspace_switch = false\n"
+        "[bar.auto]\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = false\n"
+        "[bar.off]\n"
+        "auto_hide = false\n"
+        "smart_auto_hide = false\n"
+        "[bar.reserve_only]\n"
+        "reserve_space = false\n"
+        "[bar.explicit]\n"
+        "hide = \"never\"\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = true\n"
+        "[bar.smart.monitor.\"DP-1\"]\n"
+        "auto_hide = false\n"
+        "[dock]\n"
+        "smart_auto_hide = true\n"
+        "auto_hide = true\n"
+        "reserve_space = true\n"
+        "[dock.monitor.laptop]\n"
+        "auto_hide = true\n"
+        "smart_auto_hide = false\n"
+    );
+    noctalia::config::schema::Diagnostics diag;
+    const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 23, diag);
+    expect(applied == noctalia::config::currentConfigVersion(), "hide migration did not reach current version");
+    expect(root["bar"]["smart"]["hide"].value<std::string>() == "covered", "smart did not win over auto");
+    for (const char* key : {"auto_hide", "smart_auto_hide", "reserve_space", "auto_hide_delay_ms",
+                            "show_on_workspace_switch"}) {
+      expect(!root["bar"]["smart"][key], std::format("old key {} was not erased from bar.smart", key));
+    }
+    expect(root["bar"]["auto"]["hide"].value<std::string>() == "always", "auto_hide true did not become always");
+    expect(root["bar"]["off"]["hide"].value<std::string>() == "never", "both false did not become never");
+    expect(!root["bar"]["reserve_only"]["hide"], "reserve_space alone invented hide");
+    expect(!root["bar"]["reserve_only"]["reserve_space"], "reserve_space alone was not erased");
+    expect(root["bar"]["explicit"]["hide"].value<std::string>() == "never", "existing hide was overwritten");
+    expect(!root["bar"]["explicit"]["auto_hide"], "old auto_hide stayed next to explicit hide");
+    expect(!root["bar"]["explicit"]["smart_auto_hide"], "old smart_auto_hide stayed next to explicit hide");
+    expect(
+        root["bar"]["smart"]["monitor"]["DP-1"]["hide"].value<std::string>() == "covered",
+        "monitor override did not inherit parent smart_auto_hide"
+    );
+    expect(root["dock"]["hide"].value<std::string>() == "covered", "dock smart did not win over auto");
+    expect(!root["dock"]["reserve_space"], "dock reserve_space was not erased");
+    expect(
+        root["dock"]["monitor"]["laptop"]["hide"].value<std::string>() == "always",
+        "dock monitor override smart=false auto=true did not become always"
+    );
+
+    const toml::table base = toml::parse(
+        "[bar.smart_in_base]\n"
+        "smart_auto_hide = true\n"
+        "[bar.auto_in_base]\n"
+        "auto_hide = true\n"
+        "[dock]\n"
+        "smart_auto_hide = true\n"
+    );
+    toml::table partial = toml::parse(
+        "config_version = 23\n"
+        "[bar.smart_in_base]\n"
+        "auto_hide = false\n"
+        "[bar.auto_in_base]\n"
+        "smart_auto_hide = false\n"
+        "[dock]\n"
+        "auto_hide = true\n"
+    );
+    (void)noctalia::config::applyPendingConfigMigrations(partial, base, 23, diag);
+    expect(
+        partial["bar"]["smart_in_base"]["hide"].value<std::string>() == "covered",
+        "override setting only auto_hide did not read smart_auto_hide from base"
+    );
+    expect(
+        partial["bar"]["auto_in_base"]["hide"].value<std::string>() == "always",
+        "override setting only smart_auto_hide did not read auto_hide from base"
+    );
+    expect(
+        partial["dock"]["hide"].value<std::string>() == "covered",
+        "dock override setting only auto_hide did not read smart_auto_hide from base"
+    );
+
+    toml::table handWritten = toml::parse(
+        "[bar.main]\n"
+        "auto_hide = true\n"
+        "[bar.main.monitor.\"DP-2\"]\n"
+        "smart_auto_hide = true\n"
+        "[dock]\n"
+        "auto_hide = false\n"
+        "smart_auto_hide = false\n"
+    );
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    expect(handWritten["bar"]["main"]["hide"].value<std::string>() == "always", "config.toml auto_hide did not migrate");
+    expect(!handWritten["bar"]["main"]["auto_hide"], "config.toml auto_hide was not erased");
+    expect(
+        handWritten["bar"]["main"]["monitor"]["DP-2"]["hide"].value<std::string>() == "covered",
+        "config.toml bar monitor smart_auto_hide did not migrate"
+    );
+    expect(handWritten["dock"]["hide"].value<std::string>() == "never", "config.toml dock did not migrate");
+    expect(hasIssuePath(issues, "bar.main"), "config.toml bar.main gave no reminder");
+    expect(hasIssuePath(issues, "bar.main.monitor.DP-2"), "config.toml bar monitor gave no reminder");
+    expect(hasIssuePath(issues, "dock"), "config.toml dock gave no reminder");
+
+    toml::table current = toml::parse(std::format(
+        "config_version = {}\n[dock]\nauto_hide = true\n", noctalia::config::currentConfigVersion()
+    ));
+    (void)noctalia::config::applyPendingConfigMigrations(
+        current, kNoBase, noctalia::config::currentConfigVersion(), diag
+    );
+    expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
+  }
+
   void checkHiddenCenterWidgetsMigration() {
     toml::table root = toml::parse(
         "config_version = 21\n"
@@ -322,6 +441,7 @@ namespace {
 } // namespace
 
 int main() {
+  checkChromeHideMigration();
   checkHiddenCenterWidgetsMigration();
   checkDefaultIslandEndLane();
   checkPreviousDefaultEndLaneUpgrades();

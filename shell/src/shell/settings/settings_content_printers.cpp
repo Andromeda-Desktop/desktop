@@ -127,8 +127,7 @@ namespace settings {
         r->addChild(plainButton(i18n::tr("settings.printers.resume"), ButtonVariant::Primary, scale,
                                 [model, name = p.name] { model->act(name, [name] { return resumePrinter(name); }); }));
       }
-      r->addChild(plainButton(i18n::tr("settings.printers.details"), ButtonVariant::Ghost, scale,
-                              [open = ctx.openDetail, id = detailId(p)] { open(id); }));
+      r->addChild(chevronButton(p.label, scale, [open = ctx.openDetail, id = detailId(p)] { open(id); }));
       card.addChild(std::move(r));
     }
 

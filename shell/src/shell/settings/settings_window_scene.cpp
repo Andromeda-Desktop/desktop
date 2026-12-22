@@ -1104,11 +1104,7 @@ void SettingsWindow::rebuildSettingsContent() {
           .paddingV = Style::spaceXs * scale,
           .paddingH = Style::spaceXs * scale,
           .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, toParent, target = toParent ? std::string(parentPage->id) : m_selectedSection] {
-                navigateTo(target, toParent ? std::string{} : m_selectedBarName, false, {},
-                           toParent ? std::string{} : m_selectedMonitorOverride);
-              },
+          .onClick = [this] { navigateUp(); },
       }));
       m_contentContainer->addChild(std::move(upRow));
     }
@@ -2471,7 +2467,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
     m_expertOpen = false;
   }
   if (m_navHistory.empty()) {
-    m_navHistory.push_back(NavEntry{.page = m_selectedSection, .bar = m_selectedBarName, .expert = m_expertOpen});
+    m_navHistory.push_back({.entry = {.page = m_selectedSection, .bar = m_selectedBarName, .expert = m_expertOpen}});
     m_navIndex = 0;
   }
 

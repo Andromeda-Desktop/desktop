@@ -62,9 +62,9 @@ namespace settings {
   // Hairline between the rows of a card body.
   void addSettingsRowSeparators(Flex& body, float scale);
   // A full-width chevron row that opens another view or a fold; `trailing` is a muted value or count.
-  [[nodiscard]] std::unique_ptr<Button> makeSettingsLinkRow(std::string_view label, std::string_view trailing, float scale,
-                                                          std::function<void()> onClick,
-                                                          std::string_view glyph = "chevron-right");
+  [[nodiscard]] std::unique_ptr<Flex> makeSettingsLinkRow(std::string_view label, std::string_view trailing, float scale,
+                                                        std::function<void()> onClick,
+                                                        std::string_view glyph = "chevron-right");
 
   [[nodiscard]] std::optional<std::size_t>
   optionIndex(const std::vector<SelectOption>& options, std::string_view value);

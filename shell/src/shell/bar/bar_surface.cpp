@@ -388,7 +388,7 @@ namespace bar_detail {
       }
     }
 
-    spec.exclusiveZone = barConfig.reserveSpace ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
+    spec.exclusiveZone = shell::chromeReservesEdge(barConfig.hide) ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
     return spec;
   }
 
@@ -1158,7 +1158,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   const float barAreaW = barVisual.width;
   const float barAreaH = barVisual.height;
 
-  if (instance.sceneRoot == nullptr) {
+  const bool created = instance.sceneRoot == nullptr;
+  if (created) {
     instance.sceneRoot = ui::node({});
     instance.sceneRoot->setAnimationManager(&instance.animations);
     instance.sceneRoot->setSize(w, h);
@@ -1262,17 +1263,11 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
       updateAccordionExpansion(*inst, next);
     });
 
-    if (instance.barConfig.smartAutoHide && m_platform != nullptr) {
-      instance.smartAutoHidePinnedVisible = smartAutoHideWantsPinnedVisible(*m_platform, instance.output);
-    }
     // A new surface starts with no compositor translate: the shell places the content again.
     instance.compositorSlide = false;
     instance.compositorSliding = false;
     if (barConfigUsesSlideSurface(instance.barConfig)) {
       instance.slideRoot->setOpacity(1.0F);
-      const bool startHidden =
-          instance.barConfig.smartAutoHide ? !instance.smartAutoHidePinnedVisible : instance.barConfig.autoHide;
-      instance.hideOpacity = startHidden ? 0.0F : 1.0F;
     } else {
       instance.slideRoot->setOpacity(1.0F);
       instance.hideOpacity = 1.0F;
@@ -1387,6 +1382,15 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   );
   instance.slideHiddenDx = hiddenDelta.first;
   instance.slideHiddenDy = hiddenDelta.second;
+  if (!barHidesByIsland(instance.barConfig)) {
+    instance.pieces[0].rest = {barAreaX, barAreaY, barAreaW, barAreaH};
+  }
+  if (created && barConfigUsesSlideSurface(instance.barConfig)) {
+    placeHidingPieces(instance);
+  }
+  if (barHidesByIsland(instance.barConfig)) {
+    layoutBarIslands(instance, isVertical);
+  }
   syncBarSlideLayerTransform(instance);
 
   // A rebuilt scene may sit on a new surface, so always send the region once.

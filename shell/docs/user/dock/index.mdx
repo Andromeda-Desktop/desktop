@@ -27,9 +27,7 @@ margin_ends         = 0          # inset from each end of the dock along its mai
 margin_edge         = 12         # distance from the nearest screen edge (positive values float the dock)
 
 show_running        = true       # also show running apps not in the pinned list
-auto_hide           = false      # slide out when pointer leaves; reveal from edge trigger strip
-smart_auto_hide     = false      # show when the active workspace is empty; hide when it has windows
-reserve_space       = true       # reserve compositor exclusive zone / push windows away
+hide                = "never"    # never | covered (a window is over it) | always
 layer               = "top"      # top | overlay (overlay keeps the dock above fullscreen apps)
 
 active_scale        = 1.0        # icon scale for the focused app (clamped 0.1–1.75)
@@ -76,7 +74,7 @@ pinned              = ["firefox", "org.gnome.Nautilus"]
 match     = "DELL"
 enabled   = true
 position  = "left"
-auto_hide = true
+hide      = "always"
 ```
 
 Selectors use the same rules as bar monitor overrides: an exact connector name such as `eDP-1`, or a word-boundary token in the output description. `match` defaults to the subtable name, so `[dock.monitor."DP-1"]` works without an explicit `match` key.
@@ -150,29 +148,17 @@ Leaving the dock surface while dragging cancels the reorder. Tooltips are hidden
 
 ---
 
-## Auto-hide
+## Hiding
 
-Dock settings expose **Off**, **On**, and **Smart** as one control. In config they map to `auto_hide` and `smart_auto_hide`:
+`hide` sets when the dock leaves the screen edge. It can be set per monitor.
 
-- **Off**: `auto_hide = false`, `smart_auto_hide = false`
-- **On**: pointer auto-hide (`auto_hide = true`)
-- **Smart**: workspace-based hide (`smart_auto_hide = true`, `auto_hide = false`)
+- `never`: the dock stays, and windows keep clear of it.
+- `covered`: the dock leaves while a window is over it. A window that only touches it does not count.
+- `always`: the dock leaves whenever it is not in use.
 
-When `auto_hide = true`, the dock slides out after the pointer leaves and slides back in when the pointer reaches the matching screen edge trigger strip.
+With `covered` and `always`, windows use the whole screen, and the dock comes back when the pointer reaches its screen edge.
 
-### Smart auto-hide
-
-Set auto-hide to **Smart** in dock settings (or `smart_auto_hide = true` with `auto_hide = false` in config). The dock stays visible while the active workspace on that monitor is empty and hides when the workspace has windows.
-
-Windows reported as minimised by Andromeda, KDE Plasma, or labwc do not hide the dock. Minimising the last visible window keeps the dock visible; workspace occupancy and window counts still include minimised windows.
-
-- Mutually exclusive with pointer auto-hide; if both are set in config, smart auto-hide takes precedence.
-- Uses the same slide animation and edge reveal strip while hidden.
-- On compositors that report overview state (Niri), the dock is kept visible while overview is open.
-
-In the Andromeda overview the dock steps aside in every auto-hide mode: it slides out of view while the overview is open, takes no clicks, and slides back when the overview closes.
-
-`reserve_space` controls whether the dock keeps a compositor exclusive zone. With both auto-hide modes off, `reserve_space = true` keeps windows pushed away; `reserve_space = false` overlays the dock on top of full-screen clients. With pointer or smart auto-hide active, `reserve_space = false` retracts the dock as an overlay (no gap); `reserve_space = true` keeps the gap while the dock slides out of view.
+In the Andromeda overview the dock steps aside in every mode: it slides out of view while the overview is open, takes no clicks, and slides back when the overview closes.
 
 `layer` selects the Wayland layer-shell stacking layer (`top` or `overlay`). Use `overlay` so the dock stays reachable above fullscreen apps, the same idea as the bar's Wayland Layer setting.
 

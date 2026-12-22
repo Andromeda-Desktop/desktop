@@ -54,6 +54,10 @@ pub const WATCH: &[crate::db_watch::Watch] = &[
     crate::db_watch::Watch { dir: "/var/lib/pacman/sync", names: &[], suffix: ".db" },
 ];
 
+pub fn history() -> std::io::Result<Vec<andromeda_update::history::Entry>> {
+    Ok(andromeda_update::history::pacman(&andromeda_update::history::tail(Path::new("/var/log/pacman.log"))?))
+}
+
 /// Lists upgrades with `checkupdates` (pacman-contrib), which syncs a private copy of the databases in `db`.
 pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     tokio::fs::create_dir_all(db).await?;

@@ -1336,13 +1336,6 @@
         "end": "بعد الودجت الأولى",
         "start": "قبل الودجت الأولى"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "متوقف",
-          "on": "مفعّل",
-          "smart": "ذكي"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1709,9 +1702,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "إخفاء الشريط تلقائياً عند عدم الاستخدام"
-        },
         "background-opacity": {
           "description": "شفافية خلفية الشريط"
         },
@@ -1831,15 +1821,8 @@
         "position": {
           "description": "حافة الشاشة التي يقع عليها الشريط"
         },
-        "reserve-space": {
-          "description": "إبعاد النوافذ عن حافة الشريط"
-        },
         "shadow": {
           "description": "إسقاط ظل السطح العام من الشريط"
-        },
-        "show-on-workspace-switch": {
-          "description": "إظهار الشريط لفترة قصيرة عند تغيير مساحة العمل النشطة",
-          "label": "الإظهار عند تغيير مساحة العمل"
         },
         "start-widgets": {
           "description": "ودجت في بداية الشريط (يسار/أعلى)",
@@ -1938,9 +1921,6 @@
           "description": "إظهار التطبيقات التي تعمل على الشاشة النشطة فقط",
           "label": "الشاشة النشطة فقط"
         },
-        "auto-hide": {
-          "description": "إخفاء المنصة تلقائياً عند عدم الاستخدام"
-        },
         "background-opacity": {
           "description": "شفافية خلفية المنصة"
         },
@@ -2037,9 +2017,6 @@
         },
         "position": {
           "description": "حافة الشاشة التي تقع عليها المنصة"
-        },
-        "reserve-space": {
-          "description": "إبعاد النوافذ عن حافة المنصة"
         },
         "shadow": {
           "description": "إسقاط ظل السطح العام من المنصة"
@@ -2743,9 +2720,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "إخفاء تلقائي"
-        },
         "background-opacity": {
           "label": "شفافية الخلفية"
         },
@@ -2787,9 +2761,6 @@
         },
         "position": {
           "label": "الموقع"
-        },
-        "reserve-space": {
-          "label": "حجز المساحة"
         },
         "shadow": {
           "label": "الظل"

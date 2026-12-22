@@ -1492,13 +1492,6 @@
         "end": "Після першого віджета",
         "start": "Перед першим віджетом"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Вимк.",
-          "on": "Увімк.",
-          "smart": "Розумне"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1883,9 +1876,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Автоматично ховати панель, коли нею не користуються"
-        },
         "background-opacity": {
           "description": "Непрозорість фону Бару"
         },
@@ -1993,14 +1983,8 @@
         "position": {
           "description": "На якому краю екрана розташована панель"
         },
-        "reserve-space": {
-          "description": "Відсувати вікна від краю Bar"
-        },
         "shadow": {
           "description": "Відкидати глобальну тінь поверхні з панелі"
-        },
-        "show-on-workspace-switch": {
-          "label": "Показувати при перемиканні робочих просторів"
         },
         "show-tooltip": {
           "label": "Показувати підказки"
@@ -2101,9 +2085,6 @@
           "description": "Показувати лише застосунки, запущені на активному моніторі",
           "label": "Лише активний монітор"
         },
-        "auto-hide": {
-          "description": "Автоматично ховати док-панель, коли нею не користуються"
-        },
         "background-opacity": {
           "description": "Прозорість фону Dock"
         },
@@ -2191,9 +2172,6 @@
         },
         "position": {
           "description": "На якій грані екрана розташований Dock"
-        },
-        "reserve-space": {
-          "description": "Відсувати вікня від краю Dock"
         },
         "shadow": {
           "description": "Відкидати глобальну тінь поверхні від dock"
@@ -2695,9 +2673,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Автоприховування"
-        },
         "background-opacity": {
           "label": "Непрозорість фону"
         },
@@ -2736,9 +2711,6 @@
         },
         "position": {
           "label": "Розташування"
-        },
-        "reserve-space": {
-          "label": "Зарезервувати місце"
         },
         "shadow": {
           "label": "Тінь"

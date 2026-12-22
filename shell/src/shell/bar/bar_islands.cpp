@@ -418,6 +418,9 @@ namespace bar_detail {
 
   // Each island spans the bar's thickness and its widgets' extent plus an inset of 0.3 x thickness at both ends. A lane
   // with a shown island_break has one island per segment; the last one is islands[lane].
+  // The live activity rests in the center of a bar with no center widgets; about its resting length.
+  constexpr float kLiveActivityExtent = 200.0F;
+
   void layoutBarIslands(BarInstance& instance, bool isVertical) {
     if (!instance.barConfig.islands || instance.bg == nullptr || instance.slideRoot == nullptr) {
       return;
@@ -426,6 +429,11 @@ namespace bar_detail {
     float rootY = 0.0F;
     Node::absolutePosition(instance.slideRoot, rootX, rootY);
     const float cross = isVertical ? instance.bg->width() : instance.bg->height();
+    const bool byIsland = barHidesByIsland(instance.barConfig);
+    const std::array<Node*, 3> slots{instance.startSlot, instance.centerSlot, instance.endSlot};
+    instance.contentClip->setClipChildren(!byIsland);
+    float slideX = 0.0F;
+    float slideY = 0.0F;
     const auto place = [&](Box* island, Box* shadow, bool shown, float mainStart, float mainEnd, const IslandInsets& inset) {
       if (island == nullptr) {
         return;
@@ -442,8 +450,8 @@ namespace bar_detail {
       const float w = isVertical ? cross : main + inset.start + inset.end;
       const float h = isVertical ? main + inset.start + inset.end : cross;
       island->setPosition(
-          isVertical ? instance.bg->x() : mainStart - rootX - inset.start,
-          isVertical ? mainStart - rootY - inset.start : instance.bg->y()
+          isVertical ? instance.bg->x() + slideX : mainStart - rootX - inset.start,
+          isVertical ? mainStart - rootY - inset.start : instance.bg->y() + slideY
       );
       island->setSize(w, h);
       island->setRadius(std::min(w, h) * 0.5F);
@@ -475,6 +483,21 @@ namespace bar_detail {
       const float sectionStart = isVertical ? y : x;
       const float sectionEnd = sectionStart + main;
       const IslandInsets inset = barIslandInsets(instance.barConfig, lane);
+      if (byIsland) {
+        auto& piece = instance.pieces[lane];
+        slideX = instance.slideHiddenDx * (1.0F - piece.shown);
+        slideY = instance.slideHiddenDy * (1.0F - piece.shown);
+        slots[lane]->setPosition(isVertical ? slideX : slots[lane]->x(), isVertical ? slots[lane]->y() : slideY);
+        float restStart = sectionStart - inset.start;
+        float restMain = shown ? main + inset.start + inset.end : 0.0F;
+        if (lane == 1 && instance.centerWidgets.empty()) {
+          restMain = kLiveActivityExtent * instance.barConfig.scale;
+          restStart = isVertical ? rootY + instance.bg->y() + (instance.bg->height() - restMain) * 0.5F
+                                 : rootX + instance.bg->x() + (instance.bg->width() - restMain) * 0.5F;
+        }
+        piece.rest = isVertical ? shell::ChromeRect{rootX + instance.bg->x(), restStart, cross, restMain}
+                                : shell::ChromeRect{restStart, rootY + instance.bg->y(), restMain, cross};
+      }
       const auto& widgets = barLaneWidgets(instance, lane);
       const auto segments = shown ? barLaneSegments(instance, lane) : std::vector<BarLaneSegment>(1);
       float segmentStart = sectionStart;
@@ -709,7 +732,7 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       break;
     }
     if (barSupportsSlideBehavior(m_hoveredInstance->barConfig) && m_hoveredInstance->sceneRoot != nullptr) {
-      revealAutoHideBar(*m_hoveredInstance);
+      updateHiding(*m_hoveredInstance);
     }
     break;
   }
@@ -718,11 +741,7 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       m_hoveredInstance->pointerInside = false;
       m_hoveredInstance->inputDispatcher.pointerLeave();
       updateAccordionExpansion(*m_hoveredInstance, nullptr);
-      const bool suppressAutoHide =
-          (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*m_hoveredInstance) : false;
-      if (barPointerHideAllowed(*m_hoveredInstance) && !suppressAutoHide) {
-        startHideFadeOut(*m_hoveredInstance);
-      }
+      updateHiding(*m_hoveredInstance);
       m_hoveredInstance = nullptr;
     }
     break;
@@ -740,6 +759,9 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       break;
     }
     updateAccordionExpansion(*hovered, hovered->inputDispatcher.hoveredArea());
+    if (barHidesByIsland(hovered->barConfig)) {
+      updateHiding(*hovered);
+    }
     break;
   }
   case PointerEvent::Type::Button: {

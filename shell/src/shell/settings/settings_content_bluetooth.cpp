@@ -45,7 +45,7 @@ namespace settings {
           r->addChild(plainButton(i18n::tr("settings.bluetooth.connect"), ButtonVariant::Ghost, scale,
                                   [bt, path = device.path] { bt->connect(path); }));
         }
-        r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
+        r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
                                [open = ctx.openDetail, id = detailId(device)] { open(id); }));
       } else {
         r->addChild(plainButton(i18n::tr("settings.bluetooth.connect"), ButtonVariant::Ghost, scale,

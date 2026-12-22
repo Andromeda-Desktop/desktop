@@ -23,15 +23,16 @@ namespace settings {
     std::function<void(bool enable)> scheduleTonight;
     std::function<void()> restart;
     std::function<void(const std::string& url)> openLink;
-    // "andromeda", "system", "apps" or "firmware": the package list of that group.
-    std::function<void(const std::string& group)> openGroup;
+    // Opens a list or a failure of this page: `what` is a group ("system"), "error:<source>" or "history:<time>".
+    std::function<void(const std::string& title, const std::string& what)> openDetail;
+    std::function<void(const std::string& text)> copy;
     std::function<void(bool on)> setCheckDaily;
   };
 
-  // Settings › Software Update (.agent/DESIGN.md "Software Update page (U3)", direction A). `group` non-empty shows
-  // that group's package list. `hookFailures`: (event, script) of user hooks that failed.
+  // Settings › Software Update (.agent/DESIGN.md "Software Update page (U3)", direction A). `detail` non-empty shows
+  // what SoftwareUpdateActions::openDetail opened. `hookFailures`: (event, script) of user hooks that failed.
   void addSoftwareUpdate(
-      Flex& content, float scale, const SoftwareUpdateService* service, std::string_view group,
+      Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
       const std::vector<std::pair<std::string, std::string>>& hookFailures, bool checkDaily,
       const SoftwareUpdateActions& actions
   );

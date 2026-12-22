@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <ctime>
 #include <format>
+#include <utility>
 #include <ranges>
 
 namespace settings {
@@ -54,16 +55,48 @@ namespace settings {
       return static_cast<std::size_t>(std::ranges::count(service.updates(), group, &SoftwareUpdate::group));
     }
 
-    std::string lastCheckText(std::int64_t when) {
-      if (when <= 0) {
-        return {};
-      }
+    std::string dateText(std::int64_t when) {
       const auto then = static_cast<std::time_t>(when);
+      const auto now = std::time(nullptr);
       std::tm tm{};
+      std::tm today{};
       localtime_r(&then, &tm);
-      char text[32];
-      std::strftime(text, sizeof(text), "%d %b %H:%M", &tm);
-      return i18n::tr("settings.update.last-check", "time", std::string(text));
+      localtime_r(&now, &today);
+      char text[64];
+      const bool sameDay = tm.tm_year == today.tm_year && tm.tm_yday == today.tm_yday;
+      std::strftime(text, sizeof(text), sameDay ? "%H:%M" : tm.tm_year == today.tm_year ? "%d %b, %H:%M" : "%d %b %Y", &tm);
+      return sameDay ? i18n::tr("settings.update.today", "time", std::string(text)) : std::string(text);
+    }
+
+    std::string lastCheckText(std::int64_t when) {
+      return when <= 0 ? std::string{} : i18n::tr("settings.update.last-check", "time", dateText(when));
+    }
+
+    // Where a group's updates come from: Andromeda's packages are in the same check as the system's.
+    std::string_view sourceOf(std::string_view group) { return group == "andromeda" ? std::string_view("system") : group; }
+
+    std::string sourceName(std::string_view name) {
+      if (name == "system" || name == "news") {
+        return i18n::tr("settings.update.source." + std::string(name), "distro", distroName());
+      }
+      return i18n::tr("settings.update.group." + std::string(name));
+    }
+
+    // What went wrong and what to do, in one sentence.
+    std::string failureText(const SoftwareUpdateSource& source) {
+      return i18n::tr("settings.update.reason." + source.reason);
+    }
+
+    bool failed(const SoftwareUpdateSource* source) { return source != nullptr && source->state == "failed"; }
+
+    std::string checkingText(const SoftwareUpdateService& service) {
+      std::string names;
+      for (const auto& source : service.sources()) {
+        if (source.state == "checking") {
+          names += (names.empty() ? "" : ", ") + sourceName(source.name);
+        }
+      }
+      return names;
     }
 
     std::unique_ptr<Flex> caption(std::string_view text, float scale) {
@@ -86,48 +119,8 @@ namespace settings {
       return std::string(version);
     }
 
-    // Andromeda's own packages (desktop, Link): updated alone, without the Arch news gate.
-    void addAndromeda(Flex& content, float scale, const SoftwareUpdateService& service,
-                      const SoftwareUpdateActions& actions) {
-      const std::size_t count = groupCount(service, "andromeda");
-      if (count == 0) {
-        return;
-      }
-      const auto& updates = service.updates();
-      const auto meta = std::ranges::find_if(
-          updates, [](const SoftwareUpdate& u) { return u.group == "andromeda" && u.name == "andromeda"; });
-      Flex* card = rows::addCard(content, scale);
-      auto r = rows::row(scale);
-      r->addChild(rows::symbol("sparkles", Tokens::sizeSymbol * scale, ColorRole::Label2));
-      auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-      copy->addChild(makeLabel(meta == updates.end()
-                                   ? i18n::tr("settings.update.andromeda-title")
-                                   : i18n::tr("settings.update.andromeda-version", "version", shortVersion(meta->newVersion)),
-                               Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold));
-      copy->addChild(makeLabel(i18n::tr("settings.update.available", "count", std::to_string(count), "size",
-                                        sizeText(groupBytes(service, "andromeda"))),
-                               Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
-      r->addChild(std::move(copy));
-      if (service.canInstall() && service.runState() != RunState::Running) {
-        r->addChild(rows::plainButton(i18n::tr("settings.update.andromeda-update"), ButtonVariant::Primary, scale,
-                                      actions.upgradeAndromeda));
-      }
-      card->addChild(std::move(r));
-    }
-
     void addNews(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
       if (service.news().empty()) {
-        // Blocked with no item: the feed has not been read yet (offline, or the first check runs).
-        if (service.newsBlocksSystem() && service.available() && !service.checking()) {
-          Flex* card = rows::addCard(content, scale);
-          auto r = rows::row(scale);
-          r->addChild(rows::symbol("alert-triangle", Tokens::sizeSymbol * scale, ColorRole::Label2));
-          r->addChild(makeLabel(i18n::tr("settings.update.news-unknown", "distro", distroName()), Style::fontSizeBody * scale,
-                                colorSpecFromRole(ColorRole::Label1)));
-          r->addChild(ui::spacer());
-          r->addChild(rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Default, scale, actions.check));
-          card->addChild(std::move(r));
-        }
         return;
       }
       const auto& item = service.news().front();
@@ -135,7 +128,7 @@ namespace settings {
       auto top = rows::row(scale);
       top->addChild(rows::symbol("alert-triangle", Tokens::sizeSymbol * scale, ColorRole::Label2));
       auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-      copy->addChild(makeLabel(i18n::tr("settings.update.news-title", "distro", distroName()), Style::fontSizeBody * scale,
+      copy->addChild(makeLabel(i18n::tr("settings.update.news-title"), Style::fontSizeBody * scale,
                                colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold));
       copy->addChild(makeLabel(item.title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
       top->addChild(std::move(copy));
@@ -149,9 +142,12 @@ namespace settings {
     }
 
     void addHero(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
-      // Update Now runs the full system upgrade (System and Andromeda); Apps and Firmware rows show their own count.
-      const std::size_t count = groupCount(service, "system") + groupCount(service, "andromeda");
-      const std::uint64_t bytes = groupBytes(service, "system") + groupBytes(service, "andromeda");
+      // Update Now installs the System, Andromeda and Apps updates.
+      const std::size_t count =
+          groupCount(service, "system") + groupCount(service, "andromeda") + groupCount(service, "apps");
+      const std::uint64_t bytes =
+          groupBytes(service, "system") + groupBytes(service, "andromeda") + groupBytes(service, "apps");
+      const SoftwareUpdateSource* system = service.source("system");
       rows::Hero hero;
       hero.glyph = "download";
       std::unique_ptr<Flex> progress;
@@ -197,16 +193,39 @@ namespace settings {
         [[fallthrough]];
       case RunState::Done:
       case RunState::Idle:
-        if (service.restartNeeded()) {
+        if (service.checking()) {
+          hero.title = i18n::tr("settings.update.checking");
+          hero.status = checkingText(service);
+          hero.action = ui::spinner({.spinnerSize = Tokens::sizeSymbol * scale, .spinning = true});
+        } else if (!service.checkError().empty() || !service.available()) {
+          hero.glyph = "alert-triangle";
+          hero.title = i18n::tr("settings.update.check-failed");
+          hero.status = service.checkError().empty() ? i18n::tr("settings.update.unavailable") : service.checkError();
+          hero.action =
+              rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale, actions.check);
+        } else if (service.restartNeeded()) {
           hero.on = true;
           hero.title = i18n::tr("settings.update.restart-needed");
-          hero.action = rows::plainButton(i18n::tr("settings.update.restart"), ButtonVariant::Primary, scale,
-                                          actions.restart);
-        } else if (service.checking()) {
-          hero.title = i18n::tr("settings.update.checking");
-        } else if (!service.available()) {
-          hero.title = i18n::tr("settings.update.unavailable");
+          hero.status = lastCheckText(service.lastCheck());
+          auto buttons = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
+          buttons->addChild(
+              rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Default, scale, actions.check)
+          );
+          buttons->addChild(
+              rows::plainButton(i18n::tr("settings.update.restart"), ButtonVariant::Primary, scale, actions.restart)
+          );
+          hero.action = std::move(buttons);
+        } else if (service.lastCheck() <= 0) {
+          hero.title = i18n::tr("settings.update.never-checked");
+          hero.action = rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Primary, scale, actions.check);
+        } else if (count == 0 && failed(system)) {
+          hero.glyph = "alert-triangle";
+          hero.title = i18n::tr("settings.update.check-failed");
+          hero.status = failureText(*system);
+          hero.action =
+              rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale, actions.check);
         } else if (count == 0) {
+          hero.glyph = "check";
           hero.title = i18n::tr("settings.update.up-to-date");
           hero.status = lastCheckText(service.lastCheck());
           hero.action = rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Default, scale,
@@ -238,7 +257,10 @@ namespace settings {
             static_cast<Button*>(now.get())->setEnabled(!blocked);
             buttons->addChild(std::move(now));
             if (blocked) {
-              hero.status = i18n::tr("settings.update.news-first", "distro", distroName());
+              const auto* news = service.source("news");
+              hero.status = service.news().empty() && failed(news)
+                  ? i18n::tr("settings.update.news-unknown", "reason", failureText(*news))
+                  : i18n::tr("settings.update.news-first");
             }
             if (service.needsSystemFirst()) {
               hero.status = i18n::tr("settings.update.needs-system");
@@ -271,61 +293,142 @@ namespace settings {
         Flex* card = rows::addCard(content, scale);
         card->addChild(caption(i18n::tr("settings.update.apps-failed", "error", service.appsError()), scale));
       }
-      if (!service.errors().empty() && service.runState() != RunState::Running) {
-        Flex* card = rows::addCard(content, scale);
-        for (const auto& error : service.errors()) {
-          card->addChild(caption(error, scale));
-        }
-        auto retry = rows::row(scale);
-        retry->addChild(ui::spacer());
-        retry->addChild(rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Default, scale, actions.check));
-        card->addChild(std::move(retry));
-      }
     }
 
-    void addGroups(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
-      Flex* card = nullptr;
-      for (const std::string_view group : kGroups) {
+    // Every source on its own line, always: how many updates it has, that it is up to date, or why it failed.
+    void addSources(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
+      if (service.sources().empty()) {
+        return;
+      }
+      Flex* card = rows::addSection(content, i18n::tr("settings.update.sources"), nullptr, scale);
+      static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kRows{{
+          {"andromeda", "sparkles"}, {"system", "package"}, {"apps", "apps"}, {"snaps", "apps"}, {"firmware", "cpu"},
+          {"news", "news"}, {"held", "lock"},
+      }};
+      for (const auto& [group, glyph] : kRows) {
         const std::size_t count = groupCount(service, group);
-        if (count == 0) {
+        const SoftwareUpdateSource* source = service.source(group == "held" ? "system" : sourceOf(group));
+        if (source == nullptr || (group == "held" && count == 0)) {
           continue;
         }
-        if (card == nullptr) {
-          card = rows::addCard(content, scale);
+        const std::string name = sourceName(group);
+        const auto open = [open = actions.openDetail, name](std::string what) {
+          return [open, name, what = std::move(what)] { open(name, what); };
+        };
+        if (failed(source)) {
+          Flex* r = rows::addTwoLineRow(*card, "alert-triangle", name, failureText(*source), scale);
+          r->addChild(rows::chevronButton(name, scale, open("error:" + source->name)));
+          continue;
         }
-        std::string trailing = i18n::tr("settings.update.group-count", "count", std::to_string(count), "size",
-                                        sizeText(groupBytes(service, group)));
-        if (group == "apps" && service.appsUpdating()) {
-          trailing = i18n::tr("settings.update.updating");
-        } else if (group == "held") {
+        auto r = rows::labelRow(glyph, name, scale);
+        if (source->state == "checking" || (group == "apps" && service.appsUpdating())) {
+          r->addChild(rows::valueText(
+              i18n::tr(source->state == "checking" ? "settings.update.source-checking" : "settings.update.updating"), scale
+          ));
+          r->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
+        } else if (group == "news") {
+          r->addChild(rows::valueText(
+              i18n::tr(service.news().empty() ? "settings.update.news-none" : "settings.update.news-unread"), scale
+          ));
+        } else if (count == 0) {
+          r->addChild(rows::valueText(i18n::tr("settings.update.source-current"), scale));
+        } else {
           // Held packages (kept back, phased, IgnorePkg) are not downloaded, so their row has no size.
-          trailing = std::to_string(count);
+          r->addChild(rows::valueText(
+              group == "held" ? std::to_string(count)
+                              : i18n::tr("settings.update.group-count", "count", std::to_string(count), "size",
+                                         sizeText(groupBytes(service, group))),
+              scale
+          ));
+          // Andromeda's packages can be updated alone, without the distribution's news gate.
+          if (group == "andromeda" && service.canInstall() && service.runState() != RunState::Running) {
+            r->addChild(rows::plainButton(i18n::tr("settings.update.andromeda-update"), ButtonVariant::Default, scale,
+                                          actions.upgradeAndromeda));
+          }
+          r->addChild(rows::chevronButton(name, scale, open(std::string(group))));
         }
-        card->addChild(makeSettingsLinkRow(i18n::tr("settings.update.group." + std::string(group)), trailing, scale,
-                                           [open = actions.openGroup, g = std::string(group)] { open(g); }));
-      }
-      if (card != nullptr) {
-        addSettingsRowSeparators(*card, scale);
-      }
-    }
-
-    void addGroupList(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view group) {
-      Flex* card = rows::addSection(content, i18n::tr("settings.update.group." + std::string(group)), nullptr, scale);
-      for (const auto& update : service.updates()) {
-        if (update.group != group) {
-          continue;
-        }
-        const std::string version =
-            update.oldVersion.empty() ? update.newVersion : std::format("{} → {}", update.oldVersion, update.newVersion);
-        rows::addValueRow(*card, update.name, version, scale);
+        card->addChild(std::move(r));
       }
       addSettingsRowSeparators(*card, scale);
+      if (groupCount(service, "firmware") > 0) {
+        rows::addFootnote(*card, i18n::tr("settings.update.firmware-note"), scale);
+      }
+    }
+
+    void addHistory(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
+      if (service.history().empty()) {
+        return;
+      }
+      constexpr std::size_t kShown = 5;
+      Flex* card = rows::addSection(content, i18n::tr("settings.update.history"), nullptr, scale);
+      for (const auto& entry : service.history() | std::views::take(kShown)) {
+        const std::string when = dateText(entry.time);
+        rows::addInfoRow(*card, "", when, i18n::trp("settings.update.packages", static_cast<long>(entry.packages.size())),
+                         scale, [open = actions.openDetail, when, time = entry.time] {
+                           open(when, "history:" + std::to_string(time));
+                         });
+      }
+      addSettingsRowSeparators(*card, scale);
+    }
+
+    void addPackages(Flex& content, float scale, const std::vector<SoftwareUpdate>& updates) {
+      Flex* card = rows::addCard(content, scale);
+      for (const SoftwareUpdate& update : updates) {
+        rows::addValueRow(*card, update.name,
+                          update.oldVersion.empty() ? update.newVersion
+                                                    : std::format("{} → {}", update.oldVersion, update.newVersion),
+                          scale);
+      }
+      addSettingsRowSeparators(*card, scale);
+    }
+
+    void addDetail(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view detail,
+                   const SoftwareUpdateActions& actions) {
+      if (detail.starts_with("history:")) {
+        for (const auto& entry : service.history()) {
+          if (std::to_string(entry.time) == detail.substr(8)) {
+            addPackages(content, scale, entry.packages);
+          }
+        }
+        return;
+      }
+      if (!detail.starts_with("error:")) {
+        std::vector<SoftwareUpdate> updates;
+        std::ranges::copy_if(service.updates(), std::back_inserter(updates),
+                             [detail](const SoftwareUpdate& u) { return u.group == detail; });
+        addPackages(content, scale, updates);
+        return;
+      }
+      const SoftwareUpdateSource* source = service.source(detail.substr(6));
+      if (!failed(source)) {
+        Flex* card = rows::addCard(content, scale);
+        card->addChild(rows::labelRow(
+            source != nullptr && source->state == "checking" ? "refresh" : "check",
+            i18n::tr(source != nullptr && source->state == "checking" ? "settings.update.source-checking"
+                                                                       : "settings.update.source-works"),
+            scale
+        ));
+        return;
+      }
+      rows::addHero(content,
+                    {.glyph = "alert-triangle", .title = failureText(*source), .status = lastCheckText(source->finished),
+                     .action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,
+                                                 actions.check)},
+                    scale);
+      Flex* card = rows::addSection(
+          content, i18n::tr("settings.update.message"),
+          rows::iconButton("copy", i18n::tr("settings.update.copy"), scale,
+                           [copy = actions.copy, text = source->message] { copy(text); }),
+          scale
+      );
+      card->addChild(ui::label({.text = source->message, .fontSize = Style::fontSizeCaption * scale,
+                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 20}));
     }
 
   } // namespace
 
   void addSoftwareUpdate(
-      Flex& content, float scale, const SoftwareUpdateService* service, std::string_view group,
+      Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
       const std::vector<std::pair<std::string, std::string>>& hookFailures, bool checkDaily,
       const SoftwareUpdateActions& actions
   ) {
@@ -333,25 +436,21 @@ namespace settings {
       rows::addEmptyState(content, "download", i18n::tr("settings.update.unavailable"), scale);
       return;
     }
-    if (!group.empty()) {
-      addGroupList(content, scale, *service, group);
+    if (!detail.empty()) {
+      addDetail(content, scale, *service, detail, actions);
       return;
     }
-    addAndromeda(content, scale, *service, actions);
-    addNews(content, scale, *service, actions);
     addHero(content, scale, *service, actions);
-    addGroups(content, scale, *service, actions);
-    Flex* options = rows::addCard(content, scale);
-    auto daily = rows::row(scale);
-    daily->addChild(makeLabel(i18n::tr("settings.update.check-daily"), Style::fontSizeBody * scale,
-                              colorSpecFromRole(ColorRole::Label1)));
-    daily->addChild(ui::spacer());
-    daily->addChild(ui::toggle({.checked = checkDaily, .scale = scale, .onChange = actions.setCheckDaily}));
-    options->addChild(std::move(daily));
+    addNews(content, scale, *service, actions);
+    addSources(content, scale, *service, actions);
+    Flex* options = rows::addSection(content, i18n::tr("settings.update.options"), nullptr, scale);
+    rows::addSwitchRow(*options, "", i18n::tr("settings.update.check-daily"), checkDaily, scale, actions.setCheckDaily);
     const std::string& snapshots = service->snapshots();
     rows::addValueRow(*options, i18n::tr("settings.update.snapshots"),
                       snapshots.empty() ? i18n::tr("settings.update.snapshots-off") : snapshots, scale);
     addSettingsRowSeparators(*options, scale);
+    rows::addFootnote(*options, i18n::tr("settings.update.check-daily-note"), scale);
+    addHistory(content, scale, *service, actions);
     if (!hookFailures.empty()) {
       Flex* card = addSettingsGroupCard(content, i18n::tr("settings.update.hooks"), scale);
       for (const auto& [event, script] : hookFailures) {

@@ -1293,6 +1293,14 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
         m_pointerInside = true;
       }
       m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
+      const bool back = event.button == BTN_SIDE || event.button == BTN_BACK;
+      if (back || event.button == BTN_EXTRA || event.button == BTN_FORWARD) {
+        if (pressed) {
+          navigateHistory(back ? -1 : 1);
+        }
+        consumed = true;
+        break;
+      }
       if (pressed
           && event.button == BTN_LEFT
           && m_inputDispatcher.hoveredArea() == nullptr
@@ -1420,6 +1428,15 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       requestRebuild();
       return;
     }
+    const InputArea* focused = m_inputDispatcher.focusedArea();
+    if (m_searchQuery.empty() && (focused == nullptr || focused->textInputClient() == nullptr) && navigateUp()) {
+      return;
+    }
+  }
+  if (event.pressed && !event.preedit && event.modifiers == KeyMod::Alt
+      && (event.sym == XKB_KEY_Left || event.sym == XKB_KEY_Right)) {
+    navigateHistory((event.sym == XKB_KEY_Left) != Style::rtl() ? -1 : 1);
+    return;
   }
   if (event.pressed
       && !event.preedit

@@ -264,6 +264,11 @@ private:
     std::string detail;
     bool operator==(const NavEntry&) const = default;
   };
+  struct NavStep {
+    NavEntry entry;
+    // Where the page was scrolled when the user left it; going back returns there.
+    float scroll = 0.0F;
+  };
   void destroyWindow();
   void openBrowserUrl(std::string url);
   [[nodiscard]] bool shouldUseModalDialogs() const noexcept;
@@ -305,6 +310,9 @@ private:
       std::string monitor = {}
   );
   void navigateHistory(int delta);
+  // From a sub-page to the page it belongs to; false on a page of the sidebar.
+  bool navigateUp();
+  void keepNavScroll();
   void openSearchResult(const settings::SettingEntry& entry);
   void requestSceneRebuild();
   void requestResetPageConfirmation();
@@ -604,7 +612,7 @@ private:
   std::string m_selectedMonitorOverride;
   std::string m_selectedSection;
   // Back/forward history of visited pages; m_navIndex is the current entry.
-  std::vector<NavEntry> m_navHistory;
+  std::vector<NavStep> m_navHistory;
   std::size_t m_navIndex = 0;
   // True while the page's expert options are open instead of the page itself.
   bool m_expertOpen = false;

@@ -14,6 +14,7 @@
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -97,6 +98,42 @@ namespace {
         scanRow(*child, top, scan);
       }
     }
+  }
+
+  // A row with an arrow: a press anywhere on it opens it, and its other controls stay above the press area.
+  bool bindRowOpener(Flex& row) {
+    page_rows::RowOpener* opener = nullptr;
+    std::vector<Node*> controls;
+    for (const auto& child : row.children()) {
+      if (auto* found = dynamic_cast<page_rows::RowOpener*>(child.get())) {
+        opener = found;
+        continue;
+      }
+      RowScan scan;
+      scanRow(*child, child.get(), scan);
+      if (isRowControl(child.get()) || scan.controls > 0) {
+        controls.push_back(child.get());
+      }
+    }
+    if (opener == nullptr) {
+      return false;
+    }
+    for (Node* control : controls) {
+      control->setZIndex(2);
+    }
+    opener->setHitTestVisible(false);
+    const auto fill = [&row](ColorSpec color) { row.setFill(color); };
+    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer});
+    area->setOnClick([opener](const InputArea::PointerData&) { opener->open(); });
+    area->setOnEnter([fill](const InputArea::PointerData&) { fill(colorSpecFromRole(ColorRole::Fill1)); });
+    area->setOnLeave([fill] { fill(clearColorSpec()); });
+    area->setOnPress([fill](const InputArea::PointerData& press) {
+      fill(colorSpecFromRole(press.pressed ? ColorRole::Fill2 : ColorRole::Fill1));
+    });
+    row.setRadius(opener->radius());
+    row.setRowOutset(opener->rowOutset());
+    row.setCover(std::move(area));
+    return true;
   }
 
 } // namespace
@@ -295,9 +332,9 @@ namespace {
     constexpr float kModeThumbWidth = 116.0F;
     constexpr float kModeThumbHeight = 74.0F;
     // Desktop Layout gallery cards (board desktop-layouts.html section 6): 200 x 124 pictures.
-    constexpr int kLayoutCardW = 200;
-    constexpr int kLayoutCardH = 124;
-    constexpr float kModeThumbGap = 22.0F;
+    constexpr float kLayoutCardW = 200.0F;
+    constexpr float kLayoutCardH = 124.0F;
+    constexpr float kMinPictureWidth = 92.0F;
 
     std::unique_ptr<RectNode> modeLayer(float x, float y, float w, float h, float radius, std::array<Color, 3> stops,
                                         bool split) {
@@ -320,10 +357,10 @@ namespace {
       return rect;
     }
 
-    std::unique_ptr<Flex> makeModePreview(std::string_view value, float scale) {
+    std::unique_ptr<Flex> makeModePreview(std::string_view value, float w, float uiScale) {
       const bool dark = value == "dark";
       const bool split = value == "auto";
-      const float w = kModeThumbWidth * scale;
+      const float scale = w / kModeThumbWidth;
       const float h = kModeThumbHeight * scale;
       const Color wpLight0 = rgbHex(0xF6C9A8);
       const Color wpLight1 = rgbHex(0x9FB6FF);
@@ -337,16 +374,16 @@ namespace {
       const Color pillDark{28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.75F};
 
       auto thumb = ui::column({
-          .radius = kPreviewRadius * scale,
+          .radius = kPreviewRadius * uiScale,
           .border = colorSpecFromRole(ColorRole::Separator),
-          .borderWidth = 0.5F * scale,
+          .borderWidth = 0.5F * uiScale,
           .width = w,
           .height = h,
       });
       std::array<Color, 3> wallpaper = dark ? std::array{wpDark0, wpDark1, wpDark2}
           : split                         ? std::array{wpLight0, wpLight0, wpDark1}
                                           : std::array{wpLight0, wpLight1, wpLight2};
-      thumb->addChild(modeLayer(0.0F, 0.0F, w, h, kPreviewRadius * scale, wallpaper, split));
+      thumb->addChild(modeLayer(0.0F, 0.0F, w, h, kPreviewRadius * uiScale, wallpaper, split));
       const float pillW = 22.0F * scale;
       const float pillH = 7.0F * scale;
       const float inset = 6.0F * scale;
@@ -401,9 +438,8 @@ namespace {
       return {{6, 6, 32, 28}, {41, 6, 17, 8}, {41, 16, 17, 8}, {41, 26, 17, 8}};
     }
 
-    std::unique_ptr<Flex> makeArrangementPreview(std::string_view value, float scale) {
-      const float w = kModeThumbWidth * scale;
-      const float h = kModeThumbHeight * scale;
+    std::unique_ptr<Flex> makeArrangementPreview(std::string_view value, float w, float scale) {
+      const float h = w * kModeThumbHeight / kModeThumbWidth;
       auto thumb = ui::column({
           .fill = colorSpecFromRole(ColorRole::Fill2),
           .radius = kPreviewRadius * scale,
@@ -428,6 +464,78 @@ namespace {
       }
       return thumb;
     }
+
+    // The picture tiles of one choice. As many equal columns as the width holds, in rows of even length, each picture
+    // redrawn for its column up to its natural width: no window size cuts a tile or leaves a hole beside the tiles.
+    class TileGallery final : public Flex {
+    public:
+      using Draw = std::function<std::unique_ptr<Node>(float width)>;
+
+      TileGallery(float naturalWidth, float minWidth, float ring)
+          : m_naturalWidth(naturalWidth), m_minWidth(minWidth), m_ring(ring) {
+        setWrap(true);
+        setAlign(FlexAlign::Start);
+        setJustify(FlexJustify::Center);
+        setWidthPolicy(FlexSizePolicy::Fill);
+      }
+
+      void addTile(std::unique_ptr<Node> cell, Button& button, Draw draw) {
+        m_tiles.push_back({.button = &button, .picture = button.addChild(draw(m_naturalWidth)), .draw = std::move(draw)});
+        addChild(std::move(cell));
+      }
+
+    private:
+      struct Tile {
+        Button* button;
+        Node* picture;
+        Draw draw;
+      };
+
+      LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+        if (constraints.hasExactWidth()) {
+          fit(constraints.maxWidth);
+        }
+        return Flex::doMeasure(renderer, constraints);
+      }
+
+      void doLayout(Renderer& renderer) override {
+        fit(width());
+        Flex::doLayout(renderer);
+      }
+
+      void fit(float available) {
+        available -= paddingLeft() + paddingRight();
+        const std::size_t count = m_tiles.size();
+        if (count == 0 || available <= 0.0F) {
+          return;
+        }
+        const float ring = 2.0F * m_ring;
+        const auto widthFor = [&](std::size_t columns) {
+          const auto n = static_cast<float>(columns);
+          return std::floor((available - gap() * (n - 1.0F)) / n - ring);
+        };
+        std::size_t columns = count;
+        while (columns > 1 && widthFor(columns) < m_minWidth) {
+          --columns;
+        }
+        const std::size_t rows = (count + columns - 1) / columns;
+        const float tileWidth = std::clamp(widthFor((count + rows - 1) / rows), 1.0F, m_naturalWidth);
+        if (tileWidth == m_tileWidth) {
+          return;
+        }
+        m_tileWidth = tileWidth;
+        for (Tile& tile : m_tiles) {
+          tile.button->removeChild(tile.picture);
+          tile.picture = tile.button->addChild(tile.draw(tileWidth));
+        }
+      }
+
+      float m_naturalWidth;
+      float m_minWidth;
+      float m_ring;
+      float m_tileWidth = 0.0F;
+      std::vector<Tile> m_tiles;
+    };
 
   } // namespace
 
@@ -543,7 +651,7 @@ namespace {
     }
     auto* row = dynamic_cast<Flex*>(&root);
     if (row != nullptr && row->direction() == FlexDirection::Horizontal) {
-      if (row->hasCover()) {
+      if (row->hasCover() || bindRowOpener(*row)) {
         return;
       }
       RowScan scan;
@@ -810,8 +918,6 @@ namespace {
         return strip;
       }
       // Appearance thumbnails: a miniature screen per mode, the chosen one ringed.
-      auto strip = ui::row({.align = FlexAlign::Start, .justify = FlexJustify::Center, .gap = kModeThumbGap * scale,
-                            .fillWidth = true});
       const bool arrangement = isDrawnPickerPath(path);
       // Desktop Layout cards (rulebook 9.7 thumbnail grid): a 2 px accent ring at a 2 px gap, label 600.
       const bool layoutPicker = path == std::vector<std::string>{"shell", "desktop_layout"};
@@ -824,7 +930,11 @@ namespace {
       // Layout cards move the accent ring in place on the click (the button crosses it on fade, P3), before the write
       // rebuilds the page with the same ring, so the selection never jumps.
       auto layoutTiles = std::make_shared<std::vector<std::pair<Button*, std::string>>>();
-      std::vector<std::unique_ptr<Node>> cells;
+      const float ringPad = (Style::focusRingWidth + Style::focusRingGap) * scale;
+      auto gallery = std::make_unique<TileGallery>(
+          (layoutPicker ? kLayoutCardW : kModeThumbWidth) * scale, kMinPictureWidth * scale, ringPad
+      );
+      gallery->setGap(Style::spaceMd * scale);
       for (const auto& opt : ordered) {
         const bool selected = opt.value == setting.selectedValue;
         Button* tileButton = nullptr;
@@ -832,7 +942,7 @@ namespace {
             .out = &tileButton,
             .variant = ButtonVariant::Ghost,
             .customPalette = ringed(selected, colorSpecFromRole(layoutPicker ? ColorRole::Accent : ColorRole::Label1)),
-            .padding = (Style::focusRingWidth + Style::focusRingGap) * scale,
+            .padding = ringPad,
             .radius = metrics::kPickerRadius * scale,
             .onClick = [commit, value = opt.value, layoutPicker, layoutTiles, ringed] {
               if (layoutPicker) {
@@ -842,7 +952,7 @@ namespace {
               }
               commit(value);
             },
-            .configure = [value = opt.value, label = opt.label, scale, selected, arrangement, layoutPicker](Button& button) {
+            .configure = [label = opt.label, scale, selected, arrangement, layoutPicker](Button& button) {
               // The arrangement picks are the page's main control, so they take keyboard focus and read as radios.
               button.setTabStop(arrangement);
               if (arrangement) {
@@ -851,13 +961,6 @@ namespace {
                 );
               }
               button.setFlexGrow(0.0F);
-              if (layoutPicker) {
-                button.addChild(desktop_layout::preview(
-                    value, static_cast<float>(kLayoutCardW) * scale, static_cast<float>(kLayoutCardH) * scale, scale
-                ));
-              } else {
-                button.addChild(arrangement ? makeArrangementPreview(value, scale) : makeModePreview(value, scale));
-              }
               // macOS marks the mode by an accent ring alone; a badge would cover the bar pill. Layout cards draw the
               // ring as the palette border, which fades when the click moves it.
               if (!layoutPicker) {
@@ -891,33 +994,16 @@ namespace {
               )
           );
         }
-        // Layout cards: the board measures gaps from the picture; the tile pads it by the ring and its gap.
-        const float ringPad = layoutPicker ? Style::focusRingWidth + Style::focusRingGap : 0.0F;
         auto cell = ui::column(
-            {.align = FlexAlign::Center, .gap = (Style::spaceSm - ringPad) * scale}, std::move(tile), std::move(name)
+            {.align = FlexAlign::Center, .gap = Style::spaceXs * scale}, std::move(tile), std::move(name)
         );
-        cells.push_back(std::move(cell));
+        gallery->addTile(std::move(cell), *tileButton, [value = opt.value, scale, arrangement, layoutPicker](float width) {
+          return layoutPicker ? desktop_layout::preview(value, width, width * kLayoutCardH / kLayoutCardW, scale)
+              : arrangement   ? std::unique_ptr<Node>(makeArrangementPreview(value, width, scale))
+                              : std::unique_ptr<Node>(makeModePreview(value, width, scale));
+        });
       }
-      if (!layoutPicker) {
-        for (auto& cell : cells) {
-          strip->addChild(std::move(cell));
-        }
-        return strip;
-      }
-      // Board section 6: a 2-column grid of 200 x 124 cards, the Custom card fifth.
-      // Board section 6: rows 16 apart, columns 24 apart.
-      // Columns lose the ring padding of both pictures, rows only that of the picture under the gap.
-      const float ringPad = Style::focusRingWidth + Style::focusRingGap;
-      auto grid = ui::column({.align = FlexAlign::Start, .gap = (Style::spaceLg - ringPad) * scale});
-      for (std::size_t i = 0; i < cells.size(); i += 2) {
-        auto row = ui::row({.align = FlexAlign::Start, .gap = (Tokens::spaceP24 - ringPad - ringPad) * scale});
-        row->addChild(std::move(cells[i]));
-        if (i + 1 < cells.size()) {
-          row->addChild(std::move(cells[i + 1]));
-        }
-        grid->addChild(std::move(row));
-      }
-      return grid;
+      return gallery;
     }
     if (setting.segmented) {
       const auto& options = setting.options;

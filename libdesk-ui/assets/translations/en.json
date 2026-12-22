@@ -3071,7 +3071,7 @@
       "services": "Apps and Services",
       "plugins": "Plugins",
       "automation": "Automation",
-      "about": "About and Updates",
+      "about": "About",
       "users": "Users"
     },
     "navigation": {
@@ -3273,12 +3273,10 @@
         "end": "After first widget",
         "start": "Before first widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Off",
-          "on": "On",
-          "smart": "Smart"
-        }
+      "chrome-hide": {
+        "always": "Always",
+        "covered": "When covered",
+        "never": "Never"
       },
       "clipboard": {
         "auto-paste": {
@@ -3751,13 +3749,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Off keeps the bar visible; On hides it until you move the pointer to the screen edge; Smart shows the bar on an empty workspace and hides it when windows are open"
-        },
-        "auto-hide-delay": {
-          "description": "Wait this many milliseconds after the pointer leaves before hiding the bar; 0 hides immediately (On mode only)",
-          "label": "Auto-Hide Delay"
-        },
         "background-opacity": {
           "description": "Background opacity of the bar"
         },
@@ -3871,6 +3862,9 @@
           "description": "Default weight for widget labels on this bar.",
           "label": "Font Weight"
         },
+        "hide": {
+          "description": "When covered: it leaves when a window is over it."
+        },
         "hover-highlight": {
           "description": "Softly tint the widget under the mouse pointer with its own foreground color",
           "label": "Hover Highlight"
@@ -3893,15 +3887,8 @@
         "position": {
           "description": "Which screen edge the bar sits on"
         },
-        "reserve-space": {
-          "description": "Push windows away from the bar edge"
-        },
         "shadow": {
           "description": "Cast the global surface shadow from the bar"
-        },
-        "show-on-workspace-switch": {
-          "description": "Briefly reveal the bar when the active workspace changes",
-          "label": "Show on Workspace Switch"
         },
         "show-tooltip": {
           "description": "Show hover tooltips for widgets on this bar; a widget's own Show Tooltip setting overrides this",
@@ -4016,9 +4003,6 @@
           "description": "Only show applications running on the active monitor",
           "label": "Active Monitor Only"
         },
-        "auto-hide": {
-          "description": "Off keeps the dock visible; On hides it until you move the pointer to the screen edge; Smart shows the dock on an empty workspace and hides it when windows are open"
-        },
         "background-opacity": {
           "description": "Background opacity of the dock"
         },
@@ -4064,6 +4048,9 @@
         },
         "ends-margin": {
           "description": "Inset from each end of the dock along its main axis"
+        },
+        "hide": {
+          "description": "When covered: it leaves when a window is over it."
         },
         "icon-size": {
           "description": "Size of dock icons in pixels",
@@ -4119,9 +4106,6 @@
         },
         "position": {
           "description": "Which screen edge the dock sits on"
-        },
-        "reserve-space": {
-          "description": "Push windows away from the dock edge"
         },
         "shadow": {
           "description": "Cast the global surface shadow from the dock"
@@ -5158,9 +5142,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Hide Automatically"
-        },
         "background-opacity": {
           "label": "Background Opacity"
         },
@@ -5194,6 +5175,9 @@
         "ends-margin": {
           "label": "Ends Margin"
         },
+        "hide": {
+          "label": "Hide"
+        },
         "main-axis-padding": {
           "label": "Main Axis Padding"
         },
@@ -5202,9 +5186,6 @@
         },
         "position": {
           "label": "Position"
-        },
-        "reserve-space": {
-          "label": "Reserve Space"
         },
         "shadow": {
           "label": "Shadow"
@@ -7737,14 +7718,12 @@
       "unavailable": "Crash records are not available on this system."
     },
     "update": {
-      "news-title": "Read the {distro} news before updating",
+      "news-title": "Read this Arch Linux news before updating",
       "news-open": "Open",
-      "news-unknown": "{distro} news could not be checked yet",
+      "news-unknown": "The Arch Linux news must be read before updating, and it could not be loaded. {reason}",
       "news-read": "I Have Read This",
-      "news-first": "Read the {distro} news above to update",
-      "andromeda-title": "Andromeda",
-      "andromeda-version": "Andromeda {version}",
-      "andromeda-update": "Update Andromeda",
+      "news-first": "Read the Arch Linux news below first",
+      "andromeda-update": "Update",
       "needs-system": "Andromeda needs newer system packages. Update the system first.",
       "running": "Updating",
       "preparing": "Preparing…",
@@ -7765,8 +7744,7 @@
       "restart-needed": "Restart to finish the update",
       "restart": "Restart",
       "checking": "Checking for updates…",
-      "unavailable": "Software updates are not available",
-      "up-to-date": "Andromeda is up to date",
+      "up-to-date": "Everything is up to date",
       "check": "Check Now",
       "last-check": "Last checked {time}",
       "available": "{count} updates · {size}",
@@ -7778,7 +7756,7 @@
       "lock-shutdown": "The computer shuts down when it finishes.",
       "check-daily": "Check for updates daily",
       "snapshots": "Snapshot before updates",
-      "snapshots-off": "Off",
+      "snapshots-off": "Not set up",
       "updating": "Updating…",
       "apps-failed": "Apps were not updated: {error}",
       "tonight": "Tonight",
@@ -7796,7 +7774,36 @@
         "held": "Held back"
       },
       "hooks": "Hooks that failed",
-      "hook-failed": "on {event}"
+      "hook-failed": "on {event}",
+      "unavailable": "The update service is not running",
+      "news-none": "Nothing new",
+      "news-unread": "Read before updating",
+      "check-failed": "Could not check for updates",
+      "never-checked": "No check for updates yet",
+      "today": "today at {time}",
+      "sources": "Updates",
+      "source-checking": "Checking…",
+      "source-current": "Up to date",
+      "source-works": "This works again",
+      "source": {
+        "system": "{distro} packages",
+        "news": "Arch Linux news"
+      },
+      "reason": {
+        "network": "The server could not be reached. Check your internet connection.",
+        "timeout": "The server took too long to answer. Try again in a few minutes.",
+        "tool": "A program this check needs is not installed. The message names it.",
+        "busy": "Another program is installing or updating packages. Try again when it is done.",
+        "other": "The check stopped with an error. Open it to read the message."
+      },
+      "message": "Message",
+      "copy": "Copy",
+      "firmware-note": "Firmware updates are listed here but cannot be installed from Settings yet.",
+      "options": "Options",
+      "check-daily-note": "The daily check runs while the computer is plugged in and not on a metered connection.",
+      "history": "Recent updates",
+      "packages": "{count} package",
+      "packages-plural": "{count} packages"
     },
     "windows": {
       "per-workspace": "Per-Workspace Arrangement",

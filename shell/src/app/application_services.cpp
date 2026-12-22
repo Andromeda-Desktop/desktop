@@ -1236,7 +1236,7 @@ void Application::initWaylandCallbacks() {
   }
   m_compositorPlatform.setToplevelChangeCallback([this] {
     m_screenTimeService.onFocusChange();
-    m_bar.scheduleSmartAutoHideReevaluation();
+    m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
     m_bar.refresh();
     m_dock.refresh();

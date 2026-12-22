@@ -277,6 +277,8 @@ dependencies = [
  "log",
  "quick-xml",
  "rustix",
+ "serde",
+ "serde_json",
  "tokio",
  "ureq",
  "zbus",

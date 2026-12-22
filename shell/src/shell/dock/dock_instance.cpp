@@ -9,6 +9,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/chrome_windows.h"
 #include "shell/dock/dock_geometry.h"
 #include "shell/dock/dock_items.h"
 #include "ui/surface_shadow.h"
@@ -28,15 +29,6 @@
 namespace shell::dock {
 
   namespace {
-
-    [[nodiscard]] bool dockUsesSlideAutoHide(const DockConfig& cfg, const DockInstance& instance) noexcept {
-      if (cfg.smartAutoHide) {
-        return !instance.smartAutoHidePinnedVisible;
-      }
-      return cfg.autoHide;
-    }
-
-    [[nodiscard]] bool dockUsesAnyAutoHide(const DockConfig& cfg) noexcept { return cfg.autoHide || cfg.smartAutoHide; }
 
     void applyDockScrollOffset(DockInstance& instance, const DockConfig& cfg) {
       if (instance.row == nullptr) {
@@ -92,11 +84,11 @@ namespace shell::dock {
     }
   }
 
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& cfg) {
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& /*cfg*/) {
     if (instance.slideRoot == nullptr) {
       return;
     }
-    if (dockUsesSlideAutoHide(cfg, instance) || instance.hideOpacity < 0.999F) {
+    if (!instance.shown || instance.hideOpacity < 0.999F) {
       const float t = 1.0F - instance.hideOpacity;
       instance.slideRoot->setPosition(instance.slideHiddenDx * t, instance.slideHiddenDy * t);
     } else {
@@ -104,9 +96,7 @@ namespace shell::dock {
     }
   }
 
-  // Match the bar: while slid away use the edge strip (or full surface when pinned/hovered).
-  // Never hit-test the slide-translated panel — that goes off-surface when smart_auto_hide
-  // flips to pinned before hideOpacity recovers (dock rebuild on a new window).
+  // Never hit-test the slide-translated panel — it goes off-surface when hiding reverses before hideOpacity recovers.
   void
   syncDockAutoHideInputRegion(DockInstance& instance, const DockConfig& cfg, DockPanelGeometry panelGeometry) {
     if (instance.surface == nullptr) {
@@ -131,14 +121,14 @@ namespace shell::dock {
       return;
     }
 
-    if (!dockUsesAnyAutoHide(cfg)) {
+    if (shell::chromeReservesEdge(cfg.hide)) {
       instance.surface->setInputRegion(
           shell::dock::computeInputRegion(cfg, panelGeometry, surfW, surfH, false, instance.fractionalScale)
       );
       return;
     }
 
-    const bool fullSurface = instance.pointerInside || (cfg.smartAutoHide && instance.smartAutoHidePinnedVisible);
+    const bool fullSurface = instance.pointerInside || (cfg.hide == shell::ChromeHiding::WhenCovered && instance.shown);
     if (fullSurface) {
       instance.surface->setInputRegion({InputRect{0, 0, surfW, surfH}});
       return;
@@ -403,12 +393,11 @@ namespace shell::dock {
         callbacks.rebuildItems(instance);
       }
 
-      if (dockUsesAnyAutoHide(cfg)) {
-        instance.smartAutoHidePinnedVisible =
-            cfg.smartAutoHide && smartAutoHideWantsPinnedVisible(deps.platform, instance.output);
+      instance.restPanel = panelGeometry;
+      if (!shell::chromeReservesEdge(cfg.hide)) {
+        instance.shown = dockShouldShow(instance, deps.platform, shadowConfig, false);
         instance.slideRoot->setOpacity(1.0F);
-        const bool startHidden =
-            instance.visibility.aside() || (cfg.smartAutoHide ? !instance.smartAutoHidePinnedVisible : cfg.autoHide);
+        const bool startHidden = instance.visibility.aside() || !instance.shown;
         instance.hideOpacity = startHidden ? 0.0F : 1.0F;
       } else if (instance.transitionArrival) {
         instance.slideRoot->setOpacity(1.0F);
@@ -600,7 +589,7 @@ namespace shell::dock {
 
   void revealAutoHideDock(DockInstance& inst) {
     const auto& cfg = inst.config;
-    if (!dockUsesAnyAutoHide(cfg) || inst.surface == nullptr || inst.slideRoot == nullptr) {
+    if (shell::chromeReservesEdge(cfg.hide) || inst.surface == nullptr || inst.slideRoot == nullptr) {
       return;
     }
 
@@ -632,9 +621,10 @@ namespace shell::dock {
     if (!inst.visibility.following()) {
       TooltipManager::instance().forceDestroy();
       // What the dock shows with the overview closed: an auto-hide dock stays as it was, a fixed one is shown.
-      const float rest = dockUsesAnyAutoHide(inst.config) && !inst.visibility.aside() ? inst.hideOpacity
-                         : dockUsesAnyAutoHide(inst.config)                           ? 0.0F
-                                                                                      : 1.0F;
+      const bool autoHiding = !shell::chromeReservesEdge(inst.config.hide);
+      const float rest = autoHiding && !inst.visibility.aside() ? inst.hideOpacity
+                         : autoHiding                           ? 0.0F
+                                                                : 1.0F;
       if (const auto running = inst.visibility.apply(DockVisibility::FollowBegan{.rest = rest}).cancel) {
         inst.animations.cancel(*running);
       }
@@ -657,9 +647,9 @@ namespace shell::dock {
       startHideFadeOut(inst);
       return;
     }
-    // Back to the auto-hide state: an auto-hide dock stays away until hovered or smart auto-hide pins it.
+    // Back to the auto-hide state: an auto-hide dock stays away unless chromeShown wants it visible.
     syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
-    if (!dockUsesAnyAutoHide(inst.config)) {
+    if (shell::chromeReservesEdge(inst.config.hide)) {
       animateDockHide(inst, 1.0F);
     }
     if (inst.surface) {
@@ -667,49 +657,61 @@ namespace shell::dock {
     }
   }
 
-  static bool workspaceKeyMatchesAssignment(std::string_view assignmentKey, const Workspace& workspace) {
-    if (assignmentKey.empty()) {
-      return false;
+  ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
+    const DockConfig& cfg = instance.config;
+    const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
+    const auto geometry = shell::dock::computeSurfaceGeometry(
+        cfg, shadowConfig, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
+        instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
+        instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
+    );
+    const auto outW = static_cast<float>(instance.outputLogicalWidth);
+    const auto outH = static_cast<float>(instance.outputLogicalHeight);
+    const auto surfW = static_cast<float>(
+        instance.surface != nullptr && instance.surface->width() > 0 ? instance.surface->width() : geometry.surfaceW
+    );
+    const auto surfH = static_cast<float>(
+        instance.surface != nullptr && instance.surface->height() > 0 ? instance.surface->height() : geometry.surfaceH
+    );
+    float originX = 0.0F;
+    float originY = 0.0F;
+    if (shell::dock::isVerticalEdge(cfg.position)) {
+      originY = (outH - surfH) * 0.5F;
+      originX = cfg.position == DockEdge::Right ? outW - static_cast<float>(geometry.marginRight) - surfW
+                                                : static_cast<float>(geometry.marginLeft);
+    } else {
+      originX = (outW - surfW) * 0.5F;
+      originY = cfg.position == DockEdge::Bottom ? outH - static_cast<float>(geometry.marginBottom) - surfH
+                                                 : static_cast<float>(geometry.marginTop);
     }
-    if (!workspace.id.empty() && assignmentKey == workspace.id) {
-      return true;
-    }
-    if (!workspace.name.empty() && assignmentKey == workspace.name) {
-      return true;
-    }
-    return workspace.index > 0 && assignmentKey == std::to_string(workspace.index);
+    const DockPanelGeometry panel = instance.restPanel.panelW > 0.0F && instance.restPanel.panelH > 0.0F
+        ? instance.restPanel
+        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH);
+    return {
+        .x = originX + panel.panelX,
+        .y = originY + panel.panelY,
+        .width = panel.panelW,
+        .height = panel.panelH,
+    };
   }
 
-  bool activeWorkspaceHasWindows(const CompositorPlatform& platform, wl_output* output) {
-    const auto workspaces = platform.workspaces(output);
-    const auto active = std::ranges::find_if(workspaces, [](const Workspace& w) { return w.active; });
-    if (active == workspaces.end()) {
-      return false;
-    }
-    const auto assignments = platform.workspaceWindowAssignments(output);
-    for (const auto& assignment : assignments) {
-      if (assignment.minimizeState.has_value() && assignment.minimizeState->minimized) {
-        continue;
-      }
-      if (workspaceKeyMatchesAssignment(assignment.workspaceKey, *active)) {
-        return true;
-      }
-    }
-    if (!assignments.empty()) {
-      return false;
-    }
-    if (platform.hasUnminimizedToplevels(output) == false) {
-      return false;
-    }
-    return active->occupied;
-  }
-
-  bool smartAutoHideWantsPinnedVisible(const CompositorPlatform& platform, wl_output* output) {
-    // The Andromeda overview sends the dock away instead (setOverviewSteppedAside).
-    if (platform.hasOverviewState() && platform.isOverviewOpen() && !platform.overviewStepsChromeAside()) {
-      return true;
-    }
-    return !activeWorkspaceHasWindows(platform, output);
+  bool dockShouldShow(
+      const DockInstance& instance, const CompositorPlatform& platform,
+      const ShellConfig::ShadowConfig& shadowConfig, bool held
+  ) {
+    const bool overview =
+        platform.hasOverviewState() && platform.isOverviewOpen() && !platform.overviewStepsChromeAside();
+    const bool covered = instance.config.hide == ChromeHiding::WhenCovered
+        && chromeCovered(dockRestPanelRect(instance, shadowConfig), chromeWindowRects(platform, instance.output));
+    return chromeShown(
+        instance.config.hide,
+        ChromeHidingFacts{
+            .covered = covered,
+            .pointerInside = instance.pointerInside,
+            .held = held,
+            .overview = overview,
+        }
+    );
   }
 
 } // namespace shell::dock

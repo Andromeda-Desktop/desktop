@@ -9,12 +9,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class SessionBus;
 class SystemBus;
 
 namespace sdbus {
+  class Error;
   class IProxy;
 }
 
@@ -32,6 +34,22 @@ struct SoftwareUpdateNews {
   std::string title;
   std::string link;
   std::int64_t published = 0;
+};
+
+// One place updates come from: system, apps, snaps, firmware or news.
+struct SoftwareUpdateSource {
+  std::string name;
+  // checking, ok, absent (not on this system) or failed.
+  std::string state;
+  std::int64_t finished = 0;
+  // Of a failure: network, timeout, tool, busy or other, and the tool's own message.
+  std::string reason;
+  std::string message;
+};
+
+struct SoftwareUpdateHistoryEntry {
+  std::int64_t time = 0;
+  std::vector<SoftwareUpdate> packages;
 };
 
 // Client of org.andromeda.Update1 (session: what is available, Arch news) and org.andromeda.UpdateHelper1 (system:
@@ -52,8 +70,14 @@ public:
   [[nodiscard]] bool newsBlocksSystem() const noexcept { return m_newsBlocksSystem; }
   [[nodiscard]] std::int64_t lastCheck() const noexcept { return m_lastCheck; }
   [[nodiscard]] bool checking() const noexcept { return m_checking; }
-  // One line per source that failed in the last check.
-  [[nodiscard]] const std::vector<std::string>& errors() const noexcept { return m_errors; }
+  // Empty until the first check.
+  [[nodiscard]] const std::vector<SoftwareUpdateSource>& sources() const noexcept { return m_sources; }
+  // Nullptr for a source this system does not have.
+  [[nodiscard]] const SoftwareUpdateSource* source(std::string_view name) const;
+  // Why the service did not take the last check request; empty when it did.
+  [[nodiscard]] const std::string& checkError() const noexcept { return m_checkError; }
+  // Installed package updates from the system log, newest first.
+  [[nodiscard]] const std::vector<SoftwareUpdateHistoryEntry>& history() const noexcept { return m_history; }
 
   [[nodiscard]] RunState runState() const noexcept { return m_run.state(); }
   [[nodiscard]] const std::string& stage() const noexcept { return m_stage; }
@@ -102,6 +126,8 @@ public:
 
 private:
   void load();
+  void loadHistory();
+  void checkFailed(const sdbus::Error& error);
   void notify();
 
   SessionBus& m_session;
@@ -118,7 +144,9 @@ private:
   bool m_newsBlocksSystem = false;
   std::int64_t m_lastCheck = 0;
   bool m_checking = false;
-  std::vector<std::string> m_errors;
+  std::vector<SoftwareUpdateSource> m_sources;
+  std::string m_checkError;
+  std::vector<SoftwareUpdateHistoryEntry> m_history;
 
   UpdateRun m_run;
   std::string m_stage;

@@ -112,37 +112,6 @@ namespace settings {
     }
 
 
-    [[nodiscard]] std::string_view barAutoHideMode(bool autoHide, bool smartAutoHide) {
-      if (smartAutoHide) {
-        return "smart";
-      }
-      if (autoHide) {
-        return "on";
-      }
-      return "off";
-    }
-
-
-    [[nodiscard]] SelectSetting autoHideModeSelect(std::string_view mode, std::vector<std::string> smartPath) {
-      auto select = asSegmented(plainSelect(
-          {{"off", "settings.options.bar.auto-hide.off"},
-           {"on", "settings.options.bar.auto-hide.on"},
-           {"smart", "settings.options.bar.auto-hide.smart"}},
-          mode
-      ));
-      select.linkedPath = std::move(smartPath);
-      select.groupedCommit = [](std::string_view value, const std::vector<std::string>& primaryPath) {
-        auto companionPath = primaryPath;
-        companionPath.back() = "smart_auto_hide";
-        return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
-            {primaryPath, ConfigOverrideValue{value == "on"}},
-            {std::move(companionPath), ConfigOverrideValue{value == "smart"}},
-        };
-      };
-      return select;
-    }
-
-
     std::vector<SelectOption>
     runtimeOptions(noctalia::config::schema::RowSpec::Options options, const RegistryEnvironment* env) {
       using Options = noctalia::config::schema::RowSpec::Options;

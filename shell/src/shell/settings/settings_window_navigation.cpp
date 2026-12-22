@@ -50,6 +50,7 @@ void SettingsWindow::navigateTo(
 ) {
   NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor), .expert = expert};
   m_stackShowsPage = true;
+  keepNavScroll();
   applyNavEntry(next);
   m_highlightKey = std::move(highlight);
   pushNavEntry(std::move(next));
@@ -59,15 +60,16 @@ void SettingsWindow::openDetail(std::string detail) {
   NavEntry next{
       .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride, .detail = std::move(detail)
   };
+  keepNavScroll();
   applyNavEntry(next);
   m_highlightKey.clear();
   pushNavEntry(std::move(next));
 }
 
 void SettingsWindow::pushNavEntry(NavEntry entry) {
-  if (m_navHistory.empty() || m_navHistory[m_navIndex] != entry) {
+  if (m_navHistory.empty() || m_navHistory[m_navIndex].entry != entry) {
     m_navHistory.resize(m_navHistory.empty() ? 0 : m_navIndex + 1);
-    m_navHistory.push_back(std::move(entry));
+    m_navHistory.push_back({.entry = std::move(entry)});
     m_navIndex = m_navHistory.size() - 1;
   }
   if (isOpen()) {
@@ -80,10 +82,35 @@ void SettingsWindow::navigateHistory(int delta) {
   if (target < 0 || target >= static_cast<std::ptrdiff_t>(m_navHistory.size())) {
     return;
   }
+  keepNavScroll();
   m_navIndex = static_cast<std::size_t>(target);
-  applyNavEntry(m_navHistory[m_navIndex]);
+  applyNavEntry(m_navHistory[m_navIndex].entry);
+  m_contentScrollState.offset = m_navHistory[m_navIndex].scroll;
   m_highlightKey.clear();
   requestSceneRebuild();
+}
+
+void SettingsWindow::keepNavScroll() {
+  if (m_navIndex < m_navHistory.size() && m_searchQuery.empty()) {
+    m_navHistory[m_navIndex].scroll = m_contentScrollState.offset;
+  }
+}
+
+bool SettingsWindow::navigateUp() {
+  NavEntry up{.page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride};
+  if (!m_expertOpen && m_detail.empty()) {
+    const auto* page = settings::settingsPageFromId(m_selectedSection);
+    if (page == nullptr || page->parent.empty()) {
+      return false;
+    }
+    up = {.page = std::string(page->parent)};
+  }
+  if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
+    navigateHistory(-1);
+  } else {
+    navigateTo(up.page, up.bar, false, {}, up.monitor);
+  }
+  return true;
 }
 
 void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {

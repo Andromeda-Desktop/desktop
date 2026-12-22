@@ -719,14 +719,10 @@ DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorO
     resolved.shadow = *override.shadow;
   if (override.showRunning)
     resolved.showRunning = *override.showRunning;
-  if (override.autoHide)
-    resolved.autoHide = *override.autoHide;
-  if (override.smartAutoHide)
-    resolved.smartAutoHide = *override.smartAutoHide;
+  if (override.hide)
+    resolved.hide = *override.hide;
   if (override.layer)
     resolved.layer = *override.layer;
-  if (override.reserveSpace)
-    resolved.reserveSpace = *override.reserveSpace;
   if (override.activeScale)
     resolved.activeScale = *override.activeScale;
   if (override.inactiveScale)
@@ -772,20 +768,8 @@ BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverr
   if (ovr.enabled) {
     resolved.enabled = *ovr.enabled;
   }
-  if (ovr.autoHide) {
-    resolved.autoHide = *ovr.autoHide;
-  }
-  if (ovr.autoHideDelayMs) {
-    resolved.autoHideDelayMs = *ovr.autoHideDelayMs;
-  }
-  if (ovr.smartAutoHide) {
-    resolved.smartAutoHide = *ovr.smartAutoHide;
-  }
-  if (ovr.showOnWorkspaceSwitch) {
-    resolved.showOnWorkspaceSwitch = *ovr.showOnWorkspaceSwitch;
-  }
-  if (ovr.reserveSpace) {
-    resolved.reserveSpace = *ovr.reserveSpace;
+  if (ovr.hide) {
+    resolved.hide = *ovr.hide;
   }
   if (ovr.layer) {
     resolved.layer = *ovr.layer;
