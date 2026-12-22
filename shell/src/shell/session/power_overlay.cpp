@@ -260,7 +260,7 @@ void PowerOverlay::show(wl_output* output) {
   m_surface = std::make_unique<LayerSurface>(
       *m_wayland,
       LayerSurfaceConfig{
-          .nameSpace = "noctalia-power-overlay",
+          .nameSpace = "andromeda-power-overlay",
           .layer = LayerShellLayer::Overlay,
           .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
           .exclusiveZone = -1,

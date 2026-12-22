@@ -1,6 +1,6 @@
 ---
 title: Bar
-description: Add and customize Noctalia bars, choose their widgets, and adjust them per monitor.
+description: Add and customize Andromeda bars, choose their widgets, and adjust them per monitor.
 sidebar:
   order: 2
 ---
@@ -85,7 +85,7 @@ For an inset bar (`margin_ends > 0`), the two corners touching the screen edge b
 
 Multiple `[bar.*]` entries are supported - each is independently configured and rendered on all monitors.
 
-`[bar].order` controls the order Noctalia creates bar layer-shell surfaces. This matters only for bars with `reserve_space = true`, and the compositor still owns the final exclusive-zone arrangement. Names omitted from `order` are appended after the listed names.
+`[bar].order` controls the order Andromeda creates bar layer-shell surfaces. This matters only for bars with `reserve_space = true`, and the compositor still owns the final exclusive-zone arrangement. Names omitted from `order` are appended after the listed names.
 
 ### Dead zone actions
 
@@ -206,8 +206,8 @@ The IPC `bar-layer-set <top|overlay> [bar-name] [monitor-selector]` switches the
 
 ```kdl
 binds {
-    Mod+B { spawn-sh "noctalia msg bar-layer-set overlay"; }
-    Mod+Shift+B { spawn-sh "noctalia msg bar-layer-set top"; }
+    Mod+B { spawn-sh "andromeda-shell msg bar-layer-set overlay"; }
+    Mod+Shift+B { spawn-sh "andromeda-shell msg bar-layer-set top"; }
 }
 ```
 

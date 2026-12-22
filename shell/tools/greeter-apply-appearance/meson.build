@@ -1,9 +1,9 @@
 # The root helper that copies the user's appearance into the greeter's state (pkexec, polkit action
 # org.andromeda.greeter.sync-appearance). The policy pins it to bindir/andromeda-greeter-apply-appearance.
-# Not installed here: the greeter package ships the helper, policy and tmpfiles beside the greeter user's sysusers
-# entry (pkg/PKGBUILD package_andromeda-greeter-git), so shell and greeter release on their own.
+# Not installed here: the greeter package ships the helper and policy (pkg/PKGBUILD package_andromeda-greeter-git),
+# so shell and greeter release on their own.
 _aa_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
-_aa_inc = include_directories('src')
+_aa_inc = include_directories('src', '../..')
 _aa_policy_path = get_option('prefix') / get_option('datadir') / 'polkit-1' / 'actions' / 'org.andromeda.greeter.apply-appearance.policy'
 _aa_support = files(
   'src/greeter/appearance_sync.cpp',

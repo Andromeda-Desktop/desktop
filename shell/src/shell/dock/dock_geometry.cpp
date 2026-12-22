@@ -334,7 +334,7 @@ namespace shell::dock {
         cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
     );
     return LayerSurfaceConfig{
-        .nameSpace = "noctalia-dock",
+        .nameSpace = "andromeda-dock",
         .layer = layerShellLayerFromConfig(cfg.layer),
         .anchor = positionToAnchor(cfg.position),
         .width = geometry.surfaceW,

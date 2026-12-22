@@ -1732,7 +1732,7 @@ void WindowSwitcher::ensureSurface() {
   inst->uiLayoutScale = shellUiScale(m_config);
 
   auto config = LayerSurfaceConfig{
-      .nameSpace = "noctalia-window-switcher",
+      .nameSpace = "andromeda-window-switcher",
       .layer = LayerShellLayer::Overlay,
       .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,
@@ -1749,7 +1749,7 @@ void WindowSwitcher::ensureSurface() {
   inst->dimSurface = std::make_unique<LayerSurface>(
       *m_wayland,
       LayerSurfaceConfig{
-          .nameSpace = "noctalia-window-switcher-dim",
+          .nameSpace = "andromeda-window-switcher-dim",
           .layer = LayerShellLayer::Overlay,
           .anchor = config.anchor,
           .width = 0,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The shell delegates the lock to the lock process (`noctalia lock`, .agent/TASK-lock-process.md).
-# S1: `noctalia msg session lock` locks through org.andromeda.Lock1; the shell reports locked.
+# The shell delegates the lock to the lock process (`andromeda-shell lock`, .agent/TASK-lock-process.md).
+# S1: `andromeda-shell msg session lock` locks through org.andromeda.Lock1; the shell reports locked.
 # S2: the shell killed with SIGSEGV while locked takes nothing with it: the compositor sees no new lock request, and a
 # restarted shell neither races the lock process for the lock nor shows unlocked. A face match unlocks, and the
 # shell reports unlocked. Writes noctalia*.log, lock.log, andromeda.log, mock.log and calls.txt to $OUT

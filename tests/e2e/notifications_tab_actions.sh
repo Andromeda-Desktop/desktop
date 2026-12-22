@@ -24,7 +24,7 @@ with_noctalia '
   cp "$OUT/now.png" "$OUT/1-open.png"
   # The panel hangs under the bell: its layer centre column, 115 px down (head capsule, then the first card), is the
   # card body. The banner would sit over this point if the open had not cleared it.
-  read -r cx cy < <("$ANDROMEDA" layers --json | jq -r "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)][0] | \"\(.x + (.w / 2 | floor)) \(.y + 115)\"")
+  read -r cx cy < <("$ANDROMEDA" layers --json | jq -r "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)][0] | \"\(.x + (.w / 2 | floor)) \(.y + 115)\"")
   "$POINTER" 1280 720 move "$cx" "$cy" > /dev/null
   "$POINTER" 1280 720 move "$cx" "$cy" click 272 > /dev/null
   defaulted() { grep -q "default" "$OUT/default.txt"; }

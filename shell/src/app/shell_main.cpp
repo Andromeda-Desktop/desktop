@@ -170,11 +170,11 @@ namespace {
   int runTopLevelFlag(const char* flag) {
     if (std::strcmp(flag, "--version") == 0 || std::strcmp(flag, "-v") == 0) {
       const std::string version = noctalia::build_info::displayVersion();
-      std::println("noctalia {}", version);
+      std::println("andromeda-shell {}", version);
       return 0;
     }
     if (std::strcmp(flag, "--help") == 0 || std::strcmp(flag, "-h") == 0) {
-      std::print("{}", noctalia::cli::renderHelp(noctalia::cli::kRootCmd, "noctalia"));
+      std::print("{}", noctalia::cli::renderHelp(noctalia::cli::kRootCmd, "andromeda-shell"));
       return 0;
     }
     return -1;
@@ -231,7 +231,7 @@ namespace {
   int runShell() {
     if (compositors::detect() != compositors::CompositorKind::Andromeda) {
       logError(
-          "noctalia runs only on the Andromeda compositor (ANDROMEDA_SOCKET is unset, desktop \"{}\")",
+          "andromeda-shell runs only on the Andromeda compositor (ANDROMEDA_SOCKET is unset, desktop \"{}\")",
           compositors::envHint()
       );
       completeDaemonStartup(1);
@@ -248,7 +248,7 @@ namespace {
     // is settled before bars or surfaces are created. Held for the process lifetime.
     SingleInstanceLock instanceLock;
     if (!instanceLock.tryAcquire()) {
-      std::println(stderr, "error: noctalia is already running");
+      std::println(stderr, "error: andromeda-shell is already running");
       completeDaemonStartup(1);
       _exit(1);
     }
@@ -270,7 +270,7 @@ namespace {
 
 } // namespace
 
-// The shell behind the `noctalia` launcher (src/main.cpp), which has already set the allocator and the locale.
+// The shell behind the `andromeda-shell` launcher (src/main.cpp), which has already set the allocator and the locale.
 extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int argc, char* argv[]) {
   sys::takeServiceNotifySocket();
   // Undo the launcher's jemalloc preload in the environment: apps the shell starts must not inherit it. The check on
@@ -352,7 +352,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
 
   if (argc >= 2) {
     std::println(stderr, "error: unknown command: {}", argv[1]);
-    std::println(stderr, "Run 'noctalia --help' for usage.");
+    std::println(stderr, "Run 'andromeda-shell --help' for usage.");
     return 1;
   }
 
@@ -380,7 +380,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
         return 1;
       }
       if (daemonResult == 0) {
-        std::println("noctalia started [pid: {}]", pid);
+        std::println("andromeda-shell started [pid: {}]", pid);
       }
       return daemonResult;
     }

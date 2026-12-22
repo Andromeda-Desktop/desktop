@@ -9,6 +9,7 @@
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "hooks/legacy_env.h"
 #include "config/schema/ranges.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -279,10 +280,10 @@ namespace {
     process::RunOptions options;
     options.stdinData = std::string(reinterpret_cast<const char*>(png.data()), png.size());
     options.maxOutputBytes = 0;
-    options.env.push_back(
-        {kScreenshotPathEnv, screenshotPath.has_value() ? std::optional<std::string>(screenshotPath->string())
-                                                        : std::nullopt}
-    );
+    const std::optional<std::string> pathValue =
+        screenshotPath.has_value() ? std::optional<std::string>(screenshotPath->string()) : std::nullopt;
+    options.env.push_back({kScreenshotPathEnv, pathValue});
+    options.env.push_back({hook_env::legacy(kScreenshotPathEnv, "")->first, pathValue});
     process::RunCallbacks callbacks{.onExit = [](process::RunResult result) {
       if (result.exitCode != 0 || result.timedOut) {
         kLog.warn("screenshot pipe: command exited with code {}", result.exitCode);
@@ -2316,7 +2317,7 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
   const uint32_t id = m_notifications.addOrReplace(
       NotificationRequest{
-          .appName = "Noctalia",
+          .appName = "Andromeda",
           .summary = "Screenshot saved",
           .body = path.string(),
           .origin = NotificationOrigin::Internal,
@@ -2328,7 +2329,7 @@ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
-  m_notifications.addInternal("Noctalia", "Screenshot failed", message, Urgency::Critical);
+  m_notifications.addInternal("Andromeda", "Screenshot failed", message, Urgency::Critical);
 }
 
 void ScreenshotService::setSoundPlayer(SoundPlayer* soundPlayer) { m_soundPlayer = soundPlayer; }

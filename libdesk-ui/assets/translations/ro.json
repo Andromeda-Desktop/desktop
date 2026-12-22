@@ -912,7 +912,7 @@
       "calendar-reminder-open": "Deschide",
       "calendar-reminder-untitled": "Eveniment fără titlu",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Actualizează {path} în fișierul sursă. Andromeda aplică această înlocuire doar temporar. Rulează noctalia config validate pentru a lista toate modificările necesare.",
+      "config-migration-body": "Actualizează {path} în fișierul sursă. Andromeda aplică această înlocuire doar temporar. Rulează andromeda-shell config validate pentru a lista toate modificările necesare.",
       "config-migration-title": "Este necesară actualizarea configurației",
       "dbus-disabled": "Notificările DBus sunt dezactivate",
       "desktop-widgets-editor": "Editor de widgeturi",
@@ -921,12 +921,12 @@
       "greeter-sync-pending": "Se sincronizează aspectul cu ecranul de autentificare. Dacă apare o cerere de administrator, aprobă-o; autorizarea fără parolă urmează politica sistemului.",
       "greeter-sync-pending-console": "Se sincronizează aspectul cu ecranul de autentificare. Dacă este necesară autorizarea, aprobă solicitarea polkit în Andromeda, pe un TTY sau pe o consolă.",
       "greeter-sync-pending-legacy": "Se sincronizează prin instrumentul auxiliar autentificat vechi. Este necesară aprobarea administratorului.",
-      "greeter-sync-pending-manual": "Fișierele sunt pregătite pentru sincronizarea autentificată veche. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal, păstrând NOCTALIA_GREETER_STATE_DIR dacă folosești o cale personalizată, sau configurează shell.greeter_sync.privilege_command și sincronizează din nou.",
-      "greeter-sync-pending-manual-pkexec": "Se sincronizează aspectul cu ecranul de autentificare. Dacă este necesară autorizarea administratorului și nu apare nicio solicitare, rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\".",
+      "greeter-sync-pending-manual": "Fișierele sunt pregătite pentru sincronizarea autentificată veche. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal, păstrând ANDROMEDA_GREETER_STATE_DIR dacă folosești o cale personalizată, sau configurează shell.greeter_sync.privilege_command și sincronizează din nou.",
+      "greeter-sync-pending-manual-pkexec": "Se sincronizează aspectul cu ecranul de autentificare. Dacă este necesară autorizarea administratorului și nu apare nicio solicitare, rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\".",
       "greeter-sync-success": "Aspectul a fost sincronizat. Modificările se aplică la următorul ecran de autentificare.",
       "greeter-sync-timeout": "Sincronizarea cu ecranul de autentificare așteaptă încă autorizarea. Verifică un TTY sau o consolă pentru o solicitare polkit, activează agentul polkit din setările de securitate sau rulează pkexec manual.",
-      "greeter-sync-timeout-manual": "Sincronizarea autentificată veche necesită încă aprobarea administratorului. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal și păstrează NOCTALIA_GREETER_STATE_DIR dacă folosești o cale personalizată.",
-      "greeter-sync-timeout-manual-pkexec": "Sincronizarea cu ecranul de autentificare necesită încă autorizare. Rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "Sincronizarea autentificată veche necesită încă aprobarea administratorului. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal și păstrează ANDROMEDA_GREETER_STATE_DIR dacă folosești o cale personalizată.",
+      "greeter-sync-timeout-manual-pkexec": "Sincronizarea cu ecranul de autentificare necesită încă autorizare. Rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Această comandă rapidă acceptă o singură tastă fără modificatori.",
       "keybind-invalid-printable": "Tastele imprimabile (litere, cifre, simboluri) necesită un modificator precum Ctrl sau Alt.",
@@ -1312,8 +1312,8 @@
       "support-report": "Salvarea raportului de asistență a eșuat.",
       "sync-greeter": "Nu s-a putut sincroniza aspectul cu Andromeda Greeter.",
       "sync-greeter-timeout": "Sincronizarea cu ecranul de autentificare așteaptă încă autorizarea. Verifică un TTY sau o consolă pentru o solicitare polkit, activează agentul polkit din setările de securitate sau rulează pkexec manual.",
-      "sync-greeter-timeout-manual": "Sincronizarea autentificată veche necesită încă aprobarea administratorului. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal și păstrează NOCTALIA_GREETER_STATE_DIR dacă folosești o cale personalizată.",
-      "sync-greeter-timeout-manual-pkexec": "Sincronizarea cu ecranul de autentificare necesită încă autorizare. Rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "Sincronizarea autentificată veche necesită încă aprobarea administratorului. Rulează instrumentul auxiliar de aplicare pozițional într-un terminal și păstrează ANDROMEDA_GREETER_STATE_DIR dacă folosești o cale personalizată.",
+      "sync-greeter-timeout-manual-pkexec": "Sincronizarea cu ecranul de autentificare necesită încă autorizare. Rulează într-un terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Nu s-a putut redenumi widgetul numit."
       },
@@ -1791,8 +1791,8 @@
         },
         "kind-label": "Tip",
         "location-label": "Locație",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "ID sursă",
         "name-placeholder": "pluginurile-mele",
         "precedence-hint": "Sursele aflate mai jos le suprascriu pe cele aflate mai sus atunci când oferă același plugin.",
@@ -1887,7 +1887,7 @@
           "label": "Rotunjimea colțurilor"
         },
         "custom-palette": {
-          "description": "Alege o paletă din ~/.config/noctalia/palettes/",
+          "description": "Alege o paletă din ~/.config/andromeda/shell/palettes/",
           "label": "Paletă personalizată",
           "search-placeholder": "Caută palete personalizate…"
         },
@@ -2406,7 +2406,7 @@
             "label": "La schimbarea modului de temă"
           },
           "wallpaper-changed": {
-            "description": "Comandă de executat când fundalul se schimbă; furnizează NOCTALIA_WALLPAPER_PATH și NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Comandă de executat când fundalul se schimbă; furnizează ANDROMEDA_WALLPAPER_PATH și ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "La schimbarea fundalului"
           },
           "wifi-disabled": {
@@ -3059,7 +3059,7 @@
           "placeholder": "Oraș, țară"
         },
         "location-auto-locate": {
-          "description": "Detectează automat locația din adresa IP prin noctalia.dev",
+          "description": "Folosește serviciul de localizare al sistemului (GeoClue)",
           "label": "Localizare automată (IP)"
         },
         "longitude": {
@@ -3301,10 +3301,6 @@
         "date-format": {
           "description": "Formatul de dată implicit pentru interfața shell-ului care nu are o setare proprie",
           "label": "Formatul datei"
-        },
-        "external-ip": {
-          "description": "Rezolvă IP-ul WAN public al conexiunii (prin api.noctalia.dev) și îl arată în fila de rețea a centrului de control",
-          "label": "Arată IP-ul WAN"
         },
         "greeter-sync-auto": {
           "description": "Sincronizează automat ecranul de autentificare ori de câte ori se schimbă fundalul, culorile, modul de temă sau fontul shell-ului. Autorizarea urmează în continuare politica sistemului; această setare nu activează sincronizarea fără parolă.",
@@ -5056,7 +5052,7 @@
       "export-config": "Exportă configurația…",
       "export-config-saved": "Exportul configurației a fost salvat.",
       "filter-overridden": "Suprascris",
-      "legacy-config-warning": "Setare veche: {issue}. Editează această intrare sursă; Andromeda aplică înlocuirea doar temporar. Rulează noctalia config validate pentru a lista toate modificările necesare.",
+      "legacy-config-warning": "Setare veche: {issue}. Editează această intrare sursă; Andromeda aplică înlocuirea doar temporar. Rulează andromeda-shell config validate pentru a lista toate modificările necesare.",
       "native-title": "Setările Andromeda",
       "no-results": "Nicio setare găsită",
       "no-results-hint": "Încearcă un alt nume de setare sau o altă cheie de configurare.",

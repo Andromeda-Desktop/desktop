@@ -145,7 +145,7 @@ void ToastOverlay::createSurface() {
   const float s = uiScale();
   const auto height = static_cast<std::uint32_t>(std::ceil(Tokens::componentToastHeight * s));
   auto config = LayerSurfaceConfig{
-      .nameSpace = "noctalia-toast",
+      .nameSpace = "andromeda-toast",
       .layer = LayerShellLayer::Overlay,
       .anchor = LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,

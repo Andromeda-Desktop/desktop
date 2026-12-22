@@ -479,7 +479,7 @@ void Application::syncNotificationDaemon() {
     m_poll.notification.setDbusService(nullptr);
     m_notificationDaemonMode = NotificationDaemonMode::Failed;
     m_notificationManager.addInternal(
-        "Noctalia", i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
+        "Andromeda", i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
     );
   }
 }
@@ -594,7 +594,7 @@ void Application::syncPolkitAgent() {
       DeferredCall::callLaterIfAlive(m_alive, [this, error] {
         if (polkit_session::isNoSessionForPidError(error)) {
           notify::error(
-              "Noctalia", i18n::tr("notifications.internal.polkit-agent"),
+              "Andromeda", i18n::tr("notifications.internal.polkit-agent"),
               i18n::tr("notifications.internal.polkit-no-session")
           );
         }
@@ -733,7 +733,7 @@ void Application::initServices() {
   // can now be reported with a translated message.
   if (m_earlySessionBusError.has_value()) {
     m_notificationManager.addInternal(
-        "Noctalia", i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError, Urgency::Low
+        "Andromeda", i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError, Urgency::Low
     );
     m_earlySessionBusError.reset();
   }
@@ -2192,7 +2192,7 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
     times += std::format("{}{:%H:%M}", times.empty() ? "" : ", ", std::chrono::floor<std::chrono::minutes>(local));
   }
   m_notificationManager.addInternal(
-      "Noctalia", i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
+      "Andromeda", i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
       i18n::tr("lockscreen.failed-unlocks.body", "times", times), Urgency::Normal
   );
 }
@@ -2405,7 +2405,7 @@ void Application::initSessionBusServices() {
     }
     try {
       m_debugService = std::make_unique<DebugService>(*m_bus, m_notificationManager);
-      kLog.info("debug service active on dev.noctalia.Debug");
+      kLog.info("debug service active on dev.andromeda.Debug");
     } catch (const std::exception& e) {
       kLog.warn("debug service disabled: {}", e.what());
       m_debugService.reset();
@@ -2531,7 +2531,7 @@ void Application::initSessionBusServices() {
       kLog.warn("mpris disabled: {}", error);
       m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &m_weatherService, &m_httpClient);
       m_notificationManager.addInternal(
-          "Noctalia", i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
+          "Andromeda", i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
       );
     }
 
