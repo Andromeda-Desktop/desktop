@@ -154,4 +154,13 @@ namespace andromeda {
     }
   }
 
+  void ToplevelThumbnailManager::rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer) {
+    const std::vector<ToplevelThumbnailSource*> sources = m_sources;
+    for (const ToplevelThumbnailSource* entry : sources) {
+      if (!andromedafx_scene_capture_source_init_render(entry->source, allocator, renderer)) {
+        andromedafx_scene_capture_source_destroy(entry->source);
+      }
+    }
+  }
+
 } // namespace andromeda

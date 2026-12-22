@@ -623,6 +623,8 @@ namespace andromeda {
     void initCommon();
     // Role mechanism behind the opening and configure paths.
     [[nodiscard]] bool requestedFullscreen() const;
+    // The output the client asked to be fullscreen on; null when it left the choice to the compositor.
+    [[nodiscard]] Output* requestedFullscreenOutput() const;
     [[nodiscard]] bool requestedMaximized() const;
     // Send a size configure and return its serial; X11 configures carry none and return 0.
     uint32_t configureSize(int width, int height);
@@ -892,6 +894,8 @@ namespace andromeda {
     // Cursor owns when a drag starts and ends; View owns the scene invariants
     // for the temporary global presentation and its resting presentation.
     void enterDragPresentation();
+    // Keeps the dragged window over a fullscreen window it passes, and under the panels elsewhere.
+    void syncDragStacking();
     void restoreHomePresentation();
     // Drag physics follows the pointer grab: the grabbed point in frame-local coordinates, then pointer deltas. The
     // sheet keeps settling after the release. False when the sheet did not take the grab (physics off, or nothing
@@ -943,6 +947,9 @@ namespace andromeda {
     // clampFloatingOriginForResize over clampFloatingOrigin.
     [[nodiscard]] std::optional<FloatingPoint>
     floatingClampTarget(FloatingPoint origin, int width, int height, bool resize);
+    // Where a window with no floating geometry of its own floats: its rule's size and place, else two thirds of the
+    // usable area, centred.
+    [[nodiscard]] std::optional<wlr_box> defaultFloatingBox();
     std::optional<FloatingPoint> getFloatingPosition(
         const wlr_box usable, const std::optional<WindowPosition>& position = std::nullopt,
         const std::optional<std::array<int, 2>> size = std::nullopt
@@ -1107,6 +1114,8 @@ namespace andromeda {
     // The size of the emulated RandR mode a fullscreen X11 window switched to, in X pixels, while it fills the output
     // that way.
     std::optional<ClientSize> m_xFullscreenSize;
+    // The X output region the emulated size was requested on; it means nothing on another.
+    wlr_box m_xFullscreenRegion{};
     // One delivered configure. FloatingGeometry keeps the latest desired size.
     std::optional<FloatingSizeConfigure> m_floatingSizeConfigure;
     // True only inside resizeFloating: the pointer step sends one Xwayland configure after it has placed the box.

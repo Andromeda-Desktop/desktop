@@ -578,7 +578,8 @@ namespace andromeda {
           && view->layoutFullscreen()
           && view->currentFullscreen()
           && view->onActiveWorkspace()
-          && view->currentOutput() == this;
+          && view->currentOutput() == this
+          && showsFullscreen(view);
     };
     if (View* focused = workspace->focusedView(); eligible(focused)) {
       return focused;
@@ -621,7 +622,9 @@ namespace andromeda {
   }
 
   void Output::applyDirectScanoutConfig() {
-    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    const bool frameRead = m_zoom > 1.0 || m_mirrorTargets > 0 || themeCapturing();
+    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
   }
@@ -1388,7 +1391,31 @@ namespace andromeda {
   }
 
   bool Output::hasFullscreenView(const View* ignored) const {
-    return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored);
+    const ScratchpadManager* pads = m_server->scratchpadManager();
+    return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored)
+        || (pads != nullptr && pads->fullscreenViewOn(this, ignored) != nullptr);
+  }
+
+  bool Output::showsFullscreen(const View* view) const {
+    if (view == nullptr || !view->mapped() || !(view->layoutFullscreen() || view->currentFullscreen())) {
+      return false;
+    }
+    const wlr_box area = layoutBox();
+    const wlr_box box{view->layoutTargetX(), view->layoutTargetY(), area.width, area.height};
+    wlr_box overlap{};
+    return wlr_box_intersection(&overlap, &area, &box);
+  }
+
+  const View* Output::fullscreenViewShowing() const {
+    if (const Workspace* workspace = m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr) {
+      const auto& views = workspace->allViews();
+      const auto it = std::ranges::find_if(views, [this](const View* view) { return showsFullscreen(view); });
+      if (it != views.end()) {
+        return *it;
+      }
+    }
+    const ScratchpadManager* pads = m_server->scratchpadManager();
+    return pads != nullptr ? pads->fullscreenViewOn(this) : nullptr;
   }
 
   bool Output::hasFullscreenViewOnAnyWorkspace() const {
@@ -1736,6 +1763,21 @@ namespace andromeda {
   }
 #endif
 
+  void Output::restoreCursorPlane() {
+    // A recorder locks and unlocks around every frame it copies; the wait keeps the cursor from flipping between them.
+    constexpr int kUnlockedFrames = 30;
+    const bool plane = m_output->hardware_cursor != nullptr;
+    if (plane) {
+      m_cursorPlaneFrames.reset();
+    } else if (m_hadCursorPlane || m_output->software_cursor_locks > 0) {
+      m_cursorPlaneFrames = kUnlockedFrames;
+    } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
+      m_cursorPlaneFrames.reset();
+      m_server->cursor()->restorePlane();
+    }
+    m_hadCursorPlane = m_output->hardware_cursor != nullptr;
+  }
+
   bool Output::paceCursorPlaneTransition() {
     if (m_output == nullptr || m_sceneOutput == nullptr) {
       return false;
@@ -1834,7 +1876,7 @@ namespace andromeda {
     if (zoomed != wasZoomed) {
       // The cursor is drawn into the frame so it is magnified with everything under it.
       wlr_output_lock_software_cursors(m_output, zoomed);
-      wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !zoomed && configuredDirectScanoutEnabled());
+      applyDirectScanoutConfig();
       if (!zoomed && m_zoomSwapchain != nullptr) {
         wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
       }
@@ -2316,6 +2358,7 @@ namespace andromeda {
       return;
     }
     m_themeCross = next;
+    applyDirectScanoutConfig();
     if (next == Idle || next == Capturing) {
       m_themeFrame.reset();
     }
@@ -3036,6 +3079,7 @@ namespace andromeda {
     }
     m_handlingFrame = true;
 
+    restoreCursorPlane();
     flushDirty();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -3747,6 +3791,7 @@ namespace andromeda {
     if (m_mirrorTargets++ == 0) {
       // Hardware cursor planes are not part of the committed frame a mirror copies.
       wlr_output_lock_software_cursors(m_output, true);
+      applyDirectScanoutConfig();
     }
     scheduleFullFrame();
   }
@@ -3756,6 +3801,7 @@ namespace andromeda {
       return;
     }
     wlr_output_lock_software_cursors(m_output, false);
+    applyDirectScanoutConfig();
     keepFrameForMirrors(nullptr);
   }
 

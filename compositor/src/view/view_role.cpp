@@ -521,7 +521,7 @@ namespace andromeda {
     // An axis the compositor leaves to the client keeps the size the X window has. A fullscreen window that switched
     // to an emulated mode keeps that mode's size.
     ClientSize size{.width = m_xsurface->width, .height = m_xsurface->height};
-    if (scheduledFullscreen() && m_xFullscreenSize) {
+    if (scheduledFullscreen() && m_xFullscreenSize && wlr_box_equal(&region.x, &m_xFullscreenRegion)) {
       size = *m_xFullscreenSize;
     } else {
       if (m_xScheduled.width > 0) {
@@ -643,6 +643,7 @@ namespace andromeda {
           && height <= fullHeight
           && (width != fullWidth || height != fullHeight);
       m_xFullscreenSize = emulated ? std::optional<ClientSize>({.width = width, .height = height}) : std::nullopt;
+      m_xFullscreenRegion = region.x;
     }
     if (!tiled()
         && !scheduledFullscreen()

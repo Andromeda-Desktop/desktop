@@ -2260,6 +2260,9 @@ namespace andromeda {
     // A window dragged across a monitor boundary must span both outputs, not be
     // clipped to one. Native per-output rendering draws each half.
     view->setNodeEnabled(true);
+    if (isDraggingView(view)) {
+      view->syncDragStacking();
+    }
     view->applyDragPresentation();
   }
 
@@ -2282,7 +2285,8 @@ namespace andromeda {
     m_lastTitleBarClick = {};
     grab.pending = false;
     if (grab.sourceWorkspace != nullptr) {
-      grab.sourceWorkspace->layoutDetach(grab.view);
+      grab.sourceSlot = grab.sourceWorkspace->layout().slotOf(grab.view);
+      grab.sourceWorkspace->layoutDetach(grab.view, true);
     }
     grab.view->enterDragPresentation();
     grab.physics = grab.view->beginDragPhysics(grab.offsetX, grab.offsetY);
@@ -2602,6 +2606,19 @@ namespace andromeda {
     refreshPointerFocus();
   }
 
+  void Cursor::restorePlane() {
+    if (m_cursorHidden) {
+      return;
+    }
+    // wlroots tries the hardware plane only for a new image and skips one it already shows.
+    wlr_cursor_unset_image(m_cursor);
+    if (m_compositorOwnsCursor) {
+      setXcursor(m_compositorCursorName.c_str());
+    } else {
+      applyClientCursor();
+    }
+  }
+
   bool Cursor::pointerFocusPinned() const {
     const wlr_seat* seat = m_server->seat()->wlr();
     // A client drag owns the seat grab and moves its own focus, so it is not an
@@ -2865,6 +2882,17 @@ namespace andromeda {
     }
     grab->deferred = false;
     const wlr_box usable = grab->workspace->tiledArea();
+    Layout& layout = grab->workspace->layout();
+    if (std::vector<std::vector<View*>> arrangement = layoutArrangement(layout); arrangement != grab->arrangement) {
+      grab->session = layout.beginResize(grab->view, grab->edges, usable);
+      if (grab->session == nullptr) {
+        resetMode();
+        return;
+      }
+      grab->arrangement = std::move(arrangement);
+      grab->startX = m_cursor->x;
+      grab->startY = m_cursor->y;
+    }
     grab->session->applyDelta(m_cursor->x - grab->startX, m_cursor->y - grab->startY, usable);
     grab->view->setMaximizedState(false);
     grab->workspace->markArrange(lockstep);

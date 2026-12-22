@@ -30,6 +30,9 @@
 // FULLSCREEN_ON_STDIN makes `f` request fullscreen and `u` request windowed state.
 // REPAINT_ON_STDIN makes R/G/B request a frame callback, then commit a fresh red/green/blue buffer.
 // FILL_COLOR=<ARGB> paints the buffer that colour (default 0xFF5577AA), so screenshots can tell windows apart.
+// TURNED_HALVES draws a 180-degree buffer transform that shows a blue left half and a red right half.
+// OPEN_FULLSCREEN asks for fullscreen before the first commit. FULLSCREEN_OUTPUT=<name> names the monitor for that and
+// for FULLSCREEN_ON_STDIN's `f`.
 // PAGEOUT pushes the first buffer out to swap (MADV_PAGEOUT) before the map commit and prints "paged-out <pages>
 // <total>" and "compositor-pid <pid>", so a check can count the compositor's major faults while it reads the buffer.
 // OPAQUE uses an XRGB buffer, which the compositor knows covers what lies under it, as most real windows do.
@@ -109,6 +112,7 @@ namespace {
     wl_subcompositor* subcompositor = nullptr;
     wl_shm* shm = nullptr;
     xdg_wm_base* wmBase = nullptr;
+    wl_output* fullscreenOutput = nullptr;
     xdg_activation_v1* activation = nullptr;
     xdg_toplevel_tag_manager_v1* xdgTagManager = nullptr;
     xdg_wm_dialog_v1* dialogManager = nullptr;
@@ -330,6 +334,13 @@ namespace {
       return buffer;
     }
     std::fill_n(static_cast<uint32_t*>(buffer.pixels), buffer.size / sizeof(uint32_t), state.fillColor);
+    if (std::getenv("TURNED_HALVES") != nullptr) {
+      for (int y = 0; y < height; ++y) {
+        uint32_t* row = static_cast<uint32_t*>(buffer.pixels) + (y * width);
+        std::fill_n(row, width / 2, 0xFFFF0000);
+        std::fill_n(row + (width / 2), width - (width / 2), 0xFF0000FF);
+      }
+    }
 
     wl_shm_pool* pool = wl_shm_create_pool(state.shm, fd, static_cast<int>(buffer.size));
     const auto format = std::getenv("OPAQUE") != nullptr ? WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888;
@@ -685,9 +696,31 @@ namespace {
       .ping = wmBasePing,
   };
 
+  void ignoreGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
+  void ignoreMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
+  void ignoreDone(void*, wl_output*) {}
+  void ignoreScale(void*, wl_output*, int32_t) {}
+  void ignoreDescription(void*, wl_output*, const char*) {}
+  void outputName(void* data, wl_output* output, const char* name) {
+    if (const char* wanted = std::getenv("FULLSCREEN_OUTPUT"); wanted != nullptr && std::strcmp(wanted, name) == 0) {
+      static_cast<State*>(data)->fullscreenOutput = output;
+    }
+  }
+  constexpr wl_output_listener kOutputListener = {
+      .geometry = ignoreGeometry,
+      .mode = ignoreMode,
+      .done = ignoreDone,
+      .scale = ignoreScale,
+      .name = outputName,
+      .description = ignoreDescription,
+  };
+
   void registryGlobal(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
     auto& state = *static_cast<State*>(data);
-    if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
+    if (std::strcmp(interface, wl_output_interface.name) == 0 && std::getenv("FULLSCREEN_OUTPUT") != nullptr) {
+      auto* output = static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, std::min(version, 4U)));
+      wl_output_add_listener(output, &kOutputListener, &state);
+    } else if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
       state.compositor = static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
     } else if (std::strcmp(interface, wl_subcompositor_interface.name) == 0) {
       state.subcompositor =
@@ -1116,6 +1149,9 @@ int main(int argc, char** argv) {
     }
     state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
   }
+  if (std::getenv("TURNED_HALVES") != nullptr) {
+    wl_surface_set_buffer_transform(state.surface, WL_OUTPUT_TRANSFORM_180);
+  }
   if (state.tearingHint >= 0) {
     if (state.tearingManager == nullptr) {
       std::println(stderr, "unmap-client: compositor is missing wp_tearing_control_manager_v1");
@@ -1289,9 +1325,12 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
   }
+  if (std::getenv("OPEN_FULLSCREEN") != nullptr) {
+    xdg_toplevel_set_fullscreen(state.toplevel, state.fullscreenOutput);
+  }
   wl_surface_commit(state.surface);
 
-  if (!remapOnStdin && !updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin
+  if (!remapOnStdin &&!updateOnStdin && !dialogOnStdin && !nestedOnStdin && !foreignParentOnStdin
       && !attentionOnStdin) {
     while (wl_display_dispatch(state.display) >= 0) {
     }
@@ -1393,7 +1432,7 @@ int main(int argc, char** argv) {
             std::println("unmaximize-requested");
             std::fflush(stdout);
           } else if (state.mapped && fullscreenOnStdin && command == 'f') {
-            xdg_toplevel_set_fullscreen(state.toplevel, nullptr);
+            xdg_toplevel_set_fullscreen(state.toplevel, state.fullscreenOutput);
             wl_surface_commit(state.surface);
             wl_display_flush(state.display);
             std::println("fullscreen-requested");

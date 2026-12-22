@@ -394,6 +394,8 @@ namespace andromeda {
         wlr_box to{};
         float direction = 1.0F;
         MotionAnchor anchor{};
+        // Opened in this motion, so its content rides on the edge it came in by.
+        bool slidingIn = false;
       };
       // windows_move drives position and windows_resize size; the motion runs until both have settled. A timeline
       // restarted mid-flight with a spring carries the members' speed and runs the physics solver, whose value is the

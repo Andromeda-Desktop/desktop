@@ -32,7 +32,7 @@ namespace andromeda {
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager : public Animatable {
   public:
-    ScratchpadManager(Server& server, wlr_scene_tree* root);
+    ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot);
     ~ScratchpadManager() override;
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
@@ -84,6 +84,11 @@ namespace andromeda {
     void syncViewPresentation(View* view, bool refreshMaximized = false);
     // Restore the manager-owned scene parents after a temporary global drag.
     void restorePresentation(View* view);
+    [[nodiscard]] wlr_scene_tree* treeFor(const View* view);
+    // Shows the focused pad of `output` above a fullscreen window there, and puts it back under the panels otherwise.
+    void syncStacking(Output* output);
+    // The visible fullscreen member on `output`, other than `ignored`.
+    [[nodiscard]] const View* fullscreenViewOn(const Output* output, const View* ignored = nullptr) const;
     void remove(View* view);
     void moveOutput(Output* from, Output* to);
     void releaseOutput(Output* output);
@@ -167,9 +172,13 @@ namespace andromeda {
     void retargetBackdrop(Output* output, bool visible, bool animateTransition = true);
     wlr_scene_rect* dimRectFor(Output* output);
     void updateDimAndBlur(Output* output);
+    [[nodiscard]] wlr_scene_tree* treeFor(Output* output);
 
     Server* m_server = nullptr;
     wlr_scene_tree* m_root = nullptr;
+    // Above the fullscreen windows; holds the pads of an output while one of them has focus over a fullscreen window.
+    wlr_scene_tree* m_raisedRoot = nullptr;
+    std::unordered_map<Output*, wlr_scene_tree*> m_outputTrees;
     std::map<std::string, Scratchpad, std::less<>> m_scratchpads;
     std::vector<Entry> m_entries;
     // Views mid fade-out on hide, still enabled until tickAnimations disables the node once the fade completes.

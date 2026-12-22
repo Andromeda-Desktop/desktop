@@ -125,7 +125,7 @@ Direct scanout can reduce composition work for eligible fullscreen applications.
 direct_scanout = false
 ```
 
-The change applies on reload. Disabling direct scanout can increase GPU use and power consumption.
+The change applies on reload. Disabling direct scanout can increase GPU use and power consumption. Andromeda also composites an output while it is zoomed or mirrored.
 
 Set `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` before starting Andromeda to disable direct scanout on every output.
 

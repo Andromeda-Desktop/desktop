@@ -561,8 +561,24 @@ namespace andromeda {
       return;
     }
 
+    if (Output* output = requestedFullscreenOutput(); output != nullptr
+        && m_workspace != nullptr
+        && !pinned()
+        && output != currentOutput()
+        && output->workspaceGroup() != nullptr
+        && output->workspaceGroup()->active() != nullptr) {
+      moveToWorkspace(output->workspaceGroup()->active());
+    }
     // Honor the client's requested state (not a blind toggle).
     setFullscreen(requested);
+  }
+
+  Output* View::requestedFullscreenOutput() const {
+    if (m_toplevel == nullptr || !m_toplevel->requested.fullscreen || m_toplevel->requested.fullscreen_output == nullptr) {
+      return nullptr;
+    }
+    Output* output = m_server->outputFromWlr(m_toplevel->requested.fullscreen_output);
+    return output != nullptr && output->onDesktop() ? output : nullptr;
   }
 
   void View::handleSetParent() {
@@ -884,7 +900,7 @@ namespace andromeda {
           ops->clearFullWidthState(column);
           setMaximizedState(false);
         }
-        m_workspace->layoutDetach(this);
+        m_workspace->layoutDetach(this, true);
       }
       const int keepX = slot.x;
       const int keepY = slot.y;
@@ -1065,6 +1081,9 @@ namespace andromeda {
           ? std::optional(wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height})
           : std::nullopt;
     }
+    if (!fullscreen && !tiled() && !m_fullscreenRestoreBox && !scheduledMaximized() && !attached()) {
+      m_fullscreenRestoreBox = defaultFloatingBox();
+    }
     const bool restoreFloating = !fullscreen && !tiled() && m_fullscreenRestoreBox;
     // Any leave-fullscreen invalidates a pending float-toggle restore: the
     // float path re-sets it right after its own setFullscreen(false).
@@ -1163,10 +1182,13 @@ namespace andromeda {
       applyPinnedState();
     }
     updateForeignState();
-    if (m_workspace != nullptr && m_workspace->group() != nullptr) {
-      Output* output = m_workspace->group()->output();
+    if (Output* output = m_workspace != nullptr && m_workspace->group() != nullptr ? m_workspace->group()->output()
+                                                                                   : currentOutput()) {
       output->updateVrr();
       output->updateHdr();
+      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        scratchpad->syncStacking(output);
+      }
     }
     if (unpinning) {
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
