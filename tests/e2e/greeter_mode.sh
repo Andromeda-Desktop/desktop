@@ -36,6 +36,11 @@ run wtype "wrong" -k Return
 wait_for "the wrong password was not posted" posted wrong
 wait_for "no new session after the wrong password" atleast create_session 3
 atleast start_session 1 && fail "a wrong password started the session"
+# greetd's failed cancel after the wrong password is expected (its worker has ended): logged, not shown, not a refusal.
+grep -q "session had already ended when it was cancelled" "$OUT/greeter.log" \
+  || fail "the cancel after the wrong password was not treated as an ended session"
+[[ $(grep -c "greetd refused a session" "$OUT/greeter.log") -eq 1 ]] \
+  || fail "the failed cancel counted as a refused session (only the broken start should)"
 
 run wtype "right" -k Return
 wait_for "the right password was not posted" posted right

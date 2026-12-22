@@ -811,7 +811,30 @@ namespace {
     void setHint(std::string hint, bool error) {
       m_hint = std::move(hint);
       m_hintError = error;
+      m_hintUntilPrompt = false;
       relayout();
+    }
+
+    static const char* phaseName(Phase phase) {
+      switch (phase) {
+      case Phase::Idle:
+        return "idle";
+      case Phase::Creating:
+        return "creating a session";
+      case Phase::Waiting:
+        return "waiting for the password";
+      case Phase::Posting:
+        return "checking the password";
+      case Phase::Starting:
+        return "starting the session";
+      case Phase::Cancelling:
+        return "cancelling a session";
+      case Phase::Superseded:
+        return "replacing a session";
+      case Phase::Dropping:
+        return "dropping a session";
+      }
+      return "unknown";
     }
 
     void relayout() {
@@ -1070,6 +1093,9 @@ namespace {
             || response.authMessage.type == GreetdAuthMessageType::Visible) {
           m_phase = Phase::Waiting;
           m_failedSessions = 0;
+          if (m_hintUntilPrompt) {
+            setHint({}, false);
+          }
           if (m_submitQueued) {
             postPassword();
           }
@@ -1105,6 +1131,15 @@ namespace {
         }
         break;
       case GreetdResponseType::Error:
+        // greetd takes the session under configuration before it tells that session's worker to stop. After a wrong
+        // password the worker has already ended, so the cancel that follows fails with "unable to send message:
+        // Connection refused (os error 111)" although the session is gone, which is all the cancel was for. Open the
+        // next one at once and keep the hint ("Wrong password").
+        if (m_phase == Phase::Cancelling) {
+          kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
+          createSession();
+          break;
+        }
         if (response.error.type == GreetdErrorType::AuthError) {
           setHint("Wrong password", true);
           for (auto& view : m_views) {
@@ -1115,11 +1150,23 @@ namespace {
             }
           }
         } else {
-          setHint(response.error.description, true);
+          // greetd's own text names sockets and errno values: it goes to the log, and the screen says what happened.
+          const bool retrying = m_phase == Phase::Creating || m_phase == Phase::Dropping;
+          if (!retrying) { // a refused session is logged below
+            kLog.error("greetd error while {}: {}", phaseName(m_phase), response.error.description);
+          }
+          setHint(
+              retrying                       ? "Login isn't ready yet. Trying again…"
+                  : m_phase == Phase::Starting ? "Couldn't start your session. Try again."
+                                               : "Couldn't check your password. Try again.",
+              true
+          );
+          // Cleared when the new session asks for the password, so it never sits over a working prompt.
+          m_hintUntilPrompt = retrying;
         }
-        // A failed create_session or cancel leaves no session, so no password could ever be posted: open a new one
-        // after a pause (greetd's worker can die with the user session, "unable to send msg: os error").
-        if (m_phase == Phase::Creating || m_phase == Phase::Cancelling || m_phase == Phase::Dropping) {
+        // A failed create_session leaves no session, so no password could ever be posted: open a new one after a
+        // pause (greetd's worker can die with the user session: "unable to send message: ...").
+        if (m_phase == Phase::Creating || m_phase == Phase::Dropping) {
           kLog.error("greetd refused a session for '{}': {}", m_user, response.error.description);
           m_phase = Phase::Idle;
           ++m_failedSessions;
@@ -1158,6 +1205,8 @@ namespace {
     std::string m_password;
     std::string m_hint;
     bool m_hintError = false;
+    // The hint reports a session being opened again: the next password prompt clears it.
+    bool m_hintUntilPrompt = false;
     bool m_submitQueued = false;
     bool m_sessionStarted = false;
     static constexpr std::chrono::milliseconds kSessionRetryDelay{1000};
