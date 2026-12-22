@@ -57,8 +57,16 @@ public:
   std::function<void(std::size_t)> activate;
   Renderer* renderer = nullptr;
   float scale = 1.0F;
+  fs::path dir;
 
 private:
+  [[nodiscard]] FileCellState stateFor(std::size_t index, bool hovered) const {
+    FileCellState s = state(*rows()[index], index);
+    s.hovered = hovered && !s.selected;
+    s.nameOnly = true;
+    return s;
+  }
+
   std::optional<std::size_t> m_last;
   std::optional<std::size_t> m_activate;
   std::chrono::steady_clock::time_point m_lastAt{};
@@ -72,10 +80,26 @@ public:
     if (renderer == nullptr || index >= r.size()) {
       return;
     }
-    FileCellState s = state(*r[index], index);
-    s.hovered = hovered && !s.selected;
-    s.nameOnly = true;
-    static_cast<FileListRow&>(tile).bind(*renderer, *r[index], tile.width(), s);
+    FileCellState s = stateFor(index, hovered);
+    const float width = tile.width();
+    const float height = tile.height();
+    auto& cell = static_cast<FileListRow&>(tile);
+    cell.bind(*renderer, *r[index], width, s);
+    cell.shown.set(r[index], std::move(s), width, height);
+  }
+  [[nodiscard]] std::uint64_t itemKey(std::size_t index) const override {
+    const auto& r = rows();
+    return index < r.size() ? fileRowKey(dir, *r[index]) : 0;
+  }
+  [[nodiscard]] bool tileShows(const Node& tile, std::size_t index, bool /*selected*/, bool hovered) const override {
+    const auto& r = rows();
+    return index < r.size()
+        && static_cast<const FileListRow&>(tile).shown.matches(r[index], stateFor(index, hovered), tile.width(), tile.height());
+  }
+  [[nodiscard]] std::vector<std::optional<std::size_t>>
+  findItems(std::span<const std::uint64_t> keys, bool before) const override {
+    // The rows of before are not kept: a row that comes in from outside the view fades in.
+    return before ? std::vector<std::optional<std::size_t>>(keys.size()) : findFileRows(rows(), dir, keys);
   }
   bool onPointerPress(std::size_t index, float, float, float, float) override {
     kLog.debug("column pointer press {}", index);
@@ -105,6 +129,7 @@ public:
 struct FileColumns::Column {
   fs::path dir;
   bool current = false;
+  bool listed = false;
   std::shared_ptr<FileModel> model;
   std::unique_ptr<FileModelView> view;
   std::vector<std::shared_ptr<const FileInfo>> empty;
@@ -122,6 +147,7 @@ FileColumns::~FileColumns() = default;
 std::unique_ptr<FileColumns::Column> FileColumns::makeColumn(const fs::path& dir, bool current) {
   auto col = std::make_unique<Column>();
   col->dir = dir;
+  col->adapter.dir = dir;
   col->current = current;
   Column* c = col.get();
   if (current) {
@@ -134,9 +160,14 @@ std::unique_ptr<FileColumns::Column> FileColumns::makeColumn(const fs::path& dir
     c->view = std::make_unique<FileModelView>(c->model);
     c->view->setSort(m_sort);
     c->view->setShowHidden(m_showHidden);
+    c->listed = c->model->status() != FileModel::Status::Loading;
     c->view->setChangedCallback([this, c] {
+      const bool first = !std::exchange(c->listed, true);
       if (c->grid != nullptr) {
-        c->grid->notifyDataChanged();
+        c->grid->notifyItemsChanged();
+        if (first) {
+          c->grid->settleItems(); // the column's first listing shows at once
+        }
       }
       if (m_host.invalidate) {
         m_host.invalidate();
@@ -335,12 +366,6 @@ void FileColumns::setRenderer(Renderer* renderer) {
     col->adapter.renderer = renderer;
   }
   m_renderer = renderer;
-}
-
-void FileColumns::refreshCurrent() {
-  if (VirtualGridView* grid = currentGrid()) {
-    grid->notifyDataChanged();
-  }
 }
 
 void FileColumns::appendGeometry(std::string& out) const {

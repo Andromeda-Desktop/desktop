@@ -49,8 +49,6 @@ public:
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
   // The chain root..location and the browser's single selected row (nullptr = none or several).
   void update(const std::filesystem::path& location, const FileInfo* selected, const FileSort& sort, bool showHidden);
-  // The browser's rows or selection changed in place.
-  void refreshCurrent();
   // The renderer of the latest layout pass, for the pooled cells.
   void setRenderer(Renderer* renderer);
   void afterLayout(bool revealCurrent = false); // runs a pending scroll to the newest column, once the row has its width

@@ -245,7 +245,7 @@ namespace term {
       auto list = std::make_unique<SelectionList>(s);
       const themes::ThemeSpec theme = themes::resolveTheme(m_settings.settings().theme, m_settings.themes());
       const ThemePalette colors = themes::themePalette(theme);
-      list->setTint(fixedColorSpec(withAlpha(themes::hasScene(theme) ? colors.label1 : colors.accent, SelectionList::selectionTintAlpha())));
+      list->setTint(fixedColorSpec(withAlpha(themes::hasScene(theme) ? colors.label1 : colors.accent, selectionTintAlpha())));
       list->setGap(Tokens::spaceP4 * s);
       m_rows.clear();
       m_groups.clear();

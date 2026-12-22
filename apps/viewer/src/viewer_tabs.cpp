@@ -679,9 +679,7 @@ namespace viewer {
     const auto row = [&](std::string glyph, std::string text, bool on, ColorRole ink, std::function<void(ViewerTabs&)> run,
                          std::string name, std::optional<std::uint64_t> doc = std::nullopt) {
       auto r = documentRow(std::move(glyph), std::move(text), on, ink,
-                           on ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                              : clearColorSpec(),
-                           width, s);
+                           on ? selectionTint() : clearColorSpec(), width, s);
       auto area = ui::inputArea({.cursorShape = ::CursorShape::Pointer, .participatesInLayout = false});
       area->setSize(width, Tokens::componentSidebarRow * s);
       // A document row drags onto a pane half to join the split; a right click opens its menu.

@@ -322,8 +322,11 @@ private:
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
   std::shared_ptr<class TagManagerSheet> m_tagManager;
   std::unique_ptr<class TerminalPane> m_terminal; // kept while hidden, as Dolphin keeps its session
-  // An exited pane whose nodes are still in the scene: their input callbacks reach it until the next build replaces them.
+  // An ended pane that still slides out: its nodes' input callbacks reach it until they leave the scene.
   std::unique_ptr<class TerminalPane> m_terminalRetired;
+  void addTerminal(Renderer& renderer, float width, float height);
+  void dropTerminal();
+  void closeTerminal();
   // Tag renames and deletes on files run one at a time, each after a fresh walk, so a second edit sees the first.
   struct TagFileOp {
     std::string tag;
@@ -360,7 +363,17 @@ private:
   void toggleSplit();
   void setActivePane(std::size_t index);
   void refreshSplitStatus();
-  [[nodiscard]] std::unique_ptr<Node> buildPanes(float scale);
+  [[nodiscard]] std::unique_ptr<class PaneStack> buildPanes();
+  void addPane(std::size_t index);
+  void refreshHeader();
+  void releaseFocus(const Node* part);
+  // The scene's panes, set by buildPanes().
+  class PaneStack* m_stack = nullptr;
+  Flex* m_paneRow = nullptr;
+  Flex* m_paneBars = nullptr; // the path bars, one per pane; the active one shows
+  std::array<Node*, 2> m_paneNodes{};
+  Node* m_paneRule = nullptr;
+  bool m_hoverStale = false; // the next layout finds what is under the pointer
   // Drops: the pane under the point; our own drag's paths, whichever pane started it.
   std::optional<FileBrowser::DropTarget> dragOver(float x, float y);
   [[nodiscard]] const std::vector<std::filesystem::path>& draggedPaths() const;
@@ -418,19 +431,21 @@ private:
   bool m_detailsFits = false;
   bool m_detailsMeasured = false;
   bool m_detailsOverlay = false;
-  float m_detailsSlideWidth = 0.0F;
   std::string_view m_detailsKey = "/files/show_details";
   void animateDetails(float target);
+  void addDetails(float width);
+  void syncDetails();
+  void showPanes();
+  void syncPaneButtons();
+  std::weak_ptr<Button*> m_detailsButton; // live while the header has them
+  std::weak_ptr<Button*> m_terminalButton;
   float m_detailsMix = 1.0F;    // the shown share of the details pane (slide)
   float m_detailsTarget = 1.0F;
   AnimationManager::Id m_detailsAnim = 0;
-  class SlideClip* m_detailsClip = nullptr;
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
-  class SlideClip* m_terminalClip = nullptr;
   float m_splitMix = 1.0F;
   AnimationManager::Id m_splitAnim = 0;
-  Node* m_splitNode = nullptr;
   bool m_resizeJobs = false;
   std::string m_pathText;  // Go to Folder field
   std::string m_pathError;
