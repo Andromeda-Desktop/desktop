@@ -2353,7 +2353,11 @@ namespace andromeda {
   }
 
   void Cursor::beginDrag(MoveGrab& grab) {
-    if (grab.target == DragTarget::Floating && (grab.view->floatingMaximized() || grab.view->snapSpot())) {
+    // A fullscreen window keeps its size, and the maximized state under it, through a drag.
+    const bool fullscreen = grab.view->scheduledFullscreen() || grab.view->currentFullscreen();
+    if (grab.target == DragTarget::Floating
+        && !fullscreen
+        && (grab.view->floatingMaximized() || grab.view->snapSpot())) {
       View* view = grab.view;
       grab.offsetX = grab.startX - view->layoutX();
       grab.offsetY = grab.startY - view->layoutY();
