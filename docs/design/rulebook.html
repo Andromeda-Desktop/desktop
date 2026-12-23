@@ -384,6 +384,7 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-14-launcher" data-ch="9">9.14 Launcher</a>
 <a class="sub" href="#ch-9-9-15-lock-screen" data-ch="9">9.15 Lock screen</a>
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
+<a class="sub" href="#ch-9-9-17-app-windows-the-calm-page" data-ch="9">9.17 App windows: the calm page</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
 <a href="#ch-10" data-ch="10"><i>10</i>Icons and cursors</a>
@@ -687,6 +688,13 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 <td>600</td>
 <td>-0.9 %</td>
 <td>dialog and alert titles, empty-state titles</td>
+</tr>
+<tr>
+<td>reading</td>
+<td>15 / 24</td>
+<td>400</td>
+<td>-0.9 %</td>
+<td>text the user reads or writes in an app page (§9.17)</td>
 </tr>
 <tr>
 <td>title-2</td>
@@ -1822,7 +1830,8 @@ row says so.</p>
   1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
   block in a wider window. The window title stands over the middle of the page. A card does not change column when a
   row in it appears or folds.</li>
-<li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
+<li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
+<li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16).</li>
 <li><strong>Sidebars never collapse for good:</strong> each has a toggle in the caption (F9) and a key that reopens it into its main
@@ -2917,6 +2926,158 @@ Escape: detail -&gt; sheet -&gt; closed (focus returns to the island). <code>/</
 mode: tiles get badges on <code>fade</code>, a dragged tile lifts to E3 at scale 1.04 on <code>snap</code> and others reflow on <code>move</code>.</p>
 <p>Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.</p>
+<h3 id="ch-9-9-17-app-windows-the-calm-page">9.17 App windows: the calm page</h3>
+<p>The design language for every Andromeda app (user, 2026-12-23). Reference: the Notes app in
+<code>.agent/mockups/desktop-notes.html</code>, light in section 3 and dark in section 4. Shared parts keep their own sections
+(§9.5 to §9.13); this section says how an app puts them together. Where it differs from an older app rule, this wins
+for a new app and for an existing app from its own approved redesign on.</p>
+<p><strong>What makes it this look</strong></p>
+<ol>
+<li><strong>The content is the design.</strong> One page of large, quiet type; the controls around it are nearly colourless.</li>
+<li><strong>Columns, not boxes.</strong> Places, items, page: flush columns with a 1 px separator. No card around a column, no
+   toolbar band, no status bar.</li>
+<li><strong>One line of controls.</strong> Title, actions and window buttons share the top line of their own column.</li>
+<li><strong>One accent job per column.</strong> The current item, the one primary action, the marks the user made. Nothing else is
+   accent.</li>
+<li><strong>Colour belongs to the user.</strong> Photos, notebook dots and marks carry colour. Amber (<code>warning</code>) means due or needs
+   you, nothing else.</li>
+<li><strong>Show the result beside the source.</strong> When an app makes something that lives elsewhere (a desktop card, a print, a
+   shared page), a small live preview sits next to the page.</li>
+<li><strong>Every object looks the same everywhere.</strong> A note is one object in the app, on the desktop, in capture and in a
+   small window: same words, order, marks and time chip.</li>
+</ol>
+<p><strong>Columns</strong></p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>window</td>
+<td>r 12, solid page plane, sidebar on thick glass (§9.7 sidebar); default 1280 x 804, least 480 x 400</td>
+</tr>
+<tr>
+<td>sidebar (places)</td>
+<td>w 240; search capsule h 32 at inset 12; places with counts, group header, the user's groups with a 12 dot; rare places (Recently Deleted) alone at the bottom</td>
+</tr>
+<tr>
+<td>sidebar selection</td>
+<td>accent tint of §9.7; name label_1 600, symbol accent_text; never accent text on the tint (3.2:1 in light)</td>
+</tr>
+<tr>
+<td>list (items)</td>
+<td>w 280; plane one step from the page (<code>sidebar</code> solid, light #f7f7f9); title-2 at 20 / 16; the one "New" button is a 32 accent circle at the top end</td>
+</tr>
+<tr>
+<td>list row</td>
+<td>h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent tint</td>
+</tr>
+<tr>
+<td>page</td>
+<td>the rest; top line 56 high: place and state footnote label_2 at the start, actions, then window buttons at the end</td>
+</tr>
+<tr>
+<td>page column</td>
+<td>text starts 56 from the page's edge (28 for marks in the margin), at most 640 wide, left-aligned</td>
+</tr>
+<tr>
+<td>inspector</td>
+<td>w 216 at the page's end, 32 from the edge, no separator: a live preview r 16, then its few options; hides below a page width of 720</td>
+</tr>
+<tr>
+<td>floating tools</td>
+<td>capsule h 40, page plane, E3, on the page column's line, 20 from the bottom; symbols 16, g 20, at most 6; for making content only</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Page type</strong></p>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>page title</td>
+<td>large (28 / 36, 600)</td>
+</tr>
+<tr>
+<td>section</td>
+<td>title-2 (17 / 24, 600), 20 above, 8 below</td>
+</tr>
+<tr>
+<td>reading text</td>
+<td>reading (15 / 24, 400), §3</td>
+</tr>
+<tr>
+<td>list or check line</td>
+<td>reading, rhythm 36; check circle 16 with its line starting 28 later; done = accent check, label_2, struck through</td>
+</tr>
+<tr>
+<td>user's mark</td>
+<td>bar 4 x 24 r 2 accent in the margin; hover shows it at 28 % with a tip that names the action</td>
+</tr>
+<tr>
+<td>highlight</td>
+<td>accent 22 % behind the words, r 4</td>
+</tr>
+<tr>
+<td>time chip</td>
+<td>h 20, r 10, p 0 / 8, footnote 600 tabular; due today <code>warning</code> on its 14 % (18 % dark) tint, later fill_2</td>
+</tr>
+<tr>
+<td>pictures</td>
+<td>r 12, g 8, page column width</td>
+</tr>
+<tr>
+<td>empty line</td>
+<td>"Write, or drop a file here" in label_3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overview page</strong> (Key Points): cards in two columns, page padding 24, g 16; card r 16, p 20, fill_1, 1 px separator
+outline; title-3 with the group's dot, count at the end, lines on a rhythm of 36; a segmented filter (§9.6) above.</p>
+<p><strong>Small window</strong> (kept on top): 304 x 392, one page without sidebar or list; the pin and "On top" in accent_text at the
+top start, close at the end, title-1, then reading text.</p>
+<p><strong>Behaviour</strong></p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>narrow</td>
+<td>below 960 the inspector goes, below 800 the sidebar floats (F9), below 560 list and page become one column with Back</td>
+</tr>
+<tr>
+<td>rest</td>
+<td>no visible save button and no saved message: content saves itself; the page line says "Edited 10:02"</td>
+</tr>
+<tr>
+<td>keyboard</td>
+<td>Up and Down in the list, Enter to the page, Escape back to the list, Ctrl+N new, Ctrl+F search</td>
+</tr>
+<tr>
+<td>empty app</td>
+<td>§9.13: one sentence and one button on the page; the list shows nothing</td>
+</tr>
+<tr>
+<td>motion</td>
+<td>selecting an item swaps the page at once; only the lens, sheets and the inspector move (§7.6)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Existing apps</strong> move to this look one at a time, each with its own mockup and approval. What each keeps: Files its
+views and split panes, Photos and Viewer the picture edge to edge, Player the artwork, Terminal its grid and Editor
+its code page (mono, no reading type), Settings its cards.</p>
 </section>
 <section class="demo" id="demo-10">
   <div class="eyebrow">9 · Components</div>
@@ -3135,6 +3296,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>The surface opens from and returns to its source.</li>
 <li>Reduced motion, reduce transparency, increase contrast, light and dark were captured.</li>
 <li>A capture next to <code>rulebook.html</code> matches within 1 px at scale 1 and 1.5.</li>
+<li>An app window follows §9.17: flush columns, one line of controls, one accent job per column, reading type.</li>
 <li>The spec states worst-case data and the §16 budgets, and the change has before and after numbers for them.</li>
 </ol>
 </section>

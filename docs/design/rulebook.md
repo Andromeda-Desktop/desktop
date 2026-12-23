@@ -20,6 +20,7 @@ Chapters live in `rulebook/`; read only the chapter you need. `§9.14` means cha
 - rulebook/09a-components-chrome.md: 9 Components: notation, 9.1-9.4 bar islands, center island, control center sheet, dock
 - rulebook/09b-components-controls.md: 9.5-9.13 buttons, fields, lists, indicators, menus, dialogs, notifications, windows, states
 - rulebook/09c-launcher-lock-cc.md: 9.14-9.16 launcher, lock screen, control center
+- rulebook/09d-apps.md: 9.17 app windows, the design language for every app
 - rulebook/10-icons-cursors.md: 10. Icons and cursors
 - rulebook/11-accessibility.md: 11. Accessibility and focus
 - rulebook/12-density.md: 12. Density
