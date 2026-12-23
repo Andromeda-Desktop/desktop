@@ -1023,6 +1023,15 @@ test = ""
 build = "system"
 
 [[feature]]
+name = "sleep and wake"
+keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
+module = "system"
+entry = ["system/crates/andromeda-system/src/sleep.rs", "system/crates/andromeda-system/src/sleep_stall.rs", "system/crates/andromeda-system/src/sleep_report.rs", "compositor/src/server/sleep_watch.h", "compositor/src/server/backend_manager.h"]
+test = "system/tests/sleep_report_bus.sh"
+build = "system"
+notes = "A wake that a driver holds up: System1 gives the session back after 3 s; the compositor has closed every card but the primary one before the sleep."
+
+[[feature]]
 name = "memory and processes (system)"
 keywords = ["memory", "ram", "oom", "process", "procs", "swap"]
 module = "system"

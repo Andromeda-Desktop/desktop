@@ -31,6 +31,8 @@ namespace greeter::config {
     std::string clockInkTo;
     double blurIntensity = 0.5; // 0..1
     double tintIntensity = 0.3; // 0..1
+    // The Andromeda logo above the clock; the login screen plays it once.
+    bool logo = true;
     // The lock screen greeting; the login screen plays it once when greetingOnStartup.
     bool greeting = false;
     std::string greetingText;                // one line, at most kGreetingTextBytes

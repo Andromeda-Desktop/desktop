@@ -29,6 +29,8 @@ namespace andromeda::os {
 
   // Binary, not inherited by child processes.
   [[nodiscard]] std::FILE* openAppend(const std::filesystem::path& path);
+  // Forces what was flushed to the file onto the disk; blocks until the disk has it.
+  void syncToDisk(std::FILE* file);
   // One directory; true when it exists afterwards. Windows ignores mode: the parent's ACL applies.
   [[nodiscard]] bool makeDirectory(const std::filesystem::path& dir, unsigned mode);
   // Writes parts to temporary, held exclusively while open, then replaces path with it; removes it on failure.

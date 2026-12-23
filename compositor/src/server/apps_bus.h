@@ -34,6 +34,8 @@ namespace andromeda {
     void setIdle(bool idle);
     // The `Activity` property: activityName() of Server::activity().
     void setActivity(std::string_view activity);
+    // The `DriversAwake` property: false from the start of a sleep until logind says that every driver has resumed.
+    void setDriversAwake(bool awake);
 
   private:
     struct Sample {
@@ -65,6 +67,8 @@ namespace andromeda {
                        sd_bus_message* reply, void* data, sd_bus_error* error);
     static int getActivity(sd_bus* bus, const char* path, const char* interface, const char* property,
                            sd_bus_message* reply, void* data, sd_bus_error* error);
+    static int getDriversAwake(sd_bus* bus, const char* path, const char* interface, const char* property,
+                               sd_bus_message* reply, void* data, sd_bus_error* error);
 
     void publish();
     void watch();
@@ -77,6 +81,7 @@ namespace andromeda {
     std::function<void()> m_refreshCapChanged;
     bool m_presenting = false;
     bool m_idle = false;
+    bool m_driversAwake = true;
     std::string_view m_activity = "active"; // a literal from activityName()
     bus::Client m_bus;
     wl_event_source* m_sampleTimer = nullptr;
