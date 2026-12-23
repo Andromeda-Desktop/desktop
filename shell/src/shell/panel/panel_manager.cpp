@@ -4004,6 +4004,17 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
   }
+  if (piecesActive()) {
+    // No sheet shows an edge that could move, and a clip would cut the pieces.
+    if (std::exchange(m_cardClipRunning, false)) {
+      restSheetClip();
+    }
+    if (setCardHeight(target)) {
+      placePanelChrome();
+    }
+    slideContent(slide, Style::spring(Tokens::springMove));
+    return true;
+  }
   // Spring move, as the rows inside reflow (ListReflow).
   constexpr auto kCurve = DskSurfaceClient::Curve::SpringStandard;
   if (m_morphClipRunning) {
