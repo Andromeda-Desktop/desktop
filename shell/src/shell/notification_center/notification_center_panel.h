@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/notification_center/notification_center_model.h"
 #include "shell/panel/panel.h"
 #include "system/icon_resolver.h"
@@ -51,6 +52,10 @@ public:
   // auto: it hangs under the bell like the tray drawer (user, 2026-11-19); a call without a click anchors top centre.
   [[nodiscard]] std::string panelScreenPosition() const override { return "auto"; }
 
+  // Up and Down go through the cards, Enter opens one, Delete clears it, Right and Left open and close it or its
+  // stack, Ctrl+Z takes the last clear back.
+  [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
+
 protected:
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
@@ -62,6 +67,8 @@ private:
     bool expandable = false;
   };
   struct Card {
+    std::uint32_t id = 0;
+    std::string group;
     Flex* node = nullptr;
     InputArea* area = nullptr;
     Flex* clear = nullptr;
@@ -97,6 +104,15 @@ private:
   void playReflow();
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
+  void addHeading(Flex& list, std::string text);
+  // What the running Focus kept from showing, with the way to end it; nothing while it held none.
+  void addFocusCard(Flex& list);
+  // Takes notifications off the list at once; they are removed for good after a time, on the next clear or on close.
+  void clearItems(std::vector<std::uint32_t> ids);
+  void commitClear();
+  void undoClear();
+  void select(std::uint32_t id);
+  void styleSelected();
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
   // The Reply pill opens the card's reply field (rulebook §9.2 banner reply); Esc or a sent reply closes it.
@@ -116,6 +132,7 @@ private:
   std::optional<int> m_eventToken;
 
   Button* m_clearAll = nullptr;
+  Button* m_undo = nullptr;
   Flex* m_column = nullptr;
   ScrollView* m_scroll = nullptr;
   Flex* m_list = nullptr;
@@ -135,6 +152,11 @@ private:
   std::set<std::string> m_openGroups;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.
   std::set<std::uint32_t> m_expanded;
+  // Cleared, but still there to take back.
+  std::set<std::uint32_t> m_hidden;
+  Timer m_undoTimer;
+  std::uint32_t m_selected = 0; // the card the keys act on; 0 = none
+  bool m_revealSelected = false;
   std::string m_key;
   std::uint32_t m_replyId = 0;
   std::uint32_t m_copiedId = 0; // its Copy pill reads "Copied" until the center closes

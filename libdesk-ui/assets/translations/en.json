@@ -672,11 +672,17 @@
         "clear": "Clear",
         "clear-all": "Clear All",
         "days": "{count} d",
+        "earlier": "Earlier",
         "empty": "No notifications",
+        "end-focus": "Turn Off",
+        "focus-on": "{focus} is on",
+        "held": "{count} held: {apps}",
+        "held-plural": "{count} held: {apps}",
         "hours": "{count} h",
         "minutes": "{count} min",
         "now": "now",
-        "title": "Notifications"
+        "title": "Notifications",
+        "undo": "Undo"
       },
       "phone": {
         "files": "Send files...",

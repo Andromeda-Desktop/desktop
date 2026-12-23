@@ -25,6 +25,7 @@
 #include "ui/style.h"
 
 #include <linux/input-event-codes.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -66,6 +67,9 @@ namespace {
     });
   }
 
+  // How long a clear can be taken back.
+  constexpr std::chrono::seconds kUndoTime{8};
+
   // What a mute of this notification's app would hold.
   AppMute muteOf(const Notification& n) {
     return {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n), .untilEpochSec = {}};
@@ -84,7 +88,10 @@ void NotificationCenterPanel::onOpen(std::string_view /*context*/) {
   if (m_eventToken.has_value()) {
     return;
   }
-  m_eventToken = m_notifications->addEventCallback([this](const Notification& /*n*/, NotificationEvent event) {
+  m_eventToken = m_notifications->addEventCallback([this](const Notification& n, NotificationEvent event) {
+    if (event != NotificationEvent::Closed) {
+      m_hidden.erase(n.id); // new words under a cleared id are a new notification
+    }
     if (event == NotificationEvent::Added) {
       m_notifications->markNotificationHistorySeen();
     }
@@ -97,6 +104,10 @@ void NotificationCenterPanel::onClose() {
     m_notifications->removeEventCallback(*m_eventToken);
   }
   m_eventToken.reset();
+  commitClear();
+  m_selected = 0;
+  m_revealSelected = false;
+  m_undo = nullptr;
   m_openGroups.clear();
   m_expanded.clear();
   m_clearAll = nullptr;
@@ -132,12 +143,17 @@ void NotificationCenterPanel::create() {
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );
+  auto undo = pill(i18n::tr("control-center.detail.notifications.undo"), scale, [this] { undoClear(); });
+  m_undo = undo.get();
   auto clearAll = pill(i18n::tr("control-center.detail.notifications.clear-all"), scale, [this] {
-    m_notifications->clearHistory();
-    requestRebuild();
+    std::vector<std::uint32_t> ids;
+    for (const NotificationHistoryEntry& entry : m_notifications->history()) {
+      ids.push_back(entry.notification.id);
+    }
+    clearItems(std::move(ids));
   });
   m_clearAll = clearAll.get();
-  head->addChild(std::move(clearAll));
+  head->addChild(ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale}, std::move(undo), std::move(clearAll)));
   head->setPadding(0.0F, 0.0F, 0.0F, Tokens::spaceP4 * scale);
   column->addChild(std::move(head));
 
@@ -182,6 +198,15 @@ std::string NotificationCenterPanel::contentKey() const {
   }
   for (const std::uint32_t id : m_expanded) {
     key += std::format("~{}", id);
+  }
+  for (const std::uint32_t id : m_hidden) {
+    key += std::format("-{}", id);
+  }
+  if (const auto& active = m_notifications->focus().active(); active.has_value()) {
+    key += "f" + active->focusId;
+    for (const auto& [app, count] : m_notifications->heldByApp()) {
+      key += std::format("{}{}", app, count);
+    }
   }
   return key;
 }
@@ -326,10 +351,13 @@ void NotificationCenterPanel::rebuild() {
   }
   const float scale = contentScale();
   std::vector<nc::Group> groups =
-      m_notifications != nullptr ? nc::buildGroups(m_notifications->history(), m_openGroups, m_replyId) : std::vector<nc::Group>{};
+      m_notifications != nullptr ? nc::buildGroups(m_notifications->history(), m_openGroups, m_replyId, m_hidden) : std::vector<nc::Group>{};
   m_key = contentKey();
   m_clearAll->setVisible(!groups.empty());
   m_clearAll->setParticipatesInLayout(!groups.empty());
+  m_undo->setVisible(!m_hidden.empty());
+  m_undo->setParticipatesInLayout(!m_hidden.empty());
+  addFocusCard(*m_list);
   if (groups.empty()) {
     auto empty = ui::row(
         {.align = FlexAlign::Center,
@@ -345,10 +373,21 @@ void NotificationCenterPanel::rebuild() {
     );
     m_list->addChild(std::move(empty));
   } else {
+    // Today needs no heading; each earlier day says its name once, above the first app last heard from that day.
+    nc::Day day = nc::Day::Today;
     for (const nc::Group& group : groups) {
+      if (const nc::Day at = nc::dayOf(*group.items.front(), std::chrono::system_clock::now()); at > day) {
+        day = at;
+        addHeading(*m_list, i18n::tr(at == nc::Day::Yesterday ? "control-center.notifications.filter.yesterday"
+                                                              : "control-center.detail.notifications.earlier"));
+      }
       addGroup(*m_list, group);
     }
   }
+  if (std::ranges::find(m_cards, m_selected, &Card::id) == m_cards.end()) {
+    m_selected = 0;
+  }
+  styleSelected();
   if (m_reply == nullptr) {
     m_replyId = 0;
     m_replyDraft.clear();
@@ -374,6 +413,7 @@ void NotificationCenterPanel::addGroup(Flex& list, const nc::Group& group) {
   const std::size_t firstPeek = m_peeks.size() - view.peeks;
   for (std::size_t i = 0; i < view.cards; ++i) {
     auto card = makeCard(*group.items[i]);
+    m_cards.back().group = group.key;
     m_moving.push_back({.key = "c:" + std::to_string(group.items[i]->id), .from = "c:" + std::to_string(group.items.front()->id), .node = card.get()});
     // Each card draws under the one above it, so an expanding stack slides out from under its front card.
     card->setZIndex(-static_cast<std::int32_t>(i));
@@ -408,12 +448,7 @@ void NotificationCenterPanel::addGroup(Flex& list, const nc::Group& group) {
       m_openGroups.insert(key);
       requestRebuild();
     }, open ? "chevron-up" : "chevron-down"));
-    footer->addChild(plainPill(i18n::tr("control-center.detail.notifications.clear"), scale, [this, ids] {
-      for (const std::uint32_t id : ids) {
-        m_notifications->removeHistoryEntry(id);
-      }
-      requestRebuild();
-    }));
+    footer->addChild(plainPill(i18n::tr("control-center.detail.notifications.clear"), scale, [this, ids] { clearItems(ids); }));
     m_moving.push_back({.key = "f:" + key, .node = footer.get()});
     column->addChild(std::move(footer));
   }
@@ -611,8 +646,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
       return x >= 0.0F && x <= node->width() && y >= 0.0F && y <= node->height();
     };
     if (on(clearPtr)) {
-      m_notifications->removeHistoryEntry(id);
-      requestRebuild();
+      clearItems({id});
     } else if (on(expandPtr)) {
       toggleExpanded(id);
     } else if (on(quietPtr)) {
@@ -639,9 +673,185 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   } else {
     card->addChild(std::move(area));
   }
+  entry.id = n.id;
   entry.node = card.get();
   m_cards.push_back(entry);
   return card;
+}
+
+void NotificationCenterPanel::addHeading(Flex& list, std::string text) {
+  const float scale = contentScale();
+  auto label = ui::label({.text = std::move(text), .fontSize = Tokens::typeFootnote.size * scale,
+                          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
+                          .color = colorSpecFromRole(ColorRole::Label2)});
+  m_moving.push_back({.key = "h:" + std::string(label->text()), .from = {}, .node = label.get()});
+  auto row = ui::row({.align = FlexAlign::Center, .fillWidth = true}, std::move(label));
+  row->setPadding(Tokens::spaceP4 * scale, Tokens::spaceP4 * scale, 0.0F, Tokens::spaceP4 * scale);
+  list.addChild(std::move(row));
+}
+
+void NotificationCenterPanel::addFocusCard(Flex& list) {
+  const auto active = m_notifications != nullptr ? m_notifications->focus().active() : std::nullopt;
+  const auto held = active.has_value() ? m_notifications->heldByApp() : std::vector<std::pair<std::string, int>>{};
+  if (held.empty()) {
+    return;
+  }
+  const float scale = contentScale();
+  const focus::Focus* mode = m_notifications->focus().find(active->focusId);
+  int total = 0;
+  std::string apps;
+  for (std::size_t i = 0; i < held.size(); ++i) {
+    total += held[i].second;
+    if (i < 3) {
+      apps += (i == 0 ? "" : ", ") + held[i].first;
+    }
+  }
+  if (held.size() > 3) {
+    apps = i18n::tr("notifications.internal.focus-summary-more", "apps", apps, "count", held.size() - 3);
+  }
+  const float tile = Tokens::sizeControlM * scale;
+  auto card = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .padding = Tokens::spaceP12 * scale, .fillWidth = true});
+  styleCard(*card, scale);
+  auto frame = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = colorSpecFromRole(ColorRole::Fill1),
+                        .radius = tile * 0.5F, .minWidth = tile, .minHeight = tile},
+                       ui::glyph({.glyph = mode != nullptr && !mode->glyph.empty() ? mode->glyph : "moon",
+                                  .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
+  card->addChild(std::move(frame));
+  const std::string name = mode == nullptr || mode->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd") : mode->name;
+  auto text = ui::column(
+      {.align = FlexAlign::Stretch, .fillWidth = true},
+      ui::label({.text = i18n::tr("control-center.detail.notifications.focus-on", "focus", name),
+                 .fontSize = Tokens::typeHeadline.size * scale, .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
+                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}),
+      ui::label({.text = i18n::trp("control-center.detail.notifications.held", total, "apps", apps), .fontSize = Tokens::typeFootnote.size * scale,
+                 .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1})
+  );
+  text->setFlexGrow(1.0F);
+  card->addChild(std::move(text));
+  card->addChild(pill(i18n::tr("control-center.detail.notifications.end-focus"), scale, [this] {
+    m_notifications->endFocus();
+    requestRebuild();
+  }));
+  m_moving.push_back({.key = "focus", .from = {}, .node = card.get()});
+  list.addChild(std::move(card));
+}
+
+void NotificationCenterPanel::clearItems(std::vector<std::uint32_t> ids) {
+  commitClear();
+  // The keys go on from the card that takes the cleared one's place.
+  if (const auto at = std::ranges::find(m_cards, m_selected, &Card::id); at != m_cards.end() && std::ranges::contains(ids, m_selected)) {
+    const auto left = [&ids](const Card& card) { return !std::ranges::contains(ids, card.id); };
+    auto next = std::find_if(at, m_cards.end(), left);
+    if (next == m_cards.end()) {
+      const auto before = std::find_if(std::make_reverse_iterator(at), m_cards.rend(), left);
+      m_selected = before != m_cards.rend() ? before->id : 0;
+    } else {
+      m_selected = next->id;
+    }
+  }
+  captureReflow();
+  m_hidden.insert(ids.begin(), ids.end());
+  m_undoTimer.start(kUndoTime, [this] {
+    commitClear();
+    requestRebuild();
+  });
+  requestRebuild();
+}
+
+void NotificationCenterPanel::commitClear() {
+  m_undoTimer.stop();
+  const std::set<std::uint32_t> gone = std::exchange(m_hidden, {});
+  if (gone.empty() || m_notifications == nullptr) {
+    return;
+  }
+  if (std::ranges::all_of(m_notifications->history(), [&gone](const NotificationHistoryEntry& e) { return gone.contains(e.notification.id); })) {
+    m_notifications->clearHistory();
+    return;
+  }
+  for (const std::uint32_t id : gone) {
+    m_notifications->removeHistoryEntry(id);
+  }
+}
+
+void NotificationCenterPanel::undoClear() {
+  m_undoTimer.stop();
+  captureReflow();
+  m_hidden.clear();
+  requestRebuild();
+}
+
+void NotificationCenterPanel::select(std::uint32_t id) {
+  m_selected = id;
+  m_revealSelected = id != 0;
+  styleSelected();
+  PanelManager::instance().requestLayout();
+}
+
+void NotificationCenterPanel::styleSelected() {
+  for (const Card& card : m_cards) {
+    const bool on = card.id == m_selected;
+    card.node->setBorder(on ? focusRingColorSpec() : colorSpecFromRole(ColorRole::GlassCardEdge),
+                         (on ? Style::focusRingWidth : 0.5F) * contentScale());
+  }
+}
+
+bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) {
+  if (!pressed || preedit || m_notifications == nullptr || m_reply != nullptr) {
+    return false; // an open reply field has the keys
+  }
+  if (sym == XKB_KEY_z && (modifiers & KeyMod::Ctrl) != 0 && !m_hidden.empty()) {
+    undoClear();
+    return true;
+  }
+  if (m_cards.empty() || modifiers != 0) {
+    return false;
+  }
+  const auto at = std::ranges::find(m_cards, m_selected, &Card::id);
+  if (sym == XKB_KEY_Down || sym == XKB_KEY_Up) {
+    if (at == m_cards.end()) {
+      select(sym == XKB_KEY_Down ? m_cards.front().id : m_cards.back().id);
+    } else if (sym == XKB_KEY_Down && std::next(at) != m_cards.end()) {
+      select(std::next(at)->id);
+    } else if (sym == XKB_KEY_Up && at != m_cards.begin()) {
+      select(std::prev(at)->id);
+    }
+    return true;
+  }
+  if (at == m_cards.end()) {
+    return false;
+  }
+  const std::string group = at->group;
+  const bool stacked = std::ranges::any_of(m_moving, [key = "f:" + group](const Moving& m) { return m.key == key; });
+  switch (sym) {
+  case XKB_KEY_Return:
+  case XKB_KEY_KP_Enter:
+    activate(m_selected, "default");
+    return true;
+  case XKB_KEY_Delete:
+  case XKB_KEY_BackSpace:
+    clearItems({m_selected});
+    return true;
+  case XKB_KEY_Right:
+    if (stacked && !m_openGroups.contains(group)) {
+      captureReflow();
+      m_openGroups.insert(group);
+      requestRebuild();
+    } else if (!at->expanded && at->hover->expandable) {
+      toggleExpanded(m_selected);
+    }
+    return true;
+  case XKB_KEY_Left:
+    if (at->expanded) {
+      toggleExpanded(m_selected);
+    } else if (stacked && m_openGroups.contains(group)) {
+      const auto front = std::ranges::find(m_cards, group, &Card::group);
+      m_selected = front->id;
+      collapseGroup(group);
+    }
+    return true;
+  default:
+    return false;
+  }
 }
 
 void NotificationCenterPanel::openReply(std::uint32_t id) {
@@ -767,6 +977,21 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     peek.node->setSize(w, step);
     peek.card->setPosition(0.0F, step - h);
     peek.card->setSize(w, h);
+  }
+  // Keep the card the keys chose in view.
+  if (const auto at = std::ranges::find(m_cards, m_selected, &Card::id); std::exchange(m_revealSelected, false) && at != m_cards.end()) {
+    float x = 0.0F;
+    float cardY = 0.0F;
+    float listY = 0.0F;
+    Node::absolutePosition(at->node, x, cardY);
+    Node::absolutePosition(m_list, x, listY);
+    const float top = cardY - listY;
+    const float view = m_scroll->height();
+    if (top < m_scroll->scrollOffset()) {
+      m_scroll->setScrollOffset(top);
+    } else if (top + at->node->height() > m_scroll->scrollOffset() + view) {
+      m_scroll->setScrollOffset(top + at->node->height() - view);
+    }
   }
   if (!m_dirty && !m_reflowFrom.empty()) {
     playReflow();

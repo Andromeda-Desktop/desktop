@@ -1,5 +1,6 @@
 // Draws the real notification center offscreen and points at it: the marks of a card under the pointer, and the line
-// that says its app is quiet. NOTIFICATION_CENTER_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
+// that says its app is quiet, the days, what a Focus held, the keys, and taking a clear back. NOTIFICATION_CENTER_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
+#include "core/input/key_modifiers.h"
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
 #include "render/animation/animation_manager.h"
@@ -26,13 +27,17 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <linux/input-event-codes.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
 
   constexpr float kPadding = 12.0F;
+  constexpr const char* kLong = "Are we still on for lunch? I found a place near the office that takes a table for six "
+                                "without a booking, and they have a garden at the back.";
 
   class Center {
   public:
@@ -84,6 +89,27 @@ namespace {
         const auto* glyph = dynamic_cast<const Glyph*>(&node);
         return glyph != nullptr && glyph->codepoint() == GlyphRegistry::lookup(name);
       }));
+    }
+    void click(const Node& node) {
+      hover(node);
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(&node, x, y);
+      for (const bool down : {true, false}) {
+        m_pointer.pointerButton(x + node.width() * 0.5F, y + node.height() * 0.5F, BTN_LEFT, down, ++m_serial, ++m_serial, false);
+      }
+      settle();
+    }
+    bool key(std::uint32_t sym, std::uint32_t modifiers = 0) {
+      const bool taken = m_panel.handleGlobalKey(sym, modifiers, true, false);
+      settle();
+      return taken;
+    }
+    static float top(const Node& node) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(&node, x, y);
+      return y;
     }
     static float left(const Node& node) {
       float x = 0.0F;
@@ -166,8 +192,7 @@ int main() {
     return notifications.addOrReplace(NotificationRequest{.appName = app, .summary = title, .body = body, .timeout = 0});
   };
   (void)post("Calendar", "Design review in 10 minutes", "Room 2, with the shell team");
-  (void)post("Messages", "Sita", "Are we still on for lunch? I found a place near the office that takes a table for "
-                                 "six without a booking, and they have a garden at the back.");
+  (void)post("Messages", "Sita", kLong);
 
   for (const bool light : {false, true}) {
     setPalette(tokenPalette(light));
@@ -193,6 +218,50 @@ int main() {
     notifications.unmuteApp("messages");
     center.settle();
     TEST_CHECK(center.label("quiet") == nullptr);
+
+    // A cleared card goes at once and comes back with Undo; so does the whole list.
+    TEST_CHECK(center.label("Undo") == nullptr);
+    center.hover(*center.label("Sita"));
+    center.click(*center.glyph("x"));
+    TEST_CHECK(center.label("Sita") == nullptr && center.label("Undo") != nullptr && notifications.history().size() == 2);
+    center.click(*center.label("Undo"));
+    TEST_CHECK(center.label("Sita") != nullptr && center.label("Undo") == nullptr);
+    center.click(*center.label("Clear All"));
+    TEST_CHECK(center.label("No notifications") != nullptr && center.label("Undo") != nullptr);
+    center.shot(theme + "-3-cleared");
+    TEST_CHECK(center.key(XKB_KEY_z, KeyMod::Ctrl) && center.label("Design review") != nullptr && notifications.history().size() == 2);
+
+    // The keys go down the list; Delete clears the card and the next one takes its place.
+    TEST_CHECK(!center.key(XKB_KEY_Delete));
+    TEST_CHECK(center.key(XKB_KEY_Down) && center.key(XKB_KEY_Right)); // Sita's whole text
+    TEST_CHECK(center.glyph("chevron-up") == nullptr); // the mark waits for the pointer
+    center.shot(theme + "-4-selected");
+    TEST_CHECK(center.key(XKB_KEY_Left) && center.key(XKB_KEY_Delete));
+    TEST_CHECK(center.label("Sita") == nullptr && center.label("Design review") != nullptr);
+    TEST_CHECK(center.key(XKB_KEY_Delete) && center.label("No notifications") != nullptr);
+    TEST_CHECK(notifications.history().size() == 1); // the first clear is final once another follows
+    TEST_CHECK(center.key(XKB_KEY_z, KeyMod::Ctrl) && center.label("Design review") != nullptr);
+    (void)post("Messages", "Sita", (std::string(kLong) + " Bye!").c_str()); // other words: a repeat is dropped
+  }
+
+  // Closing the center makes a clear final. What a Focus held is named above the list, and each earlier day once.
+  setPalette(tokenPalette(false));
+  {
+    Center center(context, renderer, notifications, false);
+    center.click(*center.label("Clear All"));
+  }
+  TEST_CHECK(notifications.history().empty());
+  TEST_CHECK(notifications.startFocus("dnd", std::nullopt, "user"));
+  for (int i = 0; i < 3; ++i) {
+    (void)post(i == 0 ? "Mail" : "Messages", std::format("Held {}", i).c_str(), "while Do Not Disturb is on");
+  }
+  {
+    Center center(context, renderer, notifications, false);
+    TEST_CHECK(center.label("Do Not Disturb is on") != nullptr && center.label("3 held: Messages, Mail") != nullptr);
+    TEST_CHECK(Center::top(*center.label("3 held")) < Center::top(*center.label("Held 2"))); // above the list
+    center.shot("dark-5-focus");
+    center.click(*center.label("Turn Off"));
+    TEST_CHECK(!notifications.doNotDisturb() && center.label("3 held") == nullptr);
   }
 
   std::filesystem::remove_all(dir);
