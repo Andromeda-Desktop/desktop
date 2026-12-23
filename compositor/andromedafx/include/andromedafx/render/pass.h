@@ -144,6 +144,7 @@ struct fx_render_texture_options {
   const struct wlr_box* clip_box; // Used to clip csd. Ignored if NULL
   struct fx_corner_fradii corners;
   float discard_transparent; // discard pixels with alpha < this; 0.0 discards nothing
+  bool ignore_alpha; // draw every texel opaque, as if the format had no alpha
   struct clipped_fregion clipped_region;
   // Texels the draw may sample, in buffer coordinates. A source box snapped to
   // whole texels can reach past the region a cropped surface actually owns;

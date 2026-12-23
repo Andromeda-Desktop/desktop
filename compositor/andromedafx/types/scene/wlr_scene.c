@@ -4511,6 +4511,29 @@ static void scene_buffer_render_perspective(
   fx_render_pass_add_perspective_texture(fx_pass, &options);
 }
 
+// The render px that lie wholly inside the opaque region of `node` at output-local `x`, `y`. The rest of the node scales
+// outward instead of the region inward, so no row between two of its rectangles is lost.
+static void declared_opaque_region(
+    struct wlr_scene_node* node, int x, int y, const struct render_data* data, pixman_region32_t* out
+) {
+  pixman_region32_t opaque;
+  pixman_region32_init(&opaque);
+  scene_node_opaque_region(data->effects, node, x, y, &opaque);
+  if (pixman_region32_not_empty(&opaque)) {
+    struct wlr_box box = {.x = x, .y = y};
+    scene_node_get_size(node, &box.width, &box.height);
+    pixman_region32_t rest;
+    pixman_region32_init_rect(&rest, box.x, box.y, box.width, box.height);
+    pixman_region32_subtract(&rest, &rest, &opaque);
+    logical_to_buffer_coords(&rest, data, false);
+    transform_output_box(&box, data);
+    pixman_region32_union_rect(out, out, box.x, box.y, box.width, box.height);
+    pixman_region32_subtract(out, out, &rest);
+    pixman_region32_fini(&rest);
+  }
+  pixman_region32_fini(&opaque);
+}
+
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data) {
   struct wlr_scene_node* node = entry->node;
   // Backdrop effects are not part of a window's shadow caster. Shadows are
@@ -4934,6 +4957,22 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     }
     if (data->fade_base != NULL && (entry == data->fade_base || entry == data->entries)) {
       pixman_region32_subtract(&render_region, &render_region, &data->fade_region);
+    }
+    // A client may leave translucent texels in the area it declares opaque: Chrome's own tiles miss each other by part
+    // of a pixel at a fractional scale. Its word counts, or what lies under the window shows there as a line.
+    if (!scene_buffer->buffer_is_opaque && !scene_buffer->over_black) {
+      pixman_region32_t declared;
+      pixman_region32_init(&declared);
+      declared_opaque_region(node, x, y, data, &declared);
+      pixman_region32_intersect(&declared, &declared, &render_region);
+      if (pixman_region32_not_empty(&declared)) {
+        struct fx_render_texture_options solid = tex_options;
+        solid.base.clip = &declared;
+        solid.ignore_alpha = true;
+        fx_render_pass_add_texture(fx_pass, &solid);
+        pixman_region32_subtract(&render_region, &render_region, &declared);
+      }
+      pixman_region32_fini(&declared);
     }
     if (pixman_region32_not_empty(&render_region)) {
       fx_render_pass_add_texture(fx_pass, &tex_options);
