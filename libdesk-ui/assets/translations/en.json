@@ -2019,6 +2019,7 @@
     },
     "unlocked": "Unlocked",
     "wrong-password": "Wrong password",
+    "wrong-password-forgot": "Wrong password. If you forgot it, an administrator or recovery mode can reset it.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
     "phone-lock": {

@@ -1939,8 +1939,7 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
     // the field until the next attempt.
     const bool sensor = m_fingerprintListened && m_fingerprint != nullptr && !m_fingerprint->lockedOut();
     m_status = !result.message.empty() ? result.message
-        : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
-                                       : i18n::tr("lockscreen.wrong-password");
+                                       : i18n::tr(lock_prompt::wrongPasswordKey(m_rejectedAt.size() + 1, sensor));
     m_accountNotice = result.message;
   } else {
     m_status = i18n::tr(

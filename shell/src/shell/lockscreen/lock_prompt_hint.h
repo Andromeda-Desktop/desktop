@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -66,6 +67,16 @@ namespace lock_prompt {
       return {tr("lockscreen.hint-fingerprint-busy"), true};
     }
     return {};
+  }
+
+  inline constexpr std::size_t kForgotAfter = 3;
+
+  // The line after a refused password. From the kForgotAfter-th one in this lock it says what to do about a forgotten
+  // password; until then it offers the sensor, if that listens.
+  inline const char* wrongPasswordKey(std::size_t rejected, bool sensor) {
+    return rejected >= kForgotAfter ? "lockscreen.wrong-password-forgot"
+        : sensor                    ? "lockscreen.wrong-password-or-sensor"
+                                    : "lockscreen.wrong-password";
   }
 
   // The column's hint: checking shows nothing; an error status shows as it is (a wrong password); then the system's

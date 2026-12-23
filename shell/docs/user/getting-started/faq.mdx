@@ -224,6 +224,18 @@ Find answers to common setup and troubleshooting questions for Andromeda.
   After a successful PAM unlock, Andromeda asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
 </FaqItem>
 
+<FaqItem question="I forgot my password. How do I get back in?" id="forgot-password">
+  The lock screen cannot reset a password. It has to be set again from outside your session:
+
+  - **Another administrator on this computer:** they log in and run `sudo passwd <your user>`.
+  - **No other administrator:** restart, choose the recovery entry in the boot menu (on Ubuntu under *Advanced options*) and open a root shell. Run `mount -o remount,rw /`, then `passwd <your user>`, and restart. Some systems ask for the root password first.
+  - **An account from your work or school:** its administrator resets it.
+
+  If the account is also locked after too many tries, run `faillock --user <your user> --reset` as root.
+
+  Unsaved work in the locked session is lost when you restart. A new password does not open what the old one encrypted: the login keyring keeps asking for the old password, and an encrypted disk still needs its own passphrase.
+</FaqItem>
+
 <FaqItem question="Does the lock screen engage before suspend?">
   By default yes, when the lock screen is enabled. Andromeda holds a logind sleep delay inhibitor and locks the session on `PrepareForSleep` before allowing suspend or hibernate to proceed (including lid-close sleep). You do not need a separate idle daemon for lock-before-sleep.
 

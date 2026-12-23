@@ -148,6 +148,15 @@ namespace {
     TEST_CHECK(column(in).text.empty());
   }
 
+  void repeatedWrongPasswordsOfferHelp() {
+    const std::string_view plain = "lockscreen.wrong-password";
+    const std::string_view forgot = "lockscreen.wrong-password-forgot";
+    TEST_CHECK(lock_prompt::wrongPasswordKey(1, false) == plain);
+    TEST_CHECK(lock_prompt::wrongPasswordKey(2, true) == std::string_view("lockscreen.wrong-password-or-sensor"));
+    TEST_CHECK(lock_prompt::wrongPasswordKey(3, false) == forgot);
+    TEST_CHECK(lock_prompt::wrongPasswordKey(4, true) == forgot);
+  }
+
 } // namespace
 
 int main() {
@@ -161,5 +170,6 @@ int main() {
   busyReader();
   pausedReader();
   accountNoticeSurvivesTyping();
+  repeatedWrongPasswordsOfferHelp();
   return 0;
 }
