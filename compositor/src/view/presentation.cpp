@@ -10,6 +10,10 @@
 #include "wlr.h"
 // clang-format on
 
+extern "C" {
+#include <wlr/util/transform.h>
+}
+
 namespace andromeda {
 
   namespace {
@@ -214,6 +218,12 @@ namespace andromeda {
     auto apply = [&](wlr_scene_buffer* buffer, wlr_scene_surface* sceneSurface) {
       wlr_fbox base{};
       wlr_surface_get_buffer_source_box(sceneSurface->surface, &base);
+      // The crop runs along the surface's axes, which a buffer transform turns away from the buffer's.
+      const wlr_surface_state& state = sceneSurface->surface->current;
+      int bufferWidth = state.buffer_width;
+      int bufferHeight = state.buffer_height;
+      wlr_fbox_transform(&base, &base, state.transform, bufferWidth, bufferHeight);
+      wlr_output_transform_coords(state.transform, &bufferWidth, &bufferHeight);
       // Geometry, content, and clip are in scene units, which differ from surface units when it is drawn scaled.
       int width = 0;
       int height = 0;
@@ -221,8 +231,11 @@ namespace andromeda {
       int x = 0;
       int y = 0;
       wlr_scene_node_coords(&buffer->node.parent->node, &x, &y);
-      const PresentedPiece piece =
+      PresentedPiece piece =
           presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height, shiftX, shiftY, extend);
+      wlr_fbox_transform(
+          &piece.src, &piece.src, wlr_output_transform_invert(state.transform), bufferWidth, bufferHeight
+      );
       if (piece.dest.width <= 0 || piece.dest.height <= 0) {
         wlr_scene_node_set_enabled(&buffer->node, false);
         return;

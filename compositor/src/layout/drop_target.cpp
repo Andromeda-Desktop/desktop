@@ -226,28 +226,24 @@ namespace andromeda {
       const int crossOrigin = v ? usable.x : usable.y;
       const int crossExtent = v ? usable.width : usable.height;
 
-      // Reserve a bounded band around the viewport's primary edges as stable
-      // prepend and append targets when the strip overflows. Overview cards
-      // projected beyond the viewport remain ordinary content targets.
-      if (options.reserveScrollingViewportEdges && columnCount > 0 && layout.maxScroll(viewportPrimary) > 0) {
-        const int visiblePrimaryOrigin = v ? visible.y : visible.x;
-        const int visiblePrimaryExtent = v ? visible.height : visible.width;
-        if (atStripStartEdge(primaryWorld, visiblePrimaryOrigin)) {
-          return {.column = 0, .row = -1};
-        }
-        if (atStripEndEdge(primaryWorld, visiblePrimaryOrigin, visiblePrimaryExtent)) {
-          return {.column = columnCount, .row = -1};
-        }
-      }
+      // A band at the viewport's primary edges always opens a column in the gap nearest to it, beside the window on
+      // show, and never stacks into a column that crosses the edge. Overview cards projected beyond the viewport remain
+      // ordinary content targets.
+      const int visiblePrimaryOrigin = v ? visible.y : visible.x;
+      const int visiblePrimaryExtent = v ? visible.height : visible.width;
+      const bool atViewportEdge = options.reserveScrollingViewportEdges
+          && (atStripStartEdge(primaryWorld, visiblePrimaryOrigin)
+              || atStripEndEdge(primaryWorld, visiblePrimaryOrigin, visiblePrimaryExtent));
 
       const double layoutPrimary = primaryWorld - primaryOrigin - edgePad + scroll;
 
-      for (int columnIndex = 0; columnIndex < columnCount; ++columnIndex) {
+      for (int columnIndex = 0; !atViewportEdge && columnIndex < columnCount; ++columnIndex) {
         const int columnPrimary = layout.columnX(columnIndex, viewportPrimary);
         const int columnExtent = layout.columnWidth(columnIndex, viewportPrimary);
-        const double leadingFraction = options.endpointGapsOutsideColumns && columnIndex == 0 ? 0.0 : 0.2;
+        const double leadingFraction =
+            options.endpointGapsOutsideColumns && columnIndex == 0 ? 0.0 : options.columnSideShare;
         const double trailingFraction =
-            options.endpointGapsOutsideColumns && columnIndex == columnCount - 1 ? 1.0 : 0.8;
+            options.endpointGapsOutsideColumns && columnIndex == columnCount - 1 ? 1.0 : 1.0 - options.columnSideShare;
         if (layoutPrimary < columnPrimary + columnExtent * leadingFraction
             || layoutPrimary > columnPrimary + columnExtent * trailingFraction) {
           continue;
@@ -450,48 +446,14 @@ namespace andromeda {
       if (target.row >= 0) {
         result.hintBox = stackHintBox(workspace, layout, usable, target.column, target.row, scroll);
       } else {
-        const bool v = workspace.scrollingVertical();
-        const double primaryWorld = v ? worldY : worldX;
-        const int primaryOrigin = v ? visible.y : visible.x;
-        const int primaryExtent = v ? visible.height : visible.width;
-        const int edgePad = workspace.layoutConfig().edgePad;
-        if (options.reserveScrollingViewportEdges
-            && target.column == 0
-            && !layout.columns().empty()
-            && atStripStartEdge(primaryWorld, primaryOrigin)) {
-          result.hintBox = v
-              ? wlr_box{
-                    .x = usable.x + edgePad,
-                    .y = visible.y,
-                    .width = std::max(1, usable.width - 2 * edgePad),
-                    .height = kColumnHintWidth,
-                }
-              : wlr_box{
-                    .x = visible.x,
-                    .y = usable.y + edgePad,
-                    .width = kColumnHintWidth,
-                    .height = std::max(1, usable.height - 2 * edgePad),
-                };
-        } else if (
-            options.reserveScrollingViewportEdges
-            && target.column == static_cast<int>(layout.columns().size())
-            && atStripEndEdge(primaryWorld, primaryOrigin, primaryExtent)
-        ) {
-          result.hintBox = v
-              ? wlr_box{
-                    .x = usable.x + edgePad,
-                    .y = visible.y + visible.height - kColumnHintWidth,
-                    .width = std::max(1, usable.width - 2 * edgePad),
-                    .height = kColumnHintWidth,
-                }
-              : wlr_box{
-                    .x = visible.x + visible.width - kColumnHintWidth,
-                    .y = usable.y + edgePad,
-                    .width = kColumnHintWidth,
-                    .height = std::max(1, usable.height - 2 * edgePad),
-                };
-        } else {
-          result.hintBox = columnHintBox(workspace, layout, usable, target.column, scroll);
+        result.hintBox = columnHintBox(workspace, layout, usable, target.column, scroll);
+        if (options.clipHintToUsable) {
+          // A gap at the border of the view lies outside it; its hint slides in, so every drop shows where it lands.
+          const bool v = workspace.scrollingVertical();
+          const int origin = v ? visible.y : visible.x;
+          const int extent = v ? visible.height : visible.width;
+          int& position = v ? result.hintBox.y : result.hintBox.x;
+          position = std::clamp(position, origin, origin + std::max(0, extent - kColumnHintWidth));
         }
       }
     } else {

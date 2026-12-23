@@ -188,8 +188,66 @@ s_worst() {
   msg panel-close launcher; kill "$v"
 }
 
+# The Deck over ten desktops, the video on desktop 3 and a terminal on every desktop; the row starts on desktop 8, out
+# of the video's band. Not in the default list: SCENARIOS="deck_idle deck_glide deck_drag deck_open_close"; the config
+# needs [overview] style = "deck" and ten workspaces. DECK_DRAG_FROM and DECK_DRAG_TO are screen points on the centre
+# card's window and on its right neighbour.
+DECK_DRAG_FROM=${DECK_DRAG_FROM:-"960 547"}
+DECK_DRAG_TO=${DECK_DRAG_TO:-"1575 547"}
+# ydotool's absolute move is a reset to the corner, then a jump that libinput's pointer acceleration doubles.
+wm() { andromeda msg "$@" > /dev/null 2>&1; }
+pointer_to() { ydotool mousemove --absolute -x "$(($1 / 2))" -y "$(($2 / 2))" > /dev/null 2>&1; }
+deck_setup() {
+  local n
+  for n in $(seq 10); do
+    wm workspace-switch:"$n"; sleep 0.4
+    foot --title="glass-deck-$n" sh -c 'sleep 7200' > /dev/null 2>&1 &
+    sleep 1
+  done
+  wm workspace-switch:3; sleep 0.5; video > /dev/null; sleep 2
+  wm workspace-switch:8; sleep 1
+}
+deck_glide_to() {
+  local steps=$1 key=$2 i
+  for i in $(seq "$steps"); do ydotool key "$key:1" "$key:0" > /dev/null 2>&1; sleep 0.45; done
+}
+s_deck_idle() {
+  wm overview-open; sleep "$SECONDS_PER"; wm overview-close
+}
+s_deck_glide() {
+  wm overview-open; sleep 1.5
+  local end=$((SECONDS + SECONDS_PER))
+  while ((SECONDS < end)); do deck_glide_to 9 106; deck_glide_to 9 105; done
+  wm overview-close
+}
+s_deck_drag() {
+  wm overview-open; sleep 1.5
+  local end=$((SECONDS + SECONDS_PER)) from to
+  while ((SECONDS < end)); do
+    for dir in forward back; do
+      if [[ $dir == forward ]]; then from=$DECK_DRAG_FROM; to=$DECK_DRAG_TO; else from=$DECK_DRAG_TO; to=$DECK_DRAG_FROM; fi
+      # shellcheck disable=SC2086
+      set -- $from; pointer_to "$1" "$2"; sleep 0.3
+      ydotool click 0x40 > /dev/null 2>&1; sleep 0.2
+      local fx=$1 fy=$2 step
+      # shellcheck disable=SC2086
+      set -- $to
+      for step in 1 2 3 4 5 6 7 8 9 10; do
+        pointer_to "$((fx + ($1 - fx) * step / 10))" "$((fy + ($2 - fy) * step / 10))"; sleep 0.05
+      done
+      sleep 0.4; ydotool click 0x80 > /dev/null 2>&1; sleep 1.2
+    done
+  done
+  wm overview-close
+}
+s_deck_open_close() {
+  local end=$((SECONDS + SECONDS_PER))
+  while ((SECONDS < end)); do wm overview-open; sleep 1.5; wm overview-close; sleep 0.7; done
+}
+
 [[ -n $GLASS ]] && { set_glass "$GLASS"; sleep 1; }
 set_reduce "$([[ $REDUCE == 1 ]] && echo true || echo false)"; sleep 1
+[[ ${SCENARIOS:-} == *deck_* && ${DECK_SETUP:-1} == 1 ]] && deck_setup
 rec=
 if [[ $RECORD == 1 ]]; then wf-recorder -f "$OUT/run.mp4" > "$OUT/wf-recorder.log" 2>&1 & rec=$!; sleep 1; fi
 for s in ${SCENARIOS:-idle bar_dock_over_video video_full cc cc_over_video launcher_typing launcher_typing_over_video \
@@ -204,7 +262,7 @@ done
 # the last TAIL_S (kill, close) are left out. setupGaps includes pairs crossing either boundary.
 settle_ns=$(awk -v s="${SETTLE_S:-3.5}" 'BEGIN {printf "%d", s * 1e9}')
 tail_ns=$(awk -v s="${TAIL_S:-1.2}" 'BEGIN {printf "%d", s * 1e9}')
-printf '%-30s %6s %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s\n' scenario frames p50ms p99ms maxms buildGaps watts comp% shell% compMB shellMB blurKpx lens bdKpx fp16 rec50 rec99 exec50 exec99 setupGaps subN recN execN | tee "$OUT/report.txt"
+printf '%-30s %6s %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s %7s\n' scenario frames p50ms p99ms maxms buildGaps watts comp% shell% compMB shellMB blurKpx lens bdKpx fp16 rec50 rec99 exec50 exec99 setupGaps subN recN execN bakes/f | tee "$OUT/report.txt"
 hz=$(getconf CLK_TCK)
 while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
   a=$t0; b=$t1
@@ -216,13 +274,15 @@ while read -r name t0 t1 e0 e1 c0 c1 s0 s1 crss srss; do
   # backdrop rebuild area and FP16 passes.
   read -r bkpx lensn bdkpx fp16 < <(awk -v from="$a" -v to="$b" '$1 >= from && $1 < to && NF >= 11 {n++; b += $6; l += $7; d += $10; f += $11}
     END {if (n == 0) print "- - - -"; else printf "%.0f %.2f %.0f %.2f\n", b / n / 1000, l / n, d / n / 1000, f / n}' "$FRAMES")
+  # Frame log column 24: card bakes in the frame, as a mean per frame.
+  bakes=$(awk -v from="$a" -v to="$b" '$1 >= from && $1 < to && NF >= 24 {n++; s += $24} END {if (n == 0) print "-"; else printf "%.2f", s / n}' "$FRAMES")
 
   secs=$(awk -v a="$t0" -v b="$t1" 'BEGIN {print (b - a) / 1e9}')
   watts=$(glass_watts "$e0" "$e1" "$t0" "$t1")
   cpu() { awk -v a="$1" -v b="$2" -v s="$secs" -v hz="$hz" 'BEGIN {printf "%.1f", (b - a) / hz / s * 100}'; }
-  printf '%-30s %6d %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s\n' "$name" "$n" "$p50" "$p99" "$mx" "$gaps" "$watts" \
+  printf '%-30s %6d %7s %7s %7s %9s %6s %7s %6s %6s %6s %7s %6s %7s %5s %7s %7s %7s %7s %9s %6s %6s %6s %7s\n' "$name" "$n" "$p50" "$p99" "$mx" "$gaps" "$watts" \
     "$(cpu "$c0" "$c1")" "$(cpu "$s0" "$s1")" "$crss" "$srss" "$bkpx" "$lensn" "$bdkpx" "$fp16" "$rec50" "$rec99" "$exec50" "$exec99" "$setup_gaps" \
-    "$sub_n" "$rec_n" "$exec_n" | tee -a "$OUT/report.txt"
+    "$sub_n" "$rec_n" "$exec_n" "$bakes" | tee -a "$OUT/report.txt"
 done < "$OUT/scenarios.txt"
 cat "$OUT/scanout.txt" 2> /dev/null | tee -a "$OUT/report.txt"
 echo "buildGaps / setupGaps: intervals >25 ms between logged builds on the same output (steady / other), summed across outputs. Not missed presentations; idle and VRR can cause gaps. n/a = no comparable pair." | tee -a "$OUT/report.txt"

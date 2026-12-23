@@ -59,6 +59,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       meson setup --buildtype=debug andromeda-preview/build-debug andromeda-preview; }
     # -k0: one run shows every compile error, not only the first.
     meson compile -C compositor/build-debug --ninja-args=-k0 && meson compile -C shell/build-debug --ninja-args=-k0 &&
+      ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
       for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
@@ -68,6 +69,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   } > /src/unit.log 2>&1 || unit=1
   # The job log says what failed and why; the whole logs are in the artifact.
   [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
+  [ -z "${unit:-}" ] || grep -aE "check failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
   for t in $SCRIPTS; do
     if [ "${t##*/}" = logout.sh ]; then
       { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&

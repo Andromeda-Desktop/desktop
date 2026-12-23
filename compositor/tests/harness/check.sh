@@ -401,6 +401,11 @@ check_watchdog() {
   sed -n '2,12p' "$CHECKS_DIR/$1.sh" | grep -qx '# harness: watchdog' && echo 1 || true
 }
 
+# `# harness: frame-log` turns the ANDROMEDA_FRAME_LOG frame log on for the instance, as the bench path does for all.
+check_frame_log() {
+  sed -n '2,12p' "$CHECKS_DIR/$1.sh" | grep -qx '# harness: frame-log' && echo 1 || true
+}
+
 stop_notify_listener() {
   [[ -z ${NOTIFY_LISTENER_PID:-} ]] && return 0
   kill "$NOTIFY_LISTENER_PID" 2>/dev/null || true
@@ -537,6 +542,7 @@ start_instance() {
   local cursor_theme=$3
   local xwayland_proxy=$4
   local watchdog=$5
+  local frame_log=${6:-}
   # sockaddr_un caps paths at 108 bytes and the compositor appends
   # "/andromeda-wayland-0.sock" (23) to XDG_RUNTIME_DIR, so keep the root short. A
   # long path makes wl_display_add_socket fail and the boot abort.
@@ -545,7 +551,7 @@ start_instance() {
   local config=$RUNTIME_DIR/config.toml
   local socket=$RUNTIME_DIR/andromeda-wayland-0.sock
   # Parallel instances all name their output HEADLESS-1, so one shared frame log mixes their frames.
-  [[ -z ${ANDROMEDA_FRAME_LOG:-} ]] || export ANDROMEDA_FRAME_LOG=$RUNTIME_DIR/frames.log
+  [[ -z ${ANDROMEDA_FRAME_LOG:-}${frame_log} ]] || export ANDROMEDA_FRAME_LOG=$RUNTIME_DIR/frames.log
   if [[ -n $cursor_theme ]]; then
     export XCURSOR_PATH="$RUNTIME_DIR/icons"
     export XCURSOR_THEME=$cursor_theme
@@ -757,7 +763,7 @@ run_one() {
 
   BOOT_ERROR=
   if ! start_instance "$(check_outputs "$name")" "$(check_xwayland "$name")" "$cursor_theme" \
-    "$(check_xwayland_proxy "$name")" "$(check_watchdog "$name")"; then
+    "$(check_xwayland_proxy "$name")" "$(check_watchdog "$name")" "$(check_frame_log "$name")"; then
     publish "$prefix" 1 "$check_start" "$BOOT_ERROR"
     return 0
   fi
