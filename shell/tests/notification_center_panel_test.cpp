@@ -307,6 +307,7 @@ int main() {
     TEST_CHECK(center.label("80%") != nullptr && center.label("Copying 12 items") == title); // the same card
     // Cleared while it runs, the next step does not bring it back.
     center.hover(*title);
+    center.settle();
     center.click(*center.glyph("x"));
     (void)step(copy, 90);
     center.settle();
