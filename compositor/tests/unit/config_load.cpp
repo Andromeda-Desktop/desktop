@@ -5422,6 +5422,31 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   CHECK(store.applyOverrides({}, false, errors).success);
 }
 
+// `config export full` written to a file loads as the configuration it came from.
+ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
+  namespace overrides = andromeda::configoverrides;
+  const TempConfig file;
+  file.write("[output.DP-1]\nscale = 1.5\n[layout]\ngap = 7\n[[window_rule]]\nopacity = 0.5\n[window_rule.match]\n"
+             "app_id = \"a.b\"\n[keybinds]\n\"Super+Q\" = \"window-close\"\n");
+  const std::string path = file.path().string();
+  ConfigStore& store = andromeda::configStore();
+  store.load(path.c_str());
+  const andromeda::Config before = store.config();
+  const nlohmann::json document = overrides::activeDocument(store.effective(), store.config());
+
+  std::ostringstream text;
+  text << overrides::toToml(document);
+  file.write(text.str());
+  store.load(path.c_str());
+  for (const auto& diagnostic : store.diagnostics()) {
+    andromeda::test::reportFailure(__FILE__, __LINE__, diagnostic.message);
+  }
+  // The file spells a color in 8-bit hex, so the colors compare through the document.
+  andromeda::Config after = store.config();
+  after.colors = before.colors;
+  CHECK(after == before);
+  CHECK(overrides::activeDocument(store.effective(), store.config()) == document);
+}
 
 ANDROMEDA_TEST(globalShortcutsTableReadsChordsAndReportsReload) {
   const TempConfig file;

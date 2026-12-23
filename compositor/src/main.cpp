@@ -3,6 +3,7 @@
 #include "cli/update.h"
 #include "config/config.h"
 #include "config/config_diag.h"
+#include "config/overrides.h"
 #include "config/schema.h"
 #include "core/build_info.h"
 #include "core/fdlimit.h"
@@ -39,6 +40,7 @@
 #include <sys/auxv.h>
 #include <sys/prctl.h>
 #include <print>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +103,33 @@ namespace {
     return EXIT_SUCCESS;
   }
 
+  int exportConfig(bool full) {
+    setConsoleLogging(false);
+    andromeda::loadConfig(nullptr);
+    // A file that does not load leaves the built-in defaults active: printing those would lose the user's settings.
+    bool failed = false;
+    for (const auto& d : andromeda::configDiagnostics()) {
+      if (d.severity == andromeda::ConfigDiagnostic::Severity::Error) {
+        const std::string loc = d.location();
+        std::println(stderr, "error: {}{}", loc.empty() ? "" : loc + ": ", d.message);
+        failed = true;
+      }
+    }
+    if (failed) {
+      return EXIT_FAILURE;
+    }
+    const andromeda::ConfigStore& store = andromeda::configStore();
+    std::ostringstream out;
+    if (full) {
+      const nlohmann::json document = andromeda::configoverrides::activeDocument(store.effective(), store.config());
+      out << andromeda::configoverrides::toToml(document);
+    } else {
+      out << store.effective();
+    }
+    std::println("{}", out.str());
+    return EXIT_SUCCESS;
+  }
+
   void printHelp(FILE* stream) {
     auto heading = [stream](std::string_view title) { std::println(stream, "\n{}:", title); };
     auto row = [stream](std::string_view cmd, std::string_view desc) {
@@ -151,6 +180,7 @@ namespace {
     heading("Configuration, without a running compositor");
     row("config validate [-c <config>]", "check the config file");
     row("config schema [--json]", "count or describe every config key");
+    row("config export [merged|full]", "print the settings as one TOML file; full adds the defaults");
 
     if (std::ranges::any_of(andromeda::ipcCommands(), [](const auto& spec) {
           return spec.group == andromeda::IpcCommandGroup::Harness;
@@ -263,6 +293,15 @@ int main(int argc, char** argv) {
           json = true;
         }
         return printConfigSchema(json);
+      }
+      if (argc >= 3 && std::strcmp(argv[2], "export") == 0) {
+        const std::string_view mode = argc >= 4 ? argv[3] : "merged";
+        if (argc > 4 || (mode != "merged" && mode != "full")) {
+          const bool help = argc == 4 && isHelpFlag(argv[3]);
+          printHelp(help ? stdout : stderr);
+          return help ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        return exportConfig(mode == "full");
       }
       if (argc >= 3) {
         const auto* spec = andromeda::findIpcCommand(std::format("config-{}", argv[2]));

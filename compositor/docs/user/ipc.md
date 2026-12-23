@@ -233,7 +233,7 @@ Disconnect, malformed or oversized input, or 250 ms without a snapshot closes th
 
 ## Config commands
 
-`andromeda config validate` checks a configuration and `andromeda config schema` lists the keys it accepts, both without a running compositor.
+`andromeda config validate` checks a configuration, `andromeda config schema` lists the keys it accepts, and `andromeda config export` prints the settings in use, all without a running compositor.
 
 `andromeda config-replace <path>` loads and watches a different configuration file in the running compositor. The path must be absolute. On success, the new file and its includes replace the previous watch set, and later reloads use the new file. A missing, unreadable, or invalid file returns an error and leaves the active configuration and watch set unchanged. Warnings do not reject a replacement. [Runtime overrides](configuration.md#runtime-overrides) stay applied over the new file.
 
