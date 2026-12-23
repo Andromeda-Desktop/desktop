@@ -43,8 +43,17 @@ int main() {
   writeEntry(applications, "probe-quarnix", "Quarnix");
   writeEntry(applications, "probe-quill", "Quill Zephyr");
   writeEntry(applications, "probe-offline", "Offline Imprese");
+  writeEntry(applications, "probe-hyphen", "Alpha-Beta Gamma");
+  writeEntry(applications, "probe-queue", "A A Queue");
+  writeEntry(applications, "probe-buzz", "A A Buzz");
+  writeEntry(applications, "probe-accent", "Café Studio Zephyr");
+  writeEntry(applications, "probe-repeated-a", "A A A A A A A A A A Bz");
+  writeEntry(applications, "probe-twin-a", "Prefix Twin");
+  writeEntry(applications, "probe-twin-b", "Prefix Twin");
   setenv("XDG_DATA_HOME", (root / "data").c_str(), 1);
   setenv("XDG_DATA_DIRS", (root / "empty").c_str(), 1);
+  setenv("XDG_CONFIG_HOME", (root / "config").c_str(), 1);
+  setenv("XDG_CONFIG_DIRS", (root / "empty-config").c_str(), 1);
 
   AppProvider provider(nullptr, nullptr);
   provider.initialize();
@@ -64,6 +73,21 @@ int main() {
   // Letters in order but neither a substring nor word starts: "fire" is not Offline Imprese.
   TEST_CHECK(!contains(provider.query("fire"), "Offline Imprese"));
   TEST_CHECK(contains(provider.query("imp"), "Offline Imprese"));
+
+  // A matched prefix may cross punctuation before the next word.
+  TEST_CHECK(contains(provider.query("alpha-bga"), "Alpha-Beta Gamma"));
+  TEST_CHECK(contains(provider.query("aaq"), "A A Queue"));
+  TEST_CHECK(!contains(provider.query("aaz"), "A A Buzz"));
+  // Preserve byte-based word boundaries and UTF-8 fuzzy scoring: an ASCII-started prefix can include an accent.
+  TEST_CHECK(contains(provider.query("cafés"), "Café Studio Zephyr"));
+  TEST_CHECK(!contains(provider.query("éz"), "Café Studio Zephyr"));
+  // Repeated letters with a final impossible prefix (one is a subsequence, the other lacks its final letter).
+  TEST_CHECK(!contains(provider.query("aaaaaaaaaaz"), "A A A A A A A A A A Bz"));
+  TEST_CHECK(!contains(provider.query("aaaaaaaaaax"), "A A A A A A A A A A Bz"));
+  const auto twins = provider.query("prefix twin");
+  const auto twinA = std::ranges::find(twins, (applications / "probe-twin-a.desktop").string(), &LauncherResult::id);
+  const auto twinB = std::ranges::find(twins, (applications / "probe-twin-b.desktop").string(), &LauncherResult::id);
+  TEST_CHECK(twinA != twins.end() && twinB != twins.end() && twinA < twinB && twinA->score == twinB->score);
 
   fs::remove_all(root);
   return 0;

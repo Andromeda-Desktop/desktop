@@ -2,6 +2,7 @@
 
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <string>
@@ -170,56 +171,73 @@ namespace FuzzyMatch {
 
   std::optional<int> typoDistance(std::string_view pattern, std::string_view text) {
     const int allowed = pattern.size() < 5 ? 0 : (pattern.size() < 7 ? 1 : 2);
-    if (allowed == 0) {
-      return std::nullopt;
-    }
-    // Hot per keystroke over every app: fold both strings once and reuse one table; no allocation per word start.
+    if (allowed == 0) return std::nullopt;
     const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; };
     const auto alnum = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
     thread_local std::string p;
     thread_local std::string t;
-    thread_local std::vector<int> d;
-    p.assign(pattern);
+    thread_local std::string rawPattern;
+    if (rawPattern != pattern) {
+      rawPattern.assign(pattern);
+      p.assign(pattern);
+      std::ranges::transform(p, p.begin(), fold);
+    }
     t.assign(text);
-    std::ranges::transform(p, p.begin(), fold);
     std::ranges::transform(t, t.begin(), fold);
     const std::size_t m = p.size();
+    const std::size_t k = static_cast<std::size_t>(allowed);
+    const int inf = allowed + 1;
+    // A <= k edit path can supply at most k missing byte occurrences; swaps
+    // supply none. Hash collisions can only weaken this rejection. Using the
+    // entire field (then the entire prefix window) is a conservative bound.
+    std::array<std::size_t, 32> counts{};
+    for (unsigned char c : t) ++counts[c & 31];
+    int deficit=0;
+    for (unsigned char c : p) {
+      if(counts[c & 31]) --counts[c & 31];
+      else if (++deficit > allowed) return std::nullopt;
+    }
     std::optional<int> best;
-
     for (std::size_t start = 0; start < t.size(); ++start) {
       const bool wordStart = start == 0 || !alnum(t[start - 1]);
-      if (!wordStart || !alnum(t[start])) {
-        continue;
-      }
-      const std::string_view word = std::string_view(t).substr(start, std::min(t.size() - start, m + static_cast<std::size_t>(allowed)));
+      if (!wordStart || !alnum(t[start])) continue;
+      const std::string_view word = std::string_view(t).substr(start, std::min(t.size() - start, m + k));
       const std::size_t n = word.size();
-      // Optimal string alignment table; the answer is the best prefix of the word, so the last row's minimum.
-      d.assign((m + 1) * (n + 1), 0);
-      const auto at = [&](std::size_t i, std::size_t j) -> int& { return d[i * (n + 1) + j]; };
-      for (std::size_t i = 0; i <= m; ++i) {
-        at(i, 0) = static_cast<int>(i);
+      if (n + k < m) continue;
+      std::array<std::size_t, 32> wordCounts{};
+      for(unsigned char c : word) ++wordCounts[c & 31];
+      int wordDeficit = 0;
+      for(unsigned char c : p) {
+        if(wordCounts[c & 31]) --wordCounts[c & 31];
+        else if (++wordDeficit > allowed) break;
       }
-      for (std::size_t j = 0; j <= n; ++j) {
-        at(0, j) = static_cast<int>(j);
-      }
+      if(wordDeficit > allowed) continue;
+      // A path costing <= allowed stays within |i-j| <= allowed, including swaps,
+      // which do not change the diagonal. The last row only needs those prefixes.
+      std::array<int, 7> previous2{}, previous{}, current{};
+      previous.fill(inf);
+      for (std::size_t j = 0; j <= std::min(n,k); ++j) previous[j+k+1]=static_cast<int>(j);
       for (std::size_t i = 1; i <= m; ++i) {
-        for (std::size_t j = 1; j <= n; ++j) {
-          const int cost = p[i - 1] == word[j - 1] ? 0 : 1;
-          at(i, j) = std::min({at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + cost});
-          if (i > 1 && j > 1 && p[i - 1] == word[j - 2] && p[i - 2] == word[j - 1]) {
-            at(i, j) = std::min(at(i, j), at(i - 2, j - 2) + 1);
+        current.fill(inf);
+        for (std::size_t j = i > k ? i-k : 0; j <= std::min(n,i+k); ++j) {
+          const std::size_t x = j+k+1-i;
+          if (j == 0) {
+            current[x] = static_cast<int>(i);
+            continue;
           }
+          const int cost = p[i-1] == word[j-1] ? 0 : 1;
+          int value = std::min({previous[x+1]+1, current[x-1]+1, previous[x]+cost, inf});
+          if (i > 1 && j > 1 && p[i-1] == word[j-2] && p[i-2] == word[j-1])
+            value = std::min(value, previous2[x]+1);
+          current[x] = value;
         }
+        previous2 = previous;
+        previous = current;
       }
-      int distance = at(m, 0);
-      for (std::size_t j = 1; j <= n; ++j) {
-        distance = std::min(distance, at(m, j));
-      }
-      if (distance <= allowed && (!best.has_value() || distance < *best)) {
+      int distance = *std::min_element(previous.begin(), previous.end());
+      if (distance <= allowed && (!best || distance < *best)) {
         best = distance;
-        if (distance == 0) {
-          break;
-        }
+        if (distance == 0) break;
       }
     }
     return best;

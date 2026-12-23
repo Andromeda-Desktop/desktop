@@ -41,20 +41,24 @@ namespace {
 
   // The pattern splits into prefixes of words in order: "qz" is Quill Zephyr, "vsco" Visual Studio Code.
   bool matchesWordPrefixes(std::string_view pattern, std::string_view text, std::size_t from) {
-    if (pattern.empty()) {
-      return true;
+    if (pattern.empty()) return true;
+    if (from > text.size() || pattern.size() > text.size() - from) return false;
+    std::size_t at = from;
+    for(char c : pattern) {
+      at = text.find(c,at);
+      if(at == std::string_view::npos) return false;
+      ++at;
     }
-    for (std::size_t start = from; start < text.size(); ++start) {
-      if (!isWordStart(text, start)) {
-        continue;
-      }
-      std::size_t common = 0;
-      while (common < pattern.size() && start + common < text.size() && pattern[common] == text[start + common]) {
-        ++common;
-      }
-      for (std::size_t len = common; len > 0; --len) {
-        if (matchesWordPrefixes(pattern.substr(len), text, start + len)) {
-          return true;
+    thread_local std::vector<std::size_t> end;
+    end.assign(pattern.size()+1, std::string_view::npos);
+    end[0]=from;
+    for (std::size_t start=from; start<text.size(); ++start) {
+      if (!isWordStart(text,start)) continue;
+      for (std::size_t i=0; i<pattern.size(); ++i) {
+        if (end[i]>start) continue;
+        for (std::size_t j=0; j<pattern.size()-i && j<text.size()-start && pattern[i+j]==text[start+j]; ++j) {
+          if(i+j+1==pattern.size()) return true;
+          end[i+j+1]=std::min(end[i+j+1],start+j+1);
         }
       }
     }
@@ -63,7 +67,7 @@ namespace {
 
   // fzy ranks, but a hit must be a substring or word prefixes: a bare subsequence ("fire" in LibreOffice Impress) is noise.
   double wordScore(std::string_view pattern, std::string_view text) {
-    if (text.find(pattern) == std::string_view::npos && !matchesWordPrefixes(pattern, text, 0)) {
+    if (text.find(pattern) == std::string_view::npos && (pattern.size() == 1 || !matchesWordPrefixes(pattern, text, 0))) {
       return FuzzyMatch::noMatchScore;
     }
     return FuzzyMatch::score(pattern, text);
@@ -78,8 +82,6 @@ namespace {
     if (FuzzyMatch::isMatch(nameScore) && entry.nameLower.starts_with(pattern)) {
       nameScore += 500.0;
     }
-    const double genericScore = wordScore(pattern, entry.genericNameLower) * 2.0;
-
     // Keep the application name as the primary match field.
     if (FuzzyMatch::isMatch(nameScore)) {
       return nameScore + kNameMatchPriority;
@@ -93,6 +95,7 @@ namespace {
       return localizedNameScore + kLocalizedNameMatchPriority;
     }
 
+    const double genericScore = wordScore(pattern, entry.genericNameLower) * 2.0;
     auto scoreList = [&](std::string_view list, double weight) {
       double best = FuzzyMatch::noMatchScore;
       std::size_t start = 0;
@@ -121,6 +124,7 @@ namespace {
     // Nothing matched: a misspelt name ranks below every real match, fewer typos first.
     std::optional<int> typos = FuzzyMatch::typoDistance(pattern, entry.nameLower);
     for (const std::string& name : entry.localizedNamesLower) {
+      if (typos == 0) break;
       if (const auto localized = FuzzyMatch::typoDistance(pattern, name)) {
         typos = std::min(typos.value_or(*localized), *localized);
       }
