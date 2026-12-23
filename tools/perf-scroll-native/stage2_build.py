@@ -27,12 +27,13 @@ def main():
     exec(compile(data,str(f),"exec"),mod.__dict__)
     # Recompute the complete inspection inside this invocation. A changed graph stops.
     report,ctx=mod.review(a.helper_head,a.audit,False)
-    repo,s,src,c,build,audit,env,baseline=ctx
+    repo,s,src,c,build,audit,env,baseline,wraplock=ctx
     require(not report["issues"],"static inspection problems remain; do not build")
     require(not report["lexical_paths"].get("REVIEW_OTHER"),"unaccounted lexical path; re-review")
     require(s.digest(s.raw_json(report))==a.review_sha256,
             "manual review receipt digest does not match current graph/tool inventory")
     require(Path(__file__).resolve()==repo/mod.BUILD,"wrong build helper path")
+    require(mod.wraplock_receipt(s,src)==wraplock,"wraplock changed before build")
     s.capacity(audit.parent)
     target=build/s.TARGET
     tmp=audit/"tmp-build"; tmp.mkdir(mode=0o700)
@@ -71,12 +72,15 @@ def main():
             s.save(audit,name,payload)
             if name=="stage2-target-elf-dynamic.txt":
                 s.emit("ELF_DYNAMIC",text=payload.decode(errors="strict"),readelf_sha256=s.fingerprint_file(readelf))
+        require(mod.wraplock_receipt(s,src)==wraplock,"wraplock changed during build")
         s.emit("STAGE2_BUILD_ONLY",target=str(target),sha256=s.fingerprint_file(target),
                bytes=target.stat().st_size,head=s.CAND,runtime_executed=False,
                next="independent static load/constructor review before any execution")
     finally:
         require(s.baseline_snapshot()==baseline,"baseline binary/graph changed")
         s.emit("BASELINE_UNCHANGED",binary_count=len(s.BINARIES),graph_count=len(s.BASE_GRAPH))
+        require(mod.wraplock_receipt(s,src)==wraplock,"wraplock changed during build/failure")
+        s.emit("WRAPLOCK_UNCHANGED",**wraplock)
 if __name__=="__main__":
     try: main()
     except Exception as e: print("STAGE2_STOP: "+str(e),file=sys.stderr);sys.exit(1)

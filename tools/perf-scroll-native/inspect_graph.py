@@ -4,6 +4,9 @@ import argparse, collections, hashlib, importlib.util, json, os, re, shlex, shut
 from pathlib import Path
 
 STAGE1_HEAD = "4ff488f97e2e3cdfbdd6782c3368232696fc2861"
+PREVIOUS_INSPECT_HEAD = "9ce4da23a8e30e7a7172aabee5a267a00577995f"
+WRAPLOCK = "compositor/subprojects/.wraplock"
+WRAPLOCK_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 STAGE1_SHA = "4b2cb8cf1d1e3c17524ea452eb9b2459b7cd87596d5c8a9525d4e722090aed66"
 INSPECT = "tools/perf-scroll-native/inspect_graph.py"
 BUILD = "tools/perf-scroll-native/stage2_build.py"
@@ -46,9 +49,11 @@ def helper_repo(head):
     req(Path.cwd().resolve()==repo and re.fullmatch("[0-9a-f]{40}",head),"helper repo / exact SHA")
     s=loaded_stage1(repo)
     req(s.gt(repo,"rev-parse","HEAD")==head,"helper HEAD mismatch")
-    req(s.gt(repo,"rev-list","--parents","-n","1","HEAD").split()==[head,STAGE1_HEAD],"must be one direct child of run191 helper")
+    req(s.gt(repo,"rev-list","--parents","-n","1","HEAD").split()==[head,PREVIOUS_INSPECT_HEAD],"must be one direct child of run197 inspection helper")
+    req(set(s.gt(repo,"diff","--name-status",PREVIOUS_INSPECT_HEAD,head).splitlines())==
+        {"M\t"+INSPECT,"M\t"+BUILD},"revision modifies only inspection and build scripts")
     req(set(s.gt(repo,"diff","--name-status",STAGE1_HEAD,head).splitlines())==
-        {"A\t"+INSPECT,"A\t"+BUILD},"helper only adds inspection and build scripts")
+        {"A\t"+INSPECT,"A\t"+BUILD},"combined helper only adds inspection and build scripts")
     s.git_clean(repo)
     for rel in (INSPECT,BUILD):
         req(s.fingerprint_file(repo/rel,git_blob=True)==s.gt(repo,"rev-parse","HEAD:"+rel),"helper file differs")
@@ -78,6 +83,26 @@ def source_class(build,src,audit,item):
         return "installed-system",str(p)
     return "REVIEW_OTHER",str(p)
 
+def wraplock_receipt(s,src):
+    # Meson 1.13.1 Resolver.resolve uses DirectoryLock(".wraplock"), which opens
+    # w+, acquires flock, then closes without unlink. Run198 observed exact zero
+    # bytes, mode 0644, UID 1000. Check that one expected artifact, never remove it.
+    p=src/WRAPLOCK
+    req(p.parent.resolve(strict=True)==p.parent and p.resolve(strict=True)==p,
+        "wraplock path is not canonical")
+    st=p.lstat()
+    req(stat.S_ISREG(st.st_mode) and not p.is_symlink() and st.st_uid==os.geteuid() and
+        st.st_nlink==1 and st.st_size==0 and stat.S_IMODE(st.st_mode)==0o644,
+        "wraplock does not match observed owner, regular, single-link, empty mode0644 file")
+    sha=s.fingerprint_file(p)
+    end=p.lstat()
+    def identity(x):
+        return (s.ident(x), x.st_uid, x.st_gid, x.st_nlink)
+    req(identity(st)==identity(end) and sha==WRAPLOCK_SHA,"wraplock changed or nonempty")
+    return {"path":WRAPLOCK,"sha256":sha,"uid":st.st_uid,"gid":st.st_gid,
+            "bytes":st.st_size,"mode":"0644","nlink":st.st_nlink,"device":st.st_dev,
+            "inode":st.st_ino,"mtime_ns":st.st_mtime_ns}
+
 def preflight(head,audit_arg):
     repo,s=helper_repo(head)
     parent=own_dir(s,Path(os.environ["HOME"])/"audit")
@@ -95,7 +120,10 @@ def preflight(head,audit_arg):
     # exact candidate build may have untracked entries. No source shadowing elsewhere.
     unknown=s.g(src,"ls-files","--others","-z").split(b"\0")
     prefixes=("compositor/subprojects/wlroots/","compositor/subprojects/libliftoff/","compositor/build-scroll-candidate/")
-    extra=[os.fsdecode(x) for x in unknown if x and not os.fsdecode(x).startswith(prefixes)]
+    wraplock=wraplock_receipt(s,src)
+    req(os.fsencode(WRAPLOCK) in unknown,"expected run198 wraplock missing from untracked source inventory")
+    extra=[os.fsdecode(x) for x in unknown if x and os.fsdecode(x)!=WRAPLOCK and
+           not os.fsdecode(x).startswith(prefixes)]
     req(not extra,"untracked source outside exact planned paths: "+repr(extra[:8]))
     vendor=s.raw_json(s.manifest(c)[1])
     req(len(s.manifest(c)[1])==577 and s.digest(vendor)==FILES["vendor-source-manifest.json"][1],"candidate vendor manifest changed")
@@ -125,10 +153,11 @@ def preflight(head,audit_arg):
             dry.append(m.group(3))
     req(len(whole)==len(dry)==519 and collections.Counter(whole)==collections.Counter(dry),"command multiset differs")
     req(s.categories(whole)==s.categories(dry)==EXPECTED,"category count differs")
-    return repo,s,src,c,build,audit,env,baseline,whole
+    req(wraplock_receipt(s,src)==wraplock,"wraplock changed during preflight")
+    return repo,s,src,c,build,audit,env,baseline,whole,wraplock
 
 def review(head,audit_arg,verbose):
-    repo,s,src,c,build,audit,env,baseline,whole=preflight(head,audit_arg)
+    repo,s,src,c,build,audit,env,baseline,whole,wraplock=preflight(head,audit_arg)
     paths=collections.defaultdict(set); outputs=[]; custom=[]; tools={}; scripts={}; flags=set(); issues=[]
     for no,line in enumerate(whole,1):
         kind=s.classify(line)
@@ -187,7 +216,7 @@ def review(head,audit_arg,verbose):
                     k,v=source_class(build,src,audit,p)
                     paths[k].add(v)
     report={"head":head,"stage1_head":STAGE1_HEAD,"target_head":s.CAND,
-        "audit":str(audit),"raw_plan_sha256":FILES["ninja-dry-plan.txt"][1],
+        "audit":str(audit),"wraplock":wraplock,"raw_plan_sha256":FILES["ninja-dry-plan.txt"][1],
         "commands_sha256":FILES["ninja-full-commands.txt"][1],"graph":GRAPH_SHA,
         "vendor":FILES["vendor-source-manifest.json"][1],"categories":EXPECTED,
         "tool_fingerprints":tools,"generator_script_fingerprints":scripts,
@@ -202,7 +231,8 @@ def review(head,audit_arg,verbose):
               known_issues=len(issues),other_lexical_refs=len(paths["REVIEW_OTHER"]),
               interpretation="inspection only; manually account for custom commands/secondary tools, lexical references, output scopes and flags")
     req(s.baseline_snapshot()==baseline,"baseline changed during inspection")
-    return report,(repo,s,src,c,build,audit,env,baseline)
+    req(wraplock_receipt(s,src)==wraplock,"wraplock changed during review")
+    return report,(repo,s,src,c,build,audit,env,baseline,wraplock)
 
 def main():
     p=argparse.ArgumentParser()
