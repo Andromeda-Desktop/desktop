@@ -446,7 +446,8 @@
   --component-files-icon-plate-height: 68.0px;
   --component-files-icon-plate-top: 4.0px;
   --component-files-label-width: 88.0px;
-  --component-files-details-min-browse-width: 560.0px;
+  --component-files-details-min-browse-width: 320.0px;
+  --component-files-picker-narrow-width: 560.0px;
   --component-files-picker-open-width: 1040.0px;
   --component-files-picker-open-height: 600.0px;
   --component-files-first-min-width: 960.0px;
