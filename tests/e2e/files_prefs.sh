@@ -89,6 +89,7 @@ sleep 0.5
 tail -n +"$((m + 1))" "$LOG" | grep -qE "split view on|view list" && fail "a freed key still runs its command"
 keys mod control+alt tap 20 mod none
 wait_log "$m" "split view on" || fail "the new shortcut did not run Split View"
+settle
 m=$(mark); keys mod control+alt tap 20 mod none
 wait_log "$m" "split view off" || fail "the new shortcut did not close the pane"
 settle
