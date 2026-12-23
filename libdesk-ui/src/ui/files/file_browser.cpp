@@ -5869,19 +5869,9 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
 // E2E scripts aim the pointer from this log (DESK_FILES_GEOMETRY=1): surface-local centres, after each layout change.
 void FileBrowser::logGeometry() {
   static const bool enabled = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
-  if (!enabled || std::exchange(m_geometryPending, true)) {
+  if (!enabled) {
     return;
   }
-  // The parts around the browser get their places after its own layout.
-  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
-    if (!alive.expired()) {
-      m_geometryPending = false;
-      writeGeometry();
-    }
-  });
-}
-
-void FileBrowser::writeGeometry() {
   const auto centre = [](const Node* node) {
     float x = 0.0F;
     float y = 0.0F;

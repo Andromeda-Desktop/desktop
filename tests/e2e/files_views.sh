@@ -242,7 +242,9 @@ wait_log "$m" "view icons" || fail "Ctrl+1 did not show the icons view in Work"
 # The layout before Ctrl+1 also logs "geometry view": wait for one after the switch.
 m=$(awk -v m="$m" 'NR > m && /view icons/ { print NR; exit }' "$OUT/files.log")
 wait_log "$m" "geometry view " || fail "no geometry for the view after going to Work"
-m=$(mark); run "$POINTER" 1280 720 move $(at view) click 273 > /dev/null
+# Left of the middle: a short message ("Starred ...") may still be there, and a click closes it.
+read -r vx vy <<< "$(at view)"
+m=$(mark); run "$POINTER" 1280 720 move $((vx - 200)) "$vy" click 273 > /dev/null
 run "$ANDROMEDA" settle > /dev/null
 shot 5-background-menu
 m=$(mark); keys tap 108 tap 108 tap 108 tap 28   # no highlight: Down to New Folder, New Document ›, Paste; Enter

@@ -105,6 +105,7 @@ echo "pass pin"
 # Split view: the divider moves, each pane keeps 200 px, a double click makes the panes equal.
 m=$(mark); keys tap 61                                             # F3
 wait_log "$m" "split view on" || fail "F3 opened no second pane"
+wait_log "$m" "geometry split " || fail "the second pane did not come to rest"
 settle
 read -r mx my <<< "$(at split)"
 m=$(mark); drag "$mx" "$my" $((mx - 70)) "$my"
