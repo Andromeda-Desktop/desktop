@@ -98,6 +98,8 @@ namespace andromeda::os {
 
   std::FILE* openAppend(const std::filesystem::path& path) { return std::fopen(path.c_str(), "ae"); }
 
+  void syncToDisk(std::FILE* file) { (void)::fsync(::fileno(file)); }
+
   bool makeDirectory(const std::filesystem::path& dir, unsigned mode) {
     return ::mkdir(dir.c_str(), static_cast<mode_t>(mode)) == 0 || errno == EEXIST;
   }
