@@ -103,6 +103,8 @@ namespace andromeda::index {
     // Files whose text holds every word of text, best match first; skips the paths in excludePaths.
     [[nodiscard]] std::vector<FileRow> queryContent(std::string_view text, int limit,
                                                     const std::vector<std::string>& excludePaths = {}) const;
+    // True when the text of the file at this absolute path is in the content index.
+    [[nodiscard]] bool hasContent(std::string_view path) const;
     static constexpr std::int64_t kMaxContentFile = 50LL * 1024 * 1024;
 
   private:

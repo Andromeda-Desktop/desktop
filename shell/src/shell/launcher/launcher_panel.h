@@ -364,6 +364,8 @@ private:
     Image* previewImage = nullptr;
     Glyph* previewGlyph = nullptr;
     Label* previewTitle = nullptr;
+    Flex* previewTextBox = nullptr;
+    Label* previewText = nullptr;
     Label* previewKind = nullptr;
     Label* previewAge = nullptr;
     Label* previewBody = nullptr;
@@ -446,6 +448,8 @@ private:
   };
   ActionsView m_actions;
   std::string m_previewIconPath;
+  static constexpr int kPreviewTextLines = 3;
+  bool m_previewTextShown = false; // the sheet keeps its room for that search
   std::size_t m_kindIndex = 0; // index into kFileKinds
   std::size_t m_packIndex = 0;
   launcher_view::State<BrowserViewState> m_view;
@@ -503,5 +507,7 @@ private:
   std::uint32_t m_dragSerial = 0;
   std::unique_ptr<DragIconSurface> m_dragIcon;
   std::unique_ptr<Node> m_dragImage;
-  void startAppDrag(const LauncherResult& result);
+  // The file a result drags out as: a file or folder itself, an app its desktop entry; empty for the others.
+  [[nodiscard]] static std::string dragPath(const LauncherResult& result);
+  void startResultDrag(const LauncherResult& result);
 };

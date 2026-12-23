@@ -24,6 +24,7 @@ namespace {
     std::string_view defaultPrefix() const override { return m_prefix; }
     std::string_view id() const override { return m_id; }
     std::optional<std::string> answeredQuery() const override { return answered; }
+    bool answersPlace(std::string_view text) const override { return !place.empty() && text.starts_with(place); }
 
     std::vector<LauncherResult> query(std::string_view text) const override {
       lastText = std::string(text);
@@ -36,6 +37,7 @@ namespace {
     bool activate(const LauncherResult& /*result*/) override { return true; }
 
     std::optional<std::string> answered;
+    std::string place;
     std::chrono::steady_clock::duration cost = 0ms;
     mutable std::string lastText;
 
@@ -101,6 +103,14 @@ int main() {
   plugin->cost = 0ms;
   outcome = broker.search({.text = "x"});
   TEST_CHECK(providerOrder(outcome).front() == "Plugin");
+
+  // A place one provider opens by itself goes to it alone, though it starts like the command overview.
+  plugin->place = "/etc/";
+  outcome = broker.search({.text = "/etc/ho"});
+  TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Plugin"}) && plugin->lastText == "/etc/ho");
+  TEST_CHECK(!outcome.providerOverview);
+  TEST_CHECK(broker.search({.text = "/etc"}).providerOverview);
+  plugin->place.clear();
 
   // A typed prefix routes to that provider only, without the prefix and its space.
   outcome = broker.search({.text = ": smile"});

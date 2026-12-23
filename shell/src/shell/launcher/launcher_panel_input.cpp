@@ -4,11 +4,13 @@
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "core/deferred_call.h"
+#include "core/files/file_info.h"
 #include "render/render_context.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/controls/virtual_list_view.h"
+#include "ui/files/file_icon.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
 #include "wayland/wayland_connection.h"
@@ -355,6 +357,13 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
     return true;
   }
 
+  // Right at the end of the text goes into the selected folder.
+  if (KeybindMatcher::matches(KeybindAction::Right, sym, modifiers) && m_selectedIndex < m_results.size()
+      && m_results[m_selectedIndex].providerId == "Files" && m_ui.input != nullptr && !m_ui.input->hasSelection()
+      && m_ui.input->caret() >= m_ui.input->value().size() && runAction(m_selectedIndex, "look-inside")) {
+    return true;
+  }
+
   if ((gridNav || sectionNav) && KeybindMatcher::matches(KeybindAction::Right, sym, modifiers)) {
     if (sectionNav) {
       return moveSectionSelection(false, 1, 1);
@@ -438,20 +447,25 @@ bool LauncherPanel::interceptPointerEvent(const PointerEvent& event, float width
   if (!m_dragIndex.has_value()) {
     m_dragIndex = m_selectedIndex;
   }
-  // Inside the launcher a drag reorders pinned apps or swipes grid pages; past its edge it carries the app out.
+  // Inside the launcher a drag reorders pinned apps or swipes grid pages; past its edge it carries the app or file out.
   const bool outside = event.sx < 0.0 || event.sy < 0.0 || event.sx >= width || event.sy >= height;
   if (outside) {
     kLog.debug("launcher drag left the panel with row {}", *m_dragIndex);
   }
-  if (!outside || *m_dragIndex >= m_results.size() || m_results[*m_dragIndex].desktopEntryPath.empty()) {
+  if (!outside || *m_dragIndex >= m_results.size() || dragPath(m_results[*m_dragIndex]).empty()) {
     return false;
   }
   m_dragArmed = false;
-  startAppDrag(m_results[*m_dragIndex]);
+  startResultDrag(m_results[*m_dragIndex]);
   return true;
 }
 
-void LauncherPanel::startAppDrag(const LauncherResult& result) {
+std::string LauncherPanel::dragPath(const LauncherResult& result) {
+  const bool file = result.providerId == "Files" && result.id.starts_with('/');
+  return file ? result.id : result.desktopEntryPath;
+}
+
+void LauncherPanel::startResultDrag(const LauncherResult& result) {
   WaylandConnection* wl = PanelManager::instance().wayland();
   RenderContext* rc = PanelManager::instance().renderContext();
   wl_surface* origin = PanelManager::instance().wlSurface();
@@ -459,20 +473,33 @@ void LauncherPanel::startAppDrag(const LauncherResult& result) {
   if (dnd == nullptr || rc == nullptr || origin == nullptr) {
     return;
   }
-  const std::string uris = uri::joinUriList({uri::fileUri(result.desktopEntryPath)});
-  // Drag image: the app icon at the 64 desktop icon size.
+  const std::string path = dragPath(result);
+  const bool app = path == result.desktopEntryPath;
+  const std::string uris = uri::joinUriList({uri::fileUri(path)});
+  // Drag image: the app icon, a file's picture or its Files icon, at the 64 desktop icon size.
   constexpr int kIcon = 64;
   m_dragIcon.reset();
   m_dragImage.reset();
-  if (!result.iconPath.empty()) {
+  if (!app || !result.iconPath.empty()) {
     auto icon = std::make_unique<DragIconSurface>(*wl, kIcon, kIcon, std::max(1, static_cast<int>(std::ceil(contentScale()))));
     icon->setRenderContext(rc);
     m_dragImage = ui::node({});
     m_dragImage->setSize(static_cast<float>(kIcon), static_cast<float>(kIcon));
-    icon->setPrepareFrameCallback([this, rc, raw = icon.get(), file = result.iconPath, loaded = false](bool, bool) mutable {
+    icon->setPrepareFrameCallback([this, rc, raw = icon.get(), file = result.iconPath, path, loaded = false](bool, bool) mutable {
       rc->makeCurrent(raw->renderTarget());
-      if (!loaded && m_dragImage != nullptr) {
-        loaded = true;
+      if (loaded || m_dragImage == nullptr) {
+        return;
+      }
+      loaded = true;
+      if (file.empty()) {
+        if (const auto info = statFile(path)) {
+          auto drawn = std::make_unique<FileIcon>(static_cast<float>(kIcon));
+          drawn->setParticipatesInLayout(false);
+          drawn->bind(raw->renderTarget().renderer(), *info, path, nullptr);
+          drawn->layout(raw->renderTarget().renderer());
+          m_dragImage->addChild(std::move(drawn));
+        }
+      } else {
         auto image = ui::image({.fit = ImageFit::Contain, .width = static_cast<float>(kIcon),
                                 .height = static_cast<float>(kIcon), .participatesInLayout = false});
         if (image->load(raw->renderTarget().renderer(), file, {.targetSize = kIcon, .mipmap = true})
@@ -486,7 +513,6 @@ void LauncherPanel::startAppDrag(const LauncherResult& result) {
       m_dragIcon = std::move(icon);
     }
   }
-  const std::string path = result.desktopEntryPath;
   // The shield under the launcher would take the drop: the desktop must see the drag.
   PanelManager::instance().dropClickShield();
   const bool started = dnd->startDrag(
@@ -497,7 +523,7 @@ void LauncherPanel::startAppDrag(const LauncherResult& result) {
        .icon = m_dragIcon != nullptr ? m_dragIcon->wlSurface() : nullptr,
        .finished =
            [this](std::uint32_t /*action*/, bool dropped) {
-             kLog.debug("launcher app drag ended dropped {}", dropped);
+             kLog.debug("launcher drag ended dropped {}", dropped);
              // The compositor may still draw the icon this frame: drop it after. The launcher closes either way
              // (Launchpad does): its outside-click shield is gone.
              DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -507,7 +533,7 @@ void LauncherPanel::startAppDrag(const LauncherResult& result) {
              });
            }}
   );
-  kLog.debug("launcher app drag {} {}", started ? "started" : "failed", path);
+  kLog.debug("launcher {} drag {} {}", app ? "app" : "file", started ? "started" : "failed", path);
   if (!started) {
     m_dragIcon.reset();
     m_dragImage.reset();

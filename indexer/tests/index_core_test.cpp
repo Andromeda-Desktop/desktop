@@ -2,6 +2,7 @@
 #include "content_worker.h"
 #include "crawler.h"
 #include "index_db.h"
+#include "passage.h"
 #include "query_server.h"
 
 #include <sqlite3.h>
@@ -201,6 +202,27 @@ int main() {
   check(!batteryLow(20, supplies), "a discharging battery above the limit does not pause");
   supply("BAT0", "Battery", "Discharging", "12");
   check(batteryLow(20, supplies), "a discharging battery below the limit pauses");
+
+  // The line a file matched by its text: the one with the most words, matched as the index matches them.
+  const std::string text = "Minutes\nThe budget was late.\r\nCafé budget for spring: 12 €\nbudget\n";
+  check(passage(text, "budget") == "The budget was late.", "the first line with the word");
+  check(passage(text, "BUDGET spring") == "Café budget for spring: 12 €", "the line with more of the words");
+  check(passage(text, "cafe") == "Café budget for spring: 12 €", "a line matches without accents");
+  check(passage(text, "bud").empty() == false && passage(text, "bud spring").contains("spring"), "the last word is a prefix");
+  check(passage(text, "bud lat") == "The budget was late.", "only the last word is");
+  check(passage(text, "dget").empty() && passage(text, "").empty() && passage("", "budget").empty(), "no line, no text");
+  check(passage("he said “budget” twice", "budget") == "he said “budget” twice", "a quoted word matches");
+  check(passage("a\tbudget \x01  row", "budget") == "a budget row", "control characters and tabs become one space");
+  std::string paragraph;
+  for (int i = 0; i < 60; ++i) {
+    paragraph += "wörter ";
+  }
+  const std::string cut = passage(paragraph + "budget " + paragraph, "budget");
+  check(cut.starts_with("…wörter ") && cut.ends_with("…") && cut.contains(" budget "), "a long line is cut around the match");
+  check(cut.size() <= kMaxPassage + 8, "the cut line is short");
+  check(passage(std::string(500, 'x') + "é budget", "budget").ends_with("budget"), "a line with no space to cut at");
+  const std::string solid = passage("budget" + std::string(100, 'x') + std::string(300, '\xC3') , "budg");
+  check(solid.starts_with("budget"), "a line that is one word");
 
   fs::remove_all(root);
   std::printf(g_failures == 0 ? "PASS\n" : "%d failures\n", g_failures);

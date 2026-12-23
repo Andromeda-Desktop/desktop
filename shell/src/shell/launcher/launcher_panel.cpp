@@ -69,6 +69,9 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
   } else if (previewSplit()) {
     side = (Tokens::spaceP8 + Tokens::componentLauncherPreviewMedia + Tokens::spaceP20 + 2.0F * Tokens::typeBody.line
             + 2.0F * Tokens::typeFootnote.line) * scale;
+    if (m_previewTextShown) {
+      side += (Tokens::spaceP8 + kPreviewTextLines * Tokens::typeFootnote.line - Tokens::typeBody.line) * scale;
+    }
   }
   return field + tabs + std::max(list, side) + edge;
 }
@@ -1092,6 +1095,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
 
   if (text != m_query) {
     m_previewOpen = false;
+    m_previewTextShown = false;
   }
   m_query = text;
   m_resultProviderId.clear();

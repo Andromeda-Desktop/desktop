@@ -40,6 +40,15 @@ bool IndexClient::newestFiles(int limit, std::string_view directory) {
   return request(std::format("newest {} {}\n", limit, directory));
 }
 
+bool IndexClient::passage(std::string_view words, std::string_view path) {
+  if (!path.starts_with('/') || path.find_first_of("\t\r\n") != std::string_view::npos) {
+    return false;
+  }
+  std::string text(words);
+  std::ranges::replace_if(text, [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
+  return request(std::format("passage {}\t{}\n", text, path));
+}
+
 bool IndexClient::request(std::string line) {
   if (!m_fd) {
     m_fd = connectToDaemon();

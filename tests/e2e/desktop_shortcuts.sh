@@ -3,6 +3,7 @@
 # Fails when:
 #   - desktop_icons.enabled alone (no macOS/Windows layout) does not map the desktop icons,
 #   - an app row dragged out of the launcher onto the desktop does not make a shortcut (.desktop copy) there,
+#   - a file row dragged out of the launcher does not leave a copy on the desktop,
 #   - the shortcut shows its file name instead of the app name "Drop Catch",
 #   - Ctrl+Shift+N does not make "untitled folder" with its name field open, or typing a name and Enter does not
 #     rename it,
@@ -56,27 +57,32 @@ with_noctalia '
   DX=$(jq .x <<< "$desk"); DY=$(jq .y <<< "$desk")
   echo "PASS icons in the Andromeda layout"
 
+  # drag_out QUERY TITLE Y: open the launcher on QUERY and drag its selected row TITLE out, to Y on the empty desktop.
+  drag_out() {
+    "$NOCTALIA" msg panel-open launcher "$1" > /dev/null
+    wait_for "the launcher did not draw" logged "$OUT/noctalia.log" "open to first frame"
+    settle_shell
+    panel=$("$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace | test(\"panel|launcher\"))] | max_by(.w * .h)")
+    PX=$(jq .x <<< "$panel"); PY=$(jq .y <<< "$panel"); PW=$(jq .w <<< "$panel"); PH=$(jq .h <<< "$panel")
+    # Walk the pointer down the middle of the panel until it enters the selected row: the layout above it varies.
+    EY=""
+    for y in $(seq $((PY + 24)) 24 $((PY + PH - 12))); do
+      "$POINTER" 1280 720 move 2 2 move $((PX + PW / 2)) "$y" > /dev/null
+      poll_for 1 logged "$OUT/noctalia.log" "launcher selected row $2 at " && { EY=$y; break; }
+    done
+    [[ -n $EY ]] || fail "the launcher logged no selected row"
+    # The log gives the enter point in surface coordinates: the surface origin is the pointer minus it.
+    read -r at rx ry rw rh <<< "$(grep -E "launcher selected row $2 at " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-4), \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")"
+    OX=$((PX + PW / 2 - ${at%,*})); OY=$((EY - ${at#*,}))
+    SX=$((OX + ${rx%.*} + ${rw%.*} / 4)); SY=$((OY + ${ry%.*} + ${rh%.*} / 2))
+    # Drop well left of the launcher, on empty desktop.
+    TX=$((DX + 200)); TY=$((DY + $3))
+    "$POINTER" 1280 720 move "$SX" "$SY" pause 300 press 272 move $((SX + 6)) $((SY + 6)) move $((SX - 60)) "$SY" \
+      move $((OX - 40)) "$TY" mark out pause 200 move "$TX" "$TY" pause 200 move $((TX + 1)) "$TY" pause 100 release 272 > /dev/null
+  }
+
   # 2. Launcher -> desktop: the app row dragged out makes a shortcut where it lands.
-  "$NOCTALIA" msg panel-open launcher "Drop Catch" > /dev/null
-  wait_for "the launcher did not draw" logged "$OUT/noctalia.log" "open to first frame"
-  settle_shell
-  panel=$("$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace | test(\"panel|launcher\"))] | max_by(.w * .h)")
-  PX=$(jq .x <<< "$panel"); PY=$(jq .y <<< "$panel"); PW=$(jq .w <<< "$panel"); PH=$(jq .h <<< "$panel")
-  # Walk the pointer down the middle of the panel until it enters the selected row: the layout above it varies.
-  EY=""
-  for y in $(seq $((PY + 24)) 24 $((PY + PH - 12))); do
-    "$POINTER" 1280 720 move 2 2 move $((PX + PW / 2)) "$y" > /dev/null
-    poll_for 1 logged "$OUT/noctalia.log" "launcher selected row Drop Catch at " && { EY=$y; break; }
-  done
-  [[ -n $EY ]] || fail "the launcher logged no selected row"
-  # The log gives the enter point in surface coordinates: the surface origin is the pointer minus it.
-  read -r at rx ry rw rh <<< "$(grep -E "launcher selected row Drop Catch at " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-4), \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")"
-  OX=$((PX + PW / 2 - ${at%,*})); OY=$((EY - ${at#*,}))
-  SX=$((OX + ${rx%.*} + ${rw%.*} / 4)); SY=$((OY + ${ry%.*} + ${rh%.*} / 2))
-  # Drop well left of the launcher, on empty desktop.
-  TX=$((DX + 200)); TY=$((DY + 420))
-  "$POINTER" 1280 720 move "$SX" "$SY" pause 300 press 272 move $((SX + 6)) $((SY + 6)) move $((SX - 60)) "$SY" \
-    move $((OX - 40)) "$TY" mark out pause 200 move "$TX" "$TY" pause 200 move $((TX + 1)) "$TY" pause 100 release 272 > /dev/null
+  drag_out "Drop Catch" "Drop Catch" 420
   wait_for "the launcher did not start an app drag" logged "$OUT/noctalia.log" "launcher app drag started .*dropcatch.desktop"
   wait_for "the drop made no shortcut in ~/Desktop" test -f "$DESK/dropcatch.desktop"
   settle_shell
@@ -84,6 +90,15 @@ with_noctalia '
   slot=$(slot_of dropcatch.desktop)
   [[ -n $slot ]] || fail "the shortcut got no place under the pointer"
   echo "PASS launcher app dragged to the desktop ($slot)"
+
+  # A file row drags out as the file: the desktop gets a copy and the file stays.
+  printf "drop\n" > "$H/drop-note.txt"
+  "$NOCTALIA" msg panel-close > /dev/null
+  drag_out "~/drop-note.txt" drop-note.txt 300
+  wait_for "the launcher did not start a file drag" logged "$OUT/noctalia.log" "launcher file drag started .*drop-note.txt"
+  wait_for "the drop put no copy in ~/Desktop" test -s "$DESK/drop-note.txt"
+  [[ -s $H/drop-note.txt ]] || fail "the dragged file is gone from its folder"
+  echo "PASS launcher file dragged to the desktop"
 
   # 3. Ctrl+Shift+N: a new folder, name field open; typing renames it.
   "$POINTER" 1280 720 move $((DX + 600)) $((DY + 600)) click 272 > /dev/null

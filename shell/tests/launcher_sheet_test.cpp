@@ -60,6 +60,9 @@ namespace {
       g_ran.push_back(std::filesystem::path(result.id).filename().string() + " " + std::string(action));
       return LauncherActionOutcome::Stay;
     }
+    [[nodiscard]] std::string previewText(const LauncherResult& result) const override {
+      return result.title.ends_with(".pdf") ? "…the river budget rose by 12 % after the spring report" : "";
+    }
     [[nodiscard]] bool asksAgain(const LauncherResult&) const override { return m_id == "Session"; }
 
   private:
@@ -260,8 +263,14 @@ int main() {
   TEST_CHECK((g_ran == std::vector<std::string>{
       "Quarterly report.pdf reveal", "Quarterly report.pdf copy-path", "Quarterly report.pdf trash"
   }));
-  // Left and Right stay with the text cursor in a list.
+  // Left and Right stay with the text cursor in a list; Right after the text goes into a folder.
   TEST_CHECK(!key(XKB_KEY_Left));
+  g_ran.clear();
+  while (Access::title(panel, Access::selected(panel)) != "Reports 2026") {
+    TEST_CHECK(key(XKB_KEY_Down));
+  }
+  TEST_CHECK(key(XKB_KEY_Right));
+  TEST_CHECK(g_ran == std::vector<std::string>{"Reports 2026 look-inside"});
 
   // Restart asks in its row; a second press too soon does not count, and moving away takes the question back.
   g_ran.clear();

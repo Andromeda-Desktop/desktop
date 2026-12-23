@@ -369,6 +369,15 @@ build = "shell"
 notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
 
 [[feature]]
+name = "launcher: files"
+keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
+module = "shell"
+entry = ["shell/src/launcher/files_provider.cpp", "shell/src/launcher/typed_path.cpp", "indexer/src/passage.cpp"]
+test = "tests/e2e/launcher_files.sh"
+build = "shell"
+notes = "The index keeps no text, so the daemon reads the selected file again for the line that matched, on its own thread (passage in query_server.h)."
+
+[[feature]]
 name = "launcher: open windows"
 keywords = ["launcher windows", "switch window", "window search", "move to workspace"]
 module = "shell"

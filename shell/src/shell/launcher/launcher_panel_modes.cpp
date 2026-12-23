@@ -439,6 +439,19 @@ std::unique_ptr<Flex> LauncherPanel::createPreviewPane() {
         .ellipsize = TextEllipsize::End,
     }));
   }
+  auto line = ui::column(
+      {.out = &m_ui.previewTextBox, .align = FlexAlign::Center, .fillWidth = true, .visible = false, .participatesInLayout = false},
+      ui::label({
+          .out = &m_ui.previewText,
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = kPreviewTextLines,
+          .textAlign = TextAlign::Center,
+          .ellipsize = TextEllipsize::End,
+      })
+  );
+  line->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
+  text->addChild(std::move(line));
   pane->addChild(std::move(text));
   return pane;
 }
@@ -660,6 +673,14 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   m_ui.previewAge->setText(age);
   m_ui.previewAge->setMaxWidth(width);
   show(m_ui.previewAge, !age.empty());
+  const auto provider = std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
+  const std::string line = provider == m_providers.end() ? std::string() : (*provider)->previewText(result);
+  m_ui.previewText->setText(line);
+  m_ui.previewText->setMaxWidth(width);
+  show(m_ui.previewTextBox, !line.empty());
+  // The line takes the title's second one.
+  m_ui.previewTitle->setMaxLines(line.empty() ? 2 : 1);
+  m_previewTextShown = m_previewTextShown || !line.empty();
 }
 
 FilesProvider* LauncherPanel::filesProvider() const {

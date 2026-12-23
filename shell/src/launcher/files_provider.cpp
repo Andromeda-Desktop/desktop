@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
+#include "launcher/typed_path.h"
 #include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
@@ -43,9 +44,8 @@ namespace {
     return std::ranges::any_of(kImages, [&](std::string_view ext) { return lower.ends_with(ext); });
   }
 
-  // The folder as the user reads it: the home folder as "~".
-  std::string displayFolder(const std::string& path) {
-    std::string folder = std::filesystem::path(path).parent_path().string();
+  // A folder as the user reads it: the home folder as "~".
+  std::string displayPath(std::string folder) {
     const char* home = std::getenv("HOME");
     if (home != nullptr && home[0] != '\0') {
       const std::string_view h(home);
@@ -57,6 +57,10 @@ namespace {
       }
     }
     return folder;
+  }
+
+  std::string displayFolder(const std::string& path) {
+    return displayPath(std::filesystem::path(path).parent_path().string());
   }
 
   enum class PathKind : std::uint8_t { File, Folder, Repo };
@@ -80,7 +84,7 @@ namespace {
   LauncherResult fileResult(const std::string& path, PathKind kind) {
     LauncherResult r;
     r.id = path;
-    r.title = std::filesystem::path(path).filename().string();
+    r.title = path == "/" ? path : std::filesystem::path(path).filename().string();
     r.subtitle = displayFolder(path);
     switch (kind) {
       case PathKind::File:
@@ -103,9 +107,11 @@ namespace {
     return r;
   }
 
+  bool isFolder(const LauncherResult& r) { return r.presentation == "folder" || r.presentation == kRepoPresentation; }
+
   // The type by name only: a menu must not wait for a slow disk.
   std::string contentTypeOf(const LauncherResult& r) {
-    if (r.presentation == "folder" || r.presentation == kRepoPresentation) {
+    if (isFolder(r)) {
       return "inode/directory";
     }
     gchar* type = g_content_type_guess(r.title.c_str(), nullptr, 0, nullptr);
@@ -240,7 +246,12 @@ void FilesProvider::reset() {
   m_results.clear();
   m_loading = false;
   m_recentRequest.cancel();
+  m_textMatches.clear();
+  m_passages.clear();
+  m_passageWanted.reset();
 }
+
+bool FilesProvider::answersPlace(std::string_view text) const { return launcher::typedPath(text).has_value(); }
 
 std::vector<LauncherResult> FilesProvider::query(std::string_view text) const { return request(text, false); }
 
@@ -251,6 +262,16 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
   const Request key{std::string(text), scoped ? std::optional(m_scopeKind) : std::nullopt};
   std::string needle = StringUtils::trim(text);
   std::erase(needle, '\n');
+  if (answersPlace(text)) {
+    const bool answered = m_answered == key.first && m_answeredScope == key.second;
+    if (!answered && m_requested != key) {
+      m_requested = key;
+      m_loading = true;
+      m_debounce.stop();
+      loadTypedPath(key.first);
+    }
+    return m_results;
+  }
   m_recentRequest.cancel();
   if (scoped && needle.empty() && m_scopeKind.empty()) {
     m_answered = key.first;
@@ -329,6 +350,77 @@ void FilesProvider::loadRecentFiles() const {
   );
 }
 
+void FilesProvider::loadTypedPath(const std::string& text) const {
+  using Entries = std::vector<launcher::FolderEntry>;
+  BlockingPool::instance().run<Entries>(
+      m_alive, [typed = *launcher::typedPath(text)] { return launcher::folderEntries(typed, kScopedLimit); },
+      [this, text, ticket = m_recentRequest.begin()](Entries entries) {
+        if (!m_recentRequest.current(ticket) || !m_requested.has_value()) {
+          return;
+        }
+        m_results.clear();
+        m_textMatches.clear();
+        // The order of the folder stands; use only moves rows that are close.
+        double score = 1000.0;
+        for (const auto& [path, folder, repo] : entries) {
+          LauncherResult r = fileResult(path.string(), repo ? PathKind::Repo : folder ? PathKind::Folder : PathKind::File);
+          r.category = displayName();
+          r.score = m_results.empty() ? 1.0e6 : score--;
+          m_results.push_back(std::move(r));
+        }
+        kLog.debug("{} rows for the path \"{}\"", m_results.size(), text);
+        withThumbnails(m_results);
+        m_answered = m_requested->first;
+        m_answeredScope = m_requested->second;
+        m_requested.reset();
+        m_loading = false;
+        if (m_onResultsChanged) {
+          m_onResultsChanged();
+        }
+      }
+  );
+}
+
+std::string FilesProvider::previewText(const LauncherResult& result) const {
+  if (!m_answered.has_value() || !m_textMatches.contains(result.id)) {
+    return {};
+  }
+  PassageKey key{result.id, *m_answered};
+  if (const auto it = m_passages.find(key); it != m_passages.end()) {
+    return it->second;
+  }
+  m_passageWanted = std::move(key);
+  askPassage();
+  return {};
+}
+
+void FilesProvider::askPassage() const {
+  if (m_passageAsked.has_value() || !m_passageWanted.has_value()) {
+    return;
+  }
+  m_passageAsked = std::exchange(m_passageWanted, std::nullopt);
+  if (!m_passageClient.passage(m_passageAsked->second, m_passageAsked->first)) {
+    m_passageClient.close();
+    m_passages.emplace(*std::exchange(m_passageAsked, std::nullopt), std::string());
+  }
+}
+
+void FilesProvider::onPassage(std::string text) const {
+  if (!m_passageAsked.has_value()) {
+    return;
+  }
+  kLog.debug("the line of {}: {} bytes", std::filesystem::path(m_passageAsked->first).filename().string(), text.size());
+  const bool found = !text.empty();
+  m_passages.insert_or_assign(*std::exchange(m_passageAsked, std::nullopt), std::move(text));
+  if (m_passageWanted.has_value() && m_passages.contains(*m_passageWanted)) {
+    m_passageWanted.reset();
+  }
+  askPassage();
+  if (found && m_onResultsChanged) {
+    m_onResultsChanged();
+  }
+}
+
 void FilesProvider::send(const Request& request, int limit, const std::string& kind) const {
   // Without the daemon there is no Files section; the next query tries to connect again.
   if (!m_client.query(limit, request.first, kind)) {
@@ -348,13 +440,40 @@ void FilesProvider::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_client.fd() >= 0) {
     fds.push_back({.fd = m_client.fd(), .events = m_client.pollEvents(), .revents = 0});
   }
+  if (m_passageClient.fd() >= 0) {
+    fds.push_back({.fd = m_passageClient.fd(), .events = m_passageClient.pollEvents(), .revents = 0});
+  }
 }
 
 void FilesProvider::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) {
-  if (m_client.fd() < 0 || startIdx >= fds.size() || fds[startIdx].fd != m_client.fd()) {
+  // The passages come after the queries' connection, or alone.
+  const auto eventsOf = [&](int fd) -> short {
+    for (std::size_t i = startIdx; fd >= 0 && i < std::min(startIdx + 2, fds.size()); ++i) {
+      if (fds[i].fd == fd) {
+        return fds[i].revents;
+      }
+    }
+    return 0;
+  };
+  const short passageEvents = eventsOf(m_passageClient.fd());
+  const short queryEvents = eventsOf(m_client.fd());
+  if (passageEvents != 0) {
+    std::optional<std::string> line;
+    const bool open = m_passageClient.dispatch(passageEvents, [&line](std::vector<std::string> rows) {
+      line = rows.empty() ? std::string() : std::move(rows.front());
+    });
+    if (!open) {
+      m_passageClient.close();
+      line = line.value_or(std::string());
+    }
+    if (line.has_value()) {
+      onPassage(std::move(*line));
+    }
+  }
+  if (queryEvents == 0 || m_client.fd() < 0) {
     return;
   }
-  const bool open = m_client.dispatch(fds[startIdx].revents, [this](std::vector<std::string> rows) {
+  const bool open = m_client.dispatch(queryEvents, [this](std::vector<std::string> rows) {
     if (m_pending.empty()) {
       return;
     }
@@ -378,6 +497,7 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
   const auto& [text, scope] = request;
   const bool scoped = scope.has_value();
   m_results.clear();
+  m_textMatches.clear();
   std::vector<std::int64_t> mtimes;
   for (const std::string_view row : rows) {
     // path \t mtime_ns \t size \t f|d|r \t n|c (name or text match)
@@ -386,6 +506,9 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
       continue;
     }
     const std::string path(row.substr(0, tab));
+    if (row.back() == 'c') {
+      m_textMatches.insert(path);
+    }
     mtimes.push_back(std::atoll(std::string(row.substr(tab + 1)).c_str()));
     LauncherResult r = fileResult(path, pathKindOf(row[row.size() - 3]));
     r.category = displayName();
@@ -477,6 +600,9 @@ std::vector<LauncherAction> FilesProvider::actions(const LauncherResult& result)
     out.push_back({.id = "quick-look", .title = i18n::tr("launcher.actions.quick-look"), .glyph = "eye",
                    .key = LauncherActionKey::QuickLook});
   }
+  if (isFolder(result)) {
+    out.push_back({.id = "look-inside", .title = i18n::tr("launcher.actions.look-inside"), .glyph = "folders"});
+  }
   LauncherAction apps{.id = "open-with", .title = i18n::tr("desktop-icons.open-with"), .glyph = "apps"};
   if (const std::string type = contentTypeOf(result); !type.empty()) {
     for (const auto& app : default_apps::handlersFor(type)) {
@@ -491,9 +617,7 @@ std::vector<LauncherAction> FilesProvider::actions(const LauncherResult& result)
   }
   out.push_back({.id = "copy-path", .title = i18n::tr("launcher.files.copy-path"), .glyph = "copy",
                  .key = LauncherActionKey::Copy});
-  if (m_hooks.phones && m_hooks.send && std::ranges::none_of(std::array{"folder", "repo"}, [&](const char* p) {
-        return result.presentation == p;
-      })) {
+  if (m_hooks.phones && m_hooks.send && !isFolder(result)) {
     for (const auto& [device, name] : m_hooks.phones()) {
       out.push_back({.id = "send:" + device, .title = i18n::tr("launcher.actions.send-to", "name", name),
                      .glyph = "device-mobile"});
@@ -520,12 +644,16 @@ LauncherActionOutcome FilesProvider::runAction(const LauncherResult& result, std
     copyPath(result);
     return LauncherActionOutcome::Close;
   }
+  if (actionId == "look-inside" && isFolder(result) && m_onQueryRequested) {
+    const std::string path = displayPath(result.id);
+    m_onQueryRequested(path.ends_with('/') ? path : path + "/");
+    return LauncherActionOutcome::Stay;
+  }
   if (actionId == "terminal") {
     // A folder opens itself, a file the folder it is in.
-    const bool folder = result.presentation == "folder" || result.presentation == kRepoPresentation;
     const std::filesystem::path path(result.id);
     PanelManager::instance().requestActivationToken(
-        "launcher", [dir = folder ? path : path.parent_path()](const std::string& token) {
+        "launcher", [dir = isFolder(result) ? path : path.parent_path()](const std::string& token) {
           if (!openTerminalIn(dir, token)) {
             kLog.warn("no terminal opened in {}", dir.string());
           }

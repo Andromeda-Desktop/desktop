@@ -114,6 +114,18 @@ SearchBroker::Outcome SearchBroker::search(const Request& request) {
     return outcome;
   }
 
+  // A typed path would match the command prefix "/" and names nothing else.
+  if (request.providerViewId.empty() && !request.applicationsOnly) {
+    const auto place = std::ranges::find_if(m_providers, [&](const auto& p) { return p->answersPlace(request.text); });
+    if (place != m_providers.end()) {
+      outcome.results = ask(**place, request.text, false);
+      outcome.loading = (*place)->isLoading() || isStale(**place);
+      addUsage(outcome.results, **place, true);
+      search_ranker::sort(outcome.results);
+      return outcome;
+    }
+  }
+
   LauncherProvider* active = nullptr;
   std::string_view text = request.text;
   if (!request.providerViewId.empty()) {

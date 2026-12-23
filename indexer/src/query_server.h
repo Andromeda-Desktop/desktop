@@ -1,6 +1,7 @@
 #pragma once
 
 #include "index_db.h"
+#include "passage.h"
 #include "protocols/ipc_channel.h"
 
 #include <poll.h>
@@ -20,6 +21,9 @@ namespace andromeda::index {
   // words the answer is the newest entries of that kind. An unknown kind gets the empty line only.
   // Each answer is one row per line, "path\tmtime_ns\tsize\tkind\tmatch" (kind f file, d folder, r repo folder;
   // match n = name, c = text inside the file, searched from 4 characters), and ends with an empty line.
+  //   passage <words>\t<absolute path>\n
+  // answers with the line of the file that has the words (see passage.h), then the empty line; only the empty line when
+  // there is none or the text of the file is not in the index. It may take as long as a PDF takes to read, and the requests after it on the same connection wait.
   // An unknown request gets the empty line only. Limit is clamped to 1..kMaxLimit.
   class QueryServer {
   public:
@@ -45,17 +49,23 @@ namespace andromeda::index {
     void accept();
     // Reads what the client sent and answers each full line; false when the client is gone or misbehaves.
     bool serve(int fd);
+    void sendPassages();
+    // Hands a passage request for an indexed file to the reader; false when the line is not one.
+    bool askPassage(int fd, std::string_view line);
 
     struct Client {
       ipc::Fd conn;
       ipc::LineReader reader;
       ipc::ClientSlots::Slot slot;
+      std::uint64_t waiting = 0; // the ticket of its passage; 0 = none
     };
 
     const IndexDb& m_db;
     int m_listen = -1;
     ipc::ClientSlots m_slots{32};
     std::unordered_map<int, Client> m_clients; // by conn fd
+    std::uint64_t m_lastTicket = 0;
+    PassageReader m_passages;
   };
 
 } // namespace andromeda::index

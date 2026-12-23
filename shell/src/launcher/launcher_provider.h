@@ -147,7 +147,14 @@ public:
   // it to show a loading state instead of "No results found".
   [[nodiscard]] virtual bool isLoading() const { return false; }
 
-  // Plugin-backed providers can request that the open launcher input be replaced,
+  // True when the text is a place this provider opens by itself (a typed path): then only it answers.
+  [[nodiscard]] virtual bool answersPlace(std::string_view /*text*/) const { return false; }
+
+  // A few words under the name in the preview, such as the line of a file that matched. Asked while the result is
+  // selected; when they come later, the results changed callback says so.
+  [[nodiscard]] virtual std::string previewText(const LauncherResult& /*result*/) const { return {}; }
+
+  // Providers can request that the open launcher input be replaced,
   // e.g. to implement autocomplete.
   // Overrides take ownership of the callback.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
