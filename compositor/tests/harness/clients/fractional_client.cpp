@@ -12,6 +12,8 @@
 // answer an unsized initial configure. Then it keeps the connection alive until the harness kills it.
 // Usage: fractional-client [title [default_width default_height [margin]]].
 // UNMAPPED_SUBSURFACE adds an unbuffered child at (-200, -200), as Firefox does.
+// TRANSPARENT_ROW leaves the middle row of the buffer transparent. DECLARE_OPAQUE declares the whole window opaque, as
+// Chrome does over the row its own tiles miss.
 // HOLD_SIZE keeps the default dimensions while acknowledging configures, exposing compositor-only resize scaling.
 
 #include "fractional-scale-v1-client-protocol.h"
@@ -114,9 +116,10 @@ namespace {
     // rounds towards is empty rather than a blend.
     const double texelWidth = static_cast<double>(surfaceWidth) / bufferWidth;
     const double texelHeight = static_cast<double>(surfaceHeight) / bufferHeight;
+    const int emptyRow = std::getenv("TRANSPARENT_ROW") != nullptr ? bufferHeight / 2 : -1;
     for (int y = 0; y < bufferHeight; ++y) {
       const double topY = static_cast<double>(y) * texelHeight;
-      const bool insideY = topY >= margin && (topY + texelHeight) <= margin + state.logicalHeight;
+      const bool insideY = y != emptyRow && topY >= margin && (topY + texelHeight) <= margin + state.logicalHeight;
       for (int x = 0; x < bufferWidth; ++x) {
         const double leftX = static_cast<double>(x) * texelWidth;
         const bool inside = insideY && leftX >= margin && (leftX + texelWidth) <= margin + state.logicalWidth;
@@ -140,6 +143,12 @@ namespace {
     // below and never from the buffer's pixel count.
     wp_viewport_set_destination(state.viewport, surfaceWidth, surfaceHeight);
     xdg_surface_set_window_geometry(state.xdgSurface, margin, margin, state.logicalWidth, state.logicalHeight);
+    if (std::getenv("DECLARE_OPAQUE") != nullptr) {
+      wl_region* window = wl_compositor_create_region(state.compositor);
+      wl_region_add(window, margin, margin, state.logicalWidth, state.logicalHeight);
+      wl_surface_set_opaque_region(state.surface, window);
+      wl_region_destroy(window);
+    }
     wl_surface_attach(state.surface, state.buffer, 0, 0);
     wl_surface_damage_buffer(state.surface, 0, 0, bufferWidth, bufferHeight);
     wl_surface_commit(state.surface);

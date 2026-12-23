@@ -1218,7 +1218,8 @@ namespace andromeda {
     m_sceneLayout = wlr_scene_attach_output_layout(m_scene, m_outputLayout);
     wlr_scene_set_background_color(m_scene, config().colors.backdrop.data());
 
-    // Global stacking keeps scratchpads above normal windows and below drag, panels, fullscreen, overlays, and lock.
+    // Global stacking keeps scratchpads above normal windows and below drag, panels, fullscreen, overlays, and lock; the
+    // focused one rises above a fullscreen window on its output.
     // Per-output layer trees keep normal windows below panels.
     m_backdrop = wlr_scene_rect_create(&m_scene->tree, 0, 0, config().colors.backdrop.data());
     wlr_scene_rect_set_corner_radius(m_backdrop, 0);
@@ -1229,19 +1230,21 @@ namespace andromeda {
     m_overviewBlurTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_set_enabled(&m_overviewBlurTree->node, false);
     m_xdgTree = wlr_scene_tree_create(&m_scene->tree);
-    m_scratchpadTree = wlr_scene_tree_create(&m_scene->tree);
-    m_scratchpadManager = std::make_unique<ScratchpadManager>(*this, m_scratchpadTree);
+    wlr_scene_tree* scratchpads = wlr_scene_tree_create(&m_scene->tree);
     m_overviewTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_set_enabled(&m_overviewTree->node, false);
     m_dragTree = wlr_scene_tree_create(&m_scene->tree);
-    m_dragIconTree = wlr_scene_tree_create(&m_scene->tree);
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(&m_scene->tree);
     m_fullscreenTree = wlr_scene_tree_create(&m_scene->tree);
+    m_scratchpadManager =
+        std::make_unique<ScratchpadManager>(*this, scratchpads, wlr_scene_tree_create(&m_scene->tree));
     m_pinnedTree = wlr_scene_tree_create(&m_scene->tree);
     m_xwaylandUnmanagedTree = wlr_scene_tree_create(&m_scene->tree);
     m_snapAssistTree = wlr_scene_tree_create(&m_scene->tree);
     m_snapFlyoutTree = wlr_scene_tree_create(&m_scene->tree);
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(&m_scene->tree);
+    // The icon follows the pointer over everything a drag can start from or drop on.
+    m_dragIconTree = wlr_scene_tree_create(&m_scene->tree);
     m_imPopupTree = wlr_scene_tree_create(&m_scene->tree);
     m_bannerTree = wlr_scene_tree_create(&m_scene->tree);
     m_quitConfirmTree = wlr_scene_tree_create(&m_scene->tree);
@@ -2410,8 +2413,11 @@ namespace andromeda {
           wlr_xdg_activation_token_v1* token;
           wl_list_for_each(token, &m_xdgActivation->tokens, link) {
             if (const auto* watch = static_cast<const ActivationTokenWatch*>(token->data);
-                watch != nullptr && !watch->openTarget.empty()) {
-              snapshot.openTargets.push_back(watch->openTarget);
+                watch != nullptr) {
+              snapshot.opensUnknown = snapshot.opensUnknown || watch->opensUnknown;
+              if (!watch->openTarget.empty()) {
+                snapshot.openTargets.push_back(watch->openTarget);
+              }
             }
           }
         }
@@ -2930,10 +2936,11 @@ namespace andromeda {
   }
 
   void Server::setEffectLightLayer(bool present) {
-    if (present && m_effectLightTree == nullptr && m_dragIconTree != nullptr) {
+    wlr_scene_tree* panels = m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
+    if (present && m_effectLightTree == nullptr && panels != nullptr) {
       // Ring illumination stays below panels and pinned content, above dragged windows.
       m_effectLightTree = wlr_scene_tree_create(&m_scene->tree);
-      wlr_scene_node_place_above(&m_effectLightTree->node, &m_dragIconTree->node);
+      wlr_scene_node_place_below(&m_effectLightTree->node, &panels->node);
       wlr_scene_set_effect_light_layer(m_scene, m_effectLightTree);
     } else if (!present && m_effectLightTree != nullptr) {
       wlr_scene_set_effect_light_layer(m_scene, nullptr);
@@ -3443,6 +3450,28 @@ namespace andromeda {
     applyPresentation();
   }
 
+  void Server::CloseSnapshot::end() {
+    m_taken = true;
+    m_hold = Hold::None;
+    m_alpha.snap(0.0);
+    m_slide.snap(0.0);
+    m_travel.snap(1.0);
+    for (wlr_scene_tree* tree : {m_tree, m_shadow.tree}) {
+      if (tree != nullptr) {
+        wlr_scene_node_set_enabled(&tree->node, false);
+      }
+    }
+  }
+
+  void Server::CloseSnapshot::drop(wlr_scene_tree* parking) {
+    end();
+    for (wlr_scene_tree* tree : {m_tree, m_shadow.tree}) {
+      if (tree != nullptr) {
+        wlr_scene_node_reparent(&tree->node, parking);
+      }
+    }
+  }
+
   std::optional<WindowMotion> Server::CloseSnapshot::take() {
     if (m_taken || !m_visible || !hasActiveAnimations()) {
       return std::nullopt;
@@ -3460,15 +3489,7 @@ namespace andromeda {
         targeted() ? (m_travel.animating() ? m_travel.velocity() : 0.0) : -motion.alphaSpeed
     );
     // The next tick reaps it: destroying it here could invalidate a running one.
-    m_taken = true;
-    m_hold = Hold::None;
-    m_alpha.snap(0.0);
-    m_slide.snap(0.0);
-    m_travel.snap(1.0);
-    wlr_scene_node_set_enabled(&m_tree->node, false);
-    if (m_shadow.tree != nullptr) {
-      wlr_scene_node_set_enabled(&m_shadow.tree->node, false);
-    }
+    end();
     return motion;
   }
 
@@ -3480,6 +3501,9 @@ namespace andromeda {
   }
 
   bool Server::CloseSnapshot::tickAnimations(double nowMsec) {
+    if (m_taken) {
+      return false;
+    }
     if (m_hold == Hold::Armed) {
       m_hold = Hold::Timing;
       m_heldSinceMsec = nowMsec;
@@ -3583,9 +3607,11 @@ namespace andromeda {
     m_animatablesScratch.assign(m_animatables.begin(), m_animatables.end());
     {
       const SceneUpdateBatch batch(m_scene);
+      m_tickingAnimations = true;
       for (Animatable* owner : m_animatablesScratch) {
         active = owner->tickAnimations(nowMsec) || active;
       }
+      m_tickingAnimations = false;
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
@@ -3817,6 +3843,21 @@ namespace andromeda {
         return;
       }
     }
+  }
+
+  void Server::dropCloseSnapshot(CloseSnapshotId id) {
+    const auto found = std::ranges::find_if(m_closeSnapshots, [id](const std::unique_ptr<CloseSnapshot>& snapshot) {
+      return snapshot->id() == id;
+    });
+    if (found == m_closeSnapshots.end()) {
+      return;
+    }
+    if (m_tickingAnimations) {
+      (*found)->drop(&m_scene->tree);
+      return;
+    }
+    unregisterAnimatable(found->get());
+    m_closeSnapshots.erase(found);
   }
 
   void Server::setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed) {

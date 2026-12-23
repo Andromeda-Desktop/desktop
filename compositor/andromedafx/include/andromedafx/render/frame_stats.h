@@ -19,9 +19,14 @@ struct fx_frame_stats {
   uint32_t fp16_passes;       // passes through the FP16 blend buffer (colour transform)
   uint32_t rects;             // solid-fill boxes drawn as quads (not glClear)
   uint64_t rect_px;
+  uint32_t card_bakes;   // offscreen card bakes rendered
+  uint64_t card_bake_px; // render-target pixels of those bakes
 };
 
 struct fx_frame_stats fx_frame_stats_take(void);
+
+// Counts one card bake render of `px` render-target pixels.
+void fx_frame_stats_add_card_bake(uint64_t px);
 
 // Total time the CPU blocked in render-fence waits since start, in ns; never resets.
 uint64_t fx_fence_wait_ns(void);

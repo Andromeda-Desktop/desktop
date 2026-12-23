@@ -522,6 +522,7 @@ namespace andromeda {
       finish();
       return;
     }
+    view->raiseToTop();
     m_members.push_back({Ref<View>(view), m_zone});
     if (!showNextZone()) {
       finish();

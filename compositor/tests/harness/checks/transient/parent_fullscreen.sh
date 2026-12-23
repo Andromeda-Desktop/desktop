@@ -45,6 +45,11 @@ left = 100
 [[window_rule]]
 match.title = "^transient-parent$"
 $1 = true
+
+# A tile that opens beside a maximized one takes it out of maximize.
+[[window_rule]]
+match.title = "^transient-unrelated$"
+default_floating = true
 EOF2
   "$ANDROMEDA" msg config-reload > /dev/null
 }

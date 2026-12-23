@@ -105,8 +105,13 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_clamp_effects_rgba.program);
   glDeleteProgram(renderer->shaders.tex_clamp_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_clamp_effects_ext.program);
+  glDeleteProgram(renderer->shaders.tex_persp_rgba.program);
+  glDeleteProgram(renderer->shaders.tex_persp_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_persp_ext.program);
+  glDeleteProgram(renderer->shaders.tex_persp_body_rgbx.program);
   glDeleteProgram(renderer->shaders.output.program);
   glDeleteProgram(renderer->shaders.box_shadow.program);
+  glDeleteProgram(renderer->shaders.box_shadow_persp.program);
   glDeleteProgram(renderer->shaders.blur1.program);
   glDeleteProgram(renderer->shaders.blur2.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects.base.program);
@@ -663,6 +668,10 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.tex_clamp_effects_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, true, false};
   renderer->shaders.tex_clamp_effects_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, true, true, false};
   renderer->shaders.tex_clamp_effects_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, true, true, false};
+  renderer->shaders.tex_persp_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, false, true, false, FX_TEX_PERSPECTIVE_CARD};
+  renderer->shaders.tex_persp_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, true, false, FX_TEX_PERSPECTIVE_CARD};
+  renderer->shaders.tex_persp_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, false, true, false, FX_TEX_PERSPECTIVE_CARD};
+  renderer->shaders.tex_persp_body_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, true, false, FX_TEX_PERSPECTIVE_BODY};
   if (!link_output_program(&renderer->shaders.output)) {
     wlr_log(WLR_ERROR, "Could not link output shader");
     goto error;
@@ -671,6 +680,11 @@ static bool link_shaders(struct fx_renderer* renderer) {
   // box shadow shader
   if (!link_box_shadow_program(&renderer->shaders.box_shadow)) {
     wlr_log(WLR_ERROR, "Could not link box shadow shader");
+    goto error;
+  }
+
+  if (!link_box_shadow_persp_program(&renderer->shaders.box_shadow_persp)) {
+    wlr_log(WLR_ERROR, "Could not link perspective box shadow shader");
     goto error;
   }
 

@@ -131,7 +131,7 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 | detail page | Slides in inside the sheet (P12); page inset 8; header h 48 (padding 0 4 4, gap 12): back icon button 40 r 20 on the island glass tint with the rim, title-3 (15/20 600), the module's toggle at the end; content = grouped rows (§9.7) on glass_card cards r 12 with a glass_card_edge hairline (rows r 8 at p 4); footer: plain small buttons, the last opens the Settings page; Escape or back returns |
 | current item | the connected network, the current output or profile: leading symbol in a 24 accent circle (white symbol 12), no row fill and no lens; hover of any row = fill_1 (one step) |
 | inline form | (Wi-Fi password) field h 32 r 8 fill_2 + small primary button h 32 r 8: one height, one radius; never a white field on glass |
-| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves |
+| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, minus in `view`: white, near-black where the ink is white) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves |
 
 Modules and their detail pages:
 

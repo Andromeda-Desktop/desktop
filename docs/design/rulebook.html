@@ -2494,6 +2494,10 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>materials</td>
 <td>dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the <code>[component.lock]</code> tokens; the lock screen, its editor and the greeter read them through <code>shell/auth/lock_ink.h</code></td>
 </tr>
+<tr>
+<td>logo</td>
+<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+</tr>
 </tbody>
 </table>
 <p><strong>Auth area</strong> (one component; every layout places it, no layout covers it)</p>
@@ -2745,6 +2749,9 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 </tbody>
 </table>
+<p>Logo motion (<code>shell/auth/logo_motion.h</code>): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
+is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.</p>
 <p>Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.</p>
 <h3 id="ch-9-9-16-control-center">9.16 Control center</h3>
@@ -2796,7 +2803,7 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>edit mode</td>
-<td>from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves</td>
+<td>from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, minus in <code>view</code>: white, near-black where the ink is white) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves</td>
 </tr>
 </tbody>
 </table>

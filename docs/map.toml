@@ -342,6 +342,14 @@ test = "tests/e2e/launcher_launch.sh"
 build = "shell"
 
 [[feature]]
+name = "launch: preload an app's files"
+keywords = ["preload", "cold start", "slow launch", "launch files", "readahead"]
+module = "shell"
+entry = ["shell/src/system/launch_files.cpp", "shell/src/system/desktop_entry_launch.cpp"]
+test = "shell/tests/launch_files_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "launcher: file search"
 keywords = ["launcher files", "file search", "search files", "index search"]
 module = "shell"
