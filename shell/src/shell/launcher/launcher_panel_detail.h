@@ -41,6 +41,8 @@
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/slider.h"
+#include "ui/controls/toggle.h"
 #include "ui/controls/virtual_list_view.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -227,6 +229,7 @@ namespace launcher_detail {
     bool sheet = false;
     // The actions are open: the list steps back and only the current row keeps its strength.
     bool behind = false;
+    const LauncherRowControls* controls = nullptr;
     std::optional<ColorSpec> appIconColorizeTint;
     std::optional<ColorSpec> listItemBackground;
   };
@@ -459,9 +462,10 @@ namespace launcher_detail {
       return m_thumbnail ? Tokens::spaceP32 * m_style.scale : launcherIconSize(m_style);
     }
 
-    void
-    bind(Renderer& renderer, const LauncherResult& result, float width, float height, bool selected, bool hovered) {
+    void bind(Renderer& renderer, const LauncherResult& result, std::size_t index, float width, float height,
+              bool selected, bool hovered) {
       m_selected = selected;
+      m_index = index;
       auto& accessible = accessibleState();
       accessible.role = AccessibleRole::ListItem;
       accessible.name = result.title;
@@ -533,8 +537,11 @@ namespace launcher_detail {
       m_originGlyph->setParticipatesInLayout(hasOrigin);
       const float originWidth = hasOrigin ? Style::fontSizeBody * m_style.scale + gap : 0.0F;
       const float hintWidth = showOpenHint ? m_openHint->width() + gap : 0.0F;
-      const float textWidth =
-          std::max(0.0F, width - leadingWidth - pinnedWidth - originWidth - hintWidth - horizontalPad);
+      const float controlWidth = bindControl(renderer, result.control);
+      const float textWidth = std::max(
+          0.0F, width - leadingWidth - pinnedWidth - originWidth - hintWidth - horizontalPad
+              - (controlWidth > 0.0F ? controlWidth + gap : 0.0F)
+      );
       m_title->setText(singleLinePreview(result.title));
       m_title->setMaxWidth(textWidth);
 
@@ -549,6 +556,10 @@ namespace launcher_detail {
         m_textCol->setDirection(twoLine ? FlexDirection::Vertical : FlexDirection::Horizontal);
         m_textCol->setAlign(twoLine ? FlexAlign::Start : FlexAlign::Center);
         m_textCol->setGap(twoLine ? 0.0F : Tokens::spaceP8 * m_style.scale);
+        // A control takes the row's end, so the kind follows the title.
+        m_textCol->setJustify(
+            m_style.sheet && !result.control.has_value() ? FlexJustify::SpaceBetween : FlexJustify::Start
+        );
       }
       if (!showSubtitle) {
         m_subtitle->setVisible(false);
@@ -609,8 +620,10 @@ namespace launcher_detail {
         m_subtitle->setColor(quiet);
         m_pinnedGlyph->setColor(quiet);
         m_originGlyph->setColor(quiet);
+        colorControl(true);
         return;
       }
+      colorControl(m_selected && !m_style.pill);
       if (m_style.pill) {
         // Rulebook 9.14: the current row is the lens; text keeps its label colours.
         m_row->setFill(
@@ -654,7 +667,124 @@ namespace launcher_detail {
       m_originGlyph->setColor(mutedForeground);
     }
 
+    // The nodes of a switch, a level and a choice; most rows never need them.
+    struct Control {
+      Flex* box = nullptr;
+      Glyph* less = nullptr;
+      Slider* slider = nullptr;
+      Glyph* more = nullptr;
+      Label* text = nullptr;
+      Toggle* toggle = nullptr;
+      Glyph* chevron = nullptr;
+    };
+
+    void createControl() {
+      const float scale = m_style.scale;
+      const auto chevron = [scale](Glyph** out, bool forward) {
+        return ui::glyph({.out = out, .glyph = forward != Style::rtl() ? "chevron-right" : "chevron-left",
+                          .glyphSize = Tokens::sizeSymbolInline * scale});
+      };
+      auto box = ui::row({.out = &m_control.box, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      box->addChild(chevron(&m_control.less, false));
+      box->addChild(ui::slider({
+          .out = &m_control.slider,
+          .trackHeight = Style::sliderTrackHeight * scale,
+          .thumbSize = Style::sliderThumbSize * scale,
+          .controlHeight = Tokens::componentRangeHit * scale,
+          .width = Style::sliderDefaultWidth * scale,
+          .height = Tokens::componentRangeHit * scale,
+          .onValueChanged = [this](double value) {
+            if (!m_binding && m_style.controls != nullptr) {
+              m_style.controls->move(m_index, value);
+            }
+          },
+          .onDragEnd = [this] {
+            if (m_style.controls != nullptr) {
+              m_style.controls->settle(m_index);
+            }
+          },
+      }));
+      // The search field keeps the keyboard; Enter on the row starts the level.
+      m_control.slider->inputArea()->setFocusable(false);
+      box->addChild(chevron(&m_control.more, true));
+      box->addChild(ui::label({.out = &m_control.text, .fontSize = Style::fontSizeCaption * scale, .maxLines = 1,
+                               .ellipsize = TextEllipsize::End}));
+      box->addChild(ui::toggle({.out = &m_control.toggle, .scale = scale}));
+      m_control.toggle->setHitTestVisible(false); // a click on the row flips it
+      box->addChild(chevron(&m_control.chevron, true));
+      m_row->addChild(std::move(box));
+    }
+
+    // Returns the width the control takes.
+    float bindControl(Renderer& renderer, const std::optional<LauncherControl>& control) {
+      const bool shown = control.has_value() && !m_style.behind && !m_style.compact;
+      if (m_control.box == nullptr) {
+        if (!shown) {
+          return 0.0F;
+        }
+        createControl();
+      }
+      const auto show = [](Node* node, bool visible) {
+        node->setVisible(visible);
+        node->setParticipatesInLayout(visible);
+      };
+      show(m_control.box, shown);
+      if (!shown) {
+        m_boundIndex.reset();
+        return 0.0F;
+      }
+      using Kind = LauncherControl::Kind;
+      const bool level = control->kind == Kind::Level;
+      show(m_control.toggle, control->kind == Kind::Switch);
+      show(m_control.slider, level);
+      show(m_control.less, level && control->adjusting);
+      show(m_control.more, level && control->adjusting);
+      show(m_control.chevron, control->kind == Kind::Choice);
+      show(m_control.text, control->kind != Kind::Switch);
+      m_control.text->setText(singleLinePreview(control->text));
+      m_control.text->setMinWidth(level ? Tokens::sizeControlXl * m_style.scale : 0.0F);
+      m_control.text->setMaxWidth(Style::sliderDefaultWidth * m_style.scale);
+      m_control.text->setTextAlign(TextAlign::End);
+      m_binding = true;
+      if (level) {
+        m_control.slider->setRange(control->minValue, control->maxValue);
+        m_control.slider->setStep(control->step);
+        m_control.slider->setValue(control->value);
+      } else if (control->kind == Kind::Switch) {
+        // A recycled row shows another result's switch: only the same result animates.
+        if (m_boundIndex == m_index) {
+          m_control.toggle->setChecked(control->on);
+        } else {
+          m_control.toggle->setCheckedImmediate(control->on);
+        }
+      }
+      m_binding = false;
+      m_boundIndex = m_index;
+      return m_control.box->measure(renderer, {}).width;
+    }
+
+    // On the accent row the control turns on_accent.
+    void colorControl(bool onAccent) {
+      if (m_control.box == nullptr) {
+        return;
+      }
+      const ColorSpec quiet = colorSpecFromRole(onAccent ? ColorRole::OnAccent : ColorRole::Label2);
+      for (Glyph* glyph : {m_control.less, m_control.more, m_control.chevron}) {
+        glyph->setColor(quiet);
+      }
+      m_control.text->setColor(quiet);
+      m_control.slider->setColors(onAccent ? ColorRole::OnAccent : ColorRole::Accent, ColorRole::Fill3);
+      m_control.toggle->setColors(
+          onAccent ? Toggle::Colors{ColorRole::Fill3, ColorRole::OnAccent, ColorRole::OnAccent, ColorRole::Accent}
+                   : Toggle::Colors{ColorRole::Fill2, ColorRole::Accent, ColorRole::OnAccent, ColorRole::OnAccent}
+      );
+    }
+
     LauncherListStyle m_style{};
+    Control m_control;
+    std::size_t m_index = 0;
+    std::optional<std::size_t> m_boundIndex;
+    bool m_binding = false;
     Label* m_openHint = nullptr;
     float m_rowHeight = 0.0F;
     bool m_selected = false;
@@ -1248,7 +1378,7 @@ namespace launcher_detail {
         } else {
           m_listRows[slot]->setListStyle(m_style);
           m_listRows[slot]->bind(
-              renderer, (*m_results)[resultIndex], m_areas[slot]->width(), m_areas[slot]->height(),
+              renderer, (*m_results)[resultIndex], resultIndex, m_areas[slot]->width(), m_areas[slot]->height(),
               m_selectedResultIndex == resultIndex, m_areas[slot]->hovered()
           );
         }

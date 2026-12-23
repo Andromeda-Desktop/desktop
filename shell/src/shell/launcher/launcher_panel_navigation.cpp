@@ -130,8 +130,7 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
 
   const bool useGrid = shouldUseAppGrid();
   const float scale = contentScale();
-  LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, scale, panelCardOpacity());
-  style.behind = m_actions.open;
+  const LauncherListStyle style = rowStyle();
   m_ui.grid->setScale(scale);
   m_listAdapter->setListStyle(style);
   m_gridAdapter->setListStyle(style);
@@ -267,7 +266,7 @@ void LauncherPanel::updateLauncherGridMetrics(Renderer& renderer) {
     return;
   }
 
-  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity());
+  const LauncherListStyle style = rowStyle();
   float cellHeight = launcherRowHeight(renderer, style);
   if (m_usingAppGrid) {
     cellHeight = Tokens::componentLauncherCellHeight * contentScale();

@@ -344,7 +344,7 @@ void LauncherPanel::create() {
       .flexGrow = 1.0F,
   });
 
-  const LauncherListStyle initialStyle = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, scale, panelCardOpacity());
+  const LauncherListStyle initialStyle = rowStyle();
   m_listAdapter = std::make_unique<LauncherResultAdapter>(initialStyle);
   m_gridAdapter = std::make_unique<LauncherAppGridAdapter>(initialStyle);
   m_listAdapter->setResults(&m_results);
@@ -666,7 +666,7 @@ void LauncherPanel::refreshLauncherAppIconColorization() {
   if (m_listAdapter == nullptr || m_gridAdapter == nullptr || m_ui.grid == nullptr) {
     return;
   }
-  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity());
+  const LauncherListStyle style = rowStyle();
   m_listAdapter->setListStyle(style);
   m_gridAdapter->setListStyle(style);
   if (m_launcherSectionsAdapter != nullptr) {
@@ -948,6 +948,7 @@ void LauncherPanel::onOpen(std::string_view context) {
 
 void LauncherPanel::onClose() {
   m_confirm.clear();
+  endAdjusting(true);
   m_actions = {};
   m_previewOpen = false;
   releasePreviewThumb();
@@ -1142,7 +1143,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   }
 
   const int iconTargetSize = static_cast<int>(
-      std::round(launcherIconSize(launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity())))
+      std::round(launcherIconSize(rowStyle()))
   );
   for (auto& result : m_allResults) {
     if (result.iconPath.empty() && !result.iconName.empty()) {
@@ -1218,6 +1219,11 @@ void LauncherPanel::refreshResults() {
       }
     }
   }
+  for (LauncherResult& result : m_results) {
+    if (result.control.has_value()) {
+      result.control->adjusting = isAdjusting(result);
+    }
+  }
   syncLauncherViewLayout(nullptr);
   rebuildLauncherSections();
   m_ui.grid->notifyDataChanged();
@@ -1241,6 +1247,7 @@ void LauncherPanel::selectResult(std::size_t index, bool scrollToSelection) {
   }
   if (index != m_selectedIndex) {
     clearConfirm();
+    endAdjusting(true);
   }
   m_selectedIndex = index;
   if (m_results[index].providerId == "Files" && m_results[index].presentation.starts_with("file")) {

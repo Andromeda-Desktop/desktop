@@ -1493,6 +1493,7 @@
   },
   "launcher": {
     "actions": {
+      "change": "Change",
       "close-window": "Close Window",
       "confirm": "{name}? Press Enter again",
       "copy-answer": "Copy Answer",
@@ -1504,17 +1505,22 @@
       "force-quit": "Force Quit",
       "minimize": "Minimize",
       "none": "No matching action",
+      "open-in-settings": "Open in Settings",
       "open-terminal": "Open Terminal Here",
       "quick-look": "Quick Look",
       "quit": "Quit",
+      "reset-setting": "Put Back the Default",
       "reveal": "Reveal in Files",
       "run-again": "{name} Now",
       "search-web": "Search",
       "send-to": "Send to {name}",
+      "setting-failed": "Couldn’t change “{name}”",
       "skin-tone": "Skin Tone",
       "switch-to": "Switch To",
       "trash-failed": "Couldn’t move “{name}” to the Trash",
-      "trashed": "“{name}” moved to the Trash"
+      "trashed": "“{name}” moved to the Trash",
+      "turn-off": "Turn Off",
+      "turn-on": "Turn On"
     },
     "start": {
       "all": "All",
@@ -1707,7 +1713,8 @@
       "paste": "Paste",
       "recent": "Recent",
       "results": "Results",
-      "search-web": "Search the web for “{query}”"
+      "search-web": "Search the web for “{query}”",
+      "keep-hint": "Keep"
     },
     "search-placeholder": "Search",
     "mode-placeholder": {

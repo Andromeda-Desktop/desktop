@@ -1,0 +1,220 @@
+// Changes settings from the real search sheet with keys, through the real config: a switch, a level kept and put back,
+// a choice and the default. LAUNCHER_SHEET_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
+#include "async_file_wait.h"
+#include "config/config_service.h"
+#include "core/deferred_call.h"
+#include "core/input/key_modifiers.h"
+#include "i18n/i18n_service.h"
+#include "launcher/settings_provider.h"
+#include "render/core/renderer.h"
+#include "render/gl_shared_context.h"
+#include "render/render_context.h"
+#include "render/render_target.h"
+#include "shell/launcher/launcher_panel.h"
+#include "shell/panel/panel_manager.h"
+#include "tests/test_check.h"
+#include "ui/controls/input.h"
+#include "ui/palette.h"
+#include "util/file_utils.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <thread>
+#include <unistd.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+class LauncherPanelTestAccess {
+public:
+  static void type(LauncherPanel& panel, const std::string& text) {
+    panel.m_ui.input->setValue(text);
+    panel.onInputChanged(text);
+    panel.refreshResults();
+  }
+  static void select(LauncherPanel& panel, std::string_view id) {
+    const auto it = std::ranges::find(panel.m_results, id, &LauncherResult::id);
+    TEST_CHECK(it != panel.m_results.end());
+    panel.selectResult(static_cast<std::size_t>(it - panel.m_results.begin()), true);
+  }
+  static const LauncherControl& control(const LauncherPanel& panel) {
+    const auto& control = panel.m_results.at(panel.m_selectedIndex).control;
+    TEST_CHECK(control.has_value());
+    return *control;
+  }
+  static void enter(LauncherPanel& panel) { panel.activateSelected(); }
+  static bool actionsOpen(const LauncherPanel& panel) { return panel.m_actions.open; }
+  static std::string currentAction(const LauncherPanel& panel) {
+    return panel.m_actions.shown.at(panel.m_actions.current).title;
+  }
+  static std::size_t results(const LauncherPanel& panel) { return panel.m_results.size(); }
+};
+using Access = LauncherPanelTestAccess;
+
+int main() {
+  i18n::Service::instance().init("en");
+  const auto dir = std::filesystem::temp_directory_path() / std::format("launcher-rows-{}", getpid());
+  std::filesystem::create_directories(dir / "config");
+  setenv("XDG_CONFIG_HOME", (dir / "config").c_str(), 1);
+  setenv("XDG_STATE_HOME", (dir / "state").c_str(), 1);
+  setenv("XDG_CACHE_HOME", (dir / "cache").c_str(), 1);
+
+  GlSharedContext shared;
+  shared.initializeSurfaceless();
+  RenderContext context;
+  context.initialize(shared);
+  context.setTextFontFamily("Inter");
+  setPalette(tokenPalette(false));
+  constexpr float kScale = 2.0F;
+  ScaledRenderer renderer(context, kScale);
+
+  {
+    ConfigService config;
+    PanelManager manager;
+    LauncherPanel panel(&config, nullptr, nullptr);
+    std::vector<std::string> failed;
+    bool refuse = false;
+    panel.addProvider(std::make_unique<SettingsProvider>(manager, config, SettingsProvider::Hooks{
+        .environment = {},
+        .write =
+            [&](settings::SettingWrite write) {
+              TEST_CHECK(settings::takeCompositorWrites(write, config).empty());
+              bool changed = false;
+              return !refuse && config.mutateOverrides(write.values, write.clears, &changed, write.stashes);
+            },
+        .failed = [&](const std::string& title) { failed.push_back(title); },
+    }));
+    config.addReloadCallback([&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
+
+    RenderTarget target;
+    target.createOffscreen(context);
+    const char* shots = std::getenv("LAUNCHER_SHEET_SHOTS");
+    panel.create();
+    panel.onOpen("");
+    const auto draw = [&](const char* name) {
+      // The height follows the layout, as in the panel manager: once to bind, once at the measured height.
+      const float width = panel.preferredWidth();
+      panel.layout(renderer, width, panel.preferredHeight());
+      const float height = panel.measureContentHeight(renderer, width);
+      panel.layout(renderer, width, height);
+      const auto w = static_cast<std::uint32_t>(width * kScale);
+      const auto h = static_cast<std::uint32_t>(std::ceil(height) * kScale);
+      target.setContentScale(kScale);
+      target.setLogicalSize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(std::ceil(height)));
+      target.resize(w, h);
+      TEST_CHECK(context.renderScene(target, panel.root()));
+      if (shots != nullptr) {
+        std::vector<std::uint8_t> pixels(std::size_t{w} * h * 4);
+        TEST_CHECK(context.readPixels(target, pixels));
+        std::ofstream(std::filesystem::path(shots) / std::format("{}-{}x{}.rgba", name, w, h), std::ios::binary)
+            .write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+      }
+    };
+    // One main loop turn: the deferred writes, then the level's commit when `wait` lets its timer run out.
+    const auto turn = [](bool wait = false) {
+      if (wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        TimerManager::instance().tick();
+      }
+      for (const auto& call : DeferredCall::takePending()) {
+        call();
+      }
+    };
+    const auto key = [&](std::uint32_t sym, std::uint32_t modifiers = 0) {
+      const bool handled = panel.handleGlobalKey(sym, modifiers, true, false);
+      (void)panel.handleGlobalKey(sym, modifiers, false, false);
+      return handled;
+    };
+    const auto dock = [&config]() -> const DockConfig& { return config.config().dock; };
+    const auto enter = [&] {
+      if (!key(XKB_KEY_Return)) {
+        Access::enter(panel);
+      }
+    };
+
+    Access::type(panel, "dock");
+    draw("20-settings");
+
+    // A switch flips in its row; the search stays as it was.
+    Access::select(panel, "entry:dock.magnification");
+    const bool before = dock().magnification;
+    const std::size_t rows = Access::results(panel);
+    enter();
+    TEST_CHECK(Access::control(panel).on == !before);
+    turn();
+    TEST_CHECK(dock().magnification == !before);
+    TEST_CHECK(Access::control(panel).on == !before && Access::results(panel) == rows);
+    draw("21-switch");
+
+    // Enter starts a level, Left and Right move it, Escape puts it back.
+    Access::select(panel, "entry:dock.item_spacing");
+    const int spacing = dock().itemSpacing;
+    TEST_CHECK(!key(XKB_KEY_Right));
+    enter();
+    TEST_CHECK(Access::control(panel).adjusting);
+    TEST_CHECK(key(XKB_KEY_Right));
+    TEST_CHECK(key(XKB_KEY_Right));
+    TEST_CHECK(Access::control(panel).value == spacing + 2);
+    draw("22-level");
+    turn(true);
+    TEST_CHECK(dock().itemSpacing == spacing + 2);
+    TEST_CHECK(Access::control(panel).adjusting);
+    TEST_CHECK(key(XKB_KEY_Escape));
+    turn();
+    TEST_CHECK(dock().itemSpacing == spacing && !Access::control(panel).adjusting);
+    TEST_CHECK(!config.hasOverride({"dock", "item_spacing"}));
+
+    // Enter keeps it, also before the commit timer ran.
+    enter();
+    TEST_CHECK(key(XKB_KEY_Right));
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    TEST_CHECK(dock().itemSpacing == spacing + 1 && !Access::control(panel).adjusting);
+    // Put Back the Default, from the actions.
+    TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
+    TEST_CHECK(key(XKB_KEY_Up));
+    TEST_CHECK(Access::currentAction(panel) == "Put Back the Default");
+    draw("23-setting-actions");
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    TEST_CHECK(dock().itemSpacing == spacing && !Access::actionsOpen(panel));
+    TEST_CHECK(Access::control(panel).value == spacing);
+
+    // The choices open where the actions do, on the one in use; Escape leaves them in one step.
+    Access::select(panel, "entry:dock.position");
+    enter();
+    TEST_CHECK(Access::actionsOpen(panel) && Access::currentAction(panel) == "Bottom");
+    draw("24-choices");
+    TEST_CHECK(key(XKB_KEY_Escape) && !Access::actionsOpen(panel));
+    enter();
+    TEST_CHECK(key(XKB_KEY_Down));
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    TEST_CHECK(Access::control(panel).text != "Bottom" && !Access::actionsOpen(panel));
+    TEST_CHECK(config.hasOverride({"dock", "position"}));
+
+    // A refused change says so and the row shows what is true.
+    refuse = true;
+    Access::select(panel, "entry:dock.magnification");
+    enter();
+    turn();
+    TEST_CHECK(failed == std::vector<std::string>{"Magnification"});
+    TEST_CHECK(Access::control(panel).on == dock().magnification);
+
+    refuse = false;
+
+    // Closing the sheet on a level that just moved keeps it.
+    Access::select(panel, "entry:dock.item_spacing");
+    enter();
+    TEST_CHECK(key(XKB_KEY_Right));
+    panel.onClose();
+    turn();
+    TEST_CHECK(dock().itemSpacing == spacing + 1);
+    target.destroy();
+    TEST_CHECK(waitFileWritten(std::filesystem::path(FileUtils::stateDir()) / "overrides.toml"));
+  }
+  std::filesystem::remove_all(dir);
+  return 0;
+}

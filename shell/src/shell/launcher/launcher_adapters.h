@@ -39,7 +39,7 @@ public:
     auto* row = static_cast<LauncherResultRow*>(&tile);
     row->setListStyle(m_style);
     row->setReorderTarget(m_dropIndex.has_value() && *m_dropIndex == index);
-    row->bind(*m_renderer, (*m_results)[index], tile.width(), tile.height(), selected, hovered);
+    row->bind(*m_renderer, (*m_results)[index], index, tile.width(), tile.height(), selected, hovered);
   }
 
   [[nodiscard]] std::string itemTooltip(std::size_t index) const override {

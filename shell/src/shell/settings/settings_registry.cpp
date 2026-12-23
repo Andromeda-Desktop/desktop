@@ -159,10 +159,10 @@ namespace settings {
   std::string normalizedSettingQuery(std::string_view query) { return StringUtils::foldForSearch(query); }
 
   bool matchesNormalizedSettingQuery(const SettingEntry& entry, std::string_view normalizedQuery) {
-    if (normalizedQuery.empty()) {
-      return true;
-    }
-    return entry.searchText.contains(normalizedQuery);
+    // Every word, in any order: "dock position" is the Position row of the dock.
+    return std::ranges::all_of(std::views::split(normalizedQuery, ' '), [&entry](const auto& word) {
+      return entry.searchText.contains(std::string_view(word));
+    });
   }
 
   bool matchesSettingQuery(const SettingEntry& entry, std::string_view query) {

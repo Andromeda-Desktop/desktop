@@ -351,6 +351,15 @@ build = "shell"
 notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. launcher_sheet_test draws the real sheet offscreen."
 
 [[feature]]
+name = "launcher: settings in the row"
+keywords = ["launcher settings", "change setting", "settings search", "quick setting"]
+module = "shell"
+entry = ["shell/src/launcher/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
+test = "tests/e2e/launcher_settings.sh"
+build = "shell"
+notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
+
+[[feature]]
 name = "launcher: file search"
 keywords = ["launcher files", "file search", "search files", "index search"]
 module = "shell"

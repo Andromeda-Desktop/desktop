@@ -225,6 +225,8 @@ bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anch
     entry.shortcut = launcher_actions::keyText(actions, i);
     for (const LauncherAction& child : actions[i].children) {
       entry.children.push_back(row(child));
+      entry.children.back().radio = child.checked;
+      entry.children.back().toggleState = child.checked ? 1 : -1;
     }
     if (actions[i].askAgain) {
       // The second pick is a row of its own.
@@ -275,6 +277,8 @@ std::unique_ptr<Flex> LauncherPanel::createSearchHint() {
   area->setOnClick([this](const InputArea::PointerData&) {
     if (m_actions.open) {
       closeActionsPane();
+    } else if (m_adjusting.has_value()) {
+      endAdjusting(true);
     } else {
       openActionsPane(m_selectedIndex);
     }
@@ -290,8 +294,11 @@ void LauncherPanel::syncSearchHint() {
   const bool show = m_actions.open || (!m_query.empty() && !m_results.empty());
   m_ui.hint->setVisible(show);
   m_ui.hint->setParticipatesInLayout(show);
-  m_ui.hintText->setText(i18n::tr(m_actions.open ? "launcher.pill.back-hint" : "launcher.pill.actions-hint"));
-  m_ui.hintKey->setText(m_actions.open ? "Esc" : "Ctrl K");
+  const bool adjusting = m_adjusting.has_value();
+  m_ui.hintText->setText(i18n::tr(
+      m_actions.open ? "launcher.pill.back-hint" : adjusting ? "launcher.pill.keep-hint" : "launcher.pill.actions-hint"
+  ));
+  m_ui.hintKey->setText(m_actions.open ? "Esc" : adjusting ? "↩" : "Ctrl K");
   static_cast<InputArea*>(m_ui.hint->children().back().get())->setFrameSize(m_ui.hint->width(), m_ui.hint->height());
 }
 
@@ -384,7 +391,9 @@ void LauncherPanel::syncActionsPane() {
     );
     const ColorSpec quiet = colorSpecFromRole(current ? ColorRole::OnAccent : ColorRole::Label2);
     row.row->setFill(current ? colorSpecFromRole(ColorRole::Accent) : clearColorSpec());
-    row.glyph->setGlyph(action.glyph);
+    if (!action.glyph.empty()) {
+      row.glyph->setGlyph(action.glyph);
+    }
     row.glyph->setVisible(!action.glyph.empty());
     row.glyph->setParticipatesInLayout(!action.glyph.empty());
     row.glyph->setColor(action.danger ? text : quiet);
@@ -396,8 +405,9 @@ void LauncherPanel::syncActionsPane() {
     row.keyBox->setVisible(!key.empty());
     row.keyBox->setParticipatesInLayout(!key.empty());
     row.chevron->setColor(quiet);
-    row.chevron->setVisible(!action.children.empty());
-    row.chevron->setParticipatesInLayout(!action.children.empty());
+    row.chevron->setGlyph(action.checked ? "check" : Style::rtl() ? "chevron-left" : "chevron-right");
+    row.chevron->setVisible(action.checked || !action.children.empty());
+    row.chevron->setParticipatesInLayout(action.checked || !action.children.empty());
     auto& accessible = row.area->accessibleState();
     accessible.role = AccessibleRole::ListItem;
     accessible.name = action.title;
@@ -414,6 +424,7 @@ void LauncherPanel::openActionsPane(std::size_t index) {
     return;
   }
   clearConfirm();
+  endAdjusting(true);
   selectResult(index, true);
   m_actions = {};
   m_actions.open = true;
@@ -450,7 +461,8 @@ void LauncherPanel::showActions(std::string title, std::vector<LauncherAction> a
 void LauncherPanel::filterActions(const std::string& text) {
   m_confirm.clear();
   m_actions.shown = launcher_actions::filter(m_actions.all, text);
-  m_actions.current = 0;
+  const auto inUse = std::ranges::find(m_actions.shown, true, &LauncherAction::checked);
+  m_actions.current = inUse == m_actions.shown.end() ? 0 : static_cast<std::size_t>(inUse - m_actions.shown.begin());
   m_actions.first = 0;
   syncActionsPane();
 }
@@ -495,7 +507,7 @@ bool LauncherPanel::handleActionsKey(std::uint32_t sym, std::uint32_t modifiers)
   const bool toggle = modifiers == KeyMod::Ctrl && (sym == XKB_KEY_k || sym == XKB_KEY_K);
   const bool back = KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)
       || (!typed && (sym == XKB_KEY_BackSpace || KeybindMatcher::matches(KeybindAction::Left, sym, modifiers)));
-  if (back && !m_actions.submenu.empty()) {
+  if (back && !m_actions.submenu.empty() && !m_actions.choices) {
     showActions({}, m_actions.root);
     return true;
   }

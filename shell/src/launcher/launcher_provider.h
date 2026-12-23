@@ -19,6 +19,20 @@ struct LauncherCategory {
   std::string glyphName;
 };
 
+// A value a result shows at its row's end and changes there: a switch, a level or one of several choices.
+struct LauncherControl {
+  enum class Kind : std::uint8_t { Switch, Level, Choice };
+  Kind kind = Kind::Switch;
+  bool on = false;
+  double value = 0.0;
+  double minValue = 0.0;
+  double maxValue = 1.0;
+  double step = 1.0;
+  std::string text;       // a level's value ("48 px") or the label of the choice in use
+  bool closes = false;    // the change reshapes the launcher itself, so it closes
+  bool adjusting = false; // set by LauncherPanel while Left and Right move the level
+};
+
 struct LauncherResult {
   std::string id;
   std::string providerId; // Set by LauncherPanel after query; used for activation dispatch and usage tracking
@@ -45,12 +59,14 @@ struct LauncherResult {
   double score = 0.0;
   int recentlyUsedIndex = 0; // Higher is more recent. <=0 means no record or too old.
   bool pinned = false;       // Set by LauncherPanel for launcher-owned pinned applications.
+  std::optional<LauncherControl> control;
 };
 
 // A direct key of an action, live while its result is selected. launcher_actions.h maps it to keys and key text.
 enum class LauncherActionKey : std::uint8_t { None, Copy, QuickLook, Pin, Delete };
 
-// One thing a result can do. A provider lists the Enter action first (id "open"), then the Ctrl+Enter action.
+// One thing a result can do. A provider lists the Enter action first (id "open"), then the Ctrl+Enter action. The first
+// action of a choice control holds its choices as children.
 struct LauncherAction {
   std::string id;
   std::string title;
@@ -58,6 +74,7 @@ struct LauncherAction {
   LauncherActionKey key = LauncherActionKey::None;
   bool danger = false;
   bool askAgain = false; // cannot be undone: runs on a second pick
+  bool checked = false;  // the choice in use: a tick at the row's end
   std::vector<LauncherAction> children;
 };
 
@@ -163,6 +180,12 @@ public:
   virtual LauncherActionOutcome runAction(const LauncherResult& /*result*/, std::string_view /*actionId*/) {
     return LauncherActionOutcome::Ignored;
   }
+  // `result.control` as it stands now.
+  [[nodiscard]] virtual std::optional<LauncherControl> control(const LauncherResult& result) const { return result.control; }
+  // Sets a switch (0 or 1) or a level; the launcher stays open. A level may change many times before endControl().
+  virtual bool setControl(const LauncherResult& /*result*/, double /*value*/) { return false; }
+  // The user is done with a level: keep it, or put back what it was before the first setControl().
+  virtual void endControl(const LauncherResult& /*result*/, bool /*keep*/) {}
   // True when activating `result` cannot be undone (restart): the launcher asks for a second pick.
   [[nodiscard]] virtual bool asksAgain(const LauncherResult& /*result*/) const { return false; }
   // False when activating `result` brings an open window forward: the launcher zooms no new window from its icon.

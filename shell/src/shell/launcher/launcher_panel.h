@@ -50,6 +50,16 @@ class VirtualListView;
 class ConfigService;
 class AsyncTextureCache;
 
+namespace launcher_detail {
+  struct LauncherListStyle;
+
+  // What a row's slider does; the panel owns it and outlives the rows.
+  struct LauncherRowControls {
+    std::function<void(std::size_t, double)> move;
+    std::function<void(std::size_t)> settle;
+  };
+}
+
 class LauncherPanel : public Panel {
 public:
   LauncherPanel(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures);
@@ -169,6 +179,18 @@ private:
   // An action that cannot be undone: the first pick asks in the row's title, the second returns true.
   bool confirmPick(std::size_t index, std::string_view id);
   void clearConfirm();
+  [[nodiscard]] launcher_detail::LauncherListStyle rowStyle() const;
+  [[nodiscard]] LauncherProvider* providerOf(const LauncherResult& result) const;
+  // Enter or a click on a result with a control: flips the switch, starts the level, opens the choices.
+  void activateControl(std::size_t index);
+  bool moveControl(std::size_t index, double value);
+  void syncControl(std::size_t index);
+  [[nodiscard]] bool isAdjusting(const LauncherResult& result) const;
+  // Ends the level that Left and Right move; `keep` false puts back what it was.
+  void endAdjusting(bool keep);
+  bool handleAdjustingKey(std::uint32_t sym, std::uint32_t modifiers);
+  // The actions of the selected result: in the sheet, or as a menu over its row.
+  bool openSelectedActions();
   // The actions of a result: beside the list in the search sheet, a context menu at the point in the other layouts.
   [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
   // The search sheet's actions: they take the preview's place and the search field filters them.
@@ -417,6 +439,7 @@ private:
     std::vector<LauncherAction> all;   // root, or the submenu entered
     std::vector<LauncherAction> shown; // `all` through the typed filter
     std::string submenu;               // its title; empty at the root
+    bool choices = false;              // opened at a control's choices: Esc leaves, no root behind them
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
@@ -461,6 +484,17 @@ private:
   std::function<void(const std::string&, bool)> m_quitApp;
   std::function<void(const std::filesystem::path&)> m_addToDesktop;
   launcher_actions::Confirm m_confirm;
+  std::optional<LauncherResult> m_adjusting;
+  launcher_detail::LauncherRowControls m_rowControls{
+      .move = [this](std::size_t index, double value) { (void)moveControl(index, value); },
+      .settle =
+          [this](std::size_t index) {
+            if (LauncherProvider* provider = index < m_results.size() ? providerOf(m_results[index]) : nullptr) {
+              provider->endControl(m_results[index], true);
+              selectResult(index, false);
+            }
+          },
+  };
   std::string m_confirmTitle; // the asking row's own title
   // An app row pressed and dragged out of the launcher becomes a system drag of its .desktop file (text/uri-list),
   // so the desktop makes a shortcut where it is dropped.

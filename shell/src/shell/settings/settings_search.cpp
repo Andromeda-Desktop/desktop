@@ -27,13 +27,14 @@ namespace settings {
     // Shows at most this many results: a one-letter query matches hundreds of rows.
     constexpr std::size_t kMaxSearchResults = 50;
 
-    // Lower is better: exact title, title prefix, title substring, config key, any other text.
+    // Lower is better: exact title, title prefix or a title named whole within the query ("dock position"), title
+    // substring, config key, any other text.
     int matchRank(const SettingEntry& entry, std::string_view query) {
       const std::string title = StringUtils::toLower(entry.title);
       if (title == query) {
         return 0;
       }
-      if (title.starts_with(query)) {
+      if (title.starts_with(query) || (' ' + std::string(query) + ' ').contains(' ' + title + ' ')) {
         return 1;
       }
       if (title.contains(query)) {

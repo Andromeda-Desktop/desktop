@@ -30,6 +30,9 @@ bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, 
   if (m_actions.open) {
     return handleActionsKey(sym, modifiers);
   }
+  if (m_adjusting.has_value() && handleAdjustingKey(sym, modifiers)) {
+    return true;
+  }
 
   const bool nextCategory = KeybindMatcher::matches(KeybindAction::CategoryNext, sym, modifiers);
   if ((nextCategory || KeybindMatcher::matches(KeybindAction::CategoryPrevious, sym, modifiers))
@@ -169,6 +172,11 @@ void LauncherPanel::activateSelected() {
     return;
   }
 
+  if (result.control.has_value()) {
+    activateControl(m_selectedIndex);
+    return;
+  }
+
   // Dispatch only to the provider that produced this result. Providers can use
   // overlapping id shapes, so probing every provider risks side effects.
   for (auto& provider : m_providers) {
@@ -208,9 +216,27 @@ void LauncherPanel::showKeyFocus() {
   }
 }
 
+bool LauncherPanel::openSelectedActions() {
+  float anchorX = 0.0F;
+  float anchorY = 0.0F;
+  if (shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr) {
+    Node::absolutePosition(m_ui.launcherSections, anchorX, anchorY);
+    anchorX += m_ui.launcherSections->width() * 0.5F;
+    anchorY += m_ui.launcherSections->height() * 0.5F;
+  } else if (m_ui.grid != nullptr && !m_ui.grid->absoluteAnchorForIndex(m_selectedIndex, anchorX, anchorY)) {
+    Node::absolutePosition(m_ui.grid, anchorX, anchorY);
+    anchorX += m_ui.grid->width() * 0.5F;
+    anchorY += m_ui.grid->height() * 0.5F;
+  }
+  return openActionsMenu(m_selectedIndex, anchorX, anchorY);
+}
+
 bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
   if (m_actions.open) {
     return handleActionsKey(sym, modifiers);
+  }
+  if (m_adjusting.has_value() && handleAdjustingKey(sym, modifiers)) {
+    return true;
   }
   const bool sectionNav =
       shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr;
@@ -342,19 +368,7 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
   if (((modifiers & KeyMod::Shift) != 0
        && KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers & ~KeyMod::Shift))
       || (modifiers == KeyMod::Ctrl && (sym == XKB_KEY_k || sym == XKB_KEY_K))) {
-    float anchorX = 0.0F;
-    float anchorY = 0.0F;
-    if (sectionNav && m_ui.launcherSections != nullptr) {
-      Node::absolutePosition(m_ui.launcherSections, anchorX, anchorY);
-      anchorX += m_ui.launcherSections->width() * 0.5F;
-      anchorY += m_ui.launcherSections->height() * 0.5F;
-    } else if (m_ui.grid != nullptr && !m_ui.grid->absoluteAnchorForIndex(m_selectedIndex, anchorX, anchorY)) {
-      Node::absolutePosition(m_ui.grid, anchorX, anchorY);
-      anchorX += m_ui.grid->width() * 0.5F;
-      anchorY += m_ui.grid->height() * 0.5F;
-    }
-
-    return openActionsMenu(m_selectedIndex, anchorX, anchorY);
+    return openSelectedActions();
   }
 
   // Validate+Ctrl runs the second action; Ctrl+C, Ctrl+Y, Ctrl+. and Ctrl+Delete run the action that carries the key.

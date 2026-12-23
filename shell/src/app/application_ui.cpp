@@ -845,8 +845,46 @@ void Application::initPanelManagerAndPanels() {
             &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
         )
     );
-    launcherPanel->addProvider(std::make_unique<SettingsProvider>(
-        m_panelManager, m_configService, [this] { return m_settingsWindow.buildRegistryEnvironment(); }));
+    auto settingsProvider = std::make_unique<SettingsProvider>(m_panelManager, m_configService, SettingsProvider::Hooks{
+        .environment =
+            [this] {
+              auto environment = m_settingsWindow.buildRegistryEnvironment();
+              // The window knows the compositor's settings only while it is open.
+              const SettingsControl* compositor = m_liveAppearance.settingsControl();
+              if (environment.compositorSettings == nullptr && compositor != nullptr && compositor->ready()) {
+                environment.compositorSettings = compositor;
+              }
+              return environment;
+            },
+        .write =
+            [this](settings::SettingWrite write) {
+              const auto compositorWrites = settings::takeCompositorWrites(write, m_configService);
+              bool changed = false;
+              if ((!write.values.empty() || !write.clears.empty() || !write.stashes.empty())
+                  && !m_configService.mutateOverrides(write.values, write.clears, &changed, write.stashes)) {
+                return false;
+              }
+              SettingsControl* compositor = m_liveAppearance.settingsControl();
+              if (compositorWrites.empty()) {
+                return true;
+              }
+              if (compositor == nullptr || !compositor->ready()) {
+                return false;
+              }
+              compositor->commitBatch([&] {
+                for (const auto& [key, value] : compositorWrites) {
+                  compositor->set(key, value);
+                }
+              });
+              return true;
+            },
+        .failed =
+            [this](const std::string& title) {
+              m_toastOverlay.show(i18n::tr("launcher.actions.setting-failed", "name", title));
+            },
+    });
+    m_settingsProvider = settingsProvider.get();
+    launcherPanel->addProvider(std::move(settingsProvider));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
@@ -1721,6 +1759,9 @@ void Application::initWidgetControllersAndCallbacks() {
         [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); },
         m_liveAppearance.paletteAccent()
     );
+    if (m_settingsProvider != nullptr) {
+      m_settingsProvider->onCompositorSettings(compositor.lastFailure());
+    }
   });
   m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
     kLog.info(
