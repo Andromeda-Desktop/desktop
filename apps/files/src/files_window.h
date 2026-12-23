@@ -48,6 +48,7 @@ class Node;
 class QuickLookClient;
 class Renderer;
 class FilesApp;
+struct FilesSettings;
 struct KeyboardEvent;
 
 // One Files window: a FileBrowser (location, history, views, selection) plus what Files adds around it: the Trash
@@ -90,6 +91,7 @@ public:
   void openConnect(const std::string& address); // Connect to Server sheet; "" = empty address
   void openWith(); // Open With sheet for the selected files (one content type)
   void toggleDetails(); // the details pane at the right edge (Alt+P)
+  void applySettings(const FilesSettings& before); // another process or a hand edit changed files.toml
   void goStarred();
   void reopenPlace(const std::string& place); // a listing id saved by rememberPlace
   void toggleStar(); // Ctrl+D on the selection
@@ -446,7 +448,7 @@ private:
   bool m_detailsFits = false;
   bool m_detailsMeasured = false;
   bool m_detailsOverlay = false;
-  std::string_view m_detailsKey = "/files/show_details";
+  [[nodiscard]] bool detailsPreference(const FilesSettings& settings) const; // the key of this window's kind
   void animateDetails(float target);
   void addDetails(float width);
   void syncDetails();

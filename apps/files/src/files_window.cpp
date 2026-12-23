@@ -343,7 +343,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   if (mode == Mode::Picker) {
     m_picker.emplace();
   }
-  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
+  m_detailsOpen = detailsPreference(m_app.settings().settings());
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
       .rebuild = [this] { m_window.requestRebuild(); },
@@ -1481,9 +1481,28 @@ void FilesWindow::toggleDetails() {
     m_detailsOverlay = !m_detailsOverlay;
   } else {
     m_detailsOpen = !m_detailsOpen;
-    m_app.state().set(m_detailsKey, m_detailsOpen);
+    FilesSettings settings = m_app.settings().settings();
+    (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
+    m_app.settings().update(settings);
   }
   syncDetails();
+}
+
+bool FilesWindow::detailsPreference(const FilesSettings& settings) const {
+  return m_picker.has_value() ? settings.pickerDetails : settings.details;
+}
+
+void FilesWindow::applySettings(const FilesSettings& before) {
+  const bool preference = detailsPreference(m_app.settings().settings());
+  if (preference == detailsPreference(before)) {
+    return;
+  }
+  const bool wasShown = detailsShown();
+  m_detailsOpen = preference;
+  // Before the first build there is no pane to move: the build reads m_detailsOpen.
+  if (m_stack != nullptr && detailsShown() != wasShown) {
+    syncDetails();
+  }
 }
 
 // Slides the details pane to what detailsShown() says.

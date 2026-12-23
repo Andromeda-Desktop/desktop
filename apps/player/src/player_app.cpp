@@ -255,6 +255,20 @@ void PlayerApp::windowSurfaceLost(AppWindow& window) {
 
 void PlayerApp::startup() {
   commands().setGroupTitle("Playback", i18n::tr("player.menu.playback"));
+  loop().addSource(&m_watcher);
+  m_settings.emplace("player", m_watcher, parsePlayerSettings, writePlayerSettings);
+  adoptPlayerState(*m_settings, state());
+  m_settingsEdited = m_settings->edited().connect([this](const PlayerSettings& before) {
+    if (before == m_settings->settings()) {
+      return;
+    }
+    for (const auto& view : m_sessions) {
+      view->applySubtitleStyle();
+      if (view->m_window != nullptr) {
+        view->m_window->refreshPopover();
+      }
+    }
+  });
   m_selected = &addSession();
 #if defined(__APPLE__)
   m_media = std::make_unique<MediaSessionMacos>(m_selected->mpv());
@@ -1441,19 +1455,18 @@ void PlayerWindow::openPlayback() {
 }
 
 void PlayerWindow::restoreSubtitleStyle() {
-  if (m_styleRestored) {
-    return;
+  if (!m_styleRestored) {
+    applySubtitleStyle();
   }
+}
+
+void PlayerWindow::applySubtitleStyle() {
   using Caption = MpvPlayer::SubtitleStyle;
-  auto edge = static_cast<Caption::Edge>(m_app.state().get<int>("/player/subtitles/edge", 0));
-  if (edge == Caption::Edge::Background && !mpv().subtitleBoxSupported()) {
-    edge = Caption::Edge::Default;
+  Caption style = m_app.m_settings->settings().subtitles;
+  if (style.edge == Caption::Edge::Background && !mpv().subtitleBoxSupported()) {
+    style.edge = Caption::Edge::Default;
   }
-  m_styleRestored = mpv().setSubtitleStyle({
-      .font = static_cast<Caption::Font>(m_app.state().get<int>("/player/subtitles/font", 0)),
-      .size = m_app.state().get<int>("/player/subtitles/size", 100),
-      .edge = edge,
-      .lift = m_app.state().get<int>("/player/subtitles/lift", 0)});
+  m_styleRestored = mpv().setSubtitleStyle(style);
 }
 
 void PlayerWindow::openTracks() {
@@ -1571,10 +1584,9 @@ void PlayerWindow::openTracks() {
     if (m_window == nullptr || mpv().state().idle || !mpv().setSubtitleStyle(next)) {
       return false;
     }
-    m_app.state().set("/player/subtitles/font", static_cast<int>(next.font));
-    m_app.state().set("/player/subtitles/size", next.size);
-    m_app.state().set("/player/subtitles/edge", static_cast<int>(next.edge));
-    m_app.state().set("/player/subtitles/lift", next.lift);
+    PlayerSettings settings = m_app.m_settings->settings();
+    settings.subtitles = next;
+    m_app.m_settings->update(settings);
     m_window->invalidatePopover();
     return true;
   };

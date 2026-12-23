@@ -596,7 +596,7 @@ bool MpvPlayer::setSubtitleStyle(SubtitleStyle style) {
       || (style.edge == Edge::Background && !subtitleBoxSupported())) {
     return false;
   }
-  style.size = std::clamp(style.size, 70, 160);
+  style.size = std::clamp(style.size, SubtitleStyle::kSmallest, SubtitleStyle::kLargest);
   style.lift = std::clamp(style.lift, SubtitleStyle::kLowest, SubtitleStyle::kHighest);
   const auto set = [this](const char* name, const std::string& value) {
     if (const int err = m_lib->setPropertyString(m_mpv, name, value.c_str()); err < 0) {

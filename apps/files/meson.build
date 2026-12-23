@@ -37,7 +37,8 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
-    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp'),
+    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
+    'src/files_settings.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -106,6 +107,8 @@ executable('andromeda-files', 'src/main.cpp',
   install_rpath: _app_dir,
 )
 
+test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
   link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',

@@ -85,13 +85,13 @@ shoot() { # view, width
   run grim "$OUT/$1-$2.png"
 }
 
-state=$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json
+prefs=$HOME_DIR/.config/andromeda/files.toml
 for pair in 1440:docked 1024:hidden 1440:docked; do
   m=$(mark)
   width "${pair%:*}"
   wait_log "$m" "details pane .* mode ${pair#*:} preference true" || fail "the pane did not follow $pair"
-  if [[ -e $state ]]; then
-    jq -e '.files.show_details != false' "$state" > /dev/null || fail "resize disabled the pane"
+  if [[ -e $prefs ]]; then
+    ! grep -qx 'details = false' "$prefs" || fail "resize disabled the pane"
   fi
 done
 for w in 1024 1440 800 640 480; do
