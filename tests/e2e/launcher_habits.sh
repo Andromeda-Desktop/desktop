@@ -18,25 +18,24 @@ with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
   wtype -s 3600000 &
-  open_search() { "$NOCTALIA" msg panel-open launcher "$1" > /dev/null; settle_shell; }
   sheet() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true)] | length > 0" > /dev/null; }
   off() { [[ -f $conf ]] && grep -q "^magnification = false" "$conf"; }
   on() { ! off; }
   # Ctrl+K, then the action by its words.
   action() { wtype -M ctrl -k k -m ctrl; settle_shell; wtype "$1"; settle_shell; wtype -k Return; settle_shell; }
 
-  open_search "12*7"
+  open_launcher "12*7"
   grim "$OUT/answer.png"
   wtype -k Return
   wait_for "Enter on the answer did not copy it: $(wl-paste -n 2> /dev/null)" eval "[[ \$(wl-paste -n) == 84 ]]"
 
-  open_search magnification
+  open_launcher magnification
   action "set nick"
   wtype "zoomy"; settle_shell; grim "$OUT/nickname.png"
   wtype -k Return
   wait_for "the nickname was not saved" eval "grep -q \"^zoomy = \\\"Settings:\" \"$conf\""
   "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-  open_search zoomy
+  open_launcher zoomy
   grim "$OUT/named.png"
   wtype -k Return
   wait_for "the nickname did not find its result" off
@@ -48,7 +47,7 @@ with_noctalia '
   ! sheet || { echo "launcher-run opened the sheet" >&2; exit 1; }
 
   if [[ $KEYS == 1 ]]; then
-    open_search zoomy
+    open_launcher zoomy
     action "set key"
     "$ANDROMEDA" seat-key-test press 125; "$ANDROMEDA" seat-key-test tap 36; "$ANDROMEDA" seat-key-test release 125 # Super+J
     settle_shell
@@ -60,7 +59,7 @@ with_noctalia '
     echo "not run: the key (the compositor trusts only the shell in its bindir)"
   fi
 
-  open_search zoomy
+  open_launcher zoomy
   action "remove nick"
   wait_for "the nickname is still there" eval "! grep -q \"^zoomy = \\\"Settings\" \"$conf\""
 '

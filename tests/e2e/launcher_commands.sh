@@ -34,8 +34,7 @@ with_noctalia '
   wait_for "the shell never found the sink" eval "[[ \$(\"$NOCTALIA\" msg volume-set 20%) == ok ]]"
   wait_for "the volume did not start at 20%" volume 0.20
 
-  "$NOCTALIA" msg panel-open launcher "volume 40" > /dev/null
-  settle_shell; grim "$OUT/value.png"
+  open_launcher "volume 40"; grim "$OUT/value.png"
   wtype -k Return
   wait_for "\"volume 40\" did not set the volume: $(wpctl get-volume @DEFAULT_AUDIO_SINK@)" volume 0.40
   sheet || { echo "the sheet closed on a value" >&2; exit 1; }
@@ -45,8 +44,7 @@ with_noctalia '
   wtype -k Return
   wait_for "\"volume 60%\" did not set the volume" volume 0.60
 
-  "$NOCTALIA" msg panel-open launcher "dark mode on" > /dev/null
-  settle_shell; grim "$OUT/switch.png"
+  open_launcher "dark mode on"; grim "$OUT/switch.png"
   wtype -k Return
   wait_for "\"dark mode on\" did not turn it on" eval "grep -q \"^mode = \\\"dark\\\"\" \"$conf\""
   settle_shell
@@ -59,8 +57,7 @@ with_noctalia '
   foot --title=anchor sh -c "sleep 600" > /dev/null 2>&1 &
   wait_for "the window did not open" eval "\"$ANDROMEDA\" windows --json | jq -e \"any(.[]; .title == \\\"anchor\\\")\" > /dev/null"
   [[ $(active) == 1 ]] || { echo "started on workspace $(active)" >&2; exit 1; }
-  "$NOCTALIA" msg panel-open launcher "workspace 2" > /dev/null
-  settle_shell
+  open_launcher "workspace 2"
   wtype -k Return
   wait_for "\"workspace 2\" did not switch" eval "[[ \$(active) == 2 ]]"
 '
