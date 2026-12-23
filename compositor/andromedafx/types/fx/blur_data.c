@@ -22,7 +22,7 @@ bool blur_data_should_parameters_blur_effects(const struct blur_data* blur_data)
       || blur_data->noise > 0.0f;
 }
 
-int blur_data_calc_size(const struct blur_data* blur_data) { return pow(2, blur_data->num_passes + 1) * blur_data->radius; }
+static int blur_data_calc_size(const struct blur_data* blur_data) { return pow(2, blur_data->num_passes + 1) * blur_data->radius; }
 
 static float lerp(float a, float b, float f) { return (a * (1.0 - f)) + (b * f); }
 
@@ -84,6 +84,13 @@ float blur_data_sigma(const struct blur_data* blur_data) {
   // bilinear reads: within 0.35 px of the drawn step response at every size.
   const float levels = powf(4.0f, blur_data->num_passes) - 1.0f;
   return blur_data->radius > 0.0f ? sqrtf(levels * (5.0f / 18.0f * blur_data->radius * blur_data->radius + 0.3f)) : 0.0f;
+}
+
+int blur_data_reach(const struct blur_data* blur_data) {
+  // Past three sigma (and two pixels, for the smallest radii) the kernels weigh under 1/3600 on each side: black
+  // turning white there on all four sides moves an 8-bit value by less than half a step at saturation 1.8.
+  const float sigma = blur_data_sigma(blur_data);
+  return sigma > 0.0f ? (int)ceilf(3.0f * sigma) + 2 : 0;
 }
 
 float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma) {

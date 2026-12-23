@@ -207,9 +207,6 @@ namespace andromeda {
       look.cornerScale = after.cornerScale;
       look.blur.passes = after.blur.passes;
       look.blur.radius = after.blur.radius;
-      look.blur.noise = after.blur.noise;
-      look.blur.brightness = after.blur.brightness;
-      look.blur.contrast = after.blur.contrast;
       look.blur.saturation = after.blur.saturation;
       look.shadow.softness = after.shadow.softness;
       look.shadow.offsetX = after.shadow.offsetX;

@@ -227,10 +227,7 @@ enabled = true
 optimized = true
 passes = 3
 radius = 6
-noise = 0.02
-brightness = 0.95
-contrast = 0.95
-saturation = 1.6
+saturation = 1.25
 ```
 
 `enabled` is the master switch. Individual surfaces still opt in through [window rules](window-rules.md) or [layer rules](layer-rules.md). Blur appears only where a surface is transparent.
@@ -241,10 +238,7 @@ saturation = 1.6
 | `optimized`  | `true`  | Share one cached background blur across surfaces on an output. |
 | `passes`     | `3`     | Blur passes from 0 to 8.                                       |
 | `radius`     | `6`     | Blur radius from 0 to 100.                                     |
-| `noise`      | `0.02`  | Noise overlay from 0.0 to 1.0.                                 |
-| `brightness` | `0.95`  | Brightness multiplier from 0.0 to 2.0.                         |
-| `contrast`   | `0.95`  | Contrast multiplier from 0.0 to 2.0.                           |
-| `saturation` | `1.6`   | Saturation multiplier from 0.0 to 2.0.                         |
+| `saturation` | `1.25`  | Saturation multiplier from 0.0 to 2.0.                         |
 
 Optimized blur samples the background beneath the window stack. Set it to `false` when translucent surfaces should blur the surfaces directly behind them, at a higher rendering cost. The shared background cache follows background layer-shell updates, including animated map and unmap transitions. Unchanged commits that only request frame callbacks reuse the cached blur.
 
