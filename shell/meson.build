@@ -1458,6 +1458,7 @@ if build_tests
     'greeting_style',
     'logo_mark',
     'logo_motion',
+    'lock_hint_render',
     'offscreen_render',
     'galaxy_render',
     'render_occlusion',
