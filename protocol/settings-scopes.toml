@@ -1271,3 +1271,133 @@ compositor = 1
 "command" = [
   "sessions.shell",
 ]
+
+# Every settings or data file our code names. A name that is not listed fails `just core-check`. A path starts with its
+# root: config/ is ~/.config/andromeda, data/ is ~/.local/share/andromeda, state/ is ~/.local/state/andromeda, var/ is
+# /var/lib/andromeda-system. A path that ends in / is a folder. A part carries the file whole; three more names:
+#   owner   its owner prints it, and the sections above decide key by key
+#   state   not a choice: history, cache, learned values, positions of the user's own files
+#   other   not in these folders: shipped with a program, owned by another program, or a file the user saves
+[file]
+"owner" = [
+  "config/config.toml",
+  "config/displays.toml",
+  "config/editor.toml",
+  "config/files.toml",
+  "config/input.toml",
+  "config/player.toml",
+  "config/settings.toml",
+  "config/shell/config.toml",
+  "config/terminal.toml",
+  "state/shell/overrides.toml",
+  "state/shell/settings.toml",
+]
+"look" = [
+  "config/theme-overrides.toml",
+  "data/desktop-themes/",
+  "data/themes/",
+]
+"app" = [
+  "config/files/smart-folders.json",
+  "config/files/tags.json",
+  "data/files/pins.json",
+]
+"system" = [
+  "config/system-rules.toml",
+  "var/knobs.toml",
+]
+"machine" = [
+  "data/sound/speakers/",
+  "state/display-layouts.json",
+]
+"command" = [
+  "config/hooks/",
+]
+"never" = [
+  "config/files/servers.json",
+  "config/link.toml",
+  "data/files/cloud.json",
+  "data/files/rclone.conf",
+  "data/files/vaults.json",
+  "data/signature.png",
+  "data/wifi-certs/",
+  "state/global-shortcuts.json",
+  "state/input-capture-permissions.json",
+  "state/layer-shell-permissions.json",
+]
+"state" = [
+  "data/agentd/acp-sessions.json",
+  "data/agentd/sessions.json",
+  "data/files/starred.json",
+  "data/shelf/",
+  "state/calculator/history.json",
+  "state/clipboard/index.enc",
+  "state/clipboard/index.json",
+  "state/desktop-icons.json",
+  "state/files/imports.json",
+  "state/files/phone-imports.json",
+  "state/files/picker.json",
+  "state/session.json",
+  "state/shell/activity.json",
+  "state/shell/notification_history.enc",
+  "state/shell/recently_used.json",
+  "state/shell/screen_time.json",
+  "state/shell/session-reopen.json",
+  "state/shell/shelf.json",
+  "state/shell/state.toml",
+  "state/shell/usage_counts.json",
+  "state/shell/usage_times.json",
+  "state/shell/wallpaper_shuffle.json",
+  "state/state.json",
+  "state/system/explain.jsonl",
+  "state/system/startup.jsonl",
+  "state/xdg-sessions.json",
+  "var/plugs.jsonl",
+]
+"other" = [
+  ".rgba.enc",
+  ".webp.enc",
+  "50-andromeda.json",
+  "60-andromeda.conf",
+  "Andromeda-Player-macos-arm64.json",
+  "Andromeda-Terminal-macos-arm64.json",
+  "FR.json",
+  "andromeda-config.toml",
+  "andromeda-full-config.toml",
+  "andromeda-speakers.conf",
+  "andromeda-support-report.toml",
+  "andromeda.conf",
+  "btc.json",
+  "catalog.toml",
+  "classicui.conf",
+  "crashes.json",
+  "emoji.json",
+  "en.json",
+  "eur.json",
+  "events.enc",
+  "events.json",
+  "forecast.json",
+  "geocode.json",
+  "greetd.toml",
+  "greeter.toml",
+  "handoff.json",
+  "hooks.json",
+  "last-check.json",
+  "library.json",
+  "locale.conf",
+  "location.json",
+  "manifest.json",
+  "mkinitcpio.conf",
+  "plugin.toml",
+  "power.toml",
+  "qt6ct.conf",
+  "rates.json",
+  "report.toml",
+  "session-crash.json",
+  "symbols.json",
+  "sync.toml",
+  "theme-vocabulary.toml",
+  "theme.toml",
+  "unicode.json",
+  "weather.json",
+]
