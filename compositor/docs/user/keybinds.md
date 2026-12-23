@@ -29,7 +29,7 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 
 | Shortcut               | Action                                      |
 | ---------------------- | ------------------------------------------- |
-| Mod                    | Toggle the Noctalia launcher                |
+| Mod                    | Toggle the Andromeda launcher                |
 | Mod+Return             | Open kitty                                  |
 | Mod+Q                  | Close the focused window                    |
 | Mod+Escape             | Quit (asks for confirmation)                |
@@ -65,7 +65,7 @@ Bare keys such as `XF86AudioMute` are also valid.
 A modifier can be bound by itself:
 
 ```toml
-"Mod" = "spawn:noctalia msg panel-toggle launcher"
+"Mod" = "spawn:andromeda-shell msg panel-toggle launcher"
 ```
 
 Modifier-only binds run on release when no other key, button, scroll, touch, or gesture input occurred while the modifier was held. Pointer motion alone does not cancel them.
@@ -100,7 +100,7 @@ Scratchpad visibility and cycling actions never repeat. The built-in `Mod+Q` and
 Binds are blocked while the session is locked unless explicitly allowed:
 
 ```toml
-"XF86MonBrightnessDown" = { action = "spawn:noctalia msg brightness-down 10", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn:andromeda-shell msg brightness-down 10", allow_when_locked = true }
 ```
 
 Use this only for actions that are safe without an unlocked session.
@@ -189,14 +189,14 @@ Named effect `set` and `cycle` arguments are checked against preset/pool kind wh
 Hot corners are inactive while the output's focused window is fullscreen. This check follows the output containing the corner, including when keyboard focus remains on another monitor. A fullscreen window on a different output or an inactive workspace does not block the corner. Neither does a retained fullscreen window after another window on that output takes focus.
 
 
-## Example: Noctalia shell integration
+## Example: Andromeda shell integration
 
 ```toml
-"Mod" = "spawn:noctalia msg panel-toggle launcher"
-"Mod+V" = "spawn:noctalia msg panel-toggle clipboard"
-"Mod+W" = "spawn:noctalia msg panel-toggle wallpaper"
-"Mod+P" = "spawn:noctalia msg screenshot-region"
-"Mod+Escape" = "spawn:noctalia msg panel-toggle session"
+"Mod" = "spawn:andromeda-shell msg panel-toggle launcher"
+"Mod+V" = "spawn:andromeda-shell msg panel-toggle clipboard"
+"Mod+W" = "spawn:andromeda-shell msg panel-toggle wallpaper"
+"Mod+P" = "spawn:andromeda-shell msg screenshot-region"
+"Mod+Escape" = "spawn:andromeda-shell msg panel-toggle session"
 ```
 
 ## Example: direct primary extents
@@ -221,17 +221,17 @@ Hot corners are inactive while the output's focused window is fullscreen. This c
 
 ## Example: media and brightness keys
 
-With the Noctalia shell, route these keys through its IPC: the volume and brightness OSDs show, and the binds stay available while the session is locked.
+With the Andromeda shell, route these keys through its IPC: the volume and brightness OSDs show, and the binds stay available while the session is locked.
 
 ```toml
-"XF86AudioRaiseVolume" = { action = "spawn:noctalia msg volume-up", allow_when_locked = true }
-"XF86AudioLowerVolume" = { action = "spawn:noctalia msg volume-down", allow_when_locked = true }
-"XF86AudioMute" = { action = "spawn:noctalia msg volume-mute", allow_when_locked = true, repeat = false }
-"XF86AudioPlay" = { action = "spawn:noctalia msg media toggle", allow_when_locked = true, repeat = false }
-"XF86AudioNext" = { action = "spawn:noctalia msg media next", allow_when_locked = true }
-"XF86AudioPrev" = { action = "spawn:noctalia msg media previous", allow_when_locked = true }
-"XF86MonBrightnessUp" = { action = "spawn:noctalia msg brightness-up", allow_when_locked = true }
-"XF86MonBrightnessDown" = { action = "spawn:noctalia msg brightness-down", allow_when_locked = true }
+"XF86AudioRaiseVolume" = { action = "spawn:andromeda-shell msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn:andromeda-shell msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn:andromeda-shell msg volume-mute", allow_when_locked = true, repeat = false }
+"XF86AudioPlay" = { action = "spawn:andromeda-shell msg media toggle", allow_when_locked = true, repeat = false }
+"XF86AudioNext" = { action = "spawn:andromeda-shell msg media next", allow_when_locked = true }
+"XF86AudioPrev" = { action = "spawn:andromeda-shell msg media previous", allow_when_locked = true }
+"XF86MonBrightnessUp" = { action = "spawn:andromeda-shell msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn:andromeda-shell msg brightness-down", allow_when_locked = true }
 ```
 
 Without the shell, spawn the usual utilities directly:

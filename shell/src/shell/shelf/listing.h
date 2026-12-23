@@ -9,7 +9,7 @@ namespace shelf {
   struct Listing {
     Paths paths;
     std::vector<std::size_t> starts;
-    std::vector<std::string> groups;
+    std::vector<Time> days; // one time in the day of each section
     bool limited = false;
     // Folder browsing can retain the display name separately from the raw path.
     std::vector<std::string> names;
@@ -20,6 +20,8 @@ namespace shelf {
       return i < names.size() ? names[i] : paths.at(i).filename().string();
     }
   };
+  // Main thread: list() runs on a worker, and translations are not for workers.
+  std::string dayLabel(Time);
   std::filesystem::path folder(Tab, const std::string& screenshots);
   Listing list(Tab, const std::string& screenshots, const std::string& query, bool expanded = false);
 }

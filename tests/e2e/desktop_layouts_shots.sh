@@ -42,7 +42,7 @@ export UNMAP POINTER
 with_noctalia '
   fail() { echo "FAIL: $*"; exit 1; }
   window() { "$ANDROMEDA" windows --json | jq -c ".[] | select(.title == \"$1\")"; }
-  settings_up() { [[ -n $("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.noctalia.Noctalia\") | .id") ]]; }
+  settings_up() { [[ -n $("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Settings\") | .id") ]]; }
 
   # 1-2. Gallery: the first card of the Windows page.
   "$NOCTALIA" msg settings-open layout > /dev/null
@@ -56,7 +56,7 @@ with_noctalia '
   "$NOCTALIA" msg config-set dock.enabled false > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   # The fifth (Custom) card sits below the fold: scroll the content column, right of the sidebar.
-  read -r wx wy ww wh < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.noctalia.Noctalia\") | \"\(.x) \(.y) \(.w) \(.h)\"")
+  read -r wx wy ww wh < <("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Settings\") | \"\(.x) \(.y) \(.w) \(.h)\"")
   "$POINTER" 1280 720 move $((wx + ww * 7 / 10)) $((wy + wh / 2)) axis vertical 240 axis-stop vertical > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/gallery-custom.png"
@@ -88,7 +88,7 @@ with_noctalia '
   group=$(window desk-a | jq -r .snap_group)
   [[ $group =~ ^[0-9]+$ && $(window desk-b | jq -r .snap_group) == "$group" ]] || fail "desk-a and desk-b formed no snap group (got $group)"
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
-  dock=$("$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"noctalia-dock\" and .mapped)][0] // empty")
+  dock=$("$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"andromeda-dock\" and .mapped)][0] // empty")
   [[ -n $dock ]] || fail "the dock did not map"
   read -r dx dy dw dh < <(jq -r "\"\(.x) \(.y) \(.w) \(.h)\"" <<< "$dock")
   # The icon order (launcher, desk-a, desk-b) is not exposed: rest on each 56 px slot (48 icon + 8 gap) in turn,

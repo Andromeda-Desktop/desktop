@@ -648,7 +648,7 @@ void ClipboardPanel::create() {
           .out = &m_sidebarTitle,
           .text = i18n::tr("clipboard.title"),
           .fontSize = Style::fontSizeTitle * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
       }),
       makeCompactIconButton(&m_clearHistoryButton, "trash", ButtonVariant::Destructive, scale, [this] {
@@ -662,7 +662,7 @@ void ClipboardPanel::create() {
       ui::label({
           .text = i18n::tr("clipboard.confirm.clear-title"),
           .fontSize = Style::fontSizeBody * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );
@@ -810,7 +810,7 @@ void ClipboardPanel::create() {
           .out = &m_previewTitle,
           .text = i18n::tr("clipboard.entry.title"),
           .fontSize = Style::fontSizeTitle * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
           .flexGrow = 1.0F,
       }),
@@ -831,7 +831,7 @@ void ClipboardPanel::create() {
       ui::label({
           .text = i18n::tr("clipboard.confirm.delete-title"),
           .fontSize = Style::fontSizeBody * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );

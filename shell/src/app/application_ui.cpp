@@ -79,6 +79,7 @@
 #include "pipewire/sound_player.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
+#include "render/scene/input_dispatcher.h"
 #include "scripting/plugin_ipc.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
@@ -190,8 +191,6 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
     (void)m_powerOverlay.onKeyboardEvent(event);
   } else if (m_screenshotService.ownsSurface(focus)) {
     (void)m_screenshotService.onKeyboardEvent(event);
-  } else if (m_trayMenu.ownsSurface(focus)) {
-    (void)m_trayMenu.onKeyboardEvent(event);
   } else if (dialogOwns(m_colorPickerDialogPopup)) {
     m_colorPickerDialogPopup.onKeyboardEvent(event);
   } else if (dialogOwns(m_glyphPickerDialogPopup)) {
@@ -369,6 +368,7 @@ void Application::initLockScreenAndSession() {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
+        m_panelManager.endClosingPanels();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
         m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
@@ -486,6 +486,7 @@ void Application::initLockScreenAndSession() {
 }
 
 void Application::initInputDispatch() {
+  m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
   m_wayland.setPointerEventCallback([this](const PointerEvent& event) {
     if (m_lockScreen.isActive()) {
       m_lockScreen.onPointerEvent(event);
@@ -633,14 +634,11 @@ void Application::initInputDispatch() {
     if (routeKeyToFocusOwner(event)) {
       return;
     }
-    // No consumer owns the focused surface (none, or the bar that a tray menu grab keys through): fixed order.
+    // No consumer owns the focused surface: fixed order.
     if (m_powerOverlay.isActive() && m_screenshotService.onKeyboardEvent(event)) {
       return;
     }
     if (m_powerOverlay.onKeyboardEvent(event)) {
-      return;
-    }
-    if (m_trayMenu.onKeyboardEvent(event)) {
       return;
     }
     if (m_colorPickerDialogPopup.isOpen()) {
@@ -927,6 +925,7 @@ void Application::initPanelManagerAndPanels() {
   reloadPluginLayers();
   m_configService.addReloadCallback([this] { m_pluginLayerHost.onConfigReload(); });
   m_compositorPlatform.setOverviewChangeCallback([this] {
+    m_bar.refresh();
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
   });
@@ -1064,10 +1063,10 @@ void Application::initNotificationAndOsd() {
   m_configService.setNotificationManager(&m_notificationManager);
   m_notificationManager.setSoundPlayer(m_soundPlayer.get());
 
-  // session/noctalia.service writes this marker when the previous run failed.
+  // session/andromeda-shell.service writes this marker when the previous run failed.
   if (const std::string runtime = xdg::runtimeDir(); !runtime.empty()) {
     std::error_code ec;
-    if (std::filesystem::remove(std::filesystem::path(runtime) / "noctalia-crashed", ec)) {
+    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)) {
       m_notificationManager.addInternal(
           kShellNotificationAppName, i18n::tr("notifications.internal.shell-restarted"),
           i18n::tr("notifications.internal.shell-restarted-body")
@@ -1520,7 +1519,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
         m_osdOverlay.requestLayout();
-        m_trayMenu.onFontChanged();
+        ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
         m_glyphPickerDialogPopup.requestLayout();
@@ -1559,7 +1558,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
         m_osdOverlay.requestLayout();
-        m_trayMenu.onFontChanged();
+        ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
         m_glyphPickerDialogPopup.requestLayout();
@@ -1671,6 +1670,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
       m_settingsPortal->setHighContrast(appearance.increaseContrast);
       m_settingsPortal->setReducedMotion(appearance.reduceMotion);
+      m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       const glass::Settings& g = appearance.glass;
       m_settingsPortal->setGlass(g.tint, g.frost, g.lens, g.reduceTransparency, appearance.blurEnabled);
       m_settingsPortal->setGlassStyle(static_cast<std::uint32_t>(g.style), g.edgeReflection, g.liquidTint, g.liquidBlur);

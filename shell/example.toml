@@ -1,4 +1,4 @@
-# Noctalia configuration: all settings at their defaults.
+# Andromeda shell configuration: all settings at their defaults.
 # Copy to ~/.config/andromeda/shell/config.toml and edit what you need.
 # Most changes are hot-reloaded via inotify; startup-only settings are noted inline.
 
@@ -25,7 +25,7 @@ clipboard_history_max_entries = 100 # unpinned history cap (10–10000); pinned 
 clipboard_auto_paste  = "auto"       # off | auto | ctrl_v | ctrl_shift_v | shift_insert
 clipboard_image_action_command = ""  # image preview action: gimp {path}, or satty -f - via stdin
 # IPC example:
-# noctalia msg clipboard-clear
+# andromeda-shell msg clipboard-clear
 shared_gl_context     = true         # startup-only; false isolates GPU contexts for broken drivers
 # lang                = "en"
 # avatar_path         = "~/Pictures/avatar.png"
@@ -119,9 +119,9 @@ keep_dismissed_in_history = true    # set false to remove history entries when t
 # bypass_dnd      = false            # bypass DND for matching notifications; play_sound still controls sound
 # allowed_urgencies = ["normal", "critical"]  # omit or list all three to allow every level
 # IPC examples:
-# noctalia msg notification-invoke-latest
-# noctalia msg notification-clear-active
-# noctalia msg notification-clear-history
+# andromeda-shell msg notification-invoke-latest
+# andromeda-shell msg notification-clear-active
+# andromeda-shell msg notification-clear-history
 
 # ── OSD ───────────────────────────────────────────────────────────────────────
 
@@ -192,7 +192,7 @@ enable_ddcutil = false
 # Per-monitor backend override:
 # [brightness.monitor.eDP-1]
 # backend = "backlight"             # auto | none | backlight | ddcutil
-# backlight_device = "intel_backlight"  # explicit sysfs device name or path; run: noctalia msg brightness-list-backlight-devices
+# backlight_device = "intel_backlight"  # explicit sysfs device name or path; run: andromeda-shell msg brightness-list-backlight-devices
 # [brightness.monitor.DP-1]
 # backend = "ddcutil"
 # [brightness.monitor.DP-2]
@@ -265,7 +265,7 @@ show_stacks         = true          # Shelf after the apps
 launcher_position   = "start"      # none | start | end
 launcher_icon       = "grid-dots"  # Tabler glyph name
 active_monitor_only = false
-pinned              = ["dev.andromeda.Files", "dev.andromeda.Terminal", "dev.noctalia.Noctalia"]
+pinned              = ["dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"]
 
 # Per-monitor override example; first match wins and omitted fields inherit [dock]:
 # [dock.monitor.laptop]
@@ -326,10 +326,10 @@ enabled = false
 
 [hooks]
 
-# started           = "notify-send 'Noctalia' 'Shell started'"
+# started           = "notify-send 'Andromeda' 'Shell started'"
 # wallpaper_changed = []
 # colors_changed    = []
-# theme_mode_changed = "notify-send 'Noctalia' \"Theme mode: $ANDROMEDA_THEME_MODE\""
+# theme_mode_changed = "notify-send 'Andromeda' \"Theme mode: $ANDROMEDA_THEME_MODE\""
 # session_locked    = []
 # session_unlocked  = []
 # logging_out       = []
@@ -385,7 +385,7 @@ enabled = false
 # type                = "custom_button"
 # glyph               = "lock"
 # tooltip             = "Lock screen"
-# command             = "noctalia msg session lock"
+# command             = "andromeda-shell msg session lock"
 # right_command       = ""
 # middle_command      = ""
 # scroll_up_command   = ""

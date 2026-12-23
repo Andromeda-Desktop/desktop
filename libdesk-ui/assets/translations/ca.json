@@ -745,7 +745,7 @@
       "calendar-google-connect-start-failed": "No s'ha pogut iniciar l'autorització de Google. Comprova la connexió de xarxa i torna-ho a provar.",
       "calendar-google-connect-start-http": "No s'ha pogut iniciar l'autorització de Google. El broker OAuth ha retornat HTTP {status}.",
       "calendar-google-connect-timeout": "L'autorització de Google ha superat el temps d'espera. Torna a iniciar la connexió quan estiguis preparat per iniciar sessió.",
-      "config-migration-body": "Actualitza {path} al fitxer font. Andromeda només aplica aquest canvi temporalment. Executa noctalia config validate per veure tots els canvis necessaris.",
+      "config-migration-body": "Actualitza {path} al fitxer font. Andromeda només aplica aquest canvi temporalment. Executa andromeda-shell config validate per veure tots els canvis necessaris.",
       "config-migration-title": "Cal actualitzar la configuració",
       "dbus-disabled": "Notificacions DBus desactivades",
       "desktop-widgets-editor": "Editor de widgets",
@@ -753,10 +753,10 @@
       "greeter-sync": "Andromeda Greeter",
       "greeter-sync-pending": "Sincronitzant l'aparença amb el greeter. Si apareix una sol·licitud de l'administrador, aprova-la; l'autorització sense contrasenya segueix la política del sistema.",
       "greeter-sync-pending-console": "Sincronitzant l'aparença amb el greeter. Si es requereix autorització, aprova la sol·licitud de polkit a Andromeda, en una TTY o en una consola.",
-      "greeter-sync-pending-manual": "Els fitxers estan preparats per a la sincronització heretada autenticada. Executa l'assistent d'aplicació posicional en una terminal, conservant NOCTALIA_GREETER_STATE_DIR si fas servir una ruta personalitzada, o configura shell.greeter_sync.privilege_command i torna a sincronitzar.",
+      "greeter-sync-pending-manual": "Els fitxers estan preparats per a la sincronització heretada autenticada. Executa l'assistent d'aplicació posicional en una terminal, conservant ANDROMEDA_GREETER_STATE_DIR si fas servir una ruta personalitzada, o configura shell.greeter_sync.privilege_command i torna a sincronitzar.",
       "greeter-sync-success": "Aparença sincronitzada. Els canvis s'apliquen a la següent pantalla d'inici de sessió.",
       "greeter-sync-timeout": "La sincronització amb el greeter continua a l'espera d'autorització. Busca una sol·licitud de polkit en una TTY o consola, activa l'agent de polkit als ajustos de Seguretat, o executa pkexec manualment.",
-      "greeter-sync-timeout-manual": "La sincronització heretada autenticada encara necessita l'aprovació de l'administrador. Executa l'assistent d'aplicació posicional en una terminal i conserva NOCTALIA_GREETER_STATE_DIR si fas servir una ruta personalitzada.",
+      "greeter-sync-timeout-manual": "La sincronització heretada autenticada encara necessita l'aprovació de l'administrador. Executa l'assistent d'aplicació posicional en una terminal i conserva ANDROMEDA_GREETER_STATE_DIR si fas servir una ruta personalitzada.",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Aquesta drecera accepta una sola tecla sense modificadors.",
       "keybind-invalid-printable": "Les tecles imprimibles (lletres, números, símbols) requereixen un modificador com Ctrl o Alt.",
@@ -1119,7 +1119,7 @@
       "support-report": "No s'ha pogut desar l'informe d'assistència.",
       "sync-greeter": "No s'ha pogut sincronitzar l'aparença amb el Andromeda Greeter.",
       "sync-greeter-timeout": "La sincronització amb el greeter continua a l'espera d'autorització. Busca una sol·licitud de polkit en una TTY o consola, activa l'agent de polkit als ajustos de Seguretat, o executa pkexec manualment.",
-      "sync-greeter-timeout-manual": "La sincronització heretada autenticada encara necessita l'aprovació de l'administrador. Executa l'assistent d'aplicació posicional en una terminal i conserva NOCTALIA_GREETER_STATE_DIR si fas servir una ruta personalitzada.",
+      "sync-greeter-timeout-manual": "La sincronització heretada autenticada encara necessita l'aprovació de l'administrador. Executa l'assistent d'aplicació posicional en una terminal i conserva ANDROMEDA_GREETER_STATE_DIR si fas servir una ruta personalitzada.",
       "widget": {
         "rename": "No s'ha pogut canviar el nom del widget."
       },
@@ -1494,8 +1494,8 @@
         },
         "kind-label": "Tipus",
         "location-label": "Ubicació",
-        "location-placeholder-git": "https://github.com/jo/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/jo/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "ID de la font",
         "name-placeholder": "els-meus-plugins",
         "precedence-hint": "Les fonts inferiors substitueixen les superiors quan ofereixen el mateix connector.",
@@ -1576,7 +1576,7 @@
           "label": "Arrodoniment de cantonades"
         },
         "custom-palette": {
-          "description": "Tria una paleta de ~/.config/noctalia/palettes/",
+          "description": "Tria una paleta de ~/.config/andromeda/shell/palettes/",
           "label": "Paleta personalitzada",
           "search-placeholder": "Cerca paletes personalitzades…"
         },
@@ -2038,7 +2038,7 @@
             "label": "En canviar el mode del tema"
           },
           "wallpaper-changed": {
-            "description": "Ordre a executar quan canvia el fons de pantalla; proporciona NOCTALIA_WALLPAPER_PATH i NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Ordre a executar quan canvia el fons de pantalla; proporciona ANDROMEDA_WALLPAPER_PATH i ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "En canviar el fons de pantalla"
           },
           "wifi-disabled": {
@@ -2543,7 +2543,7 @@
           "placeholder": "Ciutat, País"
         },
         "location-auto-locate": {
-          "description": "Detecta la teva ubicació automàticament a partir de la teva adreça IP mitjançant noctalia.dev",
+          "description": "Utilitza el servei d'ubicació del sistema (GeoClue)",
           "label": "Auto-localització (IP)"
         },
         "longitude": {
@@ -2758,10 +2758,6 @@
         "date-format": {
           "description": "Format de data per defecte per a la interfície del shell sense la seva pròpia configuració",
           "label": "Format de data"
-        },
-        "external-ip": {
-          "description": "Resol la IP WAN pública de la connexió (mitjançant api.noctalia.dev) i mostra-la a la pestanya de xarxa del Centre de control",
-          "label": "Mostra la IP WAN"
         },
         "greeter-sync-auto": {
           "description": "Sincronitza automàticament el greeter sempre que canviïn el fons de pantalla, els colors, el mode de tema o la font del shell. L'autorització continua seguint la política del sistema; aquest ajust no activa la sincronització sense contrasenya.",
@@ -3857,7 +3853,7 @@
       "export-config": "Exporta la configuració…",
       "export-config-saved": "Exportació de la configuració desada.",
       "filter-overridden": "Sobreescrit",
-      "legacy-config-warning": "Configuració obsoleta: {issue}. Edita aquesta entrada font; Andromeda només aplica aquest canvi temporalment. Executa noctalia config validate per veure tots els canvis necessaris.",
+      "legacy-config-warning": "Configuració obsoleta: {issue}. Edita aquesta entrada font; Andromeda només aplica aquest canvi temporalment. Executa andromeda-shell config validate per veure tots els canvis necessaris.",
       "native-title": "Configuració del Andromeda",
       "no-results": "No s'han trobat paràmetres",
       "no-results-hint": "Prova amb un nom de paràmetre o una clau de configuració diferent.",

@@ -290,6 +290,7 @@ namespace settings {
         {"andromeda.input.snap_layouts_hover", "snapping", true},
         {"andromeda.input.snap_groups", "snapping", true},
         {"andromeda.input.focus.follows_mouse", "focus", true},
+        {"andromeda.input.focus.follows_mouse_floating", "focus"},
         {"andromeda.animation.dim_unfocused.enabled", "focus"},
         {"andromeda.animation.dim_unfocused.dim", "focus"},
         {"shell.window_switcher.style", "window-switcher"},

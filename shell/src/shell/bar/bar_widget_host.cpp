@@ -12,6 +12,7 @@
 #include "idle/idle_inhibitor.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "render/animation/motion_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
@@ -386,6 +387,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   const bool hoverHighlight = !instance.barConfig.islands;
 
   instance.widgetByRoot.clear();
+  instance.pressAnims.clear();
   instance.hoverHighlightWidget = nullptr;
   if (instance.hoverUnderlay != nullptr) {
     while (!instance.hoverUnderlay->children().empty()) {
@@ -456,29 +458,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           anchorY = *anchorSurfaceY;
         }
         const auto island = islandRectAt(*inst, anchorX, anchorY);
-        // A bar with no islands (Windows and macOS layouts): the sheet morphs out of the clicked widget instead.
-        // A member of a capsule group (the status cell) opens from the whole group.
-        const auto widgetRect = [inst, w]() -> std::optional<std::array<float, 4>> {
-          const Node* node = w->barHoverBox();
-          for (const auto* runs : {&inst->startCapsuleRuns, &inst->centerCapsuleRuns, &inst->endCapsuleRuns}) {
-            for (const BarCapsuleRun& run : *runs) {
-              if (run.widgets.size() > 1 && std::ranges::contains(run.widgets, w)) {
-                node = run.shell;
-              }
-            }
-          }
-          if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
-            node = w->root();
-          }
-          if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
-            return std::nullopt;
-          }
-          float x = 0.0F;
-          float y = 0.0F;
-          Node::absolutePosition(node, x, y);
-          return std::array<float, 4>{x, y, node->width(), node->height()};
-        };
-        const auto source = island ? island : widgetRect();
+        const auto source = island ? island : widgetSourceRect(*inst, *w);
         std::optional<std::array<float, 4>> sourceOutput;
         // A sheet under an end-lane island keeps the island's trailing edge (proto .cc, .o-tray: right 8).
         const bool endIsland = island && islandLaneAt(*inst, anchorX, anchorY) == std::optional<std::size_t>{2};
@@ -511,6 +491,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
             .sourceSurface = source && inst->surface != nullptr ? inst->surface->wlSurface() : nullptr,
             .sourceRect = source.value_or(std::array<float, 4>{}),
             .sourceOutputRect = sourceOutput,
+            .fromCenterLane = inCenterLane(*inst, *w),
             .userInput = userInput,
         };
         if (activation == Widget::PanelActivation::Open) {
@@ -524,6 +505,7 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       });
       if (auto* tray = dynamic_cast<TrayWidget*>(widget.get())) {
         tray->setHoverOverlayParent(instance.hoverUnderlay);
+        tray->setHoverCells(hoverHighlight);
       }
 
       widget->create();
@@ -748,6 +730,18 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   attach(instance.endWidgets, instance.endCapsuleRuns, instance.endSection);
 }
 
+namespace {
+
+  void paintHoverBox(Widget& widget) {
+    const float alpha = kWidgetHoverFillAlpha * widget.barHoverProgress()
+        + kWidgetPressFillAlpha * std::clamp(widget.barPressProgress(), 0.0F, 1.0F);
+    Box* box = widget.barHoverBox();
+    box->setVisible(alpha > 0.0001F);
+    box->setFill(scaleAlpha(widget.widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)), alpha));
+  }
+
+} // namespace
+
 void Bar::updateWidgetHoverHighlight(BarInstance& instance, InputArea* hoveredArea) {
   Widget* target = widgetFromHoveredArea(instance, hoveredArea);
   if (target != nullptr && (target->barHoverBox() == nullptr || !target->wantsBarHoverTint())) {
@@ -770,16 +764,56 @@ void Bar::animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, boo
   if (box == nullptr) {
     return;
   }
-  const ColorSpec fill = widget.widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
-  instance.animations.cancelForOwner(box);
-  instance.animations.animateSpring(
-      widget.barHoverProgress(), hovered ? 1.0F : 0.0F, Style::spring(hovered ? Tokens::springFadeOut : Tokens::springFade),
-      [&widget, box, fill](float progress) {
+  widget.setBarHoverAnimation(instance.animations.drive(
+      widget.barHoverAnimation(), widget.barHoverProgress(), hovered ? 1.0F : 0.0F,
+      Style::spring(hovered ? Tokens::springFadeOut : Tokens::springFade),
+      [&widget](float progress) {
         widget.setBarHoverProgress(progress);
-        box->setVisible(progress > 0.001F);
-        box->setFill(scaleAlpha(fill, kWidgetHoverFillAlpha * progress));
+        paintHoverBox(widget);
       },
-      {}, box
+      [&widget] { widget.setBarHoverAnimation(0); }, box
+  ));
+  if (instance.surface != nullptr) {
+    instance.surface->requestRedraw();
+  }
+}
+
+// Press (P2): the pressed item gives and springs back, and its hover box takes one more step of the fill ladder.
+void Bar::animateAreaPress(BarInstance& instance, InputArea& area, bool pressed) {
+  Widget* widget = widgetFromHoveredArea(instance, &area);
+  if (widget == nullptr || widget->isBarClickThrough()) {
+    return;
+  }
+  const bool whole = &area == widget->outerNode();
+  if (whole && !widget->wantsBarHoverHighlight()) {
+    return; // the row around items that press one by one
+  }
+  Box* box = whole && widget->wantsBarHoverTint() ? widget->barHoverBox() : nullptr;
+  const float extent = std::max(area.width(), area.height()) / std::max(0.01F, widget->contentScale());
+  // Rulebook 7.8: no scale under reduced motion, so only the fill answers.
+  const float depth = MotionService::instance().reduced() ? 1.0F
+      : extent <= 96.0F                                  ? Tokens::motionPressScaleSmall
+      : extent <= 240.0F                                 ? Tokens::motionPressScaleMedium
+                                                         : 1.0F;
+  if (depth == 1.0F && box == nullptr && area.scale() == 1.0F) {
+    return;
+  }
+  const float progress = box != nullptr ? widget->barPressProgress()
+      : depth < 1.0F                    ? (1.0F - area.scale()) / (1.0F - depth)
+                                        : 0.0F;
+  AnimationManager::Id& anim = instance.pressAnims[&area];
+  anim = instance.animations.drive(
+      anim, progress, pressed ? 1.0F : 0.0F, Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
+      [widget, box, node = &area, depth](float t) {
+        const float scale = 1.0F - (1.0F - depth) * t;
+        node->setScale(scale);
+        if (box != nullptr) {
+          widget->setBarPressProgress(t);
+          box->setScale(scale);
+          paintHoverBox(*widget);
+        }
+      },
+      {}, &area, 0.0F, Unit::Scale
   );
   if (instance.surface != nullptr) {
     instance.surface->requestRedraw();
@@ -788,17 +822,16 @@ void Bar::animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, boo
 
 void Bar::beginAccordionAnimation(BarInstance& instance, BarCapsuleRun& run, bool expanded) {
   run.accordionExpanded = expanded;
-  instance.animations.cancelForOwner(run.shell);
-  instance.animations.animateSpring(
-      run.accordionProgress, expanded ? 1.0F : 0.0F, Style::spring(Tokens::springMove),
+  run.accordionAnimId = instance.animations.drive(
+      run.accordionAnimId, run.accordionProgress, expanded ? 1.0F : 0.0F, Style::spring(Tokens::springMove),
       [&run, surface = instance.surface.get()](float progress) {
         run.accordionProgress = progress;
         if (surface != nullptr) {
           surface->requestLayout();
         }
       },
-      {}, run.shell
-  , 0.0F, Unit::Progress);
+      [&run] { run.accordionAnimId = 0; }, run.shell, 0.0F, Unit::Progress, true
+  );
 }
 
 void Bar::updateAccordionExpansion(BarInstance& instance, InputArea* hoveredArea) {

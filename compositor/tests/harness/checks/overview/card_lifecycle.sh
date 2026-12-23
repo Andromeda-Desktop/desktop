@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# A card admitted while the overview is open follows the same reveal as a normal-mode opener: fading in on windows_in
-# while the neighbour reflows on windows_move. Closing a card during tiled reflow must discard
-# the copied windows_move effect before windows_out runs. The move shader paints the live blue card red. The close
-# shader then paints its snapshot green only when it samples the original blue client, or magenta when the stale
-# move shader is still composed into the snapshot.
+# A card admitted while the overview is open follows the same reveal as a normal-mode opener: a tile that takes space from
+# its neighbour slides in with it on windows_move, opaque from its first frame, and a window that takes nobody's space
+# fades in on windows_in. Closing a card during tiled reflow must discard the copied windows_move effect before
+# windows_out runs. The move shader paints the live blue card red and the cyan one yellow. The close shader then paints
+# its snapshot green only when it samples the original blue client, or magenta when the stale move shader is still
+# composed into the snapshot.
 set -euo pipefail
 
 readonly FIRST_LOG="$ANDROMEDA_RUNTIME_DIR/overview-close-first.log"
@@ -12,9 +13,16 @@ readonly MOVING="$ANDROMEDA_RUNTIME_DIR/overview-close-moving.png"
 readonly DURING="$ANDROMEDA_RUNTIME_DIR/overview-close-during.png"
 readonly OPENED="$ANDROMEDA_RUNTIME_DIR/overview-close-opened.png"
 readonly AFTER="$ANDROMEDA_RUNTIME_DIR/overview-close-after.png"
+readonly LANDED="$ANDROMEDA_RUNTIME_DIR/overview-close-landed.png"
+readonly FLOAT_LOG="$ANDROMEDA_RUNTIME_DIR/overview-close-float.log"
+readonly FADING="$ANDROMEDA_RUNTIME_DIR/overview-close-fading.png"
+readonly FADED="$ANDROMEDA_RUNTIME_DIR/overview-close-faded.png"
 
 cat > "$ANDROMEDA_RUNTIME_DIR/overview-move.glsl" <<'GLSL'
-vec4 animation(vec2 uv) { return vec4(1.0, 0.0, 0.0, 1.0); }
+vec4 animation(vec2 uv) {
+    vec4 source = andromeda_sample(uv);
+    return vec4(source.a, step(0.5, source.g), 0.0, source.a);
+}
 GLSL
 cat > "$ANDROMEDA_RUNTIME_DIR/overview-close.glsl" <<'GLSL'
 vec4 animation(vec2 uv) {
@@ -70,6 +78,12 @@ enabled = false
 [overview]
 style = "strip"
 zoom = 0.5
+
+[[window_rule]]
+match.title = "^overview-close-float$"
+default_floating = true
+default_floating_size_px = { width = 420, height = 260 }
+default_position = { x = 430, y = 230, anchor = "top_left" }
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 
@@ -95,7 +109,8 @@ first_id=$(jq -r .id <<< "$first")
 "$ANDROMEDA" settle
 
 # Animation time only moves by clock-advance from here: samples land 120 ms and 720 ms into the admission, and 120 ms
-# into the close. Advancing 1600 ms finishes every timeline, including the reflow each change starts.
+# into the close. Advancing 1600 ms finishes every timeline of the admission. The tile that grows after the close first
+# waits up to 150 ms for its client to redraw, so 1800 ms finish that reflow.
 "$ANDROMEDA" clock-freeze
 
 # Mapping the second tile starts a long windows_move transition on the established first tile and its overview card.
@@ -118,29 +133,32 @@ if ((moving_red < 4000)); then
   exit 1
 fi
 
-# The opener fades in alongside the reflow its admission caused, exactly as it would outside the overview. Only the
-# opener carries green and blue, so a partial value counts it whether it is over the red card or the black backdrop.
-opening_dim=$(color_pixels "$MOVING" 'g > 0.08 && g < 0.7 && b > 0.08 && b < 0.7')
-if ((opening_dim < 4000)); then
-  echo "the overview opener did not fade in alongside the neighbour reflow: dim=$opening_dim"
+# The opener slides in alongside the reflow its admission caused, exactly as it would outside the overview. A fade on
+# windows_in would leave it at a fifth of its strength here.
+readonly OPENER_MOVES='r > 0.8 && g > 0.8 && b < 0.1'
+moving_opener=$(color_pixels "$MOVING" "$OPENER_MOVES")
+if ((moving_opener < 4000)); then
+  echo "the overview opener did not slide in, opaque, alongside the neighbour reflow: opaque=$moving_opener"
   exit 1
 fi
 
-# windows_in ends 600 ms after the admission, while windows_move still runs until 1600 ms.
 "$ANDROMEDA" clock-advance 600
 grim "$OPENED"
-opened_cyan=$(color_pixels "$OPENED" 'g > 0.8 && b > 0.8 && r < 0.1')
-if ((opened_cyan < 4000)); then
-  echo "the overview opener never finished its windows_in: opaque=$opened_cyan"
-  exit 1
-fi
 opened_red=$(color_pixels "$OPENED" 'r > 0.8 && g < 0.1 && b < 0.1')
-if ((opened_red < 4000)); then
-  echo "the overview opener's windows_in did not finish ahead of the neighbour reflow: red_pixels=$opened_red"
+opened_opener=$(color_pixels "$OPENED" "$OPENER_MOVES")
+if ((opened_red < 4000 || opened_opener < 4 * moving_opener)); then
+  echo "the overview opener did not grow with the neighbour reflow: red=$opened_red opener=$moving_opener then $opened_opener"
   exit 1
 fi
 "$ANDROMEDA" clock-advance 1600
 "$ANDROMEDA" settle
+grim "$LANDED"
+landed_cyan=$(color_pixels "$LANDED" 'g > 0.8 && b > 0.8 && r < 0.1')
+landed_moving=$(color_pixels "$LANDED" 'r > 0.8 && b < 0.1')
+if ((landed_cyan <= opened_opener || landed_moving > 40)); then
+  echo "the overview opener did not land in its slot without windows_move: opaque=$landed_cyan moving=$landed_moving"
+  exit 1
+fi
 
 "$ANDROMEDA" msg "window-close:$first_id" > /dev/null
 for _ in $(seq 80); do
@@ -164,7 +182,7 @@ if ((during_magenta > 40)); then
   exit 1
 fi
 
-"$ANDROMEDA" clock-advance 1600
+"$ANDROMEDA" clock-advance 1800
 "$ANDROMEDA" settle
 grim "$AFTER"
 after_green=$(color_pixels "$AFTER" 'g > 0.8 && r < 0.1 && b < 0.1')
@@ -174,4 +192,32 @@ if ((after_green > 40 || after_magenta > 40)); then
   exit 1
 fi
 
-echo "an overview opener faded in alongside its reflow, and the close discarded windows_move and cleaned up"
+# A floating opener takes nobody's space, so windows_in fades it in where it stands and ends after 600 ms.
+FILL_COLOR=0xFFFFFF00 "$ANDROMEDA_UNMAP_CLIENT" overview-close-float 420 260 > "$FLOAT_LOG" 2>&1 &
+for _ in $(seq 80); do
+  [[ $("$ANDROMEDA" windows --json | jq length) -eq 2 ]] && break
+  sleep 0.025
+done
+if [[ $("$ANDROMEDA" windows --json | jq length) -ne 2 ]]; then
+  echo "floating overview client never mapped"
+  exit 1
+fi
+readonly FLOAT_OPAQUE='r > 0.8 && g > 0.8 && b < 0.1'
+"$ANDROMEDA" clock-advance 120
+grim "$FADING"
+# Over the cyan tile a yellow window at a fifth of its strength keeps green full and takes a little blue away.
+fading=$(color_pixels "$FADING" 'r > 0.1 && r < 0.7 && g > 0.8 && b > 0.3 && b < 0.95')
+early=$(color_pixels "$FADING" "$FLOAT_OPAQUE")
+if ((fading < 4000 || early > 40)); then
+  echo "the floating overview opener did not fade in on windows_in: dim=$fading opaque=$early"
+  exit 1
+fi
+"$ANDROMEDA" clock-advance 600
+grim "$FADED"
+faded=$(color_pixels "$FADED" "$FLOAT_OPAQUE")
+if ((faded < 4000)); then
+  echo "the floating overview opener never finished its windows_in: opaque=$faded"
+  exit 1
+fi
+
+echo "overview openers slid in with their reflow or faded in, and the close discarded windows_move and cleaned up"

@@ -215,6 +215,8 @@ public:
   // Outside values saved under `stash.owner` at `stash.outside` paths (string nodes only), for Restore stashes.
   [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
   stashedOutside(const OverrideStash& stash) const;
+  // Whether a Save stash of `owner` waits for its Restore, an empty one too.
+  [[nodiscard]] bool hasStash(std::string_view owner) const;
   bool clearOverride(const std::vector<std::string>& path);
   // Moves [shell.animation] and [shell.screen_corners] out of the overrides file to the compositor; call it on every
   // compositor settings batch. The first batch sends each non-default value through `set` (key, value). A section goes

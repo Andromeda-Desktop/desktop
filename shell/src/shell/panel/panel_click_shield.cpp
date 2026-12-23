@@ -150,7 +150,8 @@ PanelClickShield::createShield(wl_output* output, LayerShellLayer layer, std::ve
   shield->viewport = wp_viewporter_get_viewport(m_wayland->viewporter(), shield->surface);
 
   shield->layerSurface = zwlr_layer_shell_v1_get_layer_surface(
-      m_wayland->layerShell(), shield->surface, output, static_cast<std::uint32_t>(layer), "noctalia-panel-click-shield"
+      m_wayland->layerShell(), shield->surface, output, static_cast<std::uint32_t>(layer),
+      "andromeda-panel-click-shield"
   );
   if (shield->layerSurface == nullptr) {
     if (shield->viewport != nullptr) {

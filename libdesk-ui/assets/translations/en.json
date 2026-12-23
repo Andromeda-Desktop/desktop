@@ -2049,7 +2049,7 @@
       "calendar-reminder-open": "Open",
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run noctalia config validate to list every required change.",
+      "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "config-migration-title": "Configuration update needed",
       "dbus-disabled": "DBus notifications disabled",
       "desktop-widgets-editor": "Widget editor",
@@ -2058,12 +2058,12 @@
       "greeter-sync-pending": "Syncing appearance to the greeter. If an administrator prompt appears, approve it; passwordless authorization follows system policy.",
       "greeter-sync-pending-console": "Syncing appearance to the greeter. If authorization is required, approve the polkit prompt in Andromeda, on a TTY, or on a console.",
       "greeter-sync-pending-legacy": "Syncing through the authenticated legacy helper. Administrator approval is required.",
-      "greeter-sync-pending-manual": "Files are staged for authenticated legacy sync. Run the positional apply helper in a terminal, preserving NOCTALIA_GREETER_STATE_DIR if you use a custom path, or configure shell.greeter_sync.privilege_command and sync again.",
-      "greeter-sync-pending-manual-pkexec": "Syncing appearance to the greeter. If administrator authorization is required and no prompt appears, run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\".",
+      "greeter-sync-pending-manual": "Files are staged for authenticated legacy sync. Run the positional apply helper in a terminal, preserving ANDROMEDA_GREETER_STATE_DIR if you use a custom path, or configure shell.greeter_sync.privilege_command and sync again.",
+      "greeter-sync-pending-manual-pkexec": "Syncing appearance to the greeter. If administrator authorization is required and no prompt appears, run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\".",
       "greeter-sync-success": "Appearance synced. Changes apply on the next login screen.",
       "greeter-sync-timeout": "Greeter sync is still waiting for authorization. Check a TTY or console for a polkit prompt, enable the polkit agent in Security settings, or run pkexec manually.",
-      "greeter-sync-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve NOCTALIA_GREETER_STATE_DIR if you use a custom path.",
-      "greeter-sync-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve ANDROMEDA_GREETER_STATE_DIR if you use a custom path.",
+      "greeter-sync-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "This shortcut accepts a single key without modifiers.",
       "keybind-invalid-printable": "Printable keys (letters, numbers, symbols) require a modifier such as Ctrl or Alt.",
@@ -2108,6 +2108,9 @@
     }
   },
   "osd": {
+    "toast": {
+      "undo": "Undo"
+    },
     "power": {
       "charging": "Charging · {percent} %",
       "on-battery": "On battery · {percent} %"
@@ -2215,6 +2218,114 @@
       "hibernate-unavailable": "This sleep mode isn't available right now.",
       "lock-body": "The session lock protocol is not available.",
       "lock-title": "Lock unavailable"
+    }
+  },
+  "shelf": {
+    "title": "Shelf",
+    "browse": "Browse in Shelf",
+    "clear": "Clear",
+    "collapse": "Collapse",
+    "collapse-name": "Collapse Shelf",
+    "collapse-tooltip": "Collapse Shelf (Esc)",
+    "copied": "Copied",
+    "copy-file-failed": "Couldn't copy file",
+    "copy-link-failed": "Couldn't copy the link",
+    "copy-text-failed": "Couldn't copy the text",
+    "drag-all": "Drag all",
+    "drag-all-tooltip": "Drag everything on the Shelf",
+    "drop-hint": "Drop files, links or text",
+    "items": "{count} item",
+    "items-plural": "{count} items",
+    "link-copied": "Link copied",
+    "on-shelf": "On Shelf",
+    "on-shelf-count": "On Shelf · {count}",
+    "on-shelf-empty": "Nothing on the Shelf",
+    "open-in-files": "Open in Files",
+    "open-link-failed": "Couldn't open the link",
+    "paste-hint": "or paste with Ctrl V",
+    "paste-nothing": "Nothing to paste",
+    "quick-look-unavailable": "Quick Look unavailable",
+    "browser": {
+      "back": "Back (Alt+Left)",
+      "indexed-only": "Indexed locations only",
+      "indexed-tooltip": "Search names and contents in indexed locations only",
+      "matches": "{count} match",
+      "matches-plural": "{count} matches",
+      "parent": "Parent folder (Alt+Up)",
+      "places": "Places",
+      "recent-only": "Recent only",
+      "results-for": "Results for “{query}”",
+      "retry-index": "Retry indexed search",
+      "shown": "{count} shown",
+      "shown-plural": "{count} shown",
+      "this-folder": "This Folder",
+      "this-location": "This location",
+      "this-pc": "This PC"
+    },
+    "card": {
+      "characters": "{count} character",
+      "characters-plural": "{count} characters",
+      "copy": "Copy",
+      "copy-tooltip": "Click to copy",
+      "folder": "Folder",
+      "open": "Open",
+      "open-link": "Open link",
+      "remove": "Remove from Shelf",
+      "text": "Text"
+    },
+    "day": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "edge": {
+      "drop": "Drop to hold",
+      "held": "{count} held",
+      "held-plural": "{count} held",
+      "hide": "Hide",
+      "hide-description": "Held files remain available in Shelf",
+      "hide-name": "Hide Shelf edge indicator",
+      "show": "Show",
+      "tooltip": "{number} item · click to open, drag to use",
+      "tooltip-plural": "{number} items · click to open, drag to use"
+    },
+    "notice": {
+      "full": "Shelf storage is full",
+      "image-too-large": "Image is over 32 MB",
+      "not-restored": "Those files could not be restored to Shelf",
+      "not-saved": "Couldn't save Shelf",
+      "only-web": "Only web links and local files can be held",
+      "refused": "Couldn't hold this drop",
+      "removed": "Removed from Shelf",
+      "some-refused": "Some files could not be held",
+      "text-too-large": "Text is over 4 MB",
+      "unpinned": "Shelf full. Unpinned {name}"
+    },
+    "places": {
+      "downloads": "Downloads",
+      "home": "Home",
+      "recent": "Recent",
+      "screenshots": "Screenshots"
+    },
+    "search": {
+      "files": "Search files",
+      "folder": "Search this folder",
+      "name": "Search Shelf files",
+      "pc": "Search this PC",
+      "recent": "Search recent files",
+      "shelf": "Search Shelf"
+    },
+    "status": {
+      "denied": "Permission denied",
+      "folder-empty": "This folder is empty",
+      "index-hint": "Search names and contents in indexed locations",
+      "index-none": "No matches in indexed locations",
+      "index-searching": "Searching indexed locations…",
+      "index-unavailable": "Indexed search unavailable",
+      "loading": "Loading…",
+      "missing": "Folder not found",
+      "no-files": "No files yet",
+      "no-matches": "No matching files",
+      "unreadable": "Couldn’t read this folder"
     }
   },
   "settings": {
@@ -2563,8 +2674,8 @@
       "sync-greeter": "Could not sync appearance to Andromeda Greeter.",
       "sync-greeter-physical-only": "Greeter sync needs the session on the physical displays. This session is headless, nested or an agent session.",
       "sync-greeter-timeout": "Greeter sync is still waiting for authorization. Check a TTY or console for a polkit prompt, enable the polkit agent in Security settings, or run pkexec manually.",
-      "sync-greeter-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve NOCTALIA_GREETER_STATE_DIR if you use a custom path.",
-      "sync-greeter-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve ANDROMEDA_GREETER_STATE_DIR if you use a custom path.",
+      "sync-greeter-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Could not rename named widget."
       },
@@ -3455,8 +3566,8 @@
         },
         "kind-label": "Kind",
         "location-label": "Location",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "Source ID",
         "name-placeholder": "my-plugins",
         "precedence-hint": "Lower sources override higher ones when they offer the same plugin.",
@@ -3966,7 +4077,7 @@
             "label": "On Started"
           },
           "wallpaper-changed": {
-            "description": "Command to run when the wallpaper changes; provides NOCTALIA_WALLPAPER_PATH and NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Command to run when the wallpaper changes; provides ANDROMEDA_WALLPAPER_PATH and ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "On Wallpaper Changed"
           },
           "wifi-disabled": {
@@ -5368,6 +5479,10 @@
             "always": "Always"
           }
         },
+        "input-focus-follows-mouse-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, a window takes focus on a click where windows overlap"
+        },
         "input-window-snapping": {
           "label": "Window Snapping",
           "description": "Drag a window to a screen edge or corner to fill half or a quarter"
@@ -5383,6 +5498,10 @@
         "input-cursor-follows-focus": {
           "label": "Cursor Follows Focus",
           "description": "Move the pointer to a window when it gets focus from the keyboard"
+        },
+        "input-cursor-follows-focus-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, the pointer stays where it is when the keyboard moves focus"
         },
         "general-focus-on-activate": {
           "label": "Focus on Activation",
@@ -6297,7 +6416,7 @@
     "window": {
       "export-config": "Export Config…",
       "export-config-saved": "Config export saved.",
-      "legacy-config-warning": "Legacy setting: {issue}. Edit this source entry; Andromeda is applying the replacement only temporarily. Run noctalia config validate to list every required change.",
+      "legacy-config-warning": "Legacy setting: {issue}. Edit this source entry; Andromeda is applying the replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "native-title": "Settings",
       "no-results": "No settings found",
       "no-results-hint": "Try a different setting name or config key.",
@@ -7213,6 +7332,14 @@
       "go": "Go",
       "view": "View",
       "window": "Window"
+    },
+    "palette": {
+      "more": "{count} more · ↑ scrolls",
+      "sessions": "Sessions",
+      "recent": "Recent",
+      "show": "Show ↩",
+      "apply": "Apply ↩",
+      "run": "Run ↩"
     }
   }
 }

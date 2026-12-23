@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "shell/lockscreen/lock_cards.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
@@ -16,21 +17,12 @@
 
 namespace {
 
-  // Same values as the clock gallery (lock_editor_gallery.cpp).
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.62F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 0.10F);
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr Color kSlotEdge = rgba(1.0F, 1.0F, 1.0F, 0.55F);
   constexpr Color kClear = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   constexpr float kPad = 16.0F;
   constexpr float kChipHeight = 28.0F;
   constexpr float kMinPanelWidth = 360.0F;
   constexpr float kTileWidth = 112.0F;
   constexpr float kTileHeight = 72.0F;
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 0.16F);
 
   RectNode* addRect(Node& parent) {
     auto rect = std::make_unique<RectNode>();
@@ -52,8 +44,8 @@ namespace {
 
   RoundedRectStyle outline(bool on, bool hover, float s) {
     return RoundedRectStyle{
-        .fill = hover ? kFill1 : kClear,
-        .border = on ? kAccentText : kSlotEdge,
+        .fill = hover ? lock_ink::fill2() : kClear,
+        .border = on ? lock_ink::accentText() : lock_ink::slotEdge(),
         .radius = Style::scaledRadius(Tokens::radiusR16, s),
         .borderWidth = (on ? 2.0F : 1.5F) * s,
         .borderDash = on ? 0.0F : 6.0F * s,
@@ -139,7 +131,7 @@ void LockEditorSlots::layout(
     if (i >= placed) {
       p.plus->setText("+");
       p.plus->setFontSize(Tokens::typeTitle3.size * s);
-      p.plus->setColor(kLabel2);
+      p.plus->setColor(lock_ink::ink2());
       p.plus->measure(renderer);
       p.plus->setPosition(std::round(p.rect.x + (p.rect.w - p.plus->width()) * 0.5F),
                           std::round(p.rect.y + (p.rect.h - p.plus->height()) * 0.5F));
@@ -200,7 +192,7 @@ void LockEditorSlots::layout(
     m_title->setText(i18n::tr("lockscreen.editor.bottom-slot"));
   }
   m_title->setFontSize(Tokens::typeTitle3.size * s);
-  m_title->setColor(kLabel1);
+  m_title->setColor(lock_ink::ink1());
   m_title->measure(renderer);
 
   const float pad = kPad * s;
@@ -224,7 +216,7 @@ void LockEditorSlots::layout(
   const float x = std::round((sw - w) * 0.5F);
   const float y = std::round(sh - 24.0F * s - h);
   m_panelRect = {x, y, w, h};
-  place(m_panelBg, m_panelRect, RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
+  place(m_panelBg, m_panelRect, RoundedRectStyle{.fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
   m_title->setPosition(x + pad, std::round(y + pad + (kChipHeight * s - m_title->height()) * 0.5F));
   float cx = x + w - pad - chipsW;
   for (const Item& item : items) {
@@ -247,20 +239,20 @@ void LockEditorSlots::layout(
     tile.rect = {std::round(x + pad + static_cast<float>(i) * (tileW + 8.0F * s)), tilesY, tileW, tileH};
     place(tile.bg, tile.rect,
           RoundedRectStyle{
-              .fill = on || state.hover == hit ? kFill2 : kFill1,
-              .border = ring ? kAccentText : kClear,
+              .fill = on || state.hover == hit ? lock_ink::fill3() : lock_ink::fill2(),
+              .border = ring ? lock_ink::accentText() : kClear,
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = ring ? 1.5F * s : 0.0F,
           });
     const bool sample = static_cast<std::size_t>(i) < state.samples.size();
     tile.value->setText(sample ? state.samples[static_cast<std::size_t>(i)].first : std::string("\u2014"));
     tile.value->setFontSize(Tokens::typeTitle3.size * s);
-    tile.value->setColor(kLabel1);
+    tile.value->setColor(lock_ink::ink1());
     tile.value->setMaxWidth(tileW - 16.0F * s);
     tile.value->measure(renderer);
     tile.name->setText(kindLabel(kind));
     tile.name->setFontSize(Tokens::typeFootnote.size * s);
-    tile.name->setColor(kLabel2);
+    tile.name->setColor(lock_ink::ink2());
     tile.name->setMaxWidth(tileW - 16.0F * s);
     tile.name->measure(renderer);
     const float stack = tile.value->height() + 4.0F * s + tile.name->height();

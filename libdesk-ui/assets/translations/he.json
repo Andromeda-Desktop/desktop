@@ -762,7 +762,7 @@
       "calendar-google-connect-start-failed": "לא ניתן היה להתחיל את אימות Google. נא לבדוק את חיבור הרשת ולנסות שוב.",
       "calendar-google-connect-start-http": "לא ניתן להתחיל את אימות Google. מתווך ה-OAuth החזיר HTTP {status}.",
       "calendar-google-connect-timeout": "פג תוקף האישור של Google. התחל את החיבור מחדש כשתהיה מוכן להתחבר.",
-      "config-migration-body": "יש לעדכן את {path} בקובץ המקור. Andromeda מיישמת החלפה זו באופן זמני בלבד. יש להריץ את noctalia config validate כדי להציג רשימה של כל השינויים הנדרשים.",
+      "config-migration-body": "יש לעדכן את {path} בקובץ המקור. Andromeda מיישמת החלפה זו באופן זמני בלבד. יש להריץ את andromeda-shell config validate כדי להציג רשימה של כל השינויים הנדרשים.",
       "config-migration-title": "נדרש עדכון תצורה",
       "dbus-disabled": "התראות DBus מושבתות",
       "desktop-widgets-editor": "עורך וידג'טים",
@@ -770,10 +770,10 @@
       "greeter-sync": "מקבל הפנים של Andromeda",
       "greeter-sync-pending": "ממתין לאישור מנהל כדי לכתוב ל-greeter.",
       "greeter-sync-pending-console": "ממתין לאישור מנהל. יש לאשר את בקשת ה־polkit ב־Andromeda, ב־TTY או במסוף, או להריץ את pkexec באופן ידני.",
-      "greeter-sync-pending-manual": "הקבצים מוכנים. הריצו במסוף: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\". או הגדירו את shell.greeter_sync.privilege_command (לדוגמה ghostty -e pkexec) וסנכרנו שוב.",
+      "greeter-sync-pending-manual": "הקבצים מוכנים. הריצו במסוף: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\". או הגדירו את shell.greeter_sync.privilege_command (לדוגמה ghostty -e pkexec) וסנכרנו שוב.",
       "greeter-sync-success": "המראה סונכרן. השינויים יחולו במסך הכניסה הבא.",
       "greeter-sync-timeout": "סנכרון ה-Greeter עדיין ממתין לאישור מנהל. בדוק ב-TTY או בקונסולה להנחיית polkit, הפעל את סוכן ה-polkit ב'הגדרות אבטחה', או הרץ את pkexec באופן ידני.",
-      "greeter-sync-timeout-manual": "סנכרון ה-Greeter עדיין דורש אישור מנהל. הרץ בטרמינל: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "סנכרון ה-Greeter עדיין דורש אישור מנהל. הרץ בטרמינל: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "קיצור דרך זה מקבל מקש בודד ללא מקשי צירוף.",
       "keybind-invalid-printable": "מקשים הניתנים להדפסה (אותיות, מספרים, סמלים) דורשים מקש שינוי כגון Ctrl או Alt.",
@@ -1136,7 +1136,7 @@
       "support-report": "שמירת דוח התמיכה נכשלה.",
       "sync-greeter": "לא ניתן היה לסנכרן את המראה עם Andromeda Greeter.",
       "sync-greeter-timeout": "סנכרון Greeter עדיין ממתין לאישור מנהל. יש לבדוק ב־TTY או בקונסולה אם מופיעה בקשת polkit, להפעיל את סוכן ה־polkit בהגדרות האבטחה, או להריץ את pkexec באופן ידני.",
-      "sync-greeter-timeout-manual": "סנכרון ה-Greeter עדיין דורש אישור מנהל. יש להריץ בטרמינל: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "סנכרון ה-Greeter עדיין דורש אישור מנהל. יש להריץ בטרמינל: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\"",
       "widget": {
         "rename": "לא ניתן היה לשנות את שם הווידג'ט."
       },
@@ -1518,8 +1518,8 @@
         },
         "kind-label": "סוג",
         "location-label": "מיקום",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "מזהה מקור",
         "name-placeholder": "הפלאגינים שלי",
         "precedence-hint": "מקורות נמוכים יותר דורסים את הגבוהים יותר כאשר הם מציעים את אותו התוסף.",
@@ -1600,7 +1600,7 @@
           "label": "עיגול פינות"
         },
         "custom-palette": {
-          "description": "בחר פלטה מ-~/.config/noctalia/palettes/",
+          "description": "בחר פלטה מ-~/.config/andromeda/shell/palettes/",
           "label": "פלטת צבעים מותאמת אישית",
           "search-placeholder": "חיפוש פלטות מותאמות אישית…"
         },
@@ -2066,7 +2066,7 @@
             "label": "בעת שינוי מצב העיצוב"
           },
           "wallpaper-changed": {
-            "description": "פקודה להרצה בעת שינוי הרקע; מספקת את המשתנים NOCTALIA_WALLPAPER_PATH ו־NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "פקודה להרצה בעת שינוי הרקע; מספקת את המשתנים ANDROMEDA_WALLPAPER_PATH ו־ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "בעת שינוי טפט"
           },
           "wifi-disabled": {
@@ -2571,7 +2571,7 @@
           "placeholder": "עיר, מדינה"
         },
         "location-auto-locate": {
-          "description": "זיהוי המיקום שלך באופן אוטומטי מכתובת ה-IP שלך דרך noctalia.dev",
+          "description": "שימוש בשירות המיקום של המערכת (GeoClue)",
           "label": "איתור אוטומטי (IP)"
         },
         "longitude": {
@@ -2786,10 +2786,6 @@
         "date-format": {
           "description": "פורמט תאריך ברירת מחדל עבור ממשק ה-shell ללא הגדרה משלו",
           "label": "פורמט תאריך"
-        },
-        "external-ip": {
-          "description": "בצע רזולוציה לכתובת ה-WAN הציבורית של החיבור (דרך api.noctalia.dev) והצג אותה בלשונית הרשת של ה-Control Center",
-          "label": "הצג כתובת WAN IP"
         },
         "greeter-sync-auto": {
           "description": "סנכרן אוטומטית את מסך הכניסה בכל פעם שהטפט, הצבעים או מצב העיצוב משתנים",
@@ -3893,7 +3889,7 @@
       "export-config": "ייצוא הגדרה…",
       "export-config-saved": "ייצוא ה-Config נשמר.",
       "filter-overridden": "עוקף",
-      "legacy-config-warning": "הגדרה מיושנת: {issue}. ערוך את רשומת המקור הזו; Andromeda מחילה את ההחלפה באופן זמני בלבד. הרץ noctalia config validate כדי להציג את כל השינויים הנדרשים.",
+      "legacy-config-warning": "הגדרה מיושנת: {issue}. ערוך את רשומת המקור הזו; Andromeda מחילה את ההחלפה באופן זמני בלבד. הרץ andromeda-shell config validate כדי להציג את כל השינויים הנדרשים.",
       "native-title": "הגדרות Andromeda",
       "no-results": "לא נמצאו הגדרות",
       "no-results-hint": "נסה שם הגדרה או מפתח תצורה אחר.",

@@ -201,7 +201,7 @@ andromeda subscribe workspaces |
 
 ## Audio input
 
-An external analyser, such as Noctalia, can supply a shared 64-band spectrum to [effect shaders](effects.md#audio-input). Keep a dedicated Unix socket connection to `$ANDROMEDA_SOCKET` open and send complete newline-delimited JSON snapshots. For example, a silent snapshot is:
+An external analyser, such as the Andromeda shell, can supply a shared 64-band spectrum to [effect shaders](effects.md#audio-input). Keep a dedicated Unix socket connection to `$ANDROMEDA_SOCKET` open and send complete newline-delimited JSON snapshots. For example, a silent snapshot is:
 
 ```json
 {
@@ -215,7 +215,7 @@ An external analyser, such as Noctalia, can supply a shared 64-band spectrum to 
 }
 ```
 
-`version` must be integer `2`; `bands` must contain exactly 64 finite numbers from 0 to 1, ordered low to high. This is a normalized spectrum coordinate, not a promise of exact frequency centers or edges. Noctalia's existing 64-band subscriber output passes through unchanged. Only version 2 is accepted, with exactly the `cmd`, `version`, and `bands` fields.
+`version` must be integer `2`; `bands` must contain exactly 64 finite numbers from 0 to 1, ordered low to high. This is a normalized spectrum coordinate, not a promise of exact frequency centers or edges. The Andromeda shell's existing 64-band subscriber output passes through unchanged. Only version 2 is accepted, with exactly the `cmd`, `version`, and `bands` fields.
 
 Each request, including its newline, is limited to 4,096 bytes. The first accepted snapshot claims the feed; another producer receives an error while that connection owns it. Audio connections accept only `effect-audio` requests.
 

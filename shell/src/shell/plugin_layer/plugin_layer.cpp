@@ -138,7 +138,7 @@ bool PluginLayer::initialize(const scripting::PluginLayerConfig& config) {
   const std::uint32_t width = requestedExtent(config.width, stretchesWidth(config), 0.0F);
   const std::uint32_t height = requestedExtent(config.height, stretchesHeight(config), 0.0F);
   auto surfaceConfig = LayerSurfaceConfig{
-      .nameSpace = "noctalia-plugin:" + m_entryId,
+      .nameSpace = "andromeda-plugin:" + m_entryId,
       .layer = toLayerShellLayer(config.layer),
       .anchor = config.anchors,
       .width = width,

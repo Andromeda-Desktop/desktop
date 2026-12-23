@@ -1159,7 +1159,6 @@ void SetupWizardPanel::syncPages() {
   ));
   const bool primaryOn = m_step != kPhone || m_phoneState == PhoneState::Paired;
   m_primaryButton->setEnabled(primaryOn);
-  m_primaryButton->setOpacity(primaryOn ? 1.0F : 0.38F);
 
   const bool linkUp = m_phoneState == PhoneState::Waiting || m_phoneState == PhoneState::Paired;
   show(m_phoneCard, linkUp);

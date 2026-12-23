@@ -484,8 +484,14 @@ namespace andromeda {
     if (!m_active || view->presentationSuppressed()) {
       return false;
     }
-    return std::ranges::any_of(m_outputs, [view](const auto& state) {
-      return std::ranges::any_of(state->cards, [view](const auto& card) { return card->view == view; });
+    // Only a sampled buffer passes frame callbacks on, so a card past the edge or fully covered shows nothing.
+    const auto drawn = [](const auto& entry) {
+      return entry->buffer != nullptr && entry->buffer->primary_output != nullptr;
+    };
+    return std::ranges::any_of(m_outputs, [&](const auto& state) {
+      return std::ranges::any_of(state->cards, [&](const auto& card) {
+        return card->view == view && std::ranges::any_of(card->surfaces, drawn);
+      });
     });
   }
 

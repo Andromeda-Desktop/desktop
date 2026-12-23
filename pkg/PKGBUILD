@@ -254,7 +254,7 @@ package_andromeda-system-git() {
 }
 
 package_andromeda() {
-  pkgdesc='Andromeda desktop: the Andromeda compositor, Noctalia shell, portal, and Link phone continuity'
+  pkgdesc='Andromeda desktop: the Andromeda compositor, shell, portal, and Link phone continuity'
   # Everything the desktop offers works out of the box; the power policy changes kernel defaults, so it stays opt-in.
   depends=(andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
     andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git
@@ -429,7 +429,7 @@ package_andromeda-compositor-git() {
 }
 
 package_andromeda-shell-git() {
-  pkgdesc='Noctalia desktop shell, desktop fork'
+  pkgdesc='Andromeda desktop shell'
   depends=(bash cairo curl fontconfig freetype2 git glib2 glibc harfbuzz hicolor-icon-theme jemalloc libgcc libglvnd
     libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
     libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland
@@ -442,12 +442,11 @@ package_andromeda-shell-git() {
   install=andromeda-shell.install
   meson install --no-rebuild -C build-shell --destdir "$pkgdir"
   install -Dm644 desktop/session/andromeda-askpass.sysusers "$pkgdir/usr/lib/sysusers.d/andromeda-askpass.conf"
-  # Old /usr/bin/noctalia name for upgraded systems with old configs.
+  # Users' keybinds and scripts call the shell by its old name.
   ln -s andromeda-shell "$pkgdir/usr/bin/noctalia"
   install -Dm644 desktop/session/andromeda-shell.service "$pkgdir/usr/lib/systemd/user/andromeda-shell.service"
-  ln -s andromeda-shell.service "$pkgdir/usr/lib/systemd/user/noctalia.service"
   install -Dm644 desktop/session/andromeda-lock.service "$pkgdir/usr/lib/systemd/user/andromeda-lock.service"
-  # Shell greeter mode: greetd runs it through /usr/share/noctalia-greeter/greetd.toml (andromeda-greeter-git).
+  # Shell greeter mode: greetd runs it through /usr/share/andromeda-greeter/greetd.toml (andromeda-greeter-git).
   install -Dm755 desktop/session/greetd/andromeda-greeter-session "$pkgdir/usr/lib/andromeda/andromeda-greeter-session"
   install -Dm644 desktop/session/pam.d/andromeda-greeter "$pkgdir/etc/pam.d/andromeda-greeter"
   install -Dm644 desktop/session/pam.d/andromeda-lock "$pkgdir/etc/pam.d/andromeda-lock"
@@ -501,17 +500,18 @@ package_andromeda-greeter-git() {
   provides=(noctalia-greeter)
   conflicts=(noctalia-greeter noctalia-greeter-desktop-git)
   replaces=(noctalia-greeter-desktop-git)
-  install=noctalia-greeter.install
+  install=andromeda-greeter.install
   local helper=build-shell/tools/greeter-apply-appearance
   install -Dm755 $helper/andromeda-greeter-apply-appearance "$pkgdir/usr/bin/andromeda-greeter-apply-appearance"
   install -Dm644 $helper/org.andromeda.greeter.apply-appearance.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.andromeda.greeter.apply-appearance.policy"
-  install -Dm644 desktop/shell/tools/greeter-apply-appearance/data/noctalia-greeter.tmpfiles \
-    "$pkgdir/usr/lib/tmpfiles.d/noctalia-greeter.conf"
   install -Dm644 desktop/session/pam.d/gdm-face "$pkgdir/etc/pam.d/gdm-face"
-  install -Dm644 desktop/session/greetd/config-greeter-mode.toml "$pkgdir/usr/share/noctalia-greeter/greetd.toml"
-  install -Dm644 desktop/session/greetd/noctalia-greeter.conf \
-    "$pkgdir/usr/lib/systemd/system/greetd.service.d/noctalia-greeter.conf"
+  install -Dm644 desktop/session/greetd/config-greeter-mode.toml "$pkgdir/usr/share/andromeda-greeter/greetd.toml"
+  # Local greetd configs and drop-ins of upgraded machines name the old path.
+  install -d "$pkgdir/usr/share/noctalia-greeter"
+  ln -s ../andromeda-greeter/greetd.toml "$pkgdir/usr/share/noctalia-greeter/greetd.toml"
+  install -Dm644 desktop/session/greetd/andromeda-greeter.conf \
+    "$pkgdir/usr/lib/systemd/system/greetd.service.d/andromeda-greeter.conf"
   install -Dm644 desktop/session/greetd/andromeda-login-fallback.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-login-fallback.service"
   install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"

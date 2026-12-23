@@ -109,6 +109,12 @@ namespace andromeda {
     m_server->cursor()->beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
+  void View::leaveDrag() {
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+      cursor->resetMode();
+    }
+  }
+
   void View::setMaximized(bool maximized, bool animate) {
     if (tiled() && m_workspace != nullptr) {
       // Only scrolling columns can overhang the viewport; widening a split tile would squash its siblings.
@@ -135,6 +141,9 @@ namespace andromeda {
     if (!maximized && maximizedToEdges()) {
       setMaximizedToEdges(false, animate);
       return;
+    }
+    if (maximized) {
+      leaveDrag();
     }
     // Record the target before cancelSizeAnimation synchronizes the current
     // presentation back through ScratchpadManager.
@@ -306,11 +315,7 @@ namespace andromeda {
     const View* keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
     const bool heldKeyboard = keyboardView != nullptr && keyboardView->placementRoot() == this;
     if (minimized) {
-      // The windows_out snapshot plays while the live node hides, shrinking into the dock icon when a dock set one.
-      const CloseSnapshotId snapshot = beginCloseAnimation();
-      if (snapshot != kInvalidCloseSnapshot && m_dockIconBox.has_value()) {
-        m_server->setCloseSnapshotTarget(snapshot, *m_dockIconBox);
-      }
+      minimizeIntoDock();
     }
     m_minimized = minimized;
     if (!minimized && tiled() && m_workspace != nullptr) {
@@ -327,10 +332,8 @@ namespace andromeda {
       }
     }
     syncShown();
-    if (shown()) {
-      // Restore grows out of the dock icon when a dock set one.
-      startOpenAnimation(minimized ? std::nullopt : m_dockIconBox);
-      syncAnimationEffects();
+    if (!minimized) {
+      restoreFromDock();
     }
     if (m_foreign != nullptr) {
       wlr_foreign_toplevel_handle_v1_set_minimized(m_foreign, minimized);
@@ -405,6 +408,9 @@ namespace andromeda {
     if (!roleInitialized() || maximized == maximizedToEdges()) {
       return;
     }
+    if (maximized) {
+      leaveDrag();
+    }
     const bool leavingFullscreen = maximized && scheduledFullscreen();
     if (leavingFullscreen) {
       setFullscreen(false, FullscreenExitLayout::DeferToCaller);
@@ -465,7 +471,7 @@ namespace andromeda {
     setMaximized(maximized);
   }
 
-  void View::restoreMaximizedForMove() {
+  void View::restoreMaximizedForMove(bool animate) {
     // Fullscreen temporarily covers an underlying floating-maximized state.
     // Moving the fullscreen surface must not consume the state that should be
     // revealed when fullscreen ends.
@@ -473,9 +479,9 @@ namespace andromeda {
       return;
     }
     if (maximizedToEdges()) {
-      setMaximizedToEdges(false, false);
+      setMaximizedToEdges(false, animate);
     } else if (floatingMaximized()) {
-      setMaximized(false, false);
+      setMaximized(false, animate);
     }
   }
 
@@ -1044,6 +1050,9 @@ namespace andromeda {
 
   void View::setFullscreen(bool fullscreen, FullscreenExitLayout exitLayout) {
     assert(!attached());
+    if (fullscreen) {
+      leaveDrag();
+    }
     m_deferredUnfullscreen.clear();
     const bool refreshHoverFocus = !fullscreen
         && mapped()

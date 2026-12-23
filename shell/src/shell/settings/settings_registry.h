@@ -303,6 +303,7 @@ namespace settings {
   struct RegistryEnvironment {
     // The compositor's own settings, once its settings manager has sent them; null leaves their pages out.
     const SettingsControl* compositorSettings = nullptr;
+    bool layoutGlassStashed = false;            // desktop_layout::Snapshot::glassStashed
     bool andromedaCompositor = false;           // the session runs on the andromeda compositor
     bool andromedaOverviewCloseOnLaunchSupported = false;
     bool screencopySupported = false;           // lockscreen blurred desktop + screenshot features

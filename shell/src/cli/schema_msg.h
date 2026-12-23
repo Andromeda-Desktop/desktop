@@ -740,7 +740,7 @@ namespace noctalia::cli {
         "notification-dismiss-latest", "Dismiss the most recent active notification", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command notificationShow{"notification-show",
-                                              "Show an internal Noctalia notification",
+                                              "Show an internal Andromeda notification",
                                               {},
                                               {},
                                               {},

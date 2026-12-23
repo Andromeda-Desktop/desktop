@@ -29,8 +29,11 @@ namespace andromeda {
     bool tiled = view->tiled();
     if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
         scratchpad != nullptr && scratchpad->contains(view)) {
-      view->restoreMaximizedForMove();
-      view->setFloating(true);
+      // A free one keeps its maximized box until the drag passes the threshold.
+      if (tiled || view->pinned()) {
+        view->restoreMaximizedForMove(false);
+        view->setFloating(true);
+      }
       tiled = false;
     }
 
@@ -173,6 +176,7 @@ namespace andromeda {
   }
 
   void Cursor::resetMode() {
+    m_grabMotionPending = false;
     clearSnapPreview();
     m_server->hideInsertHint();
     cancelDataDragEdgeScroll();
@@ -181,6 +185,10 @@ namespace andromeda {
       m_server->gestures()->endPointerScroll(true, 0);
     }
     const bool restoreDragPresentation = isDraggingView(view);
+    std::array<int, 2> drop{};
+    if (restoreDragPresentation) {
+      drop = dropOrigin(std::get<MoveGrab>(m_grab));
+    }
     if (auto* grab = std::get_if<MoveGrab>(&m_grab); grab != nullptr && grab->view != nullptr && grab->physics) {
       grab->view->endDragPhysics();
     }
@@ -203,7 +211,7 @@ namespace andromeda {
       // exactly like a drop: nothing else re-clamps where the drag parked the
       // window, and the margin must hold without waiting for a usable change.
       if (view->floating()) {
-        view->settleFloatingDrop(view->layoutX(), view->layoutY());
+        view->settleFloatingDrop(drop[0], drop[1]);
       }
     }
     // Resize scaling belongs to the grab, including every sibling tile it resizes. Clear it before restoring clips:
@@ -278,19 +286,21 @@ namespace andromeda {
     }
     const auto edge = snapZoneAt(area, m_cursor->x, m_cursor->y, grab->dwellReady ? 0 : shared);
     std::optional<SnapSpot> hit = edge ? std::optional<SnapSpot>(*edge) : std::nullopt;
-    // Free mode: the top edge shows the Snap Layouts flyout; a zone under the pointer takes the drop. Leaving the top
-    // edge and the sheet closes it again.
+    // Free mode: the top edge shows the Snap Layouts flyout; a zone under the pointer takes the drop. It stays on the way
+    // down to it, under a bar, and closes below it or at another edge.
     if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && grab->floatingLayout) {
       const wlr_box usable = output->usableArea();
       if (edge == SnapRegion::Top && !flyout->active()) {
-        flyout->open(*grab->view, usable.x + usable.width / 2, usable.y + 8, usable, false);
+        flyout->open(
+            *grab->view, usable.x + usable.width / 2, usable.y + scaledChrome(Tokens::componentPopoverOffset), usable, false
+        );
       }
       if (flyout->active() && flyout->view() == grab->view) {
         if (const std::optional<SnapZone> zone = flyout->zoneAt(m_cursor->x, m_cursor->y)) {
           hit = *zone;
         } else if (flyout->contains(m_cursor->x, m_cursor->y)) {
           hit.reset();
-        } else if (edge != SnapRegion::Top) {
+        } else if (edge ? edge != SnapRegion::Top : !flyout->beside(m_cursor->y)) {
           flyout->close();
         }
       }
@@ -315,7 +325,11 @@ namespace andromeda {
     content->height += bar;
     grab->snap = hit;
     grab->snapOutput = output;
-    m_server->insertHint().show(output, *content, config().appearance.cornerRadius);
+    // The scheme's own pane unless the config picks a colour for drop targets.
+    m_server->insertHint().show(
+        output, *content, windowCornerRadius(), config().colors.insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
+        HintRect::Point{m_cursor->x, m_cursor->y}
+    );
   }
 
   void Cursor::finishFloatMove(int x, int y) {
@@ -342,10 +356,20 @@ namespace andromeda {
         target->exitFullscreenForIncomingView(view);
       }
     }
+    if (view->scheduledFullscreen()) {
+      resetMode();
+      view->applyFullscreenLayout(true);
+      m_server->focusView(view, FocusReason::DragDrop);
+      return;
+    }
     // Commit the final position after any workspace transfer, including drags whose target was deferred until
     // release, so later restores use the dropped origin. A free drop settles into the grabbable margin here (animated,
     // exactly at release), since the drag itself may have parked the window mostly out of frame.
     const wlr_box usable = view->floatingUsableArea();
+    if (grab != nullptr && grab->resized && view->sizeAnimating()) {
+      const auto [shownX, shownY] = grabbedOrigin(*grab);
+      view->setDragPosition(shownX, shownY, false);
+    }
     const FloatingPoint settled = view->settleFloatingDrop(x, y);
 
     resetMode();

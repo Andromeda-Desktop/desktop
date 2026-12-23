@@ -213,6 +213,9 @@ namespace settings {
       );
 
       choice(Windows, "focus", "input.focus.follows_mouse", {"off", "sloppy", "always"}, true, "focus follows mouse hover pointer");
+      if (mode == "floating" && compositor.value("input.focus.follows_mouse") != "off") {
+        toggle(Windows, "focus", "input.focus.follows_mouse_floating", "focus follows mouse hover pointer free floating");
+      }
       {
         // One choice over the three switches: "save" is their defaults, "pause" also stops idle background services.
         const std::string labelKey = "settings.schema.andromeda.background-apps";

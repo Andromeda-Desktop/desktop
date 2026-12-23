@@ -9,6 +9,7 @@
 #include "workspace/slide_mode.h"
 #include "workspace/tab_presenter.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -296,6 +297,12 @@ namespace andromeda {
     // Advances the motion; true while it is still running.
     bool tickLayoutMotion(double nowMsec);
     [[nodiscard]] bool layoutMotionActive() const { return m_motion.progress.animating() || !m_motion.views.empty(); }
+    // Where the scrolling strip is on screen: its layout's scroll, or on the way there while a motion runs.
+    [[nodiscard]] double shownScroll() const;
+    // Shows the strip at its layout's scroll in the next frame, for input that drives it. A reflow goes on around it.
+    void followScroll();
+    // Settles the strip from where it is on screen at `velocity`, scroll px per second.
+    void releaseScroll(double velocity);
     // A resizing reflow held until its clients redraw (windows_resize.wait_for_redraw).
     [[nodiscard]] bool layoutMotionWaiting() const { return m_motion.wait != LayoutMotion::Wait::None; }
     // Explicit strip scrolling defers one hover refresh until its layout motion settles and the pointer moves.
@@ -333,6 +340,12 @@ namespace andromeda {
     void detachFromLayout(View* view);
     // Snap or animate every tiled member of the layout into its slot from wherever it is presented now.
     void applyTiledMotion(const wlr_box& usable, bool animate);
+    // applyTiledMotion for the strip as input left it: driven, released, or at rest.
+    void placeTiles(const wlr_box& usable, bool animate);
+    // Shifts the running reflow to the layout's scroll; false when the layout changed otherwise.
+    bool moveTilesWithScroll(const wlr_box& usable);
+    // The running motion's position and size progress.
+    [[nodiscard]] std::pair<double, double> layoutMotionProgress() const;
     void startLayoutTimelines(double positionSpeed, double sizeSpeed);
     // Advances a motion held by windows_resize.wait_for_redraw; true while it still holds.
     bool tickLayoutMotionWait(double nowMsec);
@@ -394,6 +407,7 @@ namespace andromeda {
         wlr_box to{};
         float direction = 1.0F;
         MotionAnchor anchor{};
+        double stripFrom = 0.0; // `from` along the strip, at scroll 0
       };
       // windows_move drives position and windows_resize size; the motion runs until both have settled. A timeline
       // restarted mid-flight with a spring carries the members' speed and runs the physics solver, whose value is the
@@ -419,6 +433,15 @@ namespace andromeda {
       std::vector<ViewEntry> views;
     };
     LayoutMotion m_motion;
+    // The strip's scroll on screen runs from `from` to `to` on the motion's position progress.
+    struct StripScroll {
+      double from = 0.0;
+      double to = 0.0;
+      bool follow = false;           // the pending arrange comes from input that drives the scroll
+      std::optional<double> release; // the pending arrange settles a release, at this speed
+      bool released = false;         // the motion settles a release: its progress may pass either end
+    };
+    StripScroll m_strip;
     struct TrackedCloseSnapshot {
       CloseSnapshotId id = kInvalidCloseSnapshot;
       wlr_box canvas{};
@@ -483,16 +506,20 @@ namespace andromeda {
     [[nodiscard]] bool slideActive() const { return m_slide.active(); }
     // The slide runs to a decided end: active() is already the workspace it lands on.
     [[nodiscard]] bool slideSettling() const { return m_slide.phase() == decltype(m_slide)::Phase::Settling; }
-    // The running slide can show this workspace: its source, its target, or a neighbour during a swipe.
+    // The running slide shows this workspace, or lands on it.
     [[nodiscard]] bool slideShows(const Workspace* workspace) const {
       const Slide* slide = m_slide.data();
-      return slide != nullptr && (workspace == slide->base || workspace == slide->previous || workspace == slide->next);
+      return slide != nullptr && std::ranges::find(slide->shown, workspace) != slide->shown.end();
     }
-    // Where the slide sits between its steps right now. A gesture that starts mid-settle picks the slide up here
-    // instead of snapping it to an end first.
+    // Where the slide sits, in steps from its base: the active workspace when a gesture has just begun it. A gesture
+    // that starts mid-settle picks the slide up here instead of snapping it to an end first.
     [[nodiscard]] double slideProgress() const { return m_slide.active() ? m_slide.data()->progress : 0.0; }
-    // The slide as the workspace_slide IPC event reports it: `to` is the workspace on the side `progress` points to,
-    // and `progress` is the fraction of the way from `from` to `to`. Idle reports the active workspace at 0.
+    // The workspace `steps` from the slide's base; null past the ends, or without a slide.
+    [[nodiscard]] Workspace* slideStep(int steps) const {
+      return m_slide.active() ? slideLane(*m_slide.data(), steps) : nullptr;
+    }
+    // The slide as the workspace_slide IPC event reports it: the two workspaces it is between, and the fraction of the
+    // way from `from` to `to`. Idle reports the active workspace at 0.
     struct SlideReport {
       std::string_view phase;
       const Workspace* from = nullptr;
@@ -500,12 +527,20 @@ namespace andromeda {
       double progress = 0;
     };
     [[nodiscard]] SlideReport slideReport() const;
+    // A gesture takes the slide over, or starts one, with the active workspace as its base.
     bool slideBegin(bool includePrev, bool includeNext);
     void slideApply(double progress);
     // Settle onto `delta` steps from the base. `velocity` is what the gesture still had when it was released, in steps
     // per second, and starts the settle from that speed instead of from rest; callers that are not a gesture pass 0.
     void slideSettle(int delta, double velocity = 0);
     void slideFinish();
+    // Ends the slide for the overview, whose filmstrip carries it on: where it was, in rows from the active workspace,
+    // and its speed in rows per second. Nothing when no slide moved along the row.
+    struct SlidePick {
+      double offset = 0;
+      double velocity = 0;
+    };
+    [[nodiscard]] std::optional<SlidePick> pickSlide();
     void sendSlideFrameDone(timespec* now) const;
     // Refresh the native pair bindings and shader inputs before output composition.
     void refreshReveal();
@@ -535,10 +570,15 @@ namespace andromeda {
 
     struct Slide {
       Workspace* base = nullptr;
+      // The view slides along the row of workspaces, `progress` steps from the base's place in it. A reveal instead
+      // blends the base with `previous` at -1 or `next` at 1, whatever their places are.
+      bool row = true;
       Workspace* previous = nullptr;
       Workspace* next = nullptr;
       double extent = 0;
       double progress = 0;
+      // The workspaces in the switch transition: those on screen, and the one the slide lands on.
+      std::vector<Workspace*> shown;
       fx_effect_shader* reveal = nullptr;
       std::optional<EffectPreset> revealPreset;
       AnimationTransition transition{};
@@ -560,6 +600,20 @@ namespace andromeda {
     };
     void beginReveal(Slide& slide);
     static void unbindReveal(Slide& slide, Workspace* workspace);
+    [[nodiscard]] double slideExtent() const;
+    [[nodiscard]] Workspace* slideLane(const Slide& slide, int lane) const;
+    [[nodiscard]] static int slideLaneOf(const Slide& slide, const Workspace* workspace);
+    // Whether any of a workspace `away` steps from the view is on screen.
+    [[nodiscard]] static bool slideVisible(const Slide& slide, double away);
+    void slidePlace(const Slide& slide, Workspace* workspace);
+    void slideEnter(Slide& slide, Workspace* workspace);
+    static void slideLeave(Slide& slide, Workspace* workspace);
+    // Drops the workspaces that are off screen and not on the way to `target`.
+    void slidePrune(Slide& slide, double target);
+    // Settles a slide in the Settling phase on `lane`, whose workspace becomes the active one.
+    void slideTo(int lane, double velocity);
+    // Sends the running slide to `workspace` from the position and speed on screen; false when it cannot show it.
+    bool slideRetarget(Workspace* workspace);
 
     Server* m_server = nullptr;
     Output* m_output = nullptr;

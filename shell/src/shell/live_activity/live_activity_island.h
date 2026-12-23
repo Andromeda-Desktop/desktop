@@ -3,9 +3,11 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
+#include "motion/desk_motion.h"
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
+#include "shell/live_activity/island_banner_swap.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
@@ -214,6 +216,7 @@ private:
     float restLength = 0.0F; // lane pill height, hugging its stacked content
     float restPadTop = 0.0F; // lane pill: rows above the stacked content
     float scale = 1.0F; // surface px per layout px
+    float cornerScale = 1.0F; // corner_radius_scale the scene was built with
     std::unique_ptr<LayerSurface> surface;
     // Our compositor morphs the island (clip and radius) and draws its shadow; null on other compositors.
     DskSurfaceClient* dsk = nullptr; // surface's own
@@ -279,6 +282,7 @@ private:
     Glyph* osdGlyph = nullptr;
     ProgressBar* osdBar = nullptr;
     ProgressBar* hoverProgress = nullptr;
+    Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
@@ -301,6 +305,9 @@ private:
     // The pointer is over the island (rest area or close button), whatever face it shows.
     bool pointerOver = false;
     bool bannerCloseOn = false; // the close button is shown or fading in
+    IslandBannerSwap bannerSwap;
+    AnimationManager::Id bannerSwapId = 0;
+    std::uint32_t pressedBanner = 0; // the banner the card drew at the last press
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
@@ -308,6 +315,7 @@ private:
     std::array<RestPart, kRestParts> restParts{};
     AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
     float restChange = 1.0F;               // its spring value, 0..1 with overshoot
+    float restSpan = 0.0F;                 // what the pill's width gains in it
     bool restLaidOut = false;              // the rest content has places to start a change from
     bool hovered = false;
     bool hoverMedia = false; // latched when the hover starts, so a pause does not swap the face under the pointer
@@ -325,6 +333,10 @@ private:
     std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
     float reveal = 1.0F; // 0..1 from `from` to `to`
+    FacePresence<kFaceCount> presence{static_cast<std::size_t>(Face::Rest)};
+    std::array<Rect, kFaceCount> leftRect{}; // each face's card when it last began to leave
+    float restMix = 1.0F; // how much the rest pill's material shows over the live tint, and its value at the last begin
+    float restMixFrom = 1.0F;
     float osdProgress = 0.0F;
     float dragOffset = 0.0F; // banner swipe: surface translate along dragAxis, logical px (negative = up)
     BannerSwipeAxis dragAxis = BannerSwipeAxis::Undecided;
@@ -333,10 +345,9 @@ private:
     float dragTravelX = 0.0F; // scroll travel since the first scroll event
     float dragTravelY = 0.0F;
     bool axisInverted = false; // of the axis event being dispatched (PointerEvent::axisInverted)
-    float dragLastTravel = 0.0F; // along dragAxis, at dragLastAt
-    float dragVelocity = 0.0F;   // px/ms along dragAxis
-    Timer scrollEnd;             // the scroll drag releases when its events stop
-    std::chrono::steady_clock::time_point dragLastAt;
+    desk::motion::VelocityTracker dragSpeed; // of dragOffset
+    std::uint32_t dragAt = 0;                // InputClock time of the last position in dragSpeed
+    Timer scrollEnd;                         // the scroll drag releases when its events stop
     std::optional<desk::motion::Spring> dragSpring; // engaged while a released card settles, stepped by frame ticks
     bool dragging = false;
     bool dragMoved = false;
@@ -357,7 +368,12 @@ private:
     bool arriving = false;
     Timer arrivalTimer;
     bool compositorTint = false; // the compositor draws the glass tint; the fills paint nothing
-    LiquidAppearance restAppearance; // measured at rest only; every face takes it, so an open card keeps the pill's tone
+    // dsk v32 (roleGlass): the pill and its cards are bar glass, a banner is notice glass, and an OSD keeps the glass
+    // of the face it covers. Each face shows the ink of its own role.
+    glass::Role cardRole = glass::Role::Bar;
+    glass::Role osdRole = glass::Role::Bar;
+    GlassInk barInk;
+    GlassInk noticeInk;
   };
 
   struct BannerItem {
@@ -412,21 +428,29 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
+  bool syncBannerSwap(Instance& inst);
+  // The card draws m_banner, so its buttons act on what the user reads.
+  [[nodiscard]] bool drawsBanner(const Instance& inst) const;
   void applyContent(Instance& inst);
   // P7a: after the rest parts took their target visibility, before layout. `before` holds where each part was drawn.
   // Returns true when a change starts; the leaving parts stay drawn out of the layout.
   bool prepareRestChange(Instance& inst, const std::array<RestPart, kRestParts>& before, bool lane);
-  void startRestChange(Instance& inst, bool grow);
+  void startRestChange(Instance& inst, float lastRestWidth);
   void applyRestChange(Instance& inst);
   void endRestChange(Instance& inst);
   void syncAppearance(Instance& inst);
-  void onBackdrop(Instance& inst, glass::BackdropSample sample);
   void applyReveal(Instance& inst, float reveal);
   void animateReveal(Instance& inst, Face face, float velocity);
   void bannerDragStart(Instance& inst, float x, float y);
   void bannerDragMove(Instance& inst, float x, float y);
   void bannerDragTravel(Instance& inst, float dx, float dy);
-  void bannerDragEnd(Instance& inst);
+  // `at`: when the hand let go.
+  // `at`: the InputClock time at which the hand let go.
+  void bannerDragEnd(Instance& inst, std::uint32_t at);
+  static void pushDragSpeed(Instance& inst, float offset);
+  // Px per second.
+  [[nodiscard]] static float bannerDragSpeed(const Instance& inst, std::uint32_t at);
   [[nodiscard]] bool bannerScroll(Instance& inst, const InputArea::PointerData& d);
   void setBannerHover(Instance& inst, bool hover);
   // Banner hover (close button, paused timeout) follows the pointer and the face: called on enter and leave, and when a
@@ -434,7 +458,8 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
-  void startBannerSpring(Instance& inst, bool dismiss);
+  // `speed`: px/ms along the drag's axis.
+  void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
   [[nodiscard]] bool bannerDragStale(const Instance& inst) const;
   void finishBannerDrag(Instance& inst, bool dismiss);
@@ -452,6 +477,15 @@ private:
   bool syncDsk(Instance& inst, bool animate, bool continueMirror);
   // The glass tint of `face`: the pill material at rest, the sheet tint expanded; alpha 0 when the shell paints it.
   [[nodiscard]] DskSurfaceClient::Value islandTint(const Instance& inst, Face face) const;
+  [[nodiscard]] static bool roleGlass(const Instance& inst);
+  // The property that carries the card's look into `face` on the spring of its clip: the role, or the tint before v32;
+  // nullopt when the measured tone sets the tint.
+  struct CardLook {
+    DskSurfaceClient::Property property;
+    DskSurfaceClient::Value value;
+  };
+  [[nodiscard]] std::optional<CardLook> cardLook(const Instance& inst, Face face) const;
+  void showInks(Instance& inst, bool animate = false);
   void startMirror(Instance& inst, const Rect& target, bool grow, bool continueFrom);
   void stepMirror(Instance& inst);
   [[nodiscard]] AnimationManager::Id startMirrorDriver(Instance& inst);
@@ -506,6 +540,7 @@ private:
   // `grow`: the target is larger than the last one, so the morph runs on the expand spring.
   void syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
   void syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow);
+  std::function<void(std::uint32_t)> mirrorStart(Instance& inst, std::uint32_t generation, bool continueMirror);
   [[nodiscard]] bool restUnderFullscreen(const Instance& inst) const;
   [[nodiscard]] bool fullscreenOn(const Instance& inst) const;
   [[nodiscard]] bool everyIslandFullscreen() const;

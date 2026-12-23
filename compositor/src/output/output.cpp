@@ -5,6 +5,7 @@
 #include "protocols/async_file_writer.h"
 #include "server/desktop_shell.h"
 #include "config/resolve.h"
+#include "core/animation.h"
 #include "core/log.h"
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
@@ -427,6 +428,12 @@ namespace andromeda {
     return box;
   }
 
+  bool Output::overlaps(const wlr_box& box) const {
+    const wlr_box screen = layoutBox();
+    wlr_box shown{};
+    return wlr_box_intersection(&shown, &box, &screen);
+  }
+
   wlr_box Output::usableArea() const {
     wlr_box area = m_localUsableArea;
     const wlr_box box = layoutBox();
@@ -726,6 +733,8 @@ namespace andromeda {
     return m_configuredSubmit.has_value() || m_configuredCommit.pending();
   }
 
+  bool Output::darkForSleep() const { return !configuredWorkPending() && (!m_output->enabled || m_sleepDark); }
+
   void Output::onConfiguredRenderReady(void* data, bool /*ok*/) { static_cast<Output*>(data)->resumeConfiguredRun(); }
 
   void Output::resumeConfiguredRun() {
@@ -784,6 +793,7 @@ namespace andromeda {
     if (Ipc* ipc = m_server->ipc()) {
       ipc->notifyConfiguredWork();
     }
+    m_server->noteOutputSettled();
     return finished.result;
   }
 
@@ -1825,17 +1835,20 @@ namespace andromeda {
   void Output::setZoom(double factor) {
     constexpr double kMaxZoom = 16.0;
     factor = std::clamp(factor, 1.0, kMaxZoom);
-    if (factor == m_zoom || m_output->transform != WL_OUTPUT_TRANSFORM_NORMAL) {
+    if (factor == m_zoom.target() || m_output->transform != WL_OUTPUT_TRANSFORM_NORMAL) {
       return;
     }
-    const bool wasZoomed = m_zoom > 1.0;
-    m_zoom = factor;
-    const bool zoomed = m_zoom > 1.0;
-    if (zoomed != wasZoomed) {
+    m_zoom.to(factor);
+    showZoom();
+  }
+
+  void Output::showZoom() {
+    const bool magnified = m_zoom.magnifies();
+    if (magnified != std::exchange(m_magnified, magnified)) {
       // The cursor is drawn into the frame so it is magnified with everything under it.
-      wlr_output_lock_software_cursors(m_output, zoomed);
-      wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !zoomed && configuredDirectScanoutEnabled());
-      if (!zoomed && m_zoomSwapchain != nullptr) {
+      wlr_output_lock_software_cursors(m_output, magnified);
+      wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !magnified && configuredDirectScanoutEnabled());
+      if (!magnified && m_zoomSwapchain != nullptr) {
         wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
       }
     }
@@ -1846,7 +1859,7 @@ namespace andromeda {
   wlr_fbox Output::zoomView() const {
     const wlr_box box = layoutBox();
     const wlr_cursor* cursor = m_server->cursor()->wlr();
-    return zoomBox(cursor->x - box.x, cursor->y - box.y, box.width, box.height, m_zoom);
+    return zoomBox(cursor->x - box.x, cursor->y - box.y, box.width, box.height, m_zoom.shown());
   }
 
   std::optional<wlr_fbox> Output::applyZoom(wlr_output_state& state) {
@@ -2299,7 +2312,7 @@ namespace andromeda {
     }
     if (m_heldFramePhase == HeldFramePhase::Crossing) {
       m_heldFrame->release(config().appearance.reduceMotion);
-      m_heldFrameLastStep = std::chrono::steady_clock::now();
+      m_heldFrameStepMs.reset();
       wlr_output_schedule_frame(m_output);
     } else if (m_heldFramePhase == HeldFramePhase::Gone) {
       m_heldFrame.reset();
@@ -2309,14 +2322,14 @@ namespace andromeda {
   void Output::setThemeCross(ThemeCross next) {
     using enum ThemeCross;
     const ThemeCross from = m_themeCross;
-    const bool valid = (from == Idle && next == Capturing) || (from == Capturing && (next == Held || next == Idle))
-        || (from == Held && next == Fading) || (from == Fading && (next == Idle || next == Held));
+    const bool valid = (from == Idle && next == Capturing) || (from == Capturing && next != Capturing)
+        || (from == Held && next == Fading) || (from == Fading && (next == Idle || next == Capturing));
     if (!valid) {
       kLog.error("output '{}': theme cross {} -> {} rejected", m_output->name, static_cast<int>(from), static_cast<int>(next));
       return;
     }
     m_themeCross = next;
-    if (next == Idle || next == Capturing) {
+    if (next == Idle) {
       m_themeFrame.reset();
     }
     if (m_themeTimer == nullptr) {
@@ -2326,7 +2339,7 @@ namespace andromeda {
     wl_event_source_timer_update(m_themeTimer, next == Held ? 1000 : next == Capturing ? 200 : 0);
     if (next == Fading) {
       m_themeFrame->release(config().appearance.reduceMotion);
-      m_themeLastStep = std::chrono::steady_clock::now();
+      m_themeStepMs.reset();
     }
     if (next != Idle) {
       wlr_output_schedule_frame(m_output);
@@ -2345,12 +2358,8 @@ namespace andromeda {
       return;
     }
     m_themeSerial = serial;
-    // A held or fading frame still shows the look before the first switch, so a newer switch keeps it.
-    if (m_themeCross == ThemeCross::Fading) {
-      m_themeFrame->restore();
-      setThemeCross(ThemeCross::Held);
-      return;
-    }
+    // A held frame is still what the screen shows, so a newer switch keeps it. A fading one is only part of the
+    // picture, so the screen is copied again.
     if (m_themeCross == ThemeCross::Held) {
       wl_event_source_timer_update(m_themeTimer, 1000);
       return;
@@ -2370,12 +2379,14 @@ namespace andromeda {
     if (m_themeCross != ThemeCross::Capturing) {
       return;
     }
-    m_themeFrame = HeldFrame::copy(m_output, m_server->renderer(), frame, m_server->heldFrameTree());
-    if (m_themeFrame == nullptr) {
-      kLog.warn("output '{}': theme frame copy failed; switching without a fade", m_output->name);
-      setThemeCross(ThemeCross::Idle);
+    std::unique_ptr<HeldFrame> copy =
+        HeldFrame::copy(m_output, m_server->renderer(), frame, m_server->heldFrameTree());
+    if (copy == nullptr) {
+      kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output->name);
+      endThemeCapture();
       return;
     }
+    m_themeFrame = std::move(copy);
     int width = 0;
     int height = 0;
     wlr_output_effective_resolution(m_output, &width, &height);
@@ -2390,34 +2401,41 @@ namespace andromeda {
     if (self->m_themeCross == ThemeCross::Held) {
       self->setThemeCross(ThemeCross::Fading);
     } else if (self->m_themeCross == ThemeCross::Capturing) {
-      kLog.warn("output '{}': no frame within 200 ms of a theme freeze; switching without a fade", self->m_output->name);
-      self->setThemeCross(ThemeCross::Idle);
+      kLog.warn("output '{}': no frame within 200 ms of a theme freeze; switching without a new fade", self->m_output->name);
+      self->endThemeCapture();
     }
     return 0;
   }
 
-  void Output::stepThemeFrame() {
+  void Output::endThemeCapture() {
+    setThemeCross(m_themeFrame != nullptr ? ThemeCross::Fading : ThemeCross::Idle);
+  }
+
+  namespace {
+    // Seconds a cross moves on at `nowMsec`: one refresh on its first step, and a stall as one long frame.
+    double crossStep(std::optional<double>& last, double nowMsec) {
+      const double step = last ? AnimatedValue::clockStep(nowMsec - *last) : AnimatedValue::firstStep();
+      last = nowMsec;
+      return step / 1000.0;
+    }
+  } // namespace
+
+  void Output::stepThemeFrame(double nowMsec) {
     if (m_themeCross != ThemeCross::Fading) {
       return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    const double seconds = std::chrono::duration<double>(now - m_themeLastStep).count();
-    m_themeLastStep = now;
-    if (m_themeFrame->step(seconds)) {
+    if (m_themeFrame->step(crossStep(m_themeStepMs, nowMsec))) {
       wlr_output_schedule_frame(m_output);
     } else {
       setThemeCross(ThemeCross::Idle);
     }
   }
 
-  void Output::stepHeldFrame() {
+  void Output::stepHeldFrame(double nowMsec) {
     if (m_heldFramePhase != HeldFramePhase::Crossing) {
       return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    const double seconds = std::chrono::duration<double>(now - m_heldFrameLastStep).count();
-    m_heldFrameLastStep = now;
-    if (m_heldFrame->step(seconds)) {
+    if (m_heldFrame->step(crossStep(m_heldFrameStepMs, nowMsec))) {
       wlr_output_schedule_frame(m_output);
     } else {
       advanceHeldFrame(HeldFrameEvent::CrossSettled);
@@ -2448,9 +2466,6 @@ namespace andromeda {
       if (layer->output() == this) {
         soonest(layer->pollBackdrop());
       }
-    }
-    if (SnapFlyout* flyout = m_server->snapFlyout()) {
-      soonest(flyout->pollBackdrop());
     }
     soonest(Popup::pollBackdrops(this));
     for (const auto& view : m_server->views()) {
@@ -3027,8 +3042,6 @@ namespace andromeda {
     }
     advanceHeldFrame(HeldFrameEvent::GreeterShown);
     const OutputFrameScope frameScope(*m_server);
-    stepHeldFrame();
-    stepThemeFrame();
     // A disarm is a timerfd_settime syscall: only when armed.
     if (m_frameRetryArmed) {
       wl_event_source_timer_update(m_frameRetryTimer, 0);
@@ -3036,6 +3049,9 @@ namespace andromeda {
     }
     m_handlingFrame = true;
 
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
+      cursor->flushGrabMotion();
+    }
     flushDirty();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -3078,9 +3094,12 @@ namespace andromeda {
     clockFrozen = m_server->animationClockFrozen();
 #endif
     AnimatedValue::setStallClamp(!clockFrozen);
-    // The frozen test clock steps whole; without a fixed refresh no period is known.
-    AnimatedValue::setFirstStep(clockFrozen || vblankNs == 0 ? 0.0 : static_cast<double>(m_refreshNs) / 1e6);
-    m_server->tickAnimations(m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6));
+    // The frozen test clock steps whole.
+    AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
+    const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
+    stepHeldFrame(sampleMsec);
+    stepThemeFrame(sampleMsec);
+    m_server->tickAnimations(sampleMsec);
     if (stampEffectTime && m_outputEffectsTimed) {
       applyOutputEffects();
     }
@@ -3280,7 +3299,7 @@ namespace andromeda {
         fx_renderer_defer_submits(m_server->renderer(), true);
         built = wlr_scene_output_build_state(m_sceneOutput, &state, &sceneOptions);
         // Inside the deferral: its submit queues behind the scene's, so main never waits for the frame's flush.
-        if (built && m_zoom > 1.0) {
+        if (built && m_zoom.shown() > 1.0) {
           frame.zoom = applyZoom(state);
         }
         fx_renderer_defer_submits(m_server->renderer(), false);

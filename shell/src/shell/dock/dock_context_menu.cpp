@@ -15,6 +15,7 @@
 #include "compositors/wayland_toplevels.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace shell::dock {
@@ -50,10 +51,10 @@ namespace shell::dock {
   }
 
   namespace {
-    // Shows `entries` as a dock popup menu at the pointer; `onActivate` gets the chosen entry id, then the menu closes.
+    // Shows `entries` as a menu beside `place`; `onActivate` gets the chosen entry id, then the menu closes.
     std::unique_ptr<DockPopup> showMenu(
         std::unique_ptr<DockPopup> menu, CompositorPlatform& platform, ConfigService& config,
-        RenderContext& renderContext, Surface* parent, wl_output* output,
+        RenderContext& renderContext, Surface* parent, wl_output* output, const DockMenuPlace& place,
         std::vector<ContextMenuControlEntry> entries, const std::function<void(std::int32_t)>& onActivate,
         const std::function<void()>& closeMenu, std::function<void()> onFirstPresent = {}
     ) {
@@ -61,8 +62,7 @@ namespace shell::dock {
         kLog.warn("dock: no dock surface for the item menu");
         return nullptr;
       }
-      const auto ptrX = static_cast<std::int32_t>(platform.lastPointerX());
-      const auto ptrY = static_cast<std::int32_t>(platform.lastPointerY());
+      const float scale = std::max(0.1F, config.config().accessibility.uiScale);
 
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
       menu->menu->setShadowConfig(config.config().shell.shadow);
@@ -76,12 +76,15 @@ namespace shell::dock {
       });
       menu->menu->open(ContextMenuPopupRequest{
           .entries = std::move(entries),
-          .minMenuWidth = kMenuWidth,
-          .maxMenuWidth = Style::menuAutoMaxWidth,
-          .anchor = ContextMenuPopup::pointerAnchor(ptrX, ptrY),
+          .minMenuWidth = kMenuWidth * scale,
+          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .contentScale = scale,
+          .anchor = place.anchor,
           .parent = PopupParent{.surface = parent, .output = platform.wayland().outputId(output)},
           .inputSerial = platform.lastInputSerial(),
-          .placement = ContextMenuPopup::pointerPlacement(),
+          .placement = ContextMenuPopup::edgePlacement(
+              place.edge, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * scale))
+          ),
           .onFirstPresent = std::move(onFirstPresent),
       });
       return menu->menu->isOpen() ? std::move(menu) : nullptr;
@@ -90,7 +93,7 @@ namespace shell::dock {
 
   std::unique_ptr<DockPopup> createItemMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockConfig& dockConfig,
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   ) {
     auto menu = std::make_unique<DockPopup>();
@@ -209,14 +212,14 @@ namespace shell::dock {
       }
     };
     return showMenu(
-        std::move(menu), platform, config, renderContext, parent, output, entries, onActivate,
+        std::move(menu), platform, config, renderContext, parent, output, place, entries, onActivate,
         callbacks.closeMenu, callbacks.onFirstPresent
     );
   }
 
   std::unique_ptr<DockPopup> createDockMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockOwnMenuCallbacks& callbacks
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockOwnMenuCallbacks& callbacks
   ) {
     std::vector<ContextMenuControlEntry> entries;
     if (callbacks.openTrash) {
@@ -235,7 +238,7 @@ namespace shell::dock {
       }
     };
     return showMenu(
-        std::make_unique<DockPopup>(), platform, config, renderContext, parent, output,
+        std::make_unique<DockPopup>(), platform, config, renderContext, parent, output, place,
         entries, onActivate, callbacks.closeMenu
     );
   }

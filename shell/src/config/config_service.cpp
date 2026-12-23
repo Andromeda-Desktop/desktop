@@ -842,9 +842,9 @@ std::string ConfigService::buildSupportReport() const {
 
   toml::table report;
   report.insert_or_assign("format_version", std::int64_t{1});
-  report.insert_or_assign("generated_by", "noctalia");
+  report.insert_or_assign("generated_by", "andromeda-shell");
   report.insert_or_assign("generated_at_utc", utcTimestamp());
-  report.insert_or_assign("noctalia_version", std::string(noctalia::build_info::version()));
+  report.insert_or_assign("andromeda_version", std::string(noctalia::build_info::version()));
   report.insert_or_assign("git_revision", std::string(noctalia::build_info::revision()));
   root.insert_or_assign("report", std::move(report));
 
@@ -1154,7 +1154,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
       // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
       resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandGap);
+        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
       }
     }
   }

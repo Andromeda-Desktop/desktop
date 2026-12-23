@@ -250,33 +250,18 @@ namespace {
   }
 
 
-  // Island content inset from its pill edge; the bar's main-axis padding equals it so the pill's outer edge sits at
-  // the bar's end margin.
-  float barIslandInset(const BarConfig& config) {
-    return std::round(Tokens::componentIslandInsetText * config.scale);
-  }
-
-  // R5: each island end is concentric with the item at that end: symbol ends 8 ((32 - 16) / 2), text ends 12.
+  // Island content inset from its pill edge. The bar's main-axis padding equals it, so the pill's outer edge sits at the
+  // bar's end margin.
   struct IslandInsets {
     float start;
     float end;
   };
 
   IslandInsets barIslandInsets(const BarConfig& config, std::size_t island) {
-    const float symbol = std::round(Tokens::componentIslandInsetSymbol * config.scale);
-    const float text = barIslandInset(config);
+    const float inset = std::round(Tokens::componentIslandEndInset * config.scale);
     const bool vertical = config.position == "left" || config.position == "right";
-    switch (island) {
-    case 0:
-      // The workspace dots lead: (32 - 7) / 2 rounds to the text inset. The app title ends a horizontal island; a
-      // vertical one ends at the app icon, whose 16 box carries about 2 of clear margin, so its ink also sits 12 in.
-      return {text, vertical ? std::round((Tokens::componentIslandInsetSymbol + 2.0F) * config.scale) : text};
-    case 2:
-      // Status symbols lead; the notification and mark symbols end it.
-      return {symbol, symbol};
-    default:
-      return {text, text};
-    }
+    // A vertical left island ends at the app icon, whose 16 box carries about 2 of clear margin.
+    return {inset, island == 0 && vertical ? std::round((Tokens::componentIslandEndInset - 2.0F) * config.scale) : inset};
   }
 
 
@@ -387,32 +372,6 @@ namespace bar_detail {
       island->setVisible(false);
       extra.island = static_cast<Box*>(insertIsland(std::move(island)));
       instance.extraIslands.push_back(extra);
-    }
-  }
-
-  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive) {
-    const auto& widgets = barLaneWidgets(instance, lane);
-    if (std::ranges::none_of(widgets, [](const auto& widget) { return islandBreakOf(widget) != nullptr; })) {
-      return;
-    }
-    std::vector<std::size_t> islandOfSegment;
-    for (std::size_t k = 0; k < instance.extraIslands.size(); ++k) {
-      if (instance.extraIslands[k].lane == lane) {
-        islandOfSegment.push_back(instance.islands.size() + k);
-      }
-    }
-    islandOfSegment.push_back(lane);
-    const auto segments = barLaneSegments(instance, lane);
-    for (std::size_t j = 0; j < segments.size(); ++j) {
-      const std::size_t island = j < islandOfSegment.size() ? islandOfSegment[j] : lane;
-      if (island >= instance.islandAppearances.size()) {
-        continue;
-      }
-      for (std::size_t i = segments[j].first; i < segments[j].last; ++i) {
-        if (Node* node = widgets[i]->layoutBoundsNode(); node != nullptr) {
-          instance.islandAppearances[island].apply(*node, adaptive);
-        }
-      }
     }
   }
 

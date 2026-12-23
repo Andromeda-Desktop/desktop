@@ -1,6 +1,6 @@
 ---
 title: IPC & Keybinds
-description: Commands you can run with noctalia msg for keybinds, scripts, and automation.
+description: Commands you can run with andromeda-shell msg for keybinds, scripts, and automation.
 sidebar:
   label: Overview
   order: 0
@@ -8,25 +8,25 @@ sidebar:
 
 import { LinkCard, CardGrid, Aside } from '@astrojs/starlight/components';
 
-IPC commands let you control Noctalia from a terminal, a compositor keybind, a script, or a hook.
+IPC commands let you control Andromeda from a terminal, a compositor keybind, a script, or a hook.
 
 All commands use this shape:
 
 ```sh
-noctalia msg <command>
+andromeda-shell msg <command>
 ```
 
 For example:
 
 ```sh
-noctalia msg dock-toggle
-noctalia msg volume-up
-noctalia msg panel-toggle launcher
-noctalia msg screenshot-region
+andromeda-shell msg dock-toggle
+andromeda-shell msg volume-up
+andromeda-shell msg panel-toggle launcher
+andromeda-shell msg screenshot-region
 ```
 
 <Aside type="note">
-  These pages list commands exactly as you run them. The same `noctalia msg ...` form is used in terminals, compositor keybinds, hooks, hot-corner commands, and idle command fields.
+  These pages list commands exactly as you run them. The same `andromeda-shell msg ...` form is used in terminals, compositor keybinds, hooks, hot-corner commands, and idle command fields.
 </Aside>
 
 ## Command lists
@@ -45,13 +45,13 @@ noctalia msg screenshot-region
 
 ## Compositor keybinds
 
-A compositor keybind only needs to launch a Noctalia command. The command part is compositor-agnostic:
+A compositor keybind only needs to launch an Andromeda command. The command part is compositor-agnostic:
 
 ```sh
-noctalia msg panel-toggle launcher
-noctalia msg panel-toggle control-center
-noctalia msg settings-toggle
-noctalia msg volume-up
+andromeda-shell msg panel-toggle launcher
+andromeda-shell msg panel-toggle control-center
+andromeda-shell msg settings-toggle
+andromeda-shell msg volume-up
 ```
 
 Use your compositor's normal `exec`, `spawn`, or command-binding syntax to run those commands.
@@ -65,19 +65,19 @@ Use your compositor's normal `exec`, `spawn`, or command-binding syntax to run t
 Not sure what else you can control? You can see all IPC commands via this terminal command:
 
 ```bash
-noctalia msg --help
+andromeda-shell msg --help
 ```
 
 ## Using IPC in config
 
-Config command fields run through the shell. Use the canonical IPC CLI when a command needs to call Noctalia, and compose it with other shell commands when needed:
+Config command fields run through the shell. Use the canonical IPC CLI when a command needs to call Andromeda, and compose it with other shell commands when needed:
 
 ```toml
 [idle.behavior.custom]
 timeout = 660
 action = "command"
-command = "noctalia msg session lock && notify-send 'Session locked'"
+command = "andromeda-shell msg session lock && notify-send 'Session locked'"
 
 [hooks]
-started = "noctalia msg panel-toggle launcher"
+started = "andromeda-shell msg panel-toggle launcher"
 ```

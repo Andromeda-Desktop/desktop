@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-Controls the dark/light modes used by Noctalia and by your apps.
+Controls the dark/light modes used by Andromeda and by your apps.
 
 ```toml
 [theme]
@@ -15,7 +15,7 @@ pure_black_dark   = false         # replace dark-mode backgrounds with pure blac
 toolkit_themes    = true          # GTK, Qt, KDE and fcitx5 apps use the desktop colors and accent
 ```
 
-Theme changes apply live when the resolved config changes, whether through Settings or edits to `~/.config/noctalia/*.toml`. See [Palette](/noctalia/theming/palette/) for color roles.
+Theme changes apply live when the resolved config changes, whether through Settings or edits to `~/.config/andromeda/shell/*.toml`. See [Palette](/noctalia/theming/palette/) for color roles.
 
 ---
 
@@ -27,15 +27,15 @@ This is the mode your apps run in: it selects the GTK, Qt and KDE colors (when `
 
 ## `shell_mode`
 
-Noctalia's own mode: bars, panels, the launcher, wallpaper directory selection, and the greeter appearance.
+Andromeda's own mode: bars, panels, the launcher, wallpaper directory selection, and the greeter appearance.
 
 | Value            | Description                                                            |
 | ---------------- | ---------------------------------------------------------------------- |
-| `follow`         | Track `mode`, so Noctalia and your apps switch together (default).     |
-| `dark` / `light` | Pin Noctalia to that variant while `mode` keeps driving apps.          |
-| `auto`           | Switch Noctalia on the `[location]` schedule, independently of `mode`. |
+| `follow`         | Track `mode`, so Andromeda and your apps switch together (default).     |
+| `dark` / `light` | Pin Andromeda to that variant while `mode` keeps driving apps.          |
+| `auto`           | Switch Andromeda on the `[location]` schedule, independently of `mode`. |
 
-Pinning it gives combinations such as a permanently dark bar with light apps, or a dark bar while apps follow the day/night schedule. Toolkit colors and the GNOME `color-scheme` preference never follow `shell_mode`; a `shell_mode`-only change repaints only Noctalia.
+Pinning it gives combinations such as a permanently dark bar with light apps, or a dark bar while apps follow the day/night schedule. Toolkit colors and the GNOME `color-scheme` preference never follow `shell_mode`; a `shell_mode`-only change repaints only Andromeda.
 
 ## `pure_black_dark`
 
@@ -43,7 +43,7 @@ When `true`, replaces dark-mode background roles with pure black while preservin
 
 ## `toolkit_themes`
 
-When `true` (default), GTK, Qt, KDE and fcitx5 apps use the desktop colors and accent, and Noctalia writes `org.gnome.desktop.interface color-scheme` (`prefer-dark` or `prefer-light`, through `gsettings` or `dconf`) whenever `mode` changes. Browsers, Electron, Qt, and GTK apps read this preference through the desktop portal to pick their dark or light look. Set it to `false` to manage both yourself.
+When `true` (default), GTK, Qt, KDE and fcitx5 apps use the desktop colors and accent, and Andromeda writes `org.gnome.desktop.interface color-scheme` (`prefer-dark` or `prefer-light`, through `gsettings` or `dconf`) whenever `mode` changes. Browsers, Electron, Qt, and GTK apps read this preference through the desktop portal to pick their dark or light look. Set it to `false` to manage both yourself.
 
 ### Related IPC
 

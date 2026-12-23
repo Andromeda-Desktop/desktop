@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Wi-Fi hotspot goes through NetworkManager (a mock on the private system bus records calls): the first
-# `noctalia msg hotspot-toggle` creates an access-point profile with shared IPv4 and a 12-character key, the next
+# `andromeda-shell msg hotspot-toggle` creates an access-point profile with shared IPv4 and a 12-character key, the next
 # deactivates it, and a third reuses the saved profile instead of adding another; hotspot-status follows each step.
 # Writes calls.txt and status.txt to $OUT (default ./artifacts/hotspot).
 set -euo pipefail

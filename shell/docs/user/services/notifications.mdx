@@ -33,9 +33,9 @@ play_sound      = true
 # allowed_urgencies = ["normal", "critical"]  # omit or list all three to allow every level
 ```
 
-- Internal Noctalia notifications (shell and plugins) are toast-only and are not stored in notification history, except [calendar reminders](/noctalia/services/calendar/#reminders).
-- Notification summaries are always plain text. Noctalia does not advertise body-markup support, so it strips the standard notification body tags (`b`, `i`, `u`, `a`, `img`, `br`) while preserving malformed or unsupported angle-bracket text literally. A `br` tag becomes a line break.
-- By default, dismissing a toast (right-click, close button, or `noctalia msg notification-clear-active`) only hides it. The entry stays in control-center history and still counts as unread until the notifications tab is opened. Set `keep_dismissed_in_history = false` to remove the history entry when its toast is dismissed. Timed-out notifications remain in history.
+- Internal Andromeda notifications (shell and plugins) are toast-only and are not stored in notification history, except [calendar reminders](/noctalia/services/calendar/#reminders).
+- Notification summaries are always plain text. Andromeda does not advertise body-markup support, so it strips the standard notification body tags (`b`, `i`, `u`, `a`, `img`, `br`) while preserving malformed or unsupported angle-bracket text literally. A `br` tag becomes a line break.
+- By default, dismissing a toast (right-click, close button, or `andromeda-shell msg notification-clear-active`) only hides it. The entry stays in control-center history and still counts as unread until the notifications tab is opened. Set `keep_dismissed_in_history = false` to remove the history entry when its toast is dismissed. Timed-out notifications remain in history.
 - When a notification holds a one-time sign-in or verification code (an OTP, a 2FA code), its banner and its card in the notification center show a **Copy** button for that code, as long as action buttons are shown. The code is found on this computer only, from the words around it, in English and more than a dozen other languages; numbers that read as an amount, a phone number, a date, a time or an order number are passed over. The copied code pastes as usual but is marked as a password, so it stays out of clipboard history. Notifications that hide their content, and apps that send their own Copy action, get no extra button.
 - When the sending app withdraws a notification itself (for example a chat app once the message has been read there), its history entry is kept but no longer counts as unread.
 - `history_retention_hours` removes stored notifications older than the configured number of hours. The default `0` retains history indefinitely; accepted values are `0`–`8760`.
@@ -70,7 +70,7 @@ show_toast    = false
 play_sound    = false
 ```
 
-Configure filtering in **Settings → Desktop → Notifications & OSD → Filtering**, or in the Noctalia TOML config stack.
+Configure filtering in **Settings → Desktop → Notifications & OSD → Filtering**, or in the Andromeda TOML config stack.
 
 ### Disable notification history
 
@@ -90,7 +90,7 @@ play_sound    = true
 
 The empty app match and `.*` content regex match every notification for toast/sound purposes. Because the first matching enabled filter wins, keep `no_history` first in `filter_order` if you add other filters. In Settings, leave **App** empty, enter `.*` for **Content Regex**, and disable **Save to history**. Note that a catch-all with `show_toast = false` would also hide internal shell/plugin toasts.
 
-This affects new notifications only. Use `noctalia msg notification-clear-history` to remove entries already stored in history.
+This affects new notifications only. Use `andromeda-shell msg notification-clear-history` to remove entries already stored in history.
 
 Shell notifications are toast-only and are not kept in history, with one exception: [calendar reminders](/noctalia/services/calendar/#reminders) are retained, because a reminder missed while you were away has no other place to surface. They appear under the app name `Calendar`, so a filter matching that name controls their toast, sound, and history like any other notification.
 

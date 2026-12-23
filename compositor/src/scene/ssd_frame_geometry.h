@@ -40,14 +40,16 @@ namespace andromeda {
     uint32_t edges = 0;
   };
 
-  // `shown` lists the buttons from the title outward, so the last one sits at the bar's edge on `side`.
+  // `shown` lists the buttons from the title outward, so the last one sits at the bar's edge on `side`. `width` and
+  // `height` are the drawn bar's; `ui` (appearance.ui_scale) sizes what the bar holds.
   [[nodiscard]] TitleBarLayout
   titleBarLayout(int width, int height, TitleBarButtonSide side, std::span<const TitleBarButton> shown,
-                 TitleBarStyle style = TitleBarStyle::Andromeda);
+                 TitleBarStyle style = TitleBarStyle::Andromeda, double ui = 1.0);
   // Coordinates relative to client content; the title bar lies above y = 0.
   [[nodiscard]] SsdFramePoint ssdFramePointAt(
       int contentWidth, int contentHeight, int titleBarHeight, int borderInset, bool resizable, TitleBarButtonSide side,
-      std::span<const TitleBarButton> shown, double x, double y, TitleBarStyle style = TitleBarStyle::Andromeda
+      std::span<const TitleBarButton> shown, double x, double y, TitleBarStyle style = TitleBarStyle::Andromeda,
+      double ui = 1.0
   );
   [[nodiscard]] wlr_box contentBoxInTile(const wlr_box& tile, int titleBarHeight);
 } // namespace andromeda

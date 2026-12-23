@@ -161,7 +161,7 @@ std::string ScreenRecorder::toggle(std::optional<LogicalRect> region) {
           selectSources();
         },
         [this](sdbus::IProxy& portal, Results options) {
-          options["session_handle_token"] = sdbus::Variant{std::format("noctalia_rec{}", m_session.ticket().id)};
+          options["session_handle_token"] = sdbus::Variant{std::format("andromeda_rec{}", m_session.ticket().id)};
           portal.callMethodAsync("CreateSession")
               .onInterface(kScreenCast)
               .withArguments(options)
@@ -185,7 +185,7 @@ void ScreenRecorder::portalRequest(
 ) {
   m_session.advance();
   const LatestRequest::Ticket seq = m_session.ticket();
-  const std::string token = std::format("noctalia_rec{}", seq.id);
+  const std::string token = std::format("andromeda_rec{}", seq.id);
   std::string sender = m_bus.connection().getUniqueName().substr(1);
   std::ranges::replace(sender, '.', '_');
   // Subscribed before the call, so a fast Response is never missed.
@@ -414,7 +414,7 @@ std::string ScreenRecorder::launch(const Source& source, bool withAudio) {
     GstElement* src = make("pipewiresrc");
     if (src != nullptr) {
       GstStructure* props = gstreamer().gst_structure_new(
-          "props", "stream.capture.sink", G_TYPE_STRING, "true", "node.name", G_TYPE_STRING, "noctalia-recorder",
+          "props", "stream.capture.sink", G_TYPE_STRING, "true", "node.name", G_TYPE_STRING, "andromeda-recorder",
           nullptr
       );
       g_object_set(src, "stream-properties", props, "do-timestamp", TRUE, nullptr);

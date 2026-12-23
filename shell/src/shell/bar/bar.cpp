@@ -991,7 +991,91 @@ namespace {
     return std::nullopt;
   }
 
+  // The shown widget whose tap opens panelId: the one that names the same page first, then the last one in bar order
+  // (the control center's own button follows the status cell, whose members open its detail pages).
+  const Widget* widgetOpeningPanel(const BarInstance& instance, std::string_view panelId, std::string_view context) {
+    const std::string_view page = panelId == "control-center" && context.empty() ? "quick" : context;
+    const Widget* match = nullptr;
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& owned : *lane) {
+        if (!widgetSourceRect(instance, *owned)) {
+          continue;
+        }
+        if (panelId == "tray-drawer") {
+          if (dynamic_cast<const TrayWidget*>(owned.get()) != nullptr) {
+            return owned.get();
+          }
+          continue;
+        }
+        const auto* action = owned->gestureBindings().find(noctalia::bar::Gesture::Left);
+        if (action == nullptr || action->kind != noctalia::bar::WidgetAction::Kind::Ipc
+            || !noctalia::bar::isAnchoredPanelVerb(action->verb)) {
+          continue;
+        }
+        const auto args = noctalia::bar::parsePanelVerbArgs(action->args);
+        if (args.panelId != panelId) {
+          continue;
+        }
+        if (args.panelContext == page) {
+          return owned.get();
+        }
+        match = owned.get();
+      }
+    }
+    return match;
+  }
+
+  void fillWidgetSource(
+      PanelOpenRequest& request, const BarInstance& instance, const CompositorPlatform* platform,
+      const std::array<float, 4>& rect, bool centerLane
+  ) {
+    float surfaceX = 0.0F;
+    float surfaceY = 0.0F;
+    if (platform != nullptr) {
+      if (const auto* out = platform->findOutputByWl(instance.output); out != nullptr && out->hasUsableGeometry()) {
+        std::tie(surfaceX, surfaceY) = surfaceOriginForOutputLocal(instance, *out);
+        request.sourceOutputRect = std::array<float, 4>{rect[0] + surfaceX, rect[1] + surfaceY, rect[2], rect[3]};
+      }
+    }
+    request.anchorX = rect[0] + rect[2] * 0.5F + surfaceX;
+    request.anchorY = rect[1] + rect[3] * 0.5F + surfaceY;
+    request.hasAnchorPosition = true;
+    request.sourceBarName = instance.barConfig.name;
+    request.sourceSurface = instance.surface->wlSurface();
+    request.sourceRect = rect;
+    request.fromCenterLane = centerLane;
+  }
+
 } // namespace
+
+namespace bar_detail {
+
+  std::optional<std::array<float, 4>> widgetSourceRect(const BarInstance& instance, const Widget& widget) {
+    if (widget.root() == nullptr || !widget.root()->visible()) {
+      return std::nullopt;
+    }
+    const Node* node = widget.barHoverBox();
+    for (const auto* runs : {&instance.startCapsuleRuns, &instance.centerCapsuleRuns, &instance.endCapsuleRuns}) {
+      for (const BarCapsuleRun& run : *runs) {
+        if (run.widgets.size() > 1 && std::ranges::contains(run.widgets, &widget)) {
+          node = run.shell;
+        }
+      }
+    }
+    if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+      node = widget.root();
+    }
+    if (node->width() <= 0.0F || node->height() <= 0.0F) {
+      return std::nullopt;
+    }
+    return Widget::unpressedRect(*node);
+  }
+
+  bool inCenterLane(const BarInstance& instance, const Widget& widget) {
+    return std::ranges::contains(instance.centerWidgets, &widget, [](const auto& owned) { return owned.get(); });
+  }
+
+} // namespace bar_detail
 
 void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const {
   // The tray drawer hangs under the tray's island and the notification center under the status island, each ending at
@@ -1001,7 +1085,7 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     fillLauncherSource(request);
     return;
   }
-  if (panelId != "control-center" && !endSheet) {
+  if (panelId != "control-center" && panelId != "calendar" && !endSheet) {
     return;
   }
   for (const auto& instance : m_instances) {
@@ -1010,6 +1094,23 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     }
     if (panelId == "control-center" && !request.sourceBarName.empty()
         && instance->barConfig.name != request.sourceBarName) {
+      continue;
+    }
+    if (!instance->barConfig.islands) {
+      if (const Widget* widget = widgetOpeningPanel(*instance, panelId, request.context)) {
+        // The drawer hangs from its arrow, as after a click on it.
+        const auto* tray = panelId == "tray-drawer" ? dynamic_cast<const TrayWidget*>(widget) : nullptr;
+        const Node* arrow = tray != nullptr ? tray->drawerButton() : nullptr;
+        fillWidgetSource(
+            request, *instance, m_platform,
+            arrow != nullptr ? Widget::unpressedRect(*arrow) : *widgetSourceRect(*instance, *widget),
+            inCenterLane(*instance, *widget)
+        );
+        return;
+      }
+      continue;
+    }
+    if (panelId == "calendar") {
       continue;
     }
     std::array<float, 4> r{};
@@ -1078,33 +1179,13 @@ void Bar::fillLauncherSource(PanelOpenRequest& request) const {
       if (dynamic_cast<const LauncherWidget*>(widget) == nullptr) {
         continue;
       }
-      const Node* root = widget->outerNode();
-      const Node* node = widget->barHoverBox();
-      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
-        node = root;
-      }
-      if (node == nullptr || node->width() <= 0.0F || node->height() <= 0.0F) {
+      const auto own = widgetSourceRect(*instance, *widget);
+      if (!own) {
         continue;
       }
-      float x = 0.0F;
-      float y = 0.0F;
-      Node::absolutePosition(node, x, y);
-      const auto island = islandRectAt(*instance, x + node->width() * 0.5F, y + node->height() * 0.5F);
-      const std::array<float, 4> r = island.value_or(std::array<float, 4>{x, y, node->width(), node->height()});
-      float surfaceX = 0.0F;
-      float surfaceY = 0.0F;
-      if (m_platform != nullptr) {
-        if (const auto* out = m_platform->findOutputByWl(instance->output); out != nullptr && out->hasUsableGeometry()) {
-          std::tie(surfaceX, surfaceY) = surfaceOriginForOutputLocal(*instance, *out);
-          request.sourceOutputRect = std::array<float, 4>{r[0] + surfaceX, r[1] + surfaceY, r[2], r[3]};
-        }
-      }
-      request.anchorX = r[0] + r[2] * 0.5F + surfaceX;
-      request.anchorY = r[1] + r[3] * 0.5F + surfaceY;
-      request.hasAnchorPosition = true;
-      request.sourceBarName = instance->barConfig.name;
-      request.sourceSurface = instance->surface->wlSurface();
-      request.sourceRect = r;
+      const auto& [x, y, width, height] = *own;
+      const auto island = islandRectAt(*instance, x + width * 0.5F, y + height * 0.5F);
+      fillWidgetSource(request, *instance, m_platform, island.value_or(*own), inCenterLane(*instance, *widget));
       return;
     }
   }

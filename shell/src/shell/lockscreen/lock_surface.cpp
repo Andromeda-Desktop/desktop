@@ -290,7 +290,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
       ui::label({
           .out = &m_mediaTitle,
           .fontSize = Style::fontSizeBody,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 1,
           .textAlign = TextAlign::Start,
@@ -362,7 +362,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
       ui::label({
           .out = &m_weatherTemp,
           .fontSize = Style::fontSizeBody,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
           .maxLines = 1,
           .textAlign = TextAlign::Start,

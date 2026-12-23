@@ -268,6 +268,9 @@ void ActiveWindowWidget::setGapExcluded(bool excluded) {
   if (delta != 0.0F && m_icon != nullptr && m_title != nullptr) {
     m_icon->setPosition(m_icon->x() + delta, m_icon->y());
     m_title->setPosition(m_title->x() + delta, m_title->y());
+    if (m_chevron != nullptr) {
+      m_chevron->setPosition(m_chevron->x() + delta, m_chevron->y());
+    }
   }
 }
 

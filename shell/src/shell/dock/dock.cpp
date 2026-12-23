@@ -372,6 +372,47 @@ namespace {
     return cfg.pinned;
   }
 
+  // The icon of `area` as drawn, not its cell: a magnified icon reaches past the cell toward the screen.
+  [[nodiscard]] PopupAnchorRect iconRect(const InputArea& area) {
+    const auto px = [](float value) { return static_cast<std::int32_t>(std::lround(value)); };
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(&area, x, y);
+    const TooltipAnchorInsets inset = area.tooltipAnchorInsets();
+    return {
+        .x = px(x + inset.left),
+        .y = px(y + inset.top),
+        .width = px(area.width() - inset.left - inset.right),
+        .height = px(area.height() - inset.top - inset.bottom),
+    };
+  }
+
+  // Along the dock the menu centres on its icon; across, it clears the dock and an icon that reaches out of it.
+  [[nodiscard]] shell::dock::DockMenuPlace menuPlace(const shell::dock::DockInstance& instance, const InputArea* area) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(instance.panel, x, y);
+    const auto panelX = static_cast<std::int32_t>(std::lround(x));
+    const auto panelY = static_cast<std::int32_t>(std::lround(y));
+    const auto panelW = static_cast<std::int32_t>(std::lround(instance.panel->width()));
+    const auto panelH = static_cast<std::int32_t>(std::lround(instance.panel->height()));
+    PopupAnchorRect rect{.x = panelX, .y = panelY, .width = panelW, .height = panelH};
+    if (area != nullptr) {
+      rect = iconRect(*area);
+      const auto cover = [](std::int32_t& start, std::int32_t& extent, std::int32_t from, std::int32_t size) {
+        const std::int32_t end = std::max(start + extent, from + size);
+        start = std::min(start, from);
+        extent = end - start;
+      };
+      if (instance.config.position == DockEdge::Left || instance.config.position == DockEdge::Right) {
+        cover(rect.x, rect.width, panelX, panelW);
+      } else {
+        cover(rect.y, rect.height, panelY, panelH);
+      }
+    }
+    return {.anchor = rect, .edge = shell::dock::dockEdgeKey(instance.config.position)};
+  }
+
 } // namespace
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
@@ -481,8 +522,10 @@ void Dock::reload() {
         instance->config.iconSize = fittedIconSize;
         shell::dock::applyPanelPalette(*instance, instance->config);
         shell::dock::applyDockCompositorBlur(*instance, instance->config);
-        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes.
+        // A kept dock resolves its icons and item visuals again: a reload also follows icon theme changes. The model
+        // first, so a new pin order is in the same rebuild and the icons glide once.
         if (instance->sceneRoot != nullptr) {
+          (void)syncInstanceModel(*instance);
           rebuildItems(*instance);
         }
         if (instance->surface != nullptr) {
@@ -887,8 +930,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       && m_hoveredInstance->sceneRoot != nullptr
       && (m_hoveredInstance->sceneRoot->paintDirty() || m_hoveredInstance->sceneRoot->layoutDirty())) {
     // Hover zoom resizes the pill and viewport itself; a rebuild would reset that zoom mid-hover and shake the dock.
-    const bool zooming = m_hoveredInstance->hoverPointerValid || m_hoveredInstance->hoverAmount > 0.0F;
-    const bool zoomOnly = zooming && !m_hoveredInstance->drag.active();
+    const bool zoomOnly = shell::dock::hoverZoomRunning(*m_hoveredInstance);
     if (m_hoveredInstance->sceneRoot->layoutDirty() && !zoomOnly) {
       m_hoveredInstance->surface->requestLayout();
     } else {
@@ -1598,32 +1640,43 @@ void Dock::endDrag(shell::dock::DockInstance& instance, bool commit) {
   }
 
   const auto& cfg = instance.config;
-  if (wasActive) {
-    shell::dock::clearDragVisuals(instance, cfg);
+  if (!wasActive) {
+    return;
   }
-
-  if (!commit || !wasActive || sourceIndex == targetIndex || sourceIndex >= cfg.pinned.size()) {
-    if (instance.surface != nullptr) {
-      instance.surface->requestRedraw();
-    }
+  std::size_t insertAt = std::min(targetIndex, cfg.pinned.size());
+  if (insertAt > sourceIndex) {
+    --insertAt;
+  }
+  const bool reordered = commit && sourceIndex < cfg.pinned.size() && insertAt != sourceIndex;
+  const float pitch = static_cast<float>(cfg.iconSize + shell::dock::dockItemSpacing(cfg));
+  const float landing =
+      reordered ? (static_cast<float>(insertAt) - static_cast<float>(sourceIndex)) * pitch : 0.0F;
+  shell::dock::releaseDragVisuals(instance, cfg, sourceIndex, landing, reordered);
+  if (instance.surface != nullptr) {
+    instance.surface->requestRedraw();
+  }
+  if (!reordered) {
     return;
   }
 
   std::vector<std::string> pinnedList = cfg.pinned;
-  std::size_t insertAt = std::min(targetIndex, pinnedList.size());
   std::string moved = std::move(pinnedList[sourceIndex]);
   pinnedList.erase(pinnedList.begin() + static_cast<std::ptrdiff_t>(sourceIndex));
-  if (insertAt > sourceIndex) {
-    --insertAt;
-  }
   pinnedList.insert(pinnedList.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(moved));
-  ConfigService* config = m_config;
   auto path = dockPinnedOverridePath(instance);
-  DeferredCall::callLater([config, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
-    if (config != nullptr) {
-      (void)config->setOverride(path, std::move(pinnedList));
-    }
-  });
+  DeferredCall::callLaterIfAlive(
+      m_alive,
+      [this, dropped = &instance, sourceIndex, path = std::move(path), pinnedList = std::move(pinnedList)] mutable {
+        if (m_config == nullptr || m_config->setOverride(path, std::move(pinnedList))) {
+          return;
+        }
+        // The new order was not saved, so no rebuild follows: the icons go home.
+        const auto it = std::ranges::find(m_instances, dropped, [](const auto& owned) { return owned.get(); });
+        if (it != m_instances.end()) {
+          shell::dock::releaseDragVisuals(**it, (*it)->config, sourceIndex, 0.0F, false);
+        }
+      }
+  );
 }
 
 void Dock::finishPreviewHandoff() {
@@ -1939,9 +1992,13 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
       .onFirstPresent = [this] { finishPreviewHandoff(); },
   };
 
+  const auto& models = instance.snapshot.items;
+  const auto model = std::ranges::find(models, action.idLower, &shell::dock::DockItemModel::idLower);
+  const auto index = static_cast<std::size_t>(model - models.begin());
+  const InputArea* area = index < instance.items.size() ? instance.items[index].area : nullptr;
   m_itemMenu = shell::dock::createItemMenu(
-      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, instance.config, action.entry, windows,
-      callbacks
+      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, menuPlace(instance, area),
+      instance.config, action.entry, windows, callbacks
   );
   if (m_itemMenu == nullptr) {
     closeItemMenu();
@@ -2013,7 +2070,8 @@ void Dock::openDockMenu(shell::dock::DockInstance& instance, bool onTrash) {
     callbacks.hideTrash = [this, path = std::move(showTrashPath)] { (void)m_config->setOverride(path, false); };
   }
   m_itemMenu = shell::dock::createDockMenu(
-      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output, callbacks
+      *m_platform, *m_config, *m_renderContext, instance.surface.get(), instance.output,
+      menuPlace(instance, onTrash ? instance.trash.area : instance.launcherArea), callbacks
   );
   if (m_itemMenu == nullptr) {
     m_popupOwnerInstance = nullptr;
@@ -2199,11 +2257,6 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
     });
   }
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
-  const InputArea& area = *instance->items[index].area;
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::absolutePosition(&area, x, y);
-  const TooltipAnchorInsets inset = area.tooltipAnchorInsets();
   constexpr int kIcon = 16;
   const auto describe = [this, models](const std::string& appId) {
     const std::string lower = StringUtils::toLower(appId);
@@ -2217,33 +2270,15 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
         {.path = m_iconResolver.resolve(owner->entry.icon, kIcon)}, owner->entry.name.empty() ? appId : owner->entry.name
     };
   };
-  const char* edge = "bottom";
-  switch (instance->config.position) {
-  case DockEdge::Top:
-    edge = "top";
-    break;
-  case DockEdge::Left:
-    edge = "left";
-    break;
-  case DockEdge::Right:
-    edge = "right";
-    break;
-  default:
-    break;
-  }
   m_preview->open({
       .parent = layerSurface,
       .output = instance->output,
-      // The magnified icon, not its cell: a grown icon reaches past the cell toward the screen.
-      .anchor = {.x = static_cast<std::int32_t>(std::lround(x + inset.left)),
-                 .y = static_cast<std::int32_t>(std::lround(y + inset.top)),
-                 .width = static_cast<std::int32_t>(std::lround(area.width() - inset.left - inset.right)),
-                 .height = static_cast<std::int32_t>(std::lround(area.height() - inset.top - inset.bottom))},
-      .barPosition = edge,
+      .anchor = iconRect(*instance->items[index].area),
+      .barPosition = std::string(shell::dock::dockEdgeKey(instance->config.position)),
       .key = idLower,
       .windows = std::move(windows),
       .icon = {.path = m_iconResolver.resolve(model->entry.icon, kIcon)},
       .describeApp = describe,
-      .contentScale = 1.0F,
+      .contentScale = std::max(0.1F, m_config->config().accessibility.uiScale),
   });
 }

@@ -25,6 +25,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/hover_fade.h"
 
 #include <algorithm>
 #include <chrono>
@@ -324,17 +325,25 @@ std::unique_ptr<Flex> CalendarPage::create() {
   auto weatherArea = ui::inputArea({});
   weatherArea->setParticipatesInLayout(false);
   // Tile feedback (rulebook 9.3): hover fill_2, press fill_3.
-  const auto tileFill = [this](ColorRole role) {
-    if (m_weatherTile != nullptr) {
-      m_weatherTile->setFill(colorSpecFromRole(role));
-      PanelManager::instance().requestRedraw();
+  InputArea* area = weatherArea.get();
+  Flex* tile = weatherTile.get();
+  const auto fillTile = [area, tile](float hover) {
+    if (area->pressed()) {
+      tile->setFill(colorSpecFromRole(ColorRole::Fill3));
+    } else if (hover <= 0.0F) {
+      tile->setFill(colorSpecFromRole(ColorRole::GlassCard));
+    } else {
+      tile->setFill(lerpColor(
+          resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard), tile),
+          resolveColorSpec(colorSpecFromRole(ColorRole::Fill2), tile), hover
+      ));
     }
+    PanelManager::instance().requestRedraw();
   };
-  weatherArea->setOnEnter([tileFill](const InputArea::PointerData&) { tileFill(ColorRole::Fill2); });
-  weatherArea->setOnLeave([tileFill] { tileFill(ColorRole::GlassCard); });
-  weatherArea->setOnPress([tileFill](const InputArea::PointerData& data) {
-    tileFill(data.pressed ? ColorRole::Fill3 : ColorRole::Fill2);
-  });
+  const auto hoverFade = std::make_shared<HoverFade>(*tile, fillTile);
+  weatherArea->setOnEnter([hoverFade](const InputArea::PointerData&) { hoverFade->set(true); });
+  weatherArea->setOnLeave([hoverFade] { hoverFade->set(false); });
+  weatherArea->setOnPress([hoverFade, fillTile](const InputArea::PointerData&) { fillTile(hoverFade->value()); });
   weatherArea->setOnClick([](const InputArea::PointerData&) {
     PanelManager::instance().openPanel("control-center", PanelOpenRequest{.context = "weather"});
   });
@@ -440,16 +449,19 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
       || state.current.month != m_lastCurrentMonth
       || state.current.day != m_lastToday;
 
-  if (m_monthSlide == MonthSlide::Running) {
-    m_rootLayout->layout(renderer);
-    calendar_view::layoutEventLinkOverlays(m_eventListState);
-    return;
-  }
-
-  if (!sizeChanged && !displayChanged && !todayChanged && !m_eventsDirty && m_monthSlide != MonthSlide::Pending) {
+  if (!sizeChanged && !displayChanged && !todayChanged && !m_eventsDirty && !m_turnPending) {
+    if (m_monthStrip.running()) {
+      m_rootLayout->layout(renderer);
+      calendar_view::layoutEventLinkOverlays(m_eventListState);
+    }
     return;
   }
   m_eventsDirty = false;
+  const bool turned = std::exchange(m_turnPending, false) && m_gridMonth != m_monthOffset;
+  if (turned) {
+    turnMonth();
+  }
+  m_gridMonth = m_monthOffset;
 
   m_lastInnerWidth = innerWidth;
   m_lastInnerHeight = innerHeight;
@@ -473,14 +485,14 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
     }
   }
   if (m_grid != nullptr) {
-    if (m_monthSlide == MonthSlide::Idle) {
+    if (!m_monthStrip.running()) {
       m_grid->setPosition(0.0F, 0.0F);
       m_grid->setOpacity(1.0F);
     }
     m_grid->layout(renderer);
   }
-  if (m_monthSlide == MonthSlide::Pending) {
-    beginSlideIn();
+  if (turned) {
+    slideMonths();
   }
   // Restore only after the first event list exists and its viewport has been sized.
   if (m_eventsScroll != nullptr && m_restoreEventScrollOffset.has_value()) {
@@ -601,7 +613,6 @@ void CalendarPage::moveSelection(int days) {
   m_selectedDay = static_cast<int>(static_cast<unsigned>(to.day()));
   m_eventsDirty = true;
   // The shown month follows the selection: offset from today's month, not from the previous selection.
-  cancelMonthSlide();
   const int target = calendar_view::monthOffsetOf(
                          {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay}, m_system
   )
@@ -686,25 +697,22 @@ void CalendarPage::changeMonthBy(int delta) {
     return;
   }
 
-  // A second change before the next layout keeps the shown month outgoing; the pending grid takes the new month.
-  if (m_monthSlide != MonthSlide::Pending) {
-    cancelMonthSlide();
-  }
   m_monthOffset += delta;
   m_lastDisplayYear = std::numeric_limits<int>::min();
   m_lastDisplayMonth = -1;
-  AnimationManager* animations = m_gridViewport != nullptr ? m_gridViewport->animationManager() : nullptr;
-  if (m_monthSlide == MonthSlide::Pending) {
-    m_monthSlideDirection = delta > 0 ? 1 : -1;
-  } else if (animations != nullptr && m_grid != nullptr) {
-    // P12: the shown month stays as the outgoing grid; the next layout builds the new month into a fresh grid and
-    // both slide together.
-    m_outgoingGrid = m_grid;
-    m_gridViewport->addChild(makeGrid(contentScale()));
-    m_monthSlideDirection = delta > 0 ? 1 : -1;
-    m_monthSlide = MonthSlide::Pending;
-  }
+  m_turnPending = m_gridViewport != nullptr && m_gridViewport->animationManager() != nullptr && m_grid != nullptr;
   PanelManager::instance().refresh();
+}
+
+void CalendarPage::turnMonth() {
+  m_months.insert_or_assign(m_gridMonth, m_grid);
+  m_monthStrip.go(m_gridMonth, m_monthOffset, m_monthOffset > m_gridMonth ? 1 : -1);
+  if (const auto it = m_months.find(m_monthOffset); it != m_months.end()) {
+    m_grid = it->second;
+    return;
+  }
+  m_gridViewport->addChild(makeGrid(contentScale()));
+  m_months.emplace(m_monthOffset, m_grid);
 }
 
 std::unique_ptr<Flex> CalendarPage::makeGrid(float scale) {
@@ -717,58 +725,53 @@ std::unique_ptr<Flex> CalendarPage::makeGrid(float scale) {
 }
 
 void CalendarPage::cancelMonthSlide() {
-  if (m_monthSlideAnimId != 0 && m_gridViewport != nullptr) {
-    if (AnimationManager* animations = m_gridViewport->animationManager(); animations != nullptr) {
-      animations->cancel(m_monthSlideAnimId);
-    }
+  m_turnPending = false;
+  if (m_gridViewport == nullptr) {
+    return;
   }
-  m_monthSlideAnimId = 0;
-  m_monthSlide = MonthSlide::Idle;
-  if (m_outgoingGrid != nullptr && m_gridViewport != nullptr) {
-    (void)m_gridViewport->removeChild(m_outgoingGrid);
+  m_monthStrip.stop(m_gridViewport->animationManager());
+  while (!m_months.empty()) {
+    dropGrid(m_months.begin()->first);
   }
-  m_outgoingGrid = nullptr;
   if (m_grid != nullptr) {
     m_grid->setPosition(0.0F, 0.0F);
   }
 }
 
-// P12: both months move 1:1, the incoming one a viewport width plus 32 behind the outgoing one.
-void CalendarPage::applyMonthSlide(float progress) {
-  if (m_grid == nullptr || m_gridViewport == nullptr) {
-    return;
-  }
-  const float travel = m_gridViewport->width() + Tokens::spaceP32 * contentScale();
-  const auto direction = static_cast<float>(m_monthSlideDirection);
-  m_grid->setPosition(direction * travel * (1.0F - progress), 0.0F);
-  if (m_outgoingGrid != nullptr) {
-    m_outgoingGrid->setPosition(-direction * travel * progress, 0.0F);
+void CalendarPage::dropGrid(int month) {
+  const auto node = m_months.extract(month);
+  if (!node.empty() && node.mapped() != m_grid) {
+    (void)m_gridViewport->removeChild(node.mapped());
   }
 }
 
-void CalendarPage::beginSlideIn() {
-  AnimationManager* animations = m_gridViewport != nullptr ? m_gridViewport->animationManager() : nullptr;
-  if (animations == nullptr || m_grid == nullptr) {
-    cancelMonthSlide();
-    return;
+// P12: the months move 1:1, a viewport width plus 32 apart.
+void CalendarPage::placeMonths() {
+  const float travel = m_gridViewport->width() + Tokens::spaceP32 * contentScale();
+  m_monthStrip.prune([this](int month) { dropGrid(month); });
+  for (const auto& entry : m_monthStrip.entries()) {
+    m_months.at(entry.page)->setPosition(m_monthStrip.offset(entry) * travel, 0.0F);
   }
+}
 
-  m_monthSlide = MonthSlide::Running;
-  applyMonthSlide(0.0F);
+void CalendarPage::slideMonths() {
+  placeMonths();
   PanelManager::instance().requestFrameTick();
-  m_monthSlideAnimId = animations->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springPage),
-      [this](float progress) {
-        applyMonthSlide(progress);
+  m_monthStrip.run(
+      *m_gridViewport->animationManager(), m_gridViewport->width(),
+      [this] {
+        placeMonths();
         PanelManager::instance().requestRedraw();
       },
       [this] {
-        m_monthSlideAnimId = 0;
+        // A month asked for since the last layout still turns.
+        const bool pending = m_turnPending;
         cancelMonthSlide();
+        m_turnPending = pending;
         PanelManager::instance().requestRedraw();
       },
       m_gridViewport
-  , 0.0F, Unit::Progress);
+  );
 }
 
 void CalendarPage::rebuild() {

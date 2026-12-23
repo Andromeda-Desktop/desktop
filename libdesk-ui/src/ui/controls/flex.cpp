@@ -146,6 +146,21 @@ void Flex::setFrameSize(float width, float height) {
   applyElevation();
 }
 
+void Flex::showFrameSize(float width, float height) {
+  m_sizingFromLayout = true;
+  setFrameSize(width, height);
+  m_sizingFromLayout = false;
+}
+
+void Flex::showPaddingRing(const RectInsets& insets) {
+  if (!m_paddingRing || m_background == nullptr) {
+    return;
+  }
+  auto style = m_background->style();
+  style.logicalInset = insets;
+  m_background->setStyle(style);
+}
+
 void Flex::setCover(std::unique_ptr<Node> cover) {
   if (m_cover != nullptr) removeChild(m_cover);
   cover->setParticipatesInLayout(false);

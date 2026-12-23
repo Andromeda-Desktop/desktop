@@ -4,7 +4,7 @@ Layer rules apply visual effects to layer-shell surfaces such as bars, launchers
 
 ```toml
 [[layer_rule]]
-match.namespace = "^noctalia-bar-"
+match.namespace = "^andromeda-bar-"
 blur = true
 blur_ignore_alpha = 0.5
 blur_popups = true

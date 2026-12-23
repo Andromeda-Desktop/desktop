@@ -1,4 +1,4 @@
-# Packaging Noctalia
+# Packaging Andromeda
 
 Notes for distribution packagers. End-user install docs live in the [README](README.md) and at [docs.noctalia.dev](https://docs.noctalia.dev/noctalia/getting-started/installation/).
 
@@ -8,7 +8,7 @@ Use this exact short description for package metadata (`pkgdesc`, `Summary`, App
 
 > A sleek, customizable desktop shell crafted for Wayland.
 
-Do not substitute shorter or alternate blurbs (“lightweight Wayland bar”, “status bar”, ...). Noctalia is a full desktop shell (bars, dock, launcher, notifications, lock screen, wallpaper, settings, ...), not a bar-only tool.
+Do not substitute shorter or alternate blurbs (“lightweight Wayland bar”, “status bar”, ...). Andromeda is a full desktop shell (bars, dock, launcher, notifications, lock screen, wallpaper, settings, ...), not a bar-only tool.
 
 ## Packaged distributions
 
@@ -29,14 +29,14 @@ v5 is already packaged for:
 
 |                 |                                                                                                                |
 | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| Name            | `noctalia`                                                                                                     |
+| Name            | `andromeda-shell`                                                                                              |
 | Homepage        | <https://github.com/noctalia-dev/noctalia>                                                                     |
 | Docs            | <https://docs.noctalia.dev>                                                                                    |
 | License         | MIT ([LICENSE](LICENSE)); also see vendored licenses under `third_party/` for SPDX completeness                |
 | Version         | [`VERSION`](VERSION), read by Meson `project(... version: files('VERSION'))`                                   |
-| Binary          | `noctalia`                                                                                                     |
-| Desktop entries | `dev.noctalia.Noctalia.desktop`; `dev.noctalia.Noctalia.Annotator.desktop` (hidden, image "Open With" handler) |
-| Icon            | `noctalia` (`share/icons/hicolor/scalable/apps/noctalia.svg`)                                                  |
+| Binary          | `andromeda-shell`                                                                                              |
+| Desktop entries | `dev.andromeda.Settings.desktop`; `dev.andromeda.Annotator.desktop` (hidden, image "Open With" handler)        |
+| Icon            | `dev.andromeda.Settings` (`share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg`)                      |
 
 ## Maintenance Policy
 
@@ -80,11 +80,11 @@ Prefix/datadir are baked into the binary via `NOCTALIA_INSTALL_PREFIX` / `NOCTAL
 ### Installed layout
 
 ```text
-<prefix>/bin/noctalia
+<prefix>/bin/andromeda-shell
 <prefix>/share/noctalia/assets/...
-<prefix>/share/applications/dev.noctalia.Noctalia.desktop
-<prefix>/share/applications/dev.noctalia.Noctalia.Annotator.desktop
-<prefix>/share/icons/hicolor/scalable/apps/noctalia.svg
+<prefix>/share/applications/dev.andromeda.Settings.desktop
+<prefix>/share/applications/dev.andromeda.Annotator.desktop
+<prefix>/share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg
 ```
 
 The shipped `assets/` tree is **required at runtime**. Shipping only the binary breaks fonts, translations, templates, glyphs, and sounds.
@@ -95,26 +95,26 @@ Besides the prefix layout above, portable bundle layouts are supported:
 
 ```text
 bundle/
-  noctalia
+  andromeda-shell
   assets/
 ```
 
 ```text
 bundle/
-  bin/noctalia
+  bin/andromeda-shell
   share/noctalia/assets/
 ```
 
-Noctalia resolves the asset root in this order:
+Andromeda resolves the asset root in this order:
 
-1. `NOCTALIA_ASSETS_DIR` (a warning is logged if it is set but invalid)
+1. `ANDROMEDA_ASSETS_DIR`, or `NOCTALIA_ASSETS_DIR` (a warning is logged if it is set but invalid)
 2. `assets/` next to the executable
 3. `assets/` one level above the executable (this is how a `build-debug/` binary finds the source tree's `assets/`)
 4. `../<datadir>/noctalia/assets` relative to the executable, when the configured Meson `datadir` is relative
 5. `../share/noctalia/assets` relative to the executable
 6. the compiled install path from Meson (`<prefix>/<datadir>/noctalia/assets`)
 
-A candidate is only accepted if it contains `emoji.json`, `fonts/noctalia-tabler.ttf`, `templates/builtin.toml`, and `translations/en.json`. If none qualifies, Noctalia logs a warning and uses the compiled install path.
+A candidate is only accepted if it contains `emoji.json`, `fonts/noctalia-tabler.ttf`, `templates/builtin.toml`, and `translations/en.json`. If none qualifies, Andromeda logs a warning and uses the compiled install path.
 
 Not shipped (don’t look for them in the install): AppStream / metainfo XML, man pages, systemd units.
 
@@ -123,9 +123,9 @@ Not shipped (don’t look for them in the install): AppStream / metainfo XML, ma
 Static completion files are not shipped. Generate them from the freshly built binary and install them in the distribution's completion directories:
 
 ```text
-./build-<mode>/noctalia completions bash  → share/bash-completion/completions/noctalia
-./build-<mode>/noctalia completions zsh   → share/zsh/site-functions/_noctalia
-./build-<mode>/noctalia completions fish  → share/fish/vendor_completions.d/noctalia.fish
+./build-<mode>/andromeda-shell completions bash  → share/bash-completion/completions/andromeda-shell
+./build-<mode>/andromeda-shell completions zsh   → share/zsh/site-functions/_andromeda-shell
+./build-<mode>/andromeda-shell completions fish  → share/fish/vendor_completions.d/andromeda-shell.fish
 ```
 
 This is intentionally a packaging step rather than a Meson install rule: executing the target binary during installation would break cross-compilation.
@@ -164,31 +164,31 @@ Shipped under `third_party/`: Wuffs, Luau, fzy, Material Color Utilities. Each c
 
 ## Startup and IPC
 
-No systemd user unit is shipped. Typical startup is compositor autostart or the desktop entry (`noctalia --daemon`). Control a running instance with `noctalia msg ...` (Unix socket under `XDG_RUNTIME_DIR`).
+No systemd user unit is shipped. Typical startup is compositor autostart or the desktop entry (`andromeda-shell --daemon`). Control a running instance with `andromeda-shell msg ...` (Unix socket under `XDG_RUNTIME_DIR`).
 
 Keep the `.desktop` daemon Exec unless you intentionally package a different session integration. Prefer the canonical description above for `Comment=` / AppStream summary as well.
 
 ## Session conflicts
 
-On non-Plasma sessions Noctalia provides and registers:
+On non-Plasma sessions Andromeda provides and registers:
 
 - `org.freedesktop.Notifications`
 - `org.kde.StatusNotifierWatcher` (system tray host)
 
-Do not run it alongside another notification daemon or StatusNotifier host (mako, dunst, swaync, waybar-as-host, ...) unless those are disabled. On Plasma, Noctalia integrates with Plasma's notification / tray paths instead of claiming the freedesktop Notifications name.
+Do not run it alongside another notification daemon or StatusNotifier host (mako, dunst, swaync, waybar-as-host, ...) unless those are disabled. On Plasma, Andromeda integrates with Plasma's notification / tray paths instead of claiming the freedesktop Notifications name.
 
 ## User data paths
 
 | Kind   | Default                                                                              |
 | ------ | ------------------------------------------------------------------------------------ |
-| Config | `$XDG_CONFIG_HOME/noctalia` (`~/.config/noctalia`), e.g. `config.toml`               |
-| State  | `$XDG_STATE_HOME/noctalia` (`~/.local/state/noctalia`), e.g. `settings.toml`, caches |
-| Data   | `$XDG_DATA_HOME/noctalia` (`~/.local/share/noctalia`)                                |
-| Logs   | `$XDG_CACHE_HOME/noctalia` (`~/.cache/noctalia`)                                     |
+| Config | `$XDG_CONFIG_HOME/andromeda/shell` (`~/.config/andromeda/shell`), e.g. `config.toml`               |
+| State  | `$XDG_STATE_HOME/andromeda/shell` (`~/.local/state/andromeda/shell`), e.g. `settings.toml`, caches |
+| Data   | `$XDG_DATA_HOME/andromeda/shell` (`~/.local/share/andromeda/shell`)                                |
+| Logs   | `$XDG_CACHE_HOME/andromeda/shell` (`~/.cache/andromeda/shell`)                                     |
 
-Override bases with `NOCTALIA_CONFIG_HOME`, `NOCTALIA_STATE_HOME`, `NOCTALIA_DATA_HOME` (each still appends `/noctalia`).
+Override bases with `ANDROMEDA_CONFIG_HOME`, `ANDROMEDA_STATE_HOME`, `ANDROMEDA_DATA_HOME`, or their old `NOCTALIA_` names (each still appends `/andromeda/shell`).
 
-## What Noctalia is not
+## What Andromeda is not
 
 - Not a compositor, display manager, or greeter. Greeter support is [noctalia-greeter](https://github.com/noctalia-dev/noctalia-greeter).
 - Not a replacement for file managers, screen casting, or drive mounting.

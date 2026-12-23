@@ -105,6 +105,29 @@ int main() {
     auto root = std::make_unique<Node>();
     root->setSize(100.0F, 100.0F);
     auto* area = addArea(*root);
+    int clicks = 0;
+    area->setOnClick([&clicks](const InputArea::PointerData&) { ++clicks; });
+    dispatcher.setPressChangeCallback([](InputArea& held, std::uint32_t, bool pressed) {
+      if (pressed) {
+        held.setScale(0.9F);
+      }
+    });
+    dispatcher.setSceneRoot(root.get());
+    dispatcher.pointerEnter(1.0F, 20.0F, 1);
+    (void)dispatcher.pointerButton(1.0F, 20.0F, BTN_LEFT, true, 2, 0, false);
+    (void)dispatcher.pointerButton(1.0F, 20.0F, BTN_LEFT, false, 3, 0, false);
+    ok = expect(clicks == 1, "a click at the edge of an area that shrinks while held still counts") && ok;
+
+    (void)dispatcher.pointerButton(1.0F, 20.0F, BTN_LEFT, true, 4, 0, false);
+    (void)dispatcher.pointerButton(60.0F, 20.0F, BTN_LEFT, false, 5, 0, false);
+    ok = expect(clicks == 1, "a release away from the area is no click") && ok;
+  }
+
+  {
+    InputDispatcher dispatcher;
+    auto root = std::make_unique<Node>();
+    root->setSize(100.0F, 100.0F);
+    auto* area = addArea(*root);
     int cancellations = 0;
     int clicks = 0;
     bool captureVisibleDuringCallback = false;

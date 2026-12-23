@@ -636,7 +636,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
       .minWidth = minWidth,
       .minHeight = minHeight,
       .title = i18n::tr("settings.window.native-title"),
-      .appId = "dev.noctalia.Noctalia",
+      .appId = "dev.andromeda.Settings",
   };
 
   if (!m_surface->initialize(output, cfg)) {

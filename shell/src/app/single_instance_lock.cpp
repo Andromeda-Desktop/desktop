@@ -1,6 +1,7 @@
 #include "app/single_instance_lock.h"
 
 #include "core/log.h"
+#include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
 
 #include <cerrno>
@@ -17,7 +18,10 @@ namespace {
 SingleInstanceLock::~SingleInstanceLock() { release(); }
 
 bool SingleInstanceLock::tryAcquire() {
-  m_path = resolveLockPath();
+  m_path = resolveLockPath(shell_runtime::lockPath);
+  if (heldElsewhere(resolveLockPath(shell_runtime::oldLockPath))) {
+    return false;
+  }
 
   const int fd = ::open(m_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
   if (fd < 0) {
@@ -54,7 +58,17 @@ void SingleInstanceLock::release() noexcept {
   }
 }
 
-std::string SingleInstanceLock::resolveLockPath() {
+bool SingleInstanceLock::heldElsewhere(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    return false;
+  }
+  const bool held = ::flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+  ::close(fd);
+  return held;
+}
+
+std::string SingleInstanceLock::resolveLockPath(std::string (*name)(std::string_view, std::string_view)) {
   std::string runtime = xdg::runtimeDir();
   if (runtime.empty()) {
     runtime = "/tmp";
@@ -63,5 +77,5 @@ std::string SingleInstanceLock::resolveLockPath() {
   if (display == nullptr || display[0] == '\0') {
     display = "wayland-0";
   }
-  return runtime + "/noctalia-" + display + ".lock";
+  return name(runtime, display);
 }

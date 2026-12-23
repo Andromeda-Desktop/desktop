@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/style.h"
 
 #include <functional>
@@ -41,6 +42,13 @@ private:
   void doLayout(Renderer& renderer) override;
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
+  // The run of a knob's centre between its own two ends, in the slider's coordinates.
+  struct Travel {
+    float start = 0.0F;
+    float length = 0.0F;
+  };
+  [[nodiscard]] Travel travel() const noexcept;
+  void syncFocusRing();
   void updateFromLocalX(float x);
   void updateGeometry();
   void applyVisualState();
@@ -68,4 +76,6 @@ private:
   float m_trackHeight = Style::sliderTrackHeight;
   float m_thumbSizePx = Style::sliderThumbSize;
   float m_controlHeightPx = Style::controlHeight;
+  float m_grabOffset = 0.0F; // pointer minus knob centre, while a knob is held
+  FocusRing m_focusRing;
 };

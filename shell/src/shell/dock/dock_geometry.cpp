@@ -289,7 +289,7 @@ namespace shell::dock {
         cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
     );
     return LayerSurfaceConfig{
-        .nameSpace = "noctalia-dock",
+        .nameSpace = "andromeda-dock",
         .layer = LayerShellLayer::Top,
         .anchor = positionToAnchor(cfg.position),
         .width = geometry.surfaceW,
@@ -431,6 +431,7 @@ namespace shell::dock {
   bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next) {
     DockConfig comparable = next;
     comparable.compositorBlur = current.compositorBlur;
+    comparable.pinned = current.pinned;
     return comparable == current;
   }
 

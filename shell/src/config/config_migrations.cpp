@@ -28,6 +28,7 @@ namespace noctalia::config {
     constexpr int kHiddenCenterWidgetsMigrationVersion = 23;
     constexpr int kChromeHideMigrationVersion = 24;
     constexpr int kRetiredLookKeysMigrationVersion = 25;
+    constexpr int kDesktopLayoutBarsMigrationVersion = 26;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -124,6 +125,62 @@ namespace noctalia::config {
               );
             }
           }
+        }
+      }
+    }
+
+    bool listContains(const toml::table& table, std::string_view key, std::string_view entry) {
+      const auto* list = table[key].as_array();
+      return list != nullptr
+          && std::ranges::any_of(*list, [entry](const toml::node& node) { return node.value<std::string_view>() == entry; });
+    }
+
+    // The Windows and macOS layouts save their bar geometry with the bar, so a new default reaches a saved bar only here.
+    void migrateDesktopLayoutBars(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr) {
+          continue;
+        }
+        const bool taskbar = listContains(*bar, "center", "windows_taskbar");
+        if (!taskbar && !listContains(*bar, "start", "macos_app")) {
+          continue;
+        }
+        const auto replace = [](toml::table& table, std::string_view key, double from, double to) {
+          if (table[key].value<double>() == from) {
+            table.insert_or_assign(key, to);
+          }
+        };
+        replace(*bar, "capsule_radius", 8.0, 12.0);
+        if (auto* groups = (*bar)["capsule_group"].as_array()) {
+          for (toml::node& group : *groups) {
+            if (auto* table = group.as_table(); table != nullptr && (*table)["id"].value<std::string_view>() == "status") {
+              replace(*table, "radius", 8.0, 12.0);
+              if ((*table)["widget_spacing"].value<std::int64_t>() == 8) {
+                table->insert_or_assign("widget_spacing", 16);
+              }
+            }
+          }
+        }
+        const auto seedWidget = [&root](std::string_view widget, std::string_view key, std::int64_t value) {
+          auto* widgets = root.insert("widget", toml::table{}).first->second.as_table();
+          auto* table = widgets != nullptr ? widgets->insert(widget, toml::table{}).first->second.as_table() : nullptr;
+          if (table != nullptr) {
+            table->insert(key, value);
+          }
+        };
+        if (!taskbar) {
+          seedWidget("launcher_button", "cell_size", 16);
+          seedWidget("control_center_button", "cell_size", 16);
+          continue;
+        }
+        seedWidget("notifications", "cell_size", 40);
+        if ((*bar)["padding"].value<std::int64_t>() == 0) {
+          bar->insert_or_assign("padding", 12);
         }
       }
     }
@@ -710,6 +767,11 @@ namespace noctalia::config {
             .summary = "shell/dock/bar/panel/osd: remove retired look keys and merge border toggles into shell.borders",
             .apply = migrateRetiredLookKeys,
         },
+        {
+            .toVersion = kDesktopLayoutBarsMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts round their cells at 12",
+            .apply = migrateDesktopLayoutBars,
+        },
     };
     return migrations;
   }
@@ -762,7 +824,38 @@ namespace noctalia::config {
     return appliedVersion;
   }
 
+  namespace {
+
+    // Pinned lists written by earlier releases name Settings by its old app id.
+    void renamePinnedSettings(toml::table* owner) {
+      toml::array* pinned = owner != nullptr ? (*owner)["pinned"].as_array() : nullptr;
+      if (pinned == nullptr) {
+        return;
+      }
+      for (toml::node& entry : *pinned) {
+        if (auto* id = entry.as_string(); id != nullptr && id->get() == "dev.noctalia.Noctalia") {
+          id->get() = "dev.andromeda.Settings";
+        }
+      }
+    }
+
+    void renameSettingsAppId(toml::table& root) {
+      renamePinnedSettings(root["dock"].as_table());
+      renamePinnedSettings(root["shell"]["launcher"].as_table());
+      for (toml::table* group : {root["dock"]["monitor"].as_table(), root["widget"].as_table()}) {
+        if (group == nullptr) {
+          continue;
+        }
+        for (auto&& [name, entry] : *group) {
+          renamePinnedSettings(entry.as_table());
+        }
+      }
+    }
+
+  } // namespace
+
   void normalizeLegacyConfig(toml::table& root, LegacyConfigIssues& issues) {
+    renameSettingsAppId(root);
     migrateLockscreenTheme(root, false, [&issues](const std::string& path) {
       issues.push_back({
           .migrationVersion = kLockscreenThemeMigrationVersion,

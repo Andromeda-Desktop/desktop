@@ -6,6 +6,7 @@
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "overview/overview_internal.h"
+#include "scene/color.h"
 #include "scene/glass_panel.h"
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"
@@ -23,31 +24,10 @@
 
 namespace andromeda {
   namespace {
-    // Board desktop-layouts.html section 4 (radius set B): the scrim covers the empty zone as the snapped window would
-    // (r 12); one card is 200 wide in padding 24, more cards sit in padding 16, 8 apart, up to 3 columns. Cards are
-    // thumbnails at window aspect (r 4) over a left-aligned icon 16 and title.
-    constexpr int kScrimRadius = 12;
-    constexpr int kSolePad = 24;
-    constexpr int kPad = 16;
-    constexpr int kGap = 8;
+    // Board desktop-layouts.html section 4: the scrim covers the empty zone as the snapped window would; cards are
+    // thumbnails at window aspect over a left-aligned icon and title.
     constexpr int kMaxColumns = 3;
     constexpr int kMaxRows = 3;
-    constexpr int kMaxCardW = 200;
-    constexpr int kMinCardW = 96;
-    constexpr int kThumbRadius = 4;
-    constexpr int kIcon = 16;
-    constexpr int kIconGap = 8;
-    constexpr int kLabelGap = 8;
-    constexpr int kLabelH = 16;
-    constexpr int kLensPad = 4;
-    constexpr int kLensRadius = 8;
-
-    // A token (0xRRGGBBAA) as a premultiplied colour.
-    std::array<float, 4> premultiplied(std::uint32_t token) {
-      const auto channel = [token](int shift) { return static_cast<float>((token >> shift) & 0xFFU) / 255.0F; };
-      const float a = channel(0);
-      return {channel(24) * a, channel(16) * a, channel(8) * a, a};
-    }
 
     bool holds(const wlr_box& box, double x, double y) {
       return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
@@ -127,17 +107,15 @@ namespace andromeda {
   SnapAssist::SnapAssist(Server& server, wlr_scene_tree* parent)
       : m_server(server), m_tree(wlr_scene_tree_create(parent)),
         m_iconListener(server.appIcons().subscribe([this] {
-          if (m_mode.open()) {
-            build(*m_mode.picture());
+          if (active()) {
+            build(front(), *front().mode.picture());
           }
         })) {
-    if (m_tree != nullptr) {
-      wlr_scene_node_set_enabled(&m_tree->node, false);
-      m_scrim = std::make_unique<GlassPanel>(m_tree, glass::Kind::Sheet);
-      const float clear[4]{};
-      m_lensShadowTree = wlr_scene_tree_create(m_tree);
-      m_lensShadow.setStyle(shadowStyle(Tokens::elevationE1));
-      m_lens = wlr_scene_rect_create(m_tree, 1, 1, clear);
+    for (Stage& stage : m_stages) {
+      stage.tree = wlr_scene_tree_create(m_tree);
+      wlr_scene_node_set_enabled(&stage.tree->node, false);
+      stage.scrim = std::make_unique<GlassPanel>(stage.tree, glass::Role::Panel);
+      stage.lens = std::make_unique<SelectionLens>(stage.tree);
     }
     m_server.registerAnimatable(this);
   }
@@ -160,15 +138,15 @@ namespace andromeda {
 
   const std::vector<std::unique_ptr<SnapAssist::Card>>& SnapAssist::cards() {
     static const std::vector<std::unique_ptr<Card>> none;
-    const Picture* picture = m_mode.picture();
+    const Picture* picture = front().mode.picture();
     return picture != nullptr ? picture->cards : none;
   }
 
   void SnapAssist::start(View& anchor, SnapZone zone) {
-    end();
     m_members = {{Ref<View>(&anchor), zone}};
     m_zone = zone;
     if (!showNextZone()) {
+      end();
       m_members.clear();
     }
   }
@@ -176,7 +154,7 @@ namespace andromeda {
   bool SnapAssist::showNextZone() {
     View* anchor = m_members.empty() ? nullptr : m_members.front().view.get();
     Workspace* workspace = anchor != nullptr ? anchor->workspace() : nullptr;
-    if (m_tree == nullptr || workspace == nullptr) {
+    if (workspace == nullptr) {
       return false;
     }
     const size_t layout = m_members.front().zone.layout;
@@ -205,49 +183,51 @@ namespace andromeda {
     }
     m_zone = *target;
     const auto resolved = anchor->workspace() != nullptr ? anchor->workspace()->layoutConfig() : resolveGlobalLayout(config());
-    m_box = snapZoneBox(anchor->floatingMarginArea(anchor->floatingUsableArea(), &resolved), m_zone, resolved.totalGap);
-    const Output* output = m_server.outputAt(m_box.x + m_box.width / 2.0, m_box.y + m_box.height / 2.0);
-    m_output = output != nullptr ? output->wlr() : nullptr;
-    m_lit = 0;
-    m_mode.show(std::move(picture));
-    wlr_scene_node_raise_to_top(&m_tree->node);
-    wlr_scene_node_set_enabled(&m_tree->node, true);
-    build(*m_mode.picture());
-    moveLens(false);
-    if (config().animation.enabled) {
-      m_fade.snap(0.0);
-      m_fade.settleSpring(1.0, motionSpring(Tokens::springFade));
-      if (m_output != nullptr) {
-        Output::requestFrameOn(m_output);
-      }
-    } else {
-      m_fade.snap(1.0);
+    const wlr_box box =
+        snapZoneBox(anchor->floatingMarginArea(anchor->floatingUsableArea(), &resolved), m_zone, resolved.totalGap);
+    const Output* output = m_server.outputAt(box.x + box.width / 2.0, box.y + box.height / 2.0);
+    // The same zone again takes over the stage that shows it, at the opacity it has.
+    if (front().mode.picture() != nullptr && !wlr_box_equal(&front().box, &box)) {
+      leave(front());
+      m_front = 1 - m_front;
+      close(front());
     }
-    applyFade();
+    Stage& stage = front();
+    stage.box = box;
+    stage.output = output != nullptr ? output->wlr() : nullptr;
+    m_lit = 0;
+    stage.mode.show(std::move(picture));
+    wlr_scene_node_raise_to_top(&stage.tree->node);
+    wlr_scene_node_set_enabled(&stage.tree->node, true);
+    if (!config().animation.enabled) {
+      stage.fade.snap(1.0);
+    } else if (stage.fade.target() != 1.0) {
+      stage.fade.steerSpring(1.0, motionSpring(Tokens::springFade));
+    }
+    build(stage, *stage.mode.picture());
+    moveLens(false);
+    if (stage.output != nullptr) {
+      Output::requestFrameOn(stage.output);
+    }
     return true;
   }
 
-  void SnapAssist::applyFade() {
-    const auto opacity = static_cast<float>(std::clamp(m_fade.current(), 0.0, 1.0));
-    if (m_scrim != nullptr) {
-      m_scrim->place(m_box, kScrimRadius, opacity);
+  void SnapAssist::draw(Stage& stage) {
+    Picture* picture = stage.mode.picture();
+    if (picture == nullptr) {
+      return;
     }
-    const auto faded = [opacity](std::array<float, 4> color) {
-      for (float& channel : color) {
-        channel *= opacity;
-      }
-      return color;
-    };
-    if (m_lens != nullptr) {
-      wlr_scene_rect_set_color(m_lens, faded(m_lensColor).data());
-    }
-    m_lensShadow.setAlpha(opacity);
-    for (const auto& card : cards()) {
+    const auto opacity = static_cast<float>(std::clamp(stage.fade.current(), 0.0, 1.0));
+    stage.scrim->place(stage.box, windowCornerRadius(), opacity);
+    stage.lens->draw(
+        stage.lens->box(), scaledRadius(Tokens::componentSnapAssistLensRadius, config().appearance.uiScale), opacity
+    );
+    for (const auto& card : picture->cards) {
       if (card->frame != nullptr) {
         card->frame->setAlpha(opacity);
       }
     }
-    if (const Picture* picture = m_mode.picture(); picture != nullptr && picture->content != nullptr) {
+    if (picture->content != nullptr) {
       wlr_scene_node_for_each_buffer(
           &picture->content->node,
           [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
@@ -258,7 +238,7 @@ namespace andromeda {
     }
   }
 
-  void SnapAssist::build(Picture& picture) {
+  void SnapAssist::build(Stage& stage, Picture& picture) {
     // Card frames and listeners live in the content tree: release them before it goes.
     for (const auto& card : picture.cards) {
       card->frame.reset();
@@ -270,8 +250,8 @@ namespace andromeda {
     if (picture.content != nullptr) {
       wlr_scene_node_destroy(&picture.content->node);
     }
-    picture.content = wlr_scene_tree_create(m_tree);
-    if (picture.content == nullptr || m_lens == nullptr || m_lensShadowTree == nullptr) {
+    picture.content = wlr_scene_tree_create(stage.tree);
+    if (picture.content == nullptr) {
       return;
     }
     const auto& colors = scheme();
@@ -279,15 +259,29 @@ namespace andromeda {
 
     // Scrim over the empty zone only, on a plain blur of what it covers: white 36 % light, the scheme scrim (black
     // 40 %) dark.
-    m_scrim->setScrim(light ? std::array<float, 4>{0.36F, 0.36F, 0.36F, 0.36F} : premultiplied(colors.scrim));
-    m_scrim->place(m_box, kScrimRadius);
-    const wlr_box& zone = m_box;
+    std::array<float, 4> scrim{0.36F, 0.36F, 0.36F, 0.36F};
+    if (!light) {
+      premultiplied(scrim.data(), tokenColor(colors.scrim), 1.0F);
+    }
+    stage.scrim->setScrim(scrim);
+    const wlr_box& zone = stage.box;
 
-    // Grid: as many cards as fit at kMinCardW or more, up to 3 x 3; slots are 4:3, each thumbnail fits its slot.
-    const int pad = picture.cards.size() == 1 ? kSolePad : kPad;
+    const double ui = config().appearance.uiScale;
+    const int gap = scaledChrome(Tokens::componentSnapAssistGap);
+    const int iconSize = scaledChrome(Tokens::componentSnapAssistIcon);
+    const int iconGap = scaledChrome(Tokens::componentSnapAssistIconGap);
+    const int labelGap = scaledChrome(Tokens::componentSnapAssistLabelGap);
+    const int labelH = scaledChrome(Tokens::componentSnapAssistLabel);
+    const int maxCardW = scaledChrome(Tokens::componentSnapAssistCardMax);
+    const int minCardW = scaledChrome(Tokens::componentSnapAssistCardMin);
+    // Grid: as many cards as fit at the least card width or more, up to 3 x 3; slots are 4:3, each thumbnail fits its
+    // slot.
+    const int pad = scaledChrome(
+        picture.cards.size() == 1 ? Tokens::componentSnapAssistSolePadding : Tokens::componentSnapAssistPadding
+    );
     const int areaW = zone.width - 2 * pad;
     const int areaH = zone.height - 2 * pad;
-    const int rowExtra = kLabelGap + kLabelH;
+    const int rowExtra = labelGap + labelH;
     size_t count = std::min(picture.cards.size(), static_cast<size_t>(kMaxColumns * kMaxRows));
     int columns = 1;
     int rows = 1;
@@ -295,10 +289,10 @@ namespace andromeda {
     for (;; --count) {
       columns = std::min(kMaxColumns, static_cast<int>(count));
       rows = (static_cast<int>(count) + columns - 1) / columns;
-      const int byWidth = (areaW - (columns - 1) * kGap) / columns;
-      const int byHeight = ((areaH - (rows - 1) * kGap) / rows - rowExtra) * 4 / 3;
-      cardW = std::min({kMaxCardW, byWidth, byHeight});
-      if (cardW >= kMinCardW || count == 1) {
+      const int byWidth = (areaW - (columns - 1) * gap) / columns;
+      const int byHeight = ((areaH - (rows - 1) * gap) / rows - rowExtra) * 4 / 3;
+      cardW = std::min({maxCardW, byWidth, byHeight});
+      if (cardW >= minCardW || count == 1) {
         break;
       }
     }
@@ -307,16 +301,16 @@ namespace andromeda {
     m_columns = columns;
     const int slotH = cardW * 3 / 4;
     const int cardH = slotH + rowExtra;
-    const int left = zone.x + (zone.width - (columns * cardW + (columns - 1) * kGap)) / 2;
-    const int top = zone.y + (zone.height - (rows * cardH + (rows - 1) * kGap)) / 2;
-    const double scale = std::max(1.0, std::ceil(m_output != nullptr ? m_output->scale : 1.0));
+    const int left = zone.x + (zone.width - (columns * cardW + (columns - 1) * gap)) / 2;
+    const int top = zone.y + (zone.height - (rows * cardH + (rows - 1) * gap)) / 2;
+    const double scale = rasterScale(stage.output);
 
     for (size_t i = 0; i < picture.cards.size(); ++i) {
       Card& card = *picture.cards[i];
       View* view = card.view.get();
       const int column = static_cast<int>(i) % columns;
       const int row = static_cast<int>(i) / columns;
-      card.box = {left + column * (cardW + kGap), top + row * (cardH + kGap), cardW, cardH};
+      card.box = {left + column * (cardW + gap), top + row * (cardH + gap), cardW, cardH};
       if (view == nullptr) {
         continue;
       }
@@ -331,9 +325,12 @@ namespace andromeda {
         wlr_scene_node_set_position(&card.tree->node, card.thumb.x, card.thumb.y);
         const wlr_box clip{0, 0, thumbW, thumbH};
         wlr_scene_tree_set_clip(card.tree, &clip);
-        syncThumbnail(card);
+        syncThumbnail(stage, card);
         if (wlr_surface* root = view->rootSurface(); root != nullptr) {
-          card.commit.connect(&root->events.commit, [this, &card](void*) { syncThumbnail(card); });
+          card.commit.connect(&root->events.commit, [this, &stage, &card](void*) {
+            syncThumbnail(stage, card);
+            draw(stage);
+          });
           card.destroy.connect(&root->events.destroy, [&card](void*) {
             card.commit.disconnect();
             card.destroy.disconnect();
@@ -341,7 +338,7 @@ namespace andromeda {
         }
       }
 
-      // Label: icon 16 and the title (footnote 500, label_1) from the card's leading edge.
+      // Label: the icon and the title (footnote 500, label_1) from the card's leading edge.
       const char* title = view->title();
       const auto text = renderTextBuffer({
           .markup = std::format(
@@ -349,42 +346,37 @@ namespace andromeda {
               static_cast<int>(std::lround((colors.label1 & 0xFFU) * 100.0 / 255.0)),
               escapeMarkup(title != nullptr ? title : "")
           ),
-          .font = "sans 9",
-          .maxWidth = cardW - kIcon - kIconGap,
+          .font = tokenFont(Tokens::typeFootnote),
+          .maxWidth = std::max(1, cardW - iconSize - iconGap),
           .padding = 0,
           .scale = scale,
+          .fontScale = ui,
           .ellipsize = true,
       });
       wlr_buffer* icon = nullptr;
       if (const char* appId = view->appId(); appId != nullptr) {
-        icon = m_server.appIcons().get(appId, static_cast<int>(kIcon * scale));
+        icon = m_server.appIcons().get(appId, rasterPixels(iconSize, scale));
       }
       int x = card.box.x;
-      const int labelY = card.box.y + slotH + kLabelGap;
+      const int labelY = card.box.y + slotH + labelGap;
       if (icon != nullptr) {
         wlr_scene_buffer* node = wlr_scene_buffer_create(picture.content, icon);
-        wlr_scene_buffer_set_dest_size(node, kIcon, kIcon);
-        wlr_scene_node_set_position(&node->node, x, labelY + (kLabelH - kIcon) / 2);
-        x += kIcon + kIconGap;
+        wlr_scene_buffer_set_dest_size(node, iconSize, iconSize);
+        wlr_scene_node_set_position(&node->node, x, labelY + (labelH - iconSize) / 2);
+        x += iconSize + iconGap;
       }
-      if (text.buffer != nullptr) {
-        wlr_scene_buffer* node = wlr_scene_buffer_create(picture.content, text.buffer);
-        wlr_buffer_drop(text.buffer);
-        wlr_scene_buffer_set_dest_size(node, text.logicalWidth, text.logicalHeight);
-        wlr_scene_node_set_position(&node->node, x, labelY + (kLabelH - text.logicalHeight) / 2);
+      if (wlr_scene_buffer* node = addTextNode(picture.content, text); node != nullptr) {
+        wlr_scene_node_set_position(&node->node, x, labelY + (labelH - text.logicalHeight) / 2);
       }
     }
-
-    // Rulebook 6 lens behind the current card: white 92 % light / 14 % dark with E1.
-    m_lensColor = premultiplied(colors.lens);
-    wlr_scene_rect_set_corner_radius(m_lens, kLensRadius);
     if (m_lit >= picture.cards.size()) {
       m_lit = 0;
     }
-    placeLens();
+    draw(stage);
   }
 
-  void SnapAssist::syncThumbnail(Card& card) {
+  void SnapAssist::syncThumbnail(const Stage& stage, Card& card) {
+    const double uiScale = config().appearance.uiScale;
     View* view = card.view.get();
     if (view == nullptr || card.tree == nullptr) {
       return;
@@ -405,7 +397,7 @@ namespace andromeda {
           .parent = card.surfaces,
           .geometry = view->committedContentBox(),
           .zoom = card.zoom,
-          .radius = kThumbRadius,
+          .radius = scaledRadius(Tokens::componentSnapAssistThumbRadius, uiScale),
           .roundTop = bar == 0,
       };
       wlr_surface_for_each_surface(root, copySurface, &walk);
@@ -417,15 +409,14 @@ namespace andromeda {
       if (card.frame != nullptr) {
         const wlr_box geometry = view->committedContentBox();
         live->syncPreview(*card.frame);
-        card.frame->setAlpha(1.0F);
         card.frame->layout({
             .contentX = 0,
             .contentY = static_cast<int>(std::lround(bar / card.zoom)),
             .contentWidth = geometry.width,
             .contentHeight = geometry.height,
-            .cornerRadius = static_cast<int>(std::lround(kThumbRadius / card.zoom)),
+            .cornerRadius = scaledRadius(Tokens::componentSnapAssistThumbRadius, uiScale / card.zoom),
             .titleBarHeight = titleBar(*view),
-            .scale = m_output != nullptr ? m_output->scale : 1.0F,
+            .scale = static_cast<float>(rasterScale(stage.output)),
             .zoom = card.zoom,
         });
       }
@@ -437,105 +428,75 @@ namespace andromeda {
       return;
     }
     const wlr_box& box = cards()[m_lit]->box;
-    const std::array<double, 4> target{static_cast<double>(box.x - kLensPad), static_cast<double>(box.y - kLensPad),
-                                       static_cast<double>(box.x + box.width + kLensPad),
-                                       static_cast<double>(box.y + box.height + kLensPad)};
-    const auto& anim = config().animation;
-    // Rulebook 7.6 P1: the edge facing the target leads on snap and the far edge trails, so the lens stretches toward
-    // the target and settles. Reduced motion (7.8): the lens jumps.
-    const bool travel = animate && anim.enabled && !config().appearance.reduceMotion;
-    const SpringConfig snap = motionSpring(Tokens::springSnap);
-    const SpringConfig trail = motionSpring(Tokens::springTrail);
-    for (size_t axis = 0; axis < 2; ++axis) {
-      AnimatedValue& low = m_lensBox[axis];
-      AnimatedValue& high = m_lensBox[axis + 2];
-      if (!travel) {
-        low.snap(target[axis]);
-        high.snap(target[axis + 2]);
-        continue;
-      }
-      const bool forward = target[axis] > low.current();
-      low.settleSpring(target[axis], forward ? trail : snap);
-      high.settleSpring(target[axis + 2], forward ? snap : trail);
+    const int pad = scaledChrome(Tokens::componentSnapAssistLensPadding);
+    Stage& stage = front();
+    stage.lens->moveTo({box.x - pad, box.y - pad, box.width + 2 * pad, box.height + 2 * pad}, animate);
+    draw(stage);
+    if (stage.output != nullptr) {
+      Output::requestFrameOn(stage.output);
     }
-    placeLens();
-    if (travel && m_output != nullptr) {
-      Output::requestFrameOn(m_output);
-    }
-  }
-
-  void SnapAssist::placeLens() {
-    if (m_lens == nullptr || m_lensShadowTree == nullptr) {
-      return;
-    }
-    const bool show = m_mode.open() && m_lit < cards().size();
-    wlr_scene_node_set_enabled(&m_lens->node, show);
-    if (!show) {
-      m_lensShadow.hide();
-      return;
-    }
-    const int x = static_cast<int>(std::lround(m_lensBox[0].current()));
-    const int y = static_cast<int>(std::lround(m_lensBox[1].current()));
-    const int w = std::max(1, static_cast<int>(std::lround(m_lensBox[2].current())) - x);
-    const int h = std::max(1, static_cast<int>(std::lround(m_lensBox[3].current())) - y);
-    wlr_scene_node_set_position(&m_lens->node, x, y);
-    wlr_scene_rect_set_size(m_lens, w, h);
-    m_lensShadow.update(m_lensShadowTree, w, h, 0, kLensRadius, 0, x, y);
   }
 
   bool SnapAssist::tickAnimations(double nowMsec) {
-    bool running = false;
-    for (auto& value : m_lensBox) {
-      running = value.tick(nowMsec) || running;
+    for (Stage& stage : m_stages) {
+      const bool faded = stage.fade.tick(nowMsec);
+      if (faded) {
+        static_cast<void>(stage.fade.finishSpringTail(255.0));
+      }
+      const bool moved = stage.lens->tick(nowMsec);
+      if (stage.mode.fading() && !stage.fade.animating()) {
+        close(stage);
+      } else if (faded || moved) {
+        draw(stage);
+      }
     }
-    const bool fading = m_fade.tick(nowMsec);
-    running = fading || running;
-    if (!m_mode.open() && !m_fade.animating()) {
-      close();
-      return running;
-    }
-    if (m_mode.open()) {
-      placeLens();
-    }
-    applyFade();
-    return running;
+    return hasActiveAnimations();
   }
 
   bool SnapAssist::hasActiveAnimations() const {
-    return m_fade.animating()
-        || std::ranges::any_of(m_lensBox, [](const AnimatedValue& value) { return value.animating(); });
+    return std::ranges::any_of(m_stages, &Stage::animating);
   }
 
   bool SnapAssist::animatesOn(const Output* output) const {
-    return output != nullptr && output->wlr() == m_output && hasActiveAnimations();
+    return output != nullptr && std::ranges::any_of(m_stages, [output](const Stage& stage) {
+             return stage.output == output->wlr() && stage.animating();
+           });
   }
 
   void SnapAssist::end(bool animate) {
-    for (auto& value : m_lensBox) {
-      value.snap(value.target());
-    }
-    if (animate && config().animation.enabled && m_tree != nullptr && m_mode.fadeOut()) {
-      // What fades out is a still picture of the last frame.
-      for (const auto& card : cards()) {
-        card->commit.disconnect();
-      }
-      m_fade.settleSpring(
-          0.0, motionSpring(Tokens::springFadeOut)
-      );
-      if (m_output != nullptr) {
-        Output::requestFrameOn(m_output);
-      }
+    if (animate) {
+      leave(front());
       return;
     }
-    m_fade.snap(0.0);
-    close();
+    for (Stage& stage : m_stages) {
+      close(stage);
+    }
   }
 
-  void SnapAssist::close() {
-    m_mode.close();
-    if (m_tree != nullptr) {
-      wlr_scene_node_set_enabled(&m_tree->node, false);
+  void SnapAssist::leave(Stage& stage) {
+    if (!config().animation.enabled) {
+      close(stage);
+      return;
     }
+    if (!stage.mode.fadeOut()) {
+      return;
+    }
+    for (const auto& card : stage.mode.picture()->cards) {
+      card->commit.disconnect();
+    }
+    stage.lens->settle();
+    stage.fade.steerSpring(0.0, motionSpring(Tokens::springFadeOut));
+    if (stage.output != nullptr) {
+      Output::requestFrameOn(stage.output);
+    }
+  }
+
+  void SnapAssist::close(Stage& stage) {
+    stage.mode.close();
+    stage.fade.snap(0.0);
+    stage.lens->settle();
+    stage.output = nullptr;
+    wlr_scene_node_set_enabled(&stage.tree->node, false);
   }
 
   void SnapAssist::finish() {
@@ -586,24 +547,24 @@ namespace andromeda {
   }
 
   void SnapAssist::hover(double lx, double ly) {
-    if (m_mode.open() && !anchorHolds()) {
+    if (active() && !anchorHolds()) {
       return;
     }
-    if (const auto index = m_mode.open() ? cardAt(lx, ly) : std::nullopt; index && *index != m_lit) {
+    if (const auto index = active() ? cardAt(lx, ly) : std::nullopt; index && *index != m_lit) {
       m_lit = *index;
       moveLens(true);
     }
   }
 
   bool SnapAssist::press(double lx, double ly) {
-    if (!m_mode.open() || !anchorHolds()) {
+    if (!active() || !anchorHolds()) {
       return false;
     }
     if (const auto index = cardAt(lx, ly)) {
       pick(*index);
       return true;
     }
-    if (holds(m_box, lx, ly)) {
+    if (holds(front().box, lx, ly)) {
       return true;
     }
     finish();
@@ -611,7 +572,7 @@ namespace andromeda {
   }
 
   bool SnapAssist::key(uint32_t keysym) {
-    if (!m_mode.open() || cards().empty() || !anchorHolds()) {
+    if (!active() || cards().empty() || !anchorHolds()) {
       return false;
     }
     const auto count = static_cast<long>(cards().size());

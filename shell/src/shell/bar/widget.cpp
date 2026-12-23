@@ -8,9 +8,12 @@
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "ui/builders.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
+#include "ui/style.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace {
@@ -24,6 +27,24 @@ Widget::~Widget() {
   if (m_animations != nullptr) {
     m_animations->cancelForOwner(this);
   }
+}
+
+PopupAnchorRect Widget::popupAnchor(const Node& item, std::string_view barPosition) const {
+  const auto px = [](float value) { return static_cast<std::int32_t>(std::lround(value)); };
+  const auto rect = unpressedRect(item);
+  const bool vertical = barPosition == "left" || barPosition == "right";
+  return ContextMenuPopup::acrossBar(
+      {.x = px(rect[0]), .y = px(rect[1]), .width = std::max(1, px(rect[2])), .height = std::max(1, px(rect[3]))},
+      barPosition, px(vertical ? m_barWidth : m_barHeight)
+  );
+}
+
+void Widget::placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const {
+  request.anchor = popupAnchor(item, barPosition);
+  request.placement = ContextMenuPopup::edgePlacement(
+      barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * m_contentScale))
+  );
+  request.contentScale = m_contentScale;
 }
 
 ColorSpec Widget::widgetForegroundOr(const ColorSpec& fallback) const noexcept {

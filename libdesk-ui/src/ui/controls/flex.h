@@ -120,6 +120,10 @@ public:
 
   void setSize(float width, float height) override;
   void setFrameSize(float width, float height);
+  // Draws and clips the flex at this size while its children keep their layout; the next layout sets the size again.
+  void showFrameSize(float width, float height);
+  // With setFillPaddingRing: draws the ring at these insets; the padding of the layout stays.
+  void showPaddingRing(const RectInsets& insets);
   // A node over the whole flex, outside layout, at z index 1 above the children (a click area for a pressable row);
   // a child control that must stay pressable sets a higher z index.
   void setCover(std::unique_ptr<Node> cover);

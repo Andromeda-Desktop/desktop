@@ -667,7 +667,7 @@ struct DockConfig {
   DockLauncherPosition launcherPosition = DockLauncherPosition::Start;
   std::string launcherIcon = "grain";         // Tabler glyph name
   // The desktop's own apps: Settings ships with the shell; Files and Terminal with the andromeda package.
-  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.noctalia.Noctalia"};
+  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"};
   std::vector<DockMonitorOverride> monitorOverrides;
   float scale = 1.0F; // resolved accessibility.ui_scale for fixed-size marks; not a config key
   bool operator==(const DockConfig&) const = default;

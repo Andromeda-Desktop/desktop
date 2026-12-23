@@ -7,6 +7,7 @@
 
 #include "config/value_parse.h"
 #include "core/dirty.h"
+#include "layer/role_inks.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
@@ -14,6 +15,7 @@
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
 #include "output/stall_probe.h"
+#include "output/zoom.h"
 #include "scene/effect_audio.h"
 #include "scene/effect_selection.h"
 #include "util/listener.h"
@@ -70,6 +72,8 @@ namespace andromeda {
     Output& operator=(const Output&) = delete;
 
     [[nodiscard]] wlr_output* wlr() const { return m_output; }
+    // The inks the role glass on this output shares across surfaces.
+    [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
     [[nodiscard]] OutputIdentity identity() const;
@@ -88,10 +92,16 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* pinnedRoot() const { return m_pinnedRoot; }
     // Full logical box at the live layout origin, or the last arranged origin while temporarily removed.
     [[nodiscard]] wlr_box layoutBox() const;
+    // Whether any of `box`, in layout coordinates, is on this output.
+    [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
     // The screen magnifier: 1 is off; above it, the pointer's neighbourhood fills the output (normal transform only).
     void setZoom(double factor);
-    [[nodiscard]] double zoom() const { return m_zoom; }
+    // The factor asked for, and the one on screen while it moves there.
+    [[nodiscard]] double zoom() const { return m_zoom.target(); }
+    [[nodiscard]] double shownZoom() const { return m_zoom.shown(); }
+    // Draws the factor of this moment.
+    void showZoom();
     // What the magnifier shows, in output-local layout coordinates.
     [[nodiscard]] wlr_fbox zoomView() const;
     [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
@@ -154,6 +164,8 @@ namespace andromeda {
     [[nodiscard]] bool setLidDark(bool dark);
     // Going to sleep powers every output off before user processes are frozen; resume restores the other requests.
     [[nodiscard]] bool setSleepDark(bool dark);
+    // Nothing is left to wait for before a sleep: the panel is off, or its power-off ran and failed.
+    [[nodiscard]] bool darkForSleep() const;
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
@@ -424,7 +436,8 @@ namespace andromeda {
     std::optional<HdrStaticMetadata> m_hdrStaticMetadata;
     std::optional<float> m_runtimeSdrWhite;
     wlr_scene_output* m_sceneOutput = nullptr;
-    double m_zoom = 1.0;
+    ZoomMotion m_zoom{*m_server, *this};
+    bool m_magnified = false;
     wlr_swapchain* m_zoomSwapchain = nullptr;
     wlr_swapchain* m_redactSwapchain = nullptr;
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
@@ -515,6 +528,7 @@ namespace andromeda {
     wl_event_source* m_frameRetryTimer = nullptr;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;
+    InkGroups m_inkGroups;
     Output* m_mirrorSource = nullptr;
     int m_mirrorTargets = 0;
     // A mirror target draws only when its source delivered a new frame or a full redraw was asked for; every commit
@@ -536,25 +550,29 @@ namespace andromeda {
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
     // Theme cross (dsk_shell_v1 freeze_frame): Capturing copies the next presented frame, Held shows it until
-    // thaw_frame or 1 s, Fading crosses it out. m_themeFrame exists exactly in Held and Fading.
+    // thaw_frame or 1 s, Fading crosses it out. m_themeFrame exists in Held and Fading; a freeze during Fading keeps it,
+    // stopped at its opacity, until the frame on screen is copied.
     enum class ThemeCross : uint8_t { Idle, Capturing, Held, Fading };
     ThemeCross m_themeCross = ThemeCross::Idle;
     std::unique_ptr<HeldFrame> m_themeFrame;
     uint32_t m_themeSerial = 0;
     wl_event_source* m_themeTimer = nullptr;
-    std::chrono::steady_clock::time_point m_themeLastStep;
+    // The frame clock at each cross's last step, ms; empty before its first.
+    std::optional<double> m_themeStepMs;
     HeldFramePhase m_heldFramePhase = HeldFramePhase::Gone;
-    std::chrono::steady_clock::time_point m_heldFrameLastStep{};
+    std::optional<double> m_heldFrameStepMs;
     void advanceHeldFrame(HeldFrameEvent event);
     [[nodiscard]] bool greeterShowsNothing() const;
     void dropHeldFrame() { advanceHeldFrame(HeldFrameEvent::Dropped); }
     // The CRTC frame is in panel pixels: it maps 1:1 only onto an unrotated output of the same mode.
     [[nodiscard]] bool heldFrameFits(const wlr_output_state* staged) const;
     void placeHeldFrame(const wlr_output_state* staged);
-    void stepHeldFrame();
+    void stepHeldFrame(double nowMsec);
     void setThemeCross(ThemeCross next);
     void captureThemeFrame(wlr_buffer* frame);
-    void stepThemeFrame();
+    // No copy was made: a fade the capture interrupted goes on, else there is none.
+    void endThemeCapture();
+    void stepThemeFrame(double nowMsec);
     static int onThemeTimer(void* data);
     static int onHeldFrameTimer(void* data);
     DirectScanoutTracker m_directScanout;

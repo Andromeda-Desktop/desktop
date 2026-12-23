@@ -2,9 +2,11 @@
 
 #include "core/timer_manager.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
+#include "ui/signal.h"
 #if defined(__APPLE__)
 #include "render/backend/native_egl_window.h"
 #endif
@@ -63,20 +65,23 @@ struct GlassCorners {
 // One radius at every corner, or GlassCorners. A rotated card takes one radius.
 using GlassRadius = std::variant<float, GlassCorners>;
 
-// A rounded glass card in surface-local logical px. `node` picks the palette tone of the tint; `onDensity` gets the
-// backdrop density (0..1) the compositor measures under the card.
+// A rounded glass card in surface-local logical px.
 struct GlassCard {
   GlassRect rect;
   GlassRadius radius = 0.0F;
   // Radians clockwise about the centre of `rect`, which stays unrotated.
   float rotation = 0.0F;
+  // What a compositor without glass roles draws, its tint in the palette tone of `node`.
   glass::Material material;
-  // One wide soft edge reflection instead of the rim hairline (status overlays).
-  bool softRim = false;
-  float opacity = 1.0F; // multiplies blur, tint and reflection together
+  float opacity = 1.0F; // of the whole glass
   const Node* node = nullptr;
-  std::function<void(float)> onDensity;
-  Node* adaptiveRoot = nullptr;
+  // The role of the glass. The compositor draws it from the role table and picks the ink that `inkRoot` shows. Cards with
+  // one `inkGroup` id share an ink, across surfaces.
+  std::optional<glass::Role> role;
+  // The compositor draws the role's shadow (glass::shadowLevel). Without glass roles the client draws its own.
+  bool shadow = false;
+  std::uint32_t inkGroup = 0;
+  Node* inkRoot = nullptr;
 };
 
 struct SurfaceIdleProfileEntry {
@@ -157,6 +162,8 @@ public:
   [[nodiscard]] bool ticks() const noexcept { return m_presence == SurfacePresence::Shown; }
   // Runs when presence() changes.
   void setPresenceChangedCallback(PresenceChangedCallback callback) { m_presenceChangedCallback = std::move(callback); }
+  // Emits right before the native surface goes: a popup of it that nobody else closes must go first.
+  [[nodiscard]] Signal<>& ending() noexcept { return m_ending; }
   // Runs once, after the next render that swaps a new buffer.
   void callOnNextPresent(std::function<void()> callback) { m_nextPresentCallback = std::move(callback); }
   // Runs with a ready render target, before submitting this surface's frame. True: commit this frame even when the
@@ -171,11 +178,13 @@ public:
   // Declares the whole surface opaque, or not, from its next commit, so the compositor can skip what lies beneath it.
   virtual void setOpaque(bool opaque) = 0;
   virtual void clearBlurRegion() = 0;
-  // The compositor draws each card as one glass shape (blur, rim, tint, density) where it can; otherwise it blurs the
+  // The compositor draws each card as one glass shape where it can; otherwise it blurs the
   // rounded rects. With reduce transparency a shape gets no material. Cards from an earlier call that this one omits
   // disappear. Returns true when the compositor draws the material tint, so the client paints no fill.
   virtual bool setGlassCards(std::span<const GlassCard> cards);
   virtual bool supportsPopupGlassMotion() { return false; }
+  // The compositor draws a card with a GlassCard::role from its role table.
+  virtual bool supportsGlassRoles() { return false; }
   // Moves and fades the one card of setGlassCard without sending its material again (popup glass motion only).
   virtual void moveGlassCard(const GlassRect& /*rect*/, float /*radius*/, float /*opacity*/) {}
   bool setGlassCard(const GlassCard& card) { return setGlassCards({&card, 1}); }
@@ -278,7 +287,6 @@ protected:
   // Asks for one frame callback with the next commit; it arrives as frameDone().
   virtual void requestFrameCallback() = 0;
   virtual void cancelFrameCallback() = 0;
-  virtual void prepareNativeRender() {}
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}
@@ -361,6 +369,7 @@ private:
   ScaleChangedCallback m_scaleChangedCallback;
   PresenceChangedCallback m_presenceChangedCallback;
   SurfacePresence m_presence = SurfacePresence::Shown;
+  Signal<> m_ending;
   std::function<void()> m_nextPresentCallback;
   std::function<bool()> m_beforePresentCallback;
   std::function<void()> m_presentedCallback;

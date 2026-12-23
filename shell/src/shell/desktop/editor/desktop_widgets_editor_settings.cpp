@@ -838,7 +838,7 @@ namespace {
         ui::label({
             .text = i18n::tr(labelKey),
             .fontSize = Style::fontSizeCaption,
-            .fontWeight = FontWeight::Bold,
+            .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
             .color = colorSpecFromRole(ColorRole::AccentText),
         })
     );
@@ -1133,7 +1133,7 @@ void DesktopWidgetsEditor::buildInspector(
               ui::label({
                   .text = desktop_settings::desktopWidgetTypeLabel(selectedState.type),
                   .fontSize = Style::fontSizeBody,
-                  .fontWeight = FontWeight::Bold,
+                  .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
               }),
               std::move(handleArea)
           ),

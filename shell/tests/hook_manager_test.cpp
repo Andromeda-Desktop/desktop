@@ -150,10 +150,12 @@ int main() {
   std::vector<std::string> commands;
   std::string pathSeen;
   std::string connectorSeen;
+  std::string oldNameSeen;
   hooks.setCommandRunner([&](const std::string& command) {
     commands.push_back(command);
     pathSeen = envOrEmpty(kPathName);
     connectorSeen = envOrEmpty(kConnectorName);
+    oldNameSeen = envOrEmpty("NOCTALIA_WALLPAPER_PATH");
     return true;
   });
 
@@ -163,8 +165,10 @@ int main() {
   TEST_CHECK(commands[0] == "record-wallpaper-hook");
   TEST_CHECK(pathSeen == "/tmp/noctalia test/wallpaper.png");
   TEST_CHECK(connectorSeen == "DP-1");
+  TEST_CHECK(oldNameSeen == pathSeen);
   TEST_CHECK(std::getenv(kPathName) == nullptr);
   TEST_CHECK(std::getenv(kConnectorName) == nullptr);
+  TEST_CHECK(std::getenv("NOCTALIA_WALLPAPER_PATH") == nullptr);
 
   return 0;
 }

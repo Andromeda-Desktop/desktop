@@ -5,6 +5,9 @@
 
 #include <cstdint>
 
+// The bar's islands and the centre island beside them are two surfaces with one ink (dsk_surface_v1 group).
+inline constexpr std::uint32_t kBarInkGroup = 1;
+
 // Hairline stroke of the glass material (--stroke) in logical pixels.
 inline constexpr float kIslandStrokeWidth = 0.5F;
 

@@ -74,13 +74,17 @@ namespace shell::dock {
     std::vector<DesktopEntry> pinnedEntries;
     std::uint64_t modelSerial = 0;
     bool shelfDirty = false; // A fan refresh can wait for a captured app press; a desktop-entry change cannot.
-    // Each item's main-axis place before a rebuild, by app id, so the next rest sync can glide it from there.
-    std::unordered_map<std::string, float> glideFrom;
+    // Each item's main-axis place and speed before a rebuild, by app id: the next rest sync glides it on from there.
+    struct GlideStart {
+      float pos = 0.0F;
+      float velocity = 0.0F;
+    };
+    std::unordered_map<std::string, GlideStart> glideFrom;
     std::uint64_t entriesVersion = 0;
     std::unique_ptr<LayerSurface> surface;
     // Liquid glass on the dock (dsk_surface_v1 v5); declared after `surface`: destroyed first.
     DskSurfaceClient* dsk = nullptr; // surface's own
-    LiquidAppearance liquidAppearance;
+    GlassInk glassInk; // dsk v32: the ink the compositor picked for the dock's glass
     // The dock glass as one dsk shape (v10): the compositor draws its blur, tint and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};
@@ -108,8 +112,10 @@ namespace shell::dock {
     bool pointerInside = false;
     float hoverPointerMain = 0.0F;
     bool hoverPointerValid = false;
-    // 0 at rest, 1 fully zoomed: eases the zoom in on the first enter and out on the last leave.
+    // 0 at rest, 1 fully zoomed: springs the zoom in on the first enter and out on the last leave.
     float hoverAmount = 0.0F;
+    float hoverTarget = 0.0F;
+    AnimationManager::Id hoverAnimId = 0;
     InputArea* launcherArea = nullptr;
     InputArea* shelfToggleArea = nullptr;
     Node* launcherIconNode = nullptr;

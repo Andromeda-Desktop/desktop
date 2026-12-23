@@ -385,6 +385,7 @@ namespace calendar_view {
       } else if (options.selected == date) {
         Button::ButtonPalette selected = Button::defaultPalette(ButtonVariant::Ghost);
         selected.normal.bg = colorSpecFromRole(ColorRole::Fill2);
+        selected.hover.bg = selected.pressed.bg = colorSpecFromRole(ColorRole::Fill3);
         button->setCustomPalette(selected);
       }
       if (inMonth && !isToday && button->label() != nullptr) {

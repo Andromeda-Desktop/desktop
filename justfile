@@ -221,7 +221,7 @@ dev-live:
 
 # Back to the packaged shell.
 dev-live-off:
-    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf ~/.config/systemd/user/noctalia.service.d/dev-live.conf
+    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
     ! grep -qs 'ExecStart=/usr/bin/andromeda ' ~/.config/systemd/user/andromeda.service.d/dev-live.conf || rm ~/.config/systemd/user/andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
 
