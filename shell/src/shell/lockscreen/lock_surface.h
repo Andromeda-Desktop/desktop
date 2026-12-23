@@ -5,23 +5,24 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
-#include "shell/lockscreen/lockscreen_transition.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "security/secure_buffer.h"
-#include "shell/auth/auth_clock.h"
-#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/auth_chrome.h"
+#include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
+#include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_style.h"
+#include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lock_alert.h"
 #include "shell/lockscreen/lock_call_card.h"
 #include "shell/lockscreen/lock_cards.h"
+#include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
-#include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
+#include "shell/lockscreen/lockscreen_transition.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -63,7 +64,9 @@ class LockscreenWidgetsHost;
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
-// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playGreeting).
+// The Andromeda logo from the config; `play` and `waiting` as in lockGreetingOptions.
+[[nodiscard]] AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
+// The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playIntro).
 // `waiting`: a play is on its way, so the greeting stays hidden until it starts.
 [[nodiscard]] AuthGreetingOptions
 lockGreetingOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
@@ -142,11 +145,12 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void forceRepaintAfterResume();
-  // Plays the greeting (lockscreen.greeting) once from the start; finishGreeting jumps a playing one to its end.
-  void playGreeting();
-  void finishGreeting();
-  // Hides the greeting until the next playGreeting: the lock waits for the screens to come on before it plays.
-  void holdGreeting();
+  // Plays the greeting (lockscreen.greeting) and the logo (lockscreen.logo) once from the start; finishIntro takes
+  // playing ones to their end.
+  void playIntro(LockIntro intro);
+  void finishIntro();
+  // Hides them until the next playIntro: the lock waits for the screens to come on before they play.
+  void holdIntro(LockIntro intro);
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
@@ -321,12 +325,14 @@ private:
   ClockGlassSync m_clockGlass;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
-  // Times the greeting was asked to play; the auth column plays on each new value.
+  // Times the greeting and the logo were asked to play; the auth column plays on each new value.
   std::uint32_t m_greetingPlay = 0;
+  std::uint32_t m_logoPlay = 0;
+  void startIntro(LockIntro intro);
   // A play asked for while the enter transition still covers the column waits for it to end.
-  bool m_greetingAfterEnter = false;
-  // holdGreeting: a play waits for the screens to come on.
-  bool m_greetingHeld = false;
+  LockIntro m_introAfterEnter;
+  // holdIntro: a play waits for the screens to come on.
+  LockIntro m_introHeld;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
   bool m_ownWallpaper = false;

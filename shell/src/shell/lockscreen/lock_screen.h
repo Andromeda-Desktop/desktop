@@ -5,11 +5,12 @@
 #include "capture/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
-#include "shell/lockscreen/lockscreen_transition.h"
+#include "security/secure_buffer.h"
 #include "shell/auth/auth_column.h"
 #include "shell/lockscreen/lock_cards.h"
+#include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
-#include "security/secure_buffer.h"
+#include "shell/lockscreen/lockscreen_transition.h"
 
 #include <cstdint>
 #include <functional>
@@ -217,10 +218,11 @@ private:
   void handleBiometricStatus(const std::string& message, bool isError);
   void handleBiometricActivity(bool face, BiometricActivity activity);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
-  // lockscreen.greeting is on (Andromeda theme) and `when` picks one of its play moments.
-  [[nodiscard]] bool greetingOn(bool (*when)(const LockscreenConfig&)) const;
-  // Plays the greeting on every lock surface now, or, while the screens are off, once they come back on.
-  void playGreetingWhenSeen();
+  // What plays after waking from sleep, and on every other lock (Andromeda theme).
+  [[nodiscard]] LockIntro wakeIntro() const;
+  [[nodiscard]] LockIntro lockIntro() const;
+  // Plays it on every lock surface now, or, while the screens are off, once they come back on.
+  void playIntroWhenSeen(LockIntro intro);
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
   [[nodiscard]] bool faceEnabled() const;
@@ -301,8 +303,8 @@ private:
   Timer m_outputPowerOffTimer;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
   std::int64_t m_wokeAtMillis = 0;
-  // A greeting asked for while the screens were off (resume, a lock that turns them off); it plays when they wake.
-  bool m_greetingWhenScreenOn = false;
+  // Asked for while the screens were off (resume, a lock that turns them off); it plays when they wake.
+  LockIntro m_introWhenScreenOn;
   double m_pointerEnterX = 0.0;
   double m_pointerEnterY = 0.0;
   Timer m_unlockTransitionTimer;

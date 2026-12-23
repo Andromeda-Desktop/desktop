@@ -72,6 +72,8 @@ S1 | shell/src/shell/auth/auth_chrome.cpp | kRowHeight = | lock/greeter power me
 S1 | shell/src/shell/auth/auth_column.cpp | kInitialFontSize = | avatar initial letter 26 in the 64 avatar (.agent/mockups/lockscreen.html)
 S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (clock width per font px), not a length
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
+S1 | shell/src/shell/auth/logo_mark.cpp | kArtSize = | the logo's own 512-unit artwork, scaled to its box
+S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
 S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
 S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
 S1 | libdesk-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
