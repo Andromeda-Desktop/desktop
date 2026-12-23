@@ -1,3 +1,6 @@
+// Two programs share the edge between a card's rim and its body: the same vertex must land on the same place in both.
+invariant gl_Position;
+
 uniform mat4 mvp;
 uniform mat3 tex_proj;
 attribute vec2 pos;

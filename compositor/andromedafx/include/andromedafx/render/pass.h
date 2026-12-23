@@ -330,6 +330,8 @@ struct fx_render_perspective_texture_options {
   float hairline_width;
   struct wlr_render_color hairline_color;
   float discard_transparent;
+  // The texture is clear: draw the edge alone.
+  bool hollow;
   struct wlr_fbox sample_box;
   const struct wlr_color_luminances* luminances;
   bool map_hdr_to_sdr;

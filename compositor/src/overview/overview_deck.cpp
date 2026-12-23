@@ -809,6 +809,7 @@ namespace andromeda {
       );
       ring.border_width = cardPx(kRingWidth);
       premultiplied(ring.border_color, accent, 1.0F);
+      ring.hollow = true;
       // The card's unit square to the ring's: the same step the quad's own corners take.
       const double scaleX = w / outputBox.width;
       const double scaleY = h / outputBox.height;
@@ -936,10 +937,11 @@ namespace andromeda {
                                                       : 0.0;
       const bool dropTarget =
           group != nullptr && m_dropThumb != nullptr && group->workspaceAt(dc.workspace) == m_dropThumb.get();
-      const wlr_scene_buffer_perspective persp = perspectiveOf(
+      wlr_scene_buffer_perspective persp = perspectiveOf(
           dc, slide, static_cast<float>(outputBox.width), static_cast<float>(outputBox.height), ring, kHairlineWidth,
           edge, dropTarget
       );
+      persp.hollow = slot->live;
 
       const float opacity = static_cast<float>(dc.opacity) * motionFade * slide.opacity;
       wlr_scene_buffer_set_opacity(slot->face, opacity);
