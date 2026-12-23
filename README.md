@@ -23,6 +23,10 @@ surface follows one design and feels like one system.
 
 > **Status:** early preview. Expect rough edges, and keep another desktop installed.
 
+Andromeda is an independent desktop. Its compositor, shell, portal and login screen began from the MIT-licensed code of
+the [Noctalia](https://github.com/noctalia-dev) projects in 2026 and have been developed separately since. Thank you to
+the Noctalia team.
+
 ## Download
 
 | What | Get it |
@@ -117,7 +121,7 @@ Run `just --list` to see every build, test and dev command.
 GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including v0.2.8 are MIT.
 
 Andromeda began as a fork of the [Noctalia](https://github.com/noctalia-dev) projects (MIT). Their copyright notices
-stay in the `LICENSE` file of each forked directory: `compositor/`, `shell/`, `greeter/` and `portal/`.
+stay in the `LICENSE` file of each forked directory: `compositor/`, `shell/` and `portal/`.
 
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (`git commit -s`) to certify the
 [Developer Certificate of Origin](https://developercertificate.org).
