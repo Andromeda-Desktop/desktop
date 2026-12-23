@@ -39,6 +39,16 @@ void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& optio
   state.greetingFamily = lockFontFamily(font.file, font.family);
   state.greetingWeight = font.weight;
   state.greetingSize = font.size;
+  state.greetingDevanagari = {};
+  if (greetingHasDevanagari(state.greetingText)) {
+    const GreetingDevanagari& face = font.devanagari;
+    state.greetingDevanagari = {
+        .family = lockFontFamily(face.file, face.family),
+        .language = std::string(face.language),
+        .weight = face.weight,
+        .scale = face.size / font.size
+    };
+  }
   state.greetingAnimation = greetingAnimationFromName(options.animation);
   state.greetingFade = options.after == "fade";
   state.greetingMotion = options.motion;
