@@ -5422,6 +5422,51 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   CHECK(store.applyOverrides({}, false, errors).success);
 }
 
+ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[layout]\ngap = 7\n[appearance]\nborder_width = 3\n[[window_rule]]\nopacity = 0.5\n[effects.preset.mine]\n"
+      "kind = \"screen\"\nshader = \"a\"\n"
+  );
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  CHECK_EQ(store.config().layout.gap, 7);
+  CHECK_EQ(store.config().windowRules.size(), size_t{1});
+  const size_t before = store.diagnostics().size();
+
+  tree.write(
+      "state/andromeda/setups/1/compositor.toml",
+      "drop = [[\"layout\", \"gap\"], [\"window_rule\"], [\"effects\", \"preset\", \"mine\"]]\n"
+      "[settings.layout]\ngap = 11\n[[settings.window_rule]]\nopacity = 0.8\n[[settings.window_rule]]\nopacity = 0.9\n"
+  );
+  std::filesystem::create_directory_symlink("1", tree.path("state/andromeda/setups/current"));
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 11);
+  CHECK_EQ(store.config().appearance.borderWidth, 3);
+  CHECK_EQ(store.config().windowRules.size(), size_t{2});
+  CHECK(!store.effective()["effects"]);
+  CHECK(store.diagnostics().size() <= before);
+
+  // The settings file holds what the user changed after the import, so it wins.
+  tree.write("user/andromeda/settings.toml", "# Written by Andromeda\n[layout]\ngap = 13\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A damaged setup keeps the configuration in use.
+  tree.write("state/andromeda/setups/1/compositor.toml", "drop = [");
+  CHECK(!store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A config named on the command line is complete as it is.
+  const std::string explicitPath = tree.path("user/andromeda/config.toml").string();
+  std::filesystem::remove(tree.path("user/andromeda/settings.toml"));
+  store.load(explicitPath.c_str());
+  CHECK_EQ(store.config().layout.gap, 7);
+}
+
 // `config export full` written to a file loads as the configuration it came from.
 ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
   namespace overrides = andromeda::configoverrides;

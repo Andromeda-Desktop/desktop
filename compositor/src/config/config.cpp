@@ -12,6 +12,7 @@
 #include "config/section.h"
 #include "config/store.h"
 #include "protocols/pure_black.h"
+#include "protocols/setup_layer.h"
 
 #include <algorithm>
 #include <array>
@@ -160,9 +161,40 @@ namespace andromeda {
       declare("pool", result.pools, result.presets, "preset");
     }
 
+    // Lays the setup in use over config.toml and its includes. Without its file the settings would silently be the
+    // hand-written ones, so a broken file fails the load.
+    void overlaySetup(configmerge::MergeResult& result, const std::filesystem::path& file) {
+      try {
+        toml::table layer = toml::parse_file(file.string());
+        for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
+          setup_layer::drop(result.merged, path);
+        }
+        const auto undeclared = [&result](std::string_view kind) {
+          return [&result, kind](const configmerge::EffectDeclaration& declaration) {
+            return !result.merged["effects"][kind][declaration.name];
+          };
+        };
+        std::erase_if(result.presets, undeclared("preset"));
+        std::erase_if(result.pools, undeclared("pool"));
+        if (toml::table* settings = layer["settings"].as_table()) {
+          dropKeybindsRespelledBy(result.merged, *settings);
+          declareOverrideEffects(result, *settings);
+          configmerge::deepMerge(result.merged, std::move(*settings));
+        }
+      } catch (const toml::parse_error& parseError) {
+        emitDiag(
+            ConfigDiagnostic::Severity::Error, nullptr,
+            std::format("cannot read the setup in use, {}: {}", file.string(), parseError.description())
+        );
+        result.hadError = true;
+      }
+    }
+
   } // namespace
 
-  ConfigParseOutcome parseConfig(Config& out, toml::table& effective, const std::filesystem::path* rootPath) {
+  ConfigParseOutcome parseConfig(
+      Config& out, toml::table& effective, const std::filesystem::path* rootPath, const std::filesystem::path& setupLayer
+  ) {
     ConfigStore& store = configStore();
     try {
       // With only a settings file, the settings app's values load over the defaults.
@@ -171,6 +203,9 @@ namespace andromeda {
         std::error_code rootError;
         if (std::filesystem::exists(*rootPath, rootError)) {
           result = configmerge::mergeWithIncludes(*rootPath);
+        }
+        if (setup_layer::exists(setupLayer)) {
+          overlaySetup(result, setupLayer);
         }
         if (!overlayManagedSettings(result.merged, managedSettingsFile(*rootPath))) {
           result.hadError = true;
