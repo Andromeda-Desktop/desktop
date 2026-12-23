@@ -682,6 +682,7 @@ namespace andromeda {
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
     void darkenForSleep(bool dark);
+    void reopenSecondaryCards();
     // An output's configured-state run finished: a sleep may wait for its power-off.
     void noteOutputSettled();
     void unlockSession();

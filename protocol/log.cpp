@@ -61,6 +61,8 @@ namespace {
     std::string console;
     std::string file;
     bool flush = false;
+    // Only on a request without a line: flush, then force the file to disk.
+    bool sync = false;
   };
 
   std::mutex gQueueMutex;
@@ -304,11 +306,14 @@ namespace {
 
   // Runs on the writer thread, or in place in a forked child.
   void writeQueuedLine(const QueuedLine& line) {
-    // A flush request without a line (requestLogFlush): the lines queued before it are written by now.
+    // A request without a line (requestLogFlush, requestLogSync): the lines queued before it are written by now.
     if (line.file.empty() && line.console.empty()) {
-      if (line.flush) {
+      if (line.flush || line.sync) {
         std::scoped_lock lock(gFileMutex);
         flushLogFileUnlocked();
+        if (line.sync && gLogFile != nullptr) {
+          andromeda::os::syncToDisk(gLogFile);
+        }
       }
       return;
     }
@@ -548,6 +553,15 @@ void requestLogFlush() {
   }
   QueuedLine request;
   request.flush = true;
+  queueLine(std::move(request));
+}
+
+void requestLogSync() {
+  if (gInForkedChild || !gFileEnabled.load(std::memory_order_acquire)) {
+    return;
+  }
+  QueuedLine request;
+  request.sync = true;
   queueLine(std::move(request));
 }
 
