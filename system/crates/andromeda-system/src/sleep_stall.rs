@@ -1,9 +1,5 @@
-//! Watches each sleep for a driver that hangs in it. The kernel ends a wake in this order: user processes run again,
-//! the drivers' `PM_POST_SUSPEND` steps run, the session's VT comes back, systemd-sleep exits, logind sends
-//! `PrepareForSleep(false)`. Until systemd-sleep is done, every user session also stays frozen. A driver stuck in its
-//! step (the NVIDIA driver restores its video memory there) therefore leaves a machine that runs but whose session has
-//! no display, no input and no unlock. [`watch`] reports that wake to login.rs, which gives the session back, then logs
-//! the blocked tasks and forces the journal to disk.
+//! Finds a sleep that a driver or a sleep hook holds up. systemd keeps the user sessions frozen and off their VT until
+//! every driver's `PM_POST_SUSPEND` step is done, so login.rs must give the session back.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,6 +17,9 @@ const ENTRY_LIMIT: Duration = Duration::from_secs(100);
 const WAKE_LIMIT: Duration = Duration::from_secs(3);
 /// How long after the session is back a wake must still hang for the user to be told.
 const ALERT_AFTER: Duration = Duration::from_secs(10);
+
+/// The clocks drift apart by less than this while the machine runs.
+const ASLEEP: Duration = Duration::from_secs(1);
 
 /// The machine runs, and the kernel or a sleep hook holds up the way into its sleep or out of it.
 #[derive(Debug)]
@@ -42,8 +41,14 @@ fn slept() -> Duration {
 }
 
 /// Returns when a sleep is late: not entered after `entry`, or not over `limit` after `woke` turns true. `entry` None:
-/// only the wake counts.
-async fn late(woke: impl Fn() -> bool, entry: Option<Duration>, limit: Duration, poll: Duration) -> Late {
+/// only the wake counts. `slept` growing within `limit` is another sleep, whose wake counts anew.
+async fn late(
+    woke: impl Fn() -> bool,
+    slept: impl Fn() -> Duration,
+    entry: Option<Duration>,
+    limit: Duration,
+    poll: Duration,
+) -> Late {
     let entry_end = entry.map(|entry| Instant::now() + entry);
     while !woke() {
         if entry_end.is_some_and(|end| Instant::now() >= end) {
@@ -51,14 +56,19 @@ async fn late(woke: impl Fn() -> bool, entry: Option<Duration>, limit: Duration,
         }
         tokio::time::sleep(poll).await;
     }
-    tokio::time::sleep(limit).await;
-    Late::Wake
+    loop {
+        let before = slept();
+        tokio::time::sleep(limit).await;
+        if slept().saturating_sub(before) < ASLEEP {
+            return Late::Wake;
+        }
+    }
 }
 
-/// Whether systemd-sleep with `cmdline` and kernel stack `stack` is on its way out of a suspend. Its other sleeps wake
-/// in the middle to write the hibernation image: those count only while the kernel is still in the suspend itself.
+/// Whether systemd-sleep with `cmdline` and kernel stack `stack` can hang on its way out of a suspend. The other sleeps
+/// wake in the middle, to suspend again or to write the hibernation image: those count only past the suspend.
 fn leaves_suspend(cmdline: &str, stack: &str) -> bool {
-    !cmdline.contains("hibernate") && !cmdline.contains("hybrid") || stack.contains("pm_suspend+")
+    !cmdline.contains("hibernate") && !cmdline.contains("hybrid") || past_suspend(stack)
 }
 
 /// Whether kernel stack `stack` of systemd-sleep is past the suspend: in the drivers' `PM_POST_SUSPEND` steps (those of
@@ -84,10 +94,10 @@ pub async fn watch(conn: Connection, state: PathBuf, stuck: UnboundedSender<Stuc
     let mut entry = Some(ENTRY_LIMIT);
     loop {
         let woke = || {
-            slept().saturating_sub(before) >= Duration::from_secs(1)
+            slept().saturating_sub(before) >= ASLEEP
                 || stuck_sleeper(proc_root).is_some_and(|stack| past_suspend(&stack))
         };
-        let late = late(woke, entry, WAKE_LIMIT, POLL).await;
+        let late = late(woke, slept, entry, WAKE_LIMIT, POLL).await;
         entry = None;
         let Some(sleeper) = stuck_sleeper(proc_root) else {
             // Hibernation, or a sleep that just ended.
@@ -149,7 +159,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_sleep_that_never_starts_is_late_at_the_entry_limit() {
-        assert_eq!(late(|| false, Some(20 * MS), MS, MS).await, Late::Entry);
+        assert_eq!(late(|| false, || Duration::ZERO, Some(20 * MS), MS, MS).await, Late::Entry);
+    }
+
+    #[tokio::test]
+    async fn a_sleep_within_the_limit_starts_the_limit_again() {
+        let reads = Cell::new(0);
+        let slept = || {
+            reads.set(reads.get() + 1);
+            Duration::from_secs(if reads.get() < 2 { 100 } else { 7300 })
+        };
+        assert_eq!(late(|| true, slept, None, MS, MS).await, Late::Wake);
+        assert_eq!(reads.get(), 4);
     }
 
     #[tokio::test]
@@ -159,7 +180,7 @@ mod tests {
             reads.set(reads.get() + 1);
             reads.get() > 3
         };
-        assert_eq!(late(woke, Some(Duration::from_secs(60)), MS, MS).await, Late::Wake);
+        assert_eq!(late(woke, || Duration::ZERO, Some(Duration::from_secs(60)), MS, MS).await, Late::Wake);
         assert_eq!(reads.get(), 4);
     }
 
@@ -177,17 +198,19 @@ mod tests {
 
     #[tokio::test]
     async fn after_a_late_entry_only_the_wake_counts() {
-        let waited = tokio::time::timeout(50 * MS, late(|| false, None, MS, MS)).await;
+        let waited = tokio::time::timeout(50 * MS, late(|| false, || Duration::ZERO, None, MS, MS)).await;
         assert!(waited.is_err());
     }
 
     #[test]
-    fn writing_a_hibernation_image_is_no_stuck_wake() {
-        let suspend = "[<0>] nv_pm_notifier+0x35/0xa0 [nvidia]\n[<0>] pm_suspend+0x1/0x2\n";
+    fn a_wake_in_the_middle_of_a_sleep_is_no_stuck_wake() {
+        let suspend = "[<0>] blocking_notifier_call_chain+0x4/0x6\n[<0>] pm_suspend+0x1/0x2\n";
+        let again = "[<0>] ksys_sync+0x1/0x2\n[<0>] pm_suspend+0x1/0x2\n";
         let image = "[<0>] swsusp_write+0x1/0x2\n[<0>] hibernate+0x1/0x2\n";
         assert!(leaves_suspend("/usr/lib/systemd/systemd-sleep\0suspend\0", suspend));
         assert!(leaves_suspend("/usr/lib/systemd/systemd-sleep\0suspend\0", ""), "a hook hangs after the suspend");
         assert!(leaves_suspend("/usr/lib/systemd/systemd-sleep\0suspend-then-hibernate\0", suspend));
+        assert!(!leaves_suspend("/usr/lib/systemd/systemd-sleep\0suspend-then-hibernate\0", again));
         assert!(!leaves_suspend("/usr/lib/systemd/systemd-sleep\0suspend-then-hibernate\0", image));
         assert!(!leaves_suspend("/usr/lib/systemd/systemd-sleep\0hybrid-sleep\0", image));
     }

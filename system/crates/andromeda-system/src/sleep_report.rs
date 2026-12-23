@@ -1,6 +1,5 @@
 //! Reports of sleeps that went wrong, in the crash store that `andromeda debug` reads, and `Power.SleepFault` for the
-//! alert. Two cases: a wake that a driver holds up (`sleep_stall.rs`), and a sleep that never came back, known at the
-//! next boot from the note [`begin`] leaves and [`end`] removes.
+//! alert. The note that [`begin`] leaves and [`end`] removes shows the next boot a sleep that never came back.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,34 @@ use crate::crash::{iso_time, now_secs};
 
 const NOTE: &str = "sleep-pending";
 const KEEP: usize = 5;
-const KERNEL_LINES: &str = "200";
+const KERNEL_LINES: &str = "1000";
+/// Starts of the kernel lines a report keeps; the one with a space is a stack frame.
+const SLEEP_LINES: [&str; 24] = [
+    " ",
+    "PM: ",
+    "ACPI: ",
+    "Freezing ",
+    "OOM killer ",
+    "Restarting tasks",
+    "printk: Suspending console",
+    "smpboot: ",
+    "Call Trace:",
+    "INFO: task ",
+    "watchdog: ",
+    "rcu: ",
+    "Kernel panic ",
+    "BUG: ",
+    "NVRM: ",
+    "nvidia",
+    "nouveau ",
+    "amdgpu ",
+    "i915 ",
+    "xe ",
+    "[drm",
+    "nvme ",
+    "pcieport ",
+    "xhci_hcd ",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -71,7 +97,7 @@ pub async fn report_unfinished(conn: Connection, state: PathBuf) {
         .output()
         .await;
     let log = match kernel {
-        Ok(out) => without_addresses(&String::from_utf8_lossy(&out.stdout)),
+        Ok(out) => sleep_lines(&String::from_utf8_lossy(&out.stdout)),
         Err(e) => format!("journalctl: {e}\n"),
     };
     let message = format!("the sleep that began {} never ended", iso_time(start, false));
@@ -95,14 +121,19 @@ pub async fn clear(conn: &Connection) {
     }
 }
 
-/// The report is readable by every user, as each crash report is: a kernel line with a raw address or register stays out.
-fn without_addresses(lines: &str) -> String {
+/// The kernel lines about the sleep and the drivers it runs, without the host name and raw addresses. Every user can
+/// read the report, and other lines name networks, serial numbers, mounts and logins.
+fn sleep_lines(lines: &str) -> String {
     let raw = |line: &str| line.split(|c: char| !c.is_ascii_hexdigit()).any(|word| word.len() >= 12);
-    // Audit lines hold logins and command lines.
-    lines.lines().filter(|line| !raw(line) && !line.contains("kernel: audit:")).fold(String::new(), |mut out, line| {
-        let _ = writeln!(out, "{line}");
-        out
-    })
+    let mut out = String::new();
+    for line in lines.lines() {
+        let Some((head, message)) = line.split_once(" kernel: ") else { continue };
+        if SLEEP_LINES.iter().any(|prefix| message.starts_with(prefix)) && !raw(message) {
+            let time = head.split(' ').next().unwrap_or_default();
+            let _ = writeln!(out, "{time} {message}");
+        }
+    }
+    out
 }
 
 pub async fn save(state: PathBuf, fault: Fault, message: String, driver: String, log: String) {
@@ -174,8 +205,14 @@ mod tests {
     }
 
     #[test]
-    fn a_report_leaves_out_raw_addresses() {
-        let kept = "t kernel: PM: suspend exit\nt kernel: nv_pm_notifier+0x35/0xa0 [nvidia]\n";
-        assert_eq!(without_addresses(&format!("{kept}t kernel: RBX: ffff888103a4c000 RCX: 0\n")), kept);
+    fn a_report_keeps_only_the_kernel_lines_of_the_sleep() {
+        let log = "t1 host kernel: PM: suspend exit\n\
+                   t2 host kernel: [UFW BLOCK] IN=wlan0 SRC=192.168.1.7 DST=192.168.1.8\n\
+                   t3 host kernel: usb 1-2: SerialNumber: 4C530001\n\
+                   t4 host kernel: EXT4-fs (dm-1): mounted filesystem\n\
+                   t5 host kernel:  nv_pm_notifier+0x35/0xa0 [nvidia]\n\
+                   t6 host kernel:  RBX: ffff888103a4c000 RCX: 0\n\
+                   -- Boot --\n";
+        assert_eq!(sleep_lines(log), "t1 PM: suspend exit\nt5  nv_pm_notifier+0x35/0xa0 [nvidia]\n");
     }
 }
