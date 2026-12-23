@@ -1826,6 +1826,7 @@ void QuickPage::buildEditParts(Flex& root) {
   gallery->setDirection(FlexDirection::Vertical);
   gallery->setAlign(FlexAlign::Stretch);
   gallery->setGap(Tokens::componentSheetGap * s);
+  gallery->setPadding(0.0F, editGridMargin(), 0.0F, editGridMargin());
   gallery->setVisible(false);
   m_editGallery = gallery.get();
   auto galleryArea = std::make_unique<InputArea>();
