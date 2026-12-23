@@ -12,8 +12,11 @@ const NOTE: &str = "sleep-pending";
 const KEEP: usize = 5;
 const KERNEL_LINES: &str = "1000";
 /// Starts of the kernel lines a report keeps; the one with a space is a stack frame.
-const SLEEP_LINES: [&str; 24] = [
+const SLEEP_LINES: [&str; 27] = [
     " ",
+    "WARNING: ",
+    "Oops: ",
+    "RIP: ",
     "PM: ",
     "ACPI: ",
     "Freezing ",
@@ -128,7 +131,9 @@ fn sleep_lines(lines: &str) -> String {
     let mut out = String::new();
     for line in lines.lines() {
         let Some((head, message)) = line.split_once(" kernel: ") else { continue };
-        if SLEEP_LINES.iter().any(|prefix| message.starts_with(prefix)) && !raw(message) {
+        // A driver whose resume fails logs "<driver> <device>: PM: failed to resume".
+        let kept = message.contains(": PM: ") || SLEEP_LINES.iter().any(|prefix| message.starts_with(prefix));
+        if kept && !raw(message) {
             let time = head.split(' ').next().unwrap_or_default();
             let _ = writeln!(out, "{time} {message}");
         }
@@ -212,7 +217,10 @@ mod tests {
                    t4 host kernel: EXT4-fs (dm-1): mounted filesystem\n\
                    t5 host kernel:  nv_pm_notifier+0x35/0xa0 [nvidia]\n\
                    t6 host kernel:  RBX: ffff888103a4c000 RCX: 0\n\
-                   -- Boot --\n";
-        assert_eq!(sleep_lines(log), "t1 PM: suspend exit\nt5  nv_pm_notifier+0x35/0xa0 [nvidia]\n");
+                   -- Boot --\n\
+                   t7 host kernel: r8169 0000:03:00.0: PM: failed to resume async: error -110\n";
+        let kept = "t1 PM: suspend exit\nt5  nv_pm_notifier+0x35/0xa0 [nvidia]\n\
+                    t7 r8169 0000:03:00.0: PM: failed to resume async: error -110\n";
+        assert_eq!(sleep_lines(log), kept);
     }
 }
