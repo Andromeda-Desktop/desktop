@@ -24,8 +24,8 @@ surface follows one design and feels like one system.
 > **Status:** early preview. Expect rough edges, and keep another desktop installed.
 
 Andromeda is an independent desktop. Its compositor, shell, portal and login screen began from the MIT-licensed code of
-the [Noctalia](https://github.com/noctalia-dev) projects in 2026 and have been developed separately since. Thank you to
-the Noctalia team.
+the [Noctalia](https://github.com/noctalia-dev) projects in 2026 and have been developed as a separate project since, with
+some later Noctalia fixes and features ported by hand. Thank you to the Noctalia team.
 
 ## Download
 
