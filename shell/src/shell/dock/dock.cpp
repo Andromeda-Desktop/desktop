@@ -26,6 +26,7 @@
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
+#include "system/launch_files.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
@@ -2095,7 +2096,9 @@ void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
   if (m_popupOwnerInstance != nullptr) {
     return; // Also covers the synchronous setup before m_itemMenu is assigned.
   }
-  if (item != instance.items.end() && index < instance.snapshot.items.size() && instance.snapshot.items[index].running) {
+  const bool known = item != instance.items.end() && index < instance.snapshot.items.size();
+  launch_files::expect(known && !instance.snapshot.items[index].running ? instance.snapshot.items[index].entry.id : std::string{});
+  if (known && instance.snapshot.items[index].running) {
     m_previewCloseTimer.stop();
     const std::string idLower = instance.snapshot.items[index].idLower;
     // An open popover follows the pointer to the next app at once; the first one waits 400 ms.
