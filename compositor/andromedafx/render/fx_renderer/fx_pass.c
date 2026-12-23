@@ -2150,15 +2150,22 @@ static int blur_lens_reach(const struct fx_render_blur_pass_options* fx_options,
                        fx_options->liquid_scale);
 }
 
-void fx_glass_expand_reads(pixman_region32_t* region, int reach, const struct wlr_box* box) {
-  if (reach <= 0 || pixman_region32_empty(region)) {
+void fx_glass_expand_reads(
+    pixman_region32_t* region, const pixman_region32_t* flat, int reach, const struct wlr_box* box
+) {
+  if (reach <= 0) {
     return;
   }
   pixman_region32_t reads;
   pixman_region32_init(&reads);
-  wlr_region_expand(&reads, region, reach);
-  pixman_region32_intersect_rect(&reads, &reads, box->x, box->y, box->width, box->height);
-  pixman_region32_union(region, region, &reads);
+  pixman_region32_subtract(&reads, region, flat);
+  if (!pixman_region32_empty(&reads)) {
+    wlr_region_expand(&reads, &reads, reach);
+    if (box != NULL) {
+      pixman_region32_intersect_rect(&reads, &reads, box->x, box->y, box->width, box->height);
+    }
+    pixman_region32_union(region, region, &reads);
+  }
   pixman_region32_fini(&reads);
 }
 
@@ -2192,6 +2199,21 @@ inset_cross(pixman_region32_t* region, float x0, float y0, float x1, float y1, f
       pixman_region32_union_rect(region, region, left, top, right - left, bottom - top);
     }
   }
+}
+
+void fx_glass_flat(
+    pixman_region32_t* flat, const struct fx_glass* glass, const struct wlr_box* shape, float radius, float scale
+) {
+  scale = scale > 0.0f ? scale : 1.0f;
+  const float short_side = fminf((float)shape->width, (float)shape->height);
+  const float extent =
+      fminf(fmaxf(radius, 0.0f) * (1.0f + 0.88f * (float)TOKEN_RADIUS_SMOOTHING), short_side * 0.5f);
+  // glass_bend (glass.frag) is 0 from the bezel's inner edge. One px for its antialiasing, one for a sub-pixel shape.
+  const float bezel = glass_bezel(glass, short_side / scale) * scale;
+  inset_cross(
+      flat, (float)shape->x, (float)shape->y, (float)(shape->x + shape->width), (float)(shape->y + shape->height),
+      bezel + 2.0f, fmaxf(extent, bezel) + 2.0f
+  );
 }
 
 // Glass bends, lenses and lights only its rim band: a fragment farther inside than the band and the corner curves skips
@@ -3454,7 +3476,7 @@ static struct fx_framebuffer* get_main_buffer_blur(
   pixman_region32_init(&damage);
   pixman_region32_copy(&damage, clip);
 
-  wlr_region_expand(&damage, &damage, blur_data_calc_size(&blur_data));
+  wlr_region_expand(&damage, &damage, blur_data_reach(&blur_data));
   // Make sure that the region doesn't expand past the buffer bounds
   pixman_region32_intersect_rect(&damage, &damage, 0, 0, buffer_bounds.width, buffer_bounds.height);
   frame_stats.blurs++;
@@ -4112,6 +4134,23 @@ static void render_glass(
   TRACY_BOTH_ZONES_END;
 }
 
+// fx_glass_flat for the role glass of these options, `shape` being its lens box (blur_lens_reach). Empty when the outline
+// is not a plain rounded rectangle.
+static void blur_options_flat(
+    pixman_region32_t* flat, const struct fx_render_blur_pass_options* options, const struct wlr_box* shape
+) {
+  const struct fx_corner_fradii* c = &options->tex_options.corners;
+  if (corners_flared(c) || options->merge.count > 0 || options->liquid_rotation != 0.0f) {
+    pixman_region32_init(flat);
+    return;
+  }
+  const float corners = fmaxf(fmaxf(c->top_left, c->top_right), fmaxf(c->bottom_left, c->bottom_right));
+  fx_glass_flat(
+      flat, &options->glass, shape, wlr_box_empty(&options->liquid_box) ? corners : options->liquid_radius,
+      options->liquid_scale
+  );
+}
+
 void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options) {
   if (pass->fx_offscreen_buffers == NULL) {
     wlr_log(WLR_ERROR, "FX Pass offscreen buffers not initialized. Skipping blur...");
@@ -4265,7 +4304,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
         pixman_region32_intersect(&reads, &reads, fx_options->tex_options.base.clip);
       }
       // The blur reads its kernel around the clip; the sharp copies read the lens reach around the box.
-      wlr_region_expand(&reads, &reads, blur_data_calc_size(&applied));
+      wlr_region_expand(&reads, &reads, blur_data_reach(&applied));
       const struct wlr_box* box = &fx_options->tex_options.base.dst_box;
       pixman_region32_union_rect(&reads, &reads, box->x - lens_reach, box->y - lens_reach,
                                  box->width + 2 * lens_reach, box->height + 2 * lens_reach);
@@ -4293,8 +4332,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       pixman_region32_copy(&blurred, fx_options->tex_options.base.clip);
       if (fx_options->glass.on) {
         const float side = fminf((float)lens_box.width, (float)lens_box.height);
-        fx_glass_expand_reads(&blurred, fx_glass_reach(&fx_options->glass, side, fx_options->liquid_scale),
+        pixman_region32_t flat;
+        blur_options_flat(&flat, fx_options, &lens_box);
+        fx_glass_expand_reads(&blurred, &flat, fx_glass_reach(&fx_options->glass, side, fx_options->liquid_scale),
                               &fx_options->tex_options.base.dst_box);
+        pixman_region32_fini(&flat);
       }
       blur_options.tex_options.base.clip = &blurred;
       buffer = get_main_buffer_blur(
@@ -4696,7 +4738,7 @@ bool fx_render_pass_add_optimized_blur(
       if (slot->generation != previous) {
         continue;
       }
-      const int reach = blur_data_calc_size(&slot->data);
+      const int reach = blur_data_reach(&slot->data);
       pixman_region32_t reads;
       pixman_region32_init(&reads);
       wlr_region_expand(&reads, &clip, reach);
