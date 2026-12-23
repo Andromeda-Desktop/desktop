@@ -1045,12 +1045,24 @@ static void scene_node_opaque_region(
       return;
     }
 
-    // Tilted edges and rounded corners leave what lies under the bounds visible.
-    if (scene_buffer->has_perspective) {
+    if (scene_buffer->opacity != 1) {
       return;
     }
 
-    if (scene_buffer->opacity != 1) {
+    // Tilted edges and rounded corners leave what lies under the bounds visible: only the upright box inside them is
+    // opaque.
+    if (scene_buffer->has_perspective) {
+      const struct wlr_scene_buffer_perspective* p = &scene_buffer->perspective;
+      const float radius =
+          fmaxf(fmaxf(p->corner_radii[0], p->corner_radii[1]), fmaxf(p->corner_radii[2], p->corner_radii[3]));
+      struct wlr_box solid;
+      if (scene_buffer->buffer_is_opaque
+          && fx_perspective_solid_box(p->homography, p->card_width, p->card_height, radius, &solid)) {
+        pixman_region32_fini(opaque);
+        pixman_region32_init_rect(opaque, solid.x, solid.y, solid.width, solid.height);
+        pixman_region32_intersect_rect(opaque, opaque, 0, 0, width, height);
+        pixman_region32_translate(opaque, x, y);
+      }
       return;
     }
 
@@ -4508,6 +4520,7 @@ static void scene_buffer_render_perspective(
   options.hairline_width = p->hairline_width;
   options.hairline_color =
       (struct wlr_render_color){p->hairline_color[0], p->hairline_color[1], p->hairline_color[2], p->hairline_color[3]};
+  options.hollow = p->hollow;
   fx_render_pass_add_perspective_texture(fx_pass, &options);
 }
 

@@ -4193,7 +4193,7 @@ static bool render_persp_case(
     struct fixture* fixture, struct wlr_texture* src, const float h[9], float card_size, float corner_r,
     float hairline_w, struct wlr_render_color hairline_col, float border_w, struct wlr_render_color border_col,
     float halo_w, struct wlr_render_color halo_col, struct wlr_render_color clear_col,
-    enum wl_output_transform transform, const pixman_region32_t* clip, uint8_t out[128 * 128 * 4]
+    enum wl_output_transform transform, const pixman_region32_t* clip, bool hollow, uint8_t out[128 * 128 * 4]
 ) {
   struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 128, 128);
   if (!check(target != NULL, "perspective target buffer")) {
@@ -4230,12 +4230,21 @@ static bool render_persp_case(
   opts.border_color = border_col;
   opts.halo_width = halo_w;
   opts.halo_color = halo_col;
+  opts.hollow = hollow;
   fx_render_pass_add_perspective_texture(fx_get_render_pass(pass), &opts);
 
   bool ok = check(wlr_render_pass_submit(pass), "perspective pass submit");
   ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 128 * 4, out), "perspective pixel readback");
   wlr_buffer_drop(target);
   return ok;
+}
+
+static int worst_channel_difference(const uint8_t* a, const uint8_t* b, size_t size) {
+  int worst = 0;
+  for (size_t i = 0; i < size; i++) {
+    worst = abs((int)a[i] - (int)b[i]) > worst ? abs((int)a[i] - (int)b[i]) : worst;
+  }
+  return worst;
 }
 
 static bool test_perspective_quad(struct fixture* fixture) {
@@ -4281,7 +4290,7 @@ static bool test_perspective_quad(struct fixture* fixture) {
 
   bool ok = render_persp_case(
       fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
-      WL_OUTPUT_TRANSFORM_NORMAL, NULL, clear_out
+      WL_OUTPUT_TRANSFORM_NORMAL, NULL, false, clear_out
   );
 
   // True 1/w perspective interpolation across both quad triangles: check multiple points against H^{-1}.
@@ -4320,7 +4329,7 @@ static bool test_perspective_quad(struct fixture* fixture) {
   // Outward concentric border (cyan) + inward hairline (red) over opaque black.
   ok &= render_persp_case(
       fixture, src, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kBlack, WL_OUTPUT_TRANSFORM_NORMAL, NULL,
-      ring_out
+      false, ring_out
   );
   float bx, by, hx, hy, ox, oy, gx, gy;
   persp_project(H, -5.5f / 80.0f, 0.5f, &gx, &gy);
@@ -4342,7 +4351,7 @@ static bool test_perspective_quad(struct fixture* fixture) {
   pixman_region32_union_rect(&clip, &clip, 64, 68, 44, 36);
   ok &= render_persp_case(
       fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kMagenta,
-      WL_OUTPUT_TRANSFORM_NORMAL, &clip, clip_out
+      WL_OUTPUT_TRANSFORM_NORMAL, &clip, false, clip_out
   );
   pixman_region32_fini(&clip);
   float unclipped_x, unclipped_y, in_a_x, in_a_y, in_b_x, in_b_y;
@@ -4360,10 +4369,61 @@ static bool test_perspective_quad(struct fixture* fixture) {
       "clipped fragments match full-quad 1/w projection"
   );
 
+  // An opaque texture draws its body apart from its rim, and it looks like the one quad of a texture with alpha.
+  static uint8_t split_out[128 * 128 * 4];
+  struct wlr_texture* opaque =
+      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_XBGR8888, 64 * 4, 64, 64, src_pixels);
+  if (check(opaque != NULL, "opaque perspective texture")) {
+    ok &= render_persp_case(
+        fixture, opaque, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+        WL_OUTPUT_TRANSFORM_NORMAL, NULL, false, split_out
+    );
+    ok &= check(worst_channel_difference(split_out, clear_out, sizeof(clear_out)) <= 2,
+                "an opaque card's body meets its rim without a seam");
+    ok &= render_persp_case(
+        fixture, opaque, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kBlack, WL_OUTPUT_TRANSFORM_NORMAL,
+        NULL, false, split_out
+    );
+    ok &= check(worst_channel_difference(split_out, ring_out, sizeof(ring_out)) <= 2,
+                "an opaque card keeps its hairline, border and halo");
+    wlr_texture_destroy(opaque);
+  } else {
+    ok = false;
+  }
+
+  // The box reported as solid hides what lies under it.
+  struct wlr_box solid;
+  ok &= check(fx_perspective_solid_box(H, 80.0f, 80.0f, 14.0f, &solid), "a tilted card has a solid box");
+  bool covered = solid.width >= 24 && solid.height >= 32;
+  for (int y = solid.y; covered && y < solid.y + solid.height; y++) {
+    for (int x = solid.x; x < solid.x + solid.width; x++) {
+      covered = covered && clear_out[(y * 128 + x) * 4 + 3] == 255;
+    }
+  }
+  ok &= check(covered, "every pixel of the solid box is opaque");
+
+  // A hollow card draws the edge a clear texture would, and leaves its inside alone.
+  static const uint8_t clear_pixel[4] = {0, 0, 0, 0};
+  static uint8_t clear_ring_out[128 * 128 * 4];
+  struct wlr_texture* clear = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 4, 1, 1, clear_pixel);
+  if (check(clear != NULL, "clear perspective texture")) {
+    for (int hollow = 0; hollow < 2; hollow++) {
+      ok &= render_persp_case(
+          fixture, clear, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kMagenta, WL_OUTPUT_TRANSFORM_NORMAL,
+          NULL, hollow == 1, hollow == 1 ? split_out : clear_ring_out
+      );
+    }
+    ok &= check(worst_channel_difference(split_out, clear_ring_out, sizeof(clear_ring_out)) <= 2,
+                "a hollow card looks like one with a clear texture");
+    wlr_texture_destroy(clear);
+  } else {
+    ok = false;
+  }
+
   // 90-degree source transform swaps U/V gradients via tex_proj and clamped sample_bounds.
   ok &= render_persp_case(
       fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
-      WL_OUTPUT_TRANSFORM_90, NULL, rot_out
+      WL_OUTPUT_TRANSFORM_90, NULL, false, rot_out
   );
   float rx, ry, ru, rv;
   persp_project(H, 0.25f, 0.70f, &rx, &ry);

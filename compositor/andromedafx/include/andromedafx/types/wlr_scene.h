@@ -374,6 +374,8 @@ struct wlr_scene_buffer_perspective {
   // Drawn under the card, first to last.
   struct wlr_scene_buffer_perspective_shadow shadows[2];
   int shadow_count;
+  // The buffer is clear and only the edge shows: what lies inside it is not drawn.
+  bool hollow;
 };
 
 /** A scene-graph node displaying a buffer */

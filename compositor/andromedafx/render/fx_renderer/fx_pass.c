@@ -2681,11 +2681,8 @@ static void persp_mvp(float mvp[16], const float projection[9], const float h[9]
   memcpy(mvp, out, sizeof(out));
 }
 
-// The padded unit-card rectangle the perspective texture draws (room for the ring and edge antialiasing) and its
-// bounds; `h` is normalized.
-static bool persp_texture_quad(
-    const float h[9], float card_width, float card_height, float border_width, float uv[4], struct wlr_box* box
-) {
+// Two target pixels in unit-card lengths along each axis, for edge antialiasing; false when a corner reaches the eye.
+static bool persp_edge_margin(const float h[9], float* margin_u, float* margin_v) {
   static const float unit_uv[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
   float unpadded_x[4], unpadded_y[4];
   for (int i = 0; i < 4; i++) {
@@ -2706,15 +2703,85 @@ static bool persp_texture_quad(
       hypotf(unpadded_x[3] - unpadded_x[0], unpadded_y[3] - unpadded_y[0]),
       hypotf(unpadded_x[2] - unpadded_x[1], unpadded_y[2] - unpadded_y[1])
   );
+  *margin_u = 2.0f / fmaxf(min_buf_w, 1.0f);
+  *margin_v = 2.0f / fmaxf(min_buf_h, 1.0f);
+  return true;
+}
+
+// The padded unit-card rectangle the perspective texture draws (room for the ring and edge antialiasing) and its
+// bounds; `h` is normalized.
+static bool persp_texture_quad(
+    const float h[9], float card_width, float card_height, float border_width, float uv[4], struct wlr_box* box
+) {
+  float margin_u, margin_v;
+  if (!persp_edge_margin(h, &margin_u, &margin_v)) {
+    return false;
+  }
   const float border_px = fmaxf(border_width, 0.0f);
-  const float pad_u = fminf((border_px / card_width) + 2.0f / fmaxf(min_buf_w, 1.0f), 0.45f);
-  const float pad_v = fminf((border_px / card_height) + 2.0f / fmaxf(min_buf_h, 1.0f), 0.45f);
+  const float pad_u = fminf((border_px / card_width) + margin_u, 0.45f);
+  const float pad_v = fminf((border_px / card_height) + margin_v, 0.45f);
 
   uv[0] = -pad_u;
   uv[1] = -pad_v;
   uv[2] = 1.0f + pad_u;
   uv[3] = 1.0f + pad_v;
   return persp_project_bounds(h, uv[0], uv[1], uv[2], uv[3], box);
+}
+
+// The unit-card rectangle `inset` card pixels and the antialiasing margin inside every side; false when none is left.
+static bool persp_body_quad(const float h[9], float card_width, float card_height, float inset, float uv[4]) {
+  float margin_u, margin_v;
+  if (!persp_edge_margin(h, &margin_u, &margin_v)) {
+    return false;
+  }
+  const float inset_u = fmaxf(inset, 0.0f) / card_width + margin_u;
+  const float inset_v = fmaxf(inset, 0.0f) / card_height + margin_v;
+  if (inset_u >= 0.5f || inset_v >= 0.5f) {
+    return false;
+  }
+  uv[0] = inset_u;
+  uv[1] = inset_v;
+  uv[2] = 1.0f - inset_u;
+  uv[3] = 1.0f - inset_v;
+  return true;
+}
+
+#define PERSP_QUAD_VERTS 6
+#define PERSP_RING_VERTS 24
+
+static void persp_quad_verts(const float uv[4], GLfloat verts[PERSP_QUAD_VERTS * 2]) {
+  const GLfloat quad[PERSP_QUAD_VERTS * 2] = {
+      uv[0], uv[1], uv[2], uv[1], uv[0], uv[3], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3],
+  };
+  memcpy(verts, quad, sizeof(quad));
+}
+
+// `outer` without `hole`. Its triangles meet only at whole edges, so no pixel between two of them is missed or drawn
+// twice.
+static void persp_ring_verts(const float outer[4], const float hole[4], GLfloat verts[PERSP_RING_VERTS * 2]) {
+  const GLfloat o[4][2] = {{outer[0], outer[1]}, {outer[2], outer[1]}, {outer[2], outer[3]}, {outer[0], outer[3]}};
+  const GLfloat i[4][2] = {{hole[0], hole[1]}, {hole[2], hole[1]}, {hole[2], hole[3]}, {hole[0], hole[3]}};
+  for (int side = 0; side < 4; side++) {
+    const int next = (side + 1) % 4;
+    const GLfloat* corners[PERSP_QUAD_VERTS] = {o[side], o[next], i[side], o[next], i[next], i[side]};
+    for (int v = 0; v < PERSP_QUAD_VERTS; v++) {
+      memcpy(&verts[(side * PERSP_QUAD_VERTS + v) * 2], corners[v], 2 * sizeof(GLfloat));
+    }
+  }
+}
+
+// Draws the whole mesh once per scissor box, so 1/w interpolation stays continuous across partial damage.
+static void persp_draw(GLint pos_attrib, const GLfloat* verts, int count, const pixman_box32_t* rects, int rects_len) {
+  glEnableVertexAttribArray(pos_attrib);
+  glVertexAttribPointer(pos_attrib, 2, GL_FLOAT, GL_FALSE, 0, verts);
+  glEnable(GL_SCISSOR_TEST);
+  for (int i = 0; i < rects_len; i++) {
+    const pixman_box32_t* r = &rects[i];
+    glScissor(r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1);
+    glDrawArrays(GL_TRIANGLES, 0, count);
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glDisableVertexAttribArray(pos_attrib);
 }
 
 // The rectangle the perspective shadow draws and its bounds: the caster shifted by the offset plus three sigma on
@@ -2753,6 +2820,38 @@ bool fx_perspective_shadow_bounds(
       && persp_shadow_quad(h, card_width, card_height, offset_x, offset_y, blur_sigma, uv, box);
 }
 
+bool fx_perspective_solid_box(
+    const float homography[9], float card_width, float card_height, float corner_radius, struct wlr_box* box
+) {
+  float h[9], uv[4];
+  if (card_width <= 0.0f
+      || card_height <= 0.0f
+      || !persp_normalize(homography, h)
+      || !persp_body_quad(h, card_width, card_height, corner_radius, uv)) {
+    return false;
+  }
+  const float corner[4][2] = {{uv[0], uv[1]}, {uv[2], uv[1]}, {uv[2], uv[3]}, {uv[0], uv[3]}};
+  float x[4], y[4];
+  for (int i = 0; i < 4; i++) {
+    const float w = h[6] * corner[i][0] + h[7] * corner[i][1] + h[8];
+    if (w <= 1e-4f) {
+      return false;
+    }
+    x[i] = (h[0] * corner[i][0] + h[1] * corner[i][1] + h[2]) / w;
+    y[i] = (h[3] * corner[i][0] + h[4] * corner[i][1] + h[5]) / w;
+  }
+  // Between the inner ends of all four sides, so inside each of them; a mirrored or turned card gives an empty box.
+  const int x0 = (int)ceilf(fmaxf(x[0], x[3]));
+  const int y0 = (int)ceilf(fmaxf(y[0], y[1]));
+  const int x1 = (int)floorf(fminf(x[1], x[2]));
+  const int y1 = (int)floorf(fminf(y[2], y[3]));
+  if (x1 <= x0 || y1 <= y0) {
+    return false;
+  }
+  *box = (struct wlr_box){.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0};
+  return true;
+}
+
 void fx_render_pass_add_perspective_texture(
     struct fx_gles_render_pass* pass, const struct fx_render_perspective_texture_options* options
 ) {
@@ -2777,8 +2876,6 @@ void fx_render_pass_add_perspective_texture(
   if (!persp_texture_quad(h, options->card_width, options->card_height, border_px + halo_px, pad_uv, &dst_box)) {
     return;
   }
-  const float u0 = pad_uv[0], v0 = pad_uv[1], u1 = pad_uv[2], v1 = pad_uv[3];
-
   const struct wlr_render_texture_options* base = &options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = fx_get_texture(base->texture);
@@ -2879,22 +2976,34 @@ void fx_render_pass_add_perspective_texture(
   glUniform1f(shader->persp.hairline_width, fmaxf(options->hairline_width, 0.0f));
   glUniform4f(shader->persp.hairline_color, hairline_col.r, hairline_col.g, hairline_col.b, hairline_col.a);
 
-  const GLfloat verts[12] = {
-      u0, v0, u1, v0, u0, v1,
-      u1, v0, u1, v1, u0, v1,
-  };
-  glEnableVertexAttribArray(shader->pos_attrib);
-  glVertexAttribPointer(shader->pos_attrib, 2, GL_FLOAT, GL_FALSE, 0, verts);
-
-  // One full quad per scissor box keeps 1/w hardware interpolation continuous across partial damage.
-  glEnable(GL_SCISSOR_TEST);
-  for (int i = 0; i < rects_len; i++) {
-    const pixman_box32_t* r = &rects[i];
-    glScissor(r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+  // The edge work is for the rim: the body of an opaque card is its plain texture, and at full opacity it needs no
+  // blending.
+  const struct fx_corner_fradii* corners = &options->corners;
+  const float rim = fmaxf(
+      options->hairline_width,
+      fmaxf(fmaxf(corners->top_left, corners->top_right), fmaxf(corners->bottom_left, corners->bottom_right))
+  );
+  struct tex_shader* body = &renderer->shaders.tex_persp_body_rgbx;
+  float body_uv[4];
+  const bool plain_body = !options->hollow && shader == &renderer->shaders.tex_persp_rgbx && ensure_tex_program(body);
+  const bool split = (options->hollow || plain_body)
+      && persp_body_quad(h, options->card_width, options->card_height, rim, body_uv);
+  GLfloat verts[PERSP_RING_VERTS * 2];
+  if (split) {
+    persp_ring_verts(pad_uv, body_uv, verts);
+    persp_draw(shader->pos_attrib, verts, PERSP_RING_VERTS, rects, rects_len);
+  } else {
+    persp_quad_verts(pad_uv, verts);
+    persp_draw(shader->pos_attrib, verts, PERSP_QUAD_VERTS, rects, rects_len);
   }
-  glDisable(GL_SCISSOR_TEST);
-  glDisableVertexAttribArray(shader->pos_attrib);
+  if (split && plain_body) {
+    setup_blending(alpha == 1.0f ? WLR_RENDER_BLEND_MODE_NONE : base->blend_mode);
+    bind_tex_common(pass, body, texture, base, alpha, &common);
+    glUniformMatrix3fv(body->tex_proj, 1, GL_FALSE, tex_matrix);
+    glUniformMatrix4fv(body->mvp, 1, GL_FALSE, mvp);
+    persp_quad_verts(body_uv, verts);
+    persp_draw(body->pos_attrib, verts, PERSP_QUAD_VERTS, rects, rects_len);
+  }
 
   pixman_region32_fini(&clip_region);
   glBindTexture(texture->target, 0);
@@ -2948,8 +3057,6 @@ void fx_render_pass_add_perspective_box_shadow(
       )) {
     return;
   }
-  const float u0 = quad[0], v0 = quad[1], u1 = quad[2], v1 = quad[3];
-
   pixman_region32_t clip_region;
   pixman_region32_init_rect(&clip_region, box.x, box.y, box.width, box.height);
   if (options->clip != NULL) {
@@ -3000,20 +3107,15 @@ void fx_render_pass_add_perspective_box_shadow(
     glUniform1f(shader->mask_scale, 0.0f);
   }
 
-  const GLfloat verts[12] = {
-      u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1,
-  };
-  glEnableVertexAttribArray(shader->pos_attrib);
-  glVertexAttribPointer(shader->pos_attrib, 2, GL_FLOAT, GL_FALSE, 0, verts);
-
-  glEnable(GL_SCISSOR_TEST);
-  for (int i = 0; i < rects_len; i++) {
-    const pixman_box32_t* r = &rects[i];
-    glScissor(r->x1, r->y1, r->x2 - r->x1, r->y2 - r->y1);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+  GLfloat verts[PERSP_RING_VERTS * 2];
+  float under[4];
+  if (persp_body_quad(h, options->card_width, options->card_height, options->corner_radius, under)) {
+    persp_ring_verts(quad, under, verts);
+    persp_draw(shader->pos_attrib, verts, PERSP_RING_VERTS, rects, rects_len);
+  } else {
+    persp_quad_verts(quad, verts);
+    persp_draw(shader->pos_attrib, verts, PERSP_QUAD_VERTS, rects, rects_len);
   }
-  glDisable(GL_SCISSOR_TEST);
-  glDisableVertexAttribArray(shader->pos_attrib);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   if (baked) {
     glBindTexture(GL_TEXTURE_2D, 0);

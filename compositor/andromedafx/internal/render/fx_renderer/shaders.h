@@ -138,13 +138,21 @@ struct quad_grad_round_shader {
 
 bool link_quad_grad_round_program(struct quad_grad_round_shader* shader, int max_len);
 
+// What a perspective program draws: the whole card with its rounded edge, ring and hairline, or only the plain texture
+// of the part clear of them.
+enum fx_tex_perspective {
+  FX_TEX_FLAT,
+  FX_TEX_PERSPECTIVE_CARD,
+  FX_TEX_PERSPECTIVE_BODY,
+};
+
 // Link parameters of a variant that links on its first draw (0 program until then).
 struct tex_shader_variant {
   enum fx_tex_shader_source source;
   bool effects;
   bool sample_clamp;
   bool flares;
-  bool perspective;
+  enum fx_tex_perspective perspective;
   bool link_failed;
 };
 
@@ -218,7 +226,7 @@ struct tex_shader {
 // `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
 bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
-    bool perspective
+    enum fx_tex_perspective perspective
 );
 // Links the recorded variant if it has no program yet: each linked variant holds about 0.6 MiB of driver memory.
 // A failed link is logged once and never retried.

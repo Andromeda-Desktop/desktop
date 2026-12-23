@@ -21,6 +21,11 @@ bool fx_perspective_shadow_bounds(
     const float homography[9], float card_width, float card_height, float offset_x, float offset_y, float blur_sigma,
     struct wlr_box* box
 );
+// The upright box in the homography's target space that a card covers in full, clear of its corners and antialiased
+// edges; false when it has none.
+bool fx_perspective_solid_box(
+    const float homography[9], float card_width, float card_height, float corner_radius, struct wlr_box* box
+);
 
 struct fx_render_rect_options fx_render_rect_options_default(const struct wlr_render_rect_options* base);
 

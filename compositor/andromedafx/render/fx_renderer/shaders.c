@@ -416,28 +416,31 @@ static const char kFlaresDefine[] = "#define CORNER_FLARES\n";
 
 bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
-    bool perspective
+    enum fx_tex_perspective perspective
 ) {
-  if (perspective) {
+  const bool projected = perspective != FX_TEX_FLAT;
+  const bool card = perspective == FX_TEX_PERSPECTIVE_CARD;
+  if (projected) {
     effects = false;
     flares = false;
   }
   GLchar frag_src_part[sizeof(tex_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
-  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, perspective);
+  // The body of a card is a plain texture: only its vertices are projected.
+  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, effects && flares ? kFlaresDefine : "",
-      (effects || perspective) ? corner_alpha_frag_src : ""
+      (effects || card) ? corner_alpha_frag_src : ""
   );
 
   GLuint prog;
-  shader->program = prog = link_program_with_vert(perspective ? common_persp_vert_src : common_vert_src, frag_src);
+  shader->program = prog = link_program_with_vert(projected ? common_persp_vert_src : common_vert_src, frag_src);
   if (!shader->program) {
     return false;
   }
 
-  shader->proj = perspective ? -1 : glGetUniformLocation(prog, "proj");
-  shader->mvp = perspective ? glGetUniformLocation(prog, "mvp") : -1;
+  shader->proj = projected ? -1 : glGetUniformLocation(prog, "proj");
+  shader->mvp = projected ? glGetUniformLocation(prog, "mvp") : -1;
   shader->tex = glGetUniformLocation(prog, "tex");
   shader->alpha = glGetUniformLocation(prog, "alpha");
   shader->source_tf = glGetUniformLocation(prog, "source_tf");
@@ -456,7 +459,7 @@ bool link_tex_program(
   shader->discard_transparent = glGetUniformLocation(prog, "discard_transparent");
   shader->sample_bounds = sample_clamp ? glGetUniformLocation(prog, "sample_bounds") : -1;
 
-  if (perspective) {
+  if (card) {
     shader->persp.card_size = glGetUniformLocation(prog, "card_size");
     shader->persp.radius.top_left = glGetUniformLocation(prog, "radius_top_left");
     shader->persp.radius.top_right = glGetUniformLocation(prog, "radius_top_right");
