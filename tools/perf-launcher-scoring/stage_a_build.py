@@ -56,6 +56,9 @@ def main():
     must(report["status"]=="REVIEW_READY_NOT_APPROVED" and report["error_count"]==0,
          "unknown graph command/path remains; stop and return to reviewer")
     must(actual==a.approved_review_sha256,"reviewed graph/control files/source/tool hashes changed")
+    build_env=g.enforce_clean_environment()
+    must(g.hexdigest(g.canonical_json(build_env))==report["execution_env_sha256"] and report["ccache_disabled"],
+         "build environment differs from reviewed disabled-cache environment")
     root,src,b,meta=g.private_paths(a.scratch_root)
     receipt=g.read_json(meta/"receipt.json")
     baseline=m.baseline_state()
@@ -90,13 +93,13 @@ def main():
     ran_at=time.monotonic()
     with buildlog.open("xb") as f:
         try:
-            proc=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,check=False,timeout=limit+33)
+            proc=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,check=False,timeout=limit+33,env=build_env)
             rc=proc.returncode
         except subprocess.TimeoutExpired:
             rc=124
     elapsed=time.monotonic()-ran_at
     status={"status":"HOLD_STAGE_A_BUILD","candidate":g.CAND,"helper_head":report["helper_head"],
-            "review_sha256":actual,"elapsed_seconds":round(elapsed,3),"deadline_seconds":limit,
+            "review_sha256":actual,"execution_env_sha256":report["execution_env_sha256"],"ccache_disabled":True,"elapsed_seconds":round(elapsed,3),"deadline_seconds":limit,
             "exit":rc,"build_log_sha256":g.digest(buildlog)}
     if rc!=0:
         # No broad cleanup, no automatic retries. Partial target never accepted.
@@ -107,6 +110,8 @@ def main():
         return 1
     must(m.baseline_state()==baseline,"baseline artifacts or metadata changed after Stage A")
     m.source_state(src)
+    for tree in (src,m.BASE_SOURCE):
+        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol"),"shared protocol tracked inputs changed")
     must(g.canonical_json(m.aliases(src))==g.canonical_json(g.read_json(meta/"aliases.json")),
          "source aliases changed after Stage A")
     artifacts={}

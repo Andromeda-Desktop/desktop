@@ -16,6 +16,38 @@ import subprocess
 import sys
 
 STAGE0_HEAD="bfc1afb27bf217c8c0aa9aa7b3622fa59431a030"
+V1_HEAD="1adf5bc703f8793e0de0e98dc8982eebb22e6cf3"
+V1_BLOBS={"stage_a_graph_review.py":"feb7120f6ca32655dd3d043a2e7d5de034c50913",
+          "stage_a_build.py":"72705771849955649b526b32937c68502a64f234"}
+A_COMMANDS_SHA256="c112ef05864da0f23c082d3c1ab2901de6ff1ae14600830413a6f4ca4c53140e"
+A_DRY_SHA256="75e66e08932edcf3bfc20b512aa79dfbca9d489ec08ee5d6be207f2966d95283"
+A_NINJA_SHA256="050be19ff3679d90b0ee527f38b5d5f35a10ad6814a2eccf041d0e6bef833a4d"
+RSP_ARCHIVE="subprojects/libdesk-ui/libdesk_ui.a"
+RSP_TOKEN="@subprojects/libdesk-ui/libdesk_ui.a.rsp"
+RSP_RAW_SHA256="89281dfed6c36edc3e6f68061ccde1ad00d6ce51474c1f723b842016284eb028"
+RSP_EXPANDED_SHA256="2eb9c485af7f2b0fd51232995903b0dccfc6a5f764782c4d4657e1d8c41adf6e"
+RSP_RULE="STATIC_LINKER_RSP"
+EXPECTED_MEMBER_COUNTS={RSP_ARCHIVE:241,"subprojects/libdesk-system/libdesk_system.a":70,"libnoctalia_auth_ui.a":12}
+PINNED_COMPILER_TOOLS={
+    "ccache":("/usr/bin/ccache",1485400,"92247b58bdeb29b7226ca0370bfa838d3d9a5bf995edccf20362d58a4a0c549c"),
+    "cc":("/usr/bin/gcc",1733976,"8aac907d6fbf40394b424b5fa4a2ad1aa291dac7d3a0315c5b415c1f5ace1287"),
+    "c++":("/usr/bin/c++",1738072,"f04191f6a7b2cd7d9a62e1745872b8a6088791e5af6955488c69c9b2c4668bc9"),
+}
+DESIGN_INPUT_BLOBS={"protocol/design-tokens.toml":"ec2a963ae8baadf68039aeb9b427eaeebde5175a",
+                    "protocol/theme-vocabulary.toml":"16095ce2fbee0dede416e072afc8169bad8c01c2"}
+LAYER_XML="protocol/wlr-layer-shell-unstable-v1.xml"
+LAYER_BLOB="e9f27e4fdbe605f0a7014ec6194cf5dbc50d2b65"
+# Exact protocol translation-unit aliases from the pinned Linux desktop toolkit/system Meson source lists.
+SHARED_PROTOCOL_CPP={
+    "protocol/async_file_writer.cpp":"9d1902d930d56706cff6962378c2b9db5ac48574",
+    "protocol/log.cpp":"03480e2fd8b5ce3a7fd8eac866e675bbf1ab72c7",
+    "protocol/dwindle_tree.cpp":"73d91aaf3378c2312785ac7770d4b27e06c1bb65",
+    "protocol/glass_material.cpp":"9c5b4519e0b04c1fc6acb2a44a23ecda74e7fbdd",
+    "protocol/glass_role.cpp":"27deb3979c526448140c356fbbaebcbe7f623a28",
+    "protocol/i18n_catalog.cpp":"c8099db5d81e67dce6cd9bcf1c62d9783d30bbcc",
+    "protocol/os_posix.cpp":"baf6764766394cbd1f1ee35b11a5971164ab663b",
+    "protocol/ipc_channel.cpp":"178c2fac15554a724180349664cfba00e26bcb70",
+}
 STAGE0_SHA256="50a961aff0410cfe97094d1425131b547a212026fada483816d9755cd917ff73"
 BASE="d81952fb90e92a6d91a3ff974b1a21534673986a"
 CAND="d84689bd52a4aa7d3ae26ee14419038686334c19"
@@ -29,8 +61,8 @@ GENERATORS={
                            ("libdesk-ui/data/tabler.json",),"tabler_glyphs.h"),
     "gen-symbols.py":("080026fd97aa64e1563ce253d6ea9799c88bcdaa",
                       ("libdesk-ui/data/symbols.toml","libdesk-ui/data/tabler.json"),"symbols.h"),
-    "gen-design-tokens.py":("ceb4530c92a4bc544c10a8142e6e038a05323de2",
-                            ("libdesk-ui/protocols/design-tokens.toml","libdesk-ui/protocols/theme-vocabulary.toml"),
+    "gen-design-tokens.py":("45755ec0b03b104a524e3e2a5f5db6a4f3edea2b",
+                            ("protocol/design-tokens.toml","protocol/theme-vocabulary.toml"),
                             "design_tokens.h"),
 }
 GIT_TEMPLATE="shell/src/core/git_revision.h.in"
@@ -69,6 +101,27 @@ def read_json(path):
     return json.loads(path.read_text(),object_pairs_hook=unique)
 
 
+def enforce_clean_environment():
+    # Same outer clean env for review and build. No personal cache config,
+    # remote cache/prefix or compiler overrides. Per-process only.
+    allowed={"PATH","HOME","LANG","LC_ALL","GIT_NO_LAZY_FETCH","GIT_LFS_SKIP_SMUDGE","GIT_TERMINAL_PROMPT",
+             "CCACHE_DISABLE","CCACHE_CONFIGPATH","GIT_OPTIONAL_LOCKS","CI","CARGO_BUILD_JOBS","CARGO_NET_OFFLINE",
+             "PYTHONDONTWRITEBYTECODE"}
+    must(set(os.environ)<=allowed,"call in exact env -i; unknown environment keys")
+    must(os.environ.get("PATH")=="/usr/bin:/bin" and os.environ.get("LANG")=="C" and os.environ.get("LC_ALL")=="C",
+         "outer local PATH/locale mismatch")
+    must(os.environ.get("CCACHE_DISABLE")=="1" and os.environ.get("CCACHE_CONFIGPATH")=="/dev/null",
+         "outer explicit process-only ccache disable/config isolation required")
+    home=os.environ.get("HOME")
+    must(home is not None and Path(home).is_absolute() and str(Path(home).resolve(strict=True))==home,"noncanonical HOME")
+    env={"PATH":"/usr/bin:/bin","HOME":home,"LANG":"C","LC_ALL":"C","GIT_NO_LAZY_FETCH":"1",
+         "GIT_LFS_SKIP_SMUDGE":"1","GIT_TERMINAL_PROMPT":"0","GIT_OPTIONAL_LOCKS":"0","CCACHE_DISABLE":"1",
+         "CCACHE_CONFIGPATH":"/dev/null","CI":"1","CARGO_BUILD_JOBS":"2","CARGO_NET_OFFLINE":"true",
+         "PYTHONDONTWRITEBYTECODE":"1"}
+    os.environ.clear();os.environ.update(env)
+    return env
+
+
 def load_stage0():
     p=Path(__file__).resolve(strict=True).with_name("stage0.py")
     must(p.is_file() and not p.is_symlink() and digest(p)==STAGE0_SHA256,"wrong Stage0 helper bytes")
@@ -89,12 +142,20 @@ def helper_scope(m):
     root=Path(m.one_line(m.git(Path.cwd().resolve(strict=True),"rev-parse","--show-toplevel"))).resolve(strict=True)
     must(own==root/(REL+FILES[0]),"graph helper has wrong checkout location")
     head=m.one_line(m.git(root,"rev-parse","HEAD"))
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,STAGE0_HEAD],
-         "helpers must be an exact single child of Stage0 harness")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",STAGE0_HEAD,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V1_HEAD)).split()==[V1_HEAD,STAGE0_HEAD],
+         "V1 not exact Stage0 child")
+    old_diff=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",STAGE0_HEAD,V1_HEAD).split(b"\0")
+    must(old_diff[-1:]==[b""] and len(old_diff)==2*len(FILES)+1 and
+         {(old_diff[i],old_diff[i+1].decode("utf-8")) for i in range(0,len(old_diff)-1,2)}==
+         {(b"A",REL+name) for name in FILES},"V1 original graph/build helper diff changed")
+    for name,blob in V1_BLOBS.items():
+        must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+name))==blob,"V1 exact source blob mismatch")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
+         "V2 must be an exact single child of V1 harness")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head).split(b"\0")
     must(d[-1:]==[b""] and len(d)==2*len(FILES)+1,"unexpected child diff")
     found={(d[i],d[i+1].decode("utf-8")) for i in range(0,len(d)-1,2)}
-    must(found=={(b"A",REL+name) for name in FILES},"unexpected harness child change")
+    must(found=={(b"M",REL+name) for name in FILES},"unexpected V2 harness child change")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"helper checkout dirty")
     hashes={}
     for name in ("stage0.py",*FILES):
@@ -146,6 +207,7 @@ def verify_blob(m,src,p,expected=None):
 
 
 def graph_report(m,scratch):
+    execution_env=enforce_clean_environment()
     # Before any git/Ninja/timeout/Meson invocation require ordinary local tools.
     for name in ("git","ninja","meson","timeout"):
         p=Path(m.local_tool(name)).resolve(strict=True); st=p.stat()
@@ -156,10 +218,20 @@ def graph_report(m,scratch):
     base_before=m.baseline_state()
     m.capacity(root.parent)
     m.source_state(src)
+    for tree in (src,m.BASE_SOURCE):
+        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol"),"shared protocol tracked inputs dirty")
     current_alias=m.aliases(src)
     must(current_alias==m.aliases(m.BASE_SOURCE) and
          canonical_json(current_alias)==canonical_json(read_json(safe_file(meta/"aliases.json",meta))),
          "tracked alias receipt changed")
+    # Run200 independently verified physical aliases, not Contents API alias blob IDs.
+    for rel,physical,expected in (("gen-design-tokens.py","protocol/gen-design-tokens.py",GENERATORS["gen-design-tokens.py"][0]),
+                                  ("design-tokens.toml","protocol/design-tokens.toml",DESIGN_INPUT_BLOBS["protocol/design-tokens.toml"]),
+                                  ("theme-vocabulary.toml","protocol/theme-vocabulary.toml",DESIGN_INPUT_BLOBS["protocol/theme-vocabulary.toml"]),
+                                  ("wlr-layer-shell-unstable-v1.xml",LAYER_XML,LAYER_BLOB)):
+        alias=src/"shell/subprojects/libdesk-ui/protocols"/rel
+        must(alias.resolve(strict=True)==src/physical,"run200 canonical source alias changed: "+rel)
+        verify_blob(m,src,src/physical,expected)
     receipt=read_json(safe_file(meta/"receipt.json",meta))
     must(receipt["status"]=="STAGE0_CONFIG_DRY_ONLY_OK" and receipt["candidate"]==CAND and
          receipt["harness"]==STAGE0_HEAD and receipt["baseline"]==BASE and receipt["scratch"]==str(root),
@@ -181,12 +253,14 @@ def graph_report(m,scratch):
     plan=read_json(safe_file(meta/"target-plan.json",meta))
     targets=plan["groups"]["A"]["targets"]
     archives=[plan["targets"][n] for n in ARCHIVE_NAMES]
-    must(targets==["generated-headers",*archives] and len(set(archives))==3,"wrong Stage A archive targets")
+    must(targets==["generated-headers",*archives] and set(archives)==set(EXPECTED_MEMBER_COUNTS),"wrong Stage A archive targets")
+    must(digest(safe_file(b/"build.ninja",b))==A_NINJA_SHA256,"run203 exact Ninja plan changed")
     for p in plan["targets"].values():
         q=(b/p).resolve(strict=False)
         must(q.is_relative_to(b) and not q.exists(),"Stage0 target already built or escaped: "+p)
     cmd_data=safe_file(meta/"A-commands.txt",meta).read_bytes()
     dry_data=safe_file(meta/"A-dry.txt",meta).read_bytes()
+    must(hexdigest(cmd_data)==A_COMMANDS_SHA256 and hexdigest(dry_data)==A_DRY_SHA256,"stored run199 exact graph digest changed")
     must(run_metadata(m,b,["-t","commands"],targets)==cmd_data,"Stage A command graph changed")
     must(run_metadata(m,b,["-n","-v"],targets)==dry_data,"Stage A dry graph changed")
     raw=cmd_data.decode("utf-8").splitlines()
@@ -206,6 +280,14 @@ def graph_report(m,scratch):
     ordinary_sources=set(); generated_outputs=set(); generated_inputs=set()
     archive_members={}; external_paths=set(); custom=[]; errors=[]
     input_hashes={}; tool_hashes={}; source_hashes={}
+    wrapper_counts=collections.Counter()
+    for name,(canonical,size,expected) in PINNED_COMPILER_TOOLS.items():
+        p=Path("/usr/bin")/name; q=p.resolve(strict=True); st=q.stat()
+        must(str(q)==canonical and st.st_size==size and stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022 and os.access(q,os.X_OK),
+             "run200 compiler/wrapper identity changed "+name)
+        must(digest(q)==expected,"run200 compiler/wrapper bytes changed "+name)
+        must(Path(m.local_tool(name)).resolve(strict=True)==q,"clean PATH resolves compiler/wrapper differently "+name)
+        tool_hashes[str(q)]=expected
 
     def to_path(value):
         p=Path(value)
@@ -260,6 +342,35 @@ def graph_report(m,scratch):
         generated_outputs.add(str(p))
         custom.append({"kind":kind,"argv":list(a),"input":str(source),"output":str(p)})
 
+    def score_rsp_members(a,line):
+        # Run202/203 independently measured exactly one archive RSP rule;
+        # preserve its command and expand only this exact target in metadata.
+        must(a==("rm","-f",RSP_ARCHIVE,"&&","gcc-ar","csrDT",RSP_ARCHIVE,RSP_TOKEN) and
+             hexdigest(line.encode())==RSP_RAW_SHA256,"unsupported response-file archive command")
+        rsp=owned_output(RSP_TOKEN[1:],".rsp")
+        must(not rsp.exists() and not rsp.is_symlink(),"unexpected existing response file")
+        ninja_text=(b/"build.ninja").read_text().splitlines()
+        decl=[v for v in ninja_text if v.startswith("build "+RSP_ARCHIVE+":")]
+        must(len(decl)==1 and decl[0].split(":",1)[1].split()[0]==RSP_RULE,"archive Ninja response rule changed")
+        idx=[i for i,v in enumerate(ninja_text) if v=="rule "+RSP_RULE]
+        must(len(idx)==1,"missing/ambiguous response rule")
+        i=idx[0]+1; rule=[]
+        while i<len(ninja_text) and ninja_text[i].startswith(" "):
+            rule.append(ninja_text[i].strip());i+=1
+        must(rule==["command = rm -f $out && gcc-ar $LINK_ARGS $out @$out.rsp",
+                   "rspfile = $out.rsp","rspfile_content = $in","description = Linking static target $out","pool = link_pool"],
+             "response rule content differs from run203 reviewed rule")
+        raw=run_metadata(m,b,["-t","compdb","-x",RSP_RULE],[])
+        selected=[v for v in json.loads(raw) if v.get("output") and to_path(v["output"])==b/RSP_ARCHIVE]
+        must(len(selected)==1 and Path(selected[0]["directory"]).resolve(strict=True)==b,
+             "response expansion missing/ambiguous or wrong cwd")
+        expanded=selected[0]["command"]
+        must(hexdigest(expanded.encode())==RSP_EXPANDED_SHA256,"response expansion differs from run203")
+        tokens=argv(expanded)
+        must(tokens[:7]==a[:7] and len(tokens[7:])==EXPECTED_MEMBER_COUNTS[RSP_ARCHIVE] and
+             all(not x.startswith("@") for x in tokens[7:]),"unexpected expanded response member tokens")
+        return list(tokens[7:])
+
     def scan(a):
         must(len(a)==4 and a[1] in ("client-header","private-code","public-code"),"unexpected scanner arguments")
         tool(a[0],lambda v:v=="wayland-scanner")
@@ -271,7 +382,11 @@ def graph_report(m,scratch):
         mkgen("wayland-scanner",a,p,a[3])
 
     def compile_one(a,row):
-        tool(a[0],lambda v:bool(re.fullmatch(r"(?:cc|c\+\+|gcc|g\+\+)(?:-[0-9.]+)?|(?:x86_64-[\w-]+-)?(?:gcc|g\+\+)(?:-[0-9.]+)?",v)))
+        # Run199 exact compile DB uses /usr/bin/ccache cc|c++; preserve all
+        # tokens and validate both installed identities. CCACHE_DISABLE is
+        # process-only, no shared cache or remote cache object execution.
+        must(len(a)>2 and a[0]=="/usr/bin/ccache" and a[1] in ("cc","c++"),"unexpected compiler wrapper/driver")
+        wrapper_counts[a[1]]+=1
         must(Path(row["directory"]).resolve(strict=True)==b,"unexpected compilation cwd")
         must(a.count("-c")==1 and a.count("-o")==1,"compile command not a single translation unit")
         output=owned_output(a[a.index("-o")+1],".o")
@@ -280,8 +395,16 @@ def graph_report(m,scratch):
         must(to_path(str(declared))==candidate and (candidate.is_relative_to(src) or candidate.is_relative_to(b)),
              "compile input differs from exact own source graph")
         if candidate.is_relative_to(src):
-            must(candidate.is_file() and any(candidate.is_relative_to(src/d) for d in m.SOURCE_DIRS),
-                 "compile input outside scoped tracked source")
+            must(candidate.is_file(),"source compile input is not an existing file")
+            if not any(candidate.is_relative_to(src/d) for d in m.SOURCE_DIRS):
+                rel=candidate.relative_to(src).as_posix()
+                expected=SHARED_PROTOCOL_CPP.get(rel)
+                must(expected is not None,"compile input outside exact known source/alias scope")
+                owner="libdesk-system" if candidate.name=="ipc_channel.cpp" else "libdesk-ui"
+                alias=src/owner/"protocols"/candidate.name
+                must(alias.is_symlink() and alias.resolve(strict=True)==candidate and alias.relative_to(src).as_posix() in current_alias,
+                     "canonical shared protocol translation unit not verified tracked alias")
+                verify_blob(m,src,candidate,expected);source_hashes[str(candidate)]=expected
             ordinary_sources.add(str(candidate))
         elif not candidate.exists(): generated_inputs.add(str(candidate))
         must(str(output) not in ordinary_outputs,"duplicate compiler output")
@@ -323,8 +446,8 @@ def graph_report(m,scratch):
                 tool(a[0],lambda v:v in ("sh","bash","dash"))
                 tool("sed",lambda v:v=="sed")
                 scan((a[4],"client-header",a[5],a[6]))
-                must(to_path(a[5])==src/"libdesk-ui/protocols/wlr-layer-shell-unstable-v1.xml" and
-                     to_path(a[6]).name=="wlr-layer-shell-unstable-v1-client-protocol.h","wrong layer-shell generator paths")
+                must(to_path(a[5])==src/LAYER_XML and to_path(a[6])==b/"subprojects/libdesk-ui/wlr-layer-shell-unstable-v1-client-protocol.h","wrong exact canonical layer-shell generator paths")
+                verify_blob(m,src,src/LAYER_XML,LAYER_BLOB);source_hashes[str(src/LAYER_XML)]=LAYER_BLOB
                 # scan already recorded output; replace with exact full shell form for review.
                 custom[-1]["kind"]="exact-layer-shell-sed";custom[-1]["argv"]=list(a)
                 kind="exact-layer-shell-sed"
@@ -332,13 +455,14 @@ def graph_report(m,scratch):
                 tool(a[0],lambda v:bool(re.fullmatch(r"python3(?:\.[0-9]+)?",v)))
                 must(len(a)>=3,"missing Python script")
                 script=to_path(a[1]);spec=GENERATORS.get(script.name)
-                must(spec is not None and script==src/"libdesk-ui/protocols"/script.name,"unknown Python generator")
+                expected_script=src/("protocol/gen-design-tokens.py" if script.name=="gen-design-tokens.py" else "libdesk-ui/protocols/"+script.name)
+                must(spec is not None and script==expected_script,"unknown Python generator")
                 blob,inputs,out=spec
                 must(len(a)==len(inputs)+3 and tuple(to_path(x) for x in a[2:-1])==tuple(src/i for i in inputs),
                      "Python generator input or argument shape differs")
                 verify_blob(m,src,script,blob);source_hashes[str(script)]=blob;hash_input(script)
                 for p in inputs:
-                    q=src/p;verify_blob(m,src,q);hash_input(q)
+                    q=src/p;verify_blob(m,src,q,DESIGN_INPUT_BLOBS.get(p));hash_input(q)
                 p=owned_output(a[-1],".h")
                 must(p.parent==b/"subprojects/libdesk-ui" and p.name==out,"Python generator output differs")
                 mkgen("python-header",a,script,a[-1]);kind="python-header"
@@ -367,12 +491,16 @@ def graph_report(m,scratch):
                 must(owned_output(a[6],".a")==archive and archive.relative_to(b).as_posix() in archives,
                      "archive remove/write not exactly intended own archive")
                 must(not archive.exists(),"unexpected existing Stage A archive output")
-                members=[str(owned_output(x,".o")) for x in a[7:]]
-                must(members and len(set(members))==len(members),"empty or duplicate archive member")
+                is_rsp=any(x.startswith("@") for x in a[7:])
+                tokens=score_rsp_members(a,line) if is_rsp else list(a[7:])
+                members=[str(owned_output(x,".o")) for x in tokens]
+                must(len(members)==EXPECTED_MEMBER_COUNTS[archive.relative_to(b).as_posix()] and len(set(members))==len(members),"wrong exact archive member count or duplicates")
                 archive_members[str(archive)]=members
-                custom.append({"kind":"exact-archive-compound","output":str(archive),"members":len(members),
-                               "tool":ar,"argv_sha256":hexdigest(line.encode()),"member_list_sha256":hexdigest(canonical_json(members))})
-                kind="exact-archive-compound"
+                kind="exact-archive-rsp-expanded" if is_rsp else "exact-archive-compound"
+                record={"kind":kind,"output":str(archive),"members":len(members),
+                        "tool":ar,"argv_sha256":hexdigest(line.encode()),"member_list_sha256":hexdigest(canonical_json(members))}
+                if is_rsp: record.update(rsp_rule=RSP_RULE,rsp_token=RSP_TOKEN,expanded_sha256=RSP_EXPANDED_SHA256)
+                custom.append(record)
             else:
                 raise RuntimeError("unknown graph command")
             counts[kind]+=1
@@ -383,26 +511,33 @@ def graph_report(m,scratch):
             errors.append({"line":no,"reason":str(e)[:350],"command":line[:1800],"line_sha256":commands_hashes[-1]})
     if set(archive_members)!={str(b/p) for p in archives}:
         errors.append({"reason":"missing or extra intended archive compound"})
-    if not all(set(v)<=ordinary_outputs for v in archive_members.values()):
-        errors.append({"reason":"archive member object outside approved compilation set"})
+    flat=[member for values in archive_members.values() for member in values]
+    if len(flat)!=len(set(flat)) or set(flat)!=ordinary_outputs or len(flat)!=sum(EXPECTED_MEMBER_COUNTS.values()):
+        errors.append({"reason":"archive members do not uniquely and exactly equal all 323 Stage A compilation outputs"})
+    if counts["compile"]!=sum(EXPECTED_MEMBER_COUNTS.values()) or sum(counts.values())!=EXPECTED_COUNT:
+        errors.append({"reason":"Stage A classified compile or command counts differ from exact graph"})
     if not generated_inputs<=generated_outputs:
         errors.append({"reason":"unknown generated inputs","paths":sorted(generated_inputs-generated_outputs)[:20]})
     if m.baseline_state()!=base_before:
         errors.append({"reason":"baseline changed during read-only review"})
     m.source_state(src)
+    for tree in (src,m.BASE_SOURCE):
+        must(not m.git(tree,"status","--porcelain","--untracked-files=no","--","protocol"),"shared protocol tracked inputs changed")
     controls={}
     for p in (b/"build.ninja",b/"compile_commands.json",b/"lazy-sonames.txt",meta/"receipt.json",meta/"target-plan.json",
               meta/"aliases.json",meta/"tool-versions.json",meta/"selected-compile-rows.json",
               *(meta/f for f in files)):
         controls[str(p)]=digest(p)
     report={"status":"HOLD_STAGE_A_GRAPH" if errors else "REVIEW_READY_NOT_APPROVED",
-            "candidate":CAND,"stage0":STAGE0_HEAD,"helper_head":head,"helper_hashes":helpers,
+            "candidate":CAND,"stage0":STAGE0_HEAD,"v1_helper":V1_HEAD,"helper_head":head,"helper_hashes":helpers,
             "scratch":str(root),"targets":targets,"command_count":len(lines),"counts":dict(counts),
             "commands_sha256":hexdigest(cmd_data),"dry_sha256":hexdigest(dry_data),
             "command_line_hashes_sha256":hexdigest(canonical_json(commands_hashes)),
             "control_hashes":controls,"baseline_hashes":base_before,"tools":tool_hashes,
             "generator_inputs":input_hashes,"generator_blobs":source_hashes,"external_paths":sorted(external_paths),
             "ordinary_sources":len(ordinary_sources),"ordinary_outputs":len(ordinary_outputs),
+            "ccache_disabled":os.environ.get("CCACHE_DISABLE")=="1","ccache_configpath":"/dev/null",
+            "execution_env_sha256":hexdigest(canonical_json(execution_env)),"ccache_exact_driver_counts":dict(wrapper_counts),
             "ordinary_source_paths_sha256":hexdigest(canonical_json(sorted(ordinary_sources))),
             "ordinary_output_paths_sha256":hexdigest(canonical_json(sorted(ordinary_outputs))),
             "custom":custom,"errors":errors[:20],"error_count":len(errors),"error_digest":hexdigest(canonical_json(errors))}
