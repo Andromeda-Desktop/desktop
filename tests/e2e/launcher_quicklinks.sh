@@ -34,6 +34,7 @@ length = b"\xff" * (rest // 255) + bytes([rest % 255])
 open(sys.argv[1], "wb").write(b"mozLz40\0" + struct.pack("<I", len(text)) + b"\xf0" + length + text)
 PY
 
+export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
