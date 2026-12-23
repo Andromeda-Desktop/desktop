@@ -103,9 +103,7 @@ std::vector<LauncherResult> launcher::settingsResults(
           .title = hit.entry->title,
           .subtitle = control.has_value() ? pageTitle : kind + " · " + pageTitle,
           .glyphName = std::string(page.glyph),
-          // Among equal matches the rows of the page come before the ones behind its More options.
-          .score = (hit.rank == 0 ? 1600.0 : hit.rank == 1 ? 1300.0 : 5.0 - hit.rank)
-              - (settings::settingEntryIsExpert(*hit.entry) ? 0.5 : 0.0),
+          .score = hit.rank == 0 ? 1600.0 : hit.rank == 1 ? 1300.0 : 5.0 - hit.rank,
           .control = std::move(control),
       });
     }
@@ -172,8 +170,7 @@ bool SettingsProvider::activate(const LauncherResult& result) {
   std::string target = result.id;
   // The window learns the compositor's settings only after it opens, so it cannot find such a row yet: open its page.
   if (const auto* entry = entryFor(result); entry != nullptr && settings::compositorSettingKey(entry->path).has_value()) {
-    target = std::string(settings::settingsPageForEntry(*entry).id)
-        + (settings::settingEntryIsExpert(*entry) ? "/expert" : "");
+    target = std::string(settings::settingsPageForEntry(*entry).id);
   }
   // The launcher closes before the deferred open runs, so the token for an open window is minted from the pick now.
   m_panels.openWindowFromInput(true, m_panels.settingsWindowOpen(), [panels = &m_panels, target](std::string token) {
