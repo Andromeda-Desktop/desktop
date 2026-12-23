@@ -149,29 +149,31 @@ int main() {
     draw("21-switch");
 
     // Enter starts a level, Left and Right move it, Escape puts it back.
-    Access::select(panel, "entry:dock.item_spacing");
-    const int spacing = dock().itemSpacing;
+    Access::select(panel, "entry:dock.magnification_scale");
+    // In steps of 0.05, so the float compares exactly.
+    const auto steps = [](double value) { return std::lround(value * 20.0); };
+    const long size = steps(dock().magnificationScale);
     TEST_CHECK(!key(XKB_KEY_Right));
     enter();
     TEST_CHECK(Access::control(panel).adjusting);
     TEST_CHECK(key(XKB_KEY_Right));
     TEST_CHECK(key(XKB_KEY_Right));
-    TEST_CHECK(Access::control(panel).value == spacing + 2);
+    TEST_CHECK(steps(Access::control(panel).value) == size + 2);
     draw("22-level");
     turn(true);
-    TEST_CHECK(dock().itemSpacing == spacing + 2);
+    TEST_CHECK(steps(dock().magnificationScale) == size + 2);
     TEST_CHECK(Access::control(panel).adjusting);
     TEST_CHECK(key(XKB_KEY_Escape));
     turn();
-    TEST_CHECK(dock().itemSpacing == spacing && !Access::control(panel).adjusting);
-    TEST_CHECK(!config.hasOverride({"dock", "item_spacing"}));
+    TEST_CHECK(steps(dock().magnificationScale) == size && !Access::control(panel).adjusting);
+    TEST_CHECK(!config.hasOverride({"dock", "magnification_scale"}));
 
     // Enter keeps it, also before the commit timer ran.
     enter();
     TEST_CHECK(key(XKB_KEY_Right));
     TEST_CHECK(key(XKB_KEY_Return));
     turn();
-    TEST_CHECK(dock().itemSpacing == spacing + 1 && !Access::control(panel).adjusting);
+    TEST_CHECK(steps(dock().magnificationScale) == size + 1 && !Access::control(panel).adjusting);
     // Put Back the Default, from the actions.
     TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
     TEST_CHECK(key(XKB_KEY_Up));
@@ -179,8 +181,8 @@ int main() {
     draw("23-setting-actions");
     TEST_CHECK(key(XKB_KEY_Return));
     turn();
-    TEST_CHECK(dock().itemSpacing == spacing && !Access::actionsOpen(panel));
-    TEST_CHECK(Access::control(panel).value == spacing);
+    TEST_CHECK(steps(dock().magnificationScale) == size && !Access::actionsOpen(panel));
+    TEST_CHECK(steps(Access::control(panel).value) == size);
 
     // The choices open where the actions do, on the one in use; Escape leaves them in one step.
     Access::select(panel, "entry:dock.position");
@@ -206,12 +208,12 @@ int main() {
     refuse = false;
 
     // Closing the sheet on a level that just moved keeps it.
-    Access::select(panel, "entry:dock.item_spacing");
+    Access::select(panel, "entry:dock.magnification_scale");
     enter();
     TEST_CHECK(key(XKB_KEY_Right));
     panel.onClose();
     turn();
-    TEST_CHECK(dock().itemSpacing == spacing + 1);
+    TEST_CHECK(steps(dock().magnificationScale) == size + 1);
     target.destroy();
     TEST_CHECK(waitFileWritten(std::filesystem::path(FileUtils::stateDir()) / "overrides.toml"));
   }
