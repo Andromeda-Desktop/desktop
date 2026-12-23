@@ -5,11 +5,13 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <print>
 #include <string>
 #include <unistd.h>
@@ -170,6 +172,13 @@ int main() {
     expect(config.config().shell.panelAnchorBar.empty(), "deleting the anchor bar cleared panel_anchor_bar");
   }
 
+  // The writer runs its work in order: past this operation nothing writes under `root` any more.
+  std::promise<void> written;
+  andromeda::runFileOpAsync([&written] {
+    written.set_value();
+    return true;
+  });
+  written.get_future().wait();
   std::filesystem::remove_all(root);
 
   if (g_failures == 0) {
