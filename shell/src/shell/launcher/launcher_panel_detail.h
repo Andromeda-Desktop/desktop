@@ -689,7 +689,7 @@ namespace launcher_detail {
 
     // Returns the width the control takes.
     float bindControl(Renderer& renderer, const std::optional<LauncherControl>& control) {
-      const bool shown = control.has_value() && !m_style.behind && !m_style.compact;
+      const bool shown = control.has_value() && !m_style.behind;
       if (m_control.box == nullptr) {
         if (!shown) {
           return 0.0F;
