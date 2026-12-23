@@ -1832,8 +1832,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   restContent->addChild(dot(&inst.screenDot, colorSpecFromRole(ColorRole::Danger)));
   inst.mediaTitle->setLineHeight(Tokens::typeFootnote.line);
   inst.weekday->setLineHeight(Tokens::typeCaption.line);
-  inst.date->setLineHeight(Tokens::typeBody.line);
-  inst.time->setLineHeight(Tokens::typeBody.line);
+  if (lane) {
+    inst.date->setLineHeight(Tokens::typeBody.line);
+  } // in a row the clock stands on the line of the pills beside it, which use the font's own box
   inst.animations.cancel(inst.restChangeId);
   inst.restChangeId = 0;
   inst.restChange = 1.0F;
@@ -3050,7 +3051,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
           std::round(
               restR.x + inst.restLead + (restR.w - inst.restLead - kRestPadding - node->width()) * 0.5F - pillBox.x
           ),
-          std::round(restR.y + (inLane(inst) ? inst.restPadTop : (restR.h - node->height()) * 0.5F) - pillBox.y)
+          std::round(restR.y + (inLane(inst) ? inst.restPadTop : (restR.h - node->height()) * 0.5F - 0.01F) - pillBox.y)
       );
     } else {
       node->setPosition(r.x + moveX - box.x, r.y + moveY - box.y);
