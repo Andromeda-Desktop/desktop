@@ -27,7 +27,7 @@ with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
   volume() { [[ $(wpctl get-volume @DEFAULT_AUDIO_SINK@) == "Volume: $1" ]]; }
-  sheet() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"noctalia-panel\" and .mapped == true)] | length > 0" > /dev/null; }
+  sheet() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true)] | length > 0" > /dev/null; }
   active() { "$ANDROMEDA" workspaces --json | jq -r ".[] | select(.active) | .index"; }
   wtype -s 3600000 &
   # The shell follows the sink once it can set it by its own command.
