@@ -44,8 +44,8 @@ P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
 at() { local line; line=$(grep -E "geometry $1( |$)" "$LOG" | tail -n 1); [[ -n $line ]] || fail "no geometry for $1"
   read -r x y <<< "$(awk '{print $(NF-1), $NF}' <<< "$line")"; echo "$((WX + x)) $((WY + y))"; }
 drag() { # from x y, to x y: steps past the start threshold, a rest, the drop
-  P move "$1" "$2" pause 80 press 272 pause 80 move $((($1 * 3 + $3) / 4)) $((($2 * 3 + $4) / 4)) pause 60 \
-    move $((($1 + $3) / 2)) $((($2 + $4) / 2)) pause 60 move "$3" "$4" pause 150 release 272
+  P move "$1" "$2" pause 80 press 272 pause 200 move $((($1 * 3 + $3) / 4)) $((($2 * 3 + $4) / 4)) pause 200 \
+    move $((($1 + $3) / 2)) $((($2 + $4) / 2)) pause 200 move "$3" "$4" pause 450 release 272
 }
 wait_log 0 "geometry item beta" || fail "Files did not list beta"
 settle
@@ -87,7 +87,7 @@ settle
 read -r bx by <<< "$(at "place beta")"
 read -r ox oy <<< "$(at "item delta")"
 m=$(mark)
-P move "$ox" "$oy" pause 80 press 272 pause 80 move $((ox - 20)) $((oy + 20)) pause 60 move "$bx" $((by + 40)) pause 60 \
+P move "$ox" "$oy" pause 80 press 272 pause 200 move $((ox - 20)) $((oy + 20)) pause 200 move "$bx" $((by + 40)) pause 200 \
   move "$bx" $((by - 13)) pause 1200 release 272 &
 wait_log "$m" "drop target pin before $A/beta" || fail "the top edge of beta's row is no place for a row"
 sleep 0.3; run grim "$OUT/3-line.png"
