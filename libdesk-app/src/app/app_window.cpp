@@ -120,6 +120,7 @@ namespace {
     Node* accessory = nullptr;
     float accessoryMin = 0.0F; // the accessory's own minimum; fit() lowers it so the row never overflows
     float titleMin = 0.0F;     // the title keeps this much (or its natural width) before the accessory folds more
+    const Toplevel* surface = nullptr;
     std::function<AppWindow::HeaderAccessoryWidths(Renderer&)> accessoryWidths;
     // The Restart to Update button and its icon-only fold; fit() shows the fold once the title and the accessory
     // floor no longer fit beside the labelled one.
@@ -172,6 +173,8 @@ namespace {
         }
         ++part;
       }
+      // Scene x starts at the resize band, a window's x in `andromeda windows` after it.
+      kLog.debug("geometry surface-margin {}", surface->margin());
       kLog.debug("geometry header-row{}", out);
     }
 
@@ -2049,6 +2052,7 @@ void AppWindow::setTitlePanel(std::unique_ptr<Node> panel) {
 std::unique_ptr<Flex> AppWindow::buildHeader() {
   const float s = m_uiScale;
   auto header = std::make_unique<HeaderRow>();
+  header->surface = m_surface.get();
   header->setDirection(FlexDirection::Horizontal);
   header->setAlign(FlexAlign::Center);
   header->setGap(kHeaderGap * s);
