@@ -110,6 +110,7 @@ namespace {
     std::string clockColor;
     std::string clockMaterial;
     bool clockMotion = true;
+    bool logo = true;
     bool greeting = false;
     std::string greetingText;
     std::string greetingFont;
@@ -153,6 +154,7 @@ namespace {
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
       config.clockMotion = lock->clockMotion;
+      config.logo = lock->logo;
       config.greeting = lock->greeting;
       config.greetingText = lock->greetingText;
       config.greetingFont = lock->greetingFont;
@@ -759,7 +761,7 @@ namespace {
            .motion = clockMotion()},
           m_config.clockInkFrom, m_config.clockInkTo
       );
-      // The greeting plays once per display when the login screen first shows it.
+      // The logo and the greeting play once per display when the login screen first shows it.
       fillAuthGreeting(
           state,
           {.enabled = m_config.greeting,
@@ -770,6 +772,7 @@ namespace {
            .motion = !m_powerSaver,
            .play = m_config.greetingOnStartup ? 1U : 0U}
       );
+      fillAuthLogo(state, {.enabled = m_config.logo, .motion = !m_powerSaver, .peeks = true, .play = 1});
       state.status = m_status;
       if (m_wayland.keyboardLayoutNames().size() > 1) {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
@@ -781,6 +784,7 @@ namespace {
           .scale = 1.0F,
           .pointerMoved = m_pointerMoved,
           .greeting = !state.greetingText.empty(),
+          .logo = state.logo,
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
@@ -872,7 +876,7 @@ namespace {
         return;
       }
       for (auto& view : m_views) {
-        view->auth.finishGreeting();
+        view->auth.finishIntro();
       }
       if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
         submit();

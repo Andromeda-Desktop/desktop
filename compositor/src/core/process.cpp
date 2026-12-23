@@ -125,6 +125,27 @@ namespace andromeda {
     return completion[0];
   }
 
+  int startChildCheck(const std::function<bool()>& work) {
+    int completion[2];
+    if (pipe2(completion, O_CLOEXEC) != 0) {
+      return -1;
+    }
+    const pid_t pid = forkChild([&] {
+      if (dup2(completion[1], STDOUT_FILENO) < 0 || !closeChildFileDescriptors()) {
+        _exit(1);
+      }
+      _exit(work() && write(STDOUT_FILENO, "x", 1) == 1 ? 0 : 1);
+    });
+    const int forkError = errno;
+    close(completion[1]);
+    if (pid < 0) {
+      close(completion[0]);
+      errno = forkError;
+      return -1;
+    }
+    return completion[0];
+  }
+
   bool shellCommandSucceeded(int completionFd) {
     char result = 0;
     ssize_t size;
