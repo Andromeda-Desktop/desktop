@@ -5280,18 +5280,6 @@
           "label": "Optimized Blur",
           "description": "Share one cached background blur across the windows on a screen; turn off so translucent windows blur whatever is directly behind them"
         },
-        "appearance-blur-noise": {
-          "label": "Noise",
-          "description": "Grain added to blurred areas to hide banding"
-        },
-        "appearance-blur-brightness": {
-          "label": "Brightness",
-          "description": "Brightness of blurred areas"
-        },
-        "appearance-blur-contrast": {
-          "label": "Contrast",
-          "description": "Contrast of blurred areas"
-        },
         "appearance-blur-saturation": {
           "label": "Saturation",
           "description": "Color saturation of blurred areas"
