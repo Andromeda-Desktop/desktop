@@ -115,6 +115,7 @@ public:
   // items to the other pane through one copy job (conflicts ask as usual).
   void toggleCompare();
   void toggleSplitView() { toggleSplit(); } // F3
+  void toggleSidebar();                     // F9
   void activatePane(std::size_t index) {
     if (m_panes[1] != nullptr && index < m_panes.size()) {
       setActivePane(index);
@@ -431,17 +432,30 @@ private:
   AnimationManager::Id m_splitAnim = 0;
   Node* m_splitNode = nullptr;
   bool m_resizeJobs = false;
+  // Files shows the path in its header, where it is also typed; the pickers keep the Go to Folder sheet, and Photos has
+  // no path.
+  [[nodiscard]] bool headerPath() const noexcept { return !m_photos && !m_picker.has_value(); }
+  bool m_sidebarWanted = true; // the user's choice (F9, the header button); the Gallery hides it on top of that
+  bool m_pathEditing = false;  // the header path is a text field
+  bool m_pathSelectAll = false; // the field opens with its text selected (Ctrl+L), else with the caret at the end
+  class Input* m_pathInput = nullptr; // the field while it shows
+  int m_pathPick = -1;                // the suggestion the arrow keys chose
+  [[nodiscard]] std::unique_ptr<Node> buildPathField(float scale);
+  void showPathField(bool selectAll);
+  void focusPathField();
+  void closePathField(bool focusList); // the sheet, or the header field back to the clickable path
+  void refreshPathMatches();           // the typed text or its folder's names changed
   std::string m_pathText;  // Go to Folder field
   std::string m_pathError;
   static constexpr std::size_t kPathMatchScan = 4096; // subfolders kept per completion; 16 times as many entries read at most
   static constexpr std::size_t kPathMatchesShown = 8;
   [[nodiscard]] std::string absolutePathText() const;
-  [[nodiscard]] std::vector<std::string> pathMatches() const;
+  [[nodiscard]] std::vector<std::string> pathMatches(); // asks for the typed folder's names when they are not in yet
   // Go to Folder completion: the typed folder's subfolder names, listed on a worker (a hung mount must not freeze
   // typing); the sheet rebuilds when they are in.
-  mutable std::filesystem::path m_pathListDir;
-  mutable std::vector<std::string> m_pathListNames;
-  mutable std::filesystem::path m_pathListAsked; // the newest folder asked for; a hung older listing is ignored
+  std::filesystem::path m_pathListDir;
+  std::vector<std::string> m_pathListNames;
+  std::filesystem::path m_pathListAsked; // the newest folder asked for; a hung older listing is ignored
   void completePath();
   void submitPath();
   [[nodiscard]] std::unique_ptr<Node> buildPathSheet(float scale);

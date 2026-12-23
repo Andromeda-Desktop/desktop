@@ -108,6 +108,7 @@ public:
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
     std::function<void(const std::filesystem::path&, const struct FileBrowserViewState&)> viewSaved;
+    std::function<void(const std::filesystem::path&)> copyPath; // set: a path part's menu offers Copy Path
     std::function<void(const Node* anchor)> viewOptions; // set: the header sort button opens View Options here
     // Search mode starts (field focused or text) or ends: the window hides or shows its own header items.
     std::function<void(bool on)> searchMode;
@@ -171,6 +172,14 @@ public:
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(bool keepFirstAction);
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(); // view switch + sort (rulebook 9.12 header)
   void setPathBarAbove(bool above); // keep navigation visible above the listing, even during selection
+  // The host shows the path in its window header (buildHeaderPath): the bar under the listing keeps status and actions.
+  void setPathInHeader(bool header);
+  // The clickable path for the host's header: a click on a part goes there, on the chevron after it picks a folder in
+  // it, and files drop on it. The first parts fold into "…" when it is narrow.
+  [[nodiscard]] std::unique_ptr<Node> buildHeaderPath();
+  void releaseHeaderPath(); // the host took the path out of its header (it shows a text field there): forget its nodes
+  // The header accessory with every tool and the search at its full width.
+  [[nodiscard]] float headerAccessoryPreferred(class Renderer& renderer) const;
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
@@ -194,6 +203,7 @@ public:
   // Tabs (FB4, mockup §1): the strip shows with 2 or more. A new tab opens the current folder (Finder).
   void newTab();
   void openInNewTab(std::size_t index); // a folder row; files are ignored
+  void openPathInNewTab(const std::filesystem::path& dir);
   // False with one tab left: the host closes the window (Ctrl+W).
   bool closeTab();
   void selectTab(std::size_t index);
@@ -374,6 +384,10 @@ private:
   void moveCursor(std::ptrdiff_t delta, std::uint32_t modifiers);
   void setCursor(std::size_t index, bool scroll);
   void refreshChrome();
+  void refreshPath(); // the parts of the path bar or header path, when they changed
+  void partMenu(const std::filesystem::path& dir, float sceneX, float sceneY);
+  void foldedMenu(const Node* anchor); // the parts behind "…"
+  void subfolderMenu(const std::filesystem::path& dir, const std::filesystem::path& child, const Node* anchor);
   void syncListHeader(); // the list header columns follow the stage width, as FileListRow does
   void refreshViewButtons();
   void refreshTabs();

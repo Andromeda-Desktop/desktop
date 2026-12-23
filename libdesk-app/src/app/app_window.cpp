@@ -112,6 +112,7 @@ namespace {
   class HeaderRow final : public Flex {
   public:
     Label* title = nullptr;
+    Node* const* slot = nullptr; // the app's node in the title row; then there is no title
     Flex* titleRow = nullptr;
     InputArea* titleArea = nullptr; // over the whole title row when the app takes title clicks
     Node* accessory = nullptr;
@@ -173,7 +174,7 @@ namespace {
     }
 
     void fit(Renderer& renderer, float w) {
-      if (title == nullptr || w <= 0.0F) {
+      if ((title == nullptr && slot == nullptr) || w <= 0.0F) {
         return;
       }
       float used = paddingLeft() + paddingRight();
@@ -200,8 +201,13 @@ namespace {
         ++shown;
       }
       used += gap() * static_cast<float>(std::max(0, shown - 1));
-      title->setMaxWidth(0.0F);
-      const float natural = static_cast<Node*>(title)->measure(renderer, {}).width;
+      if (title != nullptr) {
+        title->setMaxWidth(0.0F);
+      }
+      const bool slotShown = slot != nullptr && *slot != nullptr && titleRow->visible();
+      const float natural = title != nullptr ? static_cast<Node*>(title)->measure(renderer, {}).width
+                            : slotShown      ? (*slot)->measure(renderer, {}).width
+                                             : 0.0F;
       const AppWindow::HeaderAccessoryWidths widths =
           flex != nullptr && accessoryWidths ? accessoryWidths(renderer) : AppWindow::HeaderAccessoryWidths{};
       if (fitUpdate) {
@@ -214,11 +220,67 @@ namespace {
       // Narrow windows: the accessory gives up room down to nothing before the title drops under its minimum, and
       // the window buttons never leave the row.
       float allowed = 0.0F;
+      if (slot != nullptr) {
+        if (flex != nullptr) {
+          allowed = slotShown ? window_header::slotAccessoryWidth(w - used, natural, titleMin, accessoryMin,
+                                                                  std::max(widths.keep, accessoryMin), widths.floor)
+                              : std::max(0.0F, w - used);
+          flex->setMinWidth(allowed);
+        }
+        if (slotShown) {
+          const float room = std::max(1.0F, w - used - allowed) + titleRow->paddingLeft();
+          titleRow->setMinWidth(room);
+          titleRow->setMaxWidth(room);
+        }
+        return;
+      }
       if (flex != nullptr) {
         allowed = window_header::accessoryWidth(w - used, natural, titleMin, accessoryMin, widths.keep, widths.floor);
         flex->setMinWidth(allowed);
       }
       title->setMaxWidth(std::max(1.0F, w - used - allowed));
+    }
+  };
+
+  // The title click and drag around the app's slot node: a press that no control of the slot takes climbs to here.
+  class TitleSlotArea final : public InputArea {
+  protected:
+    void doLayout(Renderer& renderer) override {
+      if (!children().empty()) {
+        children().front()->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = width(), .height = height()});
+      }
+    }
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      return children().empty() ? constraints.constrain({}) : children().front()->measure(renderer, constraints);
+    }
+  };
+
+  // Holds the title panel: under the title slot and as wide as it, whatever moved the header (a resize, the sidebar).
+  class TitlePanelLayer final : public Node {
+  public:
+    Node* const* slot = nullptr;
+    float gap = 0.0F;
+    float minWidth = 0.0F; // a narrow header's slot is too small for a list of paths
+
+  protected:
+    // The layer covers the window; only the panel takes the pointer.
+    [[nodiscard]] bool containsLocalPoint(float, float, bool) const override { return false; }
+    void doLayout(Renderer& renderer) override {
+      if (slot == nullptr || *slot == nullptr || children().empty()) {
+        return;
+      }
+      float x = 0.0F;
+      float y = 0.0F;
+      float left = 0.0F;
+      float top = 0.0F;
+      Node::absolutePosition(*slot, x, y);
+      Node::absolutePosition(this, left, top);
+      Node* panel = children().front().get();
+      const float room = std::max(0.0F, width() - (x - left) - gap);
+      const float w = std::max((*slot)->width(), std::min(minWidth, room));
+      const float below = y - top + (*slot)->height() + gap;
+      const LayoutSize size = panel->measure(renderer, LayoutConstraints::available(w, std::max(0.0F, height() - below)));
+      panel->arrange(renderer, LayoutRect{.x = x - left, .y = below, .width = w, .height = size.height});
     }
   };
 
@@ -808,13 +870,17 @@ void AppWindow::close() {
   m_root.reset();
   m_sheetsLeaving.clear();
   m_overlay = nullptr;
+  m_panelLayer = nullptr;
   m_ghost = nullptr;
   m_titleLabel = nullptr;
   m_titleRow = nullptr;
+  m_titleSlot = nullptr;
+  m_titleSlotArea = nullptr;
   m_captionSymbol = nullptr;
   m_captionSpinner = nullptr;
   m_captionState = nullptr;
   m_navButtons = {};
+  m_sidebarButton = nullptr;
   m_moreButton = nullptr;
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
@@ -1642,21 +1708,26 @@ void AppWindow::refreshNavigation() {
       m_navButtons[i]->setEnabled(m_commands.isEnabled(commands[i]));
     }
   }
+  if (m_sidebarButton != nullptr) {
+    m_sidebarButton->setEnabled(m_commands.isEnabled("view.toggle-sidebar"));
+  }
   invalidate();
 }
 
 std::unique_ptr<Node> AppWindow::buildSidebarToggle() {
-  if (!m_config.contentCard || !m_config.sidebarToggle || !m_sidebarBuilder) {
+  if (!m_config.sidebarToggle || !m_sidebarBuilder) {
     return nullptr;
   }
   const float s = m_uiScale;
   return ui::button({
+      .out = &m_sidebarButton,
       .glyph = std::string("layout-sidebar"),
       .glyphSize = Tokens::sizeSymbol * s,
       .enabled = m_commands.isEnabled("view.toggle-sidebar"),
       .variant = ButtonVariant::Ghost,
       .tooltip = i18n::tr("desk.window.sidebar"),
-      .radius = Style::scaledRadius(Tokens::radiusR8, s),
+      // A card caption has square-ish tools; the app header's are circles, as Back and Forward beside it.
+      .radius = m_config.contentCard ? Style::scaledRadius(Tokens::radiusR8, s) : Tokens::sizeControlM * s / 2.0F,
       .width = Tokens::sizeControlM * s,
       .height = Tokens::sizeControlM * s,
       .onClick = [this] { m_commands.run("view.toggle-sidebar"); },
@@ -1754,6 +1825,65 @@ void AppWindow::updateHeaderInset(float sidebarWidth) {
   m_headerNode->setPadding(top, right, 0.0F, window_header::leadingPadding(m_nativeControlsInset, sidebarWidth, left));
 }
 
+void AppWindow::wireTitleArea(InputArea& area) {
+  const float s = m_uiScale;
+  area.setCursorShape(CursorShape::Text);
+  // A drag on the title still moves the window (the header's own drag needs an empty spot); a click edits.
+  struct Press {
+    bool down = false;
+    bool moved = false;
+    std::uint32_t serial = 0;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+  auto press = std::make_shared<Press>();
+  area.setOnPress([press](const InputArea::PointerData& data) {
+    if (data.button == BTN_LEFT) {
+      *press = {.down = data.pressed, .moved = false, .serial = data.serial, .x = data.localX, .y = data.localY};
+    }
+  });
+  area.setOnMotion([this, press, s](const InputArea::PointerData& data) {
+    if (press->down && !press->moved && std::hypot(data.localX - press->x, data.localY - press->y) > 4.0F * s) {
+      press->moved = true;
+      press->down = false;
+      m_buttonDown = false;
+      m_buttonsHeld = 0;
+      m_surface->beginMove(press->serial);
+    }
+  });
+  area.setOnClick([this, press](const InputArea::PointerData& data) {
+    if (data.button == BTN_LEFT && !press->moved && m_titleClick) {
+      m_titleClick();
+    }
+  });
+}
+
+void AppWindow::refreshTitleSlot() {
+  if (m_titleSlotArea == nullptr || m_surface == nullptr) {
+    return;
+  }
+  if (m_titleSlot != nullptr) {
+    (void)m_titleSlotArea->removeChild(std::exchange(m_titleSlot, nullptr));
+  }
+  m_titleSlot = m_titleSlotArea->addChild(m_titleSlotBuilder());
+  m_titleSlotArea->markLayoutDirty();
+  m_surface->requestLayout();
+}
+
+void AppWindow::setTitlePanel(std::unique_ptr<Node> panel) {
+  if (m_panelLayer == nullptr || m_surface == nullptr) {
+    return;
+  }
+  while (!m_panelLayer->children().empty()) {
+    (void)m_panelLayer->removeChild(m_panelLayer->children().back().get());
+  }
+  if (panel != nullptr) {
+    m_panelLayer->addChild(std::move(panel));
+  }
+  m_panelLayer->markLayoutDirty();
+  m_surface->requestLayout();
+}
+
 std::unique_ptr<Flex> AppWindow::buildHeader() {
   const float s = m_uiScale;
   auto header = std::make_unique<HeaderRow>();
@@ -1771,6 +1901,11 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   const bool buttonsLeft = Style::windowButtonsLeft();
   if (m_nativeControlsInset <= 0.0F && buttonsLeft) {
     header->addChild(buildWindowButtons());
+  }
+  if (!m_config.contentCard) {
+    if (auto toggle = buildSidebarToggle()) {
+      header->addChild(std::move(toggle));
+    }
   }
   if (m_config.navigation) {
     std::size_t slot = 0;
@@ -1797,56 +1932,41 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
       }));
     }
   }
-  if (auto toggle = buildSidebarToggle()) {
-    header->addChild(std::move(toggle));
+  if (m_config.contentCard) {
+    if (auto toggle = buildSidebarToggle()) {
+      header->addChild(std::move(toggle));
+    }
   }
   const auto& titleType = m_config.contentCard ? Tokens::typeHeadline : Tokens::typeTitle3;
   auto title = ui::row({.align = FlexAlign::Center, .clipChildren = true});
   header->titleRow = title.get();
   m_titleRow = title.get();
   title->setPadding(0.0F, 0.0F, 0.0F, m_config.navigation ? kTitleExtra * s : 0.0F);
-  title->addChild(ui::label({
-      .out = &m_titleLabel,
-      .text = m_config.title,
-      .fontSize = titleType.size * s,
-      .fontWeight = FontWeight::SemiBold,
-      .color = colorSpecFromRole(ColorRole::Label1),
-      .maxLines = 1,
-      .ellipsize = TextEllipsize::End,
-  }));
-  m_titleLabel->setLineHeight(titleType.line * s);
-  header->title = m_titleLabel;
+  if (m_titleSlotBuilder) {
+    header->slot = &m_titleSlot;
+  } else {
+    title->addChild(ui::label({
+        .out = &m_titleLabel,
+        .text = m_config.title,
+        .fontSize = titleType.size * s,
+        .fontWeight = FontWeight::SemiBold,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+    }));
+    m_titleLabel->setLineHeight(titleType.line * s);
+    header->title = m_titleLabel;
+  }
   header->titleMin = 96.0F * s;
-  if (m_titleClick) {
-    auto area = ui::inputArea({.cursorShape = CursorShape::Text, .participatesInLayout = false});
-    // A drag on the title still moves the window (the header's own drag needs an empty spot); a click edits.
-    struct Press {
-      bool down = false;
-      bool moved = false;
-      std::uint32_t serial = 0;
-      float x = 0.0F;
-      float y = 0.0F;
-    };
-    auto press = std::make_shared<Press>();
-    area->setOnPress([press](const InputArea::PointerData& data) {
-      if (data.button == BTN_LEFT) {
-        *press = {.down = data.pressed, .moved = false, .serial = data.serial, .x = data.localX, .y = data.localY};
-      }
-    });
-    area->setOnMotion([this, press, s](const InputArea::PointerData& data) {
-      if (press->down && !press->moved && std::hypot(data.localX - press->x, data.localY - press->y) > 4.0F * s) {
-        press->moved = true;
-        press->down = false;
-        m_buttonDown = false;
-        m_buttonsHeld = 0;
-        m_surface->beginMove(press->serial);
-      }
-    });
-    area->setOnClick([this, press](const InputArea::PointerData& data) {
-      if (data.button == BTN_LEFT && !press->moved && m_titleClick) {
-        m_titleClick();
-      }
-    });
+  if (m_titleSlotBuilder) {
+    auto area = std::make_unique<TitleSlotArea>();
+    wireTitleArea(*area);
+    area->setFlexGrow(1.0F);
+    m_titleSlot = area->addChild(m_titleSlotBuilder());
+    m_titleSlotArea = title->addChild(std::move(area));
+  } else if (m_titleClick) {
+    auto area = ui::inputArea({.participatesInLayout = false});
+    wireTitleArea(*area);
     header->titleArea = area.get();
     title->addChild(std::move(area));
   }
@@ -2028,11 +2148,14 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_surface->setSceneRoot(nullptr);
   m_titleLabel = nullptr;
   m_titleRow = nullptr;
+  m_titleSlot = nullptr;
+  m_titleSlotArea = nullptr;
   m_captionSymbol = nullptr;
   m_captionSpinner = nullptr;
   m_captionState = nullptr;
   m_maximizeButton = nullptr;
   m_navButtons = {};
+  m_sidebarButton = nullptr;
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
@@ -2043,6 +2166,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   const auto teardownStart = std::chrono::steady_clock::now();
   m_root.reset();
   m_overlay = nullptr;
+  m_panelLayer = nullptr;
   m_ghost = nullptr;
   m_sheetsLeaving.clear();
   const double teardownMs = since(teardownStart);
@@ -2198,6 +2322,16 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     // Above the content, below sheets and drag overlays.
     floatingSidebar->layout(renderer);
     m_root->addChild(std::move(floatingSidebar));
+  }
+  if (m_titleSlotBuilder) {
+    // Above the content, below sheets and drag overlays; empty until the owner shows a panel.
+    auto layer = std::make_unique<TitlePanelLayer>();
+    layer->slot = &m_titleSlot;
+    layer->gap = Tokens::spaceP4 * m_uiScale;
+    layer->minWidth = 320.0F * m_uiScale;
+    layer->setPosition(margin, margin);
+    layer->setSize(width, height);
+    m_panelLayer = m_root->addChild(std::move(layer));
   }
   m_sheetCard = nullptr;
   m_sheetShade = nullptr;

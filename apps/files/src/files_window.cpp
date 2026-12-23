@@ -393,6 +393,21 @@ namespace {
     struct stat sb {};
     return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
   }
+
+  // Asks the header for a width that suits a typed path, then takes what it gets.
+  class PathFieldSlot final : public Flex {
+  public:
+    explicit PathFieldSlot(float wanted) : m_wanted(wanted) { setDirection(FlexDirection::Horizontal); }
+
+  protected:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      const LayoutSize size = Flex::doMeasure(renderer, constraints);
+      return constraints.constrain(LayoutSize{.width = m_wanted, .height = size.height});
+    }
+
+  private:
+    float m_wanted;
+  };
 } // namespace
 
 FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mode mode)
@@ -446,7 +461,15 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       .menu = [this](std::size_t index, float x, float y) { showItemMenu(index, x, y); },
       .backgroundMenu = [this](float x, float y) { showBackgroundMenu(x, y); },
       .placeMenu = [this](const FileBrowser::Place& place, float x, float y) { showPlaceMenu(place, x, y); },
-      .pathTyped = [this](const std::string& path) { openPathField(path); },
+      .pathTyped =
+          [this](const std::string& path) {
+            // Runs inside the search field's own change callback, and the path field takes the focus from it.
+            DeferredCall::callLater([this, path, alive = std::weak_ptr<bool>(m_alive)] {
+              if (!alive.expired()) {
+                openPathField(path);
+              }
+            });
+          },
       .startDrag =
           [this](const std::vector<fs::path>& dragged) {
             DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
@@ -528,7 +551,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
       .quickLook = [this](const fs::path& path) { quickLook(path, true); },
       // The Gallery is full-bleed (mockup §15): the sidebar folds away while it shows.
-      .viewChanged = [this](FileBrowser::View view) { m_window.setSidebarVisible(view != FileBrowser::View::Gallery); },
+      .viewChanged = [this](FileBrowser::View view) { m_window.setSidebarVisible(m_sidebarWanted && view != FileBrowser::View::Gallery); },
       .barActions = [this](Flex& row, float s) { fillCommandBar(row, s); },
       .headerButtons =
           [this](Flex& row, float s) {
@@ -642,6 +665,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
   };
   m_host = std::move(host);
+  m_sidebarWanted = m_window.sidebarVisible(); // the saved choice
   makePane(0);
   m_browser = m_panes[0].get();
   m_window.setSidebarBuilder([this](Renderer&, float width, float) {
@@ -673,6 +697,16 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     }
   });
   m_window.setTitleClick([this] { openPathField(""); });
+  if (headerPath()) {
+    m_window.setTitleSlotBuilder([this] {
+      m_browser->setScale(m_window.uiScale());
+      return m_pathEditing ? buildPathField(m_window.uiScale()) : m_browser->buildHeaderPath();
+    });
+    m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
+      return AppWindow::HeaderAccessoryWidths{.floor = Tokens::sizeControlM * m_window.uiScale(),
+                                              .keep = m_browser->headerAccessoryPreferred(renderer)};
+    });
+  }
   // The terminal pane takes every key while it has focus, before the window's shortcuts (as Andromeda Terminal).
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
     if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsOverlay) {
@@ -1600,6 +1634,7 @@ void FilesWindow::makePane(std::size_t index) {
     return tags.empty() ? std::nullopt : std::optional(std::pair{0, tags.front()});
   };
   host.starred = [this](const fs::path& path) { return m_app.starred().contains(path); };
+  host.copyPath = [this](const fs::path& path) { copyPaths({path}); };
   host.phoneName = [this] {
     const auto device = galleryPhone();
     return device ? device->name : std::string();
@@ -1668,6 +1703,12 @@ void FilesWindow::makePane(std::size_t index) {
   if (m_picker) {
     (*self)->setPathBarAbove(true);
   }
+  (*self)->setPathInHeader(headerPath());
+}
+
+void FilesWindow::toggleSidebar() {
+  m_window.toggleSidebar(); // saved for the next window
+  m_sidebarWanted = m_window.sidebarVisible();
 }
 
 void FilesWindow::toggleSplit() {
@@ -4080,7 +4121,23 @@ void FilesWindow::openPathField(const std::string& initial) {
   // Go to Folder (mockup §13: Ctrl+L, or "/" or "~" typed in the list): a path with folder completion. Tab takes the
   // shared start of the matches; Enter opens a folder, reveals a file, or in a Save picker fills folder and name.
   m_pathText = initial.empty() ? location().string() + "/" : initial;
+  m_pathError.clear();
+  m_pathPick = -1;
+  if (headerPath()) {
+    // In place, at once: the next letters typed belong to the field.
+    showPathField(initial.empty());
+    return;
+  }
   m_window.presentSheet([this](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
+}
+
+void FilesWindow::showPathField(bool selectAll) {
+  m_window.input().setFocus(nullptr); // the search gives the header back when it loses the keys
+  m_pathEditing = true;
+  m_pathSelectAll = selectAll;
+  kLog.debug("path field open {}", m_pathText);
+  m_window.refreshTitleSlot();
+  focusPathField();
 }
 
 std::string FilesWindow::absolutePathText() const {
@@ -4094,7 +4151,7 @@ std::string FilesWindow::absolutePathText() const {
   return m_pathText;
 }
 
-std::vector<std::string> FilesWindow::pathMatches() const {
+std::vector<std::string> FilesWindow::pathMatches() {
   const std::string text = absolutePathText();
   const std::size_t slash = text.rfind('/');
   if (slash == std::string::npos) {
@@ -4122,7 +4179,7 @@ std::vector<std::string> FilesWindow::pathMatches() const {
         }
         m_pathListDir = dir;
         m_pathListNames = std::move(names);
-        m_window.requestRebuild();
+        refreshPathMatches();
       });
     });
   }
@@ -4140,6 +4197,178 @@ std::vector<std::string> FilesWindow::pathMatches() const {
   return out;
 }
 
+void FilesWindow::refreshPathMatches() {
+  if (!headerPath()) {
+    m_window.requestRebuild(); // the sheet draws them
+    return;
+  }
+  if (!m_pathEditing) {
+    return;
+  }
+  const std::vector<std::string> matches = pathMatches();
+  m_pathPick = std::min(m_pathPick, static_cast<int>(matches.size()) - 1);
+  if (matches.empty() && m_pathError.empty()) {
+    m_window.setTitlePanel(nullptr);
+    return;
+  }
+  // Rows as in a menu: 32 high, r8, the chosen one filled. A press keeps the keys in the field (rows take no focus).
+  const float s = m_window.uiScale();
+  auto panel = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::spaceP4 * s,
+                           .fill = colorSpecFromRole(ColorRole::Popover), .radius = Style::scaledRadius(Tokens::radiusR12, s),
+                           .border = colorSpecFromRole(ColorRole::Stroke), .borderWidth = 0.5F * s, .clipChildren = true});
+  if (!m_pathError.empty()) {
+    auto row = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .height = Tokens::sizeControlM * s});
+    row->addChild(ui::label({.text = m_pathError, .fontSize = Style::fontSizeBody * s,
+                             .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 1,
+                             .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+    panel->addChild(std::move(row));
+  }
+  const std::string home = std::string(g_get_home_dir()) + "/";
+  for (std::size_t i = 0; i < matches.size(); ++i) {
+    const bool on = static_cast<int>(i) == m_pathPick;
+    const auto open = [this, match = matches[i], alive = std::weak_ptr<bool>(m_alive)] {
+      DeferredCall::callLater([this, match, alive] {
+        if (!alive.expired() && m_pathEditing) {
+          m_pathText = match;
+          submitPath();
+        }
+      });
+    };
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP8 * s,
+                        .fill = on ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec(),
+                        .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
+                        .onClick = open, .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
+    row->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbol * s,
+                             .color = colorSpecFromRole(ColorRole::Label2)}));
+    row->addChild(ui::label({.text = matches[i].starts_with(home) ? "~/" + matches[i].substr(home.size()) : matches[i],
+                             .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label1),
+                             .maxLines = 1, .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
+    panel->addChild(std::move(row));
+  }
+  kLog.debug("path matches {}", matches.size());
+  m_window.setTitlePanel(std::move(panel));
+}
+
+std::unique_ptr<Node> FilesWindow::buildPathField(float s) {
+  constexpr float kFieldWidth = 480.0F; // asked for; a narrower header gives up to half its free width
+  auto slot = std::make_unique<PathFieldSlot>(kFieldWidth * s);
+  slot->setAlign(FlexAlign::Stretch);
+  m_browser->releaseHeaderPath();
+  auto field = ui::input({
+      .out = &m_pathInput,
+      .value = m_pathText,
+      .placeholder = std::string("/path/to/folder"),
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Tokens::sizeControlM * s,
+      .invalid = !m_pathError.empty(),
+      .flexGrow = 1.0F,
+      .onChange =
+          [this](const std::string& text) {
+            m_pathText = text;
+            m_pathError.clear();
+            m_pathPick = -1;
+            if (m_pathInput != nullptr) {
+              m_pathInput->setInvalid(false);
+            }
+            refreshPathMatches();
+          },
+      .onSubmit =
+          [this](const std::string&) {
+            DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+              if (alive.expired() || !m_pathEditing) {
+                return;
+              }
+              if (const auto matches = pathMatches(); m_pathPick >= 0 && static_cast<std::size_t>(m_pathPick) < matches.size()) {
+                m_pathText = matches[static_cast<std::size_t>(m_pathPick)];
+              }
+              submitPath();
+            });
+          },
+      .onKeyEvent =
+          [this](std::uint32_t sym, std::uint32_t modifiers) {
+            if ((modifiers & (KeyMod::Ctrl | KeyMod::Alt)) != 0) {
+              return false;
+            }
+            if (sym == XKB_KEY_Escape) {
+              DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+                if (!alive.expired()) {
+                  closePathField(true);
+                }
+              });
+              return true;
+            }
+            if (sym == XKB_KEY_Tab) {
+              completePath();
+              return true;
+            }
+            if (sym == XKB_KEY_Down || sym == XKB_KEY_Up) {
+              const int count = static_cast<int>(pathMatches().size());
+              m_pathPick = std::clamp(m_pathPick + (sym == XKB_KEY_Down ? 1 : -1), -1, count - 1);
+              refreshPathMatches();
+              return true;
+            }
+            return false;
+          },
+      .onFocusLoss =
+          [this] {
+            // A window rebuild takes the field away and builds it again: only a real blur puts the path back.
+            if (InputDispatcher::inSceneTeardown()) {
+              return;
+            }
+            DeferredCall::callLater([this, field = m_pathInput, alive = std::weak_ptr<bool>(m_alive)] {
+              if (!alive.expired() && m_pathEditing && field == m_pathInput) {
+                closePathField(false);
+              }
+            });
+          },
+      .configure =
+          [](Input& input) {
+            input.inputArea()->setCapturesTab(true);
+            input.inputArea()->setCapturesAllKeys(true); // letters are text, not the window's type-ahead
+          },
+  });
+  // A window rebuild builds the field again without its focus and its suggestions: both come back once it is in the scene.
+  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+    if (!alive.expired() && m_pathInput != nullptr && !m_pathInput->inputArea()->focused()) {
+      focusPathField();
+    }
+  });
+  slot->addChild(std::move(field));
+  return slot;
+}
+
+void FilesWindow::focusPathField() {
+  if (!m_pathEditing || m_pathInput == nullptr || !m_window.isOpen()) {
+    return;
+  }
+  m_window.input().setFocus(m_pathInput->inputArea());
+  if (std::exchange(m_pathSelectAll, false)) {
+    m_pathInput->selectAll();
+  } else {
+    m_pathInput->selectRange(m_pathInput->value().size(), m_pathInput->value().size());
+  }
+  refreshPathMatches();
+}
+
+void FilesWindow::closePathField(bool focusList) {
+  if (!headerPath()) {
+    m_window.dismissSheet();
+    return;
+  }
+  if (!m_pathEditing) {
+    return;
+  }
+  m_pathEditing = false;
+  m_pathInput = nullptr;
+  m_pathError.clear();
+  kLog.debug("path field closed");
+  m_window.setTitlePanel(nullptr);
+  m_window.refreshTitleSlot();
+  if (focusList) {
+    m_browser->focusList();
+  }
+}
+
 void FilesWindow::completePath() {
   const auto matches = pathMatches();
   if (matches.empty()) {
@@ -4155,32 +4384,42 @@ void FilesWindow::completePath() {
   }
   if (common.size() > m_pathText.size()) {
     m_pathText = common;
-    m_window.requestRebuild();
+    if (m_pathInput != nullptr) {
+      m_pathInput->setValue(common);
+      m_pathInput->selectRange(common.size(), common.size());
+    }
+    refreshPathMatches();
   }
 }
 
 void FilesWindow::submitPath() {
-  const fs::path path = fs::path(absolutePathText()).lexically_normal();
+  fs::path path = fs::path(absolutePathText()).lexically_normal();
+  if (!path.has_filename() && path.has_relative_path()) {
+    path = path.parent_path(); // "Work/" is the folder Work: a trailing slash would be a part of its own
+  }
   std::error_code ec;
   if (fs::is_directory(path, ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->jump(path);
     return;
   }
   if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save &&
       fs::is_directory(path.parent_path(), ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->jump(path.parent_path());
     setPickerName(path.filename().string());
     return;
   }
   if (fs::exists(path, ec)) {
-    m_window.dismissSheet();
+    closePathField(true);
     m_browser->reveal(path);
     return;
   }
   m_pathError = i18n::tr("files.toast.no-folder");
-  m_window.requestRebuild();
+  if (m_pathInput != nullptr) {
+    m_pathInput->setInvalid(true);
+  }
+  refreshPathMatches();
 }
 
 std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {

@@ -32,6 +32,7 @@
 #include "ui/files/file_columns.h"
 #include "ui/files/file_gallery.h"
 #include "ui/files/file_icon.h"
+#include "ui/files/path_fold.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
@@ -456,6 +457,10 @@ struct FileBrowser::Ui {
   bool showEmptyDropHint = true;
   bool pathBarWanted = false;
   bool pathBarAbove = false;
+  bool pathInHeader = false;
+  std::optional<std::pair<std::string, float>> pathShown; // what the path row was built for, and at which scale
+  std::function<std::size_t()> pathFolded;                // header path: how many leading parts are behind "…"
+  std::function<float(Renderer&)> accessoryPreferred;
   Flex* crumbRow = nullptr; // split pane only
   Label* status = nullptr;
   Flex* selChip = nullptr; // "N selected" and its clear button, in place of the crumbs while items are selected
@@ -476,6 +481,7 @@ struct FileBrowser::Ui {
   bool searchFocused = false;
   std::vector<std::pair<Node*, Place>> sidebarRows;           // drop targets
   std::vector<std::pair<Node*, fs::path>> segments;           // path-bar drop targets
+  std::vector<std::pair<Node*, fs::path>> chevrons;           // after a part in the header; for the geometry log
   Node* renameBox = nullptr;
   Node* columnsNode = nullptr;
   Flex* tabStrip = nullptr;
@@ -654,6 +660,20 @@ namespace {
     std::size_t hostEnd = 1;
     bool keepFirstAction = false;
 
+    // Every tool and the search at its full width: what the header gives the accessory when there is room.
+    [[nodiscard]] float preferred(Renderer& renderer) {
+      float sum = gap() + searchMax;
+      if (tools == nullptr || *tools == nullptr) {
+        return sum;
+      }
+      int n = 0;
+      for (const auto& kid : (*tools)->children()) {
+        sum += kid->measure(renderer, {}).width;
+        ++n;
+      }
+      return sum + (*tools)->gap() * static_cast<float>(std::max(0, n - 1));
+    }
+
     void setCollapsed(bool collapsed) {
       if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
         return;
@@ -775,6 +795,68 @@ namespace {
 
     bool m_collapsed = false;
   };
+
+  // The header path: [… chevron] part chevron part … current. Layout hides the leading parts that do not fit.
+  class HeaderPath final : public Flex {
+  public:
+    std::vector<Button*> parts;
+    std::vector<Node*> chevrons; // chevrons[i] stands after parts[i]
+    Node* more = nullptr;
+    std::size_t first = 0;
+
+    void forget() {
+      parts.clear();
+      chevrons.clear();
+      more = nullptr;
+      first = 0;
+    }
+
+  protected:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      showFrom(0);
+      return Flex::doMeasure(renderer, constraints);
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      if (!parts.empty() && more != nullptr) {
+        showFrom(0);
+        parts.back()->setMaxWidth(0.0F);
+        std::vector<float> widths;
+        widths.reserve(parts.size());
+        for (Button* part : parts) {
+          widths.push_back(static_cast<Node*>(part)->measure(renderer, {}).width);
+        }
+        more->setVisible(true);
+        more->setParticipatesInLayout(true);
+        const float moreWidth = more->measure(renderer, {}).width;
+        const float chevron = chevrons.empty() ? 0.0F : chevrons.front()->measure(renderer, {}).width;
+        const float available = rect.width - paddingLeft() - paddingRight();
+        first = path_fold::firstShown(widths, chevron, moreWidth, available);
+        showFrom(first);
+        const float before = first > 0 ? moreWidth + chevron : 0.0F;
+        if (first + 1 == parts.size() && before + widths.back() > available) {
+          parts.back()->setMaxWidth(std::max(1.0F, available - before)); // the folder's name ellipsizes
+        }
+      }
+      Flex::doArrange(renderer, rect);
+    }
+
+  private:
+    void showFrom(std::size_t from) {
+      const auto show = [](Node* node, bool visible) {
+        if (node != nullptr) {
+          node->setVisible(visible);
+          node->setParticipatesInLayout(visible);
+        }
+      };
+      show(more, from > 0);
+      for (std::size_t i = 0; i < parts.size(); ++i) {
+        show(parts[i], i >= from);
+      }
+      for (std::size_t i = 0; i < chevrons.size(); ++i) {
+        show(chevrons[i], i + 1 >= from); // the one after the last hidden part follows "…"
+      }
+    }
+  };
 } // namespace
 
 std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() { return buildHeaderAccessory(false); }
@@ -799,6 +881,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   row->tools = &m_ui->tools;
   row->search = &m_ui->search;
   row->searchMode = [this] { return m_ui->searchMode; };
+  m_ui->accessoryPreferred = [accessory = row.get()](Renderer& renderer) { return accessory->preferred(renderer); };
   auto tools = ui::row({.out = &m_ui->tools, .align = FlexAlign::Center, .gap = gap});
   // Mockup .seg: 32 high r16 fill_1, padding 2, gap 2; items 36 x 28 r14; the current one = lens + 0.5 stroke.
   const float itemH = Tokens::componentFilesViewItemHeight * s;
@@ -1306,6 +1389,19 @@ void FileBrowser::releaseChrome() {
   m_ui->searchClear = nullptr;
   m_ui->tools = nullptr;
   m_ui->searchBack = nullptr;
+  m_ui->accessoryPreferred = {};
+  releaseHeaderPath();
+}
+
+void FileBrowser::releaseHeaderPath() {
+  if (!m_ui->pathInHeader) {
+    return;
+  }
+  m_ui->pathRow = nullptr;
+  m_ui->segments.clear(); // drop targets
+  m_ui->chevrons.clear();
+  m_ui->pathFolded = {};
+  m_ui->pathShown.reset();
 }
 
 void FileBrowser::refreshSidebar() {
@@ -1617,6 +1713,30 @@ void FileBrowser::refreshSidebar() {
 }
 
 void FileBrowser::setPathBarAbove(bool above) { m_ui->pathBarAbove = above; }
+
+void FileBrowser::setPathInHeader(bool header) { m_ui->pathInHeader = header; }
+
+float FileBrowser::headerAccessoryPreferred(Renderer& renderer) const {
+  return m_ui->accessoryPreferred ? m_ui->accessoryPreferred(renderer) : 0.0F;
+}
+
+std::unique_ptr<Node> FileBrowser::buildHeaderPath() {
+  const float s = m_ui->scale;
+  // One 32 high field (fill_1, r8) in the title's place; its empty end belongs to the host's title click.
+  auto field = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * s, .fill = colorSpecFromRole(ColorRole::Fill1),
+                        .radius = Style::scaledRadius(Tokens::radiusR8, s), .minHeight = Tokens::sizeControlM * s,
+                        .maxHeight = Tokens::sizeControlM * s, .clipChildren = true});
+  auto path = std::make_unique<HeaderPath>(); // its own row: a new place replaces all of its children
+  path->setDirection(FlexDirection::Horizontal);
+  path->setAlign(FlexAlign::Center);
+  path->setFlexGrow(1.0F);
+  m_ui->pathRow = path.get();
+  m_ui->pathFolded = [row = path.get()] { return row->first; };
+  m_ui->pathShown.reset();
+  refreshPath();
+  field->addChild(std::move(path));
+  return field;
+}
 
 std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   const float s = m_ui->scale;
@@ -1988,11 +2108,15 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                });
                              }}));
   path->addChild(std::move(chip));
-  path->addChild(ui::row({.out = &m_ui->pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .clipChildren = true,
-                          .flexGrow = 1.0F}));
+  if (!m_ui->pathInHeader) {
+    path->addChild(ui::row({.out = &m_ui->pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
+                            .clipChildren = true, .flexGrow = 1.0F}));
+    m_ui->pathShown.reset();
+  }
   path->addChild(ui::label({.out = &m_ui->status, .fontSize = Style::fontSizeCaption * s,
                             .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
-  path->addChild(ui::row({.out = &m_ui->selGrow, .flexGrow = 1.0F, .visible = false}));
+  // With the path in the header the status leads the bar and this takes the free width in every state.
+  path->addChild(ui::row({.out = &m_ui->selGrow, .flexGrow = 1.0F, .visible = m_ui->pathInHeader}));
   path->addChild(ui::slider({
       .out = &m_ui->zoom,
       .minValue = Tokens::componentFilesIconMin,
@@ -2163,7 +2287,10 @@ void FileBrowser::openInNewTab(std::size_t index) {
   if (m_waiting || index >= m_rows.size() || !m_rows[index]->isDir || !rowEnabled(*m_rows[index])) {
     return;
   }
-  const fs::path dir = pathOf(*m_rows[index]);
+  openPathInNewTab(pathOf(*m_rows[index]));
+}
+
+void FileBrowser::openPathInNewTab(const fs::path& dir) {
   newTab();
   jump(dir);
 }
@@ -2229,7 +2356,9 @@ void FileBrowser::refreshTabs() {
     if (e.listing.has_value()) {
       return e.listing->title;
     }
-    return e.path == fs::path(g_get_home_dir()) ? homeName() : e.path.filename().string();
+    return e.path == fs::path(g_get_home_dir()) ? homeName()
+        : e.path.has_filename()                 ? e.path.filename().string()
+                                                : e.path.string(); // "/"
   };
   // Mockup .tab: 32 high r8, padding 0 8, gap 8, 500 12; off = fill_1 label_2, on = lens + 0.5 stroke label_1.
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
@@ -3097,61 +3226,15 @@ void FileBrowser::refreshChrome() {
   if (ui.selChip != nullptr) {
     const bool chip = selecting && !ui.pathBarAbove;
     ui.selChip->setVisible(chip);
-    ui.selGrow->setVisible(chip);
-    ui.pathRow->setVisible(!chip);
+    ui.selGrow->setVisible(chip || ui.pathInHeader);
+    if (ui.pathRow != nullptr && !ui.pathInHeader) {
+      ui.pathRow->setVisible(!chip);
+    }
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
 
-  if (ui.pathRow != nullptr) {
-    while (!ui.pathRow->children().empty()) {
-      (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
-    }
-    ui.segments.clear();
-    if (m_listing.has_value()) {
-      ui.pathRow->addChild(ui::label({.text = m_listing->title, .fontSize = Style::fontSizeCaption * s,
-                                      .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1)}));
-    } else {
-      const auto segments = pathSegments(m_location);
-      for (std::size_t i = 0; i < segments.size(); ++i) {
-        if (i > 0) {
-          ui.pathRow->addChild(ui::glyph({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbolInline * s,
-                                          .color = colorSpecFromRole(ColorRole::Label1)}));
-        }
-        const bool last = i + 1 == segments.size();
-        Button* segment = nullptr;
-        const Button::ButtonStateColors text{.bg = clearColorSpec(), .border = clearColorSpec(),
-                                             .label = colorSpecFromRole(last ? ColorRole::Label1 : ColorRole::Label2)};
-        Button::ButtonStateColors hover = text;
-        hover.bg = colorSpecFromRole(ColorRole::Fill1);
-        ui.pathRow->addChild(ui::button({
-            .out = &segment,
-            .text = segments[i].first,
-            .fontSize = Style::fontSizeCaption * s,
-            .variant = ButtonVariant::Ghost,
-            .customPalette = Button::ButtonPalette{.normal = text, .hover = last ? text : hover, .pressed = text,
-                                                   .disabled = text},
-            .paddingH = Tokens::spaceP4 * s,
-            .radius = Style::scaledRadius(Tokens::radiusR4, s),
-            .height = Tokens::sizeControlS * s,
-            .onClick = [this, path = segments[i].second, last] {
-              if (last) {
-                return;
-              }
-              DeferredCall::callLater([this, path, alive = std::weak_ptr<bool>(m_alive)] {
-                if (!alive.expired()) {
-                  go(path);
-                }
-              });
-            },
-        }));
-        if (Label* label = segment->label(); label != nullptr) {
-          label->setFontWeight(FontWeight::Medium);
-        }
-        ui.segments.emplace_back(segment, segments[i].second);
-      }
-    }
-  }
+  refreshPath();
   if (ui.crumbRow != nullptr) {
     // Mockup .crumb: 500 12 label_2, 12 px chevrons; the last part 600 label_1, accent text in the active pane.
     while (!ui.crumbRow->children().empty()) {
@@ -3201,6 +3284,229 @@ void FileBrowser::refreshChrome() {
   if (m_host.invalidate) {
     m_host.invalidate();
   }
+}
+
+void FileBrowser::refreshPath() {
+  Ui& ui = *m_ui;
+  if (ui.pathRow == nullptr) {
+    return;
+  }
+  // A selection change keeps the parts: only another place or scale builds them again.
+  std::pair<std::string, float> key{m_listing.has_value() ? "listing:" + m_listing->title : m_location.string(), ui.scale};
+  if (ui.pathShown == key) {
+    return;
+  }
+  ui.pathShown = std::move(key);
+  const float s = ui.scale;
+  const bool header = ui.pathInHeader;
+  auto* field = header ? static_cast<HeaderPath*>(ui.pathRow) : nullptr;
+  while (!ui.pathRow->children().empty()) {
+    (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
+  }
+  ui.segments.clear();
+  ui.chevrons.clear();
+  if (field != nullptr) {
+    field->forget();
+  }
+  const float fontSize = (header ? Style::fontSizeBody : Style::fontSizeCaption) * s;
+  if (m_listing.has_value()) {
+    auto title = ui::label({.text = m_listing->title, .fontSize = fontSize,
+                            .fontWeight = header ? FontWeight::SemiBold : FontWeight::Medium,
+                            .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End});
+    if (header) {
+      auto pad = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * s});
+      pad->addChild(std::move(title));
+      ui.pathRow->addChild(std::move(pad));
+    } else {
+      ui.pathRow->addChild(std::move(title));
+    }
+    return;
+  }
+  const ColorSpec clear = clearColorSpec();
+  const auto partColors = [&clear](ColorRole ink, bool lit) {
+    const Button::ButtonStateColors rest{.bg = clear, .border = clear, .label = colorSpecFromRole(ink)};
+    Button::ButtonStateColors over = rest;
+    over.bg = colorSpecFromRole(ColorRole::Fill1);
+    return Button::ButtonPalette{.normal = rest, .hover = lit ? over : rest, .pressed = rest, .disabled = rest};
+  };
+  // A press on a part may end in a navigation that builds the path again: every action runs after the callback.
+  const auto later = [this](std::function<void()> run) {
+    DeferredCall::callLater([run = std::move(run), alive = std::weak_ptr<bool>(m_alive)] {
+      if (!alive.expired()) {
+        run();
+      }
+    });
+  };
+  const auto segments = pathSegments(m_location);
+  if (field != nullptr) {
+    Button* more = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &more,
+        .text = std::string("…"),
+        .fontSize = fontSize,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(ColorRole::Label2, true),
+        .tooltip = std::string("Show the Folders Above"),
+        .paddingH = Tokens::spaceP4 * s,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .height = Tokens::sizeControlS * s,
+    }));
+    more->setOnClick([this, more] { foldedMenu(more); });
+    field->more = more;
+  }
+  for (std::size_t i = 0; i < segments.size(); ++i) {
+    const bool last = i + 1 == segments.size();
+    const fs::path& dir = segments[i].second;
+    if (i > 0 && !header) {
+      ui.pathRow->addChild(ui::glyph({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbolInline * s,
+                                      .color = colorSpecFromRole(ColorRole::Label1)}));
+    }
+    Button* part = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &part,
+        .text = segments[i].first,
+        .fontSize = fontSize,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(last ? ColorRole::Label1 : ColorRole::Label2, !last),
+        .paddingH = Tokens::spaceP4 * s,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .height = Tokens::sizeControlS * s,
+        .onClick = [this, later, dir, last] {
+          if (!last) {
+            later([this, dir] { go(dir); });
+          }
+        },
+    }));
+    if (Label* label = part->label(); label != nullptr) {
+      label->setFontWeight(header && last ? FontWeight::SemiBold : FontWeight::Medium);
+    }
+    ui.segments.emplace_back(part, dir);
+    if (field == nullptr) {
+      continue;
+    }
+    field->parts.push_back(part);
+    part->setOnRightClickWithPointer(
+        [this, dir](float x, float y, std::uint32_t, std::uint32_t) { partMenu(dir, x, y); });
+    // Middle click opens the part in a new tab, as on a folder in the view.
+    part->setOnMiddleClick([this, later, dir] { later([this, dir] { openPathInNewTab(dir); }); });
+    if (last) {
+      continue;
+    }
+    Button* chevron = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &chevron,
+        .glyph = std::string("chevron-right"),
+        .glyphSize = Tokens::sizeSymbolInline * s,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(ColorRole::Label2, true),
+        .tooltip = "Folders in " + segments[i].first,
+        .paddingH = 0.0F,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .width = Tokens::spaceP20 * s,
+        .height = Tokens::sizeControlS * s,
+    }));
+    chevron->setOnClick([this, dir, child = segments[i + 1].second, chevron] { subfolderMenu(dir, child, chevron); });
+    chevron->setTabStop(false); // Tab walks the parts; the menu is a shortcut for the pointer
+    field->chevrons.push_back(chevron);
+    ui.chevrons.emplace_back(chevron, dir);
+  }
+}
+
+void FileBrowser::partMenu(const fs::path& dir, float sceneX, float sceneY) {
+  if (!m_host.contextMenu) {
+    return;
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = 0, .label = "Open", .enabled = dir != m_location, .glyph = "folder-open"});
+  entries.push_back({.id = 1, .label = "Open in New Tab", .glyph = "plus"});
+  if (m_host.copyPath) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = 2, .label = "Copy Path", .glyph = "copy"});
+  }
+  m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, dir](std::int32_t id) {
+    if (id == 0) {
+      go(dir);
+    } else if (id == 1) {
+      openPathInNewTab(dir);
+    } else if (id == 2) {
+      m_host.copyPath(dir);
+    }
+  });
+}
+
+void FileBrowser::foldedMenu(const Node* anchor) {
+  const std::size_t hidden = m_ui->pathFolded ? m_ui->pathFolded() : 0;
+  if (hidden == 0 || !m_host.contextMenu) {
+    return;
+  }
+  const auto segments = pathSegments(m_location);
+  std::vector<ContextMenuControlEntry> entries;
+  std::vector<fs::path> dirs;
+  for (std::size_t i = std::min(hidden, segments.size()); i-- > 0;) { // the nearest folder first
+    entries.push_back({.id = static_cast<std::int32_t>(dirs.size()), .label = segments[i].first, .glyph = "folder"});
+    dirs.push_back(segments[i].second);
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(anchor, x, y);
+  m_host.contextMenu(std::move(entries), x, y + anchor->height(), [this, dirs = std::move(dirs)](std::int32_t id) {
+    if (id >= 0 && static_cast<std::size_t>(id) < dirs.size()) {
+      go(dirs[static_cast<std::size_t>(id)]);
+    }
+  });
+}
+
+void FileBrowser::subfolderMenu(const fs::path& dir, const fs::path& child, const Node* anchor) {
+  if (!m_host.contextMenu) {
+    return;
+  }
+  // The names are read on a worker: a folder on a hung mount must not freeze the window. The place is taken now, as
+  // the path may be built again before they are in.
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(anchor, x, y);
+  y += anchor->height();
+  BlockingPool::instance().run([this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    constexpr std::size_t kRead = 16384; // entries looked at
+    constexpr std::size_t kShown = 500;
+    std::vector<std::string> names;
+    std::error_code ec;
+    std::size_t read = 0;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end && read++ < kRead; it.increment(ec)) {
+      std::error_code entry; // its own code: a broken link must not end the walk
+      std::string name = it->path().filename().string();
+      if ((hidden || !name.starts_with('.')) && it->is_directory(entry)) {
+        names.push_back(std::move(name));
+      }
+    }
+    std::ranges::sort(names, [](const std::string& a, const std::string& b) {
+      const std::string foldedA = TypeAhead::fold(a);
+      const std::string foldedB = TypeAhead::fold(b);
+      return foldedA != foldedB ? foldedA < foldedB : a < b;
+    });
+    names.resize(std::min(names.size(), kShown));
+    DeferredCall::callLater([this, dir, child, x, y, from, names = std::move(names), alive]() mutable {
+      if (alive.expired() || m_location != from) {
+        return; // the window went elsewhere while the folder was read
+      }
+      std::vector<ContextMenuControlEntry> entries;
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        entries.push_back({.id = static_cast<std::int32_t>(i), .label = names[i], .checkmark = true,
+                           .toggleState = dir / names[i] == child ? 1 : 0, .ellipsize = TextEllipsize::Middle});
+      }
+      if (entries.empty()) {
+        entries.push_back({.id = -1, .label = "No Folders", .enabled = false});
+      }
+      kLog.debug("path menu {} {}", dir.string(), names.size());
+      m_host.contextMenu(std::move(entries), x, y, [this, dir, names = std::move(names)](std::int32_t id) {
+        if (id >= 0 && static_cast<std::size_t>(id) < names.size()) {
+          go(dir / names[static_cast<std::size_t>(id)]);
+        }
+      });
+    });
+  });
 }
 
 void FileBrowser::readFreeSpace() {
@@ -4592,6 +4898,12 @@ void FileBrowser::logGeometry() {
   for (const auto& [node, path] : m_ui->segments) {
     const auto [x, y] = centre(node);
     out += std::format("segment {} {} {}\n", path.string(), x, y);
+  }
+  for (const auto& [node, path] : m_ui->chevrons) {
+    if (node->visible()) {
+      const auto [x, y] = centre(node);
+      out += std::format("chevron {} {} {}\n", path.string(), x, y);
+    }
   }
   if (out == m_geometry) {
     return;
