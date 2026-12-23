@@ -2,6 +2,7 @@
 
 #include "scene/tab_bar_geometry.h"
 #include "scene/tab_bar_style.h"
+#include "scene/text_buffer.h"
 #include "view/chrome_attachment.h"
 
 #include <array>
@@ -86,6 +87,7 @@ namespace andromeda {
     struct Slot {
       wlr_scene_rect* fill = nullptr;
       wlr_scene_buffer* label = nullptr;
+      ShownImage image;
     };
 
     [[nodiscard]] bool drawn() const;

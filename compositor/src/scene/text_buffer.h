@@ -2,8 +2,10 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 struct wlr_buffer;
+struct wlr_scene_buffer;
 typedef struct _cairo_surface cairo_surface_t;
 
 namespace andromeda {
@@ -48,5 +50,24 @@ namespace andromeda {
 
   // Wraps a Cairo ARGB32 image surface in a wlr_buffer, taking a reference to it. The caller drops the buffer.
   [[nodiscard]] wlr_buffer* imageBuffer(cairo_surface_t* surface);
+
+  // The image a scene node shows, one that never changes once made. A scene node forgets a drawn image nothing else
+  // holds, and setting it again counts as a change; holding it here lets show() leave the node alone.
+  class ShownImage {
+  public:
+    ShownImage() = default;
+    ~ShownImage() { reset(); }
+    ShownImage(ShownImage&& other) noexcept : m_image(std::exchange(other.m_image, nullptr)) {}
+    ShownImage& operator=(ShownImage&& other) noexcept {
+      std::swap(m_image, other.m_image);
+      return *this;
+    }
+
+    void show(wlr_scene_buffer* node, wlr_buffer* image);
+    void reset();
+
+  private:
+    wlr_buffer* m_image = nullptr;
+  };
 
 } // namespace andromeda

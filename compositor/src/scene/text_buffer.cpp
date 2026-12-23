@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "design_tokens.h"
+#include "wlr.h"
 
 extern "C" {
 #include <wlr/interfaces/wlr_buffer.h>
@@ -92,6 +93,23 @@ namespace andromeda {
         &buf->base, &kCairoBufferImpl, cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface)
     );
     return &buf->base;
+  }
+
+  void ShownImage::show(wlr_scene_buffer* node, wlr_buffer* image) {
+    if (node->buffer != image) {
+      wlr_scene_buffer_set_buffer(node, image);
+    }
+    if (m_image != image) {
+      reset();
+      m_image = wlr_buffer_lock(image);
+    }
+  }
+
+  void ShownImage::reset() {
+    if (m_image != nullptr) {
+      wlr_buffer_unlock(m_image);
+      m_image = nullptr;
+    }
   }
 
   static TextBufferResult renderTextBufferHere(const TextBufferParams& params) {
