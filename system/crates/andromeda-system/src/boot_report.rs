@@ -29,7 +29,10 @@ pub async fn begin(state: PathBuf, asleep: String) {
         let state = state.clone();
         move || crate::kernel_crash::report(&state)
     });
-    let crashed = crashed.await.ok().flatten();
+    let crashed = crashed.await.unwrap_or_else(|e| {
+        log::warn!("boot: kernel crash report: {e}");
+        None
+    });
     let Some((id, start)) = other_boot(&earlier, &boot) else { return };
     // The kernel said why.
     if crashed.is_some_and(|time| time >= start) {
