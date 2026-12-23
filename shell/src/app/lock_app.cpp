@@ -273,7 +273,7 @@ namespace {
     // locked (never on the surfaces of a pending lock), and with widgets off the host still plays a video or shader
     // wallpaper. Only show() resets the helper restart cap, so a visible host is rebuilt, never shown again.
     void syncWidgets() {
-      if (!m_sessionLocked || !m_config.isLockScreenEnabled()) {
+      if (!m_sessionLocked) {
         m_widgetsTick.stop();
         m_widgetsHost.hide();
         m_widgetsShown = false;
@@ -449,7 +449,7 @@ namespace {
 
     bool lock(const std::string& reason) {
       const bool relock = reason == "relock";
-      if (!relock && !m_config.isLockScreenEnabled()) {
+      if (!relock && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
