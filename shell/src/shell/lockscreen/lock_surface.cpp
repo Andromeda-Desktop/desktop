@@ -20,6 +20,7 @@
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
 #include "shell/lockscreen/lock_screen.h"
@@ -750,6 +751,7 @@ bool LockSurface::initialize(ext_session_lock_v1* lock, wl_output* output, std::
     return false;
   }
 
+  setAccessibleTitle(i18n::tr("lockscreen.window-title"));
   setRunning(true);
   return true;
 }
@@ -2298,7 +2300,25 @@ void LockSurface::setAuthExtras(const AuthExtras& extras) {
   requestUpdate();
 }
 
+// What a screen reader hears: the field by the name of what it takes now, and the line under it as its description.
+void LockSurface::updateAccessibleField() {
+  std::string name =
+      m_authExtras.prompt.empty() ? i18n::tr("lockscreen.password-placeholder") : m_authExtras.prompt;
+  std::string description =
+      m_authenticating ? m_status : lock_prompt::columnHint(promptInput(), translateKey).text;
+  const Accessible* now = m_passwordField->accessible();
+  if (now != nullptr && now->drawnElsewhere && now->name == name && now->description == description) {
+    return;
+  }
+  Accessible& field = m_passwordField->accessibleState();
+  field.name = std::move(name);
+  field.description = std::move(description);
+  // Andromeda and Ryoku draw the password themselves over the transparent field.
+  field.drawnElsewhere = true;
+}
+
 void LockSurface::updateCopy() {
+  updateAccessibleField();
   m_passwordField->setValue(m_password.text());
   m_passwordField->setEnabled(!m_authenticating);
   if (m_passwordRevealButton != nullptr) {
