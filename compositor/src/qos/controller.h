@@ -51,6 +51,8 @@ namespace andromeda::qos {
     std::vector<Activity> activity; // dsk_shell_v1 app_activity
     // App ids that live input-backed activation tokens name: the user is opening a file, link or launch in that app.
     std::vector<std::string> openTargets;
+    // A live input-backed token names no target (a link opened with the default app): any app may have to answer it.
+    bool opensUnknown = false;
     bool freezeBackgroundApps = false;
     bool freezeHiddenApps = true;
     bool optimizeBackgroundApps = true;

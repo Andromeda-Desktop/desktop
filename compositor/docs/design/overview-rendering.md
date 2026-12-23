@@ -66,6 +66,16 @@ The live target is resolved per layout pass. `Overview::handleMotion` repaints w
 
 Closing the focused window reassigns focus to its nearest predecessor while the overview stays open, or to the next neighbor when there is no predecessor. The markers move with it.
 
+## Deck
+
+The Deck style draws each visible desktop (`|d| <= 2.5`) as one perspective node. The desktop's background and window cards are laid out at output size in a slot tree placed in a bake plane that no real output covers, and `andromedafx_card_bake` renders that tree into a texture through an offscreen scene output of its own. The node (`wlr_scene_buffer_set_perspective`) maps the texture through the card's homography and draws the rounded edge, hairline, current-card ring and the two E3 shadows in one pass, so a spring tick only moves the node: no re-layout of the windows and no re-render of the texture.
+
+A commit in one desktop damages the baker of that desktop only, which renders again and damages the AABB of that card's node. A settled Deck holds no pending frame. A slot belongs to its desktop (the `Workspace`), not to a card index, and follows it when a desktop is added or removed. Slots of desktops that scroll out of view become spares (at most two); a spare is frozen (`andromedafx_card_bake_set_frozen`), so no spare bakes while idle.
+
+The bake is always at `restScale` times the output scale; no full-size bake exists. While the deck unfolds or folds (unfold < 1), the chosen card (distance 0, an unrotated, affine pose) is drawn live through the mirrored card path, so the desktop zooming in and out is never a soft texture. Its slot's face holds a 1x1 transparent buffer and draws only the card's shadows, ring and hairline, so the frame is the same shader as the baked face. The slot's bake is frozen while the card is live, and the card moves into its rest-scale bake (and back to live) in one layout pass once the deck settles (and when the close starts). A window of the live card that reaches a corner of the desktop's rect rounds that corner with the card's radius (`Card::deckArea`, applied by `roundToCardBox`, the same rule every card uses), so open and close show the corners of the baked face. Deck cards never carry window title capsules.
+
+A removed desktop and the `+` card, when it hides, keep their slot as a ghost: frozen, drawn by its last shown pose and faded out on the overview fade spring, then released. A card that scrolls out of the visible band keeps its live pose and fades by its distance, as the placement says, until its slot goes spare; a spare handed to a desktop is unfrozen so the desktop draws. Every card is drawn by its shown position, not its target. Glass windows in a card show an unblurred backdrop. The client's presentation feedback skips the baker's output, which is not an output it can be presented on. Windows in a card are drawn by the card texture; the affine `WindowPlace` rectangles are for picking only.
+
 ## Dragging
 
 A dragged card renders at 0.75 opacity (`View::kDragOpacity`). This multiplier combines with the client's own surface alpha rather than replacing it, which keeps the insertion preview visible through the card.
@@ -77,6 +87,7 @@ The scrolling layout previews insertion beside the actual column edges. For an o
 The relevant checks are:
 
 - [`tests/harness/checks/overview/wheel.sh`](../../tests/harness/checks/overview/wheel.sh) for overview interaction and workspace navigation.
+- [`tests/harness/checks/overview/deck_idle.sh`](../../tests/harness/checks/overview/deck_idle.sh) for a settled Deck committing nothing and a commit in a neighbouring desktop damaging only its own card.
 - [`tests/harness/checks/overview/panel_popup_anchor.sh`](../../tests/harness/checks/overview/panel_popup_anchor.sh) for release-driven panel menu anchors, rendered popup positions, and an implicit grab releasing over the inert desktop.
 - [`tests/unit/animation.cpp`](../../tests/unit/animation.cpp) for terminal spring motion following the analytic solution without accelerating in either direction at the same refresh rate.
 - [`tests/harness/checks/overview/shift_wheel.sh`](../../tests/harness/checks/overview/shift_wheel.sh) for physical-axis wheel navigation, notch factors, binding precedence, and rendered `on_overflow` rests using the incoming neighbor in both directions.
