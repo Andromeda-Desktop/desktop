@@ -1,5 +1,7 @@
 #include "shell/control_center/shortcut_registry.h"
 
+#include "shell/control_center/clock_time.h"
+
 #include "capture/screen_recorder.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -206,6 +208,10 @@ namespace {
       if (!m_svc->enabled()) {
         return i18n::tr("control-center.shortcuts.nightlight-states.off");
       }
+      if (const auto at = m_svc->nextSwitch(); at.has_value()) {
+        return i18n::tr(m_svc->active() ? "control-center.quick.until" : "control-center.quick.from", "time",
+                        control_center::clockTime(*at));
+      }
       // Scheduled and currently warming the screen.
       if (m_svc->active()) {
         return i18n::tr("control-center.shortcuts.nightlight-states.scheduled-night");
@@ -316,6 +322,12 @@ namespace {
     explicit IdleInhibitorShortcut(IdleInhibitor* svc) : m_svc(svc) {}
     std::string_view id() const override { return "caffeine"; }
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.caffeine"); }
+    std::string displayLabel() const override {
+      if (const auto end = m_svc != nullptr ? m_svc->end() : std::nullopt; end.has_value()) {
+        return i18n::tr("control-center.quick.until", "time", control_center::clockTime(*end));
+      }
+      return defaultLabel();
+    }
     std::string_view iconOn() const override { return "caffeine-on"; }
     std::string_view iconOff() const override { return "caffeine-on"; }
     bool isToggle() const override { return true; }

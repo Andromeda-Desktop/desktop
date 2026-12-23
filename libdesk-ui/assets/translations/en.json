@@ -598,6 +598,23 @@
       "weather-high-low": "High {high}° · Low {low}°"
     },
     "detail": {
+      "caffeine": {
+        "keep-on": "Keep the screen on",
+        "one-hour": "For 1 hour",
+        "thirty-minutes": "For 30 minutes",
+        "two-hours": "For 2 hours",
+        "unavailable": "Caffeine unavailable",
+        "unavailable-body": "Nothing here can keep the screen on.",
+        "until-off": "Until I turn it off"
+      },
+      "night-light": {
+        "always": "Always On",
+        "room-light-body": "Matches the light around you",
+        "schedule": "Sunset to Sunrise",
+        "unavailable": "Night Light unavailable",
+        "unavailable-body": "This display does not let the color be changed.",
+        "warmth": "Warmth"
+      },
       "bluetooth": {
         "cancel": "Cancel",
         "code": "Code",
@@ -1221,6 +1238,7 @@
       "edit-hint": "Drag to reorder. Pull a corner to resize.",
       "edit-tooltip": "Edit controls",
       "focus": "Focus",
+      "from": "From {time}",
       "muted": "Muted",
       "notifications": "{count} notification",
       "notifications-plural": "{count} notifications",
@@ -1229,6 +1247,7 @@
       "page": "Page {page}",
       "power-hint": "Lock, restart, shut down",
       "settings-tooltip": "Settings",
+      "until": "Until {time}",
       "wifi": "Wi-Fi"
     },
     "power-menu": {

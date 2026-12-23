@@ -46,6 +46,8 @@ public:
   [[nodiscard]] bool enabled() const;
   [[nodiscard]] bool forceEnabled() const;
   [[nodiscard]] bool active() const;
+  // On the schedule: when it next turns warm or back; nullopt without a schedule that runs.
+  [[nodiscard]] std::optional<std::chrono::system_clock::time_point> nextSwitch() const;
 
   void registerIpc(IpcService& ipc);
 

@@ -136,9 +136,9 @@ Modules and their detail pages:
 | Bluetooth | "2 devices" / device name / "Off" | toggle; Connected devices with battery; Paired; "Pair New Device..." (scans while open), "Bluetooth Settings..." |
 | Focus | mode name or "Off" | modes as rows (Do Not Disturb, Work, Sleep + user modes) with "Until" choices (1 hour, until tomorrow, until I turn it off) |
 | Dark Mode | "On" / "Off" | none (toggle only); right-click offers Auto / Light / Dark |
-| Night Light | "Until 7:00" / "Off" | toggle; warmth range slider (window slider §9.6); schedule (sunset to sunrise, custom) |
+| Night Light | "Until 7:00" / "From 18:05" / "Always On" / "Off" | toggle; sunset to sunrise or always on; warmth slider (window slider §9.6); room light switch |
 | Airplane | "On" / "Off" | none |
-| Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, until turned off |
+| Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, 2 hours, until turned off; the closed-lid switch |
 | Cast Screen | "" / receiver name | receivers list; "Stop casting" when active |
 | Phone (Link) | name / "Linked · 26%" | battery, ring, find, files, clipboard; actions as rows |
 | Sound output | (volume row button) | outputs (lens = current) with the per-device volume; per-app volume rows (app icon 24, name, window slider); input device + level meter |

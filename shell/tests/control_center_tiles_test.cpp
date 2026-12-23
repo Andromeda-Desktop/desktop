@@ -1,4 +1,6 @@
 // Control center toggle tiles show their service's state; a click on an enabled tile changes that service.
+#include "core/timer_manager.h"
+#include "i18n/i18n_service.h"
 #include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
 #include "shell/control_center/sheet/quick_footer_layout.h"
@@ -8,11 +10,13 @@
 #include "tests/test_check.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -139,6 +143,31 @@ int main() {
       "lid_keep_awake", ShortcutServices{.idleInhibitor = &inhibitor}, [&inhibitor] { return inhibitor.lidKeepAwake(); },
       [&inhibitor](bool on) { inhibitor.setLidKeepAwake(on); }
   );
+
+  // Caffeine with an end: the label says when, a plain switch drops the end, and it turns itself off.
+  {
+    i18n::Service::instance().init("en");
+    using Clock = std::chrono::system_clock;
+    const auto label = [&inhibitor] {
+      return ShortcutRegistry::create("caffeine", ShortcutServices{.idleInhibitor = &inhibitor})->displayLabel();
+    };
+    inhibitor.setEnabled(false);
+    int changes = 0;
+    inhibitor.setChangeCallback([&changes] { ++changes; });
+    inhibitor.enableUntil(Clock::now() + std::chrono::hours(1));
+    TEST_CHECK(inhibitor.enabled() && inhibitor.end().has_value() && changes == 1);
+    TEST_CHECK(label().starts_with("Until "));
+    inhibitor.enableUntil(Clock::now() + std::chrono::hours(2));
+    TEST_CHECK(inhibitor.enabled() && changes == 2);
+    inhibitor.setEnabled(true);
+    TEST_CHECK(inhibitor.enabled() && !inhibitor.end().has_value() && label() == "Caffeine");
+    inhibitor.enableUntil(Clock::now() + std::chrono::milliseconds(30));
+    for (int i = 0; i < 200 && inhibitor.enabled(); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      TimerManager::instance().tick();
+    }
+    TEST_CHECK(!inhibitor.enabled() && !inhibitor.end().has_value());
+  }
 
   return 0;
 }

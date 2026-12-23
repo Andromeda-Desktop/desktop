@@ -134,10 +134,12 @@ namespace {
 
   // The page behind a control; empty = none. A wide tile opens it from its body, a round one from the secondary action.
   std::string_view detailFor(std::string_view type) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kDetails{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kDetails{{
         {"wifi", "detail-wifi"},
         {"bluetooth", "detail-bluetooth"},
         {"notification", "detail-focus"},
+        {"nightlight", "detail-night-light"},
+        {"caffeine", "detail-caffeine"},
         {"hotspot", "detail-hotspot"},
         {"mic_mute", "detail-sound"},
         {"audio", "detail-sound"},
@@ -652,7 +654,15 @@ std::unique_ptr<Flex> QuickPage::makeMediaTile() {
   artBox->addChild(std::move(artPlay));
   media->addChild(std::move(artBox));
 
-  auto mediaText = std::make_unique<Flex>();
+  // The song opens the media page: seeking, shuffle, the other players.
+  auto mediaText = std::make_unique<Button>();
+  mediaText->setVariant(ButtonVariant::Ghost);
+  mediaText->setStateFillless(true);
+  mediaText->setPadding(0.0F);
+  mediaText->setGap(0.0F);
+  mediaText->setMinHeight(art);
+  mediaText->setJustify(FlexJustify::Center);
+  mediaText->setOnClick([this] { m_openTab("detail-media"); });
   mediaText->setDirection(FlexDirection::Vertical);
   mediaText->setAlign(FlexAlign::Start);
   mediaText->setFlexGrow(1.0F);
@@ -869,12 +879,22 @@ std::unique_ptr<Flex> QuickPage::create() {
   );
   brightnessIcon->inputArea()->setFocusable(false);
   m_brightnessIcon = brightnessIcon.get();
-  auto brightnessValue = makeLabel(m_brightnessValue, Tokens::typeHeadline, s, ColorRole::Label2);
-  brightnessValue->setFontFeatures("tnum");
-  brightnessValue->setMinWidth(Tokens::componentMixerValue * s);
-  brightnessValue->setMaxWidth(Tokens::componentMixerValue * s);
-  brightnessValue->setTextAlign(TextAlign::End);
-  brightnessValue->setHitTestVisible(false);
+  auto brightnessValue = std::make_unique<Button>();
+  brightnessValue->setVariant(ButtonVariant::Tonal);
+  brightnessValue->setControlHeight(Tokens::componentMixerChip * s);
+  brightnessValue->setRadius(Tokens::componentMixerChip * 0.5F * s);
+  brightnessValue->setPadding(0.0F, Tokens::componentButtonInsetS * s, 0.0F, Tokens::componentButtonInsetS * s);
+  brightnessValue->setGap(Tokens::spaceP4 * s);
+  brightnessValue->setGlyph("device-desktop");
+  brightnessValue->setGlyphSize(Tokens::componentRoundIconGlyph * s);
+  brightnessValue->setFontSize(Tokens::typeFootnote.size * s);
+  brightnessValue->setText(percent(1.0F));
+  brightnessValue->label()->setFontFeatures("tnum");
+  brightnessValue->label()->setMinWidth(Tokens::componentMixerValue * s); // the slider keeps its length
+  brightnessValue->label()->setTextAlign(TextAlign::End);
+  brightnessValue->setTooltip(i18n::tr("control-center.detail.display.title"));
+  brightnessValue->setOnClick([this] { m_openTab("detail-display"); });
+  m_brightnessValue = brightnessValue.get();
   auto brightness = makeMixerRow(m_brightnessSlider, std::move(brightnessIcon), std::move(brightnessValue));
   m_brightnessRow = brightness.get();
   m_brightnessSlider->setOnValueChanged([this](double value) {
@@ -1686,7 +1706,15 @@ void QuickPage::syncExtras() {
       continue;
     }
     std::string subtitle;
-    if (shortcut->id() == "session") {
+    if (shortcut->id() == "notification") {
+      // Which focus runs, by its own symbol and name.
+      const auto* focus = m_services.notifications != nullptr ? &m_services.notifications->focus() : nullptr;
+      const auto* mode = focus != nullptr && focus->active().has_value() ? focus->find(focus->active()->focusId) : nullptr;
+      row.glyph = mode != nullptr && !mode->glyph.empty() ? mode->glyph : "moon";
+      subtitle = mode == nullptr      ? i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off")
+          : mode->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd")
+                              : mode->name;
+    } else if (shortcut->id() == "session") {
       subtitle = i18n::tr("control-center.quick.power-hint");
     } else if (shortcut->id() == "mic_mute" || shortcut->id() == "audio") {
       subtitle = i18n::tr(shortcut->active() ? "control-center.quick.muted" : "control-center.quick.on");
@@ -1697,8 +1725,9 @@ void QuickPage::syncExtras() {
       }
     } else {
       const std::string label = shortcut->displayLabel();
-      const bool named = shortcut->id() != "notification" && shortcut->id() != "dark_mode";
-      subtitle = shortcut->active() && named && label != shortcut->defaultLabel()
+      // Night Light on its schedule says when it comes on, also while the screen is not warm yet.
+      const bool named = (shortcut->active() && shortcut->id() != "dark_mode") || shortcut->id() == "nightlight";
+      subtitle = named && label != shortcut->defaultLabel()
           ? label
           : i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off");
     }
@@ -2403,6 +2432,9 @@ void QuickPage::setEditing(bool editing) {
 Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
   if (detailKey == "detail-phone") {
     return m_phoneCard != nullptr && m_phoneCard->visible() ? m_phoneName : nullptr;
+  }
+  if (detailKey == "detail-media") {
+    return m_mediaCard != nullptr && m_mediaCard->visible() ? m_mediaTitle : nullptr;
   }
   if (detailKey == "detail-sound") {
     return nullptr;

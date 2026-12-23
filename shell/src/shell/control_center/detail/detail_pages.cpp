@@ -1,6 +1,7 @@
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_other_form.h"
 #include "shell/control_center/shortcut_registry.h"
+#include "shell/control_center/clock_time.h"
 #include "shell/control_center/shortcut_services.h"
 #include "dbus/mpris/mpris_art.h"
 #include "dbus/mpris/mpris_service.h"
@@ -16,6 +17,7 @@
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/easyeffects_service.h"
+#include "system/gamma_service.h"
 #include "system/format_units.h"
 #include "system/media_player_open.h"
 #include "dbus/mpris/native_player_present.h"
@@ -33,7 +35,9 @@
 #include "dbus/network/nm_hotspot.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
+#include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
@@ -44,6 +48,7 @@
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
 #include "ui/controls/progress_bar.h"
+#include "ui/controls/slider.h"
 #include "shell/phone/phone_state.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
@@ -2300,10 +2305,7 @@ namespace control_center {
     }
 
     std::string clockTime(std::int64_t epoch) {
-      const auto t = static_cast<std::time_t>(epoch);
-      std::tm local{};
-      localtime_r(&t, &local);
-      return std::format("{}:{:02}", local.tm_hour, local.tm_min);
+      return control_center::clockTime(std::chrono::system_clock::from_time_t(static_cast<std::time_t>(epoch)));
     }
 
   } // namespace
@@ -2487,6 +2489,10 @@ namespace control_center {
         {"control-center.network.wifi", "wifi", "detail-wifi"},
         {"control-center.tabs.bluetooth", "bluetooth", "detail-bluetooth"},
         {"control-center.quick.focus", "moon", "detail-focus"},
+        {"control-center.shortcuts.nightlight", "nightlight-on", "detail-night-light"},
+        {"control-center.shortcuts.caffeine", "caffeine-on", "detail-caffeine"},
+        {"control-center.detail.hotspot.title", "access-point", "detail-hotspot"},
+        {"control-center.detail.display.title", "sun", "detail-display"},
         {"control-center.detail.sound.title", "volume", "detail-sound"},
         {"control-center.tabs.power", "battery-charging-2", "detail-power"},
     };
@@ -2982,6 +2988,194 @@ namespace control_center {
     return {{tr("control-center.detail.phone.open-link"), [] { LinkService::openApp(); }}};
   }
 
+  // ---- Night Light ----
+
+  namespace {
+
+    // The ends of the warmth slider: just under daylight, and a candle.
+    constexpr float kCoolNight = 6000.0F;
+    constexpr float kWarmNight = 1900.0F;
+
+  } // namespace
+
+  NightLightDetailPage::NightLightDetailPage(ConfigService* config, const ShortcutServices& shortcuts)
+      : m_config(config), m_gamma(shortcuts.nightLight) {
+    if (m_gamma != nullptr) {
+      m_shortcut = ShortcutRegistry::create("nightlight", shortcuts);
+    }
+  }
+
+  NightLightDetailPage::~NightLightDetailPage() = default;
+
+  bool NightLightDetailPage::on() const { return m_gamma != nullptr && (m_gamma->enabled() || m_gamma->forceEnabled()); }
+
+  std::unique_ptr<Flex> NightLightDetailPage::createHeaderActions() {
+    return headerToggle(m_toggle, on(), contentScale(), [this](bool enabled) {
+      if (m_gamma != nullptr && enabled != on()) {
+        m_gamma->setEnabled(enabled);
+      }
+      requestRebuild();
+    });
+  }
+
+  void NightLightDetailPage::sync() {
+    if (m_toggle != nullptr) {
+      m_toggle->setChecked(on());
+      m_toggle->setEnabled(m_shortcut != nullptr && m_shortcut->enabled());
+    }
+  }
+
+  std::string NightLightDetailPage::structureKey() const {
+    if (m_shortcut == nullptr || !m_shortcut->enabled()) {
+      return "unavailable";
+    }
+    return std::format("{}|{}|{}|{}", m_gamma->enabled(), m_gamma->forceEnabled(), m_shortcut->displayLabel(),
+                       m_config != nullptr && m_config->config().nightlight.adaptive);
+  }
+
+  void NightLightDetailPage::build() {
+    if (m_shortcut == nullptr || !m_shortcut->enabled()) {
+      addEmpty("nightlight-on", tr("control-center.detail.night-light.unavailable"),
+               tr("control-center.detail.night-light.unavailable-body"));
+      return;
+    }
+    const bool forced = m_gamma->forceEnabled();
+    Flex* card = addGroup();
+    DetailRow schedule;
+    schedule.glyph = "sunset";
+    schedule.title = tr("control-center.detail.night-light.schedule");
+    schedule.selected = on() && !forced;
+    if (schedule.selected && m_gamma->nextSwitch().has_value()) {
+      schedule.secondary = m_shortcut->displayLabel();
+    }
+    schedule.onClick = [this] {
+      // From always on the schedule needs the forced mode off first.
+      m_gamma->setForceEnabled(false);
+      m_gamma->setEnabled(true);
+      requestRebuild();
+    };
+    addRow(*card, schedule);
+    DetailRow always;
+    always.glyph = "nightlight-forced";
+    always.title = tr("control-center.detail.night-light.always");
+    always.selected = forced;
+    always.onClick = [this] {
+      m_gamma->setForceEnabled(true);
+      requestRebuild();
+    };
+    addRow(*card, always);
+    if (m_config == nullptr) {
+      return;
+    }
+    Flex* look = addGroup();
+    DetailSliderRow warmth;
+    warmth.glyph = "temperature";
+    warmth.title = tr("control-center.detail.night-light.warmth");
+    warmth.value = [this]() -> std::optional<float> {
+      const auto kelvin = static_cast<float>(m_config->config().nightlight.nightTemperature);
+      return std::clamp((kCoolNight - kelvin) / (kCoolNight - kWarmNight), 0.0F, 1.0F);
+    };
+    warmth.onChange = [this](float value) {
+      const auto kelvin = static_cast<std::int64_t>(std::lround((kCoolNight - value * (kCoolNight - kWarmNight)) / 50.0F) * 50);
+      m_config->setOverride({"nightlight", "temperature_night"}, kelvin);
+    };
+    addSliderRow(*look, warmth);
+    DetailRow room;
+    room.glyph = "room-light";
+    room.title = tr("control-center.shortcuts.room-light");
+    room.secondary = tr("control-center.detail.night-light.room-light-body");
+    room.toggle = m_config->config().nightlight.adaptive;
+    room.onToggle = [this](bool enabled) { m_config->setOverride({"nightlight", "adaptive"}, enabled); };
+    addRow(*look, room);
+  }
+
+  std::vector<DetailPage::FooterButton> NightLightDetailPage::footerButtons() {
+    return {{tr("control-center.detail.display.settings"), [] { openSettings("displays"); }}};
+  }
+
+  // ---- Caffeine ----
+
+  std::unique_ptr<Flex> CaffeineDetailPage::createHeaderActions() {
+    return headerToggle(m_toggle, m_inhibitor != nullptr && m_inhibitor->enabled(), contentScale(), [this](bool enabled) {
+      if (m_inhibitor != nullptr && enabled != m_inhibitor->enabled()) {
+        m_inhibitor->setEnabled(enabled);
+      }
+      requestRebuild();
+    });
+  }
+
+  void CaffeineDetailPage::sync() {
+    if (m_toggle != nullptr && m_inhibitor != nullptr) {
+      m_toggle->setChecked(m_inhibitor->enabled());
+      m_toggle->setEnabled(m_inhibitor->available());
+    }
+  }
+
+  std::string CaffeineDetailPage::structureKey() const {
+    if (m_inhibitor == nullptr) {
+      return "none";
+    }
+    const auto end = m_inhibitor->end();
+    return std::format("{}|{}|{}|{}|{}", m_inhibitor->available(), m_inhibitor->enabled(),
+                       end.has_value() ? control_center::clockTime(*end) : std::string{}, m_inhibitor->lidAvailable(),
+                       m_inhibitor->lidKeepAwake());
+  }
+
+  void CaffeineDetailPage::build() {
+    if (m_inhibitor == nullptr || !m_inhibitor->available()) {
+      addEmpty("caffeine-on", tr("control-center.detail.caffeine.unavailable"),
+               tr("control-center.detail.caffeine.unavailable-body"));
+      return;
+    }
+    const auto end = m_inhibitor->end();
+    if (!end.has_value()) {
+      m_picked = std::chrono::minutes{0};
+    }
+    struct Choice {
+      const char* title;
+      std::chrono::minutes duration; // 0 = without an end
+    };
+    static constexpr std::array<Choice, 4> kChoices{{
+        {"control-center.detail.caffeine.thirty-minutes", std::chrono::minutes{30}},
+        {"control-center.detail.caffeine.one-hour", std::chrono::minutes{60}},
+        {"control-center.detail.caffeine.two-hours", std::chrono::minutes{120}},
+        {"control-center.detail.caffeine.until-off", std::chrono::minutes{0}},
+    }};
+    Flex* card = addGroup(tr("control-center.detail.caffeine.keep-on"));
+    for (const Choice& choice : kChoices) {
+      DetailRow row;
+      row.glyph = choice.duration.count() > 0 ? "clock" : "caffeine-on";
+      row.title = tr(choice.title);
+      row.selected = m_inhibitor->enabled() && end.has_value() == (choice.duration.count() > 0) && m_picked == choice.duration;
+      if (row.selected && end.has_value()) {
+        row.trailing = i18n::tr("control-center.quick.until", "time", control_center::clockTime(*end));
+      }
+      row.onClick = [this, duration = choice.duration] {
+        m_picked = duration;
+        if (duration.count() > 0) {
+          m_inhibitor->enableUntil(std::chrono::system_clock::now() + duration);
+        } else {
+          m_inhibitor->setEnabled(true);
+        }
+        requestRebuild();
+      };
+      addRow(*card, row);
+    }
+    if (m_inhibitor->lidAvailable()) {
+      Flex* lid = addGroup();
+      DetailRow row;
+      row.glyph = "device-laptop";
+      row.title = tr("control-center.shortcuts.lid-keep-awake");
+      row.toggle = m_inhibitor->lidKeepAwake();
+      row.onToggle = [this](bool enabled) { m_inhibitor->setLidKeepAwake(enabled); };
+      addRow(*lid, row);
+    }
+  }
+
+  std::vector<DetailPage::FooterButton> CaffeineDetailPage::footerButtons() {
+    return {{tr("control-center.detail.power.settings"), [] { openSettings("battery"); }}};
+  }
+
   // ---- Display ----
 
   DisplayDetailPage::DisplayDetailPage(BrightnessService* brightness, const ShortcutServices& shortcuts)
@@ -3302,8 +3496,8 @@ namespace control_center {
     }
     std::string key;
     for (const MprisPlayerInfo& player : m_mpris->listPlayers()) {
-      key += std::format("{}|{}|{}|{}|{}|{}|{};", player.busName, playbackStatusName(player.playbackStatus), player.title,
-                         mpris::effectiveArtUrl(player), player.positionUs / 1'000'000, player.shuffle, player.loopStatus);
+      key += std::format("{}|{}|{}|{}|{}|{}|{}|{};", player.busName, playbackStatusName(player.playbackStatus), player.title,
+                         mpris::effectiveArtUrl(player), player.lengthUs, player.canSeek, player.shuffle, player.loopStatus);
     }
     if (const auto active = m_mpris->activePlayer(); active.has_value()) {
       key += std::format("*{}|{}|{}", active->busName, active->nativePresentOwner, active->nativePresentEpoch);
@@ -3311,7 +3505,40 @@ namespace control_center {
     return key;
   }
 
+  void MediaDetailPage::releaseControls() {
+    m_seek = nullptr;
+    m_elapsed = nullptr;
+    m_left = nullptr;
+  }
+
+  // The line and the times follow the playback, or the hand that moves the line.
+  void MediaDetailPage::sync() {
+    const auto player = m_mpris != nullptr && m_seek != nullptr ? m_mpris->activePlayer() : std::nullopt;
+    if (!player.has_value() || player->lengthUs <= 0) {
+      return;
+    }
+    const auto length = static_cast<double>(player->lengthUs);
+    if (!m_seek->dragging()) {
+      m_syncing = true;
+      m_seek->setValue(std::clamp(static_cast<double>(player->positionUs) / length, 0.0, 1.0));
+      m_syncing = false;
+    }
+    showTimes(static_cast<std::int64_t>(m_seek->value() * length), player->lengthUs);
+  }
+
+  void MediaDetailPage::showTimes(std::int64_t positionUs, std::int64_t lengthUs) {
+    m_elapsed->setText(clockText(positionUs));
+    m_left->setText("-" + clockText(lengthUs - positionUs));
+  }
+
+  void MediaDetailPage::seekTo(const std::string& bus, std::int64_t lengthUs) {
+    if (m_seek != nullptr) {
+      (void)m_mpris->setPosition(bus, static_cast<std::int64_t>(m_seek->value() * static_cast<double>(lengthUs)));
+    }
+  }
+
   void MediaDetailPage::build() {
+    releaseControls();
     const std::optional<MprisPlayerInfo> player = m_mpris != nullptr ? m_mpris->activePlayer() : std::nullopt;
     if (!player.has_value()) {
       addEmpty("disc", tr("control-center.detail.media.empty"), tr("control-center.detail.media.empty-body"));
@@ -3375,21 +3602,37 @@ namespace control_center {
     body->addChild(std::move(head));
 
     if (player->lengthUs > 0) {
-      const float progress = std::clamp(static_cast<float>(player->positionUs) / static_cast<float>(player->lengthUs), 0.0F, 1.0F);
-      auto track = ui::row({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill2),
-                            .radius = Tokens::spaceP2 * s, .minHeight = Tokens::spaceP4 * s});
-      auto fill = ui::box({.fill = colorSpecFromRole(ColorRole::Label1), .radius = Tokens::spaceP2 * s, .flexGrow = progress});
-      track->addChild(std::move(fill));
-      if (progress < 1.0F) {
-        track->addChild(ui::box({.flexGrow = 1.0F - progress}));
-      }
-      body->addChild(std::move(track));
+      auto seek = std::make_unique<Slider>();
+      seek->setRange(0.0, 1.0);
+      seek->setStep(0.001);
+      seek->setControlHeight(Tokens::sizeSymbol * s);
+      seek->setTrackHeight(Tokens::spaceP4 * s);
+      seek->setThumbSize(Tokens::spaceP12 * s);
+      seek->setColors(ColorRole::Label1, ColorRole::SliderTrack);
+      seek->setWheelAdjustEnabled(false); // the page scrolls over it
+      seek->setEnabled(player->canSeek);
+      const std::int64_t length = player->lengthUs;
+      seek->setOnValueChanged([this, bus, length](double value) {
+        if (m_syncing || m_seek == nullptr) {
+          return;
+        }
+        if (m_seek->dragging()) {
+          showTimes(static_cast<std::int64_t>(value * static_cast<double>(length)), length);
+        } else {
+          seekTo(bus, length); // a key
+        }
+      });
+      // The player hears of the new place once, at the end of the drag.
+      seek->setOnDragEnd([this, bus, length] { seekTo(bus, length); });
+      m_seek = seek.get();
+      body->addChild(std::move(seek));
       auto times = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::SpaceBetween});
-      times->addChild(ui::label({.text = clockText(player->positionUs), .fontSize = Tokens::typeFootnote.size * s,
+      times->addChild(ui::label({.out = &m_elapsed, .fontSize = Tokens::typeFootnote.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
-      times->addChild(ui::label({.text = "-" + clockText(player->lengthUs - player->positionUs), .fontSize = Tokens::typeFootnote.size * s,
+      times->addChild(ui::label({.out = &m_left, .fontSize = Tokens::typeFootnote.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
       body->addChild(std::move(times));
+      sync();
     }
 
     auto controls = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP16 * s});

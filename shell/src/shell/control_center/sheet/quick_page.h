@@ -256,7 +256,7 @@ private:
   Flex* m_volumeRow = nullptr;
   Slider* m_brightnessSlider = nullptr;
   Button* m_brightnessIcon = nullptr; // toggles automatic brightness
-  Label* m_brightnessValue = nullptr;
+  Button* m_brightnessValue = nullptr; // the level; opens the Display page
   Slider* m_volumeSlider = nullptr;
   Glyph* m_volumeIcon = nullptr;
   Button* m_volumeChip = nullptr; // the output device; opens the Sound page

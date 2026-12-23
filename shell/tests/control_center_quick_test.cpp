@@ -14,6 +14,7 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/sheet/quick_page.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
@@ -145,7 +146,7 @@ namespace {
   // The sheet on a plain backdrop with a pointer, as the panel shows it.
   class Sheet {
   public:
-    Sheet(RenderContext& context, Renderer& renderer, QuickPage& page) : m_context(context), m_renderer(renderer), m_page(page) {
+    Sheet(RenderContext& context, Renderer& renderer, SheetPage& page) : m_context(context), m_renderer(renderer), m_page(page) {
       m_target.createOffscreen(context);
       auto backdrop = std::make_unique<Box>();
       m_backdrop = static_cast<Box*>(m_scene.addChild(std::move(backdrop)));
@@ -166,7 +167,8 @@ namespace {
     void setRoom(float height) { m_room = height; }
     void layout() {
       m_page.update(m_renderer);
-      m_height = std::min(m_room, std::ceil(m_page.measureHeight(m_renderer, kWidth)));
+      auto* quick = dynamic_cast<QuickPage*>(&m_page); // a detail page scrolls in the height it gets
+      m_height = quick != nullptr ? std::min(m_room, std::ceil(quick->measureHeight(m_renderer, kWidth))) : 460.0F;
       m_page.layout(m_renderer, kWidth, m_height);
     }
     void frame() {
@@ -243,7 +245,7 @@ namespace {
   private:
     RenderContext& m_context;
     Renderer& m_renderer;
-    QuickPage& m_page;
+    SheetPage& m_page;
     AnimationManager m_animations;
     std::chrono::steady_clock::time_point m_clock = std::chrono::steady_clock::now(); // runs ahead of the real one
     RenderTarget m_target;
@@ -295,6 +297,16 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
 
   for (const bool light : {false, true}) {
     setPalette(tokenPalette(light));
+    // The pages behind two of the pills.
+    control_center::NightLightDetailPage nightLight(&config, services.shortcutServices());
+    control_center::CaffeineDetailPage keepAwake(&inhibitor);
+    for (const auto& [name, detail] : {std::pair<const char*, SheetPage*>{"8-night-light", &nightLight}, {"9-caffeine", &keepAwake}}) {
+      Sheet body(context, renderer, *detail);
+      body.backdrop(light ? Color{0.80F, 0.84F, 0.93F, 1.0F} : Color{0.10F, 0.11F, 0.17F, 1.0F});
+      body.shot(std::format("{}-{}", light ? "light" : "dark", name).c_str());
+      detail->onClose();
+    }
+
     QuickPage page(services, [&opened](std::string_view tab) { opened.emplace_back(tab); });
     Sheet sheet(context, renderer, page);
     sheet.backdrop(light ? Color{0.80F, 0.84F, 0.93F, 1.0F} : Color{0.10F, 0.11F, 0.17F, 1.0F});
