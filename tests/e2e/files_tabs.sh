@@ -44,7 +44,9 @@ wait_log 0 "geometry item beta" || fail "no geometry for beta"
 run "$ANDROMEDA" settle > /dev/null
 
 P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
-settle() { run "$ANDROMEDA" settle > /dev/null; }
+# A pane that slides moves the tabs after the compositor has drawn everything it got: Files' log has to be still too.
+log_still() { local n; n=$(mark); sleep 0.2; [[ $(mark) -eq $n ]]; }
+settle() { run "$ANDROMEDA" settle > /dev/null; poll_for 5 log_still || fail "Files does not come to rest"; }
 
 # One tab: the strip shows, without a close button.
 wait_log 0 "geometry tab 0 " || fail "one tab shows no tab strip"
@@ -123,6 +125,8 @@ m=$(mark); open_in 1; keys tap 28
 wait_log "$m" "open in 1 $A/delta\$" || fail "Open In did not run Other Pane"
 wait_log "$m" "split view on" || fail "Open In › Other Pane opened no second pane"
 wait_log "$m" "location $A/delta\$" || fail "the other pane does not show delta"
+# F3 while the pane still slides in would send it back out.
+wait_log "$m" "geometry split" || fail "the other pane did not come to rest"
 settle; run grim "$OUT/4-other-pane.png"
 m=$(mark); keys tap 61
 wait_log "$m" "split view off" || fail "F3 did not close the second pane"

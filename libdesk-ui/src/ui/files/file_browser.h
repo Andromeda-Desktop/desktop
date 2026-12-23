@@ -504,6 +504,7 @@ private:
   void leaveGallery(); // Esc or the back button: the view the Gallery was opened from
   void syncCustomPage(Page& page);
   void logGeometry();
+  void writeGeometry();
   void springLoad();
   void placeRenameField();
   void restoreRename();
@@ -679,6 +680,7 @@ private:
   std::optional<Rename> m_rename;
   std::string m_renamePending;
   std::string m_geometry; // last DESK_FILES_GEOMETRY dump
+  bool m_geometryPending = false;
   int m_peekListener = 0;
   std::shared_ptr<void> m_thumbWake; // ThumbnailService::Subscription
   std::vector<std::shared_ptr<const FileInfo>> m_statWanted;

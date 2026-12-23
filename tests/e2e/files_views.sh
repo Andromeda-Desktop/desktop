@@ -71,6 +71,9 @@ at() {
 }
 
 wait_log 0 "location $SRC" || fail "the window did not list $SRC"
+# The log counts from the surface, which starts a resize band before the window.
+wait_log 0 "geometry surface-margin" || fail "no geometry for the resize band"
+M=$(grep -oE "geometry surface-margin [0-9]+" "$LOG" | tail -n 1 | awk '{print $NF}'); WX=$((WX - M)); WY=$((WY - M))
 shot 1-icons
 m=$(mark); keys mod control tap 5 mod none      # Ctrl+4: Gallery
 wait_log "$m" "view gallery" || fail "Ctrl+4 did not show the Gallery"
