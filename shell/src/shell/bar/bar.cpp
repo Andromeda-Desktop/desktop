@@ -1113,32 +1113,19 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     if (panelId == "calendar") {
       continue;
     }
-    std::array<float, 4> r{};
     const Box* statusIsland = instance->islands[2];
     const bool vertical = instance->barConfig.position == "left" || instance->barConfig.position == "right";
-    const bool statusShown = instance->barConfig.islands && statusIsland != nullptr && statusIsland->visible();
-    if (endSheet) {
-      if (vertical || !statusShown) {
-        continue;
-      }
-      float x = 0.0F;
-      float y = 0.0F;
-      Node::absolutePosition(statusIsland, x, y);
-      r = {x, y, statusIsland->width(), statusIsland->height()};
-      if (panelId == "tray-drawer") {
-        if (const auto trayIsland = trayIslandRect(*instance)) {
-          r = *trayIsland;
-        }
-      }
-    } else if (instance->sheetTracker != nullptr) {
-      r = instance->sheetTrackerRect;
-    } else if (vertical && statusShown) {
-      float x = 0.0F;
-      float y = 0.0F;
-      Node::absolutePosition(statusIsland, x, y);
-      r = {x, y, statusIsland->width(), statusIsland->height()};
-    } else {
+    if (statusIsland == nullptr || !statusIsland->visible() || (endSheet && vertical)) {
       continue;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(statusIsland, x, y);
+    std::array<float, 4> r{x, y, statusIsland->width(), statusIsland->height()};
+    if (panelId == "tray-drawer") {
+      if (const auto trayIsland = trayIslandRect(*instance)) {
+        r = *trayIsland;
+      }
     }
     float anchorX = endSheet ? r[0] + r[2] : r[0] + r[2] * 0.5F;
     float anchorY = r[1] + r[3] * 0.5F;

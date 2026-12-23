@@ -26,6 +26,7 @@ system:
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
     system/tests/mock_bus.sh
+    system/tests/sleep_report_bus.sh
 
 [doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
 test module="" filter="" force="":

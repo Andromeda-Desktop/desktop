@@ -107,6 +107,14 @@ fn alert_text(key: &str) -> (&'static str, &'static str) {
             "The computer reached its deepest sleep for only {sleep.hw_sleep_pct} % of the last sleep. A device or a \
              driver kept it awake.",
         ),
+        "sleep_stuck" => (
+            "The last sleep got stuck",
+            "{sleep.fault_by} still hangs. Save your work and restart soon. The system saved a report.",
+        ),
+        "sleep_unfinished" => (
+            "The last sleep ended without a wake",
+            "The computer lost power or was restarted before it woke up. The system saved a report.",
+        ),
         "battery_worn" => {
             ("The battery is worn", "It holds {battery.health_pct} % of its design capacity. Consider a replacement.")
         }
@@ -360,6 +368,7 @@ impl Session {
                 .replace("{mount}", &field("storage.mount"))
                 .replace("{drive}", &field("storage.drive"))
                 .replace("{fsmount}", &field("storage.fs_mount"))
+                .replace("{sleep.fault_by}", &field("sleep.fault_by"))
                 .replace("{cache}", &human_bytes(cache))
                 .replace("{trash}", &human_bytes(trash))
         };
