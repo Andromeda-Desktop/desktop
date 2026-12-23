@@ -1,6 +1,6 @@
 // SleepWatch on the system bus that DBUS_SYSTEM_BUS_ADDRESS names, driven by tests/sleep_watch_bus.py: prints
-// "sleeping 0|1", "late" and "darken" for its callbacks, and takes stdin lines: "ready" calls ready(), "lit" keeps the
-// outputs powered, "off" powers them off and calls outputSettled().
+// "sleeping 0|1", "late", "darken" and "resumed" for its callbacks, and takes stdin lines: "ready" calls ready() and
+// prints "asked", "lit" keeps the outputs powered, "off" powers them off and calls outputSettled().
 #include "server/sleep_watch.h"
 
 #include <cstdio>
@@ -28,6 +28,7 @@ namespace {
     }
     if (told("ready")) {
       watch->ready();
+      std::printf("asked\n");
     }
     if (told("off")) {
       dark = true;
@@ -43,7 +44,7 @@ int main() {
   {
     andromeda::SleepWatch watch(
         loop, [](bool sleeping) { std::printf("sleeping %d\n", sleeping ? 1 : 0); }, [] { std::printf("late\n"); },
-        [] { std::printf("darken\n"); }, [] { return dark; }
+        [] { std::printf("darken\n"); }, [] { return dark; }, [] { std::printf("resumed\n"); }
     );
     wl_event_loop_add_fd(loop, STDIN_FILENO, WL_EVENT_READABLE, onStdin, &watch);
     while (running) {

@@ -394,6 +394,55 @@ namespace andromeda {
 #endif
     }
 
+    void closeSecondaryCards() {
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+      // With WLR_DRM_DEVICES and no policy, wlroots has no hotplug handler that could add a card again.
+      if (m_session == nullptr
+          || !wlr_backend_is_multi(m_backend)
+          || (!m_policyActive && std::getenv("WLR_DRM_DEVICES") != nullptr)) {
+        return;
+      }
+      struct Secondaries {
+        const Impl* self;
+        std::vector<wlr_backend*> backends;
+      } found{.self = this, .backends = {}};
+      wlr_multi_for_each_backend(
+          m_backend,
+          [](wlr_backend* candidate, void* data) {
+            auto* list = static_cast<Secondaries*>(data);
+            if (wlr_backend_is_drm(candidate) && list->self->isSecondaryCard(candidate)) {
+              list->backends.push_back(candidate);
+            }
+          },
+          &found
+      );
+      for (wlr_backend* secondary : found.backends) {
+        char* node = drmGetDeviceNameFromFd2(wlr_backend_get_drm_fd(secondary));
+        if (node == nullptr) {
+          kLog.warn("a secondary DRM card has no device node; it stays open across the sleep");
+          continue;
+        }
+        kLog.info("closing secondary DRM card {} for the sleep", node);
+        m_closedCards.emplace_back(node);
+        std::free(node);
+        wlr_backend_destroy(secondary);
+      }
+#endif
+    }
+
+    void reopenSecondaryCards() {
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+      for (const std::string& node : std::exchange(m_closedCards, {})) {
+        if (m_session == nullptr) {
+          return;
+        }
+        kLog.info("opening secondary DRM card {} again after the sleep", node);
+        wlr_session_add_event event{.path = node.c_str()};
+        wl_signal_emit_mutable(&m_session->events.add_drm_card, &event);
+      }
+#endif
+    }
+
   private:
     wl_display* m_display = nullptr;
     Config::Drm m_config;
@@ -403,6 +452,11 @@ namespace andromeda {
     std::function<void(const wlr_backend*)> m_drmBackendRemoved;
 
 #if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+    // wlroots' autocreate gives each later card the first one as its parent; the policy's own backends have none.
+    [[nodiscard]] bool isSecondaryCard(wlr_backend* drm) const {
+      return m_policyActive ? drm != m_primary : wlr_drm_backend_get_parent(drm) != nullptr;
+    }
+
     struct DrmBackendRecord {
       Impl* owner = nullptr;
       wlr_backend* backend = nullptr;
@@ -975,6 +1029,8 @@ namespace andromeda {
     std::vector<DrmDeviceIdentity> m_ignoredDevices;
     std::vector<std::unique_ptr<DrmBackendRecord>> m_drmBackends;
     std::vector<std::string> m_pendingDrmCards;
+    // Device nodes closeSecondaryCards() closed for a sleep.
+    std::vector<std::string> m_closedCards;
     wl_listener m_sessionAdd{};
     wl_listener m_sessionDestroy{};
 #endif
@@ -1010,5 +1066,7 @@ namespace andromeda {
     m_impl->setDrmBackendRemovedHandler(std::move(handler));
   }
   bool BackendManager::activateHandoffSession() { return m_impl->activateHandoffSession(); }
+  void BackendManager::closeSecondaryCards() { m_impl->closeSecondaryCards(); }
+  void BackendManager::reopenSecondaryCards() { m_impl->reopenSecondaryCards(); }
 
 } // namespace andromeda

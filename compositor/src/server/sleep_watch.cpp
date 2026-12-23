@@ -29,10 +29,10 @@ namespace andromeda {
 
   SleepWatch::SleepWatch(
       wl_event_loop* loop, std::function<void(bool)> sleeping, std::function<void()> late,
-      std::function<void()> darken, std::function<bool()> dark
+      std::function<void()> darken, std::function<bool()> dark, std::function<void()> resumed
   )
       : m_sleeping(std::move(sleeping)), m_late(std::move(late)), m_darken(std::move(darken)), m_dark(std::move(dark)),
-        m_bus(loop, bus::Kind::System) {
+        m_resumed(std::move(resumed)), m_bus(loop, bus::Kind::System) {
     if (m_bus.get() == nullptr) {
       kLog.warn("no system bus: the watchdog stays armed across sleep");
     }
@@ -86,10 +86,8 @@ namespace andromeda {
     if (m_hold != Hold::Waiting) {
       return;
     }
-    m_hold = Hold::Darkening;
-    wl_event_source_timer_update(m_deadline, kDarkenLimitMs);
-    m_darken();
-    outputSettled();
+    m_hold = Hold::Ready;
+    wl_event_source_timer_update(m_deadline, 1);
   }
 
   void SleepWatch::outputSettled() {
@@ -254,11 +252,12 @@ namespace andromeda {
       m_sleeping(true);
       return;
     }
-    // The end counts from whichever source says it first; the other one's copy then finds the watch awake.
-    if (m_hold == Hold::Awake) {
-      return;
+    // The session wakes with whichever source says it first; only logind knows that the kernel's resume is done.
+    if (from == Relay::Logind) {
+      endSleep("logind");
+    } else {
+      wakeSession("System1");
     }
-    endSleep(from == Relay::Logind ? "logind" : "System1");
   }
 
   void SleepWatch::checkSleepEnded() {
@@ -282,20 +281,32 @@ namespace andromeda {
     if (sd_bus_message_is_method_error(reply, nullptr) || sd_bus_message_read(reply, "v", "b", &preparing) < 0) {
       return 0;
     }
-    if (preparing == 0 && self->m_hold != Hold::Awake) {
+    if (preparing == 0) {
       self->endSleep("logind's PreparingForSleep");
     }
     return 0;
   }
 
-  void SleepWatch::endSleep(const char* source) {
+  void SleepWatch::wakeSession(const char* source) {
+    if (m_hold == Hold::Awake || m_hold == Hold::Resuming) {
+      return;
+    }
     // The first line after a sleep: without it in the log, a hang shows no difference between a system that never
     // resumed and a session that froze after it did.
     kLog.info("sleep ended (from {})", source);
-    m_hold = Hold::Awake;
+    m_hold = Hold::Resuming;
     wl_event_source_timer_update(m_deadline, 0);
     m_sleeping(false);
-    requestLogFlush();
+    requestLogSync();
+  }
+
+  void SleepWatch::endSleep(const char* source) {
+    if (m_hold == Hold::Awake) {
+      return;
+    }
+    wakeSession(source);
+    m_hold = Hold::Awake;
+    m_resumed();
     if (m_relay == Relay::Logind) {
       inhibit();
     }
@@ -309,12 +320,19 @@ namespace andromeda {
       self->m_late();
       self->ready();
       break;
+    case Hold::Ready:
+      self->m_hold = Hold::Darkening;
+      wl_event_source_timer_update(self->m_deadline, kDarkenLimitMs);
+      self->m_darken();
+      self->outputSettled();
+      break;
     case Hold::Darkening:
       kLog.warn("an output did not power off within {} ms: sleeping anyway", kDarkenLimitMs);
       self->endHold();
       break;
     case Hold::Awake:
     case Hold::Released:
+    case Hold::Resuming:
       break;
     }
     return 0;

@@ -174,6 +174,17 @@ try:
     if seen["inhibit"] != 3:
         fail("an own lock while System1 holds sleep")
     login.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == 4, "System1's second resume not followed")
+
+    # A driver hangs in its resume: System1 wakes the session, and only logind's end means that every driver is back.
+    resumes = said("resumed")
+    settle(LATE_S)
+    if said("resumed") != resumes:
+        fail("System1's early end counted as the end of the system's resume")
+    logind.PrepareForSleep(False)
+    wait(lambda: said("resumed") == resumes + 1, "logind's end after System1's was dropped")
+    if said("sleeping 0") != 4:
+        fail("one sleep woke the session twice")
 
     # System1 goes: the own lock comes back.
     bus.release_name(SYSTEM1)
@@ -226,6 +237,8 @@ try:
     darkens = said("darken")
     tell_ready()
     wait(lambda: said("darken") == darkens + 1, "ready() did not power the outputs off")
+    if [line for line in lines if line in ("asked", "darken")][-2:] != ["asked", "darken"]:
+        fail("ready() powered the outputs off from inside its caller, which can be an event of one of them")
     settle(DARKEN_LIMIT_S / 4)
     if seen["ready"] != 4:
         fail("SleepReady while an output is still powered")

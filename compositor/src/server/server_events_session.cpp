@@ -193,6 +193,14 @@ namespace andromeda {
     }
   }
 
+  // Follows both the end of the system's resume and the session's return to its VT, in either order: a card opened by
+  // an inactive session takes no modeset, and its outputs would stay off.
+  void Server::reopenSecondaryCards() {
+    if (m_session != nullptr && m_session->active && m_sleepWatch != nullptr && m_sleepWatch->systemAwake()) {
+      m_backendManager->reopenSecondaryCards();
+    }
+  }
+
   void Server::lockBehindBlank() {
     if (m_lockFileManaged) {
       const std::string path = lockFilePath();
