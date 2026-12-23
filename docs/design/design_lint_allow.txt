@@ -72,6 +72,8 @@ S1 | shell/src/shell/auth/auth_chrome.cpp | kRowHeight = | lock/greeter power me
 S1 | shell/src/shell/auth/auth_column.cpp | kInitialFontSize = | avatar initial letter 26 in the 64 avatar (.agent/mockups/lockscreen.html)
 S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (clock width per font px), not a length
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
+S1 | shell/src/shell/auth/logo_mark.cpp | kArtSize = | the logo's own 512-unit artwork, scaled to its box
+S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
 S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
 S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
 S1 | libdesk-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
@@ -97,7 +99,6 @@ S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kMaxContentWidth = | toolti
 S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kTableMinPeerColumnWidth = | tooltip key table column minimum (moved from shell/src/shell/tooltip)
 S1 | libdesk-ui/src/ui/files/file_browser.cpp | 4.0F * Tokens::componentFilesViewItemWidth | a count (4 cells, 5 paddings), not a size
 S1 | libdesk-ui/src/ui/files/file_gallery.cpp | 2.0F * Tokens::spaceP16 | a count (padding on both sides), not a size
-S1 | libdesk-ui/src/ui/files/file_gallery.cpp | std::max(4.0F, (fx1 | navigator frame floor in navigator pixels, so a deep zoom still shows a frame
 S1 | shell/src/shell/settings/settings_content_datetime.cpp | kSelectWidth = | Date and Time wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_content_language.cpp | kSelectWidth = | Language and Region wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_window_automation.cpp | .width = 240.0F * scale | Automation rule editor "When" select 240 (the Workspaces wide select width)

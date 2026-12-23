@@ -113,12 +113,7 @@ bool DialogPopupHost::openPopup(std::uint32_t width, std::uint32_t height) {
       static_cast<float>(width), static_cast<float>(height), shadowStyle(), Style::popupShadowsEnabled()
   );
   PopupSurfaceConfig popupConfig = defaultPopupConfig(*parentContext, width, height);
-  popup_chrome::applyToConfig(
-      popupConfig, m_chrome,
-      popup_chrome::Attachment{
-          .horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Center
-      }
-  );
+  popup_chrome::applyToConfig(popupConfig, m_chrome);
 
   m_surface = std::move(surface);
   m_popupHosts->beginAttachedPopup(m_parentSurface);
@@ -165,7 +160,7 @@ bool DialogPopupHost::openPopupAsChild(PopupSurfaceConfig config, const PopupPar
       static_cast<float>(config.width), static_cast<float>(config.height), shadowStyle(),
       Style::popupShadowsEnabled()
   );
-  popup_chrome::applyToConfig(config, m_chrome, chromeAttachment());
+  popup_chrome::applyToConfig(config, m_chrome);
 
   m_surface = std::move(surface);
   m_phase = PopupPhase::Opening;
@@ -260,7 +255,7 @@ void DialogPopupHost::resizePopup(PopupSurfaceConfig config) {
       static_cast<float>(config.width), static_cast<float>(config.height), shadowStyle(),
       Style::popupShadowsEnabled()
   );
-  popup_chrome::applyToConfig(config, m_chrome, chromeAttachment());
+  popup_chrome::applyToConfig(config, m_chrome);
   m_surface->repositionAnchor(config, false);
   m_surface->resize(config.width, config.height, true);
   popup_chrome::setContentInputRegion(*m_surface, m_chrome);

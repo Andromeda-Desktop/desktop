@@ -191,8 +191,6 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
     (void)m_powerOverlay.onKeyboardEvent(event);
   } else if (m_screenshotService.ownsSurface(focus)) {
     (void)m_screenshotService.onKeyboardEvent(event);
-  } else if (m_trayMenu.ownsSurface(focus)) {
-    (void)m_trayMenu.onKeyboardEvent(event);
   } else if (dialogOwns(m_colorPickerDialogPopup)) {
     m_colorPickerDialogPopup.onKeyboardEvent(event);
   } else if (dialogOwns(m_glyphPickerDialogPopup)) {
@@ -636,14 +634,11 @@ void Application::initInputDispatch() {
     if (routeKeyToFocusOwner(event)) {
       return;
     }
-    // No consumer owns the focused surface (none, or the bar that a tray menu grab keys through): fixed order.
+    // No consumer owns the focused surface: fixed order.
     if (m_powerOverlay.isActive() && m_screenshotService.onKeyboardEvent(event)) {
       return;
     }
     if (m_powerOverlay.onKeyboardEvent(event)) {
-      return;
-    }
-    if (m_trayMenu.onKeyboardEvent(event)) {
       return;
     }
     if (m_colorPickerDialogPopup.isOpen()) {
@@ -930,6 +925,7 @@ void Application::initPanelManagerAndPanels() {
   reloadPluginLayers();
   m_configService.addReloadCallback([this] { m_pluginLayerHost.onConfigReload(); });
   m_compositorPlatform.setOverviewChangeCallback([this] {
+    m_bar.refresh();
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
   });
@@ -1523,7 +1519,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
         m_osdOverlay.requestLayout();
-        m_trayMenu.onFontChanged();
+        ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
         m_glyphPickerDialogPopup.requestLayout();
@@ -1562,7 +1558,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_panelManager.requestLayout();
         m_lockScreen.onFontChanged();
         m_osdOverlay.requestLayout();
-        m_trayMenu.onFontChanged();
+        ContextMenuPopup::relayoutOpen();
         m_settingsWindow.onFontChanged();
         m_colorPickerDialogPopup.requestLayout();
         m_glyphPickerDialogPopup.requestLayout();

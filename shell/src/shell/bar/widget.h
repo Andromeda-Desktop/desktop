@@ -3,12 +3,14 @@
 #include "config/config_types.h"
 #include "core/ui_phase.h"
 #include "ipc/ipc_invocation_context.h"
+#include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "shell/bar/widget_action.h"
 #include "shell/bar/widget_gesture.h"
 #include "ui/palette.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -20,7 +22,9 @@
 class AnimationManager;
 class Box;
 class InputArea;
+struct ContextMenuPopupRequest;
 struct PointerEvent;
+struct PopupAnchorRect;
 
 namespace noctalia::bar {
   class WidgetActionDispatcher;
@@ -44,6 +48,8 @@ public:
   virtual void create() = 0;
   void layout(Renderer& renderer, float containerWidth, float containerHeight) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
+    m_barWidth = containerWidth;
+    m_barHeight = containerHeight;
     doLayout(renderer, containerWidth, containerHeight);
     syncOuterFromRoot();
   }
@@ -126,6 +132,17 @@ public:
   [[nodiscard]] Box* barHoverBox() const noexcept { return m_hoverBox; }
   void setBarHoverProgress(float progress) noexcept { m_hoverProgress = progress; }
   [[nodiscard]] float barHoverProgress() const noexcept { return m_hoverProgress; }
+  void setBarPressProgress(float progress) noexcept { m_pressProgress = progress; }
+  [[nodiscard]] float barPressProgress() const noexcept { return m_pressProgress; }
+  void setBarHoverAnimation(AnimationManager::Id id) noexcept { m_hoverAnim = id; }
+  [[nodiscard]] AnimationManager::Id barHoverAnimation() const noexcept { return m_hoverAnim; }
+  // {x, y, width, height} of `node` on its surface, from the centre: a press scale leaves that in place.
+  [[nodiscard]] static std::array<float, 4> unpressedRect(const Node& node) noexcept {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(&node, node.width() * 0.5F, node.height() * 0.5F, x, y);
+    return {x - node.width() * 0.5F, y - node.height() * 0.5F, node.width(), node.height()};
+  }
   // Outermost node for flex layout (capsule shell when enabled).
   [[nodiscard]] Node* layoutBoundsNode() const noexcept {
     return m_capsuleShell != nullptr ? m_capsuleShell : outerNode();
@@ -150,6 +167,10 @@ protected:
       std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle,
       bool userInput = false
   );
+  // What a popup of `item`, a node of this widget, hangs from: the item across the bar's whole thickness.
+  [[nodiscard]] PopupAnchorRect popupAnchor(const Node& item, std::string_view barPosition) const;
+  // Hangs the menu of `item`, a node of this widget, off the bar at `barPosition`, at this bar's content scale.
+  void placeMenu(ContextMenuPopupRequest& request, const Node& item, std::string_view barPosition) const;
   void setRoot(std::unique_ptr<Node> root);
   void clearReleasedRoot() noexcept {
     m_outerPtr = nullptr;
@@ -186,8 +207,13 @@ protected:
   Box* m_capsuleBox = nullptr;
   Box* m_hoverBox = nullptr;
   float m_hoverProgress = 0.0F;
+  float m_pressProgress = 0.0F;
+  AnimationManager::Id m_hoverAnim = 0;
 
 private:
+  float m_barWidth = 0.0F;
+  float m_barHeight = 0.0F;
+
   void installGestureHandlers();
   [[nodiscard]] bool bindingRepeatsEveryScrollStep(noctalia::bar::Gesture gesture) const;
   // An enabled InputArea captures hover (and the highlight) even with no accepted buttons, so the

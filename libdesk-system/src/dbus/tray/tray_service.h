@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "protocols/backoff.h"
 #include "dbus/name_owner_watch.h"
 #include <cstdint>
@@ -58,10 +59,19 @@ struct TrayMenuEntry {
   bool operator==(const TrayMenuEntry&) const = default;
 };
 
+// The icon a tray menu hangs from, in the logical pixels of its surface.
+struct TrayMenuAnchor {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t width = 1;
+  std::int32_t height = 1;
+  bool onBar = true;
+};
+
 class TrayService {
 public:
   using ChangeCallback = std::function<void()>;
-  using MenuToggleCallback = std::function<void(const std::string&, float)>;
+  using MenuToggleCallback = std::function<void(const std::string&, float, const TrayMenuAnchor&)>;
   // Called with the Activate reply; true when the item does not implement Activate.
   using ActivateReplyCallback = std::function<void(bool unknownMethod)>;
 
@@ -73,7 +83,7 @@ public:
   void start();
   void setChangeCallback(ChangeCallback callback);
   void setMenuToggleCallback(MenuToggleCallback callback);
-  void requestMenuToggle(const std::string& itemId, float contentScale = 1.0F) const;
+  void requestMenuToggle(const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor) const;
   [[nodiscard]] std::size_t itemCount() const noexcept;
   [[nodiscard]] std::vector<TrayItemInfo> items() const;
   [[nodiscard]] bool itemUsesDBusMenu(const std::string& itemId) const;
@@ -121,6 +131,7 @@ private:
     std::uint64_t generation = 0;
     bool rootLoaded = false;
     bool rootAboutToShowPrimed = false;
+    bool open = false; // between "opened" and "closed" of the root menu
   };
 
   void onRegisterStatusNotifierItem(const std::string& serviceOrPath, const std::string& senderBusName);
@@ -177,6 +188,7 @@ private:
   mutable std::unordered_map<std::string, std::uint32_t> m_itemPids;
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_itemProxies;
   std::unordered_map<std::string, MenuCache> m_menuCache;
+  Timer m_openMenuRefresh;
   std::unordered_set<std::string> m_pathOnlyResolutionsInFlight;
   bool m_hostRegistered = true;
   bool m_externalWatcherConnected = false;

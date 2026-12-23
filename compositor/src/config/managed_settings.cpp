@@ -358,6 +358,14 @@ namespace andromeda {
             [](const Config& c) { return text(c.input.cursor.followsFocus); }
         },
         Spec{
+            "input.cursor.follows_focus_floating",
+            Kind::Bool,
+            0,
+            0,
+            {},
+            [](const Config& c) { return text(c.input.cursor.followsFocusFloating); }
+        },
+        Spec{
             "input.focus.follows_mouse",
             Kind::Choice,
             0,
@@ -366,6 +374,14 @@ namespace andromeda {
             [](const Config& c) {
               return std::string(kFollowsMouseNames[static_cast<size_t>(c.input.focus.followsMouse)]);
             }
+        },
+        Spec{
+            "input.focus.follows_mouse_floating",
+            Kind::Bool,
+            0,
+            0,
+            {},
+            [](const Config& c) { return text(c.input.focus.followsMouseFloating); }
         },
         Spec{
             "input.focus.follows_mouse_max_scroll",

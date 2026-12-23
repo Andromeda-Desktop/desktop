@@ -31,6 +31,8 @@ namespace bar_detail {
   // Hover highlight: peak fill alpha of the widget-foreground tint, and the cross-axis inset
   // (logical px, content-scaled) of per-member pills inside capsule groups.
   constexpr float kWidgetHoverFillAlpha = 0.1F;
+  // What a held button adds to it: the next step of the fill ladder.
+  constexpr float kWidgetPressFillAlpha = 0.06F;
   constexpr float kGroupHoverCrossInset = 2.0F;
 
   [[nodiscard]] inline bool barConfigUsesSlideSurface(const BarConfig& cfg) noexcept {
@@ -86,6 +88,10 @@ namespace bar_detail {
   islandRectAt(const BarInstance& instance, float sx, float sy, const Box* only = nullptr);
   // The lane (start 0, center 1, end 2) of the shown island under the point.
   [[nodiscard]] std::optional<std::size_t> islandLaneAt(const BarInstance& instance, float sx, float sy);
+  // The rect a panel opens from on a bar with no islands (Windows and macOS layouts): the widget's hover box, or the
+  // whole capsule group it belongs to (the status cell). Empty while the widget is hidden.
+  [[nodiscard]] std::optional<std::array<float, 4>> widgetSourceRect(const BarInstance& instance, const Widget& widget);
+  [[nodiscard]] bool inCenterLane(const BarInstance& instance, const Widget& widget);
   [[nodiscard]] BarSurfaceSpec
   computeBarSurfaceSpec(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig);
   [[nodiscard]] float barInnerSurfaceExtension(

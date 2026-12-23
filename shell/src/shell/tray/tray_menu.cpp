@@ -1,33 +1,22 @@
 #include "shell/tray/tray_menu.h"
-#include "core/input/cursor_shape.h"
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"
-#include "core/input/keybind_matcher.h"
 #include "core/log.h"
-#include "core/ui_phase.h"
-#include "dbus/tray/tray_service.h"
 #include "i18n/i18n.h"
-#include "render/render_context.h"
+#include "platform/input_events.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tray/tray_identifier.h"
 #include "shell/tray/tray_settings.h"
-#include "ui/builders.h"
-#include "ui/controls/context_menu.h"
-#include "ui/controls/scroll_view.h"
-#include "ui/popup_chrome.h"
 #include "ui/style.h"
-#include "wayland/glass_surface.h"
-#include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
-#include "wayland/wayland_seat.h"
-#include "wlr-layer-shell-unstable-v1-client-protocol.h"
-#include "xdg-shell-client-protocol.h"
+#include "wayland/surface.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
-#include <optional>
-#include <string>
+#include <string_view>
+#include <utility>
 
 namespace {
 
@@ -35,15 +24,7 @@ namespace {
 
   constexpr std::size_t kTrayMenuVisibleItems = 20;
   constexpr std::int32_t kPinToggleEntryId = -2147000000;
-
-  constexpr std::uint32_t kPopupConstraintAdjust = PopupConstraint::SlideX
-      | PopupConstraint::SlideY
-      | PopupConstraint::FlipX
-      | PopupConstraint::FlipY;
-
-  bool containsTrayWidget(const std::vector<std::string>& widgets) {
-    return std::ranges::contains(widgets, tray::kCanonicalTrayWidgetName);
-  }
+  constexpr std::int32_t kEmptyEntryId = -1;
 
   void closeTrayDrawerPanelIfOpen() {
     auto& panelManager = PanelManager::instance();
@@ -56,13 +37,8 @@ namespace {
     return config != nullptr && tray::resolvedTrayOptions(*config).options.drawerMode;
   }
 
-  std::size_t visibleEntryLimit(std::size_t entryCount) {
-    return std::max<std::size_t>(1, std::min<std::size_t>(entryCount, kTrayMenuVisibleItems));
-  }
-
   // Convert an icon name like "audio-input-microphone-symbolic" to a readable label like "Audio Input Microphone".
   std::string iconNameToLabel(std::string_view iconName) {
-    // Strip trailing "-symbolic"
     constexpr std::string_view kSymbolicSuffix = "-symbolic";
     if (iconName.ends_with(kSymbolicSuffix)) {
       iconName.remove_suffix(kSymbolicSuffix.size());
@@ -84,121 +60,60 @@ namespace {
     return out;
   }
 
-  std::optional<BarConfig> resolveTrayBarConfig(ConfigService* config, WaylandConnection* wayland, wl_output* output) {
+  std::vector<ContextMenuControlEntry> menuRows(const std::vector<TrayMenuEntry>& entries) {
+    std::vector<ContextMenuControlEntry> rows;
+    rows.reserve(entries.size());
+    for (const auto& entry : entries) {
+      rows.push_back({
+          .id = entry.id,
+          .label = entry.label.empty() ? iconNameToLabel(entry.iconName) : entry.label,
+          .enabled = entry.enabled,
+          .separator = entry.separator,
+          .hasSubmenu = entry.hasSubmenu,
+          .checkmark = entry.checkmark,
+          .radio = entry.radio,
+          .toggleState = entry.toggleState,
+      });
+    }
+    return rows;
+  }
+
+  std::optional<BarConfig> resolveTrayBarConfig(const ConfigService* config, const WaylandConnection& wayland) {
     if (config == nullptr) {
       return std::nullopt;
     }
-
-    const WaylandOutput* wlOutput = nullptr;
-    if (wayland != nullptr && output != nullptr) {
-      wlOutput = wayland->findOutputByWl(output);
-    }
+    wl_output* const output = wayland.lastPointerOutput();
+    const WaylandOutput* wlOutput = output != nullptr ? wayland.findOutputByWl(output) : nullptr;
 
     std::optional<BarConfig> fallback;
     for (const auto& base : config->config().bars) {
-      BarConfig resolved = base;
-      if (wlOutput != nullptr) {
-        resolved = ConfigService::resolveForOutput(base, *wlOutput, config->config().accessibility.uiScale);
-      }
+      BarConfig resolved = wlOutput != nullptr
+          ? ConfigService::resolveForOutput(base, *wlOutput, config->config().accessibility.uiScale)
+          : base;
       if (!resolved.enabled) {
         continue;
       }
       if (!fallback.has_value()) {
         fallback = resolved;
       }
-      if (containsTrayWidget(resolved.startWidgets)
-          || containsTrayWidget(resolved.centerWidgets)
-          || containsTrayWidget(resolved.endWidgets)) {
-        return resolved;
+      for (const auto* lane : {&resolved.startWidgets, &resolved.centerWidgets, &resolved.endWidgets}) {
+        if (std::ranges::contains(*lane, tray::kCanonicalTrayWidgetName)) {
+          return resolved;
+        }
       }
     }
     return fallback;
   }
 
-  struct PopupPlacement {
-    std::int32_t anchorX = 0;
-    std::int32_t anchorY = 0;
-    std::int32_t anchorWidth = 1;
-    std::int32_t anchorHeight = 1;
-    PopupAnchor anchor = PopupAnchor::None;
-    PopupGravity gravity = PopupGravity::Top;
-    std::int32_t offsetX = 0;
-    std::int32_t offsetY = 2;
-    popup_chrome::Attachment chromeAttachment{
-        .horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Top
-    };
-    ContextSubmenuDirection submenuDirection = ContextSubmenuDirection::Right;
-  };
-
-  PopupPlacement
-  popupPlacementForBar(const BarConfig& bar, std::int32_t anchorX, std::int32_t anchorY, float contentScale) {
-    const std::int32_t kGap =
-        std::max(2, static_cast<std::int32_t>(std::lround(Style::spaceMd * std::max(0.1F, contentScale))));
-    const std::int32_t iconSize = std::clamp(bar.thickness - 10, 16, 40);
-    const std::int32_t halfIcon = iconSize / 2;
-    PopupPlacement placement{
-        .anchorX = anchorX - halfIcon,
-        .anchorY = anchorY - halfIcon,
-        .anchorWidth = iconSize,
-        .anchorHeight = iconSize,
-    };
-
-    if (bar.position == "bottom") {
-      placement.anchor = PopupAnchor::Top;
-      placement.gravity = PopupGravity::Top;
-      placement.offsetX = 0;
-      placement.offsetY = -kGap;
-      placement.chromeAttachment = popup_chrome::Attachment{
-          .horizontal = popup_chrome::HorizontalAttachment::Center,
-          .vertical = popup_chrome::VerticalAttachment::Bottom,
-      };
-      placement.submenuDirection = ContextSubmenuDirection::Right;
-      return placement;
-    }
-
-    if (bar.position == "left") {
-      placement.anchor = PopupAnchor::Right;
-      placement.gravity = PopupGravity::Right;
-      placement.offsetX = kGap;
-      placement.offsetY = 0;
-      placement.chromeAttachment = popup_chrome::Attachment{
-          .horizontal = popup_chrome::HorizontalAttachment::Left,
-          .vertical = popup_chrome::VerticalAttachment::Center,
-      };
-      placement.submenuDirection = ContextSubmenuDirection::Right;
-      return placement;
-    }
-
-    if (bar.position == "right") {
-      placement.anchor = PopupAnchor::Left;
-      placement.gravity = PopupGravity::Left;
-      placement.offsetX = -kGap;
-      placement.offsetY = 0;
-      placement.chromeAttachment = popup_chrome::Attachment{
-          .horizontal = popup_chrome::HorizontalAttachment::Right,
-          .vertical = popup_chrome::VerticalAttachment::Center,
-      };
-      placement.submenuDirection = ContextSubmenuDirection::Left;
-      return placement;
-    }
-
-    placement.anchor = PopupAnchor::Bottom;
-    placement.gravity = PopupGravity::Bottom;
-    placement.offsetX = 0;
-    placement.offsetY = kGap;
-    placement.chromeAttachment = popup_chrome::Attachment{
-        .horizontal = popup_chrome::HorizontalAttachment::Center,
-        .vertical = popup_chrome::VerticalAttachment::Top,
-    };
-    placement.submenuDirection = ContextSubmenuDirection::Right;
-    return placement;
-  }
-
-  ShellConfig::ShadowConfig popupShadowConfig(ConfigService* config) {
-    return config != nullptr ? config->config().shell.shadow : ShellConfig::ShadowConfig{};
-  }
-
 } // namespace
+
+TrayMenu::~TrayMenu() {
+  // The popup closes in its destructor; its callbacks must not reach a bar or service that is being torn down.
+  m_tray = nullptr;
+  m_closedCallback = {};
+  m_menu.reset();
+}
+
 void TrayMenu::initialize(
     WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext
 ) {
@@ -208,778 +123,231 @@ void TrayMenu::initialize(
   m_renderContext = renderContext;
 }
 
-void TrayMenu::onTrayChanged() {
-  if (!m_visible) {
+void TrayMenu::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
+
+void TrayMenu::toggleForItem(const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor) {
+  const bool sameItem = m_open && itemId == m_activeItemId;
+  close();
+  if (itemId.empty() || sameItem || m_wayland == nullptr || m_renderContext == nullptr || m_tray == nullptr) {
     return;
   }
 
-  auto previousEntries = std::move(m_entries);
-  refreshEntries();
-  if (m_entries.empty()) {
-    close();
+  // The press that dismissed this item's menu is the first half of the click that asks for it: the menu stays closed.
+  if (itemId == m_lastClosedItemId
+      && std::chrono::steady_clock::now() - m_lastCloseTime < std::chrono::milliseconds(300)) {
+    m_lastClosedItemId.clear();
     return;
-  }
-  bool needsRebuild = false;
-  if (m_entries != previousEntries) {
-    resizeMainSurfaceToEntries();
-    needsRebuild = true;
-  }
-
-  // Some dbusmenu providers rebuild submenu children only after the submenu is
-  // opened. Refresh visible submenu rows in place so activation uses fresh ids.
-  for (std::size_t levelIndex = 0; levelIndex < m_submenuLevels.size(); ++levelIndex) {
-    auto& level = m_submenuLevels[levelIndex];
-    if (level.instance == nullptr || level.parentEntryId == 0 || m_tray == nullptr) {
-      continue;
-    }
-    const auto refreshedEntries = m_tray->menuEntriesForParent(m_activeItemId, level.parentEntryId);
-    if (refreshedEntries.empty() || refreshedEntries == level.entries) {
-      continue;
-    }
-    level.entries = refreshedEntries;
-    closeSubmenusFrom(levelIndex + 1);
-    needsRebuild = true;
-  }
-
-  for (std::size_t levelIndex = 0; levelIndex < m_submenuLevels.size(); ++levelIndex) {
-    auto& level = m_submenuLevels[levelIndex];
-    if (level.pendingParentEntryId == 0 || level.instance != nullptr) {
-      continue;
-    }
-    const auto parentId = level.pendingParentEntryId;
-    const auto rowCenterY = level.pendingRowCenterY;
-    level.pendingParentEntryId = 0;
-    level.pendingRowCenterY = 0.0F;
-    openSubmenuAtLevel(levelIndex, parentId, rowCenterY);
-    needsRebuild = true;
-    break;
-  }
-
-  if (needsRebuild) {
-    rebuildScenes();
-  }
-}
-
-void TrayMenu::toggleForItem(const std::string& itemId, float contentScale) {
-  if (itemId.empty()) {
-    close();
-    return;
-  }
-
-  if (m_visible && itemId == m_activeItemId) {
-    close();
-    return;
-  }
-  if (m_visible) {
-    // Another item's menu is open: close it fully (closed event, submenus, popup anchored to that item) first.
-    close();
-  }
-
-  // popup_done fires on press; setOnClick fires on release. By the time we get here
-  // the menu is already closed (m_visible = false) even though the user is closing it.
-  // Suppress reopening if the same item was dismissed within the last 300 ms.
-  if (!m_visible && itemId == m_lastClosedItemId) {
-    const auto elapsed = std::chrono::steady_clock::now() - m_lastCloseTime;
-    if (elapsed < std::chrono::milliseconds(300)) {
-      m_lastClosedItemId.clear();
-      return;
-    }
   }
 
   m_activeItemId = itemId;
-  m_contentScale = std::max(0.1F, contentScale);
-
   // Some dbusmenu servers only materialize menu rows after receiving "opened".
-  // Emit this before the first fetch so we don't render a persistent empty menu.
-  if (m_tray != nullptr) {
-    m_tray->notifyMenuOpened(m_activeItemId);
+  m_tray->notifyMenuOpened(m_activeItemId);
+  openPopup(contentScale, anchor);
+}
+
+void TrayMenu::openPopup(float contentScale, const TrayMenuAnchor& anchor) {
+  if (m_menu == nullptr) {
+    m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+    m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) { activate(entry.id); });
+    m_menu->setOnDismissed([this] { dismissed(); });
+    m_menu->setSubmenuLoader(
+        [this](std::int32_t id, ContextMenuPopup::SubmenuReady ready) { loadSubmenu(id, std::move(ready)); },
+        [this](std::int32_t id) { submenuClosed(id); }
+    );
+  }
+  if (m_config != nullptr) {
+    m_menu->setShadowConfig(m_config->config().shell.shadow);
   }
 
-  refreshEntries();
+  m_open = true;
+  m_rows.clear();
+  refreshRows();
 
-  m_visible = true;
-  ensureSurface();
-  if (m_instance == nullptr || m_instance->surface == nullptr) {
-    close();
-    return;
+  Surface* const parent = m_wayland->pointerSurface();
+  if (m_wayland->layerSurfaceFor(WaylandSurface::wlOf(parent)) != nullptr) {
+    const float scale = std::max(0.1F, contentScale);
+    PopupAnchorRect rect{.x = anchor.x, .y = anchor.y, .width = anchor.width, .height = anchor.height};
+    std::string position = "top";
+    if (const auto bar = resolveTrayBarConfig(m_config, *m_wayland); bar.has_value()) {
+      position = bar->position;
+      if (anchor.onBar) {
+        rect = ContextMenuPopup::acrossBar(rect, position, bar->thickness);
+      }
+    }
+    m_menu->open({
+        .entries = menuRows(m_rows),
+        .minMenuWidth = Tokens::componentMenuFixedWidth * scale,
+        .contentScale = scale,
+        .maxVisible = kTrayMenuVisibleItems,
+        .anchor = rect,
+        .parent = {.surface = parent, .output = m_wayland->lastPointerOutputId()},
+        .placement = ContextMenuPopup::edgePlacement(
+            position, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * scale))
+        ),
+    });
   }
-
-  rebuildScenes();
+  if (m_open && !m_menu->isOpen()) {
+    kLog.debug("tray menu: no popup for id={}", m_activeItemId);
+    dismissed();
+  }
 }
 
 void TrayMenu::close() {
-  if (!m_visible) {
+  if (m_open && m_menu != nullptr) {
+    m_menu->close();
+  }
+}
+
+void TrayMenu::dismissed() {
+  if (!m_open) {
     return;
   }
+  m_open = false;
   m_lastClosedItemId = m_activeItemId;
   m_lastCloseTime = std::chrono::steady_clock::now();
-  m_visible = false;
   // Stop any in-flight retry: continuing to hit GetLayout while the user is
   // spam-clicking the tray is what wedges Electron's dbusmenu handler.
   m_retryTimer.stop();
-  closeSubmenu();
-  // Send the "closed" event before tearing down the surface so the server
-  // has a chance to reset its internal open-state before the next open.
-  if (m_tray != nullptr && !m_activeItemId.empty()) {
-    m_tray->notifyMenuClosed(m_activeItemId);
-  }
-  destroySurface();
+  m_submenus.clear();
+  notifyClosed(0);
   if (m_closedCallback) {
     m_closedCallback();
   }
 }
 
-void TrayMenu::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
-
-void TrayMenu::onThemeChanged() {
-  if (!m_visible) {
+// On the next loop turn: a pick closes the menu first, and some apps drop their rows when they hear "closed".
+void TrayMenu::notifyClosed(std::int32_t entryId) {
+  if (m_tray == nullptr) {
     return;
   }
-  rebuildScenes();
+  DeferredCall::callLaterIfAlive(m_alive, [this, itemId = m_activeItemId, entryId] {
+    if (m_tray != nullptr) {
+      m_tray->notifyMenuClosed(itemId, entryId);
+    }
+  });
 }
 
-void TrayMenu::requestLayout() {
-  if (!m_visible) {
-    return;
+void TrayMenu::activate(std::int32_t entryId) {
+  if (entryId == kPinToggleEntryId) {
+    (void)toggleActiveItemPinned();
+  } else if (m_tray != nullptr) {
+    (void)m_tray->activateMenuEntry(m_activeItemId, entryId);
   }
-  if (m_instance != nullptr && m_instance->surface != nullptr) {
-    m_instance->surface->requestLayout();
-  }
-  for (auto& level : m_submenuLevels) {
-    if (level.instance != nullptr && level.instance->surface != nullptr) {
-      level.instance->surface->requestLayout();
-    }
-  }
+  closeTrayDrawerPanelIfOpen();
 }
 
-bool TrayMenu::onKeyboardEvent(const KeyboardEvent& event) {
-  if (!m_visible) {
-    return false;
+std::vector<TrayMenuEntry> TrayMenu::loadRows() {
+  auto rows = m_tray->menuEntries(m_activeItemId);
+  if (!rows.empty() && trayDrawerEnabled(m_config)) {
+    rows.insert(
+        rows.begin(),
+        TrayMenuEntry{.id = kPinToggleEntryId, .label = i18n::tr(activeItemPinned() ? "tray.menu.unpin" : "tray.menu.pin")}
+    );
   }
-  if (event.pressed && !event.preedit && KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers)) {
-    DeferredCall::callLaterIfAlive(m_alive, [this] { close(); });
-  }
-  // The menu holds a modal grab while open — swallow keys so they don't leak.
-  return true;
+  return rows;
 }
 
-bool TrayMenu::onPointerEvent(const PointerEvent& event) {
-  if (!m_visible || m_instance == nullptr) {
-    return false;
-  }
-
-  // Route to top-most submenu first — it holds the active grab when open.
-  for (std::size_t idx = m_submenuLevels.size(); idx > 0; --idx) {
-    auto& level = m_submenuLevels[idx - 1];
-    if (level.instance == nullptr) {
-      continue;
-    }
-    auto* sub = level.instance.get();
-    const bool onSub = (event.surface != nullptr && event.surface == sub->surface.get());
-    bool subConsumed = false;
-
-    switch (event.type) {
-    case PointerEvent::Type::Enter:
-      if (onSub) {
-        sub->pointerInside = true;
-        sub->inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
-      }
-      break;
-    case PointerEvent::Type::Leave:
-      if (onSub) {
-        sub->pointerInside = false;
-        sub->inputDispatcher.pointerLeave();
-      }
-      break;
-    case PointerEvent::Type::Motion:
-      if (onSub || sub->pointerInside) {
-        if (onSub)
-          sub->pointerInside = true;
-        sub->inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), 0);
-        subConsumed = true;
-      }
-      break;
-    case PointerEvent::Type::Button:
-      if (onSub || sub->pointerInside) {
-        if (onSub)
-          sub->pointerInside = true;
-        const bool pressed = event.pressed;
-        sub->inputDispatcher.pointerButton(
-            static_cast<float>(event.sx), static_cast<float>(event.sy), event.button, pressed, event.serial, event.time,
-            event.touch
-        );
-        subConsumed = true;
-      }
-      break;
-    case PointerEvent::Type::Axis:
-      if (onSub || sub->pointerInside) {
-        if (onSub)
-          sub->pointerInside = true;
-        subConsumed = sub->inputDispatcher.pointerAxis(
-            static_cast<float>(event.sx), static_cast<float>(event.sy), event.axis, event.axisSource, event.axisValue,
-            event.axisDiscrete, event.axisValue120, event.axisLines
-        );
-      }
-      break;
-    }
-
-    if (sub->surface != nullptr
-        && sub->sceneRoot != nullptr
-        && (sub->sceneRoot->paintDirty() || sub->sceneRoot->layoutDirty())) {
-      if (sub->sceneRoot->layoutDirty()) {
-        sub->surface->requestLayout();
-      } else {
-        sub->surface->requestRedraw();
-      }
-    }
-
-    if (subConsumed) {
-      return true;
-    }
-  }
-
-  auto* inst = m_instance.get();
-  const bool onThisSurface = (event.surface != nullptr && event.surface == inst->surface.get());
-  bool consumed = false;
-
-  switch (event.type) {
-  case PointerEvent::Type::Enter:
-    if (onThisSurface) {
-      inst->pointerInside = true;
-      inst->inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
-    }
-    break;
-  case PointerEvent::Type::Leave:
-    if (onThisSurface) {
-      inst->pointerInside = false;
-      inst->inputDispatcher.pointerLeave();
-    }
-    break;
-  case PointerEvent::Type::Motion:
-    if (onThisSurface || inst->pointerInside) {
-      if (onThisSurface) {
-        inst->pointerInside = true;
-      }
-      inst->inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), 0);
-      consumed = true;
-    }
-    break;
-  case PointerEvent::Type::Button:
-    if (onThisSurface || inst->pointerInside) {
-      if (onThisSurface) {
-        inst->pointerInside = true;
-      }
-      const bool pressed = event.pressed;
-      inst->inputDispatcher.pointerButton(
-          static_cast<float>(event.sx), static_cast<float>(event.sy), event.button, pressed, event.serial, event.time,
-          event.touch
-      );
-      consumed = true;
-      if (!m_visible || m_instance == nullptr) {
-        return consumed;
-      }
-    }
-    break;
-  case PointerEvent::Type::Axis:
-    if (onThisSurface || inst->pointerInside) {
-      if (onThisSurface) {
-        inst->pointerInside = true;
-      }
-      consumed = inst->inputDispatcher.pointerAxis(
-          static_cast<float>(event.sx), static_cast<float>(event.sy), event.axis, event.axisSource, event.axisValue,
-          event.axisDiscrete, event.axisValue120, event.axisLines
-      );
-    }
-    break;
-  }
-
-  if (inst->surface != nullptr
-      && inst->sceneRoot != nullptr
-      && (inst->sceneRoot->paintDirty() || inst->sceneRoot->layoutDirty())) {
-    if (inst->sceneRoot->layoutDirty()) {
-      inst->surface->requestLayout();
-    } else {
-      inst->surface->requestRedraw();
-    }
-  }
-
-  if (event.type == PointerEvent::Type::Button && event.pressed && !consumed) {
-    close();
-  }
-  return consumed;
-}
-
-void TrayMenu::onFontChanged() {
-  if (m_instance != nullptr && m_instance->surface != nullptr) {
-    m_instance->surface->requestLayout();
-  }
-  for (auto& level : m_submenuLevels) {
-    if (level.instance != nullptr && level.instance->surface != nullptr) {
-      level.instance->surface->requestLayout();
-    }
-  }
-}
-
-void TrayMenu::refreshEntries() {
+void TrayMenu::refreshRows() {
   m_retryTimer.stop();
-  m_entries.clear();
-  if (m_tray == nullptr || m_activeItemId.empty()) {
-    return;
-  }
-  m_entries = m_tray->menuEntries(m_activeItemId);
-  if (!m_entries.empty() && trayDrawerEnabled(m_config)) {
-    const bool pinned = activeItemPinned();
-    m_entries.insert(
-        m_entries.begin(),
-        TrayMenuEntry{
-            .id = kPinToggleEntryId,
-            .label = i18n::tr(pinned ? "tray.menu.unpin" : "tray.menu.pin"),
-            .iconName = {},
-            .iconData = {},
-            .enabled = true,
-            .visible = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
-  }
-  if (m_entries.empty()) {
-    m_entries.push_back(
-        TrayMenuEntry{
-            .id = -1,
-            .label = i18n::tr("tray.menu.empty"),
-            .iconName = {},
-            .iconData = {},
-            .enabled = false,
-            .visible = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
+  auto rows = loadRows();
+  if (rows.empty()) {
+    rows.push_back(TrayMenuEntry{.id = kEmptyEntryId, .label = i18n::tr("tray.menu.empty"), .enabled = false});
     // Short retry window for apps that need a moment to populate after registration.
     // LayoutUpdated from TrayService will also trigger a refresh via onTrayChanged,
     // so this is just a fallback for servers that don't emit it reliably.
-    scheduleEntryRetry(0);
+    retryRows(0);
+  }
+  if (rows != m_rows) {
+    m_rows = std::move(rows);
+    m_menu->updateEntries(menuRows(m_rows));
   }
 }
 
-void TrayMenu::scheduleEntryRetry(int attempt) {
+void TrayMenu::retryRows(int attempt) {
   // Delays: 300ms, 900ms, 2000ms — total window ~3s. Kept small on purpose:
   // longer retry loops hammer the server while the user is clicking and that is
   // what wedges Electron's dbusmenu handler.
   constexpr int kDelays[] = {300, 900, 2000};
-  constexpr int kMaxAttempts = static_cast<int>(sizeof(kDelays) / sizeof(kDelays[0]));
-  if (attempt >= kMaxAttempts || m_tray == nullptr) {
+  if (attempt >= static_cast<int>(std::size(kDelays))) {
     return;
   }
-  const auto delay = std::chrono::milliseconds(kDelays[attempt]);
-  const std::string capturedItemId = m_activeItemId;
-  m_retryTimer.start(delay, [this, attempt, capturedItemId] {
-    // Abort if the menu closed or the user switched tray items — we only retry
-    // while the placeholder menu is still visible to the user.
-    if (!m_visible || m_tray == nullptr || m_activeItemId != capturedItemId) {
+  m_retryTimer.start(std::chrono::milliseconds(kDelays[attempt]), [this, attempt] {
+    if (!m_open || m_tray == nullptr) {
       return;
     }
-    auto fresh = m_tray->menuEntries(capturedItemId);
-    if (fresh.empty()) {
-      scheduleEntryRetry(attempt + 1);
+    auto rows = loadRows();
+    if (rows.empty()) {
+      retryRows(attempt + 1);
       return;
     }
-    kLog.debug("tray menu recovered (attempt {}) for id={}", attempt + 1, capturedItemId);
-    m_entries = std::move(fresh);
-    if (!m_entries.empty() && trayDrawerEnabled(m_config)) {
-      const bool pinned = activeItemPinned();
-      m_entries.insert(
-          m_entries.begin(),
-          TrayMenuEntry{
-              .id = kPinToggleEntryId,
-              .label = i18n::tr(pinned ? "tray.menu.unpin" : "tray.menu.pin"),
-              .iconName = {},
-              .iconData = {},
-              .enabled = true,
-              .visible = true,
-              .separator = false,
-              .hasSubmenu = false,
-          }
-      );
-    }
-    resizeMainSurfaceToEntries();
-    rebuildScenes();
+    kLog.debug("tray menu recovered (attempt {}) for id={}", attempt + 1, m_activeItemId);
+    m_rows = std::move(rows);
+    m_menu->updateEntries(menuRows(m_rows));
   });
 }
 
-uint32_t TrayMenu::submenuHeightPx(const std::vector<TrayMenuEntry>& submenuEntries) const {
-  std::vector<ContextMenuControlEntry> entries;
-  entries.reserve(submenuEntries.size());
-  for (const auto& entry : submenuEntries) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = entry.id,
-            .label = entry.label,
-            .enabled = entry.enabled,
-            .separator = entry.separator,
-            .hasSubmenu = entry.hasSubmenu,
-            .checkmark = entry.checkmark,
-            .radio = entry.radio,
-            .toggleState = entry.toggleState,
-        }
-    );
-  }
-  return static_cast<uint32_t>(
-      std::ceil(ContextMenuControl::preferredHeight(entries, visibleEntryLimit(entries.size()), contentScale()))
-  );
-}
-
-uint32_t TrayMenu::surfaceHeightPx() const {
-  std::vector<ContextMenuControlEntry> entries;
-  entries.reserve(m_entries.size());
-  for (const auto& entry : m_entries) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = entry.id,
-            .label = entry.label.empty() ? iconNameToLabel(entry.iconName) : entry.label,
-            .enabled = entry.enabled,
-            .separator = entry.separator,
-            .hasSubmenu = entry.hasSubmenu,
-            .checkmark = entry.checkmark,
-            .radio = entry.radio,
-            .toggleState = entry.toggleState,
-        }
-    );
-  }
-  return static_cast<uint32_t>(
-      std::ceil(ContextMenuControl::preferredHeight(entries, visibleEntryLimit(entries.size()), contentScale()))
-  );
-}
-
-bool TrayMenu::ownsSurface(wl_surface* surface) const {
-  return m_instance != nullptr && surface != nullptr && m_instance->wlSurface == surface;
-}
-
-float TrayMenu::contentScale() const noexcept { return std::max(0.1F, m_contentScale); }
-
-float TrayMenu::menuWidth() const noexcept { return Tokens::componentMenuFixedWidth * contentScale(); }
-
-void TrayMenu::ensureSurface() {
-  if (m_instance != nullptr) {
+void TrayMenu::onTrayChanged() {
+  if (!m_open || m_tray == nullptr) {
     return;
   }
-  if (m_wayland == nullptr || m_renderContext == nullptr) {
+  if (!activeTrayItem().has_value()) {
+    close();
     return;
   }
+  refreshRows();
 
-  wl_surface* parentWlSurface = m_wayland->lastPointerSurface();
-  auto* parentLayerSurface = m_wayland->layerSurfaceFor(parentWlSurface);
-  wl_output* output = m_wayland->lastPointerOutput();
-  const std::uint32_t serial = m_wayland->lastInputSerial();
-
-  if (parentLayerSurface == nullptr || output == nullptr || serial == 0) {
-    kLog.debug(
-        "tray menu: missing popup anchor context (parent={}, output={}, serial={})", parentLayerSurface != nullptr,
-        output != nullptr, serial
-    );
-    return;
+  // Some dbusmenu providers rebuild submenu children only after the submenu is
+  // opened. Fresh rows carry the ids that a pick must use.
+  std::vector<std::int32_t> open;
+  open.reserve(m_submenus.size());
+  for (const auto& submenu : m_submenus) {
+    open.push_back(submenu.parentId);
   }
-
-  int anchorX = 0;
-  int anchorY = 0;
-  if (m_wayland->hasPointerPosition()) {
-    anchorX = static_cast<int>(m_wayland->lastPointerX());
-    anchorY = static_cast<int>(m_wayland->lastPointerY());
-  }
-
-  auto inst = std::make_unique<MenuInstance>();
-  inst->output = output;
-  inst->surface = std::make_unique<PopupSurface>(*m_wayland);
-  inst->surface->setRenderContext(m_renderContext);
-  auto* instPtr = inst.get();
-
-  inst->surface->setConfigureCallback([instPtr](uint32_t /*width*/, uint32_t /*height*/) {
-    instPtr->surface->requestLayout();
-  });
-  inst->surface->setPrepareFrameCallback([this, instPtr](bool needsUpdate, bool needsLayout) {
-    prepareMainMenuFrame(*instPtr, needsUpdate, needsLayout);
-  });
-  inst->surface->setDismissedCallback([this] { close(); });
-
-  const auto chrome = popup_chrome::computeGeometry(
-      menuWidth(), static_cast<float>(surfaceHeightPx()), popupShadowConfig(m_config), Style::popupShadowsEnabled()
-  );
-  PopupPlacement placement{};
-  if (const auto bar = resolveTrayBarConfig(m_config, m_wayland, output); bar.has_value()) {
-    placement = popupPlacementForBar(*bar, anchorX, anchorY, contentScale());
-    anchorX = placement.anchorX;
-    anchorY = placement.anchorY;
-  }
-  // hyprland_focus_grab_v1 conflicts with xdg_popup_grab — the
-  // compositor sends popup_done shortly after we commit our focus grab,
-  // tearing the popup down. Skip xdg_popup_grab when we'll be using
-  // focus_grab; outside-click dismissal is handled by the focus grab's
-  // `cleared` event instead.
-  auto* grabService = m_wayland->focusGrabService();
-  const bool useFocusGrab = grabService != nullptr && grabService->available();
-  inst->submenuDirection = placement.submenuDirection;
-  inst->chrome = chrome;
-  auto popupConfig = PopupSurfaceConfig{
-      .anchorX = anchorX,
-      .anchorY = anchorY,
-      .anchorWidth = placement.anchorWidth,
-      .anchorHeight = placement.anchorHeight,
-      .width = chrome.surfaceWidth,
-      .height = chrome.surfaceHeight,
-      .anchor = placement.anchor,
-      .gravity = placement.gravity,
-      .constraintAdjustment = kPopupConstraintAdjust,
-      .offsetX = placement.offsetX,
-      .offsetY = placement.offsetY,
-      .serial = serial,
-      .grab = !useFocusGrab,
-  };
-  popup_chrome::applyToConfig(popupConfig, chrome, placement.chromeAttachment);
-
-  // Layer-shell popups inherit their parent's keyboard interactivity. A bar is
-  // None, so without this the grabbing popup would get no keyboard focus and ESC
-  // could not reach it. Flip a None parent to OnDemand before the popup maps; a
-  // parent that already takes keyboard (the tray drawer panel) is left alone. The
-  // focus-grab path carries keyboard itself, so only the plain grab path needs it.
-  const LayerSurface* parentOwner = m_wayland->layerSurfaceOwnerFor(parentWlSurface);
-  if (!useFocusGrab && parentOwner != nullptr && parentOwner->keyboardInteractivity() == LayerShellKeyboard::None) {
-    m_keyboardBarLayerSurface = parentLayerSurface;
-    m_keyboardBarWlSurface = parentWlSurface;
-    zwlr_layer_surface_v1_set_keyboard_interactivity(
-        parentLayerSurface, static_cast<std::uint32_t>(LayerShellKeyboard::OnDemand)
-    );
-    wl_surface_commit(parentWlSurface);
-  }
-
-  if (!inst->surface->initialize(parentLayerSurface, output, popupConfig)) {
-    kLog.debug("tray menu: failed to create popup surface");
-    restoreBarKeyboardInteractivity();
-    return;
-  }
-
-  popup_chrome::setContentInputRegion(*inst->surface, inst->chrome);
-  inst->wlSurface = inst->surface->wlSurface();
-  m_instance = std::move(inst);
-
-  // Without an active focus grab covering the popup, the compositor
-  // only delivers pointer events after a click transfers focus from the bar's
-  // OnDemand layer surface, so hover never reaches the popup. Whitelisting the
-  // popup (and the parent bar so re-clicking other tray icons keeps working)
-  // eagerly routes motion to the popup. Defer to the next tick — the
-  // focus_grab needs the whitelisted surfaces to be mapped, which only happens
-  // after the configure round-trip completes; committing the grab synchronously
-  // here makes the compositor fire `cleared` immediately and the menu never
-  // appears.
-  DeferredCall::callLaterIfAlive(m_alive, [this] {
-    if (!m_visible || m_instance == nullptr || m_wayland == nullptr) {
-      return;
+  for (const std::int32_t parentId : open) {
+    auto rows = m_tray->menuEntriesForParent(m_activeItemId, parentId);
+    const auto it = std::ranges::find(m_submenus, parentId, &Submenu::parentId);
+    if (it == m_submenus.end() || rows.empty() || rows == it->rows) {
+      continue;
     }
-    auto* svc = m_wayland->focusGrabService();
-    if (svc == nullptr || !svc->available()) {
-      return;
-    }
-
-    // When the menu is opened from an attached panel (e.g. the tray drawer),
-    // this popup is already enrolled into the panel's existing focus grab.
-    // Creating another grab here would clear the panel grab, dismissing the
-    // parent panel.
-    if (svc->popupGrabHost() != nullptr) {
-      return;
-    }
-
-    m_focusGrab = svc->createGrab();
-    if (m_focusGrab == nullptr) {
-      return;
-    }
-    m_focusGrab->setOnCleared([this] {
-      if (m_visible) {
-        close();
-      }
-    });
-    m_focusGrab->addSurface(m_instance->wlSurface);
-    m_focusGrab->commit();
-  });
-}
-
-void TrayMenu::resizeMainSurfaceToEntries() {
-  if (m_instance == nullptr || m_instance->surface == nullptr) {
-    return;
-  }
-
-  const auto chrome = popup_chrome::computeGeometry(
-      menuWidth(), static_cast<float>(surfaceHeightPx()), popupShadowConfig(m_config), Style::popupShadowsEnabled()
-  );
-  const auto desiredWidth = chrome.surfaceWidth;
-  const auto desiredHeight = chrome.surfaceHeight;
-  if (m_instance->surface->width() == desiredWidth && m_instance->surface->height() == desiredHeight) {
-    return;
-  }
-
-  closeSubmenu();
-  m_instance->chrome = chrome;
-  popup_chrome::setContentInputRegion(*m_instance->surface, m_instance->chrome);
-  if (!m_instance->surface->resize(desiredWidth, desiredHeight)) {
-    m_instance->surface->requestLayout();
-  }
-}
-
-void TrayMenu::destroySurface() {
-  if (m_instance != nullptr) {
-    m_instance->inputDispatcher.setSceneRoot(nullptr);
-  }
-  m_instance.reset();
-  m_focusGrab.reset();
-  restoreBarKeyboardInteractivity();
-}
-
-void TrayMenu::restoreBarKeyboardInteractivity() {
-  zwlr_layer_surface_v1* layerSurface = m_keyboardBarLayerSurface;
-  wl_surface* wlSurface = m_keyboardBarWlSurface;
-  m_keyboardBarLayerSurface = nullptr;
-  m_keyboardBarWlSurface = nullptr;
-  // The parent (a bar or the tray drawer panel) can be destroyed while the menu
-  // is open. Its proxies are then freed, so only touch it while still registered.
-  if (layerSurface == nullptr || m_wayland == nullptr || m_wayland->layerSurfaceFor(wlSurface) != layerSurface) {
-    return;
-  }
-  zwlr_layer_surface_v1_set_keyboard_interactivity(layerSurface, static_cast<std::uint32_t>(LayerShellKeyboard::None));
-  wl_surface_commit(wlSurface);
-}
-
-void TrayMenu::rebuildScenes() {
-  uiAssertNotRendering("TrayMenu::rebuildScenes");
-  if (!m_visible) {
-    return;
-  }
-  if (!m_entries.empty() && m_instance != nullptr && m_instance->surface != nullptr) {
-    m_instance->surface->requestLayout();
-  }
-  for (auto& level : m_submenuLevels) {
-    if (!level.entries.empty() && level.instance != nullptr && level.instance->surface != nullptr) {
-      level.instance->surface->requestLayout();
+    it->rows = std::move(rows);
+    auto entries = menuRows(it->rows);
+    if (const auto ready = std::exchange(it->waiting, {})) {
+      ready(std::move(entries));
+    } else {
+      m_menu->updateSubmenu(parentId, std::move(entries));
     }
   }
 }
 
-void TrayMenu::prepareMainMenuFrame(MenuInstance& inst, bool /*needsUpdate*/, bool needsLayout) {
-  if (m_renderContext == nullptr || inst.surface == nullptr) {
+void TrayMenu::loadSubmenu(std::int32_t parentId, ContextMenuPopup::SubmenuReady ready) {
+  if (m_tray == nullptr) {
     return;
   }
-
-  const auto width = inst.surface->width();
-  const auto height = inst.surface->height();
-  if (width == 0 || height == 0) {
+  m_tray->notifyMenuOpened(m_activeItemId, parentId);
+  auto rows = m_tray->menuEntriesForParent(m_activeItemId, parentId);
+  if (rows.empty()) {
+    m_submenus.push_back({.parentId = parentId, .waiting = std::move(ready)});
     return;
   }
-
-  m_renderContext->makeCurrent(inst.surface->renderTarget());
-
-  const bool needsSceneBuild = inst.sceneRoot == nullptr
-      || static_cast<uint32_t>(std::round(inst.sceneRoot->width())) != width
-      || static_cast<uint32_t>(std::round(inst.sceneRoot->height())) != height;
-  if (needsSceneBuild || needsLayout) {
-    UiPhaseScope layoutPhase(UiPhase::Layout);
-    buildScene(inst, width, height);
-  }
+  auto entries = menuRows(rows);
+  m_submenus.push_back({.parentId = parentId, .rows = std::move(rows)});
+  ready(std::move(entries));
 }
 
-void TrayMenu::buildScene(MenuInstance& inst, uint32_t width, uint32_t height) {
-  uiAssertNotRendering("TrayMenu::buildScene");
-  const auto w = static_cast<float>(width);
-  const auto h = static_cast<float>(height);
+void TrayMenu::submenuClosed(std::int32_t parentId) {
+  std::erase_if(m_submenus, [parentId](const Submenu& submenu) { return submenu.parentId == parentId; });
+  notifyClosed(parentId);
+}
 
-  inst.sceneRoot = ui::node({});
-  inst.glassConn = bindIslandTone(inst.sceneRoot);
-  inst.sceneRoot->setSize(w, h);
-  popup_chrome::addShadow(
-      *inst.sceneRoot, inst.surface.get(), inst.chrome, popupShadowConfig(m_config),
-      Style::scaledMenuRadius(contentScale())
-  );
-  Box* card = popup_chrome::addCardBackground(*inst.sceneRoot, inst.chrome, contentScale(), true);
-  if (inst.surface != nullptr) {
-    popup_chrome::setCardGlass(*inst.surface, inst.chrome, contentScale(), *card, *inst.sceneRoot);
+bool TrayMenu::onPointerEvent(const PointerEvent& event) {
+  if (!m_open || m_menu == nullptr) {
+    return false;
   }
-
-  std::vector<ContextMenuControlEntry> entries;
-  entries.reserve(m_entries.size());
-  for (const auto& entry : m_entries) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = entry.id,
-            .label = entry.label.empty() ? iconNameToLabel(entry.iconName) : entry.label,
-            .enabled = entry.enabled,
-            .separator = entry.separator,
-            .hasSubmenu = entry.hasSubmenu,
-            .checkmark = entry.checkmark,
-            .radio = entry.radio,
-            .toggleState = entry.toggleState,
-        }
-    );
+  const bool consumed = m_menu->onPointerEvent(event);
+  if (!consumed && event.type == PointerEvent::Type::Button && event.pressed) {
+    close();
   }
-
-  const float menuWidth = std::max(1.0F, inst.chrome.contentWidth);
-
-  auto scrollView = ui::scrollView({
-      .state = &inst.scrollState,
-      .contentScale = contentScale(),
-      .scrollbarVisible = true,
-      .viewportPaddingH = 0.0F,
-      .viewportPaddingV = 0.0F,
-      .radius = 0.0F,
-      .width = inst.chrome.contentWidth,
-      .height = inst.chrome.contentHeight,
-      .configure = [this, &inst](ScrollView& view) {
-        view.setPosition(inst.chrome.contentX(), inst.chrome.contentY());
-        view.clearFill();
-        view.clearBorder();
-        view.setScrollbarInsetV(Style::scaledMenuRadius(contentScale()));
-      },
-  });
-  auto menu = std::make_unique<ContextMenuControl>();
-  menu->setReserveToggleSpace(true);
-  menu->setContentScale(contentScale());
-  menu->setMenuWidth(menuWidth);
-  menu->setMaxVisible(entries.size()); // Always lay out all entries for scrolling
-  menu->setSubmenuDirection(inst.submenuDirection);
-  menu->setEntries(std::move(entries));
-  menu->setRedrawCallback([&inst] {
-    if (inst.surface != nullptr) {
-      inst.surface->requestRedraw();
-    }
-  });
-  menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
-    if (entry.id == kPinToggleEntryId) {
-      DeferredCall::callLaterIfAlive(m_alive, [this] {
-        (void)toggleActiveItemPinned();
-        close();
-        closeTrayDrawerPanelIfOpen();
-      });
-      return;
-    }
-    if (m_tray == nullptr || m_activeItemId.empty()) {
-      return;
-    }
-    DeferredCall::callLaterIfAlive(m_alive, [this, entry] {
-      if (m_tray != nullptr) {
-        (void)m_tray->activateMenuEntry(m_activeItemId, entry.id);
-      }
-      close();
-      closeTrayDrawerPanelIfOpen();
-    });
-  });
-  menu->setOnSubmenuOpen([this](const ContextMenuControlEntry& entry, float rowCenterY) {
-    openSubmenuAtLevel(0, entry.id, rowCenterY);
-  });
-  scrollView->content()->addChild(std::move(menu));
-  scrollView->layout(inst.surface->renderTarget().renderer());
-  inst.sceneRoot->addChild(std::move(scrollView));
-
-  inst.inputDispatcher.setSceneRoot(inst.sceneRoot.get());
-  inst.inputDispatcher.setCursorShapeCallback([this](uint32_t serial, CursorShape shape) {
-    m_wayland->setCursorShape(serial, std::to_underlying(shape));
-  });
-  inst.surface->setSceneRoot(inst.sceneRoot.get());
+  return consumed;
 }
 
 std::optional<TrayItemInfo> TrayMenu::activeTrayItem() const {
@@ -1053,290 +421,4 @@ bool TrayMenu::toggleActiveItemPinned() {
   }
 
   return m_config->setOverride({"widget", std::string(tray::kCanonicalTrayWidgetName), "pinned"}, pinned);
-}
-
-void TrayMenu::closeSubmenu() { closeSubmenusFrom(0); }
-
-void TrayMenu::openSubmenu(std::int32_t parentEntryId, float rowCenterY) {
-  openSubmenuAtLevel(0, parentEntryId, rowCenterY);
-}
-
-void TrayMenu::closeSubmenusFrom(std::size_t levelIndex) {
-  if (levelIndex >= m_submenuLevels.size()) {
-    return;
-  }
-
-  for (std::size_t idx = m_submenuLevels.size(); idx > levelIndex; --idx) {
-    auto& level = m_submenuLevels[idx - 1];
-    if (level.instance != nullptr) {
-      level.instance->inputDispatcher.setSceneRoot(nullptr);
-      if (m_focusGrab != nullptr && level.instance->wlSurface != nullptr) {
-        m_focusGrab->removeSurface(level.instance->wlSurface);
-        m_focusGrab->commit();
-      }
-    }
-    if (m_tray != nullptr && !m_activeItemId.empty() && level.parentEntryId != 0) {
-      m_tray->notifyMenuClosed(m_activeItemId, level.parentEntryId);
-    }
-    level.instance.reset();
-    level.entries.clear();
-    level.parentEntryId = 0;
-    level.pendingParentEntryId = 0;
-    level.pendingRowCenterY = 0.0F;
-  }
-}
-
-void TrayMenu::openSubmenuAtLevel(std::size_t levelIndex, std::int32_t parentEntryId, float rowCenterY) {
-  closeSubmenusFrom(levelIndex);
-
-  if (m_tray == nullptr) {
-    return;
-  }
-  MenuInstance* parentMenu = nullptr;
-  if (levelIndex == 0) {
-    if (m_instance == nullptr || m_instance->surface == nullptr) {
-      return;
-    }
-    parentMenu = m_instance.get();
-  } else {
-    if (levelIndex > m_submenuLevels.size()) {
-      return;
-    }
-    auto& parentLevel = m_submenuLevels[levelIndex - 1];
-    if (parentLevel.instance == nullptr || parentLevel.instance->surface == nullptr) {
-      return;
-    }
-    parentMenu = parentLevel.instance.get();
-  }
-
-  if (m_submenuLevels.size() <= levelIndex) {
-    m_submenuLevels.resize(levelIndex + 1);
-  }
-  auto& level = m_submenuLevels[levelIndex];
-
-  level.entries = m_tray->menuEntriesForParent(m_activeItemId, parentEntryId);
-  if (level.entries.empty()) {
-    level.pendingParentEntryId = parentEntryId;
-    level.pendingRowCenterY = rowCenterY;
-    return;
-  }
-  level.pendingParentEntryId = 0;
-  level.pendingRowCenterY = 0.0F;
-  level.parentEntryId = parentEntryId;
-  m_tray->notifyMenuOpened(m_activeItemId, parentEntryId);
-
-  const auto parentContentX = static_cast<std::int32_t>(std::lround(parentMenu->chrome.contentX()));
-  const auto parentWidth = static_cast<std::int32_t>(std::lround(parentMenu->chrome.contentWidth));
-  const auto parentX = parentMenu->surface->configuredX() + parentContentX;
-  const float scale = contentScale();
-  // The submenu's first row lines up with the row that opens it.
-  const float itemH = Tokens::componentMenuItem * scale;
-  const auto rowTop = static_cast<std::int32_t>(std::lround(
-      rowCenterY - parentMenu->scrollState.offset - itemH * 0.5F - Tokens::componentMenuPadding * scale));
-  const auto rowH = std::max(1, static_cast<std::int32_t>(std::lround(itemH)));
-  const auto subGap = std::max(1, static_cast<std::int32_t>(std::lround(4.0F * scale)));
-
-  const auto chrome = popup_chrome::computeGeometry(
-      menuWidth(), static_cast<float>(submenuHeightPx(level.entries)), popupShadowConfig(m_config),
-      Style::popupShadowsEnabled()
-  );
-
-  const auto* wlOutput = m_wayland->findOutputByWl(parentMenu->output);
-  const std::int32_t outputWidth = (wlOutput != nullptr && wlOutput->effectiveLogicalWidth() > 0)
-      ? wlOutput->effectiveLogicalWidth()
-      : static_cast<std::int32_t>(chrome.surfaceWidth);
-
-  bool isRight = (parentMenu->submenuDirection == ContextSubmenuDirection::Right);
-  const std::int32_t submenuExtent = static_cast<std::int32_t>(chrome.surfaceWidth) + subGap;
-  if (isRight) {
-    if (parentX + parentWidth + submenuExtent > outputWidth) {
-      isRight = false;
-    }
-  } else {
-    if (parentX - submenuExtent < 0) {
-      isRight = true;
-    }
-  }
-
-  const std::int32_t anchorX = isRight ? parentContentX + parentWidth : parentContentX;
-  const std::int32_t anchorY = static_cast<std::int32_t>(std::lround(parentMenu->chrome.contentY())) + rowTop;
-  const PopupAnchor anchor = isRight ? PopupAnchor::TopRight : PopupAnchor::TopLeft;
-  const PopupGravity gravity = isRight ? PopupGravity::BottomRight : PopupGravity::BottomLeft;
-  const std::int32_t offsetX = isRight ? subGap : -subGap;
-  const auto subDir = isRight ? ContextSubmenuDirection::Right : ContextSubmenuDirection::Left;
-  const auto chromeAttachment = isRight
-                                    ? popup_chrome::Attachment{
-                                          .horizontal = popup_chrome::HorizontalAttachment::Left,
-                                          .vertical = popup_chrome::VerticalAttachment::Top,
-                                      }
-                                    : popup_chrome::Attachment{
-                                          .horizontal = popup_chrome::HorizontalAttachment::Right,
-                                          .vertical = popup_chrome::VerticalAttachment::Top,
-                                      };
-
-  auto inst = std::make_unique<MenuInstance>();
-  inst->output = parentMenu->output;
-  inst->surface = std::make_unique<PopupSurface>(*m_wayland);
-  inst->surface->setRenderContext(m_renderContext);
-  inst->submenuDirection = subDir;
-  inst->chrome = chrome;
-  auto* instPtr = inst.get();
-
-  inst->surface->setConfigureCallback([instPtr](uint32_t /*w*/, uint32_t /*h*/) { instPtr->surface->requestLayout(); });
-  inst->surface->setPrepareFrameCallback([this, levelIndex, instPtr](bool needsUpdate, bool needsLayout) {
-    prepareSubmenuFrame(levelIndex, *instPtr, needsUpdate, needsLayout);
-  });
-  inst->surface->setDismissedCallback([this, levelIndex] { closeSubmenusFrom(levelIndex); });
-
-  auto popupConfig = PopupSurfaceConfig{
-      .anchorX = anchorX,
-      .anchorY = anchorY,
-      .anchorWidth = 1,
-      .anchorHeight = rowH,
-      .width = chrome.surfaceWidth,
-      .height = chrome.surfaceHeight,
-      .anchor = anchor,
-      .gravity = gravity,
-      // Short of room it slides up beside the row, never flips above it.
-      .constraintAdjustment = kPopupConstraintAdjust & ~static_cast<std::uint32_t>(PopupConstraint::FlipY),
-      .offsetX = offsetX,
-      .offsetY = 0,
-      .serial = m_wayland->lastInputSerial(),
-      .grab = (m_focusGrab == nullptr),
-  };
-  popup_chrome::applyToConfig(popupConfig, chrome, chromeAttachment);
-
-  xdg_surface* parentXdg = parentMenu->surface->xdgSurface();
-  if (!inst->surface->initializeAsChild(parentXdg, parentMenu->output, popupConfig)) {
-    kLog.debug("tray submenu: failed to create child popup surface");
-    level.entries.clear();
-    level.parentEntryId = 0;
-    return;
-  }
-
-  popup_chrome::setContentInputRegion(*inst->surface, inst->chrome);
-  inst->wlSurface = inst->surface->wlSurface();
-  level.instance = std::move(inst);
-
-  if (m_focusGrab != nullptr && level.instance->wlSurface != nullptr) {
-    m_focusGrab->addSurface(level.instance->wlSurface);
-    m_focusGrab->commit();
-  }
-}
-
-void TrayMenu::prepareSubmenuFrame(std::size_t levelIndex, MenuInstance& inst, bool /*needsUpdate*/, bool needsLayout) {
-  if (m_renderContext == nullptr || inst.surface == nullptr) {
-    return;
-  }
-
-  const auto width = inst.surface->width();
-  const auto height = inst.surface->height();
-  if (width == 0 || height == 0) {
-    return;
-  }
-
-  m_renderContext->makeCurrent(inst.surface->renderTarget());
-
-  const bool needsSceneBuild = inst.sceneRoot == nullptr
-      || static_cast<uint32_t>(std::round(inst.sceneRoot->width())) != width
-      || static_cast<uint32_t>(std::round(inst.sceneRoot->height())) != height;
-  if (needsSceneBuild || needsLayout) {
-    UiPhaseScope layoutPhase(UiPhase::Layout);
-    buildSubmenuScene(levelIndex, inst, width, height);
-  }
-}
-
-void TrayMenu::buildSubmenuScene(std::size_t levelIndex, MenuInstance& inst, uint32_t width, uint32_t height) {
-  uiAssertNotRendering("TrayMenu::buildSubmenuScene");
-  const auto w = static_cast<float>(width);
-  const auto h = static_cast<float>(height);
-
-  inst.sceneRoot = ui::node({});
-  inst.glassConn = bindIslandTone(inst.sceneRoot);
-  inst.sceneRoot->setSize(w, h);
-  popup_chrome::addShadow(
-      *inst.sceneRoot, inst.surface.get(), inst.chrome, popupShadowConfig(m_config),
-      Style::scaledMenuRadius(contentScale())
-  );
-  Box* card = popup_chrome::addCardBackground(*inst.sceneRoot, inst.chrome, contentScale(), true);
-  if (inst.surface != nullptr) {
-    popup_chrome::setCardGlass(*inst.surface, inst.chrome, contentScale(), *card, *inst.sceneRoot);
-  }
-
-  if (levelIndex >= m_submenuLevels.size()) {
-    return;
-  }
-  std::vector<ContextMenuControlEntry> entries;
-  const auto& submenuEntries = m_submenuLevels[levelIndex].entries;
-  entries.reserve(submenuEntries.size());
-  for (const auto& entry : submenuEntries) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = entry.id,
-            .label = entry.label,
-            .enabled = entry.enabled,
-            .separator = entry.separator,
-            .hasSubmenu = entry.hasSubmenu,
-            .checkmark = entry.checkmark,
-            .radio = entry.radio,
-            .toggleState = entry.toggleState,
-        }
-    );
-  }
-
-  const float menuWidth = std::max(1.0F, inst.chrome.contentWidth);
-
-  auto scrollView = ui::scrollView({
-      .state = &inst.scrollState,
-      .contentScale = contentScale(),
-      .scrollbarVisible = true,
-      .viewportPaddingH = 0.0F,
-      .viewportPaddingV = 0.0F,
-      .radius = 0.0F,
-      .width = inst.chrome.contentWidth,
-      .height = inst.chrome.contentHeight,
-      .configure = [this, &inst](ScrollView& view) {
-        view.setPosition(inst.chrome.contentX(), inst.chrome.contentY());
-        view.clearFill();
-        view.clearBorder();
-        view.setScrollbarInsetV(Style::scaledMenuRadius(contentScale()));
-      },
-  });
-
-  auto menu = std::make_unique<ContextMenuControl>();
-  menu->setReserveToggleSpace(true);
-  menu->setContentScale(contentScale());
-  menu->setMenuWidth(menuWidth);
-  menu->setMaxVisible(entries.size()); // Always lay out all entries for scrolling
-  menu->setSubmenuDirection(inst.submenuDirection);
-  menu->setEntries(std::move(entries));
-  menu->setRedrawCallback([&inst] {
-    if (inst.surface != nullptr) {
-      inst.surface->requestRedraw();
-    }
-  });
-  menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
-    if (m_tray == nullptr || m_activeItemId.empty()) {
-      return;
-    }
-    DeferredCall::callLaterIfAlive(m_alive, [this, entry] {
-      if (m_tray != nullptr) {
-        (void)m_tray->activateMenuEntry(m_activeItemId, entry.id);
-      }
-      close();
-      closeTrayDrawerPanelIfOpen();
-    });
-  });
-  menu->setOnSubmenuOpen([this, levelIndex](const ContextMenuControlEntry& entry, float rowCenterY) {
-    openSubmenuAtLevel(levelIndex + 1, entry.id, rowCenterY);
-  });
-  scrollView->content()->addChild(std::move(menu));
-  scrollView->layout(inst.surface->renderTarget().renderer());
-  inst.sceneRoot->addChild(std::move(scrollView));
-
-  inst.inputDispatcher.setSceneRoot(inst.sceneRoot.get());
-  inst.inputDispatcher.setCursorShapeCallback([this](uint32_t serial, CursorShape shape) {
-    m_wayland->setCursorShape(serial, std::to_underlying(shape));
-  });
-  inst.surface->setSceneRoot(inst.sceneRoot.get());
 }

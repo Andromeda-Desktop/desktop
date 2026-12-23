@@ -1450,7 +1450,8 @@ ANDROMEDA_TEST(colorsSectionOwnsEveryColor) {
   CHECK(store.reload().success);
   const auto& colors = store.config().colors;
   CHECK(colors.insertHint.has_value());
-  CHECK_EQ(andromeda::insertHintColor(colors)[0], 17.0F / 255.0F);
+  const auto insertHint = andromeda::insertHintColor(colors);
+  CHECK_EQ(insertHint[0], 17.0F / 255.0F);
   CHECK_EQ(colors.backdrop[1], 102.0F / 255.0F);
   CHECK_EQ(colors.shadow[3], 204.0F / 255.0F);
   CHECK_EQ(colors.border.focused[3], 4.0F / 255.0F);

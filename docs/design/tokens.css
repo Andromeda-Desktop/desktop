@@ -369,8 +369,11 @@
   --component-list-app-icon: 32.0px;
   --component-list-danger-wash: 0.22px;
   --component-sidebar-width: 240.0px;
+  --component-sidebar-width-wide: 280.0px;
   --component-sidebar-padding: 8.0px;
   --component-sidebar-row: 32.0px;
+  --component-sidebar-row-tall: 36.0px;
+  --component-sidebar-tall-from: 1240.0px;
   --component-sidebar-row-radius: 8.0px;
   --component-sidebar-row-inset: 8.0px;
   --component-sidebar-group-top: 16.0px;
@@ -843,7 +846,10 @@
   --component-page-padding: 24.0px;
   --component-page-padding-compact: 16.0px;
   --component-page-column: 640.0px;
+  --component-page-column-settings: 720.0px;
+  --component-page-column-pair-min: 480.0px;
   --component-page-column-wide: 960.0px;
+  --component-page-margin-max: 72.0px;
   --type-caption: 500 11.0px/16.0px var(--font-family);
   --type-footnote: 400 12.0px/16.0px var(--font-family);
   --type-body: 400 13.0px/16.0px var(--font-family);

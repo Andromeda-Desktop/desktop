@@ -31,6 +31,9 @@ namespace settings {
     std::unique_ptr<Node> searchField;
     // Icon rail: symbols only, names in tooltips, no group captions.
     bool compact = false;
+    // Unscaled, from metrics::pageLayoutFor.
+    float width = 0.0F;
+    float rowHeight = 0.0F;
     // Stack mode: the list fills the window.
     bool fill = false;
     std::string accountName;

@@ -198,6 +198,9 @@ void InputDispatcher::pointerMotion(float x, float y, std::uint32_t serial) {
       float localX = 0.0F;
       float localY = 0.0F;
       (void)Node::mapFromScene(area, gesture.pressX, gesture.pressY, localX, localY);
+      if (m_pressChangeCallback) {
+        m_pressChangeCallback(*area, gesture.button, true);
+      }
       area->dispatchPress(
           localX, localY, gesture.button, true, gesture.pressX, gesture.pressY, gesture.serial, gesture.time
       );
@@ -316,6 +319,9 @@ bool InputDispatcher::pointerButton(
     if (pressed) {
       m_capturedArea = target;
       trackArea(target);
+    }
+    if (m_pressChangeCallback) {
+      m_pressChangeCallback(*target, button, pressed);
     }
     target->dispatchPress(localX, localY, button, pressed, x, y, serial, time);
     if (pressed) {
@@ -497,6 +503,9 @@ void InputDispatcher::cancelPointerCapture() {
     return;
   }
   m_cancelingPointerCapture = true;
+  if (m_pressChangeCallback) {
+    m_pressChangeCallback(*m_capturedArea, 0, false);
+  }
   m_capturedArea->dispatchCancel();
   m_capturedArea = nullptr;
   m_cancelingPointerCapture = false;

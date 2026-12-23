@@ -2976,6 +2976,8 @@
       "rule-slow-login": "Slow login alert",
       "rule-battery-worn": "Battery wear alert",
       "rule-shallow-sleep": "Shallow sleep alert",
+      "rule-sleep-stuck": "Stuck sleep alert",
+      "rule-sleep-unfinished": "Failed wake alert",
       "sot": "Screen on time",
       "sot-since-unplugged": "Since unplugged",
       "sot-since-full": "Since full charge",
@@ -4265,6 +4267,10 @@
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
         },
+        "logo": {
+          "label": "Andromeda Logo",
+          "description": "Above the clock; it comes to life at startup and after sleep"
+        },
         "greeting": {
           "label": "Greeting",
           "description": "Your own short text between the clock and the password field, played with an animation"
@@ -5459,6 +5465,10 @@
             "always": "Always"
           }
         },
+        "input-focus-follows-mouse-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, a window takes focus on a click where windows overlap"
+        },
         "input-window-snapping": {
           "label": "Window Snapping",
           "description": "Drag a window to a screen edge or corner to fill half or a quarter"
@@ -5474,6 +5484,10 @@
         "input-cursor-follows-focus": {
           "label": "Cursor Follows Focus",
           "description": "Move the pointer to a window when it gets focus from the keyboard"
+        },
+        "input-cursor-follows-focus-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, the pointer stays where it is when the keyboard moves focus"
         },
         "general-focus-on-activate": {
           "label": "Focus on Activation",

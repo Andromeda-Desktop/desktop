@@ -20,6 +20,7 @@
 #include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
+#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_content_about.h"
@@ -331,7 +332,7 @@ private:
   void setCompositorSetting(const std::string& key, const std::string& value);
   // One compositor change: one reload, one batch for subscribers.
   void setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes);
-  void addDateTimeContent(float scale);
+  void addDateTimeContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onDateTimeChanged();
   void addLanguageContent(float scale);
   void onLanguageChanged();
@@ -381,6 +382,8 @@ private:
   void applyPendingContentScrollTarget(float margin);
   void scrollFocusedAreaIntoView(class InputArea* area);
   void scrollSidebarNodeIntoView(const Node* node);
+  // The open page's row is on screen, as of the last layout.
+  [[nodiscard]] bool sidebarSelectionInView() const;
   void clearStatusMessage();
   void clearTransientSettingsState();
   void finishSettingsWrite(
@@ -496,7 +499,12 @@ private:
   void syncSidebarBlur();
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
-  Flex* m_contentContainer = nullptr;
+  // The sidebar beside the page; its side padding keeps both together in a very wide window.
+  Flex* m_bodyRow = nullptr;
+  settings::PageColumnsState m_pageColumns;
+  settings::PageColumns* m_contentContainer = nullptr;
+  // Puts metrics::livePageLayout() on the scene.
+  void applyPageLayout(float scale);
   // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
   Flex* m_pageFooter = nullptr;
   Flex* m_groupJumpRow = nullptr;

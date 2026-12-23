@@ -23,18 +23,24 @@ namespace andromeda {
     // System1 releases its delay this long before logind's InhibitDelayMaxUSec; the own lock uses the same budget.
     constexpr std::uint64_t kMarginUs = 500'000;
     constexpr std::uint64_t kLateLeadUs = 1'000'000;
+    // Fits inside kLateLeadUs, so a panel that does not power off cannot outlast the hold budget.
+    constexpr int kDarkenLimitMs = 500;
+    // logind's end follows System1's within milliseconds, unless a driver holds the resume up.
+    constexpr int kStalledMs = 1000;
   } // namespace
 
   SleepWatch::SleepWatch(
       wl_event_loop* loop, std::function<void(bool)> sleeping, std::function<void()> late,
-      std::function<void()> released
+      std::function<void()> darken, std::function<bool()> dark, std::function<void()> settled,
+      std::function<void()> stalled, std::function<void()> resumed
   )
-      : m_sleeping(std::move(sleeping)), m_late(std::move(late)), m_released(std::move(released)),
+      : m_sleeping(std::move(sleeping)), m_late(std::move(late)), m_darken(std::move(darken)), m_dark(std::move(dark)),
+        m_settled(std::move(settled)), m_stalled(std::move(stalled)), m_resumed(std::move(resumed)),
         m_bus(loop, bus::Kind::System) {
     if (m_bus.get() == nullptr) {
       kLog.warn("no system bus: the watchdog stays armed across sleep");
     }
-    m_lateTimer = loop != nullptr ? wl_event_loop_add_timer(loop, onLate, this) : nullptr;
+    m_deadline = loop != nullptr ? wl_event_loop_add_timer(loop, onDeadline, this) : nullptr;
     m_bus.onChange([this](sd_bus* bus) {
       if (bus != nullptr) {
         follow();
@@ -47,7 +53,7 @@ namespace andromeda {
 
   void SleepWatch::follow() {
     sd_bus* bus = m_bus.get();
-    if (m_lateTimer == nullptr
+    if (m_deadline == nullptr
         || sd_bus_match_signal_async(
                bus, m_bus.keep(), kLogind, kLogindPath, kLogindManager, "PrepareForSleep", onLogindPrepare, nullptr,
                this
@@ -75,8 +81,8 @@ namespace andromeda {
     m_inhibitSlot = sd_bus_slot_unref(m_inhibitSlot);
     m_budgetSlot = sd_bus_slot_unref(m_budgetSlot);
     m_preparingSlot = sd_bus_slot_unref(m_preparingSlot);
-    if (m_lateTimer != nullptr) {
-      wl_event_source_remove(m_lateTimer);
+    if (m_deadline != nullptr) {
+      wl_event_source_remove(m_deadline);
     }
   }
 
@@ -84,9 +90,23 @@ namespace andromeda {
     if (m_hold != Hold::Waiting) {
       return;
     }
+    m_hold = Hold::Darkening;
+    wl_event_source_timer_update(m_deadline, kDarkenLimitMs);
+    m_darken();
+    outputSettled();
+  }
+
+  void SleepWatch::outputSettled() {
+    if (m_hold == Hold::Darkening && m_dark()) {
+      m_hold = Hold::Dark;
+      wl_event_source_timer_update(m_deadline, 1);
+    }
+  }
+
+  void SleepWatch::endHold() {
+    m_settled();
     m_hold = Hold::Released;
-    wl_event_source_timer_update(m_lateTimer, 0);
-    m_released();
+    wl_event_source_timer_update(m_deadline, 0);
     kLog.info("ready for sleep");
     // A sleep that never resumes leaves the stdio buffer unwritten: this line and the ones before it must reach the
     // file now, so the log shows how far the session got.
@@ -236,15 +256,16 @@ namespace andromeda {
       }
       m_hold = Hold::Waiting;
       const std::uint64_t lateMs = (m_budgetUs > kLateLeadUs ? m_budgetUs - kLateLeadUs : 0) / 1000;
-      wl_event_source_timer_update(m_lateTimer, static_cast<int>(std::max<std::uint64_t>(lateMs, 1)));
+      wl_event_source_timer_update(m_deadline, static_cast<int>(std::max<std::uint64_t>(lateMs, 1)));
       m_sleeping(true);
       return;
     }
-    // The end counts from whichever source says it first; the other one's copy then finds the watch awake.
-    if (m_hold == Hold::Awake) {
-      return;
+    // The session wakes with whichever source says it first; only logind knows that the kernel's resume is done.
+    if (from == Relay::Logind) {
+      endSleep("logind");
+    } else {
+      wakeSession("System1");
     }
-    endSleep(from == Relay::Logind ? "logind" : "System1");
   }
 
   void SleepWatch::checkSleepEnded() {
@@ -268,31 +289,62 @@ namespace andromeda {
     if (sd_bus_message_is_method_error(reply, nullptr) || sd_bus_message_read(reply, "v", "b", &preparing) < 0) {
       return 0;
     }
-    if (preparing == 0 && self->m_hold != Hold::Awake) {
+    if (preparing == 0) {
       self->endSleep("logind's PreparingForSleep");
     }
     return 0;
   }
 
-  void SleepWatch::endSleep(const char* source) {
+  void SleepWatch::wakeSession(const char* source) {
+    if (m_hold == Hold::Awake || m_hold == Hold::Resuming || m_hold == Hold::Stalled) {
+      return;
+    }
     // The first line after a sleep: without it in the log, a hang shows no difference between a system that never
     // resumed and a session that froze after it did.
     kLog.info("sleep ended (from {})", source);
-    m_hold = Hold::Awake;
-    wl_event_source_timer_update(m_lateTimer, 0);
+    m_hold = Hold::Resuming;
+    wl_event_source_timer_update(m_deadline, kStalledMs);
     m_sleeping(false);
-    requestLogFlush();
+    requestLogSync();
+  }
+
+  void SleepWatch::endSleep(const char* source) {
+    if (m_hold == Hold::Awake) {
+      return;
+    }
+    wakeSession(source);
+    m_hold = Hold::Awake;
+    wl_event_source_timer_update(m_deadline, 0);
+    m_resumed();
     if (m_relay == Relay::Logind) {
       inhibit();
     }
   }
 
-  int SleepWatch::onLate(void* data) {
+  int SleepWatch::onDeadline(void* data) {
     auto* self = static_cast<SleepWatch*>(data);
-    if (self->m_hold == Hold::Waiting) {
+    switch (self->m_hold) {
+    case Hold::Waiting:
       kLog.warn("sleep hold budget nearly spent before the session was ready: blanking and locking");
       self->m_late();
       self->ready();
+      break;
+    case Hold::Darkening:
+      kLog.warn("an output did not power off within {} ms: sleeping anyway", kDarkenLimitMs);
+      self->endHold();
+      break;
+    case Hold::Dark:
+      self->endHold();
+      break;
+    case Hold::Resuming:
+      kLog.warn("the system's resume is not over {} ms after the session's", kStalledMs);
+      self->m_hold = Hold::Stalled;
+      self->m_stalled();
+      break;
+    case Hold::Awake:
+    case Hold::Released:
+    case Hold::Stalled:
+      break;
     }
     return 0;
   }

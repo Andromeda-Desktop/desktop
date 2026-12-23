@@ -80,7 +80,7 @@ namespace settings {
     // Compact (icon rail): the symbol alone, the name in a tooltip.
     std::unique_ptr<Button> makePageRow(
         std::string_view glyph, std::string text, float scale, bool selected, std::function<void()> onClick,
-        bool compact = false
+        bool compact, float rowHeight
     ) {
       std::optional<std::string> tooltip;
       if (compact) {
@@ -95,7 +95,7 @@ namespace settings {
           .customPalette = selected ? std::optional{selectedRowPalette(selectionStyle().rowFill, selectionStyle().rowLabel)}
                                     : std::nullopt,
           .tooltip = std::move(tooltip),
-          .minHeight = metrics::kSidebarRowHeight * scale,
+          .minHeight = rowHeight * scale,
           .paddingV = 0.0F,
           .paddingH = metrics::kSidebarRowPaddingH * scale,
           .gap = metrics::kSidebarRowGap * scale,
@@ -201,7 +201,7 @@ namespace settings {
       auto button = ui::button({
           .contentAlign = ButtonContentAlign::Start,
           .variant = ButtonVariant::Tab,
-          .minHeight = metrics::kSidebarRowHeight * scale,
+          .minHeight = ctx.rowHeight * scale,
           .paddingV = 0.0F,
           .paddingH = metrics::kSidebarRowPaddingH * scale,
           .gap = metrics::kSidebarRowGap * scale,
@@ -286,7 +286,8 @@ namespace settings {
             *nav,
             makePageRow(
                 ctx.compact ? "dots" : open ? "chevron-down" : "chevron-right",
-                i18n::tr(settingsPageGroupLabelKey(PageGroup::More)), scale, false, onMoreClick, ctx.compact
+                i18n::tr(settingsPageGroupLabelKey(PageGroup::More)), scale, false, onMoreClick, ctx.compact,
+                ctx.rowHeight
             ),
             onMoreClick
         );
@@ -319,7 +320,8 @@ namespace settings {
       const bool barRows = pageId == "bar" && selected && ctx.availableBars.size() > 1;
       const auto onClick = [navigate, pageId]() { navigate(pageId, {}); };
       auto pageRow = makePageRow(
-          page->glyph, i18n::tr(settingsPageLabelKey(*page)), scale, selected && !barRows, onClick, ctx.compact
+          page->glyph, i18n::tr(settingsPageLabelKey(*page)), scale, selected && !barRows, onClick, ctx.compact,
+          ctx.rowHeight
       );
       if (selected && ctx.outSelected != nullptr) {
         *ctx.outSelected = pageRow.get();
@@ -420,9 +422,9 @@ namespace settings {
         .align = FlexAlign::Stretch,
         .gap = Style::spaceSm * scale,
         .fill = colorSpecFromRole(ColorRole::Fill2),
-        .minWidth = ctx.fill ? std::optional<float>{} : std::optional((ctx.compact ? metrics::kRailWidth : metrics::kSidebarWidth) * scale),
+        .minWidth = ctx.fill ? std::optional<float>{} : std::optional(ctx.width * scale),
         .fillHeight = true,
-        .width = ctx.fill ? std::optional<float>{} : std::optional((ctx.compact ? metrics::kRailWidth : metrics::kSidebarWidth) * scale),
+        .width = ctx.fill ? std::optional<float>{} : std::optional(ctx.width * scale),
         .flexGrow = ctx.fill ? std::optional(1.0F) : std::nullopt,
         .configure = [scale](Flex& column) {
           column.setPadding(metrics::kSidebarPaddingV * scale, 0.0F, 0.0F, 0.0F);

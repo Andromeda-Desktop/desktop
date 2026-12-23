@@ -670,8 +670,9 @@ namespace {
     }
 
     // An island has no neighbour to separate at its edges: a spacer with no visible widget on one side adds only an
-    // empty strip, so it collapses. Every island_break is an island edge.
-    auto collapseEdgeSpacers = [](std::vector<std::unique_ptr<Widget>>& widgets) {
+    // empty strip, so it collapses. Every island_break is an island edge. On a full-width bar a plain spacer at a lane's
+    // edge is the user's own inset and stays; a divider there separates nothing and collapses.
+    auto collapseEdgeSpacers = [dividersOnly = !instance.barConfig.islands](std::vector<std::unique_ptr<Widget>>& widgets) {
       const auto isBreak = [](const std::unique_ptr<Widget>& w) {
         const auto* spacer = dynamic_cast<SpacerWidget*>(w.get());
         return spacer != nullptr && spacer->isIslandBreak();
@@ -684,18 +685,17 @@ namespace {
         const auto first = std::find_if(begin, end, isContent);
         const auto last = std::find_if(std::make_reverse_iterator(end), std::make_reverse_iterator(begin), isContent).base();
         for (auto it = begin; it != end; ++it) {
-          if (dynamic_cast<SpacerWidget*>(it->get()) != nullptr && (*it)->root() != nullptr) {
+          const auto* spacer = dynamic_cast<SpacerWidget*>(it->get());
+          if (spacer != nullptr && (*it)->root() != nullptr && (spacer->isDivider() || !dividersOnly)) {
             (*it)->root()->setVisible(first != end && it > first && it < last);
           }
         }
         begin = end == widgets.end() ? end : std::next(end);
       }
     };
-    if (instance.barConfig.islands) {
-      collapseEdgeSpacers(instance.startWidgets);
-      collapseEdgeSpacers(instance.centerWidgets);
-      collapseEdgeSpacers(instance.endWidgets);
-    }
+    collapseEdgeSpacers(instance.startWidgets);
+    collapseEdgeSpacers(instance.centerWidgets);
+    collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
@@ -978,9 +978,10 @@ namespace {
           }
           float rootX = 0.0F;
           float rootY = 0.0F;
-          Node::absolutePosition(root, rootX, rootY);
-          rootX -= underlayX;
-          rootY -= underlayY;
+          // From the centre, which a press scale leaves in place.
+          Node::mapToScene(root, root->width() * 0.5F, root->height() * 0.5F, rootX, rootY);
+          rootX -= underlayX + root->width() * 0.5F;
+          rootY -= underlayY + root->height() * 0.5F;
           const float mainExtent = isVertical ? root->height() : root->width();
           const float pad = mainExtent > 0.5F ? widget->barCapsuleSpec().padding * widget->contentScale() : 0.0F;
           const float hoverW = isVertical ? hoverCross : root->width() + 2.0F * pad;
@@ -1234,6 +1235,14 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
       updateWidgetHoverHighlight(*inst, next);
       updateAccordionExpansion(*inst, next);
     });
+    instance.inputDispatcher.setPressChangeCallback(
+        [this, inst = &instance](InputArea& area, std::uint32_t button, bool pressed) {
+          // The release of any button ends the hold, so it ends the press too.
+          if (button == BTN_LEFT || !pressed) {
+            animateAreaPress(*inst, area, pressed);
+          }
+        }
+    );
 
     // A new surface starts with no compositor translate: the shell places the content again.
     instance.compositorSlide = false;

@@ -1815,7 +1815,13 @@ row says so.</p>
 <li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms and Settings pages; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
+  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
+  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
+  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
+  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
+  row in it appears or folds.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16).</li>
@@ -3031,9 +3037,17 @@ with the island's top, clamped to the output; same content.</p>
 </section>
 <section class="doc" id="ch-10"><h2>10. Icons and cursors</h2>
 <ul>
-<li><strong>Symbols:</strong> Tabler outline (shipped, <code>noctalia-tabler.ttf</code>), 24 grid, stroke 2, round caps and joins. Sizes per §2.1.
-  The filled variant shows only an on-state. Colour: label_1 in controls, label_2 when secondary, accent_text only
-  in the lens or an on-state.</li>
+<li><strong>Symbols:</strong> Andromeda Symbols, our own drawings (<code>libdesk-ui/data/symbols.toml</code>; user, 2026-12-22), on a 16 grid for
+  16 px. Sizes per §2.1. Colour: label_1 in controls, label_2 when secondary, accent_text only in the lens or an
+  on-state.</li>
+<li>An object is a solid shape; an action (arrow, chevron, plus, check, close) is a stroke of 1.7 to 2. Every corner,
+    cap and join is round. Detail is cut out of the solid, 1.3 to 1.7 wide.</li>
+<li>Two layers at most: the front solid, the back or secondary part at 40 %. An unlit part of a level (Wi-Fi arc,
+    volume wave, battery body) is at 32 %.</li>
+<li>Off is the same symbol with one slash and a clear gap beside it. A toggle that marks an item (star, pin) is a
+    stroke when off and solid when on.</li>
+<li>A new icon is drawn into symbols.toml under its Tabler name. Tabler (<code>noctalia-tabler.ttf</code>) only covers names with
+    no drawing: the glyph picker, plugins and brand marks.</li>
 <li><strong>App icons:</strong> from the icon theme, never masked or re-shaped; sizes per §2.1; a contact shadow E1 under icons of
   48 or more on glass.</li>
 <li><strong>Cursors:</strong> one theme at a time, size 24 x ui_scale. The system theme is the default; six of our own (Nib, Ink, Pearl,

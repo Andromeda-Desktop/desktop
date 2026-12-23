@@ -18,6 +18,7 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
@@ -127,6 +128,7 @@ void TaskbarPreview::open(Request request) {
     }
   }
   m_hasHover = false;
+  m_lens.hide();
   const PopupSurfaceConfig config = surfaceConfig();
   if (reuse) {
     m_swapPending = true;
@@ -198,35 +200,9 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
   const float height = std::round(static_cast<float>(2 * kPad + cardH()) * s);
   m_chrome = popup_chrome::computeGeometry(width, height, m_config.config().shell.shadow, Style::popupShadowsEnabled());
 
-  const std::string& bar = m_request.barPosition;
-  const auto gap = static_cast<std::int32_t>(std::lround(Style::spaceSm * s));
-  PopupAnchor anchor = PopupAnchor::Top;
-  PopupGravity gravity = PopupGravity::Top;
-  std::int32_t offsetX = 0;
-  std::int32_t offsetY = -gap;
-  popup_chrome::Attachment attachment{
-      .horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Bottom
-  };
-  if (bar == "top") {
-    anchor = PopupAnchor::Bottom;
-    gravity = PopupGravity::Bottom;
-    offsetY = gap;
-    attachment.vertical = popup_chrome::VerticalAttachment::Top;
-  } else if (bar == "left") {
-    anchor = PopupAnchor::Right;
-    gravity = PopupGravity::Right;
-    offsetX = gap;
-    offsetY = 0;
-    attachment = {.horizontal = popup_chrome::HorizontalAttachment::Left,
-                  .vertical = popup_chrome::VerticalAttachment::Center};
-  } else if (bar == "right") {
-    anchor = PopupAnchor::Left;
-    gravity = PopupGravity::Left;
-    offsetX = -gap;
-    offsetY = 0;
-    attachment = {.horizontal = popup_chrome::HorizontalAttachment::Right,
-                  .vertical = popup_chrome::VerticalAttachment::Center};
-  }
+  const auto place = ContextMenuPopup::edgePlacement(
+      m_request.barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * s))
+  );
   PopupSurfaceConfig config{
       .anchorX = m_request.anchor.x,
       .anchorY = m_request.anchor.y,
@@ -234,18 +210,15 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
       .anchorHeight = std::max(1, m_request.anchor.height),
       .width = m_chrome.surfaceWidth,
       .height = m_chrome.surfaceHeight,
-      .anchor = anchor,
-      .gravity = gravity,
-      .constraintAdjustment = PopupConstraint::SlideX
-          | PopupConstraint::SlideY
-          | PopupConstraint::FlipX
-          | PopupConstraint::FlipY,
-      .offsetX = offsetX,
-      .offsetY = offsetY,
+      .anchor = place.anchor,
+      .gravity = place.gravity,
+      .constraintAdjustment = place.constraintAdjustment,
+      .offsetX = place.offsetX,
+      .offsetY = place.offsetY,
       .serial = m_platform.lastInputSerial(),
       .grab = false,
   };
-  popup_chrome::applyToConfig(config, m_chrome, attachment);
+  popup_chrome::applyToConfig(config, m_chrome);
   return config;
 }
 
@@ -277,7 +250,7 @@ void TaskbarPreview::close() {
 
 void TaskbarPreview::closeNow() {
   m_animations.cancelAll();
-  m_scaleAnim = m_opacityAnim = m_lensLeadAnim = m_lensTrailAnim = m_lensFadeAnim = 0;
+  m_scaleAnim = m_opacityAnim = 0;
   m_closing = false;
   m_swapPending = false;
   m_swapTimer.stop();
@@ -285,7 +258,8 @@ void TaskbarPreview::closeNow() {
   m_refresh.stop();
   m_capture->cancelInFlight();
   m_input.setSceneRoot(nullptr);
-  m_lens = nullptr;
+  m_lens = LensTrack{};
+  m_closeButtons.clear();
   m_cardGlass.reset();
   m_buttonHeld = false;
   // The scene first: its images unload textures through the surface's renderer.
@@ -342,55 +316,24 @@ void TaskbarPreview::applyTransform() {
   }
 }
 
-// Travel (P1): the edge toward the new slot leads on snap, the other trails on trail, so the lens stretches and settles.
-// Reduced motion: both edges jump and the lens fades in at its new place.
 void TaskbarPreview::moveLens(std::size_t slot) {
   const float s = m_request.contentScale;
   const float left = slotX(slot);
-  const float right = left + cardW() * s;
-  if (!m_hasHover) {
-    m_animations.cancel(m_lensLeadAnim);
-    m_animations.cancel(m_lensTrailAnim);
-    m_lensLeadAnim = m_lensTrailAnim = 0;
-    m_lensLeft = left;
-    m_lensRight = right;
-    applyLens();
-    return;
-  }
-  const bool forward = left > m_lensLeft;
-  const auto edge = [this](bool leftEdge) {
-    return [this, leftEdge](float v) {
-      (leftEdge ? m_lensLeft : m_lensRight) = v;
-      applyLens();
-    };
-  };
-  m_lensLeadAnim = m_animations.drive(
-      m_lensLeadAnim, forward ? m_lensRight : m_lensLeft, forward ? right : left, Style::spring(Tokens::springSnap),
-      edge(!forward), [this] { m_lensLeadAnim = 0; }, nullptr, 0.0F, Unit::Px, true
+  m_lens.moveTo(
+      left, left + cardW() * s, m_chrome.contentY() + kPad * s, cardH() * s,
+      Style::scaledRadius(static_cast<float>(kLensRound), s), true
   );
-  m_lensTrailAnim = m_animations.drive(
-      m_lensTrailAnim, forward ? m_lensLeft : m_lensRight, forward ? left : right, Style::spring(Tokens::springTrail),
-      edge(forward), [this] { m_lensTrailAnim = 0; }, nullptr, 0.0F, Unit::Px, true
-  );
-  if (MotionService::instance().reduced()) {
-    m_lensOpacity = 0.0F;
-    m_lensFadeAnim = m_animations.drive(
-        m_lensFadeAnim, 0.0F, 1.0F, Style::spring(Tokens::springFade),
-        [this](float v) {
-          m_lensOpacity = v;
-          applyLens();
-        },
-        [this] { m_lensFadeAnim = 0; }
-    );
-  }
-  applyLens();
 }
 
-void TaskbarPreview::applyLens() {
-  if (m_lens != nullptr) {
-    m_lens->setPosition(std::round(m_lensLeft), m_lens->y());
-    m_lens->setSize(std::max(1.0F, std::round(m_lensRight - m_lensLeft)), m_lens->height());
-    m_lens->setOpacity(m_lensOpacity);
+// The lens and the close button of the hovered card change in place: a rebuild would upload every snapshot again.
+void TaskbarPreview::applyHover() {
+  if (!m_hasHover) {
+    m_lens.fadeOut();
+  }
+  for (const auto& [slot, button] : m_closeButtons) {
+    const bool shown = m_hasHover && m_hovered == slot;
+    button->setOpacity(shown ? 1.0F : 0.0F);
+    button->setHitTestVisible(shown);
   }
   if (m_surface != nullptr) {
     m_surface->requestRedraw();
@@ -509,6 +452,7 @@ void TaskbarPreview::requestRebuild() {
 void TaskbarPreview::build() {
   UiPhaseScope layoutPhase(UiPhase::Layout);
   m_dirty = false;
+  m_closeButtons.clear();
   Renderer& renderer = m_surface->renderTarget().renderer();
   const float s = m_request.contentScale;
   m_sceneRoot = ui::node({});
@@ -536,18 +480,12 @@ void TaskbarPreview::build() {
       m_opacity
   );
 
-  m_sceneRoot->addChild(ui::box({
-      .out = &m_lens,
-      .fill = colorSpecFromRole(ColorRole::Lens),
-      .radius = static_cast<float>(kLensRound) * s,
-      .width = cardW() * s,
-      .height = cardH() * s,
-      .visible = m_hasHover,
-      .participatesInLayout = false,
-  }));
+  m_lens.setFlat(colorSpecFromRole(ColorRole::Lens));
+  m_lens.attach(*m_sceneRoot, &m_animations, false, s);
+  if (m_hasHover) {
+    moveLens(m_hovered);
+  }
   const float originY = m_chrome.contentY() + kPad * s;
-  m_lens->setPosition(m_lensLeft, originY);
-  applyLens();
   const float headerY = originY + kCardPad * s;
   const float thumbY = headerY + (kHeader + kHeaderGap) * s;
   const auto addIcon = [&](const ResolvedIcon& resolved, float x) {
@@ -633,7 +571,7 @@ void TaskbarPreview::build() {
         moveLens(slot);
         m_hasHover = true;
         m_hovered = slot;
-        requestRebuild();
+        applyHover();
         schedulePeek(slot);
       }
     });
@@ -742,7 +680,6 @@ void TaskbarPreview::build() {
         .radius = kHeader * 0.5F * s,
         .width = kHeader * s,
         .height = kHeader * s,
-        .visible = m_hasHover && m_hovered == slot,
         .participatesInLayout = false,
         .onClick = [this, window = card.window] {
           m_platform.closeToplevelInfo(window);
@@ -750,7 +687,9 @@ void TaskbarPreview::build() {
         },
     }));
     closeButton->setPosition(closeX, headerY);
+    m_closeButtons.emplace_back(slot, closeButton);
   }
+  applyHover();
 
   for (const auto& child : m_sceneRoot->children()) {
     child->layout(renderer);
@@ -777,7 +716,7 @@ bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
     m_input.pointerLeave();
     if (m_hasHover) {
       m_hasHover = false;
-      requestRebuild();
+      applyHover();
     }
     if (m_onPointerLeave) {
       m_onPointerLeave();

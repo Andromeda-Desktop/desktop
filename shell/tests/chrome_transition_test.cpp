@@ -335,7 +335,7 @@ namespace {
 
     DockConfig pinned = base;
     pinned.pinned.push_back("org.example.App");
-    TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, pinned));
+    TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, pinned));
 
     DockConfig mixed = blur;
     mixed.hide = shell::ChromeHiding::Always;

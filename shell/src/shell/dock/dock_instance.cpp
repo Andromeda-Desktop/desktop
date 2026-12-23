@@ -432,7 +432,7 @@ namespace shell::dock {
     shell::dock::syncDockItemRestPositions(instance, cfg);
     // The layout put the icons and pill back at rest while the zoom state keeps its scales: re-apply it in this frame,
     // or the icons show rest sizes until the zoom changes (a tap on the launcher rebuilds the dock).
-    if (instance.hoverPointerValid || instance.hoverAmount > 0.0F) {
+    if (shell::dock::hoverZoomRunning(instance)) {
       (void)shell::dock::updateHoverZoom(instance, instance.snapshot, 0.0F, true);
     }
 

@@ -363,6 +363,12 @@ WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const Wid
     }
   }
 
+  // On a full-width bar a button whose own cell is as tall as the bar's cells is the whole cell.
+  const float barCell = std::round(static_cast<float>(bar.thickness) * bar.capsuleThickness);
+  if (!bar.islands && widget != nullptr && widget->getDouble("cell_size", 0.0) >= static_cast<double>(barCell)) {
+    spec.padding = 0.0F;
+  }
+
   if (!spec.enabled) {
     return spec;
   }

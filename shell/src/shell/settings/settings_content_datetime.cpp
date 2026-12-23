@@ -3,6 +3,7 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -151,14 +152,10 @@ namespace settings {
       Flex* card = addSettingsGroupCard(content, i18n::tr("settings.datetime.formats"), scale);
       auto hourRow = labelRow("", i18n::tr("settings.datetime.24-hour"), scale);
       addResetButton(*hourRow, ctx, {"shell", "time_format"});
-      hourRow->addChild(ui::toggle({
-          .checked = formatIs24Hour(shell.timeFormat),
-          .scale = scale,
-          .onChange =
-              [set = ctx.setOverride, format = shell.timeFormat](bool on) {
-                set({"shell", "time_format"}, formatWithHourCycle(format, on));
-              },
-      }));
+      hourRow->addChild(ctx.factory->makeValueToggle(
+          formatIs24Hour(shell.timeFormat), {"shell", "time_format"}, formatWithHourCycle(shell.timeFormat, true),
+          formatWithHourCycle(shell.timeFormat, false)
+      ));
       card->addChild(std::move(hourRow));
 
       const std::time_t now = std::time(nullptr);

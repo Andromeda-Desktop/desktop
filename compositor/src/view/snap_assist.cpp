@@ -376,7 +376,7 @@ namespace andromeda {
   }
 
   void SnapAssist::syncThumbnail(const Stage& stage, Card& card) {
-    const int thumbRadius = scaledRadius(Tokens::componentSnapAssistThumbRadius, config().appearance.uiScale);
+    const double uiScale = config().appearance.uiScale;
     View* view = card.view.get();
     if (view == nullptr || card.tree == nullptr) {
       return;
@@ -397,7 +397,7 @@ namespace andromeda {
           .parent = card.surfaces,
           .geometry = view->committedContentBox(),
           .zoom = card.zoom,
-          .radius = thumbRadius,
+          .radius = scaledRadius(Tokens::componentSnapAssistThumbRadius, uiScale),
           .roundTop = bar == 0,
       };
       wlr_surface_for_each_surface(root, copySurface, &walk);
@@ -414,7 +414,7 @@ namespace andromeda {
             .contentY = static_cast<int>(std::lround(bar / card.zoom)),
             .contentWidth = geometry.width,
             .contentHeight = geometry.height,
-            .cornerRadius = static_cast<int>(std::lround(thumbRadius / card.zoom)),
+            .cornerRadius = scaledRadius(Tokens::componentSnapAssistThumbRadius, uiScale / card.zoom),
             .titleBarHeight = titleBar(*view),
             .scale = static_cast<float>(rasterScale(stage.output)),
             .zoom = card.zoom,

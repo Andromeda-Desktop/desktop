@@ -1189,16 +1189,18 @@ namespace andromeda {
       const wlr_box& geo = view->committedContentBox();
       const int x = view->layoutTargetX();
       const int y = view->layoutTargetY();
+      // The server title bar sits above the content box.
+      const int titleBar = std::max(0, view->titleBarHeight());
       const auto inside = [&](const wlr_box& area) {
-        return x >= area.x && y >= area.y && x + geo.width <= area.x + area.width
+        return x >= area.x && y - titleBar >= area.y && x + geo.width <= area.x + area.width
             && y + geo.height <= area.y + area.height;
       };
       if (previousUsable.width <= 0 || !inside(previousUsable) || inside(usable) || geo.width > usable.width
-          || geo.height > usable.height) {
+          || geo.height + titleBar > usable.height) {
         return false;
       }
       const int nx = std::clamp(x, usable.x, usable.x + usable.width - geo.width);
-      const int ny = std::clamp(y, usable.y, usable.y + usable.height - geo.height);
+      const int ny = std::clamp(y, usable.y + titleBar, usable.y + usable.height - geo.height);
       if (animate) {
         view->animateTo(nx, ny);
       } else {

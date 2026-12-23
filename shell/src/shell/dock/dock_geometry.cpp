@@ -431,6 +431,7 @@ namespace shell::dock {
   bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next) {
     DockConfig comparable = next;
     comparable.compositorBlur = current.compositorBlur;
+    comparable.pinned = current.pinned;
     return comparable == current;
   }
 

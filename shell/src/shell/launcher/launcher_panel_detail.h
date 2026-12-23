@@ -632,7 +632,7 @@ namespace launcher_detail {
       // Start tiles: p 8, icon 32, g 8, two 16 caption lines fill the 80 tile.
       const float gap = (m_style.start ? Tokens::spaceP8 : Style::spaceXs) * m_style.scale;
       const float padding = Style::spaceSm * m_style.scale;
-      const float radius = Style::scaledRadius(m_style.start ? Tokens::radiusR8 : Tokens::radiusR16, m_style.scale);
+      const float radius = Style::scaledRadius(m_style.start ? Tokens::radiusR12 : Tokens::radiusR16, m_style.scale);
       auto col = ui::column({
           .out = &m_col,
           .align = FlexAlign::Center,

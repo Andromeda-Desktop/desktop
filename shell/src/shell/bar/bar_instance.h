@@ -57,6 +57,7 @@ struct BarCapsuleRun {
   std::size_t accordionVisibleIndex = 0;
   bool accordionExpanded = false;
   float accordionProgress = 0.0F; // 0 = collapsed, 1 = fully expanded
+  AnimationManager::Id accordionAnimId = 0;
 };
 
 struct BarInstance {
@@ -186,6 +187,8 @@ struct BarInstance {
   // Maps each widget's root node to its Widget so hover-change events resolve to the owning widget.
   std::unordered_map<const Node*, Widget*> widgetByRoot;
   Widget* hoverHighlightWidget = nullptr;
+  // The press spring of each area, so a release continues its own press.
+  std::unordered_map<const InputArea*, AnimationManager::Id> pressAnims;
 
   Signal<>::ScopedConnection paletteConn;
   Signal<>::ScopedConnection glassConn;

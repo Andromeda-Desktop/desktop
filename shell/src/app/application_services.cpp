@@ -114,6 +114,7 @@
 #include "system/keyboard_backlight_service.h"
 #include "system/system_monitor_service.h"
 #include "ui/app_icon_colorization.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/controls/input.h"
 #include "ui/dialogs/color_picker_dialog.h"
 #include "ui/dialogs/file_dialog.h"
@@ -1375,7 +1376,7 @@ void Application::initAuxServicesAndHooks() {
     requestAllSurfacesRedraw();
     m_bar.refresh();
     m_lockScreen.onThemeChanged();
-    m_trayMenu.onThemeChanged();
+    ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
     m_wallpaperWindow.onThemeChanged();
@@ -1967,9 +1968,11 @@ void Application::initEarlySessionBusAndTray() {
     m_trayMenu.onTrayChanged();
     m_keyboardLayoutOsd.onTrayChanged(*m_trayService, m_configService.config(), true);
   });
-  m_trayService->setMenuToggleCallback([this](const std::string& itemId, float contentScale) {
-    m_trayMenu.toggleForItem(itemId, contentScale);
-  });
+  m_trayService->setMenuToggleCallback(
+      [this](const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor) {
+        m_trayMenu.toggleForItem(itemId, contentScale, anchor);
+      }
+  );
   startTrayService();
 }
 
@@ -2351,6 +2354,11 @@ void Application::initSessionBusServices() {
     try {
       m_sessionActivity = std::make_unique<SessionActivityWatch>(*m_bus);
       m_sessionActivity->addSleepListener([this](bool sleeping) { onSessionSleep(sleeping); });
+      m_sessionActivity->addDriversListener([this](bool awake) {
+        if (m_systemMonitor != nullptr) {
+          m_systemMonitor->setDriversAwake(awake);
+        }
+      });
       m_sessionActivity->addChangeListener([this] { applyFocusTriggers(); });
       m_sessionActivity->addIdleListener([this](bool idle) { m_screenTimeService.setPaused(ScreenTimeService::Idle, idle); });
     } catch (const std::exception& e) {

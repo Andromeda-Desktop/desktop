@@ -95,6 +95,7 @@ public:
   [[nodiscard]] float preferredWidth() const override;
   [[nodiscard]] float preferredHeight() const override;
   [[nodiscard]] bool fitsContentHeight() const noexcept override { return usesBrowserLayout() || usesStartLayout(); }
+  [[nodiscard]] bool centersWithCenterLane() const override { return usesStartLayout(); }
   [[nodiscard]] float centerTopFraction() const noexcept override { return usesBrowserLayout() ? 0.2F : 0.0F; }
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
   // Concept C: the search capsule, each mode drop and the results are separate glass pieces.
@@ -265,6 +266,7 @@ private:
     Flex* startAllHead = nullptr;
     Button* startViewButton = nullptr;
     Button* startBack = nullptr;
+    Flex* startFooter = nullptr;
     Button* startFiles = nullptr;
     VirtualGridView* startCardGrid = nullptr;
     Label* startName = nullptr;

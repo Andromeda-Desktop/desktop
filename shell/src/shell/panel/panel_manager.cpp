@@ -886,8 +886,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       || (activePlacement == PanelPlacement::Attached
           && m_attachedPanelAvailabilityCallback != nullptr
           && !m_attachedPanelAvailabilityCallback(request.output, m_sourceBarName));
+  const bool hangsFromAnchor =
+      request.hasAnchorPosition && !(request.fromCenterLane && m_activePanel->centersWithCenterLane());
   const bool useFloatingAnchor = !useCenterScreenLayout
-      && request.hasAnchorPosition
+      && hangsFromAnchor
       && (morphFromIsland || openNearClickEnabled(m_activePanel, m_activePanelId, m_config));
   const auto barRect = resolveBarVisibleRect(barConfig, outputWidth, outputHeight);
   // A content-fitted slot reserves the panel's maximum height up front, so it must fit
@@ -1288,7 +1290,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     std::int32_t visualX = 0;
     std::int32_t visualY = 0;
     const bool useAnchorForAttached =
-        request.hasAnchorPosition && openNearClickEnabled(m_activePanel, m_activePanelId, m_config);
+        hangsFromAnchor && openNearClickEnabled(m_activePanel, m_activePanelId, m_config);
     // A position on the bar's own edge aligns the panel to that end of the bar, at the
     // same inset bound the click anchor clamps to; anything else stays bar-centered.
     const auto attachedAlign = shell::attachedPositionAlign(panelPosition, barPosition);
@@ -3032,6 +3034,14 @@ float PanelManager::panelRadius() const {
   return m_attachedToBar ? Style::scaledRadiusXl(scale) : Style::scaledRadius(Tokens::componentSheetRadius, scale);
 }
 
+Radii PanelManager::bodyRadii() const {
+  const CornerShapes corners = m_attachedToBar ? attached_panel::cornerShapes(m_attachedBarPosition) : CornerShapes{};
+  const auto rounded = [radius = panelRadius()](CornerShape shape) {
+    return shape == CornerShape::Convex ? radius : 0.0F;
+  };
+  return Radii{rounded(corners.tl), rounded(corners.tr), rounded(corners.br), rounded(corners.bl)};
+}
+
 float PanelManager::detachedBackgroundOpacity() const {
   return m_islandBackgroundOpacity.value_or(Style::islandGlass().tint);
 }
@@ -4067,7 +4077,7 @@ void PanelManager::driveContentMorph(float target, bool open) {
           passContentGate();
         }
       }),
-      onSheet([this] { m_morphProgressId = 0; }), m_sceneRoot.get(), 0.0F, Unit::Progress
+      onSheet([this] { m_morphProgressId = 0; }), m_sceneRoot.get(), 0.0F, Unit::Progress, true
   );
 }
 

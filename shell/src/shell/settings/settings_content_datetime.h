@@ -11,8 +11,11 @@ class Flex;
 
 namespace settings {
 
+  class SettingsControlFactory;
+
   struct SettingsDateTimeContext {
     float scale = 1.0F;
+    SettingsControlFactory* factory = nullptr;
     const TimeDateService* timedate = nullptr;
     const Config* config = nullptr;
     std::function<void(std::string)> setTimezone;

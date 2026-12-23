@@ -22,7 +22,45 @@ int main() {
       (greetingClusters("\u0928\u092E\u0938\u094D\u0924\u0947")
        == Clusters{"\u0928", "\u092E", "\u0938\u094D\u0924\u0947"})
   );
+  // श्रीमान् जी: a final virama does not take the space along; गर्‍यो: the joiner keeps the eyelash ra with its
+  // ya.
+  TEST_CHECK((greetingClusters("श्रीमान् जी") == Clusters{"श्री", "मा", "न्", " ", "जी"}));
+  TEST_CHECK((greetingClusters("गर्\u200Dयो।") == Clusters{"ग", "र्\u200Dयो", "।"}));
+  TEST_CHECK((greetingClusters("हाँसौँ") == Clusters{"हाँ", "सौँ"}));
+  TEST_CHECK((greetingClusters("ज्ञानेन्द्र") == Clusters{"ज्ञा", "ने", "न्द्र"}));
   TEST_CHECK(greetingClusters("").empty());
+
+  // Runs: Devanagari gets its own face; spaces, digits, punctuation and emoji go with the letters before them.
+  using Runs = std::vector<GreetingRun>;
+  const auto runs = [](std::string_view text) { return greetingRuns(greetingClusters(text)); };
+  TEST_CHECK((runs("Hello") == Runs{{"Hello", false, 5}}));
+  TEST_CHECK((runs("शुभ प्रभात") == Runs{{"शुभ प्रभात", true, 6}}));
+  TEST_CHECK((runs("नमस्ते Amay!") == Runs{{"नमस्ते ", true, 4}, {"Amay!", false, 5}}));
+  TEST_CHECK((runs("Hi नमस्ते, 2083") == Runs{{"Hi ", false, 3}, {"नमस्ते, 2083", true, 9}}));
+  TEST_CHECK((runs("\"नमस्ते\" 🙏") == Runs{{"\"नमस्ते\" 🙏", true, 7}}));
+  TEST_CHECK((runs("123") == Runs{{"123", false, 3}}));
+  TEST_CHECK(runs("").empty());
+  TEST_CHECK(greetingHasDevanagari("Hi नमस्ते") && !greetingHasDevanagari("Hello 123") && !greetingHasDevanagari(""));
+
+  // Rise: English letter by letter, a Devanagari word whole.
+  const auto pieces = [](std::string_view text) { return greetingPieces(greetingClusters(text)); };
+  TEST_CHECK((pieces("Hey") == std::vector<int>{1, 1, 1}));
+  TEST_CHECK((pieces("शुभ प्रभात!") == std::vector<int>{2, 0, 1, 4, 0, 0, 0}));
+  TEST_CHECK((pieces("Hi आमा") == std::vector<int>{1, 1, 1, 2, 0}));
+  TEST_CHECK((pieces("आमा Hi") == std::vector<int>{2, 0, 1, 1, 1}));
+
+  // Markup: the language is always named, the text is escaped, and the eyelash ra takes the form every font draws.
+  TEST_CHECK(greetingDevanagariMarkup("आमा & <बा>", "ne") == "<span lang=\"ne\">आमा &amp; &lt;बा&gt;</span>");
+  TEST_CHECK(greetingDevanagariMarkup("गर्\u200Dयो", "hi") == "<span lang=\"hi\">ग\u0931\u094Dयो</span>");
+
+  // Every greeting font has a Devanagari face of its own.
+  for (const GreetingFont& font : greetingFonts()) {
+    TEST_CHECK(!font.devanagari.family.empty() && !font.devanagari.file.empty() && !font.devanagari.language.empty());
+    TEST_CHECK(font.devanagari.size >= 48.0F && font.devanagari.size <= 84.0F);
+    for (const GreetingFont& other : greetingFonts()) {
+      TEST_CHECK(&other == &font || other.devanagari.file != font.devanagari.file);
+    }
+  }
 
   // Clean: no line breaks or controls, trimmed, at most 24 characters.
   TEST_CHECK(greetingTextClean("  Hello\n there\t ") == "Hello there");

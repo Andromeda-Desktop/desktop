@@ -2883,8 +2883,7 @@ int main() {
     ok = expect(source != nullptr && zone != nullptr && source->inputArea() != nullptr, "row drag fixture built") && ok;
     if (source != nullptr && zone != nullptr && source->inputArea() != nullptr) {
       ok = expect(
-               source->inputArea()->cursorShape() == CursorShape::Default,
-               "grabCursor = false hovers with the plain pointer"
+               source->inputArea()->cursorShape() == CursorShape::Default, "grabCursor = false hovers with the arrow"
            )
           && ok;
       ok = expect(zone->width() == 4.0F, "row insertion zone keeps its collapsed width at rest") && ok;

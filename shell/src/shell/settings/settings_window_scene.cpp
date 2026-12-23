@@ -87,6 +87,53 @@ namespace {
     });
   }
 
+  // The title bar's row. Its title stands over the middle of the page pane, or as near as the buttons beside it allow.
+  class HeaderRow : public Flex {
+  public:
+    void setTitle(Node* title, float scale) {
+      m_title = title;
+      m_scale = scale;
+    }
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      Flex::doLayout(renderer);
+      placeTitle();
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      Flex::doArrange(renderer, rect);
+      placeTitle();
+    }
+
+  private:
+    void placeTitle() {
+      if (m_title == nullptr) {
+        return;
+      }
+      float low = 0.0F;
+      float high = width();
+      const float middle = m_title->x() + m_title->width() * 0.5F;
+      for (const auto& child : children()) {
+        if (child.get() == m_title || !child->participatesInLayout() || child->flexGrow() > 0.0F) {
+          continue;
+        }
+        if (child->x() + child->width() * 0.5F < middle) {
+          low = std::max(low, child->x() + child->width() + gap());
+        } else {
+          high = std::min(high, child->x() - gap());
+        }
+      }
+      const float centre = settings::metrics::livePageLayout().paneCentre * m_scale;
+      const float x = (Style::rtl() ? width() - centre : centre) - m_title->width() * 0.5F;
+      m_title->setPosition(
+          std::round(std::clamp(x, low, std::max(low, high - m_title->width()))), m_title->y()
+      );
+    }
+
+    Node* m_title = nullptr;
+    float m_scale = 1.0F;
+  };
+
   // Shortcuts edits the compositor's keybinds, so it shows only where the compositor's settings manager is bound.
   std::vector<settings::SettingsSection>
   sectionKeys(const std::vector<settings::SettingEntry>& entries, bool compositorSettings) {
@@ -610,6 +657,21 @@ void SettingsWindow::scrollSidebarNodeIntoView(const Node* node) {
   scrollNodeIntoScrollView(*m_sidebarScrollView, &m_sidebarScrollState, *node, Style::spaceXs * uiScale());
 }
 
+bool SettingsWindow::sidebarSelectionInView() const {
+  if (m_sidebarSelected == nullptr || m_sidebarScrollView == nullptr) {
+    return false;
+  }
+  float x = 0.0F;
+  float rowTop = 0.0F;
+  float viewTop = 0.0F;
+  Node::absolutePosition(m_sidebarSelected, x, rowTop);
+  Node::absolutePosition(m_sidebarScrollView, x, viewTop);
+  const float padding = m_sidebarScrollView->viewportPaddingV();
+  constexpr float kRounding = 0.5F;
+  return rowTop >= viewTop + padding - kRounding
+      && rowTop + m_sidebarSelected->height() <= viewTop + m_sidebarScrollView->height() - padding + kRounding;
+}
+
 void SettingsWindow::scrollFocusedAreaIntoView(InputArea* area) {
   if (area == nullptr) {
     return;
@@ -981,9 +1043,7 @@ void SettingsWindow::rebuildSettingsContent() {
     selectedDockMonitorOverride = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
   }
 
-  m_contentContainer->setDirection(FlexDirection::Vertical);
-  m_contentContainer->setAlign(FlexAlign::Stretch);
-  m_contentContainer->setGap(Tokens::spaceP24 * scale);
+  m_contentContainer->beginPage(m_searchQuery.empty() ? m_selectedSection + '\t' + m_detail : std::string{});
   logSettingsProfile("rebuildContent setup", phaseProfileWatch);
   phaseProfileWatch.reset();
 
@@ -1094,7 +1154,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   if (pageRows) {
     addDisplaysContent(scale);
-    addDateTimeContent(scale);
+    addDateTimeContent(scale, [&] { return makeContentContext(cfg, selectedBar, selectedMonitorOverride); });
   }
   // Hand-built pages lead with their hero card; the page's registry rows follow.
   if (pageRows || detailOpen) {
@@ -1282,14 +1342,14 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
     });
   };
 
-  auto row = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fill = colorSpecFromRole(ColorRole::Fill1),
-      .minHeight = settings::metrics::kTitleBarHeight * scale,
-      .fillWidth = true,
-      .configure = [scale](Flex& flex) { flex.setPadding(0.0F, Style::spaceSm * scale); },
-  });
+  auto row = std::make_unique<HeaderRow>();
+  row->setDirection(FlexDirection::Horizontal);
+  row->setAlign(FlexAlign::Center);
+  row->setGap(Style::spaceSm * scale);
+  row->setFill(colorSpecFromRole(ColorRole::Fill1));
+  row->setMinHeight(settings::metrics::kTitleBarHeight * scale);
+  row->setFillWidth(true);
+  row->setPadding(0.0F, Style::spaceSm * scale);
   const auto windowButton = [&](const char* glyph, std::function<void()> onClick) {
     row->addChild(
         ui::button({
@@ -1371,10 +1431,13 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
     row->addChild(ui::row({.flexGrow = 1.0F}, buildSearchField(scale)));
   } else {
     row->addChild(ui::spacer());
-    row->addChild(makeLabel(
-        i18n::tr("settings.window.title"), Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::Label1),
-        FontWeight::Bold
-    ));
+    row->setTitle(
+        row->addChild(makeLabel(
+            i18n::tr("settings.window.title"), Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::Label1),
+            FontWeight::Bold
+        )),
+        scale
+    );
     row->addChild(ui::spacer());
   }
 
@@ -1505,6 +1568,21 @@ void SettingsWindow::onGlassChanged() {
   requestRedraw();
 }
 
+void SettingsWindow::applyPageLayout(float scale) {
+  const auto& layout = settings::metrics::livePageLayout();
+  if (m_bodyRow != nullptr) {
+    m_bodyRow->setPadding(0.0F, layout.inset * scale);
+  }
+  if (m_contentScrollView != nullptr) {
+    m_contentScrollView->setMaxContentWidth(layout.page * scale, ScrollView::ContentAlign::Centre);
+  }
+  if (m_contentContainer != nullptr) {
+    m_contentContainer->setColumns(
+        layout.twoColumns, settings::metrics::kPageColumnGap * scale, settings::metrics::kContentWideMaxWidth * scale
+    );
+  }
+}
+
 std::unique_ptr<Flex> SettingsWindow::buildBody(
     float scale, const Config& cfg, const std::vector<const settings::SettingsPage*>& pages,
     const std::vector<std::string>& availableBars, const std::string& resetPageScope,
@@ -1534,6 +1612,8 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
           .moreExpanded = m_sidebarMoreExpanded,
           .searchField = std::move(sidebarSearch),
           .compact = rail,
+          .width = settings::metrics::livePageLayout().sidebar,
+          .rowHeight = settings::metrics::livePageLayout().sidebarRow,
           .fill = !showPage,
           .accountName = sessionDisplayName(),
           .accountAvatarPath = shell::avatarDisplayPath(m_accounts, cfg),
@@ -1601,9 +1681,9 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
       .scrollbarVisible = true,
       .scrollbarAutoHide = true,
       .viewportPaddingH = settings::metrics::kPagePadding * scale,
-      .maxContentWidth = settings::metrics::liveContentWidth() * scale,
+      .maxContentWidth = settings::metrics::livePageWidth() * scale,
       .contentAlign = ScrollView::ContentAlign::Centre,
-      .viewportPaddingV = Style::spaceXs * scale,
+      .viewportPaddingV = settings::metrics::kPagePadding * scale,
       .flexGrow = 1.0F,
       .onScrollChanged =
           [this](float /*offset*/) {
@@ -1617,10 +1697,16 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(
   });
 
   auto* content = m_contentScrollView->content();
-  m_contentContainer = content;
   content->setDirection(FlexDirection::Vertical);
   content->setAlign(FlexAlign::Stretch);
-  content->setGap(Style::spaceLg * scale);
+  auto columns = std::make_unique<settings::PageColumns>(m_pageColumns);
+  m_contentContainer = columns.get();
+  columns->setDirection(FlexDirection::Vertical);
+  columns->setAlign(FlexAlign::Stretch);
+  columns->setGap(Tokens::spaceP24 * scale);
+  content->addChild(std::move(columns));
+  m_bodyRow = body.get();
+  applyPageLayout(scale);
   auto footer = ui::column({.out = &m_pageFooter, .align = FlexAlign::Stretch, .visible = false, .participatesInLayout = false});
   rebuildSettingsContent();
 
@@ -2303,6 +2389,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_sidebarNode = nullptr;
   m_sidebarSelected = nullptr;
   m_sidebarBlurSent.reset();
+  m_bodyRow = nullptr;
   m_contentContainer = nullptr;
   m_pageFooter = nullptr;
   m_sceneRoot = ui::node({});

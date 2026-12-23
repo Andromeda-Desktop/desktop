@@ -69,6 +69,53 @@ namespace {
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
+  void checkDesktopLayoutBarsMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 23
+      [bar.windows]
+      center = ["start", "windows_taskbar"]
+      capsule_radius = 8.0
+      padding = 0
+      capsule_group = [{ id = "status", radius = 8.0, widget_spacing = 8 }, { id = "mine", radius = 8.0, widget_spacing = 8 }]
+      [widget.control_center_button]
+      cell_size = 32
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      capsule_radius = 8.0
+      padding = 0
+      [bar.edited]
+      center = ["windows_taskbar"]
+      capsule_radius = 6.0
+      padding = 4
+      [bar.other]
+      start = ["clock"]
+      capsule_radius = 8.0
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 23, diag);
+    const auto number = [&saved](std::string_view bar, std::string_view key) {
+      return saved["bar"][bar][key].value<double>().value_or(-1.0);
+    };
+    expect(number("windows", "capsule_radius") == 12.0, "a saved taskbar kept its old corners");
+    expect(number("windows", "padding") == 12.0, "a saved taskbar kept its flush end");
+    expect(number("macos", "capsule_radius") == 12.0, "a saved menu bar kept its old corners");
+    expect(number("macos", "padding") == 0.0, "a menu bar's own padding changed");
+    const auto& groups = *saved["bar"]["windows"]["capsule_group"].as_array();
+    expect(groups[0].as_table()->at("radius").value<double>() == 12.0, "the status group kept its old corners");
+    expect(groups[0].as_table()->at("widget_spacing").value<int>() == 16, "the status symbols kept their old pitch");
+    expect(
+        groups[1].as_table()->at("radius").value<double>() == 8.0
+            && groups[1].as_table()->at("widget_spacing").value<int>() == 8,
+        "a user's own group changed"
+    );
+    const auto widget = saved["widget"];
+    expect(widget["notifications"]["cell_size"].value<int>() == 40, "the taskbar bell kept its narrow cell");
+    expect(widget["launcher_button"]["cell_size"].value<int>() == 16, "the menu bar search kept its wide cell");
+    expect(widget["control_center_button"]["cell_size"].value<int>() == 32, "a user's cell size changed");
+    expect(number("edited", "capsule_radius") == 6.0 && number("edited", "padding") == 4.0, "a user's value changed");
+    expect(number("other", "capsule_radius") == 8.0, "a bar outside these layouts changed");
+  }
+
   void checkPinnedSettingsKeepsItsPin() {
     toml::table pinned = toml::parse(
         "[dock]\npinned = [\"foot\", \"dev.noctalia.Noctalia\"]\n[widget.apps]\npinned = [\"dev.noctalia.Noctalia\"]\n"
@@ -634,6 +681,7 @@ int main() {
   checkTaskbarCombineMigration();
   checkLockscreenThemeMigration();
   checkPinnedSettingsKeepsItsPin();
+  checkDesktopLayoutBarsMigration();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();

@@ -918,6 +918,9 @@ namespace andromeda {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
       self->lidSessionResumed();
+      // After a sleep the session is active again before logind ends the sleep: a freeze between the two must show.
+      requestLogSync();
+      self->reopenSecondaryCards();
     }
     if (self->m_globalShortcutService != nullptr) {
       if (self->m_session->active) {
@@ -1358,8 +1361,23 @@ namespace andromeda {
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
-          [this] { lockBehindBlank(); }, [this] { darkenForSleep(true); }
+          [this] { lockBehindBlank(); },
+          [this] { darkenForSleep(true); },
+          [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); },
+          [this] { m_backendManager->closeSecondaryCards(); }, [this] { reopenSecondaryCards(); },
+          [this] {
+            if (m_appsBus != nullptr) {
+              m_appsBus->setDriversAwake(true);
+            }
+            reopenSecondaryCards();
+          }
       );
+      m_backendManager->setSecondaryCardHandler([this](const std::string& node, bool answers) {
+        if (m_session != nullptr && m_session->active
+            && (m_sleepWatch->systemAwake() || (answers && m_sleepWatch->resumeStalled()))) {
+          m_backendManager->reopenSecondaryCard(node);
+        }
+      });
     }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
@@ -1984,6 +2002,9 @@ namespace andromeda {
   }
 
   void Server::onPrepareForSleep(bool sleeping) {
+    if (sleeping && m_appsBus != nullptr) {
+      m_appsBus->setDriversAwake(false);
+    }
     applyActivity(sleeping ? SessionEvent::Sleep : SessionEvent::Resume);
     if (!sleeping) {
       darkenForSleep(false);
@@ -1997,6 +2018,8 @@ namespace andromeda {
               auto* server = static_cast<Server*>(data);
               // An inactive session holds no DRM master: its outputs cannot present until it is active again.
               if (server->m_session != nullptr && !server->m_session->active) {
+                kLog.info("resume check: the session is not active {} ms after the sleep ended", kResumeCheckMs);
+                requestLogSync();
                 return 0;
               }
               bool stalled = false;
@@ -2028,6 +2051,7 @@ namespace andromeda {
               if (!stalled) {
                 kLog.info("resume check: every shown output presented a frame");
               }
+              requestLogSync();
               return 0;
             },
             this

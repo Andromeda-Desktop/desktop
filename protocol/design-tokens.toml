@@ -620,8 +620,11 @@ danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at 
 
 [component.sidebar]
 width = 240.0
+width_wide = 280.0  # Settings: beside a two-column page
 padding = 8.0
 row = 32.0
+row_tall = 36.0  # Settings: beside a two-column page, in a window at least tall_from high (every row still fits)
+tall_from = 1240.0
 row_radius = 8.0
 row_inset = 8.0
 group_top = 16.0
@@ -1160,4 +1163,7 @@ level_gap = 12.0     # Home: gap between the media tile and the two level pills
 padding = 24.0
 padding_compact = 16.0
 column = 640.0
-column_wide = 960.0  # Settings: the column's cap on picture and chart pages in a wide window, centred in the pane
+column_settings = 720.0  # Settings: the cap of a page column, alone or as one of two
+column_pair_min = 480.0  # Settings: two columns from the width that gives each this much
+column_wide = 960.0  # Settings: the cap of picture and chart pages with one column, and of a page with a single card
+margin_max = 72.0  # Settings: a two-column page's side margin; past it the sidebar and the page centre as one block

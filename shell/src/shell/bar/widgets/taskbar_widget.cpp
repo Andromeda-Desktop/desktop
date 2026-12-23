@@ -336,15 +336,7 @@ void TaskbarWidget::hoverTaskPreview(TaskRef ref, InputArea& area, bool entered)
     return;
   }
   m_previewCloseTimer.stop();
-  float x = 0.0F;
-  float y = 0.0F;
-  Node::absolutePosition(&area, x, y);
-  const PopupAnchorRect anchor{
-      .x = static_cast<std::int32_t>(std::round(x)),
-      .y = static_cast<std::int32_t>(std::round(y)),
-      .width = static_cast<std::int32_t>(std::round(area.width())),
-      .height = static_cast<std::int32_t>(std::round(area.height())),
-  };
+  const PopupAnchorRect anchor = popupAnchor(area, m_barPosition);
   // Open after 400 ms of hover; once open, it moves to the next button at once.
   if (m_preview != nullptr && m_preview->isOpen()) {
     openTaskPreview(ref, anchor);
@@ -769,28 +761,6 @@ void TaskbarWidget::glideSpacer(Box* spacer, float from, float to, bool leaving)
       finish, spacer, 0.0F, Unit::Px
   );
   requestDragLayout();
-  requestFrameTick();
-}
-
-// Press (P2): 0.96 up to 96 px, 0.98 up to 240 px, none above; down on press, back on release.
-void TaskbarWidget::pressTile(InputArea& tile, bool pressed) {
-  const float s = m_contentScale;
-  const float size = std::max(tile.width(), tile.height());
-  const float depth = size <= 96.0F * s ? 0.96F : size <= 240.0F * s ? 0.98F : 1.0F;
-  if (m_animations == nullptr || depth == 1.0F) {
-    return;
-  }
-  tile.setTransformOrigin(tile.width() * 0.5F, tile.height() * 0.5F);
-  InputArea* node = &tile;
-  m_animations->cancelForOwner(node);
-  m_animations->animateSpatial(
-      tile.scale(), pressed ? depth : 1.0F, Style::spring(pressed ? Tokens::springPress : Tokens::springRelease),
-      [this, node](float v) {
-        node->setScale(v);
-        requestRedraw();
-      },
-      {}, node
-  );
   requestFrameTick();
 }
 
@@ -1355,10 +1325,10 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
   const float tileWidthWithTitle = tileSize + (showWindowTitle ? windowTitleWidth + windowTitleGap : 0.0F);
 
   auto attachHover = [this](InputArea& area, float width, float height, std::function<void(bool)> onHover = nullptr) {
-    // Running-bar mode (board 1) uses r 8 cells with a fill_2 hover; the default keeps the bar capsule shape.
+    // Running-bar mode (board 1) lights its cells with fill_2, as the buttons beside them.
     const bool cells = m_configOptions.runningBar;
     auto hoverBox = ui::box({
-        .radius = cells ? Style::spaceSm * m_contentScale : resolvedBarCapsuleRadius(width, height),
+        .radius = resolvedBarCapsuleRadius(width, height),
         .width = width,
         .height = height,
         .configure = [](Box& box) { box.setZIndex(-1); },
@@ -1478,9 +1448,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       if (*pressBox != nullptr && data.button == BTN_LEFT) {
         (*pressBox)->setFill(colorSpecFromRole(data.pressed ? ColorRole::Fill3 : ColorRole::Fill2));
         requestRedraw();
-      }
-      if (data.button == BTN_LEFT) {
-        pressTile(*dragArea, data.pressed);
       }
       // m_drag.area is set on press and cleared when the gesture ends, so pointer identity alone
       // says whether this tile owns the live gesture.
@@ -3675,82 +3642,18 @@ ContextMenuPopup* TaskbarWidget::taskMenuPopup() {
 }
 
 void TaskbarWidget::openMenuBelowTile(InputArea& area, std::vector<ContextMenuControlEntry> entries) {
-  Surface* pointerSurface = m_platform.wayland().pointerSurface();
-  float absX = 0.0F;
-  float absY = 0.0F;
-  Node::absolutePosition(&area, absX, absY);
-  const float anchorInset = std::round(std::max(6.0F, Style::spaceSm * m_contentScale));
-  float anchorX = absX + anchorInset;
-  float anchorY = absY + anchorInset;
-  float anchorW = std::max(1.0F, area.width() - (anchorInset * 2.0F));
-  float anchorH = std::max(1.0F, area.height() - (anchorInset * 2.0F));
-
   constexpr float kTaskMenuWidth = 240.0F;
-  const std::int32_t gap = std::max(2, static_cast<std::int32_t>(std::lround(Style::spaceMd * m_contentScale)));
-
-  std::optional<ContextMenuPopupPlacement> placement;
-  if (m_barPosition == "top") {
-    anchorY = absY + area.height() + static_cast<float>(gap);
-    anchorH = 1.0F;
-  } else if (m_barPosition == "bottom") {
-    // Mirror top: gap from the task tile edge, not the pointer (tray still uses pointer-centered icons).
-    anchorX = absX;
-    anchorY = absY;
-    anchorW = area.width();
-    anchorH = 1.0F;
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Top,
-        .gravity = PopupGravity::Top,
-        .offsetX = 0,
-        .offsetY = -gap,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Center,
-            .vertical = popup_chrome::VerticalAttachment::Bottom
-        },
-    };
-  } else if (m_barPosition == "left") {
-    // Gravity-based placement instead of a width-derived anchor offset, so the menu can auto-size.
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Right,
-        .gravity = PopupGravity::Right,
-        .offsetX = gap,
-        .offsetY = 0,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Left,
-            .vertical = popup_chrome::VerticalAttachment::Center,
-        },
-    };
-  } else if (m_barPosition == "right") {
-    placement = ContextMenuPopupPlacement{
-        .anchor = PopupAnchor::Left,
-        .gravity = PopupGravity::Left,
-        .offsetX = -gap,
-        .offsetY = 0,
-        .chromeAttachment = popup_chrome::Attachment{
-            .horizontal = popup_chrome::HorizontalAttachment::Right,
-            .vertical = popup_chrome::VerticalAttachment::Center,
-        },
-    };
-  }
-
-  m_contextMenuPopup->open(
-      ContextMenuPopupRequest{
-          .entries = std::move(entries),
-          .minMenuWidth = kTaskMenuWidth * m_contentScale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
-          .maxVisible = 12,
-          .anchor =
-              PopupAnchorRect{
-                  .x = static_cast<std::int32_t>(std::round(anchorX)),
-                  .y = static_cast<std::int32_t>(std::round(anchorY)),
-                  .width = static_cast<std::int32_t>(std::round(anchorW)),
-                  .height = static_cast<std::int32_t>(std::round(anchorH)),
-              },
-          .parent =
-PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
-          .placement = placement,
-      }
-  );
+  ContextMenuPopupRequest request{
+      .entries = std::move(entries),
+      .minMenuWidth = kTaskMenuWidth * m_contentScale,
+      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxVisible = 12,
+      .parent = PopupParent{
+          .surface = m_platform.wayland().pointerSurface(), .output = m_platform.wayland().outputId(m_output)
+      },
+  };
+  placeMenu(request, area, m_barPosition);
+  m_contextMenuPopup->open(std::move(request));
 }
 
 TaskbarFit fitTaskbarTiles(

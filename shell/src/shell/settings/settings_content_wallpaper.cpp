@@ -10,6 +10,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
@@ -251,6 +252,7 @@ namespace settings {
     }
 
     Flex* body = addSettingsGroupCard(content, {}, scale);
+    spanPageColumns(content);
     auto* card = static_cast<Flex*>(body->addChild(ui::column({.align = FlexAlign::Stretch, .fillWidth = true})));
 
     if (connectors.size() > 1) {

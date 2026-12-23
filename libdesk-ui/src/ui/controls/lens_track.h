@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 // The one lens of a track (rulebook 6, P1): a lifted pane that travels between items. The edge toward the
 // target leads on `snap`, the other edge trails on `trail`, so the pane stretches across the gap and settles.
@@ -22,6 +23,11 @@ public:
     m_scale = scale;
     m_startId = 0;
     m_endId = 0;
+    m_fadeId = 0;
+    // A pane that was on its way out does not come back with the new parent.
+    if (std::exchange(m_fadingOut, false)) {
+      m_shown = false;
+    }
     m_start = m_targetStart;
     m_end = m_targetEnd;
     m_animations = animations;

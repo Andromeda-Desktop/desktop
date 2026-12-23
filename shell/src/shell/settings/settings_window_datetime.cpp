@@ -24,7 +24,9 @@ namespace {
 
 } // namespace
 
-void SettingsWindow::addDateTimeContent(float scale) {
+void SettingsWindow::addDateTimeContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_selectedSection != "date-time") {
     m_timeDateService.reset();
     return;
@@ -53,10 +55,12 @@ void SettingsWindow::addDateTimeContent(float scale) {
       });
     }
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsDateTime(
       *m_contentContainer,
       settings::SettingsDateTimeContext{
           .scale = scale,
+          .factory = &factory,
           .timedate = m_timeDateService.get(),
           .config = m_config != nullptr ? &m_config->config() : nullptr,
           .setTimezone =

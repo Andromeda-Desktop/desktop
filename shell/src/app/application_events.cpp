@@ -8,6 +8,7 @@
 #include "dbus/network/network_display.h"
 #include "dbus/upower/upower_service.h"
 #include "shell/auth/auth_column.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
 #include "pipewire/sound_player.h"
 #include "render/backend/render_backend.h"
@@ -87,7 +88,7 @@ void Application::recoverGraphicsAfterReset() {
     m_thumbnailService.invalidateGpuResources(m_renderContext.backend().textureManager());
     m_wallpaper.onGpuResourcesInvalidated();
     m_lockScreen.onGpuResourcesInvalidated();
-    m_trayMenu.requestLayout();
+    ContextMenuPopup::relayoutOpen();
     m_settingsWindow.requestRedraw();
     requestAllSurfacesRedraw();
     m_graphicsRecovery.succeeded();

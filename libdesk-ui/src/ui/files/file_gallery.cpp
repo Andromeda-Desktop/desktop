@@ -481,8 +481,9 @@ void FileGallery::placePhoto() {
   const float fy1 = std::clamp((m_stageH - y) / box.height, 0.0F, 1.0F);
   m_navigatorFrame->setPosition(m_navigator->x() + fx0 * m_navigator->width(),
                                 m_navigator->y() + fy0 * m_navigator->height());
-  m_navigatorFrame->setSize(std::max(4.0F, (fx1 - fx0) * m_navigator->width()),
-                            std::max(4.0F, (fy1 - fy0) * m_navigator->height()));
+  const float minFrame = Tokens::spaceP4 * m_scale;
+  m_navigatorFrame->setSize(std::max(minFrame, (fx1 - fx0) * m_navigator->width()),
+                            std::max(minFrame, (fy1 - fy0) * m_navigator->height()));
 }
 
 // The video subsurface covers the photo exactly; a video with no poster frame yet fits the free stage, keeping its own

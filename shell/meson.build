@@ -678,6 +678,7 @@ _noctalia_source_paths = [
   'src/shell/settings/config_export_dialog_modal.cpp',
   'src/shell/settings/settings_content.cpp',
   'src/shell/settings/settings_content_common.cpp',
+  'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/settings_display_models.cpp',
@@ -1111,6 +1112,8 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/flip_clock.cpp',
     'src/shell/auth/greeting_line.cpp',
     'src/shell/auth/greeting_style.cpp',
+    'src/shell/auth/logo_mark.cpp',
+    'src/shell/auth/logo_motion.cpp',
     'src/shell/auth/ryoku_auth_scene.cpp',
   ),
   dependencies: [desk_ui_dep],
@@ -1420,7 +1423,10 @@ if build_tests
     'auth_layout',
     'lock_free_layout',
     'clock_style',
+    'greeting_line',
     'greeting_style',
+    'logo_mark',
+    'logo_motion',
     'offscreen_render',
     'galaxy_render',
     'render_occlusion',
@@ -1488,6 +1494,7 @@ if build_tests
     'session_end_phase',
     'settings_display_models',
     'settings_displays',
+    'settings_page_columns',
     'settings_pages',
     'settings_choices',
     'settings_duration_choices',
@@ -1570,6 +1577,20 @@ if build_tests
     test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
       timeout: test_name == 'render_occlusion' ? 240 : 30)
   endforeach
+
+  fake_nvml = shared_library('nvidia-ml',
+    sources: files('tests/system_monitor_sleep/fake_nvml.cpp'),
+    soversion: '1',
+    build_by_default: false,
+  )
+  fake_nvml_env = environment()
+  fake_nvml_env.prepend('LD_LIBRARY_PATH', meson.current_build_dir())
+  system_monitor_sleep_test_exe = executable('system_monitor_sleep_test',
+    sources: files('tests/system_monitor_sleep_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('system_monitor_sleep', system_monitor_sleep_test_exe, depends: fake_nvml, env: fake_nvml_env, timeout: 30)
 
   askpass_client_test_exe = executable('askpass_client_test',
     sources: files('tests/askpass_client_test.cpp'),
