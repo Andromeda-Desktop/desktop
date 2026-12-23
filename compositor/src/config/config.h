@@ -814,9 +814,6 @@ namespace andromeda {
         bool optimized = true;
         int passes = Tokens::blurPasses;
         int radius = Tokens::blurRadius;
-        double noise = Tokens::blurNoise;
-        double brightness = Tokens::blurBrightness;
-        double contrast = Tokens::blurContrast;
         double saturation = Tokens::blurSaturation;
         bool operator==(const Blur&) const = default;
       } blur;
