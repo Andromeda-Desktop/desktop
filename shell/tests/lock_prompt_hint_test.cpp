@@ -128,6 +128,22 @@ namespace {
     TEST_CHECK(shows(column(in), "lockscreen.hint-face-fingerprint", false));
   }
 
+  // The field names what the stack asks for; the line carries only what the stack said, never a way in that rests.
+  void promptOfTheStack() {
+    Input in = fingerprintLockedOut();
+    in.prompting = true;
+    TEST_CHECK(column(in).text.empty());
+    in.status = "Code sent to your phone";
+    TEST_CHECK(shows(column(in), "Code sent to your phone", false));
+    in.statusError = true;
+    TEST_CHECK(shows(column(in), "Code sent to your phone", true));
+    in.typing = true;
+    in.status.clear();
+    in.statusError = false;
+    in.capsLock = true;
+    TEST_CHECK(shows(column(in), "lockscreen.caps-lock-on", false));
+  }
+
   // PAM's notice on a refused password (an account locked after too many tries) stays while typing and over the
   // biometric lines; only a newer error replaces it.
   void accountNoticeSurvivesTyping() {
@@ -160,6 +176,7 @@ int main() {
   offHintOnlyWhenNoneListens();
   busyReader();
   pausedReader();
+  promptOfTheStack();
   accountNoticeSurvivesTyping();
   return 0;
 }

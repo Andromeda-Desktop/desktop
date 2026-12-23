@@ -1874,7 +1874,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
     state.passwordLength = m_password.size();
     state.ownerMessage = lock.ownerMessage;
-    state.placeholder = i18n::tr("lockscreen.password-placeholder");
+    state.placeholder = m_authExtras.prompt.empty() ? i18n::tr("lockscreen.password-placeholder") : m_authExtras.prompt;
     // Under the field: a status, else a way in that is off for this lock, else the ways in that are set up.
     const lock_prompt::Hint hint = lock_prompt::columnHint(promptInput(), translateKey);
     state.hint = hint.text;
@@ -2637,6 +2637,7 @@ lock_prompt::Input LockSurface::promptInput() const {
       .status = m_status,
       .statusError = m_error,
       .readyText = i18n::tr("lockscreen.ready"),
+      .prompting = !m_authExtras.prompt.empty(),
       .typing = !m_password.empty(),
       .authenticating = m_authenticating,
       .capsLock = m_capsLock,
@@ -2654,6 +2655,11 @@ lock_prompt::Input LockSurface::promptInput() const {
 
 std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxStyle& style, bool& isError) const {
   isError = false;
+  // The Andromeda column shows the prompt in the field; here the line carries it.
+  if (!m_authExtras.prompt.empty() && !m_authenticating) {
+    isError = m_error;
+    return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+  }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.
   if (m_error) {

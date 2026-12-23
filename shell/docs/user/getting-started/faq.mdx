@@ -223,6 +223,8 @@ Find answers to common setup and troubleshooting questions for Andromeda.
 
   If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` (`common-auth` on Debian and Ubuntu) or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack.
 
+  A stack may ask for more than the password, such as a one-time code, a second factor or a smartcard PIN. The password field then shows each question and takes its answer. Escape in the empty field goes back to the password, and a question left open for 2 minutes does too; neither counts as a failed attempt.
+
   After a successful PAM unlock, Andromeda asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
 </FaqItem>
 

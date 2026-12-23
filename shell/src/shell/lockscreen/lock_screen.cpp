@@ -119,6 +119,9 @@ namespace {
   // The one lock stack, shipped by the package (session/pam.d/andromeda-lock); pam_faillock in it counts failures.
   constexpr std::string_view kLockPamService = "andromeda-lock";
 
+  // How long a prompt of the stack waits for the user (a code from a phone) before the check is dropped.
+  constexpr std::chrono::minutes kPamPromptTimeout{2};
+
 } // namespace
 
 LockScreen::LockScreen() = default;
@@ -742,9 +745,15 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
   // Cancel clears a non-empty password before any action shortcut bound to the
   // same key can fire, so a stray key mid-password never runs a session action.
   const bool cancel = KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers);
-  if ((!cancel || m_password.empty())
+  if ((!cancel || (m_password.empty() && !m_pamPrompt.has_value()))
       && !isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)
       && tryActionShortcut(event.sym, event.modifiers)) {
+    return;
+  }
+
+  if (cancel && m_pamPrompt.has_value() && m_password.empty()) {
+    // Back to the password; the check ends with a cancelled result.
+    m_pamPrompt->channel->cancel();
     return;
   }
 
@@ -1862,11 +1871,14 @@ void LockScreen::updatePromptOnSurfaces() {
       .passwordReason = m_biometricsSeen || reason >= PasswordRequirement::Reason::LockDown
           ? reason
           : PasswordRequirement::Reason::None,
+      .prompt = m_pamPrompt.has_value() ? m_pamPrompt->text : std::string{},
       // The shake belongs to the password error that set it, not to a later status or the next lock.
       .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
-      .face = faceSetUp && biometricsAllowed() && !m_face->exhausted() && !m_face->unavailable(),
+      .face = faceSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && !m_face->exhausted()
+          && !m_face->unavailable(),
       .faceOnRequest = faceOnRequest(),
-      .fingerprint = fingerprintSetUp && biometricsAllowed() && m_fingerprint->available(),
+      .fingerprint =
+          fingerprintSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && m_fingerprint->available(),
       // Off for the rest of this lock: the line under the field says so until the next lock, not only once.
       .faceExhausted = faceSetUp && m_face->exhausted(),
       .faceUnavailable = faceSetUp && m_face->unavailable(),
@@ -1933,7 +1945,7 @@ void LockScreen::onKeyboardLayoutChanged() {
 void LockScreen::acceptBiometric() {
   // The same gate as a password result: a match queued before a password check, or one for a lock that is not
   // (or no longer) up, unlocks nothing.
-  if (!biometricsAllowed() || m_authenticating || !m_lifecycle.locked() || unlocking()) {
+  if (!biometricsAllowed() || m_authenticating || m_pamPrompt.has_value() || !m_lifecycle.locked() || unlocking()) {
     return;
   }
   m_status = i18n::tr("lockscreen.unlocked");
@@ -1945,6 +1957,10 @@ void LockScreen::acceptBiometric() {
 void LockScreen::invalidatePendingAuthentication() {
   m_authRequest.cancel();
   m_authenticating = false;
+  if (m_pamPrompt.has_value()) {
+    m_pamPrompt->channel->cancel();
+    m_pamPrompt.reset();
+  }
 }
 
 void LockScreen::handlePasswordEdited(const std::string& value) {
@@ -1966,6 +1982,10 @@ void LockScreen::handlePasswordEdited(const std::string& value) {
 
 void LockScreen::tryAuthenticate() {
   if (m_authenticating || !m_lifecycle.locked() || unlocking()) {
+    return;
+  }
+  if (m_pamPrompt.has_value()) {
+    answerPamPrompt();
     return;
   }
   const bool allowEmptyPassword =
@@ -2008,7 +2028,14 @@ void LockScreen::tryAuthenticate() {
   BlockingPool::instance().run([this, guard, request, password, authenticator, pamService, pamLanguage,
                pamStartFailure] mutable {
     nameThisThread("dsk-pam");
-    const auto result = authenticator.authenticateCurrentUser(password->text(), pamService, pamLanguage, pamStartFailure);
+    const auto channel = std::make_shared<PamPromptChannel>();
+    const PamAuthenticator::Ask ask = [this, guard, request, channel](const PamAuthenticator::Prompt& prompt) {
+      DeferredCall::callLaterIfAlive(guard, [this, request, prompt, channel] { showPamPrompt(request, prompt, channel); });
+      return channel->wait(kPamPromptTimeout);
+    };
+    const auto result = authenticator.authenticateCurrentUser(
+        password->text(), pamService, pamLanguage, pamStartFailure, std::chrono::seconds(60), ask
+    );
     password->clear();
     DeferredCall::callLaterIfAlive(guard, [this, request, result] { handleAuthResult(request, result); });
   });
@@ -2020,6 +2047,19 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   }
 
   m_authenticating = false;
+  m_pamPrompt.reset();
+
+  if (result.cancelled) {
+    m_password.clear();
+    m_status.clear();
+    m_statusKind = StatusKind::Info;
+    updatePromptOnSurfaces();
+    startFingerprint();
+    if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
+      m_face->resume();
+    }
+    return;
+  }
 
   if (result.success) {
     m_status = i18n::tr("lockscreen.unlocked");
@@ -2061,6 +2101,35 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   }
 }
 
+void LockScreen::showPamPrompt(
+    LatestRequest::Ticket request, const PamAuthenticator::Prompt& prompt, std::shared_ptr<PamPromptChannel> channel
+) {
+  if (!m_authRequest.current(request) || !m_lifecycle.locked() || unlocking()) {
+    channel->cancel();
+    return;
+  }
+  m_authenticating = false;
+  std::string text = prompt.text;
+  text.resize(text.find_last_not_of(" :\t\n") + 1);
+  m_pamPrompt = PamPrompt{.text = std::move(text), .channel = std::move(channel)};
+  m_password.clear();
+  m_status = prompt.notice;
+  m_statusKind = prompt.noticeError ? StatusKind::PasswordError : StatusKind::Info;
+  m_lastRejected = false;
+  updatePromptOnSurfaces();
+}
+
+void LockScreen::answerPamPrompt() {
+  const auto channel = std::move(m_pamPrompt->channel);
+  m_pamPrompt.reset();
+  m_authenticating = true;
+  m_status = i18n::tr("lockscreen.authenticating");
+  m_statusKind = StatusKind::Info;
+  // An empty answer goes through: a second factor may be optional.
+  channel->answer(std::exchange(m_password, {}));
+  updatePromptOnSurfaces();
+}
+
 void LockScreen::startFingerprint() {
   if (m_fingerprint != nullptr && fingerprintEnabled()) {
     m_fingerprint->start();
@@ -2098,7 +2167,8 @@ void LockScreen::startFace() {
 }
 
 void LockScreen::requestFace() {
-  if (m_face != nullptr && faceEnabled() && m_lifecycle.locked() && !unlocking() && !m_authenticating) {
+  if (m_face != nullptr && faceEnabled() && m_lifecycle.locked() && !unlocking() && !m_authenticating
+      && !m_pamPrompt.has_value()) {
     m_face->setOnRequest(faceOnRequest());
     m_face->request();
   }
