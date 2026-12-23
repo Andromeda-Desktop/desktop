@@ -169,9 +169,7 @@ static void program_cache_save(GLuint prog, const char* path) {
 static pthread_mutex_t settle_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t settled = PTHREAD_COND_INITIALIZER;
 
-// True: the caller links the program now and ends with program_settle. False: it is ready or failed; a link that runs on
-// another thread has ended.
-static bool program_claim(_Atomic(enum program_state)* state) {
+bool program_claim(_Atomic(enum program_state)* state) {
   enum program_state seen = atomic_load_explicit(state, memory_order_acquire);
   if (seen == PROGRAM_READY || seen == PROGRAM_FAILED) {
     return false;
@@ -188,7 +186,7 @@ static bool program_claim(_Atomic(enum program_state)* state) {
   return false;
 }
 
-static void program_settle(_Atomic(enum program_state)* state, bool linked) {
+void program_settle(_Atomic(enum program_state)* state, bool linked) {
   // Other contexts of the share group see the program once its commands are submitted.
   glFlush();
   pthread_mutex_lock(&settle_lock);
