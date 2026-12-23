@@ -394,6 +394,8 @@ void Application::initLockScreenAndSession() {
         m_idleManager.setSessionLocked(false);
         if (m_shelf) m_shelf->lock(false);
         applyPresence(m_presenceWatch.setLocked(false));
+        m_screenOffLock.onUnlocked();
+        syncScreenOffLock();
         m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
@@ -423,6 +425,8 @@ void Application::initLockScreenAndSession() {
     syncLockStreamPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
+    m_screenOffLock.setScreenOn(screenOn);
+    syncScreenOffLock();
     if (m_andromedaShellService) {
       m_andromedaShellService->screenPowerChanged();
     }

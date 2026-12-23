@@ -490,6 +490,8 @@ struct LockscreenConfig {
   // Lock on PrepareForSleep (lid close / systemctl suspend) via logind sleep-delay inhibit.
   // Distinct from idle/session lock_and_suspend actions.
   bool lockBeforeSuspend = true;
+  // Lock a few seconds after every screen went off (idle, a key, IPC): waking the screen needs the password.
+  bool lockAfterScreenOff = true;
   // Do Not Disturb while locked; a Do Not Disturb the user started before locking stays on after unlock.
   bool dnd = false;
   // Opt-in convenience window: allow passwordless unlock for this many seconds
@@ -568,6 +570,10 @@ struct LockscreenConfig {
 
 [[nodiscard]] inline bool shouldLockBeforeSuspend(const LockscreenConfig& lockscreen) noexcept {
   return lockscreen.enabled && lockscreen.lockBeforeSuspend;
+}
+
+[[nodiscard]] inline bool shouldLockAfterScreenOff(const LockscreenConfig& lockscreen) noexcept {
+  return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
 template <typename T> struct EnumOption {
