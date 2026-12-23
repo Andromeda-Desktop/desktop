@@ -8,6 +8,7 @@
 
 #include <array>
 #include <optional>
+#include <vector>
 
 namespace andromeda {
 
@@ -33,8 +34,27 @@ namespace andromeda {
   // The role glass `motion` declares (v32); nullopt when the client describes its glass by material.
   [[nodiscard]] std::optional<RoleGlass> readRoleGlass(const SurfaceMotion& motion);
 
-  // How role glass looks with the user's settings; `ink` from RoleInks::shown.
-  [[nodiscard]] GlassLook roleLook(const RoleGlass& glass, float ink);
+  // The role glass of one surface, for RoleInks::sync.
+  struct RolePieces {
+    std::vector<RoleInks::Piece> pieces;
+    // Where the glass that opens lies once it is open, surface-local; empty without any.
+    wlr_box opening{};
+    std::optional<float> goesOnOver{}; // RoleInks::openedOver of the surface whose glass this one goes on showing
+  };
+  // `surfaceBox`: where glass that the surface itself declares lies. `announced` is the caller's: it takes what the
+  // client announced, and stands in until the client declares glass that opens. `state` may be null.
+  [[nodiscard]] RolePieces readRolePieces(
+      DskSurfaceManager::State* state, const wlr_box& surfaceBox,
+      std::optional<DskSurfaceManager::AnnouncedGlass>& announced
+  );
+
+  // The ink rules of the colour scheme and the user's glass settings.
+  [[nodiscard]] InkRules configInkRules();
+  // The same for glass inside a window: it lies on the window's own content, so its ink is the scheme's.
+  [[nodiscard]] InkRules windowInkRules();
+
+  // How the piece `identity` of `inks` looks now, with the user's settings.
+  [[nodiscard]] GlassLook roleLook(const RoleGlass& glass, const RoleInks& inks, std::uint64_t identity);
 
   // The nearest role for a client before v32, its ink from the tint's tone; nullopt for no glass or a solid fill.
   [[nodiscard]] std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide);

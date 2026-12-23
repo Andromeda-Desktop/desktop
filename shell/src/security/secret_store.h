@@ -15,7 +15,7 @@ class SessionBus;
 
 namespace security {
 
-  inline constexpr std::string_view SecretStoreSchemaName = "dev.noctalia.Secret";
+  inline constexpr std::string_view SecretStoreSchemaName = "dev.andromeda.Secret";
 
   struct SecretId {
     std::string scope;
@@ -26,6 +26,7 @@ namespace security {
   };
 
   struct SecretStoreAttributes {
+    std::string schema;
     std::string application;
     std::string scope;
     std::string owner;
@@ -36,6 +37,8 @@ namespace security {
   };
 
   [[nodiscard]] SecretStoreAttributes secretStoreAttributes(const SecretId& id);
+  // The Noctalia name a secret may still have; a lookup copies it to the current one.
+  [[nodiscard]] SecretStoreAttributes oldSecretStoreAttributes(const SecretId& id);
   [[nodiscard]] bool isValidSecretId(const SecretId& id);
 
   enum class SecretStoreStatus {
@@ -93,6 +96,12 @@ namespace security {
     virtual SecretStoreBackendResult probe(SecretStoreCancellation& cancellation) = 0;
     virtual SecretStoreBackendResult
     lookup(const SecretStoreAttributes& attributes, SecretStoreCancellation& cancellation) = 0;
+    // A lookup that never prompts: DeniedOrLocked when a match is locked, NotFound with the default collection's state
+    // when none surfaced.
+    virtual SecretStoreBackendResult
+    lookupUnlocked(const SecretStoreAttributes& attributes, SecretStoreCancellation& cancellation) {
+      return lookup(attributes, cancellation);
+    }
     virtual SecretStoreBackendResult store(
         const SecretStoreAttributes& attributes, std::span<const std::uint8_t> value, const std::string& label,
         SecretStoreCancellation& cancellation

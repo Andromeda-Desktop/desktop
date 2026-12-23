@@ -82,8 +82,9 @@ public:
   void setCardStyle(float scale = 1.0F, float fillOpacity = 1.0F, bool showBorder = Style::cardBordersEnabled());
   void bindState(ScrollViewState* state);
   // Paging: the view rests on multiples of `step` (0 = off). A release or a wheel gesture springs to one page
-  // (spring.page, carrying the release velocity).
-  void setPaging(float step);
+  // (spring.page, carrying the release velocity). The content may pass `room` px outside the view on every side, at most
+  // the gap between two pages; what leaves a page of a horizontal view fades there.
+  void setPaging(float step, float room = 0.0F);
   void scrollToPage(std::size_t page);
   void setOnScrollChanged(std::function<void(float)> callback);
   // Runs before the view scrolls; returning true takes the event (Ctrl+wheel zoom in a document view).
@@ -154,6 +155,7 @@ private:
   ContentAlign m_contentAlign = ContentAlign::Centre;
   float m_viewportPaddingV = Style::spaceSm;
   float m_edgeFade = 0.0F;
+  float m_pageRoom = 0.0F;
   ScrollMotion m_scroll;
   bool m_measuring = false;
   float m_contentScale = 1.0F;

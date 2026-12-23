@@ -465,6 +465,7 @@
         "credentials": "No password is stored for this account, or it could not be read.",
         "credentials-locked": "The keyring holding its credentials is locked; unlock it, then retry.",
         "google-authorization": "Google authorization is missing or was revoked; reconnect the account.",
+        "google-unavailable": "Google authorization is missing, was revoked or could not be read. Retry first: signing in to Google again is not available in this version.",
         "invalid-response": "The server's response could not be read.",
         "network": "The server could not be reached.",
         "no-calendars": "No calendars with events were found.",
@@ -2371,18 +2372,22 @@
     "copy-text-failed": "Couldn't copy the text",
     "drag-all": "Drag all",
     "drag-all-tooltip": "Drag everything on the Shelf",
-    "drop-hint": "Drop files, links or text",
+    "drop-hint": "Drop anything here",
+    "drop-release": "Release to keep",
+    "earlier": "Earlier",
     "items": "{count} item",
     "items-plural": "{count} items",
+    "just-now": "Just now",
     "link-copied": "Link copied",
     "on-shelf": "On Shelf",
     "on-shelf-count": "On Shelf · {count}",
     "on-shelf-empty": "Nothing on the Shelf",
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
-    "paste-hint": "or paste with Ctrl V",
+    "paste-hint": "or Ctrl V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
+    "show-in-files": "Show in Files",
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -2445,9 +2450,11 @@
       "screenshots": "Screenshots"
     },
     "search": {
+      "close": "Close search (Esc)",
       "files": "Search files",
       "folder": "Search this folder",
       "name": "Search Shelf files",
+      "open": "Search (Ctrl+F)",
       "pc": "Search this PC",
       "recent": "Search recent files",
       "shelf": "Search Shelf"
@@ -4847,7 +4854,7 @@
         },
         "calendar-add": {
           "button": "Add Account",
-          "description": "Add iCloud, CalDAV, Google accounts, or an ICS URL",
+          "description": "Add iCloud or CalDAV accounts, or an ICS URL",
           "label": "Calendar Accounts"
         },
         "calendar-credentials": {

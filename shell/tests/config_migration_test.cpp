@@ -409,6 +409,39 @@ namespace {
     expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
   }
 
+  void checkPluginSourcesMigration() {
+    const auto migrate = [](std::string_view text, const toml::table& base) {
+      toml::table root = toml::parse(text);
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, base, 26, diag);
+      return root;
+    };
+    const auto sourceCount = [](const toml::table& root) {
+      const auto* sources = root["plugins"]["source"].as_array();
+      return sources != nullptr ? sources->size() : 0U;
+    };
+
+    const toml::table used = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"noctalia/notes\"]\nauto_update = \"official\"\n", kNoBase
+    );
+    expect(sourceCount(used) == 2, "enabled plugins lost the sources they came from");
+    expect(used["plugins"]["auto_update"].value<std::string>() == "none", "auto_update still names the removed source");
+
+    const toml::table enabledInBase = toml::parse("[plugins]\nenabled = [\"noctalia/notes\"]\n");
+    expect(sourceCount(migrate("config_version = 26\n", enabledInBase)) == 2, "plugins enabled in config.toml lost their sources");
+
+    expect(sourceCount(migrate("config_version = 26\n[plugins]\nenabled = []\n", kNoBase)) == 0,
+           "a setup without plugins got the old sources");
+    expect(sourceCount(migrate("[plugins]\nenabled = [\"me/mine\"]\n", kNoBase)) == 0, "a new file got the old sources");
+
+    const toml::table own = migrate(
+        "config_version = 26\n[plugins]\nenabled = [\"me/mine\"]\n"
+        "[[plugins.source]]\nname = \"mine\"\nkind = \"path\"\nlocation = \"/tmp/plugins\"\n",
+        kNoBase
+    );
+    expect(sourceCount(own) == 1, "the user's own source list changed");
+  }
+
   void checkHiddenCenterWidgetsMigration() {
     toml::table root = toml::parse(
         "config_version = 21\n"
@@ -672,6 +705,7 @@ namespace {
 
 int main() {
   checkChromeHideMigration();
+  checkPluginSourcesMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

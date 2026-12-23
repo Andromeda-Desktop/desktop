@@ -1520,8 +1520,8 @@ struct PluginsConfig {
   bool operator==(const PluginsConfig&) const = default;
 };
 
-// Default sources seeded when [plugins] declares no [[plugins.source]]: the
-// official + community plugin repos.
+// Default sources seeded when [plugins] declares no [[plugins.source]]. Empty: a source runs code on the user's
+// machine, so only one that Andromeda controls may ship here.
 [[nodiscard]] std::vector<PluginSourceConfig> defaultPluginSources();
 [[nodiscard]] bool isDefaultPluginSourceName(std::string_view name);
 // Whether the background auto-update mode covers `source` (kind, enabled state, and
