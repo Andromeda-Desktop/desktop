@@ -1999,6 +1999,13 @@
     "glance-hint": "Press any key to unlock",
     "glance-hint-face": "Press any key or look at the camera to unlock",
     "glance-hint-face-request": "Press any key, then tap the face icon to unlock",
+    "expired": {
+      "notice": "Your password has expired. Choose a new one.",
+      "new": "New password",
+      "repeat": "New password again",
+      "mismatch": "The two passwords are not the same. Try again.",
+      "failed": "Your password was not changed"
+    },
     "password-cleared": "Password cleared",
     "password-placeholder": "Password",
     "hint-biometrics-off": "Too many face and fingerprint attempts. Enter your password to unlock.",

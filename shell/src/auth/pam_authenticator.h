@@ -17,6 +17,8 @@ public:
     // PAM's own text when it sent one (pam_faillock's lockout notice); else, for a failure that is not a rejection,
     // its error string. Empty for a plain wrong password.
     std::string message;
+    // The password is right, but the account may only go on with a new one (PAM_NEW_AUTHTOK_REQD).
+    bool expired = false;
     // The user left a prompt unanswered: neither a failure nor a refusal.
     bool cancelled = false;
   };

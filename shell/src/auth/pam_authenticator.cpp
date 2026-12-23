@@ -263,7 +263,7 @@ namespace {
   }
 
   // What the helper writes first in each message to the shell.
-  enum class Reply : std::uint8_t { Error, Accepted, Rejected, Prompt };
+  enum class Reply : std::uint8_t { Error, Accepted, Rejected, Prompt, Expired };
 
   [[nodiscard]] bool writeText(int fd, std::string_view text) {
     const auto len = static_cast<std::uint32_t>(std::min(text.size(), kMaxPamMessageBytes));
@@ -280,7 +280,10 @@ namespace {
   }
 
   [[nodiscard]] bool writeResult(int fd, const PamAuthenticator::Result& result) {
-    const Reply reply = result.success ? Reply::Accepted : (result.rejected ? Reply::Rejected : Reply::Error);
+    const Reply reply = result.success ? Reply::Accepted
+        : result.rejected              ? Reply::Rejected
+        : result.expired               ? Reply::Expired
+                                       : Reply::Error;
     return writeAll(fd, &reply, sizeof(reply)) && writeText(fd, result.message);
   }
 
@@ -330,7 +333,7 @@ namespace {
   readReply(int fd, PamAuthenticator::Result& result, std::optional<PamAuthenticator::Prompt>& prompt) {
     Reply reply{};
     prompt.reset();
-    if (!readAll(fd, &reply, sizeof(reply)) || reply > Reply::Prompt) {
+    if (!readAll(fd, &reply, sizeof(reply)) || reply > Reply::Expired) {
       return false;
     }
     if (reply == Reply::Prompt) {
@@ -344,6 +347,7 @@ namespace {
     }
     result.success = reply == Reply::Accepted;
     result.rejected = reply == Reply::Rejected;
+    result.expired = reply == Reply::Expired;
     return readText(fd, result.message);
   }
 
@@ -432,6 +436,8 @@ namespace {
         .success = false,
         .rejected = rejected,
         .message = !convData.notice.empty() ? convData.notice : (rejected ? std::string{} : errStr),
+        // pam_authenticate never returns it: the password itself passed.
+        .expired = rc == PAM_NEW_AUTHTOK_REQD,
     };
   }
 

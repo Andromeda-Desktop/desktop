@@ -1444,6 +1444,7 @@ if build_tests
     'location_service',
     'live_motion',
     'pam_authenticator',
+    'expired_password',
     'polkit_helper_turn',
     'lock_lifecycle',
     'lock_before_sleep',
