@@ -34,6 +34,7 @@
 #include "pipewire/pipewire_service.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "render/scene/hover_tracker.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "render/scene/input_area.h"
@@ -246,6 +247,16 @@ namespace {
     const long long s = std::max<long long>(0, secs);
     return s >= 3600 ? std::format("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) : std::format("{}:{:02}", s / 60, s % 60);
   }
+
+  // The island's scene root: the island is hovered while the pointer is on the card or on any of its buttons.
+  class HoverRoot final : public Node, public HoverTracker {
+  public:
+    explicit HoverRoot(std::function<void(InputArea*)> onHover) : m_onHover(std::move(onHover)) {}
+    void hoverMoved(InputArea* area) override { m_onHover(area); }
+
+  private:
+    std::function<void(InputArea*)> m_onHover;
+  };
 
 } // namespace
 
@@ -1139,6 +1150,10 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   if (m_activity.has_value() && !status ? !compactCall : !playing) {
     return;
   }
+  // The pointer is on the banner, not on the call: the call's smaller card would slip out from under it and loop.
+  if (compactCall && !status && desiredFace(inst) == Face::Banner) {
+    return;
+  }
   inst.hoverMedia = !m_activity.has_value() || status;
   inst.hovered = true;
   updateFace(inst);
@@ -1653,7 +1668,14 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
 }
 
 void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
-  inst.sceneRoot = ui::node({});
+  inst.sceneRoot = std::make_unique<HoverRoot>([this, target = &inst](InputArea* area) {
+    if (area == nullptr) {
+      hoverLeave(*target);
+    } else if (area != target->restArea) {
+      hoverEnter(*target); // restArea's own enter and motion decide, as they know if the pointer is on the privacy dots
+    }
+    setBannerHover(*target, area != nullptr);
+  });
   inst.bannerIconKey.clear();
   inst.bannerSwap.forget();
   inst.bannerCloseOn = false; // the new close button starts hidden; prepareFrame syncs it
@@ -1927,8 +1949,6 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
         .onClick = std::move(onClick),
     });
     (*out)->setCustomPalette(filled ? onPalette() : livePalette());
-    (*out)->setOnEnter([this, instPtr] { hoverEnter(*instPtr); });
-    (*out)->setOnLeave([this, instPtr] { hoverLeave(*instPtr); });
     return button;
   };
   const float hoverArtRadius = Style::innerRadius(cardRadius(kBannerHeight), kBannerPad);
@@ -2143,15 +2163,6 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   }));
   inst.bannerClose->setCustomPalette(livePalette());
   inst.bannerClose->setOpacity(0.0F);
-  // The pointer leaves restArea when it enters the button, so the button keeps the island hovered too.
-  inst.bannerClose->setOnEnter([this, instPtr] {
-    hoverEnter(*instPtr);
-    setBannerHover(*instPtr, true);
-  });
-  inst.bannerClose->setOnLeave([this, instPtr] {
-    hoverLeave(*instPtr);
-    setBannerHover(*instPtr, false);
-  });
   inst.faceNode[static_cast<std::size_t>(Face::Banner)] = banner.get();
   tint->addChild(std::move(banner));
 
@@ -2165,14 +2176,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
             if (!instPtr->onPrivacyDots) {
               hoverEnter(*instPtr);
             }
-            setBannerHover(*instPtr, true);
           },
-      .onLeave =
-          [this, instPtr] {
-            instPtr->onPrivacyDots = false;
-            hoverLeave(*instPtr);
-            setBannerHover(*instPtr, false);
-          },
+      .onLeave = [instPtr] { instPtr->onPrivacyDots = false; },
       .onMotion =
           [this, instPtr](const InputArea::PointerData& d) {
             if (instPtr->onPrivacyDots && !hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY)) {

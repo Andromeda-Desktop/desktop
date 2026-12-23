@@ -302,7 +302,7 @@ private:
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
     bool bannerHover = false;
-    // The pointer is over the island (rest area or close button), whatever face it shows.
+    // The pointer is over the island (its card or any button on it), whatever face it shows.
     bool pointerOver = false;
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
