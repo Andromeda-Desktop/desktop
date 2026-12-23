@@ -436,7 +436,9 @@ namespace {
     }
 
     void refreshStatus() {
-      AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get());
+      AuthColumn::Status status = authStatusFrom(
+          m_upower.get(), m_network.get(), m_config.config().battery.warningThreshold
+      );
       if (m_upower != nullptr && m_upower->state().isPresent) {
         const auto& battery = m_upower->state();
         if (battery.state == BatteryState::Charging) {
