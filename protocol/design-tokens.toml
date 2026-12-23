@@ -233,9 +233,6 @@ diff_del = "#ff8f871f"
 [blur]
 passes = 3
 radius = 6
-noise = 0.02
-brightness = 1.04
-contrast = 0.95
 saturation = 1.25
 
 # Liquid glass lens: refractive index of the bezel (Snell's law; crown glass 1.5).
@@ -272,8 +269,6 @@ liquid_rim_falloff = 1.5
 
 # Light-scheme recipe; the shell applies it to the compositor while the shell mode is light.
 [blur_light]
-brightness = 1.05
-contrast = 1.0
 saturation = 1.8
 
 # Drawn by the compositor (rulebook 5.4). Two shadows per level: key (y = 3/8 of blur) and contact. blur and y in px;

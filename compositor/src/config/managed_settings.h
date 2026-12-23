@@ -100,7 +100,7 @@ namespace andromeda {
   [[nodiscard]] const std::string& managedRuntimeOverlay();
 
   // Replaces the removed glass keys of `root`'s [appearance] with the sliders that look the same; a slider the table
-  // already sets wins.
+  // already sets wins. Drops the removed blur keys, which have no replacement.
   void convertOldGlass(toml::table& root);
 
   // True when the TOML document `root` sets `key`.
