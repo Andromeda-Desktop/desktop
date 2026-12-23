@@ -103,6 +103,8 @@ if [[ $status == 1[12] ]]; then
   while read -r name; do
     echo "--- $name"
     tail -n 15 "$OUT/src/e2e-logs/$name.log" || true
+    # A script that starts the shell keeps its log in artifacts/<name with dashes>/.
+    grep -aE "launcher|panel|WRN|ERR" "$OUT/src/artifacts/${name//_/-}/noctalia.log" 2> /dev/null | tail -n 40 | cut -c 1-300 || true
   done < "$OUT/src/e2e-failed.txt"
 fi
 case $status in
