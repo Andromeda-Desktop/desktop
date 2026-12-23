@@ -585,7 +585,8 @@ namespace andromeda {
           && view->layoutFullscreen()
           && view->currentFullscreen()
           && view->onActiveWorkspace()
-          && view->currentOutput() == this;
+          && view->currentOutput() == this
+          && showsFullscreen(view);
     };
     if (View* focused = workspace->focusedView(); eligible(focused)) {
       return focused;
@@ -628,7 +629,9 @@ namespace andromeda {
   }
 
   void Output::applyDirectScanoutConfig() {
-    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
+    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
   }
@@ -1398,7 +1401,31 @@ namespace andromeda {
   }
 
   bool Output::hasFullscreenView(const View* ignored) const {
-    return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored);
+    const ScratchpadManager* pads = m_server->scratchpadManager();
+    return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored)
+        || (pads != nullptr && pads->fullscreenViewOn(this, ignored) != nullptr);
+  }
+
+  bool Output::showsFullscreen(const View* view) const {
+    if (view == nullptr || !view->mapped() || !(view->layoutFullscreen() || view->currentFullscreen())) {
+      return false;
+    }
+    const wlr_box area = layoutBox();
+    const wlr_box box{view->layoutTargetX(), view->layoutTargetY(), area.width, area.height};
+    wlr_box overlap{};
+    return wlr_box_intersection(&overlap, &area, &box);
+  }
+
+  const View* Output::fullscreenViewShowing() const {
+    if (const Workspace* workspace = m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr) {
+      const auto& views = workspace->allViews();
+      const auto it = std::ranges::find_if(views, [this](const View* view) { return showsFullscreen(view); });
+      if (it != views.end()) {
+        return *it;
+      }
+    }
+    const ScratchpadManager* pads = m_server->scratchpadManager();
+    return pads != nullptr ? pads->fullscreenViewOn(this) : nullptr;
   }
 
   bool Output::hasFullscreenViewOnAnyWorkspace() const {
@@ -1746,6 +1773,21 @@ namespace andromeda {
   }
 #endif
 
+  void Output::restoreCursorPlane() {
+    // A recorder locks and unlocks around every frame it copies; the wait keeps the cursor from flipping between them.
+    constexpr int kUnlockedFrames = 30;
+    const bool plane = m_output->hardware_cursor != nullptr;
+    if (plane) {
+      m_cursorPlaneFrames.reset();
+    } else if (m_hadCursorPlane || m_output->software_cursor_locks > 0) {
+      m_cursorPlaneFrames = kUnlockedFrames;
+    } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
+      m_cursorPlaneFrames.reset();
+      m_server->cursor()->restorePlane();
+    }
+    m_hadCursorPlane = m_output->hardware_cursor != nullptr;
+  }
+
   bool Output::paceCursorPlaneTransition() {
     if (m_output == nullptr || m_sceneOutput == nullptr) {
       return false;
@@ -1847,7 +1889,7 @@ namespace andromeda {
     if (magnified != std::exchange(m_magnified, magnified)) {
       // The cursor is drawn into the frame so it is magnified with everything under it.
       wlr_output_lock_software_cursors(m_output, magnified);
-      wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !magnified && configuredDirectScanoutEnabled());
+      applyDirectScanoutConfig();
       if (!magnified && m_zoomSwapchain != nullptr) {
         wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
       }
@@ -1884,8 +1926,9 @@ namespace andromeda {
 
   // One line per rendered frame: monotonic ns at build, output name, CPU build ns, GPU render ns, then effect work
   // (fx_frame_stats): blurs blur_px lens lens_px backdrop_rebuilds backdrop_px fp16_passes, cpu and GPU-exec ns, rects
-  // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the build:
-  // monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled.
+  // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
+  // build: monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled;
+  // then the card bakes rendered for the frame: count and render-target pixels.
   struct Output::FrameTimers {
     static constexpr std::size_t kDepth = 3;
     std::array<wlr_scene_timer, kDepth> timers{};
@@ -1925,24 +1968,31 @@ namespace andromeda {
       wlr_scene_timer* timer = &timers[next];
       if (used[next]) {
         const int64_t total = wlr_scene_timer_get_duration_ns(timer);
-        if (total >= 0) {
-          const fx_frame_stats& st = stats[next];
+        const fx_frame_stats& st = stats[next];
+        const auto& dmg = damage[next];
+        // A frame that drew nothing has no time and no line; one that drew keeps its line when its time is unknown (-1).
+        if (total >= 0 || dmg[0] > 0 || st.card_bakes > 0) {
           int64_t cpuNs = -1;
           int64_t gpuExecNs = -1;
-          (void)fx_render_timer_split(timer->render_timer, &cpuNs, &gpuExecNs);
-          const auto& dmg = damage[next];
+          if (total >= 0) {
+            (void)fx_render_timer_split(timer->render_timer, &cpuNs, &gpuExecNs);
+          }
           char line[512];
-          std::snprintf(line, sizeof(line), "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu\n", static_cast<long long>(startNs[next]),
-                       output, static_cast<long long>(timer->pre_render_duration),
-                       static_cast<long long>(total - timer->pre_render_duration), st.blurs,
-                       static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
-                       st.backdrop_rebuilds, static_cast<unsigned long long>(st.backdrop_px), st.fp16_passes,
-                       static_cast<long long>(cpuNs), static_cast<long long>(gpuExecNs), st.rects,
-                       static_cast<unsigned long long>(st.rect_px), static_cast<long long>(dmg[0]),
-                       static_cast<long long>(dmg[1]), static_cast<long long>(dmg[2]), static_cast<long long>(dmg[3]),
-                       static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
-                       static_cast<unsigned long long>(present[next][1]),
-                       static_cast<unsigned long long>(present[next][2]));
+          std::snprintf(
+              line, sizeof(line),
+              "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu "
+              "%u %llu\n",
+              static_cast<long long>(startNs[next]), output, static_cast<long long>(timer->pre_render_duration),
+              total >= 0 ? static_cast<long long>(total - timer->pre_render_duration) : -1LL, st.blurs,
+              static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
+              st.backdrop_rebuilds, static_cast<unsigned long long>(st.backdrop_px), st.fp16_passes,
+              static_cast<long long>(cpuNs), static_cast<long long>(gpuExecNs), st.rects,
+              static_cast<unsigned long long>(st.rect_px), static_cast<long long>(dmg[0]),
+              static_cast<long long>(dmg[1]), static_cast<long long>(dmg[2]), static_cast<long long>(dmg[3]),
+              static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
+              static_cast<unsigned long long>(present[next][1]), static_cast<unsigned long long>(present[next][2]),
+              st.card_bakes, static_cast<unsigned long long>(st.card_bake_px)
+          );
           logLine(line);
         }
       }
@@ -2329,6 +2379,7 @@ namespace andromeda {
       return;
     }
     m_themeCross = next;
+    applyDirectScanoutConfig();
     if (next == Idle) {
       m_themeFrame.reset();
     }
@@ -2941,6 +2992,8 @@ namespace andromeda {
   void Output::requestFrameOn(wlr_output* output) {
     if (auto* owner = static_cast<Output*>(output->data)) {
       owner->requestFrame();
+    } else {
+      wlr_output_schedule_frame(output);
     }
   }
 
@@ -3049,6 +3102,7 @@ namespace andromeda {
     }
     m_handlingFrame = true;
 
+    restoreCursorPlane();
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
       cursor->flushGrabMotion();
     }
@@ -3100,6 +3154,9 @@ namespace andromeda {
     stepHeldFrame(sampleMsec);
     stepThemeFrame(sampleMsec);
     m_server->tickAnimations(sampleMsec);
+    if (Overview* overview = m_server->overview()) {
+      overview->drawDeckFrame(this);
+    }
     if (stampEffectTime && m_outputEffectsTimed) {
       applyOutputEffects();
     }
@@ -3771,6 +3828,7 @@ namespace andromeda {
     if (m_mirrorTargets++ == 0) {
       // Hardware cursor planes are not part of the committed frame a mirror copies.
       wlr_output_lock_software_cursors(m_output, true);
+      applyDirectScanoutConfig();
     }
     scheduleFullFrame();
   }
@@ -3780,6 +3838,7 @@ namespace andromeda {
       return;
     }
     wlr_output_lock_software_cursors(m_output, false);
+    applyDirectScanoutConfig();
     keepFrameForMirrors(nullptr);
   }
 

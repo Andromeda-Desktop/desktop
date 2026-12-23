@@ -1,4 +1,5 @@
 #include "overview/style.h"
+#include "design_tokens.h"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +10,7 @@ namespace andromeda::ov {
 
   namespace {
 
-    constexpr std::array<std::string_view, 3> kStyleNames = {"spaces", "taskview", "strip"};
+    constexpr std::array<std::string_view, 4> kStyleNames = {"spaces", "taskview", "strip", "deck"};
 
     // Spaces + Task View (overview handoff): one row of workspace pieces, their height a share of the output's,
     // sized down when they would not fit between the frame margins.
@@ -45,6 +46,62 @@ namespace andromeda::ov {
     constexpr double kStripPlusShare = 0.45; // the Strip's New row is this share of a row's extent along the axis
     constexpr double kDimmed = 0.5;
     constexpr double kHiddenFade = 2; // a window the placement hides is gone halfway into the open
+
+    constexpr double kDeckRestScale = 0.38;
+    constexpr double kDeckMinScale = 0.05;
+    constexpr double kDeckMaxYaw = 0.72;
+    constexpr double kDeckYawSteepness = 1.8;
+    constexpr double kDeckShrinkFactor = 0.13;
+    constexpr double kDeckDepthFactor = 0.29;
+    constexpr double kDeckFadeStart = 2.0;
+    constexpr double kDeckHorizonEps = 1e-6;
+
+    double deckTheta(double d, double unfoldClamped) {
+      return -kDeckMaxYaw * std::tanh(d * kDeckYawSteepness) * unfoldClamped;
+    }
+
+    double deckCardScale(double d, double currentScale, double unfoldClamped) {
+      return currentScale / (1.0 + kDeckShrinkFactor * std::abs(d) * unfoldClamped);
+    }
+
+    double deckEdgeExtentX(double d, double nx, double outputWidth, double currentScale, double widthMult,
+                           double unfoldClamped) {
+      const double theta = deckTheta(d, unfoldClamped);
+      const double sc = deckCardScale(d, currentScale, unfoldClamped);
+      const double half = 0.5 * outputWidth * sc * widthMult;
+      const double z = 1.0 + kDeckDepthFactor * nx * std::sin(theta);
+      return half * std::cos(theta) / z;
+    }
+
+    std::optional<std::array<double, 9>> invert3x3(const std::array<double, 9>& m) {
+      const double c00 = m[4] * m[8] - m[5] * m[7];
+      const double c01 = m[5] * m[6] - m[3] * m[8];
+      const double c02 = m[3] * m[7] - m[4] * m[6];
+      const double det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+      if (std::abs(det) <= 1e-12) {
+        return std::nullopt;
+      }
+      const double invDet = 1.0 / det;
+      return std::array<double, 9>{
+          c00 * invDet,
+          (m[2] * m[7] - m[1] * m[8]) * invDet,
+          (m[1] * m[5] - m[2] * m[4]) * invDet,
+          c01 * invDet,
+          (m[0] * m[8] - m[2] * m[6]) * invDet,
+          (m[2] * m[3] - m[0] * m[5]) * invDet,
+          c02 * invDet,
+          (m[1] * m[6] - m[0] * m[7]) * invDet,
+          (m[0] * m[4] - m[1] * m[3]) * invDet,
+      };
+    }
+
+    std::optional<Point> applyHomography(const std::array<double, 9>& m, double a, double b) {
+      const double w = m[6] * a + m[7] * b + m[8];
+      if (!(w > kDeckHorizonEps)) {
+        return std::nullopt;
+      }
+      return Point{(m[0] * a + m[1] * b + m[2]) / w, (m[3] * a + m[4] * b + m[5]) / w};
+    }
 
 
     WindowPlace win(uint32_t id, size_t workspace, const Rect& rect, double opacity, bool dimmed = false) {
@@ -190,6 +247,38 @@ namespace andromeda::ov {
       return std::clamp((row - jump.from) / (jump.to - jump.from), 0.0, 1.0);
     }
 
+    // The Deck's view of a jump: every card in view at its start keeps its place and slides off with the glide,
+    // every card in view at its end slides in from beyond the far edge, and only the rows between those two bands
+    // collapse. `near` and `far` are the last row of the first band and the first row of the second.
+    struct DeckJump {
+      bool collapses = false;
+      double dir = 1.0;
+      double near = 0.0;
+      double far = 0.0;
+      double skipped = 0.0;
+    };
+
+    DeckJump deckJump(const std::optional<RowJump>& jump) {
+      DeckJump out;
+      if (!jump.has_value()) {
+        return out;
+      }
+      out.dir = jump->to > jump->from ? 1.0 : -1.0;
+      constexpr double kEps = 1e-6;
+      out.near = out.dir > 0.0 ? std::floor(jump->from + kDeckVisibleCutoff + kEps)
+                               : std::ceil(jump->from - kDeckVisibleCutoff - kEps);
+      out.far = out.dir > 0.0 ? std::ceil(jump->to - kDeckVisibleCutoff - kEps)
+                              : std::floor(jump->to + kDeckVisibleCutoff + kEps);
+      const double rows = out.dir * (out.far - out.near);
+      out.collapses = rows > 1.0 + kEps;
+      out.skipped = out.collapses ? rows - 1.0 : 0.0;
+      return out;
+    }
+
+    bool collapsesRows(Style style, const std::optional<RowJump>& jump) {
+      return style == Style::Deck ? deckJump(jump).collapses : skipsRows(jump);
+    }
+
     // Row i's distance from the shown row, in rows. A jump closes the gap of the rows it skips, so they never cross
     // the screen: they wait three rows out, where nothing is drawn.
     double rowOffset(const Input& in, double row, double i) {
@@ -261,6 +350,29 @@ namespace andromeda::ov {
 
     double lerp(double a, double b, double t) { return a + (b - a) * t; }
 
+    Placement placeDeckAsPlacement(const Input& in) {
+      const double row = in.stripRow.value_or(static_cast<double>(in.current));
+      const DeckPlacement deck = placeDeck(in, row, 1.0);
+      Placement out;
+      out.filter = deck.filter;
+      for (const DeckCard& card : deck.cards) {
+        out.cards.push_back({card.workspace, card.bounds, CardKind::Frame});
+        const double x0 = card.centerX - 0.5 * card.width;
+        const double y0 = card.centerY - 0.5 * card.height;
+        const Fit fit{card.scale, x0, y0};
+        for (const Member& m : in.workspaces[card.workspace].members) {
+          WindowPlace w = win(m.id, card.workspace, mapRect(m.desk, fit),
+                              card.visible ? memberOpacity(m, in) * card.opacity : 0.0);
+          w.clip = outputClip(m.desk, in);
+          out.windows.push_back(w);
+        }
+      }
+      if (deck.plus) {
+        out.plus = deck.plus->bounds;
+      }
+      return out;
+    }
+
     Insets lerpInsets(const Insets& a, const Insets& b, double t) {
       return {lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t), lerp(a.left, b.left, t)};
     }
@@ -330,8 +442,200 @@ namespace andromeda::ov {
       return placeBar(input, false);
     case Style::Strip:
       return placeStrip(input);
+    case Style::Deck:
+      return placeDeckAsPlacement(input);
     }
     return {};
+  }
+
+  std::optional<Point> projectDeckPoint(const DeckCard& card, double u, double v) {
+    return applyHomography(card.homography, u, v);
+  }
+
+  std::optional<Point> unprojectDeckPoint(const DeckCard& card, double x, double y) {
+    return applyHomography(card.inverseHomography, x, y);
+  }
+
+  std::optional<std::array<double, 9>> invertHomography(const std::array<double, 9>& homography) {
+    return invert3x3(homography);
+  }
+
+  std::optional<Point>
+  pickDeckCard(const DeckCard& card, double width, double height, double radius, double x, double y) {
+    const std::optional<Point> uv = unprojectDeckPoint(card, x, y);
+    if (!uv.has_value() || uv->x < 0.0 || uv->x > 1.0 || uv->y < 0.0 || uv->y > 1.0) {
+      return std::nullopt;
+    }
+    const Point local{uv->x * width, uv->y * height};
+    const double r = std::clamp(radius, 0.0, 0.5 * std::min(width, height));
+    // The distance past the corner arc's centre, on the corner's side, decides a corner point.
+    const double dx = std::max(r - local.x, local.x - (width - r));
+    const double dy = std::max(r - local.y, local.y - (height - r));
+    if (dx > 0.0 && dy > 0.0 && std::hypot(dx, dy) > r) {
+      return std::nullopt;
+    }
+    return local;
+  }
+
+  DeckPlacement placeDeck(const Input& input, double row, double unfold) {
+    DeckPlacement out;
+    if (input.width <= 0 || input.height <= 0) {
+      return out;
+    }
+
+    const size_t n = input.workspaces.size();
+    const double uClamped = std::clamp(unfold, 0.0, 1.0);
+    const double gap = Tokens::spaceP32 * input.ui;
+    const double margin = Tokens::spaceP16 * input.ui;
+    const double extent1 =
+        0.5 + deckEdgeExtentX(1.0, -1.0, 1.0, 1.0, 1.0, 1.0) + deckEdgeExtentX(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    const double maxScale = (0.5 * input.width - gap - margin) / (extent1 * input.width);
+    const double restScale = std::clamp(kDeckRestScale, kDeckMinScale, std::max(kDeckMinScale, maxScale));
+    const double curScale = std::max(kDeckMinScale, lerp(1.0, restScale, uClamped));
+
+    const double theta1 = deckTheta(1.0, 1.0);
+    const double outerHeight1 =
+        input.height * deckCardScale(1.0, restScale, 1.0) / (1.0 - kDeckDepthFactor * std::abs(std::sin(theta1)));
+    const double topLimit = std::max(input.usable.y + Tokens::spaceChromeGap * input.ui, Tokens::spaceP16 * input.ui);
+    const double restCenterY = std::max(0.5 * input.height, topLimit + 0.5 * outerHeight1);
+    const double cy = lerp(0.5 * input.height, restCenterY, uClamped);
+
+    out.restScale = restScale;
+    out.gap = gap;
+    out.centerY = cy;
+    out.filter = Point{(input.width - kFilterWidth * input.ui) / 2.0, topFilterY(input)};
+    out.cards.resize(n);
+
+    struct Slot {
+      size_t index = 0;
+      bool plus = false;
+      double effPos = 0;
+      double d = 0;
+    };
+    std::vector<Slot> active;
+    active.reserve(n + 1);
+
+    const DeckJump collapse = deckJump(input.jump);
+    const bool jumpActive = collapse.collapses && !behindJump(*input.jump, row);
+    double focus = row;
+    const double dir = collapse.dir;
+    if (jumpActive) {
+      const RowJump& jump = *input.jump;
+      focus = jump.from + jumpProgress(jump, row) * (jump.to - dir * collapse.skipped - jump.from);
+    }
+
+    for (size_t k = 0; k <= n; ++k) {
+      const bool plus = k == n;
+      double effPos = static_cast<double>(k);
+      if (jumpActive) {
+        const double kd = static_cast<double>(k);
+        if (dir * (kd - collapse.near) <= 0.0) {
+          effPos = kd;
+        } else if (dir * (kd - collapse.far) >= 0.0) {
+          effPos = kd - dir * collapse.skipped;
+        } else {
+          if (!plus) {
+            out.cards[k].workspace = k;
+            out.cards[k].distance = dir * (kDeckVisibleCutoff + 0.5);
+            out.cards[k].opacity = 0.0;
+            out.cards[k].visible = false;
+          }
+          continue;
+        }
+      }
+      active.push_back({k, plus, effPos, effPos - focus});
+    }
+
+    std::vector<double> centers(active.size(), 0.5 * input.width);
+    if (active.size() > 1) {
+      const auto sep = [&](size_t leftIdx) {
+        const Slot& left = active[leftIdx];
+        const Slot& right = active[leftIdx + 1];
+        const double rightExt =
+            deckEdgeExtentX(left.d, 1.0, input.width, curScale, left.plus ? kStripPlusShare : 1.0, uClamped);
+        const double leftExt =
+            deckEdgeExtentX(right.d, -1.0, input.width, curScale, right.plus ? kStripPlusShare : 1.0, uClamped);
+        return rightExt + gap + leftExt;
+      };
+      const double anchor = std::clamp(focus, active.front().effPos, active.back().effPos);
+      const size_t i0 =
+          std::min(active.size() - 2, static_cast<size_t>(std::floor(anchor - active.front().effPos)));
+      const double t = focus - active[i0].effPos;
+      const double s0 = sep(i0);
+      centers[i0] = 0.5 * input.width - t * s0;
+      centers[i0 + 1] = 0.5 * input.width + (1.0 - t) * s0;
+      for (size_t j = i0; j-- > 0;) {
+        centers[j] = centers[j + 1] - sep(j);
+      }
+      for (size_t j = i0 + 2; j < active.size(); ++j) {
+        centers[j] = centers[j - 1] + sep(j - 1);
+      }
+    }
+
+    for (size_t m = 0; m < active.size(); ++m) {
+      const Slot& slot = active[m];
+      DeckCard card;
+      card.workspace = slot.index;
+      card.plus = slot.plus;
+      card.distance = slot.d;
+      card.centerX = centers[m];
+      card.centerY = cy;
+      card.angle = deckTheta(slot.d, uClamped);
+      card.scale = deckCardScale(slot.d, curScale, uClamped);
+      card.width = input.width * card.scale * (slot.plus ? kStripPlusShare : 1.0);
+      card.height = input.height * card.scale;
+
+      const double absD = std::abs(slot.d);
+      if (absD > kDeckFadeStart) {
+        card.opacity = std::clamp((kDeckVisibleCutoff - absD) / (kDeckVisibleCutoff - kDeckFadeStart), 0.0, 1.0);
+      }
+
+      const double halfW = 0.5 * card.width;
+      const double halfH = 0.5 * card.height;
+      const double cosTheta = std::cos(card.angle);
+      const double k = kDeckDepthFactor * std::sin(card.angle);
+      const double oneMinusK = 1.0 - k;
+      const double twoK = 2.0 * k;
+      card.homography = {
+          twoK * card.centerX + 2.0 * halfW * cosTheta, 0.0, oneMinusK * card.centerX - halfW * cosTheta,
+          twoK * card.centerY, 2.0 * halfH, oneMinusK * card.centerY - halfH,
+          twoK, 0.0, oneMinusK,
+      };
+      if (const auto inv = invert3x3(card.homography)) {
+        card.inverseHomography = *inv;
+      }
+
+      constexpr std::array<std::pair<double, double>, 4> kUnitCorners{{{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}}};
+      double minX = card.centerX;
+      double minY = card.centerY;
+      double maxX = card.centerX;
+      double maxY = card.centerY;
+      for (size_t c = 0; c < kUnitCorners.size(); ++c) {
+        const Point pt = applyHomography(card.homography, kUnitCorners[c].first, kUnitCorners[c].second).value_or(Point{card.centerX, card.centerY});
+        card.corners[c] = pt;
+        if (c == 0) {
+          minX = maxX = pt.x;
+          minY = maxY = pt.y;
+        } else {
+          minX = std::min(minX, pt.x);
+          minY = std::min(minY, pt.y);
+          maxX = std::max(maxX, pt.x);
+          maxY = std::max(maxY, pt.y);
+        }
+      }
+      card.bounds = {minX, minY, maxX - minX, maxY - minY};
+      const bool onscreen = card.bounds.x + card.bounds.w > 0.0 && card.bounds.x < input.width;
+      card.inBand = absD <= kDeckVisibleCutoff;
+      card.visible = card.inBand && onscreen && card.opacity > 0.0;
+
+      if (slot.plus) {
+        out.plus = card;
+      } else {
+        out.cards[slot.index] = card;
+      }
+    }
+
+    return out;
   }
 
   const WindowPlace* findWindow(const Placement& placement, uint32_t id) {
@@ -345,10 +649,10 @@ namespace andromeda::ov {
       return place(style, input);
     }
     row = std::clamp(row, 0.0, static_cast<double>(n - 1));
-    if (!skipsRows(input.jump) || behindJump(*input.jump, row)) {
+    if (!collapsesRows(style, input.jump) || behindJump(*input.jump, row)) {
       input.jump.reset();
     }
-    input.current = static_cast<size_t>(std::lround(shownRow(input.jump, row)));
+    input.current = static_cast<size_t>(std::lround(shownRow(input.jump, row, style)));
     input.stripRow = row;
     if (style != Style::Spaces && style != Style::TaskView) {
       return place(style, input);
@@ -373,8 +677,8 @@ namespace andromeda::ov {
     return jump.to > jump.from ? std::floor(jump.from + 1e-6) : std::ceil(jump.from - 1e-6);
   }
 
-  double shownRow(const std::optional<RowJump>& jump, double row) {
-    if (!skipsRows(jump) || behindJump(*jump, row)) {
+  double shownRow(const std::optional<RowJump>& jump, double row, Style style) {
+    if (!collapsesRows(style, jump) || behindJump(*jump, row)) {
       return row;
     }
     return jumpProgress(*jump, row) < 0.5 ? jump->from : jump->to;

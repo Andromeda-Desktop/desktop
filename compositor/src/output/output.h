@@ -111,6 +111,9 @@ namespace andromeda {
     [[nodiscard]] bool hasFullscreenView(const View* ignored = nullptr) const;
     // Like hasFullscreenView, but across every workspace of this output, active or not.
     [[nodiscard]] bool hasFullscreenViewOnAnyWorkspace() const;
+    // The fullscreen window that covers this output now; null while the only one is scrolled out of view.
+    [[nodiscard]] const View* fullscreenViewShowing() const;
+    [[nodiscard]] bool showsFullscreen(const View* view) const;
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
@@ -125,7 +128,8 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
-    // requestFrame for the Output behind a wlr_output; none for a wlr_output no Output owns.
+    // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
+    // directly.
     static void requestFrameOn(wlr_output* output);
     // Asks for a frame on behalf of persistent effects.
     void scheduleEffectFrame();
@@ -271,6 +275,9 @@ namespace andromeda {
     // running commits the damage. Single-threaded, non-blocking, bounded per
     // output.
     bool paceCursorPlaneTransition();
+    // Zoom, a mirror, a capture or a mode change draws the cursor in software, which keeps direct scanout off. Once per
+    // frame: some frames after the last lock ends, the cursor goes back to its plane.
+    void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
@@ -487,6 +494,8 @@ namespace andromeda {
     ConfiguredCommit m_configuredCommit;
     bool m_gammaDirty = false;
     bool m_softwareCursorLocked = false;
+    bool m_hadCursorPlane = false;
+    std::optional<int> m_cursorPlaneFrames;
     bool m_animationRenderLocked = false;
     // EBUSY page flips per one-second log window.
     struct {

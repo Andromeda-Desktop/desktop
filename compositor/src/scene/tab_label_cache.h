@@ -1,5 +1,7 @@
 #pragma once
 
+#include "scene/text_buffer.h"
+
 #include <array>
 #include <cstddef>
 #include <list>
@@ -91,6 +93,7 @@ namespace andromeda {
 
   private:
     std::array<wlr_scene_buffer*, 2> m_nodes{}; // off, on
+    std::array<ShownImage, 2> m_images;
     float m_onAlpha = 1.0F;
     int m_width = 0;
     int m_height = 0;

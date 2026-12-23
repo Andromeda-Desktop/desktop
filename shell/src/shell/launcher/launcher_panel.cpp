@@ -1465,6 +1465,9 @@ void LauncherPanel::selectResult(std::size_t index, bool scrollToSelection) {
     return;
   }
   m_selectedIndex = index;
+  for (const auto& provider : m_providers) {
+    provider->selected(m_results[index]);
+  }
   if (shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr) {
     m_ui.grid->setSelectedIndex(std::nullopt);
     m_launcherSectionsAdapter->setSelectedResultIndex(index);

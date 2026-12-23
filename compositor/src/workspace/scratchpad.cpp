@@ -57,7 +57,8 @@ namespace andromeda {
     }
   } // namespace
 
-  ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root) : m_server(&server), m_root(root) {
+  ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
+      : m_server(&server), m_root(root), m_raisedRoot(raisedRoot) {
     m_server->registerAnimatable(this);
     if (config().scratchpads.empty()) {
       m_scratchpads.try_emplace(std::string(kImplicitScratchpad));
@@ -89,6 +90,7 @@ namespace andromeda {
         if (const auto blur = m_blurs.find(output); blur != m_blurs.end() && blur->second.sceneNode() != nullptr) {
           bindAnimationEffect(blur->second.sceneNode(), AnimationEvent::Scratchpad, fade);
         }
+        syncStacking(output);
         movedBackdrop = true;
       }
     }
@@ -375,7 +377,7 @@ namespace andromeda {
       view->moveToWorkspace(nullptr);
       m_entries.push_back(std::move(*newEntry));
     }
-    view->setSceneParent(m_root);
+    view->setSceneParent(treeFor(view));
     view->setInScratchpad(true);
     scratchpad->pendingSpawn.reset();
     const bool visible = scratchpad->visible;
@@ -497,6 +499,7 @@ namespace andromeda {
       }
     }
     updateDimAndBlur(output);
+    syncStacking(output);
   }
 
   void ScratchpadManager::moveScratchpad(
@@ -573,8 +576,8 @@ namespace andromeda {
         }
       }
 
+      view->setSceneParent(presents(*state, view) ? treeFor(output) : view->homeTree());
       if (presents(*state, view)) {
-        view->setSceneParent(m_root);
         view->setOnActiveWorkspace(true);
         std::erase(m_hidingViews, view);
         // A member a single-window scratchpad was not showing is still faded out; showing it here fades it back in.
@@ -682,7 +685,7 @@ namespace andromeda {
       return it->second;
     }
     static constexpr float kBlack[4] = {0.0F, 0.0F, 0.0F, 1.0F};
-    wlr_scene_rect* rect = wlr_scene_rect_create(m_root, 1, 1, kBlack);
+    wlr_scene_rect* rect = wlr_scene_rect_create(treeFor(output), 1, 1, kBlack);
     wlr_scene_node_lower_to_bottom(&rect->node);
     wlr_scene_node_set_enabled(&rect->node, false);
     m_dimRects.emplace(output, rect);
@@ -728,7 +731,8 @@ namespace andromeda {
       blur.setClarity(configGlass(glass::Kind::Sheet).clarity);
       // It blurs the windows behind the scratchpad, so never the wallpaper cache alone.
       blur.update(
-          m_root, nullptr, box, box, corner_radii_none(), nullptr, {.enabled = true, .optimized = false, .always = true}
+          treeFor(output), nullptr, box, box, corner_radii_none(), nullptr,
+          {.enabled = true, .optimized = false, .always = true}
       );
     }
   }
@@ -752,6 +756,53 @@ namespace andromeda {
     if (const auto it = m_blurs.find(output); it != m_blurs.end()) {
       it->second.destroy();
       m_blurs.erase(it);
+    }
+    if (const auto it = m_outputTrees.find(output); it != m_outputTrees.end()) {
+      wlr_scene_node_destroy(&it->second->node);
+      m_outputTrees.erase(it);
+    }
+  }
+
+  wlr_scene_tree* ScratchpadManager::treeFor(Output* output) {
+    if (output == nullptr) {
+      return m_root;
+    }
+    const auto [it, added] = m_outputTrees.try_emplace(output, nullptr);
+    if (added) {
+      it->second = wlr_scene_tree_create(m_root);
+    }
+    return it->second;
+  }
+
+  wlr_scene_tree* ScratchpadManager::treeFor(const View* view) { return treeFor(outputFor(view)); }
+
+  const View* ScratchpadManager::fullscreenViewOn(const Output* output, const View* ignored) const {
+    const auto it = std::ranges::find_if(m_entries, [&](const Entry& entry) {
+      const Scratchpad* scratchpad = findScratchpad(entry.scratchpad);
+      return entry.view != nullptr
+          && entry.view != ignored
+          && entry.view->mapped()
+          && (entry.view->scheduledFullscreen() || entry.view->currentFullscreen())
+          && scratchpad != nullptr
+          && scratchpad->output == output
+          && presents(*scratchpad, entry.view);
+    });
+    return it != m_entries.end() ? it->view : nullptr;
+  }
+
+  void ScratchpadManager::syncStacking(Output* output) {
+    const auto it = m_outputTrees.find(output);
+    if (output == nullptr || it == m_outputTrees.end()) {
+      return;
+    }
+    const View* fullscreen = output->fullscreenViewShowing();
+    const bool overFullscreen = fullscreen != nullptr && fullscreen->workspace() != nullptr;
+    const auto fade = m_backdropFades.find(output);
+    const bool raised = it->second->node.parent == m_raisedRoot;
+    const bool leaving = raised && fade != m_backdropFades.end() && fade->second.animating();
+    wlr_scene_tree* root = overFullscreen && (!activeOn(output).empty() || leaving) ? m_raisedRoot : m_root;
+    if (it->second->node.parent != root) {
+      wlr_scene_node_reparent(&it->second->node, root);
     }
   }
 
@@ -844,7 +895,10 @@ namespace andromeda {
     if (scratchpad == nullptr || invokingOutput == nullptr || overviewOpen(*m_server)) {
       return false;
     }
-    if (scratchpad->visible && scratchpad->output == invokingOutput) {
+    // A pad that a fullscreen window covers comes to the front instead of hiding unseen.
+    const View* fullscreen = invokingOutput->fullscreenViewShowing();
+    const bool covered = !scratchpad->active && fullscreen != nullptr && fullscreen->workspace() != nullptr;
+    if (scratchpad->visible && scratchpad->output == invokingOutput && !covered) {
       setVisible(name, false);
       m_server->refocus(invokingOutput);
       return true;
@@ -854,6 +908,7 @@ namespace andromeda {
       return false;
     }
     scratchpad->active = true;
+    syncStacking(invokingOutput);
     refocusActive(invokingOutput);
     if (!hasEntries(name) && (!scratchpad->pendingSpawn || !scratchpad->pendingSpawn->live())) {
       const ScratchpadConfig* definition = definitionFor(name);
@@ -874,12 +929,13 @@ namespace andromeda {
     return {};
   }
 
-  void ScratchpadManager::deactivateOn(const Output* output) {
+  void ScratchpadManager::deactivateOn(Output* output) {
     for (auto& [name, scratchpad] : m_scratchpads) {
       if (scratchpad.output == output) {
         scratchpad.active = false;
       }
     }
+    syncStacking(output);
   }
 
   bool ScratchpadManager::refocusActive(Output* output) {
@@ -975,6 +1031,7 @@ namespace andromeda {
     m_focusedView = view;
     scratchpad->active = true;
     scratchpad->lastFocused = view;
+    syncStacking(scratchpad->output);
   }
 
   void ScratchpadManager::finishMove(View* view, Output* output) {

@@ -1,5 +1,6 @@
 #include "input/cursor.h"
 
+#include "input/cursor_internal.h"
 #include "input/gestures.h"
 #include "input/seat.h"
 #include "output/output.h"
@@ -58,6 +59,7 @@ namespace andromeda {
         .sourceWorkspace = tiled ? view->workspace() : nullptr,
         .sourceColumn = -1,
         .sourceWidth = std::nullopt,
+        .sourceSlot = std::nullopt,
         .drop = {},
         .snap = std::nullopt,
         .preDragX = view->layoutTargetX(),
@@ -137,8 +139,11 @@ namespace andromeda {
           .workspace = workspace,
           .startX = m_cursor->x,
           .startY = m_cursor->y,
+          .appliedX = m_cursor->x,
+          .appliedY = m_cursor->y,
           .edges = resolvedEdges,
           .session = std::move(session),
+          .arrangement = cursor_detail::layoutArrangement(layout),
       };
       m_grabButton = button;
       view->setResizingState(true);
@@ -201,10 +206,19 @@ namespace andromeda {
     if ((std::holds_alternative<FloatingResizeGrab>(m_grab) || tiledResize != nullptr) && view != nullptr) {
       view->setResizingState(false);
     }
+    std::optional<TileSlot> sourceSlot;
+    if (auto* grab = std::get_if<MoveGrab>(&m_grab);
+        grab != nullptr && view != nullptr && grab->sourceWorkspace == view->workspace()) {
+      sourceSlot = std::move(grab->sourceSlot);
+    }
     m_toplevelDrag = false;
     m_grab = PassthroughGrab{};
     m_grabButton = 0;
     if (restoreDragPresentation && view != nullptr) {
+      // A drop has already put the tile in a layout; a drag that ends any other way returns it to its slot.
+      if (Workspace* workspace = view->workspace(); workspace != nullptr) {
+        workspace->layoutShow(view, sourceSlot ? &*sourceSlot : nullptr);
+      }
       view->restoreHomePresentation();
       // A drag abandoned outside its drop path (session lock mid-drag, the
       // toplevel-drag detach endings) never runs finishFloatMove. Settle here
