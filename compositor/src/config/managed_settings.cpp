@@ -439,9 +439,6 @@ namespace andromeda {
         Spec{"appearance.blur.optimized", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.blur.optimized); }},
         Spec{"appearance.blur.passes", Kind::Int, 0, 8, {}, [](const Config& c) { return text(c.appearance.blur.passes); }},
         Spec{"appearance.blur.radius", Kind::Int, 0, 100, {}, [](const Config& c) { return text(c.appearance.blur.radius); }},
-        Spec{"appearance.blur.noise", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.blur.noise); }},
-        Spec{"appearance.blur.brightness", Kind::Real, 0.0, 2.0, {}, [](const Config& c) { return text(c.appearance.blur.brightness); }},
-        Spec{"appearance.blur.contrast", Kind::Real, 0.0, 2.0, {}, [](const Config& c) { return text(c.appearance.blur.contrast); }},
         Spec{"appearance.blur.saturation", Kind::Real, 0.0, 2.0, {}, [](const Config& c) { return text(c.appearance.blur.saturation); }},
         Spec{"appearance.shadow.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.shadow.enabled); }},
         Spec{"appearance.shadow.softness", Kind::Int, 0, 200, {}, [](const Config& c) { return text(c.appearance.shadow.softness); }},
@@ -688,6 +685,11 @@ namespace andromeda {
     const OldGlass old = takeOldGlass(*appearance);
     const glass::Sliders sliders = glass::convert(old.settings);
     fillReplaced(*appearance, old, {sliders.tint, sliders.blur, sliders.lens, sliders.windowTint, sliders.windowBlur});
+    if (toml::table* blur = (*appearance)["blur"].as_table(); blur != nullptr) {
+      for (const std::string_view key : {"noise", "brightness", "contrast"}) {
+        blur->erase(key);
+      }
+    }
   }
 
   std::span<const std::string_view> managedSettingKeys() { return kKeys; }

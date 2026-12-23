@@ -162,7 +162,8 @@ ANDROMEDA_TEST(oldGlassKeysLoadAsSlidersAndANewKeyWins) {
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / ("andromeda-old-glass-" + std::to_string(getpid()) + ".toml");
   std::ofstream(path) << "[appearance]\nglass_style = \"frosted\"\nglass = 0.8\nfrost = 0.6\nliquid = 0.7\n"
-                         "window_glass_blur = 0.2\n";
+                         "window_glass_blur = 0.2\n"
+                         "[appearance.blur]\nradius = 9\nnoise = 0.02\nbrightness = 0.9\ncontrast = 0.9\n";
   andromeda::ConfigStore& store = andromeda::configStore();
   store.load(path.c_str());
   CHECK(store.diagnostics().empty());
@@ -171,6 +172,7 @@ ANDROMEDA_TEST(oldGlassKeysLoadAsSlidersAndANewKeyWins) {
   CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_lens"), std::string("0.7"));
   CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_tint"), std::string("0.8"));
   CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_blur"), std::string("0.2"));
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.blur.radius"), std::string("9"));
   std::filesystem::remove(path);
 }
 

@@ -27,9 +27,6 @@ enabled = true
 optimized = false
 passes = 2
 radius = 6
-noise = 0.0
-brightness = 1.0
-contrast = 1.0
 saturation = 1.0
 
 [animation]
@@ -124,21 +121,18 @@ compare "half-faded blur"
 "$ANDROMEDA" clock-advance 5000
 compare "settled blur"
 
-sed -i 's/^brightness = 1.0$/brightness = 1.6/; s/^contrast = 1.0$/contrast = 1.3/; s/^saturation = 1.0$/saturation = 0.5/' \
-  "$ANDROMEDA_CONFIG"
+sed -i 's/^saturation = 1.0$/saturation = 0.5/' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
-# blur-bright straddles the square's right edge above blur-clear: a blur over another blurred window starts from
-# inputs that already differ by 1, and contrast 1.3 would scale that to 2.
+# blur-bright straddles the square's right edge above blur-clear: a blur over another blurred window.
 spawn blur-bright 0x00000000 300 90
 "$ANDROMEDA" clock-advance 2350
-compare "half-faded blur with blur controls"
+compare "half-faded blur with less saturation"
 "$ANDROMEDA" clock-advance 5000
-compare "settled blur with blur controls"
+compare "settled blur with less saturation"
 
-# The cards blur the overview's background blur, so both paths start from inputs that already differ by its rounding;
-# contrast 1.3 would scale that to 2. Neutral controls keep each composite's own rounding the only difference.
-sed -i 's/^brightness = 1.6$/brightness = 1.0/; s/^contrast = 1.3$/contrast = 1.0/; s/^saturation = 0.5$/saturation = 1.0/' \
-  "$ANDROMEDA_CONFIG"
+# The cards blur the overview's background blur. Neutral saturation keeps each composite's own rounding the only
+# difference.
+sed -i 's/^saturation = 0.5$/saturation = 1.0/' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 "$ANDROMEDA" msg overview-open > /dev/null
 "$ANDROMEDA" clock-advance 2000
@@ -146,4 +140,4 @@ compare "opening overview"
 "$ANDROMEDA" clock-advance 5000
 compare "open overview"
 
-echo "direct blur composite matches the stored composite through fades, blur controls, and the overview"
+echo "direct blur composite matches the stored composite through fades, less saturation, and the overview"
