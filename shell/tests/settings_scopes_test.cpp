@@ -1,9 +1,11 @@
 // Every shell setting has a part in an exported setup, named by its exact path in protocol/settings-scopes.toml: a new
 // setting cannot leave the computer, or be left out of an import, without a decision.
 
+#include "cli/schema_msg.h"
 #include "config/schema/config_schema.h"
 #include "protocols/toml.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/settings/widget_settings_registry.h"
 
 #include <map>
@@ -59,8 +61,25 @@ namespace {
         paths.insert("lockscreen_widgets.widget.<id>.settings." + field.key);
       }
     }
+    for (const auto& field : desktop_settings::desktopWidgetSettingSchema(lockscreen_login_box::kWidgetType)) {
+      paths.insert("lockscreen_widgets.widget.<id>.settings." + field.key);
+    }
     paths.insert("plugin_settings.<id>.<key>");
     return paths;
+  }
+
+  void checkMessages(const toml::table& file) {
+    const toml::array* messages = file["action"]["message"].as_array();
+    if (messages == nullptr) {
+      fail("[action] message", "is missing");
+      return;
+    }
+    for (const toml::node& node : *messages) {
+      const std::string message = node.value<std::string>().value();
+      if (noctalia::cli::findMsgCommand(message) == nullptr) {
+        fail(message, "is listed but is no message of the shell");
+      }
+    }
   }
 
 } // namespace
@@ -70,7 +89,9 @@ int main(int argc, char** argv) {
     std::println(stderr, "usage: settings_scopes_test <settings-scopes.toml>");
     return 2;
   }
-  std::map<std::string, std::string> partOf = listedParts(toml::parse_file(argv[1]));
+  const toml::table file = toml::parse_file(argv[1]);
+  checkMessages(file);
+  std::map<std::string, std::string> partOf = listedParts(file);
   for (const std::string& path : declaredPaths()) {
     if (partOf.erase(path) == 0) {
       fail(path, "has no part: add it to protocol/settings-scopes.toml");
