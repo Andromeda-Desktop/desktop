@@ -9,6 +9,7 @@
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "hooks/legacy_env.h"
 #include "config/schema/ranges.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -279,10 +280,10 @@ namespace {
     process::RunOptions options;
     options.stdinData = std::string(reinterpret_cast<const char*>(png.data()), png.size());
     options.maxOutputBytes = 0;
-    options.env.push_back(
-        {kScreenshotPathEnv, screenshotPath.has_value() ? std::optional<std::string>(screenshotPath->string())
-                                                        : std::nullopt}
-    );
+    const std::optional<std::string> pathValue =
+        screenshotPath.has_value() ? std::optional<std::string>(screenshotPath->string()) : std::nullopt;
+    options.env.push_back({kScreenshotPathEnv, pathValue});
+    options.env.push_back({hook_env::legacy(kScreenshotPathEnv, "")->first, pathValue});
     process::RunCallbacks callbacks{.onExit = [](process::RunResult result) {
       if (result.exitCode != 0 || result.timedOut) {
         kLog.warn("screenshot pipe: command exited with code {}", result.exitCode);
@@ -822,20 +823,14 @@ ScreenshotService::OutputOptions ScreenshotService::outputOptionsFromConfig(cons
   options.copyToClipboard = screenshot.copyToClipboard;
   options.pipeToCommand = screenshot.pipeToCommand;
   options.freezeScreen = screenshot.freezeScreen;
-  options.confirmRegion = screenshot.confirmRegion;
   options.rememberLastRegion = screenshot.rememberLastRegion;
   options.showCursor = screenshot.showCursor;
   options.annotate = screenshot.annotate;
-  options.skipAnnotateOnCopySave = screenshot.skipAnnotateOnCopySave;
-  options.closeOnCopy = screenshot.closeOnCopy;
-  options.closeOnSave = screenshot.closeOnSave;
-  options.copyOnClose = screenshot.copyOnClose;
   options.appendModeSuffix = screenshot.appendModeSuffix;
   options.pipeCommand = screenshot.pipeCommand;
   options.directory = screenshot.directory;
   options.filenamePattern = screenshot.filenamePattern;
   options.format = screenshot.format;
-  options.quality = screenshot.quality;
   return options;
 }
 
@@ -1198,17 +1193,15 @@ void ScreenshotService::ensureRegionOverlay() {
     m_regionOverlay = std::make_unique<capture::ScreenshotRegionOverlay>();
   }
   m_regionOverlay->initialize(m_wayland, m_regionRenderContext);
-  const auto& keybinds = m_configService.config().keybinds;
   m_regionOverlay->setConfirmKeybindLabels(
-      primaryKeybindLabel(keybinds.copy, KeybindAction::Copy), primaryKeybindLabel(keybinds.save, KeybindAction::Save),
-      primaryKeybindLabel(keybinds.cancel, KeybindAction::Cancel)
+      primaryKeybindLabel({}, KeybindAction::Copy), primaryKeybindLabel({}, KeybindAction::Save),
+      primaryKeybindLabel({}, KeybindAction::Cancel)
   );
-  const auto& screenshotCfg = m_configService.config().shell.screenshot;
-  m_regionOverlay->setRegionModifier(screenshotCfg.regionModifier);
-  m_regionOverlay->setSelectionBorderWidth(screenshotCfg.regionBorderWidth);
-  m_regionOverlay->setDimOpacity(screenshotCfg.regionDimOpacity);
-  m_regionOverlay->setShowRegionHint(screenshotCfg.showRegionHint);
-  m_regionOverlay->setShowRegionDimensions(screenshotCfg.showRegionDimensions);
+  m_regionOverlay->setRegionModifier(ScreenshotRegionModifier::None);
+  m_regionOverlay->setSelectionBorderWidth(2.0F);
+  m_regionOverlay->setDimOpacity(0.65F);
+  m_regionOverlay->setShowRegionHint(true);
+  m_regionOverlay->setShowRegionDimensions(true);
   m_regionOverlay->setFailureCallback([this](const std::string& message) {
     m_frozenScreenshots.clear();
     m_regionFullscreenPick = false;
@@ -2316,7 +2309,7 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
   const uint32_t id = m_notifications.addOrReplace(
       NotificationRequest{
-          .appName = "Noctalia",
+          .appName = kShellNotificationAppName,
           .summary = "Screenshot saved",
           .body = path.string(),
           .origin = NotificationOrigin::Internal,
@@ -2328,7 +2321,7 @@ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
-  m_notifications.addInternal("Noctalia", "Screenshot failed", message, Urgency::Critical);
+  m_notifications.addInternal(kShellNotificationAppName, "Screenshot failed", message, Urgency::Critical);
 }
 
 void ScreenshotService::setSoundPlayer(SoundPlayer* soundPlayer) { m_soundPlayer = soundPlayer; }

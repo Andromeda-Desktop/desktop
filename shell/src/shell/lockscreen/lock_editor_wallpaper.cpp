@@ -2,6 +2,7 @@
 
 #include "core/files/directory_scanner.h"
 #include "i18n/i18n.h"
+#include "shell/auth/lock_ink.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -19,18 +20,6 @@
 
 namespace {
 
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  // Dark thick tint 0.92, as the clock gallery: the preview behind it is the surface's own content.
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.62F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 0.10F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 0.16F);
-  constexpr Color kOn = rgba(1.0F, 1.0F, 1.0F, 0.92F);
-  constexpr Color kOnText = rgba(20.0F / 255.0F, 20.0F / 255.0F, 24.0F / 255.0F, 1.0F);
-  constexpr Color kAccent = rgba(81.0F / 255.0F, 71.0F / 255.0F, 229.0F / 255.0F, 1.0F);
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr Color kBadge = rgba(0.0F, 0.0F, 0.0F, 0.40F);
   constexpr Color kClear = rgba(0.0F, 0.0F, 0.0F, 0.0F);
 
   // Mock section 3: panel 880, tiles 80 high r 12 in 6 columns, gap 8, tab and chip height 24.
@@ -70,13 +59,13 @@ namespace {
                   bool focused, bool hover, bool filled, float& width) {
     label->setFontSize(Tokens::typeFootnote.size * s);
     label->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Medium);
-    label->setColor(on ? kOnText : kLabel2);
+    label->setColor(on ? lock_ink::pickedInk() : lock_ink::ink2());
     label->measure(renderer);
     width = std::round(label->width() + 20.0F * s);
     place(bg, x, y, width, h,
           RoundedRectStyle{
-              .fill = on ? kOn : hover ? kFill2 : filled ? kFill1 : kClear,
-              .border = focused ? kAccentText : kClear,
+              .fill = on ? lock_ink::picked() : hover ? lock_ink::fill3() : filled ? lock_ink::fill2() : kClear,
+              .border = focused ? lock_ink::accentText() : kClear,
               .radius = h * 0.5F,
               .borderWidth = focused ? 2.0F * s : 0.0F,
           });
@@ -205,7 +194,7 @@ void LockEditorWallpaper::layoutTile(
   const std::string& still = live ? item->still : item->kind == Item::Kind::Image ? item->value : item->still;
   const bool image = !still.empty();
   place(tile.bg, x, y, w, h,
-        RoundedRectStyle{.fill = item->kind == Item::Kind::Colour ? item->colour : hover ? kFill2 : kFill1, .radius = radius});
+        RoundedRectStyle{.fill = item->kind == Item::Kind::Colour ? item->colour : hover ? lock_ink::fill3() : lock_ink::fill2(), .radius = radius});
 
   tile.thumb->setVisible(image);
   if (image) {
@@ -230,7 +219,7 @@ void LockEditorWallpaper::layoutTile(
   if (named) {
     tile.name->setText(item->name);
     tile.name->setFontSize(Tokens::typeFootnote.size * s);
-    tile.name->setColor(kLabel1);
+    tile.name->setColor(lock_ink::ink1());
     tile.name->setMaxWidth(w - 16.0F * s);
     tile.name->measure(renderer);
     tile.name->setPosition(std::round(x + 8.0F * s), std::round(y + 8.0F * s));
@@ -244,13 +233,13 @@ void LockEditorWallpaper::layoutTile(
                                         : "✦ " + i18n::tr("lockscreen.editor.wallpaper-shader")
     );
     tile.badgeText->setFontSize(Tokens::typeCaption.size * s);
-    tile.badgeText->setColor(kLabel1);
+    tile.badgeText->setColor(lock_ink::ink1());
     tile.badgeText->measure(renderer);
     const float bh = 20.0F * s;
     const float bw = std::round(tile.badgeText->width() + 12.0F * s);
     const float bx = x + 6.0F * s;
     const float by = y + h - 6.0F * s - bh;
-    place(tile.badge, bx, by, bw, bh, RoundedRectStyle{.fill = kBadge, .radius = bh * 0.5F});
+    place(tile.badge, bx, by, bw, bh, RoundedRectStyle{.fill = lock_ink::scrim(), .radius = bh * 0.5F});
     tile.badgeText->setPosition(std::round(bx + 6.0F * s), std::round(by + (bh - tile.badgeText->height()) * 0.5F));
   }
   // Mock: the current wallpaper has an inset 2 px accent ring; the keyboard focus the accent-text ring.
@@ -259,7 +248,7 @@ void LockEditorWallpaper::layoutTile(
   if (ringed) {
     place(tile.ring, x, y, w, h,
           RoundedRectStyle{
-              .fill = kClear, .border = focused ? kAccentText : kAccent, .radius = radius, .borderWidth = Style::focusRingWidth * s
+              .fill = kClear, .border = focused ? lock_ink::accentText() : lock_ink::accent(), .radius = radius, .borderWidth = Style::focusRingWidth * s
           });
   }
 }
@@ -272,12 +261,12 @@ void LockEditorWallpaper::layoutSlider(
   slider.rect = {x, y, w, rowH};
   slider.label->setText(i18n::tr(label));
   slider.label->setFontSize(Tokens::typeBody.size * s);
-  slider.label->setColor(kLabel2);
+  slider.label->setColor(lock_ink::ink2());
   slider.label->measure(renderer);
   slider.label->setPosition(x, std::round(y + (rowH - slider.label->height()) * 0.5F));
   slider.value->setText(value);
   slider.value->setFontSize(Tokens::typeFootnote.size * s);
-  slider.value->setColor(kLabel2);
+  slider.value->setColor(lock_ink::ink2());
   slider.value->measure(renderer);
   const float valueW = 40.0F * s;
   slider.value->setPosition(std::round(x + w - valueW), std::round(y + (rowH - slider.value->height()) * 0.5F));
@@ -289,13 +278,16 @@ void LockEditorWallpaper::layoutSlider(
   slider.trackRect = {trackX, y, trackW, rowH};
   place(slider.track, trackX, trackY, trackW, trackH,
         RoundedRectStyle{
-            .fill = kFill2,
-            .border = focused ? kAccentText : kClear,
+            .fill = lock_ink::fill3(),
+            .border = focused ? lock_ink::accentText() : kClear,
             .radius = trackH * 0.5F,
             .borderWidth = focused ? 2.0F * s : 0.0F,
         });
   const float fillW = std::max(trackH, trackW * std::clamp(fraction, 0.0F, 1.0F));
-  place(slider.fill, trackX, trackY, fillW, trackH, RoundedRectStyle{.fill = kOn, .radius = trackH * 0.5F});
+  place(
+      slider.fill, trackX, trackY, fillW, trackH,
+      RoundedRectStyle{.fill = lock_ink::picked(), .radius = trackH * 0.5F}
+  );
 }
 
 void LockEditorWallpaper::layout(
@@ -321,7 +313,7 @@ void LockEditorWallpaper::layout(
   const float y = std::round(sh - height - 24.0F * s);
   m_panelRect = {x, y, width, height};
   place(m_panelBg, x, y, width, height,
-        RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 1.0F});
+        RoundedRectStyle{.fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 1.0F});
 
   float cx = x + pad;
   for (int i = 0; i < kTabs; ++i) {
@@ -345,7 +337,7 @@ void LockEditorWallpaper::layout(
   m_scope.rect = {scopeX, y + pad, scopeW, tabH};
   m_scopeKey->setText(i18n::tr("lockscreen.editor.wallpaper-applies-to"));
   m_scopeKey->setFontSize(Tokens::typeFootnote.size * s);
-  m_scopeKey->setColor(kLabel2);
+  m_scopeKey->setColor(lock_ink::ink2());
   m_scopeKey->measure(renderer);
   m_scopeKey->setPosition(
       std::round(scopeX - 8.0F * s - m_scopeKey->width()), std::round(y + pad + (tabH - m_scopeKey->height()) * 0.5F)
@@ -366,7 +358,7 @@ void LockEditorWallpaper::layout(
   if (items.empty()) {
     m_empty->setText(state.emptyText);
     m_empty->setFontSize(Tokens::typeBody.size * s);
-    m_empty->setColor(kLabel2);
+    m_empty->setColor(lock_ink::ink2());
     m_empty->setMaxWidth(width - 2.0F * pad);
     m_empty->measure(renderer);
     m_empty->setPosition(std::round(x + (width - m_empty->width()) * 0.5F),
@@ -384,7 +376,7 @@ void LockEditorWallpaper::layout(
 
   m_foot->setText(i18n::tr("lockscreen.editor.wallpaper-foot"));
   m_foot->setFontSize(Tokens::typeFootnote.size * s);
-  m_foot->setColor(kLabel2);
+  m_foot->setColor(lock_ink::ink2());
   m_foot->setMaxWidth(width - 2.0F * pad);
   m_foot->setEllipsize(TextEllipsize::End);
   m_foot->setMaxLines(1);

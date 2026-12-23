@@ -27,6 +27,10 @@ namespace desk::text {
 
 namespace editor {
 
+  // The path with the home folder as "~".
+  [[nodiscard]] std::string tildePath(const std::filesystem::path& path);
+  // The chord's keys as shown ("Ctrl", ",").
+  [[nodiscard]] std::vector<std::string> chordKeys(const KeyChord& chord);
   // The chord as keycaps, one per key ("Ctrl", ",").
   [[nodiscard]] std::unique_ptr<Flex> keycaps(const KeyChord& chord, float scale);
 

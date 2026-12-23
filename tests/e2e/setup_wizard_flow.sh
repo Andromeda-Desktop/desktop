@@ -41,9 +41,9 @@ with_noctalia '
   grim "$OUT/welcome.png"
   # The 640 x 560 sheet sits centred in the panel layer (the rest is its shadow); footer buttons are 24 in, 32 high.
   read -r left right footer < <("$ANDROMEDA" layers --json | jq -r --argjson s "$UI_SCALE" \
-    ".[] | select(.namespace == \"noctalia-panel\") | (.x + (.w - 640 * \$s) / 2) as \$l | (.y + (.h + 560 * \$s) / 2) as \$b |
+    ".[] | select(.namespace == \"andromeda-panel\") | (.x + (.w - 640 * \$s) / 2) as \$l | (.y + (.h + 560 * \$s) / 2) as \$b |
      \"\(\$l + 24 * \$s | floor) \(\$l + 640 * \$s - 24 * \$s | floor) \(\$b - 40 * \$s | floor)\"")
-  [[ -n $footer ]] || fail "no noctalia-panel layer"
+  [[ -n $footer ]] || fail "no andromeda-panel layer"
   # last_page: the newest page line. reach CLICK TARGET: after the click, step over the pages that show only with
   # their backend (Time Zone: timedated; Phone: the Link unit; Default Apps: two apps per role) until TARGET, 5 s each.
   last_page() { grep -o "page [a-z]*" "$OUT/noctalia.log" | tail -n 1 | cut -d" " -f2; }

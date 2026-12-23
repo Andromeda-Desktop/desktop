@@ -125,10 +125,8 @@ void SelectionList::doArrange(Renderer& renderer, const LayoutRect& rect) {
   placeHover(true);
 }
 
-float SelectionList::selectionTintAlpha() { return isResolvedLightTheme() ? 0.32F : 0.24F; }
-
 void SelectionList::place() {
-  m_tint->setFill(m_fill.value_or(colorSpecFromRole(ColorRole::Accent, selectionTintAlpha())));
+  m_tint->setFill(m_fill.value_or(selectionTint()));
   if (m_selected == nullptr || !m_selected->visible()) {
     m_tint->setVisible(false);
     return;

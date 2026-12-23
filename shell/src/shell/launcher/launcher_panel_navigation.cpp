@@ -94,7 +94,6 @@ void LauncherPanel::rebuildLauncherSections() {
   };
   m_launcherSectionsAdapter->setCellGrid(
       emojiMode                                          ? CellGrid::Emoji
-          : modeProviderId() == "Gifs" && thumbs("gif")         ? CellGrid::Gif
           : modeProviderId() == "Stickers" && thumbs("sticker") ? CellGrid::Sticker
                                                                 : CellGrid::None
   );
@@ -233,23 +232,12 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
 
 void LauncherPanel::syncLauncherListStyle() {
   const bool showIcons = m_config == nullptr || m_config->config().shell.launcher.showIcons;
-  const bool showAppOriginIndicator = m_config == nullptr || m_config->config().shell.launcher.showAppOriginIndicator;
-  const bool compact = m_config != nullptr && m_config->config().shell.launcher.compact;
   const bool appGrid = m_config != nullptr && m_config->config().shell.launcher.appGrid;
-  const bool listItemBackground = m_config != nullptr && m_config->config().shell.panel.listItemBackground;
-  if (showIcons == m_launcherShowIcons
-      && showAppOriginIndicator == m_launcherShowAppOriginIndicator
-      && compact == m_launcherCompact
-      && appGrid == m_launcherAppGrid
-      && listItemBackground == m_launcherListItemBackground
-      && m_listAdapter != nullptr) {
+  if (showIcons == m_launcherShowIcons && appGrid == m_launcherAppGrid && m_listAdapter != nullptr) {
     return;
   }
   m_launcherShowIcons = showIcons;
-  m_launcherShowAppOriginIndicator = showAppOriginIndicator;
-  m_launcherCompact = compact;
   m_launcherAppGrid = appGrid;
-  m_launcherListItemBackground = listItemBackground;
   m_launcherRowHeight = 0.0F;
   syncLauncherViewLayout(nullptr);
   rebuildLauncherSections();
@@ -333,7 +321,7 @@ bool LauncherPanel::isContextActive(std::string_view context) const {
 bool LauncherPanel::pillExpanded() const { return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView(); }
 
 void LauncherPanel::showProviderOverview() {
-  const std::string prefix = m_config != nullptr ? m_config->config().shell.launcher.providerPrefix : "/";
+  const std::string prefix = "/";
   if (!prefix.empty()) {
     queueResultsTransition(ResultsTransition::NavigationForward);
     setQuery(prefix);
@@ -611,9 +599,8 @@ void LauncherPanel::rebuildLauncherNavigation() {
   m_ui.launcherNavigation->setOnChange({});
   m_ui.launcherNavigation->clearOptions();
   const bool iconOnly = m_config != nullptr
-      && (!m_config->config().shell.launcher.showNavigationLabels
-          || static_cast<float>(m_config->config().shell.launcher.width)
-              < static_cast<float>(kCompactNavigationWidth));
+      && static_cast<float>(m_config->config().shell.launcher.width)
+          < static_cast<float>(kCompactNavigationWidth);
 
   std::size_t navigationIndex = 0;
   for (const CategoryFilterSlot& slot : m_categoryFilterSlots) {
@@ -926,15 +913,13 @@ void LauncherPanel::setCategoryFilterVisible(bool visible) {
 }
 
 bool LauncherPanel::startsWithLauncherPrefix(std::string_view text) const {
-  const std::string& prefix = m_config != nullptr ? m_config->config().shell.launcher.providerPrefix : "/";
-  return text.starts_with(prefix);
+  return text.starts_with("/");
 }
 
 std::vector<LauncherResult> LauncherPanel::providerOverviewResults(std::string_view text) const {
   std::string filter;
   if (startsWithLauncherPrefix(text)) {
-    const std::string& prefix = m_config != nullptr ? m_config->config().shell.launcher.providerPrefix : "/";
-    filter = StringUtils::toLower(StringUtils::trim(text.substr(prefix.size())));
+    filter = StringUtils::toLower(StringUtils::trim(text.substr(1)));
   }
 
   std::vector<LauncherResult> results;

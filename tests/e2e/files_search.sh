@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Files v2 FB3 search (FILES-UI-SPEC §15): Ctrl+F and typing filter the folder; the This PC chip asks andromeda-index
-# and lists hits from the whole home with a Where column; kind chips narrow both scopes.
+# Files v2 FB3 search (FILES-UI-SPEC §15): Ctrl+F and typing search the folder and those inside it; the This PC chip
+# asks andromeda-index for the whole home; both list hits with a Where column; kind chips narrow both scopes.
 # Fails when:
-#   - typing in the search field does not filter the folder to its one match,
+#   - typing in the search field does not find the match in the folder and the one in a folder inside it,
+#   - This Folder lists a hit from outside the folder, or a file removed from it stays in the results,
+#   - a search in a hidden folder, which the index does not hold, finds nothing,
 #   - the chips row does not show while searching, or This PC is missing with the index running,
 #   - This PC does not list the hits outside the folder, or the PDFs chip keeps non-PDF hits,
-#   - This PC results do not show as a list, or This Folder does not bring the icons view back,
+#   - results do not show as a list, or leaving the search does not bring the icons view back,
 #   - a query with no hits does not show the no-results state,
 #   - Recents does not add the files the index saw change in the last 30 days,
 #   - a search on the This PC page does not show its hits, or a path typed into search does not go there.
@@ -22,9 +24,12 @@ boot_headless 1
 mkdir -p "$OUT"
 
 fail() { echo "FAIL: $*"; exit 1; }
-mkdir -p "$SRC" "$HOME_DIR/Documents" "$HOME_DIR/Pictures" "$HOME_DIR/.local/state"
+mkdir -p "$SRC/clients/acme" "$HOME_DIR/.drafts/old" "$HOME_DIR/Documents" "$HOME_DIR/Pictures" "$HOME_DIR/.local/state"
 echo draft > "$SRC/invoice-draft.txt"
 echo other > "$SRC/notes.txt"
+echo gone > "$SRC/invoice-gone.txt"
+echo deep > "$SRC/clients/acme/invoice-acme.txt"
+echo hidden > "$HOME_DIR/.drafts/old/invoice-hidden.txt"
 printf '%%PDF-1.4\n%%%%EOF\n' > "$HOME_DIR/Documents/invoice-march.pdf"
 echo text > "$HOME_DIR/Documents/invoice-notes.txt"
 printf '\x89PNG\r\n\x1a\n' > "$HOME_DIR/Pictures/invoice-scan.png"
@@ -33,7 +38,7 @@ bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork -
 BUS=$(sed -n 1p <<< "$bus_info")
 BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
-env XDG_RUNTIME_DIR="$RUNTIME" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" "$INDEX" serve \
+env XDG_RUNTIME_DIR="$RUNTIME" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" "$INDEX" serve "$HOME_DIR" \
   > "$OUT/index.log" 2>&1 &
 wait_for "the index daemon did not start" grep -q watching "$OUT/index.log"
 
@@ -64,14 +69,18 @@ INVOICE=(tap 23 tap 49 tap 47 tap 24 tap 23 tap 46 tap 18)
 
 wait_log 0 "location $SRC" || fail "the window did not list $SRC"
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"     # Ctrl+F, "invoice"
-wait_log "$m" 'filter "invoice" shows 1' || fail "the folder filter did not narrow to invoice-draft.txt"
+wait_log "$m" 'filter "invoice" shows 2' || fail "the folder's own matches did not show at once"
 wait_log "$m" "geometry chip This PC" || fail "the chips row or its This PC chip did not show"
+wait_log "$m" 'filter "invoice" shows 3$' || fail "This Folder did not add the hit from the folder inside it, or added others"
+wait_log "$m" "view list" || fail "the results did not switch to the list with the Where column"
+wait_log "$m" "geometry item invoice-acme.txt" || fail "This Folder did not list clients/acme/invoice-acme.txt"
+m=$(mark); rm "$SRC/invoice-gone.txt"
+wait_log "$m" 'filter "invoice" shows 2$' || fail "a file that was removed stayed in the results"
 shot 1-folder
 
 m=$(mark); ptr move $(at "chip This PC") click 272
 wait_log "$m" "search scope pc" || fail "the This PC chip did not switch the scope"
 wait_log "$m" "search results [4-9]" || fail "the index did not answer with the home hits"
-wait_log "$m" "view list" || fail "This PC results did not switch to the list with the Where column"
 run "$ANDROMEDA" settle > /dev/null # the view switch is instant (no files.view spring)
 wait_log "$m" "geometry item invoice-march.pdf" || fail "This PC did not list invoice-march.pdf"
 shot 2-this-pc
@@ -87,7 +96,8 @@ wait_log "$m" 'search results 0$' || fail "a query with no hits did not answer e
 shot 4-no-results
 m=$(mark); ptr move $(at "chip This Folder") click 272
 wait_log "$m" "search scope folder" || fail "the This Folder chip did not switch the scope back"
-wait_log "$m" "view icons" || fail "leaving This PC did not bring the folder's icons view back"
+m=$(mark); keys tap 1 tap 1                                        # Escape clears the text, then leaves the search
+wait_log "$m" "view icons" || fail "leaving the search did not bring the folder's icons view back"
 # Recents: no app reported these files (no recently-used.xbel); the index adds the ones changed in the last 30 days.
 m=$(mark); ptr move $(at "place Recents") click 272
 wait_log "$m" "recents [3-9] rows" || fail "Recents did not add the index's recent files"
@@ -99,7 +109,6 @@ m=$(mark); ptr move $(at "place This PC") click 272
 wait_log "$m" "page this-pc shown" || fail "This PC did not show its page"
 m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"       # Ctrl+F, "invoice"
 wait_log "$m" "page this-pc hidden" || fail "a search on the This PC page kept the page over its hits"
-ptr move $(at "chip This PC") click 272
 wait_log "$m" "geometry item invoice-march.pdf" || fail "a search on the This PC page did not list its hits"
 shot 6-this-pc-page-search
 
@@ -107,4 +116,16 @@ shot 6-this-pc-page-search
 m=$(mark); keys mod control tap 33 mod none tap 14 tap 53 pause 300 tap 28  # Ctrl+F, Backspace, "/", Enter
 wait_log "$m" "location /$" || fail "a path typed into search did not go to that folder"
 shot 7-path-from-search
+
+# A hidden folder is not in the index: the app walks it.
+env XDG_RUNTIME_DIR="$RUNTIME" DBUS_SESSION_BUS_ADDRESS="$BUS" gdbus call --session --dest "$APP" \
+  --object-path /dev/andromeda/Files --method org.freedesktop.Application.Open \
+  "['file://$HOME_DIR/.drafts']" '{}' > /dev/null
+second_window() { [[ $(run "$ANDROMEDA" windows --json | jq "[.. | objects | select(.app_id? == \"$APP\" and .w? > 0)] | length") -ge 2 ]]; }
+WAIT_S=5 wait_for "Files did not open the hidden folder in a window" second_window
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); keys mod control tap 33 mod none "${INVOICE[@]}"
+wait_log "$m" "search walks $HOME_DIR/.drafts" || fail "the search did not walk the hidden folder"
+wait_log "$m" "search results 1$" || fail "the walk did not find old/invoice-hidden.txt"
+shot 8-hidden-folder
 echo "pass files_search"

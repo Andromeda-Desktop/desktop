@@ -23,6 +23,10 @@ bool WindowSwitcherStyleLayout::sameGeometryAs(const WindowSwitcherStyleLayout& 
       || !closeEnough(countY, other.countY)
       || !closeEnough(countWidth, other.countWidth)
       || !closeEnough(countHeight, other.countHeight)
+      || !closeEnough(captionX, other.captionX)
+      || !closeEnough(captionY, other.captionY)
+      || !closeEnough(captionWidth, other.captionWidth)
+      || !closeEnough(captionHeight, other.captionHeight)
       || cards.size() != other.cards.size()) {
     return false;
   }
@@ -31,7 +35,6 @@ bool WindowSwitcherStyleLayout::sameGeometryAs(const WindowSwitcherStyleLayout& 
     const WindowSwitcherCardTarget& otherCard = other.cards[index];
     if (card.visible != otherCard.visible
         || card.showCaption != otherCard.showCaption
-        || card.wideCaption != otherCard.wideCaption
         || card.iconPlacement != otherCard.iconPlacement
         || card.closePlacement != otherCard.closePlacement
         || card.depth != otherCard.depth

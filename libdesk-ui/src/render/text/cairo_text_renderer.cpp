@@ -6,7 +6,6 @@
 #include "render/core/box_blur.h"
 #include "render/core/texture_manager.h"
 #include "render/text/font_registry.h"
-#include "render/text/font_weight_catalog.h"
 #include "render/text/pango_caret.h"
 #include "util/secure_wipe.h"
 
@@ -809,7 +808,6 @@ void CairoTextRenderer::setFontFamily(std::string family) {
     return;
   }
   m_fontFamily = std::move(family);
-  text::invalidateFontWeightCatalogCache();
   clearCaches();
 }
 
@@ -833,7 +831,6 @@ void CairoTextRenderer::setBaseDirection(bool rtl) {
 }
 
 void CairoTextRenderer::notifyFontConfigChanged() {
-  text::invalidateFontWeightCatalogCache();
   if (m_fontMap != nullptr && PANGO_IS_FC_FONT_MAP(m_fontMap)) {
     // Pango loads its own FcConfig; FcConfigAppFontAddFile adds app fonts to the current one, so point the map at it.
     pango_fc_font_map_set_config(PANGO_FC_FONT_MAP(m_fontMap), FcConfigGetCurrent());

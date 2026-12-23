@@ -88,14 +88,16 @@ namespace {
       }
       void* symbol = dlsym(module, kShellEntry);
       if (symbol == nullptr) {
-        std::println(stderr, "error: {} has no {}; it is from another noctalia version", path.string(), kShellEntry);
+        std::println(
+            stderr, "error: {} has no {}; it is from another andromeda-shell version", path.string(), kShellEntry
+        );
         return nullptr;
       }
       ShellMain entry = nullptr;
       std::memcpy(&entry, &symbol, sizeof(entry));
       return entry;
     }
-    std::println(stderr, "error: {} is not installed next to andromeda-shell or in the noctalia libdir", kShellModule);
+    std::println(stderr, "error: {} is not installed next to andromeda-shell or in its libdir", kShellModule);
     return nullptr;
   }
 

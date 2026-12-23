@@ -139,6 +139,9 @@ namespace xdpu {
       std::string parentWindow;
       std::string cursorMode; // "hidden", "embedded" or "metadata"; empty: the picker shows no Show Pointer row
       bool canRemember = false;
+      bool remember = false; // the switch's first position
+      bool canShareSound = false;
+      bool shareSound = false;
     };
     std::string buildChooserJson(uint32_t sourceTypes, bool multiple, const ChooserCaller& caller) const;
 

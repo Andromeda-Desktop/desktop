@@ -178,7 +178,7 @@ int main() {
     TEST_CHECK(Tokens::componentDockIcon == 80.0F);
     TEST_CHECK(migrating.config().dock.iconSize == 80);
     TEST_CHECK(Tokens::componentDockRadius == 10.0F);
-    TEST_CHECK(migrating.config().dock.radiusTopLeft == 10); // the corners follow dock.corner
+    TEST_CHECK(migrating.config().dock.radius == 10); // the dock radius follows dock.corner
     TEST_CHECK(!migrating.hasOverride({"dock", "icon_size"}) && !migrating.hasOverride({"dock", "radius"}));
   }
   TEST_CHECK(landed(shellOverrides) && landed(overrides));

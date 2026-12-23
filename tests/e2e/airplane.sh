@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Airplane mode writes one rfkill event that soft-blocks every radio: `noctalia msg airplane-toggle` with
+# Airplane mode writes one rfkill event that soft-blocks every radio: `andromeda-shell msg airplane-toggle` with
 # ANDROMEDA_RFKILL_DEVICE pointing at a file (never the machine's /dev/rfkill) must write a struct rfkill_event with
 # type RFKILL_TYPE_ALL (0) and op RFKILL_OP_CHANGE_ALL (3), soft set to the opposite of the current state read from
 # /sys/class/rfkill. Writes event.txt to $OUT (default ./artifacts/airplane).

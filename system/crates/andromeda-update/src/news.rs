@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use serde::{Deserialize, Serialize};
 
 #[cfg(all(feature = "arch", not(feature = "apt")))]
 pub const FEED: &str = "https://archlinux.org/feeds/news/";
@@ -16,7 +17,7 @@ const MAX_FEED_BYTES: u64 = 2 * 1024 * 1024;
 const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const MAX_ITEMS: usize = 50;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub title: String,
     pub link: String,

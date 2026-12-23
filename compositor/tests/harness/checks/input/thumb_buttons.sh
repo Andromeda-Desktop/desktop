@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mice report their thumb buttons as either BTN_SIDE/BTN_EXTRA or BTN_BACK/BTN_FORWARD. MouseBack and MouseForward
-# binds fire for both pairs.
+# binds fire for both pairs. Button 0, which only a virtual pointer can send, fires no bind of a key.
 set -euo pipefail
 
 readonly POINTER="${ANDROMEDA_POINTER_CLIENT:-./build-debug/tests/pointer-client}"
@@ -15,8 +15,11 @@ cat >> "$ANDROMEDA_CONFIG" <<EOF
 [keybinds]
 "Mod+MouseBack" = "spawn:echo back >> $MARKS"
 "Mod+MouseForward" = "spawn:echo forward >> $MARKS"
+"Ctrl+F9" = "spawn:echo key >> $MARKS"
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
+
+"$POINTER" 1280 720 move 640 360 mod control press 0 release 0 mod none
 
 for button in "$BTN_SIDE" "$BTN_EXTRA" "$BTN_BACK" "$BTN_FORWARD"; do
   "$POINTER" 1280 720 move 640 360 mod logo press "$button" release "$button" mod none

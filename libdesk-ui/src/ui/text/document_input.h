@@ -18,6 +18,9 @@ namespace desk::text {
     [[nodiscard]] std::string selectedText() const override;
     [[nodiscard]] Selection selection() const;
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
+    // False once the document changed outside this field: its text and offsets are old until the next reveal().
+    [[nodiscard]] bool current() const;
+    void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
     // What the user typed: one printable ASCII character (`text`), Enter, or Backspace without Ctrl/Alt/Super.
@@ -38,8 +41,6 @@ namespace desk::text {
     void setEditFilter(EditFilter filter) { m_filter = std::move(filter); }
     bool history(bool redo);
     bool selectNext();
-    // Load the page after (or before) the current one without touching the selection. The next key or edit returns to it.
-    bool scrollWindow(bool down);
     void clearMatches() { m_matches.clear(); refreshDecorations(); }
     using Markup = std::function<std::string(std::string_view)>;
     void setMarkup(Markup decorate) { m_markup=std::move(decorate); refreshDecorations(); }
@@ -58,7 +59,16 @@ namespace desk::text {
     std::string displayMarkup(std::string_view text) override;
     std::vector<Selection> m_matches;
     void viewportChanged() override { if (m_viewport) m_viewport(); }
-    bool scrollBeyondPage(bool down) override { return scrollWindow(down); }
+    void scrolled() override;
+    [[nodiscard]] bool missingText() const override;
+    [[nodiscard]] ScrollExtent scrollExtent() const override;
+    void scrollTo(float offset) override;
+    [[nodiscard]] std::size_t pageEnd() const { return m_start + m_page.size(); }
+    [[nodiscard]] bool wholeDocument() const;
+    // Load a page around the document bytes `first`..`last` with more room on the side the view moves to. The selection
+    // stays; a key or an edit returns to it when it lies outside the page.
+    void loadAround(std::size_t first, std::size_t last, bool down);
+    void loadPage(std::size_t start, std::size_t end, Selection view);
     void pointerSelectionStarted() override { m_anchor.reset(); m_away.reset(); m_matches.clear(); m_before={}; }
     bool extendPastPage(bool forward) override;
     void returnToSelection();

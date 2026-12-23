@@ -16,8 +16,8 @@ namespace andromeda {
 
   // Holds each sleep until the session is ready for it: through System1 (Login.HoldSleep; System1 holds the only
   // logind delay), or without System1 through an own logind delay lock. `sleeping(true)` runs before the system
-  // sleeps; ready() ends the hold, running `released()` first. When the hold budget has 1 s left, `late()` runs and
-  // the hold ends.
+  // sleeps; ready() runs `darken()`, and the hold ends once `dark()` is true or the outputs took too long to power off.
+  // When the hold budget has 1 s left, `late()` runs, then the same steps.
   // A sleep starts only through the relay that holds it, but ends through either: System1 can leave the bus across a
   // resume before it relays logind's end, and a missed end keeps the session in its sleep phase, refusing every
   // unlock. When System1 leaves or comes back, or the bus reopens, during a sleep, logind's PreparingForSleep says
@@ -26,7 +26,7 @@ namespace andromeda {
   public:
     SleepWatch(
         wl_event_loop* loop, std::function<void(bool sleeping)> sleeping, std::function<void()> late,
-        std::function<void()> released
+        std::function<void()> darken, std::function<bool()> dark
     );
     ~SleepWatch();
 
@@ -35,14 +35,17 @@ namespace andromeda {
 
     // The session may sleep now (locked, or the shell said so). Does nothing unless a sleep waits for it.
     void ready();
+    // An output's power change finished: ends the hold when it was the last one the sleep waited for.
+    void outputSettled();
 
   private:
     // Who sends PrepareForSleep and takes the hold.
     enum class Relay : std::uint8_t { None, Logind, System1 };
-    // Awake; Waiting: a sleep waits for ready(); Released: the hold ended for this sleep.
-    enum class Hold : std::uint8_t { Awake, Waiting, Released };
+    // Awake; Waiting: a sleep waits for ready(); Darkening: it waits for the outputs to power off; Released: the hold
+    // ended for this sleep.
+    enum class Hold : std::uint8_t { Awake, Waiting, Darkening, Released };
 
-    static int onLate(void* data);
+    static int onDeadline(void* data);
     static int onLogindPrepare(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSystem1Prepare(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* error);
@@ -51,6 +54,7 @@ namespace andromeda {
     static int onBudgetReply(sd_bus_message* reply, void* data, sd_bus_error* error);
     static int onPreparingReply(sd_bus_message* reply, void* data, sd_bus_error* error);
     void prepare(Relay from, sd_bus_message* message);
+    void endHold();
     void endSleep(const char* source);
     // During a sleep: reads logind's PreparingForSleep and ends the sleep when it is false.
     void checkSleepEnded();
@@ -62,13 +66,15 @@ namespace andromeda {
 
     std::function<void(bool)> m_sleeping;
     std::function<void()> m_late;
-    std::function<void()> m_released;
+    std::function<void()> m_darken;
+    std::function<bool()> m_dark;
     bus::Client m_bus;
     sd_bus_slot* m_holdSlot = nullptr;
     sd_bus_slot* m_inhibitSlot = nullptr;
     sd_bus_slot* m_budgetSlot = nullptr;
     sd_bus_slot* m_preparingSlot = nullptr;
-    wl_event_source* m_lateTimer = nullptr;
+    // The time limit of Waiting (then `late()` runs) and of Darkening.
+    wl_event_source* m_deadline = nullptr;
     Relay m_relay = Relay::None;
     Hold m_hold = Hold::Awake;
     // logind's InhibitDelayMaxUSec less System1's 0.5 s margin; logind's default until an answer comes.

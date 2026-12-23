@@ -37,7 +37,7 @@ namespace greeter {
   using SyncLaunched = std::function<void(GreeterSyncLaunch)>;
   using SyncCompletion = std::function<void(bool success)>;
 
-  // True when noctalia-greeter and the privileged apply helper are installed.
+  // True when andromeda-greeter and the privileged apply helper are installed.
   [[nodiscard]] bool appearanceSyncAvailable(const ShellGreeterSyncConfig& greeterSync) noexcept;
 
   // True when the session behind `platform` runs on the physical displays. Only that session may write the system

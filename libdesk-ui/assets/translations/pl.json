@@ -1231,8 +1231,8 @@
         },
         "kind-label": "Rodzaj",
         "location-label": "Lokalizacja",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "ID Źródła",
         "name-placeholder": "moje-wtyczki",
         "remove": "Usuń źródło",
@@ -1272,7 +1272,7 @@
           "label": "Zaokrąglenie narożników"
         },
         "custom-palette": {
-          "description": "Wybierz paletę z ~/.config/noctalia/palettes/",
+          "description": "Wybierz paletę z ~/.config/andromeda/shell/palettes/",
           "label": "Niestandardowa paleta",
           "search-placeholder": "Szukaj niestandardowych palet…"
         },
@@ -1326,9 +1326,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Automatycznie ukryj pasek, gdy nie jest używany"
-        },
         "background-opacity": {
           "description": "Krycie tła paska"
         },
@@ -1422,9 +1419,6 @@
         "position": {
           "description": "Która krawędź ekranu znajduje się pasek"
         },
-        "reserve-space": {
-          "description": "Odsuń okna od krawędzi paska"
-        },
         "shadow": {
           "description": "Rzuć globalny cień powierzchni z paska"
         },
@@ -1480,9 +1474,6 @@
         "active-monitor-only": {
           "description": "pokazuj tylko aplikacje uruchomione na aktywnym monitorze",
           "label": "Tylko aktywny monitor"
-        },
-        "auto-hide": {
-          "description": "automatycznie ukryj dock, gdy się go nie używa"
         },
         "background-opacity": {
           "description": "krycie tła docka"
@@ -1555,9 +1546,6 @@
         },
         "position": {
           "description": "na której krawędzi ekranu znajduje się dock"
-        },
-        "reserve-space": {
-          "description": "Odpychaj okna od krawędzi paska"
         },
         "shadow": {
           "description": "rzuć globalny cień powierzchni z docka"
@@ -1639,7 +1627,7 @@
             "label": "Przy zmianie motywu"
           },
           "wallpaper-changed": {
-            "description": "Polecenie do uruchomienia gdy zmienia się tapeta; dostarcza NOCTALIA_WALLPAPER_PATH oraz NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Polecenie do uruchomienia gdy zmienia się tapeta; dostarcza ANDROMEDA_WALLPAPER_PATH oraz ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "Przy zmianie tapety"
           },
           "wifi-disabled": {
@@ -1897,7 +1885,7 @@
           "placeholder": "Miasto, Kraj"
         },
         "location-auto-locate": {
-          "description": "Wykryj swoją lokalizację automatycznie na podstawie twojego adresu IP za pomocą serwisu noctalia.dev",
+          "description": "Użyj systemowej usługi lokalizacji (GeoClue)",
           "label": "Auto-lokalizacja (IP)"
         },
         "longitude": {
@@ -2001,9 +1989,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Auto-ukrywanie"
-        },
         "background-opacity": {
           "label": "Krycie tła"
         },
@@ -2042,9 +2027,6 @@
         },
         "position": {
           "label": "Pozycja"
-        },
-        "reserve-space": {
-          "label": "Zarezerwuj miejsce"
         },
         "shadow": {
           "label": "Cień"

@@ -216,12 +216,7 @@
     "not-terminal": "Not a terminal",
     "placeholder": "Session, action or theme",
     "no-match": "No session, action or theme matches “{query}”",
-    "new-named": "Enter opens a new session named “{query}”",
-    "sessions": "Sessions",
-    "recent": "Recent",
-    "show": "Show ↩",
-    "apply": "Apply ↩",
-    "run": "Run ↩"
+    "new-named": "Enter opens a new session named “{query}”"
   },
   "prefs": {
     "material-solid": "Solid",

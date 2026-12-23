@@ -1280,6 +1280,9 @@ namespace xdpu {
       request["cursor_mode"] = caller.cursorMode;
     }
     request["can_remember"] = caller.canRemember;
+    request["remember"] = caller.remember;
+    request["can_share_sound"] = caller.canShareSound;
+    request["share_sound"] = caller.shareSound;
     request["types"] = nlohmann::json::array();
     request["outputs"] = nlohmann::json::array();
     request["windows"] = nlohmann::json::array();

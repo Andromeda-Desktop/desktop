@@ -14,14 +14,14 @@ CONF
 "$ANDROMEDA" msg config-reload > /dev/null
 
 mkfifo "$ANDROMEDA_RUNTIME_DIR/cover.fifo"
-env LAYER_CONTROL=1 LAYER_NAMESPACE=noctalia-screenshot-region "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer \
+env LAYER_CONTROL=1 LAYER_NAMESPACE=andromeda-screenshot-region "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer \
   < "$ANDROMEDA_RUNTIME_DIR/cover.fifo" > "$ANDROMEDA_RUNTIME_DIR/cover.log" 2>&1 &
 exec {cover_fd}> "$ANDROMEDA_RUNTIME_DIR/cover.fifo"
 await_lines "$ANDROMEDA_RUNTIME_DIR/cover.log" ready 1
 echo "color blue FF0000FF" >&"$cover_fd"
 await_lines "$ANDROMEDA_RUNTIME_DIR/cover.log" "done blue" 1
 
-LAYER_NAMESPACE=noctalia-live-activity "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer \
+LAYER_NAMESPACE=andromeda-live-activity "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer \
   > "$ANDROMEDA_RUNTIME_DIR/status.log" 2>&1 &
 await_lines "$ANDROMEDA_RUNTIME_DIR/status.log" ready 1
 "$ANDROMEDA" settle > /dev/null

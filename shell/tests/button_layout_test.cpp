@@ -1,3 +1,4 @@
+#include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "ui/controls/button.h"
@@ -185,6 +186,43 @@ int main() {
         stderr, "button_layout_test: expected a {}px budget beside a glyph, got {}", besideExpected,
         beside.label()->maxWidth()
     );
+    return 1;
+  }
+
+  // A tile that draws its own hover gets the button's fade; a pointer that leaves early turns it around in place.
+  AnimationManager frames;
+  Button tile;
+  tile.setAnimationManager(&frames);
+  float shown = 0.0F;
+  tile.setOnHoverFade([&shown](float value) { shown = value; });
+  auto time = std::chrono::steady_clock::now();
+  const auto step = [&frames, &time](int count) {
+    for (int i = 0; i < count; ++i) {
+      frames.tickAt(time += std::chrono::milliseconds(8));
+    }
+  };
+  tile.setHoveredVisual(true);
+  step(4);
+  const float turned = shown;
+  if (turned <= 0.0F || turned >= 1.0F) {
+    std::println(stderr, "button_layout_test: the hover did not fade in, got {} after 32 ms", turned);
+    return 1;
+  }
+  tile.setHoveredVisual(false);
+  if (!near(shown, turned)) {
+    std::println(stderr, "button_layout_test: the hover jumped from {} to {} when it turned around", turned, shown);
+    return 1;
+  }
+  step(200);
+  if (!near(shown, 0.0F) || frames.hasActive()) {
+    std::println(stderr, "button_layout_test: the hover did not fade out, got {}", shown);
+    return 1;
+  }
+
+  // Rulebook R7 at corner scale 1, 2 and 0: outer - padding, at least 4, and square inside square.
+  if (!near(Style::innerRadius(24.0F, 12.0F), 12.0F) || !near(Style::innerRadius(48.0F, 12.0F), 36.0F)
+      || !near(Style::innerRadius(12.0F, 12.0F), 4.0F) || !near(Style::innerRadius(0.0F, 12.0F), 0.0F)) {
+    std::println(stderr, "button_layout_test: a nested corner does not follow its outer corner");
     return 1;
   }
 

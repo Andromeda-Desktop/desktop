@@ -82,7 +82,7 @@ struct MprisPlayerInfo {
 
 class MprisService {
 public:
-  // Without `serveControlApi` the service is a client only: it does not own dev.noctalia.Mpris, which the shell
+  // Without `serveControlApi` the service is a client only: it does not own dev.andromeda.Mpris, which the shell
   // serves, and emits none of its signals.
   explicit MprisService(SessionBus& bus, bool serveControlApi = true);
 

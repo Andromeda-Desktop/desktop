@@ -4,6 +4,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/popup_chrome.h"
+#include "ui/popup_return.h"
 #include "platform/popup.h"
 
 #include <cstdint>
@@ -97,8 +98,8 @@ protected:
   // reset the scene tree, drop the PopupSurface. Safe to call repeatedly.
   void destroyPopup();
 
-  // Subclass `accept(T)` passes its facade's `settle(T)` as `then`: the request ends at once, the sheet fades out and
-  // is torn down, and only then does the caller get the result, so its handler may close the parent surface.
+  // Subclass `accept(T)` passes its facade's `settle(T)` as `then`: the request ends at once, the sheet is torn down on
+  // the next loop turn, and only then does the caller get the result, so its handler may close the parent surface.
   void closeAfterAccept(std::function<void()> then);
   // New content size and anchor for the open popup, in place (xdg_popup reposition: no new grab).
   void resizePopup(PopupSurfaceConfig config);
@@ -175,13 +176,15 @@ protected:
   [[nodiscard]] virtual InputArea* initialFocusArea() = 0;
 
   [[nodiscard]] virtual float computePadding(float scale) const { return scale * 12.0F; }
-  // Which edge of the visible card the positioner lines up; the shadow margin is taken off that side.
-  [[nodiscard]] virtual popup_chrome::Attachment chromeAttachment() const {
-    return {.horizontal = popup_chrome::HorizontalAttachment::Center, .vertical = popup_chrome::VerticalAttachment::Center};
-  }
   virtual void runUpdatePhase() {}
   [[nodiscard]] virtual bool preDispatchKeyboard(const KeyboardEvent& /*event*/) { return false; }
   virtual void onSheetClose() {}
+  // Runs last in `destroyPopup()`: the popup is gone, and another one may open.
+  virtual void onClosed() {}
+  // The way out (popup_return): where the popup is on its way in, and the compositor glass behind its card. Default: a
+  // sheet at rest that shrinks to its centre, without glass.
+  [[nodiscard]] virtual popup_return::Motion returnMotion() const;
+  [[nodiscard]] virtual std::optional<popup_chrome::CardShape> returnGlass() const { return std::nullopt; }
   // The card under the content: sets m_bgNode (and m_panelShadow). Default: the dialog sheet (rulebook 9.10).
   virtual void buildCard(Node& root);
   // The card's surface-local rect; a popover mid-Morph returns its animated rect. Default: the content rect.
@@ -206,13 +209,13 @@ protected:
   InputDispatcher m_inputDispatcher;
   bool m_attachedToHost = false;
   Surface* m_parentSurface = nullptr;
+  OutputId m_parentOutput = OutputId::None;
   bool m_pointerInside = false;
   // Opening: inside the surface initialize roundtrip, where a close is only noted (OpeningClosed) and runs after it.
-  // Fading: the accepted sheet fades out (m_acceptFadeAnim) and takes no input.
-  enum class PopupPhase : std::uint8_t { Closed, Opening, OpeningClosed, Open, Fading };
+  // Accepted: the sheet takes no input until it closes on the next loop turn.
+  enum class PopupPhase : std::uint8_t { Closed, Opening, OpeningClosed, Open, Accepted };
   PopupPhase m_phase = PopupPhase::Closed;
-  AnimationManager::Id m_acceptFadeAnim = 0; // Fading only
-  std::function<void()> m_acceptThen; // runs once the popup is gone, whatever ends the fade
+  std::function<void()> m_acceptThen; // runs once the popup is gone, whatever closes it
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<SelectDropdownPopup> m_selectPopup;
 

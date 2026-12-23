@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="31">
+  <interface name="dsk_surface_manager_v1" version="32">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="31">
+  <interface name="dsk_surface_v1" version="32">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -85,7 +85,25 @@
       <entry name="rotation" value="14" since="22" summary="a = rotation, radians clockwise about the clip center, of a dsk_shape_v1 glass shape (blur, rim, tint); a rotated shape draws no elevation shadow and no fill, never joins a neighbour and takes no join flares; the surface itself ignores it"/>
       <entry name="corners" value="15" since="23" summary="a, b, c, d = top-left, top-right, bottom-right, bottom-left radius, px, of the glass (blur, rim, tint) of a dsk_shape_v1; when any is not 0 it replaces radius and join a, b there (elevation, fill and stroke keep radius). A negative radius is a concave flare of that size outside the clip: the two of a left or right side flare along that side, any other along its top or bottom edge (join c turns them across). Ignored on a rotated shape"/>
       <entry name="glass" value="16" since="24" summary="a = 1: the surface glass (blur, rim, tint) fills the clip shape, clip and radius, with no blur region; 0 (default): only a blur region turns the surface glass on. The surface draws no glass while no clip is set. Ignored on a dsk_shape_v1"/>
-      <entry name="soft_rim" value="17" since="26" summary="a = 1: the glass (blur, rim, tint) draws a soft rim, one wide edge reflection from a broader light with no hairline and no rim shade; 0 (default): the standard rim. The shape and its coverage do not change. Shapes with different values never merge"/>
+      <entry name="soft_rim" value="17" since="26" summary="no effect; the compositor accepts it from older clients"/>
+      <entry name="role" value="18" since="32" summary="a = the glass_role of this glass; b = the glass_role it becomes; c = 0..1 of the way from a to b, so a role change runs on the spring of the shape; animate c back to turn round. The compositor then owns the look: liquid, tint, blur and fill_dense have no effect, the ink event tells the client its ink, and opacity is how much the glass exists: its lens, blur, brightness curve and edge light grow together from the bare backdrop. a = 0 (default): the client describes the glass itself"/>
+      <entry name="group" value="19" since="32" summary="a = an id the client picks, 0 (default) for none: role glass with the same id shares one ink, across all surfaces of the client on one output"/>
+    </enum>
+
+    <enum name="glass_role" since="32">
+      <entry name="none" value="0"/>
+      <entry name="bar" value="1" summary="bar islands and what grows out of them"/>
+      <entry name="dock" value="2"/>
+      <entry name="module" value="3" summary="tiles and widgets over the desktop"/>
+      <entry name="menu" value="4" summary="menus, popovers and window previews"/>
+      <entry name="panel" value="5" summary="sheets that hold content"/>
+      <entry name="notice" value="6" summary="notification banners"/>
+      <entry name="tip" value="7" summary="tooltips"/>
+    </enum>
+
+    <enum name="glass_ink" since="32">
+      <entry name="white" value="0" summary="white content on dark glass"/>
+      <entry name="black" value="1" summary="black content on light glass"/>
     </enum>
 
     <enum name="curve">
@@ -159,8 +177,9 @@
 
     <event name="started">
       <description summary="the animation's first presented frame">
-        time is CLOCK_MONOTONIC ms of that frame; with the curve and the
-        start value the client can compute every later value itself.
+        time is the CLOCK_MONOTONIC ms at which the value left its start, at
+        most one refresh before that frame; with the curve and the start value
+        the client can compute every later value itself.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>
@@ -385,12 +404,8 @@
     </request>
     <event name="shape_luminance" since="28">
       <description summary="the backdrop beneath a measured glass shape">
-        While set_backdrop_probe is enabled, a glass shape reports its first
-        sample and visible changes. Merged shapes share a sample. Values are
-        display-encoded from 0 to 1. luminance is the median, so it follows
-        what lies behind most of the shape. The range excludes the single
-        darkest and brightest samples. The surface still reports
-        backdrop_luminance.
+        The compositor does not send this event. Role glass gets its ink from
+        the ink event.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1"/>
       <arg name="luminance" type="fixed"/>
@@ -467,6 +482,21 @@
         settings say. Other roles and a window that already has focus ignore it.
       </description>
     </request>
+    <event name="ink" since="32">
+      <description summary="the ink of role glass">
+        The ink content on this glass uses, for the surface's own glass (shape
+        is null) or one shape. It is the ink of the role the glass ends at: b
+        when c of the role property is on its way to 0.5 or more, else a. Sent
+        for each new role of the glass, then each time the ink changes. The
+        compositor turns the glass to the matching tone from the same moment.
+        animate is 0 when the glass is not on screen yet or took a new role:
+        the client shows the ink at once; else it fades with the spring_adapt
+        curve.
+      </description>
+      <arg name="shape" type="object" interface="dsk_shape_v1" allow-null="true"/>
+      <arg name="ink" type="uint" enum="glass_ink"/>
+      <arg name="animate" type="uint"/>
+    </event>
   </interface>
 
   <interface name="dsk_shape_v1" version="12">
@@ -512,6 +542,9 @@
     </request>
 
     <event name="started">
+      <description summary="the animation's first presented frame">
+        As dsk_surface_v1.started.
+      </description>
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>
     </event>

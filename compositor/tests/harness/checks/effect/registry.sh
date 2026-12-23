@@ -40,6 +40,7 @@ effect = "idle"
 EOF
   printf '%s\n' "$@" >> "$ANDROMEDA_CONFIG"
   "$ANDROMEDA" msg config-reload > /dev/null
+  "$ANDROMEDA" settle > /dev/null
 }
 
 compiled() { grep -c "Compiling $1 shader: $2\$" "$ANDROMEDA_LOG" || true; }

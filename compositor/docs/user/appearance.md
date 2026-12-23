@@ -29,7 +29,7 @@ Colors use `#RRGGBB` or `#RRGGBBAA`.
 | `accent_secondary` | Secondary emphasis and group headings.                                  |
 | `warning`          | Warning text and borders.                                               |
 | `error`            | Error text and confirmation borders.                                    |
-| `insert_hint`      | Drop-target preview during dragging (also the overview's drop outline). |
+| `insert_hint`      | Drop-target preview during dragging (also the overview's drop outline); unset, the accent at half strength. |
 | `backdrop`         | Fullscreen background and RGB color of the opaque emergency lock blank. |
 | `shadow`           | Window shadow color.                                                    |
 
@@ -150,7 +150,7 @@ Choose a title bar mode:
 | `"on"`         | Follow client decoration preferences; show when no preference is known.                    |
 | `"forced"`     | Show regardless of client preference.                                                      |
 
-`height` is 16 to 128 logical pixels, and `font` is a Pango font description. `button_position` accepts `"left"` or `"right"`. `buttons` lists the buttons to show, from the title outward: the last one sits at the bar's edge, so the default puts close outermost on either side. Leave a name out to hide that button, or use `[]` for a bar without buttons; each of `"minimize"`, `"maximize"`, and `"close"` may appear once. The buttons are colored and have no icons. `button_corner_radius` uses logical pixels, from `0` to `100`. Its default, `-1`, follows the window's `corner_radius`, including window rules. Use `0` for square buttons or a small positive value for rounded squares. The radius is capped at half the button size, producing circles at larger values. The shape scales with the output and overview zoom, and updates on reload. The maximize button is disabled for fixed-size windows. The minimize button shows only while the window can [minimize](layout.md#minimize), so tiled and pinned windows do not have one. `background` and `text` apply to the focused window; their `_unfocused` variants apply to other windows. Colors and title bar settings reload live.
+`height` is 16 to 128 logical pixels, and `font` is a Pango font description. Both, and the buttons, grow and shrink with `ui_scale`. `button_position` accepts `"left"` or `"right"`. `buttons` lists the buttons to show, from the title outward: the last one sits at the bar's edge, so the default puts close outermost on either side. Leave a name out to hide that button, or use `[]` for a bar without buttons; each of `"minimize"`, `"maximize"`, and `"close"` may appear once. The buttons are colored and have no icons. `button_corner_radius` uses logical pixels, from `0` to `100`. Its default, `-1`, follows the window's `corner_radius`, including window rules. Use `0` for square buttons or a small positive value for rounded squares. The radius is capped at half the button size, producing circles at larger values. The shape scales with the output and overview zoom, and updates on reload. The maximize button is disabled for fixed-size windows. The minimize button shows only while the window can [minimize](layout.md#minimize), so tiled and pinned windows do not have one. `background` and `text` apply to the focused window; their `_unfocused` variants apply to other windows. Colors and title bar settings reload live.
 
 The title bar follows its window's `blur`, `blur_optimized`, and `blur_ignore_alpha` rules, together with the global [blur settings](#blur). Give `background` and `background_unfocused` some transparency, such as `"#292933CC"`, to see the blurred backdrop. The alpha threshold applies to the title bar's own background color, independently of the application's content. Opaque title bar backgrounds remain opaque with blur enabled, including after leaving overview or switching focus between windows. No layer rule is needed. Dragging, overview previews, and close animations keep the blur with the window.
 
@@ -180,7 +180,7 @@ The bar occupies space inside a tile's allocation; configure sizes, IPC window c
 
 ### Tab bar
 
-A [tab group](layout.md#tab-groups) draws a bar along one edge, with a slot for each tab. Its `‹` and `›` buttons become `▴` and `▾` on a side bar.
+A [tab group](layout.md#tab-groups) draws a bar along one edge, with a slot for each tab. Its `‹` and `›` buttons become `▴` and `▾` on a side bar. The bar's sizes and its font grow and shrink with `ui_scale`.
 
 ```toml
 [appearance.tab_bar]

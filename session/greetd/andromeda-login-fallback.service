@@ -1,6 +1,6 @@
 [Unit]
 Description=Start another login screen after the Andromeda greeter failed
-# greetd.service (noctalia-greeter.conf) runs this through OnFailure= once systemd gives up restarting it.
+# greetd.service (andromeda-greeter.conf) runs this through OnFailure= once systemd gives up restarting it.
 DefaultDependencies=no
 Conflicts=greetd.service
 # greetd restarts a few times before it gives up; each failure starts this again, which must not fail on a limit.

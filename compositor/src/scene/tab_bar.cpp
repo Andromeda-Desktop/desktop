@@ -15,9 +15,6 @@ namespace andromeda {
     // Thickness of the marker a drop onto the bar draws between two slots.
     constexpr int kDropMarkerThickness = 6;
 
-    // Clicks on the bar are the compositor's (TabPresenter::tabAt), never a window's.
-    bool rejectInput(wlr_scene_buffer* /*buffer*/, double* /*x*/, double* /*y*/) { return false; }
-
     void setRectColor(wlr_scene_rect* rect, const std::array<float, 4>& color, float alpha) {
       float premultipliedColor[4]{};
       premultiplied(premultipliedColor, color, alpha);
@@ -53,12 +50,27 @@ namespace andromeda {
     redraw();
   }
 
-  void TabBar::setFocused(bool focused) {
-    if (m_focused == focused) {
+  void TabBar::setFocusLevel(float level) {
+    level = std::clamp(level, 0.0F, 1.0F);
+    if (m_focusLevel == level) {
       return;
     }
-    m_focused = focused;
-    redraw();
+    const bool crossed = InkLabel::crosses(m_focusLevel);
+    m_focusLevel = level;
+    if (!crossed || !InkLabel::crosses(level)) {
+      redraw();
+      return;
+    }
+    // Only the active tab shows the focus.
+    const size_t first = visibleStrip().first;
+    if (m_model.active < first || m_model.active - first >= m_slots.size()) {
+      return;
+    }
+    Slot& slot = m_slots[m_model.active - first];
+    if (slot.fill != nullptr) {
+      setRectColor(slot.fill, fillColor(m_model.active), m_alpha);
+    }
+    slot.label.setLevel(m_focusLevel, m_alpha);
   }
 
   void TabBar::setAlpha(float alpha) {
@@ -91,7 +103,7 @@ namespace andromeda {
       return;
     }
     bar->reloadConfig();
-    bar->setFocused(m_focused);
+    bar->setFocusLevel(m_focusLevel);
     bar->setModel(m_model);
   }
 
@@ -178,7 +190,7 @@ namespace andromeda {
     const TabStrip strip = visibleStrip();
     const size_t tabs = m_model.tabs.size();
     const int barLength = length();
-    const TabBarParts parts = tabBarParts(barLength, thickness(), m_style.tabGap, strip.count < tabs);
+    const TabBarParts parts = tabBarParts(barLength, thickness(), m_style.tabGap, strip.count < tabs, m_style.ui);
     while (m_slots.size() > strip.count) {
       destroySlot(m_slots.back());
       m_slots.pop_back();
@@ -212,39 +224,43 @@ namespace andromeda {
     if (through < 0.0 || through >= static_cast<double>(thickness())) {
       return {};
     }
-    return tabBarPointAt(length(), thickness(), m_style.tabGap, visibleStrip(), m_model.tabs.size(), along);
+    return tabBarPointAt(
+        length(), thickness(), m_style.tabGap, visibleStrip(), m_model.tabs.size(), along, m_style.ui
+    );
   }
 
   TabBarDrop TabBar::dropAt(double localX, double localY) const {
     const int barLength = length();
     const TabDropPoint point = tabBarDropAt(
-        barLength, thickness(), m_style.tabGap, visibleStrip(), m_model.tabs.size(), across() ? localX : localY
+        barLength, thickness(), m_style.tabGap, visibleStrip(), m_model.tabs.size(), across() ? localX : localY,
+        m_style.ui
     );
-    const int start =
-        std::clamp(point.boundary - kDropMarkerThickness / 2, 0, std::max(0, barLength - kDropMarkerThickness));
-    return {.row = point.row, .marker = span(start, kDropMarkerThickness)};
+    const int marker = std::max(2, static_cast<int>(std::lround(kDropMarkerThickness * m_style.ui)));
+    const int start = std::clamp(point.boundary - marker / 2, 0, std::max(0, barLength - marker));
+    return {.row = point.row, .marker = span(start, marker)};
   }
 
-  const std::array<float, 4>& TabBar::fillColor(size_t index) const {
+  std::array<float, 4> TabBar::fillColor(size_t index) const {
     const Config::Colors::TabBar& colors = m_style.colors;
     if (index == m_model.active) {
-      return m_focused ? colors.active : colors.activeUnfocused;
+      return mixedColor(colors.activeUnfocused, colors.active, m_focusLevel);
     }
     return m_model.tabs[index].urgent ? colors.urgent : colors.background;
   }
 
-  const std::array<float, 4>& TabBar::textColor(size_t index) const {
+  TabBar::Inks TabBar::textInks(size_t index) const {
     const Config::Colors::TabBar& colors = m_style.colors;
     if (index == m_model.active) {
-      return m_focused ? colors.activeText : colors.activeUnfocusedText;
+      return {.unfocused = colors.activeUnfocusedText, .focused = colors.activeText};
     }
-    return m_model.tabs[index].urgent ? colors.urgentText : colors.text;
+    const std::array<float, 4>& ink = m_model.tabs[index].urgent ? colors.urgentText : colors.text;
+    return {.unfocused = ink, .focused = ink};
   }
 
   void TabBar::drawSlot(Slot& slot, size_t index, const wlr_box& rect) {
     drawFill(slot, rect, fillColor(index), m_alpha);
     const std::string_view title = m_style.look == TabBarLook::Titles ? m_model.tabs[index].title : std::string_view{};
-    drawText(slot, title, textColor(index), rect, m_style.padding, m_style.titleAlign, m_alpha);
+    drawText(slot, title, textInks(index), rect, m_style.padding, m_style.titleAlign, m_alpha);
   }
 
   void TabBar::drawButton(Slot& button, bool shown, const wlr_box& rect, std::string_view glyph) {
@@ -254,7 +270,8 @@ namespace andromeda {
     }
     drawFill(button, rect, m_style.colors.background, m_alpha);
     const std::string_view text = m_style.look == TabBarLook::Titles ? glyph : std::string_view{};
-    drawText(button, text, m_style.colors.text, rect, 0, TitleAlign::Center, m_alpha);
+    const Inks inks{.unfocused = m_style.colors.text, .focused = m_style.colors.text};
+    drawText(button, text, inks, rect, 0, TitleAlign::Center, m_alpha);
   }
 
   void TabBar::drawFill(Slot& slot, const wlr_box& rect, const std::array<float, 4>& color, float alpha) {
@@ -273,56 +290,39 @@ namespace andromeda {
   }
 
   void TabBar::drawText(
-      Slot& slot, std::string_view text, const std::array<float, 4>& color, const wlr_box& rect, int padding,
-      TitleAlign align, float alpha
+      Slot& slot, std::string_view text, const Inks& inks, const wlr_box& rect, int padding, TitleAlign align, float alpha
   ) {
-    const TabLabel* label = m_labels->label({
+    const TabLabelRequest request{
         .text = text,
-        .color = color,
         .font = m_style.font,
         .maxWidth = rect.width - 2 * padding,
-        .scale = std::max(1.0, std::ceil(static_cast<double>(m_geometry.scale))),
-    });
-    if (label == nullptr) {
-      dropLabel(slot);
+        .scale = m_geometry.scale,
+        .fontScale = m_style.ui,
+    };
+    InkLabel& label = slot.label;
+    if (!label.show(m_tree, *m_labels, request, inks.unfocused, inks.focused, m_focusLevel)) {
       return;
     }
-    if (slot.label == nullptr) {
-      slot.label = wlr_scene_buffer_create(m_tree, label->buffer);
-      if (slot.label == nullptr) {
-        return;
-      }
-      slot.label->point_accepts_input = rejectInput;
-    } else {
-      wlr_scene_buffer_set_buffer(slot.label, label->buffer);
-    }
-    wlr_scene_buffer_set_dest_size(slot.label, std::max(1, zoomed(label->width)), std::max(1, zoomed(label->height)));
-    wlr_scene_buffer_set_opacity(slot.label, alpha);
+    label.setLevel(m_focusLevel, alpha);
     int x = rect.x + padding;
     switch (align) {
     case TitleAlign::Left:
       break;
     case TitleAlign::Center:
-      x = rect.x + std::max(0, (rect.width - label->width) / 2);
+      x = rect.x + std::max(0, (rect.width - label.width()) / 2);
       break;
     case TitleAlign::Right:
-      x = rect.x + std::max(padding, rect.width - padding - label->width);
+      x = rect.x + std::max(padding, rect.width - padding - label.width());
       break;
     }
-    wlr_scene_node_set_position(
-        &slot.label->node, zoomed(x), zoomed(rect.y + std::max(0, (rect.height - label->height) / 2))
+    label.place(
+        zoomed(x), zoomed(rect.y + std::max(0, (rect.height - label.height()) / 2)), zoomed(label.width()),
+        zoomed(label.height())
     );
   }
 
-  void TabBar::dropLabel(Slot& slot) {
-    if (slot.label != nullptr) {
-      wlr_scene_node_destroy(&slot.label->node);
-      slot.label = nullptr;
-    }
-  }
-
   void TabBar::destroySlot(Slot& slot) {
-    dropLabel(slot);
+    slot.label.drop();
     if (slot.fill != nullptr) {
       wlr_scene_node_destroy(&slot.fill->node);
       slot.fill = nullptr;

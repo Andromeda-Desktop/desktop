@@ -65,6 +65,10 @@ vec4 sampleWithFillMode(sampler2D tex, vec2 uv, float imgWidth, float imgHeight)
 }
 
 vec4 sampleSource(sampler2D tex, vec2 uv, float imgWidth, float imgHeight, float sourceKind, vec4 sourceColor) {
+    if (sourceKind > 1.5) {
+        // A drawn frame has its bottom row first.
+        return wallpaperUVOutside(uv) ? u_fillColor : texture2D(tex, vec2(uv.x, 1.0 - uv.y));
+    }
     if (sourceKind > 0.5) {
         return sourceColor;
     }
@@ -556,7 +560,7 @@ void WallpaperProgram::draw(const WallpaperDrawParams& p) const {
   if (idx >= kTransitionCount || !m_programs[idx].program.isValid() || p.quadWidth <= 0.0F || p.quadHeight <= 0.0F) {
     return;
   }
-  if (p.from.kind == WallpaperSourceKind::Image && p.from.texture == 0) {
+  if (p.from.kind != WallpaperSourceKind::Color && p.from.texture == 0) {
     return;
   }
 
@@ -585,9 +589,9 @@ void WallpaperProgram::draw(const WallpaperDrawParams& p) const {
 
   // Common uniforms
   if (pd.sourceKind1Loc >= 0)
-    glUniform1f(pd.sourceKind1Loc, p.from.kind == WallpaperSourceKind::Color ? 1.0F : 0.0F);
+    glUniform1f(pd.sourceKind1Loc, static_cast<float>(p.from.kind));
   if (pd.sourceKind2Loc >= 0)
-    glUniform1f(pd.sourceKind2Loc, p.to.kind == WallpaperSourceKind::Color ? 1.0F : 0.0F);
+    glUniform1f(pd.sourceKind2Loc, static_cast<float>(p.to.kind));
   if (pd.sourceColor1Loc >= 0)
     glUniform4f(pd.sourceColor1Loc, p.from.color.r, p.from.color.g, p.from.color.b, p.from.color.a);
   if (pd.sourceColor2Loc >= 0)

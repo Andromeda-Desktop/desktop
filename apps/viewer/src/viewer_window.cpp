@@ -26,6 +26,7 @@
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
+#include "ui/controls/segmented.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/label.h"
 #include "ui/controls/input.h"
@@ -61,7 +62,6 @@ namespace viewer {
     constexpr Logger kLog("viewer");
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
-    constexpr float kPagePadding = 24.0F;
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -75,6 +75,10 @@ namespace viewer {
     constexpr std::uint32_t kImageBox = 8192;
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
+    // Symbol and name of each ViewerWindow::Tool.
+    constexpr std::array<std::pair<const char*, const char*>, 5> kTools{
+        {{"cursor-text", "viewer.tools.select-text"}, {"highlight", "viewer.tools.highlight"}, {"note", "viewer.tools.note"},
+         {"pencil", "viewer.tools.draw"}, {"signature", "viewer.tools.sign"}}};
 
     std::string pdfFailure(const preview::HelperReply& reply) {
       if (reply.msg.op != preview::op::Error) {
@@ -241,10 +245,14 @@ namespace viewer {
     // Fit page follows the view height, known only after layout.
     bool rebuilding = false;
     if (m_scroll != nullptr && m_model.fit() == DocumentModel::Fit::Page &&
-        m_model.setViewportHeight(m_scroll->height() - 2.0F * kPagePadding * m_window.uiScale())) {
+        m_model.setViewportHeight(m_scroll->height() - 2.0F * Tokens::componentPagePadding * m_window.uiScale())) {
       refreshZoom();
-      rebuildContent();
+      rebuild(kPages);
       rebuilding = true;
+    }
+    if (std::exchange(m_listFilled, false)) {
+      requestVisiblePages();
+      m_window.input().syncPointerHover();
     }
     // The remembered page: its box is final once no rebuild for a new fit is pending.
     if (m_restorePage && m_scroll != nullptr && !rebuilding) {
@@ -263,12 +271,33 @@ namespace viewer {
 
   ViewerWindow::~ViewerWindow() {
     m_window.animations().cancel(m_arrowFade);
+    resetColumn(); // its springs call into this document
     if (unsaved()) {
       kLog.info("unsaved edits dropped: {}", m_path.string());
     }
     m_decoder.cancel();
     dropHelper();
     m_budget.inFlight -= m_inFlight;
+    unloadTextures();
+  }
+
+  void ViewerWindow::unloadTextures() {
+    std::vector<TextureHandle> textures = std::move(m_dropped);
+    textures.push_back(m_photo.texture);
+    for (const auto* pages : {&m_pages, &m_thumbs}) {
+      std::ranges::transform(*pages, std::back_inserter(textures), &Page::texture);
+    }
+    for (const auto& [key, tile] : m_tiles) {
+      textures.push_back(tile.px.texture);
+    }
+    std::erase_if(textures, [](const TextureHandle& texture) { return !texture.valid(); });
+    if (textures.empty()) {
+      return;
+    }
+    TextureManager& manager = m_loop.renderContext().textureManager();
+    for (TextureHandle& texture : textures) {
+      manager.unload(texture);
+    }
   }
 
   void ViewerWindow::dropHelper() {
@@ -282,6 +311,7 @@ namespace viewer {
     m_identity = file;
     ++m_generation;
     m_decoder.cancel();
+    m_decoding.clear();
     dropHelper();
     m_edits.clear();
     m_undone.clear();
@@ -306,7 +336,8 @@ namespace viewer {
     m_jobs.clear();
     releaseJobs();
     m_pendingInk.clear();
-    m_image = {};
+    dropPhoto();
+    m_photoAhead.reset();
     m_selection.reset();
     m_searchText.clear();
     m_model.clearSearch();
@@ -314,6 +345,7 @@ namespace viewer {
     m_restorePage.reset();
     m_savedView.reset();
     m_hOffset = 0.0F;
+    resetColumn();
     m_error.clear();
     updateTitle();
     std::string failure;
@@ -345,7 +377,7 @@ namespace viewer {
     if (value.size() > preview::kMaxPayload || value.find('\0') != std::string::npos) {
       m_error = i18n::tr("viewer.locked.invalid", "limit", preview::kMaxPayload);
       m_focusPassword = true;
-      rebuild();
+      rebuild(kPages);
     } else {
       ++m_generation;
       dropHelper();
@@ -425,21 +457,83 @@ namespace viewer {
   }
 
   void ViewerWindow::openImage() {
-    m_mode = Mode::Loading;
-    m_decoder.request(m_path.string(), kImageBox, kImageBox, [this, generation = m_generation](preview::Pixels pixels) {
-      if (generation != m_generation) {
+    if (m_photoAhead && m_photoAhead->path == m_path && m_photoAhead->version == FileId::read(m_path)) {
+      showPhoto(*std::exchange(m_photoAhead, std::nullopt));
+      return;
+    }
+    if (m_mode != Mode::Image) {
+      m_mode = Mode::Loading;
+    }
+    if (m_decoding != m_path) {
+      decodePhoto(m_path);
+    }
+  }
+
+  void ViewerWindow::decodePhoto(const std::filesystem::path& path) {
+    m_decoding = path;
+    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version = FileId::read(path)](preview::Pixels pixels) {
+      if (m_decoding != path) {
         return;
       }
+      m_decoding.clear();
+      const bool shown = path == m_path;
       if (pixels.width == 0) {
-        fail(i18n::tr("viewer.errors.image-open"));
+        if (shown) {
+          dropPhoto();
+          fail(i18n::tr("viewer.errors.image-open"));
+        }
         return;
       }
-      m_image = std::move(pixels);
-      m_photo.reset(static_cast<float>(m_image.width), static_cast<float>(m_image.height));
-      m_mode = Mode::Image;
-      kLog.info("opened image {}x{}", m_image.width, m_image.height);
-      rebuild();
+      const auto width = static_cast<float>(pixels.width);
+      const auto height = static_cast<float>(pixels.height);
+      Photo photo{.path = path, .version = version, .pixels = std::move(pixels), .width = width, .height = height};
+      if (shown) {
+        showPhoto(std::move(photo));
+      } else {
+        m_photoAhead = std::move(photo);
+      }
     });
+  }
+
+  void ViewerWindow::showPhoto(Photo photo) {
+    dropPhoto();
+    m_photo = std::move(photo);
+    m_photoPlace = {.fits = true};
+    m_mode = Mode::Image;
+    kLog.info("opened image {}x{}", m_photo.width, m_photo.height);
+    rebuild(kPages | kCaption);
+    if (m_folder.size() > 1) {
+      const auto n = static_cast<long>(m_folder.size());
+      const auto& next =
+          m_folder[static_cast<std::size_t>((static_cast<long>(m_folderIndex) + m_photoDirection + n) % n)];
+      if (!m_photoAhead || m_photoAhead->path != next) {
+        m_photoAhead.reset();
+        decodePhoto(next);
+      }
+    }
+  }
+
+  void ViewerWindow::dropPhoto() {
+    if (m_photo.texture.valid()) {
+      m_dropped.push_back(m_photo.texture);
+    }
+    m_photo = {};
+  }
+
+  TextureHandle ViewerWindow::photoTexture(Renderer& renderer) {
+    TextureManager& textures = renderer.textureManager();
+    if (!m_photo.pixels.bytes.empty()) {
+      const preview::Pixels& px = m_photo.pixels;
+      m_photo.texture = textures.loadFromRaw(px.bytes.data(), px.bytes.size(), static_cast<int>(px.width),
+                                             static_cast<int>(px.height), static_cast<int>(px.stride),
+                                             PixmapFormat::RGBA, true);
+      m_photo.pixels = {};
+    } else if (m_photo.texture.valid() && m_photo.texture.generation != textures.generation()) {
+      // The GL context was lost with the texture.
+      m_photo.texture = {};
+      decodePhoto(m_path);
+    }
+    return m_photo.texture;
   }
 
   void ViewerWindow::step(int direction) {
@@ -452,14 +546,14 @@ namespace viewer {
       const long next = (static_cast<long>(m_folderIndex) + direction + n) % n;
       const auto path = m_folder[static_cast<std::size_t>(next)];
       ++m_generation;
-      m_decoder.cancel();
       m_path = path;
       m_identity = FileId::read(m_path);
+      m_photoDirection = direction;
       m_folderIndex = static_cast<std::size_t>(next);
       m_error.clear();
       updateTitle();
       openImage();
-      rebuild();
+      rebuild(kPages | kCaption);
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
@@ -470,13 +564,11 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::rebuild() { m_window.requestRebuild(); }
-
-  void ViewerWindow::rebuildContent() {
-    if (m_contentRebuild) {
-      m_contentRebuild();
+  void ViewerWindow::rebuild(unsigned parts) {
+    if (m_rebuild) {
+      m_rebuild(parts);
     } else {
-      rebuild();
+      m_window.requestRebuild();
     }
   }
 
@@ -670,7 +762,15 @@ namespace viewer {
     // The queue holds what the view needs now, most needed first; what scrolled away is never sent.
     m_jobs.clear();
     const float top = m_scroll->scrollOffset();
-    auto [first, last] = m_model.visiblePages(top, top + m_scroll->height() * 1.5F);
+    if (top != m_queuedTop) {
+      m_scrollsUp = top < m_queuedTop;
+      m_queuedTop = top;
+    }
+    const float view = m_scroll->height();
+    const auto [viewFirst, viewLast] = m_model.visiblePages(top, top + view);
+    // A whole view ahead in the scroll direction and half a view behind it.
+    const auto [first, last] = m_model.visiblePages(top - view * (m_scrollsUp ? 1.0F : 0.5F),
+                                                    top + view * (m_scrollsUp ? 1.5F : 2.0F));
     const float scale = m_window.uiScale();
     // Keep a few rendered pages around the view; a long document must not hold every page in memory.
     constexpr std::size_t kKeep = 3;
@@ -682,7 +782,10 @@ namespace viewer {
         }
       }
     }
-    for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
+    const auto queuePage = [&](std::size_t i, Job::Need need) {
+      if (i >= m_pages.size()) {
+        return;
+      }
       requestLinks(i);
       const RectF box = m_model.pageBox(i);
       // Past kBaseWidth the whole page stays at that width and tiles carry the detail in view.
@@ -690,12 +793,23 @@ namespace viewer {
       // Render again only when the zoom changed the width noticeably.
       if (m_pages[i].requestedWidth != 0 && std::abs(static_cast<float>(m_pages[i].requestedWidth) - static_cast<float>(width))
                                                 < 0.1F * static_cast<float>(width)) {
-        continue;
+        return;
       }
-      m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width});
+      m_jobs.push_back({.kind = Job::Kind::Page, .page = i, .width = width, .need = need});
+    };
+    for (std::size_t i = viewFirst; i <= viewLast; ++i) {
+      queuePage(i, Job::Need::PageInView);
+    }
+    // Outward from the view, the nearest page first.
+    for (std::size_t i = viewLast + 1; i <= last; ++i) {
+      queuePage(i, m_scrollsUp ? Job::Need::PageBehind : Job::Need::PageAhead);
+    }
+    for (std::size_t i = viewFirst; i-- > first;) {
+      queuePage(i, m_scrollsUp ? Job::Need::PageAhead : Job::Need::PageBehind);
     }
     queueTiles();
     queueThumbs();
+    std::ranges::stable_sort(m_jobs, {}, &Job::need);
     pump();
   }
 
@@ -704,7 +818,7 @@ namespace viewer {
       return;
     }
     const float s = m_window.uiScale();
-    const float pad = kPagePadding * s;
+    const float pad = Tokens::componentPagePadding * s;
     const float top = m_scroll->scrollOffset() - pad;
     const float left = m_hscroll->scrollOffset() - pad;
     const float viewW = m_hscroll->width();
@@ -734,9 +848,14 @@ namespace viewer {
           if (const auto it = m_tiles.find(key); it != m_tiles.end() && it->second.pageWidth == pageWidth) {
             continue;
           }
+          // x0..y1 reach one tile past the view on each side.
+          const bool inView = static_cast<float>((tx + 1) * kTile) > (left - pageX) * px
+              && static_cast<float>(tx * kTile) < (left + viewW - pageX) * px
+              && static_cast<float>((ty + 1) * kTile) > (top - box.y0) * px
+              && static_cast<float>(ty * kTile) < (top + viewH - box.y0) * px;
           m_jobs.push_back({.kind = Job::Kind::Tile, .page = i, .width = pageWidth, .x = tx * kTile, .y = ty * kTile,
                             .w = std::min(kTile, pageWidth - tx * kTile), .h = std::min(kTile, pageHeight - ty * kTile),
-                            .key = key});
+                            .key = key, .need = inView ? Job::Need::TileInView : Job::Need::TileNear});
         }
       }
     }
@@ -772,7 +891,7 @@ namespace viewer {
           }
         }
       } else if (m_thumbs[i].requestedWidth == 0) {
-        m_jobs.push_back({.kind = Job::Kind::Thumb, .page = i, .width = width});
+        m_jobs.push_back({.kind = Job::Kind::Thumb, .page = i, .width = width, .need = Job::Need::Thumb});
       }
       y += h + Style::spaceMd * s;
     }
@@ -1105,14 +1224,18 @@ namespace viewer {
     m_shownHit.reset();
     m_snippets.clear();
     if (wasOpen != !m_searchText.empty()) {
-      if (wasOpen) {
-        setSidebarView(m_sidebarView == SidebarView::Results ? m_viewBeforeSearch : m_sidebarView);
-      } else {
-        m_viewBeforeSearch = m_sidebarView;
-        setSidebarView(SidebarView::Results);
+      if (!wasOpen) {
+        m_viewBeforeSearch = std::exchange(m_sidebarView, SidebarView::Results);
+      } else if (m_sidebarView == SidebarView::Results) {
+        m_sidebarView = m_viewBeforeSearch;
+      }
+      for (Button* arrow : m_searchArrows) {
+        if (arrow != nullptr) {
+          arrow->setVisible(!wasOpen);
+        }
       }
       // The switch gains or loses its Results choice.
-      rebuild();
+      refreshSidebarList();
     }
     // Its own counter: a new search drops the old search's finds and snippets, not the edits, renders or saves in flight.
     m_search.advance();
@@ -1371,7 +1494,9 @@ namespace viewer {
 
   void ViewerWindow::zoomIn() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(m_photo.zoom() * 1.25F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomBy(1.25F);
+      }
     } else {
       zoomTo([this] { m_model.zoomBy(1.25F); });
     }
@@ -1379,7 +1504,9 @@ namespace viewer {
 
   void ViewerWindow::zoomOut() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(m_photo.zoom() * 0.8F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomBy(0.8F);
+      }
     } else {
       zoomTo([this] { m_model.zoomBy(0.8F); });
     }
@@ -1387,8 +1514,10 @@ namespace viewer {
 
   void ViewerWindow::zoomFit() {
     if (m_mode == Mode::Image) {
-      m_photo.fit();
-      placePhoto();
+      m_photoPlace.fits = true;
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->pan().fit();
+      }
     } else {
       zoomTo([this] { m_model.fitWidth(); });
     }
@@ -1396,7 +1525,9 @@ namespace viewer {
 
   void ViewerWindow::zoomActual() {
     if (m_mode == Mode::Image) {
-      zoomPhoto(1.0F);
+      if (m_photoCanvas != nullptr) {
+        m_photoCanvas->zoomTo(1.0F);
+      }
     } else {
       zoomTo([this] { m_model.setZoom(1.0F); });
     }
@@ -1414,49 +1545,132 @@ namespace viewer {
     const std::size_t page = currentPage();
     const float before = m_model.zoom();
     zoomTo([this] {
-      m_model.setViewportHeight(m_scroll->height() - 2.0F * kPagePadding * m_window.uiScale());
+      m_model.setViewportHeight(m_scroll->height() - 2.0F * Tokens::componentPagePadding * m_window.uiScale());
       m_model.fitPage();
     });
     if (m_model.zoom() == before) {
       goToPage(page);
     } else {
-      m_scrollOffset = m_model.pageBox(page).y0;
+      const float top = m_model.pageBox(page).y0;
+      m_columnY.shift += top - m_scrollOffset;
+      m_scrollOffset = top;
     }
   }
 
-  void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY, bool animate) {
+  void ViewerWindow::zoomTo(const std::function<void()>& apply, float anchorX, float anchorY) {
     if (m_mode != Mode::Pdf) {
       return;
     }
-    // The pages re-render at the new zoom; the column springs from the old size to the new one around the anchor,
-    // and both scrolls keep the anchor in place.
     const float before = m_model.zoom();
-    const float w0 = m_model.widestPage();
+    if (relayoutColumn(apply, m_hscroll != nullptr ? m_hscroll->width() : 0.0F, anchorX, anchorY) && m_model.zoom() != before) {
+      refreshZoom();
+      rebuild(kPages);
+    }
+    saveViewState(); // also a fit change at the same zoom
+  }
+
+  void ViewerWindow::resizePane(float width) {
+    if (m_mode == Mode::Pdf) {
+      relayoutColumn([this, width] { m_model.setViewportWidth(pagesWidth(width)); }, width, -1.0F, -1.0F);
+    }
+    rebuild(kPages);
+  }
+
+  // The pages render again for the new geometry; the new column takes over the picture on screen and springs to its place.
+  bool ViewerWindow::relayoutColumn(const std::function<void()>& apply, float viewWidth, float anchorX, float anchorY) {
+    const float before = m_model.zoom();
+    float ax = 0.0F;
+    float ay = 0.0F;
+    std::size_t page = 0;
+    RectF box0;
+    const bool laidOut = m_scroll != nullptr && m_hscroll != nullptr;
+    if (laidOut) {
+      const float pad = Tokens::componentPagePadding * m_window.uiScale();
+      ax = (anchorX < 0.0F ? m_scroll->width() / 2.0F : anchorX) - pad;
+      ay = (anchorY < 0.0F ? m_scroll->height() / 2.0F : anchorY) - pad;
+      m_columnX.scroll = m_hOffset;
+      m_columnY.scroll = m_scrollOffset;
+      page = m_model.pageAt(m_columnY.pointAt(ay, m_columnScale));
+      box0 = m_model.pageBox(page);
+    }
     apply();
-    saveViewState(); // also a fit change at the same zoom, which returns below
     const float after = m_model.zoom();
-    if (after <= 0.0F || before == after) {
+    if (after <= 0.0F || before <= 0.0F) {
+      return false;
+    }
+    if (laidOut) {
+      const RectF box1 = m_model.pageBox(page);
+      if (before == after && box0.x0 == box1.x0) {
+        return true;
+      }
+      const float f = after / before;
+      const float pad = 2.0F * Tokens::componentPagePadding * m_window.uiScale();
+      holdColumn();
+      m_columnX.relayout(box0.x0, box1.x0, f, ax, std::max(0.0F, m_model.contentWidth() - (viewWidth - pad)),
+                         m_columnScale, m_columnScaleSpeed);
+      m_columnY.relayout(box0.y0, box1.y0, f, ay, std::max(0.0F, m_model.contentHeight() - (m_scroll->height() - pad)),
+                         m_columnScale, m_columnScaleSpeed);
+      m_columnScale /= f;
+      m_columnScaleSpeed /= f;
+      m_hOffset = m_columnX.scroll;
+      m_scrollOffset = m_columnY.scroll;
+      m_columnSettles = true;
+    }
+    return true;
+  }
+
+  // Stops the column where it is on screen and keeps its speed for the next spring.
+  void ViewerWindow::holdColumn() {
+    if (m_columnSettles) {
+      return; // no spring runs until the new column is built
+    }
+    AnimationManager& animations = m_window.animations();
+    m_columnScaleSpeed = animations.velocity(m_columnAnims[0]);
+    m_columnX.speed = animations.velocity(m_columnAnims[1]);
+    m_columnY.speed = animations.velocity(m_columnAnims[2]);
+    for (AnimationManager::Id& id : m_columnAnims) {
+      animations.cancel(std::exchange(id, 0));
+    }
+  }
+
+  void ViewerWindow::settleColumn() {
+    // The scale rests once it moves nothing in the view by half a pixel.
+    Threshold scale;
+    scale.value = 0.5F / std::max({1.0F, m_areaWidth, m_areaHeight});
+    const auto settle = [this](std::size_t i, float& value, float rest, float& speed, Threshold unit) {
+      m_columnAnims[i] = m_window.animations().animateSpatial(
+          value, rest, Style::spring(Tokens::springMove),
+          [this, &value](float now) {
+            value = now;
+            showColumn();
+          },
+          {}, nullptr, std::exchange(speed, 0.0F), unit);
+    };
+    settle(0, m_columnScale, 1.0F, m_columnScaleSpeed, scale);
+    settle(1, m_columnX.shift, 0.0F, m_columnX.speed, Unit::Px);
+    settle(2, m_columnY.shift, 0.0F, m_columnY.speed, Unit::Px);
+  }
+
+  void ViewerWindow::showColumn() {
+    if (m_column == nullptr || m_columnSettles) {
       return;
     }
-    const float f = after / before;
-    if (m_scroll != nullptr && m_hscroll != nullptr) {
-      const float pad = kPagePadding * m_window.uiScale();
-      const float view = m_hscroll->width() - 2.0F * pad;
-      const float ax = (anchorX < 0.0F ? m_scroll->width() / 2.0F : anchorX) - pad;
-      const float ay = (anchorY < 0.0F ? m_scroll->height() / 2.0F : anchorY) - pad;
-      m_scrollOffset = std::max(0.0F, (m_scroll->scrollOffset() + ay) * f - ay);
-      // A page narrower than the view sits centred in it: measure the anchor from the page edge.
-      const float w1 = w0 * f;
-      const float edge0 = std::max(0.0F, (view - w0) / 2.0F);
-      const float edge1 = std::max(0.0F, (view - w1) / 2.0F);
-      const float u = m_hscroll->scrollOffset() + ax - edge0;
-      m_hOffset = std::clamp(edge1 + u * f - ax, 0.0F, std::max(0.0F, w1 - view));
-      m_zoomAnchorX = m_hOffset + ax;
-      m_zoomAnchorY = m_scrollOffset + ay;
+    m_column->setTransformOrigin(m_columnX.origin, m_columnY.origin);
+    m_column->setScale(m_columnScale);
+    m_column->setTranslation(m_columnX.shift, m_columnY.shift);
+    m_window.invalidate();
+  }
+
+  void ViewerWindow::resetColumn() {
+    for (AnimationManager::Id& id : m_columnAnims) {
+      m_window.animations().cancel(std::exchange(id, 0));
     }
-    m_zoomFrom = animate ? 1.0F / f : 1.0F;
-    refreshZoom();
-    rebuildContent();
+    m_columnX = {};
+    m_columnY = {};
+    m_columnScale = 1.0F;
+    m_columnScaleSpeed = 0.0F;
+    m_columnSettles = false;
+    m_pinchScale.reset();
   }
 
   void ViewerWindow::pinch(const InputArea::PinchData& data) {
@@ -1464,35 +1678,37 @@ namespace viewer {
       return;
     }
     using Phase = InputArea::PinchData::Phase;
-    const float pad = kPagePadding * m_window.uiScale();
+    const float pad = Tokens::componentPagePadding * m_window.uiScale();
     if (data.phase == Phase::Begin) {
-      m_pinchStart = m_model.zoom();
-      m_pinchScale = 1.0F;
+      holdColumn();
+      m_pinchScale = m_columnScale;
       m_pinchX = data.localX;
       m_pinchY = data.localY;
-      // Column coordinates of the point under the fingers.
-      m_zoomAnchorX = m_hscroll->scrollOffset() + m_pinchX - pad;
-      m_zoomAnchorY = m_scroll->scrollOffset() + m_pinchY - pad;
+      m_columnX.scroll = m_hOffset;
+      m_columnY.scroll = m_scrollOffset;
+      m_columnX.grip(m_pinchX - pad, m_columnScale);
+      m_columnY.grip(m_pinchY - pad, m_columnScale);
+      m_columnX.speed = m_columnY.speed = m_columnScaleSpeed = 0.0F;
+      return;
+    }
+    if (!m_pinchScale) {
       return;
     }
     if (data.phase == Phase::End) {
-      const float scale = m_pinchScale;
-      m_pinchScale = 1.0F;
-      if (data.cancelled || scale == 1.0F) {
-        m_column->setScale(1.0F);
-        m_window.invalidate();
-        return;
+      m_pinchScale.reset();
+      const float before = m_model.zoom();
+      if (!data.cancelled) {
+        zoomTo([this] { m_model.zoomBy(m_columnScale); }, m_pinchX, m_pinchY);
       }
-      // The column already shows the new size: commit it without a spring.
-      zoomTo([this, scale] { m_model.zoomBy(scale); }, m_pinchX, m_pinchY, false);
+      if (m_model.zoom() == before && !m_columnSettles) {
+        settleColumn();
+      }
       return;
     }
-    m_pinchScale = std::clamp(static_cast<float>(data.scale), DocumentModel::kMinZoom / m_pinchStart,
-                              DocumentModel::kMaxZoom / m_pinchStart);
-    // Scaling the laid-out column follows the fingers every frame; the pages re-render once, at the end.
-    m_column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-    m_column->setScale(m_pinchScale);
-    m_window.invalidate();
+    // Scaling the laid-out column follows the fingers every frame; the pages render again once, at the end.
+    m_columnScale = std::clamp(*m_pinchScale * static_cast<float>(data.scale), DocumentModel::kMinZoom / m_model.zoom(),
+                               DocumentModel::kMaxZoom / m_model.zoom());
+    showColumn();
   }
 
   bool ViewerWindow::wheelZoom(const InputArea::PointerData& data) {
@@ -1502,9 +1718,7 @@ namespace viewer {
     // One wheel notch (value 15) zooms by 10 %; a touchpad scales in proportion.
     const float factor = std::pow(1.1F, -static_cast<float>(data.axisValue) / 15.0F);
     if (m_mode == Mode::Image) {
-      m_pointerX = data.localX;
-      m_pointerY = data.localY;
-      zoomPhoto(m_photo.zoom() * factor);
+      m_photoCanvas->zoomBy(factor);
     } else {
       zoomTo([this, factor] { m_model.zoomBy(factor); }, data.localX, data.localY);
     }
@@ -1551,10 +1765,11 @@ namespace viewer {
         return true;
       }
       if (m_signing || m_pendingNote) {
-        m_signing = false;
+        endNote();
         m_pendingSign.reset();
-        m_pendingNote.reset();
-        rebuild();
+        if (std::exchange(m_signing, false)) {
+          rebuild(kPages);
+        }
         return true;
       }
       if (!m_searchText.empty()) {
@@ -1564,8 +1779,12 @@ namespace viewer {
         search("");
         return true;
       }
-      m_selection.reset();
-      rebuild();
+      if (m_selection) {
+        const std::size_t page = m_selection->page;
+        m_selection.reset();
+        fillMarks(page);
+        m_window.invalidate();
+      }
       return true;
     default:
       return false;
@@ -1579,6 +1798,7 @@ namespace viewer {
     if (m_pendingNote) {
       m_pendingNote->field = nullptr;
     }
+    m_noteCard = nullptr;
     m_unlockPane = nullptr;
     m_password = nullptr;
     m_window.animations().cancel(m_arrowFade);
@@ -1587,7 +1807,6 @@ namespace viewer {
     m_photoArrows = nullptr;
     m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
-    m_pointerX = m_pointerY = -1.0F;
     m_pan.reset();
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
@@ -1602,10 +1821,21 @@ namespace viewer {
     m_zoomLabel = nullptr;
     m_zoomOut = m_zoomIn = nullptr;
     m_shareButton = nullptr;
+    m_findButton = nullptr;
+    m_toolSwitch = nullptr;
+    m_toolButton = nullptr;
   }
 
   void ViewerWindow::forgetSidebar() {
     m_searchInput = nullptr;
+    m_searchArrows = {};
+    m_sidebarColumn = nullptr;
+    m_viewSwitch = nullptr;
+    m_listNode = nullptr;
+    forgetLists();
+  }
+
+  void ViewerWindow::forgetLists() {
     m_thumbScroll = nullptr;
     m_outlineList = nullptr;
     m_outlineRows.clear();
@@ -1618,7 +1848,6 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerWindow::build(Renderer& renderer, float width, float height) {
-    const float s = m_window.uiScale();
     for (TextureHandle& texture : m_dropped) {
       renderer.textureManager().unload(texture);
     }
@@ -1628,7 +1857,7 @@ namespace viewer {
     m_areaHeight = height;
     // The caption can precede content, so publish the scale after the pane receives its actual size.
     if (m_mode == Mode::Pdf) {
-      m_model.setViewportWidth(std::max(100.0F, pageAreaWidth() - 2.0F * kPagePadding * s));
+      m_model.setViewportWidth(pagesWidth(width));
       refreshZoom();
     }
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
@@ -1669,11 +1898,10 @@ namespace viewer {
     return root;
   }
 
-  void ViewerWindow::zoomPhoto(float scale) {
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.zoomAt(scale, (m_pointerX < 0 ? m_areaWidth / 2.0F : m_pointerX) - pad,
-                         (m_pointerY < 0 ? m_areaHeight / 2.0F : m_pointerY) - pad);
-    placePhoto();
+  void ViewerWindow::layoutPhoto() {
+    m_photoCanvas->layoutPicture(m_photo.width, m_photo.height, Style::spaceLg * m_window.uiScale());
+    const float fit = m_photoCanvas->pan().fitScale();
+    m_photoCanvas->pan().setLimits(std::min(fit, DocumentModel::kMinZoom), std::max(fit, DocumentModel::kMaxZoom));
   }
 
   void ViewerWindow::showPhotoArrows(bool show) {
@@ -1690,14 +1918,13 @@ namespace viewer {
         }, [this] { m_arrowFade = 0; });
   }
 
-  void ViewerWindow::placePhoto() {
-    if (m_photoNode == nullptr) {
+  void ViewerWindow::placePhoto(const ZoomPan::Box& box) {
+    if (m_photoNode == nullptr || m_photoCanvas == nullptr) {
       return;
     }
-    const float pad = Style::spaceLg * m_window.uiScale();
-    const RectF bounds = m_photo.bounds();
-    m_photoNode->setPosition(pad + bounds.x0, pad + bounds.y0);
-    m_photoNode->setSize(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+    m_photoNode->setPosition(box.x, box.y);
+    m_photoNode->setFrameSize(box.width, box.height);
+    m_photoPlace = m_photoCanvas->pan().place();
     refreshZoom();
     m_window.invalidate();
   }
@@ -1723,7 +1950,7 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float pad = Style::spaceLg * s;
     const float size = Tokens::sizeControlL * s;
-    m_photoArrows->setSize(m_areaWidth, m_areaHeight);
+    m_photoArrows->setFrameSize(m_areaWidth, m_areaHeight);
     if (m_photoPrev != nullptr) {
       m_photoPrev->setPosition(pad, (m_areaHeight - size) / 2.0F);
     }
@@ -1739,78 +1966,40 @@ namespace viewer {
     m_areaWidth = width;
     m_areaHeight = height;
     m_photoCanvas->setSize(width, height);
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.resize(width - 2.0F * pad, height - 2.0F * pad);
-    // The next update or cancellation restores this baseline during a pinch.
-    m_beforePinch.resize(width - 2.0F * pad, height - 2.0F * pad);
     placePhotoArrows();
-    placePhoto();
+    layoutPhoto();
+  }
+
+  bool ViewerWindow::showWidth(float width) {
+    if (m_photoCanvas == nullptr) {
+      return false;
+    }
+    if (width != m_areaWidth || width != m_photoCanvas->width()) {
+      m_areaWidth = width;
+      m_photoCanvas->setFrameSize(width, m_areaHeight);
+      placePhotoArrows();
+      layoutPhoto();
+    }
+    return true;
   }
 
   std::unique_ptr<Node> ViewerWindow::buildPhoto(Renderer& renderer) {
-    const float pad = Style::spaceLg * m_window.uiScale();
-    m_photo.resize(m_areaWidth - 2.0F * pad, m_areaHeight - 2.0F * pad);
-    auto canvas = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE}),
-                                 .width = m_areaWidth, .height = m_areaHeight, .clipChildren = true});
+    auto canvas = std::make_unique<ZoomArea>([this](const ZoomPan::Box& box) { placePhoto(box); });
+    canvas->setSize(m_areaWidth, m_areaHeight);
+    canvas->setClipChildren(true);
+    canvas->setWheelStep(Tokens::sizeRow * m_window.uiScale());
+    canvas->setOnHover([this](bool inside) { showPhotoArrows(inside); });
+    canvas->setOnScroll([this](const InputArea::PointerData& d) { return wheelZoom(d); });
     m_photoCanvas = canvas.get();
+    canvas->pan().setPlace(m_photoPlace);
     auto image = ui::image({.fit = ImageFit::Stretch});
     image->setParticipatesInLayout(false);
-    image->setSourceRaw(renderer, m_image.bytes.data(), m_image.bytes.size(), static_cast<int>(m_image.width),
-                        static_cast<int>(m_image.height), static_cast<int>(m_image.stride), PixmapFormat::RGBA);
+    if (const TextureHandle texture = photoTexture(renderer); texture.valid()) {
+      image->setExternalTexture(renderer, texture);
+    }
     m_photoNode = image.get();
     canvas->addChild(std::move(image));
-    placePhoto();
-    const auto point = [this](const InputArea::PointerData& d) {
-      m_pointerX = d.localX;
-      m_pointerY = d.localY;
-    };
-    canvas->setOnEnter([this, point](const InputArea::PointerData& d) {
-      point(d);
-      showPhotoArrows(true);
-    });
-    canvas->setOnLeave([this] {
-      m_pointerX = m_pointerY = -1.0F;
-      showPhotoArrows(false);
-    });
-    canvas->setOnPress([this, area = canvas.get()](const InputArea::PointerData& d) {
-      m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY}) : std::nullopt;
-      area->setCursorShape(d.pressed ? ::CursorShape::Grabbing : ::CursorShape::Default);
-    });
-    canvas->setOnCancel([this, area = canvas.get()] {
-      m_pan.reset();
-      area->setCursorShape(::CursorShape::Default);
-    });
-    canvas->setOnMotion([this, point](const InputArea::PointerData& d) {
-      point(d);
-      if (m_pan) {
-        m_photo.pan(d.sceneX - m_pan->x, d.sceneY - m_pan->y);
-        m_pan->x = d.sceneX;
-        m_pan->y = d.sceneY;
-        placePhoto();
-      }
-    });
-    canvas->setOnAxis([this](const InputArea::PointerData& d) {
-      if (!wheelZoom(d)) {
-        const float delta = -d.scrollDelta(Tokens::sizeRow * m_window.uiScale());
-        m_photo.pan(d.axis == PointerAxis::Horizontal ? delta : 0.0F,
-                    d.axis == PointerAxis::Vertical ? delta : 0.0F);
-        placePhoto();
-      }
-    });
-    canvas->setOnPinch([this, pad](const InputArea::PinchData& d) {
-      using Phase = InputArea::PinchData::Phase;
-      if (d.phase == Phase::Begin) {
-        m_beforePinch = m_photo;
-        m_pinchX = d.localX - pad;
-        m_pinchY = d.localY - pad;
-      } else if (d.phase == Phase::Update || d.cancelled) {
-        m_photo = m_beforePinch;
-        if (!d.cancelled) {
-          m_photo.zoomAt(m_beforePinch.zoom() * static_cast<float>(d.scale), m_pinchX, m_pinchY);
-        }
-        placePhoto();
-      }
-    });
+    layoutPhoto();
     if (m_folder.size() > 1) {
       const float s = m_window.uiScale();
       const float size = Tokens::sizeControlL * s;
@@ -1838,7 +2027,7 @@ namespace viewer {
   }
 
   std::string ViewerWindow::zoomText() const {
-    const float scale = m_mode == Mode::Image ? m_photo.zoom() : m_model.zoom();
+    const float scale = m_mode == Mode::Image ? m_photoPlace.scale : m_model.zoom();
     return std::format("{}%", std::lround(scale * 100.0F));
   }
 
@@ -1931,7 +2120,12 @@ namespace viewer {
                 }
                 m_pageInput->setValue(std::to_string(currentPage() + 1));
               },
-          .onFocusLoss = [this] { m_pageInput->setValue(std::to_string(currentPage() + 1)); },
+          .onFocusLoss =
+              [this] {
+                if (m_pageInput != nullptr) { // null when the caption with the field left the scene
+                  m_pageInput->setValue(std::to_string(currentPage() + 1));
+                }
+              },
       });
       page->inputArea()->setTabFocusKey("page");
       m_pageInput = page.get();
@@ -1959,16 +2153,13 @@ namespace viewer {
       return bar;
     }
     bar->addChild(ui::row({.flexGrow = 1.0F}));
-    static constexpr std::array<std::pair<const char*, const char*>, 5> kTools{
-        {{"cursor-text", "viewer.tools.select-text"}, {"highlight", "viewer.tools.highlight"}, {"note", "viewer.tools.note"}, {"pencil", "viewer.tools.draw"}, {"signature", "viewer.tools.sign"}}};
     // A split pane has room for one tool button: it shows the current tool and opens the others as a menu.
     if (m_window.contentCards()) {
-      Button* tool = nullptr;
-      bar->addChild(ui::button({.out = &tool, .glyph = std::string(kTools[static_cast<std::size_t>(m_tool)].first),
+      bar->addChild(ui::button({.out = &m_toolButton, .glyph = std::string(kTools[static_cast<std::size_t>(m_tool)].first),
                                 .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                 .tooltip = i18n::tr(kTools[static_cast<std::size_t>(m_tool)].second),
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = small, .height = small}));
-      tool->setOnClick([this, tool] {
+      m_toolButton->setOnClick([this, tool = m_toolButton] {
         std::vector<ContextMenuControlEntry> entries;
         for (std::size_t i = 0; i < kTools.size(); ++i) {
           entries.push_back({.id = static_cast<std::int32_t>(i), .label = i18n::tr(kTools[i].second), .radio = true,
@@ -1985,19 +2176,25 @@ namespace viewer {
       for (const auto& [glyph, tip] : kTools) {
         options.push_back({.glyph = glyph, .tooltip = i18n::tr(tip)});
       }
-      bar->addChild(ui::segmented({.options = std::move(options),
+      bar->addChild(ui::segmented({.out = &m_toolSwitch,
+                                   .options = std::move(options),
                                    .selectedIndex = static_cast<std::size_t>(m_tool),
                                    .compact = true,
                                    .onChange = [this](std::size_t i) { setTool(static_cast<Tool>(i)); }}));
     }
     addShare();
-    if (!m_window.sidebarVisible()) {
-      bar->addChild(ui::button({.glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
-                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
-                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
-                                .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
-    }
+    bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
+                              .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.find"),
+                              .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
+                              .height = Tokens::sizeControlM * s, .onClick = [this] { focusSearch(); }}));
+    syncFindButton();
     return bar;
+  }
+
+  void ViewerWindow::syncFindButton() {
+    if (m_findButton != nullptr) {
+      m_findButton->setVisible(!m_window.sidebarVisible());
+    }
   }
 
   void ViewerWindow::retainNoteEditor() {
@@ -2027,8 +2224,7 @@ namespace viewer {
               if (!text.empty()) {
                 addAnnotation(page, preview::kAnnotNote, kNoteRgb, annot::noteBody(at, text));
               }
-              m_pendingNote.reset();
-              rebuild();
+              endNote();
             },
     });
     note->setSize(w - 2.0F * pad, note->height());
@@ -2043,14 +2239,44 @@ namespace viewer {
       x = at.x * zoom + 2.0F * pad;
     }
     card->setPosition(std::clamp(x, 0.0F, std::max(0.0F, pageWidth - w)), std::max(0.0F, at.y * zoom - pad));
+    m_noteCard = card.get();
     return card;
+  }
+
+  void ViewerWindow::showNote() {
+    const std::size_t page = m_pendingNote->page;
+    fillMarks(page);
+    if (page < m_markLayers.size() && m_markLayers[page] != nullptr) {
+      Node* sheet = m_markLayers[page]->parent();
+      sheet->addChild(buildNoteField(page, m_pendingNote->at, sheet->width()));
+    }
+    m_window.invalidate();
+  }
+
+  void ViewerWindow::endNote() {
+    if (!m_pendingNote) {
+      return;
+    }
+    const std::size_t page = m_pendingNote->page;
+    m_pendingNote.reset();
+    if (m_noteCard != nullptr) {
+      std::shared_ptr<Node> removed = m_noteCard->parent()->removeChild(std::exchange(m_noteCard, nullptr));
+      m_window.input().forgetDetached();
+      DeferredCall::callLater([removed] {}); // its field can be the caller
+    }
+    fillMarks(page);
+    m_window.invalidate();
   }
 
   float ViewerWindow::pageAreaWidth() const { return m_areaWidth; }
 
+  float ViewerWindow::pagesWidth(float paneWidth) const {
+    return std::max(100.0F, paneWidth - 2.0F * Tokens::componentPagePadding * m_window.uiScale());
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildPages(Renderer& renderer) {
     const float s = m_window.uiScale();
-    const float pad = kPagePadding * s;
+    const float pad = Tokens::componentPagePadding * s;
     auto scroll = ui::scrollView({.viewportPaddingH = 0.0F, .viewportPaddingV = pad});
     scroll->setFlexGrow(1.0F);
     const float area = pageAreaWidth();
@@ -2153,25 +2379,11 @@ namespace viewer {
     scroll->setAxisFilter([this](const InputArea::PointerData& data) { return wheelZoom(data); });
     m_scroll = scroll.get();
     m_restoreScroll = m_scrollOffset > 0.0F;
-    if (m_pinchScale != 1.0F) {
-      // A render reply rebuilt the view mid-pinch: keep the live scale.
-      column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-      column->setScale(m_pinchScale);
+    if (std::exchange(m_columnSettles, false) && !m_pinchScale) {
+      settleColumn();
     }
-    if (m_zoomFrom != 1.0F) {
-      column->setTransformOrigin(m_zoomAnchorX, m_zoomAnchorY);
-      column->setScale(m_zoomFrom);
-      m_zoomAnim = m_window.animations().drive(
-          m_zoomAnim, m_zoomFrom, 1.0F, Style::spring(Tokens::springMove),
-          [this, column](float v) {
-            if (m_column == column) {
-              column->setScale(v);
-              m_window.invalidate();
-            }
-          },
-          [this] { m_zoomAnim = 0; }, nullptr);
-      m_zoomFrom = 1.0F;
-    }
+    // A render reply can build the pages again in the middle of a pinch or a spring.
+    showColumn();
     return scroll;
   }
 
@@ -2182,14 +2394,14 @@ namespace viewer {
     }
     const float s = m_window.uiScale();
     std::vector<std::unique_ptr<Node>> arrows;
-    if (!m_searchText.empty()) {
-      for (const bool forward : {false, true}) {
-        arrows.push_back(ui::button({.glyph = std::string(forward ? "chevron-down" : "chevron-up"),
-                                     .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
-                                     .tooltip = i18n::tr(forward ? "viewer.search.next" : "viewer.search.previous"),
-                                     .radius = Tokens::sizeControlS * s / 2.0F, .width = Tokens::sizeControlS * s,
-                                     .height = Tokens::sizeControlS * s, .onClick = [this, forward] { moveHit(forward); }}));
-      }
+    for (const bool forward : {false, true}) {
+      arrows.push_back(ui::button({.out = &m_searchArrows[forward ? 1 : 0],
+                                   .glyph = std::string(forward ? "chevron-down" : "chevron-up"),
+                                   .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
+                                   .tooltip = i18n::tr(forward ? "viewer.search.next" : "viewer.search.previous"),
+                                   .radius = Tokens::sizeControlS * s / 2.0F, .width = Tokens::sizeControlS * s,
+                                   .height = Tokens::sizeControlS * s, .visible = !m_searchText.empty(),
+                                   .onClick = [this, forward] { moveHit(forward); }}));
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
@@ -2217,7 +2429,13 @@ namespace viewer {
   void ViewerWindow::setSidebarView(SidebarView view) {
     if (view != m_sidebarView) {
       m_sidebarView = view;
-      rebuild();
+      refreshSidebarList();
+    }
+  }
+
+  void ViewerWindow::refreshSidebarList() {
+    if (m_sidebarColumn != nullptr) {
+      m_window.updateInPlace([this](Renderer& renderer) { fillSidebarList(renderer); });
     }
   }
 
@@ -2225,7 +2443,14 @@ namespace viewer {
     if (m_mode != Mode::Pdf) {
       return nullptr;
     }
-    const float s = m_window.uiScale();
+    auto column = ui::column({.out = &m_sidebarColumn, .align = FlexAlign::Stretch,
+                              .gap = Tokens::spaceP8 * m_window.uiScale(), .flexGrow = 1.0F});
+    m_sidebarWidth = width;
+    fillSidebarList(renderer);
+    return column;
+  }
+
+  void ViewerWindow::fillSidebarList(Renderer& renderer) {
     if (m_sidebarView == SidebarView::Outline && m_outline.empty()) {
       m_sidebarView = SidebarView::Pages;
     }
@@ -2236,25 +2461,45 @@ namespace viewer {
     if (!m_searchText.empty()) {
       views.push_back(SidebarView::Results);
     }
-    auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .flexGrow = 1.0F});
-    if (views.size() > 1) {
-      std::vector<ui::SegmentedOption> options;
-      for (const SidebarView v : views) {
-        options.push_back({.label = i18n::tr(v == SidebarView::Pages ? "viewer.sidebar.pages" : v == SidebarView::Outline ? "viewer.sidebar.outline" : "viewer.sidebar.results")});
+    std::vector<std::unique_ptr<Node>> removed;
+    const auto selected = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin());
+    if (m_viewSwitch != nullptr && views == m_views) {
+      m_viewSwitch->setSelectedIndex(selected);
+    } else {
+      if (m_viewSwitch != nullptr) {
+        removed.push_back(m_sidebarColumn->removeChild(std::exchange(m_viewSwitch, nullptr)));
       }
-      column->addChild(ui::segmented({.options = std::move(options),
-                                      .selectedIndex = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin()),
-                                      .compact = true,
-                                      .equalSegmentWidths = true,
-                                      .width = width,
-                                      .onChange = [this, views](std::size_t i) { setSidebarView(views.at(i)); }}));
+      if (views.size() > 1) {
+        std::vector<ui::SegmentedOption> options;
+        for (const SidebarView v : views) {
+          options.push_back({.label = i18n::tr(v == SidebarView::Pages ? "viewer.sidebar.pages" : v == SidebarView::Outline ? "viewer.sidebar.outline" : "viewer.sidebar.results")});
+        }
+        m_sidebarColumn->insertChildAt(0, ui::segmented({.out = &m_viewSwitch,
+                                                         .options = std::move(options),
+                                                         .selectedIndex = selected,
+                                                         .compact = true,
+                                                         .equalSegmentWidths = true,
+                                                         .width = m_sidebarWidth,
+                                                         .onChange = [this](std::size_t i) { setSidebarView(m_views.at(i)); }}));
+      }
+      m_views = std::move(views);
     }
-    auto list = m_sidebarView == SidebarView::Outline ? buildOutline(width)
-                : m_sidebarView == SidebarView::Results ? buildResults(width)
-                                                         : buildThumbs(renderer, width);
-    list->setFlexGrow(1.0F);
-    column->addChild(std::move(list));
-    return column;
+    if (m_listNode == nullptr || m_listView != m_sidebarView) {
+      if (m_listNode != nullptr) {
+        removed.push_back(m_sidebarColumn->removeChild(std::exchange(m_listNode, nullptr)));
+      }
+      forgetLists();
+      auto list = m_sidebarView == SidebarView::Outline ? buildOutline(m_sidebarWidth)
+                  : m_sidebarView == SidebarView::Results ? buildResults(m_sidebarWidth)
+                                                           : buildThumbs(renderer, m_sidebarWidth);
+      list->setFlexGrow(1.0F);
+      m_listNode = m_sidebarColumn->addChild(std::move(list));
+      m_listView = m_sidebarView;
+      m_listFilled = true;
+    }
+    if (!removed.empty()) {
+      m_window.input().forgetDetached(); // while the removed areas still live
+    }
   }
 
   std::unique_ptr<Node> ViewerWindow::buildResults(float width) {
@@ -2482,7 +2727,7 @@ namespace viewer {
         outline.push_back(std::move(entry));
       }
       m_outline = std::move(outline);
-      rebuild();
+      refreshSidebarList();
     });
   }
 
@@ -2502,7 +2747,6 @@ namespace viewer {
         if (m_scroll != nullptr) {
           m_scroll->setScrollOffset(m_model.pageBox(i).y0);
           onScroll();
-          rebuild();
         }
       }});
       auto frame = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1),
@@ -2527,9 +2771,21 @@ namespace viewer {
 
   void ViewerWindow::setTool(Tool tool) {
     m_tool = tool;
-    m_selection.reset();
-    m_pendingNote.reset();
-    rebuild();
+    const auto index = static_cast<std::size_t>(tool);
+    if (m_toolSwitch != nullptr) {
+      m_toolSwitch->setSelectedIndex(index);
+    }
+    if (m_toolButton != nullptr) {
+      m_toolButton->setGlyph(kTools[index].first);
+      m_toolButton->setTooltip(i18n::tr(kTools[index].second));
+    }
+    if (m_selection) {
+      const std::size_t page = m_selection->page;
+      m_selection.reset();
+      fillMarks(page);
+    }
+    endNote();
+    m_window.invalidate();
   }
 
   void ViewerWindow::onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time) {
@@ -2568,8 +2824,9 @@ namespace viewer {
       break;
     case Tool::Note:
       if (pressed) {
+        endNote();
         m_pendingNote = PendingNote{.page = page, .at = {x, y}};
-        rebuild();
+        showNote();
       }
       break;
     case Tool::Draw:
@@ -2685,7 +2942,7 @@ namespace viewer {
       m_pendingSign = {page, {x, y}};
       m_padStrokes.clear();
       m_signing = true;
-      rebuild();
+      rebuild(kPages);
       return;
     }
     // 120 pt wide, the image's aspect, centred on the click.
@@ -2908,9 +3165,7 @@ namespace viewer {
     forgetNodes();
     forgetCaption();
     forgetSidebar();
-    m_window.animations().cancel(m_zoomAnim);
-    m_zoomAnim = 0;
-    m_zoomFrom = 1.0F;
+    resetColumn();
   }
 
   void ViewerWindow::askSaveBeforeClose(std::function<void()> close) {
@@ -2968,12 +3223,12 @@ namespace viewer {
     auto buttons = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s});
     buttons->addChild(ui::button({.text = i18n::tr("viewer.signature.clear"), .variant = ButtonVariant::Ghost, .onClick = [this] {
       m_padStrokes.clear();
-      rebuild();
+      rebuild(kPages);
     }}));
     buttons->addChild(ui::button({.text = i18n::tr("common.actions.cancel"), .variant = ButtonVariant::Ghost, .onClick = [this] {
       m_signing = false;
       m_pendingSign.reset();
-      rebuild();
+      rebuild(kPages);
     }}));
     Button* save = nullptr;
     buttons->addChild(ui::button({.out = &save, .text = i18n::tr("viewer.commands.save"), .enabled = !m_padStrokes.empty(),
@@ -2984,7 +3239,7 @@ namespace viewer {
         placeSignature(m_pendingSign->first, m_pendingSign->second.x, m_pendingSign->second.y);
       }
       m_pendingSign.reset();
-      rebuild();
+      rebuild(kPages);
     }}));
     input->setOnPress([this, s, paint, save](const InputArea::PointerData& d) {
       if (d.button != BTN_LEFT) {
@@ -3008,27 +3263,10 @@ namespace viewer {
     return sheet;
   }
 
-  // Rulebook "empty": symbol 48, 16, title-3, 4, body (2 lines), 16, one regular button.
   std::unique_ptr<Node> ViewerWindow::buildMessage(const std::string& title, const std::string& caption) {
     const float s = m_window.uiScale();
-    auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 0.0F, .flexGrow = 1.0F});
-    auto column = ui::column({.align = FlexAlign::Center, .gap = 0.0F, .maxWidth = Tokens::componentEmptyMaxWidth * s});
     const bool locked = m_mode == Mode::Locked;
-    column->addChild(ui::glyph({.glyph = std::string(locked ? "lock" : "file"), .glyphSize = Tokens::componentEmptySymbol * s,
-                                .color = colorSpecFromRole(ColorRole::Label3)}));
-    column->addChild(ui::node({.height = Tokens::spaceP16 * s}));
-    auto heading = ui::label({.text = title, .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2,
-                              .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::Middle});
-    heading->setLineHeight(Tokens::typeTitle3.line * s);
-    column->addChild(std::move(heading));
-    column->addChild(ui::node({.height = Tokens::spaceP4 * s}));
-    auto body = ui::label({.text = caption, .fontSize = Tokens::typeParagraph.size * s,
-                           .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 2,
-                           .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::End});
-    body->setLineHeight(Tokens::typeParagraph.line * s);
-    column->addChild(std::move(body));
-    column->addChild(ui::node({.height = Tokens::spaceP16 * s}));
+    std::unique_ptr<Node> action;
     if (locked) {
       auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
                           .width = std::min(Tokens::componentEmptyMaxWidth * s, m_areaWidth)});
@@ -3040,20 +3278,20 @@ namespace viewer {
       row->addChild(ui::button({.text = i18n::tr("viewer.locked.unlock"), .fontSize = Style::fontSizeBody * s,
                                 .variant = ButtonVariant::Primary, .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { unlock(); }}));
-      column->addChild(std::move(row));
+      auto form = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s}, std::move(row));
       if (!m_error.empty()) {
-        column->addChild(ui::node({.height = Tokens::spaceP8 * s}));
-        column->addChild(ui::label({.text = m_error, .fontSize = Style::fontSizeBody * s,
-                                    .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 2,
-                                    .textAlign = TextAlign::Center}));
+        form->addChild(ui::label({.text = m_error, .fontSize = Style::fontSizeBody * s,
+                                  .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 2,
+                                  .textAlign = TextAlign::Center}));
       }
+      action = std::move(form);
     } else {
-      column->addChild(ui::button({.text = i18n::tr("viewer.commands.open"),
-                                   .variant = m_mode == Mode::Empty ? ButtonVariant::Primary : ButtonVariant::Default,
-                                   .onClick = [this] { m_window.commands().run("file.open"); }}));
+      action = ui::button({.text = i18n::tr("viewer.commands.open"),
+                           .variant = m_mode == Mode::Empty ? ButtonVariant::Primary : ButtonVariant::Default,
+                           .onClick = [this] { m_window.commands().run("file.open"); }});
     }
-    box->addChild(std::move(column));
-    return box;
+    return ui::emptyState({.glyph = locked ? "lock" : "file", .title = title, .body = caption,
+                           .titleEllipsize = TextEllipsize::Middle, .action = std::move(action), .scale = s});
   }
 
 } // namespace viewer

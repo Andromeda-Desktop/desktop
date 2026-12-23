@@ -16,16 +16,11 @@ namespace calendar {
   // Provider event ids differ between backends and between calendars, so identity is the visible
   // shape of the occurrence: start, end, the all-day flag, and the title.
   //
-  // ignorePatterns are ECMAScript regexes (case-insensitive); every match is removed from a title
-  // before the titles are compared, so two calendars that word the same event slightly differently
-  // still count as one occurrence. Invalid patterns are skipped.
-  //
   // Among duplicates the entry kept is the one that shows the most: more filled-in fields (color,
   // link, location), then the longer title. The kept entry counts as declined only when every
   // duplicate was declined.
   [[nodiscard]] std::vector<CalendarEvent> mergeCalendarEvents(
-      const std::map<std::string, std::vector<CalendarEvent>>& eventsByAccount, bool dedupe,
-      const std::vector<std::string>& ignorePatterns = {}
+      const std::map<std::string, std::vector<CalendarEvent>>& eventsByAccount, bool dedupe
   );
 
 } // namespace calendar

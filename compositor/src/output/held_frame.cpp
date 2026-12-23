@@ -369,11 +369,6 @@ namespace andromeda {
     m_node->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
   }
 
-  void HeldFrame::restore() {
-    m_released = false;
-    apply();
-  }
-
   HeldFrame::~HeldFrame() { wlr_scene_node_destroy(&m_node->node); }
 
   void HeldFrame::setBox(int x, int y, int width, int height) {

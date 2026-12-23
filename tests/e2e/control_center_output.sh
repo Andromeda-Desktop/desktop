@@ -10,7 +10,6 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
 
 [shell.panel]
 control_center_placement = "attached"
-control_center_position = "auto"
 open_near_click_control_center = true
 
 [bar.main]
@@ -24,19 +23,11 @@ islands = false
 start = []
 center = []
 end = ["control-center"]
-
-[bar.main.dead_zone]
-click_through = false
-
-[bar.main.dead_zone.actions]
-right = "panel-toggle control-center"
-left = "panel-open control-center detail-sound"
-middle = "panel-toggle control-center quick"
 TOML
 
 with_noctalia '
   layers() { "$ANDROMEDA" layers --json; }
-  bars() { layers | jq -c "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)] | sort_by(.x)"; }
+  bars() { layers | jq -c "[.[] | select(.namespace == \"andromeda-bar-main\" and .mapped)] | sort_by(.x)"; }
   ready() { bars | jq -e "length == 2 and .[0].x < .[1].x" >/dev/null; }
   fail() { echo "FAIL: $*" >&2; layers; "$NOCTALIA" msg panel-state; exit 1; }
   wait_for "expected two bars" ready
@@ -48,7 +39,7 @@ with_noctalia '
   }
   shown() {
     [[ $("$NOCTALIA" msg panel-state) == "control-center $2" ]] &&
-      layers | jq -e --arg target "$1" "[.[] | select((.namespace == \"noctalia-attached-panel\" or .namespace == \"noctalia-panel\") and .mapped) | .output] == [\$target]" >/dev/null
+      layers | jq -e --arg target "$1" "[.[] | select((.namespace == \"andromeda-attached-panel\" or .namespace == \"andromeda-panel\") and .mapped) | .output] == [\$target]" >/dev/null
   }
   expect() {
     local output
@@ -60,21 +51,20 @@ with_noctalia '
   }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
 
-  click 0 600 272
-  expect 0 detail-sound
+  # A right click on empty bar space toggles Control Center there.
+  click 0 600 273
+  expect 0 quick
   "$POINTER" 2560 720 move 1990 20 >/dev/null
   "$NOCTALIA" msg panel-open control-center >/dev/null
-  expect 0 detail-sound
-  click 1 710 273
-  expect 1 detail-sound
-  click 0 700 274
   expect 0 quick
-  click 1 600 272
-  expect 1 detail-sound
-  click 1 600 273
+  click 1 710 273
+  expect 1 quick
+  click 0 700 273
+  expect 0 quick
+  click 0 600 273
   wait_for "same-output toggle did not close" closed
 
-  # The single widget at the trailing edge opens Quick, not an empty-space action.
+  # The single widget at the trailing edge opens it too.
   click 0 1258 272
   expect 0 quick
   click 1 1258 272
