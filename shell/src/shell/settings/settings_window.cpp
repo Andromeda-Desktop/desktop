@@ -771,6 +771,7 @@ void SettingsWindow::destroyWindow() {
   m_displayConfirmLabel = nullptr;
   m_mainContainer = nullptr;
   m_headerRow = nullptr;
+  m_bodyRow = nullptr;
   m_contentContainer = nullptr;
   m_pageFooter = nullptr;
   m_groupJumpRow = nullptr;
@@ -891,6 +892,8 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
   const bool needRebuild = firstBuild || m_rebuildRequested;
+  // A resize or pages that load late move the open page's row; it stays on screen unless the user scrolled it away.
+  const bool keepSelectionInView = sidebarSelectionInView();
 
   const float scale = uiScale();
   // The sidebar's shape changes only when the width crosses a break, so this rebuilds rarely.
@@ -901,17 +904,18 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
       requestSceneRebuild();
     }
   }
-  // Grow, clamp, then centre: the column follows the window at once (layout only); pages with art sized to the column
-  // (charts) rebuild once the size rests, so a window animation causes no rebuild storm.
-  if (const float column = settings::metrics::contentWidthFor(
-          static_cast<float>(width) / scale, m_sidebarMode, settings::settingsPageIsWide(m_selectedSection)
+  // The page follows the window at once (layout only); pages with art sized to the column (charts) rebuild once the
+  // size rests, so a window animation causes no rebuild storm.
+  if (const auto layout = settings::metrics::pageLayoutFor(
+          static_cast<float>(width) / scale, static_cast<float>(height) / scale, m_sidebarMode,
+          settings::settingsPageIsWide(m_selectedSection)
       );
-      column != settings::metrics::liveContentWidth()) {
-    settings::metrics::liveContentWidth() = column;
-    if (m_contentScrollView != nullptr) {
-      m_contentScrollView->setMaxContentWidth(column * scale, ScrollView::ContentAlign::Centre);
-    }
-    if (sizeChanged) {
+      layout != settings::metrics::livePageLayout()) {
+    const auto previous = std::exchange(settings::metrics::livePageLayout(), layout);
+    applyPageLayout(scale);
+    if (!firstBuild && (previous.sidebar != layout.sidebar || previous.sidebarRow != layout.sidebarRow)) {
+      requestSceneRebuild();
+    } else if (sizeChanged && (previous.column != layout.column || previous.page != layout.page)) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
     }
   }
@@ -945,6 +949,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     UiPhaseScope layoutPhase(UiPhase::Layout);
     m_inputDispatcher.stashTabFocus();
     buildScene(width, height);
+    if (keepSelectionInView) {
+      scrollSidebarNodeIntoView(m_sidebarSelected);
+    }
     m_inputDispatcher.restoreStashedTabFocus();
     if (m_focusSearchOnRebuild) {
       if (m_settingsSearchInput != nullptr && m_settingsSearchInput->inputArea() != nullptr) {
@@ -997,6 +1004,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     logSettingsProfile("prepareFrame layout", phaseProfileWatch);
     phaseProfileWatch.reset();
     applyPendingContentScrollTarget(Style::spaceMd * uiScale());
+    if (keepSelectionInView) {
+      scrollSidebarNodeIntoView(m_sidebarSelected);
+    }
     logSettingsProfile("prepareFrame scrollTarget", phaseProfileWatch);
     m_lastSceneWidth = width;
     m_lastSceneHeight = height;

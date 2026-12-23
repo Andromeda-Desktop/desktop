@@ -1781,7 +1781,13 @@ row says so.</p>
 <li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms and Settings pages; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
+  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
+  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
+  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
+  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
+  row in it appears or folds.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16).</li>
@@ -2471,7 +2477,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>trailing</td>
-<td>idle: face symbol 16 label_2 (face enrolled) or fingerprint symbol 16 label_2 (reader present); typing: go button 24 circle, accent, white arrow 12</td>
+<td>idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12</td>
+</tr>
+<tr>
+<td>unlock glyphs</td>
+<td>face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock</td>
 </tr>
 <tr>
 <td>hint</td>
@@ -2499,7 +2509,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>idle, face enrolled</td>
-<td>placeholder, face symbol</td>
+<td>placeholder, face glyph (scans while the camera looks)</td>
 <td>"Looking for you…" while the camera scans</td>
 </tr>
 <tr>
@@ -2509,8 +2519,28 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>fingerprint ready</td>
-<td>placeholder, fingerprint symbol</td>
+<td>placeholder, fingerprint glyph (reads while a finger is on the sensor)</td>
 <td>"Touch the sensor"</td>
+</tr>
+<tr>
+<td>fingerprint reading</td>
+<td>as fingerprint ready</td>
+<td>"Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts</td>
+</tr>
+<tr>
+<td>fingerprint miss</td>
+<td>as fingerprint ready</td>
+<td>danger_text "Fingerprint did not match", kept until the next touch</td>
+</tr>
+<tr>
+<td>too many fingerprint misses</td>
+<td>placeholder; fingerprint off until the next lock</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>reader stopped (disconnected, overheated)</td>
+<td>placeholder, fingerprint symbol</td>
+<td>as fingerprint ready; the reader is tried again quietly</td>
 </tr>
 <tr>
 <td>typing</td>
