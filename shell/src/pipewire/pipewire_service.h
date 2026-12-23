@@ -2,6 +2,7 @@
 
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_profile_intents.h"
+#include "pipewire/speaker_auto_mute.h"
 #include "core/latest_request.h"
 
 #include <chrono>
@@ -213,6 +214,8 @@ public:
     std::string targetObject;
     std::uint32_t processId = 0; // application.process.id; 0 when unknown or in another pid namespace (Flatpak)
     bool running = false;
+    int speakerCard = -1;
+    noctalia::pipewire::SpeakerAutoMute speakerAutoMute;
     bool nodePassive = false;
     bool streamCaptureSink = false;
     bool streamClassificationReady = false;
