@@ -2354,6 +2354,11 @@ void Application::initSessionBusServices() {
     try {
       m_sessionActivity = std::make_unique<SessionActivityWatch>(*m_bus);
       m_sessionActivity->addSleepListener([this](bool sleeping) { onSessionSleep(sleeping); });
+      m_sessionActivity->addDriversListener([this](bool awake) {
+        if (m_systemMonitor != nullptr) {
+          m_systemMonitor->setDriversAwake(awake);
+        }
+      });
       m_sessionActivity->addChangeListener([this] { applyFocusTriggers(); });
       m_sessionActivity->addIdleListener([this](bool idle) { m_screenTimeService.setPaused(ScreenTimeService::Idle, idle); });
     } catch (const std::exception& e) {
