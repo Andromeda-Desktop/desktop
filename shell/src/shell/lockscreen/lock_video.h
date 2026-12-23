@@ -61,11 +61,15 @@ private:
   void start();
   void stop() noexcept;
   void releaseSample() noexcept;
+  // Plays from the start as a segment; `flush` is GST_SEEK_FLAG_FLUSH or GST_SEEK_FLAG_NONE.
+  bool seekToStart(int flush);
 
   std::string m_path;
   bool m_dmabuf = false;
   bool m_paused = false;
   bool m_hadFrame = false;
+  // The first segment seek of this pipeline was sent.
+  bool m_segments = false;
   sys::WakeFd m_wake;
   GstElement* m_pipeline = nullptr;
   GstElement* m_convert = nullptr;
