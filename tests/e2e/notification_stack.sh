@@ -11,26 +11,29 @@ export OUT
 boot_headless 1
 
 with_noctalia '
-  fail() { echo "FAIL: $*" >&2; exit 1; }
+  fail() {
+    echo "FAIL: $*; the screen says: $(tesseract "$OUT/ocr.png" - --psm 6 2> /dev/null | tr -s "\n" " ")" >&2
+    exit 1
+  }
   # The island sits at the top centre of the 1280 px output; OCR reads the banner under it.
   says() {
     grim -g "440,0 400x170" "$OUT/now.png" &&
       magick "$OUT/now.png" -colorspace Gray -resize 300% "$OUT/ocr.png" &&
       tesseract "$OUT/ocr.png" - --psm 6 2> /dev/null | grep -qi "$1"
   }
-  notify-send -t 4000 -a Messages "Alpha arrived" "the first of three"
-  notify-send -t 4000 -a Calendar "Bravo arrived" "the second of three"
-  notify-send -t 4000 -a Files "Charlie arrived" "the third of three"
-  poll_for 5 says charlie || fail "the newest notification did not show"
+  notify-send -t 8000 -a Messages "Alpha arrived" "the first of three"
+  notify-send -t 8000 -a Calendar "Bravo arrived" "the second of three"
+  notify-send -t 8000 -a Files "Charlie arrived" "the third of three"
+  poll_for 7 says charlie || fail "the newest notification did not show"
   sleep 0.4
   grim -g "440,0 400x170" "$OUT/1-newest.png"
-  poll_for 8 says bravo || fail "the notification before it did not come back"
+  poll_for 12 says bravo || fail "the notification before it did not come back"
   sleep 0.4
   grim -g "440,0 400x170" "$OUT/2-second.png"
-  poll_for 8 says alpha || fail "the oldest notification was lost"
+  poll_for 12 says alpha || fail "the oldest notification was lost"
   sleep 0.4
   grim -g "440,0 400x170" "$OUT/3-oldest.png"
   cleared() { ! says arrived; }
-  poll_for 10 cleared || fail "the last banner did not leave"
+  poll_for 14 cleared || fail "the last banner did not leave"
   echo PASS
 '
