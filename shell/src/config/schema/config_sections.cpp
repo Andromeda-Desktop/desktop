@@ -23,6 +23,7 @@ namespace noctalia::config::schema {
           .collectUnknown = [name, &schema](
                                 const toml::table& tbl, std::vector<std::string>& unknown
                             ) { collectUnknownKeys(tbl, schema, name, unknown); },
+          .listPaths = [name, &schema](std::vector<std::string>& paths) { listSettingPaths(schema, name, paths); },
           .checkAgainstDefaults =
               [name, &schema](const toml::table& tbl, Diagnostics& diag) {
                 T defaults{};

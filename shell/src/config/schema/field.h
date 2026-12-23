@@ -189,6 +189,9 @@ namespace noctalia::config::schema {
     std::function<void(const toml::table& tbl, std::string_view parentPath, std::vector<std::string>& unknown)>
         findUnknown = nullptr;
     std::optional<RowSpec> row = std::nullopt;
+    // Set only for composite fields: append the path of every setting under this key.
+    std::function<void(std::string_view parentPath, std::vector<std::string>& paths)> listChildren = nullptr;
+    bool retired = false; // read and dropped, never written
   };
 
   // Ordered set of fields for one struct. Insertion order is the serialization
@@ -461,9 +464,11 @@ namespace noctalia::config::schema {
 
   // A key removed from the schema: read and dropped, never written, so old files load without an unknown-key warning.
   template <typename Struct> Field<Struct> retiredField(std::string_view key) {
-    return custom<Struct>(
+    auto result = custom<Struct>(
         key, [](const toml::table&, Struct&, std::string_view, Diagnostics&) {}, [](toml::table&, const Struct&) {}
     );
+    result.retired = true;
+    return result;
   }
 
   // String holding a filesystem path: ~ and $VARS expand on read, emitted raw.

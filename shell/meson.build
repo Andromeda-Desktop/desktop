@@ -1500,6 +1500,7 @@ if build_tests
     'settings_page_columns',
     'settings_pages',
     'settings_choices',
+    'settings_scopes',
     'settings_duration_choices',
     'settings_update_problem',
     'settings_rows_generated',
@@ -1567,6 +1568,8 @@ if build_tests
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
+    elif test_name == 'settings_scopes'
+      test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
     elif test_name == 'i18n_supported_languages'
       test_args = [_assets_dir / 'translations']
     elif test_name == 'settings_rows_generated'
