@@ -10,6 +10,7 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 
 #include <cstdint>
@@ -72,6 +73,8 @@ public:
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
   void setNoticeProvider(LockNoticeProvider notices);
+  // Call requestUpdate() when the list changes.
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
@@ -297,6 +300,7 @@ private:
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;

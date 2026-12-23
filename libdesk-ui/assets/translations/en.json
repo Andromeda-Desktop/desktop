@@ -7187,6 +7187,7 @@
   "timer": {
     "after-ended": "{first}, ended at {time}",
     "after-ends": "{first}, ends at {time}",
+    "after-more": "{first}, {count} more",
     "after-paused": "{first}, paused",
     "done": "Time’s up",
     "done-named": "{name} is done",

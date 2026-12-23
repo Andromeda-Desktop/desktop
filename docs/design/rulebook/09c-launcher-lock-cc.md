@@ -105,7 +105,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | media card | art 40 r 8; title body 600 + footnote label_2 "artist · app", one line each; controls 32 circles, g 4, playing control on fill_2 |
 | notification group | app icon 24 r 6; body "**App** · N notifications"; footnote label_2 "Unlock to read"; trailing time footnote label_2. Content shown only when `lockscreen.notification_content = shown` |
 | chip | h 24, r 12, p 0 / 8, fill_1, footnote label_2; phone battery, notification count, charging time; g 8 |
-| timer / alarm | w 196; symbol 20, value body 600 tabular, footnote label_2 label |
+| timer / alarm | w 196; ring 32 (line 2.5, accent_text; label_2 while paused) with the hourglass 12, value body 600 tabular, footnote label_2 name (its length while content is hidden); 32 above the account; ended: the call card's shape with a bell, "Stop" on accent and "+1 min" on fill_2, no password. The two lines of text share the middle of the ring, measured from the capitals' top to the last baseline |
 | call card | thick glass, w 400, r 24, p 16; avatar 48 on fill_2, g 12, title-3 "Incoming call", footnote label_2 device (caller only when content = shown); 16 below: two h 40 capsules, g 8, equal width: "Decline" on danger with a lock symbol (asks for auth), "Answer on phone" on success |
 | small widget | 112 x 56, p 12; value title-3, label footnote label_2 |
 

@@ -21,6 +21,8 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_timer_card.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "wayland/surface.h"
@@ -139,6 +141,7 @@ public:
   );
   void setPhoneServices(const LinkPhoneState* link);
   void setNoticeProvider(LockNoticeProvider notices);
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
   void selectAllPassword();
   void clearPasswordSelection();
@@ -273,6 +276,7 @@ private:
   // Andromeda theme: media card, chips, Glance cards, Split widgets (rulebook 9.15).
   LockCards m_cards;
   LockCallCard m_callCard;
+  LockTimerCard m_timerCard;
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
   AuthChrome m_chrome;
   LockAlert m_alert;
@@ -299,6 +303,7 @@ private:
   std::string m_declinePending;
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Flex* m_infoRow = nullptr;
   Flex* m_mediaBlock = nullptr;
@@ -341,6 +346,8 @@ private:
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
   Timer m_glanceIdle;
+  // The next second of the timer card.
+  Timer m_timerSecond;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;
