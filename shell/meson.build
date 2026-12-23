@@ -1421,6 +1421,7 @@ if build_tests
     'auth_layout',
     'lock_free_layout',
     'clock_style',
+    'greeting_line',
     'greeting_style',
     'offscreen_render',
     'galaxy_render',

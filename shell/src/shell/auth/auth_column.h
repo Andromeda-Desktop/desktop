@@ -137,6 +137,8 @@ public:
     int greetingWeight = 400;
     // Text size at scale 1.
     float greetingSize = 56.0F;
+    // The face of the Devanagari part; an empty family = the text has none.
+    GreetingLine::Devanagari greetingDevanagari;
     GreetingAnimation greetingAnimation = GreetingAnimation::Write;
     bool greetingFade = false;
     std::uint32_t greetingPlay = 0;
