@@ -1,5 +1,7 @@
 #pragma once
 
+#include "design_tokens.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -11,7 +13,7 @@ namespace bar_fixed_start {
   // Logical px, before the bar's content scale.
   inline constexpr float kLead = 12.0F;         // screen edge to the first place
   inline constexpr float kPlace = 180.0F;       // one place: a 40 lead cell, two text lines, a 28 button
-  inline constexpr float kGap = 4.0F;           // between places, and before Start
+  inline const float& kGap = Tokens::spaceP4;   // between places, and before Start
   inline constexpr int kMaxPlaces = 4;
   inline constexpr float kStatusRoom = 384.0F;  // tray with three icons, status, clock, bell, Show Desktop
   inline constexpr float kAppRoom = 8.0F * 44.0F; // app buttons that always fit before the strip folds
