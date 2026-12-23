@@ -37,6 +37,9 @@ public:
   }
   static void select(LauncherPanel& panel, std::string_view id) {
     const auto it = std::ranges::find(panel.m_results, id, &LauncherResult::id);
+    if (it == panel.m_results.end()) {
+      std::fprintf(stderr, "no result %s\n", std::string(id).c_str());
+    }
     TEST_CHECK(it != panel.m_results.end());
     panel.selectResult(static_cast<std::size_t>(it - panel.m_results.begin()), true);
   }
@@ -159,6 +162,9 @@ int main() {
     TEST_CHECK(dock().magnification == !before);
     TEST_CHECK(Access::control(panel).on == !before && Access::results(panel) == rows);
     draw("21-switch");
+    enter(); // on again: the magnified size shows only then
+    turn();
+    TEST_CHECK(dock().magnification == before);
 
     // Enter starts a level, Left and Right move it, Escape puts it back.
     Access::select(panel, "entry:dock.magnification_scale");
