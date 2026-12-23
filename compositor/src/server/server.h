@@ -2,6 +2,7 @@
 #include "config/change.h"
 #include "config/value_parse.h"
 #include "core/activation_context.h"
+#include "protocols/action_trail.h"
 #include "protocols/latest_request.h"
 #include "core/animation.h"
 #include "core/application_scope.h"

@@ -1040,6 +1040,15 @@ test = ""
 build = "system"
 
 [[feature]]
+name = "action trail"
+keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
+module = "compositor"
+entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "libdesk-ui/src/render/scene/input_dispatcher.cpp"]
+test = "tests/e2e/action_trail.sh"
+build = "compositor"
+notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
+
+[[feature]]
 name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"
