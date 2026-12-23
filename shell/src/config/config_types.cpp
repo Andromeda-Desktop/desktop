@@ -117,7 +117,9 @@ std::vector<SessionPanelActionConfig> defaultSessionPanelActions() {
 
 std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
   // docs/qos.md §7: on battery the screen dims at 2 min, goes off at 3 min and the machine suspends at 15 min; on AC
-  // the screen goes off at 10 min and the machine stays awake.
+  // the screen goes off at 10 min and the machine stays awake. On a locked session nobody reads the screen: it goes off
+  // after 30 s on both.
+  constexpr double kLockedScreenOffSeconds = 30;
   return {
       IdleBehaviorConfig{
           .name = "lock",
@@ -143,6 +145,7 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
           .action = "screen_off",
           .command = "",
           .resumeCommand = "",
+          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
           .power = "battery",
       },
       IdleBehaviorConfig{
@@ -152,6 +155,7 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
           .action = "screen_off",
           .command = "",
           .resumeCommand = "",
+          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
           .power = "ac",
       },
       IdleBehaviorConfig{
