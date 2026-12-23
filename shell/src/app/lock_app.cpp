@@ -5,7 +5,10 @@
 #include "app/deferred_call_poll_source.h"
 #include "dbus/reply_log.h"
 #include "protocols/bus_names.h"
+#include "protocols/crash_capture.h"
+#include "protocols/run_record.h"
 #include "app/main_loop.h"
+#include "core/build_info.h"
 #include "app/timer_poll_source.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/event_stream_poll_source.h"
@@ -594,10 +597,20 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
 #endif
   // Its own file beside the shell's: with only the journal, a journal that rotated early (incident 2026-12-17) lost
   // every line of the process that held the lock.
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/lock.log");
   initLogFile("shell/lock.log");
+  andromeda::crash::install("andromeda-shell-lock", noctalia::build_info::displayVersion());
+  andromeda::run_record::RunRecord runRecord("andromeda-shell-lock", noctalia::build_info::displayVersion(), lastLog);
   try {
-    LockApp app;
-    return app.run();
+    int code = 1;
+    {
+      LockApp app;
+      code = app.run();
+    }
+    if (code == 0 || code == Application::kDisplayLostExitCode) {
+      runRecord.endedCleanly();
+    }
+    return code;
   } catch (const std::exception& e) {
     kLog.error("lock process failed: {}", e.what());
     return 1;

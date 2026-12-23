@@ -6,6 +6,8 @@
 // <XDG_STATE_HOME>/andromeda/stalls/<component>-<UTC>-<pid>.txt: the samples, the main thread's user stack, the kernel
 // stacks of every GPU/DRM task (System1 Diagnostics.KernelStacks) when the wait is in a GPU path, and the last log
 // lines. All capture and file work runs on the watch thread, never on the stalled one.
+// In every build a pass that runs 3 s or more is a freeze: its report goes to the crash directory while the pass still
+// runs, and to the disk at once, because a freeze often ends with the power button and never with the pass.
 
 #include "crash_capture.h"
 
@@ -30,6 +32,7 @@
 #include <systemd/sd-bus.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace andromeda::stall {
@@ -51,6 +54,8 @@ namespace andromeda::stall {
     // Every Watch shares the stack signal, its handler and gFrames: one installs them, one captures at a time.
     inline std::once_flag gHandlerOnce;
     inline std::mutex gCaptureLock;
+    // The thread whose freeze is reported and has not ended, 0 when none.
+    inline std::atomic<pid_t> gFrozenTid{0};
 
     inline int stackSignal() { return SIGRTMIN + 5; }
 
@@ -146,8 +151,18 @@ namespace andromeda::stall {
     return ec ? std::string() : dir;
   }
 
+  // When arm() sets the timer.
+  enum class Timing {
+    Sampled, // Each time, for the 200 ms samples: a system call at both ends of a pass.
+    Lazy,    // Only when no timer runs, for the freeze limit alone: the watch thread wakes at most once per limit while
+             // passes run, and never while the loop sleeps.
+    Pinged,  // arm() alone, as a sign of life that moves the freeze limit on; a healthy loop never wakes the thread.
+  };
+
   class Watch {
   public:
+    static constexpr std::uint64_t kFreezeNs = 3'000'000'000;
+    static constexpr int kFreezesPerHour = 6;
     static constexpr std::uint64_t kPeriodNs = 200'000'000;
     static constexpr int kMaxSamples = 10;
     static constexpr std::uint64_t kReportNs = 250'000'000;
@@ -155,12 +170,13 @@ namespace andromeda::stall {
     static constexpr std::size_t kKeptReports = 50;
 
     // Construct on the thread to watch.
-    explicit Watch(std::string component)
+    explicit Watch(std::string component, Timing timing = Timing::Sampled, std::uint64_t freezeNs = kFreezeNs)
         : m_component(std::move(component)), m_tid(::gettid()), m_task(std::format("/proc/self/task/{}/", m_tid)),
-          m_timer(timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC)) {
+          m_timer(timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC)), m_freezeNs(freezeNs), m_timing(timing) {
       if (m_timer < 0) {
         return;
       }
+      installStackHandler();
       sigset_t all;
       sigset_t previous;
       sigfillset(&all);
@@ -186,37 +202,42 @@ namespace andromeda::stall {
 
     // Developer diagnostics: reports with stacks. Any thread.
     void setDeveloper(bool on) {
-      if (on) {
-        std::call_once(detail::gHandlerOnce, [] {
-          sem_init(&detail::gStackDone, 0, 0);
-          // backtrace() loads libgcc_s on its first call, which allocates: never let that first call be the handler's.
-          void* warm[2];
-          (void)::backtrace(warm, 2);
-          struct sigaction action{};
-          action.sa_handler = &detail::onStackSignal;
-          action.sa_flags = SA_RESTART;
-          sigemptyset(&action.sa_mask);
-          sigaction(detail::stackSignal(), &action, nullptr);
-        });
-      }
       m_developer.store(on);
     }
+
+    void setTiming(Timing timing) { m_timing.store(timing); }
 
     [[nodiscard]] bool developer() const { return m_developer.load(std::memory_order_relaxed); }
 
     void arm(std::uint64_t startNs) {
       m_startNs.store(startNs);
-      setTimer(startNs + kPeriodNs);
+      switch (m_timing.load(std::memory_order_relaxed)) {
+      case Timing::Sampled:
+        setTimer(startNs + kPeriodNs);
+        break;
+      case Timing::Lazy:
+        if (!m_timerRuns.exchange(true)) {
+          setTimer(startNs + m_freezeNs);
+        }
+        break;
+      case Timing::Pinged:
+        setTimer(startNs + m_freezeNs);
+        break;
+      }
     }
 
     void disarm() {
       const std::uint64_t start = m_startNs.exchange(0);
-      m_endNs.store(monotonicNs());
+      const std::uint64_t end = monotonicNs();
+      m_endNs.store(end);
       m_endedStartNs.store(start);
+      if (start != 0 && m_freezeStartNs.load() == start) {
+        m_freezeEndNs.store(end);
+      }
       // Wake the watch thread to finish a report only after a pass it captured.
-      if (start != 0 && m_reportStartNs.load() == start) {
+      if (start != 0 && (m_reportStartNs.load() == start || m_freezeStartNs.load() != 0)) {
         setTimer(1);
-      } else {
+      } else if (m_timing.load(std::memory_order_relaxed) != Timing::Lazy) {
         setTimer(0);
       }
     }
@@ -229,15 +250,31 @@ namespace andromeda::stall {
     }
 
   private:
+    // The signal that takes the stalled thread's stack. Before the first capture, on a thread that may allocate.
+    static void installStackHandler() {
+      std::call_once(detail::gHandlerOnce, [] {
+        sem_init(&detail::gStackDone, 0, 0);
+        // backtrace() loads libgcc_s on its first call, which allocates: never let that first call be the handler's.
+        void* warm[2];
+        (void)::backtrace(warm, 2);
+        struct sigaction action{};
+        action.sa_handler = &detail::onStackSignal;
+        action.sa_flags = SA_RESTART;
+        sigemptyset(&action.sa_mask);
+        sigaction(detail::stackSignal(), &action, nullptr);
+      });
+    }
+
     struct Pending {
       std::string userStack;
       std::string kernelStacks;
     };
 
-    void setTimer(std::uint64_t deadlineNs) const {
+    void setTimer(std::uint64_t deadlineNs) {
       if (m_timer < 0) {
         return;
       }
+      m_deadlineNs.store(deadlineNs);
       itimerspec spec{};
       spec.it_value.tv_sec = static_cast<time_t>(deadlineNs / 1'000'000'000);
       spec.it_value.tv_nsec = static_cast<long>(deadlineNs % 1'000'000'000);
@@ -254,12 +291,27 @@ namespace andromeda::stall {
         if (m_stop.load()) {
           return;
         }
-        const std::uint64_t start = m_startNs.load();
+        std::uint64_t start = m_startNs.load();
         if (start == 0) {
           finishReport();
+          finishFreeze();
+          m_timerRuns.store(false);
+          // A pass that began before the store above relied on the timer that has just run out.
+          start = m_startNs.load();
+          if (start == 0 || m_timing.load() != Timing::Lazy || m_timerRuns.exchange(true)) {
+            continue;
+          }
+          setTimer(start + m_freezeNs);
           continue;
         }
         const std::uint64_t now = monotonicNs();
+        if (m_freezeStartNs.load() != start) {
+          finishFreeze();
+        }
+        if (m_timing.load() != Timing::Sampled || (m_samplesStartNs == start && m_sampleCount >= kMaxSamples)) {
+          watchFreeze(start, now);
+          continue;
+        }
         // A late re-arm for an earlier pass can replace this pass's deadline: put it back.
         if (now < start + kPeriodNs) {
           setTimer(start + kPeriodNs);
@@ -281,15 +333,138 @@ namespace andromeda::stall {
         if (count == 1 && developer()) {
           capture(start, wchan);
         }
-        if (count < kMaxSamples && m_startNs.load() == start) {
-          setTimer(start + kPeriodNs * static_cast<std::uint64_t>(count + 1));
+        if (m_startNs.load() == start) {
+          setTimer(start + (count < kMaxSamples ? kPeriodNs * static_cast<std::uint64_t>(count + 1) : m_freezeNs));
         }
+      }
+    }
+
+    // A pass past its samples: reports it once it is m_freezeNs old.
+    void watchFreeze(std::uint64_t start, std::uint64_t now) {
+      if (m_freezeStartNs.load() == start) {
+        return;
+      }
+      // This thread woke late too, so the whole process was stopped (a sleep, a frozen session, a debugger) or starved:
+      // the pass gets a full limit from here.
+      if (const std::uint64_t deadline = m_deadlineNs.load(); deadline > 1 && now > deadline + kLateNs) {
+        m_notBeforeNs = now + m_freezeNs;
+      }
+      const std::uint64_t due = std::max(start + m_freezeNs, m_notBeforeNs);
+      if (now < due) {
+        setTimer(due);
+        return;
+      }
+      m_freezeStartNs.store(start);
+      // Two watches of one thread (the compositor's frames and its loop) report one freeze once.
+      if (detail::gFrozenTid.load() != m_tid && allowFreeze(now)) {
+        detail::gFrozenTid.store(m_tid);
+        writeFreeze(start, now);
+      }
+      // The pass may have ended before disarm() could see the freeze.
+      if (m_startNs.load() != start) {
+        setTimer(1);
+      }
+    }
+
+    bool allowFreeze(std::uint64_t nowNs) {
+      constexpr std::uint64_t kHourNs = 3600ULL * 1'000'000'000;
+      if (nowNs - m_freezeHourNs >= kHourNs) {
+        m_freezeHourNs = nowNs;
+        m_freezesThisHour = 0;
+      }
+      return m_freezesThisHour++ < kFreezesPerHour;
+    }
+
+    // In the crash file format, so `andromeda debug crashes` lists it.
+    void writeFreeze(std::uint64_t start, std::uint64_t now) {
+      const std::string dir = m_component.empty() ? std::string() : crash::crashDirectory();
+      if (dir.empty()) {
+        return;
+      }
+      const std::string wchan = detail::readSmallFile(m_task + "wchan");
+      const std::string at = sample((now - start) / 1'000'000, wchan);
+      const std::string stack = takeStack();
+      const std::time_t wall = std::time(nullptr);
+      std::tm utc{};
+      gmtime_r(&wall, &utc);
+      char name[32];
+      char time[32];
+      std::strftime(name, sizeof(name), "%Y%m%dT%H%M%SZ", &utc);
+      std::strftime(time, sizeof(time), "%Y-%m-%dT%H:%M:%SZ", &utc);
+      const std::string path = std::format("{}/{}-{}-{}-freeze.txt", dir, m_component, name, ::getpid());
+      const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+      if (fd < 0) {
+        return;
+      }
+      m_freezePath = path;
+      writeAll(fd, std::format("component: {}\nversion: {}\npid: {}\nsignal: freeze\ntime: {}\nmessage: no answer for "
+                               "{} ms: {}\nbacktrace:\n{}log:\n{}",
+                               m_component, crash::detail::gVersion, ::getpid(), time, (now - start) / 1'000'000, at,
+                               stack, detail::recentLog()));
+      (void)::fsync(fd);
+      const std::string line = std::format("{}: frozen, report: {}\n", m_component, path);
+      (void)!::write(STDERR_FILENO, line.data(), line.size());
+      crash::record('E', "stall", std::format("frozen for {} ms: {}", (now - start) / 1'000'000, at));
+      // On disk already: the system service may be what hangs.
+      if (wchan.empty() || at.contains("state=D") || detail::isGpuWait(wchan)) {
+        writeAll(fd, "kernel_stacks:\n" + detail::kernelStacks());
+        (void)::fsync(fd);
+      }
+      ::close(fd);
+      if (const int dirFd = ::open(dir.c_str(), O_RDONLY | O_CLOEXEC); dirFd >= 0) {
+        (void)::fsync(dirFd);
+        ::close(dirFd);
+      }
+    }
+
+    void finishFreeze() {
+      const std::uint64_t start = m_freezeStartNs.exchange(0);
+      const std::string path = std::exchange(m_freezePath, {});
+      if (start == 0 || path.empty()) {
+        return;
+      }
+      pid_t frozen = m_tid;
+      detail::gFrozenTid.compare_exchange_strong(frozen, 0);
+      // Unset when the loop pinged again: a ping tells no end.
+      const std::uint64_t end = std::max(m_freezeEndNs.exchange(0), start);
+      const std::string ended = end > start ? std::format("it went on after {} ms\n", (end - start) / 1'000'000)
+                                            : std::string("it went on\n");
+      if (const int fd = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC); fd >= 0) {
+        writeAll(fd, ended);
+        ::close(fd);
+      }
+      crash::record('W', "stall", ended);
+    }
+
+    static void writeAll(int fd, std::string_view text) {
+      while (!text.empty()) {
+        const ssize_t n = ::write(fd, text.data(), text.size());
+        if (n < 0 && errno == EINTR) {
+          continue;
+        }
+        if (n <= 0) {
+          return;
+        }
+        text.remove_prefix(static_cast<std::size_t>(n));
       }
     }
 
     void capture(std::uint64_t start, const std::string& wchan) {
       m_pending = std::make_unique<Pending>();
-      std::unique_lock captureLock(detail::gCaptureLock);
+      m_pending->userStack = takeStack();
+      if (detail::isGpuWait(wchan)) {
+        m_pending->kernelStacks = detail::kernelStacks();
+      }
+      m_reportStartNs.store(start);
+      // The pass may have ended during the capture, before disarm() could see the report start.
+      if (m_startNs.load() != start) {
+        finishReport();
+      }
+    }
+
+    // The watched thread's stack, one "#n address module+offset name" line per frame.
+    std::string takeStack() const {
+      const std::lock_guard captureLock(detail::gCaptureLock);
       while (sem_trywait(&detail::gStackDone) == 0) {
       }
       detail::gFrameCount.store(0);
@@ -308,19 +483,10 @@ namespace andromeda::stall {
           }
           taken = true;
         }
-        m_pending->userStack = taken ? symbolize() : "unavailable: the thread did not take the signal within 100 ms\n";
-      } else {
-        detail::gArmedTid.store(0);
+        return taken ? symbolize() : "unavailable: the thread did not take the signal within 100 ms\n";
       }
-      captureLock.unlock();
-      if (detail::isGpuWait(wchan)) {
-        m_pending->kernelStacks = detail::kernelStacks();
-      }
-      m_reportStartNs.store(start);
-      // The pass may have ended during the capture, before disarm() could see the report start.
-      if (m_startNs.load() != start) {
-        finishReport();
-      }
+      detail::gArmedTid.store(0);
+      return "unavailable: the thread cannot be signalled\n";
     }
 
     static std::string symbolize() {
@@ -336,8 +502,9 @@ namespace andromeda::stall {
         name = open == std::string_view::npos ? std::string_view() : name.substr(open + 1);
         name = name.substr(0, name.find_first_of("+)"));
         out += std::format(
-            "#{} {}+{:#x}{}{}\n", i - 2, crash::detail::gModules[i][0] != '\0' ? crash::detail::gModules[i] : "?",
-            crash::detail::gOffsets[i], name.empty() ? "" : " ", name
+            "#{} {:#x} {}+{:#x}{}{}\n", i - 2, reinterpret_cast<std::uintptr_t>(detail::gFrames[i]),
+            crash::detail::gModules[i][0] != '\0' ? crash::detail::gModules[i] : "?", crash::detail::gOffsets[i],
+            name.empty() ? "" : " ", name
         );
       }
       free(names);
@@ -444,6 +611,19 @@ namespace andromeda::stall {
     const pid_t m_tid;
     const std::string m_task;
     const int m_timer;
+    // A timer wake this much after its deadline means this thread could not run either.
+    static constexpr std::uint64_t kLateNs = 500'000'000;
+    const std::uint64_t m_freezeNs;
+    std::atomic<Timing> m_timing;
+    std::atomic<bool> m_timerRuns{false};
+    std::atomic<std::uint64_t> m_deadlineNs{0};
+    // The start of the pass reported as a freeze, 0 when none; the rest of the freeze state is the watch thread's.
+    std::atomic<std::uint64_t> m_freezeStartNs{0};
+    std::atomic<std::uint64_t> m_freezeEndNs{0};
+    std::uint64_t m_notBeforeNs = 0;
+    std::uint64_t m_freezeHourNs = 0;
+    int m_freezesThisHour = 0;
+    std::string m_freezePath;
     std::atomic<bool> m_developer{false};
     std::atomic<std::uint64_t> m_startNs{0};
     // The start of the pass a report is pending for, 0 when none; m_pending is touched only by the watch thread.
