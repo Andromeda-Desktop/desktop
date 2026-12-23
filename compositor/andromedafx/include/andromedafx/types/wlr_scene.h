@@ -285,6 +285,8 @@ struct wlr_scene_blur {
   float full_strength; // the strength a fade scales toward, 0 = not fading; see wlr_scene_blur_set_full_strength
   float alpha;
   float ignore_alpha;
+  float shape_spread; // node px, 0 = no shape; see wlr_scene_blur_set_shape
+  float shape_thickness;
   struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
   float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
@@ -1206,6 +1208,13 @@ void wlr_scene_blur_set_full_strength(struct wlr_scene_blur* blur, float full_st
  * transparency mask source is set. Default 0.0.
  */
 void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_alpha);
+
+/**
+ * Role glass in the shape of its transparency mask source, a distance map stretched over the node
+ * (dsk_surface_v1.set_glass_mask_shape). Node px: the distance the map holds each way, 0 for no shape, and the width of
+ * the shape's thickest part.
+ */
+void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float thickness);
 
 /**
  * Sets the region where to clip the blur.

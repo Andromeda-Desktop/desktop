@@ -111,6 +111,8 @@ namespace andromeda {
     // The shape at sub-pixel precision (layout coords) when its clip box is that shape rounded outward; nullopt =
     // the clip box and corners. `rotation`: radians clockwise about the box centre; the clip box bounds the rotated shape.
     void setExactShape(const std::optional<wlr_fbox>& box, float radius, float rotation = 0.0F);
+    // Role glass in the shape of update()'s maskSource, a distance map (wlr_scene_blur_set_shape); 0 = no map.
+    void setMaskShape(float spread, float thickness);
     // The negative corner pair of one edge flares across that edge (wlr_scene_blur_set_flare_across).
     void setFlareAcross(bool across) { m_flareAcross = across; }
     // The whole pixels that hold `box` turned by `rotation` radians about its centre.
@@ -182,6 +184,8 @@ namespace andromeda {
     std::optional<wlr_fbox> m_exact;
     float m_exactRadius = 0.0F;
     float m_exactRotation = 0.0F;
+    float m_maskSpread = 0.0F;
+    float m_maskThickness = 0.0F;
     bool m_flareAcross = false;
     float m_contentScale = 1.0F;
   };

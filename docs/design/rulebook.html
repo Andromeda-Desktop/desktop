@@ -1024,8 +1024,20 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>.93 to .97</td>
 <td>16</td>
 </tr>
+<tr>
+<td>clock</td>
+<td>the digits of a glass clock (desktop, lock, greeter)</td>
+<td>none: the glass itself is read</td>
+<td>dark glass .02 to .31</td>
+<td>light glass .60 to .98</td>
+<td>4</td>
+</tr>
 </tbody>
 </table>
+<p>A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with its bent
+edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
+backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
+The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.</p>
 <p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
 Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
 draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>

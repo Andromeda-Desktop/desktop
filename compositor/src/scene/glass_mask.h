@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/animation.h"
 #include "scene/surface_blur.h"
 #include "server/dsk_surface.h"
 
@@ -12,19 +13,35 @@ struct wlr_surface;
 namespace andromeda {
 
   // dsk_surface_v1.set_glass_mask (v13): glass in the shape of a client mask (clock digits) over a surface. A hidden
-  // scene buffer holds the mask; a live blur above the surface content draws the blurred scene under it, with a light
-  // tint, only where the mask alpha is at least 0.5 (the SceneFX alpha stencil).
+  // scene buffer holds the mask; the Clock role's glass above the surface content takes its outline from it, light over
+  // a dark backdrop and dark over a bright one.
   class GlassMask {
   public:
     // Matches the surface's committed mask (`state`: its dsk_surface_v1 state, may be null); `tree` holds the surface
     // tree, and the blur goes on top of it.
     void update(wlr_scene_tree* tree, wlr_surface* surface, const DskSurfaceManager::State* state);
     void hide();
+    // The fade of the surface (SurfaceBlur::setAlpha).
+    void setAlpha(float alpha) { m_blur.setAlpha(alpha); }
+
+    // Picks the glass from a finished backdrop sample and tells the client of `surface`. The ms until it needs another
+    // look, 0 for none; the owner requests a frame when animating() after it.
+    int pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface);
+    // True when the glass changed.
+    bool tick(double nowMsec);
+    [[nodiscard]] bool animating() const { return m_tone.animating(); }
 
   private:
+    void applyLook();
+
     wlr_scene_buffer* m_mask = nullptr;
     uint32_t m_serial = 0;
     SurfaceBlur m_blur;
+    GlassLook m_look;
+    glass::Ink m_glass = glass::Ink::Black;
+    bool m_measured = false;
+    // 1 light glass to 0 dark (GlassLook::ink).
+    AnimatedValue m_tone{1.0};
   };
 
 } // namespace andromeda

@@ -22,6 +22,7 @@ struct dsk_shape_v1;
 struct dsk_shape_v1_listener;
 struct wl_region;
 struct wl_compositor;
+struct GlassShape;
 struct InputRect;
 struct wl_shm;
 struct dsk_surface_v1_listener;
@@ -134,11 +135,16 @@ public:
   // dsk_surface_v1.window_icon (v19): the window's icon box on this surface; an empty box forgets it.
   bool windowIcon(const std::string& identifier, int x, int y, int width, int height);
   bool launchFrom(int x, int y, int width, int height);
-  // Protocol version 13: the compositor draws glass where `alpha` (one byte per pixel, pixelWidth x pixelHeight) is
-  // at least 128, stretched over the surface-local rect (x, y, width, height). Empty alpha removes the mask. Applies
-  // on the next commit. False when the compositor lacks it or the buffer cannot be made.
-  bool setGlassMask(wl_shm* shm, const std::vector<std::uint8_t>& alpha, int pixelWidth, int pixelHeight, int x, int y,
-                    int width, int height);
+  // Protocol version 13: the compositor draws glass in this shape over the surface; before version 33 without an edge.
+  // An empty shape removes it. Applies on the next commit. False when the compositor lacks it or the buffer cannot be
+  // made.
+  bool setGlassMask(wl_shm* shm, const GlassShape& shape);
+  // Version 33: the glass of a mask is the clock role's, readable with nothing under it.
+  [[nodiscard]] bool shapesGlass() const noexcept;
+  // dsk_surface_v1.glass_mask_ink (v33): the ink of text beside the mask, white until the first call.
+  void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
+    m_onGlassMaskInk = std::move(callback);
+  }
   // The clip the last setClipFrom computed, in this surface's coordinates; empty until the compositor reports it.
   [[nodiscard]] const std::optional<Value>& mappedClip() const noexcept { return m_mappedClip; }
   // Runs when the compositor reports the clip of the last setClipFrom.
@@ -183,6 +189,7 @@ private:
       void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
   );
   static void handleInk(void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, uint32_t ink, uint32_t animate);
+  static void handleGlassMaskInk(void* data, dsk_surface_v1* surface, uint32_t ink, uint32_t animate);
   friend class DskTrackerClient;
   void noteClip(bool set);
 
@@ -201,6 +208,7 @@ private:
   std::function<void(uint32_t)> m_onPresence;
   std::function<void(float)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
+  std::function<void(glass::Ink, bool)> m_onGlassMaskInk;
   std::unordered_map<uint32_t, DoneCallback> m_pending;
   std::unordered_map<uint32_t, StartedCallback> m_started;
 };

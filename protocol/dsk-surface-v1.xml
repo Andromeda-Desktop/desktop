@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="32">
+  <interface name="dsk_surface_manager_v1" version="33">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="32">
+  <interface name="dsk_surface_v1" version="33">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -494,6 +494,32 @@
         curve.
       </description>
       <arg name="shape" type="object" interface="dsk_shape_v1" allow-null="true"/>
+      <arg name="ink" type="uint" enum="glass_ink"/>
+      <arg name="animate" type="uint"/>
+    </event>
+    <request name="set_glass_mask_shape" since="33">
+      <description summary="the glass mask is a distance map">
+        Send with set_glass_mask, in the same commit. The mask's buffer then
+        holds the distance to the outline, and the compositor draws it with
+        the clock role's glass: a bent edge, light on the rim and an ink-free
+        tone. Straight ARGB8888: alpha is the high and red the low byte of
+        0.5 - distance / (2 * spread), distance being negative inside; green
+        and blue are the outward normal's x and y as 128 + 127 * n. Both
+        arguments are surface-local lengths: spread is the distance the map
+        holds each way, thickness the width of the shape's thickest part.
+        A mask committed without this request is a plain coverage mask.
+      </description>
+      <arg name="spread" type="fixed"/>
+      <arg name="thickness" type="fixed"/>
+    </request>
+    <event name="glass_mask_ink" since="33">
+      <description summary="the ink of text beside the glass mask">
+        The ink that matches the glass of set_glass_mask: white beside light
+        glass over a dark backdrop, black beside dark glass over a bright one.
+        White until the first event. Sent each time it changes; animate is 0
+        when the glass took this tone at once, else the client fades with the
+        spring_adapt curve.
+      </description>
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>

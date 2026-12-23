@@ -378,6 +378,7 @@ namespace {
         std::println("dsk-ink {}", ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white");
         std::fflush(stdout);
       },
+      .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {

@@ -739,7 +739,8 @@ static bool link_glass_program(struct glass_shader* shader) {
   const bool edge = !shader->variant.interior;
   const enum glass_source source = shader->variant.source;
   snprintf(
-      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edge, source == GLASS_TONED
+      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edge, source == GLASS_TONED,
+      shader->variant.shaped
   );
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, edge && shader->variant.flares ? kFlaresDefine : "",
@@ -761,6 +762,11 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->single_tap = glGetUniformLocation(prog, "single_tap");
   shader->source_tex = glGetUniformLocation(prog, "source_tex");
   shader->source_mix = glGetUniformLocation(prog, "source_mix");
+  shader->shape_tex = glGetUniformLocation(prog, "shape_tex");
+  shader->shape_box = glGetUniformLocation(prog, "shape_box");
+  shader->shape_proj = glGetUniformLocation(prog, "shape_proj");
+  shader->shape_spread = glGetUniformLocation(prog, "shape_spread");
+  shader->shape_turn = glGetUniformLocation(prog, "shape_turn");
   shader->white = glGetUniformLocation(prog, "glass_white");
   shader->black = glGetUniformLocation(prog, "glass_black");
   shader->state = glGetUniformLocation(prog, "glass_state");

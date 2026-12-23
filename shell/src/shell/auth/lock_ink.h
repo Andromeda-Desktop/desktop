@@ -10,6 +10,9 @@ namespace lock_ink {
   [[nodiscard]] inline Color ink1() { return rgbaHex(Tokens::componentLockInk1); }
   [[nodiscard]] inline Color ink2() { return rgbaHex(Tokens::componentLockInk2); }
   [[nodiscard]] inline Color ink3() { return rgbaHex(Tokens::componentLockInk3); }
+  // Text on the wallpaper beside a dark glass clock.
+  [[nodiscard]] inline Color darkInk1() { return rgbaHex(Tokens::schemeLight.label1); }
+  [[nodiscard]] inline Color darkInk2() { return rgbaHex(Tokens::schemeLight.label2); }
   [[nodiscard]] inline Color glass() { return rgbaHex(Tokens::componentLockGlass); }
   [[nodiscard]] inline Color glassThick() { return rgbaHex(Tokens::componentLockGlassThick); }
   [[nodiscard]] inline Color glassEditor() { return rgbaHex(Tokens::componentLockGlassEditor); }

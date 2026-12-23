@@ -164,6 +164,11 @@ namespace andromeda {
     return wlr_scene_exact_shape_bounds(&box, rotation);
   }
 
+  void SurfaceBlur::setMaskShape(float spread, float thickness) {
+    m_maskSpread = spread;
+    m_maskThickness = thickness;
+  }
+
   void SurfaceBlur::setMerge(const std::vector<MergedShape>& shapes, int reach) {
     m_merge = shapes;
     m_mergeReach = reach;
@@ -250,6 +255,7 @@ namespace andromeda {
     if (!fx_corner_radii_eq(m_node->corners, corners)) {
       wlr_scene_blur_set_corner_radii(m_node, corners);
     }
+    wlr_scene_blur_set_shape(m_node, m_maskSpread, m_maskThickness);
     wlr_scene_blur_set_flare_across(m_node, m_flareAcross);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);

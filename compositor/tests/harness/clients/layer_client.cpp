@@ -100,6 +100,7 @@ namespace {
                      ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white", animate);
         std::fflush(stdout);
       },
+      .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
   const dsk_tracker_v1_listener kDskTrackerListener = {
       .interacting = [](void* /*data*/, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {

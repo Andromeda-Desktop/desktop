@@ -28,6 +28,12 @@ readable on its first frame and on both halves of a split backdrop. The values l
 | panel | launcher, clipboard, switcher, sheets, plugin panels | the scheme | .07 to .49 | .52 to .98 | 4.4 |
 | notice | notifications, banners, toasts | the scheme | .09 to .42 | .60 to .98 | 5.7 |
 | tip | tooltips | the scheme | .15 to .20 | .93 to .97 | 16 |
+| clock | the digits of a glass clock (desktop, lock, greeter) | none: the glass itself is read | dark glass .02 to .31 | light glass .60 to .98 | 4 |
+
+A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with its bent
+edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
+backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
+The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.
 
 The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
 Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client

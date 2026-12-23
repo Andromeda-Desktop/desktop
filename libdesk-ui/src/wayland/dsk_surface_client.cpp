@@ -2,6 +2,7 @@
 
 #include "dsk-surface-v1-client-protocol.h"
 #include "platform/surface.h"
+#include "render/core/glass_shape.h"
 #include "render/animation/motion_service.h"
 #include "wayland/surface.h"
 
@@ -42,6 +43,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
     .ink = handleInk,
+    .glass_mask_ink = handleGlassMaskInk,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -223,15 +225,11 @@ namespace {
   };
 } // namespace
 
-bool DskSurfaceClient::setGlassMask(
-    wl_shm* shm, const std::vector<std::uint8_t>& alpha, int pixelWidth, int pixelHeight, int x, int y, int width,
-    int height
-) {
-  if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_GLASS_MASK_SINCE_VERSION) {
+bool DskSurfaceClient::setGlassMask(wl_shm* shm, const GlassShape& shape) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_SINCE_VERSION) {
     return false;
   }
-  if (alpha.empty() || pixelWidth <= 0 || pixelHeight <= 0
-      || alpha.size() < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight)) {
+  if (shape.pixels.empty()) {
     dsk_surface_v1_set_glass_mask(m_surface, nullptr, 0, 0, 0, 0);
     noteUncommitted(m_wlSurface);
     return true;
@@ -239,8 +237,8 @@ bool DskSurfaceClient::setGlassMask(
   if (shm == nullptr) {
     return false;
   }
-  const int stride = pixelWidth * 4;
-  const std::size_t size = static_cast<std::size_t>(stride) * static_cast<std::size_t>(pixelHeight);
+  const int stride = shape.pixelWidth * 4;
+  const std::size_t size = shape.pixels.size() * sizeof(std::uint32_t);
   const int fd = memfd_create("desk-glass-mask", MFD_CLOEXEC);
   if (fd < 0) {
     return false;
@@ -254,24 +252,27 @@ bool DskSurfaceClient::setGlassMask(
     close(fd);
     return false;
   }
-  // ARGB8888 premultiplied white: only the alpha matters to the compositor's stencil.
-  auto* pixels = static_cast<std::uint32_t*>(map);
-  for (std::size_t i = 0; i < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight); ++i) {
-    const std::uint32_t a = alpha[i];
-    pixels[i] = (a << 24U) | (a << 16U) | (a << 8U) | a;
-  }
+  std::memcpy(map, shape.pixels.data(), size);
   munmap(map, size);
   wl_shm_pool* pool = wl_shm_create_pool(shm, fd, static_cast<std::int32_t>(size));
   close(fd);
-  wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, pixelWidth, pixelHeight, stride, WL_SHM_FORMAT_ARGB8888);
+  wl_buffer* buffer =
+      wl_shm_pool_create_buffer(pool, 0, shape.pixelWidth, shape.pixelHeight, stride, WL_SHM_FORMAT_ARGB8888);
   wl_shm_pool_destroy(pool);
   if (buffer == nullptr) {
     return false;
   }
   wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
-  dsk_surface_v1_set_glass_mask(m_surface, buffer, x, y, width, height);
+  dsk_surface_v1_set_glass_mask(m_surface, buffer, shape.x, shape.y, shape.width, shape.height);
+  if (shapesGlass()) {
+    dsk_surface_v1_set_glass_mask_shape(m_surface, fixed(shape.spread), fixed(shape.thickness));
+  }
   noteUncommitted(m_wlSurface);
   return true;
+}
+
+bool DskSurfaceClient::shapesGlass() const noexcept {
+  return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SET_GLASS_MASK_SHAPE_SINCE_VERSION;
 }
 
 bool DskSurfaceClient::windowIcon(const std::string& identifier, int x, int y, int width, int height) {
@@ -435,6 +436,13 @@ void DskSurfaceClient::handleInk(
   auto* client = shape != nullptr ? static_cast<DskShapeClient*>(dsk_shape_v1_get_user_data(shape)) : nullptr;
   if (const auto& callback = client != nullptr ? client->m_onInk : self->m_onInk) {
     callback(value, animate != 0);
+  }
+}
+
+void DskSurfaceClient::handleGlassMaskInk(void* data, dsk_surface_v1* /*surface*/, uint32_t ink, uint32_t animate) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_onGlassMaskInk) {
+    self->m_onGlassMaskInk(ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White, animate != 0);
   }
 }
 

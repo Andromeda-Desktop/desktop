@@ -413,7 +413,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasActiveAnimations() const {
-    if (m_fade.animating() || m_density.animating() || m_inks.animating()) {
+    if (m_fade.animating() || m_density.animating() || m_inks.animating() || m_glassMask.animating()) {
       return true;
     }
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
@@ -469,13 +469,14 @@ namespace andromeda {
     if (inksTicked) {
       applyInks();
     }
+    const bool maskTicked = m_glassMask.tick(nowMsec);
     const bool ticked = m_fade.tick(nowMsec);
     if (m_scene != nullptr) {
       bindAnimationEffect(&m_scene->tree->node, AnimationEvent::Layers, m_fade);
       bindAnimationEffect(&m_popupTree->node, AnimationEvent::Layers, m_fade);
     }
     if (!ticked) {
-      return densityTicked || inksTicked;
+      return densityTicked || inksTicked || maskTicked;
     }
     applyFadeAlpha();
     return true;
@@ -509,6 +510,7 @@ namespace andromeda {
       }
     }
     m_glassAlpha = alpha;
+    m_glassMask.setAlpha(alpha);
     m_blur.setAlpha(alpha * m_blurOpacity);
     for (std::size_t i = 0; i < m_shapeBlurs.size(); ++i) {
       m_shapeBlurs[i].setAlpha(alpha * (i < m_shapeBlurOpacity.size() ? m_shapeBlurOpacity[i] : 1.0F));
@@ -954,7 +956,12 @@ namespace andromeda {
     }
     constexpr int kBackdropRecheckMs = 16;
     int recheckMs = pending ? kBackdropRecheckMs : 0;
-    for (const int dueMs : {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0}) {
+    const int maskDueMs = m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface);
+    if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
+      out->requestFrame();
+    }
+    for (const int dueMs :
+         {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0, maskDueMs}) {
       recheckMs = dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
     }
     return recheckMs;

@@ -1,41 +1,39 @@
 #pragma once
 
+#include "render/core/glass_shape.h"
 #include "shell/auth/auth_column.h"
 #include "wayland/dsk_surface_client.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
 
-#include <memory>
 #include <utility>
 
-// Sends the clock's glass mask (AuthColumn::clockGlassMask) on its surface's own dsk object when it changes; the mask
-// applies with the surface's next commit. A new surface (an editor opened again) has a new dsk object.
+// Sends the clock's glass (AuthColumn::clockGlassMask) on its surface's own dsk object when it changes; it applies with
+// the surface's next commit. A new surface (an editor opened again) has a new dsk object.
 class ClockGlassSync {
 public:
-  void sync(WaylandConnection& connection, WaylandSurface& surface, AuthColumn::GlassMask mask) {
+  // After the column's layout().
+  void sync(WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, AuthColumn& column) {
     if (&surface != m_surface) {
-      m_dsk = nullptr;
-      m_sent = {};
+      *this = {};
       m_surface = &surface;
+      column.setClockGlassInk(glass::Ink::White, false);
     }
-    if (mask == m_sent) {
-      return;
-    }
-    if (m_dsk == nullptr) {
-      if (mask.alpha.empty() || surface.dsk() == nullptr) {
-        m_sent = std::move(mask);
-        return;
+    GlassCoverage mask = column.clockGlassMask(renderer);
+    if (mask != m_sent) {
+      DskSurfaceClient* dsk = surface.dsk();
+      if (dsk != nullptr) {
+        dsk->setOnGlassMaskInk([&column](glass::Ink ink, bool animate) { column.setClockGlassInk(ink, animate); });
       }
-      m_dsk = surface.dsk();
+      const bool sent = dsk != nullptr && dsk->setGlassMask(connection.shm(), glassShape(mask));
+      m_drawn = sent && dsk->shapesGlass() && !mask.alpha.empty();
+      m_sent = std::move(mask);
     }
-    (void)m_dsk->setGlassMask(
-        connection.shm(), mask.alpha, mask.pixelWidth, mask.pixelHeight, mask.x, mask.y, mask.width, mask.height
-    );
-    m_sent = std::move(mask);
+    column.setClockGlassDrawn(m_drawn);
   }
 
 private:
   WaylandSurface* m_surface = nullptr;
-  DskSurfaceClient* m_dsk = nullptr; // m_surface's own
-  AuthColumn::GlassMask m_sent;
+  GlassCoverage m_sent;
+  bool m_drawn = false;
 };

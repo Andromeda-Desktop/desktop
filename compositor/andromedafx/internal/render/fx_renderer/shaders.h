@@ -361,7 +361,7 @@ struct blur2_composite_shader {
 
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 
-enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_INTERIOR };
+enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_SHAPED, GLASS_INTERIOR, GLASS_PARTS };
 // What glass reads: a finished blur, the half-resolution level, or that level with the glass's own colours in it.
 enum glass_source { GLASS_FINISHED, GLASS_LEVEL, GLASS_TONED };
 
@@ -371,6 +371,7 @@ struct glass_shader {
   struct {
     enum glass_source source;
     bool flares;
+    bool shaped;   // the outline comes from a texture
     bool interior; // the flat face past the bezel and corners (glass_interior)
     _Atomic(enum program_state) state;
   } variant;
@@ -378,6 +379,11 @@ struct glass_shader {
   GLint tex_proj;
   GLint pos_attrib;
   GLint tex;
+  GLint shape_tex;
+  GLint shape_box;
+  GLint shape_proj;
+  GLint shape_spread;
+  GLint shape_turn;
   GLint alpha;
   GLint radius;
   GLint halfpixel;

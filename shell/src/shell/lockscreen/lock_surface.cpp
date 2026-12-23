@@ -1984,7 +1984,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const AuthPlacement place = placeAuth(input);
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
-  m_clockGlass.sync(m_connection, *this, andromeda.column.clockGlassMask(renderer));
+  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column);
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);

@@ -1,15 +1,51 @@
 #include "scene/glass_mask.h"
 
+#include "server/surface_motion.h"
 #include "wlr.h"
+
+#include <algorithm>
+#include <utility>
 
 namespace andromeda {
 
   namespace {
-    // Frosted digits: the blurred scene mixed toward white reads as glass on a dimmed backdrop. An opacity relative
-    // to tint_regular: a 0.18 mix at the default Tint, scaled by the Tint slider like every shape.
-    constexpr float kTintOpacity = 0.24F;
-    constexpr float kAlphaTest = 0.5F;
+    // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
+    constexpr float kCoverageSpread = 0.5F;
+    constexpr int kBackdropRecheckMs = 16;
   } // namespace
+
+  int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
+    fx_backdrop_luminance sample{};
+    if (m_blur.pollBackdrop(&sample)) {
+      const glass::Ink next = glass::nextClockGlass(m_glass, sample.mean);
+      const double tone = next == glass::Ink::Black ? 1.0 : 0.0;
+      const bool first = !std::exchange(m_measured, true);
+      if (dsk != nullptr && surface != nullptr && next != m_glass) {
+        dsk->sendGlassMaskInk(surface, next == glass::Ink::Black ? glass::Ink::White : glass::Ink::Black, !first);
+      }
+      if (first) {
+        m_tone.snap(tone);
+        applyLook();
+      } else if (next != m_glass) {
+        m_tone.steerSpring(tone, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringAdapt));
+      }
+      m_glass = next;
+    }
+    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+  }
+
+  bool GlassMask::tick(double nowMsec) {
+    if (!m_tone.tick(nowMsec)) {
+      return false;
+    }
+    applyLook();
+    return true;
+  }
+
+  void GlassMask::applyLook() {
+    m_look.ink = static_cast<float>(std::clamp(m_tone.current(), 0.0, 1.0));
+    m_blur.setGlass(m_look);
+  }
 
   void GlassMask::hide() {
     if (m_mask != nullptr) {
@@ -39,17 +75,20 @@ namespace andromeda {
       m_serial = state->glassMaskSerial;
     }
     const wlr_box& box = state->glassMaskBox;
-    const glass::Material material = configGlass(glass::Kind::Shape);
-    m_blur.setMaterial(material);
-    m_blur.setRim(0.0F);
-    m_blur.setLens(0.0F);
+    const DskSurfaceManager::GlassMaskShape& shape = state->glassMaskShape;
+    m_look.recipe = glass::recipe(glass::Role::Clock, configRoleSettings());
+    if (shape.spread > 0.0F) {
+      m_blur.setMaskShape(shape.spread, shape.thickness);
+    } else {
+      m_look.recipe.bezel = m_look.recipe.bend = m_look.recipe.rim = 0.0F;
+      m_blur.setMaskShape(kCoverageSpread, static_cast<float>(std::min(box.width, box.height)));
+    }
+    applyLook();
     m_blur.setLive(true);
-    // Reduce transparency makes the tint opaque, so the digits turn solid white.
-    m_blur.setTintMix({1.0F, 1.0F, 1.0F}, glass::tintFor(material, glass::Kind::Shape, false, kTintOpacity));
+    m_blur.setBackdropSampling(true);
     m_blur.update(
         tree, surface, box, box, corner_radii_none(), nullptr,
-        SurfaceBlurOptions{.ignoreAlpha = kAlphaTest, .enabled = true, .optimized = false, .always = true}, 1.0F,
-        m_mask
+        SurfaceBlurOptions{.ignoreAlpha = 0.0F, .enabled = true, .optimized = false, .always = true}, 1.0F, m_mask
     );
     m_blur.raiseToTop();
   }

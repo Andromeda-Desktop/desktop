@@ -3,6 +3,8 @@
 #define EDGE % d
 // The half-resolution level already holds the face's colours (GLASS_TONED).
 #define TONED % d
+// The outline comes from a texture (glass in the shape of digits), not from rounded boxes.
+#define SHAPE % d
 
 // Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
 // protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
@@ -125,6 +127,27 @@ vec2 lens_mirror(vec2 uv);
 float smooth_union(float a, float b, float k);
 float pointer_near(vec2 p, vec4 light);
 
+#if SHAPE
+// Alpha and red hold the high and low byte of 0.5 - distance / (2 * shape_spread), so bilinear reads stay exact; green
+// and blue hold the outward normal around 128.
+uniform sampler2D shape_tex;
+uniform vec4 shape_box;
+uniform mat3 shape_proj;
+// Render px.
+uniform float shape_spread;
+// From the texture's axes to the screen's.
+uniform mat2 shape_turn;
+
+vec4 shape_at(vec2 p) {
+  vec2 uv = (p - shape_box.xy) / shape_box.zw;
+  return texture2D(shape_tex, (vec3(uv, 1.0) * shape_proj).xy);
+}
+
+float shape_distance(vec4 s) { return (1.0 - 2.0 * dot(s.ar, vec2(65280.0, 255.0) / 65535.0)) * shape_spread; }
+
+vec2 shape_normal(vec4 s) { return shape_turn * ((s.gb * 255.0 - 128.0) / 127.0); }
+#endif
+
 float glass_distance(vec2 p) {
   if (glass_radii[0] < 0.0) {
     return body_distance_at(p, size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
@@ -230,13 +253,22 @@ void main() {
 #if EDGE
   vec2 p = gl_FragCoord.xy;
   vec2 q = glass_rotation.y == 0.0 ? p : glass_frame(p);
+#if SHAPE
+  vec4 shape = shape_at(p);
+  float d = shape_distance(shape);
+#else
   float d = glass_distance(q);
+#endif
   float t = max(-d / glass_scale, 0.0);
   float reach = max(glass_edge.x, 11.0);
   vec2 texcoord = v_texcoord;
   float up = 0.0;
   if (t < reach) {
+#if SHAPE
+    vec2 normal = shape_normal(shape);
+#else
     vec2 normal = glass_normal(q);
+#endif
     if (glass_rotation.y != 0.0) {
       normal = glass_unframe(normal);
     }

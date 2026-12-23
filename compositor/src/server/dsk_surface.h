@@ -43,6 +43,12 @@ namespace andromeda {
       uint64_t identity = 0;
     };
 
+    // dsk_surface_v1.set_glass_mask_shape (v33), surface-local lengths; spread 0 = the mask is plain coverage.
+    struct GlassMaskShape {
+      float spread = 0.0F;
+      float thickness = 0.0F;
+    };
+
     struct State {
       SurfaceMotion motion;
       std::optional<bool> cardFrame;
@@ -62,6 +68,7 @@ namespace andromeda {
       // glassMaskSerial changes with every committed mask, so a consumer rebuilds its mask node only then.
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
+      GlassMaskShape glassMaskShape{};
       uint32_t glassMaskSerial = 0;
       bool secure = false; // dsk_surface_v1.set_secure (v14)
     };
@@ -133,6 +140,8 @@ namespace andromeda {
     void sendLuminance(wlr_surface* surface, float luminance) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
+    // dsk_surface_v1.glass_mask_ink (v33).
+    void sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).
@@ -228,6 +237,7 @@ namespace andromeda {
       bool glassMaskSet = false;
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
+      GlassMaskShape glassMaskShape{};
     };
 
     // Lives with its wl_surface while the protocol object exists.
@@ -244,6 +254,7 @@ namespace andromeda {
       bool pendingGlassMaskSet = false;
       wlr_buffer* pendingGlassMask = nullptr;
       wlr_box pendingGlassMaskBox{};
+      GlassMaskShape pendingGlassMaskShape{};
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingProbe{};
       std::optional<wlr_box> pendingProbeRect{};
@@ -286,6 +297,7 @@ namespace andromeda {
         wl_client* client, wl_resource* resource, wl_resource* buffer, int32_t x, int32_t y, int32_t width,
         int32_t height
     );
+    static void handleSetGlassMaskShape(wl_client* client, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness);
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
     static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);
     static void handleRegisterDocumentReceiver(wl_client*, wl_resource* resource);

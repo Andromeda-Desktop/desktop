@@ -1623,7 +1623,8 @@ static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
     scene_node_get_size(&blur->node, &width, &height);
   }
   if (blur->glass.on) {
-    return fx_glass_reach(&blur->glass, fminf((float)width, (float)height) * scale, scale * blur->content_scale);
+    const float side = blur->shape_spread > 0.0f ? blur->shape_thickness : fminf((float)width, (float)height);
+    return fx_glass_reach(&blur->glass, side * scale, scale * blur->content_scale);
   }
   return fx_lens_reach(fminf((float)width, (float)height) * scale, blur->liquid, blur->lens,
                        scale * blur->content_scale);
@@ -3362,6 +3363,16 @@ void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_a
   }
 
   blur->ignore_alpha = ignore_alpha;
+  scene_node_update(&blur->node, NULL);
+}
+
+void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float thickness) {
+  if (blur->shape_spread == spread && blur->shape_thickness == thickness) {
+    return;
+  }
+
+  blur->shape_spread = spread;
+  blur->shape_thickness = thickness;
   scene_node_update(&blur->node, NULL);
 }
 
@@ -5385,6 +5396,9 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       mask_transform = wlr_output_transform_compose(mask_transform, data->transform);
       mask_src_box = mask->src_box;
     }
+    if (blur->shape_spread > 0.0f && tex == NULL) {
+      break;
+    }
 
     struct fx_corner_radii blur_corners = blur->corners;
     fx_corner_radii_transform(node_transform, &blur_corners);
@@ -5414,6 +5428,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .blur_strength = blur_node_strength(blur, &data->blur_data, data->scale),
         .blur_full_strength = blur->glass.on ? 0.0f : blur->full_strength,
         .glass = blur->glass,
+        .shape_spread = blur->shape_spread * data->scale,
+        .shape_thickness = blur->shape_thickness * data->scale,
         // A quarter turn of the output puts the screen's vertical on the render x axis.
         .glass_up = {data->transform % 2 == 1 ? 1.0f : 0.0f, data->transform % 2 == 1 ? 0.0f : 1.0f},
         .liquid = blur->liquid,
@@ -5829,7 +5845,7 @@ static bool entry_glass_flat(
   transform_output_box(box, data);
   const struct fx_corner_radii* c = &blur->corners;
   const bool flared = c->top_left < 0 || c->top_right < 0 || c->bottom_left < 0 || c->bottom_right < 0;
-  if (flared ||blur->liquid_merge.count > 0 || blur->liquid_rotation != 0.0f) {
+  if (flared || blur->liquid_merge.count > 0 || blur->liquid_rotation != 0.0f || blur->shape_spread > 0.0f) {
     pixman_region32_init(flat);
     return true;
   }

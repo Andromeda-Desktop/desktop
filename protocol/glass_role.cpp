@@ -15,6 +15,7 @@ namespace glass {
         {.white = {.07F, .49F, 1.35F, 1.8F}, .black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
         {.white = {.09F, .42F, 1.4F, 1.75F}, .black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
         {.white = {.15F, .20F, 1.0F, 1.0F}, .black = {.93F, .97F, 1.0F, 1.0F}, .blur = 16.0F, .bezel = 0, .bend = 0, .rim = .35F, .shadow = .22F},
+        {.white = {.02F, .31F, 1.35F, 2.2F}, .black = {.60F, .98F, .45F, 2.9F}, .blur = 4.0F, .bezel = 10, .bend = 100, .rim = 1, .shadow = .10F},
     }};
     // The frosted end of the Tint slider.
     constexpr Range kFrostedWhite{.11F, .30F, 1.6F, 1.6F};
@@ -24,6 +25,9 @@ namespace glass {
     constexpr float kHighContrast = 4.5F;
     constexpr float kToBlack = 0.74F;
     constexpr float kToWhite = 0.62F;
+    // Around the brightness where light and dark clock glass stand out equally.
+    constexpr float kToDarkClock = 0.51F;
+    constexpr float kToLightClock = 0.45F;
 
     Range mix(const Range& a, const Range& b, float t) noexcept {
       return {std::lerp(a.lo, b.lo, t), std::lerp(a.hi, b.hi, t), std::lerp(a.curve, b.curve, t), std::lerp(a.chroma, b.chroma, t)};
@@ -103,6 +107,13 @@ namespace glass {
       return Ink::Black;
     }
     return bright <= kToWhite ? Ink::White : current;
+  }
+
+  Ink nextClockGlass(Ink current, float backdrop) noexcept {
+    if (backdrop >= kToDarkClock) {
+      return Ink::White;
+    }
+    return backdrop <= kToLightClock ? Ink::Black : current;
   }
 
 } // namespace glass

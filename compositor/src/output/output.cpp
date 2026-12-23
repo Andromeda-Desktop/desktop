@@ -2524,6 +2524,13 @@ namespace andromeda {
         soonest(view->pollBackdrop());
       }
     }
+    if (SessionLock* lock = m_server->sessionLock()) {
+      for (const auto& surface : lock->surfaces()) {
+        if (surface->animatesOn(this)) {
+          soonest(surface->pollBackdrop());
+        }
+      }
+    }
     if (recheckMs > 0 && m_backdropTimer != nullptr) {
       wl_event_source_timer_update(m_backdropTimer, recheckMs);
     }

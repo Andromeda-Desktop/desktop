@@ -1,7 +1,9 @@
 #pragma once
 
 #include "auth/biometric_activity.h"
+#include "protocols/glass_role.h"
 #include "render/animation/animation_manager.h"
+#include "render/core/glass_shape.h"
 #include "shell/auth/analog_clock.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
@@ -126,8 +128,7 @@ public:
     // Word grid: the lit rows (clockWordGridLit); empty = no grid. Orbit: the dial draws the orbit style.
     std::vector<std::string> wordGridLit;
     bool orbit = false;
-    // Glass material: the compositor draws the digits as glass (clockGlassMask); the ink stays at 30 % under it,
-    // so the clock still shows where the compositor draws no glass.
+    // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
     bool clockGlass = false;
     std::string date;
     // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
@@ -152,26 +153,18 @@ public:
 
   using Rect = AuthRect;
 
-  // The visible clock lines as one alpha mask in surface coordinates (dsk_surface_v1.set_glass_mask).
-  struct GlassMask {
-    std::vector<std::uint8_t> alpha;
-    int pixelWidth = 0;
-    int pixelHeight = 0;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-    bool operator==(const GlassMask&) const = default;
-  };
-
   void build(Node& root, AnimationManager& animations);
   void setState(State state);
   // Centered layout; scale = accessibility.ui_scale.
   void layout(Renderer& renderer, float sw, float sh, float scale);
   // place = placeAuth() for the same sw, sh and scale.
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
-  // Empty unless the state asks for glass and a clock line shows (after layout()).
-  [[nodiscard]] GlassMask clockGlassMask(Renderer& renderer) const;
+  // The visible clock lines. Empty unless the state asks for glass and a clock line shows (after layout()).
+  [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const;
+  // The compositor draws the clock lines as glass, so their ink hides: the glass would blur it into its own colours.
+  void setClockGlassDrawn(bool drawn);
+  // The ink the compositor names for text beside the glass (DskSurfaceClient::setOnGlassMaskInk): the date takes it.
+  void setClockGlassInk(glass::Ink ink, bool animate);
   // A key press or touch: a playing greeting jumps to its end.
   void finishGreeting();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
@@ -279,6 +272,13 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   Label* m_date = nullptr;
+  void moveDateTone(bool animate);
+  void applyDateInk();
+  bool m_clockGlassDrawn = false;
+  glass::Ink m_clockGlassInk = glass::Ink::White;
+  // 0 white to 1 dark ink.
+  float m_dateTone = 0.0F;
+  AnimationManager::Id m_dateAnim = 0;
   // Clock lines (stacked and word styles use up to three); the accent label holds the two-tone minutes.
   std::array<Label*, 3> m_clockLines{};
   // Neon: a wide faint outline under each line.
