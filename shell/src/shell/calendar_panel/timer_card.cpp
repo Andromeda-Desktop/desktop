@@ -10,6 +10,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/controls/separator.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -28,6 +29,8 @@ namespace {
   TOKENS_LIVE(kSmallRing, Tokens::sizeControlS);
   constexpr float kRingLine = 3.5F;
   constexpr float kSmallRingLine = 2.0F;
+  // The empty edge each symbol here has inside its 16 px box: left out of the gap to the word, which goes by what is drawn.
+  constexpr float kSymbolEdge = 3.0F;
   TOKENS_LIVE(kRoundButton, Tokens::sizeControlS + Tokens::spaceP4);
 
   std::string timeLeft(const countdown::Item& timer, const countdown::Clock& now) {
@@ -44,6 +47,12 @@ TimerCard::TimerCard(CountdownService& timers, Hooks hooks) : m_timers(timers), 
         rebuild();
         m_hooks.refresh();
       });
+    }
+  });
+  // The rings keep a fixed color, and a paused timer has no next second to bring the new one.
+  m_paletteConn = paletteChanged().connect([this] {
+    if (m_active) {
+      setTimes(m_timers.now());
     }
   });
 }
@@ -255,6 +264,7 @@ void TimerCard::toggle(std::uint32_t id) { (void)(m_timers.pause(id) || m_timers
 std::unique_ptr<Flex> TimerCard::makeButtons(const countdown::Item& timer) {
   auto row = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * m_scale});
   const auto add = [this, &row](std::string text, const char* glyph, ButtonVariant variant, std::function<void()> onClick) {
+    const float edge = glyph != nullptr ? kSymbolEdge : 0.0F;
     row->addChild(ui::button({
         .text = std::move(text),
         .glyph = glyph != nullptr ? std::optional<std::string>(glyph) : std::nullopt,
@@ -264,7 +274,7 @@ std::unique_ptr<Flex> TimerCard::makeButtons(const countdown::Item& timer) {
         .minWidth = 0.0F,
         .minHeight = Tokens::sizeControlM * m_scale,
         .paddingH = Tokens::spaceP8 * m_scale,
-        .gap = Tokens::spaceP8 * m_scale,
+        .gap = (Tokens::spaceP8 - edge) * m_scale,
         .radius = Tokens::sizeControlM * m_scale * 0.5F,
         .flexGrow = 1.0F,
         .onClick = std::move(onClick),

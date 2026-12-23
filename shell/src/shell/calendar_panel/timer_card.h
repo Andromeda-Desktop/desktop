@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "ui/signal.h"
 
 #include <chrono>
 #include <cstdint>
@@ -66,5 +67,6 @@ private:
   bool m_active = false;
   bool m_choosing = false; // the plus button shows the lengths under the running ones
   Timer m_second;
+  Signal<>::ScopedConnection m_paletteConn;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };
