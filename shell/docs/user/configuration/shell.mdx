@@ -71,6 +71,9 @@ global = true            # also show calculator results in un-prefixed search
 [shell.launcher.providers.session]
 global = false           # set true to also include session actions in un-prefixed search
 
+[shell.launcher.providers.windows]
+global = true            # set false to keep windows out of un-prefixed search
+
 # Dmenu-style providers: a command emits newline-separated candidates that show up
 # in the launcher. A tab in a line splits it into title \t description. On activate,
 # `exec` runs with {selection} substituted; without `exec` the line is copied instead.
@@ -208,7 +211,7 @@ Notes:
 
 - Reset stored launcher usage data from **Settings → Desktop → Launcher → Reset Usage Data** (clears `usage_counts.json` and `recently_used.json` while Andromeda is running).
 
-- `shell.launcher.providers.<name>.global` includes a prefixed provider in the un-prefixed (global) search in addition to its prefix. Unset keeps the provider's built-in default (`true` for `calculator`, `false` for the others).
+- `shell.launcher.providers.<name>.global` includes a prefixed provider in the un-prefixed (global) search in addition to its prefix. Unset keeps the provider's built-in default (`true` for `calculator` and `windows`, `false` for the others).
 
 - `shell.launcher.dmenu.entry.<id>` defines a dmenu-style provider. Each entry runs `command` (a shell string via `/bin/sh -lc`) once per launcher session and presents its stdout lines as candidates; a tab in a line splits it into title and description. `prefix` sets the entry's trigger word, combined with `/` like the built-in providers (e.g. `ssh` triggers on `/ssh`); write it bare, without the prefix character. With no prefix, set `global = true` or the entry is unreachable. On activate, `exec` runs detached with `{selection}` substituted by the chosen line - when `exec` is omitted the line is copied to the clipboard instead. Entries hot-reload with the config.
 

@@ -45,6 +45,30 @@ Type `/` by itself to show a lightweight overview of available prefixed provider
 
 The launcher tracks how often you activate specific results (applications and wallpapers). Frequently used items receive a score boost, surfacing them at the top of the results list even with partial queries.
 
+### Your picks
+
+Search also learns what you choose for a text. Pick Firefox after typing `br` and it moves up for `br`; pick it twice and it leads. The other texts are not affected. This follows **Track Usage** like the boost above, and **Reset Usage Data** clears it.
+
+### Suggestions and past searches
+
+Search opens as a bare field. **Down** lists what you are likely to want: what you pinned, what you used last from search, and your last search. **Up** puts your last search back in the field, ready to edit or run again, and pressing it again goes further back.
+
+**Ctrl+.** (or **Pin to Launcher** in the **Ctrl+K** menu) pins a result to the top of that list, and **Remove from Suggestions** takes a used one off. With **Track Usage** off, only your pins are listed and no searches are kept.
+
+### Nicknames and keys
+
+**Ctrl+K** on a result has two actions that make it quicker next time:
+
+- **Set Nickname…** gives the result your own short name. Type `mail`, press **Enter**, and `mail` in full always finds it first. A nickname belongs to one result; taking one that is in use says whose it was.
+- **Set Key…** waits for the keys you press and runs the result with them from anywhere, without opening search. The key is the same shortcut that **Settings → Shortcuts** shows. A key that is in use says what it does now before you take it.
+
+The same menu changes and removes both. They work for apps, files, settings, commands, panels and session actions. **Settings → Launcher → Nicknames** lists every nickname, and so does the config:
+
+```toml
+[shell.launcher.nicknames]
+"mail" = "Applications:/usr/share/applications/org.gnome.Geary.desktop"
+```
+
 ### Application categories
 
 The **Categories** view, marked with a tag icon, lets you switch between desktop-entry categories such as Internet, Development, Games, Office, System, and Utilities. Category tabs show icons and text by default. Enable **Category Icons Only** in **Settings → Desktop → Launcher** (`shell.launcher.category_icons_only = true`) to hide their text labels; hover tooltips still show the full names. This setting applies only to app category tabs (and to the category chips in the Simple layout). **All** remains an uninterrupted list or grid.
@@ -77,7 +101,7 @@ A built-in expression evaluator powered by [`libqalculate`](https://qalculate.gi
 
 - **Prefix**: `/calc ` (also available globally).
 - **Trigger**: Automatically activates in global search when the query contains a digit. The explicit `/calc` prefix also accepts digit-free expressions such as `/calc EUR`.
-- **Functionality**: Standard arithmetic and functions (`sin`, `cos`, `sqrt`, `pi`, `e`, …), plus unit conversion (`10 cm to in`, `100 km/h to mph`), number bases (`0xff`), and currency conversion (`10 USD to EUR`). Decimal and thousands separators follow the system numeric locale (for example `10000,50+2000,25` under `pt_BR`). Pressing **Enter** copies the result to your clipboard.
+- **Functionality**: Standard arithmetic and functions (`sin`, `cos`, `sqrt`, `pi`, `e`, …), plus unit conversion (`10 cm to in`, `100 km/h to mph`), number bases (`0xff`), and currency conversion (`10 USD to EUR`). Decimal and thousands separators follow the system numeric locale (for example `10000,50+2000,25` under `pt_BR`). The answer stands in large type above the other results, and pressing **Enter** copies it to your clipboard.
 - **Currency rates**: Exchange rates are cached locally and refreshed in the background from libqalculate's ECB/global providers. Refresh is also skipped when `[shell].offline_mode` is enabled; in either case the last cached rates are used.
 - **User definitions**: Constants, functions, and units you define in libqalculate's XML files under `$XDG_DATA_HOME/qalculate/definitions/` (default `~/.local/share/qalculate/definitions/`) are available too. Edit them by hand or graphically with [Qalculate! (GTK)](https://github.com/Qalculate/qalculate-gtk). Changes are picked up the next time the launcher opens.
 
@@ -118,13 +142,77 @@ Run enabled session menu actions from the launcher.
 - **Source**: Uses the configured `shell.session.actions` entries, including custom labels, icons, and commands.
 - **Functionality**: Activating a result runs the same action path as the session panel, including logout, suspend, reboot, shutdown, lock, custom command entries, and configured hooks.
 
+### Commands
+
+Run what a keyboard shortcut can run, by its name in **Settings → Shortcuts**.
+
+- **Prefix**: `/cmd ` (also available globally).
+- **Names**: `screenshot`, `record`, `mute`, `lock`, `snap left`, and the compositor's own actions. The row shows the shortcut that runs the same thing.
+- **Values**: `volume 40`, `brightness 60%`, `microphone volume 80` and `workspace 3` do it when you press **Enter**, and search stays open for the first three. A value past the limit is set to the limit. Without a number, **Enter** on Volume, Brightness or Microphone Volume starts moving it with the arrow keys.
+- **Switches**: Wi-Fi, Bluetooth, the hotspot, airplane mode, Do Not Disturb, Dark Mode, Night Light, Caffeine and the microphone show their switch in the row. `wifi off` turns it off whatever it was.
+
+### Your own scripts
+
+Every executable file in `~/.config/andromeda/shell/scripts` is a command in search. Type **Open Scripts Folder** to get there; the folder is made the first time.
+
+- **Prefix**: `/run ` (also available globally).
+- Without a header the file name is the command: `sync-photos.sh` is **Sync photos**. Comments at the top of the file say more:
+
+| Line | What it does |
+| ---- | ------------ |
+| `# @title Add Note` | The name in search |
+| `# @description …` | More words that find it |
+| `# @icon notes` | A [Tabler](https://tabler.io/icons) symbol |
+| `# @value What to note` | It takes text: **Add Note buy milk** runs the script with `buy milk` as its first argument |
+| `# @output notify` | Shows what it prints in a notification; `copy` also puts it on the clipboard |
+| `# @confirm` | Asks for a second **Enter** |
+
+```sh
+#!/bin/sh
+# @title Add Note
+# @icon notes
+# @value What to note
+echo "$1" >> ~/notes.txt
+```
+
+A script that fails shows what it wrote to standard error. A file that everybody may write, or that belongs to another user, is left out. **Ctrl+K** edits a script, and gives it a nickname or a key.
+
+### Web addresses and quicklinks
+
+A typed address such as `github.com/noctalia-dev` or `localhost:3000` opens in your browser when you press **Enter**. The last row of every search still searches the web, with the search engine your browser uses (Chromium and Firefox browsers).
+
+A **quicklink** is a short name for an address, or for a search on a site:
+
+- `gh andromeda dock` searches GitHub. `wiki`, `yt` and `aw` (Arch Wiki) work the same way. The short name turns into a token once you press **Space**; **Backspace** takes it back.
+- **Ctrl+K → Save as Quicklink…** on a typed address gives it a name. Put `{query}` where your text should go, for example `https://example.com/find?q={query}`.
+- **Ctrl+K → Remove Quicklink** takes one away, also a built-in one. **Settings → Launcher → Quicklinks** lists yours.
+- **Prefix**: `/link ` lists them all (also available globally).
+
+```toml
+[shell.launcher.quicklinks]
+"docs" = "https://docs.example.com/team"
+"mdn" = "https://developer.mozilla.org/en-US/search?q={query}"
+"yt" = ""   # turns a built-in one off
+```
+
+### Files
+
+Find files and folders by name, and documents by the words inside.
+
+- **Prefix**: `/file ` (also available globally, from three characters).
+- **Preview**: A file found by a word inside shows the line that has it, under its name on the right.
+- **Typed paths**: `~/Documents/` or `/etc/` lists that folder instead of searching, and typing on narrows it. **Right** at the end of the text goes into the selected folder; **Enter** opens it. A name that starts with a dot shows hidden files.
+- **Drag**: Drag a row past the edge of the launcher to drop the file on the desktop, in a folder or in an app.
+- **Actions**: **Ctrl+K** shows the file in Files, previews it, opens it with another app, copies its path, sends it to a linked phone, opens a terminal there or moves it to the trash.
+
 ### Windows
 
 Find and focus any currently open window.
 
-- **Prefix**: `/win `
+- **Prefix**: `/win ` (also available globally).
 - **Source**: Lists the windows reported by your compositor across every monitor and workspace.
-- **Functionality**: Fuzzy-matches against the window title and app id. Activating a result focuses the window, switching to its workspace if needed.
+- **Functionality**: Every word you type must be in the window's title, its app's name or its app id; title matches come first. Activating a result focuses the window, switching to its workspace if needed.
+- **Actions**: **Ctrl+K** closes, minimizes, floats, tiles or force closes the window without switching to it, and on Andromeda moves it to another workspace.
 - **Minimised windows**: On Andromeda, KDE Plasma, and labwc, results include a **Minimised** status when reported by the connected compositor backend. Activating a minimised result restores and focuses it.
 
 ---

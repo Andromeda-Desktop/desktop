@@ -10,6 +10,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -69,6 +70,24 @@ namespace {
       TEST_CHECK(::send(m_client, text.data(), text.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(text.size()));
       runtime.dispatchPoll(POLLIN);
     }
+    // Takes one request on a connection of its own and answers it.
+    std::string answer(const nlohmann::json& line) const {
+      pollfd ready{.fd = m_fd, .events = POLLIN, .revents = 0};
+      TEST_CHECK(poll(&ready, 1, 3000) == 1);
+      const int client = accept4(m_fd, nullptr, nullptr, SOCK_CLOEXEC);
+      TEST_CHECK(client >= 0);
+      std::string request;
+      while (!request.contains('\n')) {
+        char data[1024];
+        const auto size = recv(client, data, sizeof(data), 0);
+        TEST_CHECK(size > 0);
+        request.append(data, static_cast<std::size_t>(size));
+      }
+      const std::string text = line.dump() + "\n";
+      TEST_CHECK(::send(client, text.data(), text.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(text.size()));
+      close(client);
+      return request;
+    }
     void closeClient() {
       if (m_client >= 0) {
         close(m_client);
@@ -127,6 +146,27 @@ int main() {
   TEST_CHECK(runtime.pollFd() >= 0);
   server.send(runtime, {{"event", "overview"}, {"data", {{"open", true}}}});
   TEST_CHECK(backend.hasOverviewState() && backend.isOverviewOpen());
+
+  // Where a window can go: its own output first, positions and names as the compositor gave them.
+  server.send(runtime, {{"event", "workspaces"}, {"data", nlohmann::json::array({
+      {{"id", "DP-1:1"}, {"output", "DP-1"}, {"index", 1}, {"named", false}, {"name", "1"}, {"occupied", false}},
+      {{"id", "HDMI-A-1:1"}, {"output", "HDMI-A-1"}, {"index", 1}, {"named", true}, {"name", "Mail"}, {"occupied", false}},
+      {{"id", "HDMI-A-1:2"}, {"output", "HDMI-A-1"}, {"index", 2}, {"named", false}, {"name", "2"}, {"occupied", true}},
+  })}});
+  server.send(runtime, {{"event", "windows"}, {"data", nlohmann::json::array({
+      {{"id", "w1"}, {"workspace", "HDMI-A-1:2"}, {"app_id", "a"}, {"title", "One"}},
+  })}});
+  const auto places = backend.workspacesForWindow("w1");
+  TEST_CHECK(places.size() == 3 && backend.workspacesForWindow("w2").empty());
+  TEST_CHECK(places[0].name == "Mail" && places[0].output == "HDMI-A-1" && !places[0].current);
+  TEST_CHECK(places[1].name.empty() && places[1].position == 2 && places[1].current);
+  TEST_CHECK(places[2].output == "DP-1");
+  // The move names the window, so it never touches the focused one.
+  std::string moved;
+  std::thread reply([&] { moved = server.answer({{"ok", nullptr}}); });
+  TEST_CHECK(backend.moveWindowToWorkspace("w1", places[0]));
+  reply.join();
+  TEST_CHECK(moved.contains("window-move-to-workspace-silent:1/HDMI-A-1/w1"));
 
   // A line reports the slide on its own output only.
   server.send(runtime, slide("DP-1", "tracking", 0.25));

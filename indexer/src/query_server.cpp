@@ -66,8 +66,10 @@ namespace andromeda::index {
 
   void QueryServer::addPollFds(std::vector<pollfd>& fds) const {
     fds.push_back({.fd = m_listen, .events = POLLIN, .revents = 0});
+    fds.push_back({.fd = m_passages.fd(), .events = POLLIN, .revents = 0});
     for (const auto& [fd, client] : m_clients) {
-      fds.push_back({.fd = fd, .events = POLLIN, .revents = 0});
+      // A client that waits for its passage is only watched for hanging up.
+      fds.push_back({.fd = fd, .events = client.waiting == 0 ? short{POLLIN} : short{0}, .revents = 0});
     }
   }
 
@@ -78,7 +80,11 @@ namespace andromeda::index {
       }
       if (p.fd == m_listen) {
         accept();
-      } else if (!serve(p.fd)) {
+      } else if (p.fd == m_passages.fd()) {
+        sendPassages();
+      } else if (const auto client = m_clients.find(p.fd); client == m_clients.end()) {
+        continue; // dropped while the passages went out
+      } else if (client->second.waiting != 0 || !serve(p.fd)) {
         m_clients.erase(p.fd);
       }
     }
@@ -98,7 +104,7 @@ namespace andromeda::index {
         continue; // the client sees end of file
       }
       const int fd = peer->conn.get();
-      m_clients.emplace(fd, Client{.conn = std::move(peer->conn), .reader = ipc::LineReader(kMaxLine), .slot = std::move(*slot)});
+      m_clients.emplace(fd, Client{.conn = std::move(peer->conn), .reader = ipc::LineReader(kMaxLine), .slot = std::move(*slot), .waiting = 0});
     }
   }
 
@@ -106,18 +112,53 @@ namespace andromeda::index {
     ipc::LineReader& reader = m_clients.at(fd).reader;
     // A client that half-closes after its request still gets the answer.
     std::string out;
+    const auto& waiting = m_clients.at(fd).waiting;
     do {
-      while (auto line = reader.nextLine()) {
-        out += answer(*line);
+      while (waiting == 0) {
+        auto line = reader.nextLine();
+        if (!line) {
+          break;
+        }
+        if (!askPassage(fd, *line)) {
+          out += answer(*line);
+        }
       }
-    } while (reader.readFrom(fd) > 0);
+    } while (waiting == 0 && reader.readFrom(fd) > 0);
     if (reader.state() == ipc::LineReader::State::TooLong) {
       return false;
     }
     // Answers are at most kMaxLimit rows and fit the socket buffer; a client that does not read is dropped
     // rather than allowed to block the daemon.
     const bool sent = out.empty() || send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) == static_cast<ssize_t>(out.size());
-    return sent && reader.state() == ipc::LineReader::State::Reading;
+    return sent && (waiting != 0 || reader.state() == ipc::LineReader::State::Reading);
+  }
+
+  bool QueryServer::askPassage(int fd, std::string_view line) {
+    constexpr std::string_view kPassage = "passage ";
+    const std::size_t tab = line.find('\t');
+    if (!line.starts_with(kPassage) || tab == std::string_view::npos || !m_db.hasContent(line.substr(tab + 1))) {
+      return false;
+    }
+    m_clients.at(fd).waiting = ++m_lastTicket;
+    m_passages.ask(m_lastTicket, std::string(line.substr(tab + 1)),
+                   std::string(line.substr(kPassage.size(), tab - kPassage.size())));
+    return true;
+  }
+
+  void QueryServer::sendPassages() {
+    for (const auto& answer : m_passages.take()) {
+      const auto it = std::ranges::find_if(m_clients, [&](const auto& c) { return c.second.waiting == answer.ticket; });
+      if (it == m_clients.end()) {
+        continue; // it hung up
+      }
+      const int fd = it->first;
+      it->second.waiting = 0;
+      const std::string out = answer.text.empty() ? "\n" : answer.text + "\n\n";
+      // Then the requests it sent meanwhile.
+      if (send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(out.size()) || !serve(fd)) {
+        m_clients.erase(fd);
+      }
+    }
   }
 
   std::string QueryServer::answer(std::string_view line) const {

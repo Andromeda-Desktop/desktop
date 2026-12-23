@@ -55,7 +55,7 @@ namespace settings {
         {.name = "panels"},
         {.name = "session"},
         {.name = "wallpaper"},
-        {.name = "windows"},
+        {.name = "windows", .globalByDefault = true},
     });
 
     [[nodiscard]] SliderSetting barCornerSlider(std::int32_t value);

@@ -1522,6 +1522,97 @@
     }
   },
   "launcher": {
+    "actions": {
+      "change": "Change",
+      "close-window": "Close Window",
+      "confirm": "{name}? Press Enter again",
+      "copy-answer": "Copy Answer",
+      "change-key": "Change Key ({key})…",
+      "change-nickname": "Change Nickname “{name}”…",
+      "copy-calculation": "Copy with Calculation",
+      "copy-link": "Copy Link",
+      "filter": "Filter actions",
+      "float-or-tile": "Float or Tile",
+      "force-close": "Force Close",
+      "forget": "Remove from Suggestions",
+      "force-quit": "Force Quit",
+      "minimize": "Minimize",
+      "move-to-workspace": "Move to Workspace",
+      "none": "No matching action",
+      "open-in-settings": "Open in Settings",
+      "open-terminal": "Open Terminal Here",
+      "quick-look": "Quick Look",
+      "quit": "Quit",
+      "reset-setting": "Put Back the Default",
+      "key-hint": "Press the keys for {name}",
+      "key-waiting": "Press the keys now, or Escape",
+      "look-inside": "Look Inside",
+      "nickname-example": "A short name, like “ps”",
+      "nickname-hint": "Nickname for {name}",
+      "remove-key": "Remove Key ({key})",
+      "remove-nickname": "Remove Nickname “{name}”",
+      "reveal": "Reveal in Files",
+      "run-again": "{name} Now",
+      "search-again": "Search Again",
+      "search-web": "Search",
+      "send-to": "Send to {name}",
+      "setting-failed": "Couldn’t change “{name}”",
+      "set-key": "Set Key…",
+      "set-nickname": "Set Nickname…",
+      "skin-tone": "Skin Tone",
+      "switch-to": "Switch To",
+      "trash-failed": "Couldn’t move “{name}” to the Trash",
+      "trashed": "“{name}” moved to the Trash",
+      "turn-off": "Turn Off",
+      "take-key": "Use {key} instead of “{other}”",
+      "take-nickname": "Use “{name}” instead of “{other}”",
+      "turn-on": "Turn On",
+      "use-key": "Use {key}",
+      "use-nickname": "Use “{name}”",
+      "workspace": "Workspace {index}"
+    },
+    "scripts": {
+      "copied": "{name}: copied",
+      "edit": "Edit Script",
+      "exit-code": "It ended with code {code}",
+      "failed": "“{name}” failed",
+      "folder": "Open Scripts Folder",
+      "kind": "Script",
+      "run": "Run",
+      "title": "Scripts",
+      "with-value": "{name}: “{value}”"
+    },
+    "suggestions": {
+      "last-search": "Last Search"
+    },
+    "quicklinks": {
+      "address": "Address",
+      "name-example": "A short name, like “gh”",
+      "name-hint": "Short name for {name}",
+      "open": "Open {name}",
+      "remove": "Remove Quicklink “{name}”",
+      "save": "Save as Quicklink…",
+      "search": "Search {site} for “{query}”",
+      "search-site": "Search {site}",
+      "title": "Quicklinks"
+    },
+    "commands": {
+      "brightness": "Brightness",
+      "failed": "“{name}” didn’t work",
+      "kind": "Command",
+      "microphone": "Microphone Volume",
+      "set-level": "Set {name} to {value}",
+      "snap-bottom": "Snap Window to the Bottom",
+      "snap-left": "Snap Window Left",
+      "snap-right": "Snap Window Right",
+      "snap-top": "Snap Window to the Top",
+      "title": "Commands",
+      "turn-off": "Turn {name} Off",
+      "turn-on": "Turn {name} On",
+      "volume": "Volume",
+      "workspace": "Switch to Workspace {index}",
+      "workspace-words": "Workspace"
+    },
     "start": {
       "all": "All",
       "back": "All apps",
@@ -1535,9 +1626,7 @@
       "view": "View: {view}"
     },
     "top-hit": {
-      "application": "Application",
-      "windows-open": "{count} window open",
-      "windows-open-plural": "{count} windows open"
+      "application": "Application"
     },
     "browser": {
       "actions": {
@@ -1559,10 +1648,8 @@
         "use-default-order": "Use Default Ordering"
       },
       "sections": {
-        "actions": "Actions",
         "all-apps": "All Apps",
         "commands": "Commands",
-        "controls": "Controls",
         "other-apps": "Other Apps",
         "pinned": "Pinned",
         "providers": "Providers",
@@ -1703,25 +1790,13 @@
       "open-controls": "Open in Control Center",
       "actions-hint": "Actions",
       "back-hint": "Back",
-      "kind-hint": "Kind",
-      "category": "Category",
-      "close-hint": "Close",
       "open": "Open",
-      "last-opened": "Last opened",
       "open-hint": "Open ↩",
-      "opened": "Opened",
       "paste": "Paste",
-      "paste-hint": "Paste ↩",
       "recent": "Recent",
-      "result-count": "{count} result",
-      "result-count-plural": "{count} results",
       "results": "Results",
       "search-web": "Search the web for “{query}”",
-      "times": "{count} time",
-      "times-plural": "{count} times",
-      "unicode": "Unicode",
-      "used": "Used",
-      "new-window": "New Window"
+      "keep-hint": "Keep"
     },
     "search-placeholder": "Search",
     "mode-placeholder": {
@@ -1740,9 +1815,8 @@
       "typography": "Typography"
     },
     "files": {
+      "changed": "Changed {time}",
       "copy-path": "Copy Path",
-      "count": "{count} file",
-      "count-plural": "{count} files",
       "kinds": {
         "all": "All",
         "audio": "Audio",
@@ -1754,10 +1828,7 @@
         "slides": "Slides",
         "video": "Videos"
       },
-      "modified": "Modified",
-      "reveal": "Reveal",
       "show-all": "Show all files",
-      "size": "Size",
       "title": "Files"
     },
     "klipy": {
@@ -4614,6 +4685,14 @@
           "description": "How the Start layout shows all apps",
           "label": "All Apps View"
         },
+        "launcher-nicknames": {
+          "description": "Your own short names for results in search. Set one from a result with Ctrl+K",
+          "label": "Nicknames"
+        },
+        "launcher-quicklinks": {
+          "description": "Short names for web addresses. Put {query} where the text you type should go",
+          "label": "Quicklinks"
+        },
         "launcher-pinned-apps": {
           "description": "The apps of the Pinned view, in your order",
           "label": "Pinned Apps"
@@ -6184,6 +6263,7 @@
       "map-placeholders": {
         "key": "Key",
         "label": "Label",
+        "nickname": "Nickname",
         "value": "Value"
       },
       "options": {

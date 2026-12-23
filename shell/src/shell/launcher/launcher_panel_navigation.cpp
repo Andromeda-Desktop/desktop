@@ -4,6 +4,7 @@
 #include "shell/launcher/launcher_panel_detail.h"
 #include "shell/launcher/launcher_start.h"
 #include "i18n/i18n.h"
+#include <numeric>
 #include <unordered_map>
 
 
@@ -13,86 +14,16 @@ bool LauncherPanel::shouldUseLauncherSections() const {
 
 namespace {
 
-  // surfaces.html topSub: "Application, 3 windows open"; no window clause without open windows.
-  std::optional<LauncherSectionsAdapter::TopHit> topHitFor(
-      const std::vector<LauncherSectionsAdapter::Section>& sections, const std::vector<LauncherResult>& results,
-      const std::function<std::size_t(const std::string&)>& windowCounter
-  ) {
-    if (!results.empty() && (results.front().providerId == "Settings" || results.front().providerId == "Panels")) {
-      return LauncherSectionsAdapter::TopHit{.resultIndex = 0, .newWindow = false, .subtitle = results.front().subtitle};
-    }
-    const auto first = std::ranges::find_if(sections, [](const auto& section) { return !section.resultIndices.empty(); });
-    if (first == sections.end()) {
-      return std::nullopt;
-    }
-    const std::size_t index = first->resultIndices.front();
-    const LauncherResult& result = results[index];
-    if (result.providerId != "Applications" || result.desktopEntryPath.empty() || !result.desktopActionId.empty()) {
-      return std::nullopt;
-    }
-    const auto& entries = desktopEntries();
-    const auto entry = std::ranges::find(entries, result.desktopEntryPath, &DesktopEntry::path);
-    const bool newWindow =
-        entry != entries.end() && std::ranges::contains(entry->actions, std::string_view("new-window"), &DesktopAction::id);
-    std::string subtitle = i18n::tr("launcher.top-hit.application");
-    if (const std::size_t windows = windowCounter ? windowCounter(result.desktopEntryPath) : 0; windows > 0) {
-      subtitle += ", " + i18n::trp("launcher.top-hit.windows-open", static_cast<long>(windows));
-    }
-    return LauncherSectionsAdapter::TopHit{.resultIndex = index, .newWindow = newWindow, .subtitle = std::move(subtitle)};
+  // A search is one list, best match first and no headings; "Show All Files" and the web row close it.
+  std::vector<LauncherSectionsAdapter::Section> rankedList(const std::vector<LauncherResult>& results) {
+    LauncherSectionsAdapter::Section all;
+    all.resultIndices.resize(results.size());
+    std::ranges::iota(all.resultIndices, std::size_t{0});
+    std::ranges::stable_sort(all.resultIndices, {}, [&](std::size_t i) {
+      return results[i].providerId == "Web" ? 2 : results[i].id == FilesProvider::kShowAllId ? 1 : 0;
+    });
+    return {std::move(all)};
   }
-
-  std::vector<LauncherSectionsAdapter::Section> providerSections(
-      const std::vector<LauncherResult>& results, const std::vector<std::unique_ptr<LauncherProvider>>& providers
-  ) {
-  const auto rank = [](std::string_view id) -> int {
-    if (id == kApplicationsProviderId) {
-      return 0;
-    }
-    if (id == "Panels") {
-      return 1;
-    }
-    if (id == "Settings") {
-      return 2;
-    }
-    if (id == "Windows") {
-      return 3;
-    }
-    if (id == "Files") {
-      return 4;
-    }
-    if (id == "Web" || id == "Session") {
-      return 6;
-    }
-    return 5;
-  };
-  std::vector<std::pair<int, LauncherSectionsAdapter::Section>> sections;
-  const auto displayName = [&](std::string_view id) {
-    const auto provider = std::ranges::find(providers, id, [](const auto& candidate) { return candidate->id(); });
-    return provider == providers.end() ? std::string(id) : (*provider)->displayName();
-  };
-  for (std::size_t i = 0; i < results.size(); ++i) {
-    const std::string& id = results[i].providerId;
-    const int r = rank(id);
-    const std::string label = r == 1   ? i18n::tr("launcher.browser.sections.controls")
-                              : r == 6 ? i18n::tr("launcher.browser.sections.actions")
-                              // Files rows name their section: "Files" for matches, "Recent" for the empty Files scope.
-                              : r == 4 && !results[i].category.empty() ? results[i].category
-                                                                       : displayName(id);
-    auto it = std::ranges::find_if(sections, [&](const auto& entry) { return entry.second.label == label; });
-    if (it == sections.end()) {
-      sections.push_back({r, {.label = label, .glyphName = {}, .resultIndices = {}}});
-      it = std::prev(sections.end());
-    }
-    it->second.resultIndices.push_back(i);
-  }
-  std::ranges::stable_sort(sections, {}, &std::pair<int, LauncherSectionsAdapter::Section>::first);
-  std::vector<LauncherSectionsAdapter::Section> ordered;
-  ordered.reserve(sections.size());
-  for (auto& entry : sections) {
-    ordered.push_back(std::move(entry.second));
-  }
-  return ordered;
-}
 
   // One section per result category, in the order the provider returns them (clipboard: Pinned, Today, ...).
   std::vector<LauncherSectionsAdapter::Section> categorySections(const std::vector<LauncherResult>& results) {
@@ -176,10 +107,7 @@ void LauncherPanel::rebuildLauncherSections() {
     m_launcherSectionsAdapter->setSelectedResultIndex(m_selectedIndex);
   } else if (m_browserMode && shouldUseLauncherSections()) {
     (void)m_launcherSectionsAdapter->setGridView(false);
-    const auto sections = providerSections(m_results, m_providers);
-    m_launcherSectionsAdapter->rebuildSections(
-        sections, m_query.empty() ? std::nullopt : topHitFor(sections, m_results, m_windowCounter)
-    );
+    m_launcherSectionsAdapter->rebuildSections(rankedList(m_results));
     m_launcherSectionsAdapter->setSelectedResultIndex(m_selectedIndex);
   } else if (shouldUseLauncherSections()) {
     (void)m_launcherSectionsAdapter->setGridView(
@@ -201,7 +129,7 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
 
   const bool useGrid = shouldUseAppGrid();
   const float scale = contentScale();
-  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, scale);
+  const LauncherListStyle style = rowStyle();
   m_ui.grid->setScale(scale);
   m_listAdapter->setListStyle(style);
   m_gridAdapter->setListStyle(style);
@@ -232,38 +160,25 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
     m_launcherRowHeight = 0.0F;
   }
 
+  const bool categoryList = showAppsCategoryList();
   if (m_browserMode && m_ui.body != nullptr && m_ui.resultsViewport != nullptr && m_ui.previewPane != nullptr) {
-    // Concept C: the grid alone sits at p 8 24 inside the results piece; beside the category list both sit at p 8,
-    // so the list is as far from the side as from the top.
-    const bool split = !useGrid && pillExpanded() && previewSplit();
-    if (useGrid) {
-      m_ui.body->setPadding(Tokens::spaceP8 * scale, (showAppsCategoryList() ? Tokens::spaceP8 : Tokens::spaceP24) * scale);
-    } else {
-      m_ui.body->setPadding(0.0F);
-    }
-    // Split: the list card is list_pane wide, or as wide as the mode tabs; the preview piece takes the rest of the row.
-    if (split && renderer != nullptr) {
-      m_modeTabsWidth = 0.0F;
-      for (const auto& [id, tab] : m_ui.modeTabItems) {
-        m_modeTabsWidth += tab->measure(*renderer, LayoutConstraints::unconstrained()).width;
-      }
-    }
-    const float listCard = std::max(Tokens::componentLauncherListPane * scale,
-                                    m_modeTabsWidth + 2.0F * Tokens::componentLauncherResultsPadding * scale);
-    m_ui.resultsPiece->setFlexGrow(split ? 0.0F : 1.0F);
-    m_ui.resultsPiece->setMinWidth(split ? listCard : 0.0F);
-    m_ui.resultsPiece->setMaxWidth(split ? listCard : 0.0F);
-    // No row, no preview: the card keeps its place beside an empty list. Opacity belongs to the open and close motion.
+    // The grid keeps a wider margin than the list, unless the category list stands beside it.
+    const bool actions = m_actions.open;
+    const bool split = !actions && !useGrid && pillExpanded() && previewSplit();
+    const bool clip = modeProviderId() == "Clipboard";
+    m_ui.body->setPadding(useGrid ? Tokens::spaceP8 * scale : 0.0F, useGrid && !categoryList ? Tokens::spaceP12 * scale : 0.0F);
+    const float pane = (clip ? Tokens::componentLauncherPreviewClip : Tokens::componentLauncherPreviewPane) * scale;
+    m_ui.previewPane->setMinWidth(pane);
+    m_ui.previewPane->setMaxWidth(pane);
+    m_ui.previewPane->setAlign(clip ? FlexAlign::Stretch : FlexAlign::Center);
     m_ui.previewPane->setVisible(split && m_selectedIndex < m_results.size());
     m_ui.previewPane->setParticipatesInLayout(split);
-    // In the list card the tabs drop their own inset and gaps: the card's p 8 aligns them with the rows.
-    m_ui.modeTabs->setPadding(0.0F, split ? 0.0F : Tokens::spaceP12 * scale);
-    m_ui.modeTabs->setGap(split ? 0.0F : Tokens::spaceP4 * scale);
+    m_ui.actionsPane->setVisible(actions);
+    m_ui.actionsPane->setParticipatesInLayout(actions);
     if (m_ui.launcherSections != nullptr) {
       m_ui.launcherSections->setItemGap(0.0F);
     }
   }
-  const bool categoryList = showAppsCategoryList();
   if (m_ui.appsCategoryList != nullptr) {
     m_ui.appsCategoryList->setVisible(categoryList);
     m_ui.appsCategoryList->setParticipatesInLayout(categoryList);
@@ -339,7 +254,7 @@ void LauncherPanel::updateLauncherGridMetrics(Renderer& renderer) {
     return;
   }
 
-  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale());
+  const LauncherListStyle style = rowStyle();
   float cellHeight = launcherRowHeight(renderer, style);
   if (m_usingAppGrid) {
     cellHeight = Tokens::componentLauncherCellHeight * contentScale();
@@ -403,7 +318,10 @@ bool LauncherPanel::isContextActive(std::string_view context) const {
   return provider != m_providers.end() && StringUtils::trim(context) == (*provider)->prefix();
 }
 
-bool LauncherPanel::pillExpanded() const { return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView(); }
+bool LauncherPanel::pillExpanded() const {
+  return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView() || suggesting()
+      || !m_view.quicklink().empty();
+}
 
 void LauncherPanel::showProviderOverview() {
   const std::string prefix = "/";
@@ -1040,8 +958,15 @@ std::vector<LauncherResult> LauncherPanel::providerOverviewResults(std::string_v
 }
 
 void LauncherPanel::applyActiveCategory() {
+  m_confirm.clear(); // the rows are rebuilt, the asking one too
   m_results.clear();
-  if (m_view.providerViewId() == kSessionProviderId) {
+  if (m_browserMode && !pillExpanded()) {
+    // The bare field lists nothing, so Enter must not open the first app of a list nobody sees.
+    m_selectedIndex = 0;
+    refreshResults();
+    return;
+  }
+  if (m_view.providerViewId() == kSessionProviderId || suggesting()) {
     m_results = m_allResults;
     m_selectedIndex = 0;
     updateCategorySelectionChrome();

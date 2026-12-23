@@ -99,6 +99,16 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
+# What failed and its last words, so the job log on GitHub answers without the artifact.
+if [[ $status == 1[12] ]]; then
+  grep -E "^ *[0-9]+/[0-9]+ .*(FAIL|TIMEOUT|ERROR)|check failed|_test: FAIL" "$OUT/src/unit.log" | head -n 40 || true
+  while read -r name; do
+    echo "--- $name"
+    tail -n 15 "$OUT/src/e2e-logs/$name.log" || true
+    # A script that starts the shell keeps its log in artifacts/<name with dashes>/.
+    grep -aE "launcher|panel|WRN|ERR" "$OUT/src/artifacts/${name//_/-}/noctalia.log" 2> /dev/null | tail -n 40 | cut -c 1-300 || true
+  done < "$OUT/src/e2e-failed.txt"
+fi
 case $status in
   0) echo "PASS: unit suites and E2E" ;;
   10) echo "FAIL build: $(tail -n 3 "$OUT/src/build.log")" ;;

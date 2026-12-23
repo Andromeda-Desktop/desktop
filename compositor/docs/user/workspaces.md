@@ -82,6 +82,8 @@ Actions such as `workspace-switch` and `window-move-to-workspace` use these form
 - Double quotes force name lookup for an all-digit name.
 - `/output` restricts selection to that output. A named selector can also use its unavailable original output to find an evacuated workspace.
 
+- `window-move-to-workspace` and its silent variant also take a window ID after the output: `3/DP-2/<window-id>`, or `3//<window-id>` for a position on the window's own output.
+
 ```text
 workspace-switch:3
 workspace-switch:3/DP-2

@@ -37,6 +37,8 @@
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/slider.h"
+#include "ui/controls/toggle.h"
 #include "ui/controls/virtual_list_view.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -83,6 +85,8 @@ namespace launcher_detail {
   }
 
   constexpr std::size_t kRowOverscan = 3;
+  constexpr float kSheetSymbolShare = 0.7F; // a symbol beside app icons of the same box reads as heavy as they do
+  constexpr float kBehindOpacity = 0.42F; // result rows behind the open actions
   // Minimum trimmed query length before prefixed opt-in providers join the global search.
   constexpr float kIconSizeDefault = 32.0F;
   constexpr std::size_t kAppGridColumns = 6;
@@ -117,24 +121,22 @@ namespace launcher_detail {
     }
     return Tokens::componentLauncherRow;
   }
-  // Rulebook 9.14, the apps grid: field, g 8, p, grid rows with g 4, page dots, p, footer.
+  // Rulebook 9.14, the apps grid: field, grid rows with g 4, page dots, p.
   [[nodiscard]] inline float launcherSheetHeight() {
     const float rows = static_cast<float>(Tokens::componentLauncherRows);
-    return Tokens::componentLauncherSearch + Tokens::spaceP8 + 2.0F * Tokens::componentLauncherResultsPadding
-        + 2.0F * Tokens::spaceP8 + rows * Tokens::componentLauncherCellHeight + (rows - 1.0F) * Tokens::spaceP4
-        + Tokens::componentPageDotsRow + Tokens::componentLauncherFooter;
+    return Tokens::componentLauncherSearch + Tokens::componentLauncherResultsPadding + 2.0F * Tokens::spaceP8
+        + rows * Tokens::componentLauncherCellHeight + (rows - 1.0F) * Tokens::spaceP4 + Tokens::componentPageDotsRow;
   }
-  // The tallest result list (LauncherPanel::measureContentHeight): the top hit, 8 rows under 3 section headers and
-  // the footer.
+  // The tallest result list (LauncherPanel::measureContentHeight): 8 rows under 3 section headers.
   [[nodiscard]] inline float launcherListSheetHeight() {
-    return Tokens::componentLauncherSearch + Tokens::spaceP8 + 2.0F * Tokens::componentLauncherResultsPadding
-        + Tokens::componentLauncherTopHit + 3.0F * Tokens::componentLauncherSectionHeader
-        + 8.0F * Tokens::componentLauncherRow
-        + Tokens::componentLauncherFooter;
+    return Tokens::componentLauncherSearch + Tokens::componentLauncherResultsPadding + Tokens::componentLauncherTabs
+        + 3.0F * Tokens::componentLauncherSectionHeader + 8.0F * Tokens::componentLauncherRow;
   }
   constexpr std::string_view kAppsContext = "apps";
   [[nodiscard]] inline bool isAppsQuery(std::string_view query) { return query == kAppsContext; }
   [[nodiscard]] inline bool isTwoLineRow(const LauncherResult& result) { return result.presentation.starts_with("clipboard"); }
+  // A sum or conversion: a card with the answer over what was typed.
+  [[nodiscard]] inline bool isAnswerRow(const LauncherResult& result) { return result.presentation == "answer"; }
   [[nodiscard]] inline std::string formatByteSize(std::size_t bytes) {
     if (bytes < 1024) {
       return std::format("{} B", bytes);
@@ -156,6 +158,10 @@ namespace launcher_detail {
   constexpr std::string_view kApplicationsProviderId = "Applications";
   constexpr std::string_view kSessionProviderId = "Session";
   constexpr std::string_view kProviderOverviewProviderId = "__launcher_provider_overview__";
+  // A past search among the suggestions: Enter puts its text (the id) back in the field.
+  constexpr std::string_view kPastSearchProviderId = "__launcher_past_search__";
+  constexpr std::string_view kForget = "forget";     // takes a suggestion off the list
+  constexpr std::string_view kFavorite = "favorite"; // pins a result that is not an app
   constexpr std::string_view kProviderOverviewResultPrefix = "provider:";
 
   [[nodiscard]] inline bool isDescendantOf(const Node* node, const Node* ancestor) {
@@ -207,6 +213,11 @@ namespace launcher_detail {
     bool pill = false;
     // Start sheet tiles: icon 32, two caption lines, r 8.
     bool start = false;
+    // The search sheet: an accent selection, the kind at the row's end.
+    bool sheet = false;
+    // The actions are open: the list steps back and only the current row keeps its strength.
+    bool behind = false;
+    const LauncherRowControls* controls = nullptr;
     std::optional<ColorSpec> appIconColorizeTint;
   };
 
@@ -260,7 +271,9 @@ namespace launcher_detail {
 
   [[nodiscard]] inline LauncherListStyle
   launcherListStyleFrom(bool pill, bool start, const ConfigService* config, float scale) {
-    LauncherListStyle style{.scale = scale, .pill = pill || start, .start = start, .appIconColorizeTint = std::nullopt};
+    LauncherListStyle style{
+        .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt
+    };
     if (config != nullptr) {
       const auto& launcher = config->config().shell.launcher;
       style.showIcons = launcher.showIcons;
@@ -330,8 +343,10 @@ namespace launcher_detail {
       m_row->addChild(
           ui::glyph({
               .out = &m_glyph,
-              .glyphSize = iconSize,
+              .glyphSize = m_style.sheet ? iconSize * kSheetSymbolShare : iconSize,
               .color = colorSpecFromRole(ColorRole::Label1),
+              .width = iconSize,
+              .height = iconSize,
               .visible = false,
           })
       );
@@ -411,6 +426,9 @@ namespace launcher_detail {
         m_textCol->setDirection(FlexDirection::Horizontal);
         m_textCol->setAlign(FlexAlign::Center);
         m_textCol->setGap(Tokens::spaceP8 * m_style.scale);
+        if (m_style.sheet) {
+          m_textCol->setJustify(FlexJustify::SpaceBetween);
+        }
       }
     }
 
@@ -422,9 +440,10 @@ namespace launcher_detail {
       return m_thumbnail ? Tokens::spaceP32 * m_style.scale : launcherIconSize(m_style);
     }
 
-    void
-    bind(Renderer& renderer, const LauncherResult& result, float width, float height, bool selected, bool hovered) {
+    void bind(Renderer& renderer, const LauncherResult& result, std::size_t index, float width, float height,
+              bool selected, bool hovered) {
       m_selected = selected;
+      m_index = index;
       auto& accessible = accessibleState();
       accessible.role = AccessibleRole::ListItem;
       accessible.name = result.title;
@@ -452,7 +471,8 @@ namespace launcher_detail {
       m_glyph->setVisible(false);
       m_glyph->setParticipatesInLayout(false);
 
-      const bool showAppIcon = m_style.showIcons && !m_badgeVisible;
+      m_answer = m_style.sheet && isAnswerRow(result);
+      const bool showAppIcon = m_style.showIcons && !m_badgeVisible && !m_answer;
       const bool showLeadingVisual = m_badgeVisible || showAppIcon;
       if (m_badgeVisible) {
         m_badgeLabel->setText(singleLinePreview(result.badge));
@@ -496,21 +516,34 @@ namespace launcher_detail {
       m_originGlyph->setParticipatesInLayout(hasOrigin);
       const float originWidth = hasOrigin ? Style::fontSizeBody * m_style.scale + gap : 0.0F;
       const float hintWidth = showOpenHint ? m_openHint->width() + gap : 0.0F;
-      const float textWidth =
-          std::max(0.0F, width - leadingWidth - pinnedWidth - originWidth - hintWidth - horizontalPad);
-      m_title->setText(singleLinePreview(result.title));
+      const float controlWidth = bindControl(renderer, result.control);
+      const float textWidth = std::max(
+          0.0F, width - leadingWidth - pinnedWidth - originWidth - hintWidth - horizontalPad
+              - (controlWidth > 0.0F ? controlWidth + gap : 0.0F)
+      );
+      // The row's title is "= 48"; the card shows the answer alone.
+      m_title->setText(singleLinePreview(m_answer && result.title.starts_with("= ") ? result.title.substr(2) : result.title));
+      m_title->setFontSize((m_answer ? Tokens::typeTitle1.size : Style::fontSizeBody) * m_style.scale);
+      m_title->setFontWeight(m_answer ? FontWeight::SemiBold : m_style.pill ? FontWeight::Normal : FontWeight::SemiBold);
       m_title->setMaxWidth(textWidth);
 
       // surfaces.html: a pill row names an app's kind, not its generic name.
       const std::string subtitle =
           m_style.pill && result.providerId == kApplicationsProviderId ? i18n::tr("launcher.top-hit.application") : result.subtitle;
-      const bool showSubtitle = !subtitle.empty();
       // Clipboard rows put the subtitle under the title (row_tall); other pill rows put it after the title.
-      const bool twoLine = m_style.pill && isTwoLineRow(result);
+      const bool twoLine = m_answer || (m_style.pill && isTwoLineRow(result));
+      // The kind at the row's end makes room for the open actions; a second line needs none.
+      const bool showSubtitle = (!m_style.behind || twoLine) && !subtitle.empty();
       if (m_style.pill) {
         m_textCol->setDirection(twoLine ? FlexDirection::Vertical : FlexDirection::Horizontal);
-        m_textCol->setAlign(twoLine ? FlexAlign::Start : FlexAlign::Center);
-        m_textCol->setGap(twoLine ? 0.0F : Tokens::spaceP8 * m_style.scale);
+        m_textCol->setAlign(twoLine && !m_answer ? FlexAlign::Start : FlexAlign::Center);
+        m_textCol->setGap(m_answer ? Tokens::spaceP4 * m_style.scale : twoLine ? 0.0F : Tokens::spaceP8 * m_style.scale);
+        // A control takes the row's end, so the kind follows the title.
+        m_textCol->setJustify(
+            m_answer                                            ? FlexJustify::Center
+            : m_style.sheet && !result.control.has_value() ? FlexJustify::SpaceBetween
+                                                           : FlexJustify::Start
+        );
       }
       if (!showSubtitle) {
         m_subtitle->setVisible(false);
@@ -558,18 +591,34 @@ namespace launcher_detail {
 
   private:
     void applyVisualState() {
-      m_focusRing.sync(m_selected);
+      m_focusRing.sync(m_selected && !m_style.sheet); // the accent fill already shows the current row
+      m_row->setOpacity(m_style.behind && !m_selected ? kBehindOpacity : 1.0F);
+      if (m_style.sheet && m_selected && !m_style.behind) {
+        const ColorSpec text = colorSpecFromRole(ColorRole::OnAccent);
+        const ColorSpec quiet = colorSpecFromRole(ColorRole::OnAccent, 0.82F);
+        m_row->setFill(colorSpecFromRole(ColorRole::Accent));
+        m_row->clearBorder();
+        m_badgeLabel->setColor(text);
+        m_glyph->setColor(text);
+        m_title->setColor(text);
+        m_subtitle->setColor(quiet);
+        m_pinnedGlyph->setColor(quiet);
+        m_originGlyph->setColor(quiet);
+        colorControl(true);
+        return;
+      }
+      colorControl(m_selected && !m_style.pill);
       if (m_style.pill) {
         // Rulebook 9.14: the current row is the lens; text keeps its label colours.
         m_row->setFill(
-            m_selected ? colorSpecFromRole(ColorRole::Lens)
-                       : (m_hovered ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
+            m_selected ? colorSpecFromRole(m_style.behind ? ColorRole::Fill2 : ColorRole::Lens)
+                       : (m_answer || (m_hovered && !m_style.behind) ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
         );
         m_row->clearBorder();
         const ColorSpec label1 = colorSpecFromRole(ColorRole::Label1);
         const ColorSpec label2 = colorSpecFromRole(ColorRole::Label2);
         m_badgeLabel->setColor(label1);
-        m_glyph->setColor(label1);
+        m_glyph->setColor(m_style.sheet ? label2 : label1);
         m_title->setColor(label1);
         m_subtitle->setColor(label2);
         m_pinnedGlyph->setColor(label2);
@@ -602,7 +651,124 @@ namespace launcher_detail {
       m_originGlyph->setColor(mutedForeground);
     }
 
+    // The nodes of a switch, a level and a choice; most rows never need them.
+    struct Control {
+      Flex* box = nullptr;
+      Glyph* less = nullptr;
+      Slider* slider = nullptr;
+      Glyph* more = nullptr;
+      Label* text = nullptr;
+      Toggle* toggle = nullptr;
+      Glyph* chevron = nullptr;
+    };
+
+    void createControl() {
+      const float scale = m_style.scale;
+      const auto chevron = [scale](Glyph** out, bool forward) {
+        return ui::glyph({.out = out, .glyph = forward != Style::rtl() ? "chevron-right" : "chevron-left",
+                          .glyphSize = Tokens::sizeSymbolInline * scale});
+      };
+      auto box = ui::row({.out = &m_control.box, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      box->addChild(chevron(&m_control.less, false));
+      box->addChild(ui::slider({
+          .out = &m_control.slider,
+          .trackHeight = Style::sliderTrackHeight * scale,
+          .thumbSize = Style::sliderThumbSize * scale,
+          .controlHeight = Tokens::componentRangeHit * scale,
+          .width = Style::sliderDefaultWidth * scale,
+          .height = Tokens::componentRangeHit * scale,
+          .onValueChanged = [this](double value) {
+            if (!m_binding && m_style.controls != nullptr) {
+              m_style.controls->move(m_index, value);
+            }
+          },
+          .onDragEnd = [this] {
+            if (m_style.controls != nullptr) {
+              m_style.controls->settle(m_index);
+            }
+          },
+      }));
+      // The search field keeps the keyboard; Enter on the row starts the level.
+      m_control.slider->inputArea()->setFocusable(false);
+      box->addChild(chevron(&m_control.more, true));
+      box->addChild(ui::label({.out = &m_control.text, .fontSize = Style::fontSizeCaption * scale, .maxLines = 1,
+                               .ellipsize = TextEllipsize::End}));
+      box->addChild(ui::toggle({.out = &m_control.toggle, .scale = scale}));
+      m_control.toggle->setHitTestVisible(false); // a click on the row flips it
+      box->addChild(chevron(&m_control.chevron, true));
+      m_row->addChild(std::move(box));
+    }
+
+    // Returns the width the control takes.
+    float bindControl(Renderer& renderer, const std::optional<LauncherControl>& control) {
+      const bool shown = control.has_value() && !m_style.behind;
+      if (m_control.box == nullptr) {
+        if (!shown) {
+          return 0.0F;
+        }
+        createControl();
+      }
+      const auto show = [](Node* node, bool visible) {
+        node->setVisible(visible);
+        node->setParticipatesInLayout(visible);
+      };
+      show(m_control.box, shown);
+      if (!shown) {
+        m_boundIndex.reset();
+        return 0.0F;
+      }
+      using Kind = LauncherControl::Kind;
+      const bool level = control->kind == Kind::Level;
+      show(m_control.toggle, control->kind == Kind::Switch);
+      show(m_control.slider, level);
+      show(m_control.less, level && control->adjusting);
+      show(m_control.more, level && control->adjusting);
+      show(m_control.chevron, control->kind == Kind::Choice);
+      show(m_control.text, control->kind != Kind::Switch);
+      m_control.text->setText(singleLinePreview(control->text));
+      m_control.text->setMinWidth(level ? Tokens::sizeControlXl * m_style.scale : 0.0F);
+      m_control.text->setMaxWidth(Style::sliderDefaultWidth * m_style.scale);
+      m_control.text->setTextAlign(TextAlign::End);
+      m_binding = true;
+      if (level) {
+        m_control.slider->setRange(control->minValue, control->maxValue);
+        m_control.slider->setStep(control->step);
+        m_control.slider->setValue(control->value);
+      } else if (control->kind == Kind::Switch) {
+        // A recycled row shows another result's switch: only the same result animates.
+        if (m_boundIndex == m_index) {
+          m_control.toggle->setChecked(control->on);
+        } else {
+          m_control.toggle->setCheckedImmediate(control->on);
+        }
+      }
+      m_binding = false;
+      m_boundIndex = m_index;
+      return m_control.box->measure(renderer, {}).width;
+    }
+
+    // On the accent row the control turns on_accent.
+    void colorControl(bool onAccent) {
+      if (m_control.box == nullptr) {
+        return;
+      }
+      const ColorSpec quiet = colorSpecFromRole(onAccent ? ColorRole::OnAccent : ColorRole::Label2);
+      for (Glyph* glyph : {m_control.less, m_control.more, m_control.chevron}) {
+        glyph->setColor(quiet);
+      }
+      m_control.text->setColor(quiet);
+      m_control.slider->setColors(onAccent ? ColorRole::OnAccent : ColorRole::Accent, ColorRole::Fill3);
+      m_control.toggle->setColors(
+          onAccent ? Toggle::Colors{ColorRole::Fill3, ColorRole::OnAccent, ColorRole::OnAccent, ColorRole::Accent}
+                   : Toggle::Colors{ColorRole::Fill2, ColorRole::Accent, ColorRole::OnAccent, ColorRole::OnAccent}
+      );
+    }
+
     LauncherListStyle m_style{};
+    Control m_control;
+    std::size_t m_index = 0;
+    std::optional<std::size_t> m_boundIndex;
+    bool m_binding = false;
     Label* m_openHint = nullptr;
     float m_rowHeight = 0.0F;
     bool m_selected = false;
@@ -620,6 +786,7 @@ namespace launcher_detail {
     std::string m_iconPath;
     std::string m_fallbackGlyph;
     int m_iconTargetSize = 0;
+    bool m_answer = false;
     bool m_thumbnail = false;
     bool m_badgeVisible = false;
     bool m_reorderTarget = false;
@@ -949,7 +1116,7 @@ namespace launcher_detail {
   };
 
   struct LauncherSectionRowData {
-    enum class Kind : std::uint8_t { Header, Applications, TopHit };
+    enum class Kind : std::uint8_t { Header, Applications };
 
     Kind kind = Kind::Header;
     std::string label;
@@ -957,135 +1124,6 @@ namespace launcher_detail {
     std::string glyphName;
     std::array<std::size_t, kMaxSectionColumns> resultIndices{};
     std::size_t resultCount = 0;
-  };
-
-  // The best app match above the sections (concept C launcher .top): icon 56 r14, title and subtitle, Open and New Window.
-  class LauncherTopHitRow final : public Node {
-  public:
-    LauncherTopHitRow(float scale, std::function<void()> onOpen,
-                      std::function<void()> onNewWindow)
-        : m_scale(scale) {
-      auto row = ui::row({
-          .out = &m_row,
-          .align = FlexAlign::Center,
-          .gap = Tokens::spaceP16 * scale,
-          .radius = Style::scaledRadius(Tokens::componentLauncherRowRadius, scale),
-      });
-      m_row->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP12 * scale, Tokens::spaceP8 * scale, Tokens::spaceP8 * scale);
-      const float icon = Tokens::componentLauncherTopHitIcon * scale;
-      row->addChild(ui::image({
-          .out = &m_image,
-          .width = icon,
-          .height = icon,
-          .configure = [scale](Image& image) { image.setRadius(Style::scaledRadius(Tokens::componentLauncherTopHitIconRadius, scale)); },
-      }));
-      row->addChild(ui::glyph({
-          .out = &m_glyph,
-          .glyphSize = icon * 0.5F,
-          .color = colorSpecFromRole(ColorRole::Label1),
-          .width = icon,
-          .height = icon,
-      }));
-      auto text = ui::column({.out = &m_text, .align = FlexAlign::Start, .flexGrow = 1.0F});
-      text->addChild(ui::label({
-          .out = &m_title,
-          .fontSize = Tokens::typeTitle2.size * scale,
-          .fontWeight = FontWeight::SemiBold,
-          .color = colorSpecFromRole(ColorRole::Label1),
-          .maxLines = 1,
-          .ellipsize = TextEllipsize::End,
-      }));
-      text->addChild(ui::label({
-          .out = &m_subtitle,
-          .fontSize = Tokens::typeFootnote.size * scale,
-          .color = colorSpecFromRole(ColorRole::Label2),
-          .maxLines = 1,
-          .ellipsize = TextEllipsize::End,
-      }));
-      row->addChild(std::move(text));
-      auto actions = ui::row({.out = &m_actions, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-      actions->addChild(ui::button({
-          .out = &m_open,
-          .text = i18n::tr("launcher.pill.open"),
-          .fontSize = Tokens::typeBody.size * scale,
-          .controlHeight = Tokens::sizeControlM * scale,
-          .variant = ButtonVariant::Primary,
-          .paddingH = Tokens::spaceP12 * scale,
-          .onClick = std::move(onOpen),
-      }));
-      actions->addChild(ui::button({
-          .out = &m_newWindow,
-          .text = i18n::tr("launcher.pill.new-window"),
-          .fontSize = Tokens::typeBody.size * scale,
-          .controlHeight = Tokens::sizeControlM * scale,
-          .paddingH = Tokens::spaceP12 * scale,
-          .onClick = std::move(onNewWindow),
-      }));
-      row->addChild(std::move(actions));
-      addChild(std::move(row));
-      m_focusRing.attach(*this);
-    }
-
-    void bind(
-        const LauncherResult& result, float width, float height, bool selected, bool hovered, bool newWindow,
-        const std::string& subtitle
-    ) {
-      setSize(width, height);
-      m_row->setFrameSize(width, height);
-      m_row->setFill(
-          selected ? colorSpecFromRole(ColorRole::Lens) : (hovered ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
-      );
-      m_focusRing.sync(selected);
-      m_iconPath = result.iconPath;
-      m_glyph->setGlyph(result.glyphName.empty() ? "app-window" : result.glyphName);
-      m_title->setText(result.title);
-      m_subtitle->setText(subtitle);
-      m_subtitle->setVisible(!subtitle.empty());
-      m_open->setText(i18n::tr(result.presentation == "quick-toggle" ? "launcher.pill.toggle" : "launcher.pill.open"));
-      m_newWindow->setVisible(newWindow);
-      m_newWindow->setParticipatesInLayout(newWindow);
-      auto& accessible = accessibleState();
-      accessible.role = AccessibleRole::ListItem;
-      accessible.name = result.title;
-      accessible.description = result.subtitle;
-      accessible.selected = selected;
-      accessible.actionName = "activate";
-    }
-
-  protected:
-    void doLayout(Renderer& renderer) override {
-      const float icon = Tokens::componentLauncherTopHitIcon * m_scale;
-      bool ready = false;
-      if (!m_iconPath.empty()) {
-        const int target = static_cast<int>(std::round(icon));
-        ready = m_image->load(renderer, m_iconPath, {.targetSize = target, .mipmap = true}) == ImageLoad::Ready;
-      }
-      m_image->setVisible(ready);
-      m_image->setParticipatesInLayout(ready);
-      m_glyph->setVisible(!ready);
-      m_glyph->setParticipatesInLayout(!ready);
-      // The text column takes what the icon and the buttons leave.
-      m_actions->layout(renderer);
-      const float text = std::max(0.0F, width() - icon - m_actions->width() - (2.0F * Tokens::spaceP16 + Tokens::spaceP8 + Tokens::spaceP12) * m_scale);
-      m_title->setMaxWidth(text);
-      m_subtitle->setMaxWidth(text);
-      m_row->layout(renderer);
-      m_focusRing.place(*m_row);
-    }
-
-  private:
-    float m_scale = 1.0F;
-    std::string m_iconPath;
-    Flex* m_row = nullptr;
-    KeyFocusRing m_focusRing;
-    Image* m_image = nullptr;
-    Glyph* m_glyph = nullptr;
-    Flex* m_text = nullptr;
-    Label* m_title = nullptr;
-    Label* m_subtitle = nullptr;
-    Flex* m_actions = nullptr;
-    Button* m_open = nullptr;
-    Button* m_newWindow = nullptr;
   };
 
   class LauncherSectionRow final : public Node {
@@ -1096,11 +1134,10 @@ namespace launcher_detail {
 
     LauncherSectionRow(
         LauncherListStyle style, SelectCallback onSelect, ActivateCallback onActivate,
-        SecondaryActivateCallback onSecondaryActivate, ActivateCallback onNewWindow
+        SecondaryActivateCallback onSecondaryActivate
     )
         : m_style(style), m_onSelect(std::move(onSelect)),
-          m_onActivate(std::move(onActivate)), m_onSecondaryActivate(std::move(onSecondaryActivate)),
-          m_onNewWindow(std::move(onNewWindow)) {
+          m_onActivate(std::move(onActivate)), m_onSecondaryActivate(std::move(onSecondaryActivate)) {
       auto header = ui::row({
           .out = &m_header,
           .align = FlexAlign::Center,
@@ -1192,21 +1229,6 @@ namespace launcher_detail {
         }));
         area->addChild(std::move(emojiCell));
         area->addChild(std::move(listRow));
-        if (slot == 0) {
-          const auto bound = [this](const ActivateCallback& callback) {
-            return [this, &callback] {
-              if (m_boundResultIndices[0].has_value() && callback) {
-                callback(*m_boundResultIndices[0]);
-              }
-            };
-          };
-          auto topHit = std::make_unique<LauncherTopHitRow>(
-              m_style.scale, bound(m_onActivate), bound(m_onNewWindow)
-          );
-          topHit->setVisible(false);
-          m_topHit = topHit.get();
-          area->addChild(std::move(topHit));
-        }
         m_areas[slot] = static_cast<InputArea*>(addChild(std::move(area)));
       }
     }
@@ -1228,14 +1250,9 @@ namespace launcher_detail {
 
     void bind(
         const LauncherSectionRowData& row, const std::vector<LauncherResult>& results,
-        std::optional<std::size_t> selectedResultIndex, float width, float height, bool newWindow,
-        const std::string& topHitSubtitle
+        std::optional<std::size_t> selectedResultIndex, float width, float height
     ) {
       m_results = &results;
-      m_isTopHit = row.kind == LauncherSectionRowData::Kind::TopHit;
-      m_topHitNewWindow = newWindow;
-      m_topHitSubtitle = topHitSubtitle;
-      m_topHit->setVisible(m_isTopHit);
       m_selectedResultIndex = selectedResultIndex;
       setSize(width, height);
 
@@ -1279,7 +1296,7 @@ namespace launcher_detail {
         m_boundResultIndices[slot] = active ? std::optional<std::size_t>(row.resultIndices[slot]) : std::nullopt;
         m_areas[slot]->setVisible(active);
         m_tiles[slot]->setVisible(active && m_gridView && !cells);
-        m_listRows[slot]->setVisible(active && !m_gridView && !cells && !m_isTopHit);
+        m_listRows[slot]->setVisible(active && !m_gridView && !cells);
         m_emojiCells[slot]->setVisible(active && cells);
         m_emojiLabels[slot]->setVisible(m_cellGrid == CellGrid::Emoji);
         m_cellImages[slot]->setVisible(false);
@@ -1293,9 +1310,6 @@ namespace launcher_detail {
         m_tiles[slot]->setSize(cellWidth, height);
         m_listRows[slot]->setPosition(0.0F, 0.0F);
         m_listRows[slot]->setSize(cellWidth, height);
-        if (slot == 0) {
-          m_topHit->setPosition(0.0F, 0.0F);
-        }
         // An emoji row holds the row gap: the cell sits centred in it.
         const float rowGap = emoji ? gap : 0.0F;
         m_emojiCells[slot]->setPosition(0.0F, rowGap / 2.0F);
@@ -1340,11 +1354,6 @@ namespace launcher_detail {
               selected ? colorSpecFromRole(ColorRole::Lens)
                        : (m_areas[slot]->hovered() ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
           );
-        } else if (m_isTopHit) {
-          m_topHit->bind(
-              (*m_results)[resultIndex], m_areas[slot]->width(), m_areas[slot]->height(),
-              m_selectedResultIndex == resultIndex, m_areas[slot]->hovered(), m_topHitNewWindow, m_topHitSubtitle
-          );
         } else if (m_gridView) {
           m_tiles[slot]->setListStyle(m_style);
           m_tiles[slot]->bind(
@@ -1354,7 +1363,7 @@ namespace launcher_detail {
         } else {
           m_listRows[slot]->setListStyle(m_style);
           m_listRows[slot]->bind(
-              renderer, (*m_results)[resultIndex], m_areas[slot]->width(), m_areas[slot]->height(),
+              renderer, (*m_results)[resultIndex], resultIndex, m_areas[slot]->width(), m_areas[slot]->height(),
               m_selectedResultIndex == resultIndex, m_areas[slot]->hovered()
           );
         }
@@ -1384,10 +1393,6 @@ namespace launcher_detail {
     std::array<InputArea*, kMaxSectionColumns> m_areas{};
     std::array<LauncherAppGridTile*, kMaxSectionColumns> m_tiles{};
     std::array<LauncherResultRow*, kMaxSectionColumns> m_listRows{};
-    LauncherTopHitRow* m_topHit = nullptr;
-    bool m_isTopHit = false;
-    bool m_topHitNewWindow = false;
-    std::string m_topHitSubtitle;
     std::array<Flex*, kMaxSectionColumns> m_emojiCells{};
     std::array<Label*, kMaxSectionColumns> m_emojiLabels{};
     std::array<std::optional<std::size_t>, kMaxSectionColumns> m_boundResultIndices{};
@@ -1396,7 +1401,6 @@ namespace launcher_detail {
     SelectCallback m_onSelect;
     ActivateCallback m_onActivate;
     SecondaryActivateCallback m_onSecondaryActivate;
-    ActivateCallback m_onNewWindow;
     bool m_gridView = false;
   };
 

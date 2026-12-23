@@ -924,37 +924,36 @@ scene_busy_ms = 400  # scene_busy, scene_secret and scene_remote ease between 0 
 scene_secret_dim = 0.75  # at a password prompt the scene fades this far toward the theme surface
 
 [component.launcher]  # 9.14
-width = 808.0  # concept C search row: capsule + 4 mode drops; the results piece takes the same width
+width = 780.0  # one glass sheet: the search line, the list and, beside it, a preview or the actions
 padding = 16.0
-search = 56.0
+search = 64.0
 search_radius = "= component.sheet.radius"
-mode_drop = "= component.launcher.search"
-field_text = 20.0  # concept C capsule text, weight 400
-results_padding = 8.0
-results_radius = "= component.sheet.radius"
+mode_button = 32.0  # Apps, Files, Clipboard, Emoji and Power in the search line, while the field is empty
+field_text = 21.0  # weight 400
+results_padding = 12.0  # beside and under the list
 columns = 6
 rows = 3  # apps grid rows per page (15 apps beside the category list)
 cell_height = 112.0
 category_list = 168.0  # apps category list beside the grid: rows 32, glyph, name, count
 icon = 64.0
 section_header = 28.0
-row = 44.0
-row_tall = 48.0  # two-line rows (clipboard)
-row_icon = 32.0
-row_radius = 20.0
-top_hit = 72.0  # best app match above the sections: icon 56 + p 8 above and below
-top_hit_icon = 56.0
-top_hit_icon_radius = 14.0
+row = 50.0
+row_tall = 52.0  # two-line rows (clipboard)
+answer = 92.0  # a sum or conversion: the answer in title-1 over what was typed, a fill_1 card in the list
+row_icon = 30.0
+row_radius = "= component.sheet.radius - component.launcher.results_padding"
 emoji = 32.0
 emoji_cell = 56.0  # emoji grid cell height, r16; 12 columns, gap space.p4, side inset space.p12
-emoji_preview = 88.0
 gif_cell = 96.0
 sticker_cell = 80.0
-footer = 36.0
 tabs = 40.0
-list_pane = 360.0
-preview_min = 320.0
-preview_media = 160.0
+preview_pane = 212.0  # a file: picture, name, size and age; no box of its own
+preview_clip = 320.0  # a clipboard entry: its text or picture
+preview_media = 158.0
+actions_pane = 312.0  # Ctrl+K: the actions take the preview's place
+action_row = 37.0
+action_icon = 19.0
+action_radius = 11.0
 hover_scale = 1.05  # an app tile's icon on hover or selection, eased on spring.snap, as the dock
 hover_glow = 16.0  # the soft halo around a hovered tile's icon fades over this many px
 hover_glow_alpha = 0.12  # label_1 at this alpha under the halo

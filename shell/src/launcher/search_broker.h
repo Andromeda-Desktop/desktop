@@ -28,7 +28,12 @@ public:
     bool applicationsOnly = false;
     bool trackUsage = true;
     bool sortByUsage = false;
+    // What the user calls a result: nickname -> "provider:id". Null for none.
+    const std::unordered_map<std::string, std::string>* nicknames = nullptr;
   };
+
+  // The text as nicknames and picks compare it: trimmed, in one case.
+  [[nodiscard]] static std::string foldedText(std::string_view text);
 
   struct Outcome {
     std::vector<LauncherResult> results;
@@ -64,6 +69,8 @@ public:
 private:
   std::vector<LauncherResult> ask(LauncherProvider& provider, std::string_view text, bool prefixed);
   [[nodiscard]] bool isStale(const LauncherProvider& provider) const;
+  // Lifts the results the user has a nickname for or opened before for this text; a nickname brings its result in.
+  void applyHabits(const Request& request, std::vector<LauncherResult>& results, std::int64_t now) const;
   [[nodiscard]] std::vector<std::string> demotedProviders() const;
 
   const std::vector<std::unique_ptr<LauncherProvider>>& m_providers;

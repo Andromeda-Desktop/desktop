@@ -156,6 +156,7 @@ class PolkitAgent;
 class PowerProfilesService;
 class ScreenSaverService;
 class ClipboardProvider;
+class SettingsProvider;
 class FilesProvider;
 class SessionBus;
 class SoundPlayer;
@@ -549,6 +550,7 @@ private:
   FilesProvider* m_filesProvider = nullptr;
   // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
   ClipboardProvider* m_clipboardProvider = nullptr;
+  SettingsProvider* m_settingsProvider = nullptr;
   // Ids of plugin-backed panels currently registered with m_panelManager, so a
   // reload can retire the previous set before registering the new one.
   std::vector<std::string> m_pluginPanelIds;

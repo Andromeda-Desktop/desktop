@@ -1028,6 +1028,13 @@ struct ShellConfig {
     bool sortByUsage = true;
     // Desktop entry IDs shown in manual order in the Pinned view.
     std::vector<std::string> pinned;
+    // The other results shown before the ones used last: "provider:id" in the user's order.
+    std::vector<std::string> favorites;
+    // Short names for web addresses: name -> URL, with {query} where a typed value goes; an empty URL turns off a
+    // built-in one.
+    std::unordered_map<std::string, std::string> quicklinks;
+    // What the user calls a result: nickname -> "provider:id"; an empty target is none.
+    std::unordered_map<std::string, std::string> nicknames;
     EmojiSkinTone emojiSkinTone = EmojiSkinTone::None;
 
     struct DmenuConfig {
