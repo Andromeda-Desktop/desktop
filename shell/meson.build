@@ -657,6 +657,7 @@ _noctalia_source_paths = [
   'src/shell/osd/privacy_osd.cpp',
   'src/shell/osd/osd_overlay.cpp',
   'src/shell/osd/toast_overlay.cpp',
+  'src/shell/shelf/file_card.cpp',
   'src/shell/shelf/held_files.cpp',
   'src/shell/shelf/listing.cpp',
   'src/shell/shelf/shelf_store.cpp',
