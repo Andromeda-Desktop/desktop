@@ -10,6 +10,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -111,7 +112,16 @@ private:
   void animateFlip();
   // Where the tile is on screen, in the edit grid.
   [[nodiscard]] std::pair<float, float> editPlace(const Flex& card) const;
-  void fadeIn(Node& node);
+  // Where a part of edit mode is on screen, in the page, and how fast it slides.
+  struct EditFlip {
+    Node* node = nullptr;
+    float x = 0.0F;
+    float y = 0.0F;
+    float velocityX = 0.0F;
+    float velocityY = 0.0F;
+  };
+  [[nodiscard]] EditFlip editFlip(Node& node) const;
+  void fadeIn(Node& node, float from = 0.0F, float to = 1.0F);
   void startStagger();
   bool focusSlider(Slider* slider);
   // The column below the tiles, top to bottom; Up and Down skip hidden steps.
@@ -184,7 +194,9 @@ private:
   bool m_editRebuildPending = false;
   bool m_focusFirstTile = false;
   bool m_staggerPending = false;
-  std::vector<std::pair<Flex*, std::pair<float, float>>> m_flipFrom; // tile -> position in the grid before a reflow
+  std::vector<EditFlip> m_flipFrom; // the parts a reflow or rebuild moves, as they were before it
+  Label* m_galleryTitle = nullptr;
+  Label* m_editHint = nullptr;
   Button* m_notificationsButton = nullptr;
   Box* m_unreadBadge = nullptr; // accent dot on the footer bell while there are unread notifications
   std::vector<std::pair<float, float>> m_slotPos; // edit slot origins in the grid from the last layout (not animated)
@@ -198,7 +210,7 @@ private:
     AnimationManager::Id y = 0;
     AnimationManager::Id scale = 0;
   };
-  std::unordered_map<const Flex*, EditMotion> m_editMotion;
+  std::unordered_map<const Node*, EditMotion> m_editMotion;
   Timer m_progressTimer;
   bool m_active = false;
   Button* m_tileSource = nullptr;

@@ -72,6 +72,7 @@ namespace {
   class BadgedCard : public Flex {
   public:
     Flex* badge = nullptr;
+    std::string id;
     bool addMode = false;
     float scale = 1.0F;
 
@@ -679,6 +680,8 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_tileDragging = false;
   m_swallowClick = false;
   m_flipFrom.clear();
+  m_galleryTitle = nullptr;
+  m_editHint = nullptr;
   m_staggerPending = true;
   m_editMotion.clear();
   m_editReflowPending = false;
@@ -1337,7 +1340,7 @@ void QuickPage::doLayout(Renderer& renderer, float contentWidth, float bodyHeigh
   }
   if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()) {
     const Flex* dragged = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-    std::erase_if(m_flipFrom, [dragged](const auto& entry) { return entry.first == dragged; });
+    std::erase_if(m_flipFrom, [dragged](const EditFlip& entry) { return entry.node == dragged; });
   }
   animateFlip();
   placeDraggedTile();
@@ -1376,19 +1379,35 @@ std::pair<float, float> QuickPage::editPlace(const Flex& card) const {
   return {offsetIn(&card, m_editGrid, false) + card.translationX(), offsetIn(&card, m_editGrid, true) + card.translationY()};
 }
 
-// The tiles that changed slot slide from where they were to where layout put them; one still on its way keeps its speed.
+QuickPage::EditFlip QuickPage::editFlip(Node& node) const {
+  EditFlip flip{
+      .node = &node,
+      .x = offsetIn(&node, m_root, false) + node.translationX(),
+      .y = offsetIn(&node, m_root, true) + node.translationY(),
+  };
+  const AnimationManager* manager = node.animationManager();
+  if (const auto motion = m_editMotion.find(&node); motion != m_editMotion.end() && manager != nullptr) {
+    flip.velocityX = manager->velocity(motion->second.x);
+    flip.velocityY = manager->velocity(motion->second.y);
+  }
+  return flip;
+}
+
+// The parts that changed place slide from where they were to where layout put them; one still on its way keeps its speed.
 void QuickPage::animateFlip() {
-  for (const auto& [card, from] : m_flipFrom) {
-    AnimationManager* manager = card->animationManager();
-    const float dx = from.first - offsetIn(card, m_editGrid, false);
-    const float dy = from.second - offsetIn(card, m_editGrid, true);
+  for (const EditFlip& from : m_flipFrom) {
+    Node* node = from.node;
+    AnimationManager* manager = node->animationManager();
+    const float dx = from.x - offsetIn(node, m_root, false);
+    const float dy = from.y - offsetIn(node, m_root, true);
     if (manager == nullptr) {
-      card->setTranslation(0.0F, 0.0F);
+      node->setTranslation(0.0F, 0.0F);
       continue;
     }
-    EditMotion& motion = m_editMotion[card];
-    const auto slide = [manager, target = card](AnimationManager::Id& id, float offset, std::function<void(float)> apply) {
-      const float velocity = manager->velocity(id);
+    EditMotion& motion = m_editMotion[node];
+    const auto slide = [manager, target = node](
+                           AnimationManager::Id& id, float offset, float velocity, std::function<void(float)> apply
+                       ) {
       manager->cancel(id);
       apply(offset);
       id = manager->animateSpring(
@@ -1398,20 +1417,20 @@ void QuickPage::animateFlip() {
     if (std::abs(dx) < 0.5F && std::abs(dy) < 0.5F) {
       continue;
     }
-    slide(motion.x, dx, [target = card](float v) { target->setTranslation(v, target->translationY()); });
-    slide(motion.y, dy, [target = card](float v) { target->setTranslation(target->translationX(), v); });
+    slide(motion.x, dx, from.velocityX, [target = node](float v) { target->setTranslation(v, target->translationY()); });
+    slide(motion.y, dy, from.velocityY, [target = node](float v) { target->setTranslation(target->translationX(), v); });
   }
   m_flipFrom.clear();
 }
 
-void QuickPage::fadeIn(Node& node) {
+void QuickPage::fadeIn(Node& node, float from, float to) {
   AnimationManager* manager = node.animationManager();
   if (manager == nullptr) {
     return;
   }
   Node* target = &node;
-  target->setOpacity(0.0F);
-  manager->animateSpring(0.0F, 1.0F, springOf(Tokens::springFade), [target](float v) { target->setOpacity(v); }, {}, target, 0.0F, Unit::Progress);
+  target->setOpacity(from);
+  manager->animateSpring(from, to, springOf(Tokens::springFade), [target](float v) { target->setOpacity(v); }, {}, target, 0.0F, Unit::Progress);
 }
 
 void QuickPage::startStagger() {
@@ -1730,7 +1749,7 @@ void QuickPage::buildEditParts(Flex& root) {
         card->parent()->setZIndex(0);
       }
       m_flipFrom.clear();
-      m_flipFrom.push_back({card, editPlace(*card)});
+      m_flipFrom.push_back(editFlip(*card));
       PanelManager::instance().requestLayout();
     }
     m_dragIndex = -1;
@@ -1810,7 +1829,7 @@ void QuickPage::buildEditParts(Flex& root) {
     m_editReflowPending = true;
     m_flipFrom.clear();
     for (Flex* card : m_editCards) {
-      m_flipFrom.push_back({card, editPlace(*card)});
+      m_flipFrom.push_back(editFlip(*card));
     }
     reflowEditGrid();
     m_editCards[static_cast<std::size_t>(slot)]->setScale(Tokens::componentEditDragScale);
@@ -1875,7 +1894,7 @@ void QuickPage::syncLiftShadow() {
   const float w = card->width() * scale;
   const float h = card->height() * scale;
   m_liftShadow->setVisible(true);
-  m_liftShadow->setRadius(Style::scaledRadius(Tokens::componentTileRadius, s) * scale);
+  m_liftShadow->setRadius(Style::pillRadius(w, h));
   m_liftShadow->setPosition(
       offsetIn(card, m_editGrid, false) + (card->width() - w) * 0.5F,
       offsetIn(card, m_editGrid, true) + (card->height() - h) * 0.5F + Tokens::elevationE3.keyY * s
@@ -1934,6 +1953,25 @@ int QuickPage::editSlotAt(float x, float y) const {
 
 void QuickPage::rebuildEdit() {
   const float s = contentScale();
+  struct Shown {
+    EditFlip flip;
+    float opacity = 1.0F;
+    bool addMode = false;
+  };
+  std::unordered_map<std::string, Shown> shown;
+  for (const std::vector<Flex*>* cards : {&m_editCards, &m_galleryCards}) {
+    for (Flex* card : *cards) {
+      const auto* badged = static_cast<BadgedCard*>(card);
+      shown.try_emplace(badged->id, Shown{editFlip(*card), card->opacity(), badged->addMode});
+    }
+  }
+  const bool wasShown = !shown.empty();
+  const std::optional<EditFlip> titleFrom = m_galleryTitle != nullptr ? std::optional{editFlip(*m_galleryTitle)} : std::nullopt;
+  const std::optional<EditFlip> hintFrom = m_editHint != nullptr ? std::optional{editFlip(*m_editHint)} : std::nullopt;
+  m_flipFrom.clear();
+  m_editMotion.clear();
+  m_galleryTitle = nullptr;
+  m_editHint = nullptr;
   m_extras.clear();
   m_galleryCards.clear();
   m_galleryIds.clear();
@@ -1954,6 +1992,7 @@ void QuickPage::rebuildEdit() {
     }
     built.push_back(id);
     auto* badged = static_cast<BadgedCard*>(card.get());
+    badged->id = id;
     badged->scale = s;
     auto badge = makeBadge(false, s);
     badged->badge = badge.get();
@@ -1985,6 +2024,7 @@ void QuickPage::rebuildEdit() {
       continue;
     }
     auto* badged = static_cast<BadgedCard*>(card.get());
+    badged->id = id;
     badged->scale = s;
     badged->addMode = true;
     card->setFill(colorSpecFromRole(ColorRole::Fill1, 0.0F));
@@ -1998,9 +2038,8 @@ void QuickPage::rebuildEdit() {
     gallery.push_back(std::move(card));
   }
   if (!gallery.empty()) {
-    Label* title = nullptr;
-    auto titleLabel = makeLabel(title, Tokens::typeFootnote, s, ColorRole::Label1);
-    title->setText(i18n::tr("control-center.quick.add-controls"));
+    auto titleLabel = makeLabel(m_galleryTitle, Tokens::typeFootnote, s, ColorRole::Label1);
+    m_galleryTitle->setText(i18n::tr("control-center.quick.add-controls"));
     m_editGallery->addChild(std::move(titleLabel));
     const float drop = Tokens::componentTileHeight * s;
     for (std::size_t i = 0; i < gallery.size(); i += kDropsPerRow) {
@@ -2020,10 +2059,39 @@ void QuickPage::rebuildEdit() {
       m_editGallery->addChild(std::move(row));
     }
   }
-  Label* hint = nullptr;
-  auto hintLabel = makeLabel(hint, Tokens::typeFootnote, s, ColorRole::Label3);
-  hint->setText(i18n::tr("control-center.quick.edit-hint"));
+  auto hintLabel = makeLabel(m_editHint, Tokens::typeFootnote, s, ColorRole::Label2);
+  m_editHint->setText(i18n::tr("control-center.quick.edit-hint"));
   m_editGallery->addChild(std::move(hintLabel));
+  if (wasShown) {
+    const auto moveFrom = [this](Node* node, const std::optional<EditFlip>& from) {
+      if (node == nullptr) {
+        return;
+      }
+      if (!from.has_value()) {
+        fadeIn(*node);
+        return;
+      }
+      m_flipFrom.push_back(*from);
+      m_flipFrom.back().node = node;
+    };
+    for (const std::vector<Flex*>* cards : {&m_editCards, &m_galleryCards}) {
+      for (Flex* card : *cards) {
+        const auto* badged = static_cast<BadgedCard*>(card);
+        const auto from = shown.find(badged->id);
+        if (from == shown.end()) {
+          moveFrom(card, std::nullopt);
+          continue;
+        }
+        moveFrom(card, from->second.flip);
+        if (from->second.addMode != badged->addMode) {
+          fadeIn(*card, from->second.opacity, card->opacity());
+          fadeIn(*badged->badge);
+        }
+      }
+    }
+    moveFrom(m_galleryTitle, titleFrom);
+    moveFrom(m_editHint, hintFrom);
+  }
   syncExtras();
   m_editReflowPending = true;
   PanelManager::instance().requestLayout();
@@ -2085,6 +2153,10 @@ void QuickPage::setEditing(bool editing) {
     m_extras.clear();
     clearChildren(*m_editGrid, m_editArea);
     clearChildren(*m_editGallery, m_galleryArea);
+    m_flipFrom.clear();
+    m_editMotion.clear();
+    m_galleryTitle = nullptr;
+    m_editHint = nullptr;
     m_editCards.clear();
     m_editRows.clear();
     m_editHalf.clear();
