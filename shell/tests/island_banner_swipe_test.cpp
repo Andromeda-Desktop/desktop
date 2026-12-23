@@ -1,7 +1,9 @@
+#include "motion/desk_motion.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "tests/test_check.h"
 
 #include <cmath>
+#include <cstdint>
 
 namespace {
 
@@ -22,8 +24,8 @@ namespace {
     // Past half the travel at rest, or a slow drag that a flick carries past it.
     TEST_CHECK(bannerSwipeDismisses(400.0F, 0.0F, limit));
     TEST_CHECK(!bannerSwipeDismisses(120.0F, 0.0F, limit));
-    TEST_CHECK(bannerSwipeDismisses(60.0F, 0.6F, limit));
-    TEST_CHECK(!bannerSwipeDismisses(300.0F, -1.0F, limit));
+    TEST_CHECK(bannerSwipeDismisses(60.0F, 600.0F, limit));
+    TEST_CHECK(!bannerSwipeDismisses(300.0F, -1000.0F, limit));
   }
 
   void testSwipeUpDismissesAndDownRubberBands() {
@@ -36,9 +38,31 @@ namespace {
     TEST_CHECK(!bannerSwipeDismisses(10.0F, 0.0F, limit));
   }
 
+  void testCaughtCardStaysUnderTheHand() {
+    for (const float limit : {700.0F, -90.0F}) {
+      for (const float offset : {-24.0F, 0.0F, 24.0F}) {
+        TEST_CHECK(std::abs(bannerSwipeOffset(bannerSwipeTravel(offset, limit), limit) - offset) < 1e-3F);
+      }
+    }
+  }
+
+  void testReleaseSpeedIsTheTrendOfTheLast100Ms() {
+    desk::motion::VelocityTracker speed;
+    TEST_CHECK(speed.velocity(0) == 0.0);
+    // 1000 px/s, with the last pair of samples out of step.
+    for (std::uint32_t t = 0; t <= 200; t += 10) {
+      speed.push(t == 190 ? t + 6.0 : t, t);
+    }
+    TEST_CHECK(std::abs(speed.velocity(200) - 1000.0) < 50.0);
+    // A card held still has no speed left.
+    TEST_CHECK(speed.velocity(320) == 0.0);
+  }
+
 } // namespace
 
 int main() {
+  testCaughtCardStaysUnderTheHand();
+  testReleaseSpeedIsTheTrendOfTheLast100Ms();
   testSlopThenAxisStays();
   testSwipeRightFollowsAndDismisses();
   testSwipeUpDismissesAndDownRubberBands();

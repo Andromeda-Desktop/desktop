@@ -113,8 +113,6 @@ namespace andromeda {
     // Stop a physics spring once its remaining energy cannot leave the projected target's pixel rounding cell. Returns
     // true only when the spring was finished. The solver remains untouched while any visible motion is still possible.
     [[nodiscard]] bool finishSpringTail(double pixelsPerUnit);
-    // How far the value can still move: a physics spring's displacement bound, else the distance to the target.
-    [[nodiscard]] double remainingBound() const;
     // Shift from, current and target by the same amount, keeping any motion intact. For a coordinate space that is
     // renumbered under a running animation.
     void translate(double delta);
@@ -142,6 +140,10 @@ namespace andromeda {
     // period before its first tick, so the first frame drawn already moves instead of repeating the resting one.
     static void setFirstStep(double msec) { s_firstStepMsec = msec; }
     [[nodiscard]] static double firstStep() { return s_firstStepMsec; }
+    // How far a gap of the frame clock advances a motion, ms: never backwards, and a stall as one long frame.
+    [[nodiscard]] static double clockStep(double gapMsec) {
+      return s_stallClamp ? desk::motion::frameStepMs(gapMsec) : (gapMsec > 0.0 ? gapMsec : 0.0);
+    }
 
   private:
     static inline bool s_stallClamp = false;
@@ -163,14 +165,12 @@ namespace andromeda {
     bool m_physics = false;
   };
 
-  // Helper class for animating 4-channel float RGBA colors smoothly with arbitrary curves.
-  // Perfect for animated border transitions and unfocused window dimming.
+  // A color that moves through OkLab, each channel an AnimatedValue, so an interrupted spring keeps its speed towards the
+  // new color.
   class AnimatedColor {
   public:
-    AnimatedColor() = default;
-    explicit AnimatedColor(const std::array<float, 4>& initialColor)
-        : m_from(initialColor), m_target(initialColor), m_current(initialColor), m_fromOkLab(srgbToOkLab(initialColor)),
-          m_targetOkLab(m_fromOkLab) {}
+    AnimatedColor() : AnimatedColor(0.0F, 0.0F, 0.0F, 1.0F) {}
+    explicit AnimatedColor(const std::array<float, 4>& initialColor) { snap(initialColor); }
     AnimatedColor(float r, float g, float b, float a = 1.0F) : AnimatedColor(std::array<float, 4>{r, g, b, a}) {}
 
     // Snap immediately to target color
@@ -193,12 +193,15 @@ namespace andromeda {
 
     [[nodiscard]] const std::array<float, 4>& target() const { return m_target; }
     [[nodiscard]] const std::array<float, 4>& from() const { return m_from; }
-    [[nodiscard]] bool animating() const { return m_animating; }
-    [[nodiscard]] const AnimationCurve& curve() const { return m_curve; }
-    [[nodiscard]] double progress() const;
-    [[nodiscard]] uint64_t durationMs() const { return m_durationMsec; }
-    [[nodiscard]] uint64_t transitionId() const { return m_transitionId; }
-    [[nodiscard]] const std::array<float, 4>& shaderSeed() const { return m_shaderSeed; }
+    [[nodiscard]] bool animating() const;
+    // The timeline of the channel with the most travel stands for the color's.
+    [[nodiscard]] const AnimationCurve& curve() const { return lead().curve(); }
+    [[nodiscard]] double progress() const { return lead().progress(); }
+    // The share of the way covered, the curve applied.
+    [[nodiscard]] double travelled() const;
+    [[nodiscard]] uint64_t durationMs() const { return lead().durationMs(); }
+    [[nodiscard]] uint64_t transitionId() const { return lead().transitionId(); }
+    [[nodiscard]] const std::array<float, 4>& shaderSeed() const { return lead().shaderSeed(); }
 
     [[nodiscard]] float r() const { return m_current[0]; }
     [[nodiscard]] float g() const { return m_current[1]; }
@@ -206,18 +209,13 @@ namespace andromeda {
     [[nodiscard]] float a() const { return m_current[3]; }
 
   private:
-    std::array<float, 4> m_from{0.0F, 0.0F, 0.0F, 1.0F};
-    std::array<float, 4> m_target{0.0F, 0.0F, 0.0F, 1.0F};
-    std::array<float, 4> m_current{0.0F, 0.0F, 0.0F, 1.0F};
-    OkLab m_fromOkLab;
-    OkLab m_targetOkLab;
-    double m_progress = 1.0; // linear fraction as of the last tick(); 1.0 when never animating
-    double m_startMsec = 0;
-    uint64_t m_durationMsec = 1;
-    uint64_t m_transitionId = 0;
-    std::array<float, 4> m_shaderSeed{};
-    AnimationCurve m_curve{.easing = Easing::EaseOutCubic};
-    bool m_animating = false;
+    [[nodiscard]] const AnimatedValue& lead() const { return m_channels[m_lead]; }
+
+    std::array<float, 4> m_from{};
+    std::array<float, 4> m_target{};
+    std::array<float, 4> m_current{};
+    std::array<AnimatedValue, 4> m_channels; // OkLab lightness, a, b, then alpha
+    std::size_t m_lead = 0;
   };
 
 } // namespace andromeda

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Plugin lock widgets draw in `noctalia lock-helper`, not in the shell (L5b). While locked the helper starts and its
+# Plugin lock widgets draw in `andromeda-shell lock-helper`, not in the shell (L5b). While locked the helper starts and its
 # frame shows (the box slot), and a shader slot reaches the shell as a dmabuf (a green box at
 # 400,200). A shader lock wallpaper (lockscreen.wallpaper = a .frag file) fills the background (green at
 # 40,600). Killing the helper leaves the session locked, the shell starts a new helper, and the password field
-# still takes input (a wrong password reaches PAM). P0: with the lock process (`noctalia lock`) running, the shell
+# still takes input (a wrong password reaches PAM). P0: with the lock process (`andromeda-shell lock`) running, the shell
 # delegates the lock; the lock process runs the helper (the shell starts none), and a face match unlocks and ends the
-# helper. P2: the shell dies while locked; the lock process (`noctalia
+# helper. P2: the shell dies while locked; the lock process (`andromeda-shell
 # lock`) locks again and runs its own helper with the same frames, and a killed helper restarts there too. Writes
 # noctalia*.log, lock*.log, mock.log and calls.txt to $OUT
 # (default ./artifacts/lock-helper-crash).

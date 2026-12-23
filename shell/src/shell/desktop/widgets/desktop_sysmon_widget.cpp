@@ -1,11 +1,11 @@
 #include "shell/desktop/widgets/desktop_sysmon_widget.h"
 
-#include "config/config_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/text/glyph_registry.h"
 #include "system/format_units.h"
 #include "system/system_monitor_service.h"
+#include "system/sysmon_threshold_profile.h"
 #include "ui/builders.h"
 #include "ui/controls/graph.h"
 #include "ui/controls/progress_bar.h"
@@ -29,6 +29,14 @@ namespace {
     ColorSpec track = fill;
     track.alpha *= 0.3F;
     return track;
+  }
+
+  // The accent is a fill: text and symbols take its text ink.
+  [[nodiscard]] ColorSpec textColor(ColorSpec line) {
+    if (line.role == ColorRole::Accent) {
+      line.role = ColorRole::AccentText;
+    }
+    return line;
   }
 
   [[nodiscard]] double gradientFactor(double value, double activityThreshold, double criticalThreshold) {
@@ -82,7 +90,7 @@ namespace {
 } // namespace
 
 DesktopSysmonWidget::DesktopSysmonWidget(SystemMonitorService* monitor, Options options)
-    : m_monitor(monitor), m_config(options.config), m_stat(options.stat), m_stat2(options.stat2),
+    : m_monitor(monitor), m_stat(options.stat), m_stat2(options.stat2),
       m_displayMode(options.displayMode), m_gaugeLayout(options.gaugeLayout), m_lineColor(options.lineColor),
       m_lineColor2(options.lineColor2), m_highlightColor(options.highlightColor),
       m_networkInterface(std::move(options.networkInterface)), m_networkSpeedUnit(options.networkSpeedUnit),
@@ -221,14 +229,9 @@ void DesktopSysmonWidget::onFrameTick(float deltaMs, Renderer& renderer) {
     return;
   }
   if (m_monitor != nullptr) {
-    if (m_monitor->isRunning()) {
-      const auto latestSampleAt = m_monitor->latest().sampledAt;
-      if (latestSampleAt != std::chrono::steady_clock::time_point{} && latestSampleAt != m_lastSampleAt) {
-        updateGraph(renderer);
-        syncLabel();
-      }
-    } else {
-      clearGraph();
+    const auto latestSampleAt = m_monitor->latest().sampledAt;
+    if (latestSampleAt != std::chrono::steady_clock::time_point{} && latestSampleAt != m_lastSampleAt) {
+      updateGraph(renderer);
       syncLabel();
     }
   }
@@ -491,11 +494,11 @@ void DesktopSysmonWidget::layoutGraphMode(Renderer& renderer) {
   };
 
   float w1 = 0.0F, h1 = 0.0F;
-  measureGroup(m_glyph, m_label, m_lineColor, w1, h1);
+  measureGroup(m_glyph, m_label, textColor(m_lineColor), w1, h1);
 
   float w2 = 0.0F, h2 = 0.0F;
   if (m_glyph2 != nullptr) {
-    measureGroup(m_glyph2, m_label2, m_lineColor2, w2, h2);
+    measureGroup(m_glyph2, m_label2, textColor(m_lineColor2), w2, h2);
   }
 
   const float totalW = kBaseWidth * scale;
@@ -543,11 +546,7 @@ void DesktopSysmonWidget::doUpdate(Renderer& renderer) {
     return;
   }
 
-  if (m_monitor->isRunning()) {
-    updateGraph(renderer);
-  } else {
-    clearGraph();
-  }
+  updateGraph(renderer);
   syncLabel();
 }
 
@@ -564,24 +563,21 @@ void DesktopSysmonWidget::syncGaugeProgress(double normalized) {
 }
 
 void DesktopSysmonWidget::syncValueColor() {
-  const Color valueColor = currentValueColor(m_lineColor);
+  const Color valueInk = currentValueColor(textColor(m_lineColor));
   if (m_glyph != nullptr) {
-    m_glyph->setColor(valueColor);
+    m_glyph->setColor(valueInk);
   }
   if (m_label != nullptr) {
-    m_label->setColor(valueColor);
+    m_label->setColor(valueInk);
   }
   if (m_gauge != nullptr) {
-    m_gauge->setFill(valueColor);
+    m_gauge->setFill(currentValueColor(m_lineColor));
     m_gauge->setTrack(gaugeTrackColor(m_lineColor));
   }
 }
 
 Color DesktopSysmonWidget::currentValueColor(ColorSpec baseColor) const {
   const Color base = resolveColorSpec(baseColor);
-  if (m_config == nullptr) {
-    return base;
-  }
   const Color highlight = resolveColorSpec(m_highlightColor);
   const auto [activityThreshold, criticalThreshold] = currentThresholds();
   const auto factor = static_cast<float>(gradientFactor(currentGradientValue(), activityThreshold, criticalThreshold));
@@ -589,38 +585,39 @@ Color DesktopSysmonWidget::currentValueColor(ColorSpec baseColor) const {
 }
 
 std::pair<double, double> DesktopSysmonWidget::currentThresholds() const {
-  if (m_config == nullptr) {
-    return {0.0, 100.0};
-  }
-  const auto& monitorConfig = m_config->config().system.monitor;
+  using noctalia::sysmon::Stat;
+  const auto thresholds = [](Stat stat) -> std::pair<double, double> {
+    const auto profile = noctalia::sysmon::thresholdProfile(stat);
+    return {profile.activityDefault, profile.criticalDefault};
+  };
   switch (m_stat) {
   case DesktopSysmonStat::CpuUsage:
-    return {monitorConfig.cpuUsageActivityThreshold, monitorConfig.cpuUsageCriticalThreshold};
+    return thresholds(Stat::CpuUsage);
   case DesktopSysmonStat::CpuTemp:
-    return {monitorConfig.cpuTempActivityThreshold, monitorConfig.cpuTempCriticalThreshold};
+    return thresholds(Stat::CpuTemp);
   case DesktopSysmonStat::CpuFreq:
-    return {monitorConfig.cpuFreqActivityThreshold, monitorConfig.cpuFreqCriticalThreshold};
+    return thresholds(Stat::CpuFreq);
   case DesktopSysmonStat::GpuTemp:
-    return {monitorConfig.gpuTempActivityThreshold, monitorConfig.gpuTempCriticalThreshold};
+    return thresholds(Stat::GpuTemp);
   case DesktopSysmonStat::GpuUsage:
-    return {monitorConfig.gpuUsageActivityThreshold, monitorConfig.gpuUsageCriticalThreshold};
+    return thresholds(Stat::GpuUsage);
   case DesktopSysmonStat::GpuVram:
   case DesktopSysmonStat::GpuVramUsed:
-    return {monitorConfig.gpuVramActivityThreshold, monitorConfig.gpuVramCriticalThreshold};
+    return thresholds(Stat::GpuVram);
   case DesktopSysmonStat::RamPct:
-    return {monitorConfig.ramPctActivityThreshold, monitorConfig.ramPctCriticalThreshold};
+    return thresholds(Stat::RamPct);
   case DesktopSysmonStat::SwapPct:
-    return {monitorConfig.swapPctActivityThreshold, monitorConfig.swapPctCriticalThreshold};
+    return thresholds(Stat::SwapPct);
   case DesktopSysmonStat::NetRx:
-    return {monitorConfig.netRxActivityThreshold, monitorConfig.netRxCriticalThreshold};
+    return thresholds(Stat::NetRx);
   case DesktopSysmonStat::NetTx:
-    return {monitorConfig.netTxActivityThreshold, monitorConfig.netTxCriticalThreshold};
+    return thresholds(Stat::NetTx);
   }
-  return {monitorConfig.cpuUsageActivityThreshold, monitorConfig.cpuUsageCriticalThreshold};
+  return thresholds(Stat::CpuUsage);
 }
 
 double DesktopSysmonWidget::currentGradientValue() const {
-  if (m_monitor == nullptr || !m_monitor->isRunning()) {
+  if (m_monitor == nullptr) {
     return 0.0;
   }
 
@@ -658,7 +655,7 @@ double DesktopSysmonWidget::currentGradientValue() const {
 }
 
 double DesktopSysmonWidget::currentNormalized() const {
-  if (m_monitor == nullptr || !m_monitor->isRunning()) {
+  if (m_monitor == nullptr) {
     return 0.0;
   }
   return std::clamp(
@@ -778,7 +775,7 @@ double DesktopSysmonWidget::normalizedFromStats(
 }
 
 std::string DesktopSysmonWidget::formatValueFor(DesktopSysmonStat stat) const {
-  if (m_monitor == nullptr || !m_monitor->isRunning()) {
+  if (m_monitor == nullptr) {
     return "--";
   }
 
@@ -854,21 +851,8 @@ std::string DesktopSysmonWidget::formatValueFor(DesktopSysmonStat stat) const {
   return "--";
 }
 
-void DesktopSysmonWidget::clearGraph() {
-  if (m_graph == nullptr || !m_graphInitialized) {
-    return;
-  }
-
-  m_graph->setValues({});
-  m_graph->setValues2({});
-  m_graphInitialized = false;
-  m_lastSampleAt = {};
-  m_scrollProgress = 1.0F;
-  requestRedraw();
-}
-
 void DesktopSysmonWidget::updateGraph(Renderer& renderer) {
-  if (m_graph == nullptr || m_monitor == nullptr || !m_monitor->isRunning()) {
+  if (m_graph == nullptr || m_monitor == nullptr) {
     return;
   }
 

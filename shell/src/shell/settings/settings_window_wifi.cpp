@@ -180,7 +180,7 @@ void SettingsWindow::addNetworkContent(float scale) {
       settings::SettingsNetworkContext{
           .scale = scale,
           .network = m_networkProvider ? m_networkProvider() : nullptr,
-          .openPage = [this](std::string page) { navigateTo(std::move(page), {}, false, {}, {}); },
+          .openPage = [this](std::string page) { navigateTo(std::move(page)); },
       }
   );
 }
@@ -508,8 +508,7 @@ void SettingsWindow::addPowerContent(float scale) {
 }
 
 void SettingsWindow::onPowerChanged() {
-  if (isOpen() && (m_selectedSection == "power" || m_selectedSection == "displays") && m_searchQuery.empty()
-      && !m_expertOpen) {
+  if (isOpen() && (m_selectedSection == "power" || m_selectedSection == "displays") && m_searchQuery.empty()) {
     requestContentRebuild();
   }
 }

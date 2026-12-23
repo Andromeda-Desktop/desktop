@@ -52,6 +52,8 @@ public:
   // State is non-owning and must outlive the list.
   void bindScrollState(ScrollViewState* state);
 
+  // Measures and binds every item again. An adapter whose itemRevision() covers all an item shows calls
+  // markLayoutDirty() instead: only the items that changed are measured.
   void notifyDataChanged();
   void notifyItemChanged(std::size_t index);
 
@@ -115,6 +117,7 @@ private:
   std::vector<std::size_t> m_markedItems;
   float m_itemGap = 0.0F;
   bool m_anchorBottom = false;
+  bool m_gutter = false; // the last layout left room for the scrollbar
   float m_virtualWidth = 0.0F;
   float m_virtualHeight = 0.0F;
   std::size_t m_overscanItems = 3;

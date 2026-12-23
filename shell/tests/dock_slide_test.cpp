@@ -68,13 +68,12 @@ namespace {
 
   Rect shifted(const Rect& r, float dx, float dy) { return {r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy}; }
 
-  void checkDock(DockEdge edge, std::int32_t iconSize, std::int32_t marginEdge, bool shadowOn) {
+  void checkDock(DockEdge edge, std::int32_t iconSize) {
     DockConfig cfg;
     cfg.position = edge;
     cfg.iconSize = iconSize;
-    cfg.marginEdge = marginEdge;
-    cfg.shadow = shadowOn;
-    cfg.autoHide = true;
+    const std::int32_t marginEdge = shell::dock::dockMarginEdge(cfg);
+    cfg.hide = shell::ChromeHiding::Always;
     ShellConfig::ShadowConfig shadow;
     shadow.direction = shadowToward(edge);
 
@@ -94,11 +93,9 @@ namespace {
     const Rect hidden = shifted(shown, dx, dy);
     TEST_CHECK(outsideSurface(hidden, w, h));
     TEST_CHECK(gapToEdge(hidden, edge, w, h) < 0.0F);
-    if (shadowOn) {
-      const auto offset = shadowDirectionOffset(shadow.direction);
-      const Rect shadowRect = shifted(hidden, static_cast<float>(offset.x), static_cast<float>(offset.y));
-      TEST_CHECK(outsideSurface(shadowRect, w, h));
-    }
+    const auto offset = shadowDirectionOffset(shadow.direction);
+    const Rect shadowRect = shifted(hidden, static_cast<float>(offset.x), static_cast<float>(offset.y));
+    TEST_CHECK(outsideSurface(shadowRect, w, h));
 
     const auto strip = shell::dock::computeInputRegion(
         cfg, panel, static_cast<int>(surface.surfaceW), static_cast<int>(surface.surfaceH), true, false
@@ -140,10 +137,7 @@ int main() {
   constexpr DockEdge kEdges[] = {DockEdge::Bottom, DockEdge::Top, DockEdge::Left, DockEdge::Right};
   for (const DockEdge edge : kEdges) {
     for (const std::int32_t iconSize : {24, 48, 96}) {
-      for (const std::int32_t marginEdge : {0, 6, 20}) {
-        checkDock(edge, iconSize, marginEdge, false);
-        checkDock(edge, iconSize, marginEdge, true);
-      }
+      checkDock(edge, iconSize);
     }
   }
   return 0;

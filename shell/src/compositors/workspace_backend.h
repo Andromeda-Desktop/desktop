@@ -54,6 +54,9 @@ struct WorkspaceWindow {
   std::string title;
   std::int32_t x = 0;
   std::int32_t y = 0;
+  // 0 when the backend does not report a size.
+  std::int32_t width = 0;
+  std::int32_t height = 0;
   std::string outputName;
   std::optional<WindowMinimizeState> minimizeState;
   std::int32_t pid = 0; // 0 when the backend does not report it
@@ -84,6 +87,9 @@ struct WorkspaceWindowAssignment {
   std::string title;
   std::int32_t x = 0;
   std::int32_t y = 0;
+  // 0 when the backend does not report a size.
+  std::int32_t width = 0;
+  std::int32_t height = 0;
   std::optional<WindowMinimizeState> minimizeState;
 };
 

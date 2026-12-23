@@ -471,7 +471,7 @@ namespace control_center {
           .onSubmit = join,
       }));
       // Field and button share the row's height and the r 8 of the rows around them.
-      m_password->setFrameRadius(Tokens::componentFieldRadius);
+      m_password->setFrameRadius(Style::scaledRadius(Tokens::componentFieldRadius, s));
       auto joinButton = std::make_unique<Button>();
       joinButton->setVariant(ButtonVariant::Primary);
       joinButton->setText(tr("control-center.network.join"));
@@ -616,7 +616,7 @@ namespace control_center {
           .onChange = std::move(onChange),
           .onSubmit = std::move(onSubmit),
       });
-      out->setFrameRadius(Tokens::componentFieldCaptionedRadius);
+      out->setFrameRadius(Style::scaledRadius(Tokens::componentFieldCaptionedRadius, s));
       return input;
     };
 
@@ -1630,6 +1630,7 @@ namespace control_center {
     // Status line "Connected · 82 %" and one trailing action (Disconnect, Connect, Pair) per device.
     const auto deviceRow = [this](const BluetoothDeviceInfo& d, std::function<void()> click) {
       DetailRow row;
+      row.key = d.path;
       row.glyph = bluetoothDeviceGlyph(d.kind);
       row.title = d.alias;
       if (d.connecting) {
@@ -3111,13 +3112,61 @@ namespace control_center {
       return "unavailable";
     }
     const SystemStats stats = m_monitor->latest();
-    return std::format("{}|{}|{}|{}|{}|{}|{}", std::lround(stats.cpuUsagePercent), std::lround(stats.ramUsagePercent),
-                       std::lround(stats.gpuUsagePercent.value_or(-1.0)), std::lround(stats.cpuTempC.value_or(-1.0)),
-                       std::lround(stats.netRxBytesPerSec / 1000.0), std::lround(stats.netTxBytesPerSec / 1000.0),
-                       std::lround(m_monitor->diskUsagePercent("/")));
+    return std::format("{}|{}|{}", stats.gpuUsagePercent.has_value(), stats.cpuTempC.has_value(),
+                       m_monitor->diskStats("/").has_value());
+  }
+
+  namespace {
+    std::string percentText(double percent) { return std::format("{} %", std::lround(percent)); }
+
+    std::string diskText(const SystemMonitorService& monitor) {
+      const std::uint64_t total = monitor.diskTotalBytes("/");
+      const std::uint64_t free = monitor.diskAvailBytes("/");
+      return FormatUnits::formatDecimalBytesUsage(static_cast<double>(total - std::min(free, total)), static_cast<double>(total));
+    }
+
+    std::string networkText(const SystemStats& stats) {
+      return std::format("{} ↓ · {} ↑", FormatUnits::formatDecimalBytesPerSecond(stats.netRxBytesPerSec),
+                         FormatUnits::formatDecimalBytesPerSecond(stats.netTxBytesPerSec));
+    }
+
+    std::string temperatureText(double celsius) { return std::format("{} °C", std::lround(celsius)); }
+
+    // A live value of a page that stays as built.
+    void showValue(Label* label, const std::string& text) {
+      if (label != nullptr && label->text() != text) {
+        label->setText(text);
+        PanelManager::instance().requestLayout();
+      }
+    }
+  } // namespace
+
+  void SystemDetailPage::releaseControls() { m_values = {}; }
+
+  void SystemDetailPage::sync() {
+    if (m_monitor == nullptr || m_values.cpu.ring == nullptr) {
+      return;
+    }
+    const SystemStats stats = m_monitor->latest();
+    const auto show = [](const Meter& meter, double percent) {
+      if (meter.ring != nullptr) {
+        meter.ring->setProgress(std::clamp(static_cast<float>(percent) / 100.0F, 0.0F, 1.0F));
+        showValue(meter.value, percentText(percent));
+      }
+    };
+    show(m_values.cpu, stats.cpuUsagePercent);
+    show(m_values.memory, stats.ramUsagePercent);
+    show(m_values.gpu, stats.gpuUsagePercent.value_or(0.0));
+    if (m_values.disk != nullptr) {
+      showValue(m_values.disk, diskText(*m_monitor));
+    }
+    showValue(m_values.network, networkText(stats));
+    showValue(m_values.temperature, temperatureText(stats.cpuTempC.value_or(0.0)));
+    PanelManager::instance().requestRedraw();
   }
 
   void SystemDetailPage::build() {
+    m_values = {};
     if (m_monitor == nullptr) {
       addEmpty("activity-heartbeat", tr("control-center.detail.system.unavailable"), {});
       return;
@@ -3127,7 +3176,7 @@ namespace control_center {
     Flex* card = addGroup();
     auto rings = ui::row({.align = FlexAlign::Start, .justify = FlexJustify::Center, .gap = Tokens::spaceP32 * s,
                           .paddingV = Tokens::spaceP12 * s});
-    const auto addRing = [&](float percent, const char* nameKey) {
+    const auto addRing = [&](Meter& meter, float percent, const char* nameKey) {
       const float size = (Tokens::spaceP64 + Tokens::spaceP8) * s;
       auto cell = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
       auto stack = std::make_unique<Flex>();
@@ -3141,40 +3190,40 @@ namespace control_center {
         ring->setColor(colorSpecFromRole(value ? ColorRole::AccentText : ColorRole::Fill2));
         if (value) {
           ring->setParticipatesInLayout(false);
+          meter.ring = ring.get();
         }
         stack->addChild(std::move(ring));
       }
       cell->addChild(std::move(stack));
-      cell->addChild(ui::label({.text = std::format("{} %", std::lround(percent)), .fontSize = Tokens::typeHeadline.size * s,
+      cell->addChild(ui::label({.out = &meter.value, .text = percentText(percent), .fontSize = Tokens::typeHeadline.size * s,
                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
       cell->addChild(ui::label({.text = tr(nameKey), .fontSize = Tokens::typeFootnote.size * s,
                                 .color = colorSpecFromRole(ColorRole::Label2)}));
       rings->addChild(std::move(cell));
     };
-    addRing(static_cast<float>(stats.cpuUsagePercent), "control-center.detail.system.cpu");
-    addRing(static_cast<float>(stats.ramUsagePercent), "control-center.detail.system.memory");
+    addRing(m_values.cpu, static_cast<float>(stats.cpuUsagePercent), "control-center.detail.system.cpu");
+    addRing(m_values.memory, static_cast<float>(stats.ramUsagePercent), "control-center.detail.system.memory");
     if (stats.gpuUsagePercent.has_value()) {
-      addRing(static_cast<float>(*stats.gpuUsagePercent), "control-center.detail.system.gpu");
+      addRing(m_values.gpu, static_cast<float>(*stats.gpuUsagePercent), "control-center.detail.system.gpu");
     }
     card->addChild(std::move(rings));
 
     Flex* rows = addGroup();
-    if (const auto disk = m_monitor->diskStats("/"); disk.has_value()) {
-      const std::uint64_t total = m_monitor->diskTotalBytes("/");
-      const std::uint64_t free = m_monitor->diskAvailBytes("/");
+    if (m_monitor->diskStats("/").has_value()) {
       addRow(*rows, {.glyph = "database",
                      .title = tr("control-center.detail.system.disk"),
-                     .trailing = FormatUnits::formatDecimalBytesUsage(static_cast<double>(total - std::min(free, total)),
-                                                                      static_cast<double>(total))});
+                     .trailing = diskText(*m_monitor),
+                     .trailingLabel = &m_values.disk});
     }
     addRow(*rows, {.glyph = "network",
                    .title = tr("control-center.detail.system.network"),
-                   .trailing = std::format("{} ↓ · {} ↑", FormatUnits::formatDecimalBytesPerSecond(stats.netRxBytesPerSec),
-                                           FormatUnits::formatDecimalBytesPerSecond(stats.netTxBytesPerSec))});
+                   .trailing = networkText(stats),
+                   .trailingLabel = &m_values.network});
     if (stats.cpuTempC.has_value()) {
       addRow(*rows, {.glyph = "temperature",
                      .title = tr("control-center.detail.system.temperature"),
-                     .trailing = std::format("{} °C", std::lround(*stats.cpuTempC))});
+                     .trailing = temperatureText(*stats.cpuTempC),
+                     .trailingLabel = &m_values.temperature});
     }
   }
 
@@ -3325,8 +3374,11 @@ namespace control_center {
     }
     std::string key;
     for (const MprisPlayerInfo& player : m_mpris->listPlayers()) {
-      key += std::format("{}|{}|{}|{}|{}|{}|{};", player.busName, playbackStatusName(player.playbackStatus), player.title,
-                         mpris::effectiveArtUrl(player), player.positionUs / 1'000'000, player.shuffle, player.loopStatus);
+      key += std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}|", player.busName, player.identity, playbackStatusName(player.playbackStatus),
+                         player.title, joinedArtists(player.artists), player.album, mpris::effectiveArtUrl(player),
+                         player.shuffle, player.loopStatus);
+      key += std::format("{}{}{}{}{}{};", player.canControl, player.canGoPrevious, player.canGoNext, player.canPlay,
+                         player.canPause, player.lengthUs > 0);
     }
     if (const auto active = m_mpris->activePlayer(); active.has_value()) {
       key += std::format("*{}|{}|{}", active->busName, active->nativePresentOwner, active->nativePresentEpoch);
@@ -3334,7 +3386,25 @@ namespace control_center {
     return key;
   }
 
+  void MediaDetailPage::releaseControls() { m_seek = {}; }
+
+  void MediaDetailPage::sync() {
+    const std::optional<MprisPlayerInfo> player = m_mpris != nullptr ? m_mpris->activePlayer() : std::nullopt;
+    if (m_seek.played == nullptr || !player.has_value() || player->lengthUs <= 0) {
+      return;
+    }
+    const float progress = std::clamp(static_cast<float>(player->positionUs) / static_cast<float>(player->lengthUs), 0.0F, 1.0F);
+    if (m_seek.played->flexGrow() != progress) {
+      m_seek.played->setFlexGrow(progress);
+      m_seek.left->setFlexGrow(1.0F - progress);
+      PanelManager::instance().requestLayout();
+    }
+    showValue(m_seek.elapsed, clockText(player->positionUs));
+    showValue(m_seek.remaining, "-" + clockText(player->lengthUs - player->positionUs));
+  }
+
   void MediaDetailPage::build() {
+    m_seek = {};
     const std::optional<MprisPlayerInfo> player = m_mpris != nullptr ? m_mpris->activePlayer() : std::nullopt;
     if (!player.has_value()) {
       addEmpty("disc", tr("control-center.detail.media.empty"), tr("control-center.detail.media.empty-body"));
@@ -3343,14 +3413,17 @@ namespace control_center {
     const float s = contentScale();
     const std::string bus = player->busName;
     Flex* card = addGroup();
-    auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP8 * s});
+    const float bodyPadding = Tokens::spaceP8 * s;
+    auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = bodyPadding});
 
     auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s});
     const float art = Tokens::spaceP64 * s;
     auto image = std::make_unique<Image>();
     image->setFit(ImageFit::Cover);
     image->setSize(art, art);
-    image->setRadius(Tokens::spaceP8 * s);
+    image->setRadius(Style::innerRadius(
+        Style::scaledRadius(Tokens::componentListCardRadius, s), Tokens::componentListCardPadding * s + bodyPadding, s
+    ));
     const std::string path = mpris::resolveArtworkSource(m_http, m_pendingArt, mpris::effectiveArtUrl(*player), [this] {
       requestRebuild();
       PanelManager::instance().refresh();
@@ -3398,19 +3471,18 @@ namespace control_center {
     body->addChild(std::move(head));
 
     if (player->lengthUs > 0) {
-      const float progress = std::clamp(static_cast<float>(player->positionUs) / static_cast<float>(player->lengthUs), 0.0F, 1.0F);
+      // sync() runs after every build and sets the position.
       auto track = ui::row({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill2),
                             .radius = Tokens::spaceP2 * s, .minHeight = Tokens::spaceP4 * s});
-      auto fill = ui::box({.fill = colorSpecFromRole(ColorRole::Label1), .radius = Tokens::spaceP2 * s, .flexGrow = progress});
-      track->addChild(std::move(fill));
-      if (progress < 1.0F) {
-        track->addChild(ui::box({.flexGrow = 1.0F - progress}));
-      }
+      m_seek.played = track->addChild(
+          ui::box({.fill = colorSpecFromRole(ColorRole::Label1), .radius = Tokens::spaceP2 * s, .flexGrow = 0.0F})
+      );
+      m_seek.left = track->addChild(ui::box({.flexGrow = 1.0F}));
       body->addChild(std::move(track));
       auto times = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::SpaceBetween});
-      times->addChild(ui::label({.text = clockText(player->positionUs), .fontSize = Tokens::typeFootnote.size * s,
+      times->addChild(ui::label({.out = &m_seek.elapsed, .fontSize = Tokens::typeFootnote.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
-      times->addChild(ui::label({.text = "-" + clockText(player->lengthUs - player->positionUs), .fontSize = Tokens::typeFootnote.size * s,
+      times->addChild(ui::label({.out = &m_seek.remaining, .fontSize = Tokens::typeFootnote.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label2)}));
       body->addChild(std::move(times));
     }

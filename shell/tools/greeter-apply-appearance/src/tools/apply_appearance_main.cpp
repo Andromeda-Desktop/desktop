@@ -2,6 +2,7 @@
 #include "greeter/appearance_sync.h"
 #include "greeter/greetd_user.h"
 #include "greeter/greeter_preferences.h"
+#include "protocols/greeter_state.h"
 #include "tools/passwordless_sync_policy.h"
 #include "tools/secure_appearance_sync.h"
 
@@ -46,7 +47,7 @@ namespace {
         << "  "
         << greeter::appearance::kSyncedDataDirEnv
         << "  synced data dir (setup/legacy modes; --sync always uses "
-        << greeter::appearance::kDefaultSyncedDataDir
+        << greeter_state::directory()
         << ")\n"
         << "  "
         << greeter::kGreeterUserEnv

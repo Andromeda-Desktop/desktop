@@ -30,14 +30,14 @@ namespace {
 
 ANDROMEDA_TEST(diagonalInputLocksOnceAndRetainsInitialTravel) {
   OverviewNavigation nav;
-  nav.update(7, 5, 10);
+  nav.update(5, 4, 10);
   CHECK_EQ(nav.axis(), OverviewNavigation::Axis::Pending);
-  nav.update(7, 5, 20);
-  CHECK_EQ(nav.axis(), OverviewNavigation::Axis::Horizontal);
-  CHECK_EQ(nav.position(), 14.0);
-  nav.update(-4, 100, 30);
+  nav.update(5, 4, 20);
   CHECK_EQ(nav.axis(), OverviewNavigation::Axis::Horizontal);
   CHECK_EQ(nav.position(), 10.0);
+  nav.update(-4, 100, 30);
+  CHECK_EQ(nav.axis(), OverviewNavigation::Axis::Horizontal);
+  CHECK_EQ(nav.position(), 6.0);
   nav.reset();
   nav.update(0, -20, 40);
   CHECK_EQ(nav.axis(), OverviewNavigation::Axis::Vertical);

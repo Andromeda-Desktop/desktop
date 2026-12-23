@@ -177,32 +177,17 @@ void PrivacyWidget::syncState() {
   requestRedraw();
 }
 
-void PrivacyWidget::refreshFilters() const {
-  if (m_configService == nullptr) {
-    return;
-  }
-  const ShellConfig::PrivacyConfig& privacy = m_configService->config().shell.privacy;
-  m_micFilter.update("shell.privacy.mic_filter_regex", privacy.micFilterRegex);
-  m_camFilter.update("shell.privacy.cam_filter_regex", privacy.camFilterRegex);
-  m_screenFilter.update("shell.privacy.screen_filter_regex", privacy.screenFilterRegex);
-}
-
 PrivacyWidget::Snapshot PrivacyWidget::snapshot() const {
   Snapshot out;
-  refreshFilters();
 
   if (m_pipewire != nullptr) {
     const PrivacyState& state = m_pipewire->privacyState();
     for (const auto& capture : state.captures) {
       if (capture.kind == PrivacyCaptureKind::Microphone) {
-        if (!m_micFilter.matches(capture.appName)) {
-          addNonEmpty(out.micApps, capture.appName);
-        }
+        addNonEmpty(out.micApps, capture.appName);
       } else if (capture.kind == PrivacyCaptureKind::Camera) {
-        if (!m_camFilter.matches(capture.appName)) {
-          addNonEmpty(out.cameraApps, capture.appName);
-        }
-      } else if (capture.kind == PrivacyCaptureKind::Screen && !m_screenFilter.matches(capture.appName)) {
+        addNonEmpty(out.cameraApps, capture.appName);
+      } else if (capture.kind == PrivacyCaptureKind::Screen) {
         addNonEmpty(out.screenApps, capture.appName);
       }
     }

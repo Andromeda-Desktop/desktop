@@ -9,6 +9,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
 #include "ui/popup_chrome.h"
 #include "ui/style.h"
@@ -423,8 +424,9 @@ void TooltipManager::syncAnchor(InputArea* area) {
 }
 
 void TooltipManager::showPopup() {
-  // A held area is being clicked or dragged: its tooltip waits for the next hover.
+  // A held area is being clicked or dragged, and an open menu takes the pointer: the tooltip waits for the next hover.
   if (m_display == nullptr
+      || ContextMenuPopup::anyOpen()
       || m_renderContext == nullptr
       || m_pendingParent == nullptr
       || m_pendingOutput == OutputId::None
@@ -762,7 +764,6 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
   m_sceneRoot = ui::node({});
   // Shell tooltips take the one island glass; app tooltips keep the tooltip material.
   const bool shellLayer = m_activeParent == nullptr || m_activeParent->isShellLayer();
-  m_sceneRoot->setPaletteTone(shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme);
   m_sceneRoot->setSize(w, h);
   m_sceneRoot->setHitTestVisible(false);
   m_surface->setSceneRoot(m_sceneRoot.get());
@@ -786,7 +787,8 @@ void TooltipManager::buildScene(const TooltipContent& content, float w, float h,
   m_cardGlass.build(
       *m_surface,
       popup_chrome::CardShape{
-          .rect = {0.0F, 0.0F, std::round(w), std::round(h)}, .radius = radius, .shellLayer = shellLayer
+          .rect = {0.0F, 0.0F, std::round(w), std::round(h)}, .radius = radius, .shellLayer = shellLayer,
+          .role = glass::Role::Tip
       },
       *m_card, *m_sceneRoot, 0.0F, 0.0F, 1.0F, opacity
   );

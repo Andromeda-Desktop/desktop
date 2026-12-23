@@ -3,6 +3,7 @@
 #include "greeter/appearance_sync.h"
 #include "greeter/greetd_user.h"
 #include "greeter/greeter_config_store.h"
+#include "protocols/greeter_state.h"
 
 #include <algorithm>
 #include <array>
@@ -35,8 +36,12 @@ namespace greeter::secure_sync {
 
   namespace {
 
-    constexpr std::string_view kStagingDirectoryName = "noctalia-greeter-sync";
-    constexpr std::string_view kSyncLockPath = "/run/noctalia-greeter-sync.lock";
+    constexpr std::string_view kSyncLockPath = "/run/andromeda-greeter-sync.lock";
+
+    // An older shell stages under the old name.
+    [[nodiscard]] bool isStagingName(std::string_view name) {
+      return name == greeter_state::kStagingName || name == greeter_state::kOldStagingName;
+    }
     constexpr std::uint64_t kConfigSizeLimit = 256U * 1024U;
     // greeter_compositor_config stores each serialized output value in a 2048-byte buffer.
     constexpr std::uint64_t kOutputMetadataSizeLimit = 2047U;
@@ -110,7 +115,7 @@ namespace greeter::secure_sync {
       [[nodiscard]] int fd() const { return m_fd.get(); }
 
       [[nodiscard]] bool create(std::string& errorOut) {
-        std::string pathTemplate = "/tmp/noctalia-greeter-sync.XXXXXX";
+        std::string pathTemplate = "/tmp/andromeda-greeter-sync.XXXXXX";
         char* created = ::mkdtemp(pathTemplate.data());
         if (created == nullptr) {
           errorOut = std::string("failed to create private staging directory: ") + std::strerror(errno);
@@ -294,7 +299,7 @@ namespace greeter::secure_sync {
     [[nodiscard]] std::optional<uid_t> privateRuntimeStagingUid(
         const std::filesystem::path& requestedPath, const std::filesystem::path& runtimeParentPath
     ) {
-      if (requestedPath.filename() != kStagingDirectoryName
+      if (!isStagingName(requestedPath.filename().string())
           || requestedPath.parent_path().parent_path() != runtimeParentPath) {
         return std::nullopt;
       }
@@ -321,7 +326,9 @@ namespace greeter::secure_sync {
         const WritableEntryPolicy writableEntryPolicy, UniqueFd& stagingOut, std::string& errorOut
     ) {
       const std::filesystem::path runtimePath = runtimeParentPath / std::to_string(callerUid);
-      const std::filesystem::path expectedPath = runtimePath / kStagingDirectoryName;
+      const std::string stagingName = requestedPath.filename().string();
+      const std::filesystem::path expectedPath =
+          runtimePath / (isStagingName(stagingName) ? stagingName.c_str() : greeter_state::kStagingName);
       if (requestedPath != expectedPath) {
         errorOut = "sync staging directory must be '" + expectedPath.string() + "'";
         return false;
@@ -368,7 +375,7 @@ namespace greeter::secure_sync {
       }
 
       UniqueFd staging(
-          ::openat(runtimeDir.get(), kStagingDirectoryName.data(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+          ::openat(runtimeDir.get(), stagingName.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
       );
       if (!staging.valid()) {
         return setErrnoError("failed to open the sync staging directory", errorOut);
@@ -399,8 +406,10 @@ namespace greeter::secure_sync {
     [[nodiscard]] bool openCallerStaging(
         const std::filesystem::path& requestedPath, const uid_t callerUid, UniqueFd& stagingOut, std::string& errorOut
     ) {
-      const std::filesystem::path expectedPath =
-          std::filesystem::path("/run/user") / std::to_string(callerUid) / kStagingDirectoryName;
+      const std::string stagingName = requestedPath.filename().string();
+      const std::filesystem::path expectedPath = std::filesystem::path("/run/user")
+          / std::to_string(callerUid)
+          / (isStagingName(stagingName) ? stagingName.c_str() : greeter_state::kStagingName);
       if (requestedPath != expectedPath) {
         errorOut = "--sync staging directory must be '" + expectedPath.string() + "'";
         return false;
@@ -928,7 +937,9 @@ namespace greeter::secure_sync {
 
       const std::filesystem::path path(*wallpaper.path);
       const std::string fileName = path.filename().string();
-      if (path.parent_path() != std::filesystem::path(appearance::kDefaultSyncedDataDir)
+      // An older shell names the old directory, which the upgrade left as a link to the new one.
+      if ((path.parent_path() != std::filesystem::path(greeter_state::directory())
+           && path.parent_path() != std::filesystem::path(greeter_state::kOldDirectory))
           || !isWallpaperFileName(fileName)
           || !stagedWallpapers.contains(fileName)) {
         errorOut = "staged wallpaper path must reference an accompanying greeter wallpaper file";
@@ -1173,7 +1184,7 @@ namespace greeter::secure_sync {
     }
 
     TargetAccount target;
-    if (!resolveTargetAccount(appearance::kDefaultSyncedDataDir, target, errorOut)) {
+    if (!resolveTargetAccount(greeter_state::directory(), target, errorOut)) {
       return false;
     }
 

@@ -11,7 +11,6 @@ namespace noctalia::config::schema {
   const Schema<WeatherConfig>& weatherSchema();
   const Schema<StorageConfig>& storageSchema();
   const Schema<OsdConfig>& osdSchema();
-  const Schema<OsdKindsConfig>& osdKindsSchema();
   const Schema<LockscreenConfig>& lockscreenSchema();
   const Schema<SystemConfig>& systemSchema();
   const Schema<NightLightConfig>& nightlightSchema();
@@ -29,9 +28,7 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::LauncherConfig>& launcherSchema();     // [shell.launcher]
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema(); // [shell.window_switcher]
-  const Schema<ShellConfig::PrivacyConfig>& privacySchema();               // [shell.privacy]
   const Schema<ShellSessionConfig>& sessionSchema();                       // [shell.session]
-  const Schema<SystemConfig::MonitorConfig>& systemMonitorRowsSchema();    // [system.monitor]
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
@@ -39,7 +36,6 @@ namespace noctalia::config::schema {
   const Schema<HotCornersConfig>& hotCornersSchema();
   const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
   const Schema<CalendarConfig>& calendarSchema();
-  const Schema<KeybindsConfig>& keybindsSchema();
   const Schema<HooksConfig>& hooksSchema();
   const Schema<IdleConfig>& idleSchema();
   const Schema<WallpaperConfig>& wallpaperSchema();
@@ -60,7 +56,6 @@ namespace noctalia::config::schema {
   //    the resolved bar).
   const Schema<BarConfig>& barFieldsSchema();
   const Schema<BarMonitorOverride>& barMonitorOverrideSchema();
-  const Schema<BarDeadZoneConfig>& barDeadZoneSchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}
   // or {"bar","default","monitor","DP-1","thickness"}) resolves to a real key in the

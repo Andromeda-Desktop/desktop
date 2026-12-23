@@ -58,6 +58,12 @@ namespace xdpu {
       int32_t height = 0;
     };
 
+    // The picker's option rows, kept with a remembered share.
+    struct Choices {
+      std::optional<bool> showPointer;
+      bool shareSound = false;
+    };
+
     struct StreamResult {
       uint32_t nodeId = 0;
       uint32_t sourceType = 1;
@@ -105,6 +111,13 @@ namespace xdpu {
     const std::vector<Selection>& restoreSelections() const;
     // RemoteDesktop keeps the sources in its own restore data; the frontend sends ScreenCast none for its sessions.
     void setRestoreSelections(std::vector<Selection> restoreSelections);
+    void setRestoreChoices(const Choices& choices);
+    const Choices& restoreChoices() const;
+
+    bool shareSound() const;
+    void setShareSound(bool shareSound);
+    // Kept until the streams end (ShareSound::hold).
+    void setSoundHold(std::shared_ptr<void> hold);
 
     void setSelections(std::vector<Selection> selections);
     const std::vector<Selection>& selections() const;

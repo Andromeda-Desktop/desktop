@@ -36,7 +36,7 @@ namespace {
   constexpr float kCurlServiceGapWarnMs = 5000.0F;
   // Long enough for chained requests (catalog, then its files) to reuse one connection.
   constexpr auto kIdleConnectionLinger = std::chrono::seconds(10);
-  constexpr const char* kUserAgent = "noctalia/" NOCTALIA_VERSION;
+  constexpr const char* kUserAgent = "andromeda-shell/" NOCTALIA_VERSION;
 
   float elapsedSince(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();

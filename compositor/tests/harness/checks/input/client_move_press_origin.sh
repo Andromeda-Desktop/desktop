@@ -51,8 +51,8 @@ for scale in 1 2; do
       window=$(title_bar_window "$title")
       pointer_x=$(jq -r '.x + 200' <<< "$window")
       pointer_y=$(jq -r '.y + 60' <<< "$window")
-      distance=8
-      after=12
+      distance=6
+      after=10
       if [[ $timing == crossed ]]; then
         distance=12
         after=13
@@ -94,4 +94,4 @@ for scale in 1 2; do
     done
   done
 done
-echo "delayed client moves share the original 10 logical pixel threshold without a second wait or a position jump"
+echo "delayed client moves share the original 8 logical pixel threshold without a second wait or a position jump"

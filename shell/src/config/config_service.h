@@ -167,6 +167,8 @@ public:
   void markSetupWizardCompleted();
   [[nodiscard]] bool hasOverride(const std::vector<std::string>& path) const;
   [[nodiscard]] bool hasEffectiveOverride(const std::vector<std::string>& path) const;
+  // The config as it reads without the Settings override at `path`: what undoing it returns to.
+  [[nodiscard]] std::optional<Config> configWithoutOverride(const std::vector<std::string>& path) const;
   // Lane content as the settings GUI presents it: the widget list plus the capsule groups it
   // references, so moving a widget into a lane's group still reports the lane as overridden.
   [[nodiscard]] bool hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const;
@@ -213,6 +215,8 @@ public:
   // Outside values saved under `stash.owner` at `stash.outside` paths (string nodes only), for Restore stashes.
   [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
   stashedOutside(const OverrideStash& stash) const;
+  // Whether a Save stash of `owner` waits for its Restore, an empty one too.
+  [[nodiscard]] bool hasStash(std::string_view owner) const;
   bool clearOverride(const std::vector<std::string>& path);
   // Moves [shell.animation] and [shell.screen_corners] out of the overrides file to the compositor; call it on every
   // compositor settings batch. The first batch sends each non-default value through `set` (key, value). A section goes

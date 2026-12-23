@@ -154,6 +154,8 @@ private:
   PinchEventCallback m_pinchEventCallback;
   AxisStopCallback m_axisStopCallback;
   std::array<bool, 2> m_pendingAxisStop{};
+  std::uint32_t m_pendingAxisStopTime = 0;
+  static void deliver(WaylandSeat& self, const PointerEvent& event);
   PointerEventCallback m_pointerEventCallback;
   std::vector<PointerEvent> m_pendingPointerEvents;
   std::uint32_t m_pendingAxisSource = 0;

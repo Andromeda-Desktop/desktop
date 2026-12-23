@@ -197,10 +197,13 @@ TrayWidget::TrayWidget(ConfigService& config, TrayService* tray, Options options
 }
 
 float TrayWidget::resolvedInlineEntryGap() const {
-  if (!m_matchAdjacentSpacing) {
-    return m_inlineEntryGap;
-  }
   const auto& cap = barCapsuleSpec();
+  if (!m_matchAdjacentSpacing) {
+    // Bare icons stand at least far enough apart that their hover cells do not overlap.
+    return m_hoverCells && cap.hoverHighlight && !cap.enabled && !m_panelGridMode
+        ? std::max(m_inlineEntryGap, 2.0F * cap.padding * m_contentScale)
+        : m_inlineEntryGap;
+  }
   const float pad = cap.enabled ? cap.padding * m_contentScale : 0.0F;
   return m_inlineEntryGap + 2.0F * pad;
 }
@@ -283,7 +286,11 @@ void TrayWidget::doLayout(Renderer& renderer, float containerWidth, float contai
     m_appIconColorizeDirty = false;
   }
 
-  m_container->setGap(resolvedInlineEntryGap());
+  const float gap = resolvedInlineEntryGap();
+  m_container->setGap(gap);
+  // The row keeps the room its icons need at its ends too.
+  const float end = m_matchAdjacentSpacing ? 0.0F : (gap - m_inlineEntryGap) * 0.5F;
+  m_container->setPadding(m_isVertical ? end : 0.0F, m_isVertical ? 0.0F : end);
   m_container->layout(renderer);
   layoutHoverOverlays();
 }
@@ -430,7 +437,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
   }
 
   auto attachHover = [this](InputArea& area, float size) {
-    if (!barCapsuleSpec().hoverHighlight) {
+    if (!m_hoverCells || !barCapsuleSpec().hoverHighlight) {
       return;
     }
 
@@ -807,18 +814,26 @@ void TrayWidget::rebuild(Renderer& renderer) {
         return;
       }
       const auto [x, y] = trayPointerCoords(*areaPtr, data);
+      const auto rect = unpressedRect(*areaPtr);
+      const TrayMenuAnchor anchor{
+          .x = static_cast<std::int32_t>(std::lround(rect[0])),
+          .y = static_cast<std::int32_t>(std::lround(rect[1])),
+          .width = std::max(1, static_cast<std::int32_t>(std::lround(rect[2]))),
+          .height = std::max(1, static_cast<std::int32_t>(std::lround(rect[3]))),
+          .onBar = !m_panelGridMode,
+      };
       if (data.button == BTN_LEFT) {
         // Items without Activate (libayatana-appindicator) answer UnknownMethod and only offer a menu, so open it.
         // Close the drawer only after the reply, because the menu anchors to the surface under the pointer.
         if (m_tray->itemUsesDBusMenu(itemId)) {
           auto onReply = [alive = std::weak_ptr<int>(m_alive), tray = m_tray, itemId, scale = m_contentScale,
-                          itemActivated = m_itemActivated](bool unknownMethod) {
+                          anchor, itemActivated = m_itemActivated](bool unknownMethod) {
             // The drawer that was clicked closed (a reopened drawer is a new widget): the reply has no target.
             if (alive.expired()) {
               return;
             }
             if (unknownMethod) {
-              tray->requestMenuToggle(itemId, scale);
+              tray->requestMenuToggle(itemId, scale, anchor);
             } else if (itemActivated) {
               itemActivated();
             }
@@ -834,7 +849,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
         }
       } else if (data.button == BTN_RIGHT) {
         if (m_tray->itemUsesDBusMenu(itemId)) {
-          m_tray->requestMenuToggle(itemId, m_contentScale);
+          m_tray->requestMenuToggle(itemId, m_contentScale, anchor);
         } else {
           (void)m_tray->openContextMenu(itemId, x, y);
         }

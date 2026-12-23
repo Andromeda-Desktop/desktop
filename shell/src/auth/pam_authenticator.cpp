@@ -398,7 +398,7 @@ PamAuthenticator::Result PamAuthenticator::authenticateCurrentUser(
   }
 
   const auto child = process::spawn({
-      .argv = {"noctalia", "pam-helper", serviceCopy, languageCopy},
+      .argv = {"andromeda-shell", "pam-helper", serviceCopy, languageCopy},
       .path = "/proc/self/exe",
       .fds = {{inPipe[0], STDIN_FILENO}, {outPipe[1], STDOUT_FILENO}},
   });

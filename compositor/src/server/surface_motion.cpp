@@ -1,5 +1,7 @@
 #include "server/surface_motion.h"
 
+#include "config/config.h"
+#include "core/animation.h"
 #include "design_tokens.h"
 
 #include <algorithm>
@@ -12,9 +14,6 @@ namespace andromeda {
   namespace {
 
     using Curve = SurfaceMotion::Curve;
-
-    // Wrap-safe: CLOCK_MONOTONIC ms in a uint32_t wraps after 49 days.
-    double secondsBetween(uint32_t fromMs, uint32_t toMs) { return static_cast<double>(toMs - fromMs) / 1000.0; }
 
     // 0..1 at `cycles` periods since the loop started.
     double waveLevel(SurfaceMotion::Wave wave, double cycles, uint32_t seed) {
@@ -53,7 +52,7 @@ namespace andromeda {
     case Curve::SpringAdapt: token = &Tokens::springAdapt; break;
     default: break;
     }
-    return {.damping = token->damping, .stiffness = token->stiffness};
+    return motionSpring(*token);
   }
 
   SurfaceMotion::SurfaceMotion() {
@@ -151,8 +150,8 @@ namespace andromeda {
     track.to = to;
   }
 
-  bool SurfaceMotion::tick(uint32_t nowMs) {
-    const double dt = m_lastTickMs ? secondsBetween(*m_lastTickMs, nowMs) : 0.0;
+  bool SurfaceMotion::tick(double nowMs) {
+    const double frameStepMs = m_lastTickMs ? AnimatedValue::clockStep(nowMs - *m_lastTickMs) : 0.0;
     m_lastTickMs = nowMs;
     bool changed = false;
     for (std::size_t index = 0; index < kPropertyCount; ++index) {
@@ -166,7 +165,7 @@ namespace andromeda {
           track.startMs = nowMs;
           m_events.push_back({.kind = Event::Kind::Started, .serial = track.serial, .reason = Reason::Finished});
         }
-        const double cycles = static_cast<double>(nowMs - track.startMs) / static_cast<double>(track.periodMs);
+        const double cycles = (nowMs - track.startMs) / static_cast<double>(track.periodMs);
         const double t = waveLevel(track.wave, cycles, track.seed);
         for (std::size_t i = 0; i < 4; ++i) {
           m_values[index][i] = track.low[i] + (track.to[i] - track.low[i]) * t;
@@ -174,18 +173,22 @@ namespace andromeda {
         changed = true;
         continue;
       }
+      double stepMs = frameStepMs;
       if (!track.started) {
         track.started = true;
-        m_events.push_back({.kind = Event::Kind::Started, .serial = track.serial, .reason = Reason::Finished});
+        double leadMs = 0.0;
         if (!track.stepOnStart) {
-          continue;
+          stepMs = leadMs = AnimatedValue::firstStep();
         }
+        m_events.push_back(
+            {.kind = Event::Kind::Started, .serial = track.serial, .reason = Reason::Finished, .leadMs = leadMs}
+        );
       }
 
       Value& value = m_values[index];
       bool settled = true;
       for (std::size_t i = 0; i < 4; ++i) {
-        value[i] = track.springs[i].step(dt);
+        value[i] = track.springs[i].step(stepMs / 1000.0);
         settled = settled && track.springs[i].settled();
       }
       changed = true;

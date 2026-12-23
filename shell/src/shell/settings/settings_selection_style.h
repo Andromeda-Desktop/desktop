@@ -14,6 +14,7 @@ namespace settings {
   // multiplies by the ui scale. A restyle edits this header only.
   namespace metrics {
     inline constexpr float kSidebarWidth = 240.0F;
+    inline constexpr const float& kSidebarWideWidth = Tokens::componentSidebarWidthWide;
     inline constexpr float kSidebarPaddingV = 8.0F;
     inline constexpr float kSidebarPaddingH = 8.0F;
     inline constexpr float kSidebarGap = 0.0F;
@@ -34,16 +35,12 @@ namespace settings {
     inline constexpr float kCardBorderWidth = 0.5F;
     inline constexpr float kCardFillOpacity = 0.4F;
     inline constexpr float kRowSeparatorThickness = 1.0F;
-    // The page column follows the window up to kContentMaxWidth, the column the pages are designed at. A wider window
-    // (maximized, fullscreen) grows it on to kContentWideMaxWidth, and spare width past that is shared on both sides,
-    // so the page stays centred in the pane instead of leaving most of the window empty at its far end.
-    inline constexpr const float& kContentMaxWidth = Tokens::componentPageColumn;
+    // A page column follows the window up to kContentMaxWidth, so a row's control stays near its label. A window with
+    // room for two columns shows two; below that, pages that draw pictures or charts (settingsPageIsWide) grow on to
+    // kContentWideMaxWidth.
+    inline constexpr const float& kContentMaxWidth = Tokens::componentPageColumnSettings;
     inline constexpr const float& kContentWideMaxWidth = Tokens::componentPageColumnWide;
-    // The column width the current pages were built for, in logical px; set by the Settings window before a build.
-    inline float& liveContentWidth() {
-      static float width = kContentMaxWidth;
-      return width;
-    }
+    inline constexpr const float& kPageColumnGap = Tokens::spaceP24;
     // Responsive sidebar (CLAUDE.md "grow then clamp"): full list, an icon rail under kRailBreak, a back-button stack
     // under kStackBreak (logical px of window width). RailExpanded: the user opened the full list in a rail-wide window.
     enum class SidebarMode : std::uint8_t { Full, RailExpanded, Rail, Stack };
@@ -63,24 +60,50 @@ namespace settings {
     [[nodiscard]] inline bool sidebarShowsLabels(SidebarMode mode) {
       return mode == SidebarMode::Full || mode == SidebarMode::RailExpanded;
     }
-    // More options: its cluster index sits beside the sidebar on wide windows and takes the sidebar's place below
-    // kMoreBesideBreak (logical px of window width).
-    enum class MorePlacement : std::uint8_t { BesideSidebar, InSidebar };
-    inline constexpr float kMoreBesideBreak = 1400.0F;
-    inline constexpr const float& kMoreIndexWidth = Tokens::componentSidebarMoreIndexWidth;
-    [[nodiscard]] inline MorePlacement morePlacementFor(float windowWidth) {
-      return windowWidth >= kMoreBesideBreak ? MorePlacement::BesideSidebar : MorePlacement::InSidebar;
+    // How the window is divided, in logical px: spare width past the page's largest margin lies outside the sidebar and
+    // the page (inset, on each side), so the sidebar always stands beside its page.
+    struct PageLayout {
+      bool twoColumns = false;
+      float inset = 0.0F;
+      float sidebar = kSidebarWidth;
+      float sidebarRow = kSidebarRowHeight;
+      float page = 0.0F;
+      float column = 0.0F;
+      float paneCentre = 0.0F;
+      bool operator==(const PageLayout&) const = default;
+    };
+    [[nodiscard]] inline PageLayout pageLayoutFor(float windowWidth, float windowHeight, SidebarMode mode, bool widePage) {
+      const auto onGrid = [](float width) { return std::floor(width / 8.0F) * 8.0F; };
+      const float padding = 2.0F * kPagePadding;
+      PageLayout out;
+      out.twoColumns = mode == SidebarMode::Full
+          && windowWidth >= kSidebarWideWidth + padding + 2.0F * Tokens::componentPageColumnPairMin + kPageColumnGap;
+      out.sidebar = out.twoColumns         ? kSidebarWideWidth
+          : sidebarShowsLabels(mode)       ? kSidebarWidth
+          : mode == SidebarMode::Rail      ? kRailWidth
+                                           : 0.0F;
+      const float pane = std::max(0.0F, windowWidth - out.sidebar - padding);
+      if (out.twoColumns) {
+        out.column = onGrid(std::min((pane - kPageColumnGap) * 0.5F, kContentMaxWidth));
+        out.page = 2.0F * out.column + kPageColumnGap;
+        out.inset = std::max(0.0F, (pane + padding - out.page) * 0.5F - Tokens::componentPageMarginMax);
+        out.sidebarRow = windowHeight >= Tokens::componentSidebarTallFrom ? Tokens::componentSidebarRowTall
+                                                                          : kSidebarRowHeight;
+      } else {
+        out.column = onGrid(std::min(pane, widePage ? kContentWideMaxWidth : kContentMaxWidth));
+        out.page = out.column;
+      }
+      out.paneCentre = out.inset + out.sidebar + (windowWidth - 2.0F * out.inset - out.sidebar) * 0.5F;
+      return out;
     }
-    // The column width for a window `windowWidth` logical px wide, on the 8 grid; narrow windows go below the cap.
-    // Where More's index can sit beside the sidebar its width is kept out of the pane, so the column a page is built
-    // for never runs wider than the space left when the index is shown.
-    [[nodiscard]] inline float contentWidthFor(float windowWidth, SidebarMode mode) {
-      const float sidebar = sidebarShowsLabels(mode) ? kSidebarWidth : mode == SidebarMode::Rail ? kRailWidth : 0.0F;
-      const float moreIndex =
-          morePlacementFor(windowWidth) == MorePlacement::BesideSidebar ? kMoreIndexWidth + kPagePadding : 0.0F;
-      const float pane = std::max(0.0F, windowWidth - sidebar - moreIndex - 2.0F * kPagePadding);
-      return std::floor(std::min(pane, kContentWideMaxWidth) / 8.0F) * 8.0F;
+    // The layout the current pages were built for; set by the Settings window before a build.
+    inline PageLayout& livePageLayout() {
+      static PageLayout layout{.page = kContentMaxWidth, .column = kContentMaxWidth};
+      return layout;
     }
+    // The width of a card in a page column, and of a card across the whole page.
+    [[nodiscard]] inline float liveContentWidth() { return livePageLayout().column; }
+    [[nodiscard]] inline float livePageWidth() { return livePageLayout().page; }
     inline constexpr float kRowHeight = 40.0F;
     inline constexpr float kRowHeightTwoLine = 56.0F;
     inline constexpr float kSelectWidth = 192.0F;

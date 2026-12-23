@@ -15,6 +15,8 @@ public:
     bool hideWhenNoUnread = false;
     // The unread count in a badge (99+) instead of the dot.
     bool showCount = false;
+    // Side of the square cell the symbol sits in; 0 fits the symbol.
+    int cellSize = 0;
   };
 
   NotificationWidget(NotificationManager* manager, wl_output* output, Options options);
@@ -36,6 +38,7 @@ private:
   std::size_t m_unreadCount = 0;
   bool m_hideWhenNoUnread = false;
   bool m_showCount = false;
+  int m_cellSize = 0;
   bool m_hasNotifications = false;
   bool m_dndEnabled = false;
   std::string m_glyphName = "bell";

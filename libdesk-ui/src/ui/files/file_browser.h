@@ -30,6 +30,7 @@ class InputArea;
 class Node;
 class Renderer;
 struct KeyboardEvent;
+struct ListLinePlaces;
 
 // One file browser (.agent/DESIGN.md "Files v2", FILES-UX.md): the listing of one folder with its history, views,
 // sort, selection and keys. The Files window, the FileChooser portal sheets and shell file dialogs host it. A host
@@ -99,9 +100,10 @@ public:
     std::function<void(Flex& row, float scale)> barActions;
     // Adds the host's circles after the view switch (mockup .ahdr: split, info).
     std::function<void(Flex& row, float scale)> headerButtons;
-    // Set: search offers the This PC scope (FILES-UI-SPEC §15). The host queries its index for `text` with an index
-    // kind word ("" = any, "pdf", "image", "doc", "sheet") and answers with setSearchResults.
-    std::function<void(const std::string& text, std::string_view kind)> search;
+    // Set: search covers the folders inside this one and offers the This PC scope (FILES-UI-SPEC §15). The host looks
+    // for `text` below `folder` (empty = This PC) with an index kind word ("" = any, "pdf", "image", "doc", "sheet")
+    // and answers with setSearchResults.
+    std::function<void(const std::filesystem::path& folder, const std::string& text, std::string_view kind)> search;
     // A pointer press on an item or on empty space in the view (split view: the pane under it becomes active).
     std::function<void()> pressed;
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
@@ -174,6 +176,28 @@ public:
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
+  // Shows or hides the path bar and the crumb row of the content that is built. A crumb row that goes stays drawn until
+  // showSlide() has its share at 0.
+  void showPathBar(bool shown);
+  void showCrumbs(bool shown);
+  // The pane is about to move to another width: the next layout is the one its motion ends with, and the items glide from
+  // where they are drawn to their places in it.
+  void beginSlide();
+  // Draws the content `shown` px wide with this share (0..1) of the crumb row, without a layout; runs again after each
+  // layout.
+  void showSlide(float shown, float crumbs);
+  void stopVideo(); // the Gallery's, before the pane leaves the window
+  [[nodiscard]] std::shared_ptr<const ListLinePlaces> listColumnsFrom() const; // internal: for the grid adapter
+  [[nodiscard]] bool pathBarShown() const noexcept;
+  // The path bar's nodes in the content: the row, its rule and the first child that stays at the trailing edge.
+  struct PathBarParts {
+    Flex* row = nullptr;
+    Node* rule = nullptr;
+    const Node* trail = nullptr;
+  };
+  [[nodiscard]] PathBarParts pathBar() const noexcept;
+  [[nodiscard]] InputArea* searchArea() const noexcept; // null while another browser has the header
+  void focusRename(); // a running rename field takes the keys back
   // Text after the status ("N items · free"), e.g. the other split pane's folder; empty = none.
   void setStatusSuffix(std::string suffix);
   void setCrumbAccent(bool accent); // the active split pane shows its last crumb in accent text
@@ -258,8 +282,10 @@ public:
   };
   // The search the header shows now (Save Search); nullopt while no search runs.
   [[nodiscard]] std::optional<SearchState> searchState() const;
-  // The host's index answer for `text`; rows have absolute names. An answer for an older text is dropped.
-  void setSearchResults(const std::string& text, std::vector<std::shared_ptr<const FileInfo>> rows);
+  // The host's answer to `search`; rows have absolute names. An answer for an older text or folder is dropped.
+  void setSearchResults(const std::filesystem::path& folder, const std::string& text,
+                        std::vector<std::shared_ptr<const FileInfo>> rows);
+  void refreshSearch(); // files changed: asks the host again; the rows shown stay until its answer
   void focusSearch(); // Ctrl+F
   void focusList();
   void reload();
@@ -344,6 +370,8 @@ public:
   void onBandEnd(bool icons);
   // Icons view press feedback: the pressed cell runs to 0.98 and back on spring.press.
   void pressItem(std::optional<std::size_t> index);
+  // The scale of the cell of `name` now, for a cell bound again during the press.
+  [[nodiscard]] float pressScaleOf(const std::string& name) const { return name == m_pressName ? m_pressScale : 1.0F; }
   // List view (FB2): a folder row expands in place, its items 16 further in; Right/Left keys and the triangle.
   void setExpanded(std::size_t index, bool expanded);
   [[nodiscard]] bool expanded(const std::string& name) const { return m_expanded.contains(name); }
@@ -362,6 +390,7 @@ private:
   void pushHistory();
   void goSelecting(const std::filesystem::path& dir, std::vector<std::string> select);
   void clearSkeleton(Page& page);
+  void showEmpty(Page& page, bool show, bool replacesRows);
   void attachModel();
   void onModelChanged();
   void onRowsPatched(std::span<const std::size_t> rows);
@@ -369,7 +398,9 @@ private:
   void updateStatDemand(bool selecting);
   void present(Motion motion);
   void refreshRows();
-  void rebindPages();
+  [[nodiscard]] Node* pressedTile() const;
+  void rebindPages(); // the state of some cells changed (selection, cursor, marks): only those are bound again
+  void redrawPages(); // icons or thumbnails changed: every cell is bound again
   void select(std::size_t index, std::uint32_t modifiers);
   void moveCursor(std::ptrdiff_t delta, std::uint32_t modifiers);
   void setCursor(std::size_t index, bool scroll);
@@ -381,11 +412,21 @@ private:
   void syncSearchMode();
   void closeSearch(); // clears the text and leaves search mode
   [[nodiscard]] bool searchingEverywhere() const;
+  [[nodiscard]] bool searchingHost() const; // the rows come from the host's search: This PC, or a folder and those in it
+  void addSearchRows();
   void refreshChips();
   void showChips();
   void querySearch();
   void syncSearchView();
   void refreshSidebar();
+  void releaseSidebar();
+  [[nodiscard]] bool sidebarRail() const;
+  [[nodiscard]] std::unique_ptr<Node> buildSidebarCaption(const std::string& text, bool first) const;
+  [[nodiscard]] std::unique_ptr<Node> buildSidebarRow();
+  void fillSidebarRow(Node& node, const Place& place);
+  void selectSidebarRow(bool animate);
+  [[nodiscard]] const Place* sidebarPlace(const Node* row) const;
+  std::optional<std::pair<Place, bool>> markReorder(const Place& dragged, std::optional<std::pair<float, float>> scene);
   void showSkeleton(bool show);
   void applyViewMix();
   void notifyChanged();
@@ -397,6 +438,7 @@ private:
   [[nodiscard]] std::size_t columns() const;
   void setDropCue(std::optional<std::string> item);
   void setPlaceCue(Node* row);
+  void showPlaceCue(Node* row, bool on);
   [[nodiscard]] class VirtualGridView* activeGrid() const;
   void syncColumns();
   void syncGallery();
@@ -408,6 +450,7 @@ private:
   void springLoad();
   void placeRenameField();
   void restoreRename();
+  void syncPathBar();
   void commitRename(bool next);
   void cancelRename();
   void startRename(std::size_t index, bool all);
@@ -422,9 +465,9 @@ private:
   std::string m_filter; // the header search text
   SearchScope m_searchScope = SearchScope::Folder;
   SearchKind m_searchKind = SearchKind::All;
-  std::string m_searchText; // the text m_searchRows answer
+  std::string m_searchText; // the text m_searchRows answer; another one than m_filter = the answer is on its way
   std::vector<std::shared_ptr<const FileInfo>> m_searchRows;
-  std::optional<View> m_viewBeforeSearch; // the view This PC results replaced with the list
+  std::optional<View> m_viewBeforeSearch; // the view the search results replaced with the list
   bool m_searchViewSwitch = false;         // setView for search: the host does not save it
   std::string m_pendingGallery;
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved
@@ -484,6 +527,7 @@ private:
   [[nodiscard]] bool expandable() const;
   bool m_active = true;
   std::string m_pressName;
+  std::optional<std::size_t> m_pressIndex; // of m_pressName in m_rows
   float m_pressScale = 1.0F;
   std::uint32_t m_pressAnim = 0;
   bool m_keyboardCursor = false; // the focus ring shows after a key moved the cursor, not after a click
@@ -503,7 +547,6 @@ private:
   // Write access per drop folder for the drag in progress: one access() per folder, not per motion (NFS, FUSE).
   std::map<std::filesystem::path, bool> m_dropWritable;
   Node* m_placeCue = nullptr;                    // the Place::dropFiles row with the drop cue
-  ColorSpec m_placeCueFill;                      // its fill before the cue (the selected row's tint)
   std::optional<std::string> m_dropItem;         // the folder row with the drop cue
   std::string m_statusSuffix;
   // The status bar's free space, read off the UI thread (statvfs blocks on a hung network mount); one read at a time.

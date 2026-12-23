@@ -3,7 +3,6 @@
 // as the window does, and reads each row back from a rebuilt registry.
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "core/input/key_chord.h"
 #include "shell/settings/settings_registry.h"
 
 #include <algorithm>
@@ -60,13 +59,6 @@ namespace {
       }
       return out;
     }
-    if (const auto* c = std::get_if<KeybindListSetting>(&control)) {
-      std::string out;
-      for (const auto& chord : c->items) {
-        out += keyChordToString(chord) + ";";
-      }
-      return out;
-    }
     return std::nullopt;
   }
 
@@ -89,6 +81,9 @@ namespace {
       });
       if (it == c->options.end()) {
         return std::nullopt;
+      }
+      if (c->valueType == SelectValueType::Integer) {
+        return Write{static_cast<std::int64_t>(std::stoll(it->value)), it->value};
       }
       return Write{it->value, it->value};
     }
@@ -118,10 +113,6 @@ namespace {
     }
     if (std::holds_alternative<ListSetting>(control)) {
       return Write{std::vector<std::string>{"roundtrip"}, "roundtrip;"};
-    }
-    if (std::holds_alternative<KeybindListSetting>(control)) {
-      const KeyChord chord = *parseKeyChordSpec("Ctrl+F12");
-      return Write{std::vector<KeyChord>{chord}, keyChordToString(chord) + ";"};
     }
     return std::nullopt;
   }

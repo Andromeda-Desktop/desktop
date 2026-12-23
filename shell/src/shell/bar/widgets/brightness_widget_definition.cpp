@@ -13,6 +13,10 @@ const noctalia::bar::WidgetDefinition<BrightnessWidget::Options>& brightnessWidg
               }),
               field<&Options::showLabel>({
                   .key = "show_label",
+                  .presentation =
+                      settings::WidgetSettingPresentation{
+                          .visibleWhen = settings::WidgetSettingVisibility{"show_glyph", {"true"}},
+                      },
               }),
               field<&Options::showWhenUnavailable>({
                   .key = "show_when_unavailable",

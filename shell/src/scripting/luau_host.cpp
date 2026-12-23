@@ -398,19 +398,10 @@ namespace {
     return 1;
   }
 
-  // The host's system monitor, or nullptr when it is unavailable: either it failed to construct or
-  // [system.monitor] is disabled, in which case latest() would serve zeros that a plugin could not
-  // tell apart from a real idle reading.
+  // The host's system monitor, or nullptr when it failed to construct.
   [[nodiscard]] SystemMonitorService* runningMonitorForState(lua_State* L) {
     auto* host = hostForState(L);
-    if (host == nullptr) {
-      return nullptr;
-    }
-    auto* monitor = host->api().systemMonitor();
-    if (monitor == nullptr || !monitor->isRunning()) {
-      return nullptr;
-    }
-    return monitor;
+    return host == nullptr ? nullptr : host->api().systemMonitor();
   }
 
   // systemStats() -> a snapshot of the host's system monitor, or nil when it is unavailable.
@@ -816,7 +807,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyInfo(title, body);
     } else {
-      notify::info("Noctalia", title, body);
+      notify::info(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -827,7 +818,7 @@ namespace {
     if (auto* host = hostForState(L)) {
       host->scriptNotifyError(title, body);
     } else {
-      notify::error("Noctalia", title, body);
+      notify::error(kShellNotificationAppName, title, body);
     }
     return 0;
   }
@@ -1815,7 +1806,7 @@ namespace {
     const double seconds = luaL_checknumber(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (!std::isfinite(seconds) || seconds <= 0.0 || seconds > kMaxIdleWatchSeconds) {
-      luaL_error(L, "noctalia.idle.watch: seconds must be a positive number");
+      luaL_error(L, "andromeda.idle.watch: seconds must be a positive number");
     }
     bool ignoreInhibitors = false;
     if (!lua_isnoneornil(L, 3)) {
@@ -1836,7 +1827,7 @@ namespace {
     const auto timeoutMs = static_cast<std::uint32_t>(std::ceil(seconds * 1000.0));
     if (!host->scriptIdleWatch(timeoutMs, ignoreInhibitors, callbackRef)) {
       lua_unref(L, callbackRef);
-      luaL_error(L, "noctalia.idle.watch: at most %d watches per entry", static_cast<int>(kMaxIdleWatchesPerHost));
+      luaL_error(L, "andromeda.idle.watch: at most %d watches per entry", static_cast<int>(kMaxIdleWatchesPerHost));
     }
     lua_pushinteger(L, callbackRef);
     return 1;
@@ -1865,14 +1856,14 @@ namespace {
     const char* id = luaL_checklstring(L, 1, &len);
     const std::string_view view(id, len);
     if (view.empty() || view.contains(':') || view.contains('/')) {
-      luaL_error(L, "noctalia.layer.%s: expected the entry id of one of this plugin's [[layer]] entries", fn);
+      luaL_error(L, "andromeda.layer.%s: expected the entry id of one of this plugin's [[layer]] entries", fn);
     }
     return std::string(view);
   }
 
   std::int32_t checkLayerInteger(lua_State* L, int index, std::int64_t min, const char* what) {
     if (lua_type(L, index) != LUA_TNUMBER) {
-      luaL_error(L, "noctalia.layer.configure: %s must be an integer", what);
+      luaL_error(L, "andromeda.layer.configure: %s must be an integer", what);
     }
     const double value = lua_tonumber(L, index);
     if (!std::isfinite(value)
@@ -1880,7 +1871,7 @@ namespace {
         || value < static_cast<double>(min)
         || value > static_cast<double>(kMaxLayerExtent)) {
       luaL_error(
-          L, "noctalia.layer.configure: %s must be an integer between %d and %d", what, static_cast<int>(min),
+          L, "andromeda.layer.configure: %s must be an integer between %d and %d", what, static_cast<int>(min),
           static_cast<int>(kMaxLayerExtent)
       );
     }
@@ -1889,7 +1880,7 @@ namespace {
 
   std::string_view checkLayerString(lua_State* L, int index, const char* what) {
     if (lua_type(L, index) != LUA_TSTRING) {
-      luaL_error(L, "noctalia.layer.configure: %s must be a string", what);
+      luaL_error(L, "andromeda.layer.configure: %s must be a string", what);
     }
     size_t len = 0;
     const char* value = lua_tolstring(L, index, &len);
@@ -1902,13 +1893,13 @@ namespace {
     while (lua_next(L, table) != 0) {
       const int value = lua_gettop(L);
       if (lua_type(L, -2) != LUA_TSTRING) {
-        luaL_error(L, "noctalia.layer.configure: property names must be strings");
+        luaL_error(L, "andromeda.layer.configure: property names must be strings");
       }
       const std::string_view key = lua_tostring(L, -2);
       if (key == "layer") {
         const auto level = scripting::parsePluginLayerLevel(checkLayerString(L, value, "layer"));
         if (!level.has_value()) {
-          luaL_error(L, R"(noctalia.layer.configure: layer must be "background", "bottom", "top", or "overlay")");
+          luaL_error(L, R"(andromeda.layer.configure: layer must be "background", "bottom", "top", or "overlay")");
         }
         patch.layer = level;
       } else if (key == "anchors") {
@@ -1922,7 +1913,7 @@ namespace {
           if (!anchor.has_value() || (anchors & *anchor) != 0) {
             luaL_error(
                 L,
-                R"(noctalia.layer.configure: anchors must list distinct values from "top", "bottom", "left", "right")"
+                R"(andromeda.layer.configure: anchors must list distinct values from "top", "bottom", "left", "right")"
             );
           }
           anchors |= *anchor;
@@ -1956,7 +1947,7 @@ namespace {
       } else if (key == "keyboard") {
         const auto keyboard = scripting::parsePluginLayerKeyboard(checkLayerString(L, value, "keyboard"));
         if (!keyboard.has_value()) {
-          luaL_error(L, R"(noctalia.layer.configure: keyboard must be "none", "on_demand", or "exclusive")");
+          luaL_error(L, R"(andromeda.layer.configure: keyboard must be "none", "on_demand", or "exclusive")");
         }
         patch.keyboard = keyboard;
       } else if (key == "clickThrough") {
@@ -1965,11 +1956,11 @@ namespace {
       } else if (key == "output") {
         const std::string_view output = checkLayerString(L, value, "output");
         if (output.empty()) {
-          luaL_error(L, "noctalia.layer.configure: output must not be empty");
+          luaL_error(L, "andromeda.layer.configure: output must not be empty");
         }
         patch.output = std::string(output);
       } else {
-        luaL_error(L, "noctalia.layer.configure: unknown property '%s'", std::string(key).c_str());
+        luaL_error(L, "andromeda.layer.configure: unknown property '%s'", std::string(key).c_str());
       }
       lua_pop(L, 1);
     }
@@ -2164,32 +2155,35 @@ namespace {
   };
 
   void registerNoctaliaLib(lua_State* L) {
-    luaL_register(L, "noctalia", kNoctaliaBaseLib);
-    // noctalia.state = { set, get, watch }
+    luaL_register(L, "andromeda", kNoctaliaBaseLib);
+    // Third-party plugins use the old name of the same table.
+    lua_pushvalue(L, -1);
+    lua_setglobal(L, "noctalia");
+    // andromeda.state = { set, get, watch }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaStateLib);
     lua_setfield(L, -2, "state");
-    // noctalia.json = { decode, encode }
+    // andromeda.json = { decode, encode }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaJsonLib);
     lua_setfield(L, -2, "json");
-    // noctalia.sound = { load, play }
+    // andromeda.sound = { load, play }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaSoundLib);
     lua_setfield(L, -2, "sound");
-    // noctalia.osd = { show }
+    // andromeda.osd = { show }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaOsdLib);
     lua_setfield(L, -2, "osd");
-    // noctalia.string = { trim, urlEncode, urlDecode }
+    // andromeda.string = { trim, urlEncode, urlDecode }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaStringLib);
     lua_setfield(L, -2, "string");
-    // noctalia.idle = { watch, unwatch }
+    // andromeda.idle = { watch, unwatch }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaIdleLib);
     lua_setfield(L, -2, "idle");
-    // noctalia.layer = { show, hide, configure }
+    // andromeda.layer = { show, hide, configure }
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaLayerLib);
     lua_setfield(L, -2, "layer");
@@ -3113,7 +3107,7 @@ void LuauHost::scriptNotifyInfo(std::string title, std::string body) {
     );
     return;
   }
-  notify::info("Noctalia", title, body);
+  notify::info(kShellNotificationAppName, title, body);
 }
 
 void LuauHost::scriptNotifyError(std::string title, std::string body) {
@@ -3123,7 +3117,7 @@ void LuauHost::scriptNotifyError(std::string title, std::string body) {
     );
     return;
   }
-  notify::error("Noctalia", title, body);
+  notify::error(kShellNotificationAppName, title, body);
 }
 
 bool LuauHost::scriptLoadSound(std::string name, std::string path, int callbackRef) {
