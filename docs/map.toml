@@ -251,6 +251,15 @@ test = ""
 build = "compositor"
 
 [[feature]]
+name = "setup file: export and import a whole desktop"
+keywords = ["setup", "export", "import", "setup file", "scopes", "reproducible", "backup settings"]
+module = "system"
+entry = ["system/crates/andromeda-setup", "protocol/settings-scopes.toml", "docs/setup-file.md"]
+test = "system/crates/andromeda-setup"
+build = "system"
+notes = "Every new setting and settings file needs a part in protocol/settings-scopes.toml."
+
+[[feature]]
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"

@@ -39,6 +39,7 @@
 #include <sched.h>
 #include <sys/auxv.h>
 #include <sys/prctl.h>
+#include <unistd.h>
 #include <print>
 #include <sstream>
 #include <string>
@@ -55,6 +56,7 @@
 
 namespace {
   constexpr Logger kLog("main");
+  constexpr const char* kSetupHelper = "/usr/lib/andromeda/andromeda-setup";
 
   int validateConfig(int argc, char** argv) {
     const char* configPath = nullptr;
@@ -130,6 +132,13 @@ namespace {
     return EXIT_SUCCESS;
   }
 
+  // Becomes andromeda-setup, which reads setup files in a sandbox; returns only when it does not start.
+  int runSetup(char** argv) {
+    execv(kSetupHelper, argv);
+    std::println(stderr, "error: cannot start {}: {}", kSetupHelper, std::strerror(errno));
+    return EXIT_FAILURE;
+  }
+
   void printHelp(FILE* stream) {
     auto heading = [stream](std::string_view title) { std::println(stream, "\n{}:", title); };
     auto row = [stream](std::string_view cmd, std::string_view desc) {
@@ -181,6 +190,12 @@ namespace {
     row("config validate [-c <config>]", "check the config file");
     row("config schema [--json]", "count or describe every config key");
     row("config export [merged|full]", "print the settings as one TOML file; full adds the defaults");
+
+    heading("One file with your whole setup");
+    row("setup export [FILE]", "save look, desktop, shortcuts and app settings");
+    row("setup show FILE", "what a setup file holds");
+    row("setup diff FILE", "what differs from this desktop");
+    row("setup check FILE", "exit nonzero when this desktop differs");
 
     if (std::ranges::any_of(andromeda::ipcCommands(), [](const auto& spec) {
           return spec.group == andromeda::IpcCommandGroup::Harness;
@@ -343,6 +358,9 @@ int main(int argc, char** argv) {
       const bool help = isHelpFlag(argv[2]);
       printHelp(help ? stdout : stderr);
       return help ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (std::strcmp(argv[1], "setup") == 0) {
+      return runSetup(argv + 1);
     }
     if (std::strcmp(argv[1], "help") == 0 || std::strcmp(argv[1], "-h") == 0 || std::strcmp(argv[1], "--help") == 0) {
       printHelp(stdout);
