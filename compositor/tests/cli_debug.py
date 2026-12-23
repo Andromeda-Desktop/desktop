@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as root:
         'andromeda-shell.service loaded failed failed S\\n";; esac',
         "pacman": "exit 1",
         "dpkg": "exit 1",
-        "andromeda-shell": "echo 'noctalia v0.9.0'",
+        "andromeda-shell": "echo 'andromeda-shell v0.9.0'",
     }
     for name, body in fakes.items():
         path = bin_dir / name
@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory() as root:
         fail(f"report has {len(lines)} lines", out.stdout)
     if not (lines[0].startswith("first failure: ") and "andromeda SIGSEGV at andromeda+0x2a2a" in lines[0]):
         fail("first line does not name the compositor crash", out.stdout)
-    for expected in ("version  andromeda-shell  noctalia v0.9.0", "units: 1 running, 1 failed: andromeda-shell.service",
+    for expected in ("version  andromeda-shell  andromeda-shell v0.9.0", "units: 1 running, 1 failed: andromeda-shell.service",
                      "andromeda error [drm] page flip failed", "crashes: 4"):
         if not any(expected in line for line in lines):
             fail(f"report lacks '{expected}'", out.stdout)

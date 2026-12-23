@@ -2,6 +2,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "core/timer_manager.h"
+#include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -304,7 +305,6 @@ private:
   void endDrag(bool commit);
   void applyDragLayout();
   void glideSpacer(Box* spacer, float from, float to, bool leaving);
-  void pressTile(InputArea& tile, bool pressed);
   void requestDragLayout();
   [[nodiscard]] static bool taskMatchesDesktopEntry(const TaskModel& task, const DesktopEntry& entry);
   void setEntryPinned(const DesktopEntry& entry, bool pinned);

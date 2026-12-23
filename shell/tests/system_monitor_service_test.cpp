@@ -1,4 +1,3 @@
-#include "config/config_types.h"
 #include "system/system_monitor_service.h"
 
 #include <chrono>
@@ -54,19 +53,16 @@ namespace {
   }
 
   void testFreshSampleAfterReopen() {
-    SystemConfig::MonitorConfig config;
-    config.cpuPollSeconds = 60.0F;
-    config.gpuPollSeconds = config.memoryPollSeconds = config.networkPollSeconds = config.diskPollSeconds = 0.0F;
-    SystemMonitorService monitor(config);
+    SystemMonitorService monitor;
     monitor.retainSampling();
     testSampleTimestamp(monitor);
     const auto previous = monitor.latest().sampledAt;
     monitor.releaseSampling();
 
-    // Reopening after the worker parks must not wait for the previous window's 60 s poll.
+    // Reopening after the worker parks must not wait for the previous window's 2 s poll.
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     monitor.retainSampling();
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     while (monitor.latest().sampledAt == previous && std::chrono::steady_clock::now() < deadline) {
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -86,14 +82,7 @@ namespace {
 
 int main() {
   testMmStat();
-  SystemConfig::MonitorConfig config;
-  config.cpuPollSeconds = 1.0F;
-  config.gpuPollSeconds = 0.0F;
-  config.memoryPollSeconds = 0.0F;
-  config.networkPollSeconds = 0.0F;
-  config.diskPollSeconds = 1.0F;
-
-  SystemMonitorService monitor(config);
+  SystemMonitorService monitor;
   monitor.retainSampling();
   testDiskSnapshot(monitor);
   testSampleTimestamp(monitor);

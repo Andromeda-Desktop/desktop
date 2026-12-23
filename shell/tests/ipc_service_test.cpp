@@ -208,7 +208,7 @@ int main() {
   TEST_CHECK(updatedHelp.contains("Toggle a panel by id"));
 
   TEST_CHECK(ipc.start());
-  const auto socketPath = runtimeDir / ("noctalia-" + std::string(kWaylandDisplay) + ".sock");
+  const auto socketPath = runtimeDir / ("andromeda-shell-" + std::string(kWaylandDisplay) + ".sock");
   struct stat socketStat{};
   TEST_CHECK(::stat(socketPath.c_str(), &socketStat) == 0);
   TEST_CHECK((socketStat.st_mode & 0777) == 0600);

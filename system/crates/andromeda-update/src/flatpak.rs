@@ -46,7 +46,8 @@ pub fn parse(text: &str) -> Vec<Update> {
         .collect()
 }
 
-pub async fn check() -> Result<Vec<Update>> {
+/// `None`: no Flatpak on this system.
+pub async fn check() -> Result<Option<Vec<Update>>> {
     let out = match Command::new("flatpak")
         .args(["remote-ls", "--updates", "--columns=application,version,download-size"])
         .env("LC_ALL", "C")
@@ -54,13 +55,13 @@ pub async fn check() -> Result<Vec<Update>> {
         .await
     {
         Ok(out) => out,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).context("flatpak"),
     };
     if !out.status.success() {
         bail!("flatpak: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(parse(&String::from_utf8_lossy(&out.stdout)))
+    Ok(Some(parse(&String::from_utf8_lossy(&out.stdout))))
 }
 
 #[cfg(test)]

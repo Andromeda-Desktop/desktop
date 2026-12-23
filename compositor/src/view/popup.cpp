@@ -1,5 +1,6 @@
 #include "view/popup.h"
 
+#include "dsk-surface-v1-protocol.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "scene/node.h"
@@ -10,6 +11,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace andromeda {
@@ -19,12 +22,29 @@ namespace andromeda {
       static std::vector<Popup*> popups;
       return popups;
     }
+
+    // The desktop's own toolkit binds dsk_surface_manager_v1 and draws the way in and out of its popups itself.
+    bool bindsDskSurfaces(wl_client* client) {
+      bool binds = false;
+      wl_client_for_each_resource(
+          client,
+          [](wl_resource* resource, void* data) {
+            const bool found = std::string_view(wl_resource_get_class(resource)) == dsk_surface_manager_v1_interface.name;
+            *static_cast<bool*>(data) = found;
+            return found ? WL_ITERATOR_STOP : WL_ITERATOR_CONTINUE;
+          },
+          &binds
+      );
+      return binds;
+    }
   } // namespace
 
   void Popup::applyGlassToAll() {
     for (Popup* popup : livePopups()) {
       if (popup->glassState() == nullptr) {
         popup->m_blur.setMaterial(popup->glassMaterial());
+      } else if (popup->m_popup->base->surface->mapped) {
+        popup->updateGlass();
       }
     }
   }
@@ -57,13 +77,35 @@ namespace andromeda {
   bool Popup::updateShapeGlass(const SurfaceBlurOptions& options) {
     const DskSurfaceManager::State* state = glassState();
     if (state == nullptr) {
+      m_shadow.hide();
       return false;
     }
+    const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
+    std::vector<RoleInks::Piece> pieces;
+    if (const auto role = readRoleGlass(shape)) {
+      pieces.push_back({.identity = shape.identity, .glass = *role});
+    }
+    m_inks.sync(pieces, config().appearance.scheme == ColorScheme::Light);
+    for (const RoleInks::Change& change : m_inks.takeChanges()) {
+      m_server->dskSurfaces()->sendInk(m_popup->base->surface, change.identity, change.ink, change.animate);
+    }
+    if (Output* out = m_inks.animating() ? parentOutput() : nullptr) {
+      out->requestFrame();
+    }
     const wlr_box& geometry = m_popup->base->geometry;
+    auto* tree = static_cast<wlr_scene_tree*>(m_popup->base->data);
     m_glass = drawDskShape(
-        m_blur, *state, *state->shapes.front(), static_cast<wlr_scene_tree*>(m_popup->base->data),
-        m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry, options, 1.0F
+        m_blur, *state, shape, tree, m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry,
+        options, 1.0F, &m_inks
     );
+    if (castsShadow(shape)) {
+      const auto opacity = std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0);
+      drawDskShapeShadow(
+          m_shadow, shape, tree, -geometry.x, -geometry.y, 1.0, static_cast<float>(opacity), kUnmeasuredBackdrop
+      );
+    } else {
+      m_shadow.hide();
+    }
     densityChanged(m_density.retint(m_glass));
     return true;
   }
@@ -91,18 +133,24 @@ namespace andromeda {
 
   bool Popup::tickAnimations(double nowMsec) {
     // dsk_shape_v1 animations (an opacity fade the client hands over) move the glass between commits.
-    if (const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
-        dsk != nullptr && glassState() != nullptr && dsk->tick(m_popup->base->surface, static_cast<uint32_t>(nowMsec))) {
+    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    const bool moved = dsk != nullptr && glassState() != nullptr
+        && dsk->tick(m_popup->base->surface, nowMsec);
+    if (m_inks.tick(nowMsec) || moved) {
       updateGlass();
     }
     if (m_density.tick(nowMsec)) {
       densityChanged(false);
     }
+    if (m_motion.tick(nowMsec)) {
+      m_motion.apply(place());
+      updateGlass();
+    }
     return hasActiveAnimations();
   }
 
   bool Popup::hasActiveAnimations() const {
-    if (m_density.animating()) {
+    if (m_density.animating() || m_inks.animating() || m_motion.animating()) {
       return true;
     }
     const DskSurfaceManager::State* state = glassState();
@@ -123,7 +171,17 @@ namespace andromeda {
       assert(parent != nullptr);
       parentTree = static_cast<wlr_scene_tree*>(parent->data);
     }
-    m_popup->base->data = wlr_scene_xdg_surface_create(parentTree, m_popup->base);
+    const auto parent = std::ranges::find_if(livePopups(), [this](const Popup* other) {
+      return other->m_popup->base->surface == m_popup->parent;
+    });
+    m_host = parent != livePopups().end() ? (*parent)->m_host.get() : parentTree;
+    wlr_scene_tree* tree = wlr_scene_xdg_surface_create(parentTree, m_popup->base);
+    m_popup->base->data = tree;
+    if (tree != nullptr) {
+      // wlr_scene_xdg_surface_create makes the surface tree the first child.
+      m_surfaces = wlr_scene_tree_from_node(wl_container_of(tree->children.next, &m_surfaces->node, link));
+    }
+    m_ownClient = bindsDskSurfaces(wl_resource_get_client(m_popup->resource));
     if (captureTree != nullptr) {
       wlr_scene_xdg_surface_create(captureTree, m_popup->base);
     }
@@ -187,10 +245,20 @@ namespace andromeda {
 
   void Popup::onUnmap(wl_listener* listener, void* /*data*/) {
     Popup* self = wl_container_of(listener, self, m_unmap); // NOLINT(modernize-use-auto)
-    self->m_blur.hide();
-    self->m_density.reset();
-    self->m_repositions.clear();
-    self->refreshWindowCapture();
+    self->handleUnmap();
+  }
+
+  void Popup::handleUnmap() {
+    m_mapping = false;
+    if (!m_ownClient) {
+      const PopupGlass glass = popupGlass();
+      m_motion.close(*m_server, parentOutput(), place(), m_blur.active() ? &glass : nullptr);
+    }
+    m_blur.hide();
+    m_density.reset();
+    m_inks.reset();
+    m_repositions.clear();
+    refreshWindowCapture();
   }
 
   // The window capture tree holds every popup of the window: a new one shows in it unless this hides it again.
@@ -206,15 +274,40 @@ namespace andromeda {
   }
 
   glass::Material Popup::glassMaterial() const {
-    glass::Material material = LayerSurface::fromSurface(m_popup->parent) != nullptr ? configPopoverGlass()
-                                                                                       : configGlass(glass::Kind::Menu);
+    // A shell popover takes the island glass.
+    glass::Material material = configGlass(
+        LayerSurface::fromSurface(m_popup->parent) != nullptr ? glass::Kind::Shape : glass::Kind::Menu
+    );
     // Without a dsk shape the card edge is unknown: a rim or lens would trace the square buffer box.
     material.rim = 0.0F;
     material.lens = 0.0F;
     return material;
   }
 
+  PopupPlace Popup::place() const {
+    const wlr_box& geometry = m_popup->base->geometry;
+    const wlr_box& at = m_popup->current.geometry;
+    // Both in the parent's window geometry.
+    const wlr_box& anchor = m_popup->scheduled.rules.anchor_rect;
+    return {
+        .host = m_host,
+        .surfaces = m_surfaces,
+        .width = geometry.width,
+        .height = geometry.height,
+        .surfaceX = -geometry.x,
+        .surfaceY = -geometry.y,
+        .anchorX = anchor.x + anchor.width / 2.0 - at.x,
+        .anchorY = anchor.y + anchor.height / 2.0 - at.y,
+    };
+  }
+
   void Popup::handleCommit() {
+    if (std::exchange(m_mapping, false)) {
+      // A popup without a grab is a tooltip or a completion list: it comes and goes under the user's hands.
+      m_motion.open(*m_server, place(), m_popup->seat == nullptr);
+    } else if (m_motion.animating()) {
+      m_motion.apply(place());
+    }
     updateGlass();
     // A shape animation applied on this commit runs in the frame loop.
     if (Output* out = hasActiveAnimations() ? parentOutput() : nullptr) {
@@ -233,34 +326,43 @@ namespace andromeda {
     unconstrain();
   }
 
-  void Popup::updateGlass() {
-    const wlr_box& geometry = m_popup->base->geometry;
-    SurfaceBlurOptions blurOptions;
+  PopupGlass Popup::popupGlass() const {
+    PopupGlass glass{.options = {}, .material = glassMaterial(), .region = std::nullopt};
     const pixman_region32_t* region = nullptr;
     wlr_surface* surface = m_popup->base->surface;
     if (LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
-      blurOptions = layer->popupBlurOptions();
+      glass.options = layer->popupBlurOptions();
       region = layer->clientBlurRegion(surface);
     } else if (View* view = View::fromSurface(m_popup->parent)) {
-      blurOptions = view->popupBlurOptions();
+      glass.options = view->popupBlurOptions();
       region = view->clientBlurRegion(surface);
     }
     // A popup lies over its parent's content, never on the bare wallpaper the optimized blur caches.
-    blurOptions.optimized = false;
+    glass.options.optimized = false;
     // A client blur region turns popup blur on, as it does for windows; it is the exact shape, so no alpha test.
     if (region != nullptr && pixman_region32_not_empty(region)) {
-      blurOptions.enabled = true;
-      blurOptions.ignoreAlpha = 0.0F;
-    } else {
-      region = nullptr;
+      glass.options.enabled = true;
+      glass.options.ignoreAlpha = 0.0F;
+      const wlr_box& geometry = m_popup->base->geometry;
+      int count = 0;
+      const pixman_box32_t* boxes = pixman_region32_rectangles(region, &count);
+      glass.region.emplace(boxes, boxes + count);
+      for (pixman_box32_t& box : *glass.region) {
+        box.x1 -= geometry.x;
+        box.x2 -= geometry.x;
+        box.y1 -= geometry.y;
+        box.y2 -= geometry.y;
+      }
     }
-    if (!updateShapeGlass(blurOptions)) {
-      m_blur.setAlpha(1.0F);
-      m_blur.setExactShape(std::nullopt, 0.0F);
-      m_blur.setMaterial(glassMaterial());
-      m_blur.update(
-        static_cast<wlr_scene_tree*>(m_popup->base->data), surface, wlr_box{0, 0, geometry.width, geometry.height},
-          geometry, corner_radii_none(), nullptr, blurOptions, 1.0F, nullptr, region
+    return glass;
+  }
+
+  void Popup::updateGlass() {
+    const PopupGlass glass = popupGlass();
+    if (!updateShapeGlass(glass.options)) {
+      drawPopupGlass(
+          m_blur, glass, m_motion.motion(), static_cast<wlr_scene_tree*>(m_popup->base->data), m_popup->base->surface,
+          m_popup->base->geometry
       );
     }
   }
@@ -297,6 +399,7 @@ namespace andromeda {
   }
 
   void Popup::handleMap() {
+    m_mapping = !m_ownClient;
     // A popup misses every presence change of its owner while unmapped.
     if (const std::optional<Presence> presence = m_server->surfacePresence(m_popup->base->surface);
         presence && m_server->dskSurfaces() != nullptr) {

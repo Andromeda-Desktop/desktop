@@ -8,6 +8,7 @@
 #include "render/fx_renderer/fx_render_thread.h"
 
 #include "render/egl.h"
+#include "render/fx_renderer/program_warmup.h"
 #include "render/fx_renderer/shaders.h"
 #include "render/fx_renderer/util.h"
 #include "render/pass.h"
@@ -123,12 +124,18 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_glass_composite_interior.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_interior.blur.base.program);
+  for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
+    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+      glDeleteProgram(renderer->shaders.glass[source][part].program);
+    }
+  }
   glDeleteProgram(renderer->effect_light_program);
   pop_fx_debug(renderer);
 }
 
 static void fx_renderer_destroy(struct wlr_renderer* wlr_renderer) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  program_warmup_destroy(renderer->warmup);
   fx_render_thread_destroy(renderer->render_thread);
   renderer->render_thread = NULL;
   fx_renderer_collect_gl_garbage(renderer);
@@ -637,8 +644,8 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
 
   // Basic fragment shaders
-  if (!link_tex_program(&renderer->shaders.tex_rgba, SHADER_SOURCE_TEXTURE_RGBA, false, false, false)) {
-    wlr_log(WLR_ERROR, "Could not link tex_RGBA shader");
+  renderer->shaders.tex_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, false, false, false};
+  if (!ensure_tex_program(&renderer->shaders.tex_rgba)) {
     goto error;
   }
   renderer->shaders.tex_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, false, false};
@@ -697,6 +704,14 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.blur2_glass_composite_interior.variant = (struct blur2_composite_variant){false, true, false, true, true};
   renderer->shaders.blur2_with_effects_glass_composite_interior.variant =
       (struct blur2_composite_variant){true, true, false, true, true};
+  for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
+    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+      struct glass_shader* shader = &renderer->shaders.glass[source][part];
+      shader->variant.source = (enum glass_source)source;
+      shader->variant.flares = part == GLASS_FLARED;
+      shader->variant.interior = part == GLASS_INTERIOR;
+    }
+  }
 
   return true;
 
@@ -880,27 +895,20 @@ error:
   return NULL;
 }
 
+static bool warm_tex(void* shader) { return ensure_tex_program(shader); }
+static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
+static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
+
 bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_programs) {
-  if (!wlr_renderer_is_fx(wlr_renderer) || !fx_renderer_context_home(wlr_renderer)) {
+  if (!wlr_renderer_is_fx(wlr_renderer)) {
     return false;
   }
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
-  struct wlr_egl_context previous;
-  if (!wlr_egl_make_current(renderer->egl, &previous)) {
-    return false;
+  if (renderer->warmup != NULL) {
+    return true;
   }
-  bool ok = true;
-  struct blur2_composite_shader* glass[] = {
-      &renderer->shaders.blur2_glass_composite,
-      &renderer->shaders.blur2_glass_composite_flares,
-      &renderer->shaders.blur2_with_effects_glass_composite,
-      &renderer->shaders.blur2_with_effects_glass_composite_flares,
-      &renderer->shaders.blur2_glass_composite_interior,
-      &renderer->shaders.blur2_with_effects_glass_composite_interior,
-  };
-  for (size_t i = 0; glass_programs && i < sizeof(glass) / sizeof(glass[0]); ++i) {
-    ok = ensure_blur2_composite_program(glass[i]) && ok;
-  }
+  struct program_job jobs[32];
+  size_t count = 0;
   struct tex_shader* tex[] = {
       &renderer->shaders.tex_rgba,
       &renderer->shaders.tex_rgbx,
@@ -912,8 +920,26 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
       &renderer->shaders.tex_clamp_effects_rgbx,
   };
   for (size_t i = 0; i < sizeof(tex) / sizeof(tex[0]); ++i) {
-    ok = ensure_tex_program(tex[i]) && ok;
+    jobs[count++] = (struct program_job){warm_tex, tex[i]};
   }
-  wlr_egl_restore_context(&previous);
-  return ok;
+  // The level sources first: the bar and the dock draw with them in the first frames.
+  for (int source = GLASS_TONED; glass_programs && source >= GLASS_FINISHED; --source) {
+    for (int part = GLASS_WHOLE; part <= GLASS_INTERIOR; ++part) {
+      jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][part]};
+    }
+  }
+  struct blur2_composite_shader* glass[] = {
+      &renderer->shaders.blur2_glass_composite,
+      &renderer->shaders.blur2_glass_composite_flares,
+      &renderer->shaders.blur2_with_effects_glass_composite,
+      &renderer->shaders.blur2_with_effects_glass_composite_flares,
+      &renderer->shaders.blur2_glass_composite_interior,
+      &renderer->shaders.blur2_with_effects_glass_composite_interior,
+  };
+  for (size_t i = 0; glass_programs && i < sizeof(glass) / sizeof(glass[0]); ++i) {
+    jobs[count++] = (struct program_job){warm_composite, glass[i]};
+  }
+  assert(count <= sizeof(jobs) / sizeof(jobs[0]));
+  renderer->warmup = program_warmup_start(renderer->egl, jobs, count);
+  return renderer->warmup != NULL;
 }

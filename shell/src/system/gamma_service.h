@@ -20,6 +20,8 @@ class GammaService {
 public:
   using ChangeCallback = std::function<void()>;
   using StateFeedbackCallback = std::function<void()>;
+  // Saves nightlight.enabled and nightlight.force; the config reload that follows brings the new mode back.
+  using ModeWriter = std::function<void(bool enabled, bool force)>;
 
   explicit GammaService(ShellWaylandConnection& wayland);
   ~GammaService();
@@ -34,6 +36,7 @@ public:
   void toggleEnabled();
   void setForceEnabled(bool enabled);
   void toggleForceEnabled();
+  void setModeWriter(ModeWriter writer);
   void setChangeCallback(ChangeCallback callback);
   void setStateFeedbackCallback(StateFeedbackCallback callback);
   void onOutputsChanged();
@@ -109,8 +112,7 @@ private:
   ShellWaylandConnection& m_wayland;
   NightLightConfig m_config;
   LocationConfig m_location;
-  // The session's choice from the tile, the bar or the CLI; a config change to enabled or force drops it.
-  std::optional<Mode> m_modeOverride;
+  ModeWriter m_writeMode;
   bool m_locationResolving = false;
   std::optional<double> m_resolvedLatitude;
   std::optional<double> m_resolvedLongitude;

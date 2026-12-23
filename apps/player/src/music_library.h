@@ -54,6 +54,8 @@ public:
 
   [[nodiscard]] const std::vector<MusicTrack>& tracks() const noexcept { return m_tracks; }
   [[nodiscard]] const std::vector<MusicAlbum>& albums() const noexcept { return m_albums; }
+  // Every track once, as the Songs page lists and plays them (songOrder).
+  [[nodiscard]] const std::vector<std::size_t>& songs() const noexcept { return m_songs; }
   [[nodiscard]] const std::vector<MusicPlaylist>& playlists() const noexcept { return m_playlists; }
   // `artist` empty: the first album with that title.
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
@@ -66,6 +68,9 @@ public:
   [[nodiscard]] static bool readTags(const std::filesystem::path& path, MusicTrack& out,
                                      const std::stop_token* stop = nullptr);
   [[nodiscard]] static std::vector<MusicAlbum> groupAlbums(const std::vector<MusicTrack>& tracks);
+  // The albums' tracks, then the tracks without an album tag in the order of `tracks`.
+  [[nodiscard]] static std::vector<std::size_t> songOrder(const std::vector<MusicTrack>& tracks,
+                                                          const std::vector<MusicAlbum>& albums);
   [[nodiscard]] static MusicPlaylist readPlaylist(const std::filesystem::path& file);
   // A cover.jpg/folder.jpg next to the tracks, else the first embedded picture written to `artDir`. `stop` interrupts it.
   static void findArt(MusicAlbum& album, const std::vector<MusicTrack>& tracks, const std::filesystem::path& artDir,
@@ -78,6 +83,7 @@ private:
   std::filesystem::path m_cacheFile;
   std::vector<MusicTrack> m_tracks;
   std::vector<MusicAlbum> m_albums;
+  std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;
   std::atomic<bool> m_scanning = false;
   std::jthread m_worker;

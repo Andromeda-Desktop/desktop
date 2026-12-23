@@ -145,6 +145,7 @@ namespace settings {
                      .onChange = [draft](std::size_t index) { draft->admin = index == 1; },
                  }),
                  scale);
+      addSettingsRowSeparators(*card, scale);
 
       Flex* secret = addCard(content, scale);
       addFormRow(*secret, i18n::tr("settings.users.password"),
@@ -155,6 +156,7 @@ namespace settings {
                  formInput(draft->verify, {}, true, scale, [draft](std::string t) { draft->verify = std::move(t); },
                            ctx.create),
                  scale);
+      addSettingsRowSeparators(*secret, scale);
 
       auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
       const std::string status = draft->busy ? i18n::tr("settings.users.creating") : draft->error;
@@ -277,7 +279,7 @@ namespace settings {
       r->addChild(ui::label({.text = roleText(user), .fontSize = Style::fontSizeBody * scale,
                              .color = colorSpecFromRole(ColorRole::Label2)}));
       if (ctx.deleteUser) {
-        r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
+        r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
                                [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] {
                                  open(detail);
                                }));
@@ -288,6 +290,7 @@ namespace settings {
       addActionRow(*card, i18n::tr("settings.users.add"), !others.empty(), scale,
                    [open = ctx.openDetail] { open("users:" + i18n::tr("settings.users.new-user")); });
     }
+    addSettingsRowSeparators(*card, scale);
 
     if (ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen) {
       Flex* login = addSection(content, i18n::tr("settings.users.login-screen"), nullptr, scale);

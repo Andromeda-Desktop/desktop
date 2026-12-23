@@ -10,10 +10,10 @@ namespace internal_apps {
 
     constexpr InternalAppDefinition kInternalApps[] = {
         {
-            .appId = "dev.noctalia.Noctalia",
+            .appId = "dev.andromeda.Settings",
             .windowTitle = "Settings",
             .displayName = "Settings",
-            .iconAssetPath = "dev.noctalia.Settings.svg",
+            .iconAssetPath = "dev.andromeda.Settings.svg",
         },
     };
 

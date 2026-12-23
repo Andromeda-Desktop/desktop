@@ -1,10 +1,13 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/palette.h"
+#include "ui/signal.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -13,11 +16,13 @@
 
 class Button;
 class InputArea;
+class LensTrack;
 class Separator;
 
 class Segmented : public Flex {
 public:
   Segmented();
+  ~Segmented() override;
 
   std::size_t addOption(std::string_view label);
   std::size_t addOption(std::string_view label, std::string_view glyph);
@@ -52,7 +57,12 @@ public:
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focusArea; }
 
+  void setAnimationManager(AnimationManager* animations) override;
   void doLayout(Renderer& renderer) override;
+
+protected:
+  LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
+  void doArrange(Renderer& renderer, const LayoutRect& rect) override;
 
 private:
   [[nodiscard]] std::unique_ptr<Separator> makeSegmentSeparator();
@@ -60,6 +70,16 @@ private:
   makeSegmentButton(std::string_view label, std::string_view glyph, std::size_t index);
   void applyButtonMetrics(Button& button) const;
   void refreshVariants();
+  void paintSegment(std::size_t index);
+  void applyWeights();
+  void crossWeights();
+  // The widest a segment gets: its label at the selected weight. Keeps the widths when the selection moves.
+  [[nodiscard]] float heldWidth(Renderer& renderer, Button& button) const;
+  void holdWidths(Renderer& renderer);
+  void settleLayout();
+  void placeLens(bool animate);
+  void restyleLens();
+  void syncFocusRing();
   void applyOuterStyle();
   [[nodiscard]] float effectiveFontSize() const noexcept;
 
@@ -80,4 +100,8 @@ private:
   ColorRole m_thumbFill = ColorRole::Lens;
   ColorRole m_thumbLabel = ColorRole::Label1;
   bool m_enabled = true;
+  std::unique_ptr<LensTrack> m_lens;
+  FocusRing m_focusRing;
+  std::uint32_t m_weightAnimId = 0;
+  Signal<>::ScopedConnection m_paletteConn;
 };

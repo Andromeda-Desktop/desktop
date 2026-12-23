@@ -11,7 +11,9 @@ namespace display_manager {
 
   namespace {
 
-    constexpr auto kGreeterConfig = "/usr/share/noctalia-greeter/greetd.toml";
+    constexpr auto kGreeterConfig = "/usr/share/andromeda-greeter/greetd.toml";
+    // A greeter package from before the rename.
+    constexpr auto kOldGreeterConfig = "/usr/share/noctalia-greeter/greetd.toml";
     constexpr auto kAlias = "/etc/systemd/system/display-manager.service";
     constexpr const char* kOthers[] = {"gdm3.service", "gdm.service", "sddm.service", "lightdm.service"};
 
@@ -50,7 +52,7 @@ namespace display_manager {
   std::vector<Entry> installed() {
     std::vector<Entry> out;
     std::error_code ec;
-    if (std::filesystem::exists(kGreeterConfig, ec)) {
+    if (std::filesystem::exists(kGreeterConfig, ec) || std::filesystem::exists(kOldGreeterConfig, ec)) {
       out.push_back({.unit = "greetd.service", .name = nameOf("greetd.service")});
     }
     for (const char* unit : kOthers) {

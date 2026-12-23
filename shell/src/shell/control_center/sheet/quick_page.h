@@ -3,6 +3,7 @@
 #include "shell/control_center/control_center_services.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "core/timer_manager.h"
+#include "render/animation/animation_manager.h"
 #include "shell/control_center/sheet/quick_tile_grid.h"
 #include "shell/control_center/sheet/sheet_page.h"
 
@@ -12,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -45,6 +47,7 @@ public:
   [[nodiscard]] bool holdsOutput() const override { return m_editing || m_tileDragging; }
   void setActive(bool active) override;
   Label* sharedTitleFor(std::string_view detailKey) override;
+  Node* pieceFor(std::string_view detailKey) override;
   // Natural height of the sheet at `width`.
   [[nodiscard]] float measureHeight(Renderer& renderer, float width);
 
@@ -127,7 +130,7 @@ private:
   void animateScale(Flex& card, float to);
   void captureFlip();
   void animateFlip();
-  void fadeIn(Node& node, float delayMs = 0.0F);
+  void fadeIn(Node& node);
   void startStagger();
   bool focusSlider(Slider* slider);
   // The column below the tiles, top to bottom; Up and Down skip hidden steps.
@@ -211,6 +214,8 @@ private:
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
+    float speedX = 0.0F; // of the slide it was still on
+    float speedY = 0.0F;
   };
   std::vector<FlipFrom> m_flipFrom;
   Button* m_notificationsButton = nullptr;
@@ -221,7 +226,12 @@ private:
   float m_dragX = 0.0F; // last pointer position in the grid
   float m_dragY = 0.0F;
   void placeDraggedTile();
-  std::array<Timer, 6> m_staggerTimers;
+  struct EditMotion {
+    AnimationManager::Id x = 0; // the slide to its slot
+    AnimationManager::Id y = 0;
+    AnimationManager::Id scale = 0;
+  };
+  std::unordered_map<const Flex*, EditMotion> m_editMotion;
   Timer m_progressTimer;
   Timer m_holdTimer;
   bool m_active = false;

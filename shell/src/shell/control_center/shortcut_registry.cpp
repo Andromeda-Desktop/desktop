@@ -225,7 +225,7 @@ namespace {
     }
     std::string_view iconOff() const override { return "nightlight-on"; }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && (m_svc->forceEnabled() || m_svc->active()); }
+    bool active() const override { return m_svc != nullptr && m_svc->enabled(); }
     void onClick() override {
       if (!enabled() || m_svc == nullptr) {
         return;
@@ -493,12 +493,7 @@ namespace {
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.keyboard-layout"); }
     std::string displayLabel() const override {
       const std::string layoutName = resolvedLayoutName();
-      if (m_config == nullptr) {
-        return formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
-      }
-      return resolveKeyboardLayoutLabel(
-          layoutName, KeyboardLayoutDisplayMode::Short, m_config->config().shell.keyboardLayout.customLabels
-      );
+      return formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
     }
     std::string_view iconOn() const override { return "keyboard"; }
     std::string_view iconOff() const override { return "keyboard"; }
@@ -695,7 +690,7 @@ namespace {
       builtinShortcut<SystemShortcut>({
           .type = "system",
           .labelKey = "control-center.shortcuts.system",
-          .isAvailable = [](const Config& config) { return config.system.monitor.enabled; },
+          .isAvailable = [](const Config&) { return true; },
       }),
       builtinShortcut<ScreenTimeShortcut>({
           .type = "screen_time",

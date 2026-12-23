@@ -1,10 +1,16 @@
 #include "xwayland/unmanaged.h"
 
+#include "input/cursor.h"
 #include "input/seat.h"
+#include "output/output.h"
 #include "scene/surface_shape.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace andromeda {
 
@@ -23,12 +29,27 @@ namespace andromeda {
           && !wlr_xwayland_surface_has_window_type(xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DND);
     }
 
+    bool isMenu(const wlr_xwayland_surface* xsurface) {
+      constexpr std::array kMenus{
+          WLR_XWAYLAND_NET_WM_WINDOW_TYPE_MENU, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DROPDOWN_MENU,
+          WLR_XWAYLAND_NET_WM_WINDOW_TYPE_POPUP_MENU, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_COMBO
+      };
+      return std::ranges::any_of(kMenus, [xsurface](auto type) {
+        return wlr_xwayland_surface_has_window_type(xsurface, type);
+      });
+    }
+
+    // A drag icon follows the pointer and has no way in or out of its own.
+    bool isDragIcon(const wlr_xwayland_surface* xsurface) {
+      return wlr_xwayland_surface_has_window_type(xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DND);
+    }
+
   } // namespace
 
   XwaylandUnmanaged::XwaylandUnmanaged(Server& server, wlr_xwayland_surface* xsurface)
       : m_server(server), m_xsurface(xsurface) {
     m_tree = wlr_scene_tree_create(server.xwaylandUnmanagedTree());
-    wlr_scene_subsurface_tree_create(m_tree, xsurface->surface);
+    m_surfaces = wlr_scene_subsurface_tree_create(m_tree, xsurface->surface);
     syncPosition();
     wlr_scene_node_set_enabled(&m_tree->node, xsurface->surface->mapped);
 
@@ -44,12 +65,14 @@ namespace andromeda {
     wl_signal_add(&xsurface->surface->events.commit, &m_commit);
     m_shapeChanged.notify = onShapeChanged;
     wl_signal_add(server.xwayland()->shapeChanged(), &m_shapeChanged);
+    m_server.registerAnimatable(this);
     if (xsurface->surface->mapped) {
       handleMap();
     }
   }
 
   XwaylandUnmanaged::~XwaylandUnmanaged() {
+    m_server.unregisterAnimatable(this);
     wl_list_remove(&m_map.link);
     wl_list_remove(&m_unmap.link);
     wl_list_remove(&m_setGeometry.link);
@@ -101,6 +124,16 @@ namespace andromeda {
     syncPosition();
     wlr_scene_node_set_enabled(&m_tree->node, true);
     wlr_scene_node_raise_to_top(&m_tree->node);
+    if (!isDragIcon(m_xsurface)) {
+      const wlr_cursor* pointer = m_server.cursor()->wlr();
+      m_anchorX = pointer->x;
+      m_anchorY = pointer->y;
+      m_motion.open(m_server, place(), !isMenu(m_xsurface));
+      updateShape();
+      if (Output* shown = output()) {
+        shown->requestFrame();
+      }
+    }
     if (!takesKeyboard(m_xsurface) || m_server.sessionLocked() || m_server.exclusiveKeyboardLayer() != nullptr) {
       return;
     }
@@ -117,7 +150,43 @@ namespace andromeda {
     }
   }
 
+  PopupPlace XwaylandUnmanaged::place() const {
+    return {
+        .host = m_server.xwaylandUnmanagedTree(),
+        .surfaces = m_surfaces,
+        .width = static_cast<int>(std::lround(m_xsurface->width / m_scale)),
+        .height = static_cast<int>(std::lround(m_xsurface->height / m_scale)),
+        .scale = m_scale,
+        .anchorX = m_anchorX - m_tree->node.x,
+        .anchorY = m_anchorY - m_tree->node.y,
+    };
+  }
+
+  Output* XwaylandUnmanaged::output() const {
+    const PopupPlace at = place();
+    return m_server.outputAt(m_tree->node.x + at.width / 2.0, m_tree->node.y + at.height / 2.0);
+  }
+
+  bool XwaylandUnmanaged::tickAnimations(double nowMsec) {
+    if (m_motion.tick(nowMsec)) {
+      m_motion.apply(place());
+      updateShape();
+    }
+    return hasActiveAnimations();
+  }
+
+  bool XwaylandUnmanaged::animatesOn(const Output* output) const {
+    const PopupPlace at = place();
+    const wlr_box own{m_tree->node.x, m_tree->node.y, at.width, at.height};
+    const wlr_box screen = output->layoutBox();
+    wlr_box common{};
+    return wlr_box_intersection(&common, &own, &screen);
+  }
+
   void XwaylandUnmanaged::handleUnmap() {
+    if (!isDragIcon(m_xsurface)) {
+      m_motion.close(m_server, output(), place(), nullptr);
+    }
     wlr_scene_node_set_enabled(&m_tree->node, false);
     releaseKeyboard();
   }
@@ -140,7 +209,7 @@ namespace andromeda {
     wlr_scene_node_set_position(&m_tree->node, region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
     if (region.scale != m_scale) {
       m_scale = region.scale;
-      wlr_scene_subsurface_tree_set_scale(&m_tree->node, m_scale);
+      m_motion.apply(place());
     }
     updateShape();
   }

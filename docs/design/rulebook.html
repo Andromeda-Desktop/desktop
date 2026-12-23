@@ -880,8 +880,8 @@ button, a checked box or radio, the focus ring, the selected icon inside the len
 a hovered item, a header, a badge count or a decoration.</p>
 <h3 id="ch-4-4-2-contrast-computed-wcag-2">4.2 Contrast (computed, WCAG 2)</h3>
 <p>label_1 18.4:1 light card, 13.7:1 dark card. label_2 7.3:1 light card, 6.6:1 light plane, 6.2:1 dark card.
-label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. Over glass the tint rule in §5.3 keeps
-label_2 at 4.5:1 or more.</p>
+label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. For text over
+glass see §5.3.</p>
 <h3 id="ch-4-4-3-pure-black">4.3 Pure black</h3>
 <p>Setting "Pure black in dark mode" (<code>theme.pure_black_dark</code>), for OLED screens. Dark only; light never changes.
 Each opaque plane (window, view, sidebar, header, card, popover, solid_<em>) and each glass tint keeps its CIE L</em>
@@ -919,15 +919,15 @@ Increase contrast (§11) applies after this rule.</p>
 </tr>
 <tr>
 <td>float</td>
-<td>regular glass</td>
+<td>role glass: bar, dock, module</td>
 <td>E2</td>
-<td>bar islands, dock, center island at rest</td>
+<td>bar islands, dock, center island at rest; control center tiles, calendar cards</td>
 </tr>
 <tr>
 <td>over</td>
-<td>thick glass</td>
+<td>role glass: menu, panel, notice, tip</td>
 <td>E3</td>
-<td>sheets (launcher, notification center, dialogs), menus, popovers, banners, tooltips, OSD; the control center has no sheet: each tile is its own glass piece (user, 2026-11-18)</td>
+<td>menus, popovers, tray; launcher, clipboard, switcher, sheets; banners, toasts; tooltips. The volume and brightness OSD is the center island and keeps its glass</td>
 </tr>
 <tr>
 <td>window</td>
@@ -943,61 +943,95 @@ Increase contrast (§11) applies after this rule.</p>
 </tr>
 </tbody>
 </table>
+<p>The control center has no sheet: each tile is its own module (user, 2026-11-18).</p>
 <p>Glass never sits under text you read for longer than a glance. A window sidebar may use thick glass (short labels).</p>
 <h3 id="ch-5-5-2-glass-recipes">5.2 Glass recipes</h3>
+<p>A role is a brightness range. The compositor maps the blurred backdrop into the range of the surface's role, so the glass is
+readable on its first frame and on both halves of a split backdrop. The values live in one table, <code>protocol/glass_role.cpp</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Material</th>
-<th>Light tint</th>
-<th>Dark tint</th>
+<th>Role</th>
+<th>Surfaces</th>
+<th>Ink</th>
+<th>Range, white ink</th>
+<th>Range, dark ink</th>
 <th>Blur</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>regular</td>
-<td>white 34 % (Tinted; slider Clear 20 % to Frosted 84 %, protocol/glass_material.h)</td>
-<td>#38383f 70 %</td>
-<td>dual Kawase 3 passes, radius 6, noise 0.02</td>
+<td>bar</td>
+<td>bar islands, center island with its OSD</td>
+<td>one ink for the whole bar, from the backdrop</td>
+<td>.12 to .50</td>
+<td>.42 to .96</td>
+<td>4.5</td>
 </tr>
 <tr>
-<td>thick</td>
-<td>white 88 %</td>
-<td>#202024 92 %</td>
-<td>same</td>
+<td>dock</td>
+<td>dock, shelf edge</td>
+<td>as the bar, decided for itself</td>
+<td>.08 to .60</td>
+<td>.36 to .97</td>
+<td>4.8</td>
 </tr>
 <tr>
-<td>light recipe</td>
-<td>saturation 1.8, brightness 1.05, contrast 1.0</td>
+<td>module</td>
+<td>control center tiles, calendar, desktop widgets</td>
+<td>white in both schemes</td>
+<td>.12 to .56</td>
 <td>-</td>
-<td></td>
+<td>3</td>
 </tr>
 <tr>
-<td>dark recipe</td>
-<td>-</td>
-<td>saturation 1.25, brightness 1.04 (concept C), contrast 0.95</td>
-<td></td>
+<td>menu</td>
+<td>menus, popovers, tray</td>
+<td>the scheme</td>
+<td>.07 to .50</td>
+<td>.50 to .98</td>
+<td>3.6</td>
+</tr>
+<tr>
+<td>panel</td>
+<td>launcher, clipboard, switcher, sheets, plugin panels</td>
+<td>the scheme</td>
+<td>.07 to .49</td>
+<td>.52 to .98</td>
+<td>4.4</td>
+</tr>
+<tr>
+<td>notice</td>
+<td>notifications, banners, toasts</td>
+<td>the scheme</td>
+<td>.09 to .42</td>
+<td>.60 to .98</td>
+<td>5.7</td>
+</tr>
+<tr>
+<td>tip</td>
+<td>tooltips</td>
+<td>the scheme</td>
+<td>.15 to .20</td>
+<td>.93 to .97</td>
+<td>16</td>
 </tr>
 </tbody>
 </table>
-<p>Every glass shape draws: tint, 0.5 px <code>stroke</code> outline (no top edge highlight), then its
-shadow. The compositor draws blur and shadow; the client draws tint and content.</p>
+<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
+Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
+draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
+<p>Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).</p>
 <h3 id="ch-5-5-3-readable-glass">5.3 Readable glass</h3>
-<p>As the backdrop nears the glass's own tone, the surface's density rises (0..1). It follows the sample that most
-threatens the ink, not the mean: light glass answers its darkest spot, dark glass its brightest. Density raises the tint
-until label_1 reaches 4.5:1 over a white (dark glass) or black (light glass) backdrop (glass::kLegibleAlpha), and
-raises label_2 to 4.5:1 and label_3 to 3:1 ink (glass::kLegibleInk2/3) on that surface. Glass alone cannot carry the
-secondary labels: dark label_2 needs tint .94 over white, and dark label_3 never reaches 3:1. Over a calm wallpaper
-nothing changes. Reduce transparency replaces every
-material with its solid fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c).</p>
+<p>The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
+bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
+<p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
+their sliders. Reduce transparency makes every role one flat tone.</p>
 <p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
 screen edge: black 32 % -&gt; 12 % at half -&gt; 0 behind white ink, white 45 % -&gt; 15 % -&gt; 0 behind label_1 ink. The
 compositor samples the backdrop under the bar; the ink flips at glass::kAdaptLuminance with glass::kAdaptDeadband
 hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop.</p>
-<p>One material: every glass piece (bar islands, dock, control center capsules, round drops, footer buttons) uses the
-same milky tint plus one density layer. Only the backdrop luminance under a piece sets its density; piece size or
-type never changes tint or tone (user, 2026-11-18).</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
 rgb(20,20,40), dark black. On layer shapes (islands, dock, sheets) opacity follows the backdrop, not the glass scheme: the dark value over
@@ -1781,7 +1815,13 @@ row says so.</p>
 <li><strong>Dock:</strong> 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.</li>
 <li><strong>Tiling:</strong> 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms and Settings pages; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings pages</strong> (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
+  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
+  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
+  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
+  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
+  row in it appears or folds.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16).</li>
@@ -1810,11 +1850,11 @@ row says so.</p>
 <tbody>
 <tr>
 <td>island</td>
-<td>h 32, capsule, regular glass, E2; p 0 / 12 for text ends (R5), 8 for symbol ends (R5)</td>
+<td>h 32, capsule, bar glass (§5.2), E2; both ends 14 (<code>island.end_inset</code>), items 12 apart (<code>island.symbol_gap</code>)</td>
 </tr>
 <tr>
 <td>left island</td>
-<td>symbol end 8 (R5), app icon 16, g 8 (R4), app name headline, g 12, workspace track; the track ends the island at inset 4</td>
+<td>app icon 16, g 8 (R4), app name headline, workspace track; groups split by a hairline</td>
 </tr>
 <tr>
 <td>workspace track</td>
@@ -1822,7 +1862,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>right island</td>
-<td>symbol end 8, status symbols 16 with g 8; group to clock g 12 (R3); clock headline, tabular, text end 12</td>
+<td>status symbols 16; clock headline, tabular; groups split by a hairline</td>
 </tr>
 <tr>
 <td>ends</td>
@@ -1845,7 +1885,7 @@ row says so.</p>
 <tbody>
 <tr>
 <td>OSD</td>
-<td>w 240 or more (hugs content), h 40 (<code>osd_height</code>), capsule; symbol 16 inset 12, g 12; level h 4 capsule, level slider_fill on slider_track (as the slider, 9.3); the level moves on snap and retargets with no jump when the value changes fast; value caption ("60%") with tabular digits, width reserved for "100%"; the OSD takes the island over a live activity for its 1.5 s and the activity face returns; the separate OSD card shows only on an output without a center island, with the same capsule, level and value</td>
+<td>w 240 or more (hugs content), h 40 (<code>osd_height</code>), capsule; symbol 16 inset 12, g 12; level h 4 capsule, level in full ink on the bar's track; the level moves on snap and retargets with no jump when the value changes fast; value caption ("60%") with tabular digits, width reserved for "100%"; the OSD takes the island over a live activity for its 1.5 s and the activity face returns; the separate OSD card shows only on an output without a center island, with the same capsule, level and value</td>
 </tr>
 <tr>
 <td>live activity</td>
@@ -1853,7 +1893,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>banner</td>
-<td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, thick glass, E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+<td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
 </tr>
 <tr>
 <td>privacy</td>
@@ -2205,7 +2245,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <tbody>
 <tr>
 <td>menu</td>
-<td>r 18, p 4, thick glass, E3; width 160 to 320, from the longest item</td>
+<td>r 18, p 4, menu glass (§5.2), E3; width 160 to 320, from the longest item</td>
 </tr>
 <tr>
 <td>item</td>
@@ -2245,7 +2285,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>popover</td>
-<td>r 20, p 12, thick glass, E3; 8 from its anchor; content rows r 8 (R7: 20 - 12)</td>
+<td>r 20, p 12, menu glass (§5.2), E3; 8 from its anchor; content rows r 8 (R7: 20 - 12)</td>
 </tr>
 </tbody>
 </table>
@@ -2299,7 +2339,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>tooltip</td>
-<td>h 24, r 8, p 4 / 8, thick glass, E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows</td>
+<td>h 24, r 8, p 4 / 8, tip glass (§5.2), E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows</td>
 </tr>
 </tbody>
 </table>
@@ -2334,7 +2374,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>snap preview</td>
-<td>a rect at the target bounds, r 12, fill_1 + 1 px stroke label_3, Grows from the pointer on open</td>
+<td>a frosted pane at the target bounds: r 12, menu glass (§5.2) with its rim light, E3; under the dragged window; Grows from the pointer on open</td>
 </tr>
 <tr>
 <td>active state</td>
@@ -2389,7 +2429,7 @@ it; never merge them into one surface (user, 2026-11-19). The pill and grow rows
 <tbody>
 <tr>
 <td>pill</td>
-<td>w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3</td>
+<td>w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3</td>
 </tr>
 <tr>
 <td>grow</td>
@@ -2448,7 +2488,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>materials</td>
-<td>dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick</td>
+<td>dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the <code>[component.lock]</code> tokens; the lock screen, its editor and the greeter read them through <code>shell/auth/lock_ink.h</code></td>
 </tr>
 </tbody>
 </table>
@@ -2471,7 +2511,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>trailing</td>
-<td>idle: face symbol 16 label_2 (face enrolled) or fingerprint symbol 16 label_2 (reader present); typing: go button 24 circle, accent, white arrow 12</td>
+<td>idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12</td>
+</tr>
+<tr>
+<td>unlock glyphs</td>
+<td>face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock</td>
 </tr>
 <tr>
 <td>hint</td>
@@ -2499,7 +2543,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>idle, face enrolled</td>
-<td>placeholder, face symbol</td>
+<td>placeholder, face glyph (scans while the camera looks)</td>
 <td>"Looking for you…" while the camera scans</td>
 </tr>
 <tr>
@@ -2509,8 +2553,28 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>fingerprint ready</td>
-<td>placeholder, fingerprint symbol</td>
+<td>placeholder, fingerprint glyph (reads while a finger is on the sensor)</td>
 <td>"Touch the sensor"</td>
+</tr>
+<tr>
+<td>fingerprint reading</td>
+<td>as fingerprint ready</td>
+<td>"Reading fingerprint…" while the finger is down; back to "Touch the sensor" when it lifts</td>
+</tr>
+<tr>
+<td>fingerprint miss</td>
+<td>as fingerprint ready</td>
+<td>danger_text "Fingerprint did not match", kept until the next touch</td>
+</tr>
+<tr>
+<td>too many fingerprint misses</td>
+<td>placeholder; fingerprint off until the next lock</td>
+<td>danger_text "Too many fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>reader stopped (disconnected, overheated)</td>
+<td>placeholder, fingerprint symbol</td>
+<td>as fingerprint ready; the reader is tried again quietly</td>
 </tr>
 <tr>
 <td>typing</td>
@@ -2973,9 +3037,17 @@ with the island's top, clamped to the output; same content.</p>
 </section>
 <section class="doc" id="ch-10"><h2>10. Icons and cursors</h2>
 <ul>
-<li><strong>Symbols:</strong> Tabler outline (shipped, <code>noctalia-tabler.ttf</code>), 24 grid, stroke 2, round caps and joins. Sizes per §2.1.
-  The filled variant shows only an on-state. Colour: label_1 in controls, label_2 when secondary, accent_text only
-  in the lens or an on-state.</li>
+<li><strong>Symbols:</strong> Andromeda Symbols, our own drawings (<code>libdesk-ui/data/symbols.toml</code>; user, 2026-12-22), on a 16 grid for
+  16 px. Sizes per §2.1. Colour: label_1 in controls, label_2 when secondary, accent_text only in the lens or an
+  on-state.</li>
+<li>An object is a solid shape; an action (arrow, chevron, plus, check, close) is a stroke of 1.7 to 2. Every corner,
+    cap and join is round. Detail is cut out of the solid, 1.3 to 1.7 wide.</li>
+<li>Two layers at most: the front solid, the back or secondary part at 40 %. An unlit part of a level (Wi-Fi arc,
+    volume wave, battery body) is at 32 %.</li>
+<li>Off is the same symbol with one slash and a clear gap beside it. A toggle that marks an item (star, pin) is a
+    stroke when off and solid when on.</li>
+<li>A new icon is drawn into symbols.toml under its Tabler name. Tabler (<code>noctalia-tabler.ttf</code>) only covers names with
+    no drawing: the glyph picker, plugins and brand marks.</li>
 <li><strong>App icons:</strong> from the icon theme, never masked or re-shaped; sizes per §2.1; a contact shadow E1 under icons of
   48 or more on glass.</li>
 <li><strong>Cursors:</strong> one theme at a time, size 24 x ui_scale. The system theme is the default; six of our own (Nib, Ink, Pearl,
@@ -2992,8 +3064,8 @@ with the island's top, clamped to the output; same content.</p>
 <li><strong>Keyboard:</strong> Tab moves between groups, arrows move inside a group (roving focus), Enter activates, Space toggles,
   Escape closes the topmost transient surface and returns focus to its source. Search is one key away: <code>/</code> in any
   list or Settings, Super for the launcher.</li>
-<li><strong>Increase contrast:</strong> label_2 to 80 %, label_3 to 56 %, stroke 0.5 -&gt; 1 px at 24 %, glass -&gt; thick (float) and
-  solid (over), the lens gains a 1 px label_3 outline.</li>
+<li><strong>Increase contrast:</strong> label_2 to 80 %, label_3 to 56 %, stroke 0.5 -&gt; 1 px at 24 %, each glass role narrows its
+  range until secondary text holds 4.5:1, the lens gains a 1 px label_3 outline.</li>
 <li><strong>Reduce transparency:</strong> solid materials (§5.3). <strong>Reduce motion:</strong> §7.8.</li>
 <li><strong>Contrast floor:</strong> text 4.5:1 (label_1, label_2, accent_text on every plane; checked over glass by §5.3); symbols
   and control edges 3:1.</li>
@@ -3148,7 +3220,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 notification center (user): it hangs under the bell, its trailing edge on the status island's end (as the tray drawer), not centred under the clock island as in proto flow.html #surface=nc.</li>
 <li>2026-11-19 bar (concept-c.html:147-150): the default lanes now follow the mockup: date and time in the centre island, status island tray, Wi-Fi, Bluetooth, battery, bell | Control Center; no volume, clock or app name in the side islands.</li>
 <li>2026-11-19 window switcher (proto surfaces.js setSurf('switcher'), .s-switch): the product carousel switcher stays (TASK-shell-build "Keep: product carousel window switcher (no change)", user plan 11-18); the proto strip of window shots is not built.</li>
-<li>Glass density (2026-11-28, user; replaces the 2026-11-19 legibility floor): over a backdrop of the content's tone every style adds only its light overlay (protocol/glass_material.cpp kDenseOverlay), so Frosted, Tinted, Liquid and Clear keep their slider's look; text may fall below 4.5:1 there (rulebook 4.2). Clear (white ink on dark glass) has a 3:1 floor (2026-11-28, user): its full step keeps white ink at 3:1 over a white backdrop. The density reads the second brightest or darkest of the 4x2 backdrop samples, so one small spot does not set it. Amended 2026-12-18 (user): Frosted, Liquid and Tinted glass over a backdrop of the content's tone thicken to a 0.6 step in both modes, so label_1 stays near 7:1 (light glass over black, dark glass over white); Clear keeps its 3:1 floor.</li>
 <li>2026-11-19 launcher tab row (user): Emoji and Clipboard modes keep the Clipboard | Emoji | GIFs | Stickers | Symbols tab row under the search field; the proto has none. The user keeps it.</li>
 <li>2026-11-19 stepper (rulebook 9.6 "two icon buttons small (24) in one capsule track, divider 1 x 12"): Settings steppers keep an editable value field between the two buttons, because their values (ms, px, %) need typed input; both dividers are 1 x 12 (component.stepper.divider).</li>
 <li>2026-11-19 overview current-workspace ring (handoff.yaml:13 says 3 px accent; overview.css .ov-ws.cur renders 2 px ink, .hot 3 px accent): the render wins; the shown workspace's card has a 2 px text-primary ring, the accent ring is for a drag target.</li>
@@ -3169,12 +3240,10 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
 <li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>
-<li>2026-11-19 glass style Frosted: panels show the island Frosted glass (Shape, tint 0.70 dark), not the proto near-opaque frosted sheet (styles.css --sheet-tint .97): every shell surface uses the one island glass (user, CLAUDE.md). Clear and Tinted match.</li>
 <li>2026-11-19 settings Bar page More clusters (concept A data.js): Circular avatar, Avatar border and Show file names sit in Panel look, not Where panels open: they change how a panel looks, not where it opens. Where panels open keeps one Placement, Position and Open near clicked widget row per panel, each named after its panel ("Launcher Placement"), not one combined row per panel: the three keys are separate settings with their own visibility rules.</li>
 <li>2026-11-19 settings More options, wide placement (concept-a-wide.html: crumb, title and search fixed above index and content): the index runs the full window height beside the sidebar and the header scrolls with the options, as the header does on every settings page (settings_window_scene.cpp rebuildSettingsContent builds it inside the content scroll). One header pattern for all pages; the index stays fully visible.</li>
 <li>2026-11-19 CC detail header (proto flow.css .dh .back class glass, .sw 44 x 26): the back button is the island glass tint and rim drawn by the shell over the sheet glass (a glass piece cannot sit on a sheet that is not pieces), without its own shadow; the switch is the one toggle, 40 x 24 (component.toggle).</li>
 <li>2026-11-19 settings More index width 184, not 176 (concept-a-wide.html .body 176px): shell text renders about 4 % wider than the browser mockup (Clicks on empty bar: 126 px against 121 px), so at 176 the current row "Position and spacing" (Medium) ellipsized. Longer labels in other languages still ellipsize, as the mockup does.</li>
-<li>2026-11-19 light Tinted glass over a mid-luminance wallpaper (proto styles.css scheme-light.style-tinted --dense .3 always): the compositor adds the dense lift only as the backdrop nears the glass's own tone (adaptDensity), so on wall-colour the light pieces and sheets stay near tint .34 (mockup ~.54). Dark text there still measures ~6.5:1, so the adaptive density stays.</li>
 <li>2026-11-20 bar islands (rulebook P2 press, §9 pressed lens, bar hover pill): an island does not scale on press, and its items show no hover pill and no open-state lens (user: remove the island shrink and the circle inside the island). The opening sheet is the tap feedback.</li>
 <li>2026-11-20 glass pointer light (glass_material.h kPointerLightReach, was 64): reach 128 logical px; the light adds to the rim by distance only (Gaussian, rim_pointer_boost 0.9) and bleeds softly into the band; the hairline keeps its width and the lit side never flips at the edge (user: a thicker line near the pointer read as an unrefined dash).</li>
 <li>2026-11-20 CC glass tile hover: fill_1, not fill_2 (rulebook P3 one step; a glass tile rests clear, and fill_2 read as a milky wash, user).</li>
@@ -3192,7 +3261,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Mirror v2 (2026-11-28): no "Keep the phone awake" switch, no "Open in its own window" row and no Rotate key. Link1 has no phone stay-awake or rotate input (its KeepAwake keeps this desktop awake), and the window has no second mirror window. The status line shows the stat and the keys hint ("Click the screen to type"), not the codec and latency, which Link1 does not report.</li>
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
-<li>2026-12-08 soft rim (user, via PR #17): the top bar's glass pills, the live activity island (every face and morph) and the OSDs draw a soft rim: no hairline and no rim shade, one wide reflection from a broader light (dsk soft_rim, tokens lens.soft_rim_glow/spread). Every other glass (dock, panels, switcher, toasts, the full-width bar) keeps the standard rim; the rulebook has no rim rule.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
 </ul>
 </section>

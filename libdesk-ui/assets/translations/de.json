@@ -761,7 +761,7 @@
       "calendar-google-connect-start-failed": "Die Google-Autorisierung konnte nicht gestartet werden. Überprüfe deine Netzwerkverbindung und versuche es erneut.",
       "calendar-google-connect-start-http": "Die Google-Autorisierung konnte nicht gestartet werden. Der OAuth-Broker gab HTTP {status} zurück.",
       "calendar-google-connect-timeout": "Bei der Google-Autorisierung ist eine Zeitüberschreitung aufgetreten. Starte die Verbindung erneut, wenn du bereit bist, dich anzumelden.",
-      "config-migration-body": "Aktualisiere {path} in der Quelldatei. Andromeda wendet diesen Ersatz nur vorübergehend an. Führe noctalia config validate aus, um alle erforderlichen Änderungen aufzulisten.",
+      "config-migration-body": "Aktualisiere {path} in der Quelldatei. Andromeda wendet diesen Ersatz nur vorübergehend an. Führe andromeda-shell config validate aus, um alle erforderlichen Änderungen aufzulisten.",
       "config-migration-title": "Konfigurationsupdate erforderlich",
       "dbus-disabled": "DBus-Benachrichtigungen deaktiviert",
       "desktop-widgets-editor": "Widget-Editor",
@@ -769,10 +769,10 @@
       "greeter-sync": "Andromeda Greeter",
       "greeter-sync-pending": "Das Erscheinungsbild wird mit dem Greeter synchronisiert. Falls eine Administratorabfrage erscheint, bestätige sie; passwortlose Autorisierung folgt der Systemrichtlinie.",
       "greeter-sync-pending-console": "Das Erscheinungsbild wird mit dem Greeter synchronisiert. Falls eine Autorisierung erforderlich ist, bestätige die Polkit-Anfrage in Andromeda, auf einem TTY oder in einer Konsole.",
-      "greeter-sync-pending-manual": "Dateien sind für die authentifizierte Legacy-Synchronisierung vorbereitet. Führe den positionalen Apply-Helfer in einem Terminal aus und übergib dabei NOCTALIA_GREETER_STATE_DIR, falls du einen benutzerdefinierten Pfad verwendest oder lege shell.greeter_sync.privilege_command fest und synchronisiere erneut.",
+      "greeter-sync-pending-manual": "Dateien sind für die authentifizierte Legacy-Synchronisierung vorbereitet. Führe den positionalen Apply-Helfer in einem Terminal aus und übergib dabei ANDROMEDA_GREETER_STATE_DIR, falls du einen benutzerdefinierten Pfad verwendest oder lege shell.greeter_sync.privilege_command fest und synchronisiere erneut.",
       "greeter-sync-success": "Erscheinungsbild synchronisiert. Änderungen werden beim nächsten Anmeldebildschirm angewendet.",
       "greeter-sync-timeout": "Die Greeter-Synchronisierung wartet weiterhin auf Autorisierung. Prüfe ein TTY oder eine Konsole auf eine Polkit-Anfrage, aktiviere den Polkit-Agenten in den Sicherheitseinstellungen oder führe pkexec manuell aus.",
-      "greeter-sync-timeout-manual": "Die authentifizierte Legacy-Synchronisierung benötigt weiterhin Administratorfreigabe. Führe den positionalen Apply-Helfer in einem Terminal aus und behalte NOCTALIA_GREETER_STATE_DIR bei, falls du einen benutzerdefinierten Pfad verwendest.",
+      "greeter-sync-timeout-manual": "Die authentifizierte Legacy-Synchronisierung benötigt weiterhin Administratorfreigabe. Führe den positionalen Apply-Helfer in einem Terminal aus und behalte ANDROMEDA_GREETER_STATE_DIR bei, falls du einen benutzerdefinierten Pfad verwendest.",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Dieses Tastenkürzel akzeptiert eine einzelne Taste ohne Zusatztasten.",
       "keybind-invalid-printable": "Druckbare Tasten (Buchstaben, Zahlen, Symbole) benötigen einen Modifikator wie Ctrl oder Alt.",
@@ -1135,7 +1135,7 @@
       "support-report": "Speichern des Supportberichts fehlgeschlagen.",
       "sync-greeter": "Erscheinungsbild konnte nicht mit Andromeda Greeter synchronisiert werden.",
       "sync-greeter-timeout": "Die Greeter-Synchronisierung wartet weiterhin auf Administratorfreigabe. Prüfe einen TTY oder eine Konsole auf eine Polkit-Anfrage, aktiviere den Polkit-Agenten in den Sicherheitseinstellungen oder führe pkexec manuell aus.",
-      "sync-greeter-timeout-manual": "Die Greeter-Synchronisierung benötigt weiterhin Administratorfreigabe. Führe in einem Terminal aus: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "Die Greeter-Synchronisierung benötigt weiterhin Administratorfreigabe. Führe in einem Terminal aus: pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Benanntes Widget konnte nicht umbenannt werden."
       },
@@ -1327,13 +1327,6 @@
       "accordion-direction": {
         "end": "Nach dem ersten Widget",
         "start": "Vor dem ersten Widget"
-      },
-      "bar": {
-        "auto-hide": {
-          "off": "Aus",
-          "on": "An",
-          "smart": "Smart"
-        }
       },
       "clipboard": {
         "auto-paste": {
@@ -1537,8 +1530,8 @@
         },
         "kind-label": "Typ",
         "location-label": "Speicherort",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "Quell-ID",
         "name-placeholder": "my-plugins",
         "precedence-hint": "Niedrigere Quellen überschreiben höhere, wenn sie dasselbe Plugin anbieten.",
@@ -1619,7 +1612,7 @@
           "label": "Eckenrundung"
         },
         "custom-palette": {
-          "description": "Wähle eine Palette aus ~/.config/noctalia/palettes/",
+          "description": "Wähle eine Palette aus ~/.config/andromeda/shell/palettes/",
           "label": "Benutzerdefinierte Palette",
           "search-placeholder": "Benutzerdefinierte Paletten suchen…"
         },
@@ -1689,9 +1682,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "„Aus“ lässt die Leiste sichtbar; „An“ blendet sie aus, bis du den Mauszeiger an den Bildschirmrand bewegst; „Smart“ zeigt die Leiste auf einem leeren Arbeitsbereich und blendet sie aus, wenn Fenster geöffnet sind"
-        },
         "background-opacity": {
           "description": "Hintergrunddeckkraft der Leiste"
         },
@@ -1811,15 +1801,8 @@
         "position": {
           "description": "An welchem Bildschirmrand die Leiste sitzt"
         },
-        "reserve-space": {
-          "description": "Schiebe Fenster vom Leistenrand weg"
-        },
         "shadow": {
           "description": "Aktiviere den globalen Oberflächenschatten für die Leiste"
-        },
-        "show-on-workspace-switch": {
-          "description": "Zeige die Leiste kurz, wenn sich der aktive Arbeitsbereich ändert",
-          "label": "Bei Arbeitsbereichswechsel anzeigen"
         },
         "start-widgets": {
           "description": "Widgets am Anfang (links/oben) der Leiste",
@@ -1918,9 +1901,6 @@
           "description": "Zeige nur Anwendungen, die auf dem aktiven Monitor laufen",
           "label": "Nur aktiver Monitor"
         },
-        "auto-hide": {
-          "description": "„Aus“ lässt das Dock sichtbar; „An“ blendet es aus, bis du den Mauszeiger an den Bildschirmrand bewegst; „Smart“ zeigt das Dock auf einem leeren Arbeitsbereich und blendet es aus, wenn Fenster geöffnet sind"
-        },
         "background-opacity": {
           "description": "Hintergrunddeckkraft des Docks"
         },
@@ -2018,9 +1998,6 @@
         "position": {
           "description": "An welchem Bildschirmrand das Dock sitzt"
         },
-        "reserve-space": {
-          "description": "Schiebe Fenster vom Dock-Rand weg"
-        },
         "shadow": {
           "description": "Aktiviere den globalen Oberflächenschatten für das Dock"
         },
@@ -2101,7 +2078,7 @@
             "label": "Beim Wechsel des Theme-Modus"
           },
           "wallpaper-changed": {
-            "description": "Befehl, der ausgeführt wird, wenn sich das Hintergrundbild ändert; stellt NOCTALIA_WALLPAPER_PATH und NOCTALIA_WALLPAPER_CONNECTOR bereit",
+            "description": "Befehl, der ausgeführt wird, wenn sich das Hintergrundbild ändert; stellt ANDROMEDA_WALLPAPER_PATH und ANDROMEDA_WALLPAPER_CONNECTOR bereit",
             "label": "Beim Wechsel des Hintergrundbilds"
           },
           "wifi-disabled": {
@@ -2606,7 +2583,7 @@
           "placeholder": "Stadt, Land"
         },
         "location-auto-locate": {
-          "description": "Erkenne deinen Standort automatisch anhand deiner IP-Adresse via noctalia.dev",
+          "description": "Den Standortdienst des Systems verwenden (GeoClue)",
           "label": "Auto-Lokalisierung (IP)"
         },
         "longitude": {
@@ -2723,9 +2700,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Automatisch ausblenden"
-        },
         "background-opacity": {
           "label": "Hintergrunddeckkraft"
         },
@@ -2767,9 +2741,6 @@
         },
         "position": {
           "label": "Position"
-        },
-        "reserve-space": {
-          "label": "Platz reservieren"
         },
         "shadow": {
           "label": "Schatten"
@@ -3930,7 +3901,7 @@
       "export-config": "Konfiguration exportieren…",
       "export-config-saved": "Konfigurationsexport gespeichert.",
       "filter-overridden": "Überschreiben",
-      "legacy-config-warning": "Veraltete Einstellung: {issue}. Bearbeite diesen Quelleintrag; Andromeda wendet den Ersatz nur vorübergehend an. Führe noctalia config validate aus, um alle erforderlichen Änderungen aufzulisten.",
+      "legacy-config-warning": "Veraltete Einstellung: {issue}. Bearbeite diesen Quelleintrag; Andromeda wendet den Ersatz nur vorübergehend an. Führe andromeda-shell config validate aus, um alle erforderlichen Änderungen aufzulisten.",
       "native-title": "Andromeda-Einstellungen",
       "no-results": "Keine Einstellungen gefunden",
       "no-results-hint": "Versuche einen anderen Einstellungsnamen oder Konfigurationsschlüssel.",

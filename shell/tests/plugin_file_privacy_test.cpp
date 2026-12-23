@@ -60,14 +60,14 @@ int main() {
   // No [permissions]: a write outside pluginDataDir fails, also through a symlink inside it.
   fs::create_symlink(shared, dataDir / "escape.txt");
   const std::string denied = R"(
-local dir = assert(noctalia.pluginDataDir())
-local ok, err = pcall(noctalia.writeFile, ")"
+local dir = assert(andromeda.pluginDataDir())
+local ok, err = pcall(andromeda.writeFile, ")"
       + shared.string()
       + R"(", "x")
 assert(not ok and string.find(err, "files_write", 1, true), err)
-ok, err = pcall(noctalia.writeFile, dir .. "/escape.txt", "x")
+ok, err = pcall(andromeda.writeFile, dir .. "/escape.txt", "x")
 assert(not ok and string.find(err, "files_write", 1, true), err)
-ok, err = pcall(noctalia.readFile, ")"
+ok, err = pcall(andromeda.readFile, ")"
       + shared.string()
       + R"(")
 assert(not ok and string.find(err, "files_read", 1, true), err)
@@ -76,9 +76,9 @@ assert(not ok and string.find(err, "files_read", 1, true), err)
   host.setPermissions({.filesWrite = {root.string()}});
 
   const std::string source = R"(
-local dir = assert(noctalia.pluginDataDir())
-assert(noctalia.writeFile(dir .. "/history.json", "private"))
-assert(noctalia.writeFile(")"
+local dir = assert(andromeda.pluginDataDir())
+assert(andromeda.writeFile(dir .. "/history.json", "private"))
+assert(andromeda.writeFile(")"
       + shared.string()
       + R"(", "shared"))
 )";

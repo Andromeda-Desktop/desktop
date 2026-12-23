@@ -61,24 +61,21 @@ void GammaService::notifyStateFeedback() {
 }
 
 void GammaService::reload(const NightLightConfig& config, const LocationConfig& location) {
-  if (config.enabled != m_config.enabled || config.force != m_config.force) {
-    m_modeOverride.reset();
-  }
   m_config = config;
   m_location = location;
   apply();
 }
 
 GammaService::Mode GammaService::mode() const {
-  if (m_modeOverride.has_value()) {
-    return *m_modeOverride;
-  }
   return !m_config.enabled ? Mode::Off : m_config.force ? Mode::Forced : Mode::Scheduled;
 }
 
+void GammaService::setModeWriter(ModeWriter writer) { m_writeMode = std::move(writer); }
+
 void GammaService::setMode(Mode mode) {
-  m_modeOverride = mode;
-  apply();
+  if (m_writeMode) {
+    m_writeMode(mode != Mode::Off, mode == Mode::Forced);
+  }
   notifyStateFeedback();
 }
 
@@ -121,7 +118,7 @@ void GammaService::setForceEnabled(bool enabled) {
   if (enabled) {
     setMode(Mode::Forced);
   } else if (mode() == Mode::Forced) {
-    setMode(m_config.enabled ? Mode::Scheduled : Mode::Off);
+    setMode(Mode::Scheduled);
   }
 }
 
@@ -477,15 +474,12 @@ GammaService::GammaTarget GammaService::computeTarget() const {
       kLog.warn("custom schedule is on but sunset/sunrise are not both set to an HH:MM time");
     }
 
-    const auto coords = day_night_schedule::resolveCoordinates(m_location, m_resolvedLatitude, m_resolvedLongitude);
-    if (!coords.latitude.has_value() || !coords.longitude.has_value()) {
+    if (!m_resolvedLatitude.has_value() || !m_resolvedLongitude.has_value()) {
       if (m_locationResolving || networkLocationConfigured()) {
         kLog.debug("night light schedule waiting for location resolution");
         return {};
       }
-      if (m_location.latitude.has_value() != m_location.longitude.has_value()) {
-        kLog.warn("need both latitude and longitude for manual location");
-      } else if (!m_location.customSchedule && customTimesUsable) {
+      if (!m_location.customSchedule && customTimesUsable) {
         kLog.warn("sunrise/sunset times are set but the custom schedule is off; enable it in Location settings");
       }
       // No usable schedule: the switch alone means "warm now", as with Force.
@@ -573,8 +567,7 @@ void GammaService::apply() {
   if (effectiveEnabled() && manualMode) {
     scheduleManualTimer();
   } else if (effectiveEnabled() && !effectiveForce()) {
-    const auto coords = day_night_schedule::resolveCoordinates(m_location, m_resolvedLatitude, m_resolvedLongitude);
-    if (coords.latitude.has_value() && coords.longitude.has_value()) {
+    if (m_resolvedLatitude.has_value() && m_resolvedLongitude.has_value()) {
       scheduleGeoTimer();
     } else {
       m_scheduleTimer.stop();

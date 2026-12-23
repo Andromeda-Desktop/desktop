@@ -885,13 +885,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "Av",
-          "on": "På",
-          "smart": "Smart"
-        }
-      },
       "control-center": {
         "sidebar": {
           "compact": "Kompakt"

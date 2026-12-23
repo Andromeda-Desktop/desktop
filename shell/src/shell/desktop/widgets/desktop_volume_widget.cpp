@@ -66,7 +66,7 @@ void DesktopVolumeWidget::create() {
       ui::label({
           .out = &m_percentLabel,
           .fontSize = percentFontSize(contentScale()),
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeTitle2.weight),
           .color = m_fillColor,
           .textAlign = TextAlign::Start,
       })

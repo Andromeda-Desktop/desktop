@@ -26,6 +26,7 @@ class SystemMonitorService;
 class ScreenTimeService;
 class MprisService;
 class CompositorPlatform;
+class CountdownRing;
 class HttpClient;
 class Image;
 class IpcService;
@@ -546,8 +547,24 @@ namespace control_center {
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
     [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+    void sync() override;
+    void releaseControls() override;
     void retain(bool on);
 
+    struct Meter {
+      CountdownRing* ring = nullptr;
+      Label* value = nullptr;
+    };
+    // The live values of the built page; null where it has none.
+    struct Values {
+      Meter cpu;
+      Meter memory;
+      Meter gpu;
+      Label* disk = nullptr;
+      Label* network = nullptr;
+      Label* temperature = nullptr;
+    };
+    Values m_values;
     SystemMonitorService* m_monitor = nullptr;
     IpcService* m_ipc = nullptr;
     bool m_retained = false;

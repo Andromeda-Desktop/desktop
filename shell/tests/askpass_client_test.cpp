@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   TEST_CHECK(::setenv("XDG_RUNTIME_DIR", dir.c_str(), 1) == 0);
   TEST_CHECK(::setenv("WAYLAND_DISPLAY", "askpass-test", 1) == 0);
 
-  const std::string path = (dir / "noctalia-askpass-test.sock").string();
+  const std::string path = (dir / "andromeda-shell-askpass-test.sock").string();
   const int listenFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   sockaddr_un addr{};
   addr.sun_family = AF_UNIX;

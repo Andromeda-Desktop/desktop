@@ -56,3 +56,25 @@ await_lines "$SHELL_LOG" 'frozen 2' 1
 backdrop FF0000FF
 expect green "held over the second switch"
 await_until 120 0.025 shows_red || fail "the held frame outlived its 1 s timeout"
+
+# A freeze in the middle of a fade holds the blend on screen, not the look before the first switch.
+backdrop 00FF00FF
+echo "freeze 3" >&"$shell_fd"
+await_lines "$SHELL_LOG" 'frozen 3' 1
+"$ANDROMEDA" clock-freeze > /dev/null
+backdrop FF0000FF
+echo "thaw 3" >&"$shell_fd"
+for _ in $(seq 40); do
+  "$ANDROMEDA" clock-advance 16 > /dev/null
+  read -r red green < <(red_green)
+  ((red < 60)) || break
+done
+((red >= 60 && green > 40)) || fail "in the middle of the fade: want a blend, got red $red green $green"
+echo "freeze 4" >&"$shell_fd"
+await_lines "$SHELL_LOG" 'frozen 4' 1
+read -r held_red held_green < <(red_green)
+((held_red - red <= 8 && red - held_red <= 8 && held_green - green <= 8 && green - held_green <= 8)) \
+  || fail "a second freeze changed the screen from $red/$green to $held_red/$held_green"
+"$ANDROMEDA" clock-resume > /dev/null
+echo "thaw 4" >&"$shell_fd"
+await_until 120 0.025 shows_red || fail "thaw 4 did not fade the held blend out"

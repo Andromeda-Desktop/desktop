@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/crash_capture.h"
+#include "protocols/greeter_state.h"
 #include "protocols/heap.h"
 #include "core/ui_phase.h"
 #include "dbus/network/network_lock_client.h"
@@ -19,6 +20,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "render/text/font_registry.h"
 #include "time/time_format.h"
@@ -71,11 +73,9 @@ namespace {
 
   constexpr Logger kLog("greeter");
   // Root-owned, written by the appearance sync helper; the only config greeter mode reads.
-  constexpr const char* kDefaultStateDir = "/var/lib/noctalia-greeter";
-
   std::filesystem::path stateDir() {
-    const char* dir = (std::getenv("ANDROMEDA_GREETER_STATE_DIR") ? std::getenv("ANDROMEDA_GREETER_STATE_DIR") : std::getenv("NOCTALIA_GREETER_STATE_DIR"));
-    return dir != nullptr && dir[0] != '\0' ? dir : kDefaultStateDir;
+    const char* dir = greeter_state::directoryOverride();
+    return dir != nullptr ? dir : greeter_state::directory();
   }
 
   std::string readState(const char* name) {
@@ -399,6 +399,7 @@ namespace {
       m_wayland.setOutputChangeCallback([this] { syncOutputs(); });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) { onKey(event); });
       m_wayland.setPointerEventCallback([this](const PointerEvent& event) { onPointer(event); });
+      m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
       m_wayland.setKeyboardLayoutChangeCallback([this] { relayout(); });
       syncOutputs();
       if (const char* sock = std::getenv("GREETD_SOCK"); sock != nullptr && m_greetd.connect(sock)) {
@@ -649,7 +650,7 @@ namespace {
         view->surface = std::make_unique<LayerSurface>(
             m_wayland,
             LayerSurfaceConfig{
-                .nameSpace = "noctalia-greeter",
+                .nameSpace = "andromeda-greeter",
                 .layer = LayerShellLayer::Overlay,
                 .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left
                     | LayerShellAnchor::Right,
@@ -1131,10 +1132,7 @@ namespace {
         }
         break;
       case GreetdResponseType::Error:
-        // greetd takes the session under configuration before it tells that session's worker to stop. After a wrong
-        // password the worker has already ended, so the cancel that follows fails with "unable to send message:
-        // Connection refused (os error 111)" although the session is gone, which is all the cancel was for. Open the
-        // next one at once and keep the hint ("Wrong password").
+        // After a wrong password greetd's worker has already ended, so a cancel fails although the session is gone.
         if (m_phase == Phase::Cancelling) {
           kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
           createSession();
@@ -1249,7 +1247,7 @@ int runGreeterHost(int argc, char* argv[]) {
     if (std::strcmp(argv[i], "--user") == 0 && i + 1 < argc) {
       user = argv[++i];
     } else {
-      std::println(stderr, "usage: noctalia greeter [--user NAME]");
+      std::println(stderr, "usage: andromeda-shell greeter [--user NAME]");
       return 2;
     }
   }

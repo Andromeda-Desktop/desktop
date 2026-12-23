@@ -79,6 +79,6 @@ private:
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);
   SessionLockCallback m_lockCallback;
   SessionLockCallback m_unlockCallback;
-  InhibitHold m_idleHold{.what = "idle", .who = "noctalia", .why = "Caffeine"};
-  InhibitHold m_lidHold{.what = "handle-lid-switch", .who = "noctalia", .why = "Keep running when lid is closed"};
+  InhibitHold m_idleHold{.what = "idle", .who = "Andromeda", .why = "Caffeine"};
+  InhibitHold m_lidHold{.what = "handle-lid-switch", .who = "Andromeda", .why = "Keep running when lid is closed"};
 };

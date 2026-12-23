@@ -1,6 +1,6 @@
 // andromeda-share-picker: the ScreenCast/Screenshot source sheet (.agent/mockups/system-dialogs.html §2).
 // Reads one JSON request line on stdin (WaylandContext::buildChooserJson) and prints one answer line:
-// {"selections":[...], "show_pointer":bool, "remember":bool}; no selections = cancel.
+// {"selections":[...], "show_pointer":bool, "share_sound":bool, "remember":bool}; no selections = cancel.
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/desk_app.h"
@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include <chrono>
 #include <cstdio>
 #include <iostream>
 #include <iterator>
@@ -37,6 +38,7 @@ namespace {
   // Two rows of tiles; more rows scroll.
   constexpr std::uint32_t kSheetHeight = 448;
   constexpr float kThumbHeight = 96.0F;
+  constexpr auto kDoubleClick = std::chrono::milliseconds(400);
   // The selection ring band around a thumbnail: Style::focusRingGap, then Style::focusRingWidth.
   constexpr float kRingBand = 4.0F;
 
@@ -58,6 +60,9 @@ namespace {
     bool cursorOption = false;
     bool showPointer = false;
     bool canRemember = false;
+    bool remember = false;
+    bool canShareSound = false;
+    bool shareSound = false;
   };
 
   enum class Tab { Window, App, Screen };
@@ -93,6 +98,9 @@ namespace {
     request.cursorOption = !cursor.empty();
     request.showPointer = !cursor.empty() && cursor != "hidden";
     request.canRemember = json.value("can_remember", false);
+    request.remember = json.value("remember", false);
+    request.canShareSound = json.value("can_share_sound", false);
+    request.shareSound = json.value("share_sound", false);
       return request;
     } catch (const nlohmann::json::exception&) {
       return std::nullopt;
@@ -122,7 +130,10 @@ namespace {
     Picker(Request request, AppLoop& loop) : m_request(std::move(request)), m_loop(loop) {
       m_name = appName(m_request.appId);
       m_showPointer = m_request.showPointer;
+      m_shareSound = m_request.shareSound;
+      m_remember = m_request.remember;
       m_tab = m_request.windows ? Tab::Window : Tab::Screen;
+      selectOnly();
       m_textures.resize(m_request.sources.size());
       std::vector<xdpu::ThumbnailSource> sources;
       for (const Source& source : m_request.sources) {
@@ -130,6 +141,11 @@ namespace {
       }
       m_thumbnails = std::make_unique<xdpu::Thumbnails>(
           std::move(sources), [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { onThumbnails(); }); });
+    }
+
+    // The Share Sound row adds its own height, so the tiles keep theirs.
+    [[nodiscard]] std::uint32_t sheetHeight() const {
+      return kSheetHeight + (m_request.canShareSound ? static_cast<std::uint32_t>(Tokens::spaceP48 + Tokens::spaceP8) : 0);
     }
 
     [[nodiscard]] std::string title() const {
@@ -218,6 +234,9 @@ namespace {
       if (m_request.cursorOption) {
         answer["show_pointer"] = m_showPointer;
       }
+      if (m_request.canShareSound) {
+        answer["share_sound"] = m_shareSound;
+      }
       if (m_request.canRemember) {
         answer["remember"] = m_remember;
       }
@@ -298,10 +317,34 @@ namespace {
       return list;
     }
 
-    void toggle(const Source& source) {
+    // A tab with one source has nothing to choose: Share is ready at once.
+    void selectOnly() {
+      const auto list = visible();
+      if (list.size() == 1 && !list.front()->blocked) {
+        m_selectedTab = m_tab;
+        m_selected = {keyOf(*list.front())};
+      }
+    }
+
+    // A second click on the same tile shares it.
+    void click(const Source& source) {
       if (source.blocked) {
         return;
       }
+      const auto now = std::chrono::steady_clock::now();
+      const std::string key = keyOf(source);
+      const bool twice = m_selectedTab == m_tab && m_lastClicked == key && now - m_lastClick < kDoubleClick;
+      m_lastClicked = key;
+      m_lastClick = now;
+      if (twice) {
+        m_selected.insert(key);
+        finish(true);
+        return;
+      }
+      toggle(source);
+    }
+
+    void toggle(const Source& source) {
       if (m_selectedTab != m_tab || !m_request.multiple) {
         m_selected.clear();
       }
@@ -352,6 +395,7 @@ namespace {
                                      .scale = scale,
                                      .onChange = [this, order](std::size_t index) {
                                        m_tab = order.at(index);
+                                       selectOnly();
                                        m_scrollState = {};
                                        m_window->requestRebuild();
                                      }}));
@@ -423,7 +467,7 @@ namespace {
       return ui::inputArea({.focusable = true,
                             .width = width,
                             .height = (kThumbHeight + 2.0F * kRingBand + Tokens::spaceP8 + Tokens::typeFootnote.line) * scale,
-                            .onClick = [this, target](const InputArea::PointerData&) { toggle(*target); }},
+                            .onClick = [this, target](const InputArea::PointerData&) { click(*target); }},
                            std::move(body));
     }
 
@@ -489,16 +533,24 @@ namespace {
     }
 
     std::unique_ptr<Node> options(float scale) {
+      auto rows = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
       auto row = ui::row({.gap = Tokens::spaceP24 * scale});
       if (m_request.cursorOption) {
         row->addChild(switchRow(i18n::tr("share-picker.options.pointer"), {}, m_showPointer, [this](bool on) { m_showPointer = on; }, scale));
+      }
+      if (m_request.canShareSound) {
+        row->addChild(switchRow(i18n::tr("share-picker.options.sound"), i18n::tr("share-picker.options.sound-detail"),
+                                m_shareSound, [this](bool on) { m_shareSound = on; }, scale));
+        rows->addChild(std::move(row));
+        row = ui::row({.gap = Tokens::spaceP24 * scale});
       }
       if (m_request.canRemember) {
         row->addChild(switchRow(m_name.empty() ? i18n::tr("share-picker.options.remember") : i18n::tr("share-picker.options.remember-app", "app", m_name),
                                 i18n::tr("share-picker.options.remember-detail"), m_remember,
                                 [this](bool on) { m_remember = on; }, scale));
       }
-      return row;
+      rows->addChild(std::move(row));
+      return rows;
     }
 
     std::unique_ptr<Node> buttons(float scale) {
@@ -532,7 +584,10 @@ namespace {
     // Desktop-entry and icon lookups hit the disk: once per app id, not per rebuild.
     mutable std::map<std::string, AppInfo> m_apps;
     bool m_showPointer = false;
+    bool m_shareSound = false;
     bool m_remember = false;
+    std::string m_lastClicked;
+    std::chrono::steady_clock::time_point m_lastClick;
     Answer m_answer = Answer::Pending;
     AppWindow* m_window = nullptr;
     ScrollView* m_scroll = nullptr;
@@ -563,9 +618,9 @@ namespace {
       AppWindow& window = addWindow({.title = m_picker.title(),
                                      .stateKey = "picker",
                                      .width = kSheetWidth,
-                                     .height = kSheetHeight,
+                                     .height = m_picker.sheetHeight(),
                                      .minWidth = kSheetWidth,
-                                     .minHeight = kSheetHeight,
+                                     .minHeight = m_picker.sheetHeight(),
                                      .fixedSize = true,
                                      .parentWindow = m_parentWindow,
                                      .header = false});

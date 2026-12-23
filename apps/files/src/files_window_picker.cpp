@@ -547,7 +547,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
   auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP12 * s,
                             .paddingH = Tokens::spaceP12 * s});
   const bool save = request.kind == Kind::Save;
-  const bool narrow = width < Tokens::componentFilesDetailsMinBrowseWidth * s;
+  const bool narrow = width < Tokens::componentFilesPickerNarrowWidth * s;
   const auto options = [this, s](bool tags) {
     auto button = ui::button({.text = i18n::tr(tags ? "files.picker.tags" : "files.picker.options"),
                               .glyph = std::string(tags ? "tag" : "adjustments-horizontal"),

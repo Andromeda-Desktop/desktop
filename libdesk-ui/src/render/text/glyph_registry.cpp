@@ -1,6 +1,7 @@
 #include "render/text/glyph_registry.h"
 
 #include "core/log.h"
+#include "symbols.h"
 #include "tabler_glyphs.h"
 
 #include <algorithm>
@@ -186,14 +187,24 @@ const std::unordered_map<std::string, std::string_view> kAliases = {
     return alias != kAliases.end() ? alias->second : name;
   }
 
+  [[nodiscard]] std::optional<char32_t> findOwnSymbol(std::string_view name) {
+    const auto it = std::ranges::find(symbol_data::kOwnNames, name, &symbol_data::Name::name);
+    return it != symbol_data::kOwnNames.end() ? std::optional(static_cast<char32_t>(it->codepoint)) : std::nullopt;
+  }
+
 } // namespace
 
 bool GlyphRegistry::contains(std::string_view name) {
-  return parseCodepointLiteral(name).has_value() || findTabler(tablerName(name)).has_value();
+  return parseCodepointLiteral(name).has_value()
+      || findOwnSymbol(name).has_value()
+      || findTabler(tablerName(name)).has_value();
 }
 
 char32_t GlyphRegistry::lookup(std::string_view name) {
   if (auto codepoint = parseCodepointLiteral(name)) {
+    return *codepoint;
+  }
+  if (auto codepoint = findOwnSymbol(name)) {
     return *codepoint;
   }
   const std::string_view target = tablerName(name);

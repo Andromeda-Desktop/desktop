@@ -39,10 +39,8 @@ public:
   virtual void beforeOutputRetarget() {}
   virtual void onIconThemeChanged() {}
   virtual void scrollFocusedInputIntoView(InputArea* area) { (void)area; }
-  [[nodiscard]] virtual bool isContextActive(std::string_view context) const {
-    (void)context;
-    return false;
-  }
+  // The empty context is the panel's first page, the only one here.
+  [[nodiscard]] virtual bool isContextActive(std::string_view context) const { return context.empty(); }
   // The page or tab the open panel shows, as its open context names it; empty when it has none.
   [[nodiscard]] virtual std::string activeContext() const { return {}; }
   // The open context that brings this panel back as it is now after a shell restart (docs/resilience.md §7).
@@ -89,8 +87,8 @@ public:
   [[nodiscard]] virtual bool hasDecoration() const { return true; }
   // True: the panel draws no sheet; each node marked with Node::setGlassPiece is its own glass shape.
   [[nodiscard]] virtual bool usesGlassPieces() const { return false; }
-  // Content panels (lists, grids, long text) take glass::content instead of the island glass.
-  [[nodiscard]] virtual bool usesContentGlass() const { return false; }
+  // The role of the panel's glass, sheet and pieces alike (protocol/glass_role.h).
+  [[nodiscard]] virtual glass::Role glassRole() const { return glass::Role::Panel; }
   // How glass pieces pour in on open: each piece travels xShare of its x distance to the anchor (the pieces' right
   // end, or left start when towardLeft) and yShare of its y distance to the surface top plus lift px, from fromScale.
   // Grow: the pieces as one group grow out of the open request's source rect and return into it (proto M.grow, P19);
@@ -132,6 +130,8 @@ public:
   // through shell.panel.*_position in PanelManager.
   [[nodiscard]] virtual std::string panelScreenPosition() const { return "auto"; }
   [[nodiscard]] virtual bool panelOpenNearClick() const { return false; }
+  // Opened from a button in the bar's centre lane, the panel centres on the bar instead of on that button.
+  [[nodiscard]] virtual bool centersWithCenterLane() const { return false; }
   // For attached panels: which bar edge to attach to when more than one bar exists on
   // the target output. Returned value must outlive the call (use a string literal).
   [[nodiscard]] virtual std::string_view preferredAttachedBarPosition() const noexcept { return "top"; }

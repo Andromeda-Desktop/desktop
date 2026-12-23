@@ -562,6 +562,41 @@ ANDROMEDA_TEST(animatedColorRefreshesCachedEndpointsWhenRetargeted) {
   checkColorNear(color.current(), expected);
 }
 
+ANDROMEDA_TEST(anInterruptedColorSpringKeepsItsSpeed) {
+  const andromeda::AnimationCurve curve{
+      .easing = andromeda::Easing::Spring, .spring = {.damping = 1.0, .stiffness = 1542.1}
+  };
+  andromeda::AnimatedColor color{0.0F, 0.0F, 0.0F, 0.2F};
+  color.retarget({0.0F, 0.0F, 0.0F, 0.8F}, 0, curve);
+  CHECK(color.tick(1000));
+  CHECK(color.tick(1016));
+  CHECK(color.tick(1032));
+  const float rising = color.a();
+  CHECK(rising > 0.2F && rising < 0.8F);
+
+  // Sent back while it rises: it goes on up before it turns, and lands exactly.
+  color.retarget({0.0F, 0.0F, 0.0F, 0.2F}, 0, curve);
+  CHECK(color.tick(1040));
+  CHECK(color.tick(1044));
+  CHECK(color.a() > rising);
+  CHECK(color.tick(1100));
+  CHECK(color.a() < rising);
+  CHECK(color.tick(3000));
+  CHECK(!color.animating());
+  CHECK_EQ(color.a(), 0.2F);
+}
+
+ANDROMEDA_TEST(aStallMovesAColorByOneLongFrame) {
+  andromeda::AnimatedValue::setStallClamp(true);
+  andromeda::AnimatedColor color{0.0F, 0.0F, 0.0F, 0.0F};
+  color.retarget({0.0F, 0.0F, 0.0F, 1.0F}, 200, andromeda::Easing::Linear);
+  CHECK(color.tick(1000));
+  CHECK(color.tick(3000));
+  CHECK(color.animating());
+  CHECK(std::abs(color.a() - 0.25F) < 1e-5F);
+  andromeda::AnimatedValue::setStallClamp(false);
+}
+
 ANDROMEDA_TEST(animatedColorRefreshesShaderIdentityOnlyWhenRetargeted) {
   andromeda::AnimatedColor color{1.0F, 0.0F, 0.0F};
   color.retarget(0.0F, 1.0F, 0.0F, 1.0F, 100, andromeda::AnimationCurve{});

@@ -106,22 +106,39 @@ namespace andromeda {
       return std::nullopt;
     }
 
-    // Window close runs on a duration when a duration is configured for it without a curve.
-    const AnimationCurve kWindowsOutDurationCurve{.easing = Easing::EaseOutCubic};
+    // These events run on a duration when one is configured for them, or for all of [animation], without a curve.
+    template <typename E>
+    constexpr bool kTakesDuration = std::is_same_v<E, Config::Animation::WindowsOut>
+        || std::is_same_v<E, Config::Animation::Dialogs>
+        || std::is_same_v<E, Config::Animation::DimUnfocused>
+        || std::is_same_v<E, Config::Animation::Layers>;
+    const AnimationCurve kDurationCurve{.easing = Easing::EaseOutCubic};
 
-    // Every timeline under [animation], each fed by the shared duration and curve.
+    // An event whose exit has its own default curve; another curve than the built-in one drives both ways.
+    template <typename E>
+    concept HidesOnOwnCurve = requires(E event) { event.hideCurve; };
+
+    template <typename E> void setCurve(E& event, const AnimationCurve& curve) {
+      event.curve = curve;
+      if constexpr (HidesOnOwnCurve<E>) {
+        const E builtIn{};
+        event.hideCurve = curve == builtIn.curve ? builtIn.hideCurve : curve;
+      }
+    }
+
+    // Every event under [animation] with a timeline, each fed by the shared duration and curve.
     template <typename F> void forEachTimeline(Config::Animation& animation, F&& apply) {
-      apply(animation.windowsIn.durationMs, animation.windowsIn.curve);
-      apply(animation.windowsOut.durationMs, animation.windowsOut.curve);
-      apply(animation.windowsMove.durationMs, animation.windowsMove.curve);
-      apply(animation.windowsResize.durationMs, animation.windowsResize.curve);
-      apply(animation.workspaces.durationMs, animation.workspaces.curve);
-      apply(animation.overview.durationMs, animation.overview.curve);
-      apply(animation.scratchpad.durationMs, animation.scratchpad.curve);
-      apply(animation.dialogs.durationMs, animation.dialogs.curve);
-      apply(animation.border.durationMs, animation.border.curve);
-      apply(animation.dimUnfocused.durationMs, animation.dimUnfocused.curve);
-      apply(animation.layers.durationMs, animation.layers.curve);
+      apply(animation.windowsIn);
+      apply(animation.windowsOut);
+      apply(animation.windowsMove);
+      apply(animation.windowsResize);
+      apply(animation.workspaces);
+      apply(animation.overview);
+      apply(animation.scratchpad);
+      apply(animation.dialogs);
+      apply(animation.border);
+      apply(animation.dimUnfocused);
+      apply(animation.layers);
     }
 
     // A curve key: a built-in easing, or one of the [animation.beziers] and [animation.springs] read before it.
@@ -132,7 +149,13 @@ namespace andromeda {
           key, registry::KeyDescription("string").withFormat("curve"),
           [member](const toml::node& node, const std::string& path, T& target, registry::ReadContext& context) {
             const Config::Animation& animation = context.loaded.animation;
-            registry::assign(target.*member, parseCurve(node, path, animation.beziers, animation.springs));
+            if (const auto curve = parseCurve(node, path, animation.beziers, animation.springs)) {
+              if constexpr (HidesOnOwnCurve<T>) {
+                setCurve(target, *curve);
+              } else {
+                target.*member = *curve;
+              }
+            }
           },
           std::move(current)
       );
@@ -152,8 +175,8 @@ namespace andromeda {
         }
       };
       fields.push_back(std::move(duration));
-      if constexpr (std::is_same_v<E, Config::Animation::WindowsOut>) {
-        // Stated, because a duration without it switches window close to a duration curve.
+      if constexpr (kTakesDuration<E>) {
+        // Stated, because a duration without it switches the event to a duration curve.
         fields.push_back(curveField<E>("curve", &E::curve, [](const E& event) -> nlohmann::ordered_json {
           if (event.curve.easing != Easing::Spring) {
             return nullptr;
@@ -164,10 +187,9 @@ namespace andromeda {
         fields.push_back(curveField("curve", &E::curve));
       }
       fields.push_back(registry::step<E>([](Section& s, E& event, registry::ReadContext&) {
-        if constexpr (std::is_same_v<E, Config::Animation::WindowsOut>) {
-          // windows_out.duration_ms without a curve keeps the duration curve it had before the spring default.
+        if constexpr (kTakesDuration<E>) {
           if (registry::configuredInteger(s, "duration_ms") && s.node("curve") == nullptr && event.curve == E{}.curve) {
-            event.curve = kWindowsOutDurationCurve;
+            setCurve(event, kDurationCurve);
           }
         }
         if (registry::configuredInteger(s, "duration_ms") && event.curve.easing == Easing::Spring) {
@@ -287,9 +309,12 @@ namespace andromeda {
           registry::integer("duration_ms", 1, 10000, &A::durationMs),
           registry::step<A>([](Section& s, A& animation, registry::ReadContext&) {
             if (registry::configuredInteger(s, "duration_ms")) {
-              forEachTimeline(animation, [&](int& duration, AnimationCurve&) { duration = animation.durationMs; });
-              // The shared duration still reaches window close, on the duration curve it had before.
-              animation.windowsOut.curve = kWindowsOutDurationCurve;
+              forEachTimeline(animation, [&]<typename E>(E& event) {
+                event.durationMs = animation.durationMs;
+                if constexpr (kTakesDuration<E>) {
+                  setCurve(event, kDurationCurve);
+                }
+              });
             }
           }),
           registry::custom<A>(
@@ -297,7 +322,7 @@ namespace andromeda {
               [](const toml::node& node, const std::string& path, A& animation, registry::ReadContext&) {
                 if (auto curve = parseCurve(node, path, animation.beziers, animation.springs)) {
                   animation.curve = *curve;
-                  forEachTimeline(animation, [&](int&, AnimationCurve& target) { target = *curve; });
+                  forEachTimeline(animation, [&](auto& event) { setCurve(event, *curve); });
                 }
               }
           ),
@@ -328,15 +353,16 @@ namespace andromeda {
               );
             }
           }),
-          // The shared duration reaches nothing once every timeline it feeds derives its own length.
+          // Another shared duration than the built-in one reaches nothing once every timeline derives its own length.
           registry::step<A>([](Section& s, A& animation, registry::ReadContext&) {
             if (!registry::configuredInteger(s, "duration_ms")
+                || animation.durationMs == A{}.durationMs
                 || animation.overview.workspaceCurve.easing != Easing::Spring) {
               return;
             }
             bool allSprings = true;
-            forEachTimeline(animation, [&](int&, AnimationCurve& curve) {
-              allSprings = allSprings && curve.easing == Easing::Spring;
+            forEachTimeline(animation, [&](const auto& event) {
+              allSprings = allSprings && event.curve.easing == Easing::Spring;
             });
             if (allSprings) {
               warnAt(
@@ -362,9 +388,12 @@ namespace andromeda {
         curve.spring.stiffness *= speed * speed;
       }
     };
-    forEachTimeline(animation, [&](int& duration, AnimationCurve& curve) {
-      duration = std::max(1, static_cast<int>(std::lround(duration / speed)));
-      scaleCurve(curve);
+    forEachTimeline(animation, [&]<typename E>(E& event) {
+      event.durationMs = std::max(1, static_cast<int>(std::lround(event.durationMs / speed)));
+      scaleCurve(event.curve);
+      if constexpr (HidesOnOwnCurve<E>) {
+        scaleCurve(event.hideCurve);
+      }
     });
     scaleCurve(animation.overview.workspaceCurve);
   }

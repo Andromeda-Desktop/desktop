@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Memory of the resident lock process (`noctalia lock`, .agent/TASK-lock-process.md G4) while it waits unlocked.
+# Memory of the resident lock process (`andromeda-shell lock`, .agent/TASK-lock-process.md G4) while it waits unlocked.
 # Reads /proc/<pid>/smaps_rollup at start, locked, after unlock and after unlock + 5 s for 3 lock/unlock cycles, and
 # prints the warm lock time (Lock1 Lock -> compositor "session is locked") per cycle.
 # Fails when Private_Dirty after the last unlock + 5 s exceeds BUDGET_KB (default 34816: 17.5 MB base + ~14 MB GL programs and text libraries kept for a fast warm lock).

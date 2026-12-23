@@ -3,10 +3,9 @@ shell_mode = 42
 
 [osd]
 enabled = "yes"
-hide_delay_ms = "fast"
-background_opacity = "x"
-monitors = [1, "DP-1"]
-kinds = 3
+
+[control_center]
+calendar = 3
 
 [desktop_widgets]
 enabled = "no"

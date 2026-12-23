@@ -105,9 +105,6 @@ namespace {
     }
 
     const std::string lower = StringUtils::toLower(baseKey);
-    if (lower.starts_with("dev.noctalia.")) {
-      return true;
-    }
 
     static constexpr std::string_view kExcludedSubstrings[] = {
         "xdg-desktop-portal", "xdgdesktopportal", "org.freedesktop.portal", "org.freedesktop.policykit", "polkit",

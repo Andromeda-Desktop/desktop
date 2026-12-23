@@ -52,9 +52,9 @@ with_noctalia '
   }
 
   "$NOCTALIA" msg settings-open about > /dev/null
-  settings_mapped() { app dev.noctalia.Noctalia | jq -e "length == 1 and .[0].visible" > /dev/null; }
+  settings_mapped() { app dev.andromeda.Settings | jq -e "length == 1 and .[0].visible" > /dev/null; }
   poll_for 5 settings_mapped || fail "Settings did not map"
-  sid=$(app dev.noctalia.Noctalia | jq -er ".[0].id | select(length > 0)")
+  sid=$(app dev.andromeda.Settings | jq -er ".[0].id | select(length > 0)")
   shortcut
   poll_for 5 active || fail "shortcut did not cold-open Wallpaper"
   id=$(picker | jq -er ".[0].id | select(length > 0)")
@@ -78,7 +78,7 @@ with_noctalia '
   poll_for 5 test -s "$events" || fail "no initial workspace event"
   shortcut
   poll_for 5 active && preserved "$ws2" || fail "seat shortcut did not move the existing Wallpaper picker"
-  app dev.noctalia.Noctalia | jq -e --arg id "$sid" --arg ws "$ws1"     "length == 1 and .[0].id == \$id and .[0].workspace == \$ws and (.[0].visible | not)" > /dev/null     || fail "Wallpaper shortcut affected Settings"
+  app dev.andromeda.Settings | jq -e --arg id "$sid" --arg ws "$ws1"     "length == 1 and .[0].id == \$id and .[0].workspace == \$ws and (.[0].visible | not)" > /dev/null     || fail "Wallpaper shortcut affected Settings"
   focus_event() {
     jq -se --arg id "$id" --arg ws "$ws2"       "any(.[] | select(.event == \"workspaces\") | .data[]; .active and .id == \$ws and .focused_window == \$id)"       "$events" > /dev/null
   }

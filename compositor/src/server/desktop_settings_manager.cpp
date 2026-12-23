@@ -253,7 +253,7 @@ namespace andromeda {
     if (!values.empty()) {
       // The reload below reads the pending text, not the file the write has not reached yet.
       const std::filesystem::path file = managedSettingsFile(configRootPath());
-      saveManagedSettings(file, values, saveDone(std::move(waiters), file));
+      saveManagedSettings(file, values, configStore().resolved(), saveDone(std::move(waiters), file));
       reload = true;
     }
     std::vector<std::pair<std::string, ManagedSettingValue>> flat = m_commits.overlay();
