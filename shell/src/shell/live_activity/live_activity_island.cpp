@@ -1150,8 +1150,9 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   if (m_activity.has_value() && !status ? !compactCall : !playing) {
     return;
   }
-  // The pointer is on the banner, not on the call: the call's smaller card would slip out from under it and loop.
-  if (compactCall && !status && desiredFace(inst) == Face::Banner) {
+  // The pointer is on the banner or the privacy card, not on the call: the call's card would take their place, and a
+  // smaller one would slip out from under the pointer and loop.
+  if (const Face face = desiredFace(inst); compactCall && !status && (face == Face::Banner || face == Face::Privacy)) {
     return;
   }
   inst.hoverMedia = !m_activity.has_value() || status;
