@@ -395,6 +395,31 @@ ANDROMEDA_TEST(disablingUnderfullCenteringLeftAlignsTheWholeStrip) {
   CHECK_EQ(fixture.layout.columnX(0, kViewport), 0);
 }
 
+ANDROMEDA_TEST(arrangeComputesColumnWidthsOnce) {
+  for (const bool centerUnderfull : {false, true}) {
+    Fixture fixture;
+    fixture.config.scrolling.centerUnderfullStrip = centerUnderfull;
+    fixture.addColumns(4);
+    for (int i = 0; i < 4; ++i) {
+      CHECK(fixture.layout.setWidthFraction(i, 0.15));
+    }
+    static int constraintQueries = 0;
+    fixture.layout.setConstraints([](const View*) {
+      ++constraintQueries;
+      return LayoutConstraints{};
+    });
+    constraintQueries = 0;
+    fixture.layout.arrange(kUsable);
+    // Four width/bleed constraint reads plus one row cross-axis read per column.
+    CHECK_EQ(constraintQueries, 20);
+    for (int i = 0; i < 4; ++i) {
+      const wlr_box target = fixture.layout.targetBox(stub(i));
+      CHECK_EQ(target.x, fixture.config.edgePad + fixture.layout.columnX(i, kViewport));
+      CHECK_EQ(target.width, fixture.layout.columnWidth(i, kViewport));
+    }
+  }
+}
+
 ANDROMEDA_TEST(aDraggedEdgeOfACenteredStripMovesAlone) {
   Fixture fixture;
   fixture.addColumns(2);

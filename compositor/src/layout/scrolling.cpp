@@ -501,19 +501,34 @@ namespace andromeda {
     return std::max(0, total);
   }
 
-  std::vector<ScrollingLayout::ColumnSpan> ScrollingLayout::columnSpans(int viewportPrimary) const {
+  std::vector<ScrollingLayout::ColumnSpan> ScrollingLayout::columnSpans(int viewportPrimary, int* totalWidthOut) const {
     const int gap = m_config->totalGap;
     const auto slotExtent = static_cast<double>(viewportPrimary + gap);
     std::vector<ColumnSpan> spans;
     spans.reserve(m_columns.size());
-    int x = centeringOffset(viewportPrimary);
+    // The spans and their total use the same widths, rounding and strut bleed.
+    // Keep rawTotalWidth's accumulator origin, then center the finished spans.
+    int total = m_columns.empty() ? 0 : -gap;
+    int x = 0;
     double slotStart = 0.0;
     for (const Column& column : m_columns) {
       const ColumnBleed bleed = columnBleed(column, *this);
       const int width = columnWidthAtSlot(column, slotStart, viewportPrimary);
       spans.push_back({.x = x + bleed.before, .width = width});
-      x += bleed.before + width + gap + bleed.after;
+      const int advance = bleed.before + width + gap + bleed.after;
+      x += advance;
+      total += advance;
       slotStart += column.widthFrac * slotExtent;
+    }
+    total = std::max(0, total);
+    if (totalWidthOut != nullptr) {
+      *totalWidthOut = total;
+    }
+    if (m_config->scrolling.centerUnderfullStrip && total < viewportPrimary) {
+      const int offset = (viewportPrimary - total) / 2;
+      for (ColumnSpan& span : spans) {
+        span.x += offset;
+      }
     }
     return spans;
   }
@@ -1218,13 +1233,14 @@ namespace andromeda {
     m_lastViewportPrimary = viewportPrimary;
     const int availableCross = std::max(1, (v ? usable.width : usable.height) - 2 * edgePad);
     m_lastAvailableCross = availableCross;
-    const double maxScroll = static_cast<double>(std::max(0, totalWidth(viewportPrimary) - viewportPrimary));
+    int total = 0;
+    const std::vector<ColumnSpan> spans = columnSpans(viewportPrimary, &total);
+    const double maxScroll = static_cast<double>(std::max(0, total - viewportPrimary));
     // Allow overscroll past both strip edges so gesture spring-back is visible.
     const auto viewport = static_cast<double>(viewportPrimary);
     m_scroll = std::clamp(m_scroll, -viewport, maxScroll + viewport);
 
     const int gap = m_config->totalGap;
-    const std::vector<ColumnSpan> spans = columnSpans(viewportPrimary);
     for (size_t columnIndex = 0; columnIndex < m_columns.size(); ++columnIndex) {
       Column& column = m_columns[columnIndex];
       const int primarySize = spans[columnIndex].width;

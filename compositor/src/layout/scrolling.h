@@ -138,8 +138,8 @@ namespace andromeda {
       int x;
       int width;
     };
-    // columnX and columnWidth of every column in one linear walk.
-    [[nodiscard]] std::vector<ColumnSpan> columnSpans(int viewportPrimary) const;
+    // columnX and columnWidth of every column in one linear walk; optionally return the uncentered strip extent.
+    [[nodiscard]] std::vector<ColumnSpan> columnSpans(int viewportPrimary, int* totalWidthOut = nullptr) const;
     [[nodiscard]] int centeringOffset(int viewportPrimary) const;
     [[nodiscard]] double centeredScroll(int columnIndex, int viewportPrimary) const;
     [[nodiscard]] double
