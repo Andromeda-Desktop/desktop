@@ -13,7 +13,6 @@ with_noctalia '
   conf=$state/overrides.toml
   wtype -s 3600000 &
   close() { "$NOCTALIA" msg panel-close > /dev/null; settle_shell; }
-  height() { "$ANDROMEDA" layers --json | jq "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true) | .height] | max // 0"; }
   dark() { [[ -f $conf ]] && grep -q "^mode = \"dark\"" "$conf"; }
   light() { ! dark; }
 
