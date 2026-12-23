@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The lock screen in its own process (`noctalia lock`, .agent/TASK-lock-process.md), with no shell running.
+# The lock screen in its own process (`andromeda-shell lock`, .agent/TASK-lock-process.md), with no shell running.
 # P1: org.andromeda.Lock1 Lock("user") locks the session and a face match unlocks it.
 # P2: a lock process killed with SIGSEGV while locked leaves the compositor's secure blank; a new lock process locks
 # again by itself (the compositor's relock) within 1 s of its start, and a face match unlocks.

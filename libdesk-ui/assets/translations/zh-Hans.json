@@ -908,7 +908,7 @@
       "calendar-reminder-open": "打开",
       "calendar-reminder-untitled": "无标题日程",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "请在源配置文件中更新 {path}。Andromeda 仅在内存中临时兼容。执行 noctalia config validate 命令查看所有必需的更改。",
+      "config-migration-body": "请在源配置文件中更新 {path}。Andromeda 仅在内存中临时兼容。执行 andromeda-shell config validate 命令查看所有必需的更改。",
       "config-migration-title": "需要更新配置",
       "dbus-disabled": "DBus 通知已禁用",
       "desktop-widgets-editor": "桌面小组件编辑器",
@@ -917,12 +917,12 @@
       "greeter-sync-pending": "正在将外观同步到 Greeter。如果出现管理员授权提示，请予以确认；免密码授权由系统策略决定。",
       "greeter-sync-pending-console": "正在将外观同步到 Greeter。如果需要授权，请在 Andromeda、TTY 或控制台中确认 polkit 提示。",
       "greeter-sync-pending-legacy": "正在通过需要身份验证的旧版辅助程序同步。需要管理员授权。",
-      "greeter-sync-pending-manual": "同步文件已暂存，等待通过身份验证的旧版同步。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 NOCTALIA_GREETER_STATE_DIR，或配置 shell.greeter_sync.privilege_command 后重新同步。",
-      "greeter-sync-pending-manual-pkexec": "正在将外观同步到 Greeter。如果需要管理员授权但未出现提示，请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"。",
+      "greeter-sync-pending-manual": "同步文件已暂存，等待通过身份验证的旧版同步。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 ANDROMEDA_GREETER_STATE_DIR，或配置 shell.greeter_sync.privilege_command 后重新同步。",
+      "greeter-sync-pending-manual-pkexec": "正在将外观同步到 Greeter。如果需要管理员授权但未出现提示，请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"。",
       "greeter-sync-success": "外观已同步。更改将在下次显示登录界面时生效。",
       "greeter-sync-timeout": "Greeter 同步仍在等待授权。请检查 TTY 或控制台中的 polkit 提示，在“安全”设置中启用 polkit 代理，或手动运行 pkexec。",
-      "greeter-sync-timeout-manual": "通过身份验证的旧版同步仍需要管理员授权。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 NOCTALIA_GREETER_STATE_DIR。",
-      "greeter-sync-timeout-manual-pkexec": "Greeter 同步仍需要授权。请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "通过身份验证的旧版同步仍需要管理员授权。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 ANDROMEDA_GREETER_STATE_DIR。",
+      "greeter-sync-timeout-manual-pkexec": "Greeter 同步仍需要授权。请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "该快捷键仅接受不带修饰键的单键。",
       "keybind-invalid-printable": "字母、数字和符号键需要配合 Ctrl 或 Alt 等修饰键使用。",
@@ -1308,8 +1308,8 @@
       "support-report": "诊断报告保存失败。",
       "sync-greeter": "无法将外观同步至 Andromeda Greeter。",
       "sync-greeter-timeout": "Greeter 同步仍在等待授权。请检查 TTY 或控制台中的 polkit 提示，在“安全”设置中启用 polkit 代理，或手动运行 pkexec。",
-      "sync-greeter-timeout-manual": "通过身份验证的旧版同步仍需要管理员授权。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 NOCTALIA_GREETER_STATE_DIR。",
-      "sync-greeter-timeout-manual-pkexec": "Greeter 同步仍需要授权。请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "通过身份验证的旧版同步仍需要管理员授权。请在终端运行接受位置参数的同步辅助程序；如果使用自定义路径，请保留 ANDROMEDA_GREETER_STATE_DIR。",
+      "sync-greeter-timeout-manual-pkexec": "Greeter 同步仍需要授权。请在终端运行：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "无法重命名此具名小组件。"
       },
@@ -1500,13 +1500,6 @@
       "accordion-direction": {
         "end": "向后展开",
         "start": "向前展开"
-      },
-      "bar": {
-        "auto-hide": {
-          "off": "关闭",
-          "on": "开启",
-          "smart": "智能"
-        }
       },
       "clipboard": {
         "auto-paste": {
@@ -1787,8 +1780,8 @@
         },
         "kind-label": "类型",
         "location-label": "位置",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "源 ID",
         "name-placeholder": "my-plugins",
         "precedence-hint": "若多个源提供同一插件，列表中靠下的源将覆盖靠上的源。",
@@ -1883,7 +1876,7 @@
           "label": "圆角缩放"
         },
         "custom-palette": {
-          "description": "从 ~/.config/noctalia/palettes/ 中选择配色方案",
+          "description": "从 ~/.config/andromeda/shell/palettes/ 中选择配色方案",
           "label": "自定义配色方案",
           "search-placeholder": "搜索自定义配色方案…"
         },
@@ -1970,13 +1963,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "“关闭”时保持状态栏可见；“开启”时隐藏，直到将鼠标指针移至屏幕边缘；“智能”模式会在空工作区显示，并在有窗口时隐藏"
-        },
-        "auto-hide-delay": {
-          "description": "鼠标指针移开后等待指定时长再隐藏状态栏；设为 0 使立即隐藏",
-          "label": "自动隐藏延迟"
-        },
         "background-opacity": {
           "description": "状态栏的背景不透明度"
         },
@@ -2108,15 +2094,8 @@
         "position": {
           "description": "状态栏所在的屏幕边缘"
         },
-        "reserve-space": {
-          "description": "为状态栏预留屏幕空间"
-        },
         "shadow": {
           "description": "为状态栏投射全局表面阴影"
-        },
-        "show-on-workspace-switch": {
-          "description": "切换活动工作区时短暂显示状态栏",
-          "label": "切换工作区时显示"
         },
         "show-tooltip": {
           "description": "状态栏小组件的悬停提示；小组件自身的“文字提示”设置将覆盖此项",
@@ -2219,9 +2198,6 @@
           "description": "仅显示在当前屏幕上运行的应用",
           "label": "仅当前屏幕应用"
         },
-        "auto-hide": {
-          "description": "“关闭”时保持 Dock 可见；“开启”时隐藏，直到将鼠标指针移至屏幕边缘；“智能”模式会在空工作区显示，并在有窗口时隐藏"
-        },
         "background-opacity": {
           "description": "Dock 的背景不透明度"
         },
@@ -2319,9 +2295,6 @@
         "position": {
           "description": "Dock 所在的屏幕边缘"
         },
-        "reserve-space": {
-          "description": "为 Dock 预留屏幕空间"
-        },
         "shadow": {
           "description": "为 Dock 投射全局表面阴影"
         },
@@ -2402,7 +2375,7 @@
             "label": "主题模式切换时"
           },
           "wallpaper-changed": {
-            "description": "壁纸改变时执行的命令；可使用 NOCTALIA_WALLPAPER_PATH 和 NOCTALIA_WALLPAPER_CONNECTOR 环境变量",
+            "description": "壁纸改变时执行的命令；可使用 ANDROMEDA_WALLPAPER_PATH 和 ANDROMEDA_WALLPAPER_CONNECTOR 环境变量",
             "label": "壁纸改变时"
           },
           "wifi-disabled": {
@@ -3043,7 +3016,7 @@
           "placeholder": "城市, 国家"
         },
         "location-auto-locate": {
-          "description": "通过 noctalia.dev 根据 IP 地址自动定位",
+          "description": "使用系统定位服务（GeoClue）",
           "label": "自动定位（IP）"
         },
         "longitude": {
@@ -3181,9 +3154,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "自动隐藏"
-        },
         "background-opacity": {
           "label": "背景不透明度"
         },
@@ -3225,9 +3195,6 @@
         },
         "position": {
           "label": "位置"
-        },
-        "reserve-space": {
-          "label": "预留空间"
         },
         "shadow": {
           "label": "阴影"
@@ -3285,10 +3252,6 @@
         "date-format": {
           "description": "Shell UI 的默认日期格式",
           "label": "日期格式"
-        },
-        "external-ip": {
-          "description": "通过 api.noctalia.dev 解析当前连接的公网 WAN IP，并显示在控制中心的网络选项卡中",
-          "label": "显示 WAN IP"
         },
         "greeter-sync-auto": {
           "description": "每当壁纸、配色、主题模式或 Shell 字体改变时，自动同步 Greeter。授权仍由系统策略决定；此设置不会启用免密码同步。",
@@ -5024,7 +4987,7 @@
       "export-config": "导出配置…",
       "export-config-saved": "配置导出已保存。",
       "filter-overridden": "已覆盖",
-      "legacy-config-warning": "旧版配置：{issue}。请修改源配置项。Andromeda 仅在内存中临时兼容。执行 noctalia config validate 命令查看所有必需的更改。",
+      "legacy-config-warning": "旧版配置：{issue}。请修改源配置项。Andromeda 仅在内存中临时兼容。执行 andromeda-shell config validate 命令查看所有必需的更改。",
       "native-title": "Andromeda 设置",
       "no-results": "未找到相关设置",
       "no-results-hint": "请尝试使用其他设置名称或配置键。",

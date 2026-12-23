@@ -4,6 +4,7 @@
 #include "system/desktop_entry.h"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -19,6 +20,7 @@ class InputArea;
 class Label;
 class Node;
 class RenderContext;
+enum class DockEdge : std::uint8_t;
 struct DockConfig;
 
 namespace shell::dock {
@@ -38,12 +40,14 @@ namespace shell::dock {
     float restMainPos = 0.0F;
     float restCrossPos = 0.0F;
     float hoverMainOffset = 0.0F;
-    float dragMainOffset = 0.0F; // additional offset applied while dragging this item
+    // While a drag reorders the row: the source follows the pointer, the others spring aside to dragTarget.
+    float dragMainOffset = 0.0F;
+    float dragTarget = 0.0F;
+    bool carried = false; // from the lift until it lands: drawn above the row, and the row does not stretch to it
+    AnimationManager::Id dragAnimId = 0;
     bool isDragGhost = false;    // drawn at reduced opacity as the placeholder slot
     float visualScale = -1.0F;
-    float visualOpacity = -1.0F;
     AnimationManager::Id scaleAnimId = 0;
-    AnimationManager::Id opacityAnimId = 0;
     float pressScale = 1.0F;
     AnimationManager::Id pressAnimId = 0;
     bool runningShown = false;
@@ -78,7 +82,7 @@ namespace shell::dock {
     std::function<void(DockInstance&, const DockItemAction&)> activateOrLaunch;
     std::function<void(DockInstance&, Node*, std::string_view)> togglePanel;
     std::function<void(DockInstance&)> openTrash;
-    std::function<void(DockInstance&)> openTrashMenu;
+    std::function<void(DockInstance&, bool onTrash)> openDockMenu;
     std::function<void(DockInstance&, const DockItemAction&)> openItemMenu;
     // Drag-to-reorder: only called when the source item is pinned.
     std::function<void(DockInstance&, std::size_t itemIndex, float mainPos)> beginDrag;
@@ -86,6 +90,7 @@ namespace shell::dock {
     std::function<void(DockInstance&, bool commit)> endDrag;
   };
 
+  [[nodiscard]] std::string_view dockEdgeKey(DockEdge edge);
   [[nodiscard]] std::string_view dockLauncherIconGlyph(const DockConfig& cfg);
   [[nodiscard]] std::unique_ptr<Flex> makeDockItemRow(const DockConfig& cfg, bool vertical);
   void rebuildItems(
@@ -106,7 +111,13 @@ namespace shell::dock {
   // Sets the Trash icon (theme image or glyph) from instance.trashFull.
   void applyTrashIcon(DockInstance& instance);
   void applyDragVisuals(DockInstance& instance, const DockConfig& cfg);
-  void clearDragVisuals(DockInstance& instance, const DockConfig& cfg);
+  // The dragged icon springs from the pointer to `sourceOffset` from its rest place. The others stay aside when the drop
+  // reorders the row (the rebuild glides every icon on from there), or spring home.
+  void releaseDragVisuals(
+      DockInstance& instance, const DockConfig& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
+  );
+  // The hover zoom is on, or its last frames still have to be drawn.
+  [[nodiscard]] bool hoverZoomRunning(const DockInstance& instance);
   void dismissDockTooltip();
   [[nodiscard]] std::size_t computeDragTargetIndex(const DockInstance& instance, const DockConfig& cfg, float mainPos);
 

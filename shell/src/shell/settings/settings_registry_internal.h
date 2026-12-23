@@ -17,7 +17,6 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/settings/color_spec_picker.h"
-#include "shell/settings/font_weight_catalog.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "ui/app_icon_colorization.h"
@@ -47,31 +46,27 @@ namespace settings {
     // provider's own defaultPrefix()/defaultIncludeInGlobalSearch().
     struct LauncherProviderSettingSpec {
       std::string_view name;
-      std::string_view prefixPlaceholder;
       bool globalByDefault = false;
     };
 
     constexpr auto kLauncherProviderSettings = std::to_array<LauncherProviderSettingSpec>({
-        {.name = "calculator", .prefixPlaceholder = "calc", .globalByDefault = true},
-        {.name = "emoji", .prefixPlaceholder = "emo"},
-        {.name = "panels", .prefixPlaceholder = "pan"},
-        {.name = "session", .prefixPlaceholder = "session"},
-        {.name = "wallpaper", .prefixPlaceholder = "wall"},
-        {.name = "windows", .prefixPlaceholder = "win", .globalByDefault = true},
+        {.name = "calculator", .globalByDefault = true},
+        {.name = "emoji"},
+        {.name = "panels"},
+        {.name = "session"},
+        {.name = "wallpaper"},
+        {.name = "windows", .globalByDefault = true},
     });
 
     [[nodiscard]] SliderSetting barCornerSlider(std::int32_t value);
     // A slider over a theme vocabulary number key's range, showing `value` (the key's token).
     [[nodiscard]] SliderSetting themeSlider(std::string_view themeKey, float value, float step = 1.0F, bool integer = true);
-    [[nodiscard]] std::string deadZoneDefault(noctalia::bar::Gesture gesture);
     [[nodiscard]] SliderSetting barReservedSlider(double value, double maxValue, double step, bool integer);
     SelectSetting asSegmented(SelectSetting setting);
     StepperSetting barMarginStepper(std::int32_t value);
     StepperSetting barPanelOverlapStepper(std::int32_t value);
     SelectSetting
     plainSelect(std::initializer_list<std::pair<std::string_view, std::string_view>> items, std::string_view selected);
-    [[nodiscard]] std::string_view barAutoHideMode(bool autoHide, bool smartAutoHide);
-    [[nodiscard]] SelectSetting autoHideModeSelect(std::string_view mode, std::vector<std::string> smartPath);
     [[nodiscard]] inline bool
     hasFeature(const RegistryEnvironment& env, noctalia::config::schema::RowSpec::Needs needs) {
       using Needs = noctalia::config::schema::RowSpec::Needs;
@@ -105,7 +100,7 @@ namespace settings {
     std::string pathText(const std::vector<std::string>& path);
     SettingEntry makeEntry(
         SettingsSection section, std::string group, std::string title, std::string subtitle,
-        std::vector<std::string> path, SettingControl control, const std::string& tags = {}, bool advanced = false
+        std::vector<std::string> path, SettingControl control, const std::string& tags = {}
     );
     void appendGroup(std::vector<SettingEntry>& entries, std::vector<SettingEntry>& generated, std::string_view group);
     void appendRow(std::vector<SettingEntry>& entries, std::vector<SettingEntry>& generated, std::string_view key);
@@ -218,20 +213,6 @@ namespace settings {
           control = std::move(list);
           break;
         }
-        case RowSpec::Kind::KeybindList: {
-          KeybindListSetting keybinds{.items = {}, .maxItems = row.maxItems};
-          if (const auto* items = value.as_array()) {
-            for (const auto& item : *items) {
-              if (const auto text = item.template value<std::string>()) {
-                if (auto chord = parseKeyChordSpec(*text)) {
-                  keybinds.items.push_back(*chord);
-                }
-              }
-            }
-          }
-          control = std::move(keybinds);
-          break;
-        }
         }
         std::vector<std::string> path = prefix;
         path.emplace_back(field.key);
@@ -249,7 +230,7 @@ namespace settings {
             settingsSectionFromId(row.section).value(), std::string(row.group),
             i18n::tr("settings.schema." + (row.title.empty() ? label : std::string(row.title)) + ".label"),
             i18n::tr("settings.schema." + label + "." + (featureMissing ? std::string(row.missingKey) : "description")),
-            std::move(path), std::move(control), std::string(row.tags), row.advanced
+            std::move(path), std::move(control), std::string(row.tags)
         ));
         entries.back().fromSchema = true;
       }

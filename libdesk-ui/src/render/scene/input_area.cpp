@@ -4,6 +4,7 @@
 #include "core/input/input_codes.h"
 
 #include "core/input/cursor_shape.h"
+#include "platform/input_events.h"
 
 #include <algorithm>
 #include <chrono>
@@ -248,7 +249,7 @@ void InputArea::dispatchLeave() {
 
 void InputArea::dispatchMotion(float localX, float localY) {
   if (m_onMotion) {
-    PointerData data{.localX = localX, .localY = localY};
+    PointerData data{.localX = localX, .localY = localY, .time = InputClock::now};
     // Through the whole transform: under a scaled root (ui_scale), origin + local would mix scaled and unscaled
     // units and drift from the press's sceneX, so a click's 1 px wobble read as a drag.
     Node::mapToScene(this, localX, localY, data.sceneX, data.sceneY);
@@ -281,7 +282,10 @@ void InputArea::dispatchPress(
       m_onPress(data);
     }
   } else {
-    const bool releasedInside = containsLocalPoint(localX, localY, true);
+    // An area that shrinks under the press still takes a release at the edge it was pressed on.
+    const float restX = transformOriginX() + (localX - transformOriginX()) * scaleX();
+    const float restY = transformOriginY() + (localY - transformOriginY()) * scaleY();
+    const bool releasedInside = containsLocalPoint(localX, localY, true) || containsLocalPoint(restX, restY, true);
     const bool shouldClick = m_pressed && m_pressedButton == button && releasedInside && m_onClick;
     m_pressed = false;
     m_pressedButton = 0;
@@ -392,6 +396,7 @@ bool InputArea::dispatchAxis(
   return m_onAxis(
       {.localX = localX,
        .localY = localY,
+       .time = InputClock::now,
        .axis = axis,
        .axisSource = axisSource,
        .pressed = false,

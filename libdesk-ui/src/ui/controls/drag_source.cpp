@@ -176,7 +176,7 @@ void DragSource::applyCursor() {
   m_inputArea->setCursorShape(
       m_dragging         ? CursorShape::Grabbing
           : m_grabCursor ? CursorShape::Grab
-                         : CursorShape::Pointer
+                         : CursorShape::Default
   );
 }
 

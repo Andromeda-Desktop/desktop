@@ -850,10 +850,10 @@
       "greeter-sync": "Andromeda Greeter",
       "greeter-sync-pending": "En attente de l'approbation de l'administrateur pour écrire dans le greeter.",
       "greeter-sync-pending-console": "En attente de l'autorisation de l'administrateur. Accepte la demande polkit dans Andromeda, sur un TTY ou une console, ou exécute pkexec manuellement.",
-      "greeter-sync-pending-manual": "Les fichiers sont prêts. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\". Tu peux aussi définir shell.greeter_sync.privilege_command (par exemple ghostty -e pkexec), puis relancer la synchronisation.",
+      "greeter-sync-pending-manual": "Les fichiers sont prêts. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\". Tu peux aussi définir shell.greeter_sync.privilege_command (par exemple ghostty -e pkexec), puis relancer la synchronisation.",
       "greeter-sync-success": "Apparence synchronisée. Les modifications s’appliqueront au prochain écran de connexion.",
       "greeter-sync-timeout": "La synchronisation du greeter est toujours en attente de l'autorisation de l'administrateur. Vérifie si une demande polkit est affichée sur un TTY ou une console, active le polkit agent dans les paramètres de sécurité, ou exécute pkexec manuellement.",
-      "greeter-sync-timeout-manual": "La synchronisation du greeter nécessite toujours l'autorisation de l'administrateur. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "La synchronisation du greeter nécessite toujours l'autorisation de l'administrateur. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Ce raccourci accepte une seule touche sans modificateur.",
       "keybind-invalid-printable": "Les touches imprimables (lettres, chiffres, symboles) nécessitent un modificateur tel que Ctrl ou Alt.",
@@ -1199,7 +1199,7 @@
       "support-report": "Échec de l’enregistrement du rapport de support.",
       "sync-greeter": "Impossible de synchroniser l’apparence avec Andromeda Greeter.",
       "sync-greeter-timeout": "La synchronisation du greeter est toujours en attente de l'autorisation de l'administrateur. Vérifie si une demande polkit est affichée sur un TTY ou une console, active le polkit agent dans les paramètres de sécurité, ou exécute pkexec manuellement.",
-      "sync-greeter-timeout-manual": "La synchronisation du greeter nécessite toujours l'autorisation de l'administrateur. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "La synchronisation du greeter nécessite toujours l'autorisation de l'administrateur. Exécute cette commande dans un terminal : pkexec andromeda-greeter-apply-appearance \"$XDG_RUNTIME_DIR/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Impossible de renommer le widget nommé."
       },
@@ -1375,13 +1375,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "Désactivé",
-          "on": "Activé",
-          "smart": "Intelligent"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1592,8 +1585,8 @@
         },
         "kind-label": "Type",
         "location-label": "Localisation",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "Identifiant de la source",
         "name-placeholder": "my-plugins",
         "precedence-hint": "Les sources de priorité inférieure remplacent les sources de priorité supérieure lorsqu'elles proposent le même plugin.",
@@ -1669,7 +1662,7 @@
           "label": "Arrondi des coins"
         },
         "custom-palette": {
-          "description": "Choisir une palette depuis ~/.config/noctalia/palettes/",
+          "description": "Choisir une palette depuis ~/.config/andromeda/shell/palettes/",
           "label": "Palette personnalisée",
           "search-placeholder": "Chercher des palettes personnalisées..."
         },
@@ -1755,9 +1748,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "'Désactivé' garde la barre visible ; 'Activé' le masque jusqu'à ce que vous déplaciez le pointeur vers le bord de l'écran ; 'Intelligent' affiche la barre sur un espace de travail vide et la masque lorsque les fenêtres sont ouvertes"
-        },
         "background-opacity": {
           "description": "Opacité de fond de la barre"
         },
@@ -1862,15 +1852,8 @@
         "position": {
           "description": "Bord de l’écran où se situe la barre"
         },
-        "reserve-space": {
-          "description": "Écarte les fenêtres du bord de la barre"
-        },
         "shadow": {
           "description": "Projete l’ombre globale des surfaces depuis la barre"
-        },
-        "show-on-workspace-switch": {
-          "description": "Afficher lors du changement de Workspace",
-          "label": "Affiche la Bar lorsque le workspace actif change"
         },
         "start-widgets": {
           "description": "Widgets en début (gauche/haut) de la barre",
@@ -1968,9 +1951,6 @@
           "description": "Affiche uniquement les applications exécutées sur l’écran actif",
           "label": "Écran actif uniquement"
         },
-        "auto-hide": {
-          "description": "'Désactivé' garde le dock visible ; 'Activé' le masque jusqu'à ce que vous déplaciez le pointeur vers le bord de l'écran ; 'Intelligent' affiche le dock sur un espace de travail vide et le masque lorsque les fenêtres sont ouvertes"
-        },
         "background-opacity": {
           "description": "Opacité de fond du dock"
         },
@@ -2055,9 +2035,6 @@
         "position": {
           "description": "Bord de l’écran où se situe le dock"
         },
-        "reserve-space": {
-          "description": "Éloigne les fenêtres du bord du dock"
-        },
         "shadow": {
           "description": "Projette l’ombre globale des surfaces depuis le dock"
         },
@@ -2138,7 +2115,7 @@
             "label": "Lors du changement de mode du thème"
           },
           "wallpaper-changed": {
-            "description": "Commande à exécuter lorsque le fond d’écran change;  fourni NOCTALIA_WALLPAPER_PATH et NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Commande à exécuter lorsque le fond d’écran change;  fourni ANDROMEDA_WALLPAPER_PATH et ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "Lors du changement de fond d’écran"
           },
           "wifi-disabled": {
@@ -2554,7 +2531,7 @@
           "placeholder": "Ville, Pays"
         },
         "location-auto-locate": {
-          "description": "Détecte vote position automatiquement à partir de votre adresse IP via noctalia.dev",
+          "description": "Utiliser le service de localisation du système (GeoClue)",
           "label": "Localisation automatique (IP)"
         },
         "longitude": {
@@ -2680,9 +2657,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Masquage automatique"
-        },
         "background-opacity": {
           "label": "Opacité de l'arrière-plan"
         },
@@ -2724,9 +2698,6 @@
         },
         "position": {
           "label": "Position"
-        },
-        "reserve-space": {
-          "label": "Réserver l'espace"
         },
         "shadow": {
           "label": "Ombre"

@@ -325,10 +325,6 @@ namespace {
     blur.compositorBlur = !base.compositorBlur;
     TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, blur));
 
-    DockConfig border = base;
-    border.borderWidth = base.borderWidth + 2.0F;
-    TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, border));
-
     DockConfig position = base;
     position.position = DockEdge::Left;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, position));
@@ -339,14 +335,10 @@ namespace {
 
     DockConfig pinned = base;
     pinned.pinned.push_back("org.example.App");
-    TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, pinned));
-
-    DockConfig opacity = base;
-    opacity.backgroundOpacity = base.backgroundOpacity - 0.2F;
-    TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, opacity));
+    TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, pinned));
 
     DockConfig mixed = blur;
-    mixed.autoHide = !base.autoHide;
+    mixed.hide = shell::ChromeHiding::Always;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, mixed));
   }
 

@@ -20,12 +20,14 @@ public:
   [[nodiscard]] static bool reachable();
 
   // Queues one query for at most limit rows of words (newlines become spaces), of that kind when kind is set.
-  // False when the daemon cannot be reached.
+  // With `folder` (absolute) only entries below it. False when the daemon cannot be reached.
   bool newestFiles(int limit, std::string_view directory);
-  bool query(int limit, std::string_view words, std::string_view kind);
+  bool query(int limit, std::string_view words, std::string_view kind, std::string_view folder = {});
   // Queues a request for the line of the file that has the words: an answer of that one row, or none. It holds up the
   // answers after it, so it goes on a client of its own.
   bool passage(std::string_view words, std::string_view path);
+  // A path the line protocol can carry.
+  [[nodiscard]] static bool validFolder(std::string_view folder);
   [[nodiscard]] int fd() const { return m_fd.get(); }
   // POLLIN, and POLLOUT while queued bytes wait for space.
   [[nodiscard]] short pollEvents() const;

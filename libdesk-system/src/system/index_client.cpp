@@ -29,14 +29,22 @@ std::string IndexClient::socketPath() {
 
 bool IndexClient::reachable() { return static_cast<bool>(connectToDaemon()); }
 
-bool IndexClient::query(int limit, std::string_view words, std::string_view kind) {
+bool IndexClient::query(int limit, std::string_view words, std::string_view kind, std::string_view folder) {
   std::string text(words);
   std::ranges::replace(text, '\n', ' ');
-  return request(std::format("query {} {}{}{}\n", limit, kind.empty() ? "" : "kind:", kind, kind.empty() ? text : " " + text));
+  const std::string asked = std::format("{}{}{}", kind.empty() ? "" : "kind:", kind, kind.empty() ? text : " " + text);
+  if (folder.empty()) {
+    return request(std::format("query {} {}\n", limit, asked));
+  }
+  return validFolder(folder) && request(std::format("within {} {}\t{}\n", limit, folder, asked));
+}
+
+bool IndexClient::validFolder(std::string_view folder) {
+  return folder.starts_with('/') && folder.find_first_of("\t\r\n") == std::string_view::npos;
 }
 
 bool IndexClient::newestFiles(int limit, std::string_view directory) {
-  if (!directory.starts_with('/') || directory.find_first_of("\t\r\n") != std::string_view::npos) return false;
+  if (!validFolder(directory)) return false;
   return request(std::format("newest {} {}\n", limit, directory));
 }
 

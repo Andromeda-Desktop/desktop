@@ -109,7 +109,7 @@ void DesktopCalendarWidget::create() {
       ui::label({
           .out = &m_monthLabel,
           .fontSize = (Style::fontSizeTitle + Style::spaceXs) * contentScale(),
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .fontFamily = m_fontFamily,
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 1,
@@ -147,7 +147,7 @@ void DesktopCalendarWidget::create() {
           .out = &m_eventsTitle,
           .text = i18n::tr("control-center.calendar.events"),
           .fontSize = Style::fontSizeTitle * contentScale(),
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .fontFamily = m_fontFamily,
           .color = colorSpecFromRole(ColorRole::Label1),
           .maxLines = 2,
@@ -372,8 +372,6 @@ void DesktopCalendarWidget::rebuildEventList() {
   if (m_eventsScroll == nullptr || m_config == nullptr) {
     return;
   }
-  const auto& calendarConfig = m_config->config().calendar;
-  const auto& tabConfig = m_config->config().controlCenter.calendarTab;
   calendar_view::rebuildEventList({
       .scroll = *m_eventsScroll,
       .reserveScrollbarGutter = true,
@@ -381,18 +379,11 @@ void DesktopCalendarWidget::rebuildEventList() {
       .snapshot = m_calendar != nullptr ? &m_calendar->snapshot() : nullptr,
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},
       .scale = contentScale(),
-      .dateFormat = calendarConfig.eventDateFormat,
-      .timeFormat = calendarConfig.eventTimeFormat,
+      .dateFormat = "%A %e %B",
+      .timeFormat = m_config->config().shell.timeFormat,
       .fontFamily = m_fontFamily,
       .state = &m_eventListState,
       .platform = m_platform,
-      .hidePastEvents = tabConfig.hidePastEvents,
-      .pastEventsThresholdMinutes = tabConfig.pastEventsThresholdMinutes,
-      .onToggleHiddenPast =
-          [this] {
-            m_dirty = true;
-            requestLayout();
-          },
       .requestRedraw = [this] { requestRedraw(); },
   });
 }

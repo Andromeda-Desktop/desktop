@@ -36,7 +36,7 @@ void TestPanel::create() {
       .out = &m_headerLabel,
       .text = "Test",
       .fontSize = Style::fontSizeTitle * scale,
-      .fontWeight = FontWeight::Bold,
+      .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
       .color = colorSpecFromRole(ColorRole::AccentText),
   });
   headerRow->addChild(std::move(header));
@@ -872,7 +872,7 @@ std::unique_ptr<Flex> TestPanel::buildTextLabSection(float scale) {
     return ui::label({
         .text = std::move(text),
         .fontSize = Style::fontSizeBody * scale,
-        .fontWeight = FontWeight::Bold,
+        .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
     });
   };
 
@@ -898,7 +898,7 @@ std::unique_ptr<Flex> TestPanel::buildTextLabSection(float scale) {
         ui::label({
             .text = "Text Lab",
             .fontSize = Style::fontSizeHeader * scale,
-            .fontWeight = FontWeight::Bold,
+            .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
             .color = colorSpecFromRole(ColorRole::AccentText),
         })
     );
@@ -1026,7 +1026,7 @@ std::unique_ptr<Flex> TestPanel::buildTextLabSection(float scale) {
           ui::label({
               .text = kSample,
               .fontSize = s.size * scale,
-              .fontWeight = FontWeight::Bold,
+              .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           })
       );
 

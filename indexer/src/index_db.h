@@ -42,6 +42,10 @@ namespace andromeda::index {
     std::int64_t mtime = 0;
   };
 
+  // The file holds an index of this version whose first root is `home`; otherwise it must be built again. Other roots
+  // come and go with setRoots().
+  [[nodiscard]] bool indexIsCurrent(const std::filesystem::path& file, const std::filesystem::path& home);
+
   // The file index: one SQLite database in WAL mode. Files form a tree (parent id + name, roots have parent 0 and
   // their absolute path as name), so no full path is stored. Name search scans an in-memory copy of all names
   // (about 50 B per entry): SQLite FTS5 costs about 1 us per match, too slow for 3-letter queries.
@@ -65,6 +69,9 @@ namespace andromeda::index {
     // Live updates: add a new entry and return its id; change size and time of an entry.
     std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type);
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
+    // Drops the roots not in the list with all below them, and adds the new ones empty: the next sweep fills them.
+    void setRoots(const std::vector<std::filesystem::path>& roots);
+    [[nodiscard]] bool hasChildren(std::int64_t id) const;
     // Makes a folder a Repo or a plain Folder again.
     void setType(std::int64_t id, EntryType type);
     [[nodiscard]] std::vector<FileRow> newestFiles(std::string_view folder, int limit) const;
@@ -78,11 +85,16 @@ namespace andromeda::index {
     // Removes path and everything below it.
     void removeTree(std::string_view path);
 
-    // Name search, without case or accents (foldName): exact name first, then name prefix, then substring; newer files
-    // first within each group. Queries need 3 characters, or 1 with a kind; shorter ones return nothing. With a kind
+    // Name search, without case or accents (foldName): exact name first, then name prefix, then substring; within each
+    // group entries of the first root (home) first, then newer files first. Queries need 3 characters, or 1 with a kind; shorter ones return nothing. With a kind
     // and no text: the newest entries of that kind. The first query loads the names into memory; loadNames() does it
     // ahead of time. Writes by insert() after the load are not seen.
-    [[nodiscard]] std::vector<FileRow> queryNames(std::string_view text, int limit, FileKind kind = FileKind::Any) const;
+    // After the substring hits come names that hold some words of text while the folders above them hold the rest. Each
+    // of these groups lists files inside a repository after all other files, but an exact name there comes before the
+    // substring hits. Letters in order and typos are tried only
+    // when nothing else matched. With `under` (an indexed folder) only entries below it count.
+    [[nodiscard]] std::vector<FileRow> queryNames(std::string_view text, int limit, FileKind kind = FileKind::Any,
+                                                  std::optional<std::int64_t> under = std::nullopt) const;
     void loadNames() const;
     [[nodiscard]] std::int64_t count() const;
 
@@ -100,9 +112,11 @@ namespace andromeda::index {
     void failInterrupted();
     // Gives back the page cache of this connection.
     void releaseMemory();
-    // Files whose text holds every word of text, best match first; skips the paths in excludePaths.
+    // Files whose text holds every word of text, best match first, files inside repositories after all others; skips
+    // the paths in excludePaths. With `under` (an indexed folder) only files below it.
     [[nodiscard]] std::vector<FileRow> queryContent(std::string_view text, int limit,
-                                                    const std::vector<std::string>& excludePaths = {}) const;
+                                                    const std::vector<std::string>& excludePaths = {},
+                                                    std::optional<std::int64_t> under = std::nullopt) const;
     // True when the text of the file at this absolute path is in the content index.
     [[nodiscard]] bool hasContent(std::string_view path) const;
     static constexpr std::int64_t kMaxContentFile = 50LL * 1024 * 1024;
@@ -112,9 +126,12 @@ namespace andromeda::index {
     // bits, as each id is one more than the largest so far.
     struct NameEntry {
       std::uint32_t id;
-      std::uint32_t mtime; // seconds, for ranking only
+      std::uint32_t mtime;  // seconds, for ranking only
+      std::uint32_t parent; // position of the folder that holds it, always an earlier one; a root holds its own
       FileKind kind;
       bool removed;
+      bool project; // below a repository folder
+      bool elsewhere; // not below the first root (home)
     };
     struct NameMasks {
       std::uint64_t letters; // letterMask of the folded name: a name lacking a needle letter is skipped unread
@@ -123,10 +140,8 @@ namespace andromeda::index {
 
     [[nodiscard]] std::string pathOf(std::int64_t id) const;
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
-    void appendName(std::int64_t id, std::string_view name, std::int64_t mtime, EntryType type) const;
-    // Marks the folders that hold .git as repos, in an index written before repos had their own type. False when the
-    // marks were not stored.
-    bool markRepos();
+    void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;
+    [[nodiscard]] bool belowRepo(std::size_t position) const;
 
     sqlite3* m_db = nullptr;
     sqlite3_stmt* m_insert = nullptr;

@@ -28,12 +28,11 @@ namespace {
 
   // Pages whose plain rows come from the config schema. Listed here, not read from the RowSpecs, so a
   // dropped RowSpec shows up as a missing row.
-  constexpr std::array<std::string_view, 20> kGeneratedPages{
+  constexpr std::array<std::string_view, 19> kGeneratedPages{
       "screenshot",
       "notifications",
       "appearance",
       "launcher",
-      "panels",
       "wallpaper",
       "shell",
       "windows",
@@ -107,11 +106,9 @@ namespace {
       return {
           "select",
           std::format(
-              "selected={} options={} segmented={} type={} clearOnEmpty={} allowEmpty={} width={} linkedPath={} "
-              "groupedCommit={}",
+              "selected={} options={} segmented={} type={} clearOnEmpty={} allowEmpty={} width={} groupedCommit={}",
               c->selectedValue, optionsText(c->options), c->segmented, static_cast<int>(c->valueType),
-              c->clearOnEmpty, c->allowEmptySelection, c->preferredWidth, joined(c->linkedPath, '.'),
-              static_cast<bool>(c->groupedCommit)
+              c->clearOnEmpty, c->allowEmptySelection, c->preferredWidth, static_cast<bool>(c->groupedCommit)
           )
       };
     }
@@ -126,13 +123,6 @@ namespace {
                   ? std::string("<wallpaper-dir>")
                   : c->browseFallbackDirectory
           )
-      };
-    }
-    if (const auto* c = std::get_if<OptionalNumberSetting>(&control)) {
-      return {
-          "optional-number",
-          std::format("value={} min={} max={} placeholder={}", c->value ? std::format("{}", *c->value) : "unset",
-                      c->minValue, c->maxValue, keyOf(c->placeholder))
       };
     }
     if (const auto* c = std::get_if<OptionalStepperSetting>(&control)) {
@@ -176,15 +166,14 @@ namespace {
     env.lightSensorAvailable = true;
     env.presenceSensorAvailable = true;
     env.powerProfiles = {"power-saver", "balanced", "performance"};
-    env.keyboardBacklightAvailable = true;
     env.greeterSyncAvailable = true;
     env.batteryAvailable = true;
     env.systemBatteryAvailable = true;
     return buildSettingsRegistry(cfg, &cfg.bars.front(), nullptr, env);
   }
 
-  // One line per row in rendered order (settings_content groups rows like this): position on its page,
-  // page key, group, path, kind, then for plain rows title key, subtitle key, advanced, visibleWhen,
+  // One line per row, grouped by section and card: position in its section,
+  // section key, group, path, kind, then for plain rows title key, subtitle key, visibleWhen,
   // search text and control detail. Other rows keep only their position, so moved plain rows cannot
   // pass custom rows of the same group.
   std::vector<std::string> renderedRows(const std::vector<SettingEntry>& entries) {
@@ -203,7 +192,7 @@ namespace {
         row += std::format("custom-{}", entry.control.index());
       } else {
         row += std::format(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}", kind, keyOf(entry.title), keyOf(entry.subtitle), entry.advanced,
+            "{}\t{}\t{}\t{}\t{}\t{}", kind, keyOf(entry.title), keyOf(entry.subtitle),
             static_cast<bool>(entry.visibleWhen), entry.searchText, detail
         );
       }

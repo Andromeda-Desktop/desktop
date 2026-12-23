@@ -2,7 +2,6 @@
 
 #include <print>
 #include <string>
-#include <unordered_map>
 
 namespace {
 
@@ -18,22 +17,9 @@ namespace {
 } // namespace
 
 int main() {
-  const std::unordered_map<std::string, std::string> customLabels{
-      {"English (US)", "Work"},
-      {"German", ""},
-  };
-
   expect(
-      resolveKeyboardLayoutLabel("English (US)", KeyboardLayoutDisplayMode::Short, customLabels) == "Work",
-      "custom label did not override short formatting"
-  );
-  expect(
-      resolveKeyboardLayoutLabel("English (US)", KeyboardLayoutDisplayMode::Full, customLabels) == "Work",
-      "custom label did not override full formatting"
-  );
-  expect(
-      resolveKeyboardLayoutLabel("German", KeyboardLayoutDisplayMode::Short, customLabels) == "DE",
-      "empty custom label did not fall back to short formatting"
+      formatKeyboardLayoutLabel("German", KeyboardLayoutDisplayMode::Short) == "DE",
+      "German layout did not use its short code"
   );
   expect(
       formatKeyboardLayoutLabel("English (US)", KeyboardLayoutDisplayMode::Full) == "English (US)",

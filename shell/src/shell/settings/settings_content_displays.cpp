@@ -8,6 +8,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_display_models.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -892,6 +893,7 @@ namespace settings {
             ctx.scale, i18n::tr(subtitleKey)
         ));
       }
+      addSettingsRowSeparators(*body, ctx.scale);
     }
 
     std::string headSummary(
@@ -1122,7 +1124,7 @@ namespace settings {
              flex.setPadding(Style::spaceMd * scale, metrics::kPagePadding * scale, Style::spaceMd * scale,
                              metrics::kPagePadding * scale);
            }},
-          ui::row({.align = FlexAlign::Center, .maxWidth = metrics::liveContentWidth() * scale, .flexGrow = 1.0F},
+          ui::row({.align = FlexAlign::Center, .maxWidth = metrics::livePageWidth() * scale, .flexGrow = 1.0F},
                   std::move(row))
       ));
     }
@@ -1400,7 +1402,7 @@ namespace settings {
       constexpr float kMaxFaceHeight = kCanvasHeight * 0.48F;
       const float scale = ctx.scale;
       const float canvasWidth =
-          std::max(metrics::kPickerTileWidth * 3.0F, metrics::liveContentWidth() - Style::spaceLg * 2.0F);
+          std::max(metrics::kPickerTileWidth * 3.0F, metrics::livePageWidth() - Style::spaceLg * 2.0F);
       const auto& heads = ctx.outputs->heads();
       std::vector<DisplayLayoutRect> rects;
       std::vector<std::string> tags(heads.size());
@@ -1781,7 +1783,7 @@ namespace settings {
               },
           })
       );
-      if (metrics::liveContentWidth() >= metrics::kContentMaxWidth * 0.72F) {
+      if (metrics::livePageWidth() >= Tokens::componentPageColumnPairMin) {
         row->addChild(ui::spacer());
         row->addChild(makeLabel(i18n::tr("settings.displays.drag-hint"), Style::fontSizeCaption * scale,
                                 colorSpecFromRole(ColorRole::Label2)));
@@ -1805,6 +1807,7 @@ namespace settings {
       }
       const bool held = lidHeld(ctx, heads[i]);
       Flex* card = addSettingsGroupCard(content, {}, ctx.scale);
+      spanPageColumns(content);
       card->setGap(Style::spaceSm * ctx.scale);
       // The canvas shows the setup as it is, one display included; the switcher only helps with two or more.
       addArrangementCanvas(*card, ctx);

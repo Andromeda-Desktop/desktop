@@ -3,6 +3,7 @@
 
 MOCK_UPDATES=0 starts up to date; MOCK_NEWS=1 adds an unread Arch news item that blocks System. Calls are appended to
 argv[1]. Upgrade emits Progress at 0/40/80 % then Finished(ok); MOCK_UPGRADE=fail ends with Finished(false).
+MOCK_SYSTEM=failed makes the package source fail; Check then answers after 1 s with every source working.
 MOCK_ANDROMEDA=1 adds Andromeda rows; UpgradeAndromeda ends with the needs-system refusal.
 dsk.test.Update.Progress(s stage, i percent, s package) emits one Progress signal for a still screenshot.
 """
@@ -40,6 +41,13 @@ def rows():
     ], signature="(sssst)")
 
 
+def sources(system):
+    done = dbus.Int64(NEWS_TIME + 3600)
+    failure = ("network", "checkupdates: ==> ERROR: Cannot fetch updates") if system == "failed" else ("", "")
+    rows = [("system", system, done, *failure)] + [(n, "ok", done, "", "") for n in ("apps", "firmware", "news")]
+    return dbus.Array(rows, signature="(ssxss)")
+
+
 class Update(dbus.service.Object):
     def __init__(self, bus):
         super().__init__(bus, "/org/andromeda/Update1")
@@ -53,6 +61,7 @@ class Update(dbus.service.Object):
             "LastCheck": dbus.Int64(NEWS_TIME + 3600),
             "Checking": dbus.Boolean(False),
             "Errors": dbus.Array([], signature="s"),
+            "Sources": sources(os.environ.get("MOCK_SYSTEM", "ok")),
         }
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
@@ -71,6 +80,24 @@ class Update(dbus.service.Object):
     @dbus.service.method(UPDATE)
     def Check(self):
         log("Check")
+        self.props["Checking"] = dbus.Boolean(True)
+        self.props["Sources"] = sources("checking")
+        self.PropertiesChanged(UPDATE, {"Checking": True}, [])
+        GLib.timeout_add(1000, self.checked)
+
+    def checked(self):
+        self.props["Checking"] = dbus.Boolean(False)
+        self.props["Sources"] = sources("ok")
+        self.PropertiesChanged(UPDATE, {"Checking": False}, [])
+        return False
+
+    @dbus.service.method(UPDATE)
+    def CheckIfOld(self):
+        log("OpenedPage")
+
+    @dbus.service.method(UPDATE, out_signature="a(xa(sss))")
+    def History(self):
+        return [(NEWS_TIME - 86400 * n, [("mesa", "1:26.1.0-1", "1:26.1.1-1")] * (n + 1)) for n in range(3)]
 
     @dbus.service.method(UPDATE, in_signature="x")
     def MarkNewsRead(self, until):

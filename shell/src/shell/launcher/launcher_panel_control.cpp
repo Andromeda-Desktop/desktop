@@ -10,7 +10,7 @@
 
 LauncherListStyle LauncherPanel::rowStyle() const {
   LauncherListStyle style =
-      launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity());
+      launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale());
   style.behind = m_actions.open;
   style.controls = &m_rowControls;
   return style;

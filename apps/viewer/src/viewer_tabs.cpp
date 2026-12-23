@@ -95,25 +95,28 @@ namespace viewer {
     m_window.setSidebarBuilder([this](Renderer& renderer, float width, float /*height*/) {
       return buildSidebar(renderer, width);
     });
-    // The page column lays out once, at the sidebar's rest width; the caption shows Find while it is hidden.
-    m_window.setSidebarSettled([this] { m_window.requestRebuild(); });
     m_window.setSidebarVisible(false);
     m_window.setKeyHandler([this](const KeyboardEvent& event) {
       ViewerWindow* tab = active();
       return tab != nullptr && tab->onKey(event);
     });
-    // A window size change keeps the scene: the slot's size moves to the split, which sizes the lone pane or the cards.
-    m_window.setLayoutCallback([this] {
-      const AppWindow::Rect rect = m_window.contentRect();
-      m_split.resize(rect.width, rect.height);
-      if (!m_split.split() && active() != nullptr) {
-        m_docs.at(*m_set.focused())->followSize(rect.width, rect.height);
+    // A new content size keeps the scene: the slot's size moves to the split, which sizes the lone pane or the cards.
+    m_window.setContentSizeCallback([this](float width, float height) {
+      if (ViewerWindow* tab = active()) {
+        tab->syncFindButton();
       }
-      if (m_window.contentSizeMoving()) {
+      m_split.resize(width, height);
+      if (!m_split.split() && active() != nullptr) {
+        m_docs.at(*m_set.focused())->followSize(width, height);
+      }
+    });
+    m_window.setLayoutCallback([this] {
+      if (m_window.contentSizeMoving() || m_refill) {
         return;
       }
       if (!m_split.split() && active() != nullptr) {
-        settlePane(*m_set.focused(), rect.width, rect.height);
+        const auto [width, height] = m_window.contentSize();
+        settlePane(*m_set.focused(), width, height);
         return;
       }
       for (const auto& [id, r] : m_split.contentRects()) {
@@ -179,18 +182,19 @@ namespace viewer {
     }
     ViewerWindow& tab = *m_docs.at(*existing);
     if (tab.failed() || (tab.identity() != file && !tab.unsaved())) {
-      tab.open(path, file, group);
-      m_window.requestRebuild();
+      tab.open(path, file, group); // asks for its own parts
     } else if (group.size() > 1) {
-      m_docs.at(*existing)->setPhotoSet(group);
-      m_window.requestRebuild();
+      tab.setPhotoSet(group);
+      schedulePane(*existing, ViewerWindow::kPages | ViewerWindow::kCaption);
     }
     return existing;
   }
 
   std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
+    const std::uint64_t id = m_nextId++;
     tab->setTitleChanged([this] { updateTitle(); });
+    tab->setRebuild([this, id](unsigned parts) { schedulePane(id, parts); });
     tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
@@ -198,8 +202,6 @@ namespace viewer {
     if (m_set.tabs().empty() && !m_immersive) {
       m_window.setSidebarVisible(true);
     }
-    const std::uint64_t id = m_nextId++;
-    tab->setContentRebuild([this, id] { schedulePane(id); });
     m_docs.emplace(id, std::move(tab));
     m_set.apply(tab_event::Open{id});
     changed();
@@ -320,14 +322,65 @@ namespace viewer {
     }
     m_split.noteClosing(id);
     m_set.apply(tab_event::Close{id});
-    m_docs.erase(id);
+    m_closed.push_back(std::move(m_docs.extract(id).mapped()));
     changed();
   }
 
   void ViewerTabs::changed() {
     updateTitle();
-    m_window.setContentCards(m_set.visible().size() > 1);
-    m_window.requestRebuild();
+    // A split and a lone document differ in the window's frame (its header and card): the window rebuilds and fills the slot.
+    if (const bool cards = m_set.visible().size() > 1; cards != m_window.contentCards()) {
+      m_window.setContentCards(cards);
+      return;
+    }
+    if (m_slot == nullptr) { // the never-opened document's message fills the content
+      m_window.requestRebuild();
+      return;
+    }
+    if (std::exchange(m_refill, true)) {
+      return;
+    }
+    // After the event that asked: its handler may run in an area this removes.
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      if (m_refill && m_slot != nullptr) {
+        refill();
+      }
+    });
+  }
+
+  void ViewerTabs::refill() {
+    m_window.rebuildHeaderAccessory();
+    m_window.updateInPlace([this](Renderer& renderer) {
+      std::vector<std::unique_ptr<Node>> removed;
+      while (!m_slot->children().empty()) {
+        removed.push_back(m_slot->removeChild(m_slot->children().back().get()));
+      }
+      m_window.input().forgetDetached(); // while the removed areas still live
+      removed.clear();
+      const auto [width, height] = m_window.contentSize();
+      fillSlot(renderer, width, height);
+      m_slot->markLayoutDirty();
+    });
+    m_window.rebuildSidebar();
+    if (!m_refill) { // else the window builds its whole scene again, and build() drops them
+      m_closed.clear();
+    }
+  }
+
+  void ViewerTabs::fillSlot(Renderer& renderer, float width, float height) {
+    m_refill = false;
+    for (const std::uint64_t id : m_set.visible()) {
+      m_pendingPanes.erase(id); // built here from the same state
+    }
+    m_split.fill(renderer, m_slot, width, height, m_set.visible(), *m_set.focused(), m_window.contentCards());
+    if (!m_split.split()) {
+      return;
+    }
+    for (const std::uint64_t id : m_set.visible()) {
+      const ViewerWindow& doc = *m_docs.at(id);
+      m_split.setCaption(id, doc.title(), doc.unsaved() ? i18n::tr("viewer.tabs.edited") : "", colorSpecFromRole(ColorRole::Label2));
+    }
+    m_split.fitCaptions(renderer);
   }
 
   void ViewerTabs::clickRow(std::uint64_t id) {
@@ -374,49 +427,60 @@ namespace viewer {
     }
   }
 
-  void ViewerTabs::schedulePane(std::uint64_t id, bool sizeOnly) {
-    const auto [pending, inserted] = m_pendingPanes.try_emplace(id, sizeOnly);
+  void ViewerTabs::schedulePane(std::uint64_t id, unsigned parts) {
+    const auto [pending, inserted] = m_pendingPanes.try_emplace(id, parts);
+    pending->second |= parts;
     if (!inserted) {
-      pending->second = pending->second && sizeOnly;
       return;
     }
     // After the event that asked: its handler may run in an area of the pane that the rebuild removes.
-    DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {
-      if (alive.expired()) {
-        return;
-      }
-      const bool sizeOnly = m_pendingPanes.at(id);
-      m_pendingPanes.erase(id);
-      if (m_docs.contains(id)) {
-        rebuildPane(id, sizeOnly);
+    DeferredCall::callLaterIfAlive(m_alive, [this, id] {
+      const auto due = m_pendingPanes.extract(id);
+      if (!due.empty() && m_docs.contains(id) && !m_refill) {
+        rebuildPane(id, due.mapped());
       }
     });
   }
 
-  void ViewerTabs::rebuildPane(std::uint64_t id, bool sizeOnly) {
-    // A lone pane's caption and sidebar come from the full rebuild; a new size leaves them as they are.
+  void ViewerTabs::rebuildPane(std::uint64_t id, unsigned parts) {
     if (!std::ranges::contains(m_set.visible(), id)) {
       return;
     }
-    ViewerWindow& doc = *m_docs.at(id);
-    doc.retainNoteEditor();
-    if ((m_split.split() || sizeOnly) && m_split.rebuildContent(id)) {
-      doc.onLayout(m_set.focused() == id);
-    } else {
-      m_window.requestRebuild();
+    const bool focused = m_set.focused() == id;
+    if (focused && (parts & ViewerWindow::kCaption) != 0) {
+      if (m_split.split()) {
+        m_split.repaintFocus();
+      } else {
+        m_window.rebuildHeaderAccessory();
+      }
+    }
+    if ((parts & ViewerWindow::kPages) != 0) {
+      ViewerWindow& doc = *m_docs.at(id);
+      doc.retainNoteEditor();
+      if (!m_split.rebuildContent(id)) {
+        m_window.requestRebuild(); // the scene has no pane for it yet
+        return;
+      }
+      doc.onLayout(focused);
+    }
+    if (focused && (parts & ViewerWindow::kSidebar) != 0) {
+      m_window.rebuildSidebar();
     }
   }
 
   void ViewerTabs::settlePane(std::uint64_t id, float width, float height) {
+    if (!m_docs.contains(id)) {
+      return; // closed; its pane leaves the scene with the refill
+    }
     ViewerWindow& doc = *m_docs.at(id);
     doc.resizeUnlock(width, height);
     // An image shows in a node that SplitView sizes; a card's content keeps the size it was built at.
     const bool follows = !m_split.split() && !doc.widthBound();
     if (!follows && (doc.builtWidth() != width || doc.builtHeight() != height)) {
-      schedulePane(id, true);
+      doc.resizePane(width);
     } else {
       if (follows) {
-        doc.followSize(width, height);
+        doc.showWidth(m_window.contentRect().width);
       }
       doc.onLayout(m_set.focused() == id);
     }
@@ -512,6 +576,8 @@ namespace viewer {
             m_docs.at(id)->fitCaption(renderer, caption, width);
           }
         },
+        .placeAlone = [this](float shown) { return active() != nullptr && active()->showWidth(shown); },
+        .centred = true,
     };
   }
 
@@ -551,9 +617,11 @@ namespace viewer {
   }
 
   std::unique_ptr<Node> ViewerTabs::build(Renderer& renderer, float width, float height) {
+    m_closed.clear(); // the window dropped the old scene before this build
     registerDropTarget();
     syncImmersive();
     if (active() == nullptr) {
+      m_slot = nullptr;
       m_split.reset();
       if (!m_blank) {
         m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
@@ -561,14 +629,8 @@ namespace viewer {
       return m_blank->build(renderer, width, height);
     }
     auto slot = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
-    m_split.fill(renderer, slot.get(), width, height, m_set.visible(), *m_set.focused(), m_window.contentCards());
-    if (m_split.split()) {
-      for (const std::uint64_t id : m_set.visible()) {
-        const ViewerWindow& doc = *m_docs.at(id);
-        m_split.setCaption(id, doc.title(), doc.unsaved() ? i18n::tr("viewer.tabs.edited") : "", colorSpecFromRole(ColorRole::Label2));
-      }
-      m_split.fitCaptions(renderer);
-    }
+    m_slot = slot.get();
+    fillSlot(renderer, width, height);
     return slot;
   }
 
@@ -623,9 +685,7 @@ namespace viewer {
     const auto row = [&](std::string glyph, std::string text, bool on, ColorRole ink, std::function<void(ViewerTabs&)> run,
                          std::string name, std::optional<std::uint64_t> doc = std::nullopt) {
       auto r = documentRow(std::move(glyph), std::move(text), on, ink,
-                           on ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                              : clearColorSpec(),
-                           width, s);
+                           on ? selectionTint() : clearColorSpec(), width, s);
       auto area = ui::inputArea({.cursorShape = ::CursorShape::Pointer, .participatesInLayout = false});
       area->setSize(width, Tokens::componentSidebarRow * s);
       // A document row drags onto a pane half to join the split; a right click opens its menu.
@@ -711,7 +771,7 @@ namespace viewer {
       const std::string text = cut ? i18n::tr("viewer.tabs.more", "count", tabs.size() - rows.size()) : i18n::tr("viewer.tabs.show-fewer");
       row("dots", text, false, ColorRole::Label2, [](ViewerTabs& t) {
         t.m_allDocuments = !t.m_allDocuments;
-        t.m_window.requestRebuild();
+        t.m_window.rebuildSidebar();
       }, text);
     }
     return group;

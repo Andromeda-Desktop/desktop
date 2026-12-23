@@ -89,7 +89,7 @@ def ask(conn, line):
     return [r.split("\t") for r in data.decode().split("\n") if r]
 
 
-daemon = subprocess.Popen([exe, "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+daemon = subprocess.Popen([exe, "serve", home], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     deadline = time.monotonic() + 10
     while not os.path.exists(sock_path) and time.monotonic() < deadline:

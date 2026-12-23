@@ -5,28 +5,28 @@ sidebar:
   order: 3
 ---
 
-The Control Center is Noctalia's panel for session controls, system status, media, notifications, weather, and service-specific tools. Open it from the control-center bar widget, by right-clicking empty space on a bar, or with IPC:
+The Control Center is Andromeda's panel for session controls, system status, media, notifications, weather, and service-specific tools. Open it from the control-center bar widget, by right-clicking empty space on a bar, or with IPC:
 
 ```sh
-noctalia msg panel-toggle control-center
+andromeda-shell msg panel-toggle control-center
 ```
 
 Pass a context to jump straight to a tab:
 
 ```sh
-noctalia msg panel-toggle control-center audio
-noctalia msg panel-open control-center system
+andromeda-shell msg panel-toggle control-center audio
+andromeda-shell msg panel-open control-center system
 ```
 
 ## Sidebar
 
-Set `sidebar` under `[control_center]` for tab navigation when Control Center opens on **Home** (control center widget, bar background click, or `noctalia msg panel-toggle control-center` with no tab name). Use `"full"` for icons and labels, `"compact"` for icon-only tabs, or `"none"` to hide the sidebar.
+Set `sidebar` under `[control_center]` for tab navigation when Control Center opens on **Home** (control center widget, bar background click, or `andromeda-shell msg panel-toggle control-center` with no tab name). Use `"full"` for icons and labels, `"compact"` for icon-only tabs, or `"none"` to hide the sidebar.
 
 The network, Bluetooth, battery and volume bar widgets open the quick sheet; each of its cards opens its tab.
 
-Set `sidebar_section` for opens that jump straight to a tab (media and microphone bar widgets, or `noctalia msg panel-toggle control-center audio`).
+Set `sidebar_section` for opens that jump straight to a tab (media and microphone bar widgets, or `andromeda-shell msg panel-toggle control-center audio`).
 
-Keyboard navigation uses the global [`[keybinds]`](/noctalia/configuration/shell/#keybinds) actions: `tab_next` / `tab_previous` switch between the sidebar and the active tab body; arrow keys move within the focused pane. In the notifications tab, `delete` removes the topmost notification.
+Keyboard navigation uses fixed [bindings](/noctalia/configuration/shell/#keybinds): `Tab` / `Shift+Tab` switch between the sidebar and the active tab body; arrow keys move within the focused pane. In the notifications tab, `delete` removes the topmost notification.
 
 ```toml
 [control_center]
@@ -45,7 +45,7 @@ sidebar = "compact"
 
 ### Sidebar Tabs
 
-Use these context IDs with `noctalia msg panel-toggle control-center <context>` or `noctalia msg panel-open control-center <context>` to open a specific tab.
+Use these context IDs with `andromeda-shell msg panel-toggle control-center <context>` or `andromeda-shell msg panel-open control-center <context>` to open a specific tab.
 
 | Context         | Tab           | What it shows                                                                                                 |
 | --------------- | ------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -62,7 +62,7 @@ Use these context IDs with `noctalia msg panel-toggle control-center <context>` 
 | `screen-time`   | Screen Time   | Foreground app usage totals and charts for today, three days, or fourteen days                                |
 | `power`         | Power         | Battery charge and status, power profiles, battery health, and connected-device battery levels                |
 
-`weather`, `system`, and `screen-time` open only when their corresponding services are enabled; `power` opens only when UPower or `power-profiles-daemon` is available. Otherwise Noctalia falls back to the first visible tab.
+`weather`, `system`, and `screen-time` open only when their corresponding services are enabled; `power` opens only when UPower or `power-profiles-daemon` is available. Otherwise Andromeda falls back to the first visible tab.
 
 Any tab except Home can also be hidden manually with [`hidden_tabs`](#sidebar) (use the context ID, e.g. `"monitor"` for the brightness tab). Hidden tabs drop from both the sidebar and keyboard navigation, and from the launcher's [Panels provider](/noctalia/launcher/#panels).
 
@@ -74,9 +74,9 @@ The Home tab is the default Control Center landing view. It combines frequently 
 
 The user card automatically prefers a landscape wallpaper image from the connected monitors. If none is landscape, it uses the first available image.
 
-Click the avatar in the user card to pick a custom image. Noctalia saves the selected path as `[shell].avatar_path`.
+Click the avatar in the user card to pick a custom image. Andromeda saves the selected path as `[shell].avatar_path`.
 
-When AccountsService is available, Noctalia also writes the selected avatar to `org.freedesktop.Accounts` as your user's `IconFile`. That is what Noctalia Greeter reads for the login user list. On distros where this is not enabled by default, install and enable **accountsservice** (usually the `accounts-daemon` service) if you want the same avatar in both the shell and the greeter.
+When AccountsService is available, Andromeda also writes the selected avatar to `org.freedesktop.Accounts` as your user's `IconFile`. That is what Andromeda Greeter reads for the login user list. On distros where this is not enabled by default, install and enable **accountsservice** (usually the `accounts-daemon` service) if you want the same avatar in both the shell and the greeter.
 
 Click the date/time card to open the Weather tab. When `[weather].enabled = false`, the card hides its weather summary line and opens the Calendar tab instead.
 
@@ -92,13 +92,13 @@ The Audio tab groups PipeWire output, input, device, and stream controls. Use it
 
 ## Monitor
 
-The Monitor tab exposes brightness controls when Noctalia has a controllable backlight for the display. If no writable brightness device is available, the tab remains available but has no write controls to expose.
+The Monitor tab exposes brightness controls when Andromeda has a controllable backlight for the display. If no writable brightness device is available, the tab remains available but has no write controls to expose.
 
 ## System
 
 The System tab summarizes the machine and live resource usage. It shows distribution/kernel details, board/CPU/GPU information, uptime, install age, load averages, memory and swap, and graphs driven by the shared system monitor service.
 
-System monitor sampling is configured globally under `[system.monitor]`; see [System monitor](/noctalia/services/system-monitor/).
+See [System monitor](/noctalia/services/system-monitor/) for sampling intervals.
 
 ## Network
 
@@ -126,22 +126,22 @@ When ModemManager reports a modem, the Network tab adds a **Cellular** card with
 
 The switch follows GNOME's mobile-data semantics: with a saved NetworkManager `gsm` profile it turns the data connection on and off and leaves the modem registered on the network; with no such profile it powers the modem radio itself. Turning it on can take several seconds while the modem enables, searches, and registers, and the switch holds the requested position until the change lands.
 
-Cellular needs ModemManager running (`org.freedesktop.ModemManager1`) and, for mobile data, a `gsm` connection profile created with `nmcli` or another NetworkManager front end. Noctalia does not create or edit cellular profiles.
+Cellular needs ModemManager running (`org.freedesktop.ModemManager1`) and, for mobile data, a `gsm` connection profile created with `nmcli` or another NetworkManager front end. Andromeda does not create or edit cellular profiles.
 
 ## Bluetooth
 
-The Bluetooth tab shows adapter power state, paired devices, and connection controls. It is backed by Noctalia's Bluetooth service and agent. Devices paired from the tab are marked trusted, which turns on **Auto-reconnect** for them.
+The Bluetooth tab shows adapter power state, paired devices, and connection controls. It is backed by Andromeda's Bluetooth service and agent. Devices paired from the tab are marked trusted, which turns on **Auto-reconnect** for them.
 
 When a device asks for access to a service, the prompt names the service (for example, Audio Sink or Hands-Free) instead of showing its raw UUID. **Accept** allows that one request. **Trust and allow** also marks the device as trusted, so BlueZ grants its future service requests without prompting and **Auto-reconnect** turns on; turn off **Auto-reconnect** to revoke that trust.
 
-By default Noctalia does not dial out to devices: BlueZ and the devices handle reconnection, and most trusted headsets, keyboards, and mice reconnect on their own. For devices that wait for the computer to connect, set `connect_when_enabled = true`. When Bluetooth turns on (toggled on, at startup, or after resume), Noctalia then connects each paired, trusted device that is not already connected, once and one device at a time. A device that is switched off holds the queue until its connection attempt times out (several seconds), so leave this off if several trusted devices are usually off:
+By default Andromeda does not dial out to devices: BlueZ and the devices handle reconnection, and most trusted headsets, keyboards, and mice reconnect on their own. For devices that wait for the computer to connect, set `connect_when_enabled = true`. When Bluetooth turns on (toggled on, at startup, or after resume), Andromeda then connects each paired, trusted device that is not already connected, once and one device at a time. A device that is switched off holds the queue until its connection attempt times out (several seconds), so leave this off if several trusted devices are usually off:
 
 ```toml
 [bluetooth]
 connect_when_enabled = true
 ```
 
-Noctalia shows a notification when a Bluetooth device connects or disconnects without you acting on it in Noctalia, for example a headset you switch on, a device going out of range, or the auto-reconnect pass above. Connecting, disconnecting, pairing, or forgetting a device from the Bluetooth tab stays silent, except that a connect you start which fails shows an error. Turning Bluetooth off does not notify for each device it drops, and devices that were already connected when Noctalia started never trigger one. Set `[bluetooth] connection_notifications = false` to turn these notifications off.
+Andromeda shows a notification when a Bluetooth device connects or disconnects without you acting on it in Andromeda, for example a headset you switch on, a device going out of range, or the auto-reconnect pass above. Connecting, disconnecting, pairing, or forgetting a device from the Bluetooth tab stays silent, except that a connect you start which fails shows an error. Turning Bluetooth off does not notify for each device it drops, and devices that were already connected when Andromeda started never trigger one. Set `[bluetooth] connection_notifications = false` to turn these notifications off.
 
 ## Weather
 
@@ -155,15 +155,13 @@ The Calendar tab shows the month view and events from configured calendar accoun
 
 Right-click a day to launch the application registered for the `text/calendar` MIME type. The Calendar panel closes after a successful launch.
 
-`[control_center.calendar]` holds how the tab is drawn; `[calendar]` holds whether events are synced and the shared event date and time formats.
+`[control_center.calendar]` holds how the tab is drawn; `[calendar]` holds whether events are synced.
 
 ```toml
 [control_center.calendar]
 show_events_card  = true
 show_week_numbers = false       # ISO 8601 week numbers in the month grid
 nepali_calendar   = false       # Bikram Sambat month grid
-hide_past_events  = false       # hide today's finished events from the event list
-past_events_threshold_minutes = 30
 ```
 
 | Option                          | Type | Default | Description                                                                                                                                                                                                                                                                                                                                            |
@@ -171,10 +169,8 @@ past_events_threshold_minutes = 30
 | `show_events_card`              | bool | `true`  | Show the event list beside the month grid. Also toggled from the calendar button in the tab header.                                                                                                                                                                                                                                                    |
 | `show_week_numbers`             | bool | `false` | Show a column of ISO 8601 week numbers to the left of the month grid, separated from it by a divider. Each row is numbered by the week its Thursday falls in.                                                                                                                                                                                          |
 | `nepali_calendar`               | bool | `false` | Show the month grid in the Nepali Bikram Sambat calendar, with Sunday first. Click the month heading, or press `N`, to switch between it and the Gregorian calendar. The date pill of the center island then shows the B.S. date too (Wed 1 Poush); bar clock widgets keep the Gregorian date. Dates from 2000 to 2090 B.S. (1943 to 2034) are covered. |
-| `hide_past_events`              | bool | `false` | Hide today's events that have already ended from the event list. When `false`, every event of the day is shown and finished ones are dimmed. Other days are not affected. The desktop calendar widget follows this option too. While events are hidden, a **Show N past events** row at the top of the list reveals them; click it again to hide them. |
-| `past_events_threshold_minutes` | int  | `30`    | With `hide_past_events` on, an event stays visible for this many minutes after it ends (0–1440). `0` hides it as soon as it ends.                                                                                                                                                                                                                      |
 
-The shared `event_date_format` and `event_time_format` options are documented under [Calendar](/noctalia/services/calendar/). Week numbers are a decoration of the month grid, so they work with `[calendar].enabled = false` and no accounts configured.
+Every event of the day is listed and finished ones are dimmed. Week numbers are a decoration of the month grid, so they work with `[calendar].enabled = false` and no accounts configured.
 
 ## Notifications
 
@@ -182,7 +178,7 @@ The Notifications tab shows notification history and notification actions, inclu
 
 ## Screen Time
 
-The Screen Time tab shows how long each application was in the foreground today. Noctalia tracks focus using the active `zwlr_foreign_toplevel` window, pauses tracking while its session lock is active, and stores daily totals under `$XDG_STATE_HOME/noctalia/screen_time.json` (about 14 days retained).
+The Screen Time tab shows how long each application was in the foreground today. Andromeda tracks focus using the active `zwlr_foreign_toplevel` window, pauses tracking while its session lock is active, and stores daily totals under `$XDG_STATE_HOME/noctalia/screen_time.json` (about 14 days retained).
 
 - **Range** toggle: today (hourly chart), last 3 days, or last 14 days (daily bars)
 - **Total** time for the selected range, with a stacked bar chart (hourly or per-day)
@@ -191,7 +187,7 @@ The Screen Time tab shows how long each application was in the foreground today.
 
 Open it from the control center sidebar (`screen-time` context) or add a Home shortcut with `type = "screen_time"`.
 
-Reset stored history from **Settings → System → Screen Time → Reset Screen Time Data** (clears `screen_time.json` while Noctalia is running).
+Reset stored history from **Settings → System → Screen Time → Reset Screen Time Data** (clears `screen_time.json` while Andromeda is running).
 
 ## Power
 

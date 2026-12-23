@@ -49,6 +49,8 @@ struct FileInfo {
   std::uint64_t inode = 0;
   bool pendingStat = false;      // listed by name only: size, mtimeNs, mode and inode are not read yet
 
+  bool operator==(const FileInfo&) const = default;
+
   // Valid UTF-8 for labels.
   [[nodiscard]] const std::string& displayName() const { return ownDisplayName.empty() ? name : ownDisplayName; }
   // displayName() case-folded: the filter matches against it.

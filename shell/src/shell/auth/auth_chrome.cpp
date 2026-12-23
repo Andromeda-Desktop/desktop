@@ -5,6 +5,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
@@ -15,15 +16,6 @@
 #include <utility>
 
 namespace {
-
-  // Dark scheme over the wallpaper, as in auth_column.cpp (rulebook 9.15).
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kRegular = rgba(28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.40F);
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.56F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 0.12F);
-  constexpr Color kAvatarFrom = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr Color kAvatarTo = rgba(1.0F, 95.0F / 255.0F, 162.0F / 255.0F, 1.0F);
 
   constexpr float kEdge = 24.0F;
   constexpr float kControl = 40.0F;
@@ -70,12 +62,12 @@ void AuthChrome::layoutChip(Renderer& renderer, Chip& chip, float x, float y, bo
   const bool hasLabel = !chip.label->text().empty();
   const float h = kControl * s;
   chip.glyph->setGlyphSize(16.0F * s);
-  chip.glyph->setColor(kLabel1);
+  chip.glyph->setColor(lock_ink::ink1());
   chip.glyph->measure(renderer);
   float w = h;
   if (hasLabel) {
     chip.label->setFontSize(Tokens::typeBody.size * s);
-    chip.label->setColor(kLabel1);
+    chip.label->setColor(lock_ink::ink1());
     chip.label->measure(renderer);
     // Capsule: p 0 / 16, symbol 16, gap 8.
     w = std::round((16.0F + 16.0F + 8.0F + 16.0F) * s + chip.label->width());
@@ -84,7 +76,11 @@ void AuthChrome::layoutChip(Renderer& renderer, Chip& chip, float x, float y, bo
   chip.rect = {left, y, w, h};
   chip.bg->setPosition(left, y);
   chip.bg->setSize(w, h);
-  chip.bg->setStyle(RoundedRectStyle{.fill = kRegular, .border = kStroke, .radius = h * 0.5F, .borderWidth = 0.5F * s});
+  chip.bg->setStyle(
+      RoundedRectStyle{
+          .fill = lock_ink::glass(), .border = lock_ink::edge(), .radius = h * 0.5F, .borderWidth = 0.5F * s
+      }
+  );
   if (hasLabel) {
     // The session chip reads "Name ^": label first, chevron after it; the users chip leads with its symbol.
     const bool glyphFirst = &chip == &m_users;
@@ -165,7 +161,7 @@ void AuthChrome::layoutMenu(Renderer& renderer, float /*sw*/, float /*sh*/, floa
   m_menuRect = {x, y, w, h};
   m_menuBg->setPosition(x, y);
   m_menuBg->setSize(w, h);
-  m_menuBg->setStyle(RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::componentMenuRadius, s), .borderWidth = 0.5F * s});
+  m_menuBg->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::componentMenuRadius, s), .borderWidth = 0.5F * s});
 
   for (std::size_t i = 0; i < m_state.items.size(); ++i) {
     const Item& item = m_state.items[i];
@@ -179,7 +175,7 @@ void AuthChrome::layoutMenu(Renderer& renderer, float /*sw*/, float /*sh*/, floa
     row.bg->setVisible(lit);
     row.bg->setPosition(rx, ry);
     row.bg->setSize(rw, rh);
-    row.bg->setStyle(RoundedRectStyle{.fill = kFill2, .radius = Style::scaledRadius(Tokens::radiusR8, s)});
+    row.bg->setStyle(RoundedRectStyle{.fill = lock_ink::rowOn(), .radius = Style::scaledRadius(Tokens::radiusR8, s)});
 
     float textX = rx + Tokens::spaceP8 * s;
     const bool avatar = !item.initial.empty();
@@ -192,16 +188,16 @@ void AuthChrome::layoutMenu(Renderer& renderer, float /*sw*/, float /*sh*/, floa
       row.avatar->setPosition(textX, ay);
       row.avatar->setSize(a, a);
       row.avatar->setStyle(RoundedRectStyle{
-          .fill = kAvatarFrom,
+          .fill = lock_ink::avatarFrom(),
           .fillMode = FillMode::LinearGradient,
           .gradientDirection = GradientDirection::Horizontal,
-          .gradientStops = {GradientStop{0.0F, kAvatarFrom}, GradientStop{1.0F, kAvatarTo},
-                            GradientStop{1.0F, kAvatarTo}, GradientStop{1.0F, kAvatarTo}},
+          .gradientStops = {GradientStop{0.0F, lock_ink::avatarFrom()}, GradientStop{1.0F, lock_ink::avatarTo()},
+                            GradientStop{1.0F, lock_ink::avatarTo()}, GradientStop{1.0F, lock_ink::avatarTo()}},
           .radius = a * 0.5F,
       });
       row.initial->setText(item.initial);
       row.initial->setFontSize(Tokens::typeFootnote.size * s);
-      row.initial->setColor(kLabel1);
+      row.initial->setColor(lock_ink::ink1());
       row.initial->measure(renderer);
       row.initial->setPosition(
           std::round(textX + (a - row.initial->width()) * 0.5F), std::round(ay + (a - row.initial->height()) * 0.5F)
@@ -210,14 +206,14 @@ void AuthChrome::layoutMenu(Renderer& renderer, float /*sw*/, float /*sh*/, floa
     } else if (!item.glyph.empty()) {
       row.glyph->setGlyph(item.glyph);
       row.glyph->setGlyphSize(16.0F * s);
-      row.glyph->setColor(kLabel1);
+      row.glyph->setColor(lock_ink::ink1());
       row.glyph->measure(renderer);
       row.glyph->setPosition(std::round(textX), std::round(ry + (rh - row.glyph->height()) * 0.5F));
       textX += 16.0F * s + Tokens::spaceP8 * s;
     }
     row.label->setText(item.label);
     row.label->setFontSize(Tokens::typeBody.size * s);
-    row.label->setColor(kLabel1);
+    row.label->setColor(lock_ink::ink1());
     row.label->setMaxWidth(rx + rw - 12.0F * s - textX);
     row.label->measure(renderer);
     row.label->setPosition(std::round(textX), std::round(ry + (rh - row.label->height()) * 0.5F));

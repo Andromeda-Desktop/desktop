@@ -414,7 +414,7 @@ namespace andromeda {
         && animation.enabled
         && scratchpad.enabled
         && (backdropFade.animating() || backdropFade.current() != fadeTarget)) {
-      backdropFade.retarget(fadeTarget, scratchpad.durationMs, scratchpad.curve);
+      backdropFade.retarget(fadeTarget, scratchpad.durationMs, visible ? scratchpad.curve : scratchpad.hideCurve);
     } else {
       backdropFade.snap(fadeTarget);
     }
@@ -484,7 +484,7 @@ namespace andromeda {
             && std::ranges::find(m_hidingViews, view) == m_hidingViews.end();
         if (animate && !alreadyHidden) {
           view->setNodeEnabled(true);
-          view->animateFadeTo(0.0F, scratchpad.durationMs, scratchpad.curve);
+          view->animateFadeTo(0.0F, scratchpad.durationMs, scratchpad.hideCurve);
           if (std::ranges::find(m_hidingViews, view) == m_hidingViews.end()) {
             m_hidingViews.push_back(view);
           }

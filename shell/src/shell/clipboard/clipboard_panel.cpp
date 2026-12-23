@@ -594,9 +594,7 @@ ClipboardPanel::ClipboardPanel(ClipboardService* clipboard, ConfigService* confi
 
 ClipboardPanel::~ClipboardPanel() = default;
 
-PanelPlacement ClipboardPanel::panelPlacement() const noexcept {
-  return m_config != nullptr ? m_config->config().shell.panel.clipboardPlacement : PanelPlacement::Floating;
-}
+PanelPlacement ClipboardPanel::panelPlacement() const noexcept { return PanelPlacement::Floating; }
 
 void ClipboardPanel::setShowInFilesCallback(std::function<void(const std::filesystem::path&)> callback) {
   m_showInFilesCallback = std::move(callback);
@@ -650,7 +648,7 @@ void ClipboardPanel::create() {
           .out = &m_sidebarTitle,
           .text = i18n::tr("clipboard.title"),
           .fontSize = Style::fontSizeTitle * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
       }),
       makeCompactIconButton(&m_clearHistoryButton, "trash", ButtonVariant::Destructive, scale, [this] {
@@ -664,7 +662,7 @@ void ClipboardPanel::create() {
       ui::label({
           .text = i18n::tr("clipboard.confirm.clear-title"),
           .fontSize = Style::fontSizeBody * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );
@@ -714,12 +712,7 @@ void ClipboardPanel::create() {
       })
   );
 
-  const bool listItemBackground = m_config != nullptr && m_config->config().shell.panel.listItemBackground;
-  m_listAdapter = std::make_unique<ClipboardListAdapter>(
-      scale, m_clipboard,
-      listItemBackground ? std::optional(colorSpecFromRole(ColorRole::Fill2, panelCardOpacity()))
-                         : std::nullopt
-  );
+  m_listAdapter = std::make_unique<ClipboardListAdapter>(scale, m_clipboard, std::nullopt);
   m_listAdapter->setFilteredIndices(&m_filteredIndices);
   m_listAdapter->setOnImageReady([this](const std::string& id) {
     if (m_listGrid != nullptr) {
@@ -817,7 +810,7 @@ void ClipboardPanel::create() {
           .out = &m_previewTitle,
           .text = i18n::tr("clipboard.entry.title"),
           .fontSize = Style::fontSizeTitle * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
           .flexGrow = 1.0F,
       }),
@@ -838,7 +831,7 @@ void ClipboardPanel::create() {
       ui::label({
           .text = i18n::tr("clipboard.confirm.delete-title"),
           .fontSize = Style::fontSizeBody * scale,
-          .fontWeight = FontWeight::Bold,
+          .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );
@@ -1546,7 +1539,7 @@ void ClipboardPanel::requestDeleteSelectedEntry() {
     return;
   }
   const auto& entry = history[historyIndex];
-  const bool confirmClear = m_config == nullptr || m_config->config().shell.clipboardConfirmClearHistory;
+  constexpr bool confirmClear = true;
   if (!confirmClear && !entry.pinned) {
     resetClearConfirmation();
     performDeleteSelectedEntry();
@@ -1683,7 +1676,7 @@ void ClipboardPanel::requestClearUnpinnedHistory() {
     return;
   }
 
-  const bool confirmClear = m_config == nullptr || m_config->config().shell.clipboardConfirmClearHistory;
+  constexpr bool confirmClear = true;
   if (!confirmClear) {
     resetClearConfirmation();
     resetDeleteConfirmation();
