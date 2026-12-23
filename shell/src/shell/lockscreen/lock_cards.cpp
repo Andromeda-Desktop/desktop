@@ -105,7 +105,7 @@ int LockCards::glanceCardCount() const {
   return (m_data.media.has_value() ? 1 : 0) + static_cast<int>(m_data.groups.size()) + (m_data.phone.has_value() ? 1 : 0);
 }
 
-// Concept C .o-lchips: notifications, then the phone, then charging; each with its 16 px symbol.
+// Concept C .o-lchips: notifications, then the phone, then charging or a low battery; each with its 16 px symbol.
 std::vector<LockCards::ChipText> LockCards::chipTexts() const {
   std::vector<ChipText> chips;
   long count = 0;
@@ -123,6 +123,9 @@ std::vector<LockCards::ChipText> LockCards::chipTexts() const {
   }
   if (!m_data.charging.empty()) {
     chips.push_back({"battery-charging", m_data.charging});
+  }
+  if (!m_data.lowBattery.empty()) {
+    chips.push_back({"battery-exclamation", m_data.lowBattery, true});
   }
   return chips;
 }
@@ -328,7 +331,7 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
     float total = 0.0F;
     for (std::size_t i = 0; i < chips.size(); ++i) {
       setText(renderer, m_chips[i].label, chips[i].text, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s,
-              lock_ink::ink2(), place.chips.w);
+              chips[i].warning ? lock_ink::dangerText() : lock_ink::ink2(), place.chips.w);
       total += m_chips[i].label->width() + lead + 16.0F * s;
     }
     total += 8.0F * s * static_cast<float>(chips.empty() ? 0 : chips.size() - 1);
@@ -342,7 +345,7 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
       m_chips[i].glyph->setVisible(true);
       m_chips[i].glyph->setGlyph(chips[i].glyph);
       m_chips[i].glyph->setGlyphSize(symbol);
-      m_chips[i].glyph->setColor(lock_ink::ink2());
+      m_chips[i].glyph->setColor(chips[i].warning ? lock_ink::dangerText() : lock_ink::ink2());
       m_chips[i].glyph->measure(renderer);
       m_chips[i].glyph->setPosition(
           x + 8.0F * s, snap(place.chips.y + (place.chips.h - m_chips[i].glyph->height()) * 0.5F)

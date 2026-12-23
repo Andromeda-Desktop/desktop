@@ -46,6 +46,7 @@
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
 #include "shell/session/session_action_runner.h"
+#include "system/battery_warning_monitor.h"
 #include "system/lock_keys_poll_source.h"
 #include "system/lock_keys_service.h"
 #include "system/system_font.h"
@@ -432,6 +433,9 @@ namespace {
       AuthColumn::Status status = authStatusFrom(m_upower.get(), m_network.get());
       if (m_upower != nullptr && m_upower->state().isPresent) {
         const auto& battery = m_upower->state();
+        if (systemBatteryLow(m_config.config().battery, battery)) {
+          status.lowBatteryText = i18n::tr("lockscreen.cards.battery-low", "percent", std::lround(battery.percentage));
+        }
         if (battery.state == BatteryState::Charging) {
           const std::int64_t minutes = battery.timeToFull / 60;
           status.chargingText = minutes <= 0

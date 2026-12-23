@@ -1603,6 +1603,7 @@ void LockScreen::applyOutputRestriction() {
 LockCards::Data LockScreen::previewCards(const LockscreenConfig& lock) const {
   LockCards::Data data = collectLockCards(m_mpris, m_link, m_notices);
   data.charging = m_statusIsland.chargingText;
+  data.lowBattery = m_statusIsland.lowBatteryText;
   fillLockWidgetData(data, lock, m_weather, m_statusIsland);
   data.preview = true;
   return data;

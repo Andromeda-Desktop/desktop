@@ -54,6 +54,8 @@ public:
     std::string layoutLabel;
     // Lock screen charging chip ("Charging · full in 1 h 20 min"); empty while not charging. The island ignores it.
     std::string chargingText;
+    // Lock screen low-battery chip ("Battery low · 8 %"); empty unless low. The island then shows the battery in red.
+    std::string lowBatteryText;
     bool operator==(const Status&) const = default;
   };
 

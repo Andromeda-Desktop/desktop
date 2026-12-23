@@ -1987,6 +1987,7 @@
       "incoming": "Incoming call"
     },
     "cards": {
+      "battery-low": "Battery low · {percent} %",
       "charging": "Charging · {percent} %",
       "charging-full-in": "Charging · full in {time}",
       "notifications": "{count} notification",

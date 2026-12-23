@@ -81,6 +81,13 @@ int batteryWarningThresholdForDevice(
   return 0;
 }
 
+bool systemBatteryLow(const BatteryConfig& config, const UPowerState& state) {
+  return state.isPresent
+      && !state.pluggedIn()
+      && config.warningThreshold > 0
+      && static_cast<int>(std::round(state.percentage)) <= config.warningThreshold;
+}
+
 int batteryWarningThresholdForSelector(
     const BatteryConfig& config, const UPowerService* upower, std::string_view selector
 ) {

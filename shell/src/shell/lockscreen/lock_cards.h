@@ -60,6 +60,8 @@ public:
     std::optional<Phone> phone;
     // Charging chip text; empty while not charging.
     std::string charging;
+    // Low-battery chip text; empty unless the battery is low.
+    std::string lowBattery;
     // Battery percent ("82%"); empty without a battery.
     std::string battery;
     // Weather widget: temperature ("18°") and short description; empty without weather data.
@@ -116,6 +118,7 @@ private:
   struct ChipText {
     const char* glyph;
     std::string text;
+    bool warning = false;
   };
 
   struct Widget {

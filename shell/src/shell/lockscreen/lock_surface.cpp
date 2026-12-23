@@ -1933,6 +1933,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     }
   }
   cards.charging = visible ? m_statusIsland.chargingText : std::string{};
+  cards.lowBattery = visible ? m_statusIsland.lowBatteryText : std::string{};
   if (visible && m_config != nullptr) {
     fillLockWidgetData(cards, m_config->config().lockscreen, m_weather, m_statusIsland);
   }

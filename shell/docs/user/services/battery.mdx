@@ -40,4 +40,6 @@ The 5% and 2% escalation levels are fixed and apply only to the system-level war
 
 System-battery warnings remain visible while Do Not Disturb is enabled, but their notification sound stays muted. Peripheral battery warnings continue to respect Do Not Disturb.
 
+While the session is locked, the lock screen shows the battery in red from `warning_threshold` down, and the Centered layout adds a "Battery low" line. Plugging in the charger or `warning_threshold = 0` removes both.
+
 Per-device tables use the same UPower selectors as the battery widget `device` setting. The Settings UI writes full UPower object paths for reported non-system devices. Do not add a per-device table for the default system battery; `[battery].warning_threshold` is its canonical threshold.

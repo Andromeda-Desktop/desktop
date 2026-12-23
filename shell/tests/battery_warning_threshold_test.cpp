@@ -32,5 +32,18 @@ int main() {
   // No system battery pointer: a laptop pack resolves to entry-or-0, never the global threshold.
   TEST_CHECK(batteryWarningThresholdForDevice(config, secondBattery, nullptr) == 0);
 
+  // The lock screen's low-battery line: on battery, at or below the threshold, and never with warnings off.
+  UPowerState draining{.percentage = 10.4, .state = BatteryState::Discharging, .isPresent = true, .onBattery = true, .powerSupply = true};
+  TEST_CHECK(systemBatteryLow(config, draining));
+  draining.percentage = 11.0;
+  TEST_CHECK(!systemBatteryLow(config, draining));
+  draining.percentage = 5.0;
+  BatteryConfig off;
+  off.warningThreshold = 0;
+  TEST_CHECK(!systemBatteryLow(off, draining));
+  draining.onBattery = false;
+  TEST_CHECK(!systemBatteryLow(config, draining));
+  TEST_CHECK(!systemBatteryLow(config, UPowerState{}));
+
   return 0;
 }

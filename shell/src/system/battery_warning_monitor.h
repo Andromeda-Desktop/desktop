@@ -9,12 +9,16 @@
 class NotificationManager;
 class UPowerService;
 struct UPowerDeviceInfo;
+struct UPowerState;
 
 [[nodiscard]] int batteryWarningThresholdForDevice(
     const BatteryConfig& config, const UPowerDeviceInfo& device, const UPowerDeviceInfo* systemBattery = nullptr
 );
 [[nodiscard]] int
 batteryWarningThresholdForSelector(const BatteryConfig& config, const UPowerService* upower, std::string_view selector);
+// The system battery drains at or below its warning threshold (0 = warnings off): the lock screen says so for as long as
+// that holds, where the monitor notifies once per level.
+[[nodiscard]] bool systemBatteryLow(const BatteryConfig& config, const UPowerState& state);
 
 class BatteryWarningMonitor {
 public:

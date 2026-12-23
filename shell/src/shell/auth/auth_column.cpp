@@ -482,6 +482,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       Node* node;
       bool show;
     };
+    const Color batteryInk = st.lowBatteryText.empty() ? lock_ink::ink1() : lock_ink::dangerText();
     m_batteryGlyph->setVisible(!st.batteryGlyph.empty());
     m_batteryText->setVisible(!st.batteryText.empty());
     m_networkGlyph->setVisible(!st.networkGlyph.empty());
@@ -493,13 +494,13 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       }
       glyph->setGlyph(name);
       glyph->setGlyphSize(16.0F * s);
-      glyph->setColor(lock_ink::ink1());
+      glyph->setColor(glyph == m_batteryGlyph ? batteryInk : lock_ink::ink1());
       glyph->measure(renderer);
     }
     for (Label* label : {m_batteryText, m_layoutText}) {
       label->setFontSize(Tokens::typeHeadline.size * s);
       label->setLineHeight(Tokens::typeHeadline.line * s);
-      label->setColor(lock_ink::ink1());
+      label->setColor(label == m_batteryText ? batteryInk : lock_ink::ink1());
       label->setText(label == m_batteryText ? st.batteryText : st.layoutLabel);
       label->measure(renderer);
     }
