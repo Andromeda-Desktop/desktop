@@ -91,7 +91,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
     rc=0; bash "$t" > "$d/$n.log" 2>&1 || rc=$?
-    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; echo "$n" >> /src/e2e-failed.txt ;; esac
+    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; tail -n 3 "$d/$n.log" | sed "s/^/  /"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
   mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
