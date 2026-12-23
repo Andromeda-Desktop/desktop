@@ -28,9 +28,6 @@ enabled = true
 optimized = true
 passes = 2
 radius = 6
-noise = 0.0
-brightness = 1.0
-contrast = 1.0
 saturation = 1.0
 [[window_rule]]
 match.title = "^ssd-blur$"
