@@ -50,6 +50,7 @@ LUAU
 # lib.sh wrote the [plugins] table first.
 sed -i '0,/^\[plugins\]$/s//[plugins]\nenabled = ["e2e\/shopping"]/' "$CONF_DIR/config.toml"
 
+export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   wtype -s 3600000 &
