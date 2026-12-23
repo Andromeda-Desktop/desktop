@@ -434,7 +434,7 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap) {
           // consumed by the agent, or abandoned, never keep it around
           m_pendingPsk.reset();
           if (error) {
-            kLog.warn("Connect failed for {}: {}", ssid, error->what());
+            kLog.warn("Connect failed for {}: {}", Private{ssid}, error->what());
           }
           refresh();
         });
@@ -442,7 +442,7 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap) {
     return true;
   } catch (const sdbus::Error& e) {
     m_pendingPsk.reset();
-    kLog.warn("Connect dispatch failed for {}: {}", ap.ssid, e.what());
+    kLog.warn("Connect dispatch failed for {}: {}", Private{ap.ssid}, e.what());
     return false;
   }
 }
@@ -483,14 +483,14 @@ bool IwdService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity secur
         .uponReplyInvoke([this, ssid](std::optional<sdbus::Error> error) {
           m_pendingPsk.reset();
           if (error) {
-            kLog.warn("ConnectHiddenNetwork failed for {}: {}", ssid, error->what());
+            kLog.warn("ConnectHiddenNetwork failed for {}: {}", Private{ssid}, error->what());
           }
           refresh();
         });
     return true;
   } catch (const sdbus::Error& e) {
     m_pendingPsk.reset();
-    kLog.warn("ConnectHiddenNetwork dispatch failed for {}: {}", ssid, e.what());
+    kLog.warn("ConnectHiddenNetwork dispatch failed for {}: {}", Private{ssid}, e.what());
     return false;
   }
 }
@@ -649,7 +649,7 @@ bool IwdService::setAutoconnect(const std::string& ssid, bool enabled, Autoconne
                              std::optional<sdbus::Error> error
                          ) {
           if (error) {
-            kLog.warn("setting AutoConnect failed for {}: {}", ssid, error->what());
+            kLog.warn("setting AutoConnect failed for {}: {}", Private{ssid}, error->what());
           }
           if (!lifetimeToken.expired() && onComplete) {
             onComplete(!error.has_value());
@@ -657,7 +657,7 @@ bool IwdService::setAutoconnect(const std::string& ssid, bool enabled, Autoconne
         });
     return true;
   } catch (const sdbus::Error& e) {
-    kLog.warn("setting AutoConnect dispatch failed for {}: {}", ssid, e.what());
+    kLog.warn("setting AutoConnect dispatch failed for {}: {}", Private{ssid}, e.what());
     return false;
   }
 }

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <print>
@@ -190,13 +191,25 @@ namespace {
     return ok;
   }
 
+  // A tag stands for the user's own words, the same one for the same words.
+  bool hidesPrivateWords() {
+    const std::string line = std::format("{} files for \"{}\"", 3, Private{"tax return"});
+    bool ok = expect(!line.contains("tax") && line.starts_with("3 files for \"<") && line.ends_with(", 10 bytes>\""), line.c_str());
+    ok = expect(std::format("{}", Private{"tax return"}) == std::format("{}", Private{"tax return"}), "one text, two tags") && ok;
+    ok = expect(std::format("{}", Private{"tax return"}) != std::format("{}", Private{"tax report"}), "two texts, one tag") && ok;
+    return expect(std::format("{}", Private{""}).empty(), "an empty text has a tag") && ok;
+  }
+
 } // namespace
 
 int main() {
+  // The tests that read titles in logs set it.
+  unsetenv("ANDROMEDA_LOG_PRIVATE");
   setLogLevel(LogLevel::Error);
 
   bool ok = true;
   ok = parsesLogLevels() && ok;
+  ok = hidesPrivateWords() && ok;
   ok = readsLogLevelEnvironment() && ok;
   ok = writesCappedLogLines() && ok;
   ok = rotatesWhileRunning() && ok;

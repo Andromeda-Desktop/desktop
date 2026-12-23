@@ -742,7 +742,7 @@ namespace viewer {
     // The URI comes from the file: open only web and mail links, never a local file or a program.
     const std::string& uri = std::get<std::string>(link.target);
     if (!uri.starts_with("https://") && !uri.starts_with("http://") && !uri.starts_with("mailto:")) {
-      kLog.info("link not opened: {}", uri);
+      kLog.info("link not opened: {}", Private{uri});
       return;
     }
     const auto mint = [this](const std::string& appId) {

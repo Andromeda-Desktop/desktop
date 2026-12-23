@@ -1114,7 +1114,7 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
 void PlayerWindow::playAlbum(const std::string& title, const std::string& artist) {
   const MusicAlbum* album = m_app.m_library != nullptr ? m_app.m_library->findAlbum(title, artist) : nullptr;
   if (album == nullptr) {
-    kLog.warn("no album {}", title);
+    kLog.warn("no album {}", Private{title});
     return;
   }
   playAlbumAt(static_cast<std::size_t>(album - m_app.m_library->albums().data()), 0);
@@ -1170,7 +1170,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_nowPlayingPath = s.path;
     // mpv reports the new path before its media-title: the library knows the title already.
     const MusicTrack* track = playingTrack();
-    kLog.info("now playing {}", track != nullptr && !track->title.empty() ? track->title : s.path);
+    kLog.info("now playing {}", Private{track != nullptr && !track->title.empty() ? track->title : s.path});
     previewAt(std::nullopt);
     m_timelineDuration = -1.0;
     m_bufferPixel = -1;

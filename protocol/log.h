@@ -3,14 +3,29 @@
 #include <chrono>
 #include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
 enum class LogLevel { Debug, Info, Warn, Error };
 
+// A user's own words in a log line: typed text, titles, network names. Logs go into reports, so the line shows a tag and
+// a length in their place, "<3f9a, 11 bytes>": the same words have the same tag for as long as the process runs.
+// ANDROMEDA_LOG_PRIVATE=1 shows the words, for tests.
+struct Private {
+  std::string_view text;
+};
+
 namespace detail {
   void logMessage(LogLevel level, const char* section, std::string_view msg);
+  [[nodiscard]] std::string privateText(std::string_view text);
 } // namespace detail
+
+template <> struct std::formatter<Private> : std::formatter<std::string_view> {
+  auto format(const Private& value, std::format_context& context) const {
+    return std::formatter<std::string_view>::format(detail::privateText(value.text), context);
+  }
+};
 
 template <typename... Args> void logDebug(std::format_string<Args...> fmt, Args&&... args) {
   detail::logMessage(LogLevel::Debug, nullptr, std::format(fmt, std::forward<Args>(args)...));

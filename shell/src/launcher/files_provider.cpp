@@ -412,7 +412,7 @@ void FilesProvider::loadTypedPath(const std::string& text) const {
           r.score = m_results.empty() ? 1.0e6 : score--;
           m_results.push_back(std::move(r));
         }
-        kLog.debug("{} rows for the path \"{}\"", m_results.size(), text);
+        kLog.debug("{} rows for the path \"{}\"", m_results.size(), Private{text});
         withThumbnails(m_results);
         m_answered = m_requested->first;
         m_answeredScope = m_requested->second;
@@ -453,7 +453,7 @@ void FilesProvider::onPassage(std::string text) const {
   if (!m_passageAsked.has_value()) {
     return;
   }
-  kLog.debug("the line of {}: {} bytes", std::filesystem::path(m_passageAsked->first).filename().string(), text.size());
+  kLog.debug("the line of a {} file: {} bytes", std::filesystem::path(m_passageAsked->first).extension().string(), text.size());
   const bool found = !text.empty();
   m_passages.insert_or_assign(*std::exchange(m_passageAsked, std::nullopt), std::move(text));
   if (m_passageWanted.has_value() && m_passages.contains(*m_passageWanted)) {
@@ -558,7 +558,7 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
     r.category = displayName();
     m_results.push_back(std::move(r));
   }
-  kLog.debug("{} files for \"{}\"{}{}", m_results.size(), text, scoped ? " in the Files scope" : "",
+  kLog.debug("{} files for \"{}\"{}{}", m_results.size(), Private{text}, scoped ? " in the Files scope" : "",
              scoped && !scope->empty() ? " kind " + *scope : std::string());
   if (scoped) {
     std::vector<std::size_t> order(m_results.size());

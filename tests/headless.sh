@@ -1,5 +1,7 @@
 # Sourced: the one way a test starts a headless Andromeda compositor (tests/e2e/lib.sh, the compositor harness and the
 # scripts that need their own instance).
+# Tests look for search text and titles in the logs, which hide them (protocol/log.h Private).
+export ANDROMEDA_LOG_PRIVATE=1
 HEADLESS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) # canonical: --trust-binary matches /proc/<pid>/exe
 
 # headless_compositor RUNTIME OUTPUTS CONFIG [-uVAR | VAR=VALUE]... [-- WRAPPER...]: execs ${ANDROMEDA} headless with

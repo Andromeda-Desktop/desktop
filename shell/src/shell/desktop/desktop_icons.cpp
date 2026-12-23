@@ -1510,7 +1510,7 @@ void DesktopIcons::commitRename(const std::string& text) {
   if (!text.empty() && text != from && text.find('/') == std::string::npos && text != "." && text != "..") {
     std::error_code error;
     if (std::filesystem::exists(m_dir / text, error)) {
-      kLog.info("rename: {} already exists", text);
+      kLog.info("rename: {} already exists", Private{text});
     } else {
       std::filesystem::rename(m_dir / from, m_dir / text, error);
       if (error) {

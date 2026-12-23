@@ -525,7 +525,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
               return;
             }
             if (err.has_value()) {
-              kLog.debug("ActivateConnection(/) failed for ssid={}: {}; trying AddAndActivate", ap.ssid, err->what());
+              kLog.debug("ActivateConnection(/) failed for ssid={}: {}; trying AddAndActivate", Private{ap.ssid}, err->what());
               if (!ap.requiresCredentials()) {
                 addAndActivateAccessPoint(ap, std::nullopt, nullptr, JoinAttempt{});
               } else {
@@ -533,7 +533,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
               }
               return;
             }
-            kLog.info("activating ap ssid={} active={}", ap.ssid, std::string(activePath));
+            kLog.info("activating ap ssid={} active={}", Private{ap.ssid}, std::string(activePath));
             // The saved profile is not ours to persist or delete; watch only to report failure.
             watchPendingAccessPointActivation(ap.ssid, ap.devicePath, std::string(), activePath, JoinAttempt{});
             m_emitOnNextRefresh = true;
@@ -541,7 +541,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
           });
       return true;
     } catch (const sdbus::Error& e) {
-      kLog.debug("ActivateConnection(/) dispatch failed for ssid={}: {}", ap.ssid, e.what());
+      kLog.debug("ActivateConnection(/) dispatch failed for ssid={}: {}", Private{ap.ssid}, e.what());
     }
   }
 
@@ -565,7 +565,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap, const
   // wpa-eap profile carrying a "psk", which NM rejects and which reads to the
   // user as a wrong password.
   if (ap.isEnterprise()) {
-    kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", ap.ssid);
+    kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", Private{ap.ssid});
     return false;
   }
   return addAndActivateAccessPoint(ap, psk, nullptr, JoinAttempt{});
@@ -581,18 +581,18 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
     return true;
   }
   if (!ap.isEnterprise()) {
-    kLog.warn("enterprise activation requested for non-802.1X ssid={}", ap.ssid);
+    kLog.warn("enterprise activation requested for non-802.1X ssid={}", Private{ap.ssid});
     return false;
   }
   const bool certificate = credentials.eap == network_enterprise::EapMethod::Tls;
   if (certificate ? !network_enterprise::certAuthUsable(ap.keyManagement)
                   : !network_enterprise::passwordAuthUsable(ap.keyManagement)) {
-    kLog.warn("ssid={} cannot be joined with eap={}", ap.ssid, network_enterprise::eapName(credentials.eap));
+    kLog.warn("ssid={} cannot be joined with eap={}", Private{ap.ssid}, network_enterprise::eapName(credentials.eap));
     return false;
   }
   const auto problem = network_enterprise::validate(credentials);
   if (problem != network_enterprise::Validation::Ok) {
-    kLog.warn("enterprise credentials rejected for ssid={} reason={}", ap.ssid, static_cast<std::uint32_t>(problem));
+    kLog.warn("enterprise credentials rejected for ssid={} reason={}", Private{ap.ssid}, static_cast<std::uint32_t>(problem));
     return false;
   }
   JoinAttempt attempt;
@@ -743,7 +743,7 @@ bool NetworkManagerService::dispatchAddAndActivate(
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
 
   auto onActivated = [this, ssid, devicePath, attempt](const std::string& connectionPath, const std::string& activePath) {
-    kLog.info("add+activate ap ssid={} conn={} active={}", ssid, connectionPath, activePath);
+    kLog.info("add+activate ap ssid={} conn={} active={}", Private{ssid}, connectionPath, activePath);
     watchPendingAccessPointActivation(ssid, devicePath, connectionPath, activePath, attempt);
     m_emitOnNextRefresh = true;
     refresh();
@@ -762,14 +762,14 @@ bool NetworkManagerService::dispatchAddAndActivate(
               return;
             }
             if (err.has_value()) {
-              kLog.warn("AddAndActivateConnection failed ssid={} err={}", ssid, err->what());
+              kLog.warn("AddAndActivateConnection failed ssid={} err={}", Private{ssid}, err->what());
               failJoinRequest(ssid, attempt, *err);
               return;
             }
             onActivated(connectionPath, activePath);
           });
     } catch (const sdbus::Error& e) {
-      kLog.warn("AddAndActivateConnection dispatch failed ssid={} err={}", ssid, e.what());
+      kLog.warn("AddAndActivateConnection dispatch failed ssid={} err={}", Private{ssid}, e.what());
       failJoinRequest(ssid, attempt, e);
     }
   };
@@ -789,11 +789,11 @@ bool NetworkManagerService::dispatchAddAndActivate(
           if (err.has_value()) {
             if (err->getName() == sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownMethod"}) {
               kLog.debug(
-                  "AddAndActivateConnection2 unavailable for ssid={}; falling back to AddAndActivateConnection", ssid
+                  "AddAndActivateConnection2 unavailable for ssid={}; falling back to AddAndActivateConnection", Private{ssid}
               );
               fallback();
             } else {
-              kLog.warn("AddAndActivateConnection2 failed ssid={} err={}", ssid, err->what());
+              kLog.warn("AddAndActivateConnection2 failed ssid={} err={}", Private{ssid}, err->what());
               failJoinRequest(ssid, attempt, *err);
             }
             return;
@@ -802,7 +802,7 @@ bool NetworkManagerService::dispatchAddAndActivate(
         });
     return true;
   } catch (const sdbus::Error& e) {
-    kLog.warn("AddAndActivateConnection2 dispatch failed ssid={} err={}", ssid, e.what());
+    kLog.warn("AddAndActivateConnection2 dispatch failed ssid={} err={}", Private{ssid}, e.what());
     failJoinRequest(ssid, attempt, e);
     return false;
   }
@@ -877,7 +877,7 @@ void NetworkManagerService::watchPendingAccessPointActivation(
           }
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("pending ap activation watch failed ssid={} active={}: {}", ssid, activePath, e.what());
+    kLog.debug("pending ap activation watch failed ssid={} active={}: {}", Private{ssid}, activePath, e.what());
     if (!m_pendingApActivations.contains(activePath)) {
       discardStoredCertificates(attempt.storedFiles);
     }
@@ -903,16 +903,16 @@ void NetworkManagerService::handlePendingAccessPointActivationState(
   m_retiredApActivations.push_back(std::move(it->second));
   m_pendingApActivations.erase(it);
   if (state == kNmActiveConnectionStateActivated) {
-    kLog.info("ap activation succeeded ssid={} conn={}", ssid, connectionPath);
+    kLog.info("ap activation succeeded ssid={} conn={}", Private{ssid}, connectionPath);
     clearJoinFailure(ssid);
     persistConnectionToDisk(connectionPath, ssid);
     if (!connectionPath.empty() && connectionPath != "/") {
       deleteSavedProfiles(ssid, connectionPath);
     }
   } else {
-    kLog.info("ap activation did not complete ssid={} conn={}", ssid, connectionPath);
+    kLog.info("ap activation did not complete ssid={} conn={}", Private{ssid}, connectionPath);
     if (failureReason.has_value()) {
-      kLog.warn("ap activation failed ssid={} device-reason={}", ssid, *failureReason);
+      kLog.warn("ap activation failed ssid={} device-reason={}", Private{ssid}, *failureReason);
       const JoinFailureKind kind = joinFailureKind(*failureReason);
       if (kind == JoinFailureKind::Rejected && attempt.method.has_value() && !attempt.devicePath.empty()) {
         publishRejectedJoin(ssid, attempt);
@@ -963,7 +963,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
             return;
           }
           if (err.has_value()) {
-            kLog.debug("ServerCertificates failed for ssid={}: {}", ssid, err->what());
+            kLog.debug("ServerCertificates failed for ssid={}: {}", Private{ssid}, err->what());
             rejected();
             return;
           }
@@ -971,7 +971,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
             rejected();
             return;
           }
-          kLog.info("ssid={} server certificate not accepted: {}", ssid, verdict);
+          kLog.info("ssid={} server certificate not accepted: {}", Private{ssid}, verdict);
           JoinFailure failure{ssid, attempt.method, JoinFailureKind::UntrustedServer, std::nullopt};
           if (attempt.systemStore && !chain.empty() && network_enterprise::unknownIssuerVerdict(verdict)) {
             const auto byDepth = [](const ChainEntry& a, const ChainEntry& b) {
@@ -985,7 +985,7 @@ void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const J
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("ServerCertificates dispatch failed for ssid={}: {}", ssid, e.what());
+    kLog.debug("ServerCertificates dispatch failed for ssid={}: {}", Private{ssid}, e.what());
     publishJoinFailure(JoinFailure{ssid, attempt.method, JoinFailureKind::Rejected, std::nullopt});
   }
 }
@@ -1032,14 +1032,14 @@ void NetworkManagerService::persistConnectionToDisk(const std::string& connectio
             return;
           }
           if (err.has_value()) {
-            kLog.warn("persist connection failed ssid={} conn={}: {}", ssid, connectionPath, err->what());
+            kLog.warn("persist connection failed ssid={} conn={}: {}", Private{ssid}, connectionPath, err->what());
           } else {
-            kLog.info("persisted connection ssid={} conn={}", ssid, connectionPath);
+            kLog.info("persisted connection ssid={} conn={}", Private{ssid}, connectionPath);
           }
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("persist connection dispatch failed ssid={} conn={}: {}", ssid, connectionPath, e.what());
+    kLog.warn("persist connection dispatch failed ssid={} conn={}: {}", Private{ssid}, connectionPath, e.what());
   }
 }
 
@@ -1058,14 +1058,14 @@ void NetworkManagerService::deleteUnsavedConnection(const std::string& connectio
             return;
           }
           if (err.has_value()) {
-            kLog.warn("delete unsaved connection failed ssid={} conn={}: {}", ssid, connectionPath, err->what());
+            kLog.warn("delete unsaved connection failed ssid={} conn={}: {}", Private{ssid}, connectionPath, err->what());
           } else {
-            kLog.info("deleted unsaved connection ssid={} conn={}", ssid, connectionPath);
+            kLog.info("deleted unsaved connection ssid={} conn={}", Private{ssid}, connectionPath);
           }
           refresh();
         });
   } catch (const sdbus::Error& e) {
-    kLog.warn("delete unsaved connection dispatch failed ssid={} conn={}: {}", ssid, connectionPath, e.what());
+    kLog.warn("delete unsaved connection dispatch failed ssid={} conn={}: {}", Private{ssid}, connectionPath, e.what());
   }
 }
 
@@ -1544,7 +1544,7 @@ namespace {
   void maybeFinishForget(const std::shared_ptr<ForgetOp>& op) {
     if (op->listingDone && op->pendingGetSettings == 0 && op->pendingDeletes == 0) {
       kLog.info(
-          "forgetSsid ssid=\"{}\" matched={} removed={} failed={}", op->ssid, op->matched, op->removed, op->failed
+          "forgetSsid ssid=\"{}\" matched={} removed={} failed={}", Private{op->ssid}, op->matched, op->removed, op->failed
       );
       if (op->onComplete)
         op->onComplete();
@@ -1586,7 +1586,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
     op->settings = sdbus::createProxy(m_bus.connection(), kNmBusName, kNmSettingsObjectPath);
     op->system1 = sdbus::createProxy(m_bus.connection(), kSystem1BusName, kSystem1NetworkPath);
   } catch (const sdbus::Error& e) {
-    kLog.warn("forgetSsid: settings proxy failed ssid=\"{}\": {}", ssid, e.what());
+    kLog.warn("forgetSsid: settings proxy failed ssid=\"{}\": {}", Private{ssid}, e.what());
     refresh();
     return;
   }
@@ -1596,7 +1596,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
       .onInterface(kNmSettingsInterface)
       .uponReplyInvoke([op, &bus](std::optional<sdbus::Error> err, const std::vector<sdbus::ObjectPath>& paths) {
         if (err.has_value()) {
-          kLog.warn("forgetSsid: ListConnections failed ssid=\"{}\": {}", op->ssid, err->what());
+          kLog.warn("forgetSsid: ListConnections failed ssid=\"{}\": {}", Private{op->ssid}, err->what());
           op->listingDone = true;
           maybeFinishForget(op);
           return;
@@ -1646,7 +1646,7 @@ void NetworkManagerService::deleteSavedProfiles(const std::string& ssid, const s
                         // name — otherwise indistinguishable from "nothing happened".
                         ++op->failed;
                         kLog.warn(
-                            "forgetSsid: Delete refused for {} ssid=\"{}\": {}", pathStr, op->ssid, delErr->what()
+                            "forgetSsid: Delete refused for {} ssid=\"{}\": {}", pathStr, Private{op->ssid}, delErr->what()
                         );
                       } else {
                         ++op->removed;
@@ -1737,7 +1737,7 @@ namespace {
     }
     op->finished = true;
     kLog.info(
-        "setAutoconnect ssid=\"{}\" enabled={} matched={} failed={}", op->ssid, op->enabled, op->matched, op->failed
+        "setAutoconnect ssid=\"{}\" enabled={} matched={} failed={}", Private{op->ssid}, op->enabled, op->matched, op->failed
     );
     if (op->onComplete) {
       op->onComplete(op->matched > 0 && op->failed == 0);
@@ -1882,7 +1882,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
     op->settings = sdbus::createProxy(m_bus.connection(), kNmBusName, kNmSettingsObjectPath);
     op->system1 = sdbus::createProxy(m_bus.connection(), kSystem1BusName, kSystem1NetworkPath);
   } catch (const sdbus::Error& e) {
-    kLog.warn("setAutoconnect: proxy failed ssid=\"{}\": {}", ssid, e.what());
+    kLog.warn("setAutoconnect: proxy failed ssid=\"{}\": {}", Private{ssid}, e.what());
     return false;
   }
 
@@ -1891,7 +1891,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
       .onInterface(kNmSettingsInterface)
       .uponReplyInvoke([op, &bus](std::optional<sdbus::Error> err, const std::vector<sdbus::ObjectPath>& paths) {
         if (err.has_value()) {
-          kLog.warn("setAutoconnect: ListConnections failed ssid=\"{}\": {}", op->ssid, err->what());
+          kLog.warn("setAutoconnect: ListConnections failed ssid=\"{}\": {}", Private{op->ssid}, err->what());
           ++op->failed;
           op->listingDone = true;
           maybeFinishAutoconnect(op);
@@ -1931,7 +1931,7 @@ bool NetworkManagerService::setAutoconnect(const std::string& ssid, bool enabled
                       if (updateErr.has_value()) {
                         ++op->failed;
                         kLog.warn(
-                            "setAutoconnect: Update refused for {} ssid=\"{}\": {}", pathStr, op->ssid,
+                            "setAutoconnect: Update refused for {} ssid=\"{}\": {}", pathStr, Private{op->ssid},
                             updateErr->what()
                         );
                       }

@@ -5325,7 +5325,7 @@ void FilesWindow::copyPaths(const std::vector<fs::path>& paths) {
     dnd->setSelection(m_app.loop().wayland().lastInputSerial(),
                       {.mimeTypes = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"},
                        .data = [text](const std::string&) { return text; }});
-    kLog.debug("location copied {}", text);
+    kLog.debug("location copied {}", Private{text});
     showToast(i18n::tr("files.toast.copied-location"), false);
   }
 }

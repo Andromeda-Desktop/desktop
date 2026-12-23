@@ -13,7 +13,9 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <mutex>
+#include <random>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -581,6 +583,20 @@ void flushLogs() {
 }
 
 namespace detail {
+
+  std::string privateText(std::string_view text) {
+    static const bool shown = [] {
+      const char* value = std::getenv("ANDROMEDA_LOG_PRIVATE");
+      return value != nullptr && std::string_view(value) == "1";
+    }();
+    if (shown || text.empty()) {
+      return std::string(text);
+    }
+    // Its own for each process, so a tag cannot be looked up in a list of common words.
+    static const std::size_t salt = std::random_device{}();
+    const std::size_t hash = std::hash<std::string>{}(std::format("{}/{}", salt, text));
+    return std::format("<{:04x}, {} bytes>", (hash ^ (hash >> 16)) & 0xFFFF, text.size());
+  }
 
   void logMessage(LogLevel level, const char* section, std::string_view msg) {
     std::timespec ts{};
