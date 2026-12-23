@@ -80,8 +80,10 @@ daemon_sources = files(
   'src/dbus/request.cpp',
   'src/dbus/session.cpp',
   'src/dbus/session_table.cpp',
+  'src/dbus/share_grants.cpp',
   'src/wayland/wayland.cpp',
   'src/pipewire/pipewire.cpp',
+  'src/pipewire/share_sound.cpp',
   'src/andromeda/ipc.cpp',
   'protocols/ipc_channel.cpp',
 )
@@ -116,6 +118,12 @@ if get_option('tests')
     include_directories: include_directories('src'),
   )
   test('capture-transform', capture_transform_test)
+
+  test('sound-routes', executable(
+    'sound-routes-test',
+    'tests/sound_routes.cpp',
+    include_directories: include_directories('src'),
+  ))
 
   test('share-picker-live-state', executable(
     'live-state-test',

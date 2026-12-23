@@ -1,0 +1,268 @@
+#include "layer/role_inks.h"
+
+#include "server/surface_motion.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace andromeda {
+
+  namespace {
+    // Group ids come from the client, identities from the compositor: they must not meet.
+    constexpr std::uint64_t kGroupBit = std::uint64_t{1} << 63;
+
+    std::uint64_t keyOf(const RoleInks::Piece& piece) {
+      return piece.glass.group != 0 ? kGroupBit | piece.glass.group : piece.identity;
+    }
+
+    double position(glass::Ink ink) { return ink == glass::Ink::Black ? 1.0 : 0.0; }
+
+    void turn(AnimatedValue& value, glass::Ink ink) {
+      value.steerSpring(position(ink), SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringAdapt));
+    }
+  } // namespace
+
+  std::shared_ptr<SharedInk> InkGroups::join(const void* client, std::uint32_t id) {
+    std::erase_if(m_groups, [](const auto& entry) { return entry.second.expired(); });
+    auto& known = m_groups[{client, id}];
+    std::shared_ptr<SharedInk> ink = known.lock();
+    if (ink == nullptr) {
+      ink = std::make_shared<SharedInk>();
+      known = ink;
+    }
+    return ink;
+  }
+
+  const RoleInks::Group* RoleInks::group(std::uint64_t key) const {
+    const auto it = std::ranges::find(m_groups, key, &Group::key);
+    return it != m_groups.end() ? &*it : nullptr;
+  }
+
+  RoleInks::Group* RoleInks::group(std::uint64_t key) { return const_cast<Group*>(std::as_const(*this).group(key)); }
+
+  const RoleInks::Member* RoleInks::member(std::uint64_t identity) const {
+    const auto it = std::ranges::find(m_members, identity, [](const Member& m) { return m.piece.identity; });
+    return it != m_members.end() ? &*it : nullptr;
+  }
+
+  void RoleInks::sync(std::span<const Piece> pieces, bool lightScheme, InkGroups* groups, const void* client) {
+    if (m_light != lightScheme) {
+      const glass::Ink ink = lightScheme ? glass::Ink::Black : glass::Ink::White;
+      if (m_light) {
+        turn(m_scheme, ink);
+      } else {
+        m_scheme.snap(position(ink));
+      }
+      m_light = lightScheme;
+    }
+    if (m_shared != groups) {
+      // On another output the surface leaves the groups of the last one.
+      for (Group& group : m_groups) {
+        group.ink->patches.erase(this);
+      }
+      m_groups.clear();
+      m_shared = groups;
+    }
+    std::vector<Member> members;
+    members.reserve(pieces.size());
+    for (Group& group : m_groups) {
+      group.follows = false;
+    }
+    for (const Piece& piece : pieces) {
+      const Member* known = member(piece.identity);
+      Member next = known != nullptr ? *known : Member{};
+      next.piece = piece;
+      next.key = keyOf(piece);
+      Group* owner = group(next.key);
+      if (owner == nullptr) {
+        auto ink = groups != nullptr && piece.glass.group != 0 ? groups->join(client, piece.glass.group)
+                                                               : std::make_shared<SharedInk>();
+        const double shown = ink->shown.current();
+        owner = &m_groups.emplace_back(Group{.key = next.key, .ink = std::move(ink), .ticked = shown});
+      }
+      owner->follows = owner->follows || glass::followsBackdrop(piece.glass.from)
+          || glass::followsBackdrop(piece.glass.to);
+      members.push_back(std::move(next));
+    }
+    m_members = std::move(members);
+    std::erase_if(m_groups, [this](const Group& group) {
+      const bool gone = std::ranges::find(m_members, group.key, &Member::key) == m_members.end();
+      if (gone || !group.follows) {
+        group.ink->patches.erase(this);
+      }
+      return gone;
+    });
+  }
+
+  void RoleInks::addPatch(std::uint64_t identity, float brightness, float area) {
+    const auto it = std::ranges::find(m_members, identity, [](const Member& m) { return m.piece.identity; });
+    if (it != m_members.end()) {
+      it->added.push_back({.brightness = brightness, .area = area});
+    }
+  }
+
+  void RoleInks::measure(bool moving, adapt::Clock::time_point now, int& dueMs) {
+    for (Member& piece : m_members) {
+      const bool follows = glass::followsBackdrop(piece.piece.glass.becomes);
+      if (piece.added.empty()) {
+        // Glass that is hidden now no longer counts.
+        piece.vote.clear();
+      } else if (!piece.small || (follows && !piece.piece.grown)) {
+        piece.vote.clear();
+        if (follows) {
+          std::swap(piece.vote, piece.added);
+        }
+        piece.small = follows && !piece.piece.grown;
+      }
+      piece.added.clear();
+    }
+    for (Group& group : m_groups) {
+      SharedInk& ink = *group.ink;
+      std::vector<adapt::Patch> own;
+      for (const Member& piece : m_members) {
+        if (piece.key == group.key) {
+          std::ranges::copy(piece.vote, std::back_inserter(own));
+        }
+      }
+      if (own.empty()) {
+        ink.patches.erase(this);
+        continue;
+      }
+      ink.patches[this] = std::move(own);
+      std::vector<adapt::Patch> all;
+      for (const auto& [surface, patches] : ink.patches) {
+        std::ranges::copy(patches, std::back_inserter(all));
+      }
+      const bool first = !ink.hold.decided();
+      if (!ink.hold.measure(adapt::brightOver(all), moving, now, dueMs)) {
+        continue;
+      }
+      if (first) {
+        ink.shown.snap(position(ink.hold.ink()));
+        group.ticked = ink.shown.current();
+      } else {
+        turn(ink.shown, ink.hold.ink());
+      }
+    }
+  }
+
+  void RoleInks::remember(const std::string& workspace) {
+    auto& inks = m_remembered[workspace];
+    inks.clear();
+    for (const Group& group : m_groups) {
+      if (group.follows && group.ink->hold.decided()) {
+        inks.emplace_back(group.key, group.ink->hold.ink());
+      }
+    }
+  }
+
+  void RoleInks::recall(const std::string& workspace, bool undecidedOnly) {
+    if (!undecidedOnly) {
+      // The backdrop is another one now: what a grown piece measured when small is no longer there.
+      for (Member& piece : m_members) {
+        piece.small = false;
+      }
+    }
+    const auto it = m_remembered.find(workspace);
+    if (it == m_remembered.end()) {
+      return;
+    }
+    for (const auto& [key, ink] : it->second) {
+      Group* known = group(key);
+      if (known == nullptr || (undecidedOnly && known->ink->hold.decided())) {
+        continue;
+      }
+      SharedInk& shared = *known->ink;
+      if (!shared.hold.decided()) {
+        shared.shown.snap(position(ink));
+        known->ticked = shared.shown.current();
+      } else if (shared.hold.ink() != ink) {
+        turn(shared.shown, ink);
+      }
+      shared.hold.take(ink);
+    }
+  }
+
+  void RoleInks::keepWorkspaces(const std::vector<std::string>& workspaces) {
+    std::erase_if(m_remembered, [&workspaces](const auto& entry) {
+      return std::ranges::find(workspaces, entry.first) == workspaces.end();
+    });
+  }
+
+  void RoleInks::reset() {
+    for (Group& group : m_groups) {
+      group.ink->patches.erase(this);
+    }
+    m_groups.clear();
+    m_members.clear();
+    m_light.reset();
+  }
+
+  float RoleInks::shownOf(glass::Role role, const Group* group) const {
+    if (glass::followsBackdrop(role)) {
+      return group != nullptr ? static_cast<float>(group->ink->shown.current()) : 0.0F;
+    }
+    return glass::followsScheme(role) ? static_cast<float>(m_scheme.current()) : 0.0F;
+  }
+
+  float RoleInks::shown(std::uint64_t identity) const {
+    const Member* piece = member(identity);
+    if (piece == nullptr) {
+      return 0.0F;
+    }
+    const Group* owner = group(piece->key);
+    const RoleGlass& glass = piece->piece.glass;
+    return std::clamp(std::lerp(shownOf(glass.from, owner), shownOf(glass.to, owner), glass.progress), 0.0F, 1.0F);
+  }
+
+  std::vector<RoleInks::Change> RoleInks::takeChanges() {
+    std::vector<Change> changes;
+    for (Member& piece : m_members) {
+      const glass::Role role = piece.piece.glass.becomes;
+      const Group* owner = group(piece.key);
+      const bool follows = glass::followsBackdrop(role);
+      const bool decided = !follows || (owner != nullptr && owner->ink->hold.decided());
+      glass::Ink ink = glass::Ink::White;
+      if (follows) {
+        ink = owner != nullptr ? owner->ink->hold.ink() : ink;
+      } else if (glass::followsScheme(role) && m_light.value_or(false)) {
+        ink = glass::Ink::Black;
+      }
+      if (piece.told != ink || piece.toldRole != role) {
+        changes.push_back({
+            .identity = piece.piece.identity,
+            .ink = ink,
+            .animate = piece.told && piece.toldDecided && piece.toldRole == role,
+        });
+      }
+      piece.told = ink;
+      piece.toldRole = role;
+      piece.toldDecided = decided;
+    }
+    return changes;
+  }
+
+  bool RoleInks::followsBackdrop() const { return std::ranges::any_of(m_groups, &Group::follows); }
+
+  bool RoleInks::flipHeld() const {
+    return std::ranges::any_of(m_groups, [](const Group& group) { return group.ink->hold.held(); });
+  }
+
+  bool RoleInks::tick(double nowMsec) {
+    bool moved = m_scheme.tick(nowMsec);
+    for (Group& group : m_groups) {
+      const bool ticked = group.ink->shown.tick(nowMsec);
+      moved = moved || ticked || group.ticked != group.ink->shown.current();
+      group.ticked = group.ink->shown.current();
+    }
+    return moved;
+  }
+
+  bool RoleInks::animating() const {
+    return m_scheme.animating() || std::ranges::any_of(m_groups, [](const Group& group) {
+      return group.ink->shown.animating() || group.ticked != group.ink->shown.current();
+    });
+  }
+
+} // namespace andromeda

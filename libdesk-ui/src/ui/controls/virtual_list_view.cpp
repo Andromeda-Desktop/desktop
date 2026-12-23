@@ -189,13 +189,23 @@ void VirtualListView::doLayout(Renderer& renderer) {
   const float viewportH = std::max(0.0F, ourH - 2.0F * padV);
   const float scrollbarGutter = m_scroll->scrollbarGutter();
 
-  // Match ScrollView's configured gutter behavior.
-  recomputeMetrics(renderer, innerW);
-  float viewportW = innerW;
-  if (m_scroll->reservesScrollbarGutter() || m_virtualHeight > viewportH + 0.5F) {
-    viewportW = std::max(0.0F, innerW - scrollbarGutter);
-    recomputeMetrics(renderer, viewportW);
+  // The gutter follows ScrollView's rule. The last layout's answer is tried first: the heights are cached for one
+  // width, and items are no shorter in the narrower one, so a second width is measured only when the answer changes.
+  const auto widthFor = [&](bool gutter) { return gutter ? std::max(0.0F, innerW - scrollbarGutter) : innerW; };
+  const auto needsGutter = [&] {
+    return m_scroll->reservesScrollbarGutter() || m_virtualHeight > viewportH + 0.5F;
+  };
+  m_gutter = m_gutter || m_scroll->reservesScrollbarGutter();
+  recomputeMetrics(renderer, widthFor(m_gutter));
+  if (needsGutter() != m_gutter) {
+    m_gutter = !m_gutter;
+    recomputeMetrics(renderer, widthFor(m_gutter));
+    if (needsGutter() && !m_gutter) {
+      m_gutter = true;
+      recomputeMetrics(renderer, widthFor(m_gutter));
+    }
   }
+  const float viewportW = widthFor(m_gutter);
   if (m_anchorBottom && m_virtualHeight < viewportH) {
     const float shift = viewportH - m_virtualHeight;
     for (float& offset : m_itemOffsets) {
@@ -343,7 +353,8 @@ LayoutSize VirtualListView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
 void VirtualListView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
 void VirtualListView::onScrollChanged(float /*offset*/) {
-  markLayoutDirty();
+  // Rows entering the view need binding; the rest of the window keeps its layout.
+  markLocalLayoutDirty();
   if (m_onScrolled) {
     m_onScrolled();
   }
@@ -361,7 +372,7 @@ void VirtualListView::setHoveredIndex(std::optional<std::size_t> index) {
     return;
   }
   m_hoveredIndex = index;
-  markLayoutDirty();
+  markLocalLayoutDirty();
 }
 
 void VirtualListView::activateSlot(const Slot& slot) {

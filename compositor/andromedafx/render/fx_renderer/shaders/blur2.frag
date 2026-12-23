@@ -20,6 +20,8 @@ uniform sampler2D tex;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// The level below is smooth enough to be read once per pixel (blur_reads_once).
+uniform bool single_tap;
 
 #if EFFECTS
 uniform float brightness;
@@ -121,8 +123,6 @@ float corner_alpha(
 // the meaning of each uniform; v_texcoord addresses the full-size texture, as the tex draw's would.
 uniform float liquid;
 uniform float rim;
-uniform bool soft_rim;
-uniform mat3 vibrancy;
 uniform float lens;
 uniform sampler2D lens_tex;
 uniform vec4 tint_mix;
@@ -157,8 +157,8 @@ vec2 lens_mirror(vec2 uv);
 float lens_bend_inside(float d, float bend);
 vec4 lens_sample(sampler2D tex, vec2 uv, vec2 bend);
 float lens_cover(float t, float lens);
-float glass_shade(float on, float d, float scale, vec2 normal, bool soft);
-float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, bool soft, float liquid);
+float glass_shade(float on, float d, float scale, vec2 normal);
+float glass_specular(float shine, float d, float band, float scale, vec2 normal, float near, float liquid);
 float pointer_near(vec2 p, vec4 light);
 float smooth_union(float a, float b, float k);
 
@@ -251,25 +251,30 @@ void main() {
       lens_weight = lens_cover(t, lens);
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, soft_rim, liquid);
-      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal, soft_rim);
+      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
+      shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
     }
   }
 #endif
 #endif
   vec2 uv = texcoord / 2.0;
 
-  vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
+  vec4 color;
+  if (single_tap) {
+    color = sample_texel(uv);
+  } else {
+    vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
 
-  sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
-  sum += sample_texel(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
-  sum += sample_texel(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
-  sum += sample_texel(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
-  sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
+    sum += sample_texel(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
+    sum += sample_texel(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
+    sum += sample_texel(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
+    sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
 
-  vec4 color = sum / 12.0;
+    color = sum / 12.0;
+  }
 #if COMPOSITE && GLASS
   // The outer bezel shows the sharp backdrop copy (full size), bent, over the blur, and takes the blur's grade below.
   if (lens_weight > 0.0) {
@@ -301,9 +306,8 @@ void main() {
     color = clamp(color, 0.0, 1.0);
   }
 #if GLASS
-  if (vibrancy != mat3(1.0) || tint_mix.a != 0.0) {
-    color.rgb = max(vibrancy * color.rgb, 0.0);
-    color.rgb = mix(color.rgb, tint_mix.rgb * color.a, tint_mix.a);
+  if (tint_mix.a != 0.0) {
+    color.rgb = mix(max(color.rgb, 0.0), tint_mix.rgb * color.a, tint_mix.a);
   }
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.

@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::guard::{Kind, Pressure, Unit, UnitKey};
+use crate::guard::{Kind, Pressure, STALL_WATCH_LINE, Unit, UnitKey};
+use crate::memory::parse_psi;
 
 /// One process of a cgroup, from `/proc/<pid>/stat` and `status`.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +66,7 @@ impl<'a> Split<'a> {
                 key: UnitKey { cgroup: self.cgroup.to_owned(), pid: head.pid, start_ticks: head.start },
                 kind,
                 bytes: members.iter().map(|p| p.bytes).sum(),
+                stalled: false,
             },
             pids: members.iter().map(|p| (p.pid, p.start)).collect(),
             label,
@@ -231,10 +233,19 @@ pub fn scan(app_slice: &Path, windows: Option<&Windows>) -> (Vec<Job>, Vec<Strin
         }
         let procs: Vec<Proc> = pids.into_iter().filter_map(read_proc).collect();
         if !procs.is_empty() {
-            jobs.extend(group(&cgroup, &procs, windows));
+            let stalled = stall(&dir) >= STALL_WATCH_LINE;
+            jobs.extend(group(&cgroup, &procs, windows).into_iter().map(|mut job| {
+                job.unit.stalled = stalled;
+                job
+            }));
         }
     }
     (jobs, paused)
+}
+
+/// `full avg10` of a cgroup, the number systemd-oomd compares with its pressure limit; 0 when it cannot be read.
+pub fn stall(cgroup: &Path) -> f64 {
+    parse_psi(&fs::read_to_string(cgroup.join("memory.pressure")).unwrap_or_default()).1
 }
 
 /// Freezes the job's processes in `<cgroup>/andromeda-guard`; again on each tick, it moves the ones that started since.
@@ -283,7 +294,7 @@ pub fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
 
 /// RAM and swap use as systemd-oomd counts them (oomd-util.c: `MemTotal - MemAvailable`, `SwapTotal - SwapFree`).
 /// Without swap, swap counts as full, so RAM alone decides.
-pub fn pressure(meminfo: &str, critical: bool) -> Option<Pressure> {
+pub fn pressure(meminfo: &str, critical: bool, stall: f64) -> Option<Pressure> {
     let total = meminfo_kb(meminfo, "MemTotal:")?;
     let available = meminfo_kb(meminfo, "MemAvailable:")?;
     let swap_total = meminfo_kb(meminfo, "SwapTotal:").unwrap_or(0);
@@ -294,6 +305,7 @@ pub fn pressure(meminfo: &str, critical: bool) -> Option<Pressure> {
         ram_used: share(total.saturating_sub(available), total),
         swap_used: share(swap_total.saturating_sub(swap_free), swap_total),
         critical,
+        stall,
     })
 }
 
@@ -523,10 +535,11 @@ mod tests {
     #[test]
     fn pressure_matches_oomd_and_treats_no_swap_as_full() {
         let info = "MemTotal: 1000 kB\nMemFree: 50 kB\nMemAvailable: 100 kB\nSwapTotal: 2000 kB\nSwapFree: 200 kB\n";
-        let got = pressure(info, false).unwrap_or(Pressure { ram_used: 0.0, swap_used: 0.0, critical: true });
+        let none = Pressure { ram_used: 0.0, swap_used: 0.0, critical: true, stall: 0.0 };
+        let got = pressure(info, false, 0.0).unwrap_or(none);
         assert!((got.ram_used - 0.9).abs() < 1e-9 && (got.swap_used - 0.9).abs() < 1e-9, "{got:?}");
         let no_swap = "MemTotal: 1000 kB\nMemAvailable: 100 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n";
-        assert!(pressure(no_swap, false).is_some_and(|p| (p.swap_used - 1.0).abs() < 1e-9));
+        assert!(pressure(no_swap, false, 0.0).is_some_and(|p| (p.swap_used - 1.0).abs() < 1e-9));
     }
 
     #[test]

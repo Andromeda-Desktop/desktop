@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <ctime>
 #include <unordered_map>
@@ -18,16 +19,34 @@ namespace andromeda::index {
         | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_DONT_FOLLOW | IN_EXCL_UNLINK;
     constexpr std::int64_t kNanosPerDay = 86'400LL * 1'000'000'000LL;
 
+    // Each watch keeps its folder's inode in kernel memory (about 1 KB). The sweep finds changes in the other folders.
+    constexpr std::size_t kMaxWatches = 50'000;
+
+    std::int64_t recentSince() {
+      return static_cast<std::int64_t>(std::time(nullptr)) * 1'000'000'000LL - LiveIndex::kRecentDays * kNanosPerDay;
+    }
+
     std::string join(const std::string& folder, const std::string& name) {
       return folder.ends_with('/') ? folder + name : folder + "/" + name;
     }
   } // namespace
 
-  LiveIndex::LiveIndex(IndexDb& db, std::filesystem::path root) : m_db(db), m_root(root.string()) {
-    struct stat st {};
-    if (stat(m_root.c_str(), &st) == 0) {
-      m_device = st.st_dev;
+  LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots) : m_db(db) {
+    for (const std::filesystem::path& root : roots) {
+      struct stat st {};
+      const bool read = stat(root.c_str(), &st) == 0;
+      m_roots.push_back({.path = root.string(), .device = read ? st.st_dev : 0});
     }
+  }
+
+  const LiveIndex::Root* LiveIndex::rootOf(const std::string& path) const {
+    const Root* best = nullptr;
+    for (const Root& root : m_roots) {
+      if ((path == root.path || path.starts_with(join(root.path, ""))) && (best == nullptr || root.path.size() > best->path.size())) {
+        best = &root;
+      }
+    }
+    return best;
   }
 
   LiveIndex::~LiveIndex() {
@@ -41,18 +60,29 @@ namespace andromeda::index {
     if (m_fd < 0) {
       return -1;
     }
-    const std::int64_t recent = static_cast<std::int64_t>(std::time(nullptr)) * 1'000'000'000LL - kRecentDays * kNanosPerDay;
-    for (const Folder& folder : m_db.folders()) {
-      const bool top = folder.path == m_root || folder.path == join(m_root, "Desktop")
-          || folder.path == join(m_root, "Documents") || folder.path == join(m_root, "Downloads");
-      if (top || folder.mtime >= recent) {
+    std::vector<Folder> recent;
+    for (Folder& folder : m_db.folders()) {
+      const bool top = std::ranges::any_of(m_roots, [&](const Root& root) {
+        return folder.path == root.path || folder.path == join(root.path, "Desktop")
+            || folder.path == join(root.path, "Documents") || folder.path == join(root.path, "Downloads");
+      });
+      if (top) {
         watch(folder.id, folder.path);
+      } else if (folder.mtime >= recentSince()) {
+        recent.push_back(std::move(folder));
       }
+    }
+    std::ranges::sort(recent, std::ranges::greater{}, &Folder::mtime);
+    for (const Folder& folder : recent) {
+      watch(folder.id, folder.path);
     }
     return m_fd;
   }
 
   void LiveIndex::watch(std::int64_t id, const std::string& path) {
+    if (m_byWatch.size() >= kMaxWatches) {
+      return;
+    }
     const int wd = inotify_add_watch(m_fd, path.c_str(), kWatchMask);
     if (wd >= 0) {
       // inotify gives a renamed folder its old wd: the new row takes the watch, so unwatching the old row keeps it.
@@ -141,8 +171,9 @@ namespace andromeda::index {
     }
     const auto until = budget == std::chrono::milliseconds::max() ? std::chrono::steady_clock::time_point::max()
                                                                    : std::chrono::steady_clock::now() + budget;
-    for (; m_sweepNext < m_sweepFolders.size(); ++m_sweepNext) {
-      if ((m_sweepNext & 63) == 0 && m_sweepNext != 0 && std::chrono::steady_clock::now() >= until) {
+    // The clock is read for each folder: on a busy disk one cold read can take longer than the budget.
+    for (bool any = false; m_sweepNext < m_sweepFolders.size(); ++m_sweepNext, any = true) {
+      if (any && std::chrono::steady_clock::now() >= until) {
         return false;
       }
       const Folder& folder = m_sweepFolders[m_sweepNext];
@@ -157,21 +188,26 @@ namespace andromeda::index {
   }
 
   void LiveIndex::rescan(std::int64_t id, const std::string& path) {
+    const Root* root = rootOf(path);
+    if (root == nullptr) {
+      return;
+    }
+    const bool isRoot = path == root->path;
     std::vector<DiskEntry> entries;
-    const FolderRead read = readFolder(path, path == m_root, m_device, entries);
+    const FolderRead read = readFolder(path, isRoot, root->device, entries);
     if (read == FolderRead::Missing) {
       // The parent's rescan removes the row; only the watch goes here.
       unwatch(id);
       return;
     }
-    if (path != m_root) {
+    if (!isRoot) {
       m_db.setType(id, read == FolderRead::Repo ? EntryType::Repo : EntryType::Folder);
     }
     std::unordered_map<std::string, Child> known;
     for (Child& child : m_db.children(id)) {
       known.emplace(child.name, std::move(child));
     }
-    // A marker that appeared (git init) empties the folder in the index and may make it a Repo; `entries` is empty.
+    // A skip marker that appeared empties the folder in the index: `entries` is empty.
     for (const DiskEntry& entry : entries) {
       const auto it = known.find(entry.name);
       if (it != known.end() && it->second.isDir == entry.isDir) {
@@ -191,8 +227,12 @@ namespace andromeda::index {
                                             entry.isDir ? EntryType::Folder : EntryType::File);
       if (entry.isDir) {
         const std::string childPath = join(path, entry.name);
+        // Watched before it is read, so no change is lost; an unpacked tree of old folders keeps no watches.
         watch(childId, childPath);
         rescan(childId, childPath);
+        if (entry.mtime < recentSince()) {
+          unwatch(childId);
+        }
       }
     }
     for (const auto& [name, child] : known) {

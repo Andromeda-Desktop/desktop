@@ -395,7 +395,7 @@ ANDROMEDA_TEST(disablingUnderfullCenteringLeftAlignsTheWholeStrip) {
   CHECK_EQ(fixture.layout.columnX(0, kViewport), 0);
 }
 
-ANDROMEDA_TEST(horizontalResizeRecentersAnUnderfullStripImmediately) {
+ANDROMEDA_TEST(aDraggedEdgeOfACenteredStripMovesAlone) {
   Fixture fixture;
   fixture.addColumns(2);
   CHECK(fixture.layout.setWidthFraction(0, 1.0 / 3));
@@ -411,17 +411,17 @@ ANDROMEDA_TEST(horizontalResizeRecentersAnUnderfullStripImmediately) {
   resize->applyDelta(100.0, 0.0, kUsable);
   fixture.layout.arrange(kUsable);
 
-  const int firstXAfter = fixture.layout.targetBox(stub(0)).x;
   const wlr_box secondAfter = fixture.layout.targetBox(stub(1));
-  CHECK_EQ(firstXAfter, firstXBefore - 100);
+  CHECK_EQ(fixture.layout.targetBox(stub(0)).x, firstXBefore);
+  CHECK_EQ(secondAfter.x, secondBefore.x);
   CHECK_EQ(secondAfter.x + secondAfter.width, rightBefore + 100);
-  CHECK(
-      std::abs(
-          (firstXAfter - fixture.config.edgePad)
-          - (kUsable.width - fixture.config.edgePad - secondAfter.x - secondAfter.width)
-      )
-      <= 1
-  );
+
+  // The release pulls the scroll back into range, which centers the strip again.
+  fixture.layout.clampScroll(kUsable.width - 2 * fixture.config.edgePad);
+  fixture.layout.arrange(kUsable);
+  const wlr_box rested = fixture.layout.targetBox(stub(1));
+  const int leftSpace = fixture.layout.targetBox(stub(0)).x - fixture.config.edgePad;
+  CHECK(std::abs(leftSpace - (kUsable.width - fixture.config.edgePad - rested.x - rested.width)) <= 1);
 }
 
 ANDROMEDA_TEST(leftwardResizeGrowsCurrentColumnAfterPreviousHitsMinimumWidth) {

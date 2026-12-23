@@ -13,7 +13,6 @@
 #include <utility>
 
 struct SystemStats;
-class ConfigService;
 class Glyph;
 class Graph;
 class Label;
@@ -55,7 +54,6 @@ public:
     bool showLabel = true;
     float labelMinWidth = 0.0F;
     bool shadow = true;
-    ConfigService* config = nullptr;
   };
 
   DesktopSysmonWidget(SystemMonitorService* monitor, Options options);
@@ -80,7 +78,6 @@ private:
   void syncValueColor();
   [[nodiscard]] std::string formatValueFor(DesktopSysmonStat stat) const;
   void syncLabel();
-  void clearGraph();
   void updateGraph(Renderer& renderer);
   [[nodiscard]] float scrollProgressForSample(std::chrono::steady_clock::time_point sampledAt) const;
   [[nodiscard]] double currentNormalized() const;
@@ -94,7 +91,6 @@ private:
   [[nodiscard]] static const char* glyphName(DesktopSysmonStat stat);
 
   SystemMonitorService* m_monitor;
-  ConfigService* m_config = nullptr;
   DesktopSysmonStat m_stat;
   std::optional<DesktopSysmonStat> m_stat2;
   DesktopSysmonDisplayMode m_displayMode;

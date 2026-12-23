@@ -6,7 +6,7 @@
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
 #include "render/core/wallpaper_types.h"
-#include "system/sysmon_threshold_profile.h"
+#include "shell/chrome_hiding.h"
 #include "ui/shadow_style.h"
 #include "ui/style.h"
 
@@ -65,81 +65,33 @@ inline constexpr std::string_view kCapsuleGroupTokenPrefix = "group:";
 [[nodiscard]] std::string capsuleGroupTokenId(std::string_view laneEntry);
 [[nodiscard]] std::string makeCapsuleGroupToken(std::string_view groupId);
 
-struct BarDeadZoneOverride {
-  std::optional<std::unordered_map<std::string, std::string>> actions;
-  std::optional<bool> clickThrough;
-
-  bool operator==(const BarDeadZoneOverride&) const = default;
-};
-
 struct BarMonitorOverride {
   std::string match;
   std::optional<std::string> position;
   std::optional<bool> enabled;
-  std::optional<bool> autoHide;
-  std::optional<std::int32_t> autoHideDelayMs;
-  std::optional<bool> smartAutoHide;
-  std::optional<bool> showOnWorkspaceSwitch;
-  std::optional<bool> reserveSpace;
-  std::optional<std::string> layer; // top | overlay | auto
+  std::optional<shell::ChromeHiding> hide;
   std::optional<std::int32_t> thickness;
-  std::optional<float> backgroundOpacity;
   std::optional<bool> compositorBlur;
-  std::optional<ColorSpec> border;
   std::optional<float> borderWidth;
-  std::optional<std::int32_t> radius;
   std::optional<std::int32_t> radiusTopLeft;
   std::optional<std::int32_t> radiusTopRight;
   std::optional<std::int32_t> radiusBottomLeft;
   std::optional<std::int32_t> radiusBottomRight;
-  std::optional<bool> concaveEdgeCorners;
   std::optional<std::int32_t> marginEnds;         // inset from each end of the bar along its main axis
   std::optional<std::int32_t> marginEdge;         // distance from the nearest screen edge (floats the bar when > 0)
-  std::optional<std::int32_t> marginOppositeEdge; // extra reserved space on the inward side of the bar
   std::optional<std::int32_t> padding;            // main-axis padding from bar edges to start/end sections
   std::optional<std::int32_t> widgetSpacing;      // gap between widgets within a section
   std::optional<bool> shadow;                     // use the global shell shadow on this bar
-  std::optional<bool> contactShadow;              // dark gradient between attached panel and bar
-  std::optional<std::int32_t> panelOverlap;       // logical px the attached panel overlaps the bar edge (seam tuning)
   std::optional<float> capsuleThickness;          // capsule cross-size as a fraction of bar thickness
-  std::optional<std::string> fontFamily;          // unset = inherit the shell font (font.ui)
   std::optional<float> scale;
-  std::optional<float> fontScale;
   std::optional<std::vector<std::string>> startWidgets;
   std::optional<std::vector<std::string>> centerWidgets;
   std::optional<std::vector<std::string>> endWidgets;
-  std::optional<bool> widgetCapsuleDefault;
-  std::optional<ColorSpec> widgetCapsuleFill;
-  bool widgetCapsuleBorderSpecified = false;
-  std::optional<ColorSpec> widgetCapsuleBorder;
-  std::optional<ColorSpec> widgetCapsuleForeground;
-  std::optional<ColorSpec> widgetColor;
-  std::optional<ColorSpec> widgetIconColor;
   std::optional<std::vector<BarCapsuleGroupStyle>> widgetCapsuleGroups;
-  std::optional<double> widgetCapsulePadding;
   std::optional<double> widgetCapsuleRadius;
-  std::optional<double> widgetCapsuleOpacity;
-  std::optional<float> widgetCapsuleBorderWidth;
-  std::optional<bool> hoverHighlight;
   std::optional<bool> showTooltip;
-  BarDeadZoneOverride deadZone;
-
-  [[nodiscard]] bool isAutoHideEnabled(bool baseAutoHide, bool baseSmartAutoHide) const noexcept {
-    return autoHide.value_or(baseAutoHide) || smartAutoHide.value_or(baseSmartAutoHide);
-  }
 
   bool operator==(const BarMonitorOverride&) const = default;
-};
-
-struct BarDeadZoneConfig {
-  // Gesture -> action bindings for the parts of the bar no widget covers. Same grammar as widget
-  // actions; see widget_action.h.
-  std::unordered_map<std::string, std::string> actions;
-  // Shrink the bar's input region to its widget sections so clicks on the rest of the bar reach
-  // the window below. The dead zone then takes no input, so its actions never fire.
-  bool clickThrough = false;
-
-  bool operator==(const BarDeadZoneConfig&) const = default;
 };
 
 struct BarConfig {
@@ -149,80 +101,37 @@ struct BarConfig {
   std::string name = "default";
   std::string position = "top";
   bool enabled = true;
-  bool autoHide = false;             // slide out when the pointer leaves; reveal on edge approach
-  std::int32_t autoHideDelayMs = 0;  // wait after pointer leaves before hiding; 0 hides immediately
-  bool smartAutoHide = false;        // hide while the active workspace has windows; show when it is empty
-  bool showOnWorkspaceSwitch = true; // with auto_hide: briefly reveal when the active workspace changes
-
-  [[nodiscard]] constexpr bool isAutoHideEnabled() const noexcept { return autoHide || smartAutoHide; }
-  bool reserveSpace = true;  // reserve compositor exclusive zone; applies with or without auto_hide
-  std::string layer = "top"; // top | overlay | auto (Top, Overlay while an attached panel is open); attached panels use the same layer
+  shell::ChromeHiding hide = shell::ChromeHiding::Never;
+  // Not a config key: `bar-layer-set` (IPC) sets top | overlay | auto (Overlay while an attached panel is open).
+  std::string layer = "top";
   std::int32_t thickness = static_cast<std::int32_t>(Style::barThicknessDefault);
-  float backgroundOpacity = 0.70F; // tint_regular token alpha (0xb3)
-  // A fixed body alpha that ignores the glass slider (board desktop-layouts.html section 1: the near-opaque Windows
-  // taskbar); unset = glass at background_opacity.
+  // A fixed body alpha that ignores Glass Tint (board desktop-layouts.html section 1: the near-opaque Windows
+  // taskbar); 0 on a full bar leaves no surface (the macOS menu bar); unset = glass.
   std::optional<float> solidOpacity;
   bool compositorBlur = true;
   bool islands = true; // one floating pill per section instead of one full-length background
-  // Inside outline for the bar background; attached panels inherit the resolved values.
-  ColorSpec border = colorSpecFromRole(ColorRole::Stroke);
   float borderWidth = 0.0F;
-  std::int32_t radius = static_cast<std::int32_t>(Tokens::radiusR20);
   std::int32_t radiusTopLeft = static_cast<std::int32_t>(Tokens::radiusR20);
   std::int32_t radiusTopRight = static_cast<std::int32_t>(Tokens::radiusR20);
   std::int32_t radiusBottomLeft = static_cast<std::int32_t>(Tokens::radiusR20);
   std::int32_t radiusBottomRight = static_cast<std::int32_t>(Tokens::radiusR20);
-  bool concaveEdgeCorners = true;
   std::int32_t marginEnds = 100;       // inset from each end of the bar along its main axis
   std::int32_t marginEdge = 8;         // distance from the nearest screen edge (floats the bar when > 0)
-  std::int32_t marginOppositeEdge = 0; // extra reserved space on the inward side of the bar
   std::int32_t padding = 14;           // main-axis padding from bar edges to start/end sections
   std::int32_t paddingEnd = -1;        // padding at the trailing end; -1 uses `padding`
   std::int32_t widgetSpacing = 6;      // gap between widgets within a section
   bool shadow = true;                  // use the global shell shadow
-  bool contactShadow = false;          // dark gradient between attached panel and bar
-  // Logical px the attached panel overlaps the bar edge so their seam is hidden. The ideal value depends on the
-  // compositor and the output's fractional scale (physical-pixel rounding), so it is exposed for per-bar/per-monitor
-  // tuning. Negative values pull the panel away from the bar.
-  std::int32_t panelOverlap = 1;
   float capsuleThickness = 0.76F; // capsule cross-size as a fraction of bar thickness
   float scale = 1.0F;             // content scale multiplier for glyphs and text
-  float fontScale = 1.0F;         // font scale multiplier, independent of content scale
-  int fontWeight = 500;           // primary label weight for bar widgets
-  // Typeface for this bar's widgets; unset inherits the shell font (font.ui). Per-widget `font_family` overrides.
-  std::optional<std::string> fontFamily;
   // The design reference's islands (docs/design-system.md "Bar islands"); the center is the live activity's place.
   std::vector<std::string> startWidgets = {"active_window", "workspaces"};
   std::vector<std::string> centerWidgets = {};
   std::vector<std::string> endWidgets = {"network", "volume", "battery", "clock"};
-  // When true, widgets on this bar use a capsule unless `[widget.*] capsule = false`.
-  bool widgetCapsuleDefault = false;
-  ColorSpec widgetCapsuleFill = colorSpecFromRole(ColorRole::Fill2);
-  // When set, bar widgets with capsules use this for icon + primary label color unless overridden per widget.
-  std::optional<ColorSpec> widgetCapsuleForeground;
-  // Default primary label color for all widgets on this bar (same as per-widget `color`); per-widget `color`
-  // overrides.
-  std::optional<ColorSpec> widgetColor;
-  // Default icon color for all widgets on this bar (same as per-widget `color`); per-widget `color`
-  // overrides.
-  std::optional<ColorSpec> widgetIconColor;
   std::vector<BarCapsuleGroupStyle> widgetCapsuleGroups;
-  // Inner padding between capsule edge and widget content (logical px), multiplied by widget content scale on the bar.
-  float widgetCapsulePadding = Style::barCapsuleInsetSymbol;
   // Capsule corner radius in logical pixels before content-scale; unset means automatic pill radius.
   std::optional<double> widgetCapsuleRadius;
-  // Capsule background opacity multiplier (0.0–1.0).
-  float widgetCapsuleOpacity = 1.0F;
-  // True when `capsule_border` appears under `[bar.*]` (empty value = no outline for widgets that inherit border).
-  bool widgetCapsuleBorderSpecified = false;
-  std::optional<ColorSpec> widgetCapsuleBorder;
-  // Capsule outline thickness in logical pixels before content-scale; only drawn when a border color is set.
-  float widgetCapsuleBorderWidth = Style::borderWidth;
-  // Soft tint of a widget's foreground color over the widget under the pointer (per member in capsule groups).
-  bool hoverHighlight = true;
   // Default for the per-widget `show_tooltip`; widgets on this bar show hover tooltips unless overridden.
   bool showTooltip = true;
-  BarDeadZoneConfig deadZone;
   std::vector<BarMonitorOverride> monitorOverrides;
 
   bool operator==(const BarConfig&) const = default;
@@ -256,7 +165,6 @@ struct SessionPanelActionConfig {
 
 struct ShellSessionConfig {
   std::vector<SessionPanelActionConfig> actions;
-  bool showShortcuts = true;
   // Optional overrides for built-in session power commands. Empty = auto-detect at runtime.
   struct ShellSessionPowerConfig {
     // Shell strings run with `/bin/sh -lc` (shell=True).
@@ -348,10 +256,6 @@ struct FocusFilterConfig {
 
 struct IdleConfig {
   std::vector<IdleBehaviorConfig> behaviors;
-  /// When > 0, after the compositor reports idle the shell dims the screen with a black overlay
-  /// (component.lock.idle_warning_dim) over this many seconds, then runs `command`. Compositor activity during
-  /// the fade cancels. When 0, the idle command runs immediately with no overlay.
-  float preActionFadeSeconds = 10.0F;
   // The presence sensor (System1 Sensors.ClaimPresence): "off", "dim", or "lock" (dim, then lock leaveDelaySeconds
   // later) when you leave; wake a blanked screen when you come back within a minute.
   std::string onLeave = "off";
@@ -403,7 +307,7 @@ void normalizeIdleBehaviorAction(IdleBehaviorConfig& behavior);
 using ConfigOverrideValue = std::variant<
     bool, std::int64_t, double, std::string, std::vector<std::string>,
     std::vector<SessionPanelActionConfig>, std::vector<IdleBehaviorConfig>, std::vector<NotificationFilterConfig>,
-    std::vector<KeyChord>, std::vector<BarCapsuleGroupStyle>>;
+    std::vector<BarCapsuleGroupStyle>>;
 
 // Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
 // Layout row): Save copies them to the state file once the commit lands, Restore puts `paths` back inside the commit
@@ -451,17 +355,11 @@ struct WidgetBarCapsuleSpec {
 
 struct CommonWidgetOptions {
   bool enabled = true;
-  bool anchor = false;
   bool interactive = true;
   float contentScale = 1.0F;
-  float fontScale = 1.0F;
   bool showTooltip = true;
   std::optional<ColorSpec> color;
-  std::optional<ColorSpec> iconColor;
-  std::optional<std::int64_t> labelFontWeight;
-  std::string labelFontFamily;
   WidgetBarCapsuleSpec capsule;
-  std::string scrollRepeat = "auto";
   bool enableScroll = true;
 };
 
@@ -491,6 +389,8 @@ struct WidgetConfig {
 // Merges `[bar.*]` capsule defaults with `[widget.*]` overrides (see CONFIG.md). Size/style fields such as
 // `radius` are populated even when `enabled` is false so widgets can reuse capsule styling internally.
 [[nodiscard]] WidgetBarCapsuleSpec resolveWidgetBarCapsuleSpec(const BarConfig& bar, const WidgetConfig* widget);
+// The types that round their own pills and groups with `widget.<name>.capsule_radius`.
+[[nodiscard]] bool widgetTypeReadsCapsuleRadius(std::string_view type);
 [[nodiscard]] CommonWidgetOptions resolveCommonWidgetOptions(
     const BarConfig& bar, const WidgetConfig* widget, std::string_view widgetType, float barScale
 );
@@ -516,8 +416,6 @@ capsuleGroupRefsForMonitorScope(const BarConfig& bar, const BarMonitorOverride& 
 );
 [[nodiscard]] float
 resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std::string_view context = "widget.scale");
-[[nodiscard]] float
-resolveWidgetFontScale(float barFontScale, const WidgetConfig* widget, std::string_view context = "widget");
 
 // Shared output selector matching used by monitor-scoped config and IPC selectors.
 // Matches connector name exactly, or a word-boundary token within output description.
@@ -557,8 +455,6 @@ struct WallpaperAutomationConfig {
   bool enabled = false;
   std::int32_t intervalSeconds = 1800;
   Order order = Order::Random;
-  bool recursive = false;
-  bool pauseOnFullscreen = false;
 
   bool operator==(const WallpaperAutomationConfig&) const = default;
 };
@@ -573,8 +469,6 @@ struct WallpaperConfig {
                                                   WallpaperTransition::Vortex,  WallpaperTransition::Pixel,
                                                   WallpaperTransition::Diamond, WallpaperTransition::Golden,
                                                   WallpaperTransition::Melt};
-  float transitionDurationMs = 1500.0F;
-  float edgeSmoothness = 0.3F;
   bool transitionOnStartup = false;
   std::string directory;      // empty = XDG_PICTURES_DIR
   std::string directoryLight; // empty = directory
@@ -651,14 +545,11 @@ struct LockscreenConfig {
                                                    LockscreenTransition::Vortex,  LockscreenTransition::Pixel,
                                                    LockscreenTransition::Diamond, LockscreenTransition::Golden,
                                                    LockscreenTransition::Melt};
-  float transitionDurationMs = 1500.0F;
-  float edgeSmoothness = 0.3F;
   float blurIntensity = 0.5F;
   float tintIntensity = 0.3F;
   std::string wallpaper;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
-  std::vector<std::string> monitors;
 
   bool operator==(const LockscreenConfig&) const = default;
 };
@@ -721,6 +612,12 @@ enum class DockLauncherPosition : std::uint8_t {
   End = 2,
 };
 
+constexpr EnumOption<shell::ChromeHiding> kChromeHidings[] = {
+    {shell::ChromeHiding::Never, "never", "settings.options.chrome-hide.never"},
+    {shell::ChromeHiding::WhenCovered, "covered", "settings.options.chrome-hide.covered"},
+    {shell::ChromeHiding::Always, "always", "settings.options.chrome-hide.always"},
+};
+
 constexpr EnumOption<DockLauncherPosition> kDockLauncherPositions[] = {
     {DockLauncherPosition::None, "none", "settings.options.dock-launcher-position.none"},
     {DockLauncherPosition::Start, "start", "settings.options.dock-launcher-position.start"},
@@ -735,42 +632,18 @@ struct DockMonitorOverride {
   std::optional<DockEdge> position;
   std::optional<bool> activeMonitorOnly;
   std::optional<std::int32_t> iconSize;
-  std::optional<std::int32_t> mainAxisPadding;
-  std::optional<std::int32_t> crossAxisPadding;
-  std::optional<std::int32_t> itemSpacing;
-  std::optional<float> backgroundOpacity;
   std::optional<bool> compositorBlur;
-  std::optional<ColorSpec> border;
-  std::optional<float> borderWidth;
   std::optional<std::int32_t> radius;
-  std::optional<std::int32_t> radiusTopLeft;
-  std::optional<std::int32_t> radiusTopRight;
-  std::optional<std::int32_t> radiusBottomLeft;
-  std::optional<std::int32_t> radiusBottomRight;
-  std::optional<bool> concaveEdgeCorners;
-  std::optional<std::int32_t> marginEnds;
-  std::optional<std::int32_t> marginEdge;
-  std::optional<bool> shadow;
   std::optional<bool> showRunning;
-  std::optional<bool> autoHide;
-  std::optional<bool> smartAutoHide;
-  std::optional<std::string> layer;
-  std::optional<bool> reserveSpace;
-  std::optional<float> activeScale;
-  std::optional<float> inactiveScale;
+  std::optional<shell::ChromeHiding> hide;
   std::optional<bool> magnification;
   std::optional<float> magnificationScale;
-  std::optional<float> activeOpacity;
-  std::optional<float> inactiveOpacity;
   std::optional<bool> showDots;
   std::optional<bool> runningBar;
-  std::optional<bool> showInstanceCount;
   std::optional<bool> showTrash;
   std::optional<bool> showStacks;
   std::optional<DockLauncherPosition> launcherPosition;
   std::optional<std::string> launcherIcon;
-  std::optional<std::string> launcherCustomImage;
-  std::optional<bool> launcherCustomImageColorize;
   std::optional<std::vector<std::string>> pinned;
 
   bool operator==(const DockMonitorOverride&) const = default;
@@ -781,47 +654,20 @@ struct DockConfig {
   DockEdge position = DockEdge::Bottom;
   bool activeMonitorOnly = false;    // render only on preferred active output
   std::int32_t iconSize = static_cast<std::int32_t>(Tokens::componentDockIcon);      // icon size in pixels (before ui_scale)
-  std::int32_t mainAxisPadding = static_cast<std::int32_t>(Tokens::componentDockPadding); // inner padding along the icon row (main axis)
-  std::int32_t crossAxisPadding = static_cast<std::int32_t>(Tokens::componentDockPadding); // inner padding perpendicular to the icon row
-  std::int32_t itemSpacing = static_cast<std::int32_t>(Tokens::componentDockGap);     // gap between items
-  float backgroundOpacity = 0.70F; // tint_regular token alpha
   bool compositorBlur = true;
-  // Inside outline for the dock background.
-  ColorSpec border = colorSpecFromRole(ColorRole::Stroke);
-  float borderWidth = 0.0F;
   std::int32_t radius = static_cast<std::int32_t>(Tokens::componentDockRadius);          // dock background corner radius
-  std::int32_t radiusTopLeft = static_cast<std::int32_t>(Tokens::componentDockRadius);     // dock background top-left corner radius
-  std::int32_t radiusTopRight = static_cast<std::int32_t>(Tokens::componentDockRadius);    // dock background top-right corner radius
-  std::int32_t radiusBottomLeft = static_cast<std::int32_t>(Tokens::componentDockRadius);  // dock background bottom-left corner radius
-  std::int32_t radiusBottomRight = static_cast<std::int32_t>(Tokens::componentDockRadius); // dock background bottom-right corner radius
-  bool concaveEdgeCorners = false;     // carve concave corners on the side that touches the screen edge
-  std::int32_t marginEnds = 0;         // inset from each end of the dock along its main axis
-  std::int32_t marginEdge = static_cast<std::int32_t>(Tokens::spaceChromeGap);       // distance from the nearest screen edge (floats the dock when > 0)
-  bool shadow = true;                  // use the global shell shadow
   bool showRunning = true;             // also show running apps not in pinned list
-  bool autoHide = false;               // slide out when not hovered (overlay mode)
-  bool smartAutoHide = false;          // hide while the active workspace has windows; show when it is empty
-  std::string layer = "top";           // top | overlay
-
-  [[nodiscard]] constexpr bool isAutoHideEnabled() const noexcept { return autoHide || smartAutoHide; }
-  bool reserveSpace = true;         // reserve compositor exclusive zone; applies with or without auto_hide
-  float activeScale = 1.0F;         // focused app icon scale
-  float inactiveScale = 1.0F;       // non-focused app icon scale
+  shell::ChromeHiding hide = shell::ChromeHiding::Never;
   bool magnification = true;        // magnify icons near the pointer (macOS-style)
   float magnificationScale = 1.45F; // max icon scale multiplier at the pointer center
-  float activeOpacity = 1.0F;       // focused app icon opacity
-  float inactiveOpacity = 1.0F;     // non-focused app icon opacity
   bool showDots = false;            // show optional running window dots below app icons
   bool runningBar = true;           // short bar under running apps; hidden while show_dots is on
-  bool showInstanceCount = true;    // show a badge with count when app has >1 window
   bool showTrash = true;            // Trash cell after the last item
   bool showStacks = true;           // Shelf after the apps
   DockLauncherPosition launcherPosition = DockLauncherPosition::Start;
   std::string launcherIcon = "grain";         // Tabler glyph name
-  std::string launcherCustomImage;          // image path; overrides launcherIcon glyph when set
-  bool launcherCustomImageColorize = false; // tint the custom image with the icon color role
   // The desktop's own apps: Settings ships with the shell; Files and Terminal with the andromeda package.
-  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.noctalia.Noctalia"};
+  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"};
   std::vector<DockMonitorOverride> monitorOverrides;
   float scale = 1.0F; // resolved accessibility.ui_scale for fixed-size marks; not a config key
   bool operator==(const DockConfig&) const = default;
@@ -898,43 +744,9 @@ struct LockscreenWidgetsConfig {
   bool operator==(const LockscreenWidgetsConfig&) const = default;
 };
 
-struct OsdKindsConfig {
-  bool volume = true;
-  bool volumeOutput = true;
-  bool volumeInput = true;
-  bool brightness = true;
-  bool wifi = true;
-  bool bluetooth = true;
-  bool powerProfile = true;
-  bool caffeine = true;
-  bool nightlight = true;
-  bool dnd = true;
-  bool lockKeys = true;
-  bool keyboardLayout = true;
-  bool media = true;
-  bool mediaVolume = true;
-  bool privacy = true;
-  bool keyboardBacklight = true;
-  bool custom = true;
-  bool operator==(const OsdKindsConfig&) const = default;
-};
-
 struct OsdConfig {
   bool enabled = true; // master gate for all OSD popups
   std::string position = "top_center";
-  std::string positionVertical = "top_center";
-  std::string orientation = "horizontal";
-  std::int32_t hideDelayMs = 1400;
-  float scale = 1.0F;
-  float backgroundOpacity = 0.70F; // tint_regular token alpha
-  bool border = true; // outline around OSD popup cards
-  ColorSpec borderColor = colorSpecFromRole(ColorRole::Stroke);
-  float borderWidth = Style::borderWidth;
-  bool followFocusedOutput = false;
-  int offsetX = 20;
-  int offsetY = 8;
-  std::vector<std::string> monitors;
-  OsdKindsConfig kinds;
 
   bool operator==(const OsdConfig&) const = default;
 };
@@ -942,7 +754,6 @@ struct OsdConfig {
 struct NotificationConfig {
   bool enableDaemon = true;
   bool showAppName = true;
-  bool showActions = true;
   bool keepDismissedInHistory = true;
   int historyRetentionHours = 0;
 
@@ -1010,18 +821,6 @@ enum class PasswordMaskStyle : std::uint8_t {
 constexpr EnumOption<PasswordMaskStyle> kPasswordMaskStyles[] = {
     {PasswordMaskStyle::CircleFilled, "default", "settings.options.shell.password-style.filled-circles"},
     {PasswordMaskStyle::RandomIcons, "random", "settings.options.shell.password-style.random-icons"},
-};
-
-constexpr EnumOption<ShadowDirection> kShadowDirections[] = {
-    {ShadowDirection::Center, "center", "settings.options.shell.shadow-direction.center"},
-    {ShadowDirection::Down, "down", "settings.options.shell.shadow-direction.down"},
-    {ShadowDirection::Up, "up", "settings.options.shell.shadow-direction.up"},
-    {ShadowDirection::Left, "left", "settings.options.shell.shadow-direction.left"},
-    {ShadowDirection::Right, "right", "settings.options.shell.shadow-direction.right"},
-    {ShadowDirection::DownLeft, "down_left", "settings.options.shell.shadow-direction.down-left"},
-    {ShadowDirection::DownRight, "down_right", "settings.options.shell.shadow-direction.down-right"},
-    {ShadowDirection::UpLeft, "up_left", "settings.options.shell.shadow-direction.up-left"},
-    {ShadowDirection::UpRight, "up_right", "settings.options.shell.shadow-direction.up-right"},
 };
 
 enum class PanelPlacement : std::uint8_t {
@@ -1097,7 +896,7 @@ struct DmenuEntryConfig {
   // When set, the activated line is substituted into {selection} and run detached.
   // When unset, the selection is copied to the clipboard.
   std::optional<std::string> exec;
-  // Launcher trigger word (e.g. "ssh"), combined with shell.launcher.provider_prefix like
+  // Launcher trigger word (e.g. "ssh"), combined with the "/" prefix like
   // the built-in providers (-> "/ssh"). Empty leaves the entry reachable only via
   // global = true, otherwise it is unreachable (surfaced as a config warning).
   std::optional<std::string> prefix;
@@ -1155,33 +954,10 @@ struct ShellConfig {
   using ShadowConfig = ShadowStyle;
 
   struct PanelConfig {
-    bool borders = true; // outline on floating panel surfaces
-    ColorSpec borderColor = colorSpecFromRole(ColorRole::Stroke);
-    float borderWidth = Style::borderWidth;
-    bool shadow = true;                    // cast the global [shell.shadow] from panel surfaces
-    bool listItemBackground = false;       // filled rounded background behind launcher/clipboard list items
-    bool wallpaperShowNames = true;        // caption wallpaper picker thumbnails with their file name
-    std::string floatingLayer = "overlay"; // top | overlay; attached panels follow their bar
-    PanelPlacement launcherPlacement = PanelPlacement::Floating;
-    PanelPlacement clipboardPlacement = PanelPlacement::Floating;
     PanelPlacement controlCenterPlacement = PanelPlacement::Floating;
-    PanelPlacement wallpaperPlacement = PanelPlacement::Attached;
-    PanelPlacement polkitPlacement = PanelPlacement::Floating;
-    // Screen position per panel (one of kPanelPositions). Pins a floating panel to that
-    // screen position. An attached panel follows it only when the position lies on its
-    // bar's edge (e.g. bottom_right on a bottom bar aligns to the bar's right end); any
-    // other value keeps it bar-centered. Launcher/clipboard default to "center" (the
-    // historical center-screen behavior for their floating default).
     std::string launcherPosition = "center";
-    std::string clipboardPosition = "center";
-    std::string controlCenterPosition = "auto";
-    std::string wallpaperPosition = "auto";
-    std::string polkitPosition = "center";
     std::int32_t floatingOffset = 8; // logical px gap between a floating/detached panel and the bar edge
     bool openNearClickControlCenter = true;
-    bool openNearClickLauncher = false;
-    bool openNearClickClipboard = false;
-    bool openNearClickWallpaper = false;
 
     bool operator==(const PanelConfig&) const = default;
   };
@@ -1238,26 +1014,13 @@ struct ShellConfig {
     // Simple layout only: show the category chip row under the search field.
     bool categories = true;
     bool categoryIconsOnly = false;
-    bool showNavigationLabels = true;
-    bool showSessionButton = true;
     bool showIcons = true;
-    bool showAppOriginIndicator = true;
-    bool compact = false;
     bool appGrid = false;
-    bool showAppActions = false;
     bool trackUsage = true;
     bool sortByUsage = true;
-    bool ignoreMouse = false;
     // Desktop entry IDs shown in manual order in the Pinned view.
     std::vector<std::string> pinned;
-    /// When true, refresh currency exchange rates from libqalculate's online sources.
-    bool fetchExchangeRates = true;
-    /// Klipy API key for the GIFs and Stickers launcher modes; empty shows an "add your key" row.
-    std::string gifApiKey;
     EmojiSkinTone emojiSkinTone = EmojiSkinTone::None;
-    std::string providerPrefix = "/";
-    /// Paste shortcut after a copy-style launcher activation (calculator, emoji, …).
-    ClipboardAutoPasteMode autoPaste = ClipboardAutoPasteMode::Auto;
 
     struct DmenuConfig {
       std::vector<DmenuEntryConfig> entries;
@@ -1265,23 +1028,9 @@ struct ShellConfig {
       bool operator==(const DmenuConfig&) const = default;
     } dmenu;
 
-    struct PanelsConfig {
-      // Panel ids the panel provider never lists. Setting this in config.toml
-      // replaces the default outright, same as every other list config here.
-      std::vector<std::string> ignored{"polkit", "setup-wizard", "test", "launcher"};
-
-      bool operator==(const PanelsConfig&) const = default;
-    } panels;
-
     std::vector<LauncherProviderConfig> providers;
 
     bool operator==(const LauncherConfig&) const = default;
-  };
-
-  struct KeyboardLayoutConfig {
-    std::unordered_map<std::string, std::string> customLabels;
-
-    bool operator==(const KeyboardLayoutConfig&) const = default;
   };
 
   struct MprisConfig {
@@ -1294,14 +1043,9 @@ struct ShellConfig {
     bool saveToFile = true;
     bool copyToClipboard = true;
     bool freezeScreen = true;
-    bool confirmRegion = false;
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;
-    bool skipAnnotateOnCopySave = false;
-    bool closeOnCopy = true;
-    bool closeOnSave = true;
-    bool copyOnClose = false;
     bool pipeToCommand = false;
     // Adds the capture mode (region, window, ...) to saved filenames.
     bool appendModeSuffix = true;
@@ -1309,22 +1053,8 @@ struct ShellConfig {
     std::string directory;       // empty = XDG Pictures directory
     std::string filenamePattern; // empty = screenshot_%Y%m%d_%H%M%S
     ScreenshotFormat format = ScreenshotFormat::Png;
-    std::int32_t quality = 90; // 1..100; ignored for PNG, 100 = lossless WebP/JPEG XL
-    ScreenshotRegionModifier regionModifier = ScreenshotRegionModifier::None;
-    float regionBorderWidth = 2.0F;
-    float regionDimOpacity = 0.65F;
-    bool showRegionHint = true;
-    bool showRegionDimensions = true;
 
     bool operator==(const ScreenshotConfig&) const = default;
-  };
-
-  struct PrivacyConfig {
-    std::string micFilterRegex;
-    std::string camFilterRegex;
-    std::string screenFilterRegex;
-
-    bool operator==(const PrivacyConfig&) const = default;
   };
 
   enum class WindowSwitcherStyle : std::uint8_t {
@@ -1340,9 +1070,6 @@ struct ShellConfig {
   struct WindowSwitcherConfig {
     WindowSwitcherStyle style = WindowSwitcherStyle::Carousel;
     bool mru = false;
-    bool showCaption = true;
-    bool showCount = true;
-    bool showAppIcon = true;
     bool showAllOutputs = true;
     bool currentWorkspaceOnly = false;
 
@@ -1350,12 +1077,7 @@ struct ShellConfig {
   };
 
   float cornerRadiusScale = 1.0F;
-  bool buttonBorders = true;
-  bool inputBorders = true;
-  bool popupBorders = true;
-  bool popupShadows = true;
-  bool cardBorders = true;
-  bool showCloseButtons = true;
+  bool borders = true;
   std::string lang; // empty = auto-detect from $LC_ALL/$LC_MESSAGES/$LANG
   std::string timeFormat = "{:%H:%M}";
   std::string dateFormat = "%A, %x";
@@ -1369,25 +1091,15 @@ struct ShellConfig {
   bool polkitAgent = true;
   bool automountDrives = true;
   PasswordMaskStyle passwordMaskStyle = PasswordMaskStyle::CircleFilled;
-  /// Readline-style editing shortcuts in every text input (Ctrl+A moves to the start instead of selecting all).
-  bool readlineShortcuts = false;
   std::string avatarPath;
-  bool settingsExpandAllGroups = false;
   bool settingsWindowTranslucent = true;
-  bool showLocation = true;
   bool appIconColorize = false;
   std::optional<ColorSpec> appIconColor;
   bool launchAppsAsSystemdServices = true;
-  std::string launchAppsCustomCommand;
   /// When false, disables Wayland clipboard integration (history panel, data-control binding, Input paste/copy hooks).
   bool clipboardEnabled = true;
-  /// When true, the shell takes over the selection once the application that copied it exits, so the last copied item
-  /// stays pasteable. Independent of history retention: this keeps the live clipboard, not the stored history.
-  bool clipboardKeepFromClosedApps = true;
   /// Maximum unpinned clipboard history entries retained (pinned entries are exempt).
   int clipboardHistoryMaxEntries = static_cast<int>(noctalia::config::kClipboardHistoryDefaultEntries);
-  /// When true, clearing clipboard history or deleting unpinned entries from the panel asks for confirmation first.
-  bool clipboardConfirmClearHistory = true;
   /// Disables per-app tracking and Control Center usage UI.
   bool screenTimeEnabled = false;
   bool sharedGlContext = true;
@@ -1398,10 +1110,8 @@ struct ShellConfig {
   PanelConfig panel;
   LauncherConfig launcher;
   WindowSwitcherConfig windowSwitcher;
-  KeyboardLayoutConfig keyboardLayout;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
-  PrivacyConfig privacy;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
 
@@ -1410,8 +1120,6 @@ struct ShellConfig {
 
 struct WeatherConfig {
   bool enabled = true;
-  bool effects = true;
-  std::int32_t refreshMinutes = 30;
   std::string unit = "metric";
 
   bool operator==(const WeatherConfig&) const = default;
@@ -1453,23 +1161,14 @@ struct CalendarConfig {
   // Event reminder notifications. Gated by CalendarConfig::enabled.
   struct Reminders {
     bool enabled = true;
-    // Honor per-event reminders (VALARM triggers, Google reminder overrides). When false, every
-    // event uses defaultLeadMinutes instead.
-    bool useEventReminders = true;
     // Fallback lead for events that carry no reminder of their own. 0 = notify at event start.
     std::int32_t defaultLeadMinutes = 10;
-    // "HH:MM" local time for the once-a-day all-day event digest; empty disables it.
-    std::string allDayDigestTime = "09:00";
 
     bool operator==(const Reminders&) const = default;
   };
 
   bool enabled = false;
   bool dedupeEvents = false; // collapse an occurrence that appears in more than one calendar, across accounts too
-  std::vector<std::string> dedupeIgnorePatterns; // regexes stripped from a title before two events are compared
-  std::int32_t refreshMinutes = 15;
-  std::string eventDateFormat = "%A %e %B";
-  std::string eventTimeFormat = "%H:%M";
   Reminders reminders;
   std::vector<Account> accounts;
 
@@ -1477,62 +1176,6 @@ struct CalendarConfig {
 };
 
 struct SystemConfig {
-  struct MonitorConfig {
-    // A poll value of 0 disables that metric entirely (no sampling, no wakeups);
-    // any non-zero value is clamped to [kMinPollSeconds, kMaxPollSeconds].
-    static constexpr float kDisabledPollSeconds = 0.0F;
-    static constexpr float kMinPollSeconds = 1.0F;
-    static constexpr float kMaxPollSeconds = 120.0F;
-
-    bool enabled = true;
-    std::string cpuTempSensorPath;
-    float cpuPollSeconds = 2.0F;
-    // GPU probes only run while something displays a GPU stat (SystemMonitorService retain counts),
-    // so an idle machine never wakes a discrete GPU. Set to 0 to stop probing it entirely.
-    float gpuPollSeconds = 5.0F;
-    float memoryPollSeconds = 2.0F;
-    float networkPollSeconds = 3.0F;
-    float diskPollSeconds = 10.0F;
-    double cpuUsageActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuUsage).activityDefault;
-    double cpuUsageCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuUsage).criticalDefault;
-    double cpuTempActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuTemp).activityDefault;
-    double cpuTempCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuTemp).criticalDefault;
-    double cpuFreqActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuFreq).activityDefault;
-    double cpuFreqCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::CpuFreq).criticalDefault;
-    double gpuTempActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuTemp).activityDefault;
-    double gpuTempCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuTemp).criticalDefault;
-    double gpuUsageActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuUsage).activityDefault;
-    double gpuUsageCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuUsage).criticalDefault;
-    double gpuVramActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuVram).activityDefault;
-    double gpuVramCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::GpuVram).criticalDefault;
-    double ramPctActivityThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::RamPct).activityDefault;
-    double ramPctCriticalThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::RamPct).criticalDefault;
-    double swapPctActivityThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::SwapPct).activityDefault;
-    double swapPctCriticalThreshold =
-        noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::SwapPct).criticalDefault;
-    double netRxActivityThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::NetRx).activityDefault;
-    double netRxCriticalThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::NetRx).criticalDefault;
-    double netTxActivityThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::NetTx).activityDefault;
-    double netTxCriticalThreshold = noctalia::sysmon::thresholdProfile(noctalia::sysmon::Stat::NetTx).criticalDefault;
-
-    bool operator==(const MonitorConfig&) const = default;
-  };
-
-  MonitorConfig monitor;
-
   // The background-service warning (Activity): windowless units over these limits notify once.
   struct BackgroundConfig {
     bool warn = true;
@@ -1550,10 +1193,8 @@ struct AudioConfig {
   bool enableSounds = true;
   bool enableVolumeSounds = true;
   bool enableNotificationSounds = true;
-  bool enablePowerSounds = true;
   bool enableScreenshotSounds = true;
   float soundVolume = 0.5F;
-  std::string soundTheme = "freedesktop";
   bool autoSwitchHdmi = true;
 
   bool operator==(const AudioConfig&) const = default;
@@ -1632,25 +1273,6 @@ struct BluetoothConfig {
   bool operator==(const BluetoothConfig&) const = default;
 };
 
-struct KeybindsConfig {
-  std::vector<KeyChord> validate;
-  std::vector<KeyChord> cancel;
-  std::vector<KeyChord> left;
-  std::vector<KeyChord> right;
-  std::vector<KeyChord> up;
-  std::vector<KeyChord> down;
-  std::vector<KeyChord> tabNext;
-  std::vector<KeyChord> tabPrevious;
-  std::vector<KeyChord> deleteEntry;
-  std::vector<KeyChord> copy;
-  std::vector<KeyChord> save;
-  std::vector<KeyChord> selectAll;
-  std::vector<KeyChord> categoryNext;
-  std::vector<KeyChord> categoryPrevious;
-
-  bool operator==(const KeybindsConfig&) const = default;
-};
-
 struct NightLightConfig {
   // Day temperature must be higher than night temperature by at least this much.
   static constexpr std::int32_t kTemperatureMin = 1000;
@@ -1668,7 +1290,7 @@ struct NightLightConfig {
 
 struct LocationConfig {
   // Single source of truth for "where am I". Resolution priority:
-  //   auto_locate (GeoClue) -> address (geocoded) -> manual latitude/longitude.
+  //   auto_locate (GeoClue) -> address (geocoded).
   // When customSchedule is true, explicit sunset/sunrise times override coordinates.
   // Consumed by the weather service, night light, and theme auto mode.
   bool autoLocate = false;     // resolve coordinates from GeoClue
@@ -1676,8 +1298,6 @@ struct LocationConfig {
   bool customSchedule = false; // when true, use sunset/sunrise times instead of coordinates
   std::string sunset;          // HH:MM night start, used only when customSchedule is true
   std::string sunrise;         // HH:MM day start, used only when customSchedule is true
-  std::optional<double> latitude;
-  std::optional<double> longitude;
 
   bool operator==(const LocationConfig&) const = default;
 };
@@ -1793,7 +1413,6 @@ struct ThemeConfig {
   ThemeMode mode = ThemeMode::Light; // the shell is the system scheme; another client changing it is adopted
   ShellThemeMode shellMode = ShellThemeMode::Follow;
   bool pureBlackDark = false;
-  bool syncColorScheme = true;
   bool toolkitThemes = true; // GTK, Qt, KDE and fcitx5 colors from the design tokens (toolkit_theme_files)
   AccentSource accentSource = AccentSource::Theme;
   std::string desktopTheme; // desktop theme folder id; empty: the built-in tokens
@@ -1823,9 +1442,6 @@ struct ControlCenterConfig {
     bool showEventsCard = true;
     bool showWeekNumbers = false;
     bool nepaliCalendar = false; // month grid in Bikram Sambat; toggled from the month heading
-    bool hidePastEvents = false; // false keeps every finished event in today's list
-    // With hidePastEvents, hide today's events that ended more than this many minutes ago. 0 = as soon as they end.
-    std::int32_t pastEventsThresholdMinutes = 30;
     bool operator==(const CalendarTabConfig&) const = default;
   };
 
@@ -1943,7 +1559,6 @@ struct Config {
   BrightnessConfig brightness;
   BatteryConfig battery;
   BluetoothConfig bluetooth;
-  KeybindsConfig keybinds;
   NightLightConfig nightlight;
   LocationConfig location;
   IdleConfig idle;
@@ -1974,7 +1589,6 @@ struct ConfigChangeSet {
   bool brightness = true;
   bool battery = true;
   bool bluetooth = true;
-  bool keybinds = true;
   bool nightlight = true;
   bool location = true;
   bool idle = true;
@@ -2004,7 +1618,6 @@ struct ConfigChangeSet {
         || brightness
         || battery
         || bluetooth
-        || keybinds
         || nightlight
         || location
         || idle

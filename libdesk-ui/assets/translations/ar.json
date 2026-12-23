@@ -775,7 +775,7 @@
       "calendar-google-connect-start-failed": "تعذر بدء مصادقة Google. تحقق من اتصال الشبكة وحاول مجدداً.",
       "calendar-google-connect-start-http": "تعذر بدء مصادقة Google. أعاد وسيط OAuth الخطأ HTTP {status}.",
       "calendar-google-connect-timeout": "انتهت مهلة مصادقة Google. ابدأ الاتصال مجدداً عندما تكون مستعداً للتسجيل.",
-      "config-migration-body": "حدّث {path} في الملف المصدر. يطبّق Andromeda هذا الاستبدال مؤقتاً فقط. شغّل noctalia config validate لعرض جميع التغييرات المطلوبة.",
+      "config-migration-body": "حدّث {path} في الملف المصدر. يطبّق Andromeda هذا الاستبدال مؤقتاً فقط. شغّل andromeda-shell config validate لعرض جميع التغييرات المطلوبة.",
       "config-migration-title": "يلزم تحديث الإعدادات",
       "dbus-disabled": "إشعارات D-Bus معطلة",
       "desktop-widgets-editor": "محرر ودجت",
@@ -784,12 +784,12 @@
       "greeter-sync-pending": "مزامنة المظهر مع شاشة الترحيب. إذا ظهرت مطالبة من المسؤول، فقم بالموافقة عليها؛ حيث تتبع عملية المصادقة بدون كلمة مرور سياسة النظام.",
       "greeter-sync-pending-console": "مزامنة الهوية مع برنامج الترحيب. إذا كانت هناك حاجة إلى تفويض، فقم بالموافقة على موجه polkit في Andromeda أو على TTY أو على وحدة التحكم.",
       "greeter-sync-pending-legacy": "المزامنة من خلال أداة المساعدة القديمة التي تتطلب المصادقة. يلزم الحصول على موافقة المسؤول.",
-      "greeter-sync-pending-manual": "يتم تجهيز الملفات للمزامنة القديمة التي تتطلب المصادقة. قم بتشغيل الأداة المساعدة «apply» في محطة طرفية، مع الحفاظ على NOCTALIA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا، أو قم بتكوين shell.greeter_sync.privilege_command ثم أعد المزامنة.",
-      "greeter-sync-pending-manual-pkexec": "مزامنة المظهر مع شاشة الترحيب. إذا كانت هناك حاجة إلى تفويض من المسؤول ولم تظهر أي مطالبة، فقم بتشغيل الأمر التالي في محطة طرفية: pkexec andromeda-greeter-apply-appearance --sync ”/run/user/$(id -u)/noctalia-greeter-sync“.",
+      "greeter-sync-pending-manual": "يتم تجهيز الملفات للمزامنة القديمة التي تتطلب المصادقة. قم بتشغيل الأداة المساعدة «apply» في محطة طرفية، مع الحفاظ على ANDROMEDA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا، أو قم بتكوين shell.greeter_sync.privilege_command ثم أعد المزامنة.",
+      "greeter-sync-pending-manual-pkexec": "مزامنة المظهر مع شاشة الترحيب. إذا كانت هناك حاجة إلى تفويض من المسؤول ولم تظهر أي مطالبة، فقم بتشغيل الأمر التالي في محطة طرفية: pkexec andromeda-greeter-apply-appearance --sync ”/run/user/$(id -u)/andromeda-greeter-sync“.",
       "greeter-sync-success": "تمت مزامنة المظهر. ستطبق التغييرات في شاشة الدخول القادمة.",
       "greeter-sync-timeout": "لا تزال عملية مزامنة Greeter في انتظار الحصول على التفويض. تحقق من وجود موجه polkit على جهاز TTY أو وحدة التحكم، أو قم بتمكين وكيل polkit في إعدادات الأمان، أو قم بتشغيل pkexec يدويًّا.",
-      "greeter-sync-timeout-manual": "لا تزال عملية المزامنة القديمة المصادق عليها تتطلب موافقة المسؤول. قم بتشغيل أداة المساعدة «positional apply» في نافذة الأوامر واحتفظ بـ NOCTALIA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا.",
-      "greeter-sync-timeout-manual-pkexec": "لا تزال عملية مزامنة Greeter بحاجة إلى ترخيص. قم بتشغيل الأمر التالي في محطة الأوامر: pkexec andromeda-greeter-apply-appearance --sync ”/run/user/$(id -u)/noctalia-greeter-sync“",
+      "greeter-sync-timeout-manual": "لا تزال عملية المزامنة القديمة المصادق عليها تتطلب موافقة المسؤول. قم بتشغيل أداة المساعدة «positional apply» في نافذة الأوامر واحتفظ بـ ANDROMEDA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا.",
+      "greeter-sync-timeout-manual-pkexec": "لا تزال عملية مزامنة Greeter بحاجة إلى ترخيص. قم بتشغيل الأمر التالي في محطة الأوامر: pkexec andromeda-greeter-apply-appearance --sync ”/run/user/$(id -u)/andromeda-greeter-sync“",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "يقبل هذا الاختصار مفتاحاً واحداً بدون معدّلات.",
       "keybind-invalid-printable": "المفاتيح القابلة للطباعة (أحرف، أرقام، رموز) تتطلب معدّلاً مثل Ctrl أو Alt.",
@@ -1154,7 +1154,7 @@
       "support-report": "فشل حفظ تقرير الدعم.",
       "sync-greeter": "تعذرت مزامنة المظهر مع Andromeda Greeter.",
       "sync-greeter-timeout": "لا تزال عملية مزامنة Greeter في انتظار الحصول على التفويض. تحقق من وجود موجه polkit على جهاز TTY أو وحدة التحكم، أو قم بتمكين وكيل polkit في إعدادات الأمان، أو قم بتشغيل pkexec يدويًّا.",
-      "sync-greeter-timeout-manual": "لا تزال عملية المزامنة القديمة المصادق عليها تتطلب موافقة المسؤول. قم بتشغيل أداة المساعدة «positional apply» في نافذة الأوامر واحتفظ بـ NOCTALIA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا.",
+      "sync-greeter-timeout-manual": "لا تزال عملية المزامنة القديمة المصادق عليها تتطلب موافقة المسؤول. قم بتشغيل أداة المساعدة «positional apply» في نافذة الأوامر واحتفظ بـ ANDROMEDA_GREETER_STATE_DIR إذا كنت تستخدم مسارًا مخصصًا.",
       "widget": {
         "rename": "تعذر إعادة تسمية الودجت المسمّاة."
       },
@@ -1187,7 +1187,7 @@
         "name-label": "الاسم",
         "name-placeholder": "سلوك الخمول",
         "resume-command-label": "أمر الاستئناف",
-        "resume-command-placeholder": "noctalia:dpms-on",
+        "resume-command-placeholder": "andromeda-shell msg dpms-on",
         "summary": "{name} · {seconds} ثانية",
         "summary-disabled-timeout": "{name} · المهلة معطلة",
         "timeout-label": "ثواني المهلة",
@@ -1335,13 +1335,6 @@
       "accordion-direction": {
         "end": "بعد الودجت الأولى",
         "start": "قبل الودجت الأولى"
-      },
-      "bar": {
-        "auto-hide": {
-          "off": "متوقف",
-          "on": "مفعّل",
-          "smart": "ذكي"
-        }
       },
       "clipboard": {
         "auto-paste": {
@@ -1552,8 +1545,8 @@
         },
         "kind-label": "النوع",
         "location-label": "الموقع",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "معرّف المصدر",
         "name-placeholder": "إضافاتي",
         "precedence-hint": "المصادر الأدنى تتجاوز الأعلى عندما تقدم نفس الإضافة.",
@@ -1635,7 +1628,7 @@
           "label": "انحناء الزوايا"
         },
         "custom-palette": {
-          "description": "اختر لوحة ألوان من ~/.config/noctalia/palettes/",
+          "description": "اختر لوحة ألوان من ~/.config/andromeda/shell/palettes/",
           "label": "لوحة ألوان مخصصة",
           "search-placeholder": "البحث في لوحات الألوان المخصصة..."
         },
@@ -1679,7 +1672,7 @@
           "label": "أسود خالص"
         },
         "shell-theme-mode": {
-          "description": "قم بتثبيت الوضع الفاتح أو الداكن الخاص بـ noctalia ؛ وتطبيق المتابعة يحافظ على تزامنه مع وضع السمة",
+          "description": "قم بتثبيت الوضع الفاتح أو الداكن الخاص بـ Andromeda ؛ وتطبيق المتابعة يحافظ على تزامنه مع وضع السمة",
           "label": "Shell Theme Mode"
         },
         "theme-mode": {
@@ -1709,9 +1702,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "إخفاء الشريط تلقائياً عند عدم الاستخدام"
-        },
         "background-opacity": {
           "description": "شفافية خلفية الشريط"
         },
@@ -1831,15 +1821,8 @@
         "position": {
           "description": "حافة الشاشة التي يقع عليها الشريط"
         },
-        "reserve-space": {
-          "description": "إبعاد النوافذ عن حافة الشريط"
-        },
         "shadow": {
           "description": "إسقاط ظل السطح العام من الشريط"
-        },
-        "show-on-workspace-switch": {
-          "description": "إظهار الشريط لفترة قصيرة عند تغيير مساحة العمل النشطة",
-          "label": "الإظهار عند تغيير مساحة العمل"
         },
         "start-widgets": {
           "description": "ودجت في بداية الشريط (يسار/أعلى)",
@@ -1938,9 +1921,6 @@
           "description": "إظهار التطبيقات التي تعمل على الشاشة النشطة فقط",
           "label": "الشاشة النشطة فقط"
         },
-        "auto-hide": {
-          "description": "إخفاء المنصة تلقائياً عند عدم الاستخدام"
-        },
         "background-opacity": {
           "description": "شفافية خلفية المنصة"
         },
@@ -2037,9 +2017,6 @@
         },
         "position": {
           "description": "حافة الشاشة التي تقع عليها المنصة"
-        },
-        "reserve-space": {
-          "description": "إبعاد النوافذ عن حافة المنصة"
         },
         "shadow": {
           "description": "إسقاط ظل السطح العام من المنصة"
@@ -2626,7 +2603,7 @@
           "placeholder": "المدينة، الدولة"
         },
         "location-auto-locate": {
-          "description": "تحديد الموقع تلقائياً من IP عبر noctalia.dev",
+          "description": "استخدام خدمة الموقع في النظام (GeoClue)",
           "label": "التحديد التلقائي للموقع (بروتوكول الإنترنت)"
         },
         "longitude": {
@@ -2743,9 +2720,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "إخفاء تلقائي"
-        },
         "background-opacity": {
           "label": "شفافية الخلفية"
         },
@@ -2787,9 +2761,6 @@
         },
         "position": {
           "label": "الموقع"
-        },
-        "reserve-space": {
-          "label": "حجز المساحة"
         },
         "shadow": {
           "label": "الظل"
@@ -2847,10 +2818,6 @@
         "date-format": {
           "description": "صيغة التاريخ الافتراضية لواجهة الغلاف",
           "label": "صيغة التاريخ"
-        },
-        "external-ip": {
-          "description": "حل عنوان WAN العام للاتصال (عبر api.noctalia.dev) وإظهاره في علامة تبويب الشبكة في مركز التحكم",
-          "label": "إظهار عنوان WAN"
         },
         "greeter-sync-auto": {
           "description": "تتم مزامنة شاشة الترحيب تلقائيًا عند تغيير الخلفية أو الألوان أو وضع السمة أو خط واجهة المستخدم. ولا تزال عملية التفويض تخضع لسياسة النظام؛ ولا يتيح هذا الإعداد المزامنة بدون كلمة مرور.",
@@ -4048,7 +4015,7 @@
       "export-config": "تصدير الإعدادات…",
       "export-config-saved": "تم حفظ تصدير الإعدادات.",
       "filter-overridden": "تم تجاوزه",
-      "legacy-config-warning": "إعداد قديم: {issue}. عدّل هذا الإدخال في المصدر؛ يطبّق Andromeda الاستبدال مؤقتاً فقط. شغّل noctalia config validate لعرض جميع التغييرات المطلوبة.",
+      "legacy-config-warning": "إعداد قديم: {issue}. عدّل هذا الإدخال في المصدر؛ يطبّق Andromeda الاستبدال مؤقتاً فقط. شغّل andromeda-shell config validate لعرض جميع التغييرات المطلوبة.",
       "native-title": "إعدادات Andromeda",
       "no-results": "لم يتم العثور على إعدادات",
       "no-results-hint": "جرب البحث باسم إعداد آخر أو مفتاح تهيئة مختلف.",

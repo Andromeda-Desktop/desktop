@@ -65,4 +65,6 @@ struct Animation {
   // Progress gate: runs once when the travel passes this fraction (0..1); negative = no gate.
   float gateFraction = -1.0F;
   std::function<void()> onGate;
+  // A glide ends where it is once its speed falls under this many units per second; 0 = the spring settles.
+  float restSpeed = 0.0F;
 };

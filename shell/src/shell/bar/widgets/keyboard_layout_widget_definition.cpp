@@ -37,6 +37,7 @@ const noctalia::bar::WidgetDefinition<KeyboardLayoutWidget::Options>& keyboardLa
               }),
               field<&Options::showLabel>({
                   .key = "show_label",
+                  .presentation = settings::WidgetSettingPresentation{.visibleWhen = glyphShown()},
               }),
               field<&Options::display>({
                   .key = "display",

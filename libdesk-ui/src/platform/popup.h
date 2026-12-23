@@ -22,6 +22,8 @@ struct PopupSurfaceConfig {
   std::uint32_t serial = 0;
   bool grab = true;
   bool reactive = false;
+  // A picture with no input: no grab of any kind covers it, and no other event runs while it initializes.
+  bool inert = false;
 };
 
 // The surface a popup attaches to. width and height: the parent's size in logical pixels.

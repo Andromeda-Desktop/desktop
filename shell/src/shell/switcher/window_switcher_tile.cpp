@@ -1,7 +1,6 @@
 #include "shell/switcher/window_switcher_tile.h"
 
 #include "core/input/cursor_shape.h"
-#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "ui/builders.h"
@@ -23,7 +22,6 @@ namespace {
 WindowSwitcherTile::WindowSwitcherTile(float contentScale)
     : m_contentScale(contentScale) {
   const float cardRadius = Style::scaledRadiusXl(m_contentScale);
-  const float previewRadius = std::max(0.0F, cardRadius - Style::spaceXs * m_contentScale);
 
   setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
   setCursorShape(CursorShape::Pointer);
@@ -57,7 +55,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
       ui::box({
           .out = &m_previewHost,
           .fill = colorSpecFromRole(ColorRole::Fill2),
-          .radius = previewRadius,
+          .radius = cardRadius,
           .participatesInLayout = false,
           .configure = [](Box& box) { box.setClipChildren(true); },
       })
@@ -65,8 +63,8 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
   m_previewHost->addChild(
       ui::image({
           .out = &m_thumbnail,
-          .fit = ImageFit::Contain,
-          .radius = previewRadius,
+          .fit = ImageFit::Stretch,
+          .radius = cardRadius,
           .visible = false,
           .participatesInLayout = false,
       })
@@ -75,7 +73,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
       ui::box({
           .out = &m_toneOverlay,
           .fill = clearColorSpec(),
-          .radius = previewRadius,
+          .radius = cardRadius,
           .participatesInLayout = false,
       })
   );
@@ -113,6 +111,14 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
           },
       })
   );
+  m_frame->addChild(
+      ui::box({
+          .out = &m_ring,
+          .fill = clearColorSpec(),
+          .radius = cardRadius,
+          .participatesInLayout = false,
+      })
+  );
   const float closeHitSlop = Style::spaceXs * m_contentScale;
   m_previewHost->addChild(
       ui::box({
@@ -134,45 +140,9 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
   m_close->setOnEnter([this] { setPointerHovered(true); });
   m_close->setOnLeave([this] { setPointerHovered(false); });
 
-  auto captionBadge = ui::box({
-      .out = &m_captionBadge,
-      .fill = colorSpecFromRole(ColorRole::SolidRegular),
-      .border = scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha),
-      .borderWidth = Style::borderWidth,
-      .radius = cardRadius,
-      .visible = false,
-      .participatesInLayout = false,
-  });
-  captionBadge->addChild(
-      ui::column(
-          {
-              .out = &m_caption,
-              .align = FlexAlign::Stretch,
-              .justify = FlexJustify::Center,
-              .gap = Style::windowSwitcherCaptionLineGap * m_contentScale,
-              .participatesInLayout = false,
-          },
-          ui::label({
-              .out = &m_title,
-              .fontSize = Style::fontSizeCaption * m_contentScale,
-              .fontWeight = FontWeight::Bold,
-              .color = colorSpecFromRole(ColorRole::Label1),
-              .maxLines = 1,
-              .textAlign = TextAlign::Center,
-              .ellipsize = TextEllipsize::End,
-          }),
-          ui::label({
-              .out = &m_subtitle,
-              .fontSize = Style::fontSizeMini * m_contentScale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-              .maxLines = 1,
-              .textAlign = TextAlign::Center,
-              .ellipsize = TextEllipsize::End,
-          })
-      )
-  );
-  captionBadge->setZIndex(2);
-  addChild(std::move(captionBadge));
+  auto caption = m_caption.build(m_contentScale);
+  caption->setZIndex(2);
+  addChild(std::move(caption));
 
   m_icon->setAsyncReadyCallback([this] {
     if (!m_showAppIcon || m_icon == nullptr || m_fallbackGlyph == nullptr || !m_icon->hasImage()) {
@@ -203,12 +173,6 @@ void WindowSwitcherTile::setShadowStyle(const RoundedRectStyle& style) {
   applyVisualState();
 }
 
-void WindowSwitcherTile::setShowCaption(bool show) {
-  m_showCaption = show;
-  applyVisualState();
-  markLayoutDirty();
-}
-
 void WindowSwitcherTile::setShowAppIcon(bool show) {
   m_showAppIcon = show;
   if (!show) {
@@ -220,25 +184,16 @@ void WindowSwitcherTile::setShowAppIcon(bool show) {
 
 void WindowSwitcherTile::bind(
     Renderer& renderer, const WindowSwitcherEntry& entry, WindowSwitcherTileDepth depth, bool showCaption,
-    bool wideCaption, WindowSwitcherHorizontalPlacement iconPlacement, WindowSwitcherHorizontalPlacement closePlacement
+    WindowSwitcherHorizontalPlacement iconPlacement, WindowSwitcherHorizontalPlacement closePlacement
 ) {
   m_hasEntry = true;
   m_depth = depth;
   m_selected = depth == WindowSwitcherTileDepth::Selected;
   m_captionVisible = showCaption;
-  m_wideCaption = wideCaption;
   m_iconPlacement = iconPlacement;
   m_closePlacement = closePlacement;
-  m_title->setText(entry.title.empty() ? entry.appLabel : entry.title);
-  m_subtitle->setText(entry.appLabel.empty() ? entry.appId : entry.appLabel);
-  const bool minimized = entry.minimizeState.has_value() && entry.minimizeState->minimized;
-  m_minimizeIndicator->setVisible(minimized);
-  if (minimized) {
-    const auto appLabel = entry.appLabel.empty() ? entry.appId : entry.appLabel;
-    m_subtitle->setText(
-        appLabel.empty() ? i18n::tr("common.minimized") : appLabel + " · " + i18n::tr("common.minimized")
-    );
-  }
+  m_caption.setEntry(entry);
+  m_minimizeIndicator->setVisible(entry.minimizeState.has_value() && entry.minimizeState->minimized);
 
   if (entry.iconPath != m_iconPath) {
     m_iconPath = entry.iconPath;
@@ -295,31 +250,38 @@ bool WindowSwitcherTile::refreshIcon(Renderer& renderer) {
   return ready;
 }
 
-void WindowSwitcherTile::setGlassDrawn(bool drawn) {
-  if (drawn == m_glassDrawn) {
+void WindowSwitcherTile::setPlate(WindowSwitcherPlate plate) {
+  if (plate == m_plate) {
     return;
   }
-  m_glassDrawn = drawn;
+  m_plate = plate;
   applyVisualState();
 }
 
-void WindowSwitcherTile::applyVisualState() {
-  const ColorSpec plate = m_glassDrawn ? clearColorSpec() : colorSpecFromRole(ColorRole::SolidRegular);
-  m_frame->setFill(plate);
-  if (m_captionBadge != nullptr) {
-    m_captionBadge->setFill(plate);
+ColorSpec windowSwitcherPlateColor(WindowSwitcherPlate plate) {
+  switch (plate) {
+    case WindowSwitcherPlate::Glass:
+      return clearColorSpec();
+    case WindowSwitcherPlate::Fill:
+      return colorSpecFromRole(ColorRole::Fill1);
+    case WindowSwitcherPlate::Solid:
+      break;
   }
+  return colorSpecFromRole(ColorRole::SolidRegular);
+}
+
+void WindowSwitcherTile::applyVisualState() {
+  const ColorSpec plate = windowSwitcherPlateColor(m_plate);
+  m_frame->setFill(plate);
+  m_caption.setFill(plate);
   if (m_selected) {
-    m_frame->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
+    m_ring->setBorder(colorSpecFromRole(ColorRole::Accent), Style::emphasizedBorderWidth);
   } else if (m_pointerHovered) {
-    m_frame->setBorder(colorSpecFromRole(ColorRole::Fill3), Style::emphasizedBorderWidth);
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
+    m_ring->setBorder(colorSpecFromRole(ColorRole::Fill3), Style::emphasizedBorderWidth);
   } else {
-    m_frame->setBorder(
+    m_ring->setBorder(
         scaleAlpha(colorSpecFromRole(ColorRole::Stroke), Style::disabledOutlineAlpha), Style::borderWidth
     );
-    m_previewHost->setFill(colorSpecFromRole(ColorRole::Fill2));
   }
   if (m_toneOverlay != nullptr) {
     const float tone = m_depth == WindowSwitcherTileDepth::Far
@@ -327,9 +289,7 @@ void WindowSwitcherTile::applyVisualState() {
         : (m_depth == WindowSwitcherTileDepth::Near ? kNearToneAlpha : 0.0F);
     m_toneOverlay->setFill(scaleAlpha(colorSpecFromRole(ColorRole::Shadow), tone));
   }
-  if (m_captionBadge != nullptr) {
-    m_captionBadge->setVisible(m_captionVisible && m_showCaption);
-  }
+  m_caption.setVisible(m_captionVisible);
   if (m_shadow != nullptr) {
     m_shadow->setVisible(m_selected && m_shadowConfigured);
   }
@@ -339,14 +299,13 @@ void WindowSwitcherTile::applyVisualState() {
 }
 
 void WindowSwitcherTile::layoutContent(Renderer& renderer) {
-  const float outerPad = Style::spaceXs * m_contentScale;
-  const float innerW = std::max(0.0F, m_cardWidth - outerPad * 2.0F);
-  const float captionH = m_captionVisible && m_showCaption
-      ? std::min(Style::windowSwitcherCaptionHeight * m_contentScale, m_cardHeight)
+  const float innerW = std::max(0.0F, m_cardWidth);
+  const float captionH = m_captionVisible
+      ?std::min(Style::windowSwitcherCaptionHeight * m_contentScale, m_cardHeight)
       : 0.0F;
   const float captionGap = captionH > 0.0F ? Style::spaceMd * m_contentScale : 0.0F;
   const float frameH = std::max(0.0F, m_cardHeight - captionGap - captionH);
-  const float previewH = std::max(0.0F, frameH - outerPad * 2.0F);
+  const float previewH = frameH;
 
   if (m_shadow != nullptr) {
     m_shadow->setPosition(m_shadowStyle.shadowCutoutOffsetX, m_shadowStyle.shadowCutoutOffsetY);
@@ -354,21 +313,25 @@ void WindowSwitcherTile::layoutContent(Renderer& renderer) {
   }
   m_frame->setPosition(0.0F, 0.0F);
   m_frame->setFrameSize(m_cardWidth, frameH);
-  m_previewHost->setPosition(outerPad, outerPad);
+  m_ring->setPosition(0.0F, 0.0F);
+  m_ring->setFrameSize(m_cardWidth, frameH);
+  m_previewHost->setPosition(0.0F, 0.0F);
   m_previewHost->setFrameSize(innerW, previewH);
-  // The shot keeps its aspect and covers the frame top-anchored, so a tall window keeps its title; the host clips it.
-  float thumbW = innerW;
-  float thumbH = previewH;
+  // The shot keeps its aspect and covers the frame top-anchored, so a tall window keeps its title. The image
+  // crops itself, which keeps its round corners.
+  float cropW = 1.0F;
+  float cropH = 1.0F;
   if (m_thumbnailImage != nullptr && m_thumbnailImage->width > 0 && m_thumbnailImage->height > 0 && previewH > 0.0F) {
     const float aspect = static_cast<float>(m_thumbnailImage->width) / static_cast<float>(m_thumbnailImage->height);
     if (aspect < innerW / previewH) {
-      thumbH = innerW / aspect;
+      cropH = aspect * previewH / innerW;
     } else {
-      thumbW = previewH * aspect;
+      cropW = innerW / (previewH * aspect);
     }
   }
-  m_thumbnail->setPosition(std::round((innerW - thumbW) * 0.5F), 0.0F);
-  m_thumbnail->setSize(thumbW, thumbH);
+  m_thumbnail->setPosition(0.0F, 0.0F);
+  m_thumbnail->setSize(innerW, previewH);
+  m_thumbnail->setUvRect({(1.0F - cropW) * 0.5F, 0.0F, cropW, cropH});
   m_toneOverlay->setPosition(0.0F, 0.0F);
   m_toneOverlay->setFrameSize(innerW, previewH);
   const float indicatorWidth = Style::spaceMd * m_contentScale;
@@ -418,22 +381,8 @@ void WindowSwitcherTile::layoutContent(Renderer& renderer) {
   m_close->setPosition(std::round(closeX), std::round(closeInset));
   m_close->setSize(closeSize, closeSize);
 
-  if (m_captionBadge != nullptr && m_captionVisible && m_showCaption) {
-    const float captionPad = Style::spaceLg * m_contentScale;
-    const float captionMargin = m_wideCaption ? 0.0F : Style::spaceLg * m_contentScale;
-    const float maxCaptionW = std::max(0.0F, m_cardWidth - captionMargin * 2.0F);
-    m_title->setMaxWidth(std::max(0.0F, maxCaptionW - captionPad * 2.0F));
-    m_subtitle->setMaxWidth(std::max(0.0F, maxCaptionW - captionPad * 2.0F));
-    m_title->measure(renderer);
-    m_subtitle->measure(renderer);
-    const float contentCaptionW = std::max(m_title->width(), m_subtitle->width()) + captionPad * 2.0F;
-    const float captionW = m_wideCaption ? maxCaptionW : std::min(maxCaptionW, contentCaptionW);
-    const float captionX = (m_cardWidth - captionW) * 0.5F;
-    const float captionY = frameH + captionGap;
-    m_captionBadge->setPosition(captionX, captionY);
-    m_captionBadge->setFrameSize(captionW, captionH);
-    m_caption->setPosition(captionPad, 0.0F);
-    m_caption->setFrameSize(std::max(0.0F, captionW - captionPad * 2.0F), captionH);
+  if (m_captionVisible) {
+    m_caption.place(renderer, 0.0F, frameH + captionGap, m_cardWidth, captionH);
   }
 }
 

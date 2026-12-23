@@ -71,7 +71,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 
 | Part | Spec |
 |---|---|
-| menu | r 18, p 4, thick glass, E3; width 160 to 320, from the longest item |
+| menu | r 18, p 4, menu glass (§5.2), E3; width 160 to 320, from the longest item |
 | item | h 28, r 14 (R7: 18 - 4), p 0 / 8, so text sits 12 from the menu edge; body label_1 |
 | check column | 16 wide, reserved when any item can check; check symbol 12 accent_text |
 | symbol | 16, g 8 |
@@ -81,7 +81,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | header | h 24, caption 600 label_3 |
 | current item | the lens (keyboard and pointer); disabled 38 % |
 | destructive item | label danger_text |
-| popover | r 20, p 12, thick glass, E3; 8 from its anchor; content rows r 8 (R7: 20 - 12) |
+| popover | r 20, p 12, menu glass (§5.2), E3; 8 from its anchor; content rows r 8 (R7: 20 - 12) |
 
 ### 9.10 Dialogs and alerts
 
@@ -100,7 +100,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | notification center | sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group |
 | quiet one app | the bell mark beside clear and expand on a card, or the secondary click on a card or banner: a menu (for 1 hour, until tomorrow at 8:00, until turned back on, show again); its banners and sound stop, the notification center keeps them and the card's first line says until when; a critical notification still shows; Focus lists the quiet apps |
 | toast (in an app) | h 40 capsule, thick glass, E3; symbol 16 inset 12 (R5), g 8, body, text end 16 (R5); 24 above the window's bottom edge, centred |
-| tooltip | h 24, r 8, p 4 / 8, thick glass, E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows |
+| tooltip | h 24, r 8, p 4 / 8, tip glass (§5.2), E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows |
 
 ### 9.12 Windows
 
@@ -111,7 +111,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 | window buttons | 24 circles at inset 8 (R7: 20 - 8 = 12 = circle 24), g 8, symbol 12 label_2; hover fill_1, close hover danger + white |
 | app header (our apps) | h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides. |
 | resize | 8 px outside hit band, 16 x 16 corners |
-| snap preview | a rect at the target bounds, r 12, fill_1 + 1 px stroke label_3, Grows from the pointer on open |
+| snap preview | a frosted pane at the target bounds: r 12, menu glass (§5.2) with its rim light, E3; under the dragged window; Grows from the pointer on open |
 | active state | shadow and title colour only; no accent border |
 
 ### 9.13 States

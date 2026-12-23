@@ -33,7 +33,7 @@ public:
   DetailsPane& operator=(const DetailsPane&) = delete;
 
   // The pane's root, 280 wide; the content follows update() in place, with no window rebuild.
-  [[nodiscard]] std::unique_ptr<Node> build(float scale);
+  [[nodiscard]] std::unique_ptr<Flex> build(float scale);
   void update(const std::filesystem::path& folder, std::vector<std::filesystem::path> selection, bool showHidden);
   void detach() { m_root = nullptr; }
   // Reads the facts again for the same selection (the default app changed).

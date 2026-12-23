@@ -2,7 +2,6 @@
 
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
-#include "core/input/cursor_shape.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -89,7 +88,6 @@ Stepper::Stepper() {
     btn->setPadding(0.0F);
     btn->setContentAlign(ButtonContentAlign::Center);
     btn->setFlexGrow(0.0F);
-    btn->setCursorShape(CursorShape::Pointer);
     btn->setOnPress([this, directionSign = increment ? 1 : -1](float /*localX*/, float /*localY*/, bool pressed) {
       if (pressed) {
         beginStepRepeat(directionSign);

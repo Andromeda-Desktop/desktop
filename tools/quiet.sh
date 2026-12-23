@@ -177,7 +177,7 @@ build_step() {
   configure "$m" > "$log" 2>&1 || return 1
   case $m in
     shell) run "$label" "$log" tools/f7.sh "$@" ;;
-    system | link) run "$label" "$log" bash -c 'cd "$1" && cargo build --color never' _ "$m" ;;
+    system | link) run "$label" "$log" tools/build.sh bash -c 'cd "$1" && cargo build --color never' _ "$m" ;;
     fake) run "$label" "$log" bash -c "${QUIET_FAKE:?}" ;;
     *) dir=$(meson_dir "$m") && run "$label" "$log" tools/build.sh ninja -C "$dir" "$@" ;;
   esac
@@ -227,7 +227,8 @@ cmd_test() {
     report_cargo "$m" "$log" $? .
     return
   elif dir=$(cargo_dir "$m"); then
-    run "test $m" "$log" bash -c 'cd "$1" && cargo test --color never ${2:+"$2"}' _ "$dir" "$filter"
+    # $$ keeps tools/build.sh from answering with another session's passed run: the report reads this run's log.
+    run "test $m" "$log" tools/build.sh bash -c 'cd "$1" && cargo test --color never ${2:+"$2"}' _ "$dir" "$filter" "$$"
     report_cargo "$m" "$log" $? "$dir"
     return
   elif dir=$(meson_dir "$m"); then

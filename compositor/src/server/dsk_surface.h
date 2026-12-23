@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/glass_role.h"
 #include "server/surface_motion.h"
 #include "server/tracker_motion.h"
 #include "view/presence.h"
@@ -125,12 +126,13 @@ namespace andromeda {
     // Advances the surface's animations to `nowMs` and sends their started and done events. Returns true when a
     // value changed.
     // Also advances the trackers of `surface` and writes their bound values.
-    bool tick(wlr_surface* surface, uint32_t nowMs) const;
+    bool tick(wlr_surface* surface, double nowMs) const;
     void sendFrameRadius(wlr_surface* surface, int radius) const;
     void sendDensity(wlr_surface* surface, float density) const;
     // dsk_surface_v1.backdrop_luminance (v21), 0 to 1.
     void sendLuminance(wlr_surface* surface, float luminance) const;
-    void sendShapeLuminance(wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high) const;
+    // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
+    void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).

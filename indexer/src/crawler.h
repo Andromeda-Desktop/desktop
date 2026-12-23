@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <vector>
 
 namespace andromeda::index {
 
@@ -15,8 +16,8 @@ namespace andromeda::index {
     std::int64_t dbMs = 0;   // writer thread busy time
   };
 
-  // Walks root on a thread pool and writes every entry to db, which must be empty (a bulk database), applying the
-  // skip rules.
-  CrawlStats crawl(IndexDb& db, const std::filesystem::path& root);
+  // Walks the roots on one thread pool and writes every entry to db, which must be empty (a bulk database), applying
+  // the skip rules.
+  CrawlStats crawl(IndexDb& db, const std::vector<std::filesystem::path>& roots);
 
 } // namespace andromeda::index

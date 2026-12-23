@@ -161,6 +161,9 @@ namespace {
     bool operator==(const Action&) const = default;
   };
 
+  // Ends: a fade completes as soon as it starts. Held: it runs until finishFade().
+  enum class Fade { Ends, Held };
+
   struct Fixture {
     IdleServer server;
     WaylandConnection wayland;
@@ -168,8 +171,9 @@ namespace {
     std::vector<Action> actions;
     std::function<void()> fadeComplete;
     int fadesEnded = 0;
+    Fade fade;
 
-    explicit Fixture(std::vector<IdleBehaviorConfig> behaviors, float fadeSeconds = 0.0F) {
+    explicit Fixture(std::vector<IdleBehaviorConfig> behaviors, Fade mode = Fade::Ends) : fade(mode) {
       TEST_CHECK(wayland.connect());
       TEST_CHECK(idle.initialize(
           wayland,
@@ -185,7 +189,7 @@ namespace {
         }
         return true;
       });
-      idle.reload(IdleConfig{.behaviors = std::move(behaviors), .preActionFadeSeconds = fadeSeconds});
+      idle.reload(IdleConfig{.behaviors = std::move(behaviors)});
       sync();
     }
 
@@ -202,6 +206,9 @@ namespace {
     void send(std::size_t index, bool idled = true) {
       server.send(index, idled);
       sync();
+      if (fade == Fade::Ends && fadeComplete) {
+        finishFade();
+      }
     }
 
     void finishFade() {
@@ -353,7 +360,7 @@ namespace {
             {.name = "lock", .timeoutSeconds = 45, .action = "lock"},
             {.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off", .lockedTimeoutSeconds = 5},
         },
-        2.0F
+        Fade::Held
     );
     fixture.send(fixture.server.notification(45000));
     const auto screen = fixture.server.notification(60000);
@@ -378,7 +385,7 @@ namespace {
         {
             {.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off", .lockedTimeoutSeconds = 5},
         },
-        2.0F
+        Fade::Held
     );
     const auto screen = fixture.server.notification(60000);
     fixture.send(screen);
@@ -400,7 +407,7 @@ namespace {
   }
 
   void checkScreenSaverInhibitCancelsFadeAndRestartsAfterRelease() {
-    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}}, 2.0F);
+    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}}, Fade::Held);
     const auto screen = fixture.server.notification(60000);
     fixture.send(screen);
     fixture.idle.setScreenSaverInhibitLocks(1);

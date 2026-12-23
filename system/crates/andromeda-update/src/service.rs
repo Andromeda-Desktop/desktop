@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{Connection, interface};
 
-use andromeda_update::news;
+use andromeda_update::{history, news};
 
+use crate::db_watch::Watch;
 use crate::{flatpak, fwupd, packages, snap};
 use andromeda_rt::logged::Logged;
 use andromeda_rt::notify;
@@ -18,21 +20,65 @@ use andromeda_rt::notify;
 pub const PATH: &str = "/org/andromeda/Update1";
 /// checkupdates downloads every sync database; firmware and Flatpak answer faster.
 const SOURCE_TIMEOUT: Duration = Duration::from_secs(180);
+/// A result younger than this needs no new check when Settings opens the page.
+const FRESH: i64 = 3600;
 
 /// (group: andromeda | system | apps | snaps | firmware | held, name, current version, new version, download bytes)
 pub type Row = (String, String, String, String, u64);
+
+/// (source: system | apps | snaps | firmware | news, state: checking | ok | absent | failed, when it finished in
+/// unix seconds, reason of a failure: network | timeout | tool | busy | other, the tool's own message)
+pub type Source = (String, String, i64, String, String);
+
+/// What one source answered: its rows, or `None` when it does not exist on this system.
+type Answer<T> = anyhow::Result<Option<T>>;
+
+/// Why a source failed, as a word the page turns into a sentence.
+fn reason(message: &str) -> &'static str {
+    let has = |words: &[&str]| words.iter().any(|word| message.contains(word));
+    if has(&["timed out", "Timeout was reached"]) {
+        "timeout"
+    } else if has(&["No such file or directory (os error 2)"]) {
+        "tool"
+    } else if has(&["unable to lock database"]) {
+        "busy"
+    } else if has(&[
+        "resolve",
+        "Cannot fetch updates",
+        "failed to retrieve",
+        "onnection",
+        "etwork is unreachable",
+        "dns",
+    ]) {
+        "network"
+    } else {
+        "other"
+    }
+}
+
+/// The last check's result on disk, so a new login shows it instead of an empty list.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    last_check: i64,
+    updates: Vec<Row>,
+    unread: Vec<news::Item>,
+    news_known: bool,
+    errors: Vec<String>,
+    sources: Vec<Source>,
+}
 
 #[derive(Default)]
 struct State {
     updates: Vec<Row>,
     unread: Vec<news::Item>,
-    /// A news fetch succeeded since start; until then the System group stays blocked.
+    /// A news fetch succeeded, in this run or in the saved result; until then the System group stays blocked.
     news_known: bool,
     last_check: i64,
     /// When the running or the last check began: a package database change before it is in its result.
     started: Option<Instant>,
     run: Run,
     errors: Vec<String>,
+    sources: Vec<Source>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,7 +151,36 @@ async fn bounded<T>(what: &str, work: impl Future<Output = anyhow::Result<T>>) -
 
 impl Update {
     pub fn new(cache: PathBuf, state_dir: PathBuf) -> Self {
-        Self { cache, state_dir, state: Arc::default() }
+        let state = load(&state_dir.join(SAVED), packages::WATCH).unwrap_or_default();
+        Self { cache, state_dir, state: Arc::new(Mutex::new(state)) }
+    }
+
+    pub fn checked(&self) -> bool {
+        self.lock().last_check > 0
+    }
+
+    async fn save(&self) {
+        let saved = {
+            let state = self.lock();
+            Saved {
+                last_check: state.last_check,
+                updates: state.updates.clone(),
+                unread: state.unread.clone(),
+                news_known: state.news_known,
+                errors: state.errors.clone(),
+                sources: state.sources.clone(),
+            }
+        };
+        let file = self.state_dir.join(SAVED);
+        let write = async {
+            let part = file.with_extension("part");
+            tokio::fs::create_dir_all(&self.state_dir).await?;
+            tokio::fs::write(&part, serde_json::to_vec(&saved)?).await?;
+            tokio::fs::rename(&part, &file).await
+        };
+        if let Err(e) = write.await {
+            log::warn!("cannot save the result: {e}");
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -126,6 +201,7 @@ impl Update {
         this.updates_changed(emitter).await.logged("emit updates_changed");
         this.news_changed(emitter).await.logged("emit news_changed");
         this.news_blocks_system_changed(emitter).await.logged("emit news_blocks_system_changed");
+        this.sources_changed(emitter).await.logged("emit sources_changed");
         this.errors_changed(emitter).await.logged("emit errors_changed");
         this.last_check_changed(emitter).await.logged("emit last_check_changed");
         this.checking_changed(emitter).await.logged("emit checking_changed");
@@ -175,69 +251,117 @@ impl Update {
 
     async fn run_check(&self, conn: Connection, guard: CheckGuard) {
         let db = self.cache.join("checkup-db");
-        let (repo, apps, snaps, firmware, feed) = tokio::join!(
-            bounded("system", packages::check(&db)),
-            bounded("apps", flatpak::check()),
-            // The apt helper refreshes snaps with the system upgrade; the Arch helper does not.
-            bounded("snaps", async { if cfg!(feature = "apt") { snap::check().await } else { Ok(Vec::new()) } }),
-            bounded("firmware", async {
-                let system = Connection::system().await?;
-                fwupd::check(&system).await
-            }),
-            bounded("news", async { tokio::task::spawn_blocking(news::fetch).await? }),
-        );
-        let mut rows = Vec::new();
-        let mut errors = Vec::new();
-        match repo {
-            Ok((list, held)) => {
-                rows.extend(list.into_iter().map(|u| {
-                    let group = if u.ours { "andromeda" } else { "system" };
-                    (group.into(), u.name, u.old, u.new, u.size)
-                }));
-                rows.extend(held.into_iter().map(|u| ("held".into(), u.name, u.old, u.new, 0)));
-            }
-            Err(e) => errors.push(format!("system: {e:#}")),
-        }
-        match apps {
-            Ok(list) => rows.extend(list.into_iter().map(|u| ("apps".into(), u.id, String::new(), u.version, u.size))),
-            Err(e) => errors.push(format!("apps: {e:#}")),
-        }
-        match snaps {
-            Ok(list) => {
-                rows.extend(list.into_iter().map(|u| ("snaps".into(), u.name, String::new(), u.version, u.size)));
-            }
-            Err(e) => errors.push(format!("snaps: {e:#}")),
-        }
-        match firmware {
-            Ok(list) => {
-                rows.extend(list.into_iter().map(|u| ("firmware".into(), u.device, u.current, u.version, u.size)));
-            }
-            Err(e) => errors.push(format!("firmware: {e:#}")),
-        }
-        let token = self.read_token().await;
-        let (scheduled, count) = {
+        {
             let mut state = self.lock();
-            match feed {
-                Ok(items) => {
-                    state.unread = news::unread(&items, token);
+            state.errors.clear();
+            state.sources.clear();
+            let snaps = cfg!(feature = "apt").then_some("snaps");
+            for name in ["system", "apps"].into_iter().chain(snaps).chain(["firmware", "news"]) {
+                state.sources.push((name.into(), "checking".into(), 0, String::new(), String::new()));
+            }
+        }
+        self.emit_sources(&conn).await;
+        tokio::join!(
+            async {
+                let answer = bounded("system", async { packages::check(&db).await.map(Some) }).await;
+                self.source_done(&conn, "system", &["andromeda", "system", "held"], answer, |(list, held)| {
+                    let rows = list.into_iter().map(|u| {
+                        let group = if u.ours { "andromeda" } else { "system" };
+                        (group.into(), u.name, u.old, u.new, u.size)
+                    });
+                    rows.chain(held.into_iter().map(|u| ("held".into(), u.name, u.old, u.new, 0))).collect()
+                })
+                .await;
+            },
+            async {
+                let answer = bounded("apps", flatpak::check()).await;
+                self.source_done(&conn, "apps", &["apps"], answer, |list| {
+                    list.into_iter().map(|u| ("apps".into(), u.id, String::new(), u.version, u.size)).collect()
+                })
+                .await;
+            },
+            async {
+                // The apt helper refreshes snaps with the system upgrade; the Arch helper does not.
+                if cfg!(feature = "apt") {
+                    let answer = bounded("snaps", async { snap::check().await.map(Some) }).await;
+                    self.source_done(&conn, "snaps", &["snaps"], answer, |list| {
+                        list.into_iter().map(|u| ("snaps".into(), u.name, String::new(), u.version, u.size)).collect()
+                    })
+                    .await;
+                }
+            },
+            async {
+                let answer = bounded("firmware", async {
+                    let system = Connection::system().await?;
+                    fwupd::check(&system).await
+                })
+                .await;
+                self.source_done(&conn, "firmware", &["firmware"], answer, |list| {
+                    list.into_iter().map(|u| ("firmware".into(), u.device, u.current, u.version, u.size)).collect()
+                })
+                .await;
+            },
+            async {
+                let feed = bounded("news", async { tokio::task::spawn_blocking(news::fetch).await?.map(Some) }).await;
+                let token = self.read_token().await;
+                if let Ok(Some(items)) = &feed {
+                    let mut state = self.lock();
+                    state.unread = news::unread(items, token);
                     state.news_known = true;
                 }
-                Err(e) => errors.push(format!("news: {e:#}")),
-            }
-            for error in &errors {
-                log::warn!("{error}");
-            }
-            state.updates = rows;
-            state.errors = errors;
+                self.source_done(&conn, "news", &[], feed, |_| Vec::new()).await;
+            },
+        );
+        let (scheduled, count) = {
+            let mut state = self.lock();
             state.last_check = now();
             (guard.finish(&mut state), state.updates.iter().filter(|row| row.0 != "held").count())
         };
+        self.save().await;
         if let Ok(iface) = conn.object_server().interface::<_, Self>(PATH).await {
             Self::emit_all(&iface).await;
         }
         if scheduled && count > 0 {
             self.notify(&conn, count).await;
         }
+    }
+
+    async fn emit_sources(&self, conn: &Connection) {
+        if let Ok(iface) = conn.object_server().interface::<_, Self>(PATH).await {
+            self.sources_changed(iface.signal_emitter()).await.logged("emit sources_changed");
+        }
+    }
+
+    /// Records one source's answer as soon as it is in. A failed source keeps the rows of its last good answer.
+    async fn source_done<T>(
+        &self,
+        conn: &Connection,
+        name: &str,
+        groups: &[&str],
+        answer: Answer<T>,
+        rows: impl FnOnce(T) -> Vec<Row>,
+    ) {
+        {
+            let mut state = self.lock();
+            let (word, why, message) = match answer {
+                Ok(found) => {
+                    let word = if found.is_some() { "ok" } else { "absent" };
+                    state.updates.retain(|row| !groups.contains(&row.0.as_str()));
+                    state.updates.extend(found.map(rows).unwrap_or_default());
+                    (word, "", String::new())
+                }
+                Err(e) => {
+                    let message = format!("{e:#}");
+                    log::warn!("{name}: {message}");
+                    state.errors.push(format!("{name}: {message}"));
+                    ("failed", reason(&message), message)
+                }
+            };
+            if let Some(source) = state.sources.iter_mut().find(|source| source.0 == name) {
+                *source = (name.into(), word.into(), now(), why.into(), message);
+            }
+        }
+        self.emit_sources(conn).await;
     }
 
     /// One notification a day at most; a click opens Settings › Software Update (x-andromeda-settings-page).
@@ -305,6 +429,12 @@ impl Update {
         self.lock().run != Run::Idle
     }
 
+    /// Each source's own state, updated as it answers during a check; empty before the first check.
+    #[zbus(property)]
+    fn sources(&self) -> Vec<Source> {
+        self.lock().sources.clone()
+    }
+
     /// One line per source that failed; the other sources still report.
     #[zbus(property)]
     fn errors(&self) -> Vec<String> {
@@ -322,6 +452,26 @@ impl Update {
         self.checking_changed(&emitter).await.logged("emit checking_changed");
         self.spawn_check(conn.clone(), guard);
         Ok(())
+    }
+
+    /// Settings opened the page: a check unless the last one is recent or the network is metered.
+    async fn check_if_old(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        if (0..FRESH).contains(&(now() - self.lock().last_check)) || metered().await {
+            return Ok(());
+        }
+        self.check(emitter, conn).await
+    }
+
+    /// The newest package updates of the system log, newest first: (unix seconds, [(name, old version, new version)]).
+    async fn history(&self) -> zbus::fdo::Result<Vec<history::Entry>> {
+        tokio::task::spawn_blocking(packages::history)
+            .await
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+            .map_err(|e| zbus::fdo::Error::IOError(e.to_string()))
     }
 
     /// The daily timer's check (andromeda-update-check.timer, on AC only): skipped on a metered network, where a
@@ -354,10 +504,35 @@ impl Update {
             .await
             .map_err(|e| zbus::fdo::Error::IOError(e.to_string()))?;
         self.lock().unread.retain(|i| i.published > token);
+        self.save().await;
         self.news_changed(&emitter).await.logged("emit news_changed");
         self.news_blocks_system_changed(&emitter).await.logged("emit news_blocks_system_changed");
         Ok(())
     }
+}
+
+const SAVED: &str = "last-check.json";
+
+/// The saved result, or nothing when a package was installed or a database synced after it: its list is stale then.
+fn load(file: &Path, watches: &[Watch]) -> Option<State> {
+    let saved: Saved =
+        serde_json::from_slice(&std::fs::read(file).ok()?).inspect_err(|e| log::warn!("saved result: {e}")).ok()?;
+    let checked = UNIX_EPOCH + Duration::from_secs(u64::try_from(saved.last_check).ok()?);
+    let changed = |watch: &Watch| {
+        std::fs::metadata(watch.dir).and_then(|dir| dir.modified()).is_ok_and(|modified| modified > checked)
+    };
+    if watches.iter().any(changed) {
+        return None;
+    }
+    Some(State {
+        updates: saved.updates,
+        unread: saved.unread,
+        news_known: saved.news_known,
+        last_check: saved.last_check,
+        errors: saved.errors,
+        sources: saved.sources,
+        ..State::default()
+    })
 }
 
 /// The number in a state file; 0 when it is missing or not a number.
@@ -376,6 +551,48 @@ async fn write_number(dir: &Path, file: &Path, value: i64) -> std::io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_result_survives_a_restart_until_a_package_changes() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("andromeda-update-{}", std::process::id()));
+        let db = dir.join("db");
+        std::fs::create_dir_all(&db)?;
+        let file = dir.join(SAVED);
+        let watch =
+            [Watch { dir: Box::leak(db.to_string_lossy().into_owned().into_boxed_str()), names: &[], suffix: "" }];
+        let save = |last_check| {
+            let row: Row = ("system".into(), "linux".into(), "1".into(), "2".into(), 3);
+            let saved = Saved {
+                last_check,
+                updates: vec![row],
+                unread: vec![],
+                news_known: true,
+                errors: vec![],
+                sources: vec![],
+            };
+            anyhow::Ok(std::fs::write(&file, serde_json::to_vec(&saved)?)?)
+        };
+        save(now() + 60)?;
+        assert!(load(&file, &watch).is_some_and(|s| s.last_check > 0 && s.updates.len() == 1 && s.news_known));
+        save(now() - 60)?;
+        assert!(load(&file, &watch).is_none(), "the package database changed after the check");
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn failures_get_a_reason_a_person_can_act_on() {
+        for (message, word) in [
+            ("system: timed out", "timeout"),
+            ("checkupdates (pacman-contrib): No such file or directory (os error 2)", "tool"),
+            ("checkupdates: ==> ERROR: Cannot fetch updates", "network"),
+            ("https://archlinux.org/feeds/news/: io: failed to lookup address: dns", "network"),
+            ("error: unable to lock database", "busy"),
+            ("unexpected answer", "other"),
+        ] {
+            assert_eq!(reason(message), word, "{message}");
+        }
+    }
 
     #[test]
     fn check_after_panicked_check_is_accepted() {

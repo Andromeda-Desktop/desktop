@@ -157,7 +157,7 @@ namespace andromeda {
       if (overrides.tabs.middleClickCloses) {
         resolved.tabs.middleClickCloses = *overrides.tabs.middleClickCloses;
       }
-      resolved.tabs.barGap = config.appearance.tabBar.gap < 0 ? resolved.gap : config.appearance.tabBar.gap;
+      resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
       const int borderWidth = config.appearance.totalBorderWidth();
       resolved.totalGap = resolved.gap + 2 * borderWidth;
       resolved.edgePad = resolved.gap + borderWidth;
@@ -328,8 +328,11 @@ namespace andromeda {
       resolved.qos = builtInQos(*appId);
     }
 
+    // Users' window rules may name the Settings window by its old app ID.
+    const bool settings = appId == "dev.andromeda.Settings";
     for (const auto& rule : config.windowRules) {
-      if (!patternMatches(rule.appIdPatterns, appId)
+      if (!(patternMatches(rule.appIdPatterns, appId)
+            || (settings && patternMatches(rule.appIdPatterns, "dev.noctalia.Noctalia")))
           || !patternMatches(rule.titlePatterns, title)
           || !patternMatches(rule.xdgTagPatterns, xdgTag)) {
         continue;
@@ -512,8 +515,17 @@ namespace andromeda {
       const Config& config, std::optional<std::string_view> layerNamespace, LayerShellLayer layer, uint64_t uptimeMs
   ) {
     ResolvedLayerRule resolved;
+    // A rule written with either of the shell's namespace prefixes matches its layers.
+    std::optional<std::string> otherSpelling;
+    if (layerNamespace && layerNamespace->starts_with(kShellNamespacePrefix)) {
+      otherSpelling =
+          std::string(kOldShellNamespacePrefix) + std::string(layerNamespace->substr(kShellNamespacePrefix.size()));
+    } else if (layerNamespace && layerNamespace->starts_with(kOldShellNamespacePrefix)) {
+      otherSpelling = currentLayerNamespace(*layerNamespace);
+    }
     for (const auto& rule : config.layerRules) {
-      if (!patternMatches(rule.namespacePatterns, layerNamespace)) {
+      if (!patternMatches(rule.namespacePatterns, layerNamespace)
+          && !(otherSpelling && patternMatches(rule.namespacePatterns, *otherSpelling))) {
         continue;
       }
       if (rule.matchLayer && *rule.matchLayer != layer) {
@@ -588,11 +600,11 @@ namespace andromeda {
     resolved.tabs.wrapFocus = config.layout.tabs.wrapFocus;
     resolved.tabs.scrollSwitchesTabs = config.layout.tabs.scrollSwitchesTabs;
     resolved.tabs.middleClickCloses = config.layout.tabs.middleClickCloses;
-    resolved.tabs.barHeight = config.appearance.tabBar.height;
+    resolved.tabs.barHeight = scaledChrome(config.appearance, config.appearance.tabBar.height);
     resolved.tabs.barPosition = config.appearance.tabBar.position;
     resolved.tabs.hideWhenSingle = config.appearance.tabBar.hideWhenSingle;
     resolved.tabs.barVisible = config.appearance.tabBar.visible;
-    resolved.tabs.barGap = config.appearance.tabBar.gap < 0 ? resolved.gap : config.appearance.tabBar.gap;
+    resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
     const int borderWidth = config.appearance.totalBorderWidth();
     resolved.totalGap = resolved.gap + 2 * borderWidth;
     resolved.edgePad = resolved.gap + borderWidth;

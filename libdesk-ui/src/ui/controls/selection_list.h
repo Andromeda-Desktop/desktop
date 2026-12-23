@@ -34,8 +34,6 @@ public:
   void setSelected(Node* child, bool animate, std::function<void()> onCross = {});
   // The tint's fill; nullopt takes the desktop accent tint. An app with its own theme passes that theme's tint.
   void setTint(std::optional<ColorSpec> fill) { m_fill = std::move(fill); }
-  // The accent's alpha in the default tint, for an app tint of another hue.
-  [[nodiscard]] static float selectionTintAlpha();
 
   // Motion P13: the row opens from height 0 to `height` on spring.move, its content fades in from content_gate of the
   // travel; at rest it takes its own height again (XL text grows it). `index` counts rows, not the tint.

@@ -103,4 +103,28 @@ for _ in $(seq 100); do
   sleep 0.05
 done
 slides | tail -1 | jq -e '.phase == "idle" and .position == 4' > /dev/null || { echo "end: $(slides | tail -1)"; exit 1; }
+
+# A jump over two workspaces turned to a third one in the middle goes on from its place in the row.
+"$ANDROMEDA" clock-freeze > /dev/null
+lines=$(slides | wc -l)
+"$ANDROMEDA" msg workspace-switch:1 > /dev/null
+"$ANDROMEDA" clock-advance 16 > /dev/null
+"$ANDROMEDA" clock-advance 32 > /dev/null
+await_lines $((lines + 2))
+lines=$(slides | wc -l)
+before=$(slides | tail -1)
+"$ANDROMEDA" msg workspace-switch:3 > /dev/null
+"$ANDROMEDA" clock-advance 16 > /dev/null
+await_lines $((lines + 1))
+after=$(slides | tail -1)
+jq -e -n --argjson before "$before" --argjson after "$after" \
+  '$before.position > 1 and $before.position < 4 and ($after.position - $before.position | fabs) < 0.45' > /dev/null \
+  || { echo "turned in the middle of a jump: $before -> $after"; exit 1; }
+"$ANDROMEDA" clock-resume > /dev/null
+"$ANDROMEDA" settle > /dev/null
+for _ in $(seq 100); do
+  [[ $(slides | tail -1 | jq -r .phase) == idle ]] && break
+  sleep 0.05
+done
+slides | tail -1 | jq -e '.phase == "idle" and .position == 3' > /dev/null || { echo "end: $(slides | tail -1)"; exit 1; }
 echo 'a keybind switch during a settle carries on from the slide position on screen'

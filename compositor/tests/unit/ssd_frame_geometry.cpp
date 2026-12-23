@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <span>
 
 extern "C" {
@@ -61,6 +62,33 @@ ANDROMEDA_TEST(lightsSitOnTheBarCenterTwelveFromTheEdgeAtEveryHeight) {
     CHECK_EQ(close.height, expected);
     CHECK_EQ(height - (2 * close.y + close.height), height % 2);
     CHECK_EQ(480 - close.x - close.width, 12);
+  }
+}
+
+ANDROMEDA_TEST(everyPartOfTheBarFollowsTheUiScale) {
+  for (const double ui : {1.0, 1.25, 1.5, 2.0}) {
+    const auto px = [ui](double length) { return static_cast<int>(length * ui); };
+    const int width = px(480);
+    const int height = px(28);
+    const auto parts = titleBarLayout(width, height, TitleBarButtonSide::Right, kAll, TitleBarStyle::Andromeda, ui);
+    const wlr_box close = *parts.button(TitleBarButton::Close);
+    const wlr_box maximize = *parts.button(TitleBarButton::Maximize);
+    CHECK(std::abs(close.width - 12 * ui) <= 1);
+    CHECK_EQ(close.width, close.height);
+    CHECK(std::abs(2 * close.y + close.height - height) <= 1);
+    CHECK(std::abs(width - close.x - close.width - 12 * ui) <= 1);
+    CHECK(std::abs(close.x - maximize.x - 20 * ui) <= 1);
+    CHECK(std::abs(parts.title.x - 12 * ui) <= 1);
+    const auto part = [&](double x) {
+      return ssdFramePointAt(
+                 width, px(300), height, 2, true, TitleBarButtonSide::Right, kAll, x, -height / 2.0,
+                 TitleBarStyle::Andromeda, ui
+      )
+          .part;
+    };
+    CHECK_EQ(part(close.x + close.width / 2.0), SsdFramePart::Close);
+    CHECK_EQ(part(maximize.x + maximize.width / 2.0), SsdFramePart::Maximize);
+    CHECK_EQ(part(parts.title.x + 1.0), SsdFramePart::TitleBar);
   }
 }
 

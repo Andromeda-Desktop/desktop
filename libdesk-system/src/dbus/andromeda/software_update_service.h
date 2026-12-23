@@ -9,12 +9,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class SessionBus;
 class SystemBus;
 
 namespace sdbus {
+  class Error;
   class IProxy;
 }
 
@@ -32,6 +34,28 @@ struct SoftwareUpdateNews {
   std::string title;
   std::string link;
   std::int64_t published = 0;
+};
+
+// One place updates come from: system, apps, snaps, firmware or news.
+struct SoftwareUpdateSource {
+  std::string name;
+  // checking, ok, absent (not on this system) or failed.
+  std::string state;
+  std::int64_t finished = 0;
+  // Of a failure: network, timeout, tool, busy or other, and the tool's own message.
+  std::string reason;
+  std::string message;
+};
+
+struct SoftwareUpdateHistoryEntry {
+  std::int64_t time = 0;
+  std::vector<SoftwareUpdate> packages;
+};
+
+// A failed call or run as it arrived: the D-Bus error name (empty for what a run reports) and the raw text.
+struct SoftwareUpdateError {
+  std::string name;
+  std::string message;
 };
 
 // Client of org.andromeda.Update1 (session: what is available, Arch news) and org.andromeda.UpdateHelper1 (system:
@@ -52,8 +76,16 @@ public:
   [[nodiscard]] bool newsBlocksSystem() const noexcept { return m_newsBlocksSystem; }
   [[nodiscard]] std::int64_t lastCheck() const noexcept { return m_lastCheck; }
   [[nodiscard]] bool checking() const noexcept { return m_checking; }
-  // One line per source that failed in the last check.
-  [[nodiscard]] const std::vector<std::string>& errors() const noexcept { return m_errors; }
+  // Empty until the first check.
+  [[nodiscard]] const std::vector<SoftwareUpdateSource>& sources() const noexcept { return m_sources; }
+  // Nullptr for a source this system does not have.
+  [[nodiscard]] const SoftwareUpdateSource* source(std::string_view name) const;
+  // Why the service did not take the last check request; empty when it did.
+  [[nodiscard]] const std::string& checkError() const noexcept { return m_checkError; }
+  // The error behind checkError(); only meaningful while that is not empty.
+  [[nodiscard]] const SoftwareUpdateError& checkFailure() const noexcept { return m_checkFailure; }
+  // Installed package updates from the system log, newest first.
+  [[nodiscard]] const std::vector<SoftwareUpdateHistoryEntry>& history() const noexcept { return m_history; }
 
   [[nodiscard]] RunState runState() const noexcept { return m_run.state(); }
   [[nodiscard]] const std::string& stage() const noexcept { return m_stage; }
@@ -61,6 +93,8 @@ public:
   // 0-100 within the current stage.
   [[nodiscard]] int percent() const noexcept { return m_percent; }
   [[nodiscard]] const std::string& resultMessage() const noexcept { return m_resultMessage; }
+  // The error behind a Failed run; only meaningful in that state.
+  [[nodiscard]] const SoftwareUpdateError& resultFailure() const noexcept { return m_resultFailure; }
   [[nodiscard]] const std::vector<std::string>& questions() const noexcept { return m_choice.questions; }
   // A kernel, Mesa, systemd or glibc update was installed, here or by pacman outside Settings (the running kernel's
   // modules are gone, or this program or one of those libraries was replaced on disk): the session must restart.
@@ -102,6 +136,8 @@ public:
 
 private:
   void load();
+  void loadHistory();
+  void checkFailed(const sdbus::Error& error);
   void notify();
 
   SessionBus& m_session;
@@ -118,7 +154,11 @@ private:
   bool m_newsBlocksSystem = false;
   std::int64_t m_lastCheck = 0;
   bool m_checking = false;
-  std::vector<std::string> m_errors;
+  std::vector<SoftwareUpdateSource> m_sources;
+  std::string m_checkError;
+  SoftwareUpdateError m_checkFailure;
+  SoftwareUpdateError m_resultFailure;
+  std::vector<SoftwareUpdateHistoryEntry> m_history;
 
   UpdateRun m_run;
   std::string m_stage;

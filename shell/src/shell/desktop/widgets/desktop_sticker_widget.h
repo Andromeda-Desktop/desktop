@@ -1,11 +1,14 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "render/core/image_decoder.h"
 #include "render/core/texture_handle.h"
 #include "shell/desktop/desktop_widget.h"
 
 #include <chrono>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +20,7 @@ public:
   ~DesktopStickerWidget() override;
 
   void create() override;
+  void setShown(bool shown) override;
   bool applySetting(
       const std::string& key, const WidgetSettingValue& value,
       const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
@@ -30,7 +34,8 @@ private:
 
   void doLayout(Renderer& renderer) override;
   void doRebindRenderer(Renderer& renderer) override { m_renderer = &renderer; }
-  bool tryLoadAnimated(Renderer& renderer);
+  void decodeAnimation();
+  void showAnimation(Renderer& renderer);
   void scheduleNextFrame();
   void onFrameTimer();
   void unloadFrames();
@@ -39,7 +44,11 @@ private:
   float m_opacity = 1.0F;
   Image* m_image = nullptr;
   bool m_loaded = false;
+  bool m_shown = true;
 
+  // Waits for the next layout, which uploads it.
+  std::optional<DecodedRasterAnimation> m_decoded;
+  std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::vector<AnimatedFrame> m_frames;
   std::size_t m_currentFrame = 0;
   Timer m_frameTimer;

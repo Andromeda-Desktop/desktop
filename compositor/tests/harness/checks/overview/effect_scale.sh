@@ -115,6 +115,8 @@ halfway=$(awk -v z=0.1 'BEGIN { printf "%.3f", 1 - 0.5 * (1 - z) }')
 "$ANDROMEDA" clock-advance 500
 measure "opening halfway" "$halfway"
 "$ANDROMEDA" clock-advance 500
+# The card's title still fades out: the card is too small for it.
+"$ANDROMEDA" clock-advance 1000
 "$ANDROMEDA" settle > /dev/null
 measure "opening finished" 0.1
 "$ANDROMEDA" msg overview-close > /dev/null

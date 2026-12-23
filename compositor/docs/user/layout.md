@@ -97,7 +97,7 @@ center_on_overview_select = false
 | Key                         | Default   | Description                                                                                                                                   |
 | --------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `default_extent_fraction`   | unset     | Initial column extent from 0.1 to 4.0 (above 1.0 spans several viewports; see [Wide columns](#wide-columns)). The packaged config uses `0.5`. |
-| `center_underfull_strip`    | `true`    | Center a strip narrower than the viewport.                                                                                                    |
+| `center_underfull_strip`    | `true`    | Center a strip narrower than the viewport. While you drag an edge only that edge moves; the strip centers again on release.                    |
 | `center_focused`            | `"never"` | Use `"never"`, `"always"`, or `"on_overflow"` to control focus centering.                                                                     |
 | `center_on_overview_select` | `false`   | Center the column picked in the overview on close, like `column-center`, whatever `center_focused` says.                                      |
 

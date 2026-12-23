@@ -8,8 +8,10 @@
 
 // Glyph names resolve in this order:
 // 1. Explicit codepoint literals such as U+F123 or 0xF123.
-// 2. Hand-curated Noctalia aliases from glyph_registry.cpp.
-// 3. Native Tabler icon names (compiled in from libdesk-ui/data/tabler.json).
+// 2. Our own names without a Tabler twin (andromeda-* in libdesk-ui/data/symbols.toml).
+// 3. Hand-curated Noctalia aliases from glyph_registry.cpp.
+// 4. Native Tabler icon names (compiled in from libdesk-ui/data/tabler.json).
+// A name drawn in symbols.toml renders from that drawing instead of the Tabler font.
 namespace GlyphRegistry {
 
   struct TablerGlyph {

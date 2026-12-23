@@ -10,7 +10,7 @@
 namespace {
 
   constexpr std::array kNeverFlag{
-      "andromeda*",  "noctalia*",   "pipewire*",      "wireplumber*", "*xdg-*portal*", "*keyring*", "gcr-ssh-agent*",
+      "andromeda*", "pipewire*",      "wireplumber*", "*xdg-*portal*", "*keyring*", "gcr-ssh-agent*",
       "dbus.service", "dbus-broker.service", "at-spi*",     "dconf*",         "gvfs*",        "ssh-agent*",    "gpg-agent*", "systemd-*",
       "greetd*",     "polkit*",     "NetworkManager*", "iwd*",        "bluetooth*",    "upower*",   "power-profiles-daemon*",
       "init.scope",  "session-*.scope", "user@*.service", "xdg-*",

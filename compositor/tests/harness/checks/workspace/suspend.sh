@@ -12,16 +12,20 @@ readonly FIFO="$ANDROMEDA_RUNTIME_DIR/hidden.fifo"
 readonly LEGACY_FIFO="$ANDROMEDA_RUNTIME_DIR/legacy.fifo"
 
 mkfifo "$FIFO" "$LEGACY_FIFO"
+await_windows() {
+  for _ in $(seq 60); do
+    [[ $("$ANDROMEDA" windows --json | jq 'length') == "$1" ]] && return 0
+    sleep 0.1
+  done
+}
+# The logged window opens second, so it slides in beside the first from outside the output.
 # LOG_SUSPENDED binds xdg-shell version 6; without it the client binds version 1, which has no suspended state.
-LOG_SUSPENDED=1 REPAINT_ON_STDIN=1 "$CLIENT" hidden 400 300 < "$FIFO" > "$LOG" 2>&1 &
-exec 3> "$FIFO"
 REPAINT_ON_STDIN=1 "$CLIENT" legacy 400 300 < "$LEGACY_FIFO" > "$LEGACY_LOG" 2>&1 &
 exec 4> "$LEGACY_FIFO"
-
-for _ in $(seq 60); do
-  [[ $("$ANDROMEDA" windows --json | jq 'length') == 2 ]] && break
-  sleep 0.1
-done
+await_windows 1
+LOG_SUSPENDED=1 REPAINT_ON_STDIN=1 "$CLIENT" hidden 400 300 < "$FIFO" > "$LOG" 2>&1 &
+exec 3> "$FIFO"
+await_windows 2
 "$ANDROMEDA" settle
 
 # The last suspended-state line the client printed, or "resumed" before it printed any.

@@ -188,13 +188,9 @@ namespace andromeda {
       return {};
     }
     int delta = settle.target;
-    const size_t index = base->index();
-    Workspace* target = base;
-    if (delta < 0 && index > 0) {
-      target = group->workspaceAt(index - 1);
-    } else if (delta > 0 && index + 1 < group->workspaceCount()) {
-      target = group->workspaceAt(index + 1);
-    } else {
+    Workspace* target = group->slideStep(delta);
+    if (target == nullptr) {
+      target = base;
       delta = 0;
     }
     return {
@@ -255,16 +251,19 @@ namespace andromeda {
     }
     m_scrollWorkspace = workspace;
     m_viewportPrimary = workspace->scrollViewportExtent();
-    m_scrollStart = scrolling->scroll();
+    m_scrollRest = scrolling->scroll();
+    m_scrollRestCentered = scrolling->centeredRest();
+    m_scrollStart = workspace->shownScroll();
     const auto bounds = scrolling->scrollBounds(m_viewportPrimary);
-    m_scrollLow = bounds[0];
-    m_scrollHigh = bounds[1];
+    // A strip caught past its end starts there: the fingers bring it back in, not the first frame.
+    m_scrollLow = std::min(bounds[0], m_scrollStart);
+    m_scrollHigh = std::max(bounds[1], m_scrollStart);
     m_scrollTracker.reset();
-    m_scrollStartCentered = scrolling->centeredRest();
     m_scrollScale = scale;
     m_scrollVertical = workspace->scrollingVertical();
     m_scrollSource = source;
-    workspace->markArrange(false);
+    scrolling->setScroll(m_scrollStart);
+    workspace->followScroll();
     m_state = State::Scroll;
     return true;
   }
@@ -287,7 +286,7 @@ namespace andromeda {
     m_scrollTracker.push(delta, timeMsec);
     const double raw = m_scrollStart - m_scrollTracker.pos() * m_scrollScale;
     scrolling->setScroll(GesturePhysics::rubberBand(raw, m_scrollLow, m_scrollHigh, scrollOverscrollLimit()));
-    m_scrollWorkspace->markArrange(false);
+    m_scrollWorkspace->followScroll();
   }
 
   void Gestures::updateSwitch(double travel, uint32_t timeMsec) {
@@ -296,10 +295,9 @@ namespace andromeda {
     }
     // Natural: swiping toward the negative axis direction moves to the next workspace.
     m_switchTracker.push(-travel * m_naturalScrollDirection, timeMsec);
-    const double lo = m_hasPrev ? -1.0 : 0.0;
-    const double hi = m_hasNext ? 1.0 : 0.0;
     const double position = GesturePhysics::rubberBand(
-        m_switchStart + m_switchTracker.pos() / kSwipeWorkspacePx, lo, hi, GesturePhysics::kOverscrollLimit
+        m_switchStart + m_switchTracker.pos() / kSwipeWorkspacePx, m_switchLow, m_switchHigh,
+        GesturePhysics::kOverscrollLimit
     );
     m_switchGroup->slideApply(position);
   }
@@ -309,7 +307,7 @@ namespace andromeda {
     // reading the tracker. The strip scroll does the same for the same reason.
     m_switchTracker.push(0.0, timeMsec);
     return GesturePhysics::release(
-        m_switchTracker, kSwipeWorkspacePx, m_switchStart, m_hasPrev ? -1.0 : 0.0, m_hasNext ? 1.0 : 0.0
+        m_switchTracker, kSwipeWorkspacePx, m_switchStart, m_switchLow, m_switchHigh
     );
   }
 
@@ -492,7 +490,7 @@ namespace andromeda {
       m_accumX += event->dx;
       m_accumY += event->dy;
       const double maxAccum = std::max(std::abs(m_accumX), std::abs(m_accumY));
-      if (maxAccum < GesturePhysics::kAxisLock) {
+      if (maxAccum < GesturePhysics::axisLock()) {
         return; // Not enough travel to decide axis.
       }
       // Resolve output.
@@ -540,15 +538,22 @@ namespace andromeda {
         // Travel along the workspace axis switches workspaces.
         WorkspaceGroup* group = out->workspaceGroup();
         const size_t idx = group->active()->index();
-        m_hasPrev = idx > 0;
-        m_hasNext = idx + 1 < group->workspaceCount();
-        if (!group->slideBegin(m_hasPrev, m_hasNext)) {
+        if (!group->slideBegin(idx > 0, idx + 1 < group->workspaceCount())) {
           m_state = State::Idle;
           return;
         }
         m_switchGroup = group;
         m_switchTracker.reset();
         m_switchStart = group->slideProgress();
+        // One step either way, and as far back as a slide the fingers caught still has to go.
+        m_switchLow = group->slideStep(-1) != nullptr ? -1 : 0;
+        m_switchHigh = group->slideStep(1) != nullptr ? 1 : 0;
+        while (m_switchLow > m_switchStart && group->slideStep(m_switchLow - 1) != nullptr) {
+          --m_switchLow;
+        }
+        while (m_switchHigh < m_switchStart && group->slideStep(m_switchHigh + 1) != nullptr) {
+          ++m_switchHigh;
+        }
         m_state = State::Switch;
         // The travel that decided the axis is this gesture's first reading, so the slide moves with the fingers from
         // the frame the lock happens instead of after it.
@@ -565,10 +570,13 @@ namespace andromeda {
     }
 
     case State::Switch: {
-      // slideApply needs a live slide. Another workspace change (a switch, a reorder) can settle it under the fingers.
+      // Another workspace change (a switch, a reorder) can take the slide from the fingers; a switch settles it itself.
       Output* out = m_server->outputFromWlr(m_server->preferredOutput());
-      if (out == nullptr || out->workspaceGroup() != m_switchGroup || !m_switchGroup->slideActive()) {
-        m_switchGroup->slideFinish();
+      const bool taken = m_switchGroup->slideSettling();
+      if (out == nullptr || out->workspaceGroup() != m_switchGroup || taken || !m_switchGroup->slideActive()) {
+        if (!taken) {
+          m_switchGroup->slideFinish();
+        }
         m_switchGroup = nullptr;
         m_output = nullptr;
         m_state = State::Idle;
@@ -827,7 +835,7 @@ namespace andromeda {
       cancelled = true;
     }
     if (cancelled) {
-      scrolling->setScroll(m_scrollStart, m_scrollStartCentered);
+      scrolling->setScroll(m_scrollRest, m_scrollRestCentered);
       workspace->markArrange(true);
       return;
     }
@@ -840,6 +848,10 @@ namespace andromeda {
     // Damped like the travel, so a release past the strip end settles on the end column.
     const double projected = GesturePhysics::rubberBand(m_scrollStart - m_scrollTracker.projectedEndPos() * m_scrollScale,
                                                         m_scrollLow, m_scrollHigh, scrollOverscrollLimit());
+    const double velocity = -m_scrollTracker.velocity()
+        * m_scrollScale
+        * GesturePhysics::rubberBandDerivative(m_scrollStart - m_scrollTracker.pos() * m_scrollScale, m_scrollLow,
+                                               m_scrollHigh, scrollOverscrollLimit());
 
     const auto columnCount = static_cast<int>(scrolling->columns().size());
 
@@ -892,6 +904,7 @@ namespace andromeda {
     // Park the strip exactly on the chosen snap before selecting its column. Gesture focus must keep this placement
     // instead of revealing the column again from the overscrolled position.
     scrolling->setScroll(bestSnap);
+    workspace->releaseScroll(velocity);
 
     View* focused = workspace->focusedView();
     if (focused != nullptr && scrolling->columnOf(focused) == best) {
@@ -913,7 +926,7 @@ namespace andromeda {
   // ===== Switch finish (Step 6) =====
 
   void Gestures::finishSwitch(bool cancelled, uint32_t timeMsec) {
-    if (m_switchGroup == nullptr || !m_switchGroup->slideActive()) {
+    if (m_switchGroup == nullptr || !m_switchGroup->slideActive() || m_switchGroup->slideSettling()) {
       m_switchGroup = nullptr;
       m_output = nullptr;
       m_state = State::Idle;

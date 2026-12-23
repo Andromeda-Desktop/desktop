@@ -51,8 +51,8 @@ inline bool configHasLockKeysWidget(const Config& config) {
   });
 }
 
-inline bool lockKeysConsumersEnabled(const Config& config) {
-  return config.osd.kinds.lockKeys || configHasLockKeysWidget(config);
+inline bool lockKeysConsumersEnabled(const Config&) {
+  return true;
 }
 
 inline OsdContent powerProfileOsdContent(std::string_view profile) {

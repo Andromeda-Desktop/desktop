@@ -26,6 +26,7 @@ class SystemMonitorService;
 class ScreenTimeService;
 class MprisService;
 class CompositorPlatform;
+class CountdownRing;
 class HttpClient;
 class Image;
 class IpcService;
@@ -505,8 +506,24 @@ namespace control_center {
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
     [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+    void sync() override;
+    void releaseControls() override;
     void retain(bool on);
 
+    struct Meter {
+      CountdownRing* ring = nullptr;
+      Label* value = nullptr;
+    };
+    // The live values of the built page; null where it has none.
+    struct Values {
+      Meter cpu;
+      Meter memory;
+      Meter gpu;
+      Label* disk = nullptr;
+      Label* network = nullptr;
+      Label* temperature = nullptr;
+    };
+    Values m_values;
     SystemMonitorService* m_monitor = nullptr;
     IpcService* m_ipc = nullptr;
     bool m_retained = false;
@@ -539,7 +556,17 @@ namespace control_center {
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
     [[nodiscard]] std::vector<FooterButton> footerButtons() override { return {}; }
+    void sync() override;
+    void releaseControls() override;
 
+    // The seek line of the built page; null while the track has no length.
+    struct SeekLine {
+      Node* played = nullptr;
+      Node* left = nullptr;
+      Label* elapsed = nullptr;
+      Label* remaining = nullptr;
+    };
+    SeekLine m_seek;
     MprisService* m_mpris = nullptr;
     HttpClient* m_http = nullptr;
     CompositorPlatform* m_platform = nullptr;
