@@ -88,6 +88,21 @@ export -f stable_grim
 settle_shell() { "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null; }
 export -f settle_shell
 
+# open_launcher [TEXT]: a fresh launcher with TEXT in its field, drawn and ready for keys. An open first asks which
+# output has the focus, so a key sent right after `panel-open` can come before the launcher is there.
+open_launcher() {
+  no_panel() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"andromeda-panel\" and .mapped == true)] | length == 0" > /dev/null; }
+  drawn() { (($(grep -c "panel \"launcher\" open to first frame" "$OUT/noctalia.log") > $1)); }
+  local before
+  "$NOCTALIA" msg panel-close > /dev/null 2>&1 || true
+  wait_for "the last panel did not close" no_panel
+  before=$(grep -c "panel \"launcher\" open to first frame" "$OUT/noctalia.log" || true)
+  "$NOCTALIA" msg panel-open launcher "${1:-}" > /dev/null
+  wait_for "the launcher did not draw" drawn "$before"
+  settle_shell
+}
+export -f open_launcher
+
 # Shelf's test instrumentation projects control hits through a nominal card origin. A compositor-assigned
 # backing slot can shift the actual layer due to reserved edges, so replay input in mapped coordinates.
 shelf_mapped_point() {
