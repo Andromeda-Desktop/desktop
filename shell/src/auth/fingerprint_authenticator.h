@@ -37,6 +37,8 @@ public:
   [[nodiscard]] BiometricActivity activity() const noexcept { return m_activity; }
   // A finger is enrolled and the sensor listens now or after the running retry (false until fprintd answers).
   [[nodiscard]] bool available() const noexcept { return m_machine.available(); }
+  // Too many misses: off until resetAttempts(), whatever stop(), start(), sleep or fprintd do meanwhile.
+  [[nodiscard]] bool lockedOut() const noexcept { return m_machine.lockedOut(); }
 
   void start();
   void stop();

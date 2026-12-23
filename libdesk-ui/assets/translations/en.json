@@ -2000,6 +2000,7 @@
     "glance-hint-face-request": "Press any key, then tap the face icon to unlock",
     "password-cleared": "Password cleared",
     "password-placeholder": "Password",
+    "hint-biometrics-off": "Too many face and fingerprint attempts. Enter your password to unlock.",
     "hint-face": "Or look at the camera",
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
