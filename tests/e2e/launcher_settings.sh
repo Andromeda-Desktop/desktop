@@ -14,7 +14,7 @@ with_noctalia '
   layer() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"$1\" and .mapped == true)] | $2" > /dev/null; }
   saved() { [[ -f $conf ]] && grep -q "$1" "$conf"; }
 
-  wait_for "the dock is not at the bottom" layer andromeda-dock "any(.width > .height)"
+  wait_for "the dock is not at the bottom" layer andromeda-dock "any(.w > .h)"
   open_launcher magnification
   wtype -k Return
   wait_for "Enter did not turn Magnification off" saved "^magnification = false"
@@ -36,7 +36,7 @@ with_noctalia '
   settle_shell; grim "$OUT/choices.png"
   wtype -k Down; wtype -k Return
   wait_for "the choice was not saved" saved "^position = \"left\""
-  wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.width < .height and .x == 0)"
+  wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.w < .h and .x == 0)"
   settle_shell; grim "$OUT/left.png"
 
   open_launcher "lock before suspend"
