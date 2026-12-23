@@ -6,6 +6,7 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2ext.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,6 +161,37 @@ static void program_cache_save(GLuint prog, const char* path) {
   free(file);
   while (glGetError() != GL_NO_ERROR) {
   }
+}
+
+static pthread_mutex_t settle_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t settled = PTHREAD_COND_INITIALIZER;
+
+// True: the caller links the program now and ends with program_settle. False: it is ready or failed; a link that runs on
+// another thread has ended.
+static bool program_claim(_Atomic(enum program_state)* state) {
+  enum program_state seen = atomic_load_explicit(state, memory_order_acquire);
+  if (seen == PROGRAM_READY || seen == PROGRAM_FAILED) {
+    return false;
+  }
+  seen = PROGRAM_UNLINKED;
+  if (atomic_compare_exchange_strong(state, &seen, PROGRAM_LINKING)) {
+    return true;
+  }
+  pthread_mutex_lock(&settle_lock);
+  while (atomic_load(state) == PROGRAM_LINKING) {
+    pthread_cond_wait(&settled, &settle_lock);
+  }
+  pthread_mutex_unlock(&settle_lock);
+  return false;
+}
+
+static void program_settle(_Atomic(enum program_state)* state, bool linked) {
+  // Other contexts of the share group see the program once its commands are submitted.
+  glFlush();
+  pthread_mutex_lock(&settle_lock);
+  atomic_store(state, linked ? PROGRAM_READY : PROGRAM_FAILED);
+  pthread_cond_broadcast(&settled);
+  pthread_mutex_unlock(&settle_lock);
 }
 
 GLuint link_program(const GLchar* frag_src) {
@@ -410,7 +442,8 @@ bool link_quad_grad_round_program(struct quad_grad_round_shader* shader, int max
 
 static const char kFlaresDefine[] = "#define CORNER_FLARES\n";
 
-bool link_tex_program(
+// `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
+static bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares
 ) {
   GLchar frag_src_part[sizeof(tex_frag_src)];
@@ -597,7 +630,7 @@ bool link_blur2_with_effects_program(struct blur2_with_effects_shader* shader) {
   return link_blur2_variant(shader, true, false, false, false, false, false);
 }
 
-bool link_blur2_composite_program(
+static bool link_blur2_composite_program(
     struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior
 ) {
   if (!link_blur2_variant(&shader->blur, effects, true, corners, flares, glass, interior)) {
@@ -647,7 +680,10 @@ static bool link_glass_program(struct glass_shader* shader) {
   GLchar frag_src_part[sizeof(glass_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
   const bool edge = !shader->variant.interior;
-  snprintf(frag_src_part, sizeof(frag_src_part), glass_frag_src, shader->variant.upsample, edge);
+  const enum glass_source source = shader->variant.source;
+  snprintf(
+      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edge, source == GLASS_TONED
+  );
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, edge && shader->variant.flares ? kFlaresDefine : "",
       edge ? corner_alpha_frag_src : ""
@@ -701,42 +737,39 @@ static bool link_glass_program(struct glass_shader* shader) {
 }
 
 bool ensure_glass_program(struct glass_shader* shader) {
-  if (shader->program != 0 || shader->variant.link_failed) {
-    return shader->program != 0;
+  if (program_claim(&shader->variant.state)) {
+    const bool linked = link_glass_program(shader);
+    if (!linked) {
+      wlr_log(WLR_ERROR, "Could not link glass shader (source %d flares %d interior %d)", shader->variant.source,
+          shader->variant.flares, shader->variant.interior);
+    }
+    program_settle(&shader->variant.state, linked);
   }
-  if (!link_glass_program(shader)) {
-    shader->variant.link_failed = true;
-    wlr_log(WLR_ERROR, "Could not link glass shader (upsample %d flares %d interior %d)", shader->variant.upsample,
-        shader->variant.flares, shader->variant.interior);
-    return false;
-  }
-  return true;
+  return shader->variant.state == PROGRAM_READY;
 }
 
 bool ensure_tex_program(struct tex_shader* shader) {
   struct tex_shader_variant* v = &shader->variant;
-  if (shader->program != 0 || v->link_failed) {
-    return shader->program != 0;
+  if (program_claim(&v->state)) {
+    const bool linked = link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares);
+    if (!linked) {
+      wlr_log(WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d)", v->source, v->effects,
+          v->sample_clamp, v->flares);
+    }
+    program_settle(&v->state, linked);
   }
-  if (!link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares)) {
-    v->link_failed = true;
-    wlr_log(WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d)", v->source, v->effects,
-        v->sample_clamp, v->flares);
-    return false;
-  }
-  return true;
+  return v->state == PROGRAM_READY;
 }
 
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader) {
   struct blur2_composite_variant* v = &shader->variant;
-  if (shader->blur.base.program != 0 || v->link_failed) {
-    return shader->blur.base.program != 0;
+  if (program_claim(&v->state)) {
+    const bool linked = link_blur2_composite_program(shader, v->effects, v->corners, v->flares, v->glass, v->interior);
+    if (!linked) {
+      wlr_log(WLR_ERROR, "Could not link blur composite shader (effects %d corners %d flares %d glass %d interior %d)",
+          v->effects, v->corners, v->flares, v->glass, v->interior);
+    }
+    program_settle(&v->state, linked);
   }
-  if (!link_blur2_composite_program(shader, v->effects, v->corners, v->flares, v->glass, v->interior)) {
-    v->link_failed = true;
-    wlr_log(WLR_ERROR, "Could not link blur composite shader (effects %d corners %d flares %d glass %d interior %d)",
-        v->effects, v->corners, v->flares, v->glass, v->interior);
-    return false;
-  }
-  return true;
+  return v->state == PROGRAM_READY;
 }

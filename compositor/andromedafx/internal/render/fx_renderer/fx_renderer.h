@@ -292,6 +292,8 @@ struct fx_renderer {
 
   // Null until fx_renderer_start_render_thread; submits then flush on the calling thread.
   struct fx_render_thread* render_thread;
+  // Null until fx_renderer_warm_programs.
+  struct program_warmup* warmup;
   // Sum of fx_framebuffer.shadow_bytes, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
@@ -386,8 +388,8 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_with_effects_glass_composite_flares;
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
-    // Role glass (glass.frag), by blur source (0 finished, 1 half resolution) and part (enum glass_part).
-    struct glass_shader glass[2][3];
+    // Role glass (glass.frag), by enum glass_source and enum glass_part.
+    struct glass_shader glass[3][3];
   } shaders;
 
   bool animation_shadow_attempted;
