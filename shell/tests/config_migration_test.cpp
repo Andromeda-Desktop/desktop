@@ -453,7 +453,7 @@ namespace {
   };
   const std::vector<std::string> kDefaultIslandEnd = {
       "tray",          "island_break", "island_network", "island_bluetooth", "island_volume",
-      "island_battery", "notifications", "island_divider", "control_center_button"
+      "island_battery", "notifications", "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {
@@ -475,6 +475,11 @@ namespace {
     expect(
         resolveBar(saved).endWidgets == kDefaultIslandEnd, "a saved previous-default end lane was not upgraded"
     );
+
+    BarConfig divided;
+    divided.endWidgets = {"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
+                          "island_battery", "notifications", "island_divider", "control_center_button"};
+    expect(resolveBar(divided).endWidgets == kDefaultIslandEnd, "a saved end lane with the old hairline was not upgraded");
 
     BarConfig customStart;
     customStart.startWidgets = {"clock"};

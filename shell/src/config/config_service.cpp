@@ -1141,9 +1141,13 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
                                                          "notifications", "island_divider", "control_center_button"};
     const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                 "island_volume", "island_battery", "notifications", "island_divider",
+                                                 "island_volume", "island_battery", "notifications",
                                                  "control_center_button"};
-    if (resolved.endWidgets == previousDefaultEnd) {
+    // The default until 2026-12-23: a hairline before the control center, whose place the even gaps took.
+    const std::vector<std::string> dividedDefaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
+                                                        "island_volume", "island_battery", "notifications",
+                                                        "island_divider", "control_center_button"};
+    if (resolved.endWidgets == previousDefaultEnd || resolved.endWidgets == dividedDefaultEnd) {
       resolved.endWidgets = defaultEnd;
     }
     if (resolved.startWidgets == defaults.startWidgets
