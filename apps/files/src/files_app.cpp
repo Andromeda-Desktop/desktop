@@ -1197,6 +1197,8 @@ void FilesApp::addCommands() {
       // Ctrl+(Shift+)Tab lives in FileBrowser::onKey (pickers have no commands); these entries put the tabs in the More menu.
       {"file.new-tab", i18n::tr("files.commands.file-new-tab"), "File", chord(XKB_KEY_t, KeyMod::Ctrl), [](const FilesWindow& w) { return !w.isPicker(); },
        [](FilesWindow& w) { w.newTab(); }},
+      {"file.reopen-tab", i18n::tr("files.commands.file-reopen-tab"), "File", chord(XKB_KEY_T, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return !w.isPicker() && w.canReopenTab(); }, [](FilesWindow& w) { w.reopenTab(); }},
       {"view.next-tab", i18n::tr("files.commands.view-next-tab"), "View", std::nullopt, [](const FilesWindow& w) { return w.tabCount() > 1; },
        [](FilesWindow& w) { w.stepTab(1); }},
       {"view.previous-tab", i18n::tr("files.commands.view-previous-tab"), "View", std::nullopt,

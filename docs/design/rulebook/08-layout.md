@@ -10,7 +10,8 @@
 - **Window content:** page padding 24; content column max 640 for forms and Settings pages; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
 - **Document apps** (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
-  document name (user, 2026-11-16).
+  document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
+  which shows with one tab too, so opening a second never moves the files.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a

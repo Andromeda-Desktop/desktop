@@ -85,6 +85,8 @@ public:
   bool closeTab(); // false with one tab left: the caller closes the window
   void stepTab(int delta);
   [[nodiscard]] std::size_t tabCount() const;
+  void reopenTab();
+  [[nodiscard]] bool canReopenTab() const;
   void openConnect(const std::string& address); // Connect to Server sheet; "" = empty address
   void openWith(); // Open With sheet for the selected files (one content type)
   void toggleDetails(); // the details pane at the right edge (Alt+P)
@@ -140,6 +142,12 @@ public:
   [[nodiscard]] struct ContextMenuControlEntry openWithEntry(const std::vector<std::filesystem::path>& paths,
                                                              std::vector<std::string>& ids);
   void showBackgroundMenu(float sceneX, float sceneY);              // right click on empty view space
+  // The "Open In" submenu of a folder (item, sidebar row, path part); the entry ids are firstId + OpenIn.
+  enum class OpenIn : std::int32_t { NewTab, OtherPane, NewWindow, Terminal, Administrator };
+  static constexpr std::size_t kOpenInCount = 5;
+  [[nodiscard]] static ContextMenuControlEntry openInEntry(std::int32_t firstId);
+  void openIn(const std::filesystem::path& dir, OpenIn where);
+  void openAsAdmin(const std::filesystem::path& dir);
   void showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY); // right click on a sidebar row
   void copyPaths(const std::vector<std::filesystem::path>& paths);
   void showOperationError(const std::string& reason, std::function<void()> retry);

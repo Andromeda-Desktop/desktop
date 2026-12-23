@@ -306,6 +306,7 @@ namespace {
 } // namespace
 
 namespace {
+  constexpr std::string_view kOpenInCommand = "open-in:"; // + FilesWindow::OpenIn
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
 
   // A template's menu symbol by its file kind.
@@ -799,7 +800,7 @@ void FilesWindow::registerDropTarget() {
           [this] {
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
-                pane->dragLeave();
+                pane->dragLeave(true);
               }
             }
           },
@@ -1635,6 +1636,13 @@ void FilesWindow::makePane(std::size_t index) {
   };
   host.starred = [this](const fs::path& path) { return m_app.starred().contains(path); };
   host.copyPath = [this](const fs::path& path) { copyPaths({path}); };
+  if (headerPath()) {
+    host.openInEntry = [this](const fs::path&, std::int32_t firstId) { return openInEntry(firstId); };
+    host.openIn = [this](const fs::path& dir, std::int32_t choice) { openIn(dir, static_cast<OpenIn>(choice)); };
+    host.tabToWindow = [this](const FileBrowser::SavedTab& tab) {
+      m_app.openWindow(tab.folder).m_browser->restoreTabs({tab}, 0); // its history goes with it
+    };
+  }
   host.phoneName = [this] {
     const auto device = galleryPhone();
     return device ? device->name : std::string();
@@ -1704,6 +1712,7 @@ void FilesWindow::makePane(std::size_t index) {
     (*self)->setPathBarAbove(true);
   }
   (*self)->setPathInHeader(headerPath());
+  (*self)->setTabsAlways(headerPath());
 }
 
 void FilesWindow::toggleSidebar() {
@@ -2354,6 +2363,13 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
   } else {
     // Mockup §4 .menu: Finder order, 16 symbols on the actions that have one, the tag dots, Trash in red.
     add("file.open");
+    const bool oneFolder = paths.size() == 1 && row.isDir;
+    if (oneFolder) {
+      entries.push_back(openInEntry(static_cast<std::int32_t>(ids.size()) + 1));
+      for (std::size_t i = 0; i < kOpenInCount; ++i) {
+        ids.push_back(std::format("{}{}", kOpenInCommand, i));
+      }
+    }
     if (const AppCommand* c = commands.find("file.open-with"); c != nullptr && (!c->enabled || c->enabled())) {
       entries.push_back(openWithEntry(paths, ids));
     }
@@ -2371,8 +2387,10 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     entries.push_back(shareEntry(ids));
     add("file.star", i18n::tr(selectionStarred() ? "files.menu.unstar" : "files.menu.star"), "star");
     add("file.pin", i18n::tr(selectionPinned() ? "files.menu.unpin" : "files.menu.pin"));
-    add("file.open-terminal", {}, "terminal-2");
-  add("file.open-admin", {}, "shield-lock");
+    if (!oneFolder) { // Open In has them for a folder
+      add("file.open-terminal", {}, "terminal-2");
+      add("file.open-admin", {}, "shield-lock");
+    }
     // Actions ›: KDE service menus that cover the selection, X-KDE-Submenu groups as their own submenus.
     m_serviceActions = service_menus::forItems(paths);
     if (!m_serviceActions.empty()) {
@@ -2456,6 +2474,8 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     setDefaultApp(paths.front(), command.substr(open_with::kDefaultAppCommand.size()), {});
   } else if (command == open_with::kAlwaysOtherCommand) {
     presentOpenWith(paths, true);
+  } else if (command.starts_with(kOpenInCommand)) {
+    openIn(paths.front(), static_cast<OpenIn>(std::stoi(command.substr(kOpenInCommand.size()))));
   } else if (command.starts_with("service:")) {
     const std::size_t i = std::stoul(command.substr(std::string_view("service:").size()));
     if (i < m_serviceActions.size()) {
@@ -2560,14 +2580,49 @@ void FilesWindow::showShareMenu(float sceneX, float sceneY) {
                            }, AppWindow::ContextMenuOrigin::Button);
 }
 
+ContextMenuControlEntry FilesWindow::openInEntry(std::int32_t firstId) {
+  const auto id = [firstId](OpenIn where) { return firstId + static_cast<std::int32_t>(where); };
+  return {.label = i18n::tr("files.menu.open-in"),
+          .hasSubmenu = true,
+          .children = {
+              {.id = id(OpenIn::NewTab), .label = i18n::tr("files.menu.in-new-tab"), .shortcut = "Ctrl+Enter"},
+              {.id = id(OpenIn::OtherPane), .label = i18n::tr("files.menu.in-other-pane")},
+              {.id = id(OpenIn::NewWindow), .label = i18n::tr("files.menu.in-new-window")},
+              {.id = id(OpenIn::Terminal), .label = i18n::tr("files.menu.in-terminal"), .shortcut = "Shift+F4"},
+              {.id = id(OpenIn::Administrator), .label = i18n::tr("files.menu.in-administrator")},
+          },
+          .glyph = "app-window"};
+}
+
+void FilesWindow::openIn(const fs::path& dir, OpenIn where) {
+  kLog.debug("open in {} {}", static_cast<int>(where), dir.string());
+  switch (where) {
+  case OpenIn::NewTab: m_browser->openPathInNewTab(dir); break;
+  case OpenIn::OtherPane:
+    if (m_panes[1] == nullptr) {
+      toggleSplit(); // makes the second pane the active one
+    } else {
+      setActivePane(m_activePane == 0 ? 1 : 0);
+    }
+    m_browser->jump(dir);
+    break;
+  case OpenIn::NewWindow: m_app.openWindow(dir); break;
+  case OpenIn::Terminal:
+    if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId))) {
+      showToast(i18n::tr("files.toast.no-terminal"), false);
+    }
+    break;
+  case OpenIn::Administrator: openAsAdmin(dir); break;
+  }
+}
+
 void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY) {
-  enum Id : std::int32_t { Open = 1, NewWindow, Terminal, CopyPath, Unpin, Eject, EmptyTrash, Info };
+  enum Id : std::int32_t { Open = 1, CopyPath, Unpin, Eject, EmptyTrash, Info, OpenInFirst };
   const bool folder = !place.path.empty();
   const bool trash = place.id == "trash";
   std::vector<ContextMenuControlEntry> entries{{.id = Open, .label = i18n::tr("files.menu.open"), .glyph = "folder-open"}};
   if (folder) {
-    entries.push_back({.id = NewWindow, .label = i18n::tr("files.menu.open-new-window"), .glyph = "app-window"});
-    entries.push_back({.id = Terminal, .label = i18n::tr("files.menu.open-in-terminal"), .glyph = "terminal-2"});
+    entries.push_back(openInEntry(OpenInFirst));
     entries.push_back({.separator = true});
     entries.push_back({.id = CopyPath, .label = i18n::tr("files.menu.copy-path"), .glyph = "copy"});
     if (place.id.starts_with("pin:")) {
@@ -2596,15 +2651,6 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                  go(place.path);
                                }
                                break;
-                             case NewWindow: m_app.openWindow(place.path); break;
-                             case Terminal:
-                               if (!openTerminalIn(
-                                       place.path,
-                                       m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId)
-                                   )) {
-                                 showToast(i18n::tr("files.toast.no-terminal"), false);
-                               }
-                               break;
                              case CopyPath: copyPaths({place.path}); break;
                              case Unpin:
                                m_app.pins().toggle({place.path});
@@ -2613,7 +2659,11 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                              case Eject: eject(place.path); break;
                              case EmptyTrash: emptyTrash(); break;
                              case Info: getInfo({place.path}); break;
-                             default: break;
+                             default:
+                               if (id >= OpenInFirst) {
+                                 openIn(place.path, static_cast<OpenIn>(id - OpenInFirst));
+                               }
+                               break;
                              }
                            });
 }
@@ -3111,9 +3161,12 @@ AdminView* FilesWindow::adminHere() const {
 
 void FilesWindow::openAsAdmin() {
   const auto paths = selectedPaths();
-  const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front()
-                       : adminHere() != nullptr                   ? m_admin->dir()
-                                                                  : location();
+  openAsAdmin(paths.size() == 1 && isDir(paths.front()) ? paths.front()
+              : adminHere() != nullptr                   ? m_admin->dir()
+                                                         : location());
+}
+
+void FilesWindow::openAsAdmin(const fs::path& dir) {
   if (adminHere() == nullptr) {
     m_browser->newTab();
   }
@@ -4475,6 +4528,8 @@ void FilesWindow::focusSearch() { m_browser->focusSearch(); }
 void FilesWindow::newTab() { m_browser->newTab(); }
 bool FilesWindow::closeTab() { return m_browser->closeTab(); }
 void FilesWindow::stepTab(int delta) { m_browser->stepTab(delta); }
+void FilesWindow::reopenTab() { (void)m_browser->reopenTab(); }
+bool FilesWindow::canReopenTab() const { return m_browser->canReopenTab(); }
 std::size_t FilesWindow::tabCount() const { return m_browser->tabCount(); }
 void FilesWindow::back() { m_browser->back(); }
 void FilesWindow::forward() { m_browser->forward(); }

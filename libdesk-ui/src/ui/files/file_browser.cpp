@@ -485,6 +485,8 @@ struct FileBrowser::Ui {
   Node* renameBox = nullptr;
   Node* columnsNode = nullptr;
   Flex* tabStrip = nullptr;
+  std::vector<Node*> tabs; // the strip's tabs in order
+  Node* tabLine = nullptr; // where a dragged tab would land
   Flex* chips = nullptr; // search scope + kind chips (FILES-UI-SPEC §15)
   std::vector<std::pair<Node*, std::string>> chipNodes;
   FileGallery* gallery = nullptr;
@@ -2201,19 +2203,27 @@ void FileBrowser::restoreRename() {
 
 FileBrowser::HistoryEntry FileBrowser::current() const { return {.path = m_location, .listing = m_listing}; }
 
-void FileBrowser::newTab() {
-  m_tabs[m_tab] = Tab{.entry = current(), .back = m_back, .forward = m_forward,
-                      .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
-  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab) + 1, Tab{.entry = current()});
-  ++m_tab;
-  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
-  m_back.clear();
-  m_forward.clear();
-  navigate(current(), Motion::None);
+FileBrowser::Tab FileBrowser::tabNow() const {
+  return Tab{.entry = current(), .back = m_back, .forward = m_forward,
+             .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
+}
+
+void FileBrowser::showTab(Tab tab) {
+  m_back = std::move(tab.back);
+  m_forward = std::move(tab.forward);
+  navigate(std::move(tab.entry), Motion::None, std::move(tab.selected));
   refreshTabs();
 }
 
-std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
+void FileBrowser::newTab() {
+  m_tabs[m_tab] = tabNow();
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab) + 1, Tab{.entry = current()});
+  ++m_tab;
+  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
+  showTab(Tab{.entry = current()});
+}
+
+FileBrowser::SavedTab FileBrowser::savedTab(std::size_t index) const {
   const auto folders = [](const std::vector<HistoryEntry>& history) {
     std::vector<fs::path> out;
     for (const HistoryEntry& entry : history) {
@@ -2224,15 +2234,19 @@ std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
     out.erase(out.begin(), out.end() - static_cast<std::ptrdiff_t>(std::min(out.size(), kSavedHistory)));
     return out;
   };
+  const bool open = index == m_tab;
+  const HistoryEntry& entry = open ? current() : m_tabs[index].entry;
+  std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[index].forward);
+  return {.folder = entry.listing.has_value() ? fs::path() : entry.path,
+          .back = folders(open ? m_back : m_tabs[index].back),
+          .forward = std::move(forward)};
+}
+
+std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
   std::vector<SavedTab> out;
   out.reserve(m_tabs.size());
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
-    const bool open = i == m_tab;
-    const HistoryEntry& entry = open ? current() : m_tabs[i].entry;
-    std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[i].forward);
-    out.push_back({.folder = entry.listing.has_value() ? fs::path() : entry.path,
-                   .back = folders(open ? m_back : m_tabs[i].back),
-                   .forward = std::move(forward)});
+    out.push_back(savedTab(i));
   }
   return out;
 }
@@ -2295,34 +2309,135 @@ void FileBrowser::openPathInNewTab(const fs::path& dir) {
   jump(dir);
 }
 
+void FileBrowser::rememberClosed(Tab tab, std::size_t index) {
+  m_closedTabs.push_back({.tab = std::move(tab), .index = index});
+  if (m_closedTabs.size() > kClosedTabs) {
+    m_closedTabs.erase(m_closedTabs.begin());
+  }
+}
+
 bool FileBrowser::closeTab() {
   if (m_tabs.size() < 2) {
     return false;
   }
+  rememberClosed(tabNow(), m_tab);
   m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab));
   m_tab = std::min(m_tab, m_tabs.size() - 1);
   kLog.debug("tab close, now {} of {}", m_tab + 1, m_tabs.size());
-  Tab next = std::move(m_tabs[m_tab]);
-  m_back = std::move(next.back);
-  m_forward = std::move(next.forward);
-  navigate(std::move(next.entry), Motion::None, std::move(next.selected));
-  refreshTabs();
+  showTab(std::move(m_tabs[m_tab]));
   return true;
+}
+
+void FileBrowser::closeTabAt(std::size_t index) {
+  if (index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  if (index == m_tab) {
+    (void)closeTab();
+    return;
+  }
+  rememberClosed(std::move(m_tabs[index]), index);
+  m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(index));
+  m_tab -= index < m_tab ? 1 : 0;
+  kLog.debug("tab close, now {} of {}", m_tab + 1, m_tabs.size());
+  tabsChanged();
+}
+
+void FileBrowser::closeOtherTabs(std::size_t index) {
+  if (index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  selectTab(index);
+  for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+    if (i != m_tab) {
+      rememberClosed(std::move(m_tabs[i]), i);
+    }
+  }
+  m_tabs.assign(1, Tab{});
+  m_tab = 0;
+  kLog.debug("tab close, now 1 of 1");
+  tabsChanged();
+}
+
+void FileBrowser::duplicateTab(std::size_t index) {
+  if (index >= m_tabs.size()) {
+    return;
+  }
+  m_tabs[m_tab] = tabNow();
+  Tab copy = m_tabs[index];
+  m_tab = index + 1;
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab), Tab{});
+  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
+  showTab(std::move(copy));
+}
+
+void FileBrowser::moveTab(std::size_t from, std::size_t to) {
+  if (from >= m_tabs.size() || to >= m_tabs.size() || from == to) {
+    return;
+  }
+  Tab moved = std::move(m_tabs[from]);
+  m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(from));
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+  if (m_tab == from) {
+    m_tab = to;
+  } else {
+    m_tab -= from < m_tab ? 1 : 0;
+    m_tab += to <= m_tab ? 1 : 0;
+  }
+  kLog.debug("tab move {} to {}", from + 1, to + 1);
+  tabsChanged();
+}
+
+void FileBrowser::moveTabToWindow(std::size_t index) {
+  if (!m_host.tabToWindow || index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  const SavedTab tab = savedTab(index);
+  if (tab.folder.empty()) {
+    return; // Recents, the Trash: a window opens on a folder
+  }
+  kLog.debug("tab to window {}", tab.folder.string());
+  closeTabAt(index);
+  m_closedTabs.pop_back(); // it lives on in its window
+  m_host.tabToWindow(tab);
+}
+
+bool FileBrowser::reopenTab() {
+  if (m_closedTabs.empty()) {
+    return false;
+  }
+  ClosedTab closed = std::move(m_closedTabs.back());
+  m_closedTabs.pop_back();
+  m_tabs[m_tab] = tabNow();
+  m_tab = std::min(closed.index, m_tabs.size());
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab), Tab{});
+  kLog.debug("tab reopen {} of {}", m_tab + 1, m_tabs.size());
+  showTab(std::move(closed.tab));
+  return true;
+}
+
+void FileBrowser::setTabsAlways(bool always) {
+  if (m_tabsAlways != always) {
+    m_tabsAlways = always;
+    refreshTabs();
+  }
+}
+
+void FileBrowser::tabsChanged() {
+  refreshTabs();
+  if (m_host.changed) {
+    m_host.changed(); // the host saves the tabs
+  }
 }
 
 void FileBrowser::selectTab(std::size_t index) {
   if (index >= m_tabs.size() || index == m_tab) {
     return;
   }
-  m_tabs[m_tab] = Tab{.entry = current(), .back = m_back, .forward = m_forward,
-                      .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
+  m_tabs[m_tab] = tabNow();
   m_tab = index;
   kLog.debug("tab select {} of {}", m_tab + 1, m_tabs.size());
-  Tab next = std::move(m_tabs[m_tab]);
-  m_back = std::move(next.back);
-  m_forward = std::move(next.forward);
-  navigate(std::move(next.entry), Motion::None, std::move(next.selected));
-  refreshTabs();
+  showTab(std::move(m_tabs[m_tab]));
 }
 
 void FileBrowser::stepTab(int delta) {
@@ -2339,10 +2454,16 @@ void FileBrowser::refreshTabs() {
     return;
   }
   const float s = m_ui->scale;
+  if (std::ranges::contains(m_ui->tabs, m_placeCue)) {
+    m_placeCue = nullptr;
+  }
+  m_ui->tabs.clear();
+  m_ui->tabLine = nullptr;
   while (!strip->children().empty()) {
     (void)strip->removeChild(strip->children().back().get());
   }
-  const bool shown = m_tabs.size() >= 2;
+  // The Gallery is full-bleed: there the strip shows only when there is a choice.
+  const bool shown = m_tabs.size() >= 2 || (m_tabsAlways && m_options.view != View::Gallery);
   strip->setVisible(shown);
   strip->setParticipatesInLayout(shown);
   if (!shown) {
@@ -2383,18 +2504,75 @@ void FileBrowser::refreshTabs() {
                              .color = ink, .maxLines = 1, .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
     auto areaOwned = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
     tab->area = areaOwned.get();
-    areaOwned->setOnClick([this, i](const InputArea::PointerData&) {
-      DeferredCall::callLater([this, i, alive = std::weak_ptr<bool>(m_alive)] {
+    // Left selects, or drags: along the strip to a new place, off it into a window. Middle closes, right has the menu.
+    struct Drag {
+      bool down = false;
+      bool moving = false;
+      float x = 0.0F;
+      float y = 0.0F;
+    };
+    auto drag = std::make_shared<Drag>();
+    const auto later = [this](std::function<void()> run) { // the strip is built again, which destroys this tab
+      DeferredCall::callLater([run = std::move(run), alive = std::weak_ptr<bool>(m_alive)] {
         if (!alive.expired()) {
-          selectTab(i);
+          run();
         }
       });
+    };
+    areaOwned->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}));
+    areaOwned->setOnPress([this, i, drag, later, body = tab.get()](const InputArea::PointerData& d) {
+      if (d.button != BTN_LEFT) {
+        return;
+      }
+      if (d.pressed) {
+        *drag = {.down = true, .moving = false, .x = d.sceneX, .y = d.sceneY};
+        return;
+      }
+      drag->down = false;
+      if (!drag->moving) {
+        return;
+      }
+      body->setOpacity(1.0F);
+      const auto to = markTabDrop(i, std::pair{d.sceneX, d.sceneY});
+      (void)markTabDrop(i, std::nullopt);
+      if (to.has_value()) {
+        later([this, i, to = *to] { moveTab(i, to); });
+      } else {
+        later([this, i] { moveTabToWindow(i); });
+      }
+    });
+    areaOwned->setOnMotion([this, i, drag, s, body = tab.get()](const InputArea::PointerData& d) {
+      if (drag->down && !drag->moving && m_tabs.size() > 1 &&
+          std::hypot(d.sceneX - drag->x, d.sceneY - drag->y) > Style::dragStartThreshold * s) {
+        drag->moving = true;
+      }
+      if (drag->moving) {
+        // Off the strip the tab fades: a release there gives it a window of its own.
+        body->setOpacity(markTabDrop(i, std::pair{d.sceneX, d.sceneY}).has_value() ? 1.0F : 0.5F);
+      }
+    });
+    areaOwned->setOnClick([this, i, drag, later](const InputArea::PointerData& d) {
+      if (std::exchange(drag->moving, false)) {
+        return;
+      }
+      if (d.button == BTN_RIGHT) {
+        tabMenu(i, d.sceneX, d.sceneY);
+      } else if (d.button == BTN_MIDDLE) {
+        later([this, i] { closeTabAt(i); });
+      } else {
+        later([this, i] { selectTab(i); });
+      }
     });
     Accessible& a = areaOwned->accessibleState();
     a.role = AccessibleRole::Tab;
     a.name = titleOf(i);
     a.selected = on;
     tab->addChild(std::move(areaOwned));
+    m_ui->tabs.push_back(tab.get());
+    if (m_tabs.size() < 2) { // closing the last tab closes the window, which has its own button
+      strip->addChild(std::move(tab));
+      break;
+    }
     Button* close = nullptr;
     tab->addChild(ui::button({
         .out = &close,
@@ -2409,8 +2587,7 @@ void FileBrowser::refreshTabs() {
             [this, i] {
               DeferredCall::callLater([this, i, alive = std::weak_ptr<bool>(m_alive)] {
                 if (!alive.expired()) {
-                  selectTab(i);
-                  (void)closeTab();
+                  closeTabAt(i);
                 }
               });
             },
@@ -2432,9 +2609,86 @@ void FileBrowser::refreshTabs() {
                    }
                  }); },
   }));
+  Box* line = nullptr;
+  strip->addChild(ui::box({.out = &line, .fill = colorSpecFromRole(ColorRole::Accent),
+                           .radius = Style::focusRingWidth * s / 2.0F, .width = Style::focusRingWidth * s,
+                           .height = Tokens::sizeControlM * s, .visible = false, .participatesInLayout = false}));
+  m_ui->tabLine = line;
   if (m_host.invalidate) {
     m_host.invalidate();
   }
+}
+
+std::optional<std::size_t> FileBrowser::markTabDrop(std::size_t from, std::optional<std::pair<float, float>> scene) {
+  const Flex* strip = m_ui->tabStrip;
+  std::optional<std::size_t> to;
+  bool move = false;
+  float x = 0.0F;
+  float y = 0.0F;
+  const float s = m_ui->scale;
+  // Half a strip of slack above and below: a drag along the strip is rarely level.
+  if (scene.has_value() && strip != nullptr && from < m_ui->tabs.size() &&
+      [&] {
+        (void)Node::mapFromScene(strip, scene->first, scene->second, x, y); // false off the strip, with x and y set
+        return y > -strip->height() / 2.0F && y < strip->height() * 1.5F;
+      }()) {
+    std::size_t before = m_ui->tabs.size();
+    for (std::size_t i = 0; i < m_ui->tabs.size(); ++i) {
+      if (x < m_ui->tabs[i]->x() + m_ui->tabs[i]->width() / 2.0F) {
+        before = i;
+        break;
+      }
+    }
+    to = before > from ? before - 1 : before;
+    move = *to != from;
+    if (move && m_ui->tabLine != nullptr) {
+      const Node* next = before < m_ui->tabs.size() ? m_ui->tabs[before] : m_ui->tabs.back();
+      const float edge = before < m_ui->tabs.size() ? next->x() : next->x() + next->width() + Tokens::spaceP4 * s;
+      m_ui->tabLine->setPosition(edge - (Tokens::spaceP4 * s + m_ui->tabLine->width()) / 2.0F, next->y());
+    }
+  }
+  if (m_ui->tabLine != nullptr) {
+    m_ui->tabLine->setVisible(move);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+  return to;
+}
+
+void FileBrowser::tabMenu(std::size_t index, float sceneX, float sceneY) {
+  if (!m_host.contextMenu || index >= m_tabs.size()) {
+    return;
+  }
+  enum Id : std::int32_t { New = 1, Duplicate, ToWindow, Reopen, Close, CloseOthers };
+  const bool several = m_tabs.size() > 1;
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = New, .label = "New Tab", .shortcut = "Ctrl+T", .glyph = "plus"});
+  entries.push_back({.id = Duplicate, .label = "Duplicate Tab", .glyph = "copy"});
+  if (m_host.tabToWindow) {
+    entries.push_back({.id = ToWindow, .label = "Move to New Window",
+                       .enabled = several && !savedTab(index).folder.empty(), .glyph = "app-window"});
+  }
+  entries.push_back({.id = Reopen, .label = "Reopen Closed Tab", .shortcut = "Ctrl+Shift+T",
+                     .enabled = canReopenTab(), .glyph = "history"});
+  entries.push_back({.separator = true});
+  entries.push_back({.id = Close, .label = "Close Tab", .shortcut = "Ctrl+W", .enabled = several, .glyph = "x"});
+  entries.push_back({.id = CloseOthers, .label = "Close Other Tabs", .enabled = several});
+  kLog.debug("menu tab {}", index + 1);
+  m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, index](std::int32_t id) {
+    switch (id) {
+    case New:
+      selectTab(index); // the new tab opens beside this one
+      newTab();
+      break;
+    case Duplicate: duplicateTab(index); break;
+    case ToWindow: moveTabToWindow(index); break;
+    case Reopen: (void)reopenTab(); break;
+    case Close: closeTabAt(index); break;
+    case CloseOthers: closeOtherTabs(index); break;
+    default: break;
+    }
+  });
 }
 
 void FileBrowser::pushHistory() {
@@ -3418,7 +3672,12 @@ void FileBrowser::partMenu(const fs::path& dir, float sceneX, float sceneY) {
   }
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = 0, .label = "Open", .enabled = dir != m_location, .glyph = "folder-open"});
-  entries.push_back({.id = 1, .label = "Open in New Tab", .glyph = "plus"});
+  constexpr std::int32_t kOpenIn = 10;
+  if (m_host.openInEntry) {
+    entries.push_back(m_host.openInEntry(dir, kOpenIn));
+  } else {
+    entries.push_back({.id = 1, .label = "Open in New Tab", .glyph = "plus"});
+  }
   if (m_host.copyPath) {
     entries.push_back({.separator = true});
     entries.push_back({.id = 2, .label = "Copy Path", .glyph = "copy"});
@@ -3430,6 +3689,8 @@ void FileBrowser::partMenu(const fs::path& dir, float sceneX, float sceneY) {
       openPathInNewTab(dir);
     } else if (id == 2) {
       m_host.copyPath(dir);
+    } else if (id >= kOpenIn) {
+      m_host.openIn(dir, id - kOpenIn);
     }
   });
 }
@@ -4616,6 +4877,13 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     newTab();
     return true;
   }
+  if ((event.sym == XKB_KEY_T || event.sym == XKB_KEY_t) && mods == (KeyMod::Ctrl | KeyMod::Shift)) {
+    return reopenTab();
+  }
+  if (event.sym >= XKB_KEY_1 && event.sym <= XKB_KEY_9 && mods == KeyMod::Alt) {
+    selectTab(event.sym - XKB_KEY_1);
+    return true;
+  }
   if ((event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab) && (mods & KeyMod::Ctrl) != 0 && m_tabs.size() > 1) {
     stepTab((mods & KeyMod::Shift) != 0 ? -1 : 1);
     return true;
@@ -4708,7 +4976,17 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
   case XKB_KEY_KP_Enter:
     if (m_selected.size() == 1 || !m_selected.empty()) {
       const auto rows = selectedRows();
-      if (rows.size() == 1) {
+      if (ctrl) { // the folders, each in a tab
+        std::vector<fs::path> folders;
+        for (const auto& row : rows) {
+          if (row->isDir) {
+            folders.push_back(pathOf(*row));
+          }
+        }
+        for (const fs::path& folder : folders) {
+          openPathInNewTab(folder);
+        }
+      } else if (rows.size() == 1) {
         if (const auto i = indexOf(rows.front()->name)) {
           onItemActivate(*i);
         }
@@ -5033,6 +5311,21 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
   std::optional<Spring> spring;
   Node* placeCue = nullptr;
 
+  if (m_ui->tabStrip != nullptr && m_ui->tabStrip->visible()) {
+    for (std::size_t i = 0; i < m_ui->tabs.size(); ++i) {
+      if (contains(m_ui->tabs[i], sceneX, sceneY)) {
+        const HistoryEntry& entry = i == m_tab ? current() : m_tabs[i].entry;
+        if (!entry.listing.has_value()) {
+          target = accept(entry.path);
+        }
+        if (i != m_tab) { // a hold opens the tab; the shown one is the view's own folder and gets no cue
+          placeCue = target.has_value() ? m_ui->tabs[i] : nullptr;
+          spring = Spring{.target = DropTarget{.folder = entry.path}, .tab = i};
+        }
+        goto found;
+      }
+    }
+  }
   for (const auto& [node, place] : m_ui->sidebarRows) {
     if (contains(node, sceneX, sceneY)) {
       if (place.dropFiles) {
@@ -5087,7 +5380,8 @@ found:
   updateEdgeScroll(sceneX, sceneY);
   setDropCue(item);
   setPlaceCue(placeCue);
-  const bool sameSpring = spring.has_value() && m_springTarget.has_value() && spring->target == m_springTarget->target;
+  const bool sameSpring = spring.has_value() && m_springTarget.has_value() && spring->target == m_springTarget->target &&
+                          spring->tab == m_springTarget->tab;
   if (!sameSpring) {
     m_springTimer.stop();
     m_springTarget = spring;
@@ -5141,10 +5435,14 @@ void FileBrowser::springLoad() {
   const Spring spring = *std::exchange(m_springTarget, std::nullopt);
   m_springTimer.stop();
   if (!m_springFrom.has_value()) {
-    m_springFrom = SpringFrom{.entry = current(), .back = m_back, .forward = m_forward};
+    m_springFrom = SpringFrom{.entry = current(), .back = m_back, .forward = m_forward, .tabs = m_tabs, .tab = m_tab};
   }
   setDropCue(std::nullopt);
   kLog.debug("spring-load {}", spring.target.folder.string());
+  if (spring.tab.has_value()) {
+    selectTab(*spring.tab);
+    return;
+  }
   if (spring.sidebar) {
     jump(spring.target.folder);
   } else {
@@ -5160,7 +5458,10 @@ void FileBrowser::updateEdgeScroll(float sceneX, float sceneY) {
   }
 }
 
-void FileBrowser::dragLeave() {
+void FileBrowser::dragLeave(bool gone) {
+  if (gone && m_dragPaths.empty()) {
+    m_springFrom.reset(); // another app's drag left the window: what it opened stays open
+  }
   m_dropWritable.clear();
   m_edgeScroll.reset();
   m_springTimer.stop();
@@ -5176,9 +5477,9 @@ void FileBrowser::dragEnded() {
   if (auto from = std::exchange(m_springFrom, std::nullopt); from.has_value()) {
     kLog.debug("spring-load returns to {}", from->entry.path.string());
     // D15: back where the drag started, with the history it had; the spring-loaded hops leave none.
-    m_back = std::move(from->back);
-    m_forward = std::move(from->forward);
-    navigate(std::move(from->entry), Motion::None);
+    m_tabs = std::move(from->tabs);
+    m_tab = from->tab;
+    showTab(Tab{.entry = std::move(from->entry), .back = std::move(from->back), .forward = std::move(from->forward)});
   }
 }
 

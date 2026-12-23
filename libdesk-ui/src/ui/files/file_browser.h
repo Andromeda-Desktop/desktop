@@ -47,6 +47,14 @@ struct FileBrowserViewState {
   std::uint8_t columns = 0; // file_columns bits (file_cells.h)
 };
 
+// A tab for restore at the next launch or in another window: its folder (empty for a listing tab such as Recents) and
+// the folders of its history, oldest first.
+struct FileBrowserSavedTab {
+  std::filesystem::path folder;
+  std::vector<std::filesystem::path> back;
+  std::vector<std::filesystem::path> forward;
+};
+
 class FileBrowser {
 public:
   enum class View : std::uint8_t { Icons, List, Columns, Gallery };
@@ -109,6 +117,12 @@ public:
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
     std::function<void(const std::filesystem::path&, const struct FileBrowserViewState&)> viewSaved;
     std::function<void(const std::filesystem::path&)> copyPath; // set: a path part's menu offers Copy Path
+    // Set: a path part's menu has the host's "Open In" submenu for the folder, with entry ids from `firstId`; openIn
+    // runs a chosen one (id - firstId).
+    std::function<ContextMenuControlEntry(const std::filesystem::path& dir, std::int32_t firstId)> openInEntry;
+    std::function<void(const std::filesystem::path& dir, std::int32_t choice)> openIn;
+    // Set: a tab can leave for a window of its own (its menu, or a drag off the strip).
+    std::function<void(const struct FileBrowserSavedTab& tab)> tabToWindow;
     std::function<void(const Node* anchor)> viewOptions; // set: the header sort button opens View Options here
     // Search mode starts (field focused or text) or ends: the window hides or shows its own header items.
     std::function<void(bool on)> searchMode;
@@ -208,17 +222,20 @@ public:
   bool closeTab();
   void selectTab(std::size_t index);
   void stepTab(int delta); // Ctrl+Tab, Ctrl+Shift+Tab
+  void closeTabAt(std::size_t index); // the shown tab stays when another one closes
+  void closeOtherTabs(std::size_t index);
+  void duplicateTab(std::size_t index);
+  void moveTab(std::size_t from, std::size_t to);
+  void moveTabToWindow(std::size_t index);
+  bool reopenTab(); // the tab closed last, with its history; false when none was closed
+  [[nodiscard]] bool canReopenTab() const noexcept { return !m_closedTabs.empty(); }
+  // The strip shows with one tab too (a Files window); else from two tabs on (pickers, Photos).
+  void setTabsAlways(bool always);
   [[nodiscard]] std::size_t tabCount() const noexcept { return m_tabs.size(); }
   [[nodiscard]] std::size_t currentTab() const noexcept { return m_tab; }
   // Each tab's listing id (empty for a folder tab).
   [[nodiscard]] std::vector<std::string> tabListingIds() const;
-  // A tab for restore at the next launch: its folder (empty for a listing tab such as Recents) and the folders of its
-  // Back and Forward history, oldest first, at most kSavedHistory each (listings are left out).
-  struct SavedTab {
-    std::filesystem::path folder;
-    std::vector<std::filesystem::path> back;
-    std::vector<std::filesystem::path> forward;
-  };
+  using SavedTab = FileBrowserSavedTab; // at most kSavedHistory folders each way; listings are left out
   static constexpr std::size_t kSavedHistory = 30;
   [[nodiscard]] std::vector<SavedTab> savedTabs() const;
   // Tab 0 is the open one; one tab per later entry follows it (missing folders are skipped). Each gets its saved
@@ -321,7 +338,7 @@ public:
     bool operator==(const DropTarget&) const = default;
   };
   std::optional<DropTarget> dragOver(float sceneX, float sceneY);
-  void dragLeave();
+  void dragLeave(bool gone = false); // gone: the pointer left the window, not only this browser
   // The drag dropped or was cancelled: the cue clears and a spring-loaded navigation returns (D15).
   void dragEnded();
   [[nodiscard]] const std::vector<std::filesystem::path>& draggedPaths() const noexcept { return m_dragPaths; }
@@ -493,6 +510,21 @@ private:
     std::vector<HistoryEntry> forward;
     std::vector<std::string> selected;
   };
+  struct ClosedTab {
+    Tab tab;
+    std::size_t index = 0; // its place in the strip
+  };
+  static constexpr std::size_t kClosedTabs = 20;
+  std::vector<ClosedTab> m_closedTabs; // the last one closed is at the back
+  bool m_tabsAlways = false;
+  [[nodiscard]] Tab tabNow() const;         // the shown tab with its history and selection
+  void showTab(Tab tab);                    // m_tab's place and history become the shown ones
+  void rememberClosed(Tab tab, std::size_t index);
+  [[nodiscard]] SavedTab savedTab(std::size_t index) const;
+  void tabsChanged(); // the strip changed around the shown tab
+  void tabMenu(std::size_t index, float sceneX, float sceneY);
+  // The place a dragged tab would take under the pointer, with its insertion line; nullopt off the strip.
+  std::optional<std::size_t> markTabDrop(std::size_t from, std::optional<std::pair<float, float>> scene);
   std::vector<Tab> m_tabs{Tab{}}; // the current tab's slot is stale until a switch saves into it
   std::size_t m_tab = 0; // list view: expanded folder rows by row name (relative path)
   [[nodiscard]] bool expandable() const;
@@ -541,12 +573,15 @@ private:
   struct Spring {
     DropTarget target;
     bool sidebar = false;
+    std::optional<std::size_t> tab; // set: the hovered tab opens instead of a folder
   };
   std::optional<Spring> m_springTarget;
   struct SpringFrom {
     HistoryEntry entry; // where the drag started before spring-loaded navigation
     std::vector<HistoryEntry> back;
     std::vector<HistoryEntry> forward;
+    std::vector<Tab> tabs; // as they were, with the one shown
+    std::size_t tab = 0;
   };
   std::optional<SpringFrom> m_springFrom;
   Timer m_springTimer;
