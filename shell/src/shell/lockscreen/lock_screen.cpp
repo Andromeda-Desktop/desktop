@@ -1255,6 +1255,13 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   const bool sleeping = self->m_lifecycle.reason() == LockLifecycle::Relock::Sleep;
   const LockIntro intro = sleeping ? self->wakeIntro() : self->lockIntro();
   self->m_introWhenScreenOn = {};
+  // Locked before our first frame: the compositor already blanked the screen, and the transition would show the
+  // captured desktop again.
+  if (std::ranges::any_of(self->m_instances, [](const Instance& instance) {
+        return instance.surface != nullptr && !instance.surface->presentedOnce();
+      })) {
+    self->suppressEntryTransition();
+  }
   for (auto& instance : self->m_instances) {
     instance.surface->setLockedState(true);
     instance.surface->setOnLogin([self] { self->tryAuthenticate(); });
