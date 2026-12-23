@@ -1,6 +1,8 @@
 # Credits
 
-Noctalia is made possible by the incredible work of many open-source projects and contributors.
+The Andromeda shell is made possible by the incredible work of many open-source projects and contributors.
+
+**[Noctalia](https://github.com/noctalia-dev)**: the Andromeda shell began from the Noctalia shell. Thank you to Lemmy, Ly-sec and all its contributors.
 
 ## Design & Branding
 
@@ -66,6 +68,6 @@ External tools Noctalia integrates with at runtime when present:
 
 ## License
 
-Noctalia is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+The Andromeda shell is licensed under GPL-3.0-or-later. The Noctalia code it began from is under the MIT License, whose notice stays in [LICENSE](LICENSE). See [NOTICE](../NOTICE).
 
 Each dependency listed above is governed by its own respective license. Please refer to their individual projects for licensing information.

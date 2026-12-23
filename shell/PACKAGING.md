@@ -1,186 +1,126 @@
-# Packaging Andromeda
+# Packaging the Andromeda shell
 
-Notes for distribution packagers. End-user install docs live in the [README](README.md) and at [docs.noctalia.dev](https://docs.noctalia.dev/noctalia/getting-started/installation/).
+Notes for distribution packagers. To install the desktop, see the [main README](../README.md#install).
 
-## Package description
+## Official packages
 
-Use this exact short description for package metadata (`pkgdesc`, `Summary`, AppStream, etc.):
+Andromeda publishes signed `x86_64` packages for Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali with each [release](https://github.com/Andromeda-Desktop/desktop/releases). Their recipes are the reference for any other package:
 
-> A sleek, customizable desktop shell crafted for Wayland.
+- Arch: [`pkg/PKGBUILD`](../pkg/PKGBUILD)
+- Debian, Ubuntu and Kali: [`debian/`](../debian)
 
-Do not substitute shorter or alternate blurbs (“lightweight Wayland bar”, “status bar”, ...). Andromeda is a full desktop shell (bars, dock, launcher, notifications, lock screen, wallpaper, settings, ...), not a bar-only tool.
-
-## Packaged distributions
-
-v5 is already packaged for:
-
-- Arch Linux
-- NixOS
-- Fedora
-- openSUSE
-- KaOS
-- Gentoo
-- GNU Guix
-- Debian (including Ubuntu)
-
-[Repology](https://repology.org/project/noctalia/versions) is a useful at-a-glance check, but it only covers repositories it indexes (and may still list v4 as `noctalia-shell`). It is not a complete inventory of community packaging.
+The shell is one part of the desktop. Package it together with the [compositor](../compositor/PACKAGING.md), the [portal](../portal/README.md) and `andromeda-system`.
 
 ## Identity
 
-|                 |                                                                                                                |
-| --------------- | -------------------------------------------------------------------------------------------------------------- |
-| Name            | `andromeda-shell`                                                                                              |
-| Homepage        | <https://github.com/noctalia-dev/noctalia>                                                                     |
-| Docs            | <https://docs.noctalia.dev>                                                                                    |
-| License         | MIT ([LICENSE](LICENSE)); also see vendored licenses under `third_party/` for SPDX completeness                |
-| Version         | [`VERSION`](VERSION), read by Meson `project(... version: files('VERSION'))`                                   |
-| Binary          | `andromeda-shell`                                                                                              |
-| Desktop entries | `dev.andromeda.Settings.desktop`; `dev.andromeda.Annotator.desktop` (hidden, image "Open With" handler)        |
-| Icon            | `dev.andromeda.Settings` (`share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg`)                      |
+|                 |                                                                                                          |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| Name            | `andromeda-shell`                                                                                        |
+| Description     | Andromeda desktop shell                                                                                  |
+| Homepage        | <https://github.com/Andromeda-Desktop/desktop>                                                           |
+| License         | GPL-3.0-or-later. Ship [LICENSE](LICENSE) (it holds the Noctalia MIT notice) and [NOTICE](../NOTICE)      |
+| Version         | [`VERSION`](VERSION), read by Meson `project(... version: files('VERSION'))`                             |
+| Binary          | `andromeda-shell`                                                                                        |
+| Icon            | `dev.andromeda.Settings` (`share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg`)                |
 
-## Maintenance Policy
-
-Releases strive to follow [semantic versioning](https://semver.org). The latest version is the only actively maintained version. No attempts are made to achieve overlapping lifecycles of major or minor versions. Bug reports are required to be reproducible on the latest version.
-
-## Architectures / libc
-
-First-class targets:
-
-- `x86_64` (amd64)
-- `aarch64` (arm64)
-
-Linux only. There is no intentional arch-specific code path; other little-endian Linux arches may build if dependencies are available, but they are not first-class supported.
-
-**musl**: known to build (e.g. Alpine / Void musl). Not first-class tested. `jemalloc` is glibc-only, on musl leave `-Djemalloc=disabled` (or `auto`, which skips it).
-
-## Compilers / linkers
-
-C++23 is required.
-
-| Toolchain                   | Minimum       | Notes                                                                            |
-| --------------------------- | ------------- | -------------------------------------------------------------------------------- |
-| GCC + libstdc++             | **GCC 13+**   | Default on most distros                                                          |
-| Clang + libstdc++ or libc++ | **Clang 16+** | libc++ needs Meson’s experimental-library flags (already wired in `meson.build`) |
-
-Debian 12 “bookworm” needs a newer toolchain than the default `g++` (e.g. `g++-13` with `CXX=g++-13`).
-
-No special linker is required. The default linker from the compiler driver is fine (**GNU ld** / gold, **lld**, **mold** via `-fuse-ld=` all work). Release builds pass `-Wl,--gc-sections` and `-Wl,--as-needed`, which those linkers support.
+Only the latest release is maintained. Package tagged releases, unless you maintain a `-git` package on purpose.
 
 ## Build
 
-- Build system: [Meson](https://mesonbuild.com/) + Ninja. The repo’s [`justfile`](justfile) is convenience only; packaging can call Meson directly.
-- Language / toolchain: see [Compilers / linkers](#compilers--linkers).
-- Recommended: `meson setup build --buildtype=release`, then compile/install.
-- Do **not** enable `-Dnative_optimizations=true` for distro packages (CPU-local codegen; not portable).
+- Build system: [Meson](https://mesonbuild.com/) and Ninja, with a C++23 compiler. The [`justfile`](justfile) is convenience only; packaging can call Meson directly.
+- Build from the whole repository: `libdesk-ui` and `libdesk-system` are subprojects that live beside `shell/`.
+- Recommended: `meson setup build --buildtype=release`, then compile and install.
+- Do **not** enable `-Dnative_optimizations=true` for distribution packages: the output is tied to the build machine's CPU.
 - Tests: `-Dtests=disabled` (or leave `auto`, which skips tests for release).
-- `jemalloc`: recommended on glibc; Meson feature option `-Djemalloc=auto|enabled|disabled`. Only used on glibc builds.
+- `jemalloc`: recommended on glibc; `-Djemalloc=auto|enabled|disabled`. Only used on glibc builds.
 
-Prefix/datadir are baked into the binary via `NOCTALIA_INSTALL_PREFIX` / `NOCTALIA_INSTALL_DATADIR`. Install with the same prefix you configured.
+The prefix, data and library directories are baked into the binary. Install with the same prefix you configured.
 
 ### Installed layout
 
+The main files are:
+
 ```text
 <prefix>/bin/andromeda-shell
+<prefix>/bin/andromeda-askpass
+<prefix>/<libdir>/noctalia/andromeda-shell.so
 <prefix>/share/noctalia/assets/...
-<prefix>/share/applications/dev.andromeda.Settings.desktop
-<prefix>/share/applications/dev.andromeda.Annotator.desktop
+<prefix>/share/applications/dev.andromeda.*.desktop
 <prefix>/share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg
+<prefix>/share/xdg-desktop-portal/portals/andromeda-shell.portal
+<prefix>/share/dbus-1/services/org.freedesktop.impl.portal.desktop.andromeda.shell.service
 ```
 
-The shipped `assets/` tree is **required at runtime**. Shipping only the binary breaks fonts, translations, templates, glyphs, and sounds.
+The `noctalia` folder names are kept for compatibility. The `assets/` tree is **required at runtime**: without it, fonts, translations, templates, glyphs and sounds break.
+
+Meson installs no systemd units or PAM files. The official packages add them from [`session/`](../session); copy that list from the PKGBUILD.
 
 ### Runtime asset lookup
 
-Besides the prefix layout above, portable bundle layouts are supported:
+The shell looks for its assets in this order:
 
-```text
-bundle/
-  andromeda-shell
-  assets/
-```
-
-```text
-bundle/
-  bin/andromeda-shell
-  share/noctalia/assets/
-```
-
-Andromeda resolves the asset root in this order:
-
-1. `ANDROMEDA_ASSETS_DIR`, or `NOCTALIA_ASSETS_DIR` (a warning is logged if it is set but invalid)
+1. `ANDROMEDA_ASSETS_DIR`, or the old name `NOCTALIA_ASSETS_DIR` (a warning is logged if it is set but invalid)
 2. `assets/` next to the executable
-3. `assets/` one level above the executable (this is how a `build-debug/` binary finds the source tree's `assets/`)
-4. `../<datadir>/noctalia/assets` relative to the executable, when the configured Meson `datadir` is relative
-5. `../share/noctalia/assets` relative to the executable
-6. the compiled install path from Meson (`<prefix>/<datadir>/noctalia/assets`)
+3. `Resources/assets/` one level above the executable
+4. `assets/` one level above the executable
+5. `../<datadir>/noctalia/assets` relative to the executable, when the configured Meson `datadir` is relative
+6. `../share/noctalia/assets` relative to the executable
+7. the compiled install path (`<prefix>/<datadir>/noctalia/assets`)
 
-A candidate is only accepted if it contains `emoji.json`, `fonts/noctalia-tabler.ttf`, `templates/builtin.toml`, and `translations/en.json`. If none qualifies, Andromeda logs a warning and uses the compiled install path.
-
-Not shipped (don’t look for them in the install): AppStream / metainfo XML, man pages, systemd units.
+A candidate is accepted only if it contains `emoji.json`, `fonts/noctalia-tabler.ttf` and `translations/en.json`. If none qualifies, the shell logs a warning and uses the compiled install path.
 
 ### Shell completions
 
-Static completion files are not shipped. Generate them from the freshly built binary and install them in the distribution's completion directories:
+Completion files are not shipped. Generate them from the built binary and install them in the distribution's completion directories:
 
 ```text
-./build-<mode>/andromeda-shell completions bash  → share/bash-completion/completions/andromeda-shell
-./build-<mode>/andromeda-shell completions zsh   → share/zsh/site-functions/_andromeda-shell
-./build-<mode>/andromeda-shell completions fish  → share/fish/vendor_completions.d/andromeda-shell.fish
+andromeda-shell completions bash  → share/bash-completion/completions/andromeda-shell
+andromeda-shell completions zsh   → share/zsh/site-functions/_andromeda-shell
+andromeda-shell completions fish  → share/fish/vendor_completions.d/andromeda-shell.fish
 ```
 
-This is intentionally a packaging step rather than a Meson install rule: executing the target binary during installation would break cross-compilation.
+This is a packaging step and not a Meson install rule, because running the target binary during installation would break cross-compilation.
 
 ## Dependencies
 
-No Qt or GTK. UI is Wayland + OpenGL ES (EGL/GLES, or `libepoxy` as a fallback when separate EGL/GLES packages are missing).
+No Qt or GTK. The UI is Wayland and OpenGL ES (EGL/GLES, or `libepoxy` when separate EGL/GLES packages are missing).
 
-### Build-time (required)
+### Build-time
 
-Canonical list is the `dependency(...)` / header checks in [`meson.build`](meson.build). Distro package names differ; [BUILDING.md](BUILDING.md) has copy-paste install lines for common distros.
+The canonical list is the `dependency(...)` and header checks in [`meson.build`](meson.build). [BUILDING.md](BUILDING.md) has install lines for common distributions.
 
-Notes packagers hit often:
+- **stb** must provide `stb/stb_image_resize2.h` and `stb/stb_image_write.h`. Older packages that only ship `stb_image_resize` are not enough.
+- **WirePlumber 0.5** is required (`wireplumber-0.5` in pkg-config).
 
-- **stb** must provide `stb/stb_image_resize2.h` (and `stb/stb_image_write.h`). Older packages that only ship `stb_image_resize` are not enough. Meson fails the configure check if `stb_image_resize2` is missing.
-- Meson requires **WirePlumber 0.5** (`wireplumber-0.5` pkg-config). 0.4 is not enough.
+### Vendored
 
-### Vendored (no system package)
-
-Shipped under `third_party/`: Wuffs, Luau, fzy, Material Color Utilities. Each carries its own license file beside the code.
+Luau and Material Color Utilities are in `third_party/`; fzy and Wuffs are in `../libdesk-ui/third_party/`. Each carries its own license file.
 
 ### Runtime
 
-| Dependency                              | Role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PipeWire **daemon** (+ WirePlumber 0.5) | Audio, volume OSD, privacy indicators, spectrum. Libraries alone are not enough; without a running daemon those features stay off.                                                                                                                                                                                                                                                                                                                                                                                  |
-| PAM (`login` service by default)        | Lock screen authentication                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Fontconfig / fonts                      | Text rendering (users still need usable fonts installed)                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `git`                                   | Plugin git sources / auto-update invoke `git` on `PATH`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `upower`                                | Optional: battery / power devices                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `power-profiles-daemon`                 | Optional: power profile switching                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ddcutil`                               | Optional: external monitor brightness                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Secret Service provider                 | Optional but recommended for credential / encrypted-state persistence (GNOME Keyring, KWallet, KeePassXC, ...). `libsecret` is only the client library; without a session provider those features cannot persist secrets.                                                                                                                                                                                                                                                                                           |
-| `sound-theme-freedesktop`               | Shell sounds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `libheif` (`libheif.so.1`)              | Optional but recommended: HEIC, HEIF, and AVIF decoding for wallpapers, thumbnails, clipboard previews, and notification images. Loaded with `dlopen` on first use, so it is neither a build dependency nor a link dependency; declare it as a weak dependency (Arch `optdepends`, Debian/Fedora `Recommends`). AVIF needs libheif's dav1d or aom decoder plugin; HEIC needs an HEVC decoder plugin such as libde265. Fedora's main `libheif` lacks the HEVC decoder; RPM Fusion's `libheif-freeworld` provides it. |
+| Dependency                              | Role                                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `andromeda-system`                      | System service the shell uses for power profiles and other system settings                                |
+| PipeWire **daemon** and WirePlumber 0.5 | Audio, volume display, privacy indicators and spectrum. The libraries alone are not enough                |
+| PAM                                     | Lock screen and login screen authentication                                                               |
+| Fontconfig and fonts                    | Text rendering                                                                                            |
+| `git`                                   | Plugin sources and plugin updates                                                                         |
+| `ddcutil`                               | Optional: external monitor brightness                                                                     |
+| Secret Service provider                 | Optional but recommended: storing credentials (GNOME Keyring, KWallet, KeePassXC)                         |
+| `libheif` (`libheif.so.1`)              | Optional but recommended: HEIC, HEIF and AVIF images. Loaded with `dlopen`, so declare it as a weak dependency |
 
-## Startup and IPC
+## Session
 
-No systemd user unit is shipped. Typical startup is compositor autostart or the desktop entry (`andromeda-shell --daemon`). Control a running instance with `andromeda-shell msg ...` (Unix socket under `XDG_RUNTIME_DIR`).
+The official packages start the shell as the systemd user service `andromeda-shell.service`. `andromeda-shell --daemon` starts it by hand, and `andromeda-shell msg ...` controls a running shell.
 
-Keep the `.desktop` daemon Exec unless you intentionally package a different session integration. Prefer the canonical description above for `Comment=` / AppStream summary as well.
+The shell provides `org.freedesktop.Notifications` and `org.kde.StatusNotifierWatcher` (the system tray host). Do not run another notification daemon or tray host beside it.
 
-## Session conflicts
-
-On non-Plasma sessions Andromeda provides and registers:
-
-- `org.freedesktop.Notifications`
-- `org.kde.StatusNotifierWatcher` (system tray host)
-
-Do not run it alongside another notification daemon or StatusNotifier host (mako, dunst, swaync, waybar-as-host, ...) unless those are disabled. On Plasma, Andromeda integrates with Plasma's notification / tray paths instead of claiming the freedesktop Notifications name.
+It is built for the [Andromeda compositor](../compositor/README.md). Other compositors are not supported.
 
 ## User data paths
 
-| Kind   | Default                                                                              |
-| ------ | ------------------------------------------------------------------------------------ |
+| Kind   | Default                                                                                            |
+| ------ | -------------------------------------------------------------------------------------------------- |
 | Config | `$XDG_CONFIG_HOME/andromeda/shell` (`~/.config/andromeda/shell`), e.g. `config.toml`               |
 | State  | `$XDG_STATE_HOME/andromeda/shell` (`~/.local/state/andromeda/shell`), e.g. `settings.toml`, caches |
 | Data   | `$XDG_DATA_HOME/andromeda/shell` (`~/.local/share/andromeda/shell`)                                |
@@ -188,17 +128,6 @@ Do not run it alongside another notification daemon or StatusNotifier host (mako
 
 Override bases with `ANDROMEDA_CONFIG_HOME`, `ANDROMEDA_STATE_HOME`, `ANDROMEDA_DATA_HOME`, or their old `NOCTALIA_` names (each still appends `/andromeda/shell`).
 
-## What Andromeda is not
-
-- Not a compositor, display manager, or greeter. Greeter support is [noctalia-greeter](https://github.com/noctalia-dev/noctalia-greeter).
-- Not a replacement for file managers, screen casting, or drive mounting.
-- Compositor support varies (protocols / IPC). See the compositor docs for [Niri](https://docs.noctalia.dev/noctalia/compositor-settings/niri/), [Hyprland](https://docs.noctalia.dev/noctalia/compositor-settings/hyprland/), [Sway / Scroll](https://docs.noctalia.dev/noctalia/compositor-settings/sway-scroll/), [Mango](https://docs.noctalia.dev/noctalia/compositor-settings/mango/), [Labwc](https://docs.noctalia.dev/noctalia/compositor-settings/labwc/), and [KDE Plasma](https://docs.noctalia.dev/noctalia/compositor-settings/kde/).
-
-## Versioning
-
-Prefer packaging **tagged releases** rather than random `main` snapshots unless you maintain a `-git` / nightly package on purpose.
-
 ## Contact
 
-- Issues: <https://github.com/noctalia-dev/noctalia/issues>
-- Discord: <https://discord.noctalia.dev>
+Report packaging problems in [Issues](https://github.com/Andromeda-Desktop/desktop/issues).
