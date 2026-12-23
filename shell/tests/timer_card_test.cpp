@@ -95,14 +95,52 @@ int main() {
     const auto node = card.create(1.0F);
     card.setActive(true);
 
+    // What is drawn in a button with words stands in its middle, to 1.5 px (a symbol has an empty edge in its box).
+    const auto checkButtons = [&](const std::vector<std::uint8_t>& pixels, std::uint32_t w) {
+      std::vector<Button*> all;
+      std::vector<std::string> ignored;
+      bool bad = false;
+      collect(*node, all, ignored);
+      for (const Button* button : all) {
+        if (button->width() < button->height() + 4.0F) {
+          continue; // a round one
+        }
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::absolutePosition(button, x, y);
+        const auto shade = [&](int px, int py) {
+          const std::size_t i = (static_cast<std::size_t>(py) * w + static_cast<std::size_t>(px)) * 4;
+          return (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+        };
+        const int left = static_cast<int>((x + 8.0F) * kScale);
+        const int right = static_cast<int>((x + button->width() - 8.0F) * kScale);
+        const int fill = shade(left, static_cast<int>((y + button->height() * 0.5F) * kScale));
+        int first = -1;
+        int last = -1;
+        for (int px = left; px < right; ++px) {
+          for (int py = static_cast<int>((y + 8.0F) * kScale); py < static_cast<int>((y + button->height() - 8.0F) * kScale); ++py) {
+            if (std::abs(shade(px, py) - fill) > 60) {
+              first = first < 0 ? px : first;
+              last = px;
+              break;
+            }
+          }
+        }
+        const float before = static_cast<float>(first) / kScale - x;
+        const float after = x + button->width() - static_cast<float>(last + 1) / kScale;
+        if (first < 0 || std::abs(before - after) > 3.0F) {
+          std::fprintf(stderr, "x %.0f y %.0f: %.1f px before the ink and %.1f after\n", x, y, before, after);
+          bad = true;
+        }
+      }
+      TEST_CHECK(!bad);
+    };
+
     const auto draw = [&](const std::string& name) {
       runDeferred();
       node->setSize(kWidth, 0.0F);
       node->layout(renderer);
       TEST_CHECK(std::abs(node->width() - kWidth) < 0.5F && node->height() > 0.0F);
-      if (shots == nullptr) {
-        return;
-      }
       for (const bool light : {false, true}) {
         setPalette(tokenPalette(light));
         node->setFill(colorSpecFromRole(ColorRole::SolidRegular));
@@ -116,6 +154,10 @@ int main() {
         TEST_CHECK(context.renderScene(target, node.get()));
         std::vector<std::uint8_t> pixels(std::size_t{w} * h * 4);
         TEST_CHECK(context.readPixels(target, pixels));
+        checkButtons(pixels, w);
+        if (shots == nullptr) {
+          continue;
+        }
         std::ofstream(
             std::filesystem::path(shots) / std::format("{}-{}-{}x{}.rgba", name, light ? "light" : "dark", w, h),
             std::ios::binary
