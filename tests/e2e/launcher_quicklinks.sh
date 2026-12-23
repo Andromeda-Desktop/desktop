@@ -38,16 +38,15 @@ with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
   wtype -s 3600000 &
-  open_search() { "$NOCTALIA" msg panel-open launcher "$1" > /dev/null; settle_shell; }
   opened() { [[ $(tail -1 "$OUT/opened.txt") == "$1" ]]; }
 
-  open_search "example.com/a?b=c"
+  open_launcher "example.com/a?b=c"
   grim "$OUT/address.png"
   wtype -k Return
   wait_for "the address did not open: $(tail -1 "$OUT/opened.txt")" opened "https://example.com/a?b=c"
 
   # The name turns into a token; Backspace on the empty value gives the letters back.
-  open_search ""
+  open_launcher ""
   wtype "gh "; settle_shell
   wtype -k BackSpace; settle_shell
   wtype " andromeda dock"; settle_shell
@@ -55,19 +54,19 @@ with_noctalia '
   wtype -k Return
   wait_for "gh did not search GitHub: $(tail -1 "$OUT/opened.txt")" opened "https://github.com/search?q=andromeda%20dock"
 
-  open_search "https://example.com/find?q={query}"
+  open_launcher "https://example.com/find?q={query}"
   wtype -M ctrl -k k -m ctrl; settle_shell
   wtype "save as"; settle_shell; wtype -k Return; settle_shell
   wtype "ex"; settle_shell; grim "$OUT/named.png"
   wtype -k Return
   wait_for "the quicklink was not saved" grep -q "^ex = .*example.com/find" "$conf"
   "$NOCTALIA" msg panel-close > /dev/null; settle_shell
-  open_search "ex a&b"
+  open_launcher "ex a&b"
   wtype -k Return
   wait_for "the saved quicklink did not open: $(tail -1 "$OUT/opened.txt")" opened "https://example.com/find?q=a%26b"
 
   # The web row is the last one; this text finds nothing else.
-  open_search "zqxj vwk"
+  open_launcher "zqxj vwk"
   wtype -k Return
   wait_for "the web row did not use the engine of the browser: $(tail -1 "$OUT/opened.txt")" \
     opened "https://www.ecosia.org/search?q=zqxj%20vwk"
