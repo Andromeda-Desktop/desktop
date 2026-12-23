@@ -465,6 +465,7 @@
         "credentials": "No password is stored for this account, or it could not be read.",
         "credentials-locked": "The keyring holding its credentials is locked; unlock it, then retry.",
         "google-authorization": "Google authorization is missing or was revoked; reconnect the account.",
+        "google-unavailable": "Google authorization is missing, was revoked or could not be read. Retry first: signing in to Google again is not available in this version.",
         "invalid-response": "The server's response could not be read.",
         "network": "The server could not be reached.",
         "no-calendars": "No calendars with events were found.",
@@ -4833,7 +4834,7 @@
         },
         "calendar-add": {
           "button": "Add Account",
-          "description": "Add iCloud, CalDAV, Google accounts, or an ICS URL",
+          "description": "Add iCloud or CalDAV accounts, or an ICS URL",
           "label": "Calendar Accounts"
         },
         "calendar-credentials": {

@@ -52,16 +52,7 @@ namespace {
 
 } // namespace
 
-std::vector<PluginSourceConfig> defaultPluginSources() {
-  return {
-      {.kind = PluginSourceKind::Git,
-       .name = "official",
-       .location = "https://github.com/noctalia-dev/official-plugins"},
-      {.kind = PluginSourceKind::Git,
-       .name = "community",
-       .location = "https://github.com/noctalia-dev/community-plugins"},
-  };
-}
+std::vector<PluginSourceConfig> defaultPluginSources() { return {}; }
 
 bool isDefaultPluginSourceName(std::string_view name) {
   const auto sources = defaultPluginSources();
@@ -75,8 +66,9 @@ bool sourceInAutoUpdateScope(const PluginSourceConfig& source, PluginAutoUpdateM
   if (mode == PluginAutoUpdateMode::All) {
     return true;
   }
-  const auto official = defaultPluginSources()[0];
-  return source.name == official.name && source.location == official.location;
+  return std::ranges::any_of(defaultPluginSources(), [&source](const PluginSourceConfig& shipped) {
+    return shipped.name == "official" && source.name == shipped.name && source.location == shipped.location;
+  });
 }
 
 bool isValidPluginSourceName(std::string_view name) {
