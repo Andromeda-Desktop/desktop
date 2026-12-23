@@ -310,11 +310,11 @@ The OSD shows volume, microphone, brightness, keyboard backlight, Wi-Fi, Bluetoo
 
 ## Lock screen
 
-Set **`[lockscreen].enabled = false`** to turn off session lock entirely: no `ext-session-lock-v1` engagement, no logind lock/unlock integration, and lock actions are hidden or no-op (idle lock, session panel, launcher, and `andromeda-shell msg session lock`). **`lock-and-suspend`** falls back to suspend-only while the lock screen is disabled.
+Set **`[lockscreen].enabled = false`** to turn off session lock entirely: no `ext-session-lock-v1` engagement, no logind lock/unlock integration, and lock actions are hidden or no-op (idle lock, session panel, launcher, and `andromeda-shell msg session lock`). **`lock-and-suspend`** falls back to suspend-only while the lock screen is disabled. Turning it off while the session is locked does not unlock it: that lock still needs the password, and the setting counts from the next lock.
 
 When the lock screen is enabled, **`lock_before_suspend`** (default `true`) locks the session on logind `PrepareForSleep` before suspend or hibernate (including lid-close sleep), so you do not need a separate idle daemon for lock-before-sleep. Set it `false` if you want external suspend without locking.
 
-**`lock_after_screen_off`** (default `true`) locks the session 5 seconds after every screen went off, whatever turned them off: a `screen_off` idle behavior, `noctalia msg dpms-off`, or a compositor key. Waking a screen within those seconds cancels it. On compositors without output power events, only screen-off requests made through Noctalia count. A `grace_period_seconds` window also applies to this lock.
+**`lock_after_screen_off`** (default `true`) locks the session 5 seconds after every screen went off, whatever turned them off: a `screen_off` idle behavior, `andromeda-shell msg dpms-off`, or a compositor key. Waking a screen within those seconds cancels it. On compositors without output power events, only screen-off requests made through Andromeda count. A `grace_period_seconds` window also applies to this lock.
 
 **`grace_period_seconds`** (disabled by default, `0`–`60`) adds a short window right after locking during which the screen unlocks without a password: any pressed key or mouse movement of more than 5 px triggers an unlock, mirroring hyprlock's initial-input behavior. This is strictly opt-in so existing configurations keep requiring authentication; you can enable it under **Settings → System → Security → Lock Screen** or in TOML. Sleep always cancels the window: locks engaged by `PrepareForSleep` or **Lock and Suspend** never accept passwordless unlock, and whatever remains of a window is revoked on resume as an additional safeguard.
 

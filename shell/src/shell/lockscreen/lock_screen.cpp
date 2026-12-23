@@ -250,7 +250,8 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     notifyLockAborted();
     return false;
   }
-  if (!relock && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off.
+  if (!relock && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
     invalidateDesktopCaptures();
     kLog.debug("lock screen disabled");
     notifyLockAborted();
@@ -556,17 +557,8 @@ void LockScreen::prepareForGraphicsReset() noexcept {
 }
 
 void LockScreen::onConfigChanged() {
-  if (m_configService == nullptr) {
-    return;
-  }
-  if (!m_configService->isLockScreenEnabled()) {
-    // A relock replaces the compositor's secure blank; turning the lock screen off does not release it.
-    if (isActive() && !m_lifecycle.relockMode()) {
-      unlock();
-    }
-    return;
-  }
-  if (!isActive()) {
+  // Switching the lock screen off never unlocks: it stops the next lock, this one still needs the password.
+  if (m_configService == nullptr || !isActive()) {
     return;
   }
   for (auto& instance : m_instances) {
