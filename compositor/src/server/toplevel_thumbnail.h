@@ -37,6 +37,8 @@ namespace andromeda {
     // A capture session on `source` has ended; the source is freed once it was the last one and the client has
     // destroyed the source object.
     void sessionEnded(const wlr_ext_image_capture_source_v1* source);
+    // Moves every source to a new allocator and renderer; one that cannot move ends.
+    void rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer);
 
   private:
     friend struct ToplevelThumbnailCallbacks;

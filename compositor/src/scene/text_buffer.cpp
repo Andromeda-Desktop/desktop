@@ -95,6 +95,23 @@ namespace andromeda {
     return &buf->base;
   }
 
+  void ShownImage::show(wlr_scene_buffer* node, wlr_buffer* image) {
+    if (node->buffer != image) {
+      wlr_scene_buffer_set_buffer(node, image);
+    }
+    if (m_image != image) {
+      reset();
+      m_image = wlr_buffer_lock(image);
+    }
+  }
+
+  void ShownImage::reset() {
+    if (m_image != nullptr) {
+      wlr_buffer_unlock(m_image);
+      m_image = nullptr;
+    }
+  }
+
   // An output's scale is a float, so a whole number of pixels can land a hair above itself.
   static constexpr double kPixelNoise = 1e-3;
 

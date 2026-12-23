@@ -29,6 +29,7 @@
       "move-to-new-desktop": "Move to New Desktop",
       "rename-desktop": "Rename Desktop"
     },
+    "new-desktop": "New desktop",
     "no-match": "No windows match “{filter}”. Enter searches apps and files.",
     "no-windows": "No windows",
     "untitled": "Untitled"

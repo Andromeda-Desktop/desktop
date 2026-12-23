@@ -375,7 +375,10 @@ namespace andromeda {
     const bool placed = !attached();
     if (placed) {
       Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
-      if (!launchRuleOverride && m_workspace == nullptr && launchWorkspace != nullptr) {
+      if (!launchRuleOverride
+          && m_workspace == nullptr
+          && launchWorkspace != nullptr
+          && requestedFullscreenOutput() == nullptr) {
         setWorkspace(launchWorkspace, false, LayoutAttachOrigin::OpeningView);
       } else if (launchRuleOverride && m_workspace != nullptr) {
         setWorkspace(nullptr, false);
@@ -519,13 +522,26 @@ namespace andromeda {
         rule.defaultFocused.value_or(!protectsFullscreen)
     );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
+    // A dialog of a window on a hidden workspace asks for attention there: it never takes the user off the workspace
+    // they are on. A focus rule or a trusted activation still does.
+    Workspace* openedOn = placementRoot()->m_workspace;
+    const bool dialogElsewhere = openingParented()
+        && focusOnMap != MapFocus::Activation
+        && !rule.defaultFocused.value_or(false)
+        && !pinned()
+        && openedOn != nullptr
+        && openedOn->group() != nullptr
+        && openedOn->group()->active() != openedOn;
     const bool guardedOriginCurrent = !guardedOpening
         || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
         && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
     if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
-        && !launchPlacementSilent) {
+        && !launchPlacementSilent && !dialogElsewhere) {
       m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
-    } else if (trusted || deferredActivation == DeferredActivationKind::Untrusted) {
+    } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
+      if (dialogElsewhere && focusOnMap != MapFocus::Background && acceptsKeyboardFocus()) {
+        openedOn->setFocusedView(placementRoot());
+      }
       setUrgent(true);
     }
 
@@ -841,6 +857,9 @@ namespace andromeda {
       Output* output = m_workspace->group()->output();
       output->updateVrr();
       output->updateHdr();
+      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        scratchpad->syncStacking(output);
+      }
     }
     m_server->scheduleIpcWindowsEvent();
     m_server->scheduleIpcWorkspacesEvent();
@@ -1012,9 +1031,13 @@ namespace andromeda {
       // Resolve the workspace this view will attach to, so the output and layout that will actually arrange it are the
       // ones that size the first configure.
       Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
-      Workspace* target = launchRuleOverride ? nullptr : (m_workspace != nullptr ? m_workspace : launchWorkspace);
-      Output* preferred =
-          greeterMode() ? greeterOutputFor(*m_server, this) : m_server->outputFromWlr(m_server->preferredOutput());
+      Output* fullscreenOutput = requestedFullscreenOutput();
+      Workspace* target = launchRuleOverride
+          ? nullptr
+          : (m_workspace != nullptr ? m_workspace : (fullscreenOutput != nullptr ? nullptr : launchWorkspace));
+      Output* preferred = greeterMode() ? greeterOutputFor(*m_server, this)
+          : fullscreenOutput != nullptr ? fullscreenOutput
+                                        : m_server->outputFromWlr(m_server->preferredOutput());
       WorkspaceGroup* targetGroup = target != nullptr && !greeterMode()
           ? target->group()
           : windowRuleWorkspaceGroup(*m_server, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr);

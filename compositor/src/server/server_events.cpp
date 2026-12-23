@@ -723,6 +723,18 @@ namespace andromeda {
       wlr_output_init_render(wlrOutput, newAllocator, newRenderer);
       output->requestFrame();
     }
+    for (const auto& view : m_registry.all()) {
+      if (view->m_captureSource != nullptr
+          && !andromedafx_scene_capture_source_init_render(view->m_captureSource, newAllocator, newRenderer)) {
+        andromedafx_scene_capture_source_destroy(view->m_captureSource);
+      }
+    }
+    if (m_toplevelThumbnails != nullptr) {
+      m_toplevelThumbnails->rendererChanged(newAllocator, newRenderer);
+    }
+    if (m_overview != nullptr) {
+      m_overview->rendererChanged(newAllocator, newRenderer);
+    }
 
     wlr_allocator_destroy(oldAllocator);
     wlr_renderer_destroy(oldRenderer);

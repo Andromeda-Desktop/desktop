@@ -270,6 +270,23 @@ namespace andromeda {
     return true;
   }
 
+  std::optional<wlr_box> View::defaultFloatingBox() {
+    const wlr_box usable = floatingUsableArea();
+    const SizeHints hints = sizeHints();
+    auto [width, height] = ruleFloatingSize(m_initialRules, usable);
+    if (width <= 0) {
+      width = clampWidth(usable.width * 2 / 3, hints);
+    }
+    if (height <= 0) {
+      height = clampHeight(usable.height * 2 / 3, hints);
+    }
+    const auto origin = getFloatingPosition(usable, m_initialRules.defaultPosition, std::array{width, height});
+    if (!origin) {
+      return std::nullopt;
+    }
+    return wlr_box{.x = origin->x, .y = origin->y, .width = width, .height = height};
+  }
+
   std::optional<FloatingPoint> View::getFloatingPosition(
       const wlr_box usable, const std::optional<WindowPosition>& position, const std::optional<std::array<int, 2>> size
   ) {

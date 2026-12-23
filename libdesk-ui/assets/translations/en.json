@@ -5353,7 +5353,8 @@
           "options": {
             "spaces": "Spaces",
             "taskview": "Task View",
-            "strip": "Strip"
+            "strip": "Strip",
+            "deck": "Deck"
           }
         },
         "overview-titles": {
