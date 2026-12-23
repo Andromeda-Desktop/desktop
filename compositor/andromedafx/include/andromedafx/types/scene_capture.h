@@ -22,6 +22,14 @@ void andromedafx_scene_capture_source_set_bounds(
 );
 
 /**
+ * Move a scene node source to another allocator and renderer. Call it before
+ * the ones it was created with are destroyed.
+ */
+bool andromedafx_scene_capture_source_init_render(
+    struct wlr_ext_image_capture_source_v1* source, struct wlr_allocator* allocator, struct wlr_renderer* renderer
+);
+
+/**
  * Destroy a source created with
  * wlr_ext_image_capture_source_v1_create_with_scene_node() before its node.
  * The source's destroy signal fires first.

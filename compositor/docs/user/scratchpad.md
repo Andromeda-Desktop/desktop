@@ -172,6 +172,8 @@ border_color_unfocused = "#5C4A2AFF"
 
 Show and hide transitions and backdrop dimming and blur are configured under [`animation.scratchpad`](animation.md#animation).
 
+A scratchpad shown over a fullscreen window appears above it. When focus returns to the fullscreen window it covers the scratchpad again, and the next toggle brings the scratchpad back to the front instead of hiding it.
+
 Normal window size, centering, fullscreen, maximize, and close actions work on a focused scratchpad window. Layout-relative actions require restoring it to a workspace first.
 
 ## Troubleshooting

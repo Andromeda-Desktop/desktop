@@ -10,6 +10,7 @@
 // clang-format on
 
 #include <optional>
+#include <vector>
 
 namespace andromeda::cursor_detail {
 
@@ -21,6 +22,15 @@ namespace andromeda::cursor_detail {
     }
     const uint32_t which = layer->layerSurface()->current.layer;
     return which == ZWLR_LAYER_SHELL_V1_LAYER_TOP || which == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+  }
+
+  inline std::vector<std::vector<View*>> layoutArrangement(const Layout& layout) {
+    std::vector<std::vector<View*>> arrangement;
+    arrangement.reserve(layout.columns().size());
+    for (const Column& column : layout.columns()) {
+      arrangement.push_back(column.views);
+    }
+    return arrangement;
   }
 
   inline bool isXdgPopupSurface(wlr_surface* surface) {

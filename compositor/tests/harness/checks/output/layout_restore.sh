@@ -335,8 +335,6 @@ wait_for_windows_query '
 ' "master width or topology did not reach the requested state"
 wait_for_stable_geometry > /dev/null
 master_unmax_width=$(field_of master-c w)
-"$ANDROMEDA" msg window-toggle-maximize > /dev/null
-wait_for_width_change master-c "$master_unmax_width"
 
 # HEADLESS-2 is a populated dynamic refuge, not an empty fixed workspace. Its
 # first workspace owns a nontrivial scrolling layout, while workspaces 2 and 3
@@ -384,6 +382,12 @@ wait_for_windows_query '
   first(.[] | select(.title == "refuge-scroll-c")) as $c |
   $c.x < $a.x and $a.x == $b.x and $b.y < $a.y and $c.w > $a.w
 ' "refuge scrolling width or topology did not reach the requested state"
+
+# Maximized last: a window that opens beside a maximized tile returns it to its place.
+"$ANDROMEDA" msg workspace-switch:3/HEADLESS-1 > /dev/null
+focus_window master-c
+"$ANDROMEDA" msg window-toggle-maximize > /dev/null
+wait_for_width_change master-c "$master_unmax_width"
 
 # Make focus history disagree with the layout orders. Finish on HEADLESS-2
 # workspace 1 so evacuation must leave that populated active workspace intact.

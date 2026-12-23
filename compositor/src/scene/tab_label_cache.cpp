@@ -104,10 +104,11 @@ namespace andromeda {
           wlr_scene_node_destroy(&node->node);
           node = nullptr;
         }
+        m_images[side].reset();
         continue;
       }
       if (node == nullptr) {
-        node = wlr_scene_buffer_create(parent, label->buffer);
+        node = wlr_scene_buffer_create(parent, nullptr);
         if (node == nullptr) {
           continue;
         }
@@ -116,9 +117,8 @@ namespace andromeda {
         if (side == 0 && m_nodes[1] != nullptr) {
           wlr_scene_node_place_below(&node->node, &m_nodes[1]->node);
         }
-      } else {
-        wlr_scene_buffer_set_buffer(node, label->buffer);
       }
+      m_images[side].show(node, label->buffer);
       m_width = label->width;
       m_height = label->height;
     }
@@ -126,11 +126,13 @@ namespace andromeda {
   }
 
   void InkLabel::drop() {
-    for (wlr_scene_buffer*& node : m_nodes) {
+    for (size_t side = 0; side < m_nodes.size(); ++side) {
+      wlr_scene_buffer*& node = m_nodes[side];
       if (node != nullptr) {
         wlr_scene_node_destroy(&node->node);
         node = nullptr;
       }
+      m_images[side].reset();
     }
     m_width = m_height = 0;
   }
