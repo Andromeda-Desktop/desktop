@@ -276,11 +276,13 @@ int main() {
   };
   std::filesystem::remove(overrides);
   TEST_CHECK((migrateAccent("theme", "#2B7D34FF") == std::pair{AccentSource::Custom, 0x2b7d34U}));
+  TEST_CHECK(landed(overrides));
   TEST_CHECK(read(overrides).find("[values.dark]\naccent = \"#2b7d34\"") != std::string::npos);
   TEST_CHECK(read(overrides).find("[values.light]\naccent = \"#2b7d34\"") != std::string::npos);
   std::filesystem::remove(overrides);
   const std::uint32_t themeLightAccent = tokenRgb(Tokens::schemeLight.accent);
   TEST_CHECK((migrateAccent("wallpaper", "#2b7d34") == std::pair{AccentSource::Wallpaper, themeLightAccent}));
+  TEST_CHECK(landed(overrides));
   TEST_CHECK(read(overrides).find("#2b7d34") != std::string::npos);
   std::filesystem::remove(overrides);
   TEST_CHECK((migrateAccent("theme", formatRgbHex(rgbaHex(Tokens::schemeDark.accent)))
