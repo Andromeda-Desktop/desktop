@@ -1834,7 +1834,7 @@ row says so.</p>
   that pane: a 40 line (r 8, inset 8), results card above it (r 12, p 4, rows 32 r 8, lens on the current row), list
   read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width. Where one table holds
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.</li>
-<li><strong>The More menu (“…”) is short:</strong> up to six commands people open it for, then one submenu per group with something
+<li><strong>The More menu ("…") is short:</strong> up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.</li>
 <li><strong>Settings More options:</strong> rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width &gt;= 1400: main sidebar + More; below it the
@@ -2438,11 +2438,9 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tbody>
 </table>
 <h3 id="ch-9-9-14-launcher">9.14 Launcher</h3>
-<p>A Spotlight-style capsule (user 2026-11-03; direction A in <code>.agent/DESIGN.md</code>). Super+Space opens the field
-only; typing Grows it down into results.
-The launcher is separate glass pieces: the field capsule, round mode buttons beside it and the results panel under
-it; never merge them into one surface (user, 2026-11-19). The pill and grow rows below predate this rule
-(deviations.md).</p>
+<p>One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
+buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
+list.</p>
 <table>
 <thead>
 <tr>
@@ -2452,27 +2450,89 @@ it; never merge them into one surface (user, 2026-11-19). The pill and grow rows
 </thead>
 <tbody>
 <tr>
-<td>pill</td>
-<td>w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3</td>
+<td>sheet</td>
+<td>w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
+</tr>
+<tr>
+<td>search line</td>
+<td>h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open</td>
 </tr>
 <tr>
 <td>grow</td>
-<td>typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back</td>
+<td>typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions</td>
 </tr>
 <tr>
-<td>results</td>
-<td>hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2)</td>
+<td>list</td>
+<td>inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2)</td>
 </tr>
 <tr>
-<td>footer</td>
-<td>h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc"</td>
+<td>preview</td>
+<td>w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred; a file found by its text adds the line that matched, footnote label_1, g 12, 3 lines, and its name keeps to one. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. Clipboard: w 320, the text in a fill_1 box or the picture</td>
+</tr>
+<tr>
+<td>actions</td>
+<td>Ctrl+K, Shift+Enter or right-click: w 312 in the preview's place, rows h 37 r 11: symbol 19 label_2, title body, key cap fill_1 at the end, a chevron for a submenu; current = accent, destructive = danger. The field filters them ("Open With: Viewer" is found by "viewer"); the other rows of the list go to 42 %. Up and Down wrap; Esc, Backspace on an empty filter or Ctrl+K go back. 10 rows visible</td>
+</tr>
+<tr>
+<td>keys</td>
+<td>Enter the first action, Ctrl+Enter the second; Ctrl+C copy, Ctrl+Y Quick Look, Ctrl+. pin, Ctrl+Delete trash or close: they work without opening the actions. Ctrl+C with text selected and Ctrl+Delete with text after the cursor stay text editing. Left and Right move the text cursor in a list, and the selection in a grid; Right after the text goes into the folder in the current row</td>
+</tr>
+<tr>
+<td>paths</td>
+<td>"~/" or "/etc/" lists that folder instead of searching: the folder itself first, then folders, then files; more letters narrow it. The rows are file rows</td>
+</tr>
+<tr>
+<td>drag</td>
+<td>a row dragged past the edge of the sheet carries its app or file out, under the file's icon at 64, and the sheet closes when it lands</td>
+</tr>
+<tr>
+<td>settings</td>
+<td>a toggle (§9.6), a level (180 track, value 40 at its end) or a choice (its label, chevron) stands at the row's end and the page's name follows the title; on the current row it is on_accent. Enter flips the toggle; it starts a level, which Left and Right move by one step (Shift ten) between two chevrons while the hint reads "Keep ↩", Enter keeps and Esc puts back; it opens the choices in the actions' place, on the one in use, ticked. The sheet stays open, except after a change of the launcher itself. Ctrl+K adds Open in Settings and Put Back the Default. Text, lists, colours, shortcuts and everything on Privacy and Security and Lock Screen open Settings</td>
+</tr>
+<tr>
+<td>commands</td>
+<td>what Settings &gt; Shortcuts can bind is a result by the same name, with its key (or "Command") at the row's end. "Volume", "Brightness" and "Microphone Volume" are levels as in settings; a typed number ("volume 40", "volume 40%") makes the row "Set Volume to 40%", and Enter sets it with the sheet still open. The Control Center's switches are toggles in their row, and "wifi off" names the direction. A command that acts on what is under the sheet runs 150 ms after it closed</td>
+</tr>
+<tr>
+<td>answer</td>
+<td>a sum's result is the first row, h 92 on a fill_1 card of the row's r 16: the result centred, title-1 semibold, over the typed sum in footnote label_2. Enter copies it</td>
+</tr>
+<tr>
+<td>nickname, key</td>
+<td>Ctrl+K &gt; "Set Nickname…" and "Set Key…" turn the filter into the question; one row says what Enter does ("Use “gimp”", "Use Super+J instead of “Browser”"). Both are taken back in the same place. A nickname typed in full is the first row</td>
+</tr>
+<tr>
+<td>your picks</td>
+<td>what the user chose for a text leads for that text: once raises it among its kind, from the second time it is first. Off with the usage switch, cleared by Reset Usage Data</td>
+</tr>
+<tr>
+<td>addresses, quicklinks</td>
+<td>a typed address is the first row, "Open github.com". A quicklink's short name and a space ("gh ") turn into the Files token's capsule with the site in it, and the text after it is the value: "Search github.com for “…”" leads, the rest of the search stays under it. Backspace on the empty value gives the letters back, Esc drops the token. Ctrl+K on an address saves it under a short name</td>
+</tr>
+<tr>
+<td>scripts, plugins</td>
+<td>an executable file in the scripts folder is a command (its header's title and symbol, "Script" at the row's end); one that takes text shows what it wants there, and "Add Note buy milk" is the row "Add Note: “buy milk”". A plugin's row has the actions, keys and preview text its script lists, drawn as any other</td>
+</tr>
+<tr>
+<td>suggestions</td>
+<td>Down on the empty field Grows the sheet into up to 8 rows: what the user pinned (Ctrl+.), then what they used last, then the last search (symbol history, "Last Search"). Up on the first row goes back to the bare field; Up there puts the last search in the field, selected, and again the one before it. Without usage tracking only the pins are left. Ctrl+K takes a row off</td>
+</tr>
+<tr>
+<td>windows</td>
+<td>an open window is a result of its title, with its app and workspace at the row's end; it ranks under an app of that name. Ctrl+K closes, minimizes, floats or moves it to another workspace, and the sheet stays open</td>
+</tr>
+<tr>
+<td>ask twice</td>
+<td>an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo</td>
 </tr>
 <tr>
 <td>apps</td>
-<td>the query "apps" or the dock launcher button shows the grid under the field: 6 columns x 3 rows of 96 x 112 cells, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
+<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
 </tr>
 </tbody>
 </table>
+<p>The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
+opens a submenu with the one confirming row.</p>
 <h3 id="ch-9-9-15-lock-screen">9.15 Lock screen</h3>
 <p>Mockup: <code>.agent/mockups/lockscreen.html</code> (approved 2026-11-03). Plan and security rules: <code>.agent/TASK-lockscreen.md</code>.
 Two themes: Andromeda (this section, the default) and Ryoku (the old look, kept as a theme outside the rulebook;
@@ -3178,7 +3238,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <p>Each entry: a surface that differs from <code>docs/design/rulebook.md</code>, and why. Literal and duration debt lives in
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
-<li>2026-11-27 launcher (§9.14): the pill and grow rows describe one growing surface; the live launcher and the 11-19 rule use separate pieces (field capsule, mode buttons, results panel). Update the table from the live launcher.</li>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
@@ -3272,7 +3331,6 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <p>2026-11-19 panel pour (proto openCC pour_y_share 0.5, openNC 0.4): pieces start at face_scale 0.92 with their spacing cut by the share, so rows and cards overlap in the first frames (laptop recording, CC rows ~60 apart and ~48 tall). Shares are 0.2 (CC, motion.pour_y_share) and 0.15 (NC, calendar): the rows keep their gaps the whole way. The pour moves pieces by Node::setTranslation, so a layout pass during the pour no longer snaps rows to rest for a frame.</p>
 </li>
 <li>2026-11-19 launcher clipboard preview (proto surfaces.js: Paste, Paste as Text, Pin, Delete): no Paste as Text. The history stores text only as text/plain (clipboard_service.cpp kTextMimeTypes), so Paste already pastes plain text; a second button would do the same.</li>
-<li>2026-11-19 launcher clipboard list card (proto .s-clip 360): the card is at least list_pane wide and grows to fit the mode tab row (kept by the user), so longer languages fit.</li>
 <li>2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).</li>
 <li>2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.</li>
 <li>2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).</li>
