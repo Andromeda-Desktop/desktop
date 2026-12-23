@@ -47,6 +47,9 @@ namespace {
     [[nodiscard]] std::string displayName() const override { return m_id; }
     [[nodiscard]] std::string_view defaultGlyphName() const override { return "file"; }
     [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override {
+      if (m_id == "Applications") {
+        return text.empty() ? m_results : std::vector<LauncherResult>{}; // the apps grid's list, for an empty field only
+      }
       return text.empty() && m_id != "Clipboard" && m_id != "Emoji" ? std::vector<LauncherResult>{} : m_results;
     }
     bool activate(const LauncherResult& result) override {
@@ -154,6 +157,10 @@ int main() {
       "Web", std::vector<LauncherResult>{{.id = "web", .title = "Search the web for “report”", .glyphName = "world-search", .score = 99}}
   ));
 
+  panel.addProvider(std::make_unique<CannedProvider>(
+      "Applications", std::vector<LauncherResult>{{.id = "app", .title = "Archive Manager", .glyphName = "app-window"}}
+  ));
+
   // Two paste modes; neither joins the search above, their prefix keeps them out.
   panel.addProvider(std::make_unique<CannedProvider>(
       "Clipboard",
@@ -201,6 +208,11 @@ int main() {
 
   // Empty: the search line alone.
   TEST_CHECK(draw("1-empty") < 80.0F);
+  // No app is in sight, so no key opens or changes one.
+  (void)key(XKB_KEY_Return);
+  (void)key(XKB_KEY_Return, KeyMod::Ctrl);
+  (void)key(XKB_KEY_k, KeyMod::Ctrl);
+  TEST_CHECK(g_ran.empty() && !Access::actionsOpen(panel));
 
   // A file on top: its preview stands beside the list. The web row scores highest and still closes the list.
   Access::type(panel, "report");
