@@ -1962,6 +1962,7 @@
     },
     "authenticating": "Authenticating…",
     "authentication-failed": "Authentication failed",
+    "battery-low": "Battery low · {percent}%",
     "caps-lock-on": "Caps Lock is on",
     "failed-unlocks": {
       "summary": "Wrong password while locked ({count}×)",
