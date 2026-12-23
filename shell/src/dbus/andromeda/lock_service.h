@@ -14,7 +14,7 @@ class SessionBus;
 class LockDBusService {
 public:
   struct Handlers {
-    // Reasons: "user", "idle", "sleep", "phone". False when the lock screen is off in the config.
+    // Reasons: "user", "idle", "sleep", "phone", "lockdown". False when the lock screen is off in the config.
     std::function<bool(const std::string& reason)> lock;
     std::function<void()> primeCapture;
     std::function<void()> clearCapture;

@@ -11,6 +11,7 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_requirement.h"
 
 #include <cstdint>
 #include <functional>
@@ -79,6 +80,8 @@ public:
   bool lock(bool relock = false) { return startLock(LockLifecycle::Relock::Plain, relock); }
   // Lock from the paired phone (Link): password only, no grace, until the next unlock.
   bool lockFromPhone(bool relock = false);
+  // The user's own "lock down": no grace, and face and fingerprint stay off until a password unlock.
+  bool lockDown();
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
   bool lockForSleep(bool relock = false);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
@@ -225,10 +228,14 @@ private:
   void playIntroWhenSeen(LockIntro intro);
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
-  // False for a phone lock, and for the rest of a lock after kMaxRejectedPasswords wrong passwords.
+  // Why face and fingerprint are off; None while they may unlock.
+  [[nodiscard]] PasswordRequirement::Reason passwordReason() const noexcept;
   [[nodiscard]] bool biometricsAllowed() const noexcept {
-    return !passwordOnly() && m_rejectedPasswords < kMaxRejectedPasswords;
+    return passwordReason() == PasswordRequirement::Reason::None;
   }
+  void requirePassword(PasswordRequirement::Reason reason);
+  // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.
+  void syncPasswordRequirement();
   [[nodiscard]] bool faceEnabled() const;
   [[nodiscard]] bool fingerprintEnabled() const;
   void startFace();
@@ -316,6 +323,10 @@ private:
   // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
   bool m_fingerprintListened = false;
   std::string m_accountNotice;
+  PasswordRequirement m_passwordRequirement;
+  Timer m_passwordAgeTimer;
+  // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
+  bool m_biometricsSeen = false;
   // Wrong passwords in this lock. The limit is pam_faillock's default `deny`, so a password lockout ends face and
   // fingerprint too.
   static constexpr int kMaxRejectedPasswords = 3;

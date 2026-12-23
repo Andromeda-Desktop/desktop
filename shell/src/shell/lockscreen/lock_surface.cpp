@@ -1915,9 +1915,25 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    if (m_authExtras.passwordOnly) {
+    switch (m_authExtras.passwordReason) {
+    case PasswordRequirement::Reason::None:
+      break;
+    case PasswordRequirement::Reason::Phone:
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
+      break;
+    case PasswordRequirement::Reason::LockDown:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.lock-down");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
+    case PasswordRequirement::Reason::Attempts:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.attempts");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
+    case PasswordRequirement::Reason::Age:
+      state.reasonTitle = i18n::tr("lockscreen.password-reason.age");
+      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
+      break;
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
