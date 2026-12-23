@@ -49,9 +49,9 @@ with_noctalia '
   places() { "$NOCTALIA" msg live-places | paste -sd "," -; }
   places_are() { [[ $(places) == "$1" ]]; }
   expect() { poll_for 5 places_are "$1" || fail "$2: wanted $1, got $(places)"; }
-  # A paused job with a Resume button; prints its id, then the button that was pressed. No -t: with one, notify-send
-  # leaves after that time and the press has nobody to answer to.
-  job() { notify-send -p -a Backup -h boolean:x-andromeda-resident:true -A resume=Resume "$1" "$2" & }
+  # A paused job with a Resume button; prints its id, then the button that was pressed. It never expires (-t 0), like a
+  # real one: with a time, notify-send leaves after it and the press has nobody to answer to.
+  job() { notify-send -p -t 0 -a Backup -h boolean:x-andromeda-resident:true -A resume=Resume "$1" "$2" & }
   # Two places at 1280 px, both empty: no weather, no calendar.
   expect "-,-" "an idle bar"
   settle_shell
