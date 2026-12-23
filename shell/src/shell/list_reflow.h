@@ -5,6 +5,7 @@
 #include "render/animation/motion_service.h"
 #include "render/scene/node.h"
 #include "shell/motion_presence.h"
+#include "ui/controls/scroll_view.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -30,11 +31,12 @@ public:
   // A list with more moving rows in view than this changes at once.
   static constexpr std::size_t kMaxMoving = 60;
 
-  // Notes where every row is and empties `list`; `viewport` is the node that scrolls it.
-  void take(const Node& viewport, Node& list) {
+  // Notes where every row is and empties `list`; `viewport` scrolls it.
+  void take(ScrollView& viewport, Node& list) {
     m_viewport = &viewport;
     m_list = &list;
     if (!m_pending) {
+      m_shownHeight = viewport.height() + m_room;
       m_was.clear();
       m_before.clear();
       m_before.reserve(m_rows.size());
@@ -89,7 +91,10 @@ public:
       if (find(row.key) != nullptr) {
         row.kept.reset();
       } else if (row.kept == nullptr && row.node != nullptr && row.inView && (row.group.empty() || find(row.group) != nullptr)) {
-        row.kept = row.node->parent()->removeChild(row.node);
+        // take() already detached the rows of the list itself.
+        Node* parent = row.node->parent();
+        row.kept = parent != nullptr ? parent->removeChild(row.node)
+                                     : std::move(*std::ranges::find(m_old, row.node, &std::unique_ptr<Node>::get));
       }
       row.node = nullptr;
     }
@@ -133,6 +138,7 @@ public:
           row->apply();
         }
       }
+      fitRoom();
       return;
     }
     m_pending = false;
@@ -145,6 +151,7 @@ public:
         start(row);
       }
     }
+    fitRoom();
     m_was.clear();
     m_before.clear();
   }
@@ -156,6 +163,7 @@ public:
     m_before.clear();
     m_old.clear();
     m_viewport = nullptr;
+    m_room = m_shownHeight = 0.0F;
     m_list = nullptr;
     m_animations = nullptr;
     m_pending = false;
@@ -477,6 +485,7 @@ private:
       unlist(*row);
       std::erase(m_rows, row);
       (void)row->node->parent()->removeChild(row->node);
+      fitRoom();
     };
     row->shiftFrom = row->shift;
     row->growFrom = row->grow;
@@ -494,10 +503,12 @@ private:
             row->shift = v;
             row->apply();
           },
-          [row, gone] {
+          [this, row, gone] {
             row->shiftMotion = 0;
             if (row->way == Way::BackUnder) {
               gone();
+            } else {
+              fitRoom();
             }
           },
           row->node, row->shiftSpeed, Unit::Px
@@ -518,6 +529,19 @@ private:
           },
           row->node, row->growSpeed, Unit::Px
       );
+    }
+  }
+
+  // A shorter list closes, and its rows slide up, inside the height it had: the panel around it shrinks on the same spring.
+  void fitRoom() {
+    if (m_viewport == nullptr) {
+      return;
+    }
+    const bool moves = std::ranges::any_of(m_rows, [](const auto& row) { return row->leaving || row->shiftMotion != 0; });
+    const float room = moves ? std::max(0.0F, m_shownHeight - m_viewport->height()) : 0.0F;
+    if (room != m_room) {
+      m_room = room;
+      m_viewport->showRoom(0.0F, room);
     }
   }
 
@@ -546,7 +570,9 @@ private:
   std::unordered_map<std::string_view, const Before*> m_was;
   std::unordered_map<std::string, std::size_t> m_repeats; // of a key that several rows share
   std::vector<std::unique_ptr<Node>> m_old;
-  const Node* m_viewport = nullptr;
+  ScrollView* m_viewport = nullptr;
+  float m_shownHeight = 0.0F; // of the viewport before the rebuild, with its room
+  float m_room = 0.0F;        // the viewport shows this much more below its box
   Node* m_list = nullptr;
   AnimationManager* m_animations = nullptr;
   bool m_pending = false;

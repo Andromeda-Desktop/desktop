@@ -2032,7 +2032,7 @@ void PanelManager::turnCloseAround() {
     applyDetachedReveal(m_detachedRevealProgress);
     m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffectsFast, {1.0, 0.0, 0.0, 0.0});
     m_dsk->animate(Property::Radius, openCurve(), {panelRadius(), 0.0, 0.0, 0.0});
-    animateMorphClip();
+    animateMorphClip(openCurve());
     m_morphClipRunning = true;
     driveContentMorph(1.0F, true);
     break;
@@ -3358,6 +3358,27 @@ DskSurfaceClient::Value PanelManager::detachedSheetRect() const {
   };
 }
 
+DskSurfaceClient::Value PanelManager::targetSheetRect() const {
+  DskSurfaceClient::Value rect = detachedSheetRect();
+  if (m_contentFit.enabled && m_contentFit.targetHeight > 0 && !m_hop.has_value()) {
+    const std::uint32_t height = std::min(m_contentFit.targetHeight, std::max(1U, m_contentFit.slotHeight));
+    rect[1] = m_contentFit.slotInsetY + cardOffset(height);
+    rect[3] = height;
+  }
+  return rect;
+}
+
+std::int32_t PanelManager::cardOffset(std::uint32_t height) const {
+  const auto slack = static_cast<std::int32_t>(m_contentFit.slotHeight - height);
+  switch (m_contentFit.align) {
+  case CardAlign::Start: return 0;
+  case CardAlign::End: return slack;
+  case CardAlign::Center: return slack / 2;
+  case CardAlign::Island: return std::clamp(m_contentFit.desiredTopY - m_contentFit.slotOutputY, 0, slack);
+  }
+  return 0;
+}
+
 void PanelManager::launchFrom(const Node& node) const {
   if (m_dsk == nullptr) {
     return;
@@ -3440,7 +3461,7 @@ bool PanelManager::startDetachedMorph() {
   startContentGate();
   m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffectsFast, {1.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Radius, openCurve(), {panelRadius(), 0.0, 0.0, 0.0});
-  animateMorphClip();
+  animateMorphClip(openCurve());
   m_morphClipRunning = true;
   m_morphProgress = 0.0F;
   driveContentMorph(1.0F, true);
@@ -3796,10 +3817,10 @@ bool PanelManager::startDetachedScaleClose() {
   return true;
 }
 
-void PanelManager::animateMorphClip() {
-  m_morphClipTarget = detachedSheetRect();
+void PanelManager::animateMorphClip(DskSurfaceClient::Curve curve) {
+  m_morphClipTarget = targetSheetRect();
   m_dsk->animate(
-      DskSurfaceClient::Property::Clip, openCurve(), detachedSheetRect(),
+      DskSurfaceClient::Property::Clip, curve, m_morphClipTarget,
       onSheet([this](DskSurfaceClient::EndReason reason) {
         if (reason == DskSurfaceClient::EndReason::Finished) {
           settleDetachedMorph();
@@ -3954,14 +3975,57 @@ void PanelManager::returnToPieces() {
   }
 }
 
-bool PanelManager::morphCardHeight(std::uint32_t target) {
+// The content rests at the card's new top at once: this shows it `by` px lower and brings it there with the card's edge.
+void PanelManager::slideContent(float by, const desk::motion::SpringConfig& spring) {
+  if (by == 0.0F || m_contentNode == nullptr) {
+    return;
+  }
+  const float speed = m_animations->velocity(m_contentFit.slide);
+  m_animations->cancel(m_contentFit.slide);
+  const auto show = [this](float y) {
+    if (m_contentNode != nullptr) {
+      m_contentNode->setTranslation(m_contentNode->translationX(), y);
+      requestRedraw();
+    }
+  };
+  const float from = m_contentNode->translationY() + by;
+  show(from);
+  m_contentFit.slide = m_animations->drive(
+      0, from, 0.0F, spring, onSheet(show), onSheet([this] { m_contentFit.slide = 0; }), m_sceneRoot.get(), speed, Unit::Px
+  );
+}
+
+bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   using Property = DskSurfaceClient::Property;
-  if (m_attachedToBar || m_dsk == nullptr || closing() || m_morphClipRunning || !MotionService::instance().enabled()) {
+  if (m_attachedToBar || m_dsk == nullptr || closing() || !MotionService::instance().enabled()) {
     return false;
   }
   if (m_contentFit.animation != 0) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
+  }
+  if (piecesActive()) {
+    // No sheet shows an edge that could move, and a clip would cut the pieces.
+    if (std::exchange(m_cardClipRunning, false)) {
+      restSheetClip();
+    }
+    if (setCardHeight(target)) {
+      placePanelChrome();
+    }
+    slideContent(slide, Style::spring(Tokens::springMove));
+    return true;
+  }
+  // Spring move, as the rows inside reflow (ListReflow).
+  constexpr auto kCurve = DskSurfaceClient::Curve::SpringStandard;
+  if (m_morphClipRunning) {
+    // The open's clip goes on to the new height; while the content still scales with it, on the content's spring.
+    const bool scales = m_morphProgress < 0.99F;
+    animateMorphClip(scales ? openCurve() : kCurve);
+    if (target > m_panelVisualHeight && setCardHeight(target)) {
+      placePanelChrome();
+    }
+    slideContent(slide, Style::spring(scales ? openSpringToken() : Tokens::springMove));
+    return true;
   }
   const auto radiusFor = [this](const DskSurfaceClient::Value& rect) {
     return std::min(static_cast<double>(panelRadius()), rect[3] / 2.0);
@@ -3978,16 +4042,11 @@ bool PanelManager::morphCardHeight(std::uint32_t target) {
   if (target > m_panelVisualHeight && setCardHeight(target)) {
     placePanelChrome();
   }
-  DskSurfaceClient::Value to = detachedSheetRect();
-  to[3] = target;
-  if (m_contentFit.align == CardAlign::End) {
-    to[1] += static_cast<double>(m_panelVisualHeight) - target;
-  } else if (m_contentFit.align == CardAlign::Center) {
-    to[1] += (static_cast<double>(m_panelVisualHeight) - target) / 2.0;
-  }
+  slideContent(slide, Style::spring(Tokens::springMove));
+  const DskSurfaceClient::Value to = targetSheetRect();
   m_cardClipRunning = true;
-  m_dsk->animate(Property::Radius, openCurve(), {radiusFor(to), 0.0, 0.0, 0.0});
-  m_dsk->animate(Property::Clip, openCurve(), to, onSheet([this, target](DskSurfaceClient::EndReason reason) {
+  m_dsk->animate(Property::Radius, kCurve, {radiusFor(to), 0.0, 0.0, 0.0});
+  m_dsk->animate(Property::Clip, kCurve, to, onSheet([this, target](DskSurfaceClient::EndReason reason) {
     if (reason != DskSurfaceClient::EndReason::Finished || m_dsk == nullptr || closing()) {
       return;
     }
@@ -4069,6 +4128,9 @@ void PanelManager::settleDetachedMorph() {
   using Property = DskSurfaceClient::Property;
   if (m_dsk == nullptr || closing()) {
     return;
+  }
+  if (m_contentFit.enabled && m_contentFit.targetHeight > 0 && !m_hop.has_value() && m_contentFit.animation == 0) {
+    (void)setCardHeight(m_contentFit.targetHeight);
   }
   restSheetClip();
   m_dsk->set(Property::Opacity, {1.0, 0.0, 0.0, 0.0});
@@ -4725,9 +4787,9 @@ void PanelManager::placePanelChrome() {
       m_restClip != detachedSheetRect()) {
     restSheetClip();
   }
-  // A content-fitted card changes height while the open spring runs: the clip follows it.
-  if (m_morphClipRunning && m_dsk != nullptr && !closing() && m_morphClipTarget != detachedSheetRect()) {
-    animateMorphClip();
+  // The sheet got another size while the open spring runs.
+  if (m_morphClipRunning && m_dsk != nullptr && !closing() && m_morphClipTarget != targetSheetRect()) {
+    animateMorphClip(openCurve());
   }
 
   // Re-apply opacity-dependent styling for bg and shadow.
@@ -4747,7 +4809,11 @@ void PanelManager::placePanelChrome() {
   m_contentHeight = std::max(0.0F, layoutHeight - kPadding * 2.0F);
   if (m_contentNode != nullptr) {
     m_contentNode->setClipChildren((m_contentFit.enabled && !m_hop.has_value()) || m_modeCard.has_value());
-    m_contentNode->setPosition(panelX + kPadding, panelY + kPadding);
+    // A card that shrinks under a clip is still tall: its content already rests at the top it will have.
+    const float below = m_cardClipRunning || m_morphClipRunning
+        ? static_cast<float>(targetSheetRect()[1] - detachedSheetRect()[1])
+        : 0.0F;
+    m_contentNode->setPosition(panelX + kPadding, panelY + kPadding + below);
     const float clipWidth = m_modeCard ? std::max(0.0F, panelW - kPadding * 2.0F) : m_contentWidth;
     m_contentNode->setSize(clipWidth, std::max(0.0F, panelH - kPadding * 2.0F));
   }
@@ -4888,16 +4954,17 @@ void PanelManager::layoutActivePanel(Renderer& renderer) {
     placePanelChrome();
   } else if (target != m_contentFit.targetHeight) {
     const bool firstMeasure = m_contentFit.targetHeight == 0;
+    const double top = targetSheetRect()[1];
     m_contentFit.targetHeight = target;
     // A running card clip still heads for its old target while the card keeps its tall height: retarget it.
-    if (firstMeasure || (m_panelVisualHeight == target && !m_cardClipRunning)) {
+    if (firstMeasure || (m_panelVisualHeight == target && !m_cardClipRunning && !m_morphClipRunning)) {
       // The open reveal already animates the first appearance.
       if (m_contentFit.animation != 0) {
         m_animations->cancel(m_contentFit.animation);
         m_contentFit.animation = 0;
       }
       (void)setCardHeight(target);
-    } else if (!morphCardHeight(target)) {
+    } else if (!morphCardHeight(target, static_cast<float>(top - targetSheetRect()[1]))) {
       m_contentFit.animation = m_animations->drive(
           m_contentFit.animation, static_cast<float>(m_panelVisualHeight), static_cast<float>(target), Style::spring(Tokens::springMove),
           onSheet([this](float height) {
@@ -4922,15 +4989,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   if (height == m_panelVisualHeight) {
     return false;
   }
-  const std::uint32_t slack = m_contentFit.slotHeight - height;
-  std::int32_t offset = 0;
-  if (m_contentFit.align == CardAlign::End) {
-    offset = static_cast<std::int32_t>(slack);
-  } else if (m_contentFit.align == CardAlign::Center) {
-    offset = static_cast<std::int32_t>(slack / 2U);
-  } else if (m_contentFit.align == CardAlign::Island) {
-    offset = std::clamp(m_contentFit.desiredTopY - m_contentFit.slotOutputY, 0, static_cast<std::int32_t>(slack));
-  }
+  const std::int32_t offset = cardOffset(height);
   m_panelVisualHeight = height;
   m_panelInsetY = m_contentFit.slotInsetY + offset;
 
@@ -4950,7 +5009,7 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
   if (m_contentFit.attachedSlotGeometry.has_value()) {
     auto geometry = *m_contentFit.attachedSlotGeometry;
     geometry.y += static_cast<float>(offset);
-    geometry.height -= static_cast<float>(slack);
+    geometry.height -= static_cast<float>(m_contentFit.slotHeight - height);
     m_attachedPanelGeometry = geometry;
   }
   sendCardBand();
