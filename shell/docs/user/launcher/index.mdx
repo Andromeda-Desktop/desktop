@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-The Noctalia launcher is a centralized search interface that provides quick access to your applications, system actions, and utility providers.
+The Andromeda launcher is a centralized search interface that provides quick access to your applications, system actions, and utility providers.
 
 ## Layout
 
@@ -22,7 +22,6 @@ layout = "full"
 width = 760
 default_view = "recent"
 categories = true
-show_session_button = true
 app_grid = false
 track_usage = true
 ```
@@ -35,7 +34,7 @@ The Full layout puts the available `default_view` tab first, keeping the other t
 
 ## How search works
 
-As you type, Noctalia queries all active **Launcher Providers**. Providers can either be "global" (always searching) or "prefixed" (triggered by a specific keyword).
+As you type, Andromeda queries all active **Launcher Providers**. Providers can either be "global" (always searching) or "prefixed" (triggered by a specific keyword).
 
 - **Global providers** (like Applications and Calculator) results are merged and sorted by a relevance score.
 - **Prefixed providers** (like Emoji and Wallpaper) take over the search results when their prefix is detected at the start of your query.
@@ -67,7 +66,7 @@ Enabling `shell.launcher.app_grid` uses a multi-column icon grid with the item n
 - **Source**: Reads `.desktop` entries from standard XDG directories (e.g., `/usr/share/applications`, `~/.local/share/applications`).
 - **Package origins**: Results identify Flatpak, Snap, Nix, and AppImage applications when their desktop entries or executable metadata provide that information. AppImages are recognized from the official `X-AppImage-Version` key or executable evidence, including extensionless files managed by AppImageLauncher. Other `X-AppImage-*` keys alone do not classify a native package as an AppImage. `X-AppImage-Integrate=false` explicitly opts a desktop entry out of AppImage classification.
 - **Search**: Matches against the application name, generic name, keywords, and categories.
-- **Desktop actions**: Set `shell.launcher.show_app_actions = true` to search and launch `.desktop` actions directly alongside applications. This is disabled by default; actions remain available from an application's right-click menu.
+- **Desktop actions**: Application actions are available from an application's right-click menu.
 - **Scoring**: Uses fuzzy matching with weights. Activation count boosts the score.
 - **Pinned apps**: The Pinned view follows the configured manual order. A single click launches an app even when its row or grid tile is only partly visible. Drag a pinned app onto another pinned app to reorder them. Pin markers appear in both the list and app-grid views.
 - **Terminal apps**: Entries with `Terminal=true` run inside a terminal. Prefer `export TERMINAL=wezterm` (or another emulator on `PATH`); do not put `-e` in `$TERMINAL`. See [Shell: launching apps](/noctalia/configuration/shell/#shell-settings) for discovery order and how this differs from `launch_apps_custom_command`.
@@ -79,7 +78,7 @@ A built-in expression evaluator powered by [`libqalculate`](https://qalculate.gi
 - **Prefix**: `/calc ` (also available globally).
 - **Trigger**: Automatically activates in global search when the query contains a digit. The explicit `/calc` prefix also accepts digit-free expressions such as `/calc EUR`.
 - **Functionality**: Standard arithmetic and functions (`sin`, `cos`, `sqrt`, `pi`, `e`, …), plus unit conversion (`10 cm to in`, `100 km/h to mph`), number bases (`0xff`), and currency conversion (`10 USD to EUR`). Decimal and thousands separators follow the system numeric locale (for example `10000,50+2000,25` under `pt_BR`). Pressing **Enter** copies the result to your clipboard.
-- **Currency rates**: Exchange rates are cached locally and refreshed in the background from libqalculate's ECB/global providers when `shell.launcher.fetch_exchange_rates` is enabled (the default). Refresh is also skipped when `[shell].offline_mode` is enabled; in either case the last cached rates are used.
+- **Currency rates**: Exchange rates are cached locally and refreshed in the background from libqalculate's ECB/global providers. Refresh is also skipped when `[shell].offline_mode` is enabled; in either case the last cached rates are used.
 - **User definitions**: Constants, functions, and units you define in libqalculate's XML files under `$XDG_DATA_HOME/qalculate/definitions/` (default `~/.local/share/qalculate/definitions/`) are available too. Edit them by hand or graphically with [Qalculate! (GTK)](https://github.com/Qalculate/qalculate-gtk). Changes are picked up the next time the launcher opens.
 
 ### Emoji
@@ -94,10 +93,10 @@ Example: `/emo heart`
 
 ### Panels
 
-Open or close any panel Noctalia knows about, without memorizing its `noctalia msg panel-toggle` id.
+Open or close any panel Andromeda knows about, without memorizing its `andromeda-shell msg panel-toggle` id.
 
 - **Prefix**: `/pan `
-- **Source**: Every panel currently registered with Noctalia (built-in or from an enabled plugin), plus one row per visible Control Center tab (Audio, Network, Bluetooth, and so on).
+- **Source**: Every panel currently registered with Andromeda (built-in or from an enabled plugin), plus one row per visible Control Center tab (Audio, Network, Bluetooth, and so on).
 - **Functionality**: Fuzzy-matches against the panel's name. Activating a plain panel result toggles it; activating a tab result opens Control Center directly to that tab.
 - **Scoring**: Activation count boosts the score.
 - **Ignored panels**: `shell.launcher.panels.ignored` excludes specific panel ids from the list (defaulting to `polkit`, `setup-wizard`, `test`, and `launcher`) for panels that aren't meant to be opened on demand, or (for `launcher`) redundant to toggle from within the launcher itself. Editable under **Settings → Desktop → Launcher → Providers**.
@@ -132,15 +131,15 @@ Find and focus any currently open window.
 
 ## Dmenu mode
 
-`noctalia dmenu` is a stdin/stdout picker for scripts that already produce newline-separated choices:
+`andromeda-shell dmenu` is a stdin/stdout picker for scripts that already produce newline-separated choices:
 
 ```sh
-printf 'alpha\nbeta\ngamma\n' | noctalia dmenu -p "Pick"
+printf 'alpha\nbeta\ngamma\n' | andromeda-shell dmenu -p "Pick"
 ```
 
 It opens the launcher scoped to those candidates, prints the selected line to stdout, and exits `0`. Closing the launcher or pressing Escape prints nothing and exits `1`. `-p` / `--prompt` sets the launcher input placeholder for that picker. A tab inside a candidate splits the display into title and description, but the full original line is still returned. If the current filter has no candidate match, pressing Enter returns the typed text.
 
-The command talks to the running Noctalia instance on the same `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`; start Noctalia first, then call `noctalia dmenu` from scripts or compositor commands.
+The command talks to the running Andromeda instance on the same `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`; start Andromeda first, then call `andromeda-shell dmenu` from scripts or compositor commands.
 
 ### Persistent dmenu entries
 
@@ -155,7 +154,7 @@ label = "Commands"
 prefix = "cmd"
 glyph = "terminal"
 global = false
-exec = "case \"{selection}\" in Open*) xdg-open ~/.config/noctalia ;; Show*) notify-send \"$(date)\" ;; esac"
+exec = "case \"{selection}\" in Open*) xdg-open ~/.config/andromeda/shell ;; Show*) notify-send \"$(date)\" ;; esac"
 ```
 
 Open the launcher, type `/cmd`, then select one of the listed results. `command` is run to produce newline-separated candidates. A tab in a candidate splits the display into title and description:
@@ -176,13 +175,13 @@ Fields:
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `command`  | Shell command run through `/bin/sh -lc`; each stdout line becomes a launcher result                                                                                                  |
 | `exec`     | Optional shell command run when a result is activated; `{selection}` is the selected raw line, `{query}` is the typed text after the prefix                                          |
-| `prefix`   | Optional launcher prefix such as `cmd` (without prefix symbol like `/`, which is configured by `provider_prefix`); if this is empty, set `global = true` or the entry is unreachable |
+| `prefix`   | Optional launcher prefix such as `cmd` (without prefix symbol like `/`); if this is empty, set `global = true` or the entry is unreachable |
 | `label`    | Provider title shown in the launcher provider overview; defaults to the entry id                                                                                                     |
 | `glyph`    | Tabler glyph name for results; defaults to `terminal`                                                                                                                                |
 | `global`   | Whether results participate in normal non-prefixed launcher search                                                                                                                   |
 | `freeform` | Whether non-empty typed text can become an activatable result                                                                                                                        |
 
-Noctalia runs `exec` as a detached command; it does not automatically open a terminal. For interactive commands such as `dnf upgrade`, launch your terminal emulator explicitly (`foot -e ...`, `kitty -e ...`, `alacritty -e ...`, etc.). That is different from Application results with `Terminal=true`, which use `$TERMINAL` / terminal discovery (see [Shell settings](/noctalia/configuration/shell/#shell-settings)).
+Andromeda runs `exec` as a detached command; it does not automatically open a terminal. For interactive commands such as `dnf upgrade`, launch your terminal emulator explicitly (`foot -e ...`, `kitty -e ...`, `alacritty -e ...`, etc.). That is different from Application results with `Terminal=true`, which use `$TERMINAL` / terminal discovery (see [Shell settings](/noctalia/configuration/shell/#shell-settings)).
 
 Set `freeform = true` when the typed text itself should be activatable. The typed text after the prefix is available as `{query}`:
 
@@ -220,8 +219,8 @@ When `shell.readline_shortcuts` is enabled (Settings → Shell → General), eve
 
 The launcher itself is mostly automatic, but its behavior is influenced by other sections of your config:
 
-- **[Keybinds](/noctalia/configuration/shell/#keybinds)**: Customize navigation (`up`, `down`) and activation (`validate`, `cancel`).
-- **[Shell](/noctalia/configuration/shell/#shell-settings)**: `ui_scale` and `font_family` affect the launcher's appearance. `shell.launcher.layout` picks the Full or Simple layout. `width`, `default_view`, and `show_session_button` configure the Full panel, toolbar, and opening view; `categories` toggles the Simple chip row. `show_icons`, `show_app_origin_indicator`, `compact`, `app_grid`, `show_app_actions`, `track_usage`, `sort_by_usage`, `ignore_mouse`, `pinned`, `fetch_exchange_rates`, and `auto_paste` adjust result layout, origin overlays, action search, usage history and ordering, mouse input handling, pinning, currency rate refresh, and paste-after-copy (Settings → Launcher). `[shell.launcher.dmenu.entry.<id>]` adds custom dmenu-style providers backed by a shell command.
+- **[Keybinds](/noctalia/configuration/shell/#keybinds)**: The fixed navigation and activation keys.
+- **[Shell](/noctalia/configuration/shell/#shell-settings)**: `ui_scale` and `font_family` affect the launcher's appearance. `shell.launcher.layout` picks the Full or Simple layout. `width` and `default_view` configure the Full panel and opening view; `categories` toggles the Simple chip row. `show_icons`, `app_grid`, `track_usage`, `sort_by_usage`, and `pinned` adjust result layout, usage history and ordering, and pinning (Settings → Launcher). `[shell.launcher.dmenu.entry.<id>]` adds custom dmenu-style providers backed by a shell command.
 - **[Wallpaper](/noctalia/desktop/wallpaper/)**: Defines the search paths for the Wallpaper provider.
 - **[Session actions](/noctalia/configuration/shell/#session-panel)**: Defines the actions shown by the Session provider.
 
@@ -229,14 +228,11 @@ The launcher itself is mostly automatic, but its behavior is influenced by other
 
 Every prefixed provider (built-in, dmenu, or plugin) is triggered the same way: a shared prefix character followed by a per-provider **trigger word**.
 
-- `shell.launcher.provider_prefix` sets the common character (default `/`).
-- Each provider supplies a bare trigger word, which is concatenated onto `provider_prefix`.
-
-So `provider_prefix = "/"` with a trigger word of `emo` gives `/emo`. Changing `provider_prefix` to `.` makes every provider trigger on `.emo`, `.ssh`, and so on. An empty trigger word leaves a provider reachable only through the un-prefixed (global) search. Trigger words are always bare: write `ssh`, not `/ssh`.
+The common character is `/` and each provider supplies a bare trigger word after it, so `emo` gives `/emo`. An empty trigger word leaves a provider reachable only through the un-prefixed (global) search. Trigger words are always bare: write `ssh`, not `/ssh`.
 
 Each provider type gets its trigger word from a different place:
 
-- **Built-in providers** (Calculator, Emoji, Panels, Session, Wallpaper, Windows): `[shell.launcher.providers.<name>]`.
+- **Built-in providers** (Calculator, Emoji, Panels, Session, Wallpaper, Windows): fixed; `[shell.launcher.providers.<name>]` sets only `global`.
 - **Dmenu providers**: the `prefix`/`global` keys on the entry's `[shell.launcher.dmenu.entry.<id>]` table.
 - **Plugin providers**: the `[[launcher_provider]]` manifest `prefix`, optionally overridden per-user via `[shell.launcher.providers."<pluginId>:<entry>"]`.
 
@@ -246,8 +242,6 @@ See [Shell: Launcher settings](/noctalia/configuration/shell/#shell-settings) fo
 
 The built-in providers can be configured without editing your config, under **Settings → Desktop → Launcher → Providers**:
 
-- **Common Prefix Character**: the shared `provider_prefix` (defaults to `/`).
-- **\<Provider> Prefix**: the trigger word for each built-in provider (Calculator, Emoji, Panels, Session, Wallpaper, Windows). Leave blank to fall back to the built-in default.
 - **\<Provider> in Global Search**: toggles whether that provider also contributes results to the un-prefixed search.
 
 Dmenu and plugin provider prefixes are configured only through their config tables (see the reference linked above); they do not appear in the Settings UI.

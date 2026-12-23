@@ -22,9 +22,9 @@ BEFORE_NOCTALIA='
   sleep 0.5
   grim "$OUT/privacy-main.png"
   # Positions on the 1280x720 headless output (screenshots in $OUT show them).
-  click 1034 234    # Face Unlock chevron (only the chevron opens the page; the window may open narrow)
+  click 1042 254  # Face Unlock chevron (only the chevron opens the page; the window may open narrow)
   grim "$OUT/privacy-face.png"
-  click 1011 291    # Remove on "With glasses"
+  click 1011 311  # Remove on "With glasses"
   grim "$OUT/privacy-remove-alert.png"
   click 709 366    # alert Remove
   wait_calls "^DeleteFace .* With glasses" 1
@@ -40,7 +40,7 @@ BEFORE_NOCTALIA='
   "$NOCTALIA" msg settings-close > /dev/null
   "$NOCTALIA" msg settings-open privacy > /dev/null
   sleep 1
-  click 1034 274    # Fingerprint chevron, one row under Face Unlock
+  click 1042 295  # Fingerprint chevron, one row under Face Unlock
   grim "$OUT/privacy-finger.png"
 '
 echo PASS

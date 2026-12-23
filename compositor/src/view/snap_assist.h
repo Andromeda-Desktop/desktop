@@ -1,19 +1,18 @@
 #pragma once
 
 #include "core/animation.h"
-#include "scene/surface_shadow.h"
+#include "scene/selection_lens.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/snap.h"
 #include "view/snap_assist_mode.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
 
 struct wlr_output;
-struct wlr_scene_rect;
-struct wlr_scene_shadow;
 struct wlr_scene_tree;
 
 namespace andromeda {
@@ -41,7 +40,7 @@ namespace andromeda {
     void start(View& anchor, SnapZone zone);
     // `animate` false hides at once (interruptions: lock, output removal, workspace switch).
     void end(bool animate = true);
-    [[nodiscard]] bool active() const { return m_mode.open(); }
+    [[nodiscard]] bool active() const { return front().mode.open(); }
 
     void hover(double lx, double ly);
     // A press on a card picks it; inside the zone it is kept; outside it ends assist and passes on. Returns consumed.
@@ -81,19 +80,35 @@ namespace andromeda {
       Picture& operator=(Picture&&) = delete;
       ~Picture();
     };
+    // The picker over one zone. The next zone opens on the other stage while this one fades out.
+    struct Stage {
+      wlr_scene_tree* tree = nullptr;
+      std::unique_ptr<GlassPanel> scrim;
+      std::unique_ptr<SelectionLens> lens;
+      SnapAssistMode<Picture> mode;
+      // Opacity of the whole stage: in on fade, out on fade_out (rulebook 7.3: fade alone for a frame that does not
+      // move).
+      AnimatedValue fade{0.0};
+      wlr_output* output = nullptr;
+      wlr_box box{};
+      [[nodiscard]] bool animating() const { return fade.animating() || lens->animating(); }
+    };
     struct Member {
       Ref<View> view;
       SnapZone zone;
     };
+    [[nodiscard]] Stage& front() { return m_stages[m_front]; }
+    [[nodiscard]] const Stage& front() const { return m_stages[m_front]; }
     [[nodiscard]] bool showNextZone();
-    void build(Picture& picture);
+    void build(Stage& stage, Picture& picture);
     [[nodiscard]] const std::vector<std::unique_ptr<Card>>& cards();
-    void close();
-    void syncThumbnail(Card& card);
+    static void close(Stage& stage);
+    // Fades the stage out as a still picture of its last frame, from the opacity it has.
+    static void leave(Stage& stage);
+    void syncThumbnail(const Stage& stage, Card& card);
     void moveLens(bool animate);
-    void placeLens();
-    // Applies m_fade to the scrim, lens, cards and labels.
-    void applyFade();
+    // Draws the scrim, lens, cards and labels at the stage's opacity.
+    static void draw(Stage& stage);
     void pick(size_t index);
     void finish();
     // Ends assist when its anchor window left its zone or went away; returns whether it still holds.
@@ -102,12 +117,9 @@ namespace andromeda {
 
     Server& m_server;
     wlr_scene_tree* m_tree = nullptr;
-    std::unique_ptr<GlassPanel> m_scrim;
-    wlr_scene_tree* m_lensShadowTree = nullptr; // between the scrim and the lens
-    SurfaceShadow m_lensShadow;
-    wlr_scene_rect* m_lens = nullptr;
+    std::array<Stage, 2> m_stages;
+    size_t m_front = 0;
     std::uint64_t m_iconListener = 0;
-    SnapAssistMode<Picture> m_mode;
     std::vector<Member> m_members; // the group being formed, anchor first
     struct Group {
       uint32_t id = 0;
@@ -117,12 +129,6 @@ namespace andromeda {
     void pruneGroups();
     std::vector<Group> m_groups;
     uint32_t m_nextGroupId = 1;
-    std::array<AnimatedValue, 4> m_lensBox; // left, top, right, bottom
-    // Opacity of the whole assist: in on fade, out on fade_out (rulebook 7.3: fade alone for a frame that does not move).
-    AnimatedValue m_fade{0.0};
-    std::array<float, 4> m_lensColor{};
-    wlr_output* m_output = nullptr;
-    wlr_box m_box{};
     SnapZone m_zone;
     size_t m_lit = 0;
     int m_columns = 1;

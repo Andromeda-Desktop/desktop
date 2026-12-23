@@ -2,6 +2,7 @@
 
 #include "core/input/key_symbols.h"
 #include "core/input/key_modifiers.h"
+#include "render/scene/input_area.h"
 
 #include <stdexcept>
 #include <utility>
@@ -13,6 +14,8 @@ namespace desk::text {
   namespace {
     constexpr std::size_t kPageBytes = 8192;
     constexpr std::size_t kPageLines = 120;
+    // Text kept laid out past the viewport while it scrolls: more than one frame of the fastest swipe.
+    constexpr float kMinRoom = 200.0F; // px
   }
 
   std::optional<std::pair<std::size_t, std::size_t>> matchBracket(std::string_view page, std::size_t caret) {
@@ -56,32 +59,111 @@ namespace desk::text {
     reveal(view);
   }
 
-  void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
+  void DocumentInput::loadPage(std::size_t start, std::size_t end, Selection view) {
+    const auto rows = visibleRows();
+    const auto top = rows ? m_start + rows->first : 0;
+    m_start = start;
+    m_page = m_document->text().read(start, end - start);
+    m_loaded = m_document->revision();
+    m_before = view;
+    m_anchor.reset();
     m_away.reset();
+    setValue(m_page);
+    const auto anchor = std::clamp(view.anchor, start, end);
+    const auto caret = std::clamp(view.caret, start, end);
+    if (caret != view.caret) m_away = view;
+    else if (anchor != view.anchor) m_anchor = view.anchor;
+    selectRange(anchor - start, caret - start);
+    if (rows && top >= start && top <= end) keepRow(top - start, rows->y);
+  }
+
+  bool DocumentInput::current() const { return m_loaded == m_document->revision(); }
+
+  void DocumentInput::reveal(Selection view,std::optional<Viewport> restore) {
     const auto& text = m_document->text();
     if (!text.boundary(view.caret)) view.caret = text.size();
     if (!text.boundary(view.anchor)) view.anchor = view.caret;
     const auto line = text.lineAt(view.caret);
-    m_start = text.lineStart(line > kPageLines / 3 ? line - kPageLines / 3 : 0);
-    if (view.caret - m_start > kPageBytes / 2) {
-      m_start = view.caret - kPageBytes / 2;
-      while (!text.boundary(m_start)) ++m_start;
+    auto start = text.lineStart(line > kPageLines / 3 ? line - kPageLines / 3 : 0);
+    if (view.caret - start > kPageBytes / 2) {
+      start = view.caret - kPageBytes / 2;
+      while (!text.boundary(start)) ++start;
     }
     if (restore && (!text.boundary(restore->first) || restore->first>view.caret ||
         view.caret-restore->first>kPageBytes || !std::isfinite(restore->scroll) || restore->scroll<0)) restore.reset();
-    if (restore) m_start=restore->first;
-    auto end = std::min(text.lineStart(line + kPageLines), m_start + kPageBytes);
+    if (restore) start=restore->first;
+    auto end = std::min(text.lineStart(line + kPageLines), start + kPageBytes);
     while (!text.boundary(end)) --end;
-    m_page = text.read(m_start, end - m_start);
-    m_loaded = m_document->revision();
-    const auto localAnchor=std::clamp(view.anchor,m_start,end);
-    m_before=view;
-    m_anchor.reset();
-    setValue(m_page);
-    if (localAnchor!=view.anchor) m_anchor=view.anchor;
-    selectRange(localAnchor-m_start,view.caret-m_start);
+    loadPage(start, end, view);
     if (restore) restoreVerticalScroll(restore->scroll);
     else revealCursorAfterLayout();
+  }
+
+  void DocumentInput::loadAround(std::size_t first, std::size_t last, bool down) {
+    const auto& text = m_document->text();
+    const auto firstLine = text.lineAt(first), lastLine = text.lineAt(last);
+    const auto bytes = std::max(kPageBytes, 4 * (last - first));
+    const auto lines = std::max(kPageLines, 4 * (lastLine - firstLine + 1));
+    const auto linesAbove = down ? lines / 4 : lines / 2, bytesAbove = down ? bytes / 4 : bytes / 2;
+    const auto linesBelow = down ? lines / 2 : lines / 4, bytesBelow = down ? bytes / 2 : bytes / 4;
+
+    auto start = text.lineStart(firstLine > linesAbove ? firstLine - linesAbove : 0);
+    if (first - start > bytesAbove) {
+      start = first - bytesAbove;
+      // At a line's start, or inside a line longer than a page at the start of one of its rows: the rows stay as they are.
+      const auto next = text.lineStart(text.lineAt(start) + 1);
+      if (next <= first) start = next;
+      else if (start > m_start && start < pageEnd() && visibleRows()) start = m_start + lineStartForByte(start - m_start);
+      while (!text.boundary(start)) ++start;
+    }
+    auto end = std::min(text.lineStart(lastLine + linesBelow), last + bytesBelow);
+    while (!text.boundary(end)) --end;
+    if (start != m_start || end != pageEnd()) loadPage(start, end, selection());
+  }
+
+  bool DocumentInput::wholeDocument() const { return !m_start && pageEnd() == m_document->text().size(); }
+
+  bool DocumentInput::missingText() const {
+    return (textAbove() <= 0 && m_start) || (textBelow() < 0 && pageEnd() < m_document->text().size());
+  }
+
+  void DocumentInput::scrolled() {
+    // A drag selects by offsets into this page.
+    if (composing() || inputArea()->pressed() || m_loaded != m_document->revision()) return;
+    const auto rows = visibleRows();
+    if (!rows) return;
+    const auto room = std::max(textViewportHeight() / 2, kMinRoom);
+    const bool down = textBelow() < room && pageEnd() < m_document->text().size();
+    const bool up = textAbove() < room && m_start;
+    if (down || up) loadAround(m_start + rows->first, m_start + rows->last, down);
+  }
+
+  // By lines: the rows of the document outside the page are not known.
+  Input::ScrollExtent DocumentInput::scrollExtent() const {
+    const auto rows = visibleRows();
+    if (wholeDocument() || !rows) return Input::scrollExtent();
+    const auto& text = m_document->text();
+    const auto top = m_start + rows->first;
+    const auto line = text.lineAt(top);
+    const auto start = text.lineStart(line), next = std::max(text.lineStart(line + 1), start + 1);
+    const auto within = static_cast<float>(top - start) / static_cast<float>(next - start);
+    const auto content = static_cast<float>(text.lineAt(text.size()) + 1) * currentLineHeight();
+    const auto offset = (static_cast<float>(line) + within) * currentLineHeight();
+    return {textViewportHeight(), content, std::min(offset, std::max(0.0F, content - textViewportHeight()))};
+  }
+
+  void DocumentInput::scrollTo(float offset) {
+    if (wholeDocument() || composing()) {
+      Input::scrollTo(offset);
+      return;
+    }
+    const auto& text = m_document->text();
+    const auto lines = std::max(0.0F, offset / currentLineHeight());
+    const auto line = std::min(static_cast<std::size_t>(lines), text.lineAt(text.size()));
+    const auto top = text.lineStart(line);
+    const auto y = stopScroll() - (lines - static_cast<float>(line)) * currentLineHeight();
+    loadAround(top, top, true);
+    keepRow(top - m_start, y);
   }
 
   std::string DocumentInput::displayMarkup(std::string_view text) {
@@ -142,18 +224,6 @@ namespace desk::text {
       return true;
     }
     return false;
-  }
-
-  bool DocumentInput::scrollWindow(bool down) {
-    if (composing()) return false;
-    const auto& text=m_document->text();
-    const auto end=m_start+m_page.size();
-    if ((down && end==text.size()) || (!down && !m_start)) return false;
-    const auto kept=selection();
-    const auto pos=down ? end : m_start;
-    reveal({pos,pos});
-    m_away=kept;
-    return true;
   }
 
   void DocumentInput::returnToSelection() {

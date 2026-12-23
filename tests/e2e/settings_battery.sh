@@ -85,7 +85,7 @@ with_noctalia '
   # The 10 days range (dark): Last 10 days sits in the title row.
   "$NOCTALIA" msg settings-open power > /dev/null
   sleep 2
-  "$POINTER" 1280 720 move 1032 113 click 272 > /dev/null
+  "$POINTER" 1280 720 move 1014 131 click 272 > /dev/null
   sleep 1
   grim "$OUT/battery-10days-1.png"
   scroll 8

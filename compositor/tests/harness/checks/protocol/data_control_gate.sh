@@ -27,6 +27,20 @@ in_scope() {
     env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$@"
 }
 
+# Runs a command in UNIT. A clipgate-nogroup unit is a service, a child of the user manager: it has no ancestor in an
+# app unit even when the terminal that started this check is one.
+in_unit() {
+  local unit=$1
+  shift
+  if [[ $unit != clipgate-nogroup-* ]]; then
+    in_scope "$unit.scope" "$@"
+    return
+  fi
+  env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="$USER_RUNTIME" \
+    systemd-run --user --pipe --wait --collect --quiet --same-dir --unit="$unit.service" \
+    env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$@"
+}
+
 if ! in_scope "clipgate-probe-$$.scope" true 2> /dev/null; then
   echo "SKIP: needs the user's systemd manager to start scopes"
   exit 0
@@ -44,6 +58,8 @@ cleanup() {
   for pid in "${PIDS[@]}"; do
     kill "$pid" 2> /dev/null || true
   done
+  env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="$USER_RUNTIME" \
+    systemctl --user stop "clipgate-nogroup-$$w.service" "clipgate-nogroup-$$r.service" 2> /dev/null || true
   rm -rf "$UNTRUSTED_DIR"
 }
 trap cleanup EXIT
@@ -69,7 +85,7 @@ start_reader() {
       env XDG_RUNTIME_DIR="$USER_RUNTIME" systemd-run --user --scope --quiet --unit="$tab.scope" \
       env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
   elif [[ -n $unit ]]; then
-    in_scope "$unit.scope" "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
+    in_unit "$unit" "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
   else
     env XDG_RUNTIME_DIR="$ANDROMEDA_RUNTIME_DIR" WAYLAND_DISPLAY=wayland-0 "$binary" <&"$fd" > "${READER_LOG[$name]}" 2>&1 &
   fi
@@ -144,7 +160,7 @@ window_log() { echo "$ANDROMEDA_RUNTIME_DIR/gate-window-$1.log"; }
 # start_window NAME UNIT: a toplevel in its own scope; it takes the keyboard focus as it maps.
 start_window() {
   local name=$1 unit=$2
-  in_scope "$unit.scope" "$SEAT_LOG_CLIENT" "gate-window-$name" > "$(window_log "$name")" 2>&1 &
+  in_unit "$unit" "$SEAT_LOG_CLIENT" "gate-window-$name" > "$(window_log "$name")" 2>&1 &
   PIDS+=("$!")
   await_window "gate-window-$name"
   await_events "$(window_log "$name")" keyboard-enter 1 "window $name"

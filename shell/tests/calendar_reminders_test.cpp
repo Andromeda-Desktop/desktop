@@ -48,9 +48,7 @@ namespace {
   CalendarConfig::Reminders defaultConfig() {
     CalendarConfig::Reminders config;
     config.enabled = true;
-    config.useEventReminders = true;
     config.defaultLeadMinutes = 10;
-    config.allDayDigestTime = ""; // digest exercised separately
     return config;
   }
 
@@ -153,21 +151,13 @@ int main() {
     ok = expect(second.due.empty(), "changing the default lead re-notified an already fired reminder") && ok;
   }
 
-  // ---- an explicit "no reminder" stays silent, unless event reminders are turned off ----
+  // ---- an explicit "no reminder" stays silent: only the digest is armed, as on a day without events ----
   {
     const auto now = at(1'700'000'000);
     const auto snapshot = snapshotOf({timedEvent("a", now + minutes{5}, std::vector<std::int32_t>{})});
     const auto silent = calendar::planReminders(snapshot, defaultConfig(), {}, std::nullopt, now);
-    ok = expect(silent.due.empty() && !silent.nextWake.has_value(), "an explicitly silent event was planned") && ok;
-
-    auto config = defaultConfig();
-    config.useEventReminders = false;
-    const auto forced = calendar::planReminders(snapshot, config, {}, std::nullopt, now);
-    ok = expect(
-             forced.due.size() == 1 && forced.due.front().fromDefaultLead,
-             "use_event_reminders = false did not apply the default lead to an explicitly silent event"
-         )
-        && ok;
+    const auto empty = calendar::planReminders(snapshotOf({}), defaultConfig(), {}, std::nullopt, now);
+    ok = expect(silent.due.empty() && silent.nextWake == empty.nextWake, "an explicitly silent event was planned") && ok;
   }
 
   // ---- an already fired key is never re-emitted ----
@@ -339,52 +329,37 @@ int main() {
     ok = expect(plan.due.empty(), "an invalid snapshot produced reminders") && ok;
   }
 
-  // ---- digest: fires once per local date, and still fires when the shell starts late ----
+  // ---- digest: waits for its time, fires once per local date, and still fires when the shell starts late ----
   {
-    const auto now = system_clock::now();
-    auto config = defaultConfig();
-    // A digest time already past today, so it is due right now.
-    config.allDayDigestTime = "00:00";
+    const auto digestAt = calendar::digestInstantFor(system_clock::now(), calendar::kAllDayDigestTime);
+    ok = expect(digestAt.has_value(), "digestInstantFor returned no instant for the digest time") && ok;
+    if (digestAt.has_value()) {
+      const auto early = *digestAt - minutes{1};
+      const auto late = *digestAt + hours{1};
+      const auto tomorrow = calendar::digestInstantFor(*digestAt + hours{24}, calendar::kAllDayDigestTime);
 
-    CalendarEvent allDay;
-    allDay.id = "birthday";
-    allDay.title = "Birthday";
-    allDay.allDay = true;
-    const auto today = calendar::digestInstantFor(now, "00:00");
-    ok = expect(today.has_value(), "digestInstantFor returned no instant for 00:00") && ok;
-    if (today.has_value()) {
-      allDay.start = *today;
-      allDay.end = *today + hours{24};
+      CalendarEvent allDay;
+      allDay.id = "birthday";
+      allDay.title = "Birthday";
+      allDay.allDay = true;
+      allDay.start = calendar::digestInstantFor(*digestAt, "00:00").value_or(*digestAt);
+      allDay.end = allDay.start + hours{24};
+      const auto snapshot = snapshotOf({allDay});
 
-      const auto plan = calendar::planReminders(snapshotOf({allDay}), config, {}, std::nullopt, now);
+      const auto before = calendar::planReminders(snapshot, defaultConfig(), {}, std::nullopt, early);
+      ok = expect(!before.digestDue && before.nextWake == digestAt, "the digest did not wait for its time") && ok;
+
+      const auto plan = calendar::planReminders(snapshot, defaultConfig(), {}, std::nullopt, late);
       ok = expect(plan.digestDue && plan.digest.size() == 1, "the all-day digest did not fire") && ok;
 
-      const auto repeat = calendar::planReminders(snapshotOf({allDay}), config, {}, calendar::localDateKey(now), now);
+      const auto repeat = calendar::planReminders(snapshot, defaultConfig(), {}, calendar::localDateKey(late), late);
       ok = expect(!repeat.digestDue, "the all-day digest fired twice on the same date") && ok;
+      ok = expect(repeat.nextWake == tomorrow, "a shown digest did not arm the next day's digest") && ok;
+
+      const auto empty = calendar::planReminders(snapshotOf({}), defaultConfig(), {}, std::nullopt, late);
+      ok = expect(!empty.digestDue, "an empty digest was reported as due") && ok;
+      ok = expect(empty.nextWake == tomorrow, "an empty digest day did not arm the next day's digest") && ok;
     }
-  }
-
-  // ---- digest: an empty day does not mark the date as handled ----
-  {
-    const auto now = system_clock::now();
-    auto config = defaultConfig();
-    config.allDayDigestTime = "00:00";
-    const auto plan = calendar::planReminders(snapshotOf({}), config, {}, std::nullopt, now);
-    ok = expect(!plan.digestDue, "an empty digest was reported as due") && ok;
-  }
-
-  // ---- digest: once today's time has passed, tomorrow's digest is armed ----
-  {
-    const auto now = system_clock::now();
-    auto config = defaultConfig();
-    config.allDayDigestTime = "00:00";
-    const auto tomorrow = time_point_cast<system_clock::duration>(
-        current_zone()->to_sys(floor<days>(current_zone()->to_local(now)) + days{1}, choose::earliest)
-    );
-    const auto shown = calendar::planReminders(snapshotOf({}), config, {}, calendar::localDateKey(now), now);
-    ok = expect(shown.nextWake == tomorrow, "a shown digest did not arm the next day's digest") && ok;
-    const auto empty = calendar::planReminders(snapshotOf({}), config, {}, std::nullopt, now);
-    ok = expect(empty.nextWake == tomorrow, "an empty digest day did not arm the next day's digest") && ok;
   }
 
   // ---- digestInstantFor validates its input ----

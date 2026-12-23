@@ -1,6 +1,8 @@
 #pragma once
 
 #include "render/scene/node.h"
+#include "ui/controls/check_motion.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
 
 #include <functional>
@@ -27,15 +29,21 @@ public:
 
 private:
   void doLayout(Renderer& renderer) override;
+  void toggleFromInput();
   void applyState();
+  void applyMark();
+  void syncFocusRing();
 
   Box* m_box = nullptr;
+  Box* m_checkedBox = nullptr;
   Glyph* m_checkGlyph = nullptr;
   InputArea* m_inputArea = nullptr;
   std::function<void(bool)> m_onChange;
   std::optional<ColorSpec> m_checkedFill;
   std::optional<ColorSpec> m_checkedBorder;
   std::optional<ColorSpec> m_checkedGlyph;
+  CheckMotion m_mark;
+  FocusRing m_focusRing;
   bool m_checked = false;
   bool m_enabled = true;
   float m_scale = 1.0F;

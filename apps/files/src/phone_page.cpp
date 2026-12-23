@@ -111,8 +111,9 @@ namespace {
 
   std::unique_ptr<Node> badge(float s, ColorRole fill, float x, float y) {
     auto b = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = colorSpecFromRole(fill),
-                      .radius = 8.0F * s, .border = colorSpecFromRole(ColorRole::OnAccent),
-                      .borderWidth = 1.0F * s, .width = 16.0F * s, .height = 16.0F * s});
+                      .radius = Tokens::componentCheckSize * s / 2.0F, .border = colorSpecFromRole(ColorRole::OnAccent),
+                      .borderWidth = Style::borderWidth * s, .width = Tokens::componentCheckSize * s,
+                      .height = Tokens::componentCheckSize * s});
     b->addChild(ui::glyph({.glyph = std::string("check"), .glyphSize = 10.0F * s,
                            .color = colorSpecFromRole(ColorRole::OnAccent)}));
     b->setPosition(x, y);
@@ -378,12 +379,12 @@ void PhonePage::importNext(std::vector<std::string> paths, fs::path folder, std:
 
 std::unique_ptr<Node> PhonePage::buildHero(float s) const {
   const LinkShare::Device* d = device();
-  auto card = ui::row({.align = FlexAlign::Center, .gap = 16.0F * s, .padding = 16.0F * s,
+  auto card = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * s, .padding = Tokens::spaceP16 * s,
                        .fill = colorSpecFromRole(ColorRole::GlassCard), .radius = Style::scaledRadius(Tokens::radiusR8, s),
                        .border = colorSpecFromRole(ColorRole::GlassCardEdge), .borderWidth = 0.5F * s});
   card->addChild(std::make_unique<PlaceIcon>("phone", 64.0F * s));
-  auto info = ui::column({.align = FlexAlign::Start, .gap = 4.0F * s, .flexGrow = 1.0F});
-  info->addChild(text(d->name, 17.0F * s, ColorRole::Label1, FontWeight::SemiBold));
+  auto info = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s, .flexGrow = 1.0F});
+  info->addChild(text(d->name, Tokens::typeTitle2.size * s, ColorRole::Label1, FontWeight::SemiBold));
   std::string status;
   if (d->connected) {
     const bool bluetooth = d->transport == "bluetooth";
@@ -393,17 +394,18 @@ std::unique_ptr<Node> PhonePage::buildHero(float s) const {
   } else {
     status = ago(d->lastSeen);
   }
-  info->addChild(text(std::move(status), 12.0F * s, ColorRole::Label2));
+  info->addChild(text(std::move(status), Style::fontSizeCaption * s, ColorRole::Label2));
   if (d->storageTotal > 0) {
     const float used = static_cast<float>(static_cast<double>(d->storageTotal - std::min(d->storageFree, d->storageTotal)) /
                                           static_cast<double>(d->storageTotal));
     auto bar = ui::row({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill2),
-                        .radius = 2.0F * s, .clipChildren = true, .width = kStorageBar * s, .height = 4.0F * s});
+                        .radius = Tokens::componentFilesUsageHeight * s / 2.0F, .clipChildren = true, .width = kStorageBar * s,
+                        .height = Tokens::componentFilesUsageHeight * s});
     bar->addChild(ui::box({.fill = colorSpecFromRole(used > 0.9F ? ColorRole::Danger : ColorRole::Accent),
-                           .width = kStorageBar * s * used, .height = 4.0F * s}));
+                           .width = kStorageBar * s * used, .height = Tokens::componentFilesUsageHeight * s}));
     info->addChild(std::move(bar));
     info->addChild(text(i18n::tr("files.phone.storage", "free", formatFileSize(d->storageFree), "total", formatFileSize(d->storageTotal)),
-                        12.0F * s, ColorRole::Label2));
+                        Style::fontSizeCaption * s, ColorRole::Label2));
   }
   card->addChild(std::move(info));
   const bool on = d->connected;
@@ -416,14 +418,14 @@ std::unique_ptr<Node> PhonePage::buildHero(float s) const {
 
 std::unique_ptr<Node> PhonePage::buildSection(float s, std::string title, std::string count,
                                               std::vector<std::pair<std::string, std::function<void()>>> links) const {
-  auto row = ui::row({.align = FlexAlign::Center, .gap = 16.0F * s, .paddingH = 16.0F * s, .height = 40.0F * s});
-  row->addChild(text(std::move(title), 13.0F * s, ColorRole::Label1, FontWeight::SemiBold, 1.0F));
+  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * s, .paddingH = Tokens::spaceP16 * s, .height = Tokens::sizeRow * s});
+  row->addChild(text(std::move(title), Style::fontSizeBody * s, ColorRole::Label1, FontWeight::SemiBold, 1.0F));
   if (!count.empty()) {
-    row->addChild(text(std::move(count), 13.0F * s, ColorRole::Label2));
+    row->addChild(text(std::move(count), Style::fontSizeBody * s, ColorRole::Label2));
   }
   for (auto& [label, onClick] : links) {
     auto link = ui::row({.onClick = std::move(onClick)});
-    link->addChild(text(label, 13.0F * s, ColorRole::AccentText));
+    link->addChild(text(label, Style::fontSizeBody * s, ColorRole::AccentText));
     row->addChild(std::move(link));
   }
   return row;
@@ -431,13 +433,13 @@ std::unique_ptr<Node> PhonePage::buildSection(float s, std::string title, std::s
 
 std::unique_ptr<Node> PhonePage::buildState(float s, std::string title, std::string body, std::string button,
                                             std::function<void()> onClick) const {
-  auto card = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 8.0F * s,
-                          .padding = 16.0F * s, .fill = colorSpecFromRole(ColorRole::GlassCard),
+  auto card = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s,
+                          .padding = Tokens::spaceP16 * s, .fill = colorSpecFromRole(ColorRole::GlassCard),
                           .radius = Style::scaledRadius(Tokens::radiusR8, s),
                           .border = colorSpecFromRole(ColorRole::GlassCardEdge), .borderWidth = 0.5F * s,
                           .minHeight = 184.0F * s});
-  card->addChild(text(std::move(title), 15.0F * s, ColorRole::Label1, FontWeight::SemiBold));
-  card->addChild(ui::label({.text = std::move(body), .fontSize = 13.0F * s, .color = colorSpecFromRole(ColorRole::Label2),
+  card->addChild(text(std::move(title), Tokens::typeTitle3.size * s, ColorRole::Label1, FontWeight::SemiBold));
+  card->addChild(ui::label({.text = std::move(body), .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
                             .maxWidth = 360.0F * s, .maxLines = 3, .textAlign = TextAlign::Center}));
   if (!button.empty()) {
     card->addChild(ui::button({.text = std::move(button), .variant = ButtonVariant::Default, .onClick = std::move(onClick)}));
@@ -467,15 +469,16 @@ std::unique_ptr<Node> PhonePage::buildTile(float s, std::size_t index, float siz
   } else {
     area->addChild(std::make_unique<PngNode>(shot.png, px, radius));
   }
+  const float badgeAt = px - (Tokens::componentCheckSize + Tokens::spaceP4) * s;
   if (importView && picked) {
     auto ring = ui::box({.border = colorSpecFromRole(ColorRole::Accent), .borderWidth = 2.0F * s, .radius = radius,
                          .width = px, .height = px});
     ring->setPosition(0.0F, 0.0F);
     ring->setParticipatesInLayout(false);
     area->addChild(std::move(ring));
-    area->addChild(badge(s, ColorRole::Accent, px - 20.0F * s, 4.0F * s));
+    area->addChild(badge(s, ColorRole::Accent, badgeAt, Tokens::spaceP4 * s));
   } else if (importView && done) {
-    area->addChild(badge(s, ColorRole::Success, px - 20.0F * s, px - 20.0F * s));
+    area->addChild(badge(s, ColorRole::Success, badgeAt, badgeAt));
   }
   return area;
 }
@@ -483,17 +486,17 @@ std::unique_ptr<Node> PhonePage::buildTile(float s, std::size_t index, float siz
 std::unique_ptr<Node> PhonePage::build(float scale) {
   const float s = scale;
   auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
-  auto page = ui::column({.align = FlexAlign::Stretch, .gap = 8.0F * s, .paddingV = 16.0F * s});
+  auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP16 * s});
   const LinkShare::Device* d = device();
   if (d == nullptr) {
-    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = 16.0F * s});
+    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = Tokens::spaceP16 * s});
     box->addChild(buildState(s, i18n::tr("files.phone.pair-title"), i18n::tr("files.phone.pair-body"),
                              i18n::tr("files.phone.pair-button"), [] { (void)process::runAsync(std::vector<std::string>{"andromeda-settings", "link"}); }));
     page->addChild(std::move(box));
     scroll->content()->addChild(std::move(page));
     return scroll;
   }
-  auto hero = ui::column({.align = FlexAlign::Stretch, .paddingH = 16.0F * s});
+  auto hero = ui::column({.align = FlexAlign::Stretch, .paddingH = Tokens::spaceP16 * s});
   hero->addChild(buildHero(s));
   page->addChild(std::move(hero));
   const bool away = !d->connected;
@@ -516,20 +519,20 @@ std::unique_ptr<Node> PhonePage::build(float scale) {
   photos->addChild(buildSection(s, i18n::tr("files.phone.recent"), pending > 0 && !away ? i18n::tr("files.phone.not-imported", "count", pending) : std::string(),
                                 std::move(links)));
   if (m_photoError == "denied") {
-    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = 16.0F * s});
+    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = Tokens::spaceP16 * s});
     box->addChild(buildState(s, i18n::tr("files.phone.photos-off", "name", d->name),
                              i18n::tr("files.phone.photos-off-body"), i18n::tr("files.phone.try-again"),
                              [this] { later([this] { load(); }); }));
     photos->addChild(std::move(box));
   } else if (m_photos.empty()) {
-    photos->addChild(ui::row({.paddingH = 16.0F * s},
+    photos->addChild(ui::row({.paddingH = Tokens::spaceP16 * s},
                              text(away ? i18n::tr("files.phone.is-away")
                                   : m_loading ? i18n::tr("files.phone.loading")
                                   : !m_photoError.empty() ? m_photoError
                                                          : i18n::tr("files.phone.no-photos"),
-                                  13.0F * s, m_photoError.empty() ? ColorRole::Label2 : ColorRole::DangerText)));
+                                  Style::fontSizeBody * s, m_photoError.empty() ? ColorRole::Label2 : ColorRole::DangerText)));
   } else {
-    auto strip = ui::row({.align = FlexAlign::Start, .gap = 8.0F * s, .paddingH = 16.0F * s, .clipChildren = true});
+    auto strip = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP16 * s, .clipChildren = true});
     for (std::size_t i = 0; i < std::min<std::size_t>(m_photos.size(), kRecent); ++i) {
       strip->addChild(buildTile(s, i, kTile, false));
     }
@@ -545,21 +548,21 @@ std::unique_ptr<Node> PhonePage::build(float scale) {
                                               : std::vector<std::pair<std::string, std::function<void()>>>{
                                                     {i18n::tr("files.phone.show-all"), [this, root] { later([this, root] { m_actions.open(root); }); }}}));
   if (root.empty() && !away && m_foldersState == Folders::Listed) {
-    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = 16.0F * s});
+    auto box = ui::column({.align = FlexAlign::Stretch, .paddingH = Tokens::spaceP16 * s});
     box->addChild(buildState(s, i18n::tr("files.phone.browse-off"),
                              i18n::tr("files.phone.browse-off-body", "name", d->name),
                              i18n::tr("files.phone.send-files"), [this] { later([this] { m_actions.sendFiles(); }); }));
     folders->addChild(std::move(box));
   } else if (!root.empty()) {
-    auto grid = ui::row({.align = FlexAlign::Start, .wrap = true, .gap = 8.0F * s, .paddingH = 16.0F * s});
+    auto grid = ui::row({.align = FlexAlign::Start, .wrap = true, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP16 * s});
     for (const fs::path& dir : m_folders) {
       const std::string name = dir.filename() == "DCIM" ? i18n::tr("files.phone.camera") : dir.filename().string();
-      auto col = ui::column({.align = FlexAlign::Center, .gap = 4.0F * s, .padding = 8.0F * s,
+      auto col = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .padding = Tokens::spaceP8 * s,
                              .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = 120.0F * s,
                              .onClick = [this, dir] { later([this, dir] { m_actions.open(dir); }); },
                              .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
-      col->addChild(std::make_unique<PlaceIcon>("folder", 64.0F * s));
-      col->addChild(text(name, 12.0F * s, ColorRole::Label1));
+      col->addChild(std::make_unique<PlaceIcon>("folder", Tokens::componentGridIcon * s));
+      col->addChild(text(name, Style::fontSizeCaption * s, ColorRole::Label1));
       grid->addChild(std::move(col));
     }
     folders->addChild(std::move(grid));
@@ -576,15 +579,15 @@ std::unique_ptr<Node> PhonePage::build(float scale) {
     const fs::path downloads = dl != nullptr ? fs::path(dl) : files.front().parent_path();
     page->addChild(buildSection(s, i18n::tr("files.phone.received", "name", d->name), "",
                                 {{i18n::tr("files.phone.show-downloads"), [this, downloads] { later([this, downloads] { m_actions.open(downloads); }); }}}));
-    auto list = ui::column({.align = FlexAlign::Stretch, .paddingH = 16.0F * s});
+    auto list = ui::column({.align = FlexAlign::Stretch, .paddingH = Tokens::spaceP16 * s});
     std::error_code ec;
     for (const fs::path& file : files) {
-      auto r = ui::row({.align = FlexAlign::Center, .gap = 12.0F * s, .paddingH = 8.0F * s,
-                        .radius = Style::scaledRadius(Tokens::radiusR4, s), .height = 32.0F * s,
+      auto r = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP8 * s,
+                        .radius = Style::scaledRadius(Tokens::radiusR4, s), .height = Tokens::sizeRowCompact * s,
                         .onClick = [this, file] { later([this, file] { m_actions.quickLook(file); }); },
                         .hoverFill = colorSpecFromRole(ColorRole::Fill1)});
-      r->addChild(text(file.filename().string(), 13.0F * s, ColorRole::Label1, FontWeight::Normal, 1.0F));
-      r->addChild(text(formatFileSize(fs::file_size(file, ec)), 12.0F * s, ColorRole::Label2));
+      r->addChild(text(file.filename().string(), Style::fontSizeBody * s, ColorRole::Label1, FontWeight::Normal, 1.0F));
+      r->addChild(text(formatFileSize(fs::file_size(file, ec)), Style::fontSizeCaption * s, ColorRole::Label2));
       list->addChild(std::move(r));
     }
     page->addChild(std::move(list));
@@ -597,14 +600,14 @@ std::unique_ptr<Node> PhonePage::buildImport(float scale) {
   const float s = scale;
   const LinkShare::Device* d = device();
   auto root = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  auto top = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingV = 12.0F * s});
+  auto top = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingV = Tokens::spaceP12 * s});
   top->addChild(ui::segmented({.options = std::vector<ui::SegmentedOption>{{.label = i18n::tr("files.phone.tab-new")}, {.label = i18n::tr("files.phone.tab-all")}},
                                .selectedIndex = m_showAll ? 1U : 0U, .equalSegmentWidths = true, .width = 260.0F * s,
                                .onChange = [this](std::size_t i) { later([this, i] { m_showAll = i == 1; m_actions.rebuild(); }); }}));
   root->addChild(std::move(top));
 
   auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .flexGrow = 1.0F});
-  auto body = ui::column({.align = FlexAlign::Stretch, .gap = 8.0F * s, .paddingV = 8.0F * s});
+  auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP8 * s});
   std::string day;
   Flex* grid = nullptr;
   std::size_t shown = 0;
@@ -619,10 +622,10 @@ std::unique_ptr<Node> PhonePage::buildImport(float scale) {
       for (const Shot& shot : m_photos) {
         fresh += dayTitle(shot.photo.time) == title && !imported(shot.photo.path) ? 1 : 0;
       }
-      body->addChild(ui::row({.paddingV = 4.0F * s, .paddingH = 16.0F * s},
-                             text(fresh > 0 ? i18n::tr("files.phone.day-new", "day", title, "count", fresh) : title, 13.0F * s,
+      body->addChild(ui::row({.paddingV = Tokens::spaceP4 * s, .paddingH = Tokens::spaceP16 * s},
+                             text(fresh > 0 ? i18n::tr("files.phone.day-new", "day", title, "count", fresh) : title, Style::fontSizeBody * s,
                                   ColorRole::Label1, FontWeight::SemiBold)));
-      auto g = ui::row({.align = FlexAlign::Start, .wrap = true, .gap = 6.0F * s, .paddingH = 16.0F * s});
+      auto g = ui::row({.align = FlexAlign::Start, .wrap = true, .gap = 6.0F * s, .paddingH = Tokens::spaceP16 * s});
       grid = g.get();
       body->addChild(std::move(g));
     }
@@ -630,19 +633,21 @@ std::unique_ptr<Node> PhonePage::buildImport(float scale) {
     ++shown;
   }
   if (shown == 0) {
-    body->addChild(ui::row({.justify = FlexJustify::Center, .paddingV = 48.0F * s},
-                           text(m_loading ? i18n::tr("files.phone.loading") : i18n::tr("files.phone.all-imported"),
-                                13.0F * s, ColorRole::Label2)));
+    body->addChild(ui::row({.justify = FlexJustify::Center, .paddingV = Tokens::spaceP48 * s},
+                           m_loading ? std::unique_ptr<Node>(text(i18n::tr("files.phone.loading"), Style::fontSizeBody * s,
+                                                                  ColorRole::Label2))
+                                     : ui::emptyState({.glyph = "photo", .title = i18n::tr("files.phone.all-imported"),
+                                                       .scale = s})));
   }
   scroll->content()->addChild(std::move(body));
   root->addChild(std::move(scroll));
 
   // Bottom bar.
   const std::size_t pending = pendingCount();
-  auto bar = ui::row({.align = FlexAlign::Center, .gap = 8.0F * s, .paddingH = 16.0F * s,
+  auto bar = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP16 * s,
                       .fill = colorSpecFromRole(ColorRole::TintThick), .border = colorSpecFromRole(ColorRole::Separator),
                       .borderWidth = 0.5F * s, .height = 56.0F * s});
-  bar->addChild(text(m_importing ? i18n::tr("files.phone.importing") : i18n::tr("files.phone.selected", "count", m_picked.size()), 13.0F * s,
+  bar->addChild(text(m_importing ? i18n::tr("files.phone.importing") : i18n::tr("files.phone.selected", "count", m_picked.size()), Style::fontSizeBody * s,
                      ColorRole::Label2, FontWeight::Medium, 1.0F));
   const std::string where = m_destination.empty() ? i18n::tr("files.phone.to-pictures", "device", d ? d->name : m_deviceId)
                                                  : i18n::tr("files.phone.to-folder", "folder", m_destination.filename().string());

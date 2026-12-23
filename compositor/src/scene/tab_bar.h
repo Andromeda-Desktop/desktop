@@ -2,6 +2,7 @@
 
 #include "scene/tab_bar_geometry.h"
 #include "scene/tab_bar_style.h"
+#include "scene/tab_label_cache.h"
 #include "view/chrome_attachment.h"
 
 #include <array>
@@ -15,14 +16,10 @@ extern "C" {
 #include <wlr/util/box.h>
 }
 
-struct wlr_buffer;
-struct wlr_scene_buffer;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
 
 namespace andromeda {
-
-  class TabLabelCache;
 
   struct TabBarEntry {
     std::string title;
@@ -74,7 +71,7 @@ namespace andromeda {
     [[nodiscard]] TabBarDrop dropAt(double localX, double localY) const;
 
     void layout(const ViewChromeGeometry& geometry) override;
-    void setFocused(bool focused) override;
+    void setFocusLevel(float level) override;
     void setAlpha(float alpha) override;
     void reloadConfig() override;
     // An overview card's copy of this bar: the same tabs, drawn at the card's zoom.
@@ -85,7 +82,11 @@ namespace andromeda {
     // A tab slot or a cycle button. Its text, when it has some, is created after its fill and so stacks above it.
     struct Slot {
       wlr_scene_rect* fill = nullptr;
-      wlr_scene_buffer* label = nullptr;
+      InkLabel label;
+    };
+    struct Inks {
+      std::array<float, 4> unfocused{};
+      std::array<float, 4> focused{};
     };
 
     [[nodiscard]] bool drawn() const;
@@ -109,13 +110,12 @@ namespace andromeda {
     // `text` cut to the width of `rect` less `padding` at each end, placed in it by `align` and centred in its height;
     // no text drops what was there.
     void drawText(
-        Slot& slot, std::string_view text, const std::array<float, 4>& color, const wlr_box& rect, int padding,
-        TitleAlign align, float alpha
+        Slot& slot, std::string_view text, const Inks& inks, const wlr_box& rect, int padding, TitleAlign align,
+        float alpha
     );
     // The slot fill and title colours of tab `index`, by its state.
-    [[nodiscard]] const std::array<float, 4>& fillColor(size_t index) const;
-    [[nodiscard]] const std::array<float, 4>& textColor(size_t index) const;
-    void dropLabel(Slot& slot);
+    [[nodiscard]] std::array<float, 4> fillColor(size_t index) const;
+    [[nodiscard]] Inks textInks(size_t index) const;
     void destroySlot(Slot& slot);
 
     wlr_scene_tree* m_tree = nullptr;
@@ -126,7 +126,7 @@ namespace andromeda {
     std::vector<Slot> m_slots;
     Slot m_previousButton;
     Slot m_nextButton;
-    bool m_focused = false;
+    float m_focusLevel = 0.0F;
     float m_alpha = 1.0F;
   };
 

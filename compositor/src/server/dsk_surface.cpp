@@ -6,13 +6,14 @@
 #include "wlr.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 31;
-    constexpr uint32_t kPropertyCount = 18;
+    constexpr int kVersion = 32;
+    constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
 
@@ -27,6 +28,7 @@ namespace andromeda {
     constexpr int kCornersPropertySince = 23;
     constexpr int kGlassPropertySince = 24;
     constexpr int kSoftRimPropertySince = 26;
+    constexpr int kRolePropertiesSince = 32;
 
     bool validProperty(wl_resource* resource, uint32_t property) {
       const int version = wl_resource_get_version(resource);
@@ -41,11 +43,16 @@ namespace andromeda {
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Rotation) || version >= kRotationPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Corners) || version >= kCornersPropertySince)
           && (property != static_cast<uint32_t>(SurfaceMotion::Property::Glass) || version >= kGlassPropertySince)
-          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince);
+          && (property != static_cast<uint32_t>(SurfaceMotion::Property::SoftRim) || version >= kSoftRimPropertySince)
+          && (property < static_cast<uint32_t>(SurfaceMotion::Property::Role) || version >= kRolePropertiesSince);
     }
 
     SurfaceMotion::Value toValue(int32_t a, int32_t b, int32_t c, int32_t d) {
       return {wl_fixed_to_double(a), wl_fixed_to_double(b), wl_fixed_to_double(c), wl_fixed_to_double(d)};
+    }
+
+    uint32_t startMs(const SurfaceMotion::Event& event, uint32_t tickMs) {
+      return tickMs - static_cast<uint32_t>(std::lround(event.leadMs));
     }
   } // namespace
 
@@ -241,20 +248,27 @@ namespace andromeda {
     dsk_surface_v1_send_backdrop_luminance(state->resource, wl_fixed_from_double(luminance));
   }
 
-  void DskSurfaceManager::sendShapeLuminance(
-      wlr_surface* surface, size_t index, uint64_t identity, float mean, float low, float high
-  ) const {
+  void DskSurfaceManager::sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const {
     wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
     if (addon == nullptr) {
       return;
     }
     Surface* state = wl_container_of(addon, state, addon);
-    if (!state->current.probe || state->current.version < DSK_SURFACE_V1_SHAPE_LUMINANCE_SINCE_VERSION
-        || index >= state->shapes.size() || state->shapes[index]->motion.identity != identity) {
+    if (state->current.version < DSK_SURFACE_V1_INK_SINCE_VERSION) {
       return;
     }
-    dsk_surface_v1_send_shape_luminance(state->resource, state->shapes[index]->resource, wl_fixed_from_double(mean),
-                                        wl_fixed_from_double(low), wl_fixed_from_double(high));
+    wl_resource* shape = nullptr;
+    if (identity != 0) {
+      const auto it = std::ranges::find(state->shapes, identity, [](const auto& s) { return s->motion.identity; });
+      if (it == state->shapes.end()) {
+        return;
+      }
+      shape = (*it)->resource;
+    }
+    dsk_surface_v1_send_ink(
+        state->resource, shape,
+        ink == glass::Ink::Black ? DSK_SURFACE_V1_GLASS_INK_BLACK : DSK_SURFACE_V1_GLASS_INK_WHITE, animate ? 1 : 0
+    );
   }
 
   void DskSurfaceManager::sendPresence(wlr_surface* surface, Presence presence) const {
@@ -412,12 +426,14 @@ namespace andromeda {
            });
   }
 
-  bool DskSurfaceManager::tick(wlr_surface* surface, uint32_t nowMs) const {
+  bool DskSurfaceManager::tick(wlr_surface* surface, double nowMs) const {
     bool changed = false;
+    // Protocol times are CLOCK_MONOTONIC ms that wrap at 32 bits.
+    const auto eventMs = static_cast<uint32_t>(static_cast<uint64_t>(nowMs));
     // A tracker ticks from its own surface and from each bound one; the second tick in a frame has dt 0.
     for (Tracker* tracker : m_trackers) {
       if (tracks(*tracker, surface) && tracker->motion.tick(nowMs)) {
-        applyTracker(*tracker, nowMs);
+        applyTracker(*tracker, eventMs);
         changed = true;
       }
     }
@@ -427,10 +443,10 @@ namespace andromeda {
     }
     Surface* state = wl_container_of(addon, state, addon);
     changed = state->current.motion.tick(nowMs) || changed;
-    sendEvents(*state, nowMs);
+    sendEvents(*state, eventMs);
     for (Shape* shape : state->shapes) {
       changed = shape->motion.tick(nowMs) || changed;
-      sendShapeEvents(*shape, nowMs);
+      sendShapeEvents(*shape, eventMs);
     }
     return changed;
   }
@@ -444,7 +460,7 @@ namespace andromeda {
   void DskSurfaceManager::sendEvents(Surface& state, uint32_t timeMs) {
     for (const SurfaceMotion::Event& event : state.current.motion.takeEvents()) {
       if (event.kind == SurfaceMotion::Event::Kind::Started) {
-        dsk_surface_v1_send_started(state.resource, event.serial, timeMs);
+        dsk_surface_v1_send_started(state.resource, event.serial, startMs(event, timeMs));
       } else {
         dsk_surface_v1_send_done(state.resource, event.serial, static_cast<uint32_t>(event.reason));
       }
@@ -454,7 +470,7 @@ namespace andromeda {
   void DskSurfaceManager::sendShapeEvents(Shape& shape, uint32_t timeMs) {
     for (const SurfaceMotion::Event& event : shape.motion.takeEvents()) {
       if (event.kind == SurfaceMotion::Event::Kind::Started) {
-        dsk_shape_v1_send_started(shape.resource, event.serial, timeMs);
+        dsk_shape_v1_send_started(shape.resource, event.serial, startMs(event, timeMs));
       } else {
         dsk_shape_v1_send_done(shape.resource, event.serial, static_cast<uint32_t>(event.reason));
       }

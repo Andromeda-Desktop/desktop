@@ -108,8 +108,10 @@ printf '%s\n' "$CONFIG" > "$ANDROMEDA_CONFIG"
 # Magnifier: three zoom-in steps at the top-left corner draw the bar twice as tall, over the strip below it.
 "$ANDROMEDA_POINTER_CLIENT" 1 1 move 0 0 > /dev/null
 for _ in 1 2 3; do "$ANDROMEDA" msg zoom-in > /dev/null; done
+"$ANDROMEDA" settle > /dev/null
 read -r zoomed_blue zoomed_black < <(probe "400x20+100+50")
 "$ANDROMEDA" msg zoom-reset > /dev/null
+"$ANDROMEDA" settle > /dev/null
 if ((zoomed_blue != 0 || zoomed_black < 7000)); then
   echo "a magnified secure bar shows in a screenshot: $zoomed_blue blue, $zoomed_black black of 8000 pixels"
   exit 1

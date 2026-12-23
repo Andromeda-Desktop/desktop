@@ -138,7 +138,7 @@ namespace noctalia::config::schema {
   // The field factory fills `range` and `choices` from its own range and enum table. A `range` set in the
   // RowSpec wins: some controls offer a narrower range than the config accepts.
   struct RowSpec {
-    enum class Kind : std::uint8_t { Toggle, Slider, Select, Text, Stepper, Color, OptionalStepper, List, KeybindList };
+    enum class Kind : std::uint8_t { Toggle, Slider, Select, Text, Stepper, Color, OptionalStepper, List };
     enum class Options : std::uint8_t { None, Outputs, Fonts, BatteryDevices, Languages, SoundThemes, ClockStyles };
     enum class Browse : std::uint8_t { None, Folder, File };
     enum class Needs : std::uint8_t { None, Ddcutil, SystemdUser, GammaControl, Face, Fingerprint, LightSensor, PresenceSensor };
@@ -155,7 +155,6 @@ namespace noctalia::config::schema {
     std::string_view label;
     std::string_view title; // title translation id when it differs from `label`, e.g. "shared.enabled"
     std::string_view tags;  // extra search words
-    bool advanced = false;
     bool segmented = false;  // select shown as a pill group
     bool integer = false;    // slider value written as an integer
     std::string_view suffix; // slider or stepper value suffix, e.g. "px"
@@ -171,7 +170,6 @@ namespace noctalia::config::schema {
     bool allowNone = false;          // colour offers an unset entry
     std::string_view unsetLabelKey;  // label of the unset colour or stepper state
     int fallback = 0;                // optional stepper value when it leaves the unset state
-    std::size_t maxItems = 0;        // keybind list length cap; 0 = no cap
     // A toggle whose system feature is missing can only be switched off, and its description
     // becomes "settings.schema.<label>.<missingKey>".
     Needs needs = Needs::None;

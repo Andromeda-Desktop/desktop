@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # A layer blur region with a plain rect A and an L-shaped group B (two overlapping rects, no rounded rectangle): A is
-# still its own glass shape, with the specular rim on its own edges. Before, one unreadable group made the whole region
-# one glass shape over its extents, so the rim ran around the extents and A's right edge had none.
+# still its own glass shape, with the edge light on its own bottom edge, which is not an edge of the region's extents.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -38,10 +37,10 @@ layer_command blur-region groups 100 100 200 100 500 100 200 100 600 150 200 150
 grim -o HEADLESS-1 "$SCREENSHOT"
 
 pixel() { magick "$SCREENSHOT" -crop "1x1+$1+$2" +repage -format "%[fx:int(255*u.r)] %[fx:int(255*u.g)]\n" info:; }
-# The rim is a white highlight on the green backdrop: red rises at the shape edge, not in its middle.
-read -r edge _ < <(pixel 299 150)
+# The edge light is white on the green backdrop: red rises at the shape's bottom edge, not in its middle.
+read -r edge _ < <(pixel 200 199)
 read -r middle _ < <(pixel 200 150)
 if (( edge < 8 || middle > 2 )); then
-  echo "group A has no rim on its own right edge: red $edge at 299,150, $middle at 200,150"
+  echo "group A has no edge light on its own bottom edge: red $edge at 200,199, $middle at 200,150"
   exit 1
 fi

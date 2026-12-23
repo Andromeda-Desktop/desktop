@@ -5,6 +5,7 @@
 #include "render/scene/image_node.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "render/scene/wallpaper_node.h"
 #include "tests/test_check.h"
 
 #include <cstdint>
@@ -100,6 +101,43 @@ int main() {
   }
   TEST_CHECK(alpha(26) > 40 && alpha(26) < 215);
   faded.destroy();
+
+  // A transition frozen halfway and used as the source of the next one shows the same pixels, whatever the fill mode.
+  const auto offscreen = [&context](RenderTarget& frame) {
+    frame.createOffscreen(context);
+    frame.setContentScale(1.0F);
+    frame.setLogicalSize(kSize, kSize);
+    frame.resize(kSize, kSize);
+  };
+  RenderTarget screen;
+  offscreen(screen);
+  Node wallRoot;
+  wallRoot.setSize(kSize, kSize);
+  auto wallNode = std::make_unique<WallpaperNode>();
+  WallpaperNode* wall = wallNode.get();
+  wall->setSize(kSize, kSize);
+  wallRoot.addChild(std::move(wallNode));
+  const Color red = rgba(1.0F, 0.0F, 0.0F);
+  const Color blue = rgba(0.0F, 0.0F, 1.0F);
+  wall->setSources(WallpaperSourceKind::Color, {}, red, WallpaperSourceKind::Color, {}, blue, 0, 0, 0, 0);
+  wall->setTransition(WallpaperTransition::Wipe, 0.5F, {.direction = 3.0F, .smoothness = 0.1F});
+  wall->setFillMode(WallpaperFillMode::Fit);
+  std::vector<std::uint8_t> before(pixels.size());
+  std::vector<std::uint8_t> after(pixels.size());
+  TEST_CHECK(context.renderScene(screen, &wallRoot));
+  TEST_CHECK(context.readPixels(screen, before));
+  TEST_CHECK(before[2] == 255 && before[(kSize - 1) * kSize * 4] == 255);
+
+  RenderTarget still;
+  const TextureId frozen = context.renderStill(still, screen, wallRoot);
+  TEST_CHECK(frozen.valid());
+  wall->setSources(WallpaperSourceKind::Frame, frozen, red, WallpaperSourceKind::Color, {}, rgba(0.0F, 1.0F, 0.0F), 0, 0, 0, 0);
+  wall->setTransition(WallpaperTransition::Fade, 0.0F, {});
+  TEST_CHECK(context.renderScene(screen, &wallRoot));
+  TEST_CHECK(context.readPixels(screen, after));
+  TEST_CHECK(before == after);
+  still.destroy();
+  screen.destroy();
   context.cleanup();
   shared.cleanup();
   return 0;

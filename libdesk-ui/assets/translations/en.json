@@ -525,7 +525,6 @@
       "auto": "Auto",
       "custom": "Custom",
       "inherit": "Inherit",
-      "inherit-value": "Inherit ({value})",
       "off": "Off",
       "on": "On"
     }
@@ -583,16 +582,12 @@
       "add-account": "Add Calendar Account…",
       "all-day": "All day",
       "events": "Events",
-      "hide-past-events": "Hide {count} past event",
-      "hide-past-events-plural": "Hide {count} past events",
       "next-event": "Next: {title} · {when}",
       "no-calendars": "No calendars yet",
       "no-calendars-body": "Add an account to see your events here.",
       "no-events": "No events.",
       "show-gregorian": "Show the Gregorian calendar",
       "show-nepali": "Show the Nepali calendar (Bikram Sambat)",
-      "show-past-events": "Show {count} past event",
-      "show-past-events-plural": "Show {count} past events",
       "today": "Today",
       "toggle-events-card": "Toggle events card",
       "weather-high-low": "High {high}° · Low {low}°"
@@ -1171,7 +1166,7 @@
         "uv-index": "UV Index",
         "wind": "Wind"
       },
-      "disabled": "Enable [weather] in config.toml",
+      "disabled": "Weather is off. Turn it on in Privacy and Security.",
       "feels": "Feels like {temp}°",
       "fetching": "Fetching forecast…",
       "forecast-placeholder": {
@@ -1193,7 +1188,7 @@
         }
       },
       "location-unavailable": "Location unavailable",
-      "no-location-body": "Add your address or enable auto-locate in Location settings.",
+      "no-location-body": "Enter a city or turn on Find My Location.",
       "no-location-title": "No location set",
       "now": "Now",
       "off-body": "Turn on Weather in Settings to see the forecast.",
@@ -1484,7 +1479,8 @@
     "trash-menu": {
       "hide": "Hide Trash",
       "open": "Open Trash"
-    }
+    },
+    "settings": "Dock Settings…"
   },
   "internal-apps": {
     "settings": {
@@ -1583,12 +1579,6 @@
       "clipboard": "Nothing copied yet",
       "clipboard-hint": "Text and images you copy show up here",
       "emoji": "No recent emoji",
-      "gifs": "Can’t reach GIFs",
-      "gif-network": "Check your connection and try again",
-      "gif-key": "Check your Klipy API key in Settings",
-      "gif-limit": "Too many requests. Try again later.",
-      "gif-server": "The GIF service is unavailable",
-      "gif-invalid": "The GIF service sent an unreadable reply",
       "type-to-search": "Type to search…"
     },
     "origins": {
@@ -1654,9 +1644,6 @@
       "window": {
         "title": "Windows"
       },
-      "gifs": {
-        "title": "GIFs"
-      },
       "stickers": {
         "title": "Stickers"
       }
@@ -1718,13 +1705,6 @@
       "math": "Math",
       "typography": "Typography"
     },
-    "stickers": {
-      "packs": {
-        "all": "All",
-        "klipy": "Klipy",
-        "fluent": "Fluent 3D"
-      }
-    },
     "files": {
       "copy-path": "Copy Path",
       "count": "{count} file",
@@ -1747,9 +1727,6 @@
       "title": "Files"
     },
     "klipy": {
-      "add-key": "Add a Klipy API key",
-      "add-key-hint": "Settings → Launcher → GIF API Key",
-      "trending": "Trending",
       "fluent": "Fluent 3D"
     },
     "mode": {
@@ -1795,7 +1772,6 @@
     "source": {
       "address": "Address",
       "auto": "Auto",
-      "manual": "Manual",
       "system": "System location"
     }
   },
@@ -2000,6 +1976,7 @@
       "drive-busy": "Close files on the drive and try again.",
       "action-not-authorized": "Authorization was not granted.",
       "action-no-reply": "The service did not respond. Check the current state before trying again.",
+      "action-no-service": "The service for this is not running. Try again.",
       "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
       "link-copy": "Copy",
@@ -2073,7 +2050,7 @@
       "calendar-reminder-open": "Open",
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run noctalia config validate to list every required change.",
+      "config-migration-body": "Update {path} in the source file. Andromeda is applying this replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "config-migration-title": "Configuration update needed",
       "dbus-disabled": "DBus notifications disabled",
       "desktop-widgets-editor": "Widget editor",
@@ -2082,12 +2059,12 @@
       "greeter-sync-pending": "Syncing appearance to the greeter. If an administrator prompt appears, approve it; passwordless authorization follows system policy.",
       "greeter-sync-pending-console": "Syncing appearance to the greeter. If authorization is required, approve the polkit prompt in Andromeda, on a TTY, or on a console.",
       "greeter-sync-pending-legacy": "Syncing through the authenticated legacy helper. Administrator approval is required.",
-      "greeter-sync-pending-manual": "Files are staged for authenticated legacy sync. Run the positional apply helper in a terminal, preserving NOCTALIA_GREETER_STATE_DIR if you use a custom path, or configure shell.greeter_sync.privilege_command and sync again.",
-      "greeter-sync-pending-manual-pkexec": "Syncing appearance to the greeter. If administrator authorization is required and no prompt appears, run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\".",
+      "greeter-sync-pending-manual": "Files are staged for authenticated legacy sync. Run the positional apply helper in a terminal, preserving ANDROMEDA_GREETER_STATE_DIR if you use a custom path, or configure shell.greeter_sync.privilege_command and sync again.",
+      "greeter-sync-pending-manual-pkexec": "Syncing appearance to the greeter. If administrator authorization is required and no prompt appears, run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\".",
       "greeter-sync-success": "Appearance synced. Changes apply on the next login screen.",
       "greeter-sync-timeout": "Greeter sync is still waiting for authorization. Check a TTY or console for a polkit prompt, enable the polkit agent in Security settings, or run pkexec manually.",
-      "greeter-sync-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve NOCTALIA_GREETER_STATE_DIR if you use a custom path.",
-      "greeter-sync-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve ANDROMEDA_GREETER_STATE_DIR if you use a custom path.",
+      "greeter-sync-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "This shortcut accepts a single key without modifiers.",
       "keybind-invalid-printable": "Printable keys (letters, numbers, symbols) require a modifier such as Ctrl or Alt.",
@@ -2132,6 +2109,9 @@
     }
   },
   "osd": {
+    "toast": {
+      "undo": "Undo"
+    },
     "power": {
       "charging": "Charging · {percent} %",
       "on-battery": "On battery · {percent} %"
@@ -2241,7 +2221,122 @@
       "lock-title": "Lock unavailable"
     }
   },
+  "shelf": {
+    "title": "Shelf",
+    "browse": "Browse in Shelf",
+    "clear": "Clear",
+    "collapse": "Collapse",
+    "collapse-name": "Collapse Shelf",
+    "collapse-tooltip": "Collapse Shelf (Esc)",
+    "copied": "Copied",
+    "copy-file-failed": "Couldn't copy file",
+    "copy-link-failed": "Couldn't copy the link",
+    "copy-text-failed": "Couldn't copy the text",
+    "drag-all": "Drag all",
+    "drag-all-tooltip": "Drag everything on the Shelf",
+    "drop-hint": "Drop files, links or text",
+    "items": "{count} item",
+    "items-plural": "{count} items",
+    "link-copied": "Link copied",
+    "on-shelf": "On Shelf",
+    "on-shelf-count": "On Shelf · {count}",
+    "on-shelf-empty": "Nothing on the Shelf",
+    "open-in-files": "Open in Files",
+    "open-link-failed": "Couldn't open the link",
+    "paste-hint": "or paste with Ctrl V",
+    "paste-nothing": "Nothing to paste",
+    "quick-look-unavailable": "Quick Look unavailable",
+    "browser": {
+      "back": "Back (Alt+Left)",
+      "indexed-only": "Indexed locations only",
+      "indexed-tooltip": "Search names and contents in indexed locations only",
+      "matches": "{count} match",
+      "matches-plural": "{count} matches",
+      "parent": "Parent folder (Alt+Up)",
+      "places": "Places",
+      "recent-only": "Recent only",
+      "results-for": "Results for “{query}”",
+      "retry-index": "Retry indexed search",
+      "shown": "{count} shown",
+      "shown-plural": "{count} shown",
+      "this-folder": "This Folder",
+      "this-location": "This location",
+      "this-pc": "This PC"
+    },
+    "card": {
+      "characters": "{count} character",
+      "characters-plural": "{count} characters",
+      "copy": "Copy",
+      "copy-tooltip": "Click to copy",
+      "folder": "Folder",
+      "open": "Open",
+      "open-link": "Open link",
+      "remove": "Remove from Shelf",
+      "text": "Text"
+    },
+    "day": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "edge": {
+      "drop": "Drop to hold",
+      "held": "{count} held",
+      "held-plural": "{count} held",
+      "hide": "Hide",
+      "hide-description": "Held files remain available in Shelf",
+      "hide-name": "Hide Shelf edge indicator",
+      "show": "Show",
+      "tooltip": "{number} item · click to open, drag to use",
+      "tooltip-plural": "{number} items · click to open, drag to use"
+    },
+    "notice": {
+      "full": "Shelf storage is full",
+      "image-too-large": "Image is over 32 MB",
+      "not-restored": "Those files could not be restored to Shelf",
+      "not-saved": "Couldn't save Shelf",
+      "only-web": "Only web links and local files can be held",
+      "refused": "Couldn't hold this drop",
+      "removed": "Removed from Shelf",
+      "some-refused": "Some files could not be held",
+      "text-too-large": "Text is over 4 MB",
+      "unpinned": "Shelf full. Unpinned {name}"
+    },
+    "places": {
+      "downloads": "Downloads",
+      "home": "Home",
+      "recent": "Recent",
+      "screenshots": "Screenshots"
+    },
+    "search": {
+      "files": "Search files",
+      "folder": "Search this folder",
+      "name": "Search Shelf files",
+      "pc": "Search this PC",
+      "recent": "Search recent files",
+      "shelf": "Search Shelf"
+    },
+    "status": {
+      "denied": "Permission denied",
+      "folder-empty": "This folder is empty",
+      "index-hint": "Search names and contents in indexed locations",
+      "index-none": "No matches in indexed locations",
+      "index-searching": "Searching indexed locations…",
+      "index-unavailable": "Indexed search unavailable",
+      "loading": "Loading…",
+      "missing": "Folder not found",
+      "no-files": "No files yet",
+      "no-matches": "No matching files",
+      "unreadable": "Couldn’t read this folder"
+    }
+  },
   "settings": {
+    "app-picker": {
+      "add": "Add App…",
+      "empty": "No apps found",
+      "placeholder": "Search apps…",
+      "remove": "Remove",
+      "title": "Add App"
+    },
     "privacy": {
       "manage-biometrics": "Faces and Fingerprints",
       "manage-biometrics-button": "Manage…",
@@ -2406,7 +2501,6 @@
     },
     "controls": {
       "keybind": {
-        "add": "Click to add keybind",
         "recording-placeholder": "Press a key combination…",
         "unset-placeholder": "Click to bind…"
       },
@@ -2431,11 +2525,10 @@
       "bar": {
         "create": "Create",
         "delete": "Delete",
-        "delete-confirm-desc": "This GUI-created bar will be removed from overrides.toml.",
+        "delete-confirm-desc": "The bar and its settings are removed.",
         "delete-confirm-title": "Delete \"{name}\"?",
-        "id-placeholder": "Bar ID",
+        "id-placeholder": "Name",
         "label": "Bar: {name}",
-        "management": "Bar",
         "move-down": "Move Down",
         "move-up": "Move Up",
         "new": "New Bar",
@@ -2446,14 +2539,13 @@
         "create": "Create",
         "custom": "Custom",
         "delete": "Delete",
-        "delete-confirm-desc": "This GUI-created monitor override will be removed from overrides.toml.",
+        "delete-confirm-desc": "This display goes back to the settings for all displays.",
         "delete-confirm-title": "Delete \"{name}\"?",
-        "exists": "An override for this monitor already exists.",
+        "exists": "This display already has its own settings.",
         "label": "Display: {name}",
-        "management": "Display customization",
-        "match-placeholder": "Monitor match",
+        "match-placeholder": "Display name",
         "new": "Customize for a display",
-        "new-title": "New Monitor Override",
+        "new-title": "Customize for a Display",
         "rename": "Rename",
         "rename-save": "Save",
         "picker": "Display",
@@ -2464,10 +2556,6 @@
         "detail": {
           "custom": "custom widget"
         },
-        "editor": {
-          "description": "Arrange widgets across the bar lanes",
-          "title": "Bar Widgets"
-        },
         "group": {
           "accordion": "Accordion",
           "accordion-delay": "Unfold Delay",
@@ -2477,13 +2565,10 @@
           "accordion-direction-description": "Side of the first widget where the hidden widgets unfold",
           "accordion-duration": "Unfold Time",
           "accordion-duration-description": "Milliseconds the group takes to unfold on hover (0 is instant)",
-          "action": "Group",
           "border": "Border",
           "border-description": "Capsule outline color role; leave on Default for no outline",
           "border-width": "Border Width",
           "border-width-description": "Thickness of the capsule outline in pixels; only drawn when a border color is set",
-          "clear": "Clear",
-          "deselect": "Deselect",
           "drag": "Reorder",
           "drawer-columns": "Drawer Columns",
           "drawer-columns-description": "Number of widgets per row in the drawer panel",
@@ -2495,14 +2580,12 @@
           "drawer-glyph-closed-description": "Glyph shown on the drawer toggle button when the panel is closed",
           "drawer-glyph-opened": "Opened Icon",
           "drawer-glyph-opened-description": "Glyph shown on the drawer toggle button when the panel is open",
-          "edit": "Edit style",
           "fill": "Background",
           "fill-description": "Capsule background color role; fixed hex colors are also supported",
           "foreground": "Foreground",
           "foreground-description": "Icon and label color role for widgets in this group",
-          "hide": "Hide this group",
-          "hide-widget": "Hide this widget",
-          "hint": "Part of a capsule group",
+          "hint": "Part of a Group",
+          "label": "Group",
           "members": "{count} widgets",
           "opacity": "Opacity",
           "opacity-description": "Capsule background opacity",
@@ -2514,13 +2597,8 @@
           "remove-from-group": "Remove from group",
           "remove-orphan": "Remove unknown group",
           "remove-widget": "Remove from bar",
-          "select": "Select for grouping",
-          "selected": "{count} selected",
-          "settings-widget": "Widget settings",
-          "show": "Show this group",
-          "show-widget": "Show this widget",
           "style": "Style",
-          "title": "Capsule group",
+          "title": "Capsule Group",
           "ungroup": "Ungroup",
           "widget-spacing": "Spacing",
           "widget-spacing-description": "Gap between widgets in this group, in pixels; Auto inherits the bar's widget spacing"
@@ -2528,7 +2606,6 @@
         "inspector": {
           "add-instance-title": "Add new named {widget} widget to {lane}",
           "add-title": "Add Widget to {lane}",
-          "move-to-lane": "Move to {lane}",
           "reset-defaults": "Reset to Defaults"
         },
         "instance": {
@@ -2542,12 +2619,19 @@
           "rename-save": "Save"
         },
         "lanes": {
+          "bottom": "Bottom",
+          "bottom-heading": "Bottom Widgets",
           "center": "Center",
+          "center-heading": "Center Widgets",
           "customize": "Customize",
           "empty": "No widgets",
-          "empty-hint": "Add a widget to populate this lane.",
-          "end": "End",
-          "start": "Start"
+          "group-hint": "Drag a widget onto another one to group them.",
+          "left": "Left",
+          "left-heading": "Left Widgets",
+          "right": "Right",
+          "right-heading": "Right Widgets",
+          "top": "Top",
+          "top-heading": "Top Widgets"
         },
         "picker": {
           "empty": "No widgets found",
@@ -2560,26 +2644,9 @@
           "description": "Unsupported keys preserved from this widget config.",
           "title": "Raw Settings"
         },
-        "settings": {
-          "empty": "No settings match the current filters.",
-          "groups": {
-            "actions": "Actions",
-            "behavior": "Behavior",
-            "grouping": "Grouping",
-            "presentation": "Presentation",
-            "runtime": "Runtime",
-            "taskbar": {
-              "grouping": "Grouping",
-              "windows": "Windows",
-              "workspace-labels": "Workspace Labels"
-            },
-            "widget": "Widget",
-            "workspaces": {
-              "colors": "Colors",
-              "list": "Workspaces",
-              "pills": "Pill Style"
-            }
-          }
+        "sheet": {
+          "look": "Look",
+          "position": "Position"
         }
       }
     },
@@ -2595,21 +2662,21 @@
         "rename": "Could not rename bar."
       },
       "batch-write": "Some settings could not be saved.",
-      "brightness-schedule-location": "Scheduled brightness needs a location or a custom schedule in Location settings.",
+      "brightness-schedule-location": "Scheduled brightness needs a city, Find My Location, or your own Night Light hours.",
       "custom-schedule-times": "A custom schedule needs both a sunrise and a sunset time in HH:MM form.",
       "export-config": "Failed to save config export.",
       "monitor-override": {
-        "create": "Could not create monitor override.",
-        "delete": "Could not delete monitor override.",
-        "rename": "Could not rename monitor override."
+        "create": "Could not add settings for this display.",
+        "delete": "Could not remove the settings for this display.",
+        "rename": "Could not change the display."
       },
       "reset-page": "Failed to reset some settings.",
       "support-report": "Failed to save support report.",
       "sync-greeter": "Could not sync appearance to Andromeda Greeter.",
       "sync-greeter-physical-only": "Greeter sync needs the session on the physical displays. This session is headless, nested or an agent session.",
       "sync-greeter-timeout": "Greeter sync is still waiting for authorization. Check a TTY or console for a polkit prompt, enable the polkit agent in Security settings, or run pkexec manually.",
-      "sync-greeter-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve NOCTALIA_GREETER_STATE_DIR if you use a custom path.",
-      "sync-greeter-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "Authenticated legacy sync still needs administrator approval. Run the positional apply helper in a terminal and preserve ANDROMEDA_GREETER_STATE_DIR if you use a custom path.",
+      "sync-greeter-timeout-manual-pkexec": "Greeter sync still needs authorization. Run in a terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Could not rename named widget."
       },
@@ -2628,53 +2695,17 @@
       "title": "Export Config"
     },
     "idle": {
-      "behavior": {
-        "add": "Add Behavior",
-        "command-label": "Idle command",
-        "command-placeholder": "notify-send \"Idle\"",
-        "kind": {
-          "custom": "Custom",
-          "dim": "Dim Screen",
-          "hibernate": "Hibernate",
-          "lock": "Lock",
-          "lock-and-suspend": "Lock & Suspend",
-          "screen-off": "Screen Off",
-          "suspend": "Suspend"
-        },
-        "kind-section-label": "Action",
-        "locked-timeout-label": "Timeout while locked (seconds, 0 = off)",
-        "name-label": "Name",
-        "name-placeholder": "idle-behavior",
-        "power": {
-          "ac": "On power adapter",
-          "any": "Always",
-          "battery": "On battery"
-        },
-        "power-label": "Power source",
-        "resume-command-label": "Resume command",
-        "resume-command-placeholder": "notify-send 'Back from idle'",
-        "summary": "{name} · {seconds}s",
-        "summary-disabled-timeout": "{name} · timeout disabled",
-        "timeout-label": "Timeout seconds",
-        "unnamed": "Unnamed behavior"
-      },
-      "live-status": {
-        "active": "Active",
-        "idle-for-one": "Idle for 1 second",
-        "idle-for-seconds": "Idle for {seconds} seconds"
-      }
+      "custom-rules": "{count} custom rule from the config file also runs.",
+      "custom-rules-plural": "{count} custom rules from the config file also run.",
+      "dim-first": "Dim the Screen First",
+      "lock-after": "Lock After",
+      "mixed": "Different on Battery and Plugged In",
+      "never": "Never",
+      "screen-off-after": "Turn Screen Off After",
+      "sleep-after": "Sleep After"
     },
     "account": {
       "caption": "Account"
-    },
-    "expert": {
-      "changed": "Changed",
-      "changed-empty": "Every option here is at its default",
-      "changed-mark": "· changed",
-      "count": "{count} options",
-      "count-one": "1 option",
-      "row": "More options",
-      "search-placeholder": "Search in {page}"
     },
     "printers": {
       "add": "Add",
@@ -2691,7 +2722,6 @@
       "default": "Default",
       "default-printer": "Default printer",
       "defaults": "Defaults",
-      "details": "Details",
       "driverless": "Printers that support driverless printing (IPP Everywhere, AirPrint) need no driver.",
       "gone": "This printer is no longer set up",
       "job-held": "Held",
@@ -3071,7 +3101,7 @@
       "services": "Apps and Services",
       "plugins": "Plugins",
       "automation": "Automation",
-      "about": "About and Updates",
+      "about": "About",
       "users": "Users"
     },
     "navigation": {
@@ -3112,20 +3142,21 @@
         "notification-more": "Notifications",
         "osd-placement": "OSD placement",
         "osd-look": "OSD look",
-        "directories": "Directories",
+        "directories": "Folders",
         "display": "Display",
         "effects": "Effects",
-        "filtering": "Filtering",
+        "apps": "Apps",
         "focus-styling": "Focus Styling",
         "formats": "Formats",
         "general": "General",
-        "glass": "Glass",
-        "greeter": "Greeter",
+        "glass": "Desktop Glass",
+        "window-glass": "Window Glass",
+        "greeter": "Login Screen",
         "grouping": "Grouping",
         "history": "History",
         "home": "Home",
         "hot-corners": "Hot Corners",
-        "idle": "Idle",
+        "idle": "When You Step Away",
         "interface": "Interface",
         "keybinds": "Keybinds",
         "keyboard-layout": "Keyboard Layout",
@@ -3147,24 +3178,26 @@
         "network": "Network",
         "night-light": "Night Light",
         "notifications": "Notifications",
-        "osd": "OSD",
+        "on-battery": "On Battery",
+        "osd": "Volume and Brightness Pop-Ups",
         "overview": "Overview",
         "performance": "Performance",
         "pinned-apps": "Pinned Apps",
+        "plugged-in": "Plugged In",
         "polkit": "Polkit",
         "power": "Power",
         "privacy": "Privacy",
         "profile": "Profile",
-        "providers": "Providers",
+        "providers": "Also Search For",
         "screen-corners": "Screen Corners",
         "screen-time": "Screen Time",
         "screenshot": "Screenshot",
-        "screenshot-annotation": "Annotation",
+        "screenshot-annotation": "After Capture",
         "screenshot-capture": "Capture",
-        "screenshot-output": "Output",
+        "screenshot-output": "Save",
         "security": "Security",
-        "session-panel": "Session Panel",
-        "shape": "Shape",
+        "session-panel": "Power Menu",
+        "shape": "Corners, Borders and Shadows",
         "system": "System",
         "theme": "Theme",
         "toasts": "Toasts",
@@ -3173,7 +3206,7 @@
         "user": "User",
         "wallpaper": "Wallpaper",
         "weather": "Weather",
-        "widget-list": "Widget List",
+        "widget-list": "Widgets on the Bar",
         "widgets": "Widgets",
         "window-switcher": "Window Switcher",
         "window-layout": "Window Layout",
@@ -3188,9 +3221,14 @@
         "dim-unfocused": "Dim Unfocused",
         "workspaces": "Workspaces",
         "focus": "Focus",
-        "modifier": "Modifier",
         "clock": "Clock",
-        "desktop-icons": "Desktop Icons"
+        "desktop-icons": "Desktop Icons",
+        "app-icons": "App Icons",
+        "dock-items": "Items in the Dock",
+        "slideshow": "Slideshow",
+        "snapping": "Snapping",
+        "sounds": "Sound Effects",
+        "title-bars": "Title Bars"
       },
       "sections": {
         "accessibility": "Accessibility",
@@ -3241,31 +3279,18 @@
     },
     "notifications": {
       "filter": {
-        "add": "Add Filter",
-        "add-title": "Add Notification Filter",
-        "allow-permanent": "Allow permanent",
-        "allowed-urgencies-label": "Allowed urgencies",
-        "bypass-dnd": "Bypass Do Not Disturb",
-        "flag": {
-          "dnd-bypass": "DND bypass",
-          "history": "history",
-          "permanent": "permanent",
-          "sound": "sound",
-          "toast": "toast"
-        },
-        "flags-label": "When matched",
-        "match-content-label": "Content Regex",
-        "match-content-placeholder": "Regex pattern to match summary or body…",
-        "match-label": "App",
-        "match-placeholder": "App name, desktop entry, or category…",
-        "override-duration": "Override duration",
-        "play-sound": "Play sound",
-        "save-history": "Save to history",
-        "show-toast": "Show toast",
-        "summary": "{match} · {flags}",
-        "summary-blocked": "{match} · blocked",
-        "summary-disabled": "{match} · disabled",
-        "unnamed": "Unnamed filter"
+        "allow-permanent": "Can Stay Until Dismissed",
+        "allowed-urgencies-label": "Show These Priorities",
+        "bypass-dnd": "Break Through Do Not Disturb",
+        "match-content-label": "Only When the Text Matches",
+        "match-content-placeholder": "Words to look for…",
+        "match-label": "Sender",
+        "match-placeholder": "App name…",
+        "override-duration": "Time on Screen",
+        "play-sound": "Play a Sound",
+        "save-history": "Keep in History",
+        "show-toast": "Show Pop-Ups",
+        "unnamed": "Unnamed Rule"
       }
     },
     "options": {
@@ -3273,12 +3298,10 @@
         "end": "After first widget",
         "start": "Before first widget"
       },
-      "bar": {
-        "auto-hide": {
-          "off": "Off",
-          "on": "On",
-          "smart": "Smart"
-        }
+      "chrome-hide": {
+        "always": "Always",
+        "covered": "When covered",
+        "never": "Never"
       },
       "clipboard": {
         "auto-paste": {
@@ -3305,21 +3328,6 @@
         "right": "Right",
         "top": "Top"
       },
-      "font-weight": {
-        "bold": "Bold",
-        "book": "Book",
-        "default": "Default (bar)",
-        "heavy": "Heavy",
-        "light": "Light",
-        "medium": "Medium",
-        "regular": "Regular",
-        "semi-bold": "Semi Bold",
-        "semi-light": "Semi Light",
-        "thin": "Thin",
-        "ultra-bold": "Ultra Bold",
-        "ultra-heavy": "Ultra Heavy",
-        "ultra-light": "Ultra Light"
-      },
       "hot-corners": {
         "command": "Run Command",
         "control-center": "Control Center",
@@ -3328,7 +3336,6 @@
         "window-switcher": "Window Switcher"
       },
       "layer": {
-        "auto": "Auto",
         "overlay": "Overlay",
         "top": "Top"
       },
@@ -3347,14 +3354,16 @@
           "zoom": "Zoom"
         }
       },
+      "duration": {
+        "default": "Default",
+        "forever": "Forever",
+        "immediately": "Immediately",
+        "until-dismissed": "Until Dismissed"
+      },
       "notification-urgency": {
         "critical": "Critical",
         "low": "Low",
         "normal": "Normal"
-      },
-      "orientation": {
-        "horizontal": "Horizontal",
-        "vertical": "Vertical"
       },
       "panel-position": {
         "auto": "Follow Bar"
@@ -3421,17 +3430,6 @@
         "password-style": {
           "filled-circles": "Filled Circles",
           "random-icons": "Random Icons"
-        },
-        "shadow-direction": {
-          "center": "Center",
-          "down": "Down",
-          "down-left": "Down Left",
-          "down-right": "Down Right",
-          "left": "Left",
-          "right": "Right",
-          "up": "Up",
-          "up-left": "Up Left",
-          "up-right": "Up Right"
         },
         "window-switcher-style": {
           "carousel": "Carousel",
@@ -3509,21 +3507,6 @@
         "top-right": "Top right"
       }
     },
-    "palette-inspector": {
-      "copied": "Copied {value}",
-      "copy-failed": "Could not copy the color to the clipboard.",
-      "copy-hex": "Copy hex value",
-      "copy-name": "Copy color name",
-      "description": "Template colors in {mode} mode.",
-      "empty": "No matching colors.",
-      "filter-all": "All Colors",
-      "filter-palette": "Palette",
-      "filter-terminal": "Terminal",
-      "missing": "Unavailable",
-      "search-placeholder": "Search color names or hex values...",
-      "terminal-number": "{number} · ANSI {index}",
-      "title": "Palette Inspector"
-    },
     "plugins": {
       "browse-store": "Browse Plugins",
       "panels": {
@@ -3585,8 +3568,8 @@
         },
         "kind-label": "Kind",
         "location-label": "Location",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "Source ID",
         "name-placeholder": "my-plugins",
         "precedence-hint": "Lower sources override higher ones when they offer the same plugin.",
@@ -3646,7 +3629,7 @@
     "schema": {
       "accessibility": {
         "high-contrast": {
-          "description": "Increase contrast by pushing surface and background colors towards extreme values",
+          "description": "Text and borders stand out more from the background",
           "label": "High Contrast"
         }
       },
@@ -3660,12 +3643,16 @@
           "label": "Animations"
         },
         "app-icon-color": {
-          "description": "Palette color used when colorizing application icons",
-          "label": "App Icon Color"
+          "description": "The color app icons are tinted with",
+          "label": "Tint Color"
         },
         "app-icon-colorize": {
-          "description": "Recolor application icons across the shell to match the active palette",
-          "label": "Colorize App Icons"
+          "description": "App icons in the dock, bar and launcher take one color",
+          "label": "Tint App Icons"
+        },
+        "borders": {
+          "description": "Thin lines around buttons, cards, text fields and pop-ups",
+          "label": "Interface Borders"
         },
         "builtin-palette": {
           "label": "Colour Theme"
@@ -3679,7 +3666,7 @@
           "label": "Card Borders"
         },
         "corner-roundness": {
-          "description": "Scale corner radius across shell UI containers and controls",
+          "description": "How round panels, the bar, the dock, cards and buttons are",
           "label": "Interface Corners"
         },
         "from-wallpaper": {
@@ -3693,9 +3680,6 @@
         "global-shadow-alpha": {
           "description": "Global surface shadow opacity"
         },
-        "global-shadow-direction": {
-          "description": "Direction the shadow is cast from surfaces"
-        },
         "input-borders": {
           "description": "Draw outlines around text fields and other inputs throughout the shell",
           "label": "Input Borders"
@@ -3703,11 +3687,6 @@
         "language": {
           "description": "Override automatic locale detection",
           "label": "Language"
-        },
-        "palette-inspector": {
-          "button": "Inspect Colors",
-          "description": "Names, swatches and hex values of the current colors",
-          "label": "Palette Colors"
         },
         "popup-borders": {
           "description": "Draw outlines around popups and dropdowns",
@@ -3719,7 +3698,7 @@
         },
         "pure-black-dark": {
           "description": "Dark mode uses true black, for OLED screens",
-          "label": "Pure Black"
+          "label": "Pure Black in Dark Mode"
         },
         "show-close-buttons": {
           "description": "Show close buttons on panels, notification toasts, popups, dialogs, and the settings window",
@@ -3735,32 +3714,22 @@
         },
         "shell-theme-mode": {
           "description": "Follow uses the mode above; Dark or Light keeps the desktop in that mode",
-          "label": "Desktop Light or Dark"
+          "label": "Bar and Panels"
         },
         "sync-color-scheme": {
           "description": "Browsers and other apps use the same light or dark mode",
           "label": "Apps Follow Light or Dark"
         },
         "toolkit-themes": {
-          "description": "Color GTK, Qt, KDE and fcitx5 apps with the desktop's colors and accent",
-          "label": "Match GTK and Qt Apps"
+          "description": "Apps use the desktop's colors, accent, and light or dark mode",
+          "label": "Match Apps to the Desktop"
         },
         "theme-mode": {
-          "description": "Choose Dark, Light, or Auto based on time of day; also applies to apps through templates",
+          "description": "Auto is light by day and dark by night",
           "label": "Theme Mode"
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Off keeps the bar visible; On hides it until you move the pointer to the screen edge; Smart shows the bar on an empty workspace and hides it when windows are open"
-        },
-        "auto-hide-delay": {
-          "description": "Wait this many milliseconds after the pointer leaves before hiding the bar; 0 hides immediately (On mode only)",
-          "label": "Auto-Hide Delay"
-        },
-        "background-opacity": {
-          "description": "Background opacity of the bar"
-        },
         "border": {
           "description": "Color role for the bar outline; fixed hex colors are also supported",
           "label": "Border"
@@ -3816,75 +3785,36 @@
         "contact-shadow": {
           "description": "Dark gradient between an attached panel and the bar to suggest depth at the seam"
         },
-        "content-padding": {
-          "description": "Padding inside the bar content area",
-          "label": "Content Padding"
-        },
         "content-scale": {
           "description": "Scale factor for bar content",
           "label": "Content Scale"
         },
-        "corner-bottom-left": {
-          "description": "Bottom left corner radius for the bar"
-        },
-        "corner-bottom-right": {
-          "description": "Bottom right corner radius for the bar"
-        },
-        "corner-radius": {
-          "description": "Corner radius of the bar"
-        },
-        "corner-top-left": {
-          "description": "Top left corner radius for the bar"
-        },
-        "corner-top-right": {
-          "description": "Top right corner radius for the bar"
-        },
-        "dead-zone-action": {
-          "description": "Action run on the parts of the bar no widget covers"
-        },
-        "dead-zone-click-through": {
-          "description": "Let clicks on the parts of the bar no widget covers reach the window below; the actions for the empty bar area stop firing",
-          "label": "Click Through"
-        },
-        "edge-margin": {
-          "description": "Gap between the bar and the screen edge it sits on; set to 0 px to sit flush against that edge"
-        },
         "enabled": {
-          "description": "Show or hide this bar"
+          "description": "Turn the bar on or off",
+          "label": "Show Bar"
         },
         "end-widgets": {
           "description": "Widgets on the end (right/bottom) side of the bar",
           "label": "End Widgets"
         },
-        "ends-margin": {
-          "description": "Shortens the bar from both ends along its length; set to 0 px for a full-width or full-height bar"
-        },
-        "font-family": {
-          "description": "Typeface for this bar's widgets; leave empty to inherit the global font (per-widget Font Family overrides this)",
-          "label": "Font Family"
-        },
         "font-scale": {
           "description": "Scale factor for text across all widgets on this bar; per-widget font_scale multiplies this",
           "label": "Font Scale"
         },
-        "font-weight": {
-          "description": "Default weight for widget labels on this bar.",
-          "label": "Font Weight"
+        "hide": {
+          "description": "When covered: it leaves when a window is over it."
         },
         "hover-highlight": {
           "description": "Softly tint the widget under the mouse pointer with its own foreground color",
           "label": "Hover Highlight"
         },
         "islands": {
-          "description": "Draw each group of widgets as its own floating pill instead of one full-length bar",
-          "label": "Islands"
+          "description": "Each group of widgets floats on its own piece of glass in place of one long bar",
+          "label": "Split Into Islands"
         },
         "layer": {
           "description": "Overlay shows the bar above fullscreen apps; Auto does so only while a panel attached to the bar is open",
           "label": "Wayland Layer"
-        },
-        "opposite-edge-margin": {
-          "description": "Extra reserved space on the inward side of the bar, away from the screen edge; use when maximized windows ignore struts"
         },
         "panel-overlap": {
           "description": "Pixels an attached panel overlaps the bar edge to hide the seam (adjust if you see a line or gap)",
@@ -3893,18 +3823,11 @@
         "position": {
           "description": "Which screen edge the bar sits on"
         },
-        "reserve-space": {
-          "description": "Push windows away from the bar edge"
-        },
         "shadow": {
           "description": "Cast the global surface shadow from the bar"
         },
-        "show-on-workspace-switch": {
-          "description": "Briefly reveal the bar when the active workspace changes",
-          "label": "Show on Workspace Switch"
-        },
         "show-tooltip": {
-          "description": "Show hover tooltips for widgets on this bar; a widget's own Show Tooltip setting overrides this",
+          "description": "Rest the pointer on a widget to see its name and details",
           "label": "Show Tooltips"
         },
         "start-widgets": {
@@ -3912,20 +3835,8 @@
           "label": "Start Widgets"
         },
         "thickness": {
-          "description": "Bar thickness in pixels",
-          "label": "Thickness"
-        },
-        "widget-capsules": {
-          "description": "Wrap widgets in capsule backgrounds",
-          "label": "Widget Capsules"
-        },
-        "widget-color": {
-          "description": "Default icon and label color role for widgets on this bar; fixed hex colors are also supported",
-          "label": "Widget Color"
-        },
-        "widget-icon-color": {
-          "description": "Overrides the widget color for icons on this bar; fixed hex colors are also supported",
-          "label": "Widget Icon Color"
+          "description": "Icons and text grow with the bar",
+          "label": "Size"
         },
         "widget-spacing": {
           "description": "Space between bar widgets",
@@ -3977,26 +3888,30 @@
           "description": "Round the screen corners with a black overlay",
           "label": "Screen Corners"
         },
-        "screen-corners-size": {
-          "description": "Radius of the rounded screen corners in pixels",
-          "label": "Corner Size"
-        },
         "widgets": {
           "description": "Show widgets on the desktop",
           "label": "Desktop Widgets"
         },
         "widgets-editor": {
-          "button": "Toggle Editor",
+          "button": "Edit",
           "description": "Add, move, and resize desktop widgets",
-          "label": "Widget Editor"
+          "label": "Arrange Widgets"
         },
         "icons": {
           "label": "Show Icons on Desktop",
           "description": "Files, folders and app shortcuts from your Desktop folder"
         },
         "icons-start-corner": {
-          "label": "Start From",
+          "label": "First Icon In",
           "description": "The corner the first icon sits in"
+        },
+        "icons-size": {
+          "label": "Icon Size",
+          "description": "The size of the icons on the desktop"
+        },
+        "icons-stacks": {
+          "label": "Use Stacks",
+          "description": "Files of the same kind sit in one pile"
         },
         "icons-snap-to-grid": {
           "label": "Snap to Grid",
@@ -4004,20 +3919,9 @@
         }
       },
       "dock": {
-        "active-icon-opacity": {
-          "description": "Opacity of the focused dock icon",
-          "label": "Active Icon Opacity"
-        },
-        "active-icon-scale": {
-          "description": "Scale of the focused dock icon",
-          "label": "Active Icon Scale"
-        },
         "active-monitor-only": {
-          "description": "Only show applications running on the active monitor",
-          "label": "Active Monitor Only"
-        },
-        "auto-hide": {
-          "description": "Off keeps the dock visible; On hides it until you move the pointer to the screen edge; Smart shows the dock on an empty workspace and hides it when windows are open"
+          "description": "Each display's dock lists only the apps open on that display",
+          "label": "Only Apps on This Display"
         },
         "background-opacity": {
           "description": "Background opacity of the dock"
@@ -4038,61 +3942,31 @@
           "description": "Carve inward corners on the side that touches the screen edge; requires the margin to the screen edge to be 0",
           "label": "Concave Edge Corners"
         },
-        "corner-bottom-left": {
-          "description": "Bottom left corner radius for the dock"
-        },
-        "corner-bottom-right": {
-          "description": "Bottom right corner radius for the dock"
-        },
-        "corner-radius": {
-          "description": "Corner radius of the dock"
-        },
-        "corner-top-left": {
-          "description": "Top left corner radius for the dock"
-        },
-        "corner-top-right": {
-          "description": "Top right corner radius for the dock"
-        },
         "cross-axis-padding": {
           "description": "Inner padding along the dock's cross axis (between icons and the screen edge)"
         },
-        "edge-margin": {
-          "description": "Distance from the nearest screen edge; positive values float the dock away from it"
-        },
         "enabled": {
-          "description": "Show or hide the dock"
+          "description": "Turn the dock on or off",
+          "label": "Show Dock"
         },
-        "ends-margin": {
-          "description": "Inset from each end of the dock along its main axis"
+        "hide": {
+          "description": "When covered: it leaves when a window is over it."
         },
         "icon-size": {
           "description": "Size of dock icons in pixels",
           "label": "Size"
         },
-        "inactive-icon-opacity": {
-          "description": "Opacity of unfocused dock icons",
-          "label": "Inactive Icon Opacity"
-        },
-        "inactive-icon-scale": {
-          "description": "Scale of unfocused dock icons",
-          "label": "Inactive Icon Scale"
-        },
         "item-spacing": {
           "description": "Space between dock items",
           "label": "Item Spacing"
-        },
-        "launcher-custom-image": {
-          "description": "Use an image on the dock launcher button instead of an icon",
-          "label": "Launcher Custom Image",
-          "placeholder": "Path to an image"
         },
         "launcher-custom-image-colorize": {
           "description": "Tint the custom image with the icon color",
           "label": "Colorize Custom Image"
         },
         "launcher-icon": {
-          "description": "Tabler icon shown on the dock launcher button",
-          "label": "Launcher Icon"
+          "description": "The icon on the launcher button",
+          "label": "Launcher Button Icon"
         },
         "launcher-position": {
           "description": "Show a launcher button at the start or end of the dock",
@@ -4107,40 +3981,34 @@
           "label": "Magnification"
         },
         "magnification-scale": {
-          "description": "Maximum icon scale multiplier at the pointer center (1.0 disables magnification)",
-          "label": "Magnification Scale"
+          "description": "How large the icon under the pointer gets",
+          "label": "Magnified Size"
         },
         "main-axis-padding": {
           "description": "Inner padding at the ends of the icon row (before the first and after the last icon)"
         },
-        "pinned-apps": {
-          "description": "Desktop entry IDs of apps pinned to the dock",
-          "label": "Pinned Apps"
-        },
         "position": {
           "description": "Which screen edge the dock sits on"
-        },
-        "reserve-space": {
-          "description": "Push windows away from the dock edge"
         },
         "shadow": {
           "description": "Cast the global surface shadow from the dock"
         },
-        "show-dots": {
-          "description": "Show running window dots below dock icons",
-          "label": "Show Dots"
-        },
-        "running-bar": {
-          "description": "Show a short bar below running apps",
-          "label": "Running Indicator"
+        "running-indicator": {
+          "description": "The mark under apps that are open",
+          "label": "Mark Open Apps",
+          "options": {
+            "bar": "One Dot",
+            "dots": "A Dot for Each Window",
+            "none": "None"
+          }
         },
         "show-instance-count": {
           "description": "Show a badge with the number of open instances",
           "label": "Show Instance Count"
         },
         "show-running": {
-          "description": "Show running applications that are not pinned",
-          "label": "Show Running Apps"
+          "description": "Open apps that are not pinned show too",
+          "label": "Show Open Apps"
         },
         "show-stacks": {
           "description": "Show Shelf after the dock apps, with Downloads available inside it",
@@ -4211,7 +4079,7 @@
             "label": "On Started"
           },
           "wallpaper-changed": {
-            "description": "Command to run when the wallpaper changes; provides NOCTALIA_WALLPAPER_PATH and NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Command to run when the wallpaper changes; provides ANDROMEDA_WALLPAPER_PATH and ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "On Wallpaper Changed"
           },
           "wifi-disabled": {
@@ -4229,21 +4097,14 @@
         }
       },
       "idle": {
-        "behaviors": {
-          "description": "Named idle actions with presets (lock, screen off, suspend) or custom commands, timeouts, resume pairing, and order",
-          "label": "Behaviors"
-        },
         "leave-delay": {
           "description": "Seconds from the dim to the lock after you leave",
-          "label": "Lock Delay After Leaving"
+          "label": "Lock Delay After Leaving",
+          "suffix": "seconds"
         },
         "on-leave": {
           "description": "What the screen does when the presence sensor sees you leave",
           "label": "When I Leave"
-        },
-        "pre-action-fade": {
-          "description": "Seconds of fullscreen dim before the idle command (0 disables)",
-          "label": "Fade Before Idle Action"
         },
         "wake-on-approach": {
           "description": "Turn the screen on when you come back within a minute after it turned off",
@@ -4310,29 +4171,20 @@
       },
       "lockscreen": {
         "allow-empty-password": {
-          "description": "Let Enter submit an empty password (enable for security-key or other passwordless PAM stacks; keep off to avoid accidental wake-key lockouts)",
-          "label": "Empty Password Submit"
+          "description": "Enter also sends an empty password. Turn this on for a security key or another sign-in without a password",
+          "label": "Allow Empty Password"
         },
         "blur-intensity": {
           "description": "How much the lock screen background is blurred",
-          "label": "Blur Intensity"
+          "label": "Background Blur"
         },
         "clock-format-24h": {
           "label": "24-Hour Clock",
           "description": "Off shows 12-hour time without AM or PM"
         },
-        "clock-seconds": {
-          "label": "Show Seconds",
-          "description": "Adds seconds to the lock screen clock"
-        },
         "clock-size": {
           "label": "Clock Size",
-          "description": "Auto follows the layout",
-          "auto": "Auto",
-          "s": "Small",
-          "m": "Medium",
-          "l": "Large",
-          "xl": "Extra Large"
+          "auto": "Auto"
         },
         "clock-style": {
           "label": "Clock Style",
@@ -4367,10 +4219,6 @@
           "orbit": "Orbit",
           "casual": "Casual"
         },
-        "edge-smoothness": {
-          "description": "Feathering of the lock screen transition edges",
-          "label": "Transition Edge Smoothness"
-        },
         "enabled": {
           "description": "Enable session lock, logind integration, and lock actions",
           "label": "Lock Screen"
@@ -4388,8 +4236,8 @@
           "label": "Fingerprint Unlock"
         },
         "grace-period": {
-          "description": "Allow passwordless unlock for this many seconds after locking; any keypress or mouse movement unlocks. Set to 0 to always require the password",
-          "label": "Grace Period"
+          "description": "After the screen locks",
+          "label": "Require Password"
         },
         "layout": {
           "label": "Layout",
@@ -4404,12 +4252,8 @@
           "label": "Do Not Disturb While Locked"
         },
         "lock-before-suspend": {
-          "description": "Lock the session before sleep (lid close, systemctl suspend, hibernate); Lock & Suspend actions still lock first",
-          "label": "Lock Before Suspend"
-        },
-        "monitors": {
-          "description": "Choose which monitors show the lock screen; leave empty to show on all monitors",
-          "label": "Monitors"
+          "description": "The computer locks before it sleeps, also when you close the lid",
+          "label": "Lock Before Sleep"
         },
         "notification-content": {
           "label": "Notification Content",
@@ -4475,11 +4319,7 @@
         },
         "tint-intensity": {
           "description": "How much the lock screen background is dimmed behind the clock and password field",
-          "label": "Tint Intensity"
-        },
-        "transition-duration": {
-          "description": "Length of the lock and unlock animations in milliseconds",
-          "label": "Transition Duration"
+          "label": "Background Dimming"
         },
         "transitions": {
           "description": "Effects available when locking and unlocking (one is picked at random)",
@@ -4492,12 +4332,12 @@
         },
         "widgets": {
           "description": "Show configurable widgets on the lock screen",
-          "label": "Lockscreen Widgets"
+          "label": "Lock Screen Widgets"
         },
         "widgets-editor": {
           "button": "Edit Lock Screen",
           "description": "Add, move, and resize widgets on the lock screen",
-          "label": "Customize the lock screen"
+          "label": "Customize the Lock Screen"
         }
       },
       "notifications": {
@@ -4529,26 +4369,28 @@
           "label": "Collapse on Dismiss"
         },
         "daemon": {
-          "description": "Enable the built-in notification daemon",
-          "label": "Notification Daemon"
+          "description": "Off: the desktop shows no notifications, and another notification program can take over",
+          "label": "Show Notifications"
         },
         "filters": {
-          "description": "Per-sender rules for toasts, history, and sounds; first matching enabled filter wins",
-          "label": "Notification Filters"
+          "description": "Choose how each app notifies you",
+          "label": "Apps"
         },
         "follow-focused-output": {
           "description": "Show new notification toasts on the focused monitor",
           "label": "Follow Focused Output"
         },
         "history-retention-hours": {
-          "description": "Automatically remove notification history entries older than the specified number of hours (0 to keep forever)",
-          "label": "Retention Period"
+          "description": "How long a notification stays in the history",
+          "label": "Keep History For"
         },
         "history-storage": {
-          "button": "Retry",
-          "description-recovery": "Saved notification history could not be authenticated or is damaged; retry after restoring the correct key, or reset private storage",
-          "description-unavailable": "Encrypted notification history is not open, so notifications are kept for this session only; unlock private storage or restore the configured key, then retry",
-          "label": "Notification History Storage"
+          "button": "Try Again",
+          "description-recovery": "Try again, or reset private storage.",
+          "description-unavailable": "History is kept only until you sign out.",
+          "label": "Notification history is locked",
+          "label-recovery": "Saved history can't be read",
+          "unlock": "Unlock…"
         },
         "keep-dismissed-in-history": {
           "description": "Keep notifications in history after their toasts are dismissed",
@@ -4656,18 +4498,6 @@
           "description": "Display text labels under shortcut icons in the home tab",
           "label": "Show Shortcut Labels"
         },
-        "launcher-app-actions": {
-          "description": "Show application action entries alongside applications in results",
-          "label": "Show App Actions"
-        },
-        "launcher-app-origin-indicator": {
-          "description": "Show package origin indicators on application results",
-          "label": "Show App Origin Indicators"
-        },
-        "launcher-auto-paste": {
-          "description": "After calculator, emoji, and other copy activations, paste into the focused window (same shortcuts as clipboard auto-paste)",
-          "label": "Auto-Paste"
-        },
         "launcher-categories": {
           "description": "Show the All, Recently Used, and category chips under the search field",
           "label": "Show Categories"
@@ -4676,53 +4506,37 @@
           "description": "Show only icons for app categories, with full names in hover tooltips",
           "label": "Category Icons Only"
         },
-        "launcher-compact": {
-          "description": "Use smaller icons and tighter result rows",
-          "label": "Compact Rows"
-        },
-        "launcher-currency-exchange": {
-          "description": "Fetch rates from third party online sources",
-          "label": "Currency Exchange Conversion"
-        },
         "launcher-default-view": {
           "description": "Choose the view shown when the launcher opens without a search",
           "label": "Default View"
         },
         "launcher-global-calculator": {
-          "description": "Also show calculator results in unprefixed search",
-          "label": "Calculator in Global Search"
+          "description": "Type a sum in the launcher to see its result",
+          "label": "Calculations"
         },
         "launcher-global-emoji": {
-          "description": "Also show emoji results in unprefixed search",
-          "label": "Emoji in Global Search"
+          "description": "Emoji show next to apps when you search",
+          "label": "Emoji"
         },
         "launcher-global-panels": {
-          "description": "Also show panels in unprefixed search",
-          "label": "Panels in Global Search"
+          "description": "The desktop's own panels show next to apps when you search",
+          "label": "Desktop Panels"
         },
         "launcher-global-session": {
-          "description": "Also show session actions in unprefixed search",
-          "label": "Session in Global Search"
+          "description": "Lock, log out, restart and shut down show when you search",
+          "label": "Power Menu Actions"
         },
         "launcher-global-wallpaper": {
-          "description": "Also show wallpapers in unprefixed search",
-          "label": "Wallpaper in Global Search"
+          "description": "Wallpapers show next to apps when you search",
+          "label": "Wallpapers"
         },
         "launcher-global-windows": {
-          "description": "Also show open windows in unprefixed search",
-          "label": "Windows in Global Search"
+          "description": "Open windows show next to apps when you search",
+          "label": "Open Windows"
         },
         "launcher-grid": {
-          "description": "Show grid-capable provider results and the provider overview as an icon grid instead of rows",
-          "label": "Grid View"
-        },
-        "launcher-ignore-mouse": {
-          "description": "Ignore mouse hover, motion, and clicks inside the launcher for keyboard-only navigation",
-          "label": "Ignore Mouse Input"
-        },
-        "launcher-ignored-panels": {
-          "description": "Panels the panel provider never lists (e.g. authentication prompts, the setup wizard)",
-          "label": "Panels Ignored"
+          "description": "Results show as a grid of icons in place of a list",
+          "label": "Icon Grid"
         },
         "launcher-layout": {
           "description": "Full adds view tabs and a toolbar with your profile and shortcuts; Simple shows a search field, optional category chips, and results; Start shows pinned apps, all apps and your account",
@@ -4733,16 +4547,12 @@
           "label": "All Apps View"
         },
         "launcher-pinned-apps": {
-          "description": "Desktop entry IDs shown in manual order in the Pinned view",
+          "description": "The apps of the Pinned view, in your order",
           "label": "Pinned Apps"
         },
         "launcher-prefix-calculator": {
           "description": "Trigger prefix for calculator calculations",
           "label": "Calculator Prefix"
-        },
-        "launcher-prefix-character": {
-          "description": "Common prefix character used to trigger all provider prefixes (e.g. /)",
-          "label": "Common Prefix Character"
         },
         "launcher-prefix-emoji": {
           "description": "Trigger prefix for emoji search",
@@ -4781,14 +4591,6 @@
           "description": "Show application icons in launcher results",
           "label": "Show App Icons"
         },
-        "launcher-show-navigation-labels": {
-          "description": "Show text beside the Recent, Pinned, All, Categories, and Providers icons when space allows",
-          "label": "Show Navigation Labels"
-        },
-        "launcher-show-session-button": {
-          "description": "Show a shortcut to the configured session actions",
-          "label": "Show Session Button"
-        },
         "launcher-show-settings-button": {
           "description": "Show a shortcut to Andromeda Settings",
           "label": "Show Settings Button"
@@ -4798,8 +4600,8 @@
           "label": "Sort by Usage"
         },
         "launcher-track-usage": {
-          "description": "Record launcher history for Recent and usage-based sorting",
-          "label": "Track Usage"
+          "description": "The Recent view and sorting by use need this",
+          "label": "Remember What I Open"
         },
         "launcher-width": {
           "description": "Set the launcher panel width",
@@ -4809,77 +4611,17 @@
           "description": "Draw a rounded background behind each launcher and clipboard list item",
           "label": "List Item Background"
         },
-        "open-near-click-clipboard": {
-          "description": "When opened by clicking its bar widget, open the clipboard next to the widget instead of at its Position",
-          "label": "Open Clipboard Near Clicked Widget"
-        },
-        "open-near-click-control-center": {
-          "description": "When opened by clicking its bar widget, open Control Center next to the widget instead of at its Position",
-          "label": "Open Control Center Near Clicked Widget"
-        },
-        "open-near-click-launcher": {
-          "description": "When opened by clicking its bar widget, open the launcher next to the widget instead of at its Position",
-          "label": "Open Launcher Near Clicked Widget"
-        },
         "open-near-click-session": {
           "description": "When opened by clicking its bar widget, open the session panel next to the widget instead of at its Position",
           "label": "Open Near Clicked Widget"
-        },
-        "open-near-click-wallpaper": {
-          "description": "When opened by clicking its bar widget, open the wallpaper picker next to the widget instead of at its Position",
-          "label": "Open Wallpaper Picker Near Clicked Widget"
-        },
-        "panel-anchor-bar": {
-          "description": "Bar panels attach to when opened; leave empty to follow the widget, shortcut, or dock that opened them",
-          "label": "Anchor Bar"
-        },
-        "placement-clipboard": {
-          "description": "Choose whether the clipboard attaches to the bar or floats at a chosen screen position",
-          "label": "Clipboard Placement"
-        },
-        "placement-control-center": {
-          "description": "Choose whether Control Center attaches to the bar or floats at a chosen screen position",
-          "label": "Control Center Placement"
-        },
-        "placement-launcher": {
-          "description": "Choose whether the launcher attaches to the bar or floats at a chosen screen position",
-          "label": "Launcher Placement"
-        },
-        "placement-polkit": {
-          "description": "Choose whether the polkit prompt attaches to the bar or floats at a chosen screen position",
-          "label": "Polkit Prompt Placement"
         },
         "placement-session": {
           "description": "Choose whether the session panel attaches to the bar or floats at a chosen screen position",
           "label": "Placement"
         },
-        "placement-wallpaper": {
-          "description": "Choose whether the wallpaper picker attaches to the bar or floats at a chosen screen position",
-          "label": "Wallpaper Picker Placement"
-        },
-        "position-clipboard": {
-          "description": "Floating: where the clipboard sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
-          "label": "Clipboard Position"
-        },
-        "position-control-center": {
-          "description": "Floating: where Control Center sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
-          "label": "Control Center Position"
-        },
-        "position-launcher": {
-          "description": "Floating: where the launcher sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
-          "label": "Launcher Position"
-        },
-        "position-polkit": {
-          "description": "Floating: where the polkit prompt sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
-          "label": "Polkit Prompt Position"
-        },
         "position-session": {
           "description": "Floating: where the session panel sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
           "label": "Position"
-        },
-        "position-wallpaper": {
-          "description": "Floating: where the wallpaper picker sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
-          "label": "Wallpaper Picker Position"
         },
         "shadow": {
           "description": "Cast the global surface shadow from panel surfaces"
@@ -4888,10 +4630,6 @@
           "description": "Caption each thumbnail with its file name in the wallpaper picker.",
           "label": "Show File Names"
         },
-        "launcher-gif-api-key": {
-          "description": "Key for GIFs and Stickers from klipy.com",
-          "label": "GIF API Key"
-        },
         "launcher-emoji-skin-tone": {
           "description": "Skin tone for emoji that have tones",
           "label": "Emoji Skin Tone"
@@ -4899,8 +4637,8 @@
       },
       "power": {
         "session-actions": {
-          "description": "Session panel entries, order, custom commands, and icons",
-          "label": "Entries"
+          "description": "The buttons in the power menu, their order, and commands of your own",
+          "label": "Buttons"
         },
         "session-grid": {
           "description": "Display session panel actions in a grid layout",
@@ -4909,10 +4647,6 @@
         "session-grid-columns": {
           "description": "Number of columns for the grid layout",
           "label": "Columns"
-        },
-        "session-show-shortcuts": {
-          "description": "Show or hide the shortcut hints",
-          "label": "Show Shortcuts"
         }
       },
       "services": {
@@ -4925,8 +4659,8 @@
           "label": "Switch to New Audio Devices"
         },
         "audio-overdrive": {
-          "description": "Allow volume above 100%",
-          "label": "Audio Overdrive"
+          "description": "Louder than normal; the sound can distort",
+          "label": "Allow Volume Above 100%"
         },
         "bluetooth-connect-when-enabled": {
           "description": "Connect paired, trusted devices when Bluetooth turns on, at startup, and after resume",
@@ -4959,46 +4693,14 @@
           "description": "Collapse an event that appears in more than one of your calendars into a single entry",
           "label": "Merge Duplicate Events"
         },
-        "calendar-dedupe-ignore-patterns": {
-          "description": "Regular expressions removed from an event title before it is compared, so titles that differ only by a matched part still merge",
-          "label": "Ignore in Title When Merging"
-        },
-        "calendar-digest-time": {
-          "description": "Time of day for a single notification listing all-day events. Leave empty to disable.",
-          "label": "All-Day Digest Time"
-        },
         "calendar-edit": {
           "button": "Edit",
           "button-reconnect": "Reconnect",
           "button-retry": "Retry"
         },
-        "calendar-event-date-format": {
-          "description": "The date format shown above the event list in calendar views",
-          "label": "Event Date Format"
-        },
-        "calendar-event-time-format": {
-          "description": "The time format shown for calendar events in calendar views",
-          "label": "Event Time Format"
-        },
-        "calendar-hide-past-events": {
-          "description": "Hide today's finished events from the event list; when off, all past events are shown",
-          "label": "Hide Past Events"
-        },
-        "calendar-past-events-threshold": {
-          "description": "With Hide Past Events on, keep today's events visible for this many minutes after they end (0 hides them as soon as they end)",
-          "label": "Past Events Threshold"
-        },
-        "calendar-refresh-interval": {
-          "description": "How often to sync calendar events (minutes)",
-          "label": "Refresh Interval"
-        },
         "calendar-reminder-lead": {
           "description": "How far ahead to notify for events that set no reminder of their own.",
-          "label": "Default Reminder Lead"
-        },
-        "calendar-reminder-use-event": {
-          "description": "Honor the reminder set on each event. When off, every event uses the default lead time.",
-          "label": "Use Event Reminders"
+          "label": "Remind Me Before"
         },
         "calendar-reminders": {
           "description": "Notify before an event starts.",
@@ -5021,38 +4723,30 @@
           "label": "Week Numbers"
         },
         "custom-schedule": {
-          "description": "Use manual sunrise/sunset times instead of computing from coordinates",
-          "label": "Custom Schedule"
+          "description": "Use the times below in place of sunset and sunrise where you are. Automatic light and dark mode follows them too",
+          "label": "Set My Own Hours"
         },
         "day-temperature": {
           "description": "Color temperature during the day (Kelvin)",
           "label": "Day Temperature"
         },
         "ddcutil": {
-          "description": "Control external monitor brightness via DDC/CI",
-          "label": "DDC/CI (ddcutil)",
-          "requires-ddcutil": "Install ddcutil to enable DDC/CI brightness control"
+          "description": "Change the brightness of external displays over their cable (DDC/CI)",
+          "label": "Control External Displays",
+          "requires-ddcutil": "Install the ddcutil package to change the brightness of external displays"
         },
         "force-night-light": {
-          "description": "Always apply night light regardless of time",
-          "label": "Force Night Light"
-        },
-        "latitude": {
-          "description": "Manual latitude for the sunrise/sunset schedule, used when auto-locate and address are off",
-          "label": "Latitude"
+          "description": "The warm colors stay on by day too",
+          "label": "Keep On All Day"
         },
         "location-address": {
-          "description": "City or address to locate, used when auto-locate is off",
-          "label": "Address",
+          "description": "For weather, night light and automatic light and dark mode",
+          "label": "City",
           "placeholder": "City, Country"
         },
         "location-auto-locate": {
-          "description": "Use the system location service (GeoClue). Without it, your IP address is looked up through noctalia.dev",
-          "label": "Auto-Locate"
-        },
-        "longitude": {
-          "description": "Manual longitude for the sunrise/sunset schedule, used when auto-locate and address are off",
-          "label": "Longitude"
+          "description": "Uses the system location service instead of a city",
+          "label": "Find My Location"
         },
         "automatic-brightness": {
           "description": "Change the built-in screen's brightness with the light around you. It learns from your own changes",
@@ -5074,10 +4768,6 @@
           "description": "Prevent the screen from going completely dark",
           "label": "Minimum Brightness"
         },
-        "mpris-blacklist": {
-          "description": "Players to ignore for media controls and Now Playing",
-          "label": "MPRIS Player Blacklist"
-        },
         "night-light": {
           "description": "Shift screen colors warmer at night",
           "label": "Night Light",
@@ -5096,87 +4786,36 @@
           "description": "Play a sound when notifications arrive",
           "label": "Notification Sounds"
         },
-        "power-sounds": {
-          "description": "Play a sound when the charger connects or disconnects",
-          "label": "Power Sounds"
-        },
         "screenshot-sounds": {
           "description": "Play a sound on screenshot capture",
           "label": "Screenshot Sounds"
         },
         "shell-sounds": {
-          "description": "Master toggle for shell sound effects",
-          "label": "Shell Sounds"
+          "description": "Sounds the desktop itself plays",
+          "label": "Play Sound Effects"
         },
         "sound-theme": {
-          "default": "Default",
-          "description": "Sound theme used for shell sound effects",
-          "label": "Sound Theme"
+          "default": "Default"
         },
         "sound-volume": {
-          "description": "Volume for shell sound effects",
-          "label": "Sound Volume"
+          "description": "How loud the sound effects are",
+          "label": "Volume"
         },
         "sunrise": {
-          "description": "Manual sunrise time in HH:MM, used when no location is set",
-          "label": "Sunrise"
+          "description": "24-hour time, for example 07:00",
+          "label": "Day Starts"
         },
         "sunset": {
-          "description": "Manual sunset time in HH:MM, used when no location is set",
-          "label": "Sunset"
+          "description": "24-hour time, for example 20:00",
+          "label": "Night Starts"
         },
         "sync-monitor-brightness": {
-          "description": "Sync the brightness of all monitors",
-          "label": "Sync Monitor Brightness"
+          "description": "One brightness slider moves every display",
+          "label": "Same Brightness on All Displays"
         },
         "background-warning": {
           "description": "Notify when an app with no window keeps using memory or duplicates a shell feature",
           "label": "Background Service Warnings"
-        },
-        "system-monitor": {
-          "cpu-poll": {
-            "description": "Seconds between CPU usage, CPU temperature, and load average samples (0 disables)",
-            "label": "CPU Poll Interval"
-          },
-          "description": "Sample CPU, memory, network, load, temperature, and disk statistics",
-          "disk-poll": {
-            "description": "Seconds between disk usage and swap usage samples (0 disables)",
-            "label": "Disk Poll Interval"
-          },
-          "gpu-poll": {
-            "description": "Seconds between GPU temperature, usage, and VRAM samples; the GPU is only sampled while something displays a GPU stat, so an idle machine is never woken (0 disables entirely)",
-            "label": "GPU Poll Interval"
-          },
-          "label": "System Monitor",
-          "memory-poll": {
-            "description": "Seconds between RAM usage samples (0 disables)",
-            "label": "Memory Poll Interval"
-          },
-          "network-poll": {
-            "description": "Seconds between network throughput samples (0 disables)",
-            "label": "Network Poll Interval"
-          },
-          "stats": {
-            "cpu-freq": "CPU Freq",
-            "cpu-temp": "CPU Temp",
-            "cpu-usage": "CPU Usage",
-            "disk-free": "Disk Free",
-            "disk-free-pct": "Disk Free %",
-            "disk-usage": "Disk Usage",
-            "disk-used": "Disk Used",
-            "disk-used-pct": "Disk Used %",
-            "gpu-temp": "GPU Temp",
-            "gpu-usage": "GPU Usage",
-            "gpu-vram": "GPU VRAM",
-            "network-rx": "Download",
-            "network-tx": "Upload",
-            "ram-usage": "RAM Usage",
-            "swap-usage": "Swap Usage"
-          },
-          "threshold": {
-            "description": "Activity threshold (left) and critical threshold (right)",
-            "label": "{stat}"
-          }
         },
         "volume-change-sound": {
           "description": "Sound file used for volume feedback",
@@ -5191,87 +4830,34 @@
           "description": "Enable the weather service via open-meteo.com",
           "label": "Weather"
         },
-        "weather-effects": {
-          "description": "Show visual weather effects",
-          "label": "Weather Effects"
-        },
-        "weather-refresh-interval": {
-          "description": "How often to refresh weather data (minutes)",
-          "label": "Refresh Interval"
-        },
         "weather-unit": {
           "description": "Unit system for weather display",
           "label": "Units"
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Hide Automatically"
-        },
-        "background-opacity": {
-          "label": "Background Opacity"
-        },
-        "contact-shadow": {
-          "label": "Contact Shadow"
-        },
-        "corner-bottom-left": {
-          "label": "Bottom Left Radius"
-        },
-        "corner-bottom-right": {
-          "label": "Bottom Right Radius"
-        },
-        "corner-radius": {
-          "label": "Corner Radius"
-        },
-        "corner-top-left": {
-          "label": "Top Left Radius"
-        },
-        "corner-top-right": {
-          "label": "Top Right Radius"
-        },
-        "cross-axis-padding": {
-          "label": "Cross Axis Padding"
-        },
-        "edge-margin": {
-          "label": "Edge Margin"
-        },
         "enabled": {
           "label": "Enabled"
         },
-        "ends-margin": {
-          "label": "Ends Margin"
-        },
-        "main-axis-padding": {
-          "label": "Main Axis Padding"
-        },
-        "opposite-edge-margin": {
-          "label": "Opposite Edge Margin"
+        "hide": {
+          "label": "Hide"
         },
         "position": {
           "label": "Position"
         },
-        "reserve-space": {
-          "label": "Reserve Space"
-        },
-        "shadow": {
-          "label": "Shadow"
-        },
         "shadow-alpha": {
-          "label": "Shadow Opacity"
-        },
-        "shadow-direction": {
-          "label": "Shadow Direction"
+          "label": "Panel Shadow Strength"
         }
       },
       "shell": {
         "avatar-path": {
-          "description": "Path to a custom avatar image; large images are cropped and resized automatically",
-          "label": "Avatar Path",
+          "description": "Shown in the launcher, Control Center and on the lock screen",
+          "label": "Picture",
           "placeholder": "/path/to/avatar.png"
         },
         "clipboard-auto-paste": {
-          "description": "Automatically paste clipboard selections",
-          "label": "Clipboard Auto-Paste"
+          "description": "An entry you choose goes straight into the window you were in",
+          "label": "Paste When I Choose"
         },
         "clipboard-confirm-clear-history": {
           "description": "Ask before clearing clipboard history or deleting an unpinned entry from the panel; when off, those actions apply immediately (pinned entries still ask before delete)",
@@ -5286,8 +4872,8 @@
           "label": "History Size"
         },
         "clipboard-image-action": {
-          "description": "Command to run from image clipboard entries; use {path} for the file path, {stdin} to mark the stdin position, or omit {path} to pipe automatically",
-          "label": "Image Action Command",
+          "description": "Runs from the button on a copied image. {path} is the image file; without it the image arrives on standard input",
+          "label": "Open Images With",
           "placeholder": "gimp {path} or satty -f -"
         },
         "clipboard-keep-from-closed-apps": {
@@ -5307,20 +4893,12 @@
           "label": "Clipboard History Storage"
         },
         "date-format": {
-          "description": "Default date format for shell UI without its own setting",
-          "label": "Date Format"
+          "description": "How the date reads",
+          "label": "Date in the Bar"
         },
         "greeter-sync-auto": {
-          "description": "Automatically sync the greeter whenever wallpaper, colors, theme mode, or shell font change. Authorization still follows system policy; this setting does not enable passwordless sync.",
-          "label": "Auto-Sync Greeter"
-        },
-        "greeter-sync-privilege-command": {
-          "description": "Override privilege launch for greeter Sync Now. Legacy mode (an older helper or a custom greeter state directory) accepts another administrator escalator. Constrained sync appends --sync and requires the prefix to ultimately launch pkexec (example: ghostty -e pkexec)",
-          "label": "Greeter Sync Privilege Command"
-        },
-        "keyboard-layout-custom-labels": {
-          "description": "Map keyboard layout names to labels used throughout the shell",
-          "label": "Keyboard Layout Labels"
+          "description": "Copies again when the wallpaper, colors or font change. It can ask for the administrator password",
+          "label": "Copy Automatically"
         },
         "launch-apps-as-systemd-services": {
           "description": "Launches applications in separate systemd services so they don't share Andromeda's cgroup",
@@ -5329,160 +4907,27 @@
         },
         "launch-apps-custom-command": {
           "description": "Wraps apps launched from the launcher, dock, and taskbar; substitutes $CMD with the original command",
-          "label": "Custom App Launch Command",
-          "placeholder": "$CMD"
+          "label": "Custom App Launch Command"
         },
         "offline-mode": {
           "description": "Block all outgoing network requests",
           "label": "Offline Mode"
         },
-        "osd-background-opacity": {
-          "description": "Background opacity of OSD popups",
-          "label": "Background Opacity"
-        },
-        "osd-border": {
-          "description": "Draw an outline around OSD popups",
-          "label": "Border"
-        },
-        "osd-border-color": {
-          "description": "Color role for the OSD popup outline; fixed hex colors are also supported",
-          "label": "Border Color"
-        },
-        "osd-border-width": {
-          "description": "Outline width of OSD popups in pixels; 0 hides the outline",
-          "label": "Border Width"
-        },
         "osd-enabled": {
-          "description": "Master switch for all OSD popups; when off no OSD is shown",
-          "label": "Enable OSD"
-        },
-        "osd-follow-focused-output": {
-          "description": "Show new OSD popups on the focused monitor; visible popups stay where they appeared",
-          "label": "Follow Focused Output"
-        },
-        "osd-hide-delay": {
-          "description": "How long an OSD popup remains visible before hiding",
-          "label": "Hide Delay"
-        },
-        "osd-kinds-bluetooth": {
-          "description": "Show an OSD popup when Bluetooth is toggled",
-          "label": "Bluetooth"
-        },
-        "osd-kinds-brightness": {
-          "description": "Show an OSD popup when display brightness changes",
-          "label": "Brightness"
-        },
-        "osd-kinds-caffeine": {
-          "description": "Show an OSD popup when the caffeine (idle inhibitor) state changes",
-          "label": "Caffeine"
-        },
-        "osd-kinds-custom": {
-          "description": "Show custom OSD popups sent by plugins or scripts",
-          "label": "Custom"
-        },
-        "osd-kinds-dnd": {
-          "description": "Show an OSD popup when Do Not Disturb is toggled",
-          "label": "Do Not Disturb"
-        },
-        "osd-kinds-keyboard-backlight": {
-          "description": "Show an OSD popup when the keyboard backlight level changes",
-          "label": "Keyboard Backlight"
-        },
-        "osd-kinds-keyboard-layout": {
-          "description": "Show an OSD popup when the input keyboard layout changes",
-          "label": "Keyboard Layout"
-        },
-        "osd-kinds-lock-keys": {
-          "description": "Show OSD popups for Caps Lock, Num Lock, and Scroll Lock changes",
-          "label": "Lock Keys"
-        },
-        "osd-kinds-media": {
-          "description": "Show an OSD popup when a new track starts playing",
-          "label": "Now Playing"
-        },
-        "osd-kinds-media-volume": {
-          "description": "Show an OSD popup when a media player's volume changes",
-          "label": "Media Volume"
-        },
-        "osd-kinds-nightlight": {
-          "description": "Show an OSD popup when night light is toggled",
-          "label": "Night Light"
-        },
-        "osd-kinds-power-profile": {
-          "description": "Show an OSD popup when the power profile changes",
-          "label": "Power Profile"
-        },
-        "osd-kinds-privacy": {
-          "description": "Show an OSD popup when microphone, camera, or screen-share capture starts or stops",
-          "label": "Privacy"
-        },
-        "osd-kinds-volume": {
-          "description": "Show OSD popups when volume changes; use advanced settings to control output and input separately",
-          "label": "Volume"
-        },
-        "osd-kinds-volume-input": {
-          "description": "Show an OSD popup when input (microphone) volume changes",
-          "label": "Input Volume"
-        },
-        "osd-kinds-volume-output": {
-          "description": "Show an OSD popup when output (speaker) volume changes",
-          "label": "Output Volume"
-        },
-        "osd-kinds-wifi": {
-          "description": "Show an OSD popup when Wi-Fi is toggled",
-          "label": "Wi-Fi"
-        },
-        "osd-monitors": {
-          "description": "Choose which monitors show OSD popups; leave empty to show on all monitors",
-          "label": "Monitors"
-        },
-        "osd-offset-x": {
-          "description": "Absolute horizontal margin from the screen edge",
-          "label": "Horizontal Margin"
-        },
-        "osd-offset-y": {
-          "description": "Absolute vertical margin from the screen edge",
-          "label": "Vertical Margin"
-        },
-        "osd-orientation": {
-          "description": "Layout direction for OSD popups",
-          "label": "Orientation"
+          "description": "A short pop-up when volume, brightness and similar things change",
+          "label": "Show Pop-Ups"
         },
         "osd-position": {
-          "description": "Screen position for OSD popups",
-          "label": "Screen Position"
-        },
-        "osd-position-vertical": {
-          "description": "Screen position when slider orientation is vertical",
-          "label": "Vertical Position"
-        },
-        "osd-scale": {
-          "description": "Scale OSD popups relative to the shell UI scale (1.0 keeps the default size)",
-          "label": "Scale"
+          "description": "Where the pop-ups show",
+          "label": "Position"
         },
         "password-style": {
-          "description": "Visual style for password input masking",
-          "label": "Password Style"
+          "description": "What shows for each character you type in a password",
+          "label": "Password Characters"
         },
         "automount-drives": {
           "description": "Mount USB drives and memory cards when you insert them",
           "label": "Mount Drives Automatically"
-        },
-        "polkit-agent": {
-          "description": "Enable the built-in authentication agent",
-          "label": "Polkit Agent"
-        },
-        "privacy-cam-filter-regex": {
-          "description": "Regex for camera apps to ignore in privacy indicators and OSDs",
-          "label": "Camera Filter Regex"
-        },
-        "privacy-mic-filter-regex": {
-          "description": "Regex for microphone apps to ignore in privacy indicators and OSDs",
-          "label": "Microphone Filter Regex"
-        },
-        "privacy-screen-filter-regex": {
-          "description": "Regex for screen-sharing apps to ignore in privacy indicators and OSDs",
-          "label": "Screen Sharing Filter Regex"
         },
         "readline-shortcuts": {
           "description": "Use readline-style shortcuts in every text field (Ctrl+A moves to the start of the line instead of selecting all)",
@@ -5498,41 +4943,25 @@
           "label": "Reset Screen Time Data"
         },
         "screenshot-annotate": {
-          "description": "Open the annotation editor on every screenshot; Done applies the save, clipboard, and pipe settings",
-          "label": "Annotate Before Delivering"
-        },
-        "screenshot-close-on-copy": {
-          "description": "Close after a successful copy from the editor, including when opened directly",
-          "label": "Close Editor After Copying"
-        },
-        "screenshot-close-on-save": {
-          "description": "Close after a successful save from the editor, including when opened directly",
-          "label": "Close Editor After Saving"
-        },
-        "screenshot-confirm-region": {
-          "description": "After drawing a region, keep the overlay open until you confirm with Enter or Space",
-          "label": "Confirm Region"
-        },
-        "screenshot-copy-on-close": {
-          "description": "Copy the annotated image to the clipboard when closing the editor with the cancel key or close button",
-          "label": "Copy on Close"
+          "description": "Every screenshot opens in the editor first; Done then copies and saves it",
+          "label": "Open the Editor"
         },
         "screenshot-copy-to-clipboard": {
           "description": "Place the captured PNG on the clipboard selection",
           "label": "Copy to Clipboard"
         },
         "screenshot-directory": {
-          "description": "Folder for saved screenshot files; leave empty to use the standard XDG Pictures directory",
-          "label": "Output Directory",
-          "placeholder": "XDG Pictures directory"
+          "description": "Where screenshots are saved. Empty: your Pictures folder",
+          "label": "Folder",
+          "placeholder": "Pictures"
         },
         "screenshot-append-mode-suffix": {
           "description": "Add the capture mode (region, window, ...) to saved filenames",
           "label": "Mode in Filename"
         },
         "screenshot-filename-pattern": {
-          "description": "strftime pattern without extension (the format's extension is added); use %s for unix epoch",
-          "label": "Filename Pattern"
+          "description": "%Y, %m, %d, %H, %M and %S stand for the date and time",
+          "label": "File Name"
         },
         "screenshot-format": {
           "description": "File format for saved screenshots; clipboard copies and pipe commands always receive PNG",
@@ -5547,28 +4976,12 @@
         },
         "screenshot-pipe-command": {
           "description": "Program and arguments (quotes allowed, no shell) with the PNG on stdin; the saved file path is in ANDROMEDA_SCREENSHOT_PATH. For annotators or uploaders (for example: swappy -f - or satty -f -)",
-          "label": "Pipe Command",
+          "label": "Command",
           "placeholder": "swappy -f -"
         },
         "screenshot-pipe-to-command": {
-          "description": "Send the captured PNG to a command on stdin",
-          "label": "Pipe to Command"
-        },
-        "screenshot-quality": {
-          "description": "Compression quality for JPEG, WebP, and JPEG XL files; 100 saves WebP and JPEG XL losslessly",
-          "label": "Quality"
-        },
-        "screenshot-region-border-width": {
-          "description": "Width of the border around the selected region",
-          "label": "Region Border Width"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Opacity of the darkened area around the selected region",
-          "label": "Region Dim Opacity"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modifier to move or resize a selected region: left-drag to move, right-drag to resize from the outer thirds (corners resize both axes). None (default) keeps the plain drag-to-adjust behavior. With Space, only Enter confirms the region",
-          "label": "Move/Resize Modifier"
+          "description": "The command gets the picture on standard input, for example to upload it",
+          "label": "Run a Command"
         },
         "screenshot-remember-last-region": {
           "description": "Pre-select the last region (including after cancel) on the next region screenshot",
@@ -5582,18 +4995,6 @@
           "description": "Include the mouse pointer in screenshots",
           "label": "Show Cursor"
         },
-        "screenshot-show-region-dimensions": {
-          "description": "Show the size badge while resizing or moving a region",
-          "label": "Show Region Dimensions"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Show the confirm hint with keybinds (Copy, Save, Cancel) while confirming a region",
-          "label": "Show Region Hint"
-        },
-        "screenshot-skip-annotate-on-copy-save": {
-          "description": "Copy and Save in the region overlay deliver immediately; Enter and Space still open the editor",
-          "label": "Skip Editor on Copy or Save"
-        },
         "settings-expand-all-groups": {
           "description": "Show the Plugins page groups (plugins and sources) on one scrolling page instead of as tabs",
           "label": "Show Plugin Groups Without Tabs"
@@ -5602,50 +5003,34 @@
           "description": "Show the wallpaper through the Settings background",
           "label": "Translucent Settings Window"
         },
-        "show-location": {
-          "description": "Show location name in weather widgets",
-          "label": "Show Location"
-        },
         "sync-greeter": {
-          "button": "Sync Now",
-          "description": "Copy the current appearance and monitor arrangement to Andromeda Greeter. Administrator approval is requested unless system policy authorizes passwordless sync for your user.",
-          "label": "Andromeda Greeter"
+          "button": "Copy Now",
+          "description": "Gives the login screen your wallpaper, colors, font and display arrangement",
+          "label": "Copy My Look to the Login Screen"
         },
         "time-format": {
-          "description": "Default time format for shell UI without its own setting",
-          "label": "Time Format"
+          "description": "24-hour or 12-hour clock",
+          "label": "24-Hour Time"
         },
         "andromeda-audio-provider": {
           "description": "Share the audio spectrum with Andromeda effects, even without a visualizer widget",
           "label": "Provide Audio to Andromeda"
         },
         "andromeda-overview-close-on-launch": {
-          "description": "Close the overview when an app launches from the launcher while the andromeda overview is open",
-          "label": "Close on Launch"
+          "description": "The overview closes when you open an app from it",
+          "label": "Close After Opening an App"
         },
         "window-switcher-current-workspace-only": {
           "description": "List only windows on the active workspace; turn off to include windows from every workspace",
           "label": "Current Workspace Only"
         },
         "window-switcher-mru": {
-          "description": "Order windows in the switcher by most recently used rather than workspace and screen layout",
-          "label": "Most Recently Used Order"
+          "description": "The window you used last comes first. Off: windows follow their place on screen",
+          "label": "Recent Windows First"
         },
         "window-switcher-show-all-outputs": {
-          "description": "List windows from every monitor; turn off to list only windows on the monitor showing the switcher",
-          "label": "Show All Monitors"
-        },
-        "window-switcher-show-app-icon": {
-          "description": "Show each application's icon over its window preview",
-          "label": "Show Application Icon"
-        },
-        "window-switcher-show-caption": {
-          "description": "Show window titles and application names below their previews",
-          "label": "Show Caption"
-        },
-        "window-switcher-show-count": {
-          "description": "Show the current position and total window count above the previews",
-          "label": "Show Window Count"
+          "description": "Off: only windows on the display where the switcher shows",
+          "label": "Windows From All Displays"
         },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",
@@ -5688,45 +5073,37 @@
       },
       "wallpaper": {
         "automation": {
-          "description": "Cycle wallpapers automatically on a timer",
-          "label": "Automatic Rotation"
+          "description": "The wallpaper changes on a timer",
+          "label": "Change Automatically"
         },
         "automation-interval": {
-          "description": "Seconds between wallpaper changes",
-          "label": "Rotation Interval"
+          "label": "Change Every"
         },
         "automation-order": {
           "description": "Pick wallpapers randomly or alphabetically",
           "label": "Order"
         },
-        "automation-pause-on-fullscreen": {
-          "description": "Hold rotation while a window is fullscreen",
-          "label": "Pause in Fullscreen"
-        },
-        "automation-recursive": {
-          "description": "Search nested folders for wallpapers",
-          "label": "Include Subfolders"
-        },
         "directory": {
-          "description": "Folder containing wallpapers; leave empty to use the standard XDG Pictures directory",
-          "label": "Wallpaper Directory"
+          "description": "Where your wallpapers are. Empty: your Pictures folder",
+          "label": "Wallpaper Folder"
         },
         "directory-dark": {
-          "description": "Wallpaper folder used in dark theme mode",
-          "label": "Dark Mode Directory",
-          "placeholder": "~/Pictures/Wallpapers"
+          "description": "Used in dark mode in place of the folder above",
+          "label": "Dark Mode Folder",
+          "placeholder": "Same Folder"
         },
         "directory-light": {
-          "description": "Wallpaper folder used in light theme mode",
-          "label": "Light Mode Directory",
-          "placeholder": "~/Pictures/Wallpapers"
+          "description": "Used in light mode in place of the folder above",
+          "label": "Light Mode Folder",
+          "placeholder": "Same Folder"
         },
         "edge-smoothness": {
           "description": "Feathering of transition edges between wallpapers",
           "label": "Edge Smoothness"
         },
         "enabled": {
-          "description": "Enable the wallpaper service"
+          "description": "Off: a plain background",
+          "label": "Show Wallpaper"
         },
         "fill-color": {
           "description": "Solid color shown behind image in uncovered areas",
@@ -5737,24 +5114,19 @@
           "label": "Fill Mode"
         },
         "monitor-directory": {
-          "label": "Wallpaper Directory"
+          "label": "Wallpaper Folder"
         },
         "monitor-directory-dark": {
-          "label": "Dark Mode Directory",
-          "placeholder": "~/Pictures/Wallpapers"
+          "label": "Dark Mode Folder",
+          "placeholder": "Same Folder"
         },
         "monitor-directory-light": {
-          "label": "Light Mode Directory",
-          "placeholder": "~/Pictures/Wallpapers"
-        },
-        "panel": {
-          "button": "Open Panel",
-          "description": "Open the wallpaper picker panel",
-          "label": "Wallpaper Panel"
+          "label": "Light Mode Folder",
+          "placeholder": "Same Folder"
         },
         "per-monitor-directories": {
-          "description": "Use separate wallpaper folders for each monitor",
-          "label": "Per-Monitor Directories"
+          "description": "Each display gets its own wallpaper folder",
+          "label": "Separate Folders per Display"
         },
         "transition-duration": {
           "description": "Length of the wallpaper change animation in milliseconds",
@@ -5765,13 +5137,24 @@
           "label": "Animate on Startup"
         },
         "transitions": {
-          "description": "Effects available when changing wallpaper (one is picked at random per change)",
-          "label": "Transition Effects"
+          "label": "Transition",
+          "none": "None",
+          "random": "Random",
+          "several": "Several Effects"
+        },
+        "picture": {
+          "choose-folder": "Choose Folder…",
+          "display": "Display",
+          "empty-folder": "There are no pictures in the wallpaper folder.",
+          "label": "Picture",
+          "missing-folder": "The wallpaper folder is missing.",
+          "previous": "Use Previous Picture",
+          "show-all": "Show All"
         }
       },
       "andromeda": {
         "appearance-border-width": {
-          "label": "Border Width",
+          "label": "Window Border",
           "description": "Thickness of the border drawn around every window"
         },
         "appearance-corner-radius": {
@@ -5823,39 +5206,29 @@
           "label": "Reduce Transparency",
           "description": "Draw glass panels as solid surfaces and turn blur off"
         },
-        "appearance-glass": {
+        "appearance-glass-tint": {
           "label": "Tint",
-          "description": "How dense the colour of every glass surface is, from Clear to Frosted"
+          "description": "How frosted the bar, dock, menus and panels are, from Clear to Frosted"
         },
-        "appearance-frost": {
+        "appearance-glass-blur": {
           "label": "Blur",
-          "description": "How much glass blurs the background, from Light to Full"
+          "description": "How much desktop glass softens the background, from Soft to Strong"
         },
-        "appearance-glass-style": {
-          "label": "Style",
-          "description": "Clear and Liquid bend the background like a lens; Tinted is the design glass; Frosted takes your own tint and blur",
-          "options": {
-            "frosted": "Frosted",
-            "liquid": "Liquid",
-            "clear": "Clear",
-            "tinted": "Tinted"
-          }
+        "appearance-glass-lens": {
+          "label": "Lens",
+          "description": "How strongly glass edges bend the background, from Subtle to Strong"
         },
         "appearance-edge-reflection": {
           "label": "Edge Reflection",
           "description": "Light catches the glass edges and follows the pointer"
         },
-        "appearance-liquid-tint": {
+        "appearance-window-glass-tint": {
           "label": "Tint",
-          "description": "How dense the colour of liquid glass is, from Clear to Frosted"
+          "description": "How solid the glass of app windows is, from Clear to Solid"
         },
-        "appearance-liquid": {
-          "label": "Lens",
-          "description": "How strongly glass edges bend the background, from Subtle to Strong"
-        },
-        "appearance-liquid-blur": {
+        "appearance-window-glass-blur": {
           "label": "Blur",
-          "description": "How much liquid glass softens the background, from Soft to Strong"
+          "description": "How much the glass of app windows softens the background, from Soft to Strong"
         },
         "appearance-reduce-motion": {
           "label": "Reduce Motion",
@@ -6002,7 +5375,7 @@
           }
         },
         "appearance-title-bar-mode": {
-          "label": "Title Bars",
+          "label": "Show Title Bars",
           "description": "Title bars on windows that do not draw their own; Automatic shows them on Free desktops only",
           "options": {
             "auto": "Automatic",
@@ -6098,12 +5471,16 @@
             "always": "Always"
           }
         },
+        "input-focus-follows-mouse-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, a window takes focus on a click where windows overlap"
+        },
         "input-window-snapping": {
           "label": "Window Snapping",
           "description": "Drag a window to a screen edge or corner to fill half or a quarter"
         },
         "input-snap-layouts-hover": {
-          "label": "Snap Layouts on Maximize Hover",
+          "label": "Layouts on the Maximize Button",
           "description": "Rest the pointer on a maximize button to pick a layout"
         },
         "input-snap-groups": {
@@ -6113,6 +5490,10 @@
         "input-cursor-follows-focus": {
           "label": "Cursor Follows Focus",
           "description": "Move the pointer to a window when it gets focus from the keyboard"
+        },
+        "input-cursor-follows-focus-floating": {
+          "label": "Also in the Free Layout",
+          "description": "Off, the pointer stays where it is when the keyboard moves focus"
         },
         "general-focus-on-activate": {
           "label": "Focus on Activation",
@@ -6139,7 +5520,7 @@
           "description": "Run an action when the pointer rests in the top left corner"
         },
         "hot-corners-top-left-action": {
-          "label": "Top Left Action",
+          "label": "Top Left",
           "description": "What the corner does"
         },
         "hot-corners-top-left-delay-ms": {
@@ -6151,7 +5532,7 @@
           "description": "Run an action when the pointer rests in the top right corner"
         },
         "hot-corners-top-right-action": {
-          "label": "Top Right Action",
+          "label": "Top Right",
           "description": "What the corner does"
         },
         "hot-corners-top-right-delay-ms": {
@@ -6163,7 +5544,7 @@
           "description": "Run an action when the pointer rests in the bottom left corner"
         },
         "hot-corners-bottom-left-action": {
-          "label": "Bottom Left Action",
+          "label": "Bottom Left",
           "description": "What the corner does"
         },
         "hot-corners-bottom-left-delay-ms": {
@@ -6175,22 +5556,32 @@
           "description": "Run an action when the pointer rests in the bottom right corner"
         },
         "hot-corners-bottom-right-action": {
-          "label": "Bottom Right Action",
+          "label": "Bottom Right",
           "description": "What the corner does"
         },
         "hot-corners-bottom-right-delay-ms": {
           "label": "Bottom Right Delay",
           "description": "How long the pointer rests in the corner first"
         },
+        "background-apps": {
+          "label": "Apps in the Background",
+          "description": "Save Power gives hidden apps less processor time and pauses them in Power Saver. Pause also pauses apps with no open window while on battery",
+          "options": {
+            "normal": "Run Normally",
+            "save": "Save Power",
+            "pause": "Pause"
+          }
+        },
         "hot-corner-actions": {
+          "none": "Off",
           "launcher": "Launcher",
           "control-center": "Control Center",
           "window-switcher": "Window Switcher",
           "overview": "Overview"
         },
         "general-mod-key": {
-          "label": "Mod Key",
-          "description": "The key shortcuts written with Mod use",
+          "label": "Main Shortcut Key",
+          "description": "Hold this key for desktop shortcuts",
           "options": {
             "Super": "Super",
             "Alt": "Alt",
@@ -6203,7 +5594,7 @@
     "session-actions": {
       "add": "Add Action",
       "clear-glyph": "Clear",
-      "command-label": "Shell command",
+      "command-label": "Shell Command",
       "command-placeholder": "Optional bash command, leave empty for built-in behavior",
       "command-required-placeholder": "Shell command to run",
       "countdown-seconds-description": "Wait this many seconds before running. Activate again to confirm immediately. 0 runs at once.",
@@ -6213,7 +5604,7 @@
       "kind-section-label": "Behavior",
       "label-field": "Label",
       "label-placeholder": "Optional button text",
-      "lockscreen-shortcut-label": "Lock screen shortcut",
+      "lockscreen-shortcut-label": "Lock Screen Shortcut",
       "shortcut-label": "Shortcut",
       "variant": {
         "default": "Default",
@@ -6223,7 +5614,7 @@
         "primary": "Primary",
         "secondary": "Secondary"
       },
-      "variant-label": "Button style"
+      "variant-label": "Button Style"
     },
     "storage-recovery": {
       "button": "Reset Private Storage",
@@ -6734,16 +6125,12 @@
         "temp": "Temperature"
       },
       "map-placeholders": {
-        "effects-profile-name": "Profile name",
-        "glyph-name": "Glyph name",
         "key": "Key",
         "label": "Label",
-        "layout-name": "Layout name",
         "value": "Value"
       },
       "options": {
         "always": "Always",
-        "auto": "Auto",
         "both": "Both",
         "compact": "Compact",
         "count": "Count",
@@ -6751,13 +6138,13 @@
         "dots": "Dots",
         "focus-hint": "Focus Hint",
         "full": "Full",
-        "glyph": "Glyph",
+        "glyph": "Icon",
         "graphic": "Graphic",
         "hidden": "Hidden",
         "icon-and-text": "Icon and Text",
         "icon-only": "Icon Only",
         "icons": "Icons",
-        "id": "ID",
+        "id": "Number",
         "input": "Input",
         "instance": "Per Placement",
         "minimal": "Minimal",
@@ -6767,11 +6154,9 @@
         "on-hover": "On Hover",
         "output": "Output",
         "percent": "Percent",
-        "rate": "Rate",
+        "rate": "Power",
         "regular": "Regular",
         "replace": "Replace",
-        "scroll-gesture": "Once per Gesture",
-        "scroll-steps": "Every Step",
         "shared": "Shared",
         "short": "Short",
         "text": "Text",
@@ -6784,677 +6169,197 @@
       },
       "settings": {
         "actions": {
-          "description": "What each mouse gesture does on this widget; pick a command, run a shell command, or disable it",
-          "label": "Gesture Actions"
-        },
-        "active-color": {
-          "description": "Color used for active privacy indicators; fixed hex colors are also supported",
-          "label": "Active Color"
-        },
-        "active-indicator-color": {
-          "description": "Color of the indicator below the active window icon",
-          "label": "Active Indicator Color"
-        },
-        "active-opacity": {
-          "description": "Opacity of the icon for the active (focused) window",
-          "label": "Active Icon Opacity"
-        },
-        "active-pill-size": {
-          "description": "Minimum active workspace pill length along the bar, as a multiple of pill thickness",
-          "label": "Active Pill Size",
-          "workspaces-description": "Minimum active workspace pill length along the bar, as a multiple of pill thickness; labels may expand beyond this"
+          "label": "Click and Scroll"
         },
         "album-art-only": {
-          "description": "Show only the album artwork without the track title",
           "label": "Album Art Only"
         },
-        "anchor": {
-          "description": "Pin this widget as the center alignment anchor",
-          "label": "Anchor"
-        },
-        "art-size": {
-          "description": "Media artwork size in pixels",
-          "label": "Art Size"
-        },
         "artist-first": {
-          "description": "Show the artist before the track title (Artist - Title)",
           "label": "Artist First"
         },
-        "bands": {
-          "description": "Number of visualizer bands",
-          "label": "Bands"
-        },
-        "cam-filter-regex": {
-          "description": "Regular expression for camera process names to ignore",
-          "label": "Camera Filter Regex"
+        "bar-slots": {
+          "description": "Icons beyond this number move into the drawer.",
+          "label": "Icons in Bar"
         },
         "capsule": {
-          "description": "Draw a capsule behind this widget",
-          "label": "Capsule"
-        },
-        "capsule-border": {
-          "description": "Color role for the capsule outline; fixed hex colors are also supported",
-          "label": "Capsule Border"
-        },
-        "capsule-border-width": {
-          "description": "Thickness of the capsule outline in pixels; only drawn when a capsule border color is set",
-          "label": "Capsule Border Width"
-        },
-        "capsule-fill": {
-          "description": "Color role for the capsule background; fixed hex colors are also supported",
-          "label": "Capsule Fill"
-        },
-        "capsule-foreground": {
-          "description": "Color role for content inside the capsule; fixed hex colors are also supported",
-          "label": "Capsule Foreground"
-        },
-        "capsule-opacity": {
-          "description": "Opacity of the capsule background",
-          "label": "Capsule Opacity"
-        },
-        "capsule-padding": {
-          "description": "Inner padding inside the capsule",
-          "label": "Capsule Padding"
-        },
-        "capsule-radius": {
-          "description": "Corner radius for this widget capsule; leave blank for automatic pill shape, or set 0 for square corners",
-          "label": "Capsule Radius",
-          "taskbar-description": "Corner radius for the widget capsule, workspace disc indicators, and workspace group capsules; leave blank for automatic pill shape, or set 0 for square corners",
-          "workspaces-description": "Corner radius for this widget capsule and workspace pills; leave blank for automatic pill shape, or set 0 for square corners"
-        },
-        "cell-size": {
-          "description": "Square cell for each button; 0 fits the icon",
-          "label": "Button Size"
-        },
-        "pill-width": {
-          "description": "Draw a search pill this many pixels wide with the search text; 0 shows the icon alone",
-          "label": "Search Pill Width"
-        },
-        "centered": {
-          "description": "Center visualizer bars instead of aligning them to the edge",
-          "label": "Centered"
-        },
-        "change-color-on-hover": {
-          "description": "Change a workspace's fill and label colors while the pointer hovers over it",
-          "label": "Change Color on Hover"
+          "label": "Background"
         },
         "color": {
-          "description": "Color role for this widget's icon and label; fixed hex colors are also supported",
           "label": "Color"
         },
-        "color-1": {
-          "description": "First gradient color in the visualizer",
-          "label": "Color 1"
-        },
-        "color-2": {
-          "description": "Second gradient color in the visualizer",
-          "label": "Color 2"
-        },
         "combine-apps": {
-          "description": "Show one button per app; \"When Full\" combines only when the buttons no longer fit",
+          "description": "\"When Full\" combines buttons only when they no longer fit.",
           "label": "Combine Taskbar Buttons"
         },
-        "custom-image": {
-          "description": "Path to a custom image; leave empty to use the icon glyph",
-          "dialog-title": "Select Custom Image",
-          "label": "Custom Image"
-        },
-        "custom-image-colorize": {
-          "description": "Tint the custom image with the widget Icon Color setting",
-          "label": "Colorize Custom Image"
-        },
-        "custom-label": {
-          "description": "Custom text shown beside the glyph or custom image; remains visible when Show Glyph is disabled",
-          "label": "Custom Label"
-        },
-        "detached-panel": {
-          "description": "Open the drawer as a floating panel instead of anchoring it to the bar edge",
-          "label": "Detached Panel"
-        },
         "device": {
-          "description": "Device to monitor or control",
           "label": "Device"
         },
         "display": {
-          "active-window-description": "Icon, title, or both on horizontal bars; vertical bars stay icon-only",
-          "description": "Display mode for this widget",
+          "active-window-description": "Vertical bars show only the icon.",
           "label": "Display"
         },
         "display-mode": {
-          "description": "Render the battery as a graphical shape, a Tabler icon, or label only",
-          "label": "Display Mode"
+          "label": "Icon Style"
         },
         "drawer": {
-          "description": "Show a tray button in the bar and open items in a panel",
           "label": "Use Drawer Panel"
         },
-        "bar-slots": {
-          "description": "Unpinned tray icons shown in the bar before the rest fold into the drawer",
-          "label": "Icons in Bar"
-        },
-        "drawer-columns": {
-          "description": "Number of tray icons per row in the drawer panel",
-          "label": "Drawer Columns"
-        },
-        "drawer-item-size": {
-          "description": "Size of tray icons inside the drawer panel in pixels",
-          "label": "Drawer Icon Size"
-        },
-        "effects-profile-glyphs": {
-          "description": "Map EasyEffects profile names to icon glyphs",
-          "label": "Effects Profile Glyphs"
-        },
-        "empty-color": {
-          "description": "Color role used for empty workspaces; fixed hex colors are also supported",
-          "label": "Empty Color"
-        },
-        "enable-scroll": {
-          "description": "Allow mouse wheel and trackpad scroll actions on this widget",
-          "label": "Enable Scroll"
-        },
-        "focused-color": {
-          "description": "Color role used for the focused workspace; fixed hex colors are also supported",
-          "label": "Focused Color"
-        },
-        "focused-output-only": {
-          "description": "Only highlight the active workspace on the focused monitor",
-          "label": "Highlight Focused Monitor Only",
-          "taskbar-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; active workspaces on other monitors use the occupied color and the inactive capsule style",
-          "workspaces-description": "Only highlight the active workspace on the monitor that has keyboard or pointer focus; other monitors show their active workspace as occupied instead"
-        },
         "follow-time-format": {
-          "description": "Show the hour in 12 or 24 hour time as set in Settings > Date & Time, even with a format of its own",
-          "label": "Follow 24-Hour Time"
-        },
-        "font-family": {
-          "description": "Typeface for this widget; leave empty to inherit the bar font",
-          "label": "Font Family"
-        },
-        "font-scale": {
-          "description": "Scale multiplier for text in this widget, independent of the widget's overall scale",
-          "label": "Font Scale"
-        },
-        "font-weight": {
-          "description": "Default inherits the bar font weight",
-          "label": "Font Weight"
+          "label": "Follow 12/24-Hour Setting"
         },
         "format": {
-          "description": "Format string; empty follows Settings > Date & Time",
+          "description": "Leave empty to use the Date & Time settings.",
           "label": "Format"
         },
         "glyph": {
-          "description": "Icon glyph name",
-          "label": "Glyph",
-          "volume-description": "Custom icon glyph; leave empty to use the built-in dynamic icons"
-        },
-        "glyph-position": {
-          "description": "Place the glyph or custom image and custom label relative to the value or visualization",
-          "label": "Glyph Position"
+          "label": "Icon"
         },
         "group-by-workspace": {
-          "description": "Group taskbar icons into workspace capsules when compositor data is available",
           "label": "Group by Workspace"
         },
-        "group-single-icon-per-app": {
-          "description": "When grouping by workspace with icons, collapse multiple windows from the same app into one icon with a count badge",
-          "label": "Single Icon per App"
-        },
-        "height": {
-          "description": "Widget height in pixels",
-          "label": "Height"
-        },
         "hidden": {
-          "description": "Tray item IDs to hide",
+          "description": "Tray item IDs that never appear.",
           "label": "Hidden Items"
         },
-        "hidden-workspaces": {
-          "description": "Workspace names whose windows are left out of the taskbar unless that workspace is active",
-          "label": "Hidden Workspaces"
-        },
         "hide-album-art": {
-          "description": "Hide the album artwork",
           "label": "Hide Album Art"
         },
         "hide-artist": {
-          "description": "Hide the artist name and only show the track title",
           "label": "Hide Artist"
         },
-        "hide-empty-workspaces": {
-          "description": "When grouping by workspace, omit capsules that have no running windows in the taskbar list.",
-          "label": "Hide Empty Workspaces"
-        },
         "hide-inactive": {
-          "description": "Hide inactive privacy icons and hide the widget when nothing is active",
-          "label": "Hide Inactive"
+          "label": "Hide When Not in Use"
         },
         "hide-passive": {
-          "description": "Hide tray items whose StatusNotifierItem status is Passive",
-          "label": "Hide Passive Items"
+          "label": "Hide Inactive Icons"
         },
         "hide-when-adapter-off": {
-          "description": "Hide the Bluetooth widget when adapter is powered off",
-          "label": "Hide When Adapter Off"
+          "label": "Hide When Bluetooth Is Off"
         },
         "hide-when-empty": {
-          "description": "Hide workspace pills when there are no open windows",
-          "label": "Hide When Empty",
-          "workspaces-description": "Hide workspace pills that have no open windows"
+          "label": "Hide Empty Workspaces"
         },
         "hide-when-full": {
-          "description": "Hide the battery widget when fully charged",
           "label": "Hide When Full"
         },
         "hide-when-idle": {
-          "description": "Hide the widget while the active MPRIS player is paused or stopped",
-          "label": "Hide When Idle"
+          "label": "Hide When Paused"
         },
         "hide-when-inactive": {
-          "description": "Hide the microphone widget while no application is capturing audio",
-          "label": "Hide When Inactive"
+          "label": "Hide When Microphone Is Idle"
         },
         "hide-when-no-connected-device": {
-          "description": "Hide the Bluetooth widget when no device is connected",
-          "label": "Hide When No Connected Device"
+          "label": "Hide When Nothing Is Connected"
         },
         "hide-when-no-media": {
-          "description": "Hide the media widget when no MPRIS player is active",
-          "label": "Hide When No Media"
+          "label": "Hide When No Media Is Open"
         },
         "hide-when-no-unread": {
-          "description": "Hide the notifications widget when there are no unread notifications",
-          "label": "Hide When No New"
-        },
-        "show-count": {
-          "description": "Show the number of unread notifications on the bell instead of a dot",
-          "label": "Show Unread Count"
+          "label": "Hide When Nothing Is New"
         },
         "hide-when-off": {
-          "description": "Hide the lock key indicator when inactive",
           "label": "Hide When Off"
         },
         "hide-when-plugged": {
-          "description": "Hide the battery widget while connected to AC power",
           "label": "Hide When Plugged In"
         },
         "hide-when-single-layout": {
-          "description": "Hide the keyboard layout widget unless more than one layout is configured",
-          "label": "Hide When Single Layout"
-        },
-        "highlight-color": {
-          "description": "Color reached at or above the critical threshold",
-          "label": "Highlight Color"
-        },
-        "hot-reload": {
-          "description": "Reload the scripted widget when its source changes",
-          "label": "Hot Reload"
-        },
-        "icon-color": {
-          "description": "Overrides the widget color for icons only; fixed hex colors are also supported",
-          "label": "Icon Color"
-        },
-        "icon-scale": {
-          "description": "Scale of taskbar application icons relative to their default size",
-          "label": "Icon Scale"
-        },
-        "icon-size": {
-          "description": "Icon size in pixels",
-          "label": "Icon Size"
-        },
-        "icon-spacing": {
-          "description": "Spacing between privacy indicator icons in pixels",
-          "label": "Icon Spacing"
-        },
-        "inactive-color": {
-          "description": "Color used for inactive privacy indicators; fixed hex colors are also supported",
-          "label": "Inactive Color"
-        },
-        "inactive-opacity": {
-          "description": "Opacity of icons for inactive (unfocused) windows",
-          "label": "Inactive Icon Opacity"
-        },
-        "inactive-pill-size": {
-          "description": "Minimum inactive workspace pill length along the bar, as a multiple of pill thickness",
-          "label": "Inactive Pill Size",
-          "workspaces-description": "Minimum inactive workspace pill length along the bar, as a multiple of pill thickness; labels may expand beyond this"
-        },
-        "interactive": {
-          "description": "Allow pointer hover, clicks, scrolls, and tooltips for this widget",
-          "label": "Interactive"
-        },
-        "interface": {
-          "description": "Network interface to monitor; leave empty to use the total across all interfaces",
-          "label": "Interface"
-        },
-        "item-spacing": {
-          "description": "Space between taskbar items when workspace grouping is off",
-          "label": "Item Spacing"
-        },
-        "label": {
-          "description": "Optional static text shown on this button",
-          "label": "Label"
+          "label": "Hide With One Layout"
         },
         "label-content": {
-          "description": "What the battery label shows: charge percentage, time remaining, or power draw",
-          "label": "Label Content"
-        },
-        "label-min-width": {
-          "description": "Minimum label width in pixels to prevent resizing",
-          "label": "Label Min Width"
-        },
-        "label-show-units": {
-          "description": "Show units like percent / GiB / °C",
-          "label": "Show Units"
+          "label": "Label Shows"
         },
         "label-source": {
-          "description": "What workspace labels show",
-          "label": "Label Source"
+          "label": "Labels Show"
         },
         "labels-only-when-occupied": {
-          "description": "Hide workspace labels on empty, inactive workspaces",
-          "label": "Labels Only When Occupied",
-          "workspaces-description": "Show workspace ID or name labels on workspaces with open windows and on the active workspace even when it is empty; other empty tags stay unlabeled"
+          "label": "Labels Only When Occupied"
         },
         "length": {
-          "description": "Spacer length in pixels",
           "label": "Length"
         },
-        "match-adjacent-spacing": {
-          "description": "Widen gaps between inline tray icons to match the visual spacing of neighboring bar widgets (includes capsule padding)",
-          "label": "Match Adjacent Widget Spacing"
-        },
-        "max-label-chars": {
-          "description": "Maximum number of characters to show for workspace names",
-          "label": "Max Label Characters",
-          "workspaces-description": "Maximum characters for non-numeric workspace labels"
-        },
-        "max-length": {
-          "description": "Maximum widget length in pixels",
-          "label": "Max Length"
-        },
-        "mic-filter-regex": {
-          "description": "Regular expression for microphone app names to ignore",
-          "label": "Microphone Filter Regex"
-        },
-        "min-length": {
-          "description": "Minimum widget length in pixels",
-          "label": "Min Length"
-        },
-        "minimal": {
-          "description": "Show workspace ID or name labels only, without animated pills",
-          "label": "Minimal Style",
-          "taskbar-description": "Text-only workspace labels without colored disc backgrounds"
-        },
-        "mirrored": {
-          "description": "Mirror the visualizer around its center",
-          "label": "Mirrored"
-        },
-        "mute-color": {
-          "description": "Color role used for the icon and label when muted; fixed hex colors are also supported",
-          "label": "Mute Color"
-        },
-        "mute-glyph": {
-          "description": "Icon glyph used when muted or at 0% volume; leave empty to use the built-in mute icon",
-          "label": "Mute Glyph"
-        },
-        "network-speed-compact": {
-          "description": "Use short unit suffixes such as 1.2M instead of 1.2 MB/s",
-          "label": "Compact Network Speed"
-        },
-        "network-speed-decimal-places": {
-          "description": "Number of decimal places shown for compact network speeds, from 0 to 3",
-          "label": "Network Speed Decimal Places"
-        },
-        "network-speed-unit": {
-          "description": "Unit used for network receive and transmit speeds; Auto switches between B/s, kB/s, MB/s, and GB/s",
-          "label": "Network Speed Unit"
-        },
-        "occupied-color": {
-          "description": "Color role used for occupied workspaces; fixed hex colors are also supported",
-          "label": "Occupied Color"
-        },
         "only-active-workspace": {
-          "description": "Hide windows on inactive workspaces",
           "label": "Only Active Workspace"
         },
-        "path": {
-          "description": "Path used by disk statistics",
-          "label": "Path"
-        },
-        "pill-scale": {
-          "description": "Adjust the scale of workspace pills",
-          "label": "Pill Scale",
-          "workspaces-description": "Adjust the scale of workspace pills"
-        },
         "pinned": {
-          "description": "Tray item IDs that stay visible in the bar when drawer mode is enabled",
+          "description": "Tray item IDs that stay in the bar when the drawer is on.",
           "label": "Pinned Items",
-          "taskbar-description": "Desktop apps that stay on the taskbar when not running; ignored while Group by Workspace is on",
           "taskbar-label": "Pinned Apps"
         },
-        "pinned-opacity": {
-          "description": "Opacity of pinned apps that are not currently running",
-          "label": "Pinned App Opacity"
-        },
-        "prefer-symbolic-icons": {
-          "description": "Prefer -symbolic variants from the active icon theme when available, falling back to regular application icons",
-          "label": "Prefer Symbolic Icons"
-        },
-        "reversed": {
-          "description": "Reverse the low-to-high frequency order of the bars",
-          "label": "Reversed"
-        },
-        "rotate-album-art": {
-          "description": "Rotate the album artwork while media is playing",
-          "label": "Rotate Album Art"
-        },
-        "running-bar": {
-          "description": "Show a short bar below running apps",
-          "label": "Running Indicator"
-        },
         "scale": {
-          "description": "Scale this widget relative to the bar content scale",
-          "label": "Scale"
-        },
-        "scope": {
-          "description": "Run one script runtime per live widget placement, or share one runtime across bars with the same widget ID",
-          "label": "Runtime Scope"
-        },
-        "script": {
-          "description": "Path to the lua script",
-          "label": "Script"
-        },
-        "scroll-repeat": {
-          "description": "Choose whether scroll actions follow command semantics, run once per gesture, or repeat for every scroll step",
-          "label": "Scroll Repeat"
+          "label": "Size"
         },
         "show-active-indicator": {
-          "description": "Show a small dot below the active window icon in the taskbar",
-          "label": "Active Window Indicator"
+          "label": "Show Active Window Dot"
         },
         "show-all-outputs": {
-          "description": "Include windows from every monitor on this widget",
-          "label": "Show All Monitors"
+          "label": "Windows From All Displays"
         },
         "show-all-workspaces": {
-          "description": "Show workspaces from every monitor on this widget",
-          "label": "Show All Monitors"
+          "label": "Workspaces From All Displays"
         },
         "show-caps-lock": {
-          "description": "Show Caps Lock state",
           "label": "Show Caps Lock"
         },
         "show-condition": {
-          "description": "Show weather condition text",
           "label": "Show Condition"
         },
-        "show-cpu-cores": {
-          "description": "Replace the single CPU gauge with one small gauge per logical core",
-          "label": "Show Per-Core Usage"
+        "show-count": {
+          "label": "Show Unread Count"
         },
         "show-empty-label": {
-          "description": "Show placeholder text when no window is focused instead of hiding the widget",
-          "label": "Show Empty Label"
-        },
-        "show-glyph": {
-          "description": "Show the widget glyph or custom image",
-          "label": "Show Glyph"
+          "label": "Show When No Window Is Focused"
         },
         "show-icons": {
-          "description": "Show the focused app icon on the active pill",
-          "label": "Show Icons"
+          "label": "Show App Icon"
         },
         "show-label": {
-          "description": "Show the widget's text label",
           "label": "Show Label"
         },
         "show-labels": {
-          "description": "Show text labels on workspaces",
           "label": "Show Labels"
         },
         "show-num-lock": {
-          "description": "Show Num Lock state",
           "label": "Show Num Lock"
         },
         "show-progress": {
-          "description": "Fill the widget background to show playback progress",
           "label": "Show Playback Progress"
         },
         "show-running": {
-          "description": "Show running windows that are not in the pinned list",
-          "label": "Show Running"
+          "label": "Show Running Apps"
         },
         "show-scroll-lock": {
-          "description": "Show Scroll Lock state",
           "label": "Show Scroll Lock"
         },
         "show-temperature": {
-          "description": "Show current temperature text",
           "label": "Show Temperature"
         },
-        "show-tooltip": {
-          "description": "Show this widget's tooltip on hover",
-          "label": "Show Tooltip"
-        },
-        "show-unlock-hint": {
-          "description": "Show the status card above the login box for unlock hints and auth prompts; errors and Caps Lock warnings still appear when this is off",
-          "label": "Unlock Hint"
-        },
-        "show-value": {
-          "description": "Show the current value next to the visualization",
-          "label": "Show Value"
-        },
         "show-vpn-label": {
-          "description": "Replaces network label with VPN label in Replace mode; adds VPN label next to VPN icon in Both mode",
           "label": "Show VPN Label"
         },
-        "show-wave": {
-          "description": "Display as a filled-area wave instead of discrete bars",
-          "label": "Show Wave"
-        },
-        "show-when-idle": {
-          "description": "Keep the visualizer visible even when no media is playing",
-          "label": "Show When Idle"
-        },
         "show-when-unavailable": {
-          "description": "Keep the brightness widget visible when this monitor has no brightness control",
-          "label": "Show When Unavailable"
+          "label": "Show Without Brightness Control"
         },
         "show-window-title": {
-          "description": "Show the window title next to its icon (only on horizontal bars)",
           "label": "Show Window Title"
         },
-        "show-workspace-label": {
-          "description": "Show the small workspace tag on grouped taskbar capsules; turn off for icon-only groups",
-          "label": "Workspace Capsule Label"
-        },
-        "stat": {
-          "description": "System statistic to display",
-          "label": "Stat"
-        },
         "style": {
-          "description": "Workspace switcher appearance",
-          "label": "Style",
-          "workspaces-description": "Regular shows animated pills; Minimal is text-only labels; Focus Hint uses dots for inactive workspaces and an expanded active pill with the focused app icon"
-        },
-        "taskbar-max-width": {
-          "description": "Total width budget in pixels; window titles shrink to fit and hide when too narrow",
-          "label": "Taskbar Max Width"
-        },
-        "text": {
-          "description": "Text shown on the bar",
-          "label": "Text"
+          "description": "Focus Hint shows dots and widens the active workspace.",
+          "label": "Style"
         },
         "timezone": {
-          "description": "Timezone identifier (e.g. Europe/Berlin) to use for this clock; leave empty to use system local time",
-          "label": "Timezone"
+          "description": "For example Europe/Berlin; leave empty for local time.",
+          "label": "Time Zone"
         },
         "title-scroll": {
-          "description": "When the widget title should scroll",
-          "label": "Title Scroll"
-        },
-        "tooltip": {
-          "description": "Tooltip shown when hovering this button",
-          "label": "Tooltip"
-        },
-        "tooltip-format": {
-          "description": "Optional format for the tooltip",
-          "label": "Tooltip Format"
-        },
-        "type": {
-          "description": "Built-in widget type for this named widget",
-          "label": "Type"
-        },
-        "urgent-color": {
-          "description": "Color role used for urgent workspaces; fixed hex colors are also supported",
-          "label": "Urgent Color"
-        },
-        "vertical-format": {
-          "description": "Optional format used on vertical bars",
-          "label": "Vertical Format"
-        },
-        "visualization": {
-          "description": "Gauge, graph, or no data visualization",
-          "label": "Visualization"
+          "label": "Scroll Long Titles"
         },
         "vpn-status": {
-          "description": "How to display VPN status: Replace swaps the network icon for a VPN shield, Both shows them side by side, Hidden disables the VPN indicator",
+          "description": "Replace shows the VPN icon instead of the network icon.",
           "label": "VPN Status"
         },
-        "warning-color": {
-          "description": "Color applied when charge is at or below the System battery warning threshold",
-          "label": "Warning Color"
-        },
-        "width": {
-          "description": "Widget width in pixels",
-          "label": "Width"
-        },
         "window-previews": {
-          "description": "Show the app's windows when you hover its button",
           "label": "Window Previews"
-        },
-        "window-title-max-width": {
-          "description": "Maximum width in pixels for window titles",
-          "label": "Window Title Max Width"
-        },
-        "workspace-group-active-border-color": {
-          "description": "Border color for the active workspace",
-          "label": "Active Border Color"
-        },
-        "workspace-group-capsule": {
-          "description": "Draw the background and border around each grouped workspace. Turn off to keep icon grouping and workspace disc labels only.",
-          "label": "Workspace Group Capsule"
-        },
-        "workspace-group-content": {
-          "description": "What each workspace group shows: app icons, a window count, or dots (up to five, then +N for the rest)",
-          "label": "Group Content"
-        },
-        "workspace-group-inactive-border-color": {
-          "description": "Border color for inactive workspaces",
-          "label": "Inactive Border Color"
-        },
-        "workspace-label-placement": {
-          "description": "Corner, centered on the edge, or inside the pill",
-          "label": "Workspace Label Placement"
         }
       },
       "types": {
@@ -7490,8 +6395,12 @@
     },
     "sliders": {
       "clear": "Clear",
-      "fast": "Fast",
       "frosted": "Frosted",
+      "soft": "Soft",
+      "solid": "Solid",
+      "strong": "Strong",
+      "subtle": "Subtle",
+      "fast": "Fast",
       "large": "Large",
       "long": "Long",
       "short": "Short",
@@ -7501,7 +6410,7 @@
     "window": {
       "export-config": "Export Config…",
       "export-config-saved": "Config export saved.",
-      "legacy-config-warning": "Legacy setting: {issue}. Edit this source entry; Andromeda is applying the replacement only temporarily. Run noctalia config validate to list every required change.",
+      "legacy-config-warning": "Legacy setting: {issue}. Edit this source entry; Andromeda is applying the replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "native-title": "Settings",
       "no-results": "No settings found",
       "no-results-hint": "Try a different setting name or config key.",
@@ -7528,14 +6437,14 @@
       "title": "Settings"
     },
     "displays": {
-      "built-in": "Built-in display",
+      "built-in": "Built-in Display",
       "extend": "Extend",
       "multiple": "Show",
       "scale-default": "Default",
       "scale-larger": "Larger text",
       "scale-space": "More space",
       "resolution": "Resolution",
-      "refresh-rate": "Refresh rate",
+      "refresh-rate": "Refresh Rate",
       "refresh-capped": "Limited to {hz} Hz by Power Saver",
       "scale": "Scale",
       "rotation": "Rotation",
@@ -7550,7 +6459,7 @@
       "place-above": "Above",
       "place-below": "Below",
       "position-relative": "Relative to {name}",
-      "adaptive-sync": "Adaptive sync",
+      "adaptive-sync": "Adaptive Sync",
       "custom": "Custom",
       "apply": "Apply",
       "discard": "Discard",
@@ -7563,7 +6472,7 @@
       "refresh-default": "Default",
       "mirror": "Mirror",
       "mirror-off": "Off",
-      "vrr": "Variable refresh rate",
+      "vrr": "Variable Refresh Rate",
       "vrr-options": {
         "disabled": "Off",
         "always": "Always",
@@ -7576,8 +6485,8 @@
         "auto": "Automatic",
         "fullscreen": "Full screen only"
       },
-      "sdr-white": "SDR brightness in HDR (nits)",
-      "tearing": "Allow tearing in games",
+      "sdr-white": "SDR Brightness in HDR (nits)",
+      "tearing": "Allow Tearing in Games",
       "workspaces": "Workspaces",
       "workspaces-options": {
         "dynamic": "As needed",
@@ -7585,24 +6494,24 @@
         "fixed-count": "Fixed: {count}"
       },
       "workspaces-named": "Workspaces on this display are named in config.toml.",
-      "min-workspaces": "Fewest workspaces",
-      "workspace-count": "Number of workspaces",
-      "workspace-axis": "Arrange workspaces",
+      "min-workspaces": "Fewest Workspaces",
+      "workspace-count": "Number of Workspaces",
+      "workspace-axis": "Arrange Workspaces",
       "workspace-axis-options": {
         "vertical": "Top to bottom",
         "horizontal": "Side by side"
       },
-      "cyclic-workspaces": "Wrap around at the last workspace",
+      "cyclic-workspaces": "Wrap Around at the Last Workspace",
       "built-in-short": "Built-in",
       "resolution-best": "{size} (best)",
       "locked": "Set in config.toml [output.{name}]. Change it there.",
-      "size": "Size of text and apps",
+      "size": "Size of Text and Apps",
       "screen": "Screen",
-      "others": "With other displays",
-      "lid": "Laptop lid",
-      "lid-close": "Turn off when the lid is closed",
+      "others": "With Other Displays",
+      "lid": "Laptop Lid",
+      "lid-close": "Turn Off When the Lid Is Closed",
       "lid-close-subtitle": "Only while another screen is attached.",
-      "lid-keep-awake": "Keep running when closed",
+      "lid-keep-awake": "Keep Running When Closed",
       "lid-keep-awake-subtitle": "Block sleep when lid closes so apps stay awake.",
       "lid-keep-awake-ignored-subtitle": "Closing the lid already does nothing. This also stops other apps from acting on the lid.",
       "held": "Off while the lid is closed",
@@ -7630,7 +6539,7 @@
     "input": {
       "unavailable": "This compositor does not support input configuration (dsk_input_manager_v1).",
       "speed": "Speed",
-      "accel-profile": "Acceleration profile",
+      "accel-profile": "Acceleration Profile",
       "accel": {
         "flat": "Flat",
         "adaptive": "Adaptive"
@@ -7639,52 +6548,54 @@
       "keyboard.layout": "Layout",
       "keyboard.variant": "Variant",
       "keyboard.variant-default": "Default",
-      "keyboard.add-source": "Add input source",
+      "keyboard.add-source": "Add Input Source",
       "keyboard.add-source-placeholder": "Choose a Layout…",
       "keyboard.default-source": "Default",
       "keyboard.remove-source": "Remove",
-      "keyboard.repeat-rate": "Repeat rate",
-      "keyboard.repeat-delay": "Repeat delay",
-      "keyboard.numlock": "Enable Num Lock at login",
-      "keyboard.mac-edit-shortcuts": "Copy and paste with Super",
+      "keyboard.repeat-rate": "Repeat Rate",
+      "keyboard.repeat-delay": "Repeat Delay",
+      "keyboard.numlock": "Turn On Num Lock at Sign-In",
+      "keyboard.mac-edit-shortcuts": "Copy and Paste with Super",
       "keyboard.mac-edit-shortcuts-subtitle": "Super+C, V, X, Z and A work like Ctrl in apps; in a terminal, Super+C and V copy and paste. Shortcuts on these keys stop working.",
       "keyboard.option-none": "Off",
-      "keyboard.track-layout": "Input source",
+      "keyboard.caps-lock": "Caps Lock Key",
+      "keyboard.compose": "Compose Key",
+      "keyboard.track-layout": "Remember Input Source",
       "keyboard.track-layout.global": "Same for all windows",
       "keyboard.track-layout.window": "Per window",
       "touchpad": "Touchpad",
-      "touchpad.tap": "Tap to click",
-      "touchpad.natural-scroll": "Natural scrolling",
-      "touchpad.disable-while-typing": "Disable while typing",
-      "touchpad.left-handed": "Left-handed",
+      "touchpad.tap": "Tap to Click",
+      "touchpad.natural-scroll": "Natural Scrolling",
+      "touchpad.disable-while-typing": "Disable While Typing",
+      "touchpad.left-handed": "Left-Handed",
       "touchpad.left-handed-subtitle": "Swaps the left and right click areas. Taps stay the same.",
-      "touchpad.click-method": "Click method",
+      "touchpad.click-method": "Click Method",
       "touchpad.click-method.button-areas": "Button areas",
       "touchpad.click-method.clickfinger": "Click-finger",
-      "touchpad.natural-swipe": "Natural swipe direction",
-      "touchpad.disable-on-external-mouse": "Disable when a mouse is connected",
-      "touchpad.tap-map": "Two- and three-finger tap",
+      "touchpad.natural-swipe": "Natural Swipe Direction",
+      "touchpad.disable-on-external-mouse": "Disable When a Mouse Is Connected",
+      "touchpad.tap-map": "Two- and Three-Finger Tap",
       "touchpad.tap-map.lrm": "Right click, middle click",
       "touchpad.tap-map.lmr": "Middle click, right click",
-      "touchpad.scroll-speed": "Scroll speed",
-      "touchpad.tap-and-drag": "Tap and drag",
-      "touchpad.drag-lock": "Drag lock",
+      "touchpad.scroll-speed": "Scroll Speed",
+      "touchpad.tap-and-drag": "Tap and Drag",
+      "touchpad.drag-lock": "Drag Lock",
       "touchpad.drag-lock.off": "Off",
       "touchpad.drag-lock.timeout": "Short pause",
       "touchpad.drag-lock.sticky": "Until next tap",
-      "touchpad.enabled": "Use touchpad",
+      "touchpad.enabled": "Use Touchpad",
       "mouse": "Mouse",
       "pointer": "Pointer",
-      "pointer.theme": "Cursor theme",
-      "pointer.size": "Cursor size",
-      "pointer.hide-while-typing": "Hide while typing",
-      "pointer.hide-after": "Hide when idle",
+      "pointer.theme": "Cursor Theme",
+      "pointer.size": "Cursor Size",
+      "pointer.hide-while-typing": "Hide While Typing",
+      "pointer.hide-after": "Hide When Idle",
       "pointer.hide-never": "Never",
-      "pointer.middle-click-paste": "Middle-click paste",
+      "pointer.middle-click-paste": "Middle-Click Paste",
       "tablet": "Tablet",
-      "tablet.enabled": "Use tablet",
+      "tablet.enabled": "Use Tablet",
       "touchscreen": "Touchscreen",
-      "touchscreen.enabled": "Use touchscreen"
+      "touchscreen.enabled": "Use Touchscreen"
     },
     "datetime": {
       "unavailable": "Time settings are not available on this system.",
@@ -7700,6 +6611,8 @@
       "calendar": "Calendar",
       "first-weekday": "First Day of the Week",
       "week-numbers": "Week Numbers",
+      "nepali-calendar": "Nepali Calendar (Bikram Sambat)",
+      "show-events": "Events Under the Calendar",
       "events": "Calendar Events",
       "reminders": "Event Reminders",
       "accounts": "Calendar Accounts",
@@ -7717,7 +6630,6 @@
       "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard."
     },
     "default-apps": {
-      "title": "Default Applications",
       "none": "None",
       "web-browser": "Web Browser",
       "mail": "Mail",
@@ -7779,14 +6691,12 @@
       "unavailable": "Crash records are not available on this system."
     },
     "update": {
-      "news-title": "Read the {distro} news before updating",
+      "news-title": "Read this Arch Linux news before updating",
       "news-open": "Open",
-      "news-unknown": "{distro} news could not be checked yet",
+      "news-unknown": "The Arch Linux news must be read before updating, and it could not be loaded. {reason}",
       "news-read": "I Have Read This",
-      "news-first": "Read the {distro} news above to update",
-      "andromeda-title": "Andromeda",
-      "andromeda-version": "Andromeda {version}",
-      "andromeda-update": "Update Andromeda",
+      "news-first": "Read the Arch Linux news below first",
+      "andromeda-update": "Update",
       "needs-system": "Andromeda needs newer system packages. Update the system first.",
       "running": "Updating",
       "preparing": "Preparing…",
@@ -7807,8 +6717,7 @@
       "restart-needed": "Restart to finish the update",
       "restart": "Restart",
       "checking": "Checking for updates…",
-      "unavailable": "Software updates are not available",
-      "up-to-date": "Andromeda is up to date",
+      "up-to-date": "Everything is up to date",
       "check": "Check Now",
       "last-check": "Last checked {time}",
       "available": "{count} updates · {size}",
@@ -7818,11 +6727,45 @@
       "lock-logout": "You will be logged out when it finishes.",
       "lock-restart": "The computer restarts when it finishes.",
       "lock-shutdown": "The computer shuts down when it finishes.",
-      "check-daily": "Check for updates daily",
-      "snapshots": "Snapshot before updates",
-      "snapshots-off": "Off",
+      "check-daily": "Check for Updates Daily",
+      "snapshots": "Snapshot Before Updates",
+      "snapshots-off": "Not set up",
       "updating": "Updating…",
-      "apps-failed": "Apps were not updated: {error}",
+      "apps-failed": "Apps were not updated",
+      "details": "Details",
+      "problem": {
+        "service": {
+          "title": "The update service is not running",
+          "body": "Restart the computer, then try again."
+        },
+        "offline": {
+          "title": "No internet connection",
+          "body": "Connect to the internet, then try again."
+        },
+        "server": {
+          "title": "The update server cannot be reached",
+          "body": "Wait a few minutes, then try again."
+        },
+        "disk": {
+          "title": "Not enough disk space",
+          "body": "Free up some space, then try again."
+        },
+        "busy": {
+          "title": "Another program is installing software",
+          "body": "Wait until it finishes, then try again."
+        },
+        "sign-in": {
+          "title": "Sign-in was not completed",
+          "body": "Try again and enter an administrator password."
+        },
+        "signature": {
+          "title": "A package could not be verified",
+          "body": "Try again in a few hours."
+        },
+        "other": {
+          "body": "Try again. Details show what went wrong."
+        }
+      },
       "tonight": "Tonight",
       "news-failed": "Could not mark the update news as read",
       "tonight-failed": "Could not change tonight’s update schedule",
@@ -7835,10 +6778,37 @@
         "apps": "Apps",
         "snaps": "Snaps",
         "firmware": "Firmware",
-        "held": "Held back"
+        "held": "Held Back"
       },
-      "hooks": "Hooks that failed",
-      "hook-failed": "on {event}"
+      "hooks": "Hooks That Failed",
+      "hook-failed": "on {event}",
+      "news-none": "Nothing new",
+      "news-unread": "Read before updating",
+      "check-failed": "Could not check for updates",
+      "never-checked": "No check for updates yet",
+      "today": "today at {time}",
+      "sources": "Updates",
+      "source-checking": "Checking…",
+      "source-current": "Up to date",
+      "source-works": "This works again",
+      "source": {
+        "system": "{distro} Packages",
+        "news": "Arch Linux News"
+      },
+      "reason": {
+        "network": "The server could not be reached. Check your internet connection.",
+        "timeout": "The server took too long to answer. Try again in a few minutes.",
+        "tool": "A program this check needs is not installed. Details name it.",
+        "busy": "Another program is installing or updating packages. Try again when it is done.",
+        "other": "The check stopped with an error. Open it to see the details."
+      },
+      "copy": "Copy",
+      "firmware-note": "Firmware updates are listed here but cannot be installed from Settings yet.",
+      "options": "Options",
+      "check-daily-note": "The daily check runs while the computer is plugged in and not on a metered connection.",
+      "history": "Recent Updates",
+      "packages": "{count} package",
+      "packages-plural": "{count} packages"
     },
     "windows": {
       "per-workspace": "Per-Workspace Arrangement",
@@ -8069,6 +7039,10 @@
       "minute-plural": "{count} minutes",
       "month": "{count} month",
       "month-plural": "{count} months",
+      "second": "{count} second",
+      "second-plural": "{count} seconds",
+      "week": "{count} week",
+      "week-plural": "{count} weeks",
       "year": "{count} year",
       "year-plural": "{count} years"
     }
@@ -8261,6 +7235,7 @@
     "sort-kind": "Kind",
     "sort-date": "Date Modified",
     "change-wallpaper": "Change Wallpaper…",
+    "settings": "Desktop Settings…",
     "open": "Open",
     "move-to-trash": "Move to Trash",
     "delete-confirm": "Delete {count} item permanently?",
@@ -8351,6 +7326,14 @@
       "go": "Go",
       "view": "View",
       "window": "Window"
+    },
+    "palette": {
+      "more": "{count} more · ↑ scrolls",
+      "sessions": "Sessions",
+      "recent": "Recent",
+      "show": "Show ↩",
+      "apply": "Apply ↩",
+      "run": "Run ↩"
     }
   }
 }

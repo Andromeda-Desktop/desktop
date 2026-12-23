@@ -3,6 +3,7 @@
 // is dismissed the monitor advertises no deadline at all. There are no threads or timer objects here,
 // so a leak would show up as a poll deadline that never goes away, or one that never moves forward.
 #include "calendar/calendar_reminder_monitor.h"
+#include "calendar/calendar_reminders.h"
 #include "calendar/calendar_types.h"
 #include "config/config_service.h"
 #include "i18n/i18n_service.h"
@@ -48,6 +49,16 @@ namespace {
     return manager.all().empty() ? 0 : manager.all().back().id;
   }
 
+  // No reminder deadline: the only wake left is the daily digest of all-day events. Every reminder here would wake
+  // within two minutes.
+  bool wakesOnlyForDigest(const CalendarReminderMonitor& monitor) {
+    using namespace std::chrono;
+    const milliseconds wake{monitor.pollTimeoutMs()};
+    const auto now = system_clock::now();
+    const auto digest = calendar::digestInstantFor(now, calendar::kAllDayDigestTime);
+    return wake > minutes{2} || (digest.has_value() && abs(now + wake - *digest) < seconds{2});
+  }
+
 } // namespace
 
 int main() {
@@ -67,10 +78,8 @@ int main() {
   ::setenv("XDG_CACHE_HOME", cacheHome.c_str(), 1);
 
   {
-    // An empty digest time keeps the once-a-day digest out of the picture, so every poll deadline the
-    // monitor advertises belongs to a reminder.
     std::ofstream config(configDir / "config.toml");
-    config << "[calendar]\nenabled = true\n\n[calendar.reminders]\nenabled = true\nall_day_digest_time = \"\"\n";
+    config << "[calendar]\nenabled = true\n\n[calendar.reminders]\nenabled = true\n";
   }
   i18n::Service::instance().init("en");
 
@@ -101,12 +110,12 @@ int main() {
 
     expect(notifications.close(id, CloseReason::Dismissed), "the reminder could not be dismissed");
     monitor.tick();
-    expect(monitor.pollTimeoutMs() == -1, "the monitor kept waking up for a reminder the user had already dismissed");
+    expect(wakesOnlyForDigest(monitor), "the monitor kept waking up for a reminder the user had already dismissed");
 
     // And it stays quiet: nothing re-arms it on a later pass.
     monitor.tick();
     monitor.onSnapshotChanged(snapshot);
-    expect(monitor.pollTimeoutMs() == -1, "a dismissed reminder was re-armed by a later snapshot");
+    expect(wakesOnlyForDigest(monitor), "a dismissed reminder was re-armed by a later snapshot");
   }
 
   // ---- a reminder that fires with nothing left to count down never arms anything ----
@@ -123,7 +132,7 @@ int main() {
     monitor.onSnapshotChanged(snapshot);
 
     expect(newestNotificationId(notifications) != 0, "the at-start reminder did not fire");
-    expect(monitor.pollTimeoutMs() == -1, "a reminder with a settled label still armed a poll deadline");
+    expect(wakesOnlyForDigest(monitor), "a reminder with a settled label still armed a poll deadline");
   }
 
   // ---- turning reminders off stops the wakeups ----

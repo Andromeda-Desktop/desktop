@@ -2,7 +2,6 @@
 
 #include "workspace_bar.h"
 #include "browse_view.h"
-#include "command_palette.h"
 #include "settings_store.h"
 #include "core/timer_manager.h"
 #include "session_layout.h"
@@ -13,6 +12,7 @@
 #include "terminal_view.h"
 #include "agent_view.h"
 #include "app/app_window.h"
+#include "app/command_palette.h"
 #include "app/split_view.h"
 #include "ui/split_layout.h"
 
@@ -248,8 +248,8 @@ namespace term {
     void openBrowse();
     void closeBrowse(bool rootGone = false);
     void runBrowse(const browse::Effect& effect);
-    [[nodiscard]] std::vector<palette::Item> paletteItems(PaletteTarget target,
-                                                          std::unordered_map<std::string, std::function<void()>>& runs);
+    [[nodiscard]] std::vector<desk::palette::Item>
+    paletteItems(PaletteTarget target, std::unordered_map<std::string, std::function<void()>>& runs);
     void openAgentHere(agent::Kind kind);
     // The shown agent session's kind, else the first installed kind.
     agent::Kind defaultAgentKind();
@@ -396,6 +396,7 @@ namespace term {
     float m_contentWidth = 0.0F;
     float m_contentHeight = 0.0F;
     float m_bannerHeight = 0.0F; // the broken-settings line above the slot; 0 without it
+    Label* m_bannerText = nullptr;
     void fillSlot(Renderer& renderer);
     // One card per pane while a split shows, each with its caption over the pane's view.
     using PaneRect = ui::PaneRect;

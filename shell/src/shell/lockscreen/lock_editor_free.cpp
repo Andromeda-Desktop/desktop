@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/desktop/desktop_widget_layout.h"
@@ -19,15 +20,7 @@
 namespace {
   constexpr float kHandleStrokeWidth = 1.5F;
 
-  // Lock materials (rulebook 9.15): widgets on regular glass, editor chrome on thick; editor rings in accent text.
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kRegular = rgba(28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.40F);
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.62F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
   // Mock section 2: zone bands are edges only; Top and Middle dashed, Auth solid.
-  constexpr Color kZoneEdge = rgba(1.0F, 1.0F, 1.0F, 0.30F);
   constexpr Color kNoFill = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   constexpr float kPad = 16.0F;
   constexpr float kChipHeight = 28.0F;
@@ -181,7 +174,7 @@ void LockEditorFree::layout(
     place(m_zones[i], bands[i],
           RoundedRectStyle{
               .fill = kNoFill,
-              .border = kZoneEdge,
+              .border = lock_ink::zoneEdge(),
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = 1.0F * s,
               .borderDash = auth ? 0.0F : 6.0F * s,
@@ -189,7 +182,7 @@ void LockEditorFree::layout(
           });
     m_zoneLabels[i]->setText(i18n::tr(kZoneKeys[i]));
     m_zoneLabels[i]->setFontSize(Tokens::typeFootnote.size * s);
-    m_zoneLabels[i]->setColor(kLabel2);
+    m_zoneLabels[i]->setColor(lock_ink::ink2());
     m_zoneLabels[i]->measure(renderer);
     m_zoneLabels[i]->setPosition(std::round(bands[i].x + 12.0F * s), std::round(bands[i].y + 8.0F * s));
   }
@@ -234,11 +227,14 @@ void LockEditorFree::layout(
     box.rect = item.box;
     const Hit hit{Target::Item, static_cast<int>(i)};
     const bool ring = static_cast<int>(i) == state.selected || state.focus == hit;
-    place(box.bg, box.rect, RoundedRectStyle{.fill = kRegular, .radius = Style::scaledRadius(Tokens::radiusR16, s)});
+    place(
+        box.bg, box.rect,
+        RoundedRectStyle{.fill = lock_ink::glass(), .radius = Style::scaledRadius(Tokens::radiusR16, s)}
+    );
     place(box.ring, box.rect,
           RoundedRectStyle{
               .fill = kNoFill,
-              .border = ring ? kAccentText : kStroke,
+              .border = ring ? lock_ink::accentText() : lock_ink::edge(),
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = (ring ? 2.0F : 0.5F) * s,
           });
@@ -246,7 +242,7 @@ void LockEditorFree::layout(
       // Mock section 2: the resize handle is a white dot with an accent ring, centred on the bottom right corner.
       const float d = kHandle * s;
       place(box.handle, {box.rect.right() - d * 0.5F, box.rect.bottom() - d * 0.5F, d, d},
-            RoundedRectStyle{.fill = kLabel1, .border = kAccentText, .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
+            RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = kHandleStrokeWidth * s});
     }
     if (Live* live = liveFor(item, s); live != nullptr) {
       // The widget fits its box as on the lock (setBox), centred in it.
@@ -265,7 +261,7 @@ void LockEditorFree::layout(
     }
     box.name->setText(typeLabel(item.type));
     box.name->setFontSize(Tokens::typeFootnote.size * s);
-    box.name->setColor(kLabel1);
+    box.name->setColor(lock_ink::ink1());
     box.name->setMaxWidth(std::max(0.0F, box.rect.w - 16.0F * s));
     box.name->measure(renderer);
     box.name->setPosition(std::round(box.rect.x + (box.rect.w - box.name->width()) * 0.5F),
@@ -287,7 +283,7 @@ void LockEditorFree::layout(
   const float x = std::round((sw - w) * 0.5F);
   const float y = std::round(sh - 24.0F * s - h);
   m_toolbarRect = {x, y, w, h};
-  place(m_toolbarBg, {x, y, w, h}, RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
+  place(m_toolbarBg, {x, y, w, h}, RoundedRectStyle{.fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
   float cx = x + pad;
   for (std::size_t i = 0; i < m_add.size(); ++i) {
     const Hit hit{Target::Add, static_cast<int>(i)};

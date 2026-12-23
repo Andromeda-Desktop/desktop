@@ -970,7 +970,7 @@ namespace andromeda {
       // remain visible, while buffer content outside the declared window is
       // excluded. Window-owned popups are separate children and remain part
       // of the isolated scene.
-      const wlr_box captureClip = geometryBox();
+      const wlr_box captureClip = committedContentBox();
       wlr_scene_subsurface_tree_set_clip(&m_captureScene->tree.node, &captureClip);
     }
     syncXwaylandShape();
@@ -1160,7 +1160,7 @@ namespace andromeda {
         if (!wantMaximizeToEdges
             && wantsTitleBar(titleBarModeFor(rule.titleBar, target))
             && !opensTabbed) {
-          initial.height = std::max(1, initial.height - config().appearance.titleBar.height);
+          initial.height = std::max(1, initial.height - windowTitleBarHeight());
         }
         const SizeHints hints = sizeHints();
         // A minimum larger than the output must not push the window off it: the usable area caps the opening size,
@@ -1185,8 +1185,7 @@ namespace andromeda {
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
-          const int titleBar =
-              wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? config().appearance.titleBar.height : 0;
+          const int titleBar = wantsTitleBar(titleBarModeFor(rule.titleBar, target)) ? windowTitleBarHeight() : 0;
           const wlr_box box = wantMaximizeToEdges
               ? usable
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
@@ -1203,8 +1202,15 @@ namespace andromeda {
         m_savedScrollingExtent = rule.defaultScrollingExtent;
       }
     }
+    trackDeclaredGeometry();
     commitFloatingSize();
     (void)settleTiledSizeRequest();
+    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr
+        && m_workspace != nullptr
+        && cursor->isResizingWorkspace(m_workspace)
+        && !tiledSizeRequestInFlight()) {
+      m_workspace->requestSlotSize(this);
+    }
     applyCornerRadius();
     // Re-apply the owner's frame and clip after each client commit, also mid-slide: the commit resets the buffer size. A tiled commit is not a resize request: Chromium
     // can change its geometry without changing configure, but the layout still owns its box.

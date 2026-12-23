@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <poll.h>
 #include <print>
 
@@ -81,7 +82,11 @@ int main(int argc, char** argv) {
     return position;
   };
   player.setSubtitleCeiling(80);
-  if (!wait("captions above controls", [&] { return caption() == 80.0; })) {
+  // mpv keeps its margin (in 1/720 of the height) under the text, so the line sits that much lower.
+  double margin = 0.0;
+  player.lib()->getProperty(player.handle(), "sub-margin-y", MPV_FORMAT_DOUBLE, &margin);
+  const auto clearsControls = [&] { return std::abs(caption() - (80.0 + margin * 100.0 / 720.0)) < 0.01; };
+  if (!wait("captions above controls", clearsControls)) {
     return 1;
   }
   player.setSubtitleCeiling();
@@ -120,7 +125,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (!player.setSubtitleStyle({}) || !wait("reset keeps controls clear and restores mpv settings", [&] {
-        return caption() == 80.0 && property("sub-font") == initialFont && property("sub-font-size") == initialSize
+        return clearsControls() && property("sub-font") == initialFont && property("sub-font-size") == initialSize
             && property(outline) == initialOutline && property("sub-back-color") == initialBackground
             && property("sub-border-style") == initialBorder;
       })) {
@@ -132,7 +137,7 @@ int main(int argc, char** argv) {
   }
   player.addSubtitle(argv[2]);
   if (!wait("select external subtitle", [&] {
-        return caption() == 80.0 && std::ranges::any_of(state.tracks, [](const auto& t) {
+        return clearsControls() && std::ranges::any_of(state.tracks, [](const auto& t) {
           return t.kind == Kind::Subtitle && t.selected && t.external && t.title == "custom.srt";
         });
       })) {

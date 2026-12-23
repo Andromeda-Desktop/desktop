@@ -1,4 +1,5 @@
 #include "shell/shelf/listing.h"
+#include "i18n/i18n.h"
 #include "launcher/files_provider.h"
 #include "system/index_client.h"
 #include "util/file_utils.h"
@@ -45,20 +46,22 @@ namespace shelf {
       return !entries.empty();
     }
 
-    std::string day(Time time) {
-      const auto now = std::time(nullptr);
-      std::tm today{}, stamp{};
-      localtime_r(&now, &today);
-      localtime_r(&time, &stamp);
-      if (stamp.tm_year == today.tm_year && stamp.tm_yday == today.tm_yday) return "Today";
-      --today.tm_mday;
-      today.tm_isdst = -1;
-      std::mktime(&today);
-      if (stamp.tm_year == today.tm_year && stamp.tm_yday == today.tm_yday) return "Yesterday";
-      char label[80]{};
-      std::strftime(label, sizeof(label), "%b %e, %Y", &stamp);
-      return label;
-    }
+    bool sameDay(const std::tm& a, const std::tm& b) { return a.tm_year == b.tm_year && a.tm_yday == b.tm_yday; }
+  }
+
+  std::string dayLabel(Time time) {
+    const auto now = std::time(nullptr);
+    std::tm today{}, stamp{};
+    localtime_r(&now, &today);
+    localtime_r(&time, &stamp);
+    if (sameDay(stamp, today)) return i18n::tr("shelf.day.today");
+    --today.tm_mday;
+    today.tm_isdst = -1;
+    std::mktime(&today);
+    if (sameDay(stamp, today)) return i18n::tr("shelf.day.yesterday");
+    char label[80]{};
+    std::strftime(label, sizeof(label), "%b %e, %Y", &stamp);
+    return label;
   }
 
   fs::path folder(Tab tab, const std::string& screenshots) {
@@ -103,12 +106,15 @@ namespace shelf {
       }
     }
     out.limited |= rows.size() >= cap;
+    std::tm last{};
     for (const auto& [time, path] : rows) {
       if (out.paths.size() >= cap) break;
-      const auto label = day(time);
-      if (out.groups.empty() || out.groups.back() != label) {
-        out.groups.push_back(label);
+      std::tm stamp{};
+      localtime_r(&time, &stamp);
+      if (out.days.empty() || !sameDay(last, stamp)) {
+        out.days.push_back(time);
         out.starts.push_back(out.paths.size());
+        last = stamp;
       }
       out.paths.emplace_back(path);
     }

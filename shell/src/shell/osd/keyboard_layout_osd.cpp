@@ -20,16 +20,12 @@ namespace {
     };
   }
 
-  OsdContent makeLayoutContent(const std::string& layoutName, const Config& config) {
-    return makeKeyboardLayoutContent(resolveKeyboardLayoutLabel(
-        layoutName, KeyboardLayoutDisplayMode::Short, config.shell.keyboardLayout.customLabels
-    ));
+  OsdContent makeLayoutContent(const std::string& layoutName, const Config&) {
+    return makeKeyboardLayoutContent(formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short));
   }
 
-  OsdContent makeInputMethodContent(const FcitxInputMethodState& state, const Config& config) {
-    return makeKeyboardLayoutContent(
-        resolveInputMethodLabel(state.label, KeyboardLayoutDisplayMode::Short, config.shell.keyboardLayout.customLabels)
-    );
+  OsdContent makeInputMethodContent(const FcitxInputMethodState& state, const Config&) {
+    return makeKeyboardLayoutContent(resolveInputMethodLabel(state.label, KeyboardLayoutDisplayMode::Short));
   }
 
 } // namespace

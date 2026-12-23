@@ -64,22 +64,13 @@ namespace control_center {
       return g;
     }
 
-    void clearChildren(Node& node) {
-      std::vector<Node*> doomed;
-      for (const auto& child : node.children()) {
-        doomed.push_back(child.get());
-      }
-      for (Node* child : doomed) {
-        node.removeChild(child);
-      }
-    }
-
   } // namespace
 
   std::unique_ptr<Flex> DetailPage::create() {
     const float s = contentScale();
     m_key.clear();
     m_dirty = true;
+    m_reflow.clear();
     m_sliders.clear();
     m_icons.clear();
     m_ellipsized.clear();
@@ -156,6 +147,8 @@ namespace control_center {
 
   void DetailPage::onClose() {
     releaseControls();
+    m_reflow.clear();
+    m_names.clear();
     m_footer = nullptr;
     m_top = nullptr;
     m_root = nullptr;
@@ -183,20 +176,51 @@ namespace control_center {
     m_sliders.clear();
     m_icons.clear();
     m_ellipsized.clear();
-    clearChildren(*m_content);
+    m_reflow.take(*m_scroll, *m_content);
+    m_names.clear();
     m_rowCard = nullptr;
     build();
+    nameRows();
+    m_reflow.built();
     PanelManager::instance().requestLayout();
+  }
+
+  void DetailPage::nameRows() {
+    const auto nameOf = [this](const Node& node) {
+      const auto it = m_names.find(&node);
+      return it != m_names.end() ? it->second : std::string("block");
+    };
+    for (const auto& section : m_content->children()) {
+      m_reflow.add(nameOf(*section), section.get());
+      if (!m_names.contains(section.get())) {
+        continue;
+      }
+      for (const auto& part : section->children()) {
+        m_reflow.add(nameOf(*part), part.get(), section.get());
+        if (!m_names.contains(part.get())) {
+          continue;
+        }
+        for (const auto& row : part->children()) {
+          if (row->type() != NodeType::Rect) {
+            m_reflow.add(nameOf(*row), row.get(), part.get());
+          }
+        }
+      }
+    }
   }
 
   void DetailPage::doUpdate(Renderer& renderer) {
     if (m_content == nullptr) {
       return;
     }
-    // A rebuild frees the dragged Slider; it waits for the release.
-    const bool dragging = std::ranges::any_of(m_sliders, [](const SliderBinding& b) { return b.slider->dragging(); });
-    if (!dragging && (m_dirty || (!deferRebuild() && structureKey() != m_key))) {
-      rebuild();
+    if (m_dirty || (!deferRebuild() && structureKey() != m_key)) {
+      // A rebuild frees the pressed control, and the click or the drag with it: it waits for the release.
+      auto& panels = PanelManager::instance();
+      if (panels.inputDispatcher().pointerCaptured() && !m_content->children().empty()) {
+        panels.updateOnRelease();
+      } else {
+        rebuild();
+      }
     }
     m_syncingSliders = true;
     for (const SliderBinding& binding : m_sliders) {
@@ -247,8 +271,10 @@ namespace control_center {
         slot.frame->setVisible(false);
       }
     }
+    m_reflow.beforeLayout();
     m_root->setSize(contentWidth, bodyHeight);
     m_root->layout(renderer);
+    m_reflow.afterLayout(m_root->animationManager());
   }
 
   Flex* DetailPage::addGroup(std::string_view header, std::string_view action, std::function<void()> onAction) {
@@ -270,7 +296,7 @@ namespace control_center {
     button->setVariant(ButtonVariant::Default);
     button->setText(std::string(action));
     button->setControlHeight(Tokens::spaceP24 * s);
-    button->setRadius(Tokens::spaceP8 * s);
+    button->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
     button->setOnClick(std::move(onAction));
     inset->addChild(std::move(button));
     return card;
@@ -296,6 +322,8 @@ namespace control_center {
     card->setPadding(Tokens::componentListCardPadding * s);
     card->setRadius(Style::scaledRadius(Tokens::componentListCardRadius, s));
     Flex* raw = card.get();
+    m_names[section.get()] = "section:" + std::string(header);
+    m_names[raw] = "card";
     section->addChild(std::move(card));
     m_content->addChild(std::move(section));
     return raw;
@@ -359,8 +387,10 @@ namespace control_center {
 
   Button* DetailPage::addRow(Flex& card, const DetailRow& row) {
     const float s = contentScale();
+    const std::string& name = row.key.empty() ? row.title : row.key;
     if (m_rowCard == &card) {
       addSeparator(card);
+      m_names[card.children().back().get()] = "line:" + name;
     }
     m_rowCard = &card;
     const bool twoLine = !row.secondary.empty();
@@ -386,8 +416,7 @@ namespace control_center {
     button->setEnabled(row.enabled && static_cast<bool>(row.onClick));
     if (row.onClick) {
       button->setOnClick(row.onClick);
-      button->setOnEnter([cellPtr] { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1)); });
-      button->setOnLeave([cellPtr] { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1, 0.0F)); });
+      button->setOnHoverFade([cellPtr](float hover) { cellPtr->setFill(colorSpecFromRole(ColorRole::Fill1, hover)); });
     }
 
     float reserve = 2.0F * (Tokens::componentListCardPadding + Tokens::componentListRowInset);
@@ -469,6 +498,9 @@ namespace control_center {
     if (!row.trailing.empty()) {
       Label* value = nullptr;
       button->addChild(label(value, Tokens::typeBody, s, ColorRole::Label2, row.trailing));
+      if (row.trailingLabel != nullptr) {
+        *row.trailingLabel = value;
+      }
       trailingWidth += 48.0F;
     }
     for (const std::string& name : row.trailingGlyphs) {
@@ -551,6 +583,7 @@ namespace control_center {
       slot->addChild(std::move(toggle));
       cell->addChild(std::move(slot));
     }
+    m_names[cell.get()] = "row:" + name;
     card.addChild(std::move(cell));
     return raw;
   }
@@ -640,11 +673,13 @@ namespace control_center {
     } else {
       cell->addChild(std::move(slider));
     }
+    m_names[cell.get()] = "slider:" + row.title;
     card.addChild(std::move(cell));
   }
 
   void DetailPage::addShowAll(Flex& card, bool expanded, std::function<void()> toggle) {
     DetailRow row;
+    row.key = "show-all";
     row.title = i18n::tr(expanded ? "control-center.detail.show-fewer" : "control-center.detail.show-all");
     row.trailingGlyphs = {expanded ? "chevron-up" : "chevron-down"};
     row.onClick = std::move(toggle);

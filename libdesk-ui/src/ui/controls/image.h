@@ -6,6 +6,7 @@
 #include "ui/palette.h"
 #include "ui/signal.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -52,6 +53,8 @@ public:
   // Alpha-mask recolor for bar widget custom_image (widget Color, not app-icon bake).
   void setForegroundTint(std::optional<ColorSpec> tint);
   void setFit(ImageFit fit);
+  // The part of the picture to show: left, top, width and height, each 0 to 1.
+  void setUvRect(const std::array<float, 4>& uvRect);
   void setPadding(float padding);
   void setAsyncReadyCallback(AsyncReadyCallback callback);
 

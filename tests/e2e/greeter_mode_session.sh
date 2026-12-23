@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # greetd's view of greeter mode: session/greetd/andromeda-greeter-session starts a headless `andromeda --greeter`
-# whose only client is `noctalia greeter`. Greeter mode hides virtual keyboards, so nothing can type: the mock's face
+# whose only client is `andromeda-shell greeter`. Greeter mode hides virtual keyboards, so nothing can type: the mock's face
 # scenario authenticates without a password. The greeter starts the session and exits, and the compositor (the
 # whole greeter session) ends with it. Writes requests.jsonl and session.log to $OUT.
 set -euo pipefail
@@ -21,9 +21,9 @@ wait_for "the mock did not start" grep -q ready "$OUT/mock.log"
 mkdir -p "$RUNTIME/share/wayland-sessions" "$RUNTIME/state"
 cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 
-# The script owns XDG_RUNTIME_DIR (/tmp/noctalia-runtime-UID); the greeter finds the mock through GREETD_SOCK.
+# The script owns XDG_RUNTIME_DIR (/tmp/andromeda-greeter-runtime-UID); the greeter finds the mock through GREETD_SOCK.
 env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
-  NOCTALIA_BIN="$NOCTALIA" ANDROMEDA_GREETER_COMPOSITOR_BIN="$ANDROMEDA" ANDROMEDA_GREETER_LOG=stderr \
+  ANDROMEDA_SHELL_BIN="$NOCTALIA" ANDROMEDA_GREETER_COMPOSITOR_BIN="$ANDROMEDA" ANDROMEDA_GREETER_LOG=stderr \
   GREETD_SOCK="$sock" XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/state" \
   "$ROOT/tools/scope.sh" greeter-session "$ROOT/session/greetd/andromeda-greeter-session" --user "$USER" > "$OUT/session.log" 2>&1 &
 session=$!

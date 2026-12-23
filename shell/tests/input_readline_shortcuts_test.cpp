@@ -157,5 +157,17 @@ int main() {
     ok = expect(input.value() == "foo bar", "without readline shortcuts Ctrl+W does nothing") && ok;
   }
 
+  // The keymap gives a digit its character even while Ctrl, Alt or Super is held.
+  {
+    Input input;
+    setup(input, "foo", false);
+    for (const std::uint32_t held : {KeyMod::Ctrl, KeyMod::Alt, KeyMod::Super}) {
+      sendKey(input, '1', '1', held);
+    }
+    ok = expect(input.value() == "foo", "a digit with Ctrl, Alt or Super is a shortcut, not text") && ok;
+    sendKey(input, '!', '!', KeyMod::Shift);
+    ok = expect(input.value() == "foo!", "Shift still types") && ok;
+  }
+
   return ok ? 0 : 1;
 }

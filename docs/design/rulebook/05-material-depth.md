@@ -5,43 +5,49 @@
 | Plane | Material | Elevation | Members |
 |---|---|---|---|
 | wallpaper | the image | - | the only large colour field |
-| float | regular glass | E2 | bar islands, dock, center island at rest |
-| over | thick glass | E3 | sheets (launcher, notification center, dialogs), menus, popovers, banners, tooltips, OSD; the control center has no sheet: each tile is its own glass piece (user, 2026-11-18) |
+| float | role glass: bar, dock, module | E2 | bar islands, dock, center island at rest; control center tiles, calendar cards |
+| over | role glass: menu, panel, notice, tip | E3 | menus, popovers, tray; launcher, clipboard, switcher, sheets; banners, toasts; tooltips. The volume and brightness OSD is the center island and keeps its glass |
 | window | solid | E4 active, E3 inactive | app windows, Settings, dialogs (dialogs: E4 always) |
 | in-window | solid | E0 (stroke only) | cards, fields, tables inside windows |
+
+The control center has no sheet: each tile is its own module (user, 2026-11-18).
 
 Glass never sits under text you read for longer than a glance. A window sidebar may use thick glass (short labels).
 
 ### 5.2 Glass recipes
 
-| Material | Light tint | Dark tint | Blur |
-|---|---|---|---|
-| regular | white 34 % (Tinted; slider Clear 20 % to Frosted 84 %, protocol/glass_material.h) | #38383f 70 % | dual Kawase 3 passes, radius 6, noise 0.02 |
-| thick | white 88 % | #202024 92 % | same |
-| light recipe | saturation 1.8, brightness 1.05, contrast 1.0 | - | |
-| dark recipe | - | saturation 1.25, brightness 1.04 (concept C), contrast 0.95 | |
+A role is a brightness range. The compositor maps the blurred backdrop into the range of the surface's role, so the glass is
+readable on its first frame and on both halves of a split backdrop. The values live in one table, `protocol/glass_role.cpp`.
 
-Every glass shape draws: tint, 0.5 px `stroke` outline (no top edge highlight), then its
-shadow. The compositor draws blur and shadow; the client draws tint and content.
+| Role | Surfaces | Ink | Range, white ink | Range, dark ink | Blur |
+|---|---|---|---|---|---|
+| bar | bar islands, center island with its OSD | one ink for the whole bar, from the backdrop | .12 to .50 | .42 to .96 | 4.5 |
+| dock | dock, shelf edge | as the bar, decided for itself | .08 to .60 | .36 to .97 | 4.8 |
+| module | control center tiles, calendar, desktop widgets | white in both schemes | .12 to .56 | - | 3 |
+| menu | menus, popovers, tray | the scheme | .07 to .50 | .50 to .98 | 3.6 |
+| panel | launcher, clipboard, switcher, sheets, plugin panels | the scheme | .07 to .49 | .52 to .98 | 4.4 |
+| notice | notifications, banners, toasts | the scheme | .09 to .42 | .60 to .98 | 5.7 |
+| tip | tooltips | the scheme | .15 to .20 | .93 to .97 | 16 |
+
+The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
+Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
+draws content only. Cards inside a panel are `fill_1`, never glass on glass.
+
+Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).
 
 ### 5.3 Readable glass
 
-As the backdrop nears the glass's own tone, the surface's density rises (0..1). It follows the sample that most
-threatens the ink, not the mean: light glass answers its darkest spot, dark glass its brightest. Density raises the tint
-until label_1 reaches 4.5:1 over a white (dark glass) or black (light glass) backdrop (glass::kLegibleAlpha), and
-raises label_2 to 4.5:1 and label_3 to 3:1 ink (glass::kLegibleInk2/3) on that surface. Glass alone cannot carry the
-secondary labels: dark label_2 needs tint .94 over white, and dark label_3 never reaches 3:1. Over a calm wallpaper
-nothing changes. Reduce transparency replaces every
-material with its solid fallback (light #f2f2f6 / #f8f8fa, dark #222226 / #28282c).
+The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
+bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).
+
+Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
+their sliders. Reduce transparency makes every role one flat tone.
 
 Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
 screen edge: black 32 % -> 12 % at half -> 0 behind white ink, white 45 % -> 15 % -> 0 behind label_1 ink. The
 compositor samples the backdrop under the bar; the ink flips at glass::kAdaptLuminance with glass::kAdaptDeadband
 hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop.
-
-One material: every glass piece (bar islands, dock, control center capsules, round drops, footer buttons) uses the
-same milky tint plus one density layer. Only the backdrop luminance under a piece sets its density; piece size or
-type never changes tint or tone (user, 2026-11-18).
 
 ### 5.4 Elevation
 

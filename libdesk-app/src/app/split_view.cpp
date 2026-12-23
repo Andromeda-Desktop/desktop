@@ -1,6 +1,7 @@
 #include "app/split_view.h"
 
 #include "app/app_window.h"
+#include "app/pane_slide.h"
 #include "core/deferred_call.h"
 #include "render/animation/animation_manager.h"
 #include "ui/builders.h"
@@ -19,6 +20,16 @@
 
 using TileNode = andromeda::tiling::DwindleTree::Node;
 
+namespace {
+  // The hole in a card's shadow has the card's size, so a see-through card shows no dark tint.
+  void cutShadow(Box& shadow, float width, float height) {
+    RoundedRectStyle cut = shadow.style();
+    cut.shadowExclusionWidth = width;
+    cut.shadowExclusionHeight = height;
+    shadow.setStyle(cut);
+  }
+} // namespace
+
 SplitView::SplitView(AppWindow& window, Callbacks callbacks) : m_window(window), m_callbacks(std::move(callbacks)) {
   // A press anywhere on a card (caption, content, a gap between pages) focuses it; the press still reaches its area.
   // Only a press whose area is in the card counts: an overlay over the card (a sheet, a menu) keeps its press.
@@ -35,9 +46,13 @@ SplitView::SplitView(AppWindow& window, Callbacks callbacks) : m_window(window),
       }
     }
   });
+  m_window.setContentSlide([this](float shown, float far) { return showWidth(shown, far); });
 }
 
-SplitView::~SplitView() { m_window.input().setPressCallback({}); }
+SplitView::~SplitView() {
+  m_window.input().setPressCallback({});
+  m_window.setContentSlide({});
+}
 
 void SplitView::reset() {
   m_slot = nullptr;
@@ -142,7 +157,7 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
   const float radius = m_window.cardRadius();
   const float caption = Tokens::componentWindowCaption * s;
   m_cards.reserve(panes.size()); // cells capture card pointers
-  const std::vector<PaneRect> rects = paneRects(panes);
+  const std::vector<PaneRect> rects = paneRects(panes, m_width);
   float right = 0.0F;
   for (const PaneRect& r : rects) {
     right = std::max(right, r.x + r.width);
@@ -150,7 +165,8 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
   const ColorSpec clear = clearColorSpec();
   std::vector<std::unique_ptr<Node>> cells;
   for (std::size_t i = 0; i < panes.size() && i < rects.size(); ++i) {
-    Card& card = m_cards.emplace_back(Card{.id = panes[i], .rect = rects[i], .fill = m_callbacks.surface(panes[i])});
+    Card& card = m_cards.emplace_back(Card{.id = panes[i], .rect = rects[i], .fill = m_callbacks.surface(panes[i]),
+                                          .placed = rects[i]});
     const PaneRect& r = card.rect;
     auto cell = ui::column({.out = &card.cell, .align = FlexAlign::Stretch, .minWidth = r.width, .minHeight = r.height,
                             .maxWidth = r.width, .maxHeight = r.height, .width = r.width, .height = r.height});
@@ -173,7 +189,7 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
     cut.shadowExclusionRadius = Radii{radius, radius, radius, radius};
     card.shadow->setStyle(cut);
     cell->addChild(std::move(shadow));
-    auto box = ui::column({.align = FlexAlign::Stretch, .fill = card.fill, .radius = radius, .flexGrow = 1.0F});
+    auto box = ui::column({.out = &card.plane, .align = FlexAlign::Stretch, .fill = card.fill,.radius = radius, .flexGrow = 1.0F});
     box->setClipRadii(Radii{radius, radius, radius, radius});
     // The caption's ink follows the card's plane, not the desktop scheme (as the window header does).
     box->setPaletteTone(toneOn(resolveColorSpec(card.fill)));
@@ -488,13 +504,13 @@ ui::SplitTrees::Room SplitView::room() const {
           .minWidth = m_callbacks.minimum().first};
 }
 
-std::vector<SplitView::PaneRect> SplitView::paneRects(const std::vector<std::uint64_t>& panes) {
+std::vector<SplitView::PaneRect> SplitView::paneRects(const std::vector<std::uint64_t>& panes, float width) {
   andromeda::tiling::DwindleTree* tree = syncTrees(panes);
   if (tree == nullptr) {
     return std::vector<PaneRect>(panes.size());
   }
   return ui::arrangePanes(*tree, panes,
-                          {.width = static_cast<int>(std::lround(m_width)), .height = static_cast<int>(std::lround(m_height))},
+                          {.width = static_cast<int>(std::lround(width)), .height = static_cast<int>(std::lround(m_height))},
                           static_cast<int>(std::lround(Tokens::componentWindowCardGap * m_window.uiScale())));
 }
 
@@ -580,6 +596,7 @@ void SplitView::applyCellRects(const std::vector<PaneRect>& rects) {
   for (std::size_t i = 0; i < m_cards.size() && i < rects.size(); ++i) {
     Card& card = m_cards[i];
     const PaneRect& r = rects[i];
+    card.placed = r;
     card.cell->setMinWidth(r.width);
     card.cell->setMaxWidth(r.width);
     card.cell->setMinHeight(r.height);
@@ -589,11 +606,40 @@ void SplitView::applyCellRects(const std::vector<PaneRect>& rects) {
     for (Box* box : {card.shadow, card.stroke, card.ring}) {
       box->setSize(r.width, r.height);
     }
+    cutShadow(*card.shadow, r.width, r.height);
     card.captionArea->setSize(r.width, caption);
     card.caption->setMinWidth(r.width);
     card.caption->setMaxWidth(r.width);
     card.caption->setSize(r.width, caption);
   }
+}
+
+PaneContent SplitView::showWidth(float shown, float far) {
+  const PaneContent moves = m_callbacks.centred ? PaneContent::Centred : PaneContent::Leading;
+  if (m_slot == nullptr || m_cards.empty()) {
+    return m_callbacks.placeAlone && m_callbacks.placeAlone(shown) ? PaneContent::Placed : moves;
+  }
+  // The rects at both ends give every width between them; arranging m_width last leaves the tree at the laid out size.
+  const std::vector<PaneRect> ends = paneRects(m_built, far);
+  const std::vector<PaneRect> laid = paneRects(m_built, m_width);
+  const float t = far != m_width ? (shown - m_width) / (far - m_width) : 0.0F;
+  const float caption = Tokens::componentWindowCaption * m_window.uiScale();
+  for (std::size_t i = 0; i < m_cards.size() && i < laid.size(); ++i) {
+    const Card& card = m_cards[i];
+    const float x = card.placed.x + (ends[i].x - laid[i].x) * t;
+    const float width = card.placed.width + (ends[i].width - laid[i].width) * t;
+    const float height = card.placed.height;
+    card.cell->setPosition(x, card.placed.y);
+    card.cell->showFrameSize(width, height);
+    for (Box* box : {card.shadow, card.stroke, card.ring}) {
+      box->setFrameSize(width, height);
+    }
+    cutShadow(*card.shadow, width, height);
+    card.captionArea->setFrameSize(width, caption);
+    showPaneWidth({.pane = card.plane, .header = card.caption, .trail = card.accessory, .holder = card.holder},
+                  card.placed.width, width, 0.0F, moves);
+  }
+  return PaneContent::Placed;
 }
 
 void SplitView::resize(float width, float height) {
@@ -623,7 +669,7 @@ void SplitView::relayout(bool settle) {
     }
     return;
   }
-  const std::vector<PaneRect> rects = paneRects(m_built);
+  const std::vector<PaneRect> rects = paneRects(m_built, m_width);
   m_window.updateInPlace([this, &rects](Renderer& renderer) {
     for (std::size_t i = 0; i < m_cards.size() && i < rects.size(); ++i) {
       m_cards[i].rect = rects[i];

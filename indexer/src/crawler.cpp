@@ -32,13 +32,14 @@ namespace andromeda::index {
       std::string path;
       std::int64_t id;
       bool root; // markers do not skip a root
+      dev_t device;
     };
 
     // Folder reads run on a thread pool; one writer thread (the caller) owns the database. Ids are assigned when a
     // folder is found, so a child row never waits for its parent's insert.
     class ParallelCrawl {
     public:
-      ParallelCrawl(IndexDb& db, CrawlStats& stats, dev_t device) : m_db(db), m_stats(stats), m_device(device) {}
+      ParallelCrawl(IndexDb& db, CrawlStats& stats) : m_db(db), m_stats(stats) {}
 
       std::int64_t newId() { return m_nextId.fetch_add(1); }
 
@@ -94,15 +95,14 @@ namespace andromeda::index {
 
       void readFolder(const Job& job, std::vector<Row>& rows, std::vector<Job>& children) {
         std::vector<DiskEntry> entries;
-        const FolderRead read = andromeda::index::readFolder(job.path, job.root, m_device, entries);
+        const FolderRead read = andromeda::index::readFolder(job.path, job.root, job.device, entries);
         switch (read) {
           case FolderRead::Ok:
             break;
           case FolderRead::Repo: {
             const std::lock_guard lock(m_rowsMutex);
             m_repos.push_back(job.id);
-            m_skipped.fetch_add(1);
-            return;
+            break;
           }
           case FolderRead::Skipped:
             m_skipped.fetch_add(1);
@@ -114,7 +114,7 @@ namespace andromeda::index {
         for (DiskEntry& entry : entries) {
           const std::int64_t id = newId();
           if (entry.isDir) {
-            children.push_back({job.path == "/" ? "/" + entry.name : job.path + "/" + entry.name, id, false});
+            children.push_back({job.path == "/" ? "/" + entry.name : job.path + "/" + entry.name, id, false, job.device});
           } else {
             m_files.fetch_add(1);
           }
@@ -169,7 +169,6 @@ namespace andromeda::index {
 
       IndexDb& m_db;
       CrawlStats& m_stats;
-      const dev_t m_device;
       std::atomic<std::int64_t> m_nextId{1};
       std::atomic<std::int64_t> m_files{0};
       std::atomic<std::int64_t> m_folders{0};
@@ -188,16 +187,18 @@ namespace andromeda::index {
     };
   } // namespace
 
-  CrawlStats crawl(IndexDb& db, const std::filesystem::path& root) {
+  CrawlStats crawl(IndexDb& db, const std::vector<std::filesystem::path>& roots) {
     using Clock = std::chrono::steady_clock;
     CrawlStats stats;
     const auto start = Clock::now();
-    struct stat rootStat {};
-    stat(root.c_str(), &rootStat);
-    ParallelCrawl walk(db, stats, rootStat.st_dev);
-    const std::int64_t rootId = walk.newId();
-    db.insert(rootId, 0, root.string(), mtimeOf(root.string()), 0, EntryType::Folder);
-    walk.push({root.string(), rootId, true});
+    ParallelCrawl walk(db, stats);
+    for (const std::filesystem::path& root : roots) {
+      struct stat rootStat {};
+      stat(root.c_str(), &rootStat);
+      const std::int64_t rootId = walk.newId();
+      db.insert(rootId, 0, root.string(), mtimeOf(root.string()), 0, EntryType::Folder);
+      walk.push({root.string(), rootId, true, rootStat.st_dev});
+    }
     walk.run();
     stats.walkMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
     return stats;

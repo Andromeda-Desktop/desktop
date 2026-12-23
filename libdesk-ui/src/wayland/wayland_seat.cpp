@@ -490,12 +490,13 @@ void WaylandSeat::handlePointerAxisSource(void* data, wl_pointer* /*pointer*/, s
 }
 
 void WaylandSeat::handlePointerAxisStop(
-    void* data, wl_pointer* /*pointer*/, std::uint32_t /*time*/, std::uint32_t axis
+    void* data, wl_pointer* /*pointer*/, std::uint32_t time, std::uint32_t axis
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
   if (axis < self->m_axisGestureSerial.size()) {
     ++self->m_axisGestureSerial[axis];
     self->m_pendingAxisStop[axis] = true;
+    self->m_pendingAxisStopTime = time;
   }
 }
 
@@ -536,6 +537,14 @@ void WaylandSeat::handlePointerAxisRelativeDirection(
   }
 }
 
+void WaylandSeat::deliver(WaylandSeat& self, const PointerEvent& event) {
+  // Enter and leave carry no time in the protocol.
+  if (event.time != 0) {
+    InputClock::now = event.time;
+  }
+  self.m_pointerEventCallback(event);
+}
+
 void WaylandSeat::handlePointerFrame(void* data, wl_pointer* /*pointer*/) {
   auto* self = static_cast<WaylandSeat*>(data);
   std::vector<PointerEvent> events = std::move(self->m_pendingPointerEvents);
@@ -571,10 +580,11 @@ void WaylandSeat::handlePointerFrame(void* data, wl_pointer* /*pointer*/) {
       break;
     }
 
-    self->m_pointerEventCallback(event);
+    deliver(*self, event);
   }
   for (std::uint32_t axis = 0; axis < stops.size(); ++axis) {
     if (stops[axis] && self->m_axisStopCallback) {
+      InputClock::now = self->m_pendingAxisStopTime;
       self->m_axisStopCallback(WaylandSurface::fromWl(self->m_lastPointerSurface), axis);
     }
   }
@@ -706,7 +716,7 @@ void WaylandSeat::handleTouchFrame(void* data, wl_touch* /*touch*/) {
       break;
     }
 
-    self->m_pointerEventCallback(event);
+    deliver(*self, event);
   }
 }
 

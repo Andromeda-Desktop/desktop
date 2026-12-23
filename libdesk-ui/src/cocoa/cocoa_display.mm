@@ -458,6 +458,7 @@ bool CocoaDisplay::isLive(const Surface* surface) const noexcept {
 void CocoaDisplay::registerSurface(CocoaSurface* surface) { m_surfaces.insert(surface); }
 
 void CocoaDisplay::unregisterSurface(CocoaSurface* surface) {
+  surface->surface().ending().emit();
   m_surfaces.erase(surface);
   if (m_pointerSurface == &surface->surface()) {
     m_pointerSurface = nullptr;
@@ -479,6 +480,7 @@ void CocoaDisplay::pointer(PointerEvent event) {
     m_pointerX = event.sx;
     m_pointerY = event.sy;
   }
+  InputClock::now = event.time;
   if (m_pointerCallback) {
     m_pointerCallback(event);
   }

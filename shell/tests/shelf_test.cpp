@@ -42,10 +42,10 @@ namespace {
     const fs::path base = home;
     ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
     ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
-    std::string notice;
+    auto notice = Reason::None;
     {
       DirectoryWatcher dirs;
-      Store store([&](std::string text, std::function<void()>) { notice = std::move(text); }, [] {});
+      Store store([&](Reason reason, const std::string&, const std::function<void()>&) { notice = reason; }, [] {});
       store.start(dirs);
       TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
       const auto count = [&] { return store.files().entries().size(); };
@@ -53,10 +53,10 @@ namespace {
         TEST_CHECK(runDeferredUntil([&] { return count() == n; }));
       };
       const auto entry = [&](std::size_t i) -> const Detail& { return store.detail(store.files().entries()[i].path); };
-      const auto refused = [&](const std::string& mime, const std::string& bytes, const std::string& why) {
-        notice.clear();
+      const auto refused = [&](const std::string& mime, const std::string& bytes, Reason why) {
+        notice = Reason::None;
         store.paste(mime, bytes);
-        TEST_CHECK(runDeferredUntil([&] { return !notice.empty(); }));
+        TEST_CHECK(runDeferredUntil([&] { return notice != Reason::None; }));
         TEST_CHECK(notice == why);
       };
 
@@ -103,11 +103,10 @@ namespace {
       TEST_CHECK(entry(0).kind == Kind::File && entry(1).kind == Kind::File);
       TEST_CHECK(store.detail("/not/held").kind == Kind::File);
 
-      refused(uri::kUriListMime, "ftp://example.com/file\r\n", "Only web links and local files can be held");
-      refused(uri::kUriListMime, "https://example.com/\r\n" + uri::fileUri(mine.native()) + "\r\n",
-              "Only web links and local files can be held");
-      refused("text/plain", std::string(4 * 1024 * 1024 + 1, 'a'), "Text is over 4 MB");
-      refused("text/html", "<script>x</script>", "Couldn't hold this drop");
+      refused(uri::kUriListMime, "ftp://example.com/file\r\n", Reason::OnlyWeb);
+      refused(uri::kUriListMime, "https://example.com/\r\n" + uri::fileUri(mine.native()) + "\r\n", Reason::OnlyWeb);
+      refused("text/plain", std::string(4 * 1024 * 1024 + 1, 'a'), Reason::TextTooLarge);
+      refused("text/html", "<script>x</script>", Reason::Refused);
       TEST_CHECK(count() == 9);
 
       const auto ids = store.files().ids();
