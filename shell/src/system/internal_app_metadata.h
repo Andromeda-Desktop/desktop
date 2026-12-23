@@ -11,6 +11,7 @@ namespace internal_apps {
   struct AppMetadata {
     std::string displayName;
     std::string iconPath;
+    std::string exec;
   };
 
   struct InternalAppDefinition {
@@ -18,6 +19,8 @@ namespace internal_apps {
     std::string_view windowTitle;
     std::string_view displayName;
     std::string_view iconAssetPath;
+    // Opens the app when no launcher file names it.
+    std::string_view exec;
   };
 
   [[nodiscard]] const InternalAppDefinition* appDefinitionForAppId(std::string_view appId);
