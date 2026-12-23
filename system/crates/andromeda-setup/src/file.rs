@@ -497,7 +497,9 @@ pub fn write_folder(setup: &Setup, target: &Path, force: bool) -> Result<Written
     std::fs::create_dir_all(target).with_context(|| format!("cannot create the folder {}", target.display()))?;
     let root = open_dir(target).with_context(|| format!("cannot open {}", target.display()))?;
     let present = sorted(&root)?;
-    let ours = present.iter().any(|name| name == SETUP);
+    // An export stopped before its setup.toml left only an unfinished lock; that folder is ours too.
+    let ours = present.iter().any(|name| name == SETUP)
+        || written_before(&root).is_ok_and(|old| old.values().any(String::is_empty));
     // Dot-names at the top, such as `.git`, are the user's: they are neither counted nor touched.
     if !ours && present.iter().any(|name| !name.as_bytes().starts_with(b".")) {
         let message = format!("{} is not empty and holds no setup.", target.display());
@@ -729,17 +731,21 @@ impl Collect {
 
     /// A folder is meant to be edited by hand, so what no longer matches its lock is listed; an archive is refused.
     fn finish(mut self, scopes: &Scopes, folder: bool) -> Result<Setup> {
+        let lock = self.lock.take().map(|bytes| parse_document(&bytes, LOCK)).transpose()?;
+        if lock.as_ref().is_some_and(unfinished) {
+            let message = "The last export into this folder did not finish.";
+            return Err(Fail::new("unfinished", message, "Export into this folder again.").into());
+        }
         let Some((setup, mut table)) = self.setup.take() else {
             return Err(refuse("not-a-setup", "There is no setup.toml: this is not a setup."));
         };
-        let Some(lock) = self.lock.take() else {
+        let Some(mut lock) = lock else {
             return Err(refuse("no-lock", "setup.lock is missing."));
         };
         let unclaimed = |name: &&String| name.starts_with("files/") && scopes.file_part(name).is_none();
         if let Some(name) = self.files.keys().find(unclaimed) {
             return Err(bad_name(name));
         }
-        let mut lock = parse_document(&lock, LOCK)?;
         let Some(Value::Table(listed)) = lock.remove("files") else { return Err(bad_setup(LOCK)) };
         table.remove("setup");
         let chosen = trees(table, SETUP)?;
@@ -770,6 +776,12 @@ impl Collect {
         let edited = edited.into_iter().collect();
         Ok(Setup { head: self.head, trees: chosen, lock, files: self.files, edited })
     }
+}
+
+/// The lock of an export that was stopped names its files without checksums.
+fn unfinished(lock: &Table) -> bool {
+    let files = lock.get("files").and_then(Value::as_table);
+    files.is_some_and(|files| files.values().any(|checksum| checksum.as_str() == Some("")))
 }
 
 fn bad_setup(name: &str) -> anyhow::Error {

@@ -197,8 +197,45 @@ fn wrapped_payload(text: &str) -> bool {
     true
 }
 
-/// Markup without the bytes of the pictures embedded in it, which read as random and are no secret.
-fn without_embedded(text: &str) -> Cow<'_, str> {
+/// The bytes a base64 payload stands for. Line breaks, written out or as entities, do not count.
+fn decode(payload: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(payload.len() / 4 * 3);
+    let (mut bits, mut held, mut padded) = (0_u32, 0_u32, false);
+    let mut bytes = payload.bytes();
+    while let Some(byte) = bytes.next() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => {
+                padded = true;
+                continue;
+            }
+            b'&' => {
+                bytes.find(|&b| b == b';')?;
+                continue;
+            }
+            _ if byte.is_ascii_whitespace() => continue,
+            _ => return None,
+        };
+        if padded {
+            return None;
+        }
+        bits = bits << 6 | u32::from(value);
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held).to_le_bytes()[0]);
+        }
+    }
+    Some(out)
+}
+
+/// Markup without the embedded pictures that carry no details, whose bytes would read as random keys. A picture
+/// with details refuses the whole; every other payload stays, for the secret check to read.
+fn without_embedded(text: &str) -> Result<Cow<'_, str>, Reason> {
     let mut out = String::new();
     let mut kept = 0;
     for (at, _) in text.match_indices("data:") {
@@ -214,14 +251,18 @@ fn without_embedded(text: &str) -> Cow<'_, str> {
         let rest = &text[start..];
         let quoted = text[..at].chars().next_back().filter(|&c| quote(c)).and_then(|c| rest.find(c));
         let length = quoted.filter(|&end| wrapped_payload(&rest[..end])).unwrap_or_else(|| in_payload(rest));
+        let Some(bytes) = decode(&rest[..length]).filter(|bytes| picture::is_picture(bytes)) else { continue };
+        if *picture::clean("", &bytes)? != *bytes {
+            return Err(Reason::Details);
+        }
         out.push_str(&text[kept..start]);
         kept = start + length;
     }
     if kept == 0 {
-        return Cow::Borrowed(text);
+        return Ok(Cow::Borrowed(text));
     }
     out.push_str(&text[kept..]);
-    Cow::Owned(out)
+    Ok(Cow::Owned(out))
 }
 
 /// The home folder as settings may spell it.
@@ -513,7 +554,7 @@ impl Walk<'_> {
     }
 
     fn check_svg(&self, text: &str) -> Result<(), Reason> {
-        check(&without_embedded(text))?;
+        check(&without_embedded(text)?)?;
         if self.home.found_in(text) { Err(Reason::Home) } else { Ok(()) }
     }
 
@@ -532,16 +573,22 @@ impl Walk<'_> {
             }
             let nodes = nodes.key(key);
             let action = matches!(nodes.listed(), Some((Class::Action(_), _)));
+            // A shortcut is broken without what it does on press or on release.
+            let does = matches!(key.as_str(), "action" | "release_action");
             path.push(Seg::Key(key.clone()));
             match self.value(key, value, &nodes, path) {
                 Outcome::Keep(value) => {
                     out.insert(self.screens.rename(key), value);
                 }
-                Outcome::CommandGone => broken |= key == "action",
-                Outcome::Gone => broken |= key == "action" && action,
+                Outcome::CommandGone => broken |= does,
+                Outcome::Gone => broken |= does && action,
             }
             path.pop();
         }
+        // `action = "command"` runs the entry's `command`: without it the entry does nothing.
+        broken |= table.get("action").and_then(Value::as_str) == Some("command")
+            && table.get("command").is_some_and(|command| command.as_str() != Some(""))
+            && !out.contains_key("command");
         let emptied = out.is_empty() && !(table.is_empty() && nodes.reaches(self.parts));
         (!broken && !emptied).then_some(out)
     }

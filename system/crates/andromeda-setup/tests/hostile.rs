@@ -4,7 +4,7 @@ mod common;
 
 use andromeda_setup::file;
 use andromeda_setup::gather::sha256;
-use common::{all, built, chosen, code, read, table};
+use common::{all, built, chosen, code, png, read, table};
 use std::path::{Path, PathBuf};
 use tar::{EntryType, Header};
 
@@ -314,6 +314,26 @@ fn a_forced_export_names_the_edits_it_replaces() {
 
     std::fs::remove_file(target.join("files/config/hooks/a")).unwrap();
     assert_eq!(export(&second), ["files/config/hooks/a"]);
+}
+
+#[test]
+fn a_folder_export_that_did_not_finish_is_refused_until_it_is_run_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("repo");
+    let picture = dir.path().join("a.png");
+    std::fs::write(&picture, png("pixels")).unwrap();
+    let shell = table("wallpaper.default.path = '~/a.png'");
+    let (setup, _) = built(dir.path(), &chosen(&[("shell", shell)]), all());
+    // The picture is gone by the time it is copied, so the export stops part way: first into an empty folder,
+    // then over an export that did finish.
+    for force in [false, true] {
+        std::fs::remove_file(&picture).unwrap();
+        assert!(file::write_folder(&setup, &target, force).is_err());
+        assert_eq!(code(&target), "unfinished");
+        std::fs::write(&picture, png("pixels")).unwrap();
+        assert_eq!(file::write_folder(&setup, &target, true).unwrap().edited, Vec::<String>::new());
+        assert!(read(&target).unwrap().edited.is_empty());
+    }
 }
 
 #[test]

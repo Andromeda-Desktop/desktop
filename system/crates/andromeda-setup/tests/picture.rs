@@ -62,25 +62,54 @@ fn jpeg(orientation: u8) -> (Vec<u8>, Vec<u8>) {
     (dirty, kept)
 }
 
+/// Chunks that say how the picture looks or moves, and a critical one of a kind unknown here.
+const LOOKS: &[&[u8; 4]] = &[
+    b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB", b"cICP", b"mDCV", b"cLLI", b"bKGD", b"hIST", b"tRNS", b"pHYs",
+    b"sPLT", b"acTL", b"fcTL", b"fdAT", b"CgBI",
+];
+
 fn dirty_png() -> (Vec<u8>, Vec<u8>) {
-    let kept = png("pixel data");
-    let head = &kept[..8 + 25];
+    let plain = png("pixel data");
+    let (head, rest) = plain.split_at(8 + 25);
     let mut dirty = head.to_vec();
-    for name in [*b"eXIf", *b"tEXt", *b"zTXt", *b"iTXt", *b"tIME"] {
-        dirty.extend(chunk(name, PLACE.as_bytes()));
+    let mut kept = head.to_vec();
+    // The named ones, and two that carry details under names no list of ours knows.
+    for name in [b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"tIME", b"caBX", b"vpAg"] {
+        dirty.extend(chunk(*name, PLACE.as_bytes()));
     }
-    dirty.extend(&kept[head.len()..]);
+    for name in LOOKS {
+        dirty.extend(chunk(**name, b"look"));
+        kept.extend(chunk(**name, b"look"));
+    }
+    dirty.extend(rest);
+    kept.extend(rest);
     dirty.extend(PLACE.as_bytes());
     (dirty, kept)
 }
 
-fn riff(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-    let mut body = b"WEBP".to_vec();
-    for (name, data) in chunks {
-        body.extend([&name[..], &u32::try_from(data.len()).unwrap().to_le_bytes(), data].concat());
-        body.extend(vec![0; data.len() % 2]);
+fn chunks(list: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, data) in list {
+        out.extend([&name[..], &u32::try_from(data.len()).unwrap().to_le_bytes(), data].concat());
+        out.extend(vec![0; data.len() % 2]);
     }
+    out
+}
+
+fn riff(list: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let body = [b"WEBP".to_vec(), chunks(list)].concat();
     [b"RIFF".to_vec(), u32::try_from(body.len()).unwrap().to_le_bytes().to_vec(), body].concat()
+}
+
+/// An animation, with an unknown chunk at the top and one inside its frame.
+fn animated_webp() -> (Vec<u8>, Vec<u8>) {
+    let flags = [0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let pictures: &[(&[u8; 4], &[u8])] = &[(b"ALPH", b"alpha"), (b"VP8 ", b"lossy"), (b"VP8L", b"pixel data!")];
+    let place = PLACE.as_bytes();
+    let frame = [vec![7; 16], chunks(pictures)].concat();
+    let dirty_frame = [vec![7; 16], chunks(&[(b"UNKN", place)]), chunks(pictures)].concat();
+    let dirty = riff(&[(b"VP8X", &flags), (b"ANIM", b"loops"), (b"ANMF", &dirty_frame), (b"JUNK", place)]);
+    (dirty, riff(&[(b"VP8X", &flags), (b"ANIM", b"loops"), (b"ANMF", &frame)]))
 }
 
 fn webp() -> (Vec<u8>, Vec<u8>) {
@@ -109,17 +138,29 @@ fn gif() -> (Vec<u8>, Vec<u8>) {
     let mut xmp = [b"\x21\xff\x0bXMP DataXMP".as_slice(), PLACE.as_bytes(), &[1]].concat();
     xmp.extend((0..=255).rev());
     xmp.push(0);
+    let older = [b"\x21\xff\x0bANIMEXTS1.0".to_vec(), blocks(&[1, 0, 0])].concat();
+    let private = [b"\x21\xff\x0bSOMEAPP 1.0".to_vec(), blocks(PLACE.as_bytes())].concat();
+    let unknown = [b"\x21\x42".to_vec(), blocks(PLACE.as_bytes())].concat();
     let control = [b"\x21\xf9".to_vec(), blocks(&[0, 10, 0, 0])].concat();
+    let words = [b"\x21\x01".to_vec(), blocks(b"shown words")].concat();
     let image = [b"\x2c\0\0\0\0\x01\0\x01\0\0\x02".to_vec(), blocks(b"\x4c\x01")].concat();
-    let dirty = [&head[..], &looping, &comment, &xmp, &control, &image, b";", PLACE.as_bytes()].concat();
-    (dirty, [&head[..], &looping, &control, &image, b";"].concat())
+    let extensions = [&looping[..], &comment, &xmp, &private, &unknown, &older].concat();
+    let dirty = [&head[..], &extensions, &control, &words, &image, b";", PLACE.as_bytes()].concat();
+    (dirty, [&head[..], &looping, &older, &control, &words, &image, b";"].concat())
 }
 
-fn samples() -> Vec<(&'static str, Vec<u8>, Vec<u8>)> {
-    [("jpg", jpeg(6)), ("jpeg", jpeg(1)), ("png", dirty_png()), ("webp", webp()), ("gif", gif())]
-        .into_iter()
-        .map(|(extension, (dirty, kept))| (extension, dirty, kept))
-        .collect()
+const SAMPLES: usize = 6;
+
+fn samples() -> [(&'static str, Vec<u8>, Vec<u8>); SAMPLES] {
+    [
+        ("jpg", jpeg(6)),
+        ("jpeg", jpeg(1)),
+        ("png", dirty_png()),
+        ("webp", webp()),
+        ("webp", animated_webp()),
+        ("gif", gif()),
+    ]
+    .map(|(extension, (dirty, kept))| (extension, dirty, kept))
 }
 
 #[test]
@@ -160,7 +201,8 @@ fn a_picture_that_is_not_rewritten_passes_only_without_details() {
     let bare = b"\xff\x0apixels".to_vec();
     for (extension, plain) in [("avif", avif), ("jxl", boxed), ("jxl", bare)] {
         assert_eq!(clean(extension, &plain).unwrap(), plain, "{extension}");
-        for mark in ["Exif", "http://ns.adobe.com/xap/1.0/", "http://ns.adobe.com/exif/1.0/", "brob", "xml "] {
+        let marks = ["Exif", "http://ns.adobe.com/xap/1.0/", "http://ns.adobe.com/exif/1.0/", "brob", "xml "];
+        for mark in marks.into_iter().chain(["jumb", "c2pa"]) {
             let detailed = [plain.as_slice(), mark.as_bytes()].concat();
             assert_eq!(clean(extension, &detailed), Err(Reason::Details), "{extension} with {mark}");
         }
@@ -184,10 +226,10 @@ proptest! {
 
     #[test]
     fn edited_bytes_are_taken_or_refused(
-        pick in 0..5_usize,
+        pick in 0..SAMPLES,
         edits in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..12),
     ) {
-        let (extension, mut bytes, _) = samples().swap_remove(pick);
+        let (extension, mut bytes, _) = samples()[pick].clone();
         for (at, value) in edits {
             let at = at.index(bytes.len());
             bytes[at] = value;

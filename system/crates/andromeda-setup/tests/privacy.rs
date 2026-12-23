@@ -5,6 +5,7 @@ mod common;
 use andromeda_setup::filter::{RawFile, secret};
 use andromeda_setup::{LeftOut, Part, Reason};
 use common::{all, all_bytes, built, chosen, default_parts, holds, png, table};
+use std::collections::BTreeSet;
 use std::path::Path;
 use toml::{Table, Value};
 
@@ -336,39 +337,154 @@ fn the_shells_version_travels_in_the_head_and_the_full_form_need_not_name_it() {
     assert_eq!(left, []);
 }
 
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for group in bytes.chunks(3) {
+        let bits = (0..3).fold(0, |bits, at| bits << 8 | usize::from(group.get(at).copied().unwrap_or(0)));
+        for at in 0..4 {
+            out.push(if at <= group.len() { char::from(DIGITS[bits >> (18 - 6 * at) & 63]) } else { '=' });
+        }
+    }
+    out
+}
+
+/// Gives the SVG as a wallpaper and as a theme file, and says why each stayed behind.
+fn svg_left_out(svg: &str) -> Vec<Reason> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.svg"), svg).unwrap();
+    let mut inputs = chosen(&[("shell", table("wallpaper.default.path = '~/a.svg'"))]);
+    inputs.files = vec![RawFile { name: "files/data/themes/b.svg".into(), bytes: svg.as_bytes().to_vec() }];
+    let (setup, left) = built(dir.path(), &inputs, all());
+    assert_eq!(setup.files.len() + left.len(), 2, "{svg}: {left:?}");
+    left.iter().map(|item| item.reason).collect()
+}
+
 #[test]
-fn a_picture_inside_an_svg_is_no_secret_and_a_token_beside_it_is() {
+fn an_svg_is_carried_only_with_pictures_inside_that_carry_no_details() {
+    let image = |data: &str| format!("<svg><image href=\"data:image/png;base64,{data}\"/></svg>");
+    let clean_png = png("pixel data: Sample 0123456789 of some Length");
+    let data = base64(&clean_png);
     // Base64 of picture data reads like a random key.
-    let data = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAABHNCSVQICAgIfAhkiA".repeat(3);
     assert!(secret(&data));
-    let token = format!("ghp_{}", "Zq7".repeat(12));
-    let wrapped = format!("data:image/png;base64,{data}&#10;{data}&#10;  {data}\n{data}==");
-    let pictures = [
-        format!("<svg><image href=\"data:image/png;base64,{data}\"/></svg>"),
+    let jfif = [&[0xFF, 0xD8, 0xFF, 0xE0, 0, 16][..], b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0", &[0xFF, 0xD9]].concat();
+    let lines: Vec<&str> = data.as_bytes().chunks(20).map(|line| std::str::from_utf8(line).unwrap()).collect();
+    let wrapped = format!("data:image/png;base64,{}\n  {}", lines[0], lines[1..].join("&#10;\n\t"));
+    for svg in [
+        image(&data),
+        image(&base64(&jfif)),
         format!("<svg><image xlink:href='{wrapped}'/></svg>"),
-        format!("<svg><style>a {{ b: url(data:font/woff2;charset=utf-8;base64,{data}) }}</style></svg>"),
-    ];
-    let beside = [
+        format!("<svg><style>a {{ b: url(data:image/png;charset=utf-8;base64,{data}) }}</style></svg>"),
+    ] {
+        assert_eq!(svg_left_out(&svg), [], "{svg}");
+    }
+
+    let exif = [&[0xFF, 0xD8, 0xFF, 0xE1, 0, 12][..], b"Exif\0\0here", &[0xFF, 0xD9]].concat();
+    let named = [&clean_png[..33], &common::chunk(*b"tEXt", b"taken here"), &clean_png[33..]].concat();
+    for hidden in [exif, named, clean_png[..40].to_vec()] {
+        let hidden = base64(&hidden);
+        let (start, end) = hidden.split_at(hidden.len() / 2);
+        for svg in [image(&hidden), image(&format!("{start}\n {end}"))] {
+            assert_eq!(svg_left_out(&svg), [Reason::Details; 2], "{svg}");
+        }
+    }
+
+    let token = format!("ghp_{}", "Zq7".repeat(12));
+    let unknown = base64(b"wOF2 Font bytes 0123456789 no Picture at all, of some Length");
+    for svg in [
         format!("<svg><image href=\"data:image/png;base64,{data}\" id=\"{token}\"/></svg>"),
         format!("<svg><image href=\"data:image/png;base64,{data} {token}\"/></svg>"),
         format!("<svg><desc>data:image/png;base64,{data}\n{token}</desc></svg>"),
         format!("<svg><desc>{data}</desc></svg>"),
-    ];
-    for (svgs, kept) in [(pictures.as_slice(), true), (beside.as_slice(), false)] {
-        for svg in svgs {
-            let dir = tempfile::tempdir().unwrap();
-            std::fs::write(dir.path().join("a.svg"), svg).unwrap();
-            let mut inputs = chosen(&[("shell", table("wallpaper.default.path = '~/a.svg'"))]);
-            inputs.files = vec![RawFile { name: "files/data/themes/b.svg".into(), bytes: svg.clone().into_bytes() }];
-            let (setup, left) = built(dir.path(), &inputs, all());
-            if kept {
-                assert_eq!((setup.files.len(), left.len()), (2, 0), "{svg}: {left:?}");
-            } else {
-                assert!(setup.files.is_empty(), "{svg} was carried");
-                assert_eq!(left.iter().map(|item| item.reason).collect::<Vec<_>>(), [Reason::Secret; 2], "{svg}");
-            }
-        }
+        format!("<svg><style>a {{ b: url(data:font/woff2;base64,{unknown}) }}</style></svg>"),
+        image(&base64(format!("<svg><desc>{data}</desc></svg>").as_bytes())),
+    ] {
+        assert_eq!(svg_left_out(&svg), [Reason::Secret; 2], "{svg}");
     }
+}
+
+#[test]
+fn a_shortcut_goes_with_its_release_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let compositor = table(
+        r#"
+        [keybinds]
+        "Mod+V" = { action = "spawn:noctalia msg mic-mute", release_action = "spawn unmute" }
+        "Mod+Q" = "close"
+        "#,
+    );
+    let inputs = chosen(&[("compositor", compositor.clone())]);
+    let (setup, _) = built(dir.path(), &inputs, default_parts());
+    assert_eq!(setup.trees["compositor"], table("keybinds.'Mod+Q' = 'close'"));
+    let (setup, _) = built(dir.path(), &inputs, all());
+    assert_eq!(setup.trees["compositor"], compositor);
+}
+
+/// Entries that run their `command`, beside entries that do not need one.
+fn command_entries(command: &str) -> Table {
+    table(&format!(
+        r#"
+        [hot_corners.top_left]
+        action = "command"
+        command = "{command}"
+        [idle.behavior.away]
+        action = "command"
+        command = "{command}"
+        timeout = 60
+        [idle.behavior.empty]
+        action = "command"
+        command = ""
+        timeout = 30
+        [idle.behavior.absent]
+        action = "command"
+        timeout = 40
+        [idle.behavior.off]
+        action = "lock"
+        command = "{command}"
+        timeout = 90
+        [[shell.session.actions]]
+        action = "command"
+        command = "{command}"
+        label = "run"
+        [[shell.session.actions]]
+        action = "lock"
+        label = "lock"
+        "#
+    ))
+}
+
+#[test]
+fn an_entry_that_runs_a_command_goes_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let without = table(
+        r#"
+        [idle.behavior.empty]
+        action = "command"
+        timeout = 30
+        [idle.behavior.absent]
+        action = "command"
+        timeout = 40
+        [idle.behavior.off]
+        action = "lock"
+        timeout = 90
+        [[shell.session.actions]]
+        action = "lock"
+        label = "lock"
+        "#,
+    );
+    let no_commands: BTreeSet<Part> = Part::ALL.into_iter().filter(|&part| part != Part::Command).collect();
+    let inputs = chosen(&[("shell", command_entries("notify-send hi"))]);
+    let (setup, _) = built(dir.path(), &inputs, no_commands);
+    assert_eq!(setup.trees["shell"], without);
+    let (setup, _) = built(dir.path(), &inputs, all());
+    assert_eq!(setup.trees["shell"], command_entries("notify-send hi"));
+
+    // A refused command does the same as commands that are off.
+    let inputs = chosen(&[("shell", command_entries("login password=hunter22"))]);
+    let (setup, _) = built(dir.path(), &inputs, all());
+    let mut kept = without;
+    kept["idle"]["behavior"]["empty"].as_table_mut().unwrap().insert("command".to_owned(), text(""));
+    assert_eq!(setup.trees["shell"], kept);
 }
 
 #[test]

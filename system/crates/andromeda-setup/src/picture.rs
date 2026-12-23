@@ -8,7 +8,7 @@ pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "jxl", "
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JXL_BOXES: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n";
 /// What shows that an AVIF or JPEG XL file carries details; neither is rewritten here.
-const DETAIL_MARKS: &[&[u8]] = &[b"Exif", b"ns.adobe.com/", b"application/rdf+xml", b"brob", b"xml "];
+const DETAIL_MARKS: &[&[u8]] = &[b"Exif", b"ns.adobe.com/", b"application/rdf+xml", b"brob", b"xml ", b"jumb", b"c2pa"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -52,6 +52,11 @@ fn kind(bytes: &[u8]) -> Option<Kind> {
     } else {
         avif(bytes).then_some(Kind::Avif)
     }
+}
+
+/// Whether the content is a picture of a kind known here.
+pub fn is_picture(bytes: &[u8]) -> bool {
+    kind(bytes).is_some()
 }
 
 /// Whether the content is a picture that can carry details, whatever its name says.
@@ -183,6 +188,7 @@ fn jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Keeps the critical chunks (upper-case first letter) and those that say how the picture looks or moves.
 fn png(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut out = bytes.get(..PNG.len())?.to_vec();
     let mut at = PNG.len();
@@ -190,7 +196,26 @@ fn png(bytes: &[u8]) -> Option<Vec<u8>> {
         let length = usize::try_from(u32::from_be_bytes(read(bytes, at)?)).ok()?;
         let name: [u8; 4] = read(bytes, at + 4)?;
         let chunk = span(bytes, at, length.checked_add(12)?)?;
-        if !matches!(&name, b"eXIf" | b"tEXt" | b"zTXt" | b"iTXt" | b"tIME") {
+        let looks = matches!(
+            &name,
+            b"cHRM"
+                | b"gAMA"
+                | b"iCCP"
+                | b"sBIT"
+                | b"sRGB"
+                | b"cICP"
+                | b"mDCV"
+                | b"cLLI"
+                | b"bKGD"
+                | b"hIST"
+                | b"tRNS"
+                | b"pHYs"
+                | b"sPLT"
+                | b"acTL"
+                | b"fcTL"
+                | b"fdAT"
+        );
+        if name[0].is_ascii_uppercase() || looks {
             out.extend_from_slice(chunk);
         }
         if &name == b"IEND" {
@@ -200,26 +225,55 @@ fn png(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// The first RIFF chunk of `data`: its name, the length it states and its bytes, which end on an even offset.
+fn riff_chunk(data: &[u8]) -> Option<([u8; 4], usize, &[u8])> {
+    let name = read(data, 0)?;
+    let length = usize::try_from(u32::from_le_bytes(read(data, 4)?)).ok()?;
+    Some((name, length, data.get(..length.checked_add(8 + length % 2)?)?))
+}
+
+fn set_riff_length(chunk: &mut [u8]) -> Option<()> {
+    let length = u32::try_from(chunk.len().checked_sub(8)?).ok()?;
+    chunk.get_mut(4..8)?.copy_from_slice(&length.to_le_bytes());
+    Some(())
+}
+
+/// An animation frame with only its picture chunks.
+fn webp_frame(length: usize, chunk: &[u8]) -> Option<Vec<u8>> {
+    // The name, the length and the 16 bytes that place the frame.
+    let mut out = chunk.get(..24)?.to_vec();
+    let mut rest = chunk.get(24..length.checked_add(8)?)?;
+    while !rest.is_empty() {
+        let (name, _, inner) = riff_chunk(rest)?;
+        if matches!(&name, b"ALPH" | b"VP8 " | b"VP8L") {
+            out.extend_from_slice(inner);
+        }
+        rest = rest.get(inner.len()..)?;
+    }
+    set_riff_length(&mut out)?;
+    Some(out)
+}
+
 fn webp(bytes: &[u8]) -> Option<Vec<u8>> {
     let size = usize::try_from(u32::from_le_bytes(read(bytes, 4)?)).ok()?;
     let mut rest = span(bytes, 8, size)?.strip_prefix(b"WEBP")?;
     let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
     while !rest.is_empty() {
-        let name: [u8; 4] = read(rest, 0)?;
-        let length = usize::try_from(u32::from_le_bytes(read(rest, 4)?)).ok()?;
-        // Chunks start on even offsets.
-        let chunk = rest.get(..length.checked_add(8 + length % 2)?)?;
-        if !matches!(&name, b"EXIF" | b"XMP ") {
-            let start = out.len();
-            out.extend_from_slice(chunk);
-            if &name == b"VP8X" {
+        let (name, length, chunk) = riff_chunk(rest)?;
+        match &name {
+            b"VP8X" => {
+                let start = out.len();
+                out.extend_from_slice(chunk);
+                // The flags that announce EXIF and XMP.
                 *out.get_mut(start + 8)? &= !0x0C;
             }
+            b"VP8 " | b"VP8L" | b"ALPH" | b"ANIM" | b"ICCP" => out.extend_from_slice(chunk),
+            b"ANMF" => out.extend(webp_frame(length, chunk)?),
+            _ => {}
         }
         rest = rest.get(chunk.len()..)?;
     }
-    let size = u32::try_from(out.len() - 8).ok()?;
-    out.get_mut(4..8)?.copy_from_slice(&size.to_le_bytes());
+    set_riff_length(&mut out)?;
     Some(out)
 }
 
@@ -249,10 +303,12 @@ fn gif(bytes: &[u8]) -> Option<Vec<u8>> {
             }
             // An image: its descriptor, its own colours, the code size and the data.
             0x2C => (blocks_end(bytes, at + 11 + colour_table(*bytes.get(at + 9)?))?, true),
+            // Of the extensions only graphic control, plain text and the two that say how often to play stay.
             0x21 => {
                 let label = *bytes.get(at + 1)?;
-                let xmp = label == 0xFF && span(bytes, at + 2, 12) == Some(b"\x0bXMP DataXMP");
-                (blocks_end(bytes, at + 2)?, label != 0xFE && !xmp)
+                let looping =
+                    label == 0xFF && matches!(span(bytes, at + 2, 12), Some(b"\x0bNETSCAPE2.0" | b"\x0bANIMEXTS1.0"));
+                (blocks_end(bytes, at + 2)?, matches!(label, 0xF9 | 0x01) || looping)
             }
             _ => return None,
         };
