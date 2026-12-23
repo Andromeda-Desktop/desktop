@@ -5565,6 +5565,17 @@ static bool render_animation_shadow(struct render_list_entry* entry, const struc
   if (!animated) {
     return false;
   }
+  // The final shadow draw cannot affect this target when its clip is empty.
+  pixman_region32_t clip;
+  pixman_region32_init(&clip);
+  pixman_region32_copy(&clip, &entry->node->visible);
+  pixman_region32_translate(&clip, -data->logical.x, -data->logical.y);
+  logical_to_buffer_coords(&clip, data, true);
+  pixman_region32_intersect(&clip, &clip, &data->damage);
+  if (!pixman_region32_not_empty(&clip)) {
+    pixman_region32_fini(&clip);
+    return true;
+  }
   int high = -1, low = 0;
   for (int i = 0; i < data->entry_count; i++) {
     if (node_belongs_to(data->entries[i].node, source)) {
@@ -5575,20 +5586,16 @@ static bool render_animation_shadow(struct render_list_entry* entry, const struc
     }
   }
   if (high < 0) {
+    pixman_region32_fini(&clip);
     return true;
   }
   if (!fx_render_pass_begin_animation(pass)) {
+    pixman_region32_fini(&clip);
     return false;
   }
   struct render_data capture = *data;
   capture.shadow_capture = true;
   render_animated_range(data->entries, high, low, stop, &capture);
-  pixman_region32_t clip;
-  pixman_region32_init(&clip);
-  pixman_region32_copy(&clip, &entry->node->visible);
-  pixman_region32_translate(&clip, -data->logical.x, -data->logical.y);
-  logical_to_buffer_coords(&clip, data, true);
-  pixman_region32_intersect(&clip, &clip, &data->damage);
   struct wlr_scene_shadow* node = shadow->shadow;
   struct wlr_box origin = {.width = 1, .height = 1};
   struct wlr_box offset = {
