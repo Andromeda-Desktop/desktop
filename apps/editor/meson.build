@@ -16,7 +16,8 @@ test('editor_autosave', executable('autosave_test', 'tests/autosave_test.cpp', l
 test('editor_save_transform', executable('save_transform_test', 'tests/save_transform_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings),
+  args: files('../../protocol/settings-scopes.toml'))
 test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,

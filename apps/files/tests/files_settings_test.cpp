@@ -1,6 +1,7 @@
 #include "files_settings.h"
 
 #include "core/files/directory_watcher.h"
+#include "protocols/settings_scopes_check.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -34,7 +35,10 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "files", writeFilesSettings({}, ""));
+  expect(scopes.empty(), scopes.c_str());
+
   char tmpl[] = "/tmp/files-settings-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   ::setenv("XDG_CONFIG_HOME", root.c_str(), 1);

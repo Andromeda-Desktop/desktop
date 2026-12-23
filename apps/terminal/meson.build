@@ -102,7 +102,8 @@ test('agent_session', executable('agent_session_test', 'tests/agent_session_test
 
 # Preferences file model (libdesk-term): TOML parse and write, no IO.
 test('settings', executable('settings_test', 'tests/settings_test.cpp',
-  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings))
+  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
+  args: files('../../protocol/settings-scopes.toml'))
 
 test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
   dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))

@@ -5,7 +5,8 @@
 #   never     private or a permission: not exported
 #   <part>/action   belongs to <part>, or to command when its value starts a program
 # Every setting is listed by its exact path, with no wildcard, so a new one fails the schema test until it has a part.
-# Read by the compositor's config-schema test, the shell's settings_scopes test and andromeda-setup.
+# Read by the compositor's config-schema test, the shell's settings_scopes test, each app's settings test
+# (settings_scopes_check.h) and andromeda-setup.
 
 # Raise when a setting is renamed, removed or changes meaning. The shell has its own: config_version.
 [version]
@@ -1194,4 +1195,79 @@ compositor = 1
   "storage.key_file",
   "storage.key_source",
   "wallpaper.last",
+]
+
+[app.editor]
+"app" = [
+  "appearance.font",
+  "appearance.ligatures",
+  "appearance.line_spacing",
+  "appearance.markdown_interface_font",
+  "appearance.scheme",
+  "appearance.size",
+  "editing.close_pairs",
+  "editing.final_newline",
+  "editing.indent_new_lines",
+  "editing.trim_trailing",
+  "files.autosave",
+  "files.new_line_ending",
+  "files.reopen",
+  "indent.editorconfig",
+  "indent.languages.<name>",
+  "indent.match_file",
+  "indent.style",
+  "indent.width",
+  "keys.<name>",
+  "view.column",
+  "view.current_line",
+  "view.guide",
+  "view.limit_width",
+  "view.line_numbers",
+  "view.matching_brackets",
+  "view.whitespace",
+  "view.wrap",
+]
+
+[app.files]
+"app" = [
+  "view.details",
+  "view.picker_details",
+]
+
+[app.player]
+"app" = [
+  "subtitles.edge",
+  "subtitles.font",
+  "subtitles.lift",
+  "subtitles.size",
+]
+
+[app.terminal]
+"app" = [
+  "appearance.bold_is_bright",
+  "appearance.cursor",
+  "appearance.cursor_blink",
+  "appearance.floating_sidebar",
+  "appearance.focus_ring",
+  "appearance.padding",
+  "appearance.theme",
+  "appearance.window",
+  "keybindings.<name>",
+  "notifications.long_command",
+  "notifications.long_command_seconds",
+  "notifications.unfocused_only",
+  "sessions.restore",
+  "sessions.start_in",
+  "terminal.bell",
+  "terminal.copy_on_select",
+  "terminal.focus_follows_mouse",
+  "terminal.scroll_rows",
+  "terminal.scrollback",
+  "terminal.scrollback_mb",
+  "terminal.word_separators",
+  "text.font",
+  "text.size",
+]
+"command" = [
+  "sessions.shell",
 ]

@@ -44,7 +44,7 @@ test('track_names', executable('track_names_test', 'tests/track_names_test.cpp',
 
 test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings,
-  dependencies: _desk_app_sp.get_variable('desk_app_dep')))
+  dependencies: _desk_app_sp.get_variable('desk_app_dep')), args: files('../../protocol/settings-scopes.toml'))
 
 test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
   include_directories: include_directories('src')))

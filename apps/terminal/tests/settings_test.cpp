@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include "protocols/settings_scopes_check.h"
+
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <cstdio>
@@ -62,7 +64,12 @@ const char* kBad[] = {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const std::string scopes =
+      settings_scopes::problems(argc > 1 ? argv[1] : "", "terminal", writeSettings(Settings{}, ""));
+  std::fputs(scopes.c_str(), stderr);
+  CHECK(scopes.empty());
+
   std::random_device rd;
   seed = rd();
   std::mt19937 rng(seed);

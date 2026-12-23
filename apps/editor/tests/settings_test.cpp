@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include "core/input/key_modifiers.h"
+#include "protocols/settings_scopes_check.h"
 
 #include <cstdio>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -73,8 +74,10 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   const EditorSettings defaults;
+  const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "editor", writeSettings(defaults, ""));
+  expect(scopes.empty(), scopes.c_str());
   const EditorSettings fromEmpty = parsed("", "empty text");
   expect(fromEmpty == defaults, "empty text gives the defaults");
   expect(defaults.scheme == "system" && defaults.size == 13 && defaults.indentWidth == 4 && defaults.column == 100

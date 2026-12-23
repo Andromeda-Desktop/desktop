@@ -108,7 +108,8 @@ executable('andromeda-files', 'src/main.cpp',
 )
 
 test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
-  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings),
+  args: files('../../protocol/settings-scopes.toml'))
 test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
   link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
