@@ -1,6 +1,7 @@
 #include "player_settings.h"
 
 #include "core/files/directory_watcher.h"
+#include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
 
 #include <cstdlib>
@@ -30,6 +31,9 @@ namespace {
 int main(int argc, char** argv) {
   const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "player", writePlayerSettings({}, ""));
   expect(scopes.empty(), scopes.c_str());
+  const std::string installed =
+      settings_defaults::problems(argc > 2 ? argv[2] : "", writePlayerSettings({}, ""), parsePlayerSettings);
+  expect(installed.empty(), installed.c_str());
 
   using Style = MpvPlayer::SubtitleStyle;
   char tmpl[] = "/tmp/player-settings-XXXXXX";

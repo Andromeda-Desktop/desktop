@@ -1,6 +1,7 @@
 #include "files_settings.h"
 
 #include "core/files/directory_watcher.h"
+#include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
 
 #include <cstdlib>
@@ -38,6 +39,9 @@ namespace {
 int main(int argc, char** argv) {
   const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "files", writeFilesSettings({}, ""));
   expect(scopes.empty(), scopes.c_str());
+  const std::string installed =
+      settings_defaults::problems(argc > 2 ? argv[2] : "", writeFilesSettings({}, ""), parseFilesSettings);
+  expect(installed.empty(), installed.c_str());
 
   char tmpl[] = "/tmp/files-settings-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);

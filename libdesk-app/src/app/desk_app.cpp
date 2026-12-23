@@ -582,7 +582,7 @@ void DeskApp::action(
 }
 
 void DeskApp::addStandardCommands() {
-  const auto chord = [](std::uint32_t sym, std::uint32_t mods) { return KeyChord{.sym = sym, .modifiers = mods}; };
+  const auto chord = [](std::string_view id) { return builtinShortcut(kStandardShortcuts, id).shortcut; };
   const auto withWindow = [this](void (*fn)(AppWindow&)) {
     return [this, fn] {
       if (AppWindow* w = activeWindow()) {
@@ -594,7 +594,7 @@ void DeskApp::addStandardCommands() {
       .id = "window.close",
       .label = i18n::tr("desk.window.close"),
       .group = "Window",
-      .shortcut = chord(XKB_KEY_w, KeyMod::Ctrl),
+      .shortcut = chord("window.close"),
       .run = [this] {
         if (AppWindow* w = activeWindow()) {
           closeWindow(*w);
@@ -605,20 +605,21 @@ void DeskApp::addStandardCommands() {
       .id = "window.maximize",
       .label = i18n::tr("desk.window.zoom"),
       .group = "Window",
+      .shortcut = chord("window.maximize"),
       .run = withWindow([](AppWindow& w) { w.toggleMaximized(); }),
   });
   m_commands.add({
       .id = "window.fullscreen",
       .label = i18n::tr("desk.window.full-screen"),
       .group = "Window",
-      .shortcut = chord(XKB_KEY_F11, 0),
+      .shortcut = chord("window.fullscreen"),
       .run = withWindow([](AppWindow& w) { w.toggleFullscreen(); }),
   });
   m_commands.add({
       .id = "window.minimize",
       .label = i18n::tr("desk.window.minimize"),
       .group = "Window",
-      .shortcut = chord(XKB_KEY_m, KeyMod::Ctrl),
+      .shortcut = chord("window.minimize"),
       .run = withWindow([](AppWindow& w) {
         if (w.surface() != nullptr) {
           w.surface()->setMinimized();
@@ -629,7 +630,7 @@ void DeskApp::addStandardCommands() {
       .id = "app.quit",
       .label = i18n::tr("desk.window.quit"),
       .group = "File",
-      .shortcut = chord(XKB_KEY_q, KeyMod::Ctrl),
+      .shortcut = chord("app.quit"),
       .run =
           [this] {
             DeferredCall::callLaterIfAlive(m_self, [this] {

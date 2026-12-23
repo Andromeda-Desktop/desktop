@@ -1,6 +1,8 @@
 #include "settings.h"
+#include "shortcuts.h"
 
 #include "core/input/key_modifiers.h"
+#include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
 
 #include <cstdio>
@@ -78,6 +80,21 @@ int main(int argc, char** argv) {
   const EditorSettings defaults;
   const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "editor", writeSettings(defaults, ""));
   expect(scopes.empty(), scopes.c_str());
+  // The installed file also lists every command's built-in chord, or none, which loads as no change at all.
+  EditorSettings listed;
+  for (const BuiltinShortcut& builtin : builtinShortcuts()) {
+    listed.keys.emplace(builtin.id, builtin.shortcut);
+  }
+  const std::string installed = settings_defaults::problems(
+      argc > 2 ? argv[2] : "", writeSettings(listed, ""),
+      +[](std::string_view text) {
+        auto result = parseSettings(text);
+        if (auto* settings = std::get_if<EditorSettings>(&result)) {
+          settings->keys = changedShortcuts(settings->keys);
+        }
+        return result;
+      });
+  expect(installed.empty(), installed.c_str());
   const EditorSettings fromEmpty = parsed("", "empty text");
   expect(fromEmpty == defaults, "empty text gives the defaults");
   expect(defaults.scheme == "system" && defaults.size == 13 && defaults.indentWidth == 4 && defaults.column == 100

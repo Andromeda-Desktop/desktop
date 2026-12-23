@@ -1,0 +1,95 @@
+# Andromeda Terminal preferences. Preferences (Ctrl+,) edits this file; hand edits apply at once.
+[appearance]
+bold_is_bright = false
+cursor = 'bar'
+cursor_blink = false
+floating_sidebar = false
+focus_ring = false
+padding = 0
+theme = 'system'
+window = 'solid'
+
+[notifications]
+long_command = true
+long_command_seconds = 10
+unfocused_only = true
+
+[sessions]
+restore = true
+shell = ''
+start_in = 'home'
+
+[terminal]
+bell = 'flash'
+copy_on_select = false
+focus_follows_mouse = false
+scroll_rows = 3
+scrollback = 'limited'
+scrollback_mb = 10
+word_separators = " 	'\"│`|:;,()[]{}<>$"
+
+[text]
+font = ''
+size = 13
+
+[keybindings]
+new_session = 'ctrl+shift+t'
+new_agent = 'ctrl+shift+a'
+new_window = 'ctrl+shift+n'
+close_session = 'ctrl+shift+w'
+preferences = 'ctrl+comma'
+find = 'ctrl+shift+f'
+search_sessions = 'ctrl+shift+k'
+secure_keyboard_entry = 'ctrl+shift+s'
+show_scrollback = 'ctrl+shift+h'
+font_bigger = ['ctrl+equal', 'ctrl+shift+equal']
+font_smaller = ['ctrl+minus', 'ctrl+shift+minus']
+font_reset = ['ctrl+0', 'ctrl+shift+0']
+next_recent = 'ctrl+tab'
+previous_recent = 'ctrl+shift+tab'
+previous_session = 'ctrl+page_up'
+next_session = 'ctrl+page_down'
+session_1 = 'ctrl+1'
+session_2 = 'ctrl+2'
+session_3 = 'ctrl+3'
+session_4 = 'ctrl+4'
+session_5 = 'ctrl+5'
+session_6 = 'ctrl+6'
+session_7 = 'ctrl+7'
+session_8 = 'ctrl+8'
+session_9 = 'ctrl+9'
+focus_pane_left = 'ctrl+alt+left'
+focus_pane_right = 'ctrl+alt+right'
+focus_pane_up = 'ctrl+alt+up'
+focus_pane_down = 'ctrl+alt+down'
+move_pane_left = 'ctrl+alt+shift+left'
+move_pane_right = 'ctrl+alt+shift+right'
+move_pane_up = 'ctrl+alt+shift+up'
+move_pane_down = 'ctrl+alt+shift+down'
+split_right = 'ctrl+shift+d'
+split_down = 'ctrl+shift+e'
+split_left = 'none'
+split_up = 'none'
+rotate_split = 'ctrl+alt+r'
+move_session_up = 'ctrl+shift+page_up'
+move_session_down = 'ctrl+shift+page_down'
+reopen_closed = 'ctrl+shift+z'
+copy = 'ctrl+shift+c'
+paste = 'ctrl+shift+v'
+copy_last_output = 'ctrl+shift+x'
+previous_prompt = 'ctrl+shift+up'
+next_prompt = 'ctrl+shift+down'
+scroll_page_up = 'shift+page_up'
+scroll_page_down = 'shift+page_down'
+command_palette = 'ctrl+shift+p'
+toggle_sidebar = 'ctrl+shift+b'
+previous_workspace = 'ctrl+alt+page_up'
+next_workspace = 'ctrl+alt+page_down'
+select_all = 'none'
+clear_scrollback = 'ctrl+shift+l'
+reset_terminal = 'none'
+resize_split_left = 'alt+shift+left'
+resize_split_right = 'alt+shift+right'
+resize_split_up = 'alt+shift+up'
+resize_split_down = 'alt+shift+down'
+browse_files = 'ctrl+shift+o'

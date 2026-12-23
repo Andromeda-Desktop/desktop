@@ -1,0 +1,77 @@
+# Andromeda Text Editor preferences. Preferences (Ctrl+,) edits this file; hand edits apply at once.
+[appearance]
+font = ''
+ligatures = false
+line_spacing = 'normal'
+markdown_interface_font = true
+scheme = 'system'
+size = 13
+
+[editing]
+close_pairs = true
+final_newline = true
+indent_new_lines = true
+trim_trailing = false
+
+[files]
+autosave = false
+new_line_ending = 'lf'
+reopen = true
+
+[indent]
+editorconfig = true
+match_file = true
+style = 'spaces'
+width = 4
+
+    [indent.languages]
+    Go = { style = 'tabs', width = 4 }
+    Makefile = { style = 'tabs', width = 8 }
+    Python = { style = 'spaces', width = 4 }
+    YAML = { style = 'spaces', width = 2 }
+
+[keys]
+'app.preferences' = 'ctrl+comma'
+'app.quit' = 'ctrl+q'
+'edit.comment' = 'ctrl+slash'
+'edit.down' = 'alt+down'
+'edit.find' = 'ctrl+f'
+'edit.next-occurrence' = 'ctrl+d'
+'edit.redo' = 'ctrl+shift+z'
+'edit.replace' = 'ctrl+h'
+'edit.undo' = 'ctrl+z'
+'edit.up' = 'alt+up'
+'file.close' = 'ctrl+w'
+'file.new' = 'ctrl+n'
+'file.open' = 'ctrl+o'
+'file.project' = ''
+'file.save' = 'ctrl+s'
+'file.save-as' = 'ctrl+shift+s'
+'go.commands' = 'ctrl+shift+p'
+'go.line' = 'ctrl+g'
+'go.quick' = 'ctrl+p'
+'view.dismiss' = 'escape'
+'view.metadata' = ''
+'view.next' = 'ctrl+tab'
+'view.preview' = ''
+'view.previous' = 'ctrl+shift+tab'
+'view.shortcuts' = ''
+'view.split' = ''
+'view.toggle-sidebar' = 'f9'
+'view.zoom-in' = 'ctrl+plus'
+'view.zoom-out' = 'ctrl+minus'
+'view.zoom-reset' = 'ctrl+0'
+'window.close' = ''
+'window.fullscreen' = 'f11'
+'window.maximize' = ''
+'window.minimize' = 'ctrl+m'
+
+[view]
+column = 100
+current_line = true
+guide = false
+limit_width = false
+line_numbers = true
+matching_brackets = true
+whitespace = 'none'
+wrap = true

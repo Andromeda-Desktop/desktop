@@ -10,14 +10,15 @@ desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_v
 toml = dependency('tomlplusplus').partial_dependency(includes: true) # header-only: no library to link
 model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp',
   'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp',
-  'src/typing.cpp', 'src/autosave.cpp', 'src/save_transform.cpp', dependencies: [desk, toml], cpp_args: warnings)
+  'src/typing.cpp', 'src/autosave.cpp', 'src/save_transform.cpp', 'src/shortcuts.cpp',
+  dependencies: [desk, toml], cpp_args: warnings)
 test('editor_autosave', executable('autosave_test', 'tests/autosave_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_save_transform', executable('save_transform_test', 'tests/save_transform_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings),
-  args: files('../../protocol/settings-scopes.toml'))
+  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
 test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
   include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
 test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,
@@ -80,6 +81,8 @@ executable('andromeda-editor', 'src/main.cpp', link_with: module,
   install: true, install_rpath: app_dir)
 install_data('data/dev.andromeda.TextEditor.desktop', install_dir: get_option('datadir') / 'applications')
 install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'editor')
+install_data('data/settings-defaults.toml', rename: 'editor.toml',
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 configure_file(input: 'data/dev.andromeda.TextEditor.service.in', output: 'dev.andromeda.TextEditor.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
