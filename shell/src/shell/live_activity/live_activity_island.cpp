@@ -2634,9 +2634,15 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     }
     inst.bannerActionRow->setVisible(!m_banner->actions.empty());
     const ReplyPhase reply = m_reply.id == m_banner->id && m_reply.inst == &inst ? m_reply.phase : ReplyPhase::Off;
-    inst.bannerButtons->setVisible(reply == ReplyPhase::Off);
-    inst.bannerReplyField->setVisible(reply == ReplyPhase::Typing);
-    inst.bannerReplyNote->setVisible(reply == ReplyPhase::Sent || reply == ReplyPhase::Failed);
+    const auto show = [&inst](Node* part, bool on) {
+      if (on && !part->visible()) {
+        fadeInReplyPart(*part, &inst.animations);
+      }
+      part->setVisible(on);
+    };
+    show(inst.bannerButtons, reply == ReplyPhase::Off);
+    show(inst.bannerReplyField, reply == ReplyPhase::Typing);
+    show(inst.bannerReplyNote, reply == ReplyPhase::Sent || reply == ReplyPhase::Failed);
     if (reply == ReplyPhase::Sent || reply == ReplyPhase::Failed) {
       const bool sent = reply == ReplyPhase::Sent;
       inst.bannerReplyNoteGlyph->setGlyph(sent ? "check" : "alert-circle");
