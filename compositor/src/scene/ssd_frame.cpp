@@ -405,7 +405,6 @@ namespace andromeda {
       wlr_scene_buffer_set_opacity(glyph, lights ? m_alpha * level * m_focusLevel : m_alpha);
       wlr_scene_buffer_set_dest_size(glyph, std::max(1, zoomed(around.width)), std::max(1, zoomed(around.height)));
       wlr_scene_node_set_position(&glyph->node, zoomed(around.x), zoomed(around.y));
-      wlr_scene_node_raise_to_top(&glyph->node);
     }
 
     const auto hoveredCell = [&]() -> std::optional<wlr_box> {

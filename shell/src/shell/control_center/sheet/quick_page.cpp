@@ -1988,7 +1988,7 @@ namespace {
     auto glyph = std::make_unique<Glyph>();
     glyph->setGlyph(add ? "plus" : "minus");
     glyph->setGlyphSize((add ? 16.0F : 12.0F) * s);
-    glyph->setColor(colorSpecFromRole(ColorRole::OnAccent));
+    glyph->setColor(colorSpecFromRole(add ? ColorRole::OnAccent : ColorRole::View));
     badge->addChild(std::move(glyph));
     return badge;
   }

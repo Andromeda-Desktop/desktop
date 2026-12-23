@@ -168,7 +168,8 @@ namespace andromeda {
 
   wlr_output* Server::preferredOutput() const {
     wlr_output* output = wlr_output_layout_output_at(m_outputLayout, m_cursor->wlr()->x, m_cursor->wlr()->y);
-    if (output != nullptr && output->enabled) {
+    // An unplugged output is still in the layout, under the pointer, while its windows move away.
+    if (output != nullptr && output->enabled && outputFromWlr(output) != nullptr) {
       return output;
     }
     // Protocol-disabled outputs leave the layout, while DPMS-off outputs stay

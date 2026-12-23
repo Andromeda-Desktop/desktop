@@ -69,6 +69,11 @@ namespace andromeda {
     // Deliberately select a fallback on `preferred`. Explicit focus actions use
     // this overload, including with null when no output is available.
     void refocusExplicit(Output* preferred);
+    // refocus() for an output that left with the focused window: remembers the window and the one that took over.
+    void refocusAfterUnplug();
+    // refocus() once displaced windows are back: a remembered window that shows again gets the keyboard back, unless
+    // focus moved in the meantime.
+    void refocusAfterReplug();
 
     // Drop activation, focus ring, and foreign-activated on every mapped view
     // except `except`.
@@ -101,6 +106,8 @@ namespace andromeda {
     // popup grab or a seat handoff restacks exactly as the transition that selected the view did.
     bool m_lastRaise = true;
     Ref<View> m_unlockFocus;
+    Ref<View> m_unpluggedFocus;
+    Ref<View> m_unplugStandIn;
   };
 
   // The pointer output's active workspace: the target of explicit workspace and
