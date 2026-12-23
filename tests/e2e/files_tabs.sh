@@ -72,7 +72,7 @@ echo "pass menu" # alpha, alpha (shown), beta
 
 # Dragged along the strip the first tab goes last; the shown one stays shown.
 m=$(mark); read -r x y <<< "$(at "tab 0")"; read -r x2 _ <<< "$(at "tab 2")"
-P move "$x" "$y" pause 60 press 272 pause 60 move $((x + 30)) "$y" pause 60 move $((x2 + 60)) "$((y + 4))" pause 100 release 272
+P move "$x" "$y" pause 60 press 272 pause 200 move $((x + 30)) "$y" pause 200 move $((x2 + 60)) "$((y + 4))" pause 400 release 272
 wait_log "$m" "tab move 1 to 3" || fail "a drag along the strip did not move the tab"
 settle; run grim "$OUT/2-moved.png"
 echo "pass reorder" # alpha (shown), beta, alpha
@@ -107,12 +107,12 @@ settle
 
 # A folder held over the second tab opens it; the end of the drag shows the first tab again.
 read -r x y <<< "$(at "item omega")"
-m=$(mark); P move "$x" "$y" pause 80 press 272 pause 80 move $((x + 20)) $((y - 10)) pause 60 move $((x + 40)) $((y - 40)) \
-  pause 60 move $(at "tab 1") pause 200 release 272
+m=$(mark); P move "$x" "$y" pause 80 press 272 pause 200 move $((x + 20)) $((y - 10)) pause 200 move $((x + 40)) $((y - 40)) \
+  pause 200 move $(at "tab 1") pause 450 release 272
 wait_log "$m" "drop target $A/delta\$" || fail "a tab is no drop target for its folder"
 settle
-m=$(mark); P move $(at "item beta") pause 80 press 272 pause 80 move $((x + 20)) $((y - 10)) pause 60 move $((x + 40)) $((y - 40)) \
-  pause 60 move $(at "tab 1") pause 1400 move $(at "tab-add") pause 100 release 272
+m=$(mark); P move $(at "item beta") pause 80 press 272 pause 200 move $((x + 20)) $((y - 10)) pause 200 move $((x + 40)) $((y - 40)) \
+  pause 200 move $(at "tab 1") pause 1800 move $(at "tab-add") pause 400 release 272
 wait_log "$m" "spring-load $A/delta\$" || fail "a folder held over a tab did not open the tab"
 wait_log "$m" "tab select 2 of 4" || fail "the hold did not show the second tab"
 wait_log "$m" "spring-load returns to $A\$" || fail "the end of the drag did not go back to the first tab"
@@ -134,7 +134,7 @@ m=$(mark); keys mod control tap 20 mod none
 wait_log "$m" "tab new 2 of 2" || fail "Ctrl+T opened no tab"
 settle
 m=$(mark); read -r x y <<< "$(at "tab 1")"
-P move "$x" "$y" pause 60 press 272 pause 60 move "$x" $((y + 40)) pause 60 move "$x" $((y + 200)) pause 100 release 272
+P move "$x" "$y" pause 60 press 272 pause 200 move "$x" $((y + 40)) pause 200 move "$x" $((y + 200)) pause 400 release 272
 wait_log "$m" "tab to window $A/delta\$" || fail "a drag off the strip did not take the tab out"
 two_windows() { [[ $(run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$APP\")] | length") -eq 2 ]]; }
 WAIT_S=5 wait_for "no second Files window opened" two_windows
