@@ -37,11 +37,11 @@ BEFORE_NOCTALIA='export PATH="$RUNTIME/bin:$PATH"' with_noctalia '
     answers() { grep -c "files for \"$1\"" "$OUT/noctalia.log" || true; }
     while true; do
       before=$(answers "$1")
-      "$NOCTALIA" msg panel-open launcher "$1" > /dev/null
+      # A fresh one: a launcher caught while it closes keeps its text and its last answer, and asks nothing.
+      open_launcher "$1"
       wait_for "the launcher got no answer from the index" eval "(( \$(answers \"$1\") > before ))"
       grep "files for \"$1\"" "$OUT/noctalia.log" | tail -1 | grep -q "\] 1 files" && break
       (( ($(date +%s%N) - written) < $2 )) || { echo "FAIL: \"$1\" was not found in time"; exit 1; }
-      "$NOCTALIA" msg panel-close > /dev/null
     done
     echo "\"$1\" found $(( ($(date +%s%N) - written) / 1000000 )) ms after the write" | tee -a "$OUT/result.txt"
   }
