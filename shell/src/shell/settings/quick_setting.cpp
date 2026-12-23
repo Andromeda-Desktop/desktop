@@ -41,7 +41,7 @@ namespace settings {
       return std::nullopt;
     }
     if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
-      const bool writes = !entry.path.empty() || !toggle->valuePath.empty();
+      const bool writes = !entry.path.empty() || !toggle->valuePath.empty() || toggle->groupedCommit;
       if (!toggle->enabled || toggle->onChange || !writes) {
         return std::nullopt;
       }
@@ -90,7 +90,9 @@ namespace settings {
     SettingWrite write;
     if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
       const bool on = value != 0.0;
-      if (toggle->valuePath.empty()) {
+      if (toggle->groupedCommit) {
+        write.values = toggle->groupedCommit(on);
+      } else if (toggle->valuePath.empty()) {
         write.values.emplace_back(entry.path, on);
       } else {
         write.values.emplace_back(toggle->valuePath, on ? toggle->onValue : toggle->offValue);
@@ -136,14 +138,16 @@ namespace settings {
 
   SettingWrite quickSettingReset(const SettingEntry& entry) {
     SettingWrite write;
+    if (!entry.resetWrites.empty()) {
+      write.values = entry.resetWrites;
+      return write;
+    }
     if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control); toggle != nullptr && !toggle->valuePath.empty()) {
       write.clears.push_back(toggle->valuePath);
-    } else {
+    } else if (!entry.path.empty()) {
       write.clears.push_back(entry.path);
     }
-    if (const auto* select = std::get_if<SelectSetting>(&entry.control); select != nullptr && !select->linkedPath.empty()) {
-      write.clears.push_back(select->linkedPath);
-    }
+    std::ranges::copy(entry.linkedPaths, std::back_inserter(write.clears));
     return write;
   }
 
