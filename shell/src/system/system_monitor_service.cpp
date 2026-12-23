@@ -1003,21 +1003,13 @@ void SystemMonitorService::touchSampling() {
   start();
 }
 
-void SystemMonitorService::setSystemAsleep(bool asleep) {
+void SystemMonitorService::setDriversAwake(bool awake) {
   {
     std::scoped_lock wakeLock{m_wakeMutex};
-    if (m_systemAsleep == asleep) {
-      return;
-    }
-    m_systemAsleep = asleep;
+    m_driversAwake = awake;
     m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
   }
   m_wakeCv.notify_one();
-  start();
-}
-
-bool SystemMonitorService::samplingWanted() const {
-  return !m_systemAsleep && (m_samplingRefs > 0 || std::chrono::steady_clock::now() < m_samplingLeaseEnd);
 }
 
 SystemStats SystemMonitorService::latest() const {
@@ -1181,11 +1173,8 @@ std::vector<float> SystemMonitorService::diskHistory(const std::string& path, in
 }
 
 void SystemMonitorService::start() {
-  {
-    std::scoped_lock wakeLock{m_wakeMutex};
-    if (m_running.load() || !samplingWanted()) {
-      return;
-    }
+  if (m_running.load()) {
+    return;
   }
   if (m_thread.joinable()) {
     m_thread.join();
@@ -1269,9 +1258,10 @@ void SystemMonitorService::samplingLoop() {
     }
     cpuCoresWasEnabled = cpuCoresEnabled;
 
-    const bool pollGpuTemp = m_gpuTempRefs.load(std::memory_order_relaxed) > 0;
-    const bool pollGpuUsage = m_gpuUsageRefs.load(std::memory_order_relaxed) > 0;
-    const bool pollGpuVram = m_gpuVramRefs.load(std::memory_order_relaxed) > 0;
+    const bool driversAwake = m_driversAwake.load();
+    const bool pollGpuTemp = driversAwake && m_gpuTempRefs.load(std::memory_order_relaxed) > 0;
+    const bool pollGpuUsage = driversAwake && m_gpuUsageRefs.load(std::memory_order_relaxed) > 0;
+    const bool pollGpuVram = driversAwake && m_gpuVramRefs.load(std::memory_order_relaxed) > 0;
     const bool gpuRetained = pollGpuTemp || pollGpuUsage || pollGpuVram;
 
     if (!gpuRetained) {
@@ -1551,7 +1541,8 @@ void SystemMonitorService::samplingLoop() {
 
     std::unique_lock wakeLock{m_wakeMutex};
     // A release can land during a sample or while parked on a long metric deadline.
-    if (samplingWanted()) {
+    const auto wanted = [this]() { return m_samplingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
+    if (wanted()) {
       if (m_samplingRefs == 0) {
         nextWake = std::min(nextWake, m_samplingLeaseEnd);
       }
@@ -1559,15 +1550,11 @@ void SystemMonitorService::samplingLoop() {
         return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
       });
     }
-    if (!samplingWanted()) {
+    if (!wanted()) {
+      m_running = false;
       wakeLock.unlock();
-      // Closing a driver session can block, and start() joins this thread on the main thread once m_running clears.
       releaseGpuReaders();
-      wakeLock.lock();
-      if (!samplingWanted()) {
-        m_running = false;
-        return;
-      }
+      return;
     }
   }
 }

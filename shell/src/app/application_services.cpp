@@ -1435,9 +1435,6 @@ void Application::onSessionSleep(bool sleeping) {
   // Idle grace overlay must not survive suspend; hide on both edges as a fallback when
   // fade-complete cleanup races with process freeze.
   m_idleGraceOverlay.hide();
-  if (m_systemMonitor != nullptr) {
-    m_systemMonitor->setSystemAsleep(sleeping);
-  }
   if (sleeping) {
     // Sleep-related locks must never offer passwordless unlock: revoke
     // before handling the transition so locks already pending or engaged
@@ -2357,6 +2354,11 @@ void Application::initSessionBusServices() {
     try {
       m_sessionActivity = std::make_unique<SessionActivityWatch>(*m_bus);
       m_sessionActivity->addSleepListener([this](bool sleeping) { onSessionSleep(sleeping); });
+      m_sessionActivity->addDriversListener([this](bool awake) {
+        if (m_systemMonitor != nullptr) {
+          m_systemMonitor->setDriversAwake(awake);
+        }
+      });
       m_sessionActivity->addChangeListener([this] { applyFocusTriggers(); });
       m_sessionActivity->addIdleListener([this](bool idle) { m_screenTimeService.setPaused(ScreenTimeService::Idle, idle); });
     } catch (const std::exception& e) {

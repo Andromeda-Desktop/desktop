@@ -45,20 +45,24 @@ int main() {
     return kSkipped;
   }
 
-  monitor.setSystemAsleep(true);
+  monitor.setDriversAwake(false);
   if (!reached(milliseconds(1000), [&] { return sessions->load() == 0; })) {
-    return fail("the driver session stays open while the system sleeps");
+    return fail("the driver session stays open while the drivers sleep");
   }
   const int before = calls->load();
-  // A widget that appears while the system sleeps asks for samples too.
-  monitor.touchSampling();
+  const auto sampledAt = monitor.latest().sampledAt;
+  // A widget that appears after a wake that a driver holds up asks for samples too.
+  monitor.retainGpuUsage();
   monitor.retainSampling();
-  if (reached(milliseconds(300), [&] { return calls->load() != before; })) {
-    return fail("the driver is called while the system sleeps");
+  if (!reached(milliseconds(5000), [&] { return monitor.latest().sampledAt != sampledAt; })) {
+    return fail("the processor and memory samples stop while a driver sleeps");
+  }
+  if (calls->load() != before) {
+    return fail("the driver is called while it sleeps");
   }
 
-  monitor.setSystemAsleep(false);
-  if (!reached(milliseconds(3000), [&] { return sessions->load() == 1; })) {
+  monitor.setDriversAwake(true);
+  if (!reached(milliseconds(5000), [&] { return sessions->load() == 1; })) {
     return fail("sampling does not come back after the sleep");
   }
   return 0;
