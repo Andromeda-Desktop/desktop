@@ -4,6 +4,7 @@
 #include "util/secure_wipe.h"
 #include "util/thread_name.h"
 
+#include "auth/expired_password.h"
 #include "auth/face_authenticator.h"
 #include "auth/fingerprint_authenticator.h"
 #include "capture/screencopy_util.h"
@@ -2023,19 +2024,29 @@ void LockScreen::tryAuthenticate() {
   const std::string pamService(kLockPamService);
   const std::string pamLanguage(i18n::Service::instance().language());
   const std::string pamStartFailure = i18n::tr("auth.pam.start-failed");
+  expired_password::Texts expiredTexts{
+      .notice = i18n::tr("lockscreen.expired.notice"),
+      .next = i18n::tr("lockscreen.expired.new"),
+      .repeat = i18n::tr("lockscreen.expired.repeat"),
+      .mismatch = i18n::tr("lockscreen.expired.mismatch"),
+      .failed = i18n::tr("lockscreen.expired.failed"),
+  };
   // The thread never touches `this`; the result hops back to the main loop and is dropped if the lock screen is gone.
   const std::weak_ptr<void> guard = m_aliveGuard;
   BlockingPool::instance().run([this, guard, request, password, authenticator, pamService, pamLanguage,
-               pamStartFailure] mutable {
+               pamStartFailure, expiredTexts = std::move(expiredTexts)] mutable {
     nameThisThread("dsk-pam");
     const auto channel = std::make_shared<PamPromptChannel>();
     const PamAuthenticator::Ask ask = [this, guard, request, channel](const PamAuthenticator::Prompt& prompt) {
       DeferredCall::callLaterIfAlive(guard, [this, request, prompt, channel] { showPamPrompt(request, prompt, channel); });
       return channel->wait(kPamPromptTimeout);
     };
-    const auto result = authenticator.authenticateCurrentUser(
+    auto result = authenticator.authenticateCurrentUser(
         password->text(), pamService, pamLanguage, pamStartFailure, std::chrono::seconds(60), ask
     );
+    if (result.expired) {
+      result = expired_password::renew(*password, ask, password_change::change, expiredTexts);
+    }
     password->clear();
     DeferredCall::callLaterIfAlive(guard, [this, request, result] { handleAuthResult(request, result); });
   });
@@ -2079,6 +2090,9 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
         : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
                                        : i18n::tr("lockscreen.wrong-password");
     m_accountNotice = result.message;
+  } else if (result.expired) {
+    // The password was right; passwd's own reason says why it is still the old one.
+    m_status = result.message;
   } else {
     m_status = i18n::tr(
         "lockscreen.pam-error", "message",

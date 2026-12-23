@@ -225,6 +225,8 @@ Find answers to common setup and troubleshooting questions for Andromeda.
 
   A stack may ask for more than the password, such as a one-time code, a second factor or a smartcard PIN. The password field then shows each question and takes its answer. Escape in the empty field goes back to the password, and a question left open for 2 minutes does too; neither counts as a failed attempt.
 
+  When your password has expired, the lock screen asks for a new one twice after it accepted the old one, changes it with `passwd` and unlocks.
+
   After a successful PAM unlock, Andromeda asks the same PAM stack to refresh existing credentials, such as Kerberos tickets or PAM-integrated GPG and keyring credentials.
 </FaqItem>
 
