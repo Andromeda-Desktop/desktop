@@ -143,6 +143,20 @@ int main() {
       "external edit restoring the last written text reloads"
   );
 
+  // An import swaps the `current` link; an undo swaps it back.
+  const std::filesystem::path setups = root / "state" / "andromeda" / "setups";
+  const auto use = [&](const char* number) {
+    std::filesystem::create_directory_symlink(number, setups / "next");
+    std::filesystem::rename(setups / "next", setups / "current");
+  };
+  const auto onStartup = [&] { return config.config().wallpaper.transitionOnStartup; };
+  writeFile(setups / "1" / "shell.toml", "drop = []\n[settings.wallpaper]\ntransition_on_startup = true\n");
+  writeFile(setups / "2" / "shell.toml", "drop = []\n");
+  use("1");
+  expect(waitFor(dirs, onStartup), "an import applies while the shell runs");
+  use("2");
+  expect(waitFor(dirs, [&] { return !onStartup(); }), "an undo applies while the shell runs");
+
   std::filesystem::remove_all(root);
   return g_failures == 0 ? 0 : 1;
 }

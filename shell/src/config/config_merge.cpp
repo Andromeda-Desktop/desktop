@@ -1,8 +1,10 @@
 #include "config/config_merge.h"
 
+#include "config/config_migrations.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "protocols/path_expand.h"
+#include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
 #include "util/file_utils.h"
 
@@ -182,6 +184,36 @@ namespace noctalia::config {
       }
     }
 
+    // Lays the setup in use over the hand-written files. Its settings may come from an older version, so they migrate
+    // like the overrides file.
+    void overlaySetup(const std::filesystem::path& file, MergeResult& out) {
+      out.loadedFiles.push_back(file);
+      schema::Diagnostics diag;
+      try {
+        toml::table layer = toml::parse_file(file.string());
+        for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
+          setup_layer::drop(out.merged, path);
+        }
+        if (toml::table* settings = layer["settings"].as_table()) {
+          out.origins.record(file, *settings);
+          if (const auto version = storedConfigVersion(*settings, diag)) {
+            (void)applyPendingConfigMigrations(*settings, out.merged, *version, diag);
+          }
+          settings->erase(kConfigVersionKey);
+          ConfigService::deepMerge(out.merged, *settings);
+        }
+      } catch (const toml::parse_error& e) {
+        diag.fatalAt(parseErrorOrigin(e, file), "setup", std::string(e.description()), "config.syntax");
+      }
+      for (const auto& entry : diag.entries) {
+        if (entry.severity == schema::Diagnostics::Severity::Error && out.firstError.empty()) {
+          out.firstError = entry.path + ": " + entry.message;
+          out.firstErrorOrigin = entry.origin.valid() ? entry.origin : schema::SourceOrigin{.file = file.string()};
+        }
+        kLog.warn("setup in use: {}", entry.describe());
+      }
+    }
+
   } // namespace
 
   MergeResult mergeConfigWithIncludes(std::string_view configDir, std::span<const std::filesystem::path> systemDirs) {
@@ -194,6 +226,9 @@ namespace noctalia::config {
       mergeDir(dir, visited, out);
     }
     mergeDir(std::filesystem::path(configDir), visited, out);
+    if (const std::filesystem::path setup = setup_layer::file("shell"); setup_layer::exists(setup)) {
+      overlaySetup(setup, out);
+    }
     return out;
   }
 
