@@ -48,9 +48,13 @@ public:
   ~TrayWidget() override;
 
   void setHoverOverlayParent(Node* node) noexcept { m_hoverOverlayParent = node; }
+  // Whether items light a cell of their own under the pointer. Call before create().
+  void setHoverCells(bool on) noexcept { m_hoverCells = on; }
   void setCapsuleCross(float cross) noexcept { m_capsuleCross = cross; }
   void create() override;
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
+  // The arrow that opens the drawer; null while nothing is folded away.
+  [[nodiscard]] const Node* drawerButton() const noexcept { return m_drawerTrigger; }
 
 private:
   struct HoverOverlayEntry {
@@ -117,6 +121,7 @@ private:
   Signal<>::ScopedConnection m_paletteConn;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   Node* m_hoverOverlayParent = nullptr;
+  bool m_hoverCells = true;
   std::vector<HoverOverlayEntry> m_hoverOverlays;
   float m_capsuleCross = 0.0F;
 };

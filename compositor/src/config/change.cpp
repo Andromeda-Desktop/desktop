@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <tuple>
 
 namespace andromeda {
   namespace {
@@ -258,6 +259,11 @@ namespace andromeda {
     const bool sceneBlur =
         before.appearance.blur != after.appearance.blur || before.appearance.glassStyle != after.appearance.glassStyle
         || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
+    // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
+    const auto roleGlass = [](const Config::Appearance& a) {
+      return std::tie(a.scheme, a.glass, a.frost, a.liquidTint, a.liquidBlur, a.liquid, a.edgeReflection,
+                      a.reduceTransparency, a.increaseContrast);
+    };
     const bool focusDim = before.animation.enabled != after.animation.enabled
         || before.animation.dimUnfocused != after.animation.dimUnfocused;
     const bool effectsChanged = before.effects != after.effects
@@ -287,13 +293,16 @@ namespace andromeda {
             || before.layout != after.layout
             || before.workspaceRules != after.workspaceRules
             || before.appearance.totalBorderWidth() != after.appearance.totalBorderWidth()
+            // Title and tab bars take their height, scaled, out of a tile.
+            || before.appearance.uiScale != after.appearance.uiScale
             || before.appearance.tabBar != after.appearance.tabBar
             || before.appearance.titleBar != after.appearance.titleBar,
         .sceneBlur = sceneBlur,
         // [colors] owns the border, backdrop, insert-hint, and shadow colors, so
         // any color edit refreshes window chrome.
         .viewChrome = viewChrome,
-        .layerEffects = sceneBlur || before.layerRules != after.layerRules,
+        .layerEffects = sceneBlur || roleGlass(before.appearance) != roleGlass(after.appearance)
+            || before.layerRules != after.layerRules,
         .animation = before.animation != after.animation,
         .input = before.input != after.input || before.hotCorners != after.hotCorners,
         .overview = overview,

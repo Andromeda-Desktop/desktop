@@ -53,7 +53,7 @@ with_noctalia '
   shown() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
   layer() {
-    "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)] | last // empty"
+    "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)] | last // empty"
   }
   point() {
     shelf_mapped_point "$log" "$1" "$2"

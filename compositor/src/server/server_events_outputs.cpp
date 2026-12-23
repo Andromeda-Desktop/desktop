@@ -26,6 +26,7 @@
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
+#include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "server/allocator.h"
 #include "server/backend_manager.h"
@@ -235,6 +236,7 @@ namespace andromeda {
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
+    std::erase_if(m_popupReturns, [output](const auto& picture) { return picture->animatesOn(output); });
     // Dropping the snapshot unregisters it and destroys its scene tree.
     std::erase_if(m_closeSnapshots, [this, output](const std::unique_ptr<CloseSnapshot>& snap) {
       if (!snap->animatesOn(output)) {

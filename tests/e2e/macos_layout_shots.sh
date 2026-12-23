@@ -58,12 +58,12 @@ with_noctalia '
   stable_grim "$OUT/dark.png"
   # The brand mark opens the session menu (Sleep, Restart, Shut Down, Lock).
   "'"$POINTER"'" 1280 720 move 30 16 click 272 > /dev/null
-  panel_mapped() { [[ $("$ANDROMEDA" layers --json | jq "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)] | length") -gt 0 ]]; }
+  panel_mapped() { [[ $("$ANDROMEDA" layers --json | jq "[.[] | select((.namespace == \"andromeda-panel\" or .namespace == \"andromeda-attached-panel\") and .mapped)] | length") -gt 0 ]]; }
   poll_for 3 panel_mapped || true
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/brand-menu.png"
   "$ANDROMEDA" layers --json > "$OUT/brand-layers.json"
-  [[ $("$ANDROMEDA" layers --json | jq "[.[] | select((.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\") and .mapped)] | length") -gt 0 ]] \
+  [[ $("$ANDROMEDA" layers --json | jq "[.[] | select((.namespace == \"andromeda-panel\" or .namespace == \"andromeda-attached-panel\") and .mapped)] | length") -gt 0 ]] \
     || { echo "FAIL: a click on the brand mark opened no menu"; exit 1; }
   # Window menu fallback (board desktop-menus.html A3): a click on the bold app name, right of the brand mark. The
   # brand menu is still open: the app menu replaces it, as on macOS.
@@ -81,7 +81,7 @@ with_noctalia '
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/power-overlay-right.png"
   "'"$POINTER"'" 1280 720 tap 1 > /dev/null # Escape
-  power_overlay_gone() { [[ $("$ANDROMEDA" layers --json | jq "[.[] | select(.namespace == \"noctalia-power-overlay\")] | length") -eq 0 ]]; }
+  power_overlay_gone() { [[ $("$ANDROMEDA" layers --json | jq "[.[] | select(.namespace == \"andromeda-power-overlay\")] | length") -eq 0 ]]; }
   WAIT_S=2 wait_for "Escape did not close the power overlay" power_overlay_gone
   # An exported menubar (board section 7, light): a GTK 4 window named Files; Right moves from the app name to File.
   "$NOCTALIA" msg theme-mode-set light > /dev/null

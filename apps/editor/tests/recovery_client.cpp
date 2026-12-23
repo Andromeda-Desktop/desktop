@@ -1,4 +1,5 @@
 #include "core/deferred_call.h"
+#include "i18n/i18n_service.h"
 #include "session.h"
 #include "syntax.h"
 #include "ui/text/document_input.h"
@@ -96,6 +97,8 @@ namespace {
 // Isolate the process boundary at the same real input, session, timer and async file writer as the app.
 // No compositor or synthetic sleeps in lieu of the writer acknowledgement.
 int main(int argc, char** argv) {
+  i18n::Service::instance().init("en");
+  i18n::Service::instance().addDomain("editor",ANDROMEDA_TRANSLATIONS_DIR);
   if (argc>=2 && std::string_view(argv[1])=="--wait") return waitClient(argc,argv);
   if (argc!=3) return 2;
   StateStore state(Path(argv[2])/"state.json");

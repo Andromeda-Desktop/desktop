@@ -574,10 +574,12 @@ void WorkspacesWidget::rebuild(Renderer& renderer) {
     item.inactiveWidth = slot.inactiveWidth;
     item.activeWidth = slot.activeWidth;
     if (hasSnapshot) {
-      item.fromWidth = entry.snapshot->width;
-      item.fromOpacity = entry.snapshot->opacity;
+      item.currentWidth = entry.snapshot->width;
+      item.currentOpacity = entry.snapshot->opacity;
+      item.widthVelocity = entry.snapshot->widthVelocity;
+      item.opacityVelocity = entry.snapshot->opacityVelocity;
     } else {
-      item.fromOpacity = 0.0F;
+      item.currentOpacity = 0.0F;
     }
 
     // Minimal draws labels and nothing else; an unlabeled entry keeps its layout
@@ -706,13 +708,11 @@ void WorkspacesWidget::rebuild(Renderer& renderer) {
 
   // Size the container after targets are known.
   computeTargets();
-  for (auto& it : m_items) {
-    if (!animateFromSnapshot) {
-      it.fromWidth = it.targetWidth;
-      it.fromOpacity = it.targetOpacity;
+  if (!animateFromSnapshot) {
+    for (auto& it : m_items) {
+      it.currentWidth = it.targetWidth;
+      it.currentOpacity = it.targetOpacity;
     }
-    it.currentWidth = it.fromWidth;
-    it.currentOpacity = it.fromOpacity;
   }
   updateItemFlowPositions();
 
@@ -812,7 +812,7 @@ void WorkspacesWidget::updateContainerSize() {
     }
   }
 
-  if (m_animId != 0) {
+  if (animating()) {
     // The container is not clipped: it must always enclose the pills, so reserve the larger of the
     // current and target bounds. Taking the max keeps a shrinking transition from clipping pills that
     // are still wide, and a growing one from snapping the bar wider than the pills have reached.
@@ -1001,10 +1001,6 @@ void WorkspacesWidget::retarget(Renderer& renderer) {
     return;
   }
 
-  for (auto& it : m_items) {
-    it.fromWidth = it.currentWidth;
-    it.fromOpacity = it.currentOpacity;
-  }
   computeTargets();
   applyItemLayouts();
   if (m_slideFollow.has_value() && applySlide()) {
@@ -1034,10 +1030,6 @@ void WorkspacesWidget::onWorkspaceSlide() {
   }
   if (!applySlide() && following) {
     // The slide left the workspaces this bar shows: the dots and capsule travel back on their own springs.
-    for (auto& item : m_items) {
-      item.fromWidth = item.currentWidth;
-      item.fromOpacity = item.currentOpacity;
-    }
     computeTargets();
     startAnimation();
     syncLens(true);
@@ -1229,26 +1221,43 @@ void WorkspacesWidget::startAnimation() {
     finishAnimation();
     return;
   }
-  cancelAnimation();
   requestFrameTick();
   requestRedraw();
-  m_animId = mgr->animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springFollow),
-      [this](float t) {
-        for (auto& item : m_items) {
-          item.currentWidth = std::lerp(item.fromWidth, item.targetWidth, t);
-          item.currentOpacity = std::lerp(item.fromOpacity, item.targetOpacity, t);
-        }
-        updateItemFlowPositions();
-        applyItemLayouts();
-        updateContainerSize();
-        syncLens(true);
-        if (root() != nullptr) {
-          root()->markPaintDirty();
-        }
-      },
-      [this] { finishAnimation(); }, this
-  , 0.0F, Unit::Progress);
+  const auto travel = [&](std::size_t index, AnimationManager::Id Item::* anim, float Item::* current, float target,
+                          float Item::* velocity, Threshold unit) {
+    Item& item = m_items[index];
+    const float speed = std::exchange(item.*velocity, 0.0F);
+    if (item.*anim == 0 && item.*current == target) {
+      return;
+    }
+    item.*anim = mgr->drive(
+        item.*anim, item.*current, target, Style::spring(Tokens::springFollow),
+        [this, index, current](float value) {
+          m_items[index].*current = value;
+          updateItemFlowPositions();
+          applyItemLayouts();
+          updateContainerSize();
+          syncLens(true);
+          if (root() != nullptr) {
+            root()->markPaintDirty();
+          }
+        },
+        [this, index, anim] {
+          m_items[index].*anim = 0;
+          if (!animating()) {
+            finishAnimation();
+          }
+        },
+        this, speed, unit
+    );
+  };
+  for (std::size_t i = 0; i < m_items.size(); ++i) {
+    travel(i, &Item::widthAnim, &Item::currentWidth, m_items[i].targetWidth, &Item::widthVelocity, Unit::Px);
+    travel(i, &Item::opacityAnim, &Item::currentOpacity, m_items[i].targetOpacity, &Item::opacityVelocity, Unit::Opacity);
+  }
+  if (!animating()) {
+    finishAnimation();
+  }
 
   // Reserve final bounds before the first animated frame to avoid one-frame overflow.
   updateContainerSize();
@@ -1258,15 +1267,23 @@ void WorkspacesWidget::startAnimation() {
   }
 }
 
+bool WorkspacesWidget::animating() const {
+  return std::ranges::any_of(m_items, [](const Item& item) { return item.widthAnim != 0 || item.opacityAnim != 0; });
+}
+
 void WorkspacesWidget::cancelAnimation() {
-  if (m_animId != 0 && m_animations != nullptr) {
-    m_animations->cancel(m_animId);
+  for (auto& item : m_items) {
+    if (m_animations != nullptr) {
+      m_animations->cancel(item.widthAnim);
+      m_animations->cancel(item.opacityAnim);
+    }
+    item.widthAnim = 0;
+    item.opacityAnim = 0;
   }
-  m_animId = 0;
 }
 
 void WorkspacesWidget::finishAnimation() {
-  m_animId = 0;
+  cancelAnimation();
   const bool hasExitingItems = std::ranges::any_of(m_items, [](const Item& item) { return item.exiting; });
 
   if (m_container != nullptr && hasExitingItems) {
@@ -1305,6 +1322,8 @@ void WorkspacesWidget::snapshotItemsForRebuild() {
             .showLabel = item.showLabel,
             .width = item.currentWidth,
             .opacity = item.currentOpacity,
+            .widthVelocity = m_animations != nullptr ? m_animations->velocity(item.widthAnim) : 0.0F,
+            .opacityVelocity = m_animations != nullptr ? m_animations->velocity(item.opacityAnim) : 0.0F,
         }
     );
   }

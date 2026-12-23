@@ -70,21 +70,6 @@ namespace {
     TEST_CHECK(!gestureForScroll(WL_POINTER_AXIS_VERTICAL_SCROLL, 0.0F).has_value());
   }
 
-  void testScrollRepeatModes() {
-    TEST_CHECK(parseScrollRepeatMode("auto") == ScrollRepeatMode::Auto);
-    TEST_CHECK(parseScrollRepeatMode("gesture") == ScrollRepeatMode::Gesture);
-    TEST_CHECK(parseScrollRepeatMode("steps") == ScrollRepeatMode::Steps);
-    TEST_CHECK(!parseScrollRepeatMode("cycle").has_value());
-    TEST_CHECK(!parseScrollRepeatMode("").has_value());
-
-    TEST_CHECK(scrollRepeatsEveryStep(ScrollRepeatMode::Auto, false));
-    TEST_CHECK(!scrollRepeatsEveryStep(ScrollRepeatMode::Auto, true));
-    TEST_CHECK(!scrollRepeatsEveryStep(ScrollRepeatMode::Gesture, false));
-    TEST_CHECK(!scrollRepeatsEveryStep(ScrollRepeatMode::Gesture, true));
-    TEST_CHECK(scrollRepeatsEveryStep(ScrollRepeatMode::Steps, false));
-    TEST_CHECK(scrollRepeatsEveryStep(ScrollRepeatMode::Steps, true));
-  }
-
   void testActionGrammar() {
     const auto ipc = parseWidgetAction("media toggle");
     TEST_CHECK(ipc.has_value());
@@ -279,7 +264,6 @@ namespace {
     Config config;
     std::string editingWidgetName;
     std::string editingCapsuleGroupId;
-    std::vector<std::string> selectedLaneWidgets;
     std::string pendingDeleteWidgetSettingPath;
     std::string renamingWidgetName;
     std::string pendingGestureKey;
@@ -294,7 +278,6 @@ namespace {
             .config = config,
             .editingWidgetName = editingWidgetName,
             .editingCapsuleGroupId = editingCapsuleGroupId,
-            .selectedLaneWidgets = selectedLaneWidgets,
             .pendingDeleteWidgetSettingPath = pendingDeleteWidgetSettingPath,
             .renamingWidgetName = renamingWidgetName,
             .pendingGestureKey = pendingGestureKey,
@@ -347,7 +330,6 @@ namespace {
 int main() {
   testGestureKeys();
   testButtonAndScrollMapping();
-  testScrollRepeatModes();
   testActionGrammar();
   testPanelVerbs();
   testLayeredResolution();

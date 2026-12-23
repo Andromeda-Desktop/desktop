@@ -22,9 +22,8 @@ class TextureManager;
 struct Color;
 struct Mat3;
 
-// Direct FreeType + Cairo renderer for single codepoints in a dedicated font
-// (noctalia-tabler.ttf icon font). No Pango, no shaping, no fallback — the icon font
-// MUST be used, never substituted.
+// Cairo renderer for single icon codepoints: the hand-drawn symbol of data/symbols.toml when there is one, else the
+// glyph of the icon font (noctalia-tabler.ttf) through FreeType. No Pango, no shaping, no other fallback.
 class CairoGlyphRenderer {
 public:
   struct TextMetrics {

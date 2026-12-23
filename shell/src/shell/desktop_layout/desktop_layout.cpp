@@ -69,7 +69,7 @@ namespace desktop_layout {
       std::int64_t widgetSpacing; // between widgets in a lane
       double capsuleThickness;    // capsule and hover height as a fraction of thickness
       double capsuleRadius;       // capsule and hover corner radius; the default is a pill
-      bool bare = false;          // no surface: background, blur, shadow and border off (macOS menu bar)
+      bool bare = false;          // no surface: body tint, blur, shadow and border off (macOS menu bar)
     };
     struct RowInt {
       std::string_view key;
@@ -98,11 +98,11 @@ namespace desktop_layout {
           {"weather"}, {"start", "search_pill", "task_view", "windows_taskbar"},
           {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
            "show_desktop"},
-          48, std::nullopt, 0, 0, 4, 40.0 / 48.0, Tokens::radiusR8
+          48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
           {"brand", "macos_app"}, {}, {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
-          32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR8, true
+          32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
     }
@@ -126,14 +126,19 @@ namespace desktop_layout {
       std::variant<bool, std::int64_t, std::string_view> value;
     };
     std::span<const WidgetSetting> widgetSettings(std::string_view preset) {
-      static const std::array<WidgetSetting, 3> kWindows{{
+      // Symbols keep one pitch: the Windows bell gets the 40 cell of its neighbours, the macOS search and Control Center
+      // the 16 symbol box of the status row.
+      static const std::array<WidgetSetting, 4> kWindows{{
           {"status_battery", "show_label", true},
           {"tray", "bar_slots", std::int64_t{3}},
           {"notifications", "show_count", true},
+          {"notifications", "cell_size", std::int64_t{40}},
       }};
-      static const std::array<WidgetSetting, 3> kMacos{{
+      static const std::array<WidgetSetting, 5> kMacos{{
           {"status_battery", "show_label", true},
           {"launcher_button", "glyph", std::string_view("search")},
+          {"launcher_button", "cell_size", std::int64_t{16}},
+          {"control_center_button", "cell_size", std::int64_t{16}},
           {"tray", "bar_slots", std::int64_t{5}},
       }};
       return preset == "windows" ? std::span<const WidgetSetting>(kWindows)
@@ -151,7 +156,7 @@ namespace desktop_layout {
           {Path{"shell", "panel", "floating_offset"}, std::int64_t{12}},
       };
     }
-    constexpr std::array<std::string_view, 4> kBareKeys{"background_opacity", "compositor_blur", "shadow", "border_width"};
+    constexpr std::array<std::string_view, 3> kBareKeys{"compositor_blur", "shadow", "border_width"};
 
     std::span<const std::string_view> capsuledWidgets(std::string_view preset) {
       static constexpr std::array<std::string_view, 2> kWindows{"windows_clock", "notifications"};
@@ -189,17 +194,15 @@ namespace desktop_layout {
       return out;
     }
 
-    BarCapsuleGroupStyle statusGroup(std::string_view preset) {
+    BarCapsuleGroupStyle statusGroup() {
       BarCapsuleGroupStyle group;
       group.id = "status";
       group.members = {"status_network", "status_volume", "status_battery"};
       group.fill = clearColorSpec();
-      group.radius = Style::spaceSm;
+      group.radius = Tokens::radiusR12;
       // Each icon opens its own page, so each lights alone.
       group.hoverAsOne = false;
-      if (preset == "windows") {
-        group.widgetSpacing = static_cast<std::int32_t>(Style::spaceSm);
-      }
+      group.widgetSpacing = static_cast<std::int32_t>(Tokens::spaceP16);
       return group;
     }
 
@@ -395,8 +398,8 @@ namespace desktop_layout {
     return card;
   }
 
-  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor) {
-    Snapshot now{.bars = cfg.bars, .dock = cfg.dock.enabled};
+  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed) {
+    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .dock = cfg.dock.enabled};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {
@@ -431,14 +434,14 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup(preset)});
+        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup()});
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {
           out.emplace_back(Path{"bar", first, "solid_opacity"}, *row->solidOpacity);
         }
         if (row->bare) {
-          out.emplace_back(Path{"bar", first, "background_opacity"}, 0.0);
+          out.emplace_back(Path{"bar", first, "solid_opacity"}, 0.0);
           out.emplace_back(Path{"bar", first, "compositor_blur"}, false);
           out.emplace_back(Path{"bar", first, "shadow"}, false);
           out.emplace_back(Path{"bar", first, "border_width"}, 0.0);
@@ -483,7 +486,7 @@ namespace desktop_layout {
     for (const auto& [key, value] : compositorParts(*p)) {
       out.emplace_back(settings::compositorSettingPath(key), std::string(value));
     }
-    // Windows opens with Frosted glass at 84 %; the glass kind stays the one island glass.
+    // Windows opens with Frosted glass at 84 %.
     if (preset == "windows") {
       out.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string("frosted"));
       out.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string("0.84"));
@@ -504,10 +507,10 @@ namespace desktop_layout {
     const BarRow* row = now.bars.empty() ? nullptr : currentRow(now.bars.front());
     if (row != nullptr && row != rowFor(preset)) {
       std::ranges::move(rowPaths(now.bars.front().name), std::back_inserter(out));
-      if (row == rowFor("windows")) {
-        out.push_back(settings::compositorSettingPath("appearance.glass_style"));
-        out.push_back(settings::compositorSettingPath("appearance.glass"));
-      }
+    }
+    if (now.glassStashed && preset != "windows") {
+      out.push_back(settings::compositorSettingPath("appearance.glass_style"));
+      out.push_back(settings::compositorSettingPath("appearance.glass"));
     }
     if (!hasDesktopIcons(preset)) {
       out.push_back(Path{"desktop_icons", "start_corner"});
@@ -520,8 +523,7 @@ namespace desktop_layout {
       return {};
     }
     std::vector<OverrideStash> out;
-    const BarRow* row = currentRow(now.bars.front());
-    const bool inRow = row != nullptr;
+    const bool inRow = currentRow(now.bars.front()) != nullptr;
     const bool toRow = rowFor(preset) != nullptr;
     if (inRow != toRow) {
       out.push_back(OverrideStash{
@@ -530,12 +532,11 @@ namespace desktop_layout {
           .paths = rowPaths(now.bars.front().name),
       });
     }
-    const bool inWindows = row == rowFor("windows");
     const bool toWindows = preset == "windows";
-    if (inWindows != toWindows) {
+    if (now.glassStashed != toWindows) {
       OverrideStash glass{
           .op = toWindows ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
-          .owner = "desktop_layout_glass",
+          .owner = std::string(kGlassStash),
       };
       if (toWindows) {
         for (const auto& [key, value] : now.glass) {
@@ -551,7 +552,7 @@ namespace desktop_layout {
   }
 
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor) {
-    const Snapshot now = snapshot(config.config(), compositor);
+    const Snapshot now = snapshot(config.config(), compositor, config.hasStash(kGlassStash));
     std::vector<Write> shellWrites = writes(preset, now);
     if (shellWrites.empty()) {
       return false;
@@ -599,7 +600,7 @@ namespace desktop_layout {
     if (compositor == nullptr || !compositor->ready()) {
       return {};
     }
-    const Snapshot now = snapshot(cfg, compositor);
+    const Snapshot now = snapshot(cfg, compositor, false);
     if (!now.workspaceModes.empty()) {
       return std::string(kCustom);
     }

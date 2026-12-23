@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "shell/control_center/page_strip.h"
 #include "shell/control_center/sheet/sheet_page.h"
 #include "calendar/calendar_view.h"
 
@@ -10,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 
 class Button;
 class CalendarService;
@@ -54,8 +56,11 @@ private:
   void addEventsEmptyState(float scale);
   void changeMonthBy(int delta);
   void cancelMonthSlide();
-  void beginSlideIn();
-  void applyMonthSlide(float progress);
+  // Before the shown month is built: gives it a grid beside the one that shows now.
+  void turnMonth();
+  void slideMonths();
+  void placeMonths();
+  void dropGrid(int month);
   [[nodiscard]] std::unique_ptr<Flex> makeGrid(float scale);
   void doLayout(Renderer& renderer, float contentWidth, float bodyHeight) override;
   void doUpdate(Renderer& renderer) override;
@@ -98,8 +103,11 @@ private:
   Button* m_previousButton = nullptr;
   Button* m_nextButton = nullptr;
   InputArea* m_gridViewport = nullptr;
-  Flex* m_grid = nullptr;
-  Flex* m_outgoingGrid = nullptr; // the month sliding out while m_grid slides in
+  Flex* m_grid = nullptr;                     // the shown month's
+  int m_gridMonth = 0;                        // the month m_grid was built for
+  std::unordered_map<int, Flex*> m_months;    // the grids on the strip, by month offset; m_grid is one of them
+  PageStrip<int> m_monthStrip;                // P12: months slide side by side
+  bool m_turnPending = false;                 // the next layout builds the new month, then the strip slides to it
   Flex* m_eventsCard = nullptr;
   Label* m_eventsTitle = nullptr;
   ScrollView* m_eventsScroll = nullptr;
@@ -117,11 +125,6 @@ private:
   int m_lastCurrentYear = std::numeric_limits<int>::min();
   int m_lastCurrentMonth = -1;
   int m_lastToday = -1;
-  int m_monthSlideDirection = 0;
-  // Pending: the new month's grid waits for its first layout. m_outgoingGrid is set exactly while not Idle.
-  enum class MonthSlide : std::uint8_t { Idle, Pending, Running };
-  MonthSlide m_monthSlide = MonthSlide::Idle;
-  AnimationManager::Id m_monthSlideAnimId = 0;
   bool m_showEventsCard = true;
   bool m_showWeekNumbers = false;
   calendar_view::CalendarSystem m_system = calendar_view::CalendarSystem::Gregorian;

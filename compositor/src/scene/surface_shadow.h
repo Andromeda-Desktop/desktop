@@ -44,6 +44,9 @@ namespace andromeda {
   [[nodiscard]] std::array<float, 4>
   schemeShadowColor(ShadowOpacity opacity, std::optional<float> backdrop = std::nullopt);
 
+  // Level 0..1 grows the float plane (e2) from nothing at constant blur; 1..2 blends float into over (e3).
+  [[nodiscard]] ShadowStyle elevationStyle(double level);
+
   // A scaled copy of `source` in `parent`: edges and the clipped hole map by (sx, sy), blur and corners by `zoom`, the
   // colour alpha by `alpha`. Creates `copy` when null; false when it cannot.
   bool mirrorShadow(
@@ -63,6 +66,9 @@ namespace andromeda {
     );
     // A style draws the shadow even when appearance.shadow.enabled is off; std::nullopt follows appearance.shadow.
     void setStyle(std::optional<ShadowStyle> style);
+    // The corners of the hole over the shape (top-left, top-right, bottom-right, bottom-left px), for a shape whose
+    // corners differ; std::nullopt takes cornerRadius at each.
+    void setHoleCorners(std::optional<std::array<int, 4>> corners) { m_holeCorners = corners; }
     // Owner override of appearance.shadow.enabled. std::nullopt follows the global
     // switch, so a window rule can both drop a shadow the global config draws and
     // draw one it does not. Owners that never call this follow the global switch.
@@ -99,6 +105,7 @@ namespace andromeda {
     // Follows appearance.shadow.enabled until an owner overrides it either way.
     std::optional<bool> m_enabled;
     std::optional<ShadowStyle> m_style;
+    std::optional<std::array<int, 4>> m_holeCorners;
   };
 
 } // namespace andromeda

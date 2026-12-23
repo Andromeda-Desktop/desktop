@@ -1,6 +1,7 @@
 #include "ui/files/file_cells.h"
 
 #include "core/files/file_info.h"
+#include "render/core/mat3.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "ui/builders.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 #include <glib.h>
@@ -93,7 +95,128 @@ namespace {
   }
 } // namespace
 
-ColorSpec selectionTint() { return colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F); }
+ListLinePlaces drawnPlaces(const ListLine& line) {
+  const bool rtl = Style::rtl();
+  const Node& name = *line.name;
+  ListLinePlaces out;
+  if (name.clipChildren()) {
+    const DamageRect clip = name.clipBounds(Mat3::identity());
+    out.name = clip.x1 - clip.x0;
+  } else {
+    out.name = name.width();
+  }
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    const Node* column = line.columns[i];
+    if (column == nullptr || !column->visible()) {
+      continue;
+    }
+    const float x = column->x() + column->translationX();
+    out.lead[i] = rtl ? name.x() + name.width() - x - column->width() : x - name.x();
+    out.width[i] = column->width();
+    out.opacity[i] = column->opacity();
+  }
+  return out;
+}
+
+void layoutLeavingColumns(Renderer& renderer, const ListLine& line, const ListLinePlaces& from) {
+  const Node& name = *line.name;
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    Node* column = line.columns[i];
+    if (column == nullptr || column->participatesInLayout() || from.width[i] <= 0.0F) {
+      continue;
+    }
+    column->setVisible(true);
+    const float height = column->measure(renderer, LayoutConstraints::available(from.width[i], name.height())).height;
+    column->arrange(renderer, LayoutRect{
+        .x = Style::rtl() ? name.x() + name.width() - from.lead[i] - from.width[i] : name.x() + from.lead[i],
+        .y = name.y() + std::round((name.height() - height) / 2.0F),
+        .width = from.width[i],
+        .height = height,
+    });
+  }
+}
+
+void slideColumns(const ListLine& line, const ListLinePlaces& from, float left) {
+  const bool rtl = Style::rtl();
+  const float old = std::clamp(left, 0.0F, 1.0F);
+  Node& name = *line.name;
+  if (name.clipChildren()) {
+    const float in = std::min(0.0F, (from.name - name.width()) * left);
+    name.setClipOutset(rtl ? in : 0.0F, rtl ? 0.0F : in, 0.0F);
+  }
+  for (std::size_t i = 0; i < kListColumns; ++i) {
+    Node* column = line.columns[i];
+    if (column == nullptr) {
+      continue;
+    }
+    if (!column->participatesInLayout()) {
+      const float shown = from.width[i] > 0.0F ? from.opacity[i] * old : 0.0F;
+      column->setTranslation(0.0F, 0.0F);
+      column->setVisible(shown > 0.0F);
+      column->setOpacity(shown > 0.0F ? shown : 1.0F);
+      continue;
+    }
+    if (from.width[i] <= 0.0F) {
+      column->setTranslation(0.0F, 0.0F);
+      column->setOpacity(1.0F - old);
+      continue;
+    }
+    const float lead = rtl ? name.x() + name.width() - column->x() - column->width() : column->x() - name.x();
+    const float away = (from.lead[i] - lead) * left;
+    column->setTranslation(rtl ? -away : away, 0.0F);
+    column->setOpacity(1.0F + (from.opacity[i] - 1.0F) * old);
+  }
+}
+
+bool FileCellShown::matches(
+    const std::shared_ptr<const FileInfo>& row, const FileCellState& now, float tileWidth, float tileHeight
+) const {
+  return info != nullptr && width == tileWidth && height == tileHeight && light == isResolvedLightTheme()
+      && (info == row || *info == *row) && state == now;
+}
+
+void FileCellShown::set(std::shared_ptr<const FileInfo> row, FileCellState now, float tileWidth, float tileHeight) {
+  info = std::move(row);
+  state = std::move(now);
+  width = tileWidth;
+  height = tileHeight;
+  light = isResolvedLightTheme();
+}
+
+std::uint64_t fileRowKey(const std::filesystem::path& location, const FileInfo& row) {
+  std::uint64_t hash = 0xcbf29ce484222325ULL; // FNV-1a, so the location and the name hash as one path
+  const auto add = [&hash](std::string_view text) {
+    for (const char c : text) {
+      hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3ULL;
+    }
+  };
+  if (!row.name.starts_with('/')) {
+    add(location.native());
+    if (!location.native().ends_with('/')) {
+      add("/");
+    }
+  }
+  add(row.name);
+  return hash != 0 ? hash : 1;
+}
+
+std::vector<std::optional<std::size_t>> findFileRows(
+    const std::vector<std::shared_ptr<const FileInfo>>& rows, const std::filesystem::path& location,
+    std::span<const std::uint64_t> keys
+) {
+  std::vector<std::optional<std::size_t>> out(keys.size());
+  std::unordered_map<std::uint64_t, std::size_t> wanted;
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    wanted.emplace(keys[i], i);
+  }
+  for (std::size_t i = 0; i < rows.size() && !wanted.empty(); ++i) {
+    if (const auto it = wanted.find(fileRowKey(location, *rows[i])); it != wanted.end()) {
+      out[it->second] = i;
+      wanted.erase(it);
+    }
+  }
+  return out;
+}
 
 std::string shownFileName(const FileInfo& info, bool hideExtension) {
   if (!hideExtension || info.isDir) {
@@ -134,7 +257,6 @@ void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, f
   setSize(width, height);
   setOpacity(itemOpacity(state));
   setTransformOrigin(width / 2.0F, height / 2.0F);
-  setScale(state.pressScale);
 
   const float iconSize = iconOf(state);
   const float plateW = std::round((iconSize + kPlateW - kIcon) * s);
@@ -144,7 +266,7 @@ void FileIconCell::bind(Renderer& renderer, const FileInfo& info, float width, f
   m_plate->setPosition(plateX, plateY);
   m_plate->setSize(plateW, plateH);
   m_plate->setFill(state.dropTarget ? selectionTint()
-                   : state.selected || state.pressScale < 1.0F ? colorSpecFromRole(ColorRole::Fill2)
+                   : state.selected || state.pressed ? colorSpecFromRole(ColorRole::Fill2)
                    : state.hovered ? colorSpecFromRole(ColorRole::Fill1)
                                    : clearColorSpec());
 
@@ -261,7 +383,7 @@ FileListRow::FileListRow(float scale) : m_scale(scale) {
       .ellipsize = TextEllipsize::Middle,
       .flexGrow = 1.0F,
   })));
-  m_row->addChild(std::move(name));
+  m_nameBox = static_cast<Flex*>(m_row->addChild(std::move(name)));
   const auto column = [&](Flex* parent, TextAlign align, const char* features) {
     return static_cast<Label*>(parent->addChild(ui::label({
         .fontSize = Style::fontSizeBody * scale,
@@ -368,9 +490,15 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
   } else {
     m_background->setBorder(clearColorSpec(), 0.0F);
   }
+  m_inset = inset;
   m_row->setPosition(inset, 0.0F);
   m_row->setSize(std::max(0.0F, width - inset - inset), h);
   m_row->layout(renderer);
+  if (state.columnsFrom != nullptr) {
+    layoutLeavingColumns(renderer, line(), *state.columnsFrom);
+  } else {
+    slide({}, 0.0F, 0.0F);
+  }
 
   bool pill = false;
   if (hit) {
@@ -392,6 +520,17 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
     }
   }
   m_match->setVisible(pill);
+}
+
+ListLine FileListRow::line() const {
+  return {.name = m_nameBox, .columns = {m_where, m_date, m_size, m_kindBox, m_dimensions, m_duration, m_artistBox}};
+}
+
+void FileListRow::slide(const ListLinePlaces& from, float left, float room) {
+  slideColumns(line(), from, left);
+  const float laid = std::max(0.0F, width() - m_inset - m_inset);
+  m_background->setFrameSize(std::max(0.0F, laid + room), height());
+  m_background->setTranslation(Style::rtl() ? -room : 0.0F, 0.0F);
 }
 
 FileGroupHeader::FileGroupHeader(float scale) : m_scale(scale) {
@@ -422,4 +561,11 @@ void FileGroupHeader::bind(Renderer& renderer, const std::string& title, std::si
   const float rule = Style::borderWidth * s;
   m_rule->setPosition(inset, height - rule);
   m_rule->setSize(std::max(0.0F, width - inset - inset), rule);
+  m_rule->setTranslation(0.0F, 0.0F);
+  m_inset = inset;
+}
+
+void FileGroupHeader::slide(float room) {
+  m_rule->setFrameSize(std::max(0.0F, width() - m_inset - m_inset + room), m_rule->height());
+  m_rule->setTranslation(Style::rtl() ? -room : 0.0F, 0.0F);
 }

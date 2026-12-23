@@ -352,16 +352,6 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
       }
       scored.emplace_back(s, std::make_pair(&entry, nullptr));
     }
-
-    if (m_config == nullptr || !m_config->config().shell.launcher.showAppActions) {
-      continue;
-    }
-    for (const auto& action : entry.actions) {
-      const double actionScore = scoreAction(pattern, action);
-      if (FuzzyMatch::isMatch(actionScore)) {
-        scored.emplace_back(actionScore, std::make_pair(&entry, &action));
-      }
-    }
   }
 
   // Equal scores keep one order across queries: by name, then by file.
@@ -470,7 +460,6 @@ void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* ch
 
   desktop_entry_launch::LaunchOptions launchOptions{
       .runAsSystemdService = m_config->config().shell.launchAppsAsSystemdServices,
-      .customCommand = m_config->config().shell.launchAppsCustomCommand,
       .dbusActivatable = entry.dbusActivatable,
       .dbusAppId = entry.id,
   };

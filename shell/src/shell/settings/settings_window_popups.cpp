@@ -15,6 +15,7 @@
 #include "scripting/plugin_registry.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/color_spec_picker.h"
+#include "shell/settings/notification_apps.h"
 #include "shell/settings/plugin_store_content.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
@@ -25,6 +26,7 @@
 #include "shell/settings/settings_window.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/widget_settings_registry.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/context_menu.h"
@@ -203,63 +205,6 @@ namespace {
 
   std::string sessionActionTitle(const SessionPanelActionConfig& row) {
     return settings::sessionActionDisplayTitle(row);
-  }
-
-  std::string idleBehaviorTitle(const IdleBehaviorConfig& row) {
-    IdleBehaviorConfig norm = row;
-    normalizeIdleBehaviorAction(norm);
-    if (norm.action == "lock") {
-      return i18n::tr("settings.idle.behavior.kind.lock");
-    }
-    if (norm.action == "dim") {
-      return i18n::tr("settings.idle.behavior.kind.dim");
-    }
-    if (norm.action == "screen_off") {
-      return i18n::tr("settings.idle.behavior.kind.screen-off");
-    }
-    if (norm.action == "suspend") {
-      return i18n::tr("settings.idle.behavior.kind.suspend");
-    }
-    if (norm.action == "lock_and_suspend") {
-      return i18n::tr("settings.idle.behavior.kind.lock-and-suspend");
-    }
-    if (!StringUtils::trim(row.name).empty()) {
-      return row.name;
-    }
-    return i18n::tr("settings.idle.behavior.unnamed");
-  }
-
-  std::string notificationFilterTitle(const NotificationFilterConfig& row) {
-    if (!row.match.empty()) {
-      return row.match;
-    }
-    if (!StringUtils::trim(row.name).empty()) {
-      return row.name;
-    }
-    return i18n::tr("settings.notifications.filter.unnamed");
-  }
-
-  void normalizeIdleBehaviorNames(std::vector<IdleBehaviorConfig>& rows) {
-    std::vector<std::string> used;
-    used.reserve(rows.size());
-    for (auto& row : rows) {
-      std::string base = StringUtils::trim(row.name);
-      if (base.empty()) {
-        base = "idle-behavior";
-      }
-      for (char& ch : base) {
-        if (ch == '.' || ch == '[' || ch == ']') {
-          ch = '-';
-        }
-      }
-
-      std::string candidate = base;
-      for (int suffix = 2; std::ranges::contains(used, candidate); ++suffix) {
-        candidate = std::format("{}-{}", base, suffix);
-      }
-      row.name = candidate;
-      used.push_back(row.name);
-    }
   }
 
   bool isBarWidgetListPath(const std::vector<std::string>& path) {
@@ -863,7 +808,6 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
 
   auto ctx = makeContentContext(cfg, selectedBar, selectedMonitorOverride);
   ctx.openSessionActionEntryEditor = {};
-  ctx.openIdleBehaviorEntryEditor = {};
   ctx.closeHostedEditor = [this] {
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
@@ -879,192 +823,6 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
           .populateSheetBody =
               [ctx, rowState, persist](Flex& body) mutable {
                 settings::buildSessionActionEntryDetailContent(body, ctx, *rowState, persist);
-              },
-          .scale = scale,
-      }
-  );
-}
-
-void SettingsWindow::openIdleBehaviorEntryEditor(std::size_t index) {
-  if (m_wayland == nullptr
-      || m_renderContext == nullptr
-      || m_surface == nullptr
-      || m_surface->xdgSurface() == nullptr
-      || m_config == nullptr) {
-    return;
-  }
-
-  // Closing the previous hosted editor can commit focused fields via focus-loss callbacks.
-  // Do it before reading cfg/rowState so the new editor is built from the latest config.
-  if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-    m_editorSheetModal->close();
-  }
-
-  const Config& cfg = m_config->config();
-  if (index >= cfg.idle.behaviors.size()) {
-    return;
-  }
-
-  if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
-    m_widgetAddPopup->close();
-  }
-  if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
-    m_searchPickerPopup->close();
-  }
-
-  if (m_editorSheetModal == nullptr) {
-    m_editorSheetModal = std::make_unique<settings::SettingsSheetModal>();
-    m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
-  }
-  const float scale = uiScale();
-  const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
-  const BarMonitorOverride* selectedMonitorOverride = nullptr;
-  if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
-    selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
-  }
-
-  auto rowState = std::make_shared<IdleBehaviorConfig>(cfg.idle.behaviors[index]);
-  auto rowKey = std::make_shared<std::string>(rowState->name);
-  normalizeIdleBehaviorAction(*rowState);
-
-  const auto persist = [this, rowState, rowKey, index] {
-    if (m_config == nullptr) {
-      return;
-    }
-    normalizeIdleBehaviorAction(*rowState);
-    auto next = m_config->config().idle.behaviors;
-    auto target = std::ranges::find(next, *rowKey, &IdleBehaviorConfig::name);
-    if (target == next.end() && index < next.size()) {
-      target = next.begin() + static_cast<std::ptrdiff_t>(index);
-    }
-    if (target == next.end()) {
-      return;
-    }
-    const auto targetIndex = static_cast<std::size_t>(std::distance(next.begin(), target));
-    next[targetIndex] = *rowState;
-    normalizeIdleBehaviorNames(next);
-    *rowState = next[targetIndex];
-    *rowKey = rowState->name;
-    setSettingOverride({"idle", "behavior"}, next);
-    requestContentRebuild();
-    if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-      m_editorSheetModal->requestLayout();
-    }
-  };
-
-  const auto removeRow = [this, index] {
-    if (m_config == nullptr) {
-      return;
-    }
-    auto next = m_config->config().idle.behaviors;
-    if (index >= next.size()) {
-      return;
-    }
-    next.erase(next.begin() + static_cast<std::ptrdiff_t>(index));
-    normalizeIdleBehaviorNames(next);
-    setSettingOverride({"idle", "behavior"}, next);
-    if (m_editorSheetModal != nullptr) {
-      m_editorSheetModal->close();
-    }
-    requestContentRebuild();
-  };
-
-  auto ctx = makeContentContext(cfg, selectedBar, selectedMonitorOverride);
-  ctx.openSessionActionEntryEditor = {};
-  ctx.openIdleBehaviorEntryEditor = {};
-  ctx.closeHostedEditor = [this] {
-    if (m_editorSheetModal != nullptr) {
-      m_editorSheetModal->close();
-    }
-  };
-
-  m_editorSheetModal->open(
-      settings::SettingsSheetRequest{
-          .sheetTitle = idleBehaviorTitle(*rowState),
-          .removeAction = removeRow,
-          .populateSheetBody =
-              [ctx, rowState, persist](Flex& body) mutable {
-                settings::buildIdleBehaviorEntryDetailContent(body, ctx, *rowState, persist);
-              },
-          .scale = scale,
-      }
-  );
-}
-
-void SettingsWindow::openIdleBehaviorCreateEditor() {
-  if (m_wayland == nullptr
-      || m_renderContext == nullptr
-      || m_surface == nullptr
-      || m_surface->xdgSurface() == nullptr
-      || m_config == nullptr) {
-    return;
-  }
-
-  if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-    m_editorSheetModal->close();
-  }
-  if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
-    m_widgetAddPopup->close();
-  }
-  if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
-    m_searchPickerPopup->close();
-  }
-
-  if (m_editorSheetModal == nullptr) {
-    m_editorSheetModal = std::make_unique<settings::SettingsSheetModal>();
-    m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
-  }
-
-  const Config& cfg = m_config->config();
-  const float scale = uiScale();
-  const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
-  const BarMonitorOverride* selectedMonitorOverride = nullptr;
-  if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
-    selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
-  }
-
-  auto rowState = std::make_shared<IdleBehaviorConfig>(IdleBehaviorConfig{
-      .name = "idle-behavior",
-      .enabled = false,
-      .timeoutSeconds = 600,
-      .action = "command",
-      .command = "",
-      .resumeCommand = "",
-  });
-
-  const auto persistDraft = [this] {
-    if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-      m_editorSheetModal->requestLayout();
-    }
-  };
-
-  auto ctx = makeContentContext(cfg, selectedBar, selectedMonitorOverride);
-  ctx.openSessionActionEntryEditor = {};
-  ctx.openIdleBehaviorEntryEditor = {};
-  ctx.afterIdleBehaviorApply = [this, rowState] {
-    if (m_config == nullptr) {
-      return;
-    }
-    normalizeIdleBehaviorAction(*rowState);
-    auto next = m_config->config().idle.behaviors;
-    next.push_back(*rowState);
-    normalizeIdleBehaviorNames(next);
-    setSettingOverride({"idle", "behavior"}, next);
-    requestContentRebuild();
-  };
-  ctx.closeHostedEditor = [this] {
-    if (m_editorSheetModal != nullptr) {
-      m_editorSheetModal->close();
-    }
-  };
-
-  m_editorSheetModal->open(
-      settings::SettingsSheetRequest{
-          .sheetTitle = idleBehaviorTitle(*rowState),
-          .removeAction = nullptr,
-          .populateSheetBody =
-              [ctx, rowState, persistDraft](Flex& body) mutable {
-                settings::buildIdleBehaviorEntryDetailContent(body, ctx, *rowState, persistDraft);
               },
           .scale = scale,
       }
@@ -1153,7 +911,6 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
 
   auto ctx = makeContentContext(cfg, selectedBar, selectedMonitorOverride);
   ctx.openNotificationFilterEntryEditor = {};
-  ctx.afterNotificationFilterApply = [persist] { persist(); };
   ctx.closeHostedEditor = [this] {
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
@@ -1162,92 +919,11 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
 
   m_editorSheetModal->open(
       settings::SettingsSheetRequest{
-          .sheetTitle = notificationFilterTitle(*rowState),
+          .sheetTitle = settings::notification_apps::title(*desktopEntriesSnapshot(), *rowState),
           .removeAction = removeRow,
           .populateSheetBody =
               [ctx, rowState, persist](Flex& body) mutable {
                 settings::buildNotificationFilterEntryDetailContent(body, ctx, *rowState, persist);
-              },
-          .scale = scale,
-      }
-  );
-}
-
-void SettingsWindow::openNotificationFilterCreateEditor() {
-  if (m_wayland == nullptr
-      || m_renderContext == nullptr
-      || m_surface == nullptr
-      || m_surface->xdgSurface() == nullptr
-      || m_config == nullptr) {
-    return;
-  }
-
-  if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-    m_editorSheetModal->close();
-  }
-  if (m_widgetAddPopup != nullptr && m_widgetAddPopup->isOpen()) {
-    m_widgetAddPopup->close();
-  }
-  if (m_searchPickerPopup != nullptr && m_searchPickerPopup->isOpen()) {
-    m_searchPickerPopup->close();
-  }
-
-  if (m_editorSheetModal == nullptr) {
-    m_editorSheetModal = std::make_unique<settings::SettingsSheetModal>();
-    m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
-  }
-
-  const Config& cfg = m_config->config();
-  const float scale = uiScale();
-  const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
-  const BarMonitorOverride* selectedMonitorOverride = nullptr;
-  if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
-    selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
-  }
-
-  auto rowState = std::make_shared<NotificationFilterConfig>(NotificationFilterConfig{
-      .name = "filter",
-      .enabled = true,
-      .match = {},
-      .showToast = true,
-      .saveHistory = true,
-      .playSound = true,
-      .bypassDnd = false,
-      .allowPermanent = true,
-      .allowedUrgencies = {},
-  });
-
-  const auto persistDraft = [this] {
-    if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
-      m_editorSheetModal->requestLayout();
-    }
-  };
-
-  auto ctx = makeContentContext(cfg, selectedBar, selectedMonitorOverride);
-  ctx.openNotificationFilterEntryEditor = {};
-  ctx.afterNotificationFilterApply = [this, rowState] {
-    if (m_config == nullptr || (rowState->match.empty() && rowState->matchContent.empty())) {
-      return;
-    }
-    auto next = m_config->config().notification.filters;
-    next.push_back(*rowState);
-    normalizeNotificationFilterNames(next);
-    setSettingOverride({"notification", "filter"}, next);
-    requestContentRebuild();
-  };
-  ctx.closeHostedEditor = [this] {
-    if (m_editorSheetModal != nullptr) {
-      m_editorSheetModal->close();
-    }
-  };
-
-  m_editorSheetModal->open(
-      settings::SettingsSheetRequest{
-          .sheetTitle = i18n::tr("settings.notifications.filter.add-title"),
-          .removeAction = nullptr,
-          .populateSheetBody =
-              [ctx, rowState, persistDraft](Flex& body) mutable {
-                settings::buildNotificationFilterEntryDetailContent(body, ctx, *rowState, persistDraft);
               },
           .scale = scale,
       }
@@ -1554,7 +1230,7 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
             ui::input({
                 .out = &passwordFileInput,
                 .value = draft->passwordFile,
-                .placeholder = "/run/agenix/noctalia-caldav",
+                .placeholder = "/run/agenix/andromeda-caldav",
                 .invalid = draft->passwordFileInvalid,
                 .enabled = draft->creating,
                 .onChange = [draft](const std::string& value) {
@@ -2719,7 +2395,7 @@ void SettingsWindow::saveSupportReport() {
 
   FileDialogOptions options;
   options.mode = FileDialogMode::Save;
-  options.defaultFilename = "noctalia-support-report.toml";
+  options.defaultFilename = "andromeda-support-report.toml";
   options.title = i18n::tr("settings.window.support-report-title");
   options.extensions = {".toml"};
 
@@ -2760,7 +2436,7 @@ void SettingsWindow::saveConfigExport(settings::ConfigExportMode mode) {
 
   FileDialogOptions options;
   options.mode = FileDialogMode::Save;
-  options.defaultFilename = fullEffective ? "noctalia-full-config.toml" : "noctalia-config.toml";
+  options.defaultFilename = fullEffective ? "andromeda-full-config.toml" : "andromeda-config.toml";
   options.title = fullEffective ? i18n::tr("settings.export-config.full-effective-save-title")
                                 : i18n::tr("settings.export-config.merged-user-save-title");
   options.extensions = {".toml"};

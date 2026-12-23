@@ -34,10 +34,6 @@ namespace day_night_schedule {
       return std::chrono::milliseconds(sinceMin * 60 * 1000 + nowSec * 1000);
     }
 
-    bool hasResolvedCoordinates(std::optional<double> latitude, std::optional<double> longitude) {
-      return latitude.has_value() && longitude.has_value();
-    }
-
     struct SolarTimes {
       int sunriseMinutes = 0;
       int sunsetMinutes = 0;
@@ -118,18 +114,6 @@ namespace day_night_schedule {
     return std::string(value);
   }
 
-  GeoCoordinates resolveCoordinates(
-      const LocationConfig& config, std::optional<double> resolvedLatitude, std::optional<double> resolvedLongitude
-  ) {
-    if (hasResolvedCoordinates(resolvedLatitude, resolvedLongitude)) {
-      return GeoCoordinates{.latitude = resolvedLatitude, .longitude = resolvedLongitude};
-    }
-    if (config.latitude.has_value() && config.longitude.has_value()) {
-      return GeoCoordinates{.latitude = config.latitude, .longitude = config.longitude};
-    }
-    return {};
-  }
-
   bool hasUsableCustomTimes(const LocationConfig& config) {
     return normalizedClock(config.sunset).has_value() && normalizedClock(config.sunrise).has_value();
   }
@@ -159,13 +143,12 @@ namespace day_night_schedule {
       };
     }
 
-    const auto coords = resolveCoordinates(config, resolvedLatitude, resolvedLongitude);
-    if (!coords.latitude.has_value() || !coords.longitude.has_value()) {
+    if (!resolvedLatitude.has_value() || !resolvedLongitude.has_value()) {
       // No coordinates available, retry in 1 hour in case location resolves later.
       return Evaluation{.night = false, .untilBoundary = std::chrono::hours(1)};
     }
 
-    const auto times = computeSolarTimes(*coords.latitude, *coords.longitude);
+    const auto times = computeSolarTimes(*resolvedLatitude, *resolvedLongitude);
     if (times.sunriseMinutes == 0 && times.sunsetMinutes == 0) {
       // Polar night: the sun never rises, so there is no boundary today.
       return Evaluation{.night = true, .untilBoundary = std::chrono::hours(1)};

@@ -35,6 +35,8 @@ public:
   void setAccent(double r, double g, double b);
   void setHighContrast(bool high);
   void setReducedMotion(bool reduce);
+  // org.andromeda.appearance animation-speed (a factor, 1 = default; 0: animations are off, every change is instant).
+  void setAnimationSpeed(double speed);
   // org.andromeda.appearance ui-scale and text-scale (factors, 1 = default): apps scale their windows and text;
   // corner-radius-scale (0..2, 1 = default) scales their corner radii.
   void setScales(double uiScale, double textScale, double cornerRadiusScale);
@@ -59,6 +61,7 @@ public:
     std::array<double, 3> accent{-1.0, -1.0, -1.0};
     std::uint32_t contrast = 0;
     std::uint32_t reducedMotion = 0;
+    double animationSpeed = 1.0;
     std::uint32_t pureBlack = 0;
     double uiScale = 1.0;
     double textScale = 1.0;

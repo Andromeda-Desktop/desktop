@@ -63,7 +63,7 @@ namespace settings {
                                                   : i18n::tr("settings.wifi.not-connected");
       auto r = serviceRow(state.wirelessEnabled ? network_display::wifiGlyphForSignal(state.signalStrength) : "wifi-off",
                           wifiUp, i18n::tr("settings.pages.wifi"), std::move(status), scale);
-      r->addChild(iconButton("chevron-right", i18n::tr("settings.pages.wifi"), scale,
+      r->addChild(chevronButton(i18n::tr("settings.pages.wifi"), scale,
                              [open = ctx.openPage] { open("wifi"); }));
       services->addChild(std::move(r));
     }
@@ -93,6 +93,7 @@ namespace settings {
       }));
       services->addChild(std::move(r));
     }
+    addSettingsRowSeparators(*services, scale);
 
     const auto& vpns = net->vpnConnections();
     if (!vpns.empty()) {
@@ -114,6 +115,7 @@ namespace settings {
         }));
         card->addChild(std::move(r));
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     if (state.connected && (!state.ipv4.empty() || !state.interfaceName.empty())) {
@@ -124,6 +126,7 @@ namespace settings {
       if (!state.interfaceName.empty()) {
         addValueRow(*card, i18n::tr("settings.wifi.interface"), state.interfaceName, scale);
       }
+      addSettingsRowSeparators(*card, scale);
     }
   }
 

@@ -172,4 +172,68 @@ ANDROMEDA_TEST(adaptHoldFlipsNeighboursTogetherDuringARamp) {
   CHECK(flippedA < crossed + glass::kAdaptFlipHoldMs + 16);
 }
 
+// Black ink needs four fifths of the whole group's area over a bright backdrop, however the area splits into islands.
+ANDROMEDA_TEST(groupInkWeighsIslandsByArea) {
+  std::vector<adapt::Patch> mostlyBright{{0.95F, 300.0F}, {0.10F, 60.0F}};
+  CHECK(glass::nextInk(glass::Ink::White, adapt::brightOver(mostlyBright)) == glass::Ink::Black);
+  std::vector<adapt::Patch> split{{0.95F, 300.0F}, {0.10F, 100.0F}};
+  CHECK(glass::nextInk(glass::Ink::White, adapt::brightOver(split)) == glass::Ink::White);
+  std::vector<adapt::Patch> none;
+  CHECK(glass::nextInk(glass::Ink::White, adapt::brightOver(none)) == glass::Ink::White);
+}
+
+// Random backdrops with spikes and motion: the first measurement counts at once; a flip never comes in motion, before
+// the backdrop stood past the band at rest for the full hold, or within the rest after the last flip, and it does come
+// at the first look after all three allow it.
+ANDROMEDA_TEST(inkFlipsOnlyAfterHoldAndRest) {
+  std::mt19937 rng(20261222);
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+  int flips = 0;
+  for (int run = 0; run < 2000; ++run) {
+    adapt::InkHold hold;
+    glass::Ink ink = glass::Ink::White;
+    std::optional<int> crossed;
+    std::optional<int> flipped;
+    float bright = unit(rng);
+    bool moving = false;
+    int nowMs = 0;
+    for (int step = 0; step < 300; ++step) {
+      if (unit(rng) < 0.1F) {
+        bright = unit(rng);
+      }
+      if (unit(rng) < 0.05F) {
+        moving = !moving;
+      }
+      int dueMs = 0;
+      const bool first = !hold.decided();
+      const glass::Ink to = glass::nextInk(ink, bright);
+      const bool changed = hold.measure(bright, moving, adapt::Clock::time_point{} + Ms(nowMs), dueMs);
+      if (first) {
+        CHECK(changed);
+        ink = to;
+        CHECK(hold.ink() == ink);
+      } else {
+        if (to == ink || moving) {
+          crossed.reset();
+        } else if (!crossed) {
+          crossed = nowMs;
+        }
+        const bool allowed = crossed && nowMs - *crossed >= glass::kAdaptFlipHoldMs
+            && (!flipped || nowMs - *flipped >= adapt::InkHold::kInkRestMs);
+        CHECK_EQ(changed, allowed);
+        CHECK_EQ(dueMs > 0, to != ink && !allowed);
+        if (changed) {
+          ink = to;
+          crossed.reset();
+          flipped = nowMs;
+          ++flips;
+        }
+        CHECK(hold.ink() == ink);
+      }
+      nowMs += 16 + static_cast<int>(unit(rng) * 84.0F);
+    }
+  }
+  CHECK(flips > 1000);
+}
+
 int main() { return RUN_TESTS(); }

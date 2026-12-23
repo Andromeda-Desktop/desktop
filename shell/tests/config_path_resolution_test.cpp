@@ -46,12 +46,12 @@ int main() {
   expectKnown({"shell", "panel", "control_center_placement"});
   expectKnown({"shell", "shadow", "alpha"});
   expectKnown({"shell", "screenshot", "directory"});
-  expectKnown({"system", "monitor", "cpu_poll_seconds"});
   expectKnown({"theme", "mode"});
   expectKnown({"wallpaper", "automation", "interval_seconds"});
   expectKnown({"wallpaper", "fill_color"});
   expectUnknown({"dock", "icon_size"}); // the theme value dock.icon in theme-overrides.toml
-  expectKnown({"dock", "radius_top_left"});
+  expectKnown({"dock", "position"});
+  expectUnknown({"dock", "radius_top_left"});
   expectKnown({"dock", "monitor", "DP-1", "icon_size"});
   expectKnown({"dock", "monitor", "DP-1", "pinned"});
   expectKnown({"desktop_widgets", "enabled"});
@@ -59,26 +59,26 @@ int main() {
   expectKnown({"desktop_widgets", "widget_order"});
   expectKnown({"desktop_widgets", "widget", "clock1", "type"});
   expectKnown({"desktop_widgets", "widget", "clock1", "settings", "format"});
-  expectKnown({"osd", "scale"});
+  expectUnknown({"osd", "scale"});
   expectKnown({"notification", "width"});
   expectKnown({"notification", "background_opacity"});
   expectKnown({"battery", "warning_threshold"});
-  expectKnown({"calendar", "refresh_minutes"});
+  expectUnknown({"calendar", "refresh_minutes"});
   expectKnown({"calendar", "account", "icloud", "provider"});
   expectKnown({"control_center", "calendar", "show_events_card"});
   expectKnown({"control_center", "calendar", "nepali_calendar"});
   expectKnown({"nightlight", "temperature_day"});
   expectKnown({"location", "auto_locate"});
-  expectKnown({"keybinds", "validate"});
+  expectUnknown({"keybinds", "validate"});
   expectKnown({"control_center", "sidebar"});
   expectKnown({"hooks", "wallpaper_changed"});
   // Bar: base field, container levels, and a resolved monitor-override field.
   expectKnown({"bar", "default", "thickness"});
-  expectKnown({"bar", "default", "concave_edge_corners"});
+  expectKnown({"bar", "default", "margin_edge"});
   expectKnown({"bar", "default", "position"});
   expectKnown({"bar", "default"});
   expectKnown({"bar", "default", "monitor", "DP-1", "thickness"});
-  expectKnown({"bar", "default", "monitor", "DP-1", "concave_edge_corners"});
+  expectKnown({"bar", "default", "monitor", "DP-1", "margin_edge"});
 
   // Typos and bogus paths must NOT resolve.
   expectUnknown({"shell", "ui_scl"});                            // leaf typo

@@ -57,6 +57,15 @@ namespace andromeda {
     return lastPresentNs + (nowNs - lastPresentNs) / refreshNs * refreshNs;
   }
 
+  // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the
+  // mode's `refreshMhz` while the output's own cadence is unknown, as under variable refresh. 0 when neither is known.
+  [[nodiscard]] inline double firstFrameStepMs(uint64_t refreshNs, int refreshMhz) {
+    if (refreshNs > 0) {
+      return static_cast<double>(refreshNs) / 1e6;
+    }
+    return refreshMhz > 0 ? 1e6 / refreshMhz : 0.0;
+  }
+
   // An asynchronous page flip can pass the backend test and still fail at commit time. The generic frame retry must
   // submit one fresh regular state before another asynchronous attempt, otherwise a backend rejection can become a
   // self-sustaining retry loop.

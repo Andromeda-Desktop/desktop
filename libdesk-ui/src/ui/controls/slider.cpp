@@ -3,13 +3,11 @@
 
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
-#include "core/input/cursor_shape.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/clamp.h"
 #include "render/scene/accessible.h"
 
 #include <algorithm>
@@ -76,7 +74,12 @@ Slider::Slider() {
     applyVisualState();
     markPaintDirty();
   });
-  area->setOnCancel([this] { endPreview(); });
+  area->setOnCancel([this] {
+    m_grabOffset = 0.0F;
+    endPreview();
+    applyVisualState();
+    markPaintDirty();
+  });
   area->setOnLeave([this] {
     endPreview();
     applyVisualState();
@@ -87,6 +90,7 @@ Slider::Slider() {
       return;
     }
     if (!data.pressed) {
+      m_grabOffset = 0.0F;
       applyVisualState();
       markPaintDirty();
       if (m_onDragEnd) {
@@ -95,15 +99,20 @@ Slider::Slider() {
       return;
     }
     applyVisualState();
-    updateFromLocalX(data.localX);
+    const float offset = data.localX - valueX();
+    const bool onKnob = !m_filled && std::abs(offset) <= m_thumbSizePx * 0.5F;
+    m_grabOffset = onKnob ? offset : 0.0F;
+    if (!onKnob) {
+      updateFromLocalX(data.localX);
+    }
     markPaintDirty();
   });
   area->setOnMotion([this](const InputArea::PointerData& data) {
-    preview(data.localX);
+    preview(data.localX - m_grabOffset);
     if (!m_enabled || m_inputArea == nullptr || !m_inputArea->pressed()) {
       return;
     }
-    updateFromLocalX(data.localX);
+    updateFromLocalX(data.localX - m_grabOffset);
   });
   area->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!m_enabled || !m_wheelAdjustEnabled || data.axis != PointerAxis::Vertical) {
@@ -126,14 +135,9 @@ Slider::Slider() {
     return true;
   });
   area->setFocusable(true);
-  area->setOnFocusGain([this] {
-    applyVisualState();
-    markPaintDirty();
-  });
-  area->setOnFocusLoss([this] {
-    applyVisualState();
-    markPaintDirty();
-  });
+  area->setOnFocusGain([this] { syncFocusRing(); });
+  area->setOnFocusLoss([this] { syncFocusRing(); });
+  area->setOnFocusVisibleChange([this] { syncFocusRing(); });
   area->setOnKeyDown([this](const InputArea::KeyData& key) {
     if (!key.pressed || !m_enabled) {
       return;
@@ -175,7 +179,6 @@ Slider::Slider() {
     }
   });
   m_inputArea = static_cast<InputArea*>(addChild(std::move(area)));
-  m_inputArea->setCursorShape(CursorShape::Pointer);
 
   m_paletteConn = paletteChanged().connect([this] {
     applyVisualState();
@@ -241,9 +244,12 @@ void Slider::setEnabled(bool enabled) {
   }
   m_enabled = enabled;
   if (!enabled) {
+    m_grabOffset = 0.0F;
     endPreview();
   }
+  setOpacity(Style::enabledOpacity(enabled));
   applyVisualState();
+  syncFocusRing();
   markPaintDirty();
 }
 
@@ -319,9 +325,7 @@ void Slider::updateGeometry() {
   const float trackY = (heightPx - trackH) * 0.5F;
   const float trackX = pad;
   const float trackW = std::max(0.0F, widthPx - pad * 2.0F);
-  const float t = normalizedValue();
-  const float tVis = Style::rtl() ? 1.0F - t : t;
-  const float thumbX = trackX + tVis * trackW;
+  const float thumbX = valueX();
   const float thumbY = (heightPx - m_thumbSizePx) * 0.5F;
 
   m_track->setPosition(trackX, trackY);
@@ -338,24 +342,49 @@ void Slider::updateGeometry() {
   m_fill->setPosition(fillX, trackY);
   m_fill->setFrameSize(std::max(0.0F, fillWidth), trackH);
 
-  m_thumb->setPosition(
-      util::clampOrdered(thumbX - m_thumbSizePx * 0.5F, trackX, trackX + trackW - m_thumbSizePx), thumbY
-  );
+  m_thumb->setPosition(thumbX - m_thumbSizePx * 0.5F, thumbY);
   m_thumb->setFrameSize(m_thumbSizePx, m_thumbSizePx);
 
   m_inputArea->setPosition(0.0F, 0.0F);
   m_inputArea->setFrameSize(widthPx, heightPx);
   updateSections();
+  syncFocusRing();
+}
+
+float Slider::thumbInset(float trackWidth) const noexcept {
+  return m_filled ? 0.0F : std::min(m_thumbSizePx, trackWidth) * 0.5F;
+}
+
+Slider::Travel Slider::travel() const noexcept {
+  const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
+  const float pad = m_filled ? 0.0F : Style::sliderHorizontalPadding;
+  const float trackW = std::max(0.0F, widthPx - pad * 2.0F);
+  const float inset = thumbInset(trackW);
+  return {.start = pad + inset, .length = trackW - inset * 2.0F};
+}
+
+float Slider::xAt(float normalized) const noexcept {
+  const auto [start, length] = travel();
+  return start + (Style::rtl() ? 1.0F - normalized : normalized) * length;
+}
+
+void Slider::syncFocusRing() {
+  const float height = m_filled ? this->height() : m_thumbSizePx;
+  const float radius = m_filled && m_trackRadius > 0.0F ? std::min(m_trackRadius, height * 0.5F) : height * 0.5F;
+  m_focusRing.sync(
+      *this, m_enabled && FocusRing::wanted(m_inputArea),
+      m_filled ? FocusRing::Shape{.width = width(), .height = height, .radius = radius}
+               : FocusRing::Shape{.x = m_thumb->x(), .y = m_thumb->y(), .width = height, .height = height,
+                                  .radius = radius}
+  );
 }
 
 double Slider::valueAt(float x) const {
-  const float widthPx = width() > 0.0F ? width() : Style::sliderDefaultWidth;
-  const float trackX = m_filled ? 0.0F : Style::sliderHorizontalPadding;
-  const float trackW = std::max(0.0F, widthPx - trackX * 2.0F);
-  if (trackW <= 0.0F) {
+  const auto [start, length] = travel();
+  if (length <= 0.0F) {
     return m_value;
   }
-  const double raw = static_cast<double>(std::clamp((x - trackX) / trackW, 0.0F, 1.0F));
+  const double raw = static_cast<double>(std::clamp((x - start) / length, 0.0F, 1.0F));
   const double t = Style::rtl() ? 1.0 - raw : raw;
   return m_min + t * (m_max - m_min);
 }
@@ -412,8 +441,10 @@ void Slider::updateSections() {
   const float h = m_track->height();
   const bool rtl = Style::rtl();
   const float gap = section.gap;
-  const float played = normalizedValue() * w;
-  const float cached = section.end * w;
+  const float inset = thumbInset(w);
+  const auto at = [&](float t) { return inset + t * (w - inset * 2.0F); };
+  const float played = at(normalizedValue());
+  const float cached = at(section.end);
   section.setPosition(m_track->x(), m_track->y());
   section.setSize(w, h);
   std::size_t count = 0;
@@ -440,7 +471,7 @@ void Slider::updateSections() {
     start = end + gap;
   };
   for (const float cut : section.cuts) {
-    const float end = cut * w - gap * 0.5F;
+    const float end = at(cut) - gap * 0.5F;
     if (end >= start + h && end + gap + h <= w) {
       draw(end);
     }
@@ -457,38 +488,22 @@ void Slider::updateSections() {
 void Slider::applyVisualState() {
   const bool hovering = m_inputArea != nullptr && m_inputArea->hovered();
   const bool pressing = m_inputArea != nullptr && m_inputArea->pressed();
-  const bool focused = m_inputArea != nullptr && m_inputArea->focused();
 
   Color trackColor = resolved(this, ColorRole::Stroke);
   Color fillColor = resolved(this, ColorRole::Accent);
-  Color thumbColor = resolved(this, ColorRole::OnAccent);
-  Color thumbBorder = resolved(this, ColorRole::Stroke);
-
-  m_thumb->setVisible(m_enabled);
-
-  if (!m_enabled) {
-    trackColor = resolved(this, ColorRole::Stroke, Style::disabledOutlineAlpha);
-    fillColor = resolved(this, ColorRole::Accent, 0.5F);
-  } else if (pressing) {
-    fillColor = resolved(this, ColorRole::Accent);
-  } else if (focused) {
-    thumbBorder = resolveColorSpec(focusRingColorSpec(), this);
-  } else if (hovering) {
-    thumbBorder = resolved(this, ColorRole::Fill3);
-  }
+  const Color thumbColor = resolved(this, ColorRole::OnAccent);
+  const Color thumbBorder = resolved(this, m_enabled && hovering && !pressing ? ColorRole::Fill3 : ColorRole::Stroke);
+  m_thumb->setVisible(!m_filled);
 
   if (m_filled) {
     // The parent pill (a glass piece) is the track; the level is a lighter glass (slider_fill), ink on it is
     // on_slider_fill.
     trackColor = Color{.a = 0.0F};
     fillColor = resolved(this, ColorRole::SliderFill);
-    fillColor.a *= m_enabled ? 1.0F : 0.45F;
-    m_thumb->setVisible(false);
   }
   if (m_colors) {
-    const float alpha = m_enabled ? 1.0F : 0.45F;
-    fillColor = resolved(this, m_colors->fill, alpha);
-    trackColor = resolved(this, m_colors->track, alpha);
+    fillColor = resolved(this, m_colors->fill);
+    trackColor = resolved(this, m_colors->track);
   }
   const float trackH = m_filled ? m_track->height() : m_trackHeight;
 
@@ -499,14 +514,14 @@ void Slider::applyVisualState() {
   auto fillStyle = solidStyle(fillColor, radius);
   if (m_filled) {
     // No edge on an empty level: a 0-wide fill would draw a stray hairline.
-    fillStyle.border = resolved(this, ColorRole::SliderEdge, m_enabled ? 1.0F : 0.45F);
+    fillStyle.border = resolved(this, ColorRole::SliderEdge);
     fillStyle.borderWidth = !m_colors && normalizedValue() > 0.0F ? Style::borderWidth : 0.0F;
   }
   m_fill->setStyle(fillStyle);
 
   auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
   thumbStyle.border = thumbBorder;
-  thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+  thumbStyle.borderWidth = Style::borderWidth;
   m_thumb->setStyle(thumbStyle);
   m_thumb->setTransformOrigin(m_thumbSizePx * 0.5F, m_thumbSizePx * 0.5F);
   m_thumb->setScale(pressing && m_enabled ? m_thumbPressScale : 1.0F);

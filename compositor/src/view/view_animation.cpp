@@ -31,9 +31,6 @@ extern "C" {
 
 namespace andromeda {
   namespace {
-    // Peek fade: short enough that sweeping the pointer across preview cards never leaves windows half gone.
-    constexpr int kPeekFadeMs = 150;
-
     // A closing window's picture must not take clicks meant for the window under it.
     void makeInert(wlr_scene_node* node) {
       if (node->type == WLR_SCENE_NODE_BUFFER) {
@@ -82,6 +79,9 @@ namespace andromeda {
     if (m_customFade || surface == nullptr) {
       return false;
     }
+    if (restoresAlpha()) {
+      return true;
+    }
     wlr_subsurface* child;
     wl_list_for_each(child, &surface->current.subsurfaces_below, current.link) {
       if (child->surface->mapped) {
@@ -100,7 +100,7 @@ namespace andromeda {
 
   float View::opacityWithoutFade() const {
     const float ruleOpacity = scheduledFullscreen() && config().appearance.opaqueFullscreen ? 1.0F : m_ruleOpacity;
-    return ruleOpacity * m_dragOpacity * overlayOpacity() * static_cast<float>(m_focusDim.current());
+    return ruleOpacity * overlayOpacity() * static_cast<float>(m_dragOpacity.current() * m_focusDim.current());
   }
 
   float View::effectiveOpacity() const {
@@ -180,7 +180,7 @@ namespace andromeda {
     }
     const auto& animation = config().animation;
     if (animation.enabled && shown()) {
-      m_peekFade.retarget(target, kPeekFadeMs, Easing::EaseOutCubic);
+      m_peekFade.steerSpring(target, motionSpring(hidden ? Tokens::springFadeOut : Tokens::springFade));
       scheduleFrame();
     } else {
       m_peekFade.snap(target);
@@ -421,8 +421,8 @@ namespace andromeda {
   void View::applyPresentedSize() {
     // A dragged window is out of the layout's hands, so it derives its own
     // presentation instead of going through the workspace below.
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
-      applyDragPresentation();
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+      cursor->followGrabbedSize();
       return;
     }
     // Buffer scale + crop is derived in applyPresentation (applyPresentedCrop) via syncViewPresentation below, so the
@@ -491,7 +491,7 @@ namespace andromeda {
     m_layoutPresentationHeld = false;
     if (m_layoutMotion) {
       m_workspace->releaseLayoutMotion(this);
-      m_layoutMotion = false;
+      stopLayoutMotion();
     }
     dropOpeningInset();
     const wlr_box content = committedContentBox();
@@ -521,7 +521,7 @@ namespace andromeda {
 
   void View::enterDragPresentation() {
     cancelPositionAnimation();
-    m_dragOpacity = config().appearance.dragOpacity;
+    fadeDragOpacity(config().appearance.dragOpacity);
     // The insert hint sits below the dragged window, out of reach of the cached background blur.
     m_decoration.setBlurLive(true);
     if (m_ssdFrame != nullptr)
@@ -654,7 +654,7 @@ namespace andromeda {
     // The drag derived its own presented size and crop; drop them so the
     // resting presentation below is re-applied through a real reconfigure.
     resetPresentedSurface();
-    m_dragOpacity = 1.0F;
+    fadeDragOpacity(1.0);
     m_decoration.setBlurLive(false);
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurLive(false);
@@ -852,11 +852,19 @@ namespace andromeda {
     }
   }
 
-  void View::beginLayoutMotion(float direction, MotionAnchor anchor) {
+  void View::stopLayoutMotion() {
+    m_layoutMotion = false;
+    if (std::exchange(m_arriving, false)) {
+      m_server->scheduleSuspensionSync();
+    }
+  }
+
+  void View::beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives) {
     // The motion owns the presented size from here; a size tween still running would overwrite it on its next tick.
     m_presentation.snapTo(m_presentation.width(), m_presentation.height());
     m_layoutPresentationHeld = false;
     m_layoutMotion = true;
+    m_arriving = arrives;
     m_layoutMotionDirection = direction;
     m_layoutMotionAnchor = anchor;
   }
@@ -909,7 +917,7 @@ namespace andromeda {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = !settleTiledSizeRequest();
     presentTiledBox(target);
     if (!m_layoutPresentationHeld) {
@@ -931,7 +939,7 @@ namespace andromeda {
     if (!m_layoutMotion && !m_layoutPresentationHeld) {
       return;
     }
-    m_layoutMotion = false;
+    stopLayoutMotion();
     m_layoutPresentationHeld = false;
     m_layoutMotionAnchor = {};
     m_tiledSizeRequest.reset();
@@ -947,7 +955,10 @@ namespace andromeda {
 
   void View::animateFadeTo(float toAlpha, int durationMs, const AnimationCurve& curve) {
     m_customFade = m_inScratchpad && effectRegistry().animationEffect(AnimationEvent::Scratchpad) != nullptr;
-    m_fade.snap(m_fadeAlpha);
+    // A running fade keeps its speed, unless it drove something other than the alpha that shows.
+    if (static_cast<float>(std::clamp(m_fade.current(), 0.0, 1.0)) != m_fadeAlpha) {
+      m_fade.snap(m_fadeAlpha);
+    }
     m_fade.retarget(toAlpha, durationMs, curve);
     scheduleFrame();
   }
@@ -1000,6 +1011,13 @@ namespace andromeda {
     }
     m_posY.retarget(y, move.durationMs, move.curve);
     scheduleFrame();
+  }
+
+  void View::carryPosition(const SpringConfig& spring, double speedX, double speedY) {
+    if (m_posX.animating() || m_posY.animating()) {
+      m_posX.settleSpring(m_posX.target(), spring, speedX);
+      m_posY.settleSpring(m_posY.target(), spring, speedY);
+    }
   }
 
   void View::syncAnimationEffects(
@@ -1154,7 +1172,7 @@ namespace andromeda {
           && m_fade.animating()
           && effectRegistry().animationEffect(m_inScratchpad ? AnimationEvent::Scratchpad : AnimationEvent::WindowsIn)
               != nullptr;
-      setFadeAlpha(fadeCurve(fadeFacts(), static_cast<float>(m_fade.current())));
+      setFadeAlpha(openingAlpha(nowMsec));
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->onViewPresentationChanged(this);
       }
@@ -1190,9 +1208,18 @@ namespace andromeda {
       active = active || m_fade.animating();
       openingFinished = mapped() && !m_inScratchpad && !m_fade.animating() && m_fade.target() > m_fade.from();
     }
+    active = tickDragOpacity(nowMsec) || active;
     if (m_focusDim.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
       active = active || m_focusDim.animating();
+    }
+    if (m_focusLevel.tick(nowMsec)) {
+      static_cast<void>(m_focusLevel.finishSpringTail(255.0));
+      applyFocusLevel();
+      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+        overview->onViewPresentationChanged(this);
+      }
+      active = active || m_focusLevel.animating();
     }
     if (m_peekFade.tick(nowMsec)) {
       setFadeAlpha(m_fadeAlpha);
@@ -1233,10 +1260,10 @@ namespace andromeda {
     }
     // dsk_shape_v1 animations the client hands over move the shape glass between commits.
     if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
-        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), static_cast<uint32_t>(nowMsec))) {
+        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), nowMsec)) {
       updateShapeGlass();
     }
-    m_decoration.tickShapeDensity(nowMsec);
+    m_decoration.tickShapeGlass(nowMsec);
     active = shapeGlassAnimating() || active;
     syncAnimationEffects();
     if (!active && mapped() && m_xsurface != nullptr) {
@@ -1265,6 +1292,8 @@ namespace andromeda {
         || m_fade.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
+        || m_focusLevel.animating()
+        || m_dragOpacity.animating()
         || m_peekFade.animating()
         || m_modalShadeAlpha.animating()
         || m_dragPhysics.active()
@@ -1279,7 +1308,7 @@ namespace andromeda {
   }
 
   bool View::shapeGlassAnimating() const {
-    if (m_decoration.shapeDensityAnimating()) {
+    if (m_decoration.shapeGlassAnimating()) {
       return true;
     }
     const DskSurfaceManager::State* state = shapeGlassState();
@@ -1305,6 +1334,7 @@ namespace andromeda {
         m_captureScene != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_captureScene->tree.node) : nullptr,
         surface, state, wlr_box{0, 0, surface->current.width, surface->current.height}
     );
+    m_decoration.sendShapeInks(surface, *m_server->dskSurfaces());
   }
 
   wlr_box View::fullscreenArea() const {

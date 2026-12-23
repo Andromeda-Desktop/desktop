@@ -49,13 +49,15 @@ public:
   [[nodiscard]] std::unique_ptr<Node> build(float scale);
   // The chain root..location and the browser's single selected row (nullptr = none or several).
   void update(const std::filesystem::path& location, const FileInfo* selected, const FileSort& sort, bool showHidden);
-  // The browser's rows or selection changed in place.
-  void refreshCurrent();
   // The renderer of the latest layout pass, for the pooled cells.
   void setRenderer(Renderer* renderer);
   void afterLayout(bool revealCurrent = false); // runs a pending scroll to the newest column, once the row has its width
   // The grids measure 0 tall and the horizontal scroll sizes the row by measure: the row fills the stage height.
   void setViewportHeight(float height);
+  // The next layout is the one a pane's motion ends with; showRoom draws the view on the way there: `room` px wider and
+  // `below` px taller than that layout, with `left` (1..0) of the way to go.
+  void beginSlide();
+  void showRoom(float room, float below, float left);
   [[nodiscard]] VirtualGridView* currentGrid() const noexcept;
   // E2E aiming (DESK_FILES_GEOMETRY): "column-item <name> x y" per visible row of every column.
   void appendGeometry(std::string& out) const;
@@ -65,6 +67,7 @@ private:
   void rebuildColumns();
   void layoutColumns(float height);
   void scrollToEnd();
+  void scrollToCurrent(bool reveal);
   void showPreview(const FileInfo* file);
   void openPreview();
   [[nodiscard]] std::unique_ptr<Column> makeColumn(const std::filesystem::path& dir, bool current);
@@ -89,6 +92,14 @@ private:
   Label* m_previewMeta = nullptr;
   std::uint32_t m_scrollAnim = 0;
   bool m_scrollPending = false;
+  // From the leading edge of the view: where the row of columns and the middle of the preview were drawn.
+  struct Drawn {
+    float row = 0.0F;
+    float preview = 0.0F;
+  };
+  [[nodiscard]] Drawn drawn() const;
+  std::optional<Drawn> m_slideFrom; // until the layout after beginSlide
+  Drawn m_slideBy;                  // how far that layout moved them
   Renderer* m_renderer = nullptr;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

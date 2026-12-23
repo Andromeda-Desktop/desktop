@@ -26,6 +26,14 @@ namespace Style {
   inline constexpr float focusRingGap = 2.0F;
   inline constexpr float progressMarkerWidth = 2.0F;
   inline constexpr float disabledOutlineAlpha = 0.5F;
+  // The strength of a whole item: a disabled one fades (rulebook 6).
+  [[nodiscard]] inline float enabledOpacity(bool enabled) noexcept {
+    return enabled ? 1.0F : Tokens::stateDisabledOpacity;
+  }
+  // The scale of a pressed item whose longer side is `size` px (rulebook P2).
+  [[nodiscard]] inline float pressScale(float size) noexcept {
+    return size <= 96.0F ? Tokens::motionPressScaleSmall : size <= 240.0F ? Tokens::motionPressScaleMedium : 1.0F;
+  }
 
   inline constexpr const float& spaceXs = Tokens::spaceP4;
   inline constexpr const float& spaceSm = Tokens::spaceP8;
@@ -149,8 +157,6 @@ namespace Style {
   [[nodiscard]] glass::Material islandGlassUntinted() noexcept;
   // Shell popover glass (glass::popover) in the island tone.
   [[nodiscard]] glass::Material popoverMaterial() noexcept;
-  // Glass under shell content panels (glass::content) in the island tone.
-  [[nodiscard]] glass::Material contentGlass() noexcept;
   // Tint alpha for a configured `opacity` relative to glass::referenceOpacity (1 = solid).
   [[nodiscard]] float glassTint(glass::Kind kind, float opacity) noexcept;
   // The tint of a glass app window (scheme tone): the sheet tint.
@@ -170,6 +176,11 @@ namespace Style {
   [[nodiscard]] bool buttonLayoutLeft(std::string_view layout) noexcept;
 
   [[nodiscard]] float scaledRadius(float radius, float localScale = 1.0F) noexcept;
+  // Rulebook R7: the radius of a shape `padding` inside a shape of the already scaled radius `outer`. At least 4, but
+  // never rounder than `outer`, so square corners stay square.
+  [[nodiscard]] float innerRadius(float outer, float padding, float localScale = 1.0F) noexcept;
+  // The corner of a pill: fully round by default, squarer when the corner setting is below 1.
+  [[nodiscard]] float pillRadius(float width, float height) noexcept;
   [[nodiscard]] float scaledRadiusSm(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusMd(float localScale = 1.0F) noexcept;
   [[nodiscard]] float scaledRadiusLg(float localScale = 1.0F) noexcept;

@@ -31,9 +31,9 @@ namespace {
 
   float safeScale(float scale) noexcept { return std::max(0.1F, scale); }
 
-  ColorSpec enabledItemColor() { return colorSpecFromRole(ColorRole::Label1); }
-
-  ColorSpec disabledItemColor() { return colorSpecFromRole(ColorRole::Label1, 0.55F); }
+  ColorSpec inkFor(ColorRole role, bool interactive) {
+    return colorSpecFromRole(role, Style::enabledOpacity(interactive));
+  }
 
   bool hasToggle(const ContextMenuControlEntry& entry) { return entry.checkmark || entry.radio; }
 
@@ -62,16 +62,15 @@ namespace {
     return toggles ? kToggleSlot * scale : 0.0F;
   }
   ColorSpec itemColor(const ContextMenuControlEntry& entry, bool interactive) {
-    if (entry.danger) {
-      return colorSpecFromRole(ColorRole::Danger, interactive ? 1.0F : 0.55F);
-    }
-    if (entry.accent) {
-      return colorSpecFromRole(ColorRole::AccentText, interactive ? 1.0F : 0.55F);
-    }
-    return interactive ? enabledItemColor() : disabledItemColor();
+    return inkFor(
+        entry.danger       ? ColorRole::DangerText
+            : entry.accent ? ColorRole::AccentText
+                           : ColorRole::Label1,
+        interactive
+    );
   }
   // Rulebook 9.9: check symbol accent_text; header caption 600 label_3.
-  ColorSpec checkColor(bool interactive) { return colorSpecFromRole(ColorRole::AccentText, interactive ? 1.0F : 0.55F); }
+  ColorSpec checkColor(bool interactive) { return inkFor(ColorRole::AccentText, interactive); }
   ColorSpec headerColor() { return colorSpecFromRole(ColorRole::Label3); }
   // Only a set check or a filled radio is accent; an empty radio and the mixed minus keep the row's ink.
   ColorSpec toggleColor(const ContextMenuControlEntry& entry) {
@@ -575,7 +574,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
             .out = &chevronPtr,
             .glyph = m_submenuDirection == ContextSubmenuDirection::Right ? "chevron-right" : "chevron-left",
             .glyphSize = kMenuGlyphSize * scale,
-            .color = colorSpecFromRole(ColorRole::Label3, entry.enabled ? 1.0F : 0.55F),
+            .color = inkFor(ColorRole::Label3, entry.enabled),
         });
         chevron->measure(renderer);
         chevron->setPosition(rowWidth - 8.0F * scale - chevron->width(), (rowHeight - chevron->height()) * 0.5F);
@@ -622,13 +621,8 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
         .interactive = interactive,
     };
     if (rowBgPtr != nullptr && labelPtr != nullptr) {
-      visual.apply = [rowBgPtr, labelPtr, togglePtr, chevronPtr, interactive, separator,
-                      header = entry.header, danger = entry.danger, accent = entry.accent](bool highlighted) {
-        const ColorSpec ink = danger   ? colorSpecFromRole(ColorRole::Danger, interactive ? 1.0F : 0.55F)
-                              : accent ? colorSpecFromRole(ColorRole::AccentText, interactive ? 1.0F : 0.55F)
-                              : highlighted ? colorSpecFromRole(ColorRole::Label1)
-                              : interactive ? enabledItemColor()
-                                            : disabledItemColor();
+      visual.apply = [labelPtr, togglePtr, chevronPtr, interactive, separator, header = entry.header,
+                      ink = itemColor(entry, interactive)](bool /*highlighted*/) {
         if (header) {
           labelPtr->setColor(headerColor());
         } else if (separator) {
@@ -640,7 +634,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
           togglePtr->setColor(ink);
         }
         if (chevronPtr != nullptr) {
-          chevronPtr->setColor(colorSpecFromRole(ColorRole::Label3, interactive ? 1.0F : 0.55F));
+          chevronPtr->setColor(inkFor(ColorRole::Label3, interactive));
         }
       };
 

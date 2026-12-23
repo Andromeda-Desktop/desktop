@@ -17,21 +17,10 @@ namespace settings {
     constexpr std::array<S, 1> kNotifications{S::Notifications};
     constexpr std::array<S, 2> kDesktopDock{S::Dock, S::Desktop};
     constexpr std::array<S, 3> kBar{S::Bar, S::ControlCenter, S::Panels};
-    constexpr std::array<std::string_view, 8> kDesktopDockClusters{
-        "position-spacing", "dock-indicators", "dock-launcher", "focus-styling", "corners",
-        "dock-surface", "pinned-apps", "screen-corners",
-    };
-    constexpr std::array<std::string_view, 4> kNotificationsClusters{
-        "notification-more", "osd-placement", "osd-look", "kinds",
-    };
-    constexpr std::array<std::string_view, 9> kBarClusters{
-        "position-spacing", "corners", "border-shadow", "widgets", "capsules",
-        "empty-clicks", "empty-scroll", "panel-look", "panel-placement",
-    };
     constexpr std::array<S, 1> kLauncher{S::Launcher};
     constexpr std::array<S, 3> kWindows{S::Windows, S::Layout, S::Overview};
     // The input page holds keyboard and pointer options in one block until it is split.
-    constexpr std::array<S, 3> kKeyboard{S::Keybinds, S::Shortcuts, S::Input};
+    constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
@@ -59,9 +48,9 @@ namespace settings {
         {"appearance", kPers, "palette", kAppearance},
         {"wallpaper", kPers, "photo", kWallpaper},
         {"lock-screen", kPers, "lock", {}},
-        {"desktop-dock", kPers, "layout-bottombar", kDesktopDock, true, {}, kDesktopDockClusters},
-        {"bar", kPers, "crop-3-2", kBar, true, {}, kBarClusters},
-        {"notifications", kPers, "bell", kNotifications, true, {}, kNotificationsClusters},
+        {"desktop-dock", kPers, "layout-bottombar", kDesktopDock},
+        {"bar", kPers, "crop-3-2", kBar},
+        {"notifications", kPers, "bell", kNotifications},
         {"displays", kDev, "device-desktop", kDisplays},
         {"sound", kDev, "volume", {}},
         {"power", kDev, "bolt", kPower},
@@ -75,6 +64,7 @@ namespace settings {
         {"default-apps", kApps, "apps", kDefaultApps},
         {"privacy", kSys, "shield-lock", kPrivacy},
         {"date-time", kSys, "clock", kDateTime},
+        {"software-update", kSys, "download", {}},
         {"about", kSys, "info-circle", kAbout},
         {"services", kMore, "adjustments-horizontal", kServices},
         {"plugins", kMore, "puzzle", kPlugins},
@@ -82,7 +72,6 @@ namespace settings {
         {"problems", kMore, "alert-triangle", {}},
         {"users", kSys, "user", {}, false},
         {"language", kSys, "language", kLanguage, false, "date-time"},
-        {"software-update", kSys, "download", {}, false, "about"},
     }};
 
     // Legacy section ids that no longer name a page of their own.
@@ -107,7 +96,11 @@ namespace settings {
       std::string_view prefix;
       std::string_view page;
     };
-    constexpr std::array<PageRule, 13> kPageRules{{
+    constexpr std::array<PageRule, 17> kPageRules{{
+        {"location.custom_schedule", "displays"},
+        {"location.sunrise", "displays"},
+        {"location.sunset", "displays"},
+        {"andromeda.general.developer_diagnostics", "problems"},
         {"shell.avatar_path", "users"},
         {"shell.lang", "language"},
         {"shell.desktop_layout", "desktop-dock"},
@@ -123,137 +116,270 @@ namespace settings {
         {"shell.keyboard_layout.", "keyboard"},
     }};
 
-    // Rows a typical user changes and that have a visual control. Bar rows are keyed `bar.*.<key>`.
-    constexpr auto kMainRows = std::to_array<std::string_view>({
-        "shell.automount_drives", "theme.mode", "shell.desktop_layout", "theme.accent_source", "andromeda.appearance.reduce_transparency", "accessibility.text_scale", "accessibility.ui_scale",
-        "theme-overrides.font.ui",
-        "wallpaper.enabled", "wallpaper.fill_mode", "wallpaper.directory",
-        "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
-        "brightness.enable_ddcutil", "brightness.sync_all_monitors", "brightness.automatic", "brightness.scheduled",
-        "audio.enable_sounds", "audio.sound_volume", "audio.auto_switch_hdmi", "bluetooth.connect_when_enabled",
-        "notification.enable_daemon", "notification.show_app_name",
-        "notification.keep_dismissed_in_history", "osd.enabled", "osd.position",
-        "dock.enabled", "theme-overrides.dock.icon", "dock.magnification", "dock.position", "dock.auto_hide", "dock.show_running",
-        "desktop_widgets.enabled", "andromeda.screen_corners.enabled", "desktop_icons.enabled",
-        "desktop_icons.start_corner", "desktop_icons.snap_to_grid",
-        "bar.*.enabled", "bar.*.position", "bar.*.auto_hide", "bar.*.auto_hide_delay_ms",
-        "bar.*.show_on_workspace_switch", "bar.*.islands", "bar.*.thickness",
-        "bar.*.scale", "bar.*.show_tooltip", "bar.*.start", "bar.*.center", "bar.*.end",
-        "shell.launcher.layout", "shell.launcher.width",
-        "shell.launcher.default_view", "shell.launcher.show_icons", "shell.launcher.app_grid",
-        "shell.launcher.categories", "shell.launcher.sort_by_usage", "shell.launcher.track_usage",
-        "shell.launcher.pinned",
-        "andromeda.layout.mode", "andromeda.layout.gap", "andromeda.appearance.title_bar.mode", "andromeda.input.focus.follows_mouse",
-        "andromeda.input.window_snapping", "andromeda.input.snap_layouts_hover", "andromeda.input.snap_groups",
-        "andromeda.layout.scrolling.center_focused",
-        "andromeda.layout.scrolling.center_underfull_strip", "andromeda.layout.dwindle.preserve_split",
-        "andromeda.layout.master.position", "andromeda.layout.master.default_width_fraction",
-        "andromeda.layout.master.new_on_top", "andromeda.layout.master.new_becomes_master",
-        "andromeda.workspaces.back_and_forth", "andromeda.workspaces.empty_above", "andromeda.workspaces.per-workspace",
-        "hot_corners.enabled",
-        "shell.window_switcher.style", "andromeda.overview.style", "andromeda.overview.titles", "andromeda.overview.zoom",
-        "shell.session.actions", "idle.behavior", "andromeda.general.optimize_background_apps",
-        "andromeda.general.freeze_background_apps", "andromeda.general.freeze_hidden_apps",
-        "lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.grace_period_seconds",
-        "lockscreen.face", "lockscreen.face_on_request", "lockscreen.fingerprint", "lockscreen.theme", "lockscreen.layout", "lockscreen.clock_style",
-        "lockscreen.notification_content", "lockscreen.greeting", "lockscreen.greeting_text", "lockscreen.greeting_font",
-        "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
-        "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock",
-        "andromeda.animation.enabled", "andromeda.animation.speed", "accessibility.high_contrast",
-        "shell.window_switcher.mru", "shell.window_switcher.show_all_outputs",
-        "shell.offline_mode", "location.auto_locate", "location.address",
-        "weather.enabled",
-        "calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
-        "shell.screenshot.save_to_file", "shell.screenshot.copy_to_clipboard", "shell.screenshot.directory",
-        "shell.screenshot.format", "shell.screenshot.annotate", "shell.screenshot.show_cursor",
-        "shell.screenshot.freeze_screen",
-        "shell.clipboard_enabled",
-        "theme.shell_mode", "shell.corner_radius_scale", "shell.lang",
-        "andromeda.appearance.glass_style", "andromeda.appearance.liquid_tint", "andromeda.appearance.liquid",
-        "andromeda.appearance.liquid_blur", "andromeda.appearance.glass", "andromeda.appearance.frost",
-        "andromeda.appearance.edge_reflection", "shell.settings_window_translucent", 
-        "theme-overrides.corner.window", "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
-        "andromeda.appearance.blur.enabled", "andromeda.appearance.reduce_motion",
-        "dock.reserve_space", "dock.show_trash", "dock.show_stacks", "dock.launcher_position",
-        "dock.compositor_blur", "bar.*.reserve_space", "bar.*.background_opacity", "bar.*.compositor_blur",
-        "nightlight.enabled", "nightlight.temperature_night",
-        "audio.enable_notification_sounds", "audio.enable_volume_sounds", "audio.enable_screenshot_sounds",
-        "lockscreen.owner_message", "lockscreen.wallpaper",
-        "andromeda.hot_corners.top_left.enabled", "andromeda.hot_corners.top_left.action",
-        "andromeda.hot_corners.top_right.enabled", "andromeda.hot_corners.top_right.action",
-        "andromeda.hot_corners.bottom_left.enabled", "andromeda.hot_corners.bottom_left.action",
-        "andromeda.hot_corners.bottom_right.enabled", "andromeda.hot_corners.bottom_right.action",
-        "andromeda.input.cursor.follows_focus", "andromeda.appearance.title_bar.style",
-        "andromeda.appearance.title_bar.button_position", "andromeda.overview.background_blur",
-        "shell.window_switcher.current_workspace_only",
-        "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
-        "weather.unit", "andromeda.general.mod_key",
-    });
-    // Rows that share one uncaptioned card (a group starting with '~' has no caption), in the mockup's order.
-    struct GroupRule {
-      std::string_view path;
+    // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
+    // starting with '~' has no caption. A row that is not listed follows the listed rows of its group, or the page.
+    struct RowRule {
+      std::string_view key;
       std::string_view group;
+      bool caption = false; // the label alone does not say what the row does
     };
-    constexpr auto kGroupRules = std::to_array<GroupRule>({
+    constexpr auto kRowRules = std::to_array<RowRule>({
+        // Appearance
         {"theme.mode", "~mode"},
         {"theme.shell_mode", "~mode"},
-        {"shell.desktop_layout", "desktop-layout"},
         {"theme.accent_source", "~colour"},
+        {"theme.pure_black_dark", "~colour"},
+        {"theme.toolkit_themes", "~colour", true},
+        {"theme-overrides.font.ui", "~text"},
         {"accessibility.text_scale", "~text"},
         {"accessibility.ui_scale", "~text"},
-        {"theme-overrides.font.ui", "~text"},
-        {"theme-overrides.dock.icon", "~dock"},
-        {"dock.magnification", "~dock"},
-        {"dock.position", "~dock"},
-        {"dock.auto_hide", "~dock"},
-        {"dock.reserve_space", "~dock"},
-        {"dock.show_running", "~dock"},
-        {"dock.show_trash", "~dock"},
-        {"dock.show_stacks", "~dock"},
+        {"andromeda.appearance.glass_style", "glass"},
+        {"andromeda.appearance.liquid_tint", "glass"},
+        {"andromeda.appearance.liquid_blur", "glass"},
+        {"andromeda.appearance.glass", "glass"},
+        {"andromeda.appearance.frost", "glass"},
+        {"andromeda.appearance.edge_reflection", "glass"},
+        {"shell.settings_window_translucent", "glass"},
+        {"shell.corner_radius_scale", "shape"},
+        {"theme-overrides.corner.window", "shape"},
+        {"andromeda.appearance.border_width", "shape"},
+        {"shell.borders", "shape", true},
+        {"andromeda.appearance.shadow.enabled", "shape"},
+        {"shell.shadow.alpha", "shape"},
+        {"shell.app_icon_colorize", "app-icons"},
+        {"shell.app_icon_color", "app-icons"},
+        {"andromeda.animation.enabled", "motion"},
+        {"andromeda.animation.speed", "motion"},
+        {"andromeda.appearance.reduce_motion", "motion", true},
+        {"andromeda.appearance.increase_contrast", "accessibility", true},
+        {"accessibility.high_contrast", "accessibility", true},
+        {"andromeda.appearance.reduce_transparency", "accessibility", true},
+        // Wallpaper
+        {"wallpaper.picture", "~picture"},
+        {"wallpaper.enabled", "~wallpaper"},
+        {"wallpaper.fill_mode", "~wallpaper"},
+        {"wallpaper.fill_color", "~wallpaper"},
+        {"wallpaper.transition", "~wallpaper"},
+        {"wallpaper.directory", "directories"},
+        {"wallpaper.directory_light", "directories"},
+        {"wallpaper.directory_dark", "directories"},
+        {"wallpaper.per_monitor_directories", "directories"},
+        {"wallpaper.automation.enabled", "slideshow"},
+        {"wallpaper.automation.interval_seconds", "slideshow"},
+        {"wallpaper.automation.order", "slideshow"},
+        // Lock Screen
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},
-        {"lockscreen.grace_period_seconds", "~lock"},
+        {"lockscreen.grace_period_seconds", "~lock", true},
+        {"lockscreen.dnd", "~lock"},
         {"lockscreen.face", "unlock"},
-        {"lockscreen.face_on_request", "unlock"},
+        {"lockscreen.face_on_request", "unlock", true},
         {"lockscreen.fingerprint", "unlock"},
+        {"lockscreen.allow_empty_password", "unlock", true},
         {"lockscreen.theme", "lock-look"},
         {"lockscreen.layout", "lock-look"},
         {"lockscreen.clock_style", "lock-look"},
-        {"lockscreen.wallpaper", "lock-look"},
-        {"lockscreen.owner_message", "lock-look"},
+        {"lockscreen.wallpaper", "lock-look", true},
+        {"lockscreen.blur_intensity", "lock-look"},
+        {"lockscreen.tint_intensity", "lock-look"},
+        {"lockscreen.transition", "lock-look"},
+        {"lockscreen.owner_message", "lock-look", true},
         {"lockscreen.notification_content", "lock-look"},
-        {"lockscreen.greeting", "lock-greeting"},
-        {"lockscreen.greeting_text", "lock-greeting"},
+        {"lockscreen_widgets.enabled", "lock-look"},
+        {"lockscreen.greeting", "lock-greeting", true},
+        {"lockscreen.greeting_text", "lock-greeting", true},
         {"lockscreen.greeting_font", "lock-greeting"},
         {"lockscreen.greeting_animation", "lock-greeting"},
         {"lockscreen.greeting_after", "lock-greeting"},
-        {"lockscreen.greeting_on_startup", "lock-greeting"},
+        {"lockscreen.greeting_on_startup", "lock-greeting", true},
         {"lockscreen.greeting_on_wake", "lock-greeting"},
         {"lockscreen.greeting_on_lock", "lock-greeting"},
+        // Desktop and Dock
+        {"shell.desktop_layout", "desktop-layout"},
+        {"dock.enabled", "~dock"},
+        {"dock.position", "~dock"},
+        {"dock.hide", "~dock"},
+        {"theme-overrides.dock.icon", "~dock"},
+        {"dock.icon_size", "~dock"},
+        {"dock.magnification", "~dock"},
+        {"dock.magnification_scale", "~dock"},
+        {"dock.active_monitor_only", "~dock"},
+        {"dock.show_running", "dock-items"},
+        {"dock.show_dots", "dock-items"},
+        {"dock.show_stacks", "dock-items"},
+        {"dock.show_trash", "dock-items"},
+        {"dock.launcher_position", "dock-items"},
+        {"dock.launcher_icon", "dock-items"},
         {"desktop_icons.enabled", "desktop-icons"},
+        {"desktop_icons.icon_size", "desktop-icons"},
         {"desktop_icons.start_corner", "desktop-icons"},
+        {"desktop_icons.stacks", "desktop-icons", true},
         {"desktop_icons.snap_to_grid", "desktop-icons"},
         {"desktop_widgets.enabled", "desktop"},
         {"andromeda.screen_corners.enabled", "desktop"},
+        // Bar
+        {"bar.enabled", "~bar"},
+        {"bar.position", "~bar"},
+        {"bar.hide", "~bar"},
+        {"bar.islands", "~bar"},
+        {"bar.thickness", "~bar"},
+        {"bar.show_tooltip", "~bar"},
+        {"bar.start", "widget-list"},
+        {"bar.center", "widget-list"},
+        {"bar.end", "widget-list"},
+        // Notifications
+        {"notification.enable_daemon", "~notifications"},
+        {"notification.show_app_name", "~notifications"},
+        {"notification.keep_dismissed_in_history", "history"},
+        {"notification.history_retention_hours", "history"},
+        {"notification.filter", "apps"},
+        {"osd.enabled", "osd"},
+        {"osd.position", "osd"},
+        // Displays
+        {"nightlight.enabled", "night-light"},
+        {"nightlight.temperature_night", "night-light"},
+        {"nightlight.temperature_day", "night-light"},
+        {"nightlight.adaptive", "night-light", true},
+        {"nightlight.force", "night-light", true},
+        {"location.custom_schedule", "night-light", true},
+        {"location.sunset", "night-light"},
+        {"location.sunrise", "night-light"},
+        {"brightness.automatic", "brightness"},
+        {"brightness.enable_ddcutil", "brightness", true},
+        {"brightness.sync_all_monitors", "brightness"},
+        {"brightness.minimum_brightness", "brightness"},
+        {"brightness.scheduled", "brightness", true},
+        {"brightness.scheduled_day", "brightness"},
+        {"brightness.scheduled_night", "brightness"},
+        // Sound
+        {"audio.auto_switch_hdmi", "~sound"},
+        {"audio.enable_overdrive", "~sound", true},
+        {"audio.enable_sounds", "sounds"},
+        {"audio.sound_volume", "sounds"},
+        {"audio.enable_notification_sounds", "sounds"},
+        {"audio.enable_volume_sounds", "sounds"},
+        {"audio.enable_screenshot_sounds", "sounds"},
+        // Battery and Power
+        {"battery.warning_threshold", "battery"},
+        {"battery.profile_on_ac", "battery"},
+        {"battery.profile_on_battery", "battery"},
+        {"idle.behavior.screen_off.battery", "on-battery"},
+        {"idle.behavior.sleep.battery", "on-battery"},
+        {"idle.behavior.screen_off.ac", "plugged-in"},
+        {"idle.behavior.sleep.ac", "plugged-in"},
+        {"idle.behavior.screen_off.always", "~idle-times"},
+        {"idle.behavior.sleep.always", "~idle-times"},
+        {"idle.behavior.lock", "~idle-lock"},
+        {"idle.behavior.dim", "~idle-lock"},
+        {"idle.on_leave", "idle", true},
+        {"idle.leave_delay_seconds", "idle"},
+        {"idle.wake_on_approach", "idle", true},
+        {"andromeda.general.optimize_background_apps", "background-apps", true},
+        {"shell.session.actions", "session-panel"},
+        // Keyboard
+        {"andromeda.general.mod_key", "~modifier", true},
+        // Windows
+        {"andromeda.layout.mode", "window-layout"},
+        {"andromeda.layout.gap", "window-layout"},
+        {"andromeda.layout.scrolling.center_focused", "window-layout"},
+        {"andromeda.workspaces.per-workspace", "window-layout", true},
+        {"andromeda.appearance.title_bar.mode", "title-bars", true},
+        {"andromeda.appearance.title_bar.style", "title-bars"},
+        {"andromeda.appearance.title_bar.button_position", "title-bars"},
+        {"andromeda.input.window_snapping", "snapping", true},
+        {"andromeda.input.snap_layouts_hover", "snapping", true},
+        {"andromeda.input.snap_groups", "snapping", true},
+        {"andromeda.input.focus.follows_mouse", "focus", true},
+        {"andromeda.input.focus.follows_mouse_floating", "focus"},
+        {"andromeda.animation.dim_unfocused.enabled", "focus"},
+        {"andromeda.animation.dim_unfocused.dim", "focus"},
+        {"shell.window_switcher.style", "window-switcher"},
+        {"shell.window_switcher.current_workspace_only", "window-switcher"},
+        {"shell.window_switcher.show_all_outputs", "window-switcher"},
+        {"shell.window_switcher.mru", "window-switcher"},
+        {"andromeda.overview.style", "overview"},
+        {"shell.andromeda_overview_close_on_launch_enabled", "overview", true},
+        {"andromeda.hot_corners.top_left.action", "hot-corners"},
+        {"andromeda.hot_corners.top_right.action", "hot-corners"},
+        {"andromeda.hot_corners.bottom_left.action", "hot-corners"},
+        {"andromeda.hot_corners.bottom_right.action", "hot-corners"},
+        // Launcher
+        {"shell.launcher.layout", "~launcher"},
+        {"shell.launcher.start_view", "~launcher"},
+        {"shell.launcher.default_view", "~launcher"},
+        {"shell.launcher.width", "~launcher"},
+        {"shell.launcher.app_grid", "~launcher"},
+        {"shell.launcher.show_icons", "~launcher"},
+        {"shell.launcher.categories", "~launcher"},
+        {"shell.launcher.category_icons_only", "~launcher"},
+        {"shell.launcher.pinned", "pinned-apps"},
+        {"shell.launcher.providers.calculator.global", "providers"},
+        {"shell.launcher.providers.windows.global", "providers"},
+        {"shell.launcher.providers.emoji.global", "providers"},
+        {"shell.launcher.emoji_skin_tone", "providers"},
+        {"shell.launcher.providers.wallpaper.global", "providers"},
+        {"shell.launcher.providers.session.global", "providers"},
+        {"shell.launcher.providers.panels.global", "providers"},
+        {"shell.launcher.track_usage", "history", true},
+        {"shell.launcher.sort_by_usage", "history"},
+        {"shell.clipboard_enabled", "clipboard"},
+        {"shell.clipboard_history_max_entries", "clipboard"},
+        {"shell.clipboard_auto_paste", "clipboard", true},
+        {"shell.clipboard_image_action_command", "clipboard", true},
+        // Screenshots
+        {"shell.screenshot.copy_to_clipboard", "screenshot-output"},
+        {"shell.screenshot.save_to_file", "screenshot-output"},
+        {"shell.screenshot.directory", "screenshot-output"},
+        {"shell.screenshot.filename_pattern", "screenshot-output"},
+        {"shell.screenshot.format", "screenshot-output"},
+        {"shell.screenshot.annotate", "screenshot-annotation"},
+        {"shell.screenshot.pipe_to_command", "screenshot-annotation", true},
+        {"shell.screenshot.pipe_command", "screenshot-annotation"},
+        {"shell.screenshot.show_cursor", "screenshot-capture"},
+        {"shell.screenshot.freeze_screen", "screenshot-capture", true},
+        {"shell.screenshot.remember_last_region", "screenshot-capture"},
+        // Privacy
+        {"shell.password_style", "authentication"},
+        {"location.auto_locate", "location", true},
+        {"location.address", "location"},
+        {"weather.enabled", "weather"},
+        {"weather.unit", "weather"},
+        {"shell.screen_time_enabled", "screen-time", true},
+        {"shell.offline_mode", "network", true},
+        // Date and Time
+        {"calendar.dedupe_events", "calendar-reminders", true},
+        {"calendar.reminders.default_lead_minutes", "calendar-reminders"},
+        {"datetime.local_rtc", "clock", true},
+        // Problems
+        {"andromeda.general.developer_diagnostics", "diagnostics", true},
     });
-    // Hooks are scripts the user writes; the whole Automation page is main.
-    constexpr std::string_view kHookPrefix = "hooks.";
-    // Rows the Date and Time page draws in its own Calendar card.
+    // Rows the Date and Time page draws in its own Formats and Calendar cards.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
-        {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers"}
+        {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
+         "shell.time_format", "shell.date_format", "wallpaper.picture"}
     );
 
-    std::string mainRowKey(const SettingEntry& entry) {
+    // The row's config path without the bar's name and without the display a bar or dock change is for.
+    std::string rowKey(const SettingEntry& entry) {
       if (entry.path.empty()) {
         const auto* toggle = std::get_if<ToggleSetting>(&entry.control);
         return toggle != nullptr ? toggle->id : std::string{};
       }
-      std::string key;
-      for (std::size_t i = 0; i < entry.path.size(); ++i) {
-        key += (i == 0 ? "" : ".");
-        key += (i == 1 && entry.path[0] == "bar") ? std::string("*") : entry.path[i];
+      auto parts = std::span<const std::string>(entry.path);
+      std::string key = parts.front();
+      parts = parts.subspan(key == "bar" && parts.size() > 1 ? 2 : 1);
+      if ((key == "bar" || key == "dock") && parts.size() > 2 && parts.front() == "monitor") {
+        parts = parts.subspan(2);
+      }
+      for (const auto& part : parts) {
+        key += "." + part;
       }
       return key;
+    }
+
+    const RowRule* rowRule(const SettingEntry& entry) {
+      const auto* it = std::ranges::find(kRowRules, rowKey(entry), &RowRule::key);
+      return it == kRowRules.end() ? nullptr : &*it;
     }
 
   } // namespace
@@ -261,7 +387,8 @@ namespace settings {
   const SettingsPage& settingsPageForEntry(const SettingEntry& entry) {
     // The lock screen editor button and the faces link have no path; they share the group of the lock rows.
     if (entry.section == SettingsSection::Security
-        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "unlock")) {
+        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "unlock"
+            || entry.group == "greeter")) {
       return *settingsPageFromId("lock-screen");
     }
     // About shows only the device (.agent/mockups/settings-d6.html §1): clipboard history is a launcher mode, app
@@ -281,44 +408,35 @@ namespace settings {
     return settingsPageForSection(entry.section);
   }
 
-  int settingGroupOrder(const SettingEntry& entry) {
-    const std::string key = mainRowKey(entry);
-    const auto it = std::ranges::find(kGroupRules, key, &GroupRule::path);
-    return it == kGroupRules.end() ? -1 : static_cast<int>(it - kGroupRules.begin());
+  std::size_t settingRowPlace(const SettingEntry& entry) {
+    const RowRule* rule = rowRule(entry);
+    return rule == nullptr ? kUnplacedRow : static_cast<std::size_t>(rule - kRowRules.data());
   }
 
-  std::string_view settingGroupOverride(const SettingEntry& entry) {
-    const std::string key = mainRowKey(entry);
-    const auto it = std::ranges::find(kGroupRules, key, &GroupRule::path);
-    return it == kGroupRules.end() ? std::string_view{} : it->group;
-  }
-
-  bool settingEntryIsExpert(const SettingEntry& entry) {
-    if (entry.advanced) {
-      return true;
-    }
-    // Editor buttons (desktop widgets, lock screen) open whole tools; they never hide in Advanced.
-    if (entry.path.empty() && std::holds_alternative<ButtonSetting>(entry.control)) {
-      return false;
-    }
-    const std::string key = mainRowKey(entry);
-    return !key.starts_with(kHookPrefix) && !std::ranges::contains(kMainRows, key);
+  std::string_view settingRowGroup(const SettingEntry& entry) {
+    const RowRule* rule = rowRule(entry);
+    return rule == nullptr ? std::string_view{} : rule->group;
   }
 
   bool settingEntryShowsCaption(const SettingEntry& entry) {
-    return entry.captionAlways || settingEntryIsExpert(entry);
+    const RowRule* rule = rowRule(entry);
+    return entry.captionAlways || rule == nullptr || rule->caption;
   }
 
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
     const bool calendarAccount =
         entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
     return entry.section == SettingsSection::Hooks || calendarAccount
-        || std::ranges::contains(kHandDrawnRows, mainRowKey(entry));
+        || std::ranges::contains(kHandDrawnRows, rowKey(entry));
   }
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
 
   bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update"; }
+
+  bool settingsPageIsWide(std::string_view pageId) {
+    return pageId == "displays" || pageId == "wallpaper" || pageId == "power";
+  }
 
   const SettingsPage* settingsPageFromId(std::string_view id) {
     if (const auto* it = std::ranges::find(kPages, id, &SettingsPage::id); it != kPages.end()) {

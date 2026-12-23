@@ -33,7 +33,7 @@ struct ResolvedLocation {
 };
 
 // Owns "where am I" for the whole shell. Selects coordinates from the system location service (GeoClue), IP
-// geolocation when GeoClue is absent, a geocoded address, or manual latitude/longitude and publishes them to consumers.
+// geolocation when GeoClue is absent, or a geocoded address, and publishes them to consumers.
 // Fixed sunrise/sunset schedules remain in LocationConfig. Runs independently of
 // whether weather is enabled.
 class LocationService {
@@ -86,7 +86,6 @@ private:
   void loadCache();
   void saveCache() const;
   [[nodiscard]] bool resolvedCoordinatesValid() const noexcept;
-  [[nodiscard]] bool manualCoordinatesValid() const noexcept;
   [[nodiscard]] static bool coordinatesValid(double latitude, double longitude) noexcept;
 
   [[nodiscard]] static std::filesystem::path transportCacheDir();

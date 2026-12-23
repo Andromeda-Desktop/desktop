@@ -704,9 +704,7 @@ namespace andromeda {
       }
       const double z = view.fit.s;
       const wlr_box& full = view.box;
-      // A thumb keeps the desktop's corners scaled; a frame rounds from square to r20 as the desktop zooms out.
-      const int backgroundRadius =
-          thumb ? windowCornerRadius(z) : scaledRadius(Tokens::radiusR20, p);
+      const int backgroundRadius = cardRadius(view);
       const float alpha = (thumb ? thumbAlpha : static_cast<float>(m_progress)) * view.opacity;
       layoutMirrored(
           state, background, full, z, backgroundRadius,
@@ -895,6 +893,12 @@ namespace andromeda {
     }
   }
 
+  int Overview::cardRadius(const WorkspaceView& view) const {
+    // A thumb keeps the desktop's corners scaled; a frame rounds from square to r20 as the desktop zooms out.
+    return view.kind == ov::CardKind::Thumb ? windowCornerRadius(view.fit.s)
+                                            : scaledRadius(Tokens::radiusR20, std::clamp(m_progress, 0.0, 1.0));
+  }
+
   void Overview::layoutChrome(OutputState& state, const View* liveTarget) {
     if (state.chrome == nullptr) {
       return;
@@ -925,6 +929,7 @@ namespace andromeda {
           .name = m_chromeNames[index],
           .arrangement = workspace != nullptr ? arrangementLabel(workspace->layoutMode()) : std::string_view(),
           .card = state.placedStyle == ov::Style::Deck ? view.flat : view.box,
+          .radius = cardRadius(view),
           .kind = view.kind,
           .shown = view.shown && workspace != nullptr,
           .empty = !holdsWindows[index],
@@ -955,11 +960,11 @@ namespace andromeda {
         within = holder.box;
       }
       const char* appId = card.view->appId();
-      const int iconPx = static_cast<int>(std::ceil(static_cast<double>(state.output->wlr()->scale))) * 18;
+      const int iconPx = rasterPixels(ov::titleIconSize(config().appearance.uiScale), rasterScale(state.output->wlr()));
       m_chromeWindows.push_back({
           .key = card.view,
           .title = title != nullptr ? std::string_view(title) : std::string_view(),
-          .icon = appId != nullptr ? m_server->appIcons().get(appId, std::max(18, iconPx)) : nullptr,
+          .icon = appId != nullptr ? m_server->appIcons().get(appId, iconPx) : nullptr,
           .box = visible,
           .within = within,
           .opacity = card.opacity,
@@ -1014,7 +1019,7 @@ namespace andromeda {
         .filterAlpha = static_cast<float>(std::clamp(m_filterOpacity.current(), 0.0, 1.0)),
         .output = state.outputBox,
         .usable = state.usableBox,
-        .scale = std::max(1.0, std::ceil(static_cast<double>(state.output->wlr()->scale))),
+        .scale = rasterScale(state.output->wlr()),
         .ui = config().appearance.uiScale,
         .placement = &state.placement,
         .plusCard = state.plusCard,
@@ -1034,6 +1039,9 @@ namespace andromeda {
             ? std::optional<std::string_view>(m_rename->text)
             : std::nullopt,
     });
+    if (state.chrome->animating()) {
+      state.output->requestFrame();
+    }
     // Cards rebuilt after the chrome was made land above it.
     state.chrome->raise();
     // Windows travelling to or from the desktop, or into the desktop being switched to, pass in front of the strip,
@@ -1314,12 +1322,16 @@ namespace andromeda {
     m_server->cursor()->resetMode();
     // An in-flight three-finger switch settles on the filmstrip instead of the hidden desktop slide.
     const Gestures::SwitchPick switchPick = m_server->gestures()->pickSwitchForOverview();
+    // So does a slide that is still settling.
+    std::vector<std::pair<WorkspaceGroup*, WorkspaceGroup::SlidePick>> slidePicks;
     for (const auto& output : m_server->outputs()) {
       WorkspaceGroup* group = output->workspaceGroup();
       if (group == nullptr) {
         continue;
       }
-      group->slideFinish();
+      if (const auto pick = group->pickSlide(); pick.has_value() && group != switchPick.group) {
+        slidePicks.emplace_back(group, *pick);
+      }
       // Settle the visual scroll onto the layout scroll so cards at progress 0
       // sit exactly where the real windows are.
       if (Workspace* workspace = group->active()) {
@@ -1386,6 +1398,13 @@ namespace andromeda {
         const auto row = static_cast<double>(switchPick.target->index());
         state->rowScroll.snap(row + switchPick.offset);
         animateRow(*state, row, switchPick.velocity);
+      }
+    }
+    for (const auto& [group, pick] : slidePicks) {
+      if (OutputState* state = stateFor(group->output()); state != nullptr && group->active() != nullptr) {
+        const auto row = static_cast<double>(group->active()->index());
+        state->rowScroll.snap(row + pick.offset);
+        animateRow(*state, row, pick.velocity);
       }
     }
     classifyEntrance();
@@ -1713,8 +1732,10 @@ namespace andromeda {
       );
       m_gestureOpenedAt.reset();
     }
-    bool active = m_dropHint != nullptr && m_dropHint->tickAnimations(nowMsec);
-    active = tickEdgePan(nowMsec) || active;
+    bool active = tickEdgePan(nowMsec);
+    for (const auto& state : m_outputs) {
+      active = (state->chrome != nullptr && state->chrome->tick(nowMsec)) || active;
+    }
     const double lastTickMsec = std::exchange(m_lastTickMsec, nowMsec);
     const double lastProgress = m_progress;
     layoutDragCard();
@@ -1837,6 +1858,18 @@ namespace andromeda {
   }
 
   bool Overview::hasActiveAnimations() const {
+    return contentAnimating() || std::ranges::any_of(m_outputs, [](const auto& state) {
+             return state->chrome != nullptr && state->chrome->animating();
+           });
+  }
+
+  bool Overview::animatesOn(const Output* output) const {
+    return contentAnimating() || std::ranges::any_of(m_outputs, [output](const auto& state) {
+             return state->output == output && state->chrome != nullptr && state->chrome->animating();
+           });
+  }
+
+  bool Overview::contentAnimating() const {
     return m_zoomAnim.animating()
         || !m_reflows.empty()
         || m_appearOpacity.animating()
@@ -1848,8 +1881,7 @@ namespace andromeda {
                  return std::ranges::any_of(state->cards, [](const auto& card) { return card->filter.animating(); });
                }
         )
-        || std::ranges::any_of(m_outputs, [](const auto& state) { return state->rowScroll.animating(); })
-        || (m_dropHint != nullptr && m_dropHint->hasActiveAnimations());
+        || std::ranges::any_of(m_outputs, [](const auto& state) { return state->rowScroll.animating(); });
   }
 
   void Overview::finishAnimation() {
@@ -1912,8 +1944,12 @@ namespace andromeda {
     m_reflows.clear();
     cancelNavigation();
     clearMiddlePress();
-    hideDropHint();
     stopEdgeScroll();
+    for (HintRect* hint : {m_dropHint.get(), m_edgeHint.get()}) {
+      if (hint != nullptr) {
+        hint->hideImmediate();
+      }
+    }
     for (const auto& state : m_outputs) {
       releaseDeck(*state);
       clearDesktop(*state);
@@ -2019,9 +2055,6 @@ namespace andromeda {
       );
       m_gestureOpenedHere = true;
       m_progress = 0.0;
-    }
-    for (const auto& state : m_outputs) {
-      state->rowScroll.snap(state->rowScroll.current());
     }
     m_closing = false;
     m_fingerProgress = std::clamp(progress, 0.0, 1.0);
@@ -2358,6 +2391,11 @@ namespace andromeda {
       // The output may already be tearing down its workspace group.
       m_navigationOutput = nullptr;
       cancelNavigation();
+    }
+    for (HintRect* hint : {m_dropHint.get(), m_edgeHint.get()}) {
+      if (hint != nullptr && hint->output() == output) {
+        hint->hideImmediate();
+      }
     }
     if (!m_active) {
       return;

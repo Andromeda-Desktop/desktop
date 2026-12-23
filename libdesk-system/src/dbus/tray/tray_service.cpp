@@ -33,6 +33,7 @@ namespace {
   constexpr auto kDefaultItemPath = "/StatusNotifierItem";
   constexpr auto kLayoutRetryFirst = std::chrono::milliseconds(500);
   constexpr auto kLayoutRetryCap = std::chrono::milliseconds(4000);
+  constexpr auto kOpenMenuRefreshDelay = std::chrono::milliseconds(200);
   constexpr auto kAyatanaItemPath = "/org/ayatana/NotificationItem";
   // SNI GetAll often carries IconPixmap; 200 ms drops slow-but-valid clients.
   constexpr auto kItemPropertyTimeout = std::chrono::milliseconds(3000);
@@ -834,9 +835,11 @@ void TrayService::setChangeCallback(ChangeCallback callback) { m_changeCallback 
 
 void TrayService::setMenuToggleCallback(MenuToggleCallback callback) { m_menuToggleCallback = std::move(callback); }
 
-void TrayService::requestMenuToggle(const std::string& itemId, float contentScale) const {
+void TrayService::requestMenuToggle(
+    const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor
+) const {
   if (m_menuToggleCallback) {
-    m_menuToggleCallback(itemId, contentScale);
+    m_menuToggleCallback(itemId, contentScale, anchor);
   }
 }
 
@@ -1092,6 +1095,8 @@ void TrayService::requestMenuLayoutAfterAboutToShow(
           replyCache.nextRetryAt.erase(parentId);
 
           replyCache.revision = revision;
+          const auto entriesBefore = replyCache.entriesById;
+          const auto childrenBefore = replyCache.childrenByParent;
           ingestLayoutNode(layout, replyCache.entriesById, replyCache.childrenByParent);
 
           const auto layoutRootId = std::get<0>(layout);
@@ -1141,7 +1146,8 @@ void TrayService::requestMenuLayoutAfterAboutToShow(
             return;
           }
 
-          if (before != after) {
+          // The reply holds the whole subtree: a change below `parentId` counts too.
+          if (entriesBefore != replyCache.entriesById || childrenBefore != replyCache.childrenByParent) {
             emitChanged();
           }
         });
@@ -1258,18 +1264,24 @@ void TrayService::ensureMenuCache(const std::string& itemId, const std::string& 
               const bool hadVisibleRootEntries =
                   !entriesForParent(cache.entriesById, cache.childrenByParent, 0).empty();
 
-              // Soft-invalidate root: keep current snapshot visible and let the
-              // next normal menu pull refresh it. Avoid force-refresh here,
-              // which can cause redraw loops on noisy providers.
+              // Soft-invalidate root: the current snapshot stays visible until the next open, or until the
+              // refresh below when the menu is open. Its delay is the pace limit for noisy providers.
               cache.loadedParents.erase(0);
               cache.loadingParents.erase(0);
               cache.nextRetryAt.erase(0);
               cache.retryBackoff.erase(0);
               cache.rootLoaded = false;
-              // Allow a fresh root AboutToShow after provider-side resets.
-              cache.rootAboutToShowPrimed = false;
+              // Allow a fresh root AboutToShow after provider-side resets; an open menu has had its own.
+              cache.rootAboutToShowPrimed = cache.open;
 
               if (hadVisibleRootEntries) {
+                if (cache.open) {
+                  m_openMenuRefresh.start(kOpenMenuRefreshDelay, [this, itemId] {
+                    if (const auto open = m_menuCache.find(itemId); open != m_menuCache.end() && open->second.open) {
+                      requestMenuSubtree(itemId, 0);
+                    }
+                  });
+                }
                 return;
               }
             } else {
@@ -1380,6 +1392,9 @@ void TrayService::notifyMenuOpened(const std::string& itemId, std::int32_t entry
     ensureMenuCache(itemId, itemIt->second.busName, itemIt->second.menuObjectPath);
     if (entryId == 0) {
       const auto cacheIt = m_menuCache.find(itemId);
+      if (cacheIt != m_menuCache.end()) {
+        cacheIt->second.open = true;
+      }
       if (cacheIt == m_menuCache.end()
           || cacheIt->second.proxy == nullptr
           || !cacheIt->second.rootLoaded
@@ -1394,6 +1409,9 @@ void TrayService::notifyMenuOpened(const std::string& itemId, std::int32_t entry
 
 void TrayService::notifyMenuClosed(const std::string& itemId, std::int32_t entryId) {
   sendMenuEvent(itemId, entryId, "closed");
+  if (const auto it = m_menuCache.find(itemId); entryId == 0 && it != m_menuCache.end()) {
+    it->second.open = false;
+  }
 }
 
 bool TrayService::activateMenuEntry(const std::string& itemId, std::int32_t entryId) {

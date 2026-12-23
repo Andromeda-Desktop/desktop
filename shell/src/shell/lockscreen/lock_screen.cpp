@@ -387,7 +387,7 @@ void LockScreen::unlock() {
   }
   tryFinishAnimatedUnlock();
   if (unlocking()) {
-    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(m_transitionDurationMs)) + 1000;
+    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(kLockTransitionDurationMs)) + 1000;
     m_unlockTransitionTimer.start(std::chrono::milliseconds(timeoutMs), [this] {
       if (!unlocking()) {
         return;
@@ -1067,7 +1067,7 @@ void LockScreen::armSleepReadyTimeout() {
     return;
   }
   const auto animationMs =
-      m_activeTransition.has_value() ? static_cast<std::int64_t>(std::ceil(m_transitionDurationMs)) : 0;
+      m_activeTransition.has_value() ? static_cast<std::int64_t>(std::ceil(kLockTransitionDurationMs)) : 0;
   m_suspendTimeoutTimer.start(std::chrono::milliseconds(animationMs) + std::chrono::seconds(3), [this] {
     if (!m_lifecycle.locked() || unlocking()) {
       return;
@@ -1495,7 +1495,6 @@ bool LockScreen::captureDesktopSnapshots() {
 void LockScreen::chooseTransition() {
   m_activeTransition.reset();
   m_transitionParams = {};
-  m_transitionDurationMs = 1500.0F;
   if (m_transitionSuppressed) {
     return;
   }
@@ -1504,7 +1503,6 @@ void LockScreen::chooseTransition() {
   }
 
   const auto& config = m_configService->config().lockscreen;
-  m_transitionDurationMs = config.transitionDurationMs;
   if (config.transitions.empty()) {
     return;
   }
@@ -1514,7 +1512,7 @@ void LockScreen::chooseTransition() {
       static_cast<std::size_t>(std::floor(Random::randomFloat(0.0F, static_cast<float>(config.transitions.size()))))
   );
   m_activeTransition = config.transitions[index];
-  m_transitionParams.smoothness = config.edgeSmoothness;
+  m_transitionParams.smoothness = kLockTransitionEdgeSmoothness;
 
   switch (*m_activeTransition) {
   case LockscreenTransition::Wipe:
@@ -1569,29 +1567,8 @@ void LockScreen::applyLockscreenStyle(LockSurface& surface) const {
   surface.setBackgroundStyle(lockscreen.blurIntensity, lockscreen.tintIntensity);
 }
 
-bool LockScreen::isInteractiveOutput(const WaylandOutput& output) const {
-  if (m_configService == nullptr) {
-    return true;
-  }
-
-  const auto& selectedMonitors = m_configService->config().lockscreen.monitors;
-  if (selectedMonitors.empty()) {
-    return true;
-  }
-
-  const bool anyConfiguredPresent =
-      m_wayland != nullptr && std::ranges::any_of(m_wayland->outputs(), [&](const WaylandOutput& candidate) {
-        return candidate.output != nullptr && std::ranges::any_of(selectedMonitors, [&](const std::string& match) {
-                 return outputMatchesSelector(match, candidate);
-               });
-      });
-  if (!anyConfiguredPresent) {
-    return true;
-  }
-
-  return std::ranges::any_of(selectedMonitors, [&](const std::string& match) {
-    return outputMatchesSelector(match, output);
-  });
+bool LockScreen::isInteractiveOutput(const WaylandOutput&) const {
+  return true;
 }
 
 void LockScreen::applyOutputRestriction() {
@@ -1726,7 +1703,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   }
   const std::optional<LockscreenTransitionKind> transition =
       m_activeTransition.has_value() ? std::optional{renderTransitionKind(*m_activeTransition)} : std::nullopt;
-  surface->configureTransition(transition, m_transitionParams, m_transitionDurationMs);
+  surface->configureTransition(transition, m_transitionParams);
   surface->setSleepReadyCallback([this] { handleSleepReady(); });
   surface->setTransitionCallback([this] { handleTransitionStateChanged(); });
   surface->setOnLogin([this] { tryAuthenticate(); });
@@ -1807,11 +1784,7 @@ void LockScreen::applyIndicatorsToSurface(LockSurface& surface) const {
     hasMultipleLayouts = m_compositorPlatform->keyboardLayoutNames().size() > 1;
     switchable = m_compositorPlatform->hasKeyboardLayoutBackend();
     const std::string layoutName = m_compositorPlatform->currentKeyboardLayoutName();
-    layoutLabel = m_configService != nullptr
-        ? resolveKeyboardLayoutLabel(
-              layoutName, KeyboardLayoutDisplayMode::Short, m_configService->config().shell.keyboardLayout.customLabels
-          )
-        : formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
+    layoutLabel = formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
   }
   surface.setKeyboardIndicators(capsLock, hasMultipleLayouts, switchable, std::move(layoutLabel));
 }

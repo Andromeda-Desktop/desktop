@@ -33,7 +33,7 @@ void DesktopLabelWidget::create() {
       .out = &m_titleLabel,
       .text = m_title,
       .fontSize = titleFontSize(contentScale()),
-      .fontWeight = FontWeight::Bold,
+      .fontWeight = static_cast<FontWeight>(Tokens::typeTitle2.weight),
       .color = m_color,
       .maxLines = 3,
       .textAlign = TextAlign::Start,

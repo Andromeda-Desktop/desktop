@@ -2,6 +2,7 @@
 #include "input/seat.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "scene/color.h"
 #include "server/server.h"
 #include "view/view.h"
 // clang-format off
@@ -299,10 +300,15 @@ namespace andromeda {
   }
 
   void View::syncModalShade() {
-    // The shade fades with the window under it when the overview or a peek fades that window out.
-    const auto alpha = static_cast<float>(
-        std::clamp(m_modalShadeAlpha.current() * config().animation.dialogs.dim, 0.0, 1.0) * overlayOpacity()
+    std::array<float, 4> scrim = tokenColor(
+        config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight.scrim : Tokens::schemeDark.scrim
     );
+    if (const auto& dim = config().animation.dialogs.dim) {
+      scrim = {0.0F, 0.0F, 0.0F, static_cast<float>(*dim)};
+    }
+    // The shade fades with the window under it when the overview or a peek fades that window out.
+    const float alpha =
+        std::clamp(static_cast<float>(m_modalShadeAlpha.current()) * scrim[3], 0.0F, 1.0F) * overlayOpacity();
     if (m_modalShade == nullptr) {
       if (alpha <= 0.0F) {
         return;
@@ -313,7 +319,7 @@ namespace andromeda {
       m_modalShade->accepts_input = false;
       wlr_scene_node_place_below(&m_modalShade->node, &m_attachmentTree->node);
     }
-    const std::array<float, 4> color{0.0F, 0.0F, 0.0F, alpha};
+    const std::array<float, 4> color{scrim[0] * alpha, scrim[1] * alpha, scrim[2] * alpha, alpha};
     wlr_scene_rect_set_color(m_modalShade, color.data());
     wlr_scene_rect_set_size(m_modalShade, m_presentedBox.width, m_presentedBox.height);
     wlr_scene_rect_set_corner_radius(m_modalShade, surfaceRadius());

@@ -41,7 +41,7 @@ namespace {
   constexpr auto kGeoclueLocation = "org.freedesktop.GeoClue2.Location";
   constexpr auto kProperties = "org.freedesktop.DBus.Properties";
   // GeoClue lets a client through by the desktop file it names; weather and night light need no more than a city.
-  constexpr auto kGeoclueDesktopId = "dev.noctalia.Noctalia";
+  constexpr auto kGeoclueDesktopId = "dev.andromeda.Settings";
   constexpr std::uint32_t kGeoclueAccuracyCity = 4;
 
   double readNumber(const nlohmann::json& json, const char* key) {
@@ -107,27 +107,14 @@ bool LocationService::networkResolutionConfigured() const noexcept {
 
 bool LocationService::resolving() const noexcept { return networkResolutionConfigured() && !m_resolved; }
 
-bool LocationService::hasResolvedLocation() const noexcept {
-  return (m_resolved && resolvedCoordinatesValid()) || (!networkResolutionConfigured() && manualCoordinatesValid());
-}
+bool LocationService::hasResolvedLocation() const noexcept { return m_resolved && resolvedCoordinatesValid(); }
 
 std::optional<ResolvedLocation> LocationService::resolvedLocation() const noexcept {
-  if (m_resolved && resolvedCoordinatesValid()) {
-    return ResolvedLocation{
-        .latitude = m_latitude, .longitude = m_longitude, .name = m_name, .sourceLabel = m_sourceLabel
-    };
-  }
-  if (networkResolutionConfigured() || !manualCoordinatesValid()) {
+  if (!hasResolvedLocation()) {
     return std::nullopt;
   }
-
-  const double latitude = *m_config.latitude;
-  const double longitude = *m_config.longitude;
   return ResolvedLocation{
-      .latitude = latitude,
-      .longitude = longitude,
-      .name = std::format("{:.4f}, {:.4f}", latitude, longitude),
-      .sourceLabel = i18n::tr("location.source.manual"),
+      .latitude = m_latitude, .longitude = m_longitude, .name = m_name, .sourceLabel = m_sourceLabel
   };
 }
 
@@ -185,7 +172,6 @@ void LocationService::onConfigReload() {
     return;
   }
   const bool resolutionInputsChanged = next.autoLocate != m_config.autoLocate || next.address != m_config.address;
-  const bool manualCoordinatesChanged = next.latitude != m_config.latitude || next.longitude != m_config.longitude;
   m_config = next;
 
   if (resolutionInputsChanged) {
@@ -198,8 +184,6 @@ void LocationService::onConfigReload() {
     } else {
       clearResolved();
     }
-    notifyChanged();
-  } else if (!networkResolutionConfigured() && manualCoordinatesChanged) {
     notifyChanged();
   }
 }
@@ -464,12 +448,6 @@ void LocationService::clearResolved() {
 }
 
 bool LocationService::resolvedCoordinatesValid() const noexcept { return coordinatesValid(m_latitude, m_longitude); }
-
-bool LocationService::manualCoordinatesValid() const noexcept {
-  return m_config.latitude.has_value()
-      && m_config.longitude.has_value()
-      && coordinatesValid(*m_config.latitude, *m_config.longitude);
-}
 
 bool LocationService::coordinatesValid(double latitude, double longitude) noexcept {
   return std::isfinite(latitude)

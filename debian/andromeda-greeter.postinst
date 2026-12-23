@@ -1,5 +1,32 @@
 #!/bin/sh
 set -e
+
+# Root renames only within /var/lib or with -T onto a free or empty name, so it follows no link the greeter user planted.
+move_greeter_state() {
+  old=/var/lib/noctalia-greeter new=/var/lib/andromeda-greeter
+  if [ ! -d "$old" ] || [ -L "$old" ]; then
+    return 0
+  fi
+  if [ -d "$new" ]; then
+    for entry in "$new"/* "$new"/.[!.]*; do
+      if [ -e "$entry" ] || [ -L "$entry" ]; then
+        rmdir "$entry" 2> /dev/null && continue
+        target=$old/${entry##*/}
+        rmdir "$target" 2> /dev/null || :
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          target=$target.andromeda
+        fi
+        mv -n -T "$entry" "$target"
+      fi
+    done
+    rmdir "$new" || return 0
+  fi
+  mv -T "$old" "$new" && ln -s andromeda-greeter "$old"
+}
+
+if [ "$1" = configure ]; then
+  move_greeter_state || echo 'the greeter keeps its state in /var/lib/noctalia-greeter' >&2
+fi
 if [ "$1" = configure ] && [ -z "$2" ]; then
   if systemctl is-enabled --quiet display-manager.service 2> /dev/null; then
     echo 'a display manager is already enabled; to use the Andromeda greeter: sudo systemctl enable -f greetd.service'

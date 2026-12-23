@@ -8,9 +8,11 @@
 #include "core/ui_phase.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "shell/bar/center_island_space.h"
 #include "shell/surface/edge_inset.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -19,91 +21,41 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <regex>
+#include <utility>
 #include <nlohmann/json.hpp>
 
 namespace {
 
   constexpr Logger kLog("osd");
 
-  enum class OsdRevealDir { FromLeft, FromRight, FromTop, FromBottom };
-
-  [[nodiscard]] float osdContentOpacity(float reveal) {
-    const float v = std::clamp(reveal, 0.0F, 1.0F);
-    if (v <= 0.15F) {
-      return 0.0F;
-    }
-    return std::clamp((v - 0.15F) / 0.85F, 0.0F, 1.0F);
-  }
-
   [[nodiscard]] float osdUiScale(const ConfigService* config) {
     if (config == nullptr) {
       return 1.0F;
     }
     const auto& accessibility = config->config().accessibility;
-    const auto& osd = config->config().osd;
-    return std::max(0.1F, accessibility.uiScale * osd.scale);
-  }
-
-  [[nodiscard]] bool isOsdKindEnabled(const OsdKindsConfig& kinds, OsdKind kind) {
-    switch (kind) {
-    case OsdKind::Volume:
-      return kinds.volume && kinds.volumeOutput;
-    case OsdKind::Microphone:
-      return kinds.volume && kinds.volumeInput;
-    case OsdKind::Brightness:
-      return kinds.brightness;
-    case OsdKind::Wifi:
-      return kinds.wifi;
-    case OsdKind::Bluetooth:
-      return kinds.bluetooth;
-    case OsdKind::PowerProfile:
-      return kinds.powerProfile;
-    case OsdKind::Caffeine:
-      return kinds.caffeine;
-    case OsdKind::NightLight:
-      return kinds.nightlight;
-    case OsdKind::Dnd:
-      return kinds.dnd;
-    case OsdKind::LockKeys:
-      return kinds.lockKeys;
-    case OsdKind::KeyboardLayout:
-      return kinds.keyboardLayout;
-    case OsdKind::Media:
-      return kinds.media;
-    case OsdKind::MediaVolume:
-      return kinds.media && kinds.mediaVolume;
-    case OsdKind::Privacy:
-      return kinds.privacy;
-    case OsdKind::KeyboardBacklight:
-      return kinds.keyboardBacklight;
-    case OsdKind::Custom:
-      return kinds.custom;
-    }
-    return true;
+    return std::max(0.1F, accessibility.uiScale);
   }
 
   [[nodiscard]] float osdBackgroundOpacity(const ConfigService* config) {
     if (config == nullptr) {
       return 0.97F;
     }
-    return Style::glassTint(glass::Kind::Shape, std::clamp(config->config().osd.backgroundOpacity, 0.0F, 1.0F));
+    constexpr float kOsdBackgroundOpacity = 0.70F;
+    return Style::glassTint(glass::Kind::Shape, kOsdBackgroundOpacity);
   }
 
-  [[nodiscard]] ColorSpec osdBorderColor(const ConfigService* config) {
-    if (config == nullptr) {
-      return colorSpecFromRole(ColorRole::Stroke);
-    }
-    return config->config().osd.borderColor;
+  [[nodiscard]] ColorSpec osdBorderColor(const ConfigService*) {
+    return colorSpecFromRole(ColorRole::Stroke);
   }
 
   [[nodiscard]] float osdBorderWidth(const ConfigService* config, float scale) {
     if (config == nullptr) {
       return Style::borderWidth * scale;
     }
-    const auto& osd = config->config().osd;
-    return osd.border ? std::max(0.0F, osd.borderWidth) * scale : 0.0F;
+    return config->config().shell.borders ? Style::borderWidth * scale : 0.0F;
   }
 
   [[nodiscard]] bool isVerticalOrientation(const std::string& orientation) { return orientation == "vertical"; }
@@ -175,10 +127,6 @@ namespace {
 
   [[nodiscard]] bool isCenterPosition(const std::string& position) { return position.starts_with("center_"); }
 
-  [[nodiscard]] bool isLeftPosition(const std::string& position) { return position.ends_with("_left"); }
-
-  [[nodiscard]] bool isRightPosition(const std::string& position) { return position.ends_with("_right"); }
-
   float cardBaseX(float surfaceWidth, float cardW) { return (surfaceWidth - cardW) * 0.5F; }
 
   float cardBaseYForPosition(const std::string& position, float surfaceHeight, float cardH) {
@@ -189,19 +137,6 @@ namespace {
       return (surfaceHeight - cardH) * 0.5F;
     }
     return 0.0F;
-  }
-
-  OsdRevealDir revealDirForPosition(const std::string& position) {
-    if (isLeftPosition(position)) {
-      return OsdRevealDir::FromLeft;
-    }
-    if (isRightPosition(position)) {
-      return OsdRevealDir::FromRight;
-    }
-    if (isBottomPosition(position)) {
-      return OsdRevealDir::FromBottom;
-    }
-    return OsdRevealDir::FromTop;
   }
 
 } // namespace
@@ -358,17 +293,10 @@ void OsdOverlay::show(const OsdContent& content) {
   if (!isEnabled()) {
     return;
   }
-  if (m_config != nullptr && !isOsdKindEnabled(m_config->config().osd.kinds, content.kind)) {
-    return;
-  }
   if (m_islandShow && m_islandShow(content)) {
     return;
   }
 
-  const bool followFocusedOutput = m_config != nullptr && m_config->config().osd.followFocusedOutput;
-  if (followFocusedOutput && !isVisible() && m_platform != nullptr) {
-    m_targetOutput = m_platform->preferredInteractiveOutput();
-  }
   m_content = content;
   ensureSurfaces();
   for (auto& inst : m_instances) {
@@ -395,8 +323,8 @@ bool OsdOverlay::isVisible() const {
 }
 
 OsdOverlay::SurfaceMargins OsdOverlay::surfaceMarginsForPosition(const std::string& position) const {
-  const int marginH = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetX) : 0;
-  const int marginV = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetY) : 0;
+  constexpr int marginH = 20;
+  constexpr int marginV = 8;
   const float layoutScale = osdUiScale(m_config);
   const std::int32_t sideMargin = shell::surface_edge_inset::resolve(marginH, Style::spaceMd * layoutScale).layerMargin;
 
@@ -437,10 +365,7 @@ OsdOverlay::SurfaceMargins OsdOverlay::surfaceMarginsForPosition(const std::stri
 }
 
 std::vector<std::string> OsdOverlay::osdMonitors() const {
-  if (m_config == nullptr) {
-    return {};
-  }
-  return m_config->config().osd.monitors;
+  return {};
 }
 
 bool OsdOverlay::shouldRenderOnOutput(const WaylandOutput& output) const {
@@ -491,28 +416,17 @@ void OsdOverlay::ensureSurfaces() {
     return;
   }
 
-  const std::string configOrientation = (m_config != nullptr && !m_config->config().osd.orientation.empty())
-      ? m_config->config().osd.orientation
-      : "horizontal";
+  const std::string configOrientation = "horizontal";
   const std::string horizontalPosition = (m_config != nullptr && !m_config->config().osd.position.empty())
       ? m_config->config().osd.position
       : "top_center";
-  const std::string verticalPosition = (m_config != nullptr && !m_config->config().osd.positionVertical.empty())
-      ? m_config->config().osd.positionVertical
-      : "top_center";
+  const std::string verticalPosition = "top_center";
   const bool showProgress = m_content.showProgress;
   const std::string orientation = effectiveOsdOrientation(m_content, configOrientation);
   const std::string position = effectiveOsdPosition(orientation, horizontalPosition, verticalPosition);
   const float layoutScale = osdUiScale(m_config);
-  m_followFocusedOutput = m_config != nullptr && m_config->config().osd.followFocusedOutput;
-  if (!m_followFocusedOutput) {
-    m_targetOutput = nullptr;
-  } else {
-    const WaylandOutput* targetOutput = m_targetOutput != nullptr ? m_wayland->findOutputByWl(m_targetOutput) : nullptr;
-    if (targetOutput == nullptr || !targetOutput->done || !targetOutput->hasUsableGeometry()) {
-      m_targetOutput = m_platform != nullptr ? m_platform->preferredInteractiveOutput() : nullptr;
-    }
-  }
+  m_followFocusedOutput = false;
+  m_targetOutput = nullptr;
   const auto selectedMonitors = m_followFocusedOutput ? std::vector<std::string>{} : osdMonitors();
 
   if (!m_instances.empty()
@@ -531,7 +445,7 @@ void OsdOverlay::ensureSurfaces() {
     destroySurfaces();
   }
 
-  const int marginH = (m_config != nullptr) ? std::max(0, m_config->config().osd.offsetX) : 0;
+  constexpr int marginH = 20;
   const float horizontalInnerPad =
       shell::surface_edge_inset::resolve(marginH, Style::spaceMd * layoutScale).innerPadding;
   const auto surfaceWidth = osdSurfaceWidth(layoutScale, orientation, horizontalInnerPad);
@@ -621,7 +535,7 @@ void OsdOverlay::ensureSurfaces() {
     }
 
     auto surfaceConfig = LayerSurfaceConfig{
-        .nameSpace = "noctalia-osd",
+        .nameSpace = "andromeda-osd",
         .layer = LayerShellLayer::Overlay,
         .anchor = anchor,
         .width = surfaceWidth,
@@ -809,7 +723,7 @@ void OsdOverlay::buildScene(Instance& inst, std::uint32_t width, std::uint32_t h
   const float ph = progressHeight(s);
   auto progress = ui::progressBar({
       .out = &inst.progress,
-      .fill = colorSpecFromRole(ColorRole::SliderFill),
+      .fill = colorSpecFromRole(ColorRole::Label1),
       .track = colorSpecFromRole(ColorRole::SliderTrack),
       .radius = osdProgressRadius(s),
       .orientation = vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal,
@@ -846,26 +760,22 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
 
   const float s = inst.uiLayoutScale;
   const bool vertical = isVerticalOrientation(m_lastOrientation);
-  // Card frame size is animated during reveal; measure layout against intrinsic size.
   const float cw = cardWidth(s, m_lastOrientation);
   const float ch = cardHeight(s, m_lastOrientation, m_lastShowProgress);
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), osdBackgroundOpacity(m_config)));
   inst.background->setBorder(osdBorderColor(m_config), osdBorderWidth(m_config, s));
 
-  const ColorRole glyphRole = m_content.overLimit ? ColorRole::Danger
-      : m_content.inactive                        ? ColorRole::Label2
-                                                  : ColorRole::Label1;
+  const ColorRole textRole = m_content.overLimit ? ColorRole::DangerText
+      : m_content.inactive                       ? ColorRole::Label2
+                                                 : ColorRole::Label1;
   inst.glyph->setGlyph(m_content.icon);
-  inst.glyph->setColor(colorSpecFromRole(glyphRole));
+  inst.glyph->setColor(colorSpecFromRole(textRole));
   inst.progress->setVisible(m_content.showProgress);
-  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::SliderFill));
+  inst.progress->setFill(colorSpecFromRole(m_content.overLimit ? ColorRole::Danger : ColorRole::Label1));
   inst.progress->setOrientation(vertical ? ProgressBarOrientation::Vertical : ProgressBarOrientation::Horizontal);
   inst.row->setJustify((vertical || !m_content.showProgress) ? FlexJustify::Center : FlexJustify::Start);
   inst.value->setFontSize(valueFontSize(s));
-  const ColorRole valueRole = m_content.overLimit ? ColorRole::Danger
-      : m_content.inactive                        ? ColorRole::Label2
-                                                  : ColorRole::Label1;
-  inst.value->setColor(colorSpecFromRole(valueRole));
+  inst.value->setColor(colorSpecFromRole(textRole));
   inst.value->setTextAlign((vertical || !m_content.showProgress) ? TextAlign::Center : TextAlign::End);
   // Text OSDs (media title, device name, ...) carry arbitrary-length values; cap them to the card
   // interior so they ellipsize within the padding instead of overflowing. Progress OSDs keep the
@@ -886,14 +796,30 @@ void OsdOverlay::updateInstanceContent(Instance& inst) {
   inst.value->setMinWidth((!vertical && m_content.showProgress) ? inst.progressValueMinWidth : 0.0F);
   inst.value->setText(m_content.value);
   inst.progress->setRadius(osdProgressRadius(s));
-  inst.progress->setProgress(m_content.progress);
+  moveLevel(inst, std::clamp(m_content.progress, 0.0F, 1.0F));
   Renderer& renderer = inst.surface->renderTarget().renderer();
   inst.row->layout(renderer);
   const float rowX = std::round((cw - inst.row->width()) * 0.5F);
   const float rowY = std::round((ch - inst.row->height()) * 0.5F);
-  inst.rowBaseX = vertical ? rowX : cardPadding(s);
-  inst.rowBaseY = rowY;
-  inst.row->setPosition(inst.rowBaseX, inst.rowBaseY);
+  inst.row->setPosition(vertical ? rowX : cardPadding(s), rowY);
+}
+
+// The level glides from the one on screen, as in the island; a card that just came up starts on its own.
+void OsdOverlay::moveLevel(Instance& inst, float level) {
+  if (!inst.levelTarget.has_value()) {
+    inst.level = level;
+  } else if (*inst.levelTarget != level) {
+    inst.levelAnim = inst.animations.drive(
+        inst.levelAnim, inst.level, level, Style::spring(Tokens::springSnap),
+        [&inst](float v) {
+          inst.level = v;
+          inst.progress->setProgress(v);
+        },
+        {}, nullptr, 0.0F, Unit::Scale, true
+    );
+  }
+  inst.levelTarget = level;
+  inst.progress->setProgress(inst.level);
 }
 
 void OsdOverlay::updateBlurRegion(Instance& inst) const {
@@ -913,124 +839,104 @@ void OsdOverlay::updateBlurRegion(Instance& inst) const {
   glass::Material material = Style::islandGlass();
   material.tint = osdBackgroundOpacity(m_config);
   inst.compositorTint = inst.surface->setGlassCard(GlassCard{
-      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material, .softRim = true,
-      .node = inst.background, .adaptiveRoot = inst.sceneRoot.get()});
+      .rect = GlassRect::from({rx, ry, rw, rh}), .radius = radius, .material = material,
+      .node = inst.background, .role = glass::Role::Bar, .shadow = true,
+      .inkGroup = kBarInkGroup, .inkRoot = inst.sceneRoot.get()});
   inst.background->setFill(inst.compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   inst.glass.apply(*inst.surface, GlassSurface::Kind::Shape);
 }
 
-void OsdOverlay::applyReveal(Instance& inst, float reveal) {
-  if (inst.card == nullptr || inst.background == nullptr || inst.sceneRoot == nullptr) {
-    return;
+// Grow and Return (rulebook 7.3) of a card with no island to come from (7.5): the compositor scales the card about its own
+// centre and fades it; the content passes the gate on the way in and leaves first on the way out.
+void OsdOverlay::moveCard(Instance& inst, bool shown, std::function<void()> onDone) {
+  using Property = DskSurfaceClient::Property;
+  using Curve = DskSurfaceClient::Curve;
+  const MotionService& motion = MotionService::instance();
+  // Reduced motion crosses the card in place (rulebook 7.8).
+  const bool moves = motion.enabled() && !motion.reduced();
+  const double small = Tokens::motionFaceScale;
+  // Keeps the card's centre in place while the surface scales about its own.
+  const DskSurfaceClient::Value shift{
+      (1.0 - small) * (inst.background->x() + (inst.background->width() - inst.sceneRoot->width()) * 0.5F),
+      (1.0 - small) * (inst.background->y() + (inst.background->height() - inst.sceneRoot->height()) * 0.5F), 0.0, 0.0
+  };
+  const auto one = [](double v) { return DskSurfaceClient::Value{v, 0.0, 0.0, 0.0}; };
+
+  if (shown && inst.reveal.reveal() <= 0.0F) {
+    // Binds the surface's glass, which carries its motion.
+    updateBlurRegion(inst);
+    inst.compositorMotion = inst.glass.set(Property::Opacity, one(0.0));
+    inst.glass.set(Property::Scale, one(small));
+    inst.glass.set(Property::Translate, shift);
+    inst.row->setOpacity(moves ? 0.0F : 1.0F);
+  }
+  inst.leaving = !shown;
+  inst.contentWaits = shown && moves;
+  inst.glass.animate(
+      Property::Opacity, shown ? Curve::SpringEffects : (moves ? Curve::SpringClose : Curve::SpringEffectsFast),
+      one(shown ? 1.0 : 0.0)
+  );
+  if (shown || moves) {
+    const Curve curve = shown ? Curve::SpringOpen : Curve::SpringClose;
+    inst.glass.animate(Property::Scale, curve, one(shown ? 1.0 : small));
+    inst.glass.animate(Property::Translate, curve, shown ? one(0.0) : shift);
+  }
+  if (!shown && moves) {
+    fadeContent(inst, false);
   }
 
-  const float s = inst.uiLayoutScale;
-  const float cw = cardWidth(s, m_lastOrientation);
-  const float ch = cardHeight(s, m_lastOrientation, m_lastShowProgress);
-  const float baseX = cardBaseX(inst.sceneRoot->width(), cw);
-  const float baseY = cardBaseYForPosition(m_lastPosition, inst.sceneRoot->height(), ch);
-  const float r = std::clamp(reveal, 0.0F, 1.0F);
+  const Tokens::Spring& spring = moves ? (shown ? Tokens::springOpen : Tokens::springClose)
+                                       : (shown ? Tokens::springFade : Tokens::springFadeOut);
+  const float travel = std::max(inst.background->width(), inst.background->height()) * static_cast<float>(1.0 - small);
+  inst.animId = inst.animations.drive(
+      inst.animId, inst.reveal.reveal(), shown ? 1.0F : 0.0F, Style::spring(spring),
+      [this, &inst](float v) {
+        inst.reveal.setReveal(v);
+        if (!inst.compositorMotion) {
+          inst.sceneRoot->setOpacity(v);
+        }
+        if (v >= Tokens::motionContentGate && std::exchange(inst.contentWaits, false)) {
+          fadeContent(inst, true);
+        }
+      },
+      std::move(onDone), nullptr, 0.0F, Threshold::px(travel)
+  );
+  inst.surface->requestRedraw();
+}
 
-  if (inst.row != nullptr) {
-    inst.row->setOpacity(osdContentOpacity(r));
-  }
-
-  // Grow the card from its anchored edge by clipping the visible extent; the rounded
-  // background and content stay at the resting position so nothing slides past the
-  // surface buffer (which the compositor would hard-clip into a flat edge).
-  switch (revealDirForPosition(m_lastPosition)) {
-  case OsdRevealDir::FromLeft: {
-    const float vw = std::round(cw * r);
-    inst.background->setPosition(baseX, baseY);
-    inst.background->setFrameSize(vw, ch);
-    inst.card->setPosition(baseX, baseY);
-    inst.card->setFrameSize(vw, ch);
-    inst.row->setPosition(inst.rowBaseX, inst.rowBaseY);
-    break;
-  }
-  case OsdRevealDir::FromRight: {
-    const float vw = std::round(cw * r);
-    const float hw = cw - vw;
-    inst.background->setPosition(baseX + hw, baseY);
-    inst.background->setFrameSize(vw, ch);
-    inst.card->setPosition(baseX + hw, baseY);
-    inst.card->setFrameSize(vw, ch);
-    inst.row->setPosition(inst.rowBaseX - hw, inst.rowBaseY);
-    break;
-  }
-  case OsdRevealDir::FromTop: {
-    const float vh = std::round(ch * r);
-    inst.background->setPosition(baseX, baseY);
-    inst.background->setFrameSize(cw, vh);
-    inst.card->setPosition(baseX, baseY);
-    inst.card->setFrameSize(cw, vh);
-    inst.row->setPosition(inst.rowBaseX, inst.rowBaseY);
-    break;
-  }
-  case OsdRevealDir::FromBottom: {
-    const float vh = std::round(ch * r);
-    const float hh = ch - vh;
-    inst.background->setPosition(baseX, baseY + hh);
-    inst.background->setFrameSize(cw, vh);
-    inst.card->setPosition(baseX, baseY + hh);
-    inst.card->setFrameSize(cw, vh);
-    inst.row->setPosition(inst.rowBaseX, inst.rowBaseY - hh);
-    break;
-  }
-  }
-  // Publish the clip alongside the scene geometry, including the final spring sample when no timer remains.
-  updateBlurRegion(inst);
+void OsdOverlay::fadeContent(Instance& inst, bool in) {
+  inst.contentFade = inst.animations.drive(
+      inst.contentFade, inst.row->opacity(), in ? 1.0F : 0.0F,
+      Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
+      [&inst](float v) { inst.row->setOpacity(v); }
+  );
 }
 
 void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
   if (cmd == OsdReveal::Cmd::Keep) {
     return;
   }
-  if (inst.animId != 0) {
-    inst.animations.cancel(inst.animId);
-    inst.animId = 0;
-  }
-  const auto setter = [this, &inst](float v) {
-    inst.reveal.setReveal(v);
-    applyReveal(inst, v);
-  };
-  const Threshold threshold = Threshold::px(std::max(
-      cardWidth(inst.uiLayoutScale, m_lastOrientation),
-      cardHeight(inst.uiLayoutScale, m_lastOrientation, m_lastShowProgress)
-  ));
+  inst.hold.stop();
   switch (cmd) {
   case OsdReveal::Cmd::Keep:
   case OsdReveal::Cmd::Stop:
     return;
   case OsdReveal::Cmd::Show:
-    if (inst.sceneRoot != nullptr) {
-      inst.sceneRoot->setOpacity(1.0F);
-    }
-    applyReveal(inst, inst.reveal.reveal());
-    inst.animId = inst.animations.animateSpring(
-        inst.reveal.reveal(), 1.0F, Style::spring(Tokens::springMorph), setter,
-        [this, &inst] {
-          inst.animId = 0;
-          runReveal(inst, inst.reveal.showSettled());
-        },
-        nullptr, 0.0F, threshold
-    );
+    moveCard(inst, true, [this, &inst] { runReveal(inst, inst.reveal.showSettled()); });
     return;
   case OsdReveal::Cmd::Hold: {
-    applyReveal(inst, 1.0F);
-    const float hideDelayMs =
-        static_cast<float>(m_config != nullptr ? m_config->config().osd.hideDelayMs : OsdConfig{}.hideDelayMs);
-    inst.animId = inst.animations.animateTimer(1.0F, 0.0F, hideDelayMs, Easing::Linear, [](float /*v*/) {}, [this, &inst] {
-      inst.animId = 0;
-      runReveal(inst, inst.reveal.holdElapsed());
-    });
+    if (inst.leaving) {
+      // Asked for again before its hide drew a frame.
+      moveCard(inst, true, {});
+    }
+    constexpr std::chrono::milliseconds kHold{1400};
+    inst.hold.start(kHold, [this, &inst] { runReveal(inst, inst.reveal.holdElapsed()); });
     return;
   }
   case OsdReveal::Cmd::Hide:
-    inst.animId = inst.animations.animateSpring(
-        inst.reveal.reveal(), 0.0F, Style::spring(Tokens::springCollapse), setter,
+    moveCard(
+        inst, false,
         [this, &inst] {
-          inst.animId = 0;
           runReveal(inst, inst.reveal.hideSettled());
           DeferredCall::callLaterIfAlive(m_alive, [this] {
             if (std::ranges::none_of(m_instances, [](const auto& i) { return i->reveal.visible(); })) {
@@ -1038,8 +944,7 @@ void OsdOverlay::runReveal(Instance& inst, OsdReveal::Cmd cmd) {
               m_targetOutput = nullptr;
             }
           });
-        },
-        nullptr, 0.0F, threshold
+        }
     );
     return;
   }

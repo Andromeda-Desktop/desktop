@@ -4,14 +4,16 @@ namespace andromeda {
 
   TabBarStyle resolveTabBarStyle(const Config& config) {
     const Config::Appearance::TabBar& bar = config.appearance.tabBar;
+    const Config::Appearance& look = config.appearance;
     return {
         .look = bar.style,
         .position = bar.position,
-        .height = bar.height,
+        .height = scaledChrome(look, bar.height),
         .font = bar.font,
-        .padding = bar.padding,
-        .tabGap = bar.tabGap,
-        .cornerRadius = bar.cornerRadius >= 0 ? bar.cornerRadius : config.appearance.cornerRadius,
+        .ui = look.uiScale,
+        .padding = scaledChrome(look, bar.padding),
+        .tabGap = scaledChrome(look, bar.tabGap),
+        .cornerRadius = bar.cornerRadius >= 0 ? scaledChrome(look, bar.cornerRadius) : windowCornerRadius(look, false),
         .titleAlign = bar.titleAlign,
         .colors = config.colors.tabBar,
     };

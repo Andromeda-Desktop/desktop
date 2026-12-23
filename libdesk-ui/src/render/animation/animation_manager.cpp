@@ -202,6 +202,32 @@ AnimationManager::Id AnimationManager::animateSpatial(
   return animateSpring(from, to, spring, std::move(setter), std::move(onComplete), owner, velocity, unit);
 }
 
+AnimationManager::Id AnimationManager::animateGlide(
+    float from, float velocity, std::function<void(float)> setter, std::function<void()> onComplete, const void* owner,
+    float step
+) {
+  constexpr auto kRestSpeed = static_cast<float>(desk::motion::kGlideRestSpeed);
+  const auto& motion = MotionService::instance();
+  if (!motion.enabled() || motion.reduced() || std::fabs(velocity) <= kRestSpeed) {
+    return 0;
+  }
+  auto glide = desk::motion::glide(velocity, Tokens::motionProjectionDecay);
+  if (step > 0.0F) {
+    const double distance = std::round((from + glide.distance) / step) * step - from;
+    if (distance * velocity <= 0.0) {
+      return 0;
+    }
+    // The start speed is the finger's, so the slow-down is what bends to end on the step.
+    glide = desk::motion::glide(velocity, std::exp(-velocity / distance / 1000.0));
+  }
+  const Id id = animateSpring(
+      from, from + static_cast<float>(glide.distance), glide.spring, std::move(setter), std::move(onComplete), owner,
+      velocity, Unit::Px
+  );
+  m_animations.back().animation.restSpeed = kRestSpeed;
+  return id;
+}
+
 void AnimationManager::cancelRunning(Id id) {
   drop([id](const Entry& e) { return e.id == id && !e.animation.finished; });
 }
@@ -226,6 +252,7 @@ AnimationManager::Id AnimationManager::drive(
         anim.clamp01 = unit.clamp01;
         anim.gateFraction = -1.0F;
         anim.onGate = nullptr;
+        anim.restSpeed = 0.0F;
         anim.setter = std::move(setter);
         anim.onComplete = std::move(onComplete);
         traceMotion(entry, current, to, spring, false);
@@ -418,7 +445,8 @@ void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
         anim->delayMs = 0.0F;
       }
       const float value = static_cast<float>(anim->spring->step(stepMs * MotionService::instance().speed() / 1000.0F));
-      anim->finished = anim->spring->settled();
+      anim->finished = anim->spring->settled()
+          || (anim->restSpeed > 0.0F && std::fabs(anim->spring->velocity()) < anim->restSpeed);
       runSetter(i, anim->clamp01 ? std::clamp(value, 0.0F, 1.0F) : value);
       Entry& entry = m_animations[i];
       anim = &entry.animation;

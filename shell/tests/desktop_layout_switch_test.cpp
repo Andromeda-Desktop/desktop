@@ -77,11 +77,11 @@ namespace {
     const BarConfig& bar = cfg.bars.front();
     return std::format(
         "islands={} position={} dock={} thickness={} margin_ends={} margin_edge={} padding={} padding_end={} "
-        "spacing={} start=[{}] center=[{}] end=[{}] background={} blur={} shadow={} border={} solid={} groups={} "
+        "spacing={} start=[{}] center=[{}] end=[{}] blur={} shadow={} border={} solid={} groups={} "
         "capsule_thickness={} capsule_radius={} battery_label={} launcher_glyph={} tray_slots={} launcher_layout={} launcher_position={} panel_gap={}",
         bar.islands, bar.position, cfg.dock.enabled, bar.thickness, bar.marginEnds, bar.marginEdge, bar.padding,
         bar.paddingEnd, bar.widgetSpacing, join(bar.startWidgets), join(bar.centerWidgets), join(bar.endWidgets),
-        bar.backgroundOpacity, bar.compositorBlur, bar.shadow, bar.borderWidth,
+        bar.compositorBlur, bar.shadow, bar.borderWidth,
         bar.solidOpacity ? std::format("{}", *bar.solidOpacity) : std::string("-"), bar.widgetCapsuleGroups.size(),
         bar.capsuleThickness, bar.widgetCapsuleRadius ? std::format("{}", *bar.widgetCapsuleRadius) : std::string("-"),
         widgetSetting(cfg, "status_battery", "show_label"), widgetSetting(cfg, "launcher_button", "glyph"),
@@ -100,7 +100,8 @@ namespace {
 
   // Settings › Desktop Layout: compositor keys go over IPC, so only the shell's own keys reach the config here.
   void pick(ConfigService& config, std::string_view preset, std::map<std::string, std::string>& compositor) {
-    desktop_layout::Snapshot now = desktop_layout::snapshot(config.config(), nullptr);
+    desktop_layout::Snapshot now =
+        desktop_layout::snapshot(config.config(), nullptr, config.hasStash(desktop_layout::kGlassStash));
     for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
       if (const auto it = compositor.find(std::string(key)); it != compositor.end()) {
         now.glass.emplace_back(it->first, it->second);
@@ -243,6 +244,27 @@ int main() {
     expect(
         glassState(compositor) == "liquid/-",
         std::format("partial own glass: windows > andromeda got {}", glassState(compositor))
+    );
+  }
+
+  // A taskbar the user changed still gives the own glass back, and a second Windows pick does not take it over.
+  for (const std::string_view preset : presets) {
+    resetState(root);
+    ConfigService config;
+    std::map<std::string, std::string> compositor{{"appearance.glass_style", "liquid"}, {"appearance.glass", "0.35"}};
+    pick(config, "windows", compositor);
+    expect(
+        config.setOverrides({{{"bar", "default", "end"}, std::vector<std::string>{"tray", "windows_clock"}}}),
+        "changed taskbar"
+    );
+    pick(config, preset, compositor);
+    if (preset == "windows") {
+      expect(glassState(compositor) == "frosted/0.84", "changed taskbar > windows keeps frosted/0.84");
+      pick(config, "andromeda", compositor);
+    }
+    expect(
+        glassState(compositor) == "liquid/0.35",
+        std::format("changed taskbar > {} got {}", preset, glassState(compositor))
     );
   }
 

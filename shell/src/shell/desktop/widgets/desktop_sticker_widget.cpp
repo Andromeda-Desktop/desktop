@@ -1,7 +1,7 @@
 #include "shell/desktop/widgets/desktop_sticker_widget.h"
 
 #include "core/log.h"
-#include "render/core/image_decoder.h"
+#include "core/shared_worker.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/node.h"
@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <utility>
 
@@ -51,6 +52,12 @@ void DesktopStickerWidget::create() {
       .out = &m_image,
       .fit = ImageFit::Contain,
   });
+  // The sticker takes the picture's shape.
+  image->setAsyncReadyCallback([this] {
+    if (!isLayingOut()) {
+      requestLayout();
+    }
+  });
   rootNode->addChild(std::move(image));
   setRoot(std::move(rootNode));
 }
@@ -79,17 +86,15 @@ void DesktopStickerWidget::doLayout(Renderer& renderer) {
 
   if (!m_loaded && !m_imagePath.empty()) {
     m_renderer = &renderer;
-    bool animated = false;
-    if (endsWithIgnoreCase(m_imagePath, ".gif")) {
-      animated = tryLoadAnimated(renderer);
-    }
-    if (!animated) {
-      m_image->load(renderer, m_imagePath);
-    }
     m_loaded = true;
-    if (animated && m_frames.size() > 1) {
-      scheduleNextFrame();
+    // An animation shows its first picture until its frames are decoded.
+    m_image->load(renderer, m_imagePath);
+    if (endsWithIgnoreCase(m_imagePath, ".gif")) {
+      decodeAnimation();
     }
+  }
+  if (m_decoded.has_value()) {
+    showAnimation(renderer);
   }
 
   const float baseSize = kDefaultStickerSize * contentScale();
@@ -109,43 +114,67 @@ void DesktopStickerWidget::doLayout(Renderer& renderer) {
   root()->setSize(width, height);
 }
 
-bool DesktopStickerWidget::tryLoadAnimated(Renderer& renderer) {
-  std::vector<std::uint8_t> bytes = FileUtils::readBinaryFile(m_imagePath);
-  if (bytes.empty()) {
-    return false;
-  }
+void DesktopStickerWidget::decodeAnimation() {
+  using Decoded = std::expected<DecodedRasterAnimation, std::string>;
+  SharedWorker::instance().post<Decoded>(
+      m_alive,
+      [path = m_imagePath]() -> Decoded {
+        const std::vector<std::uint8_t> bytes = FileUtils::readBinaryFile(path);
+        if (bytes.empty()) {
+          return std::unexpected("the file cannot be read");
+        }
+        return decodeAnimatedGif(bytes.data(), bytes.size(), kMaxStickerGifFrames, kMaxStickerGifBytes);
+      },
+      [this](Decoded decoded) {
+        if (!decoded) {
+          kLog.warn("sticker: failed to decode GIF \"{}\": {}", m_imagePath, decoded.error());
+          return;
+        }
+        if (decoded->truncated) {
+          kLog.warn("sticker: GIF \"{}\" truncated at {} frames (resource cap)", m_imagePath, decoded->frames.size());
+        }
+        // The picture that is already up is all a single frame has to show.
+        if (decoded->frames.size() > 1) {
+          m_decoded = std::move(*decoded);
+          requestLayout();
+        }
+      }
+  );
+}
 
-  auto decoded = decodeAnimatedGif(bytes.data(), bytes.size(), kMaxStickerGifFrames, kMaxStickerGifBytes);
-  if (!decoded) {
-    kLog.warn("sticker: failed to decode GIF \"{}\": {}", m_imagePath, decoded.error());
-    return false;
-  }
-  if (decoded->frames.size() <= 1) {
-    return false; // single-frame GIF — fall through to setSourceFile (cheap, no extra textures held)
-  }
-  if (decoded->truncated) {
-    kLog.warn("sticker: GIF \"{}\" truncated at {} frames (resource cap)", m_imagePath, decoded->frames.size());
-  }
-
-  m_frames.reserve(decoded->frames.size());
-  for (const auto& frame : decoded->frames) {
+void DesktopStickerWidget::showAnimation(Renderer& renderer) {
+  const DecodedRasterAnimation decoded = *std::exchange(m_decoded, std::nullopt);
+  m_frames.reserve(decoded.frames.size());
+  for (const auto& frame : decoded.frames) {
     TextureHandle handle =
-        renderer.textureManager().loadFromRgba(frame.rgba.data(), decoded->width, decoded->height, /*mipmap=*/false);
+        renderer.textureManager().loadFromRgba(frame.rgba.data(), decoded.width, decoded.height, /*mipmap=*/false);
     if (handle.id == 0) {
       kLog.warn("sticker: GPU upload failed for GIF \"{}\"", m_imagePath);
       unloadFrames();
-      return false;
+      return;
     }
     m_frames.push_back(AnimatedFrame{handle, std::chrono::milliseconds(frame.durationMs)});
   }
 
   m_currentFrame = 0;
   m_image->setExternalTexture(renderer, m_frames[0].handle);
-  return true;
+  scheduleNextFrame();
+}
+
+void DesktopStickerWidget::setShown(bool shown) {
+  if (m_shown == shown) {
+    return;
+  }
+  m_shown = shown;
+  if (shown) {
+    scheduleNextFrame();
+  } else {
+    m_frameTimer.stop();
+  }
 }
 
 void DesktopStickerWidget::scheduleNextFrame() {
-  if (m_frames.size() <= 1) {
+  if (!m_shown || m_frames.size() <= 1) {
     return;
   }
   const auto delay = m_frames[m_currentFrame].duration;

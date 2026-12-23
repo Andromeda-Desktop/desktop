@@ -1,10 +1,16 @@
 #include "ui/text/document_input.h"
 
+#include "render/animation/animation_manager.h"
+#include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
+#include "core/input/pointer_axis.h"
+#include "platform/input_events.h"
 #include "render/scene/input_area.h"
 
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -245,17 +251,121 @@ namespace {
     check(doc->text().read() == "a(b", "without a filter the key types as before");
   }
 
-  void scrolledAway() {
-    auto doc = std::make_shared<Document>(std::string(40000, 'a'));
-    DocumentInput input(doc, {10,20});
-    check(input.firstByte() == 0, "window starts at the selection");
-    check(input.scrollWindow(true) && input.firstByte() > 0, "wheel scrolls the window past its page");
-    check(input.selection() == Selection{10,20}, "scrolling keeps the selection");
-    input.inputArea()->dispatchKey(XKB_KEY_Right, 0, 0, true);
-    check(input.selection() == Selection{20,20} && input.firstByte() == 0, "a key returns to the selection");
-    check(input.scrollWindow(true) && input.selectedText().empty(), "a caret is not a selection");
-    input.textInputApplyEdit({.commitText = "b", .hasCommitText = true});
-    check(doc->text().read(20, 1) == "b" && input.firstByte() == 0, "typing edits at the caret, not at the window");
+  // Every character is 8 px wide and every row 20 px high.
+  class GridRenderer final : public Renderer {
+  public:
+    static constexpr float kAdvance = 8.0F;
+    static constexpr float kRow = 20.0F;
+    TextMetrics measureText(std::string_view, float, const TextFont&, float, int, TextAlign, TextEllipsize, bool) override {
+      return TextMetrics{.bottom = kRow};
+    }
+    TextMetrics measureFont(float, const TextFont&) override { return TextMetrics{.bottom = kRow}; }
+    void measureTextCursorStops(std::string_view, float, const std::vector<std::size_t>& bytes, std::vector<float>& out,
+                                const TextFont&) override {
+      out.assign(bytes.size(), 0.0F);
+    }
+    void measureTextCursorStopsWrapped(std::string_view text, float, const std::vector<std::size_t>& bytes, float width,
+                                       std::vector<TextCursorStop>& out, const TextFont&) override {
+      const auto columns = width > 0 ? static_cast<std::size_t>(width / kAdvance) : text.size() + 1;
+      std::size_t row = 0, column = 0;
+      out.clear();
+      for (const auto byte : bytes) {
+        if (byte && text[byte - 1] == '\n') ++row, column = 0;
+        else if (byte && ++column == columns) ++row, column = 0;
+        out.push_back({static_cast<float>(column) * kAdvance, static_cast<float>(row) * kRow, kRow});
+      }
+    }
+    TextMetrics measureGlyph(char32_t, float) override { return {}; }
+    TextureManager& textureManager() override { std::abort(); }
+    [[nodiscard]] float renderScale() const noexcept override { return 1.0F; }
+  };
+
+  struct ScrollBench {
+    GridRenderer renderer;
+    AnimationManager frames;
+    std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
+    std::shared_ptr<Document> doc;
+    DocumentInput input;
+
+    ScrollBench(std::string text, Selection view) : doc(std::make_shared<Document>(text)), input(doc, view) {
+      frames.tickAt(time);
+      input.setAnimationManager(&frames);
+      input.setSize(400.0F, 300.0F);
+      input.layout(renderer);
+    }
+    void finger(float px) {
+      InputClock::now += 8;
+      const auto scale = InputArea::PointerData{.axisSource = AxisSource::Finger, .axisValue = 1.0}.scrollDelta(1.0F);
+      input.inputArea()->dispatchAxis(100.0F, 100.0F, PointerAxis::Vertical, AxisSource::Finger, px / scale, 0, 0, 0.0F);
+    }
+    // Runs `move` and returns how far it scrolled the text, measured on a row that is on screen before and after.
+    template <typename Move> float scrolledBy(Move move) {
+      std::size_t row = input.firstByte();
+      while (!input.visibleAt(row) || input.visibleAt(row)->y < 140.0F) ++row;
+      const float before = input.visibleAt(row)->y;
+      move();
+      input.layout(renderer);
+      const auto after = input.visibleAt(row);
+      check(after.has_value(), "the text on screen stays on screen across a page load");
+      return before - after->y;
+    }
+    float frame() {
+      return scrolledBy([&] { frames.tickAt(time += std::chrono::milliseconds(8)); });
+    }
+  };
+
+  void scrollsAcrossPages(std::string text) {
+    const auto size = text.size();
+    ScrollBench bench(std::move(text), {10, 20});
+    check(bench.input.firstByte() == 0 && bench.input.value().size() < size, "one page of the text is loaded");
+    for (int i = 0; i < 600; ++i) {
+      const float moved = bench.scrolledBy([&] { bench.finger(16.0F); });
+      check(std::abs(moved - 16.0F) < 1.01F, "the text follows the finger across page loads");
+    }
+    check(bench.input.firstByte() > 0, "scrolling loads the text ahead");
+    check(bench.input.selection() == Selection{10, 20}, "scrolling keeps the selection");
+    (void)bench.input.inputArea()->dispatchAxisStop(PointerAxis::Vertical);
+    float speed = bench.frame();
+    check(std::abs(speed - 16.0F) < 2.1F, "a glide starts at the finger's speed");
+    while (bench.frames.hasActive()) {
+      const float next = bench.frame();
+      check(next <= speed + 1.01F && next >= -0.01F, "a glide slows down evenly across page loads");
+      speed = next;
+    }
+    for (int i = 0; i < 600; ++i) {
+      const float moved = bench.scrolledBy([&] { bench.finger(-14.0F); });
+      check(std::abs(moved + 14.0F) < 1.01F, "the text follows the finger back");
+    }
+    bench.input.inputArea()->dispatchKey(XKB_KEY_Right, 0, 0, true);
+    bench.input.layout(bench.renderer);
+    check(bench.input.selection() == Selection{20, 20} && bench.input.visibleAt(20), "a key returns to the selection");
+    for (int i = 0; i < 600; ++i) {
+      bench.finger(16.0F);
+      bench.input.layout(bench.renderer);
+    }
+    check(!bench.input.visibleAt(20) && bench.input.selectedText().empty(), "a caret is not a selection");
+    bench.input.textInputApplyEdit({.commitText = "b", .hasCommitText = true});
+    bench.input.layout(bench.renderer);
+    check(bench.doc->text().read(20, 1) == "b" && bench.input.visibleAt(20), "typing edits at the caret and shows it");
+  }
+
+  void scrolling() {
+    std::string lines;
+    for (int i = 0; i < 3000; ++i) lines += std::string(static_cast<std::size_t>(i * 7 % 90), 'a') + "\n";
+    scrollsAcrossPages(lines);
+    scrollsAcrossPages(std::string(200000, 'a'));
+
+    ScrollBench end(lines, {lines.size(), lines.size()});
+    check(end.input.visibleAt(lines.size()).has_value(), "the caret at the end is on screen");
+    for (int i = 0; i < 40; ++i) end.finger(16.0F);
+    end.input.layout(end.renderer);
+    (void)end.input.inputArea()->dispatchAxisStop(PointerAxis::Vertical);
+    while (end.frames.hasActive()) {
+      end.frames.tickAt(end.time += std::chrono::milliseconds(8));
+      end.input.layout(end.renderer);
+    }
+    const auto last = end.input.visibleAt(lines.size());
+    check(last && last->y > 250.0F, "text pulled past the end of the document returns to it");
   }
 
   void large() {
@@ -325,5 +435,5 @@ int main() {
   typingRuns();
   typingInput();
   editFilter();
-  scrolledAway();
+  scrolling();
 }

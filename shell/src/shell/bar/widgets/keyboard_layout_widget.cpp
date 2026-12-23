@@ -17,7 +17,6 @@
 #include <memory>
 #include <optional>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,13 +28,10 @@ namespace {
 
 } // namespace
 
-KeyboardLayoutWidget::KeyboardLayoutWidget(
-    CompositorPlatform& platform, const TrayService* tray, Options options,
-    std::unordered_map<std::string, std::string> customLabels
-)
+KeyboardLayoutWidget::KeyboardLayoutWidget(CompositorPlatform& platform, const TrayService* tray, Options options)
     : m_platform(platform), m_tray(tray), m_displayMode(options.display), m_showGlyph(options.showGlyph),
       m_showLabel(options.showLabel), m_hideWhenSingleLayout(options.hideWhenSingleLayout),
-      m_customLabels(std::move(customLabels)), m_glyphName(std::move(options.glyph)),
+      m_glyphName(std::move(options.glyph)),
       m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)) {
   if (m_glyphName.empty()) {
     m_glyphName = "keyboard";
@@ -231,8 +227,8 @@ void KeyboardLayoutWidget::sync(Renderer& renderer) {
     m_refreshTimer.stop();
   }
   std::string layoutLabel = inputMethod.has_value()
-      ? resolveInputMethodLabel(layoutName, m_displayMode, m_customLabels)
-      : resolveKeyboardLayoutLabel(layoutName, m_displayMode, m_customLabels);
+      ? resolveInputMethodLabel(layoutName, m_displayMode)
+      : formatKeyboardLayoutLabel(layoutName, m_displayMode);
   if (m_isVertical) {
     layoutLabel = StringUtils::truncateUtf8CodePoints(layoutLabel, 3);
   }

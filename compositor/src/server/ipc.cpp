@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "core/log.h"
+#include "input/cursor.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
@@ -55,7 +56,7 @@ namespace andromeda {
                {"accent_secondary", rgbaHex(colors.accentSecondary)},
                {"warning", rgbaHex(colors.warning)},
                {"error", rgbaHex(colors.error)},
-               {"insert_hint", rgbaHex(colors.insertHint)},
+               {"insert_hint", rgbaHex(insertHintColor(colors))},
                {"backdrop", rgbaHex(colors.backdrop)},
                {"shadow", rgbaHex(colors.shadow)},
                {"border",
@@ -689,6 +690,9 @@ namespace andromeda {
         return R"({"err":"audio feed could not start"})";
       }
       return R"({"ok":true})";
+    }
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
+      cursor->flushGrabMotion();
     }
     if (req.is_discarded() || !req.is_object() || !req.contains("cmd") || !req["cmd"].is_string()) {
       return R"({"err":"malformed request"})";

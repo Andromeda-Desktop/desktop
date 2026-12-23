@@ -271,15 +271,16 @@ namespace andromeda {
       wlr_scene_node_destroy(&state.deckTree->node);
       state.deckTree = nullptr;
     }
-    bool ungated = false;
+    bool left = false;
     for (const auto& card : state.cards) {
+      left = left || card->deckDrawn || card->deckGated;
       card->inDeck = false;
       card->frameOutput = nullptr;
       card->deckArea.reset();
-      ungated = ungated || card->deckGated;
       card->deckGated = false;
+      card->deckDrawn = false;
     }
-    if (ungated) {
+    if (left) {
       m_server->scheduleSuspensionSync();
     }
     state.deckPicks.clear();
@@ -573,7 +574,6 @@ namespace andromeda {
     };
 
     std::vector<wlr_scene_node*> liveCards;
-    bool gatingChanged = false;
     for (size_t k = 0; k < state.cards.size(); ++k) {
       Card& card = *state.cards[k];
       card.deckArea.reset();
@@ -586,7 +586,6 @@ namespace andromeda {
           && place != nullptr
           && place->workspace < deck.cards.size()
           && !deck.cards[place->workspace].inBand;
-      gatingChanged = gatingChanged || gated != card.deckGated;
       card.deckGated = gated;
       const ReflowKey returnKey{.owner = card.view};
       std::optional<ov::Rect> flying;
@@ -684,7 +683,12 @@ namespace andromeda {
       card.opacity = shownInBake ? static_cast<float>(card.filter.current()) : 0.0F;
       layoutCard(card, liveTarget);
     }
-    if (gatingChanged) {
+    bool drawnChanged = false;
+    for (const auto& card : state.cards) {
+      drawnChanged = drawnChanged || card->deckDrawn == card->deckGated;
+      card->deckDrawn = !card->deckGated;
+    }
+    if (drawnChanged) {
       m_server->scheduleSuspensionSync();
     }
 

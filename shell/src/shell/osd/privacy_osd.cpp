@@ -1,6 +1,5 @@
 #include "shell/osd/privacy_osd.h"
 
-#include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/osd/osd_overlay.h"
@@ -43,24 +42,18 @@ namespace {
 
 } // namespace
 
-PrivacyOsd::State PrivacyOsd::fromPipewireState(const PrivacyState& privacyState) const {
+PrivacyOsd::State PrivacyOsd::fromPipewireState(const PrivacyState& privacyState) {
   State out;
   for (const auto& capture : privacyState.captures) {
     switch (capture.kind) {
     case PrivacyCaptureKind::Microphone:
-      if (!m_micFilter.matches(capture.appName)) {
-        out.mic = true;
-      }
+      out.mic = true;
       break;
     case PrivacyCaptureKind::Camera:
-      if (!m_camFilter.matches(capture.appName)) {
-        out.camera = true;
-      }
+      out.camera = true;
       break;
     case PrivacyCaptureKind::Screen:
-      if (!m_screenFilter.matches(capture.appName)) {
-        out.screen = true;
-      }
+      out.screen = true;
       break;
     }
   }
@@ -68,19 +61,6 @@ PrivacyOsd::State PrivacyOsd::fromPipewireState(const PrivacyState& privacyState
 }
 
 void PrivacyOsd::bindOverlay(OsdOverlay& overlay) { m_overlay = &overlay; }
-
-void PrivacyOsd::configure(const Config& config) {
-  m_micFilter.update("shell.privacy.mic_filter_regex", config.shell.privacy.micFilterRegex);
-  m_camFilter.update("shell.privacy.cam_filter_regex", config.shell.privacy.camFilterRegex);
-  m_screenFilter.update("shell.privacy.screen_filter_regex", config.shell.privacy.screenFilterRegex);
-}
-
-void PrivacyOsd::onConfigReload(const Config& config, const PipeWireService* service) {
-  configure(config);
-  if (service != nullptr) {
-    m_lastState = fromPipewireState(service->privacyState());
-  }
-}
 
 void PrivacyOsd::onPrivacyStateChanged(const PipeWireService& service) {
   const State current = fromPipewireState(service.privacyState());

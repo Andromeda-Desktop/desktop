@@ -1,13 +1,13 @@
 #include "scene/text_buffer.h"
 
 #include "core/log.h"
-#include "design_tokens.h"
 #include "wlr.h"
 
 extern "C" {
 #include <wlr/interfaces/wlr_buffer.h>
 }
 
+#include <algorithm>
 #include <cairo.h>
 #include <chrono>
 #include <format>
@@ -112,31 +112,71 @@ namespace andromeda {
     }
   }
 
-  static TextBufferResult renderTextBufferHere(const TextBufferParams& params) {
-    const double scale = std::max(1.0, params.scale);
+  // An output's scale is a float, so a whole number of pixels can land a hair above itself.
+  static constexpr double kPixelNoise = 1e-3;
 
-    // Measure text with a throwaway 1×1 surface, scaled for HiDPI.
-    cairo_surface_t* measureSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
-    cairo_t* measureCr = cairo_create(measureSurface);
-    cairo_scale(measureCr, scale, scale);
-    useGrayscaleAntialias(measureCr);
-    PangoLayout* measureLayout = pango_cairo_create_layout(measureCr);
+  int rasterPixels(double logical, double scale) {
+    return std::max(1, static_cast<int>(std::ceil(logical * scale - kPixelNoise)));
+  }
+
+  double rasterScale(const wlr_output* output) {
+    return output != nullptr && output->scale > 0.0F ? static_cast<double>(output->scale) : 1.0;
+  }
+
+  std::string tokenFont(const Tokens::Type& type, double ui) {
+    return std::format("{} {}px", Tokens::fontFamily, type.size * ui);
+  }
+
+  wlr_scene_buffer* addTextNode(wlr_scene_tree* parent, const TextBufferResult& rendered) {
+    if (rendered.buffer == nullptr) {
+      return nullptr;
+    }
+    wlr_scene_buffer* node = wlr_scene_buffer_create(parent, rendered.buffer);
+    wlr_buffer_drop(rendered.buffer);
+    if (node != nullptr) {
+      wlr_scene_buffer_set_dest_size(node, rendered.logicalWidth, rendered.logicalHeight);
+      node->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
+    }
+    return node;
+  }
+
+  static TextBufferResult renderTextBufferHere(const TextBufferParams& params) {
+    const double scale = params.scale > 0.0 ? params.scale : 1.0;
+    const auto device = [scale](int logical) { return static_cast<int>(std::lround(logical * scale)); };
+
+    // The layout is shaped in device pixels, so glyph advances round on the output's own grid.
     PangoFontDescription* fontDesc = pango_font_description_from_string(params.font.c_str());
-    pango_layout_set_font_description(measureLayout, fontDesc);
-    const auto shapeLayout = [&params](PangoLayout* layout, int width) {
+    const double fontScale = scale * params.fontScale;
+    if (pango_font_description_get_size_is_absolute(fontDesc)) {
+      pango_font_description_set_absolute_size(fontDesc, pango_font_description_get_size(fontDesc) * fontScale);
+    }
+    const auto makeLayout = [&](cairo_t* cr, int width) {
+      useGrayscaleAntialias(cr);
+      PangoLayout* layout = pango_cairo_create_layout(cr);
+      // Point sizes, the description's and the markup's, scale through the resolution.
+      PangoContext* context = pango_layout_get_context(layout);
+      const double dpi =
+          pango_cairo_font_map_get_resolution(PANGO_CAIRO_FONT_MAP(pango_context_get_font_map(context)));
+      pango_cairo_context_set_resolution(context, dpi * fontScale);
+      pango_layout_context_changed(layout);
+      pango_layout_set_font_description(layout, fontDesc);
       pango_layout_set_width(layout, width * PANGO_SCALE);
       if (params.ellipsize) {
         pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
         pango_layout_set_single_paragraph_mode(layout, TRUE);
       } else {
         pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
-        pango_layout_set_indent(layout, -params.hangingIndent * PANGO_SCALE);
+        pango_layout_set_indent(layout, -device(params.hangingIndent) * PANGO_SCALE);
       }
+      pango_layout_set_markup(layout, params.markup.c_str(), -1);
+      return layout;
     };
-    shapeLayout(measureLayout, params.maxWidth);
-    pango_layout_set_markup(measureLayout, params.markup.c_str(), -1);
 
-    // pango_layout_get_pixel_size returns logical (pre-transform) dimensions.
+    // Measure with a throwaway 1×1 surface.
+    const int maxWidth = std::max(1, device(params.maxWidth));
+    cairo_surface_t* measureSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t* measureCr = cairo_create(measureSurface);
+    PangoLayout* measureLayout = makeLayout(measureCr, maxWidth);
     int textW = 0;
     int textH = 0;
     pango_layout_get_pixel_size(measureLayout, &textW, &textH);
@@ -144,31 +184,20 @@ namespace andromeda {
     cairo_destroy(measureCr);
     cairo_surface_destroy(measureSurface);
 
-    // Compute logical and device-pixel dimensions.
-    const int logicalW = textW + params.padding * 2;
-    const int logicalH = textH + params.padding * 2;
-    int pixelW = static_cast<int>(std::ceil(logicalW * scale));
-    int pixelH = static_cast<int>(std::ceil(logicalH * scale));
-    pixelW = std::max(pixelW, 1);
-    pixelH = std::max(pixelH, 1);
-
-    // Render to a CairoBuffer at device-pixel resolution.
-    CairoBuffer* cairoBuf = createCairoBuffer(pixelW, pixelH);
+    // The logical size holds every device pixel of the text, so the pixel the scene may cut is empty.
+    const auto logical = [scale](int pixels) { return static_cast<int>(std::ceil(pixels / scale - kPixelNoise)); };
+    const int logicalW = logical(textW) + params.padding * 2;
+    const int logicalH = logical(textH) + params.padding * 2;
+    CairoBuffer* cairoBuf = createCairoBuffer(rasterPixels(logicalW, scale), rasterPixels(logicalH, scale));
     cairo_t* cr = cairo_create(cairoBuf->surface);
-    cairo_scale(cr, scale, scale);
-    useGrayscaleAntialias(cr);
 
     // Background.
     cairo_set_source_rgba(cr, params.bgR, params.bgG, params.bgB, params.bgA);
     cairo_paint(cr);
 
-    // Text (all coordinates are logical; cairo_scale handles device mapping).
-    PangoLayout* layout = pango_cairo_create_layout(cr);
-    pango_layout_set_font_description(layout, fontDesc);
     // An ellipsized line keeps the measuring width: shaping it to its own measured width can round into a second cut.
-    shapeLayout(layout, params.ellipsize ? params.maxWidth : textW);
-    pango_layout_set_markup(layout, params.markup.c_str(), -1);
-    cairo_move_to(cr, params.padding, params.padding);
+    PangoLayout* layout = makeLayout(cr, params.ellipsize ? maxWidth : textW);
+    cairo_move_to(cr, device(params.padding), device(params.padding));
     pango_cairo_show_layout(cr, layout);
 
     g_object_unref(layout);
@@ -267,10 +296,11 @@ namespace andromeda {
 
   void stopTextRendering() { TextThread::instance().stop(); }
 
-  void warmTextRendering() {
-    // Warms the text thread's font sets with the overview chrome's sizes and weights (overview/chrome.cpp), at the two
-    // device scales outputs round to (ceil of the output scale), one idle job per font set. The symbols (·, ▾, ▏) load
-    // the fallback font.
+  void warmTextRendering(std::vector<double> scales) {
+    // Warms the text thread's font sets with the overview chrome's sizes and weights (overview/chrome.cpp), one idle job
+    // per font set. The symbols (·, ▾, ▏) load the fallback font.
+    std::ranges::sort(scales);
+    scales.erase(std::ranges::unique(scales).begin(), scales.end());
     std::string markup;
     for (const char* weight : {"normal", "500", "600", "bold"}) {
       markup += std::string("<span weight='") + weight + "'>Desktop 1 · ▾ ▏ +</span>";
@@ -279,12 +309,10 @@ namespace andromeda {
     const Tokens::Type* const types[] = {
         &Tokens::typeCaption, &Tokens::typeFootnote, &Tokens::typeBody, &Tokens::typeLarge
     };
-    for (const double scale : {1.0, 2.0}) {
+    for (const double scale : scales) {
       for (const Tokens::Type* type : types) {
-        const bool last = scale == 2.0 && type == types[std::size(types) - 1];
-        // The chrome's font strings (overview/chrome.cpp tokenFont): another family would leave its fonts cold.
-        TextThread::instance().postIdle([markup, scale, last, start,
-                                         font = std::format("{} {}px", Tokens::fontFamily, type->size)] {
+        const bool last = scale == scales.back() && type == types[std::size(types) - 1];
+        TextThread::instance().postIdle([markup, scale, last, start, font = tokenFont(*type)] {
           if (wlr_buffer* buffer = renderTextBufferHere({.markup = markup, .font = font, .scale = scale}).buffer) {
             wlr_buffer_drop(buffer);
           }

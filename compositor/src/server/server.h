@@ -29,6 +29,7 @@
 #include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
+#include "view/window_motion.h"
 
 #include <array>
 #include <chrono>
@@ -197,7 +198,9 @@ namespace andromeda {
   class ShmResidencyBarrier;
   class SyncobjSupersededRelease;
   class SyncobjUnmapRelease;
+  class GrowMotion;
   class HintRect;
+  class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
   class LayerSurface;
@@ -678,6 +681,8 @@ namespace andromeda {
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked();
     void darkenForSleep(bool dark);
+    // An output's configured-state run finished: a sleep may wait for its power-off.
+    void noteOutputSettled();
     void unlockSession();
     // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
     [[nodiscard]] bool sessionUnlockAllowed() const {
@@ -731,8 +736,15 @@ namespace andromeda {
     // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
     // owner's tree and reaped at the end of that tick; outside one it is freed at once.
     void dropCloseSnapshot(CloseSnapshotId id);
-    // The snapshot moves and scales into `box` (layout coordinates) as it fades, instead of shrinking in place.
-    void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box);
+    // The snapshot moves and scales into `box` (layout coordinates) and fades as it arrives, instead of shrinking in
+    // place. `speed` is the window's own when it was captured (WindowMotion::speed).
+    void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
+    // Takes the snapshot off the screen and returns what it showed; nullopt once it has finished.
+    [[nodiscard]] std::optional<WindowMotion> takeCloseSnapshot(CloseSnapshotId id);
+    // Keeps the picture of a closed popup until it has faded.
+    void showPopupReturn(std::unique_ptr<PopupReturn> picture);
+    // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
+    [[nodiscard]] std::optional<GrowMotion> takePopupReturn(const wlr_scene_tree* host, const wlr_box& box);
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
     [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
 
@@ -1196,8 +1208,11 @@ namespace andromeda {
       void release() { m_hold = Hold::None; }
       // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
       void drop(wlr_scene_tree* parking);
-      // Minimize: move, scale and fade into the dock icon box on one spring.close (rulebook P16 Return, proto windows.js).
-      void setTarget(const wlr_box& box);
+      // Minimize: move and scale into the dock icon box on spring.close, and fade once most of the way is done
+      // (rulebook P16 Return).
+      void setTarget(const wlr_box& box, const std::array<double, 4>& speed);
+      // What it shows and hides it for good; nullopt when it already ended.
+      [[nodiscard]] std::optional<WindowMotion> take();
       // Place the captured box at a canvas origin in output-root coordinates, or hide it while its workspace is not
       // showing.
       void present(int canvasX, int canvasY, bool visible);
@@ -1205,12 +1220,16 @@ namespace andromeda {
       [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
       bool tickAnimations(double nowMsec) override;
       [[nodiscard]] bool hasActiveAnimations() const override {
-        return !m_dropped && (m_hold != Hold::None || m_alpha.animating() || m_slide.animating());
+        return m_hold != Hold::None || m_alpha.animating() || m_slide.animating() || m_travel.animating();
       }
       [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
 
     private:
+      void end();
       void applyPresentation();
+      [[nodiscard]] bool targeted() const;
+      // The target, or the box the close style shrinks to, in the tree's parent coordinates.
+      [[nodiscard]] wlr_box endBox() const;
       void applyShrink(int width, int height);
       void applyFade();
 
@@ -1232,6 +1251,10 @@ namespace andromeda {
       double m_shrinkTo = 1.0;
       // Minimize: the dock icon box in layout coordinates the snapshot moves and scales into.
       std::optional<wlr_box> m_target;
+      // Progress from the captured box to m_target.
+      AnimatedValue m_travel;
+      wlr_box m_shown{}; // the box last presented, in the tree's parent coordinates
+      bool m_taken = false;
       // Each copied buffer with its captured opacity, position and size relative to the content tree.
       struct Buffer {
         wlr_scene_buffer* node = nullptr;
@@ -1261,7 +1284,6 @@ namespace andromeda {
       // A held snapshot stays as captured until released, or until kMaxCloseHoldMs after its first tick (Timing).
       enum class Hold : uint8_t { None, Armed, Timing };
       Hold m_hold = Hold::None;
-      bool m_dropped = false;
       double m_heldSinceMsec = 0.0;
       std::vector<BorderSnapshot> m_borders;
       ShadowSnapshot m_shadow;
@@ -1557,6 +1579,7 @@ namespace andromeda {
     // unique_ptr because the registry holds raw pointers to these: a vector of
     // values would move them out from under it on reallocation.
     std::vector<std::unique_ptr<CloseSnapshot>> m_closeSnapshots;
+    std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.
     // Recreates the Wayland and IPC socket files when something deletes them (socket_recovery.h).

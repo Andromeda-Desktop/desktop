@@ -53,6 +53,17 @@ namespace andromeda {
     m_animH.retarget(height, durationMs, curve);
   }
 
+  void ViewPresentation::settleTo(int width, int height, const SpringConfig& spring, std::array<double, 2> speed) {
+    m_animW.snap(m_width);
+    m_animW.settleSpring(width, spring, speed[0]);
+    m_animH.snap(m_height);
+    m_animH.settleSpring(height, spring, speed[1]);
+  }
+
+  std::array<double, 2> ViewPresentation::speed() const {
+    return {m_animW.animating() ? m_animW.velocity() : 0.0, m_animH.animating() ? m_animH.velocity() : 0.0};
+  }
+
   void ViewPresentation::snapTo(int width, int height) {
     m_animW.snap(width);
     m_animH.snap(height);

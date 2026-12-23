@@ -2465,12 +2465,12 @@ static bool test_backdrop_probe(struct fixture* fixture) {
     const float expected = (float)pow(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2], 1.0 / 2.2);
     struct fx_backdrop_luminance luminance = {-1.0f, -1.0f, -1.0f};
     ok &= backdrop_probe_sample(fixture, probe, c, &luminance);
-    // A flat colour: the darkest and brightest sample equal the mean.
+    // A flat colour: both quartiles equal the mean.
     const float error = fmaxf(fabsf(luminance.mean - expected),
-                              fmaxf(fabsf(luminance.darkest - expected), fabsf(luminance.brightest - expected)));
+                              fmaxf(fabsf(luminance.lower - expected), fabsf(luminance.upper - expected)));
     if (ok && error > 1.5f / 255.0f) {
-      fprintf(stderr, "  colour %zu: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance.mean, luminance.darkest,
-              luminance.brightest, expected);
+      fprintf(stderr, "  colour %zu: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance.mean, luminance.lower,
+              luminance.upper, expected);
       ok = false;
     }
   }
@@ -2531,10 +2531,10 @@ static bool test_backdrop_probe_batch(struct fixture* fixture) {
       }
       const float expected = (float)pow(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2], 1.0 / 2.2);
       const float error = fmaxf(fabsf(luminance[i].mean - expected),
-                                fmaxf(fabsf(luminance[i].darkest - expected), fabsf(luminance[i].brightest - expected)));
+                                fmaxf(fabsf(luminance[i].lower - expected), fabsf(luminance[i].upper - expected)));
       if (error > 1.5f / 255.0f) {
         fprintf(stderr, "  probe %d: luminance %.4f %.4f %.4f, expected %.4f\n", i, luminance[i].mean,
-                luminance[i].darkest, luminance[i].brightest, expected);
+                luminance[i].lower, luminance[i].upper, expected);
         ok = false;
       }
     }
@@ -2725,6 +2725,46 @@ static bool test_buffer_tint(struct fixture* fixture) {
       }
     }
   }
+  return ok;
+}
+
+// At scale 2 a buffer whose exact box starts and ends on half logical pixels fills exactly the odd device pixels between
+// them, and an opaque buffer still shows what lies around its exact box.
+static bool test_buffer_exact_box(struct fixture* fixture) {
+  static const float red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH / 2, TEST_HEIGHT / 2, blue);
+  struct wlr_buffer* icon = painted_buffer(fixture, red);
+  struct wlr_scene_buffer* node = wlr_scene_buffer_create(&scene->tree, icon);
+  wlr_scene_buffer_set_dest_size(node, TEST_WIDTH / 2, TEST_HEIGHT / 2);
+  const struct wlr_fbox exact = {.x = 1.5, .y = 1.5, .width = 5, .height = 5};
+  wlr_scene_buffer_set_exact_box(node, &exact);
+
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  wlr_output_state_set_scale(&state, 2);
+  const struct wlr_drm_format* format = get_render_format(fixture, DRM_FORMAT_ARGB8888);
+  struct wlr_swapchain* swapchain =
+      format != NULL ? wlr_swapchain_create(fixture->allocator, TEST_WIDTH, TEST_HEIGHT, format) : NULL;
+  struct wlr_scene_output_state_options options = {.swapchain = swapchain};
+  bool ok = check(
+      swapchain != NULL && wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL,
+      "scene renders"
+  );
+  static const struct {
+    int at;
+    bool inside;
+  } probes[] = {{2, false}, {3, true}, {12, true}, {13, false}};
+  for (size_t i = 0; ok && i < sizeof(probes) / sizeof(probes[0]); i++) {
+    uint8_t pixel[4];
+    ok = fixture_read_pixel(fixture, state.buffer, probes[i].at, probes[i].at, pixel)
+        && check((pixel[2] > 250 && pixel[0] < 5) == probes[i].inside, "the exact box ends on its device pixel");
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_output_state_finish(&state);
+  wlr_buffer_drop(icon);
+  wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }
 
@@ -3098,6 +3138,90 @@ static bool test_blur_pending_flush(struct fixture* fixture) {
   return ok;
 }
 
+// The largest channel difference between the frame drawn from its damage alone and the same scene drawn whole, or -1.
+static int partial_frame_error(
+    struct fixture* fixture, struct wlr_scene_output* output, struct wlr_swapchain* swapchain
+) {
+  uint8_t partial[TEST_WIDTH * TEST_HEIGHT * 4], whole[TEST_WIDTH * TEST_HEIGHT * 4];
+  struct wlr_output_state state;
+  struct wlr_buffer* buffer = render_frame(output, swapchain, &state);
+  bool ok = buffer != NULL && read_buffer(fixture, buffer, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, partial);
+  if (buffer != NULL) {
+    wlr_buffer_unlock(buffer);
+  }
+  wlr_output_state_finish(&state);
+  if (!ok || !blur_model_render(fixture, output, whole)) {
+    return -1;
+  }
+  int error = 0;
+  for (size_t i = 0; i < sizeof(whole); i++) {
+    const int difference = abs((int)partial[i] - (int)whole[i]);
+    error = difference > error ? difference : error;
+  }
+  return error;
+}
+
+// Damage above a live blur redraws only itself; damage below one grows by the blur's reach. Either way the partial frame
+// equals the scene drawn whole.
+static bool test_blur_backdrop_damage(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  // One pass of radius 1 reaches 4 px.
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_rect* below = wlr_scene_rect_create(&scene->tree, 1, 1, red);
+  wlr_scene_node_set_position(&below->node, 2, 2);
+  struct wlr_scene_tree* panel = wlr_scene_tree_create(&scene->tree);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(panel, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_scene_rect* above = wlr_scene_rect_create(panel, 2, 2, blue);
+  wlr_scene_node_set_position(&above->node, 7, 7);
+  bool ok = check(swapchain != NULL, "backdrop damage swapchain") && warm_up(output, swapchain);
+
+  wlr_scene_node_set_position(&above->node, 8, 7);
+  // The frame also draws, and puts back, the reach around what it changes.
+  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above a live blur changes only itself");
+  ok = ok && warm_up(output, swapchain);
+  wlr_scene_node_set_position(&below->node, 3, 2);
+  ok = ok && frame_damage_is(output, swapchain, 0, 0, 12, 11, "a move below a live blur grows by its reach");
+  ok = ok && warm_up(output, swapchain);
+  wlr_scene_update_batch_begin(scene);
+  wlr_scene_node_set_position(&above->node, 7, 7);
+  wlr_scene_update_batch_end(scene);
+  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above it in a batch changes only itself");
+
+  uint32_t seed = 20261223;
+  struct wlr_scene_rect* rects[2] = {below, above};
+  for (int step = 0; ok && step < 200; step++) {
+    struct wlr_scene_rect* rect = rects[blur_model_next(&seed) % 2];
+    const uint32_t op = blur_model_next(&seed) % 6;
+    const int x = (int)(blur_model_next(&seed) % TEST_WIDTH), y = (int)(blur_model_next(&seed) % TEST_HEIGHT);
+    if (op <= 1) {
+      wlr_scene_node_set_position(&rect->node, x, y);
+    } else if (op == 2) {
+      const float colour[4] = {x / 16.0f, y / 16.0f, 0.5f, 1};
+      wlr_scene_rect_set_color(rect, colour);
+    } else if (op == 3) {
+      wlr_scene_node_set_enabled(&rect->node, !rect->node.enabled);
+    } else if (op == 4) {
+      // Over the blur and under it by turns.
+      wlr_scene_node_reparent(&above->node, above->node.parent == panel ? &scene->tree : panel);
+      wlr_scene_node_place_below(&above->node, above->node.parent == panel ? &blur->node : &panel->node);
+    } else if (above->node.parent == panel) {
+      wlr_scene_node_place_above(&above->node, &blur->node);
+    }
+    const int error = partial_frame_error(fixture, output, swapchain);
+    if (error < 0 || error > 1) {
+      fprintf(stderr, "  step %d op %u: error %d\n", step, op, error);
+      ok = check(false, "a frame drawn from its damage equals the scene drawn whole");
+    }
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Two glass nodes at one strength over a still backdrop share one whole-output blur. A small backdrop change far from
 // one node, then a move of that node, blurs only what the change touched: not the whole output again.
 static bool test_blur_strength_partial(struct fixture* fixture) {
@@ -3221,7 +3345,7 @@ static bool test_corner_split(struct fixture* fixture) {
 
 // Liquid glass with lens, rim and tint over a gradient; `shaped` gives the glass its own box inside the quad.
 static bool glass_split_case(
-    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner, bool soft_rim,
+    struct fixture* fixture, bool whole, bool shaped, float liquid, float corner,
     uint8_t out[GLASS_SIZE * GLASS_SIZE][4]
 ) {
   static uint8_t backdrop[GLASS_SIZE * GLASS_SIZE * 4], sharp[GLASS_SIZE * GLASS_SIZE * 4];
@@ -3258,7 +3382,6 @@ static bool glass_split_case(
         .corners = {.top_left = corner, .top_right = corner, .bottom_left = corner, .bottom_right = corner},
         .liquid = liquid,
         .rim = 0.3f,
-        .soft_rim = soft_rim,
         .lens = 0.6f,
         .tint_mix = {0.1f, 0.2f, 0.3f, 0.25f},
         .lens_texture = lens,
@@ -3288,9 +3411,9 @@ static bool test_glass_split(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4], flat[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (int shaped = 0; ok && shaped <= 1; shaped++) {
-    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, false, whole)
-        && glass_split_case(fixture, false, shaped, 0.55f, 6, false, split)
-        && glass_split_case(fixture, true, shaped, 0.0f, 6, false, flat);
+    ok &= glass_split_case(fixture, true, shaped, 0.55f, 6, whole)
+        && glass_split_case(fixture, false, shaped, 0.55f, 6, split)
+        && glass_split_case(fixture, true, shaped, 0.0f, 6, flat);
     ok &= check(!ok || memcmp(whole, flat, sizeof(whole)) != 0, "the liquid band bends the backdrop");
     for (int i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; i++) {
       if (memcmp(whole[i], split[i], 4) != 0) {
@@ -3304,26 +3427,6 @@ static bool test_glass_split(struct fixture* fixture) {
     }
   }
   return ok;
-}
-
-// A soft rim changes highlights on the upper and lower edges, but not geometry or the interior.
-static bool test_glass_soft_rim(struct fixture* fixture) {
-  static uint8_t standard[GLASS_SIZE * GLASS_SIZE][4], soft[GLASS_SIZE * GLASS_SIZE][4],
-      split[GLASS_SIZE * GLASS_SIZE][4];
-  if (!glass_split_case(fixture, true, true, 0.55f, 6, false, standard)
-      || !glass_split_case(fixture, true, true, 0.55f, 6, true, soft)
-      || !glass_split_case(fixture, false, true, 0.55f, 6, true, split)) {
-    return false;
-  }
-  bool ok = check(memcmp(soft, split, sizeof(split)) == 0, "the corner split preserves the soft rim");
-  bool changed[2] = {false, false};
-  for (size_t i = 0; ok && i < GLASS_SIZE * GLASS_SIZE; ++i) {
-    ok &= check(soft[i][3] == standard[i][3], "the shape is unchanged");
-    changed[i / GLASS_SIZE >= GLASS_SIZE / 2] |= memcmp(soft[i], standard[i], 3) != 0;
-  }
-  const size_t center = GLASS_SIZE / 2 * (GLASS_SIZE + 1);
-  return ok && check(changed[0] && changed[1], "both halves get a softer rim")
-      && check(memcmp(soft[center], standard[center], 4) == 0, "the flat interior is unchanged");
 }
 
 // A fading popup's exact blur keeps its rounded corners at whole-pixel and sub-pixel sizes, on both blur paths.
@@ -3686,7 +3789,7 @@ static bool test_glass_rotated_probe(struct fixture* fixture) {
   } while (ok && !sampled && wlr_scene_blur_backdrop_pending(blur) && now.tv_sec - start.tv_sec < 5);
   ok &= check(sampled, "the rotated glass takes a backdrop sample");
   if (ok && luminance.mean < 0.9f) {
-    fprintf(stderr, "  rotated probe luminance mean %.3f darkest %.3f\n", luminance.mean, luminance.darkest);
+    fprintf(stderr, "  rotated probe luminance mean %.3f darkest %.3f\n", luminance.mean, luminance.samples[0]);
     ok = false;
   }
   wlr_scene_node_destroy(&scene->tree.node);
@@ -3743,14 +3846,259 @@ static bool test_glass_split_full_corners(struct fixture* fixture) {
   static uint8_t whole[GLASS_SIZE * GLASS_SIZE][4], split[GLASS_SIZE * GLASS_SIZE][4];
   bool ok = true;
   for (float corner = 6.0f; ok && corner <= GLASS_SIZE / 2; corner += 0.125f) {
-    ok = glass_split_case(fixture, true, true, 0.55f, corner, false, whole)
-        && glass_split_case(fixture, false, true, 0.55f, corner, false, split);
+    ok = glass_split_case(fixture, true, true, 0.55f, corner, whole)
+        && glass_split_case(fixture, false, true, 0.55f, corner, split);
     if (ok && memcmp(whole, split, sizeof(whole)) != 0) {
       fprintf(stderr, "  corner %.3f: split glass differs from whole\n", corner);
       ok = false;
     }
   }
   return ok;
+}
+
+static const struct fx_glass kRoleGlass = {
+    .on = true,
+    .white = {0.12f, 0.50f, 1.9f, 1.75f},
+    .black = {0.42f, 0.96f, 1.8f, 1.2f},
+    .appear = 1.0f,
+    .bezel = 13.0f,
+    .bend = 100.0f,
+    .rim = 1.0f,
+    .shadow = 0.10f,
+};
+
+// Role glass over one flat colour, one px inside the canvas on every side.
+static bool role_glass_case(
+    struct fixture* fixture, const float backdrop[4], const struct fx_glass* glass, bool split, float scale,
+    enum wl_output_transform transform, uint8_t out[TEST_WIDTH * TEST_HEIGHT][4]
+) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1.04f, 0.95f, 1.25f);
+  const int size = (int)lroundf(TEST_WIDTH / scale);
+  const float px = 1.0f / scale;
+  wlr_scene_rect_create(&scene->tree, size, size, backdrop);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, size, size);
+  const struct wlr_fbox shape = {.x = px, .y = px, .width = size - 2 * px, .height = size - 2 * px};
+  wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f * px, 0.0f);
+  wlr_scene_blur_set_glass(blur, glass);
+  fx_renderer_split_blur_composite_for_test(fixture->renderer, split);
+  struct wlr_buffer* rendered = render_transformed(fixture, output, scale, transform);
+  fx_renderer_split_blur_composite_for_test(fixture->renderer, false);
+  bool ok = check(rendered != NULL, "role glass renders");
+  if (rendered != NULL) {
+    ok &= check(read_buffer(fixture, rendered, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, out), "pixel readback");
+    wlr_buffer_unlock(rendered);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+static float test_luma(const uint8_t pixel[4]) {
+  return (0.2126f * pixel[0] + 0.7152f * pixel[1] + 0.0722f * pixel[2]) / 255.0f;
+}
+
+// The flat face shows the role's brightness curve for any backdrop, ink and blur path, whatever the blur recipe grades.
+static bool test_glass_role_tone(struct fixture* fixture) {
+  static const float backdrops[][4] = {
+      {0, 0, 0, 1}, {0.25f, 0.25f, 0.25f, 1}, {0.5f, 0.5f, 0.5f, 1}, {1, 1, 1, 1}, {0.7f, 0.3f, 0.3f, 1}, {0.2f, 0.4f, 0.7f, 1},
+  };
+  bool ok = true;
+  for (size_t b = 0; b < sizeof(backdrops) / sizeof(backdrops[0]); b++) {
+    for (int ink = 0; ink <= 2; ink++) {
+      for (int split = 0; split <= 1; split++) {
+        uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+        struct fx_glass glass = kRoleGlass;
+        glass.ink = (float)ink / 2.0f;
+        if (!role_glass_case(fixture, backdrops[b], &glass, split != 0, 0.25f, WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+          return false;
+        }
+        const float v = 0.2126f * backdrops[b][0] + 0.7152f * backdrops[b][1] + 0.0722f * backdrops[b][2];
+        const float white = 0.12f + 0.38f * (1.0f - powf(1.0f - v, 1.9f));
+        const float black = 0.96f - 0.54f * (1.0f - powf(v, 1.8f));
+        const float expected = white + (black - white) * glass.ink;
+        const float shown = test_luma(pixels[TEST_WIDTH * TEST_HEIGHT / 2 + TEST_WIDTH / 2]);
+        if (fabsf(shown - expected) > 0.008f) {
+          fprintf(stderr, "  backdrop %zu ink %.1f split %d: shows %.3f, the curve gives %.3f\n", b, glass.ink, split,
+                  shown, expected);
+          ok = false;
+        }
+      }
+    }
+  }
+  return check(ok, "the face shows its brightness curve");
+}
+
+// The light lies on the screen's top and bottom edges and the dark line outside its left and right ones, also on an
+// output turned a quarter.
+static bool test_glass_role_edge(struct fixture* fixture) {
+  static const float grey[4] = {0.5f, 0.5f, 0.5f, 1};
+  bool ok = true;
+  for (int turned = 0; turned <= 1; turned++) {
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+    if (!role_glass_case(fixture, grey, &kRoleGlass, false, 1.0f,
+                         turned ? WL_OUTPUT_TRANSFORM_90 : WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+      return false;
+    }
+    const int middle = TEST_WIDTH / 2, last = TEST_WIDTH - 1;
+    // Index of the pixel `in` px from the edge the screen shows at its top (or bottom), or at its left (or right).
+    const int step = turned ? 1 : TEST_WIDTH, along = turned ? TEST_WIDTH : 1;
+    const float top = test_luma(pixels[1 * step + middle * along]);
+    const float bottom = test_luma(pixels[(last - 1) * step + middle * along]);
+    const float left = test_luma(pixels[middle * step + 1 * along]);
+    const float over = test_luma(pixels[0 * step + middle * along]);
+    const float beside = test_luma(pixels[middle * step + 0 * along]);
+    const float beyond = test_luma(pixels[middle * step + last * along]);
+    fprintf(stderr, "  turned %d: top %.3f bottom %.3f left %.3f, outside: top %.3f left %.3f right %.3f\n", turned, top,
+            bottom, left, over, beside, beyond);
+    ok &= check(top > left + 0.1f && bottom > left + 0.1f, "the light lies on the top and bottom edges");
+    ok &= check(fabsf(over - 0.5f) < 0.01f, "nothing darkens the backdrop above the glass");
+    ok &= check(beside < 0.45f && beyond < 0.45f, "the dark line lies outside the side edges");
+  }
+  return ok;
+}
+
+// Glass that does not exist yet shows the backdrop as it is.
+static bool test_glass_role_appear(struct fixture* fixture) {
+  static const float colour[4] = {0.8f, 0.4f, 0.2f, 1};
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+  struct fx_glass glass = kRoleGlass;
+  glass.appear = 0.0f;
+  if (!role_glass_case(fixture, colour, &glass, false, 1.0f, WL_OUTPUT_TRANSFORM_NORMAL, pixels)) {
+    return false;
+  }
+  bool ok = true;
+  for (size_t i = 0; i < TEST_WIDTH * TEST_HEIGHT; i++) {
+    for (int ch = 0; ch < 3; ch++) {
+      ok &= fabsf((float)pixels[i][ch] / 255.0f - colour[ch]) < 0.01f;
+    }
+  }
+  return check(ok, "glass at appear 0 is invisible");
+}
+
+static bool frame_pixels(
+    struct fixture* fixture, struct wlr_scene_output* output, struct wlr_swapchain* swapchain,
+    uint8_t out[TEST_WIDTH * TEST_HEIGHT][4]
+) {
+  struct wlr_output_state state;
+  struct wlr_buffer* buffer = render_frame(output, swapchain, &state);
+  const bool ok = check(buffer != NULL, "frame renders")
+      && check(read_buffer(fixture, buffer, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, out), "pixel readback");
+  if (buffer != NULL) {
+    wlr_buffer_unlock(buffer);
+  }
+  wlr_output_state_finish(&state);
+  return ok;
+}
+
+// `beside` is the blur of a second glass on the rest of the canvas, 0 for none: at another strength it draws from the
+// same scratch levels, at the same one both draw from one shared blur.
+static bool
+glass_role_partial_case(struct fixture* fixture, struct wlr_box box, float bend, int passes, float beside) {
+  static const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, passes, 1, 0, 1, 1, 1);
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
+  struct wlr_scene_rect* spot = wlr_scene_rect_create(&scene->tree, 2, 2, white);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, box.width, box.height);
+  wlr_scene_node_set_position(&blur->node, box.x, box.y);
+  const struct wlr_fbox shape = {.width = box.width, .height = box.height};
+  wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f, 0.0f);
+  struct fx_glass glass = kRoleGlass;
+  glass.blur = passes == 1 ? 1.3f : 2.5f;
+  glass.bend = bend;
+  wlr_scene_blur_set_glass(blur, &glass);
+  if (beside > 0.0f) {
+    const bool rows = box.width == TEST_WIDTH;
+    const struct wlr_box rest = {
+        .x = rows || box.x > 0 ? 0 : box.width,
+        .y = !rows || box.y > 0 ? 0 : box.height,
+        .width = rows ? TEST_WIDTH : TEST_WIDTH - box.width,
+        .height = rows ? TEST_HEIGHT - box.height : TEST_HEIGHT,
+    };
+    struct wlr_scene_blur* other = wlr_scene_blur_create(&scene->tree, rest.width, rest.height);
+    wlr_scene_node_set_position(&other->node, rest.x, rest.y);
+    const struct wlr_fbox other_shape = {.width = rest.width, .height = rest.height};
+    wlr_scene_blur_set_liquid_shape_exact(other, &other_shape, 3.0f, 0.0f);
+    glass.blur = beside;
+    wlr_scene_blur_set_glass(other, &glass);
+  }
+  bool ok = check(swapchain != NULL, "swapchain") && warm_up(output, swapchain);
+  int worst = 0, worst_at = 0, worst_spot = 0;
+  for (int at = 0; ok && at < TEST_WIDTH * TEST_HEIGHT / 4; at++) {
+    wlr_scene_node_set_position(&spot->node, at % (TEST_WIDTH / 2) * 2, at / (TEST_WIDTH / 2) * 2);
+    uint8_t partial[TEST_WIDTH * TEST_HEIGHT][4], whole[TEST_WIDTH * TEST_HEIGHT][4];
+    ok = frame_pixels(fixture, output, swapchain, partial);
+    wlr_scene_output_damage_whole_for_test(output);
+    ok = ok && frame_pixels(fixture, output, swapchain, whole);
+    for (int i = 0; ok && i < TEST_WIDTH * TEST_HEIGHT; i++) {
+      const int miss = abs((int)partial[i][1] - (int)whole[i][1]);
+      if (miss > worst) {
+        worst = miss;
+        worst_at = i;
+        worst_spot = at;
+      }
+    }
+  }
+  if (worst > 1) {
+    fprintf(stderr, "  glass %d,%d %dx%d bend %.0f passes %d beside %.1f: off by %d of 255 at %d,%d, spot at %d,%d\n",
+            box.x, box.y, box.width, box.height, bend, passes, beside, worst, worst_at % TEST_WIDTH,
+            worst_at / TEST_WIDTH, worst_spot % (TEST_WIDTH / 2) * 2, worst_spot / (TEST_WIDTH / 2) * 2);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  wlr_swapchain_destroy(swapchain);
+  return ok && worst <= 1;
+}
+
+// A small change under or beside role glass redraws every pixel whose bent edge or blur reads it, from a blur that is
+// fresh where they read: the partial frame equals a whole one.
+static bool test_glass_role_partial(struct fixture* fixture) {
+  static const struct wlr_box boxes[] = {{0, 0, 16, 16}, {0, 0, 16, 10}, {0, 6, 16, 10}, {0, 0, 10, 16}, {6, 0, 10, 16}};
+  bool ok = true;
+  for (size_t b = 0; b < sizeof(boxes) / sizeof(boxes[0]); b++) {
+    ok &= glass_role_partial_case(fixture, boxes[b], 20.0f, 1, 0.0f);
+    ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 2, 0.0f);
+    if (b > 0) {
+      ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 1, 0.8f);
+      ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 1, 1.3f);
+    }
+  }
+  return check(ok, "a partial frame of role glass equals a whole frame");
+}
+
+// The blur keeps its logical size on a scaled output.
+static bool test_blur_output_scale(struct fixture* fixture) {
+  static const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
+  float shown[2] = {0, 0};
+  for (int doubled = 0; doubled <= 1; doubled++) {
+    const float scale = doubled ? 2.0f : 1.0f;
+    const int size = TEST_WIDTH / (doubled + 1);
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+    wlr_scene_rect_create(&scene->tree, size, size, black);
+    struct wlr_scene_rect* half = wlr_scene_rect_create(&scene->tree, size / 2, size, white);
+    wlr_scene_node_set_position(&half->node, size / 2, 0);
+    wlr_scene_blur_create(&scene->tree, size, size);
+    struct wlr_buffer* rendered = render_transformed(fixture, output, scale, WL_OUTPUT_TRANSFORM_NORMAL);
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT][4];
+    bool ok = check(rendered != NULL, "blur renders")
+        && check(read_buffer(fixture, rendered, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, pixels), "pixel readback");
+    if (rendered != NULL) {
+      wlr_buffer_unlock(rendered);
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+    if (!ok) {
+      return false;
+    }
+    // The first logical px past the step.
+    const int past = TEST_WIDTH * TEST_HEIGHT / 2 + TEST_WIDTH / 2;
+    shown[doubled] = doubled ? (test_luma(pixels[past]) + test_luma(pixels[past + 1])) / 2.0f : test_luma(pixels[past]);
+  }
+  fprintf(stderr, "  one logical px past a step: %.3f at scale 1, %.3f at scale 2\n", shown[0], shown[1]);
+  return check(fabsf(shown[0] - shown[1]) < 0.06f, "a blur is as wide at scale 2 as at scale 1");
 }
 
 // Exercise dynamic sampling of every entry, interpolation and clamps.
@@ -4714,6 +5062,8 @@ int main(int argc, char* argv[]) {
     ok = test_shared_blur(&fixture);
   } else if (strcmp(argv[1], "buffer-tint") == 0) {
     ok = test_buffer_tint(&fixture);
+  } else if (strcmp(argv[1], "buffer-exact-box") == 0) {
+    ok = test_buffer_exact_box(&fixture);
   } else if (strcmp(argv[1], "blur-tint-fold") == 0) {
     ok = test_blur_tint_fold(&fixture);
   } else if (strcmp(argv[1], "blur-source-model") == 0) {
@@ -4724,14 +5074,14 @@ int main(int argc, char* argv[]) {
     ok = test_blur_pending_flush(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {
     ok = test_blur_strength_partial(&fixture);
+  } else if (strcmp(argv[1], "blur-backdrop-damage") == 0) {
+    ok = test_blur_backdrop_damage(&fixture);
   } else if (strcmp(argv[1], "blur-fade-source") == 0) {
     ok = test_blur_fade_source(&fixture);
   } else if (strcmp(argv[1], "corner-split") == 0) {
     ok = test_corner_split(&fixture);
   } else if (strcmp(argv[1], "glass-split") == 0) {
     ok = test_glass_split(&fixture);
-  } else if (strcmp(argv[1], "glass-soft-rim") == 0) {
-    ok = test_glass_soft_rim(&fixture);
   } else if (strcmp(argv[1], "popup-blur-exact-corners") == 0) {
     ok = test_popup_blur_exact_corners(&fixture);
   } else if (strcmp(argv[1], "glass-exact-whole-pixels") == 0) {
@@ -4755,6 +5105,16 @@ int main(int argc, char* argv[]) {
     ok = test_perspective_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
+  } else if (strcmp(argv[1], "glass-role-tone") == 0) {
+    ok = test_glass_role_tone(&fixture);
+  } else if (strcmp(argv[1], "glass-role-edge") == 0) {
+    ok = test_glass_role_edge(&fixture);
+  } else if (strcmp(argv[1], "glass-role-appear") == 0) {
+    ok = test_glass_role_appear(&fixture);
+  } else if (strcmp(argv[1], "glass-role-partial") == 0) {
+    ok = test_glass_role_partial(&fixture);
+  } else if (strcmp(argv[1], "blur-output-scale") == 0) {
+    ok = test_blur_output_scale(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
     ok = test_audio_spectrum(&fixture);
   } else if (strcmp(argv[1], "output-effects") == 0) {
