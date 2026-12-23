@@ -66,6 +66,18 @@ namespace {
     TEST_CHECK(filter(actions, "OPEN").size() == 3);
   }
 
+  void checkFirstPick() {
+    const std::vector<LauncherAction> move{{.id = "move", .title = "Move to Workspace", .children = {
+        {.id = "1", .title = "Workspace 1"}, {.id = "2", .title = "Workspace 2", .checked = true},
+        {.id = "3", .title = "Workspace 3"}}}};
+    TEST_CHECK(firstPick(move.front().children, false) == 1); // the plain list starts on the one in use
+    TEST_CHECK(firstPick(filter(move, "workspace"), true) == 0);
+    const std::vector<LauncherAction> here{{.id = "a", .title = "Bottom", .checked = true}, {.id = "b", .title = "Bar"}};
+    TEST_CHECK(firstPick(here, true) == 1);
+    TEST_CHECK(firstPick({here.front()}, true) == 0); // nothing else to change
+    TEST_CHECK(firstPick({}, true) == 0 && firstPick({}, false) == 0);
+  }
+
   void checkConfirm() {
     Confirm confirm;
     const Confirm::Clock::time_point t{};
@@ -93,6 +105,7 @@ int main() {
   checkKeys();
   checkFind();
   checkFilter();
+  checkFirstPick();
   checkConfirm();
   return 0;
 }
