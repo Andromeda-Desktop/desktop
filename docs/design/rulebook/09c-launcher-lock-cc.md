@@ -77,7 +77,8 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | account locked (PAM notice on a refused password) | as wrong password | danger_text with PAM's notice, kept while typing until the next attempt |
 | typing | dots, go button | none |
 | caps lock | as typing | "⇪ Caps Lock is on" |
-| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present) |
+| wrong password | shakes 3 x 8 px on snap; text clears | danger_text "Wrong password" (+ " — try again or touch the sensor" when a reader is present); the third in one lock: "Wrong password. Forgot it? Another administrator of this computer can set a new one.", two lines |
+| more than the password (a one-time code, a PIN, a new password for an expired one) | placeholder names it ("Verification code"); face and fingerprint rest | label_2 with what the system said, or none |
 | fail delay | 60 % opacity, input off; placeholder "Try again in m:ss" (tabular) | "N failed attempts" |
 | PAM error | input off until the error clears | danger_text with the PAM message, prefixed "Can't check your password: " |
 | locked from phone | placeholder; face and fingerprint off | "Password required" |

@@ -2028,6 +2028,7 @@
     "unlocked": "Unlocked",
     "window-title": "Lock screen",
     "wrong-password": "Wrong password",
+    "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
     "password-reason": {
