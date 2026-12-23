@@ -1,1 +1,2 @@
-ACTION=="add", SUBSYSTEM=="devcoredump", RUN+="/usr/lib/andromeda/andromeda-devcoredump %k"
+# A GPU hang leaves a dump in sysfs: saved to /var/lib/andromeda-system/crashes (andromeda debug crashes) and freed.
+ACTION=="add", SUBSYSTEM=="devcoredump", RUN+="/usr/lib/andromeda/andromeda-system --save-devcoredump %k"
