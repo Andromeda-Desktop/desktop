@@ -40,6 +40,9 @@ echo a > "$A/album/2026/a.jpg"; cp -p "$A/album/2026/a.jpg" "$B/album/2026/a.jpg
 echo "b pc" > "$A/album/2026/b.jpg"; echo "b phone" > "$B/album/2026/b.jpg"
 touch -d '2026-01-01 10:00' "$B/album/2026/b.jpg"; touch -d '2026-03-01 10:00' "$A/album/2026/b.jpg"
 echo c > "$A/album/2026/c.jpg"
+# The details pane would leave the two panes of the split view half the room the steps below aim at.
+mkdir -p "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files"
+printf '%s\n' '{"files":{"show_details":false}}' > "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json"
 
 bus_info=$(dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --fork --print-address=1 --print-pid=1)
 BUS=$(sed -n 1p <<< "$bus_info")
