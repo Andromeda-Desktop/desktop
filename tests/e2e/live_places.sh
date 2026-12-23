@@ -49,8 +49,9 @@ with_noctalia '
   places() { "$NOCTALIA" msg live-places | paste -sd "," -; }
   places_are() { [[ $(places) == "$1" ]]; }
   expect() { poll_for 5 places_are "$1" || fail "$2: wanted $1, got $(places)"; }
-  # A paused job with a Resume button; prints its id.
-  job() { notify-send -p -t 1000 -a Backup -h boolean:x-andromeda-resident:true -A resume=Resume "$1" "$2" & }
+  # A paused job with a Resume button; prints its id, then the button that was pressed. No -t: with one, notify-send
+  # leaves after that time and the press has nobody to answer to.
+  job() { notify-send -p -a Backup -h boolean:x-andromeda-resident:true -A resume=Resume "$1" "$2" & }
   # Two places at 1280 px, both empty: no weather, no calendar.
   expect "-,-" "an idle bar"
   settle_shell
@@ -65,7 +66,8 @@ with_noctalia '
   expect "Photos|81 left|player-play,Music|12 left|player-play,+1" "the third job"
   # The banners go first; the bar keeps the three.
   "'"$POINTER"'" 1280 720 move 900 200 > /dev/null
-  sleep 1.5
+  banners_gone() { [[ $("$NOCTALIA" msg live-activity) == none ]]; }
+  poll_for 25 banners_gone || fail "the banners stayed"
   settle_shell
   stable_grim -g "$row" "$OUT/three.png"
   stable_grim -g "$start_cell" "$OUT/start-busy.png"

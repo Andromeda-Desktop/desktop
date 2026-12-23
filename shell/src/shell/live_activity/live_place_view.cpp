@@ -14,15 +14,16 @@
 
 namespace {
 
-  // Logical px, before the bar's content scale: a 40 lead cell, the text, then the button 6 from the end.
+  // Logical px, before the bar's content scale: a 40 lead cell, the text, then the button as far from the end as from
+  // the place's top and bottom.
   constexpr float kLead = 40.0F;
   constexpr float kRing = 24.0F;
   constexpr float kRingStroke = 2.0F;
   constexpr float kRingGlyph = 12.0F;
   constexpr float kButton = 28.0F;
-  constexpr float kButtonInset = 6.0F;
+  constexpr float kButtonInset = (kLead - kButton) * 0.5F; // a place is as high as its lead cell
   constexpr float kButtonGlyph = 14.0F;
-  constexpr float kTextGap = 6.0F;
+  const float& kTextGap = Tokens::spaceP8;
 
   ColorSpec toneColor(LivePlaceFace::Tone tone, ColorRole quiet) {
     return colorSpecFromRole(tone == LivePlaceFace::Tone::Good ? ColorRole::Success : quiet);
