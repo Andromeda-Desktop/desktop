@@ -29,6 +29,18 @@ namespace andromeda {
     void markStarted();
     void setDrmBackendRemovedHandler(std::function<void(const wlr_backend*)> handler);
     [[nodiscard]] bool activateHandoffSession();
+    // Closes every DRM card but the primary one before a sleep. A driver that is slow or stuck in its own resume (the
+    // NVIDIA driver blocks every modeset call until it is done) would otherwise block this process, and logind's
+    // session switch with it, on a card the session can do without.
+    void closeSecondaryCards();
+    // Adds the closed cards again, as a hotplug does. Only while the session is active and no driver resumes any more.
+    // A card that askSecondaryCards() still asks waits for its answer.
+    void reopenSecondaryCards();
+    void reopenSecondaryCard(const std::string& node);
+    // Asks each closed card for its connectors, in a child process that a stuck driver can block. The handler gets the
+    // node and whether the card answered.
+    void askSecondaryCards();
+    void setSecondaryCardHandler(std::function<void(const std::string& node, bool answers)> handler);
 
   private:
     class Impl;
