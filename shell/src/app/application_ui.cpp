@@ -1258,6 +1258,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setClipboard(&m_clipboardService);
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1481,7 +1482,9 @@ void Application::initBarDockAndLayout() {
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
       .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
+      .left = &m_leftBehind,
   });
+  m_leftBehind.start(m_dirWatcher, m_notificationManager);
   if (m_shelf != nullptr) {
     m_shelf->setChangedCallback([this] { m_bar.refresh(); });
   }

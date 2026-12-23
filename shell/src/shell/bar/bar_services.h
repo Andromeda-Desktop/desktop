@@ -2,6 +2,7 @@
 
 class AppMenuRegistrar;
 class BluetoothService;
+class LeftBehind;
 class LinkService;
 class BrightnessService;
 class CalendarService;
@@ -79,4 +80,6 @@ struct BarServices {
   AppMenuRegistrar* appMenuRegistrar = nullptr;
   // The Files Shelf's held files.
   shelf::Store* shelf = nullptr;
+  // The code, download and file the user left a moment ago.
+  LeftBehind* left = nullptr;
 };

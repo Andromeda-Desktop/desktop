@@ -1098,7 +1098,9 @@ bool LiveActivityIsland::hidesBanner(const Instance& inst) const {
 }
 
 bool LiveActivityIsland::showsActivity(const Instance& inst) const {
-  return m_activity.has_value() && (!inst.space.livePlaces || m_activity->overFullscreen);
+  // Beside its live pills the clock keeps what has a running time: a call, a recording.
+  return m_activity.has_value()
+      && (!inst.space.livePlaces || m_activity->overFullscreen || (!inst.space.restless && m_activity->since.has_value()));
 }
 
 bool LiveActivityIsland::bannerCovered() const {
@@ -1124,6 +1126,9 @@ void LiveActivityIsland::updateFace(Instance& inst) {
   }
   if (face == inst.morph.shown()) {
     return;
+  }
+  if (m_cover) {
+    m_cover(inst.output, face != Face::Rest);
   }
   // An interrupted morph keeps its speed: project the old px/s onto the new span.
   float velocity = 0.0F;
@@ -1156,7 +1161,8 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   }
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
-  const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
+  const bool playing =
+      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces;
   const bool compactCall = compactActivity(inst);
   // The date pill has no hover face; an expanded activity is already the card. A resting status keeps its pill and
   // its glyph tappable: hovering shows the music card, if any, with the status glyph in it.
@@ -2446,7 +2452,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   const bool screen = (captured & island_privacy::Screen) != 0;
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
-  const bool playing = player.has_value() && player->playbackStatus == PlaybackStatus::Playing;
+  // Beside live pills the song has its own, and the clock stays the clock.
+  const bool playing =
+      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces;
   m_date = clockText();
   const bool compactCall = compactActivity(inst);
   const bool lane = inLane(inst);

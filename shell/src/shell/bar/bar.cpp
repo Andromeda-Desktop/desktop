@@ -19,6 +19,7 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/live_pill_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
@@ -505,6 +506,19 @@ void Bar::requestLayout() {
   }
 }
 
+void Bar::setCenterCovered(wl_output* output, bool covered) {
+  for (auto& inst : m_instances) {
+    if (inst->output != output) {
+      continue;
+    }
+    for (const auto& widget : inst->centerWidgets) {
+      if (auto* pill = dynamic_cast<LivePillWidget*>(widget.get()); pill != nullptr) {
+        pill->setCovered(covered);
+      }
+    }
+  }
+}
+
 void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
   if (hidden ? !m_centerIslandHiddenOutputs.insert(output).second : m_centerIslandHiddenOutputs.erase(output) == 0) {
     return;
@@ -539,12 +553,34 @@ namespace {
     return nullptr;
   }
 
+  // The center belongs to the clock island: the bar has no widget there, or only the pills beside it.
+  bool centerHasClock(const BarInstance& instance) {
+    return instance.centerWidgets.empty() || std::ranges::contains(instance.barConfig.centerWidgets, "clock_room");
+  }
+
+  // The live pills beside the clock, while the bar is wide enough for them.
+  bool hasLivePills(const BarInstance& instance) {
+    return std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
+      return dynamic_cast<const LivePillWidget*>(widget.get()) != nullptr && widget->root() != nullptr
+          && widget->root()->visible();
+    });
+  }
+
 } // namespace
 
 std::string Bar::describeLivePlaces() const {
   for (const auto& instance : m_instances) {
     if (const LivePlacesWidget* live = livePlacesOf(*instance); live != nullptr) {
       return live->describe();
+    }
+    std::string pills;
+    for (const auto& widget : instance->centerWidgets) {
+      if (const auto* pill = dynamic_cast<const LivePillWidget*>(widget.get()); pill != nullptr) {
+        pills += (pills.empty() ? "" : "\n") + pill->describe();
+      }
+    }
+    if (!pills.empty() && hasLivePills(*instance)) {
+      return pills;
     }
   }
   return "none";
@@ -560,7 +596,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     }
     // Center-lane widgets take the island's resting place: the island then shows only for a banner or a live
     // activity, as on a bar without islands.
-    const bool restless = !cfg.centerWidgets.empty();
+    const bool restless = !centerHasClock(*instance);
     if (!horizontal) {
       if (instance->bg == nullptr || m_platform == nullptr || instance->bg->width() <= 0.0F) {
         return instance->centerSpace;
@@ -610,6 +646,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .width = std::max(0.0F, 2.0F * (halfFree - kGap)),
         .bottom = cfg.position == "bottom",
         .restless = restless,
+        .livePlaces = !restless && hasLivePills(*instance),
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),

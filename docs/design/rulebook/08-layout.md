@@ -16,6 +16,13 @@
   then the weather's, and keeps it until it ends; the next one waits as "+1". Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
+- **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
+  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
+  the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
+  a running Focus, then how long it stays free or dry, with a Focus of 25 min one press away (user, 2026-12-23). A pill
+  is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
+  words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
+  screen is shared or recorded. The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

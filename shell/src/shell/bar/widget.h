@@ -70,6 +70,11 @@ public:
     return false;
   }
 
+  // The widget is a whole island: it reaches the island's ends, and the island follows its vacant().
+  [[nodiscard]] virtual bool isWholeIsland() const noexcept { return false; }
+  // It has nothing to show now but keeps its room; its island is not drawn.
+  [[nodiscard]] virtual bool vacant() const noexcept { return false; }
+
   [[nodiscard]] virtual bool noGapAroundMe() const noexcept { return false; }
   // Layout-only or non-interactive bar widgets: clicks pass through to bar dead-zone handlers.
   [[nodiscard]] virtual bool isBarClickThrough() const noexcept { return m_nonInteractive; }

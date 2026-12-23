@@ -25,14 +25,22 @@ namespace {
   constexpr float kButtonGlyph = 14.0F;
   const float& kTextGap = Tokens::spaceP8;
 
+  // A pill, 32 high (rulebook 08 "Bar spacing"): a round button and its mirror image, the round lead, sit 4 from the
+  // ends; a pill without a button is one centred group of symbol and words.
+  constexpr float kPillRound = 24.0F;
+  const float& kPillInset = Tokens::spaceP4;
+  const float& kPillGap = Tokens::spaceP8;
+  constexpr float kPillEnd = 16.0F;
+  const float& kPillValueGap = Tokens::spaceP4; // words to the value behind them
+
   ColorSpec toneColor(LivePlaceFace::Tone tone, ColorRole quiet) {
     return colorSpecFromRole(tone == LivePlaceFace::Tone::Good ? ColorRole::Success : quiet);
   }
 
 } // namespace
 
-LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks)
-    : m_scale(contentScale), m_callbacks(std::move(callbacks)) {
+LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks, Form form)
+    : m_scale(contentScale), m_form(form), m_callbacks(std::move(callbacks)) {
   auto root = ui::inputArea({.out = &m_root});
   m_root->setOnEnter([this](const InputArea::PointerData&) {
     m_overFace = true;
@@ -50,7 +58,7 @@ LivePlaceView::LivePlaceView(float contentScale, Callbacks callbacks)
   m_root->addChild(ui::box({
       .out = &m_wash,
       .fill = colorSpecFromRole(ColorRole::Fill2),
-      .radius = Tokens::radiusR12 * m_scale,
+      .radius = (m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12) * m_scale,
       .opacity = 0.0F,
       .visible = false,
       .configure = [](Box& box) { box.setHitTestVisible(false); },
@@ -65,6 +73,16 @@ std::unique_ptr<Node> LivePlaceView::takeRoot() { return std::move(m_owned); }
 void LivePlaceView::build(Side& side) {
   auto root = std::make_unique<Node>();
   root->setVisible(false);
+  const bool pill = m_form == Form::Pill;
+  const float buttonSize = pill ? kPillRound : kButton;
+  root->addChild(ui::box({
+      .out = &side.disc,
+      .fill = colorSpecFromRole(ColorRole::Fill2),
+      .radius = kPillRound * 0.5F * m_scale,
+      .width = kPillRound * m_scale,
+      .height = kPillRound * m_scale,
+      .visible = false,
+  }));
   root->addChild(ui::box({
       .out = &side.track,
       .fill = clearColorSpec(),
@@ -92,18 +110,19 @@ void LivePlaceView::build(Side& side) {
     }));
   };
   line(side.title, Style::fontSizeBody, FontWeight::SemiBold, ColorRole::Label1);
-  line(side.subtitle, Style::fontSizeCaption, FontWeight::Medium, ColorRole::Label2);
+  line(side.subtitle, pill ? Style::fontSizeBody : Style::fontSizeCaption, FontWeight::Medium, ColorRole::Label2);
   line(side.more, Style::fontSizeCaption, FontWeight::SemiBold, ColorRole::Label2);
   side.subtitle->setFontFeatures("tnum"); // a running clock keeps its width
+  side.title->setFontFeatures(pill ? "tnum" : "");
   root->addChild(ui::button({
       .out = &side.action,
       .glyph = "close",
       .glyphSize = kButtonGlyph * m_scale,
       .variant = ButtonVariant::Tonal,
-      .minHeight = kButton * m_scale,
-      .radius = kButton * 0.5F * m_scale,
-      .width = kButton * m_scale,
-      .height = kButton * m_scale,
+      .minHeight = buttonSize * m_scale,
+      .radius = buttonSize * 0.5F * m_scale,
+      .width = buttonSize * m_scale,
+      .height = buttonSize * m_scale,
       .onClick =
           [this] {
             if (m_callbacks.action) {
@@ -251,6 +270,10 @@ void LivePlaceView::layout(Renderer& renderer, float x, float width, float heigh
 }
 
 void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
+  if (m_form == Form::Pill) {
+    layoutPill(renderer, side, width);
+    return;
+  }
   const float height = side.root->height();
   const float lead = kLead * m_scale;
   const auto centre = [&](Node& node, float w, float h) {
@@ -288,5 +311,65 @@ void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
   side.subtitle->setPosition(lead, top + side.title->height());
   if (side.more->visible()) {
     side.more->setPosition(textEnd - side.more->width(), side.subtitle->y());
+  }
+}
+
+void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
+  const float height = side.root->height();
+  const float round = kPillRound * m_scale;
+  const auto centre = [&](Node& node, float middle) {
+    node.setPosition(std::round(middle - node.width() * 0.5F), std::round((height - node.height()) * 0.5F));
+  };
+  if (&side == &m_sides[m_front] && m_face.has_value()) {
+    const bool swap = m_hovered && !m_face->hoverTitle.empty();
+    side.title->setText(swap ? m_face->hoverTitle : m_face->title);
+    side.subtitle->setText(swap ? std::string() : m_face->subtitle);
+  }
+  const bool action = side.action->visible();
+  const bool ring = side.ring->visible();
+  const bool roundLead = action || ring;
+  side.disc->setVisible(roundLead && !ring);
+  side.glyph->measure(renderer);
+  if (action) {
+    side.action->setSize(round, round);
+    side.action->layout(renderer);
+    side.action->setPosition(width - round - kPillInset * m_scale, std::round((height - round) * 0.5F));
+  }
+  const float more = side.more->visible() ? (side.more->measure(renderer), side.more->width() + kTextGap * m_scale) : 0.0F;
+  float from = kPillEnd * m_scale;
+  float to = width - kPillEnd * m_scale;
+  if (roundLead) {
+    const float middle = kPillInset * m_scale + round * 0.5F;
+    side.disc->setSize(round, round);
+    centre(*side.disc, middle);
+    side.track->setSize(round, round);
+    centre(*side.track, middle);
+    side.ring->setSize(round, round);
+    centre(*side.ring, middle);
+    side.ring->layout(renderer);
+    centre(*side.glyph, middle);
+    from = (kPillInset + kPillRound + kPillGap) * m_scale;
+    to = width - from; // the words are centred between the lead and its mirror image, button or not
+  }
+  const float symbol = roundLead ? 0.0F : side.glyph->width() + kPillGap * m_scale;
+  // The value stays whole; the words in front of it give way.
+  side.subtitle->setMaxWidth(std::max(1.0F, to - from - symbol - more));
+  side.subtitle->measure(renderer);
+  const float value = side.subtitle->text().empty() ? 0.0F : side.subtitle->width() + kPillValueGap * m_scale;
+  side.title->setMaxWidth(std::max(1.0F, to - from - symbol - value - more));
+  side.title->measure(renderer);
+  const float group = symbol + side.title->width() + value + more;
+  float x = std::round((from + to - group) * 0.5F);
+  if (!roundLead) {
+    side.glyph->setPosition(x, std::round((height - side.glyph->height()) * 0.5F));
+    x += symbol;
+  }
+  const float line = std::floor((height - side.title->height()) * 0.5F); // the line of the bar's other labels
+  side.title->setPosition(std::round(x), line);
+  side.subtitle->setPosition(std::round(x + side.title->width() + value - side.subtitle->width()), line);
+  if (side.more->visible()) {
+    side.more->setPosition(
+        std::round(x + side.title->width() + value + kTextGap * m_scale), std::round((height - side.more->height()) * 0.5F)
+    );
   }
 }

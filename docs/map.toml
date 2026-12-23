@@ -334,6 +334,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "live pills (beside the clock)"
+keywords = ["live pills", "center", "clock", "what you left", "what is ahead", "last file", "download", "login code", "next event", "focus"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_pill_widget.cpp", "shell/src/shell/live_activity/center_pick.h", "shell/src/shell/live_activity/left_behind.cpp", "shell/src/shell/live_activity/finished_downloads.h"]
+test = "tests/e2e/live_pills.sh"
+build = "shell"
+
+[[feature]]
 name = "live places (taskbar)"
 keywords = ["live places", "taskbar", "live activity", "weather", "next event"]
 module = "shell"

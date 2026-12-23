@@ -1157,6 +1157,10 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
       // The clock island in the centre holds date and time. The launcher and the workspaces have one island and the app
       // the next, so a long app name neither moves nor stretches them (user, 2026-12-23).
       resolved.startWidgets = {"launcher_button", "island_workspaces", "island_break", "island_app"};
+      // What the user left, the clock (the center island, not the bar's own), what is ahead.
+      if (resolved.position == "top" || resolved.position == "bottom") {
+        resolved.centerWidgets = {"live_left", "clock_room", "live_ahead"};
+      }
       // Volume sits with the status symbols.
       resolved.endWidgets = defaultEnd;
       if (resolved.widgetSpacing == defaults.widgetSpacing) {
