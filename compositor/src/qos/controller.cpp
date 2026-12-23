@@ -484,7 +484,7 @@ namespace andromeda::qos {
       }
       AppInputs inputs = app.inputs;
       inputs.focused = (unit == m_focused || std::ranges::contains(app.follows, m_focused)) && inputs.visible;
-      inputs.thawIntent = thawIntent(m_thawHolds > 0, app.thawShown, app.opening || opensIn(scope.appId));
+      inputs.thawIntent = thawIntent(m_thawHolds > 0, app.thawShown, snapshot.opensUnknown || app.opening || opensIn(scope.appId));
       inputs.freezeHidden = snapshot.freezeHiddenApps && registry().freezeHidden;
       inputs.rule = scope.rule;
       inputs.background = app.windows == 0 && snapshot.freezeBackgroundApps;
@@ -495,7 +495,9 @@ namespace andromeda::qos {
       const Decision policy = snapshot.optimizeBackgroundApps || inputs.rule != Rule::Normal || inputs.background
           ? scope.policy.update(inputs, power, now)
           : Decision{};
-      const Decision decision = registry().holds.apply(unit, policy, exempt || inputs.focused);
+      Decision decision = registry().holds.apply(unit, policy, exempt || inputs.focused);
+      // A frozen app cannot draw what the user sees, and never answers the launch or link that opens it.
+      decision.frozen = decision.frozen && !inputs.visible && !inputs.thawIntent;
       registry().apps[unit] = AppState{
           .dir = scope.dir, .appId = scope.appId, .visible = inputs.visible, .focused = inputs.focused, .exempt = exempt,
           .tier = decision.tier, .frozen = decision.frozen,

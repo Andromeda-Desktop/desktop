@@ -2365,8 +2365,11 @@ namespace andromeda {
           wlr_xdg_activation_token_v1* token;
           wl_list_for_each(token, &m_xdgActivation->tokens, link) {
             if (const auto* watch = static_cast<const ActivationTokenWatch*>(token->data);
-                watch != nullptr && !watch->openTarget.empty()) {
-              snapshot.openTargets.push_back(watch->openTarget);
+                watch != nullptr) {
+              snapshot.opensUnknown = snapshot.opensUnknown || watch->opensUnknown;
+              if (!watch->openTarget.empty()) {
+                snapshot.openTargets.push_back(watch->openTarget);
+              }
             }
           }
         }
