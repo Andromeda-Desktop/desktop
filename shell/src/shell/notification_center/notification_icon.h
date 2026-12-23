@@ -13,6 +13,11 @@ class IconResolver;
 class Renderer;
 struct NotificationImageData;
 
+// A picture (a screenshot, a photo) and not an icon, an avatar or a cover: large enough and not square.
+[[nodiscard]] bool isNotificationPicture(const NotificationImageData& image);
+// The height of the picture across `width`: its own shape, no lower than 72 and no higher than 160 px.
+[[nodiscard]] float notificationPictureHeight(const NotificationImageData& image, float width);
+
 // What a notification gives for its icon, in the order every surface tries it.
 struct NotificationIconSource {
   const NotificationImageData* raw = nullptr;

@@ -1,6 +1,8 @@
 // Draws the real notification center offscreen and points at it: the marks of a card under the pointer, and the line
-// that says its app is quiet, the days, what a Focus held, the keys, and taking a clear back. NOTIFICATION_CENTER_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
+// that says its app is quiet, the days, what a Focus held, the keys, taking a clear back, pictures
+// and running tasks. NOTIFICATION_CENTER_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
 #include "core/input/key_modifiers.h"
+#include "dbus/notification/notification_service.h"
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
 #include "render/animation/animation_manager.h"
@@ -11,6 +13,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/text/glyph_registry.h"
 #include "shell/notification_center/notification_center_panel.h"
+#include "shell/notification_center/notification_icon.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
 #include "ui/controls/box.h"
@@ -50,6 +53,7 @@ namespace {
       m_panel.create();
       m_root = m_scene.addChild(m_panel.releaseRoot());
       m_root->setPosition(kPadding, kPadding);
+      m_panel.onOpen("");
       m_scene.setAnimationManager(&m_animations);
       m_pointer.setSceneRoot(&m_scene);
       m_width = m_panel.preferredWidth() - 2.0F * kPadding;
@@ -262,6 +266,52 @@ int main() {
     center.shot("dark-5-focus");
     center.click(*center.label("Turn Off"));
     TEST_CHECK(!notifications.doNotDisturb() && center.label("3 held") == nullptr);
+  }
+
+  // A picture shows across the card and an avatar stays in the tile; a running task moves its bar in place.
+  notifications.clearHistory();
+  const auto picture = [](std::int32_t w, std::int32_t h) {
+    NotificationImageData image{.width = w, .height = h, .rowStride = w * 4, .data = {}};
+    for (std::int32_t y = 0; y < h; ++y) {
+      for (std::int32_t x = 0; x < w; ++x) {
+        image.data.insert(image.data.end(), {static_cast<std::uint8_t>(40 + x * 160 / w), static_cast<std::uint8_t>(90 + y * 100 / h), 190, 255});
+      }
+    }
+    return image;
+  };
+  TEST_CHECK(isNotificationPicture(picture(480, 270)) && isNotificationPicture(picture(200, 400)));
+  TEST_CHECK(!isNotificationPicture(picture(256, 256)) && !isNotificationPicture(picture(64, 32)));
+  TEST_CHECK(notificationPictureHeight(picture(480, 270), 280.0F) == 157.5F);
+  TEST_CHECK(notificationPictureHeight(picture(200, 400), 280.0F) == 160.0F);
+  (void)notifications.addOrReplace(NotificationRequest{.appName = "Screenshot", .summary = "Screenshot taken",
+      .body = "Saved to Pictures", .timeout = 0, .icon = "/tmp/shot.png", .imageData = picture(480, 270)});
+  (void)notifications.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Ramesh", .body = "On my way",
+      .timeout = 0, .imageData = picture(96, 96)});
+  const auto step = [&notifications](std::uint32_t id, std::int32_t percent) {
+    return notification_dbus::ingestNotify(notifications, "Files", id, "", "Copying 12 items", "to Backup", {},
+                                           {{"value", sdbus::Variant(percent)}}, 0, {});
+  };
+  const std::uint32_t copy = step(0, 42);
+  TEST_CHECK(notifications.findHistoryEntry(copy)->notification.progress == 0.42F);
+  TEST_CHECK(!notifications.findHistoryEntry(step(copy, 142))->notification.progress.has_value());
+  (void)step(copy, 42);
+  for (const bool light : {false, true}) {
+    setPalette(tokenPalette(light));
+    Center center(context, renderer, notifications, light);
+    const Label* title = center.label("Copying 12 items");
+    TEST_CHECK(center.label("42%") != nullptr);
+    center.shot(light ? "light-6-picture" : "dark-6-picture");
+    TEST_CHECK(step(copy, 80) == copy);
+    center.settle();
+    TEST_CHECK(center.label("80%") != nullptr && center.label("Copying 12 items") == title); // the same card
+    // Cleared while it runs, the next step does not bring it back.
+    center.hover(*title);
+    center.click(*center.glyph("x"));
+    (void)step(copy, 90);
+    center.settle();
+    TEST_CHECK(center.label("Copying 12 items") == nullptr);
+    center.click(*center.label("Undo"));
+    (void)step(copy, 42);
   }
 
   std::filesystem::remove_all(dir);

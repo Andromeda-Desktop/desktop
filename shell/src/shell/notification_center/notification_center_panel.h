@@ -19,6 +19,7 @@ class CompositorPlatform;
 class Flex;
 class Glyph;
 class Image;
+class ProgressBar;
 class Input;
 class InputArea;
 class Label;
@@ -95,6 +96,17 @@ private:
     std::shared_ptr<const NotificationImageData> raw;
     bool done = false;
   };
+  // A picture under the text; it takes the card's text width and its own height at layout.
+  struct Picture {
+    Image* image = nullptr;
+    std::shared_ptr<const NotificationImageData> raw;
+    bool done = false;
+  };
+  struct Progress {
+    std::uint32_t id = 0;
+    ProgressBar* bar = nullptr;
+    Label* value = nullptr;
+  };
 
   [[nodiscard]] std::string contentKey() const;
   void rebuild();
@@ -123,6 +135,8 @@ private:
   void copyCode(std::uint32_t id);
   void openQuietMenu(std::uint32_t id, const Node& anchor);
   void loadIcons(Renderer& renderer);
+  // Moves the bars of running tasks in place: a rebuild for each step would drop the hover and the reply field.
+  void syncProgress();
 
   NotificationManager* m_notifications = nullptr;
   CompositorPlatform* m_platform = nullptr;
@@ -149,6 +163,8 @@ private:
   // Scene y of each key before a group toggle; the next layout after the rebuild slides every node from it.
   std::unordered_map<std::string, float> m_reflowFrom;
   std::vector<IconSlot> m_icons;
+  std::vector<Picture> m_pictures;
+  std::vector<Progress> m_progress;
   std::set<std::string> m_openGroups;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.
   std::set<std::uint32_t> m_expanded;

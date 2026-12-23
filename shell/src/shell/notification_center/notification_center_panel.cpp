@@ -21,6 +21,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
 
@@ -89,8 +90,8 @@ void NotificationCenterPanel::onOpen(std::string_view /*context*/) {
     return;
   }
   m_eventToken = m_notifications->addEventCallback([this](const Notification& n, NotificationEvent event) {
-    if (event != NotificationEvent::Closed) {
-      m_hidden.erase(n.id); // new words under a cleared id are a new notification
+    if (event != NotificationEvent::Closed && !n.progress.has_value()) {
+      m_hidden.erase(n.id); // new words under a cleared id are a new notification; the next step of a task is not
     }
     if (event == NotificationEvent::Added) {
       m_notifications->markNotificationHistorySeen();
@@ -123,6 +124,8 @@ void NotificationCenterPanel::onClose() {
   m_peeks.clear();
   m_moving.clear();
   m_icons.clear();
+  m_pictures.clear();
+  m_progress.clear();
   m_key.clear();
   m_slotHeight = 0.0F;
 }
@@ -187,7 +190,8 @@ std::string NotificationCenterPanel::contentKey() const {
   std::string key;
   for (const NotificationHistoryEntry& entry : m_notifications->history()) {
     key += std::format(
-        "{}:{}:{};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.has_value()
+        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.has_value(),
+        entry.notification.progress.has_value(), std::hash<std::string>{}(entry.notification.summary + "\n" + entry.notification.body)
     );
   }
   for (const std::string& group : m_openGroups) {
@@ -346,6 +350,8 @@ void NotificationCenterPanel::rebuild() {
   m_peeks.clear();
   m_moving.clear();
   m_icons.clear();
+  m_pictures.clear();
+  m_progress.clear();
   while (!m_list->children().empty()) {
     m_list->removeChild(m_list->children().back().get());
   }
@@ -493,10 +499,14 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   slot.image = image.get();
   frame->addChild(ui::glyph({.out = &slot.fallback, .glyph = "bell", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   frame->addChild(std::move(image));
-  if (n.imageData.has_value()) {
-    slot.raw = std::make_shared<const NotificationImageData>(*n.imageData);
-  }
+  const bool picture = n.imageData.has_value() && isNotificationPicture(*n.imageData);
+  std::shared_ptr<const NotificationImageData> raw = n.imageData.has_value() ? std::make_shared<const NotificationImageData>(*n.imageData) : nullptr;
   slot.icon = n.icon.value_or("");
+  if (!picture) {
+    slot.raw = raw;
+  } else if (slot.icon.starts_with('/') || slot.icon.starts_with("file:")) {
+    slot.icon.clear(); // the picture's own file: the tile shows the app
+  }
   slot.desktopEntry = n.desktopEntry.value_or("");
   if (slot.raw != nullptr || !slot.icon.empty() || !slot.desktopEntry.empty()) {
     m_icons.push_back(std::move(slot));
@@ -540,6 +550,28 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         .maxLines = entry.expanded ? 0 : 2,
         .configure = [scale](Label& l) { l.setLineHeight(Tokens::typeFootnote.line * scale); },
     }));
+  }
+  if (picture) {
+    auto view = std::make_unique<Image>();
+    view->setFit(ImageFit::Cover);
+    view->setRadius(Style::scaledRadius(Tokens::radiusR8, scale));
+    m_pictures.push_back({.image = view.get(), .raw = std::move(raw)});
+    auto holder = ui::column({.align = FlexAlign::Stretch, .fillWidth = true}, std::move(view));
+    holder->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
+    text->addChild(std::move(holder));
+  }
+  if (n.progress.has_value()) {
+    Progress progress{.id = n.id};
+    auto row = ui::row(
+        {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true},
+        ui::progressBar({.out = &progress.bar, .fill = colorSpecFromRole(ColorRole::Accent), .track = colorSpecFromRole(ColorRole::Fill2),
+                         .radius = Tokens::spaceP4 * 0.5F * scale, .height = Tokens::spaceP4 * scale, .flexGrow = 1.0F}),
+        ui::label({.out = &progress.value, .fontSize = small, .fontFeatures = "tnum", .color = colorSpecFromRole(ColorRole::Label2),
+                   .minWidth = Tokens::spaceP32 * scale, .maxLines = 1, .textAlign = TextAlign::End})
+    );
+    row->setPadding(Tokens::spaceP4 * scale, 0.0F, 0.0F, 0.0F);
+    text->addChild(std::move(row));
+    m_progress.push_back(progress);
   }
   // Up to three named actions as pills under the text; "default" is the card click. A one-time code in the text adds
   // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
@@ -916,11 +948,22 @@ void NotificationCenterPanel::loadIcons(Renderer& renderer) {
   }
 }
 
+void NotificationCenterPanel::syncProgress() {
+  for (const Progress& progress : m_progress) {
+    const NotificationHistoryEntry* entry = m_notifications != nullptr ? m_notifications->findHistoryEntry(progress.id) : nullptr;
+    if (entry != nullptr && entry->notification.progress.has_value()) {
+      progress.bar->setProgress(*entry->notification.progress);
+      progress.value->setText(std::format("{}%", std::lround(*entry->notification.progress * 100.0F)));
+    }
+  }
+}
+
 void NotificationCenterPanel::doUpdate(Renderer& /*renderer*/) {
   if (m_list != nullptr && (m_dirty || contentKey() != m_key)) {
     rebuild();
     PanelManager::instance().requestLayout();
   }
+  syncProgress();
   if (m_focusReply && m_reply != nullptr) {
     m_focusReply = false;
     PanelManager::instance().inputDispatcher().setFocus(m_reply->inputArea());
@@ -942,6 +985,14 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
   }
   loadIcons(renderer);
   const float scale = contentScale();
+  // Card padding, icon tile and gap beside the text column.
+  const float pictureWidth = std::max(1.0F, width - (3.0F * Tokens::spaceP12 + Tokens::sizeControlM) * scale);
+  for (Picture& picture : m_pictures) {
+    picture.image->setSize(pictureWidth, notificationPictureHeight(*picture.raw, pictureWidth / scale) * scale);
+    if (!std::exchange(picture.done, true)) {
+      picture.image->setVisible(loadNotificationIcon(*picture.image, renderer, {.raw = picture.raw.get(), .icon = {}, .desktopEntry = {}}, nullptr, {}).loaded);
+    }
+  }
   // The first layout of an open gets the whole slot, later ones the fitted height (never more): the largest is the slot.
   // The column stops center_reserve - center_top above the slot's bottom.
   m_slotHeight = std::max(m_slotHeight, height);

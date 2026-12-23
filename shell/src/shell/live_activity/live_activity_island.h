@@ -291,6 +291,8 @@ private:
     Label* bannerTime = nullptr;
     Label* bannerTitle = nullptr;
     Label* bannerBody = nullptr;
+    Flex* bannerProgressRow = nullptr;
+    ProgressBar* bannerProgress = nullptr;
     Node* bannerActionRow = nullptr;
     Node* bannerButtons = nullptr;
     Flex* bannerReplyField = nullptr;
@@ -376,6 +378,7 @@ private:
     bool defaultAction = false;
     std::string appName;
     AppMute app; // the app as the quiet menu holds it
+    std::optional<float> progress; // 0..1: a bar under the text
     std::string time;
     std::string icon;
     std::string desktopEntry;

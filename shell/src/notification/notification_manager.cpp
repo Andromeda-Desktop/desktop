@@ -445,7 +445,8 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.category != category
            || n.desktopEntry != desktopEntry
            || n.group != group
-           || n.resident != request.resident);
+           || n.resident != request.resident
+           || n.progress != request.progress);
 
       n.origin = origin;
       n.transient = transient;
@@ -469,6 +470,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.group = std::move(group);
       n.settingsPage = std::move(settingsPage);
       n.resident = request.resident;
+      n.progress = request.progress;
       n.receivedTime = now;
       n.receivedWallClock = wallNow;
       if (m_popupClaims.contains(n.id)) {
@@ -539,6 +541,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .desktopEntry = std::move(desktopEntry),
           .settingsPage = std::move(settingsPage),
           .resident = request.resident,
+          .progress = request.progress,
           .group = std::move(group),
           .receivedTime = now,
           .expiryTime = scheduleExpiry(now, timeout),

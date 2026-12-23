@@ -126,7 +126,9 @@ namespace {
   constexpr const float& kActionTop = Tokens::spaceP12;
   // The strips of the waiting banners have no glass behind them, so the material alone carries them.
   constexpr std::array<float, 2> kPeekOpacity{0.72F, 0.5F};
-  float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight; }
+  constexpr float kBannerBar = 4.0F;
+  float progressRow() { return Tokens::spaceP8 + kBannerBar; }
+  float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight + progressRow(); }
   constexpr float kCaptionGap = 8.0F;
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
   // The island lays out in tokens px; the surface, clip, blur and input regions are that times the bar's content scale.
@@ -390,6 +392,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .appName = shown == nullptr || shown->showAppName ? notificationDisplayAppName(n) : std::string{},
         .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
                 .untilEpochSec = {}},
+        .progress = n.hideContent ? std::nullopt : n.progress,
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
@@ -2093,6 +2096,17 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
        .width = inst.width,
        .height = kBannerHeight},
       std::move(bannerText),
+      ui::row(
+          {.out = &inst.bannerProgressRow, .align = FlexAlign::End, .height = progressRow(), .visible = false},
+          ui::progressBar({
+              .out = &inst.bannerProgress,
+              .fill = colorSpecFromRole(ColorRole::Accent),
+              .track = colorSpecFromRole(ColorRole::Fill2),
+              .radius = kBannerBar * 0.5F,
+              .height = kBannerBar,
+              .flexGrow = 1.0F,
+          })
+      ),
       bannerActionRow(inst)
   );
   inst.bannerGlyph->setGlyph("bell");
@@ -2605,6 +2619,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerTitle->setText(m_banner->title);
     inst.bannerBody->setText(m_banner->body);
     inst.bannerBody->setVisible(!m_banner->body.empty());
+    inst.bannerProgressRow->setVisible(m_banner->progress.has_value());
+    inst.bannerProgress->setProgress(m_banner->progress.value_or(0.0F));
     inst.bannerApp->setText(m_banner->appName);
     inst.bannerTime->setText(m_banner->time);
   }
@@ -2680,9 +2696,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerBody->setMaxWidth(w - fixed);
     inst.bannerApp->setMaxWidth(w - fixed - inst.bannerTime->width() - kCaptionGap);
     const float body = inst.bannerBody->visible() ? std::min(2.0F * Tokens::typeFootnote.line, inst.bannerBody->height()) : 0.0F;
+    const float progress = m_banner.has_value() && m_banner->progress.has_value() ? progressRow() : 0.0F;
     const float actions = m_banner.has_value() && !m_banner->actions.empty() ? kActionTop + kActionHeight : 0.0F;
     inst.faceHeight[static_cast<std::size_t>(Face::Banner)] =
-        ceil4(2.0F * kBannerPad + Tokens::typeCaption.line + Tokens::typeHeadline.line + body + actions);
+        ceil4(2.0F * kBannerPad + Tokens::typeCaption.line + Tokens::typeHeadline.line + body + progress + actions);
   }
 
   layoutPrivacy(inst, renderer);

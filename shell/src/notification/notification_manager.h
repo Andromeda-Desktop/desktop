@@ -77,6 +77,7 @@ struct NotificationRequest {
   std::optional<uint32_t> forcedId = std::nullopt;
   std::optional<std::string> settingsPage = std::nullopt;
   bool resident = false;
+  std::optional<float> progress = std::nullopt;
   std::string portalPriority; // Portal origin: low | normal | high | urgent
 };
 

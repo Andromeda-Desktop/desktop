@@ -86,6 +86,8 @@ struct Notification {
   std::optional<std::string> settingsPage;
   // x-andromeda-resident hint: an ongoing state; after a normal-length banner it rests in the centre island until closed.
   bool resident = false;
+  // The "value" hint, 0..1: how far a download or a copy is. Not kept over a restart, its sender is gone then.
+  std::optional<float> progress;
   std::optional<std::string> group;   // hint x-andromeda-group "<source>/<app>"; absent = group by app name
   TimePoint receivedTime;              // add/replace time used for duplicate burst suppression
   std::optional<TimePoint> expiryTime; // absent = never expires
