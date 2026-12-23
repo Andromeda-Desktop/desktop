@@ -23,15 +23,21 @@ with_noctalia '
     magick "$OUT/words.png" -colorspace Gray -resize 300% png:- | tesseract - - --psm 11 2> /dev/null
   }
   says() { words | grep -qi "$1"; }
-  # click_word WORD: the middle of the line that holds it.
-  click_word() {
-    local x y w h at
+  # find_word WORD: sets $at to the middle of the word on the screen; fails while the page does not show it.
+  find_word() {
+    local x y w h
     read -r x y w h _ <<< "$("$NOCTALIA" msg panel-rect)"
     grim -g "$x,$y ${w}x$h" "$OUT/words.png"
     at=$(magick "$OUT/words.png" -colorspace Gray -resize 300% png:- | tesseract - - --psm 11 tsv 2> /dev/null |
       awk -F"\t" -v word="$1" "tolower(\$12) == tolower(word) { print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit }")
-    [[ -n $at ]] || fail "no \"$1\" on the page"
-    click "$((x + ${at% *}))" "$((y + ${at#* }))"
+    [[ -n $at ]] && at="$((x + ${at% *})) $((y + ${at#* }))"
+  }
+  # The page is named before its first frame, so a word can be late, and it moves until the page has settled.
+  click_word() {
+    poll_for 5 find_word "$1" || fail "no \"$1\" on the page"
+    settle
+    find_word "$1" || fail "\"$1\" left the page"
+    click $at
   }
 
   "$NOCTALIA" msg panel-open control-center quick > /dev/null
@@ -50,7 +56,7 @@ with_noctalia '
   poll_for 5 on_page detail-night-light || fail "the Night Light pill did not open its page"
   settle
   grim "$OUT/3-night-light.png"
-  says warmth || fail "the Night Light page has no warmth"
+  poll_for 5 says warmth || fail "the Night Light page has no warmth"
   click_word always
   settle
   grim "$OUT/4-night-light-always.png"
