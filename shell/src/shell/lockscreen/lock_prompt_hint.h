@@ -29,6 +29,13 @@ namespace lock_prompt {
     bool faceExhausted = false;
     bool faceUnavailable = false;
     bool fingerprintLockedOut = false;
+    // Another program holds the reader, so fingerprint is off until wake or the next lock.
+    bool fingerprintBusy = false;
+    // The reader keeps failing and retries by itself: a touch may do nothing for up to a minute.
+    bool fingerprintPaused = false;
+    // What the system said when it refused the last password (an account locked after too many tries, from PAM).
+    // Kept until the next attempt, so typing does not hide it.
+    std::string accountNotice;
   };
 
   struct Hint {
@@ -55,12 +62,16 @@ namespace lock_prompt {
     if (in.faceUnavailable) {
       return {tr("auth.face.unavailable"), true};
     }
+    if (in.fingerprintBusy) {
+      return {tr("lockscreen.hint-fingerprint-busy"), true};
+    }
     return {};
   }
 
-  // The column's hint: checking shows nothing; an error status shows as it is (a wrong password); then a biometric
-  // that is off, over any other status ("Password cleared"); then the status; then the ways in that listen. Typing
-  // hides the biometric lines, and Caps Lock shows over a typed password.
+  // The column's hint: checking shows nothing; an error status shows as it is (a wrong password); then the system's
+  // notice about the account, also while typing; then a biometric that is off, over any other status ("Password
+  // cleared"); then the status; then the ways in that listen. Typing hides the biometric lines, and Caps Lock shows
+  // over a typed password.
   inline Hint columnHint(const Input& in, const Translate& tr) {
     if (in.authenticating) {
       return {};
@@ -69,6 +80,8 @@ namespace lock_prompt {
     const bool ready = in.status.empty() || in.status == in.readyText;
     if (!ready && in.statusError) {
       hint = {in.status, true};
+    } else if (!in.accountNotice.empty()) {
+      hint = {in.accountNotice, true};
     } else if (const Hint off = in.typing ? Hint{} : offHint(in, tr); !off.text.empty()) {
       hint = off;
     } else if (!ready) {
@@ -76,7 +89,7 @@ namespace lock_prompt {
     } else if (!in.typing) {
       const char* method = in.face && in.fingerprint ? "lockscreen.hint-face-fingerprint"
           : in.face                                  ? (in.faceOnRequest ? "lockscreen.hint-face-request" : "lockscreen.hint-face")
-          : in.fingerprint                           ? "lockscreen.hint-fingerprint"
+          : in.fingerprint                           ? (in.fingerprintPaused ? "lockscreen.hint-fingerprint-paused" : "lockscreen.hint-fingerprint")
                                                      : nullptr;
       if (method != nullptr) {
         hint = {tr(method), false};

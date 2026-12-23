@@ -427,6 +427,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
 
   m_password.clear();
   m_status.clear();
+  m_accountNotice.clear();
   m_statusKind = StatusKind::Info;
   m_wayland->stopKeyRepeat();
   invalidateDesktopCaptures();
@@ -1244,6 +1245,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   }
   // Idle status is empty; the surface renders the password hint itself.
   self->m_status.clear();
+  self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
@@ -1773,6 +1775,9 @@ void LockScreen::updatePromptOnSurfaces() {
       .faceExhausted = faceOn && m_face->exhausted(),
       .faceUnavailable = faceOn && m_face->unavailable(),
       .fingerprintLockedOut = fingerprintOn && m_fingerprint->lockedOut(),
+      .fingerprintBusy = fingerprintOn && m_fingerprint->busy(),
+      .fingerprintPaused = fingerprintOn && m_fingerprint->paused(),
+      .accountNotice = m_accountNotice,
       .faceActivity = m_faceActivity,
       .fingerprintActivity = m_fingerprintActivity,
       .faceMisses = m_faceMisses,
@@ -1878,6 +1883,9 @@ void LockScreen::tryAuthenticate() {
     return;
   }
 
+  // The wrong-password line offers the sensor only if it was listening when the password went in.
+  m_fingerprintListened = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available();
+  m_accountNotice.clear();
   stopFingerprint();
   stopFace();
   if (m_wayland != nullptr) {
@@ -1926,8 +1934,13 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   }
 
   if (result.rejected) {
-    // A faillock lockout rejects even the right password; PAM's notice says so and for how long.
-    m_status = result.message.empty() ? i18n::tr("lockscreen.wrong-password") : result.message;
+    // A faillock lockout rejects even the right password; PAM's notice says so and for how long, and it stays under
+    // the field until the next attempt.
+    const bool sensor = m_fingerprintListened && m_fingerprint != nullptr && !m_fingerprint->lockedOut();
+    m_status = !result.message.empty() ? result.message
+        : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
+                                       : i18n::tr("lockscreen.wrong-password");
+    m_accountNotice = result.message;
   } else {
     m_status = i18n::tr(
         "lockscreen.pam-error", "message",

@@ -55,6 +55,11 @@ namespace fingerprint_auth {
     [[nodiscard]] bool active() const noexcept { return m_phase != Phase::Off; }
     // Too many misses: fingerprint stays off, across stop()/start(), sleep and fprintd restarts, until resetAttempts().
     [[nodiscard]] bool lockedOut() const noexcept { return m_lockedOut; }
+    // The reader failed twice or more in a row since it last saw a finger (a long TOO_HOT cutoff, USB errors): it
+    // still comes back by itself, but a touch may do nothing for up to kMaxCooldown. One failure stays quiet.
+    [[nodiscard]] bool paused() const noexcept {
+      return m_failures >= 2 && m_phase != Phase::Off && m_phase != Phase::Idle;
+    }
     // The sensor verified in this run (so a finger is enrolled) and will listen again without a new start().
     [[nodiscard]] bool available() const noexcept {
       return m_verified && m_phase != Phase::Off && m_phase != Phase::Idle;

@@ -2005,6 +2005,8 @@
     "hint-face-fingerprint": "Or press Enter for Face Unlock, or touch the sensor",
     "hint-face-request": "Or press Enter for Face Unlock",
     "hint-fingerprint": "Touch the sensor or type your password",
+    "hint-fingerprint-busy": "Another app is using the fingerprint reader. Enter your password.",
+    "hint-fingerprint-paused": "Fingerprint reader paused. Type your password or try again in a minute.",
     "pam-error": "Can't check your password: {message}",
     "password-required": "Password required",
     "ready": "Type your password and press Enter.",
@@ -2015,6 +2017,7 @@
     },
     "unlocked": "Unlocked",
     "wrong-password": "Wrong password",
+    "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
