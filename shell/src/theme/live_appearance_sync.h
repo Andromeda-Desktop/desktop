@@ -2,7 +2,6 @@
 
 #include "protocols/glass_material.h"
 
-#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -88,7 +87,7 @@ private:
   void sendLayers();
   void push(const std::string& key, const std::string& value, bool differs);
   void setStyleLayer(const std::string& key, const std::string& value);
-  void dropShellSaves(const std::array<std::pair<std::string, std::string>, 3>& recipe);
+  void dropShellSave(const std::string& key, const std::string& derived);
 
   std::unique_ptr<SettingsControl> m_control;
   LiveAppearance m_state;
@@ -108,7 +107,7 @@ private:
   std::string m_accent;
   AccentOrigin m_accentOrigin = AccentOrigin::Palette;
   std::string m_wallpaperAccent;
-  std::unordered_map<std::string, std::string> m_styleLayer; // accent, blur recipe and window corner in the "style" layer now
+  std::unordered_map<std::string, std::string> m_styleLayer; // accent, blur saturation and window corner in the "style" layer now
   bool m_droppedShellSaves = false;
   std::unordered_map<std::string, std::string> m_sent; // last value set per key, until the compositor has it
   ChangeCallback m_onChange;
