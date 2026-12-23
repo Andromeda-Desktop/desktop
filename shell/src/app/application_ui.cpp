@@ -70,11 +70,13 @@
 #include "launcher/sticker_provider.h"
 #include "launcher/symbol_provider.h"
 #include "launcher/quicklink_provider.h"
+#include "launcher/script_provider.h"
 #include "launcher/web_search_provider.h"
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
 #include "launcher/menu_provider.h"
 #include "launcher/window_provider.h"
+#include "net/url_open.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -920,6 +922,41 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(
         std::make_unique<QuicklinkProvider>(&m_configService, &m_compositorPlatform, &m_clipboardService)
     );
+    launcherPanel->addProvider(std::make_unique<ScriptProvider>(
+        std::filesystem::path(FileUtils::configDir()) / "scripts",
+        ScriptProvider::Hooks{
+            .run =
+                [](std::vector<std::string> argv, std::function<void(ScriptProvider::Finished)> done) {
+                  constexpr std::size_t kMaxOutput = 1024UL * 1024;
+                  return process::runAsync(
+                      argv,
+                      process::RunCallbacks{.onExit =
+                                                [done = std::move(done)](const process::RunResult& result) {
+                                                  DeferredCall::callLater([done, end = ScriptProvider::Finished{
+                                                                                     .exitCode = result.exitCode,
+                                                                                     .out = result.out,
+                                                                                     .err = result.err}] { done(end); });
+                                                }},
+                      process::RunOptions{.maxOutputBytes = kMaxOutput}
+                  );
+                },
+            .notify =
+                [](const std::string& title, const std::string& body, bool failed) {
+                  if (failed) {
+                    notify::error(i18n::tr("launcher.scripts.title"), title, body);
+                  } else {
+                    notify::info(i18n::tr("launcher.scripts.title"), title, body);
+                  }
+                },
+            .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+            .open =
+                [this](const std::filesystem::path& path) {
+                  m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
+                    (void)net::openFile(path, token);
+                  });
+                },
+        }
+    ));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));

@@ -41,16 +41,6 @@ namespace {
 
   std::string levelText(double value) { return std::format("{}%", std::lround(value)); }
 
-  // Every word of `query` starts a word of `text`; both folded.
-  bool matchesWords(std::string_view query, std::string_view text) {
-    return std::ranges::all_of(std::views::split(query, ' '), [text](const auto& part) {
-      const std::string_view word(part);
-      return word.empty() || std::ranges::any_of(std::views::split(text, ' '), [word](const auto& candidate) {
-        return std::string_view(candidate).starts_with(word);
-      });
-    });
-  }
-
   bool stays(std::string_view action) {
     return settings::shellCategory(settings::shellCommand(action).value_or(""), {}) == "media";
   }
@@ -67,6 +57,15 @@ namespace {
   }
 
 } // namespace
+
+bool launcher::matchesWords(std::string_view query, std::string_view text) {
+  return std::ranges::all_of(std::views::split(query, ' '), [text](const auto& part) {
+    const std::string_view word(part);
+    return word.empty() || std::ranges::any_of(std::views::split(text, ' '), [word](const auto& candidate) {
+      return std::string_view(candidate).starts_with(word);
+    });
+  });
+}
 
 launcher::TypedValue launcher::typedValue(std::string_view text) {
   std::string words = StringUtils::foldForSearch(StringUtils::trim(text));
@@ -138,7 +137,7 @@ launcher::commandResults(const std::vector<Command>& commands, std::string_view 
   std::vector<LauncherResult> results;
   for (const Command& command : commands) {
     const std::string title = StringUtils::foldForSearch(command.title);
-    if (!matchesWords(query, title)) {
+    if (!launcher::matchesWords(query, title)) {
       continue;
     }
     // "screenshot" takes one before it opens the settings page of that name. A compositor summary goes under every other
@@ -173,7 +172,7 @@ std::vector<LauncherResult> CommandProvider::levels(std::string_view text) const
   }
   for (const LevelCommand& command : kLevels) {
     const std::string name = tr(command.id);
-    if (!matchesWords(typed.words, StringUtils::foldForSearch(name) + ' ' + std::string(command.words))) {
+    if (!launcher::matchesWords(typed.words, StringUtils::foldForSearch(name) + ' ' + std::string(command.words))) {
       continue;
     }
     const auto level = m_hooks.level ? m_hooks.level(command.id) : std::nullopt;
@@ -210,7 +209,7 @@ std::vector<LauncherResult> CommandProvider::query(std::string_view text) const 
   const auto typed = launcher::typedValue(text);
   if (typed.value.has_value() && *typed.value >= 1.0 && *typed.value <= kMaxWorkspace && typed.words.size() >= 2
       && compositor != nullptr
-      && matchesWords(typed.words, StringUtils::foldForSearch(tr("workspace-words")) + " workspace desktop")) {
+      && launcher::matchesWords(typed.words, StringUtils::foldForSearch(tr("workspace-words")) + " workspace desktop")) {
     const int position = static_cast<int>(*typed.value);
     out.push_back({
         .id = std::format("workspace-switch:{}", position),

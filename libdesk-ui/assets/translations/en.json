@@ -1537,6 +1537,17 @@
       "use-nickname": "Use “{name}”",
       "workspace": "Workspace {index}"
     },
+    "scripts": {
+      "copied": "{name}: copied",
+      "edit": "Edit Script",
+      "exit-code": "It ended with code {code}",
+      "failed": "“{name}” failed",
+      "folder": "Open Scripts Folder",
+      "kind": "Script",
+      "run": "Run",
+      "title": "Scripts",
+      "with-value": "{name}: “{value}”"
+    },
     "suggestions": {
       "last-search": "Last Search"
     },

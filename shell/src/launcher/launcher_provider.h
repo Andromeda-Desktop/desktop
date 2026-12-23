@@ -63,6 +63,7 @@ struct LauncherResult {
   bool pinned = false;       // Set by LauncherPanel for launcher-owned pinned applications.
   bool suggested = false;    // Set by LauncherPanel: listed for its past use, which the user can forget.
   std::optional<LauncherControl> control;
+  bool preview = false; // the provider's previewText() has something to say: the preview opens on it
 };
 
 // A direct key of an action, live while its result is selected. launcher_actions.h maps it to keys and key text.

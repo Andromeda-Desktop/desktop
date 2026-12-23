@@ -1262,7 +1262,8 @@ void LauncherPanel::selectResult(std::size_t index, bool scrollToSelection) {
     endAdjusting(true);
   }
   m_selectedIndex = index;
-  if (m_results[index].providerId == "Files" && m_results[index].presentation.starts_with("file")) {
+  if (m_results[index].preview
+      || (m_results[index].providerId == "Files" && m_results[index].presentation.starts_with("file"))) {
     m_previewOpen = true;
   }
   if (shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr) {

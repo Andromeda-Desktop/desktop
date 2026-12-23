@@ -151,6 +151,32 @@ Run what a keyboard shortcut can run, by its name in **Settings → Shortcuts**.
 - **Values**: `volume 40`, `brightness 60%`, `microphone volume 80` and `workspace 3` do it when you press **Enter**, and search stays open for the first three. A value past the limit is set to the limit. Without a number, **Enter** on Volume, Brightness or Microphone Volume starts moving it with the arrow keys.
 - **Switches**: Wi-Fi, Bluetooth, the hotspot, airplane mode, Do Not Disturb, Dark Mode, Night Light, Caffeine and the microphone show their switch in the row. `wifi off` turns it off whatever it was.
 
+### Your own scripts
+
+Every executable file in `~/.config/andromeda/shell/scripts` is a command in search. Type **Open Scripts Folder** to get there; the folder is made the first time.
+
+- **Prefix**: `/run ` (also available globally).
+- Without a header the file name is the command: `sync-photos.sh` is **Sync photos**. Comments at the top of the file say more:
+
+| Line | What it does |
+| ---- | ------------ |
+| `# @title Add Note` | The name in search |
+| `# @description …` | More words that find it |
+| `# @icon notes` | A [Tabler](https://tabler.io/icons) symbol |
+| `# @value What to note` | It takes text: **Add Note buy milk** runs the script with `buy milk` as its first argument |
+| `# @output notify` | Shows what it prints in a notification; `copy` also puts it on the clipboard |
+| `# @confirm` | Asks for a second **Enter** |
+
+```sh
+#!/bin/sh
+# @title Add Note
+# @icon notes
+# @value What to note
+echo "$1" >> ~/notes.txt
+```
+
+A script that fails shows what it wrote to standard error. A file that everybody may write, or that belongs to another user, is left out. **Ctrl+K** edits a script, and gives it a nickname or a key.
+
 ### Web addresses and quicklinks
 
 A typed address such as `github.com/noctalia-dev` or `localhost:3000` opens in your browser when you press **Enter**. The last row of every search still searches the web, with the search engine your browser uses (Chromium and Firefox browsers).

@@ -59,6 +59,9 @@ private:
 };
 
 namespace launcher {
+
+  // Every word of `query` starts a word of `text`; both folded.
+  [[nodiscard]] bool matchesWords(std::string_view query, std::string_view text);
   // An action the launcher lists by name. `key` is its shortcut as the row shows it, "Super Shift S".
   struct Command {
     std::string action;

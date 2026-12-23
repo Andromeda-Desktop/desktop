@@ -395,6 +395,15 @@ build = "shell"
 notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
 
 [[feature]]
+name = "launcher: your own scripts, plugin actions"
+keywords = ["script command", "scripts folder", "plugin actions", "onAction", "plugin preview"]
+module = "shell"
+entry = ["shell/src/launcher/script_provider.cpp", "shell/src/launcher/plugin_launcher_provider.cpp", "shell/src/scripting/plugin_bindings.cpp"]
+test = "tests/e2e/launcher_scripts.sh"
+build = "shell"
+notes = "script_provider_test runs real scripts, plugin_launcher_provider_test a real plugin script."
+
+[[feature]]
 name = "launcher: files"
 keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
 module = "shell"

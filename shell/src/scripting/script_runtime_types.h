@@ -84,6 +84,19 @@ namespace scripting {
     bool operator==(const ScriptTooltipPatch&) const = default;
   };
 
+  // Something a launcher result can do besides Enter; the script's onAction(resultId, actionId) runs it.
+  struct ScriptLauncherAction {
+    std::string id;
+    std::string title;
+    std::string glyph;
+    std::string key; // "copy", "quick-look", "pin" or "delete": a direct key of the launcher
+    bool danger = false;
+    bool confirm = false;  // asks for a second pick
+    bool keepOpen = false; // the launcher stays
+
+    bool operator==(const ScriptLauncherAction&) const = default;
+  };
+
   // One launcher result published by a [[launcher_provider]] entry's onQuery.
   struct ScriptLauncherResult {
     std::string id;
@@ -96,6 +109,9 @@ namespace scripting {
     std::string presentation;
     std::optional<std::string> query;
     double score = 0.0;
+    std::string preview;    // text beside the list while the result is selected
+    std::string enterTitle; // what Enter does, in the list of actions
+    std::vector<ScriptLauncherAction> actions;
 
     bool operator==(const ScriptLauncherResult&) const = default;
   };
