@@ -49,6 +49,8 @@ drag() { # from x y, to x y: steps past the start threshold, a rest, the drop
 }
 wait_log 0 "geometry item beta" || fail "Files did not list beta"
 settle
+# The log counts from the surface, which starts a resize band before the window.
+M=$(grep -oE "geometry surface-margin [0-9]+" "$LOG" | tail -n 1 | awk '{print $NF}'); WX=$((WX - M)); WY=$((WY - M))
 
 # A row's centre is the sidebar's, 120 px from its edge.
 read -r px _ <<< "$(at "place Recents")"

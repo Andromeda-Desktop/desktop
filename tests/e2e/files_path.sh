@@ -42,6 +42,8 @@ at() { local line; line=$(grep -E "geometry $1( |$)" "$LOG" | tail -n 1); [[ -n 
 wait_log 0 "location $A\$" || fail "Files did not open $A"
 wait_log 0 "geometry item beta" || fail "no geometry for beta"
 run "$ANDROMEDA" settle > /dev/null
+# The log counts from the surface, which starts a resize band before the window.
+M=$(grep -oE "geometry surface-margin [0-9]+" "$LOG" | tail -n 1 | awk '{print $NF}'); WX=$((WX - M)); WY=$((WY - M))
 
 action() { DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$APP" -o /dev/andromeda/Files \
   -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null; }
