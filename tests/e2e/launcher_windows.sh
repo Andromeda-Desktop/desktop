@@ -31,11 +31,10 @@ with_noctalia '
   open_launcher "mango budget"
   wtype -M ctrl -k k -m ctrl
   settle_shell; grim "$OUT/actions.png"
+  # Typed text reaches the workspaces themselves, and starts on the first one the window is not on.
   wtype workspace
-  wtype -k Return
   settle_shell; grim "$OUT/workspaces.png"
-  # The choices open on the workspace in use; the one above it is the first.
-  wtype -k Up; wtype -k Return
+  wtype -k Return
   wait_for "the window did not move to the first workspace" eval \
     "[[ \$(window \"mango budget\" workspace) == \"$home\" ]]"
 
