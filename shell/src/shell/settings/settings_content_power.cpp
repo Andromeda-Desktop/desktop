@@ -132,6 +132,12 @@ namespace settings {
       if (id == "power.shallow_sleep") {
         return i18n::tr("settings.power.rule-shallow-sleep");
       }
+      if (id == "power.sleep_stuck") {
+        return i18n::tr("settings.power.rule-sleep-stuck");
+      }
+      if (id == "power.sleep_unfinished") {
+        return i18n::tr("settings.power.rule-sleep-unfinished");
+      }
       return i18n::tr("settings.power.rule-other");
     }
 

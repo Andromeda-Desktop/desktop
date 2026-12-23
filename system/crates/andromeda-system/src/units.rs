@@ -15,6 +15,11 @@ pub fn counts(unit: &str) -> bool {
     !unit.starts_with("app-")
 }
 
+/// Lets the processes of a frozen unit run again.
+pub async fn thaw(conn: &Connection, unit: &str) -> zbus::Result<()> {
+    conn.call_method(Some(SYSTEMD), MANAGER_PATH, Some(MANAGER), "ThawUnit", &(unit,)).await.map(drop)
+}
+
 /// The failed units of one manager; user units get a `user ` prefix, so both managers fit one instance list.
 pub async fn failed(conn: &Connection, user: bool) -> zbus::Result<Vec<String>> {
     let reply =

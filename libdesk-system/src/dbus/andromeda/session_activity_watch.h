@@ -31,6 +31,9 @@ public:
   // Runs on each change into "sleeping" or "sleeping-locked" (true) and out of them (false).
   void addSleepListener(SleepListener listener);
   [[nodiscard]] bool sleeping() const noexcept { return m_sleeping; }
+  // Runs on each change of Compositor1.Apps DriversAwake: false before a sleep starts, true once every driver has
+  // resumed, which is later than the end of the session's sleep when a driver hangs.
+  void addDriversListener(SleepListener listener) { m_driversListeners.push_back(std::move(listener)); }
   // Compositor1.Apps Presenting: an app captures the screen, or an output mirrors another (a projector). nullopt
   // until the compositor answers, and on a compositor without the interface.
   [[nodiscard]] std::optional<bool> presenting() const noexcept { return m_presenting; }
@@ -42,9 +45,12 @@ public:
 private:
   void apply(const std::string& activity);
   void applyPresenting(bool presenting);
+  void applyDriversAwake(bool awake);
 
   std::unique_ptr<sdbus::IProxy> m_apps;
   std::vector<SleepListener> m_listeners;
+  std::vector<SleepListener> m_driversListeners;
+  bool m_driversAwake = true;
   std::vector<ChangeListener> m_changeListeners;
   std::vector<SleepListener> m_idleListeners;
   bool m_sleeping = false;
