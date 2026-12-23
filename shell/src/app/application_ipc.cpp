@@ -98,6 +98,7 @@
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
+#include "system/crash_report.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
 #include "system/keyboard_backlight_service.h"
@@ -115,6 +116,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <csignal>
@@ -167,6 +169,11 @@ void Application::initIpc() {
     }
     return desktop_layout::apply(preset, m_configService, compositor) ? "ok\n"
                                                                      : "error: unknown preset or refused write: " + preset + "\n";
+  });
+
+  m_ipcService.bind(noctalia::cli::msg::reportSave, [](const std::string&) -> std::string {
+    crash_report::save(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+    return "ok\n";
   });
 
   // One notice for the compositor's current configuration problems: each batch replaces it, an empty one clears it.

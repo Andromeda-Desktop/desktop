@@ -100,7 +100,7 @@ namespace settings {
         {"mic-mute", "Mute Microphone"},                   {"media toggle", "Play or Pause"},
         {"media next", "Next Track"},                      {"media previous", "Previous Track"},
         {"brightness-up", "Brightness Up"},                {"brightness-down", "Brightness Down"},
-        {"window-switcher", "Window Switcher"},
+        {"window-switcher", "Window Switcher"},            {"report-save", "Save What Just Happened"},
     };
     if (const auto named = kNames.find(command); named != kNames.end()) {
       return std::string(named->second);
@@ -142,7 +142,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 26> kShell{
+    static constexpr std::array<std::string_view, 27> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
@@ -151,7 +151,7 @@ namespace settings {
         "screen-record-toggle",        "volume-up",                   "volume-down",
         "volume-mute",                 "mic-mute",                    "media toggle",
         "media next",                  "media previous",              "brightness-up",
-        "brightness-down",            "panel-toggle shelf",
+        "brightness-down",            "panel-toggle shelf",         "report-save",
     };
     return kShell;
   }
