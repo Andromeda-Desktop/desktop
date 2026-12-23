@@ -96,7 +96,7 @@ LockVideo::LockVideo(const std::string& path, bool dmabuf) : m_path(path), m_dma
     if (!m_dmabuf) {
       throw;
     }
-    kLog.info("VA decode unavailable ({}); decoding in software", e.what());
+    kLog.warn("VA decode unavailable ({}); decoding in software, which uses more power: is a VA driver installed?", e.what());
     m_dmabuf = false;
     start();
   }

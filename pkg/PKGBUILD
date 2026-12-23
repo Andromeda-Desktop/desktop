@@ -434,7 +434,9 @@ package_andromeda-shell-git() {
     libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
     libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
-  optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts')
+  optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
+    'intel-media-driver: video lock wallpapers decoded by the GPU on Intel Broadwell and newer'
+    'libva-intel-driver: video lock wallpapers decoded by the GPU on older Intel')
   provides=(noctalia)
   conflicts=(noctalia noctalia-desktop-git)
   replaces=(noctalia-desktop-git)
