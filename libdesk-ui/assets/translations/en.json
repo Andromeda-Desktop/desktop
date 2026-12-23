@@ -2996,6 +2996,8 @@
       "rule-slow-login": "Slow login alert",
       "rule-battery-worn": "Battery wear alert",
       "rule-shallow-sleep": "Shallow sleep alert",
+      "rule-sleep-stuck": "Stuck sleep alert",
+      "rule-sleep-unfinished": "Failed wake alert",
       "sot": "Screen on time",
       "sot-since-unplugged": "Since unplugged",
       "sot-since-full": "Since full charge",
@@ -4284,6 +4286,10 @@
         "owner-message": {
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
+        },
+        "logo": {
+          "label": "Andromeda Logo",
+          "description": "Above the clock; it comes to life at startup and after sleep"
         },
         "greeting": {
           "label": "Greeting",

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+struct AudioNode;
 class Box;
 class Button;
 enum class FlexAlign : std::uint8_t;
@@ -130,7 +132,7 @@ private:
   void animateScale(Flex& card, float to);
   void captureFlip();
   void animateFlip();
-  void fadeIn(Node& node);
+  void fadeIn(Node& node, float from = 0.0F, float to = 1.0F);
   void startStagger();
   bool focusSlider(Slider* slider);
   // The column below the tiles, top to bottom; Up and Down skip hidden steps.
@@ -159,6 +161,7 @@ private:
   std::unique_ptr<Flex> makePhoneTile();
   void syncToggleRow(ToggleRow& row, const std::string& subtitle);
   void syncSliders();
+  void showVolumeIcon(const AudioNode& sink, float volume);
   void syncExtras();
   void syncFooter();
   void sizeFooter(float width);
@@ -207,17 +210,23 @@ private:
   bool m_editRebuildPending = false;
   bool m_focusFirstTile = false;
   bool m_staggerPending = false;
-  // Where a tile stood on the sheet, and how large, before a reflow.
+  // A part of edit mode as it was before a reflow or rebuild: a tile by its id, or the title or hint below the tiles.
   struct FlipFrom {
     std::string id;
     float x = 0.0F;
     float y = 0.0F;
-    float width = 0.0F;
-    float height = 0.0F;
     float speedX = 0.0F; // of the slide it was still on
     float speedY = 0.0F;
+    float width = 0.0F; // the tile's, and how it looked
+    float height = 0.0F;
+    float opacity = 1.0F;
+    bool addMode = false;
   };
+  [[nodiscard]] FlipFrom flipFrom(std::string id, const Node& node) const;
+  void slideFrom(Node& node, const FlipFrom& from);
   std::vector<FlipFrom> m_flipFrom;
+  Label* m_galleryTitle = nullptr;
+  Label* m_editHint = nullptr;
   Button* m_notificationsButton = nullptr;
   Box* m_unreadBadge = nullptr; // accent dot on the footer bell while there are unread notifications
   std::vector<std::pair<float, float>> m_slotPos; // edit slot origins in the grid from the last layout (not animated)
@@ -231,7 +240,7 @@ private:
     AnimationManager::Id y = 0;
     AnimationManager::Id scale = 0;
   };
-  std::unordered_map<const Flex*, EditMotion> m_editMotion;
+  std::unordered_map<const Node*, EditMotion> m_editMotion;
   Timer m_progressTimer;
   Timer m_holdTimer;
   bool m_active = false;

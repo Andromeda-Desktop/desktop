@@ -6,6 +6,7 @@
 # compositor locks behind the blank 1 s before the budget (1.2 s) ends, then sends SleepReady. Locked, the hold
 # ends at once. Each SleepReady comes with Activity "sleeping-locked", except after the shell's sleep_ready. The
 # output powers off before each SleepReady, since the sleep hooks may hold the frozen session, and on at each resume.
+# DriversAwake is false from the start of a sleep until logind's end of it.
 set -euo pipefail
 source "$ANDROMEDA_REPO/../tests/headless.sh"
 
@@ -67,10 +68,11 @@ headless_compositor "$RUNTIME_DIR" 1 "$CONFIG" -uDBUS_SESSION_BUS_ADDRESS \
   ANDROMEDA_COMPOSITOR_BUS_NAME="$BUS_NAME" \
   > "$RUNTIME_DIR/compositor.log" 2>&1 &
 PIDS+=($!)
-activity() {
+prop() {
   busctl --address="unix:path=$USER_BUS" get-property "$BUS_NAME" /org/andromeda/Compositor1/Apps \
-    org.andromeda.Compositor1.Apps Activity
+    org.andromeda.Compositor1.Apps "$1"
 }
+activity() { prop Activity; }
 await 's "active"' activity
 await 1 grep -c '^hold$' "$RUNTIME_DIR/system1.log"
 
@@ -101,8 +103,10 @@ ready_ms() {
   grep '^ready ' "$RUNTIME_DIR/system1.log" | sed -n "${1}p" | cut -d' ' -f2
 }
 
+[[ $(prop DriversAwake) == 'b true' ]] || fail "DriversAwake is '$(prop DriversAwake)' before any sleep"
 sleep_signal true
 await 's "sleeping"' activity
+[[ $(prop DriversAwake) == 'b false' ]] || fail "DriversAwake is '$(prop DriversAwake)' in a sleep"
 echo sleep-ready >&"$shell_fd"
 ms=$(ready_ms 1)
 ((ms < 150)) || fail "SleepReady came ${ms} ms after sleep_ready's sleep, not at once"
@@ -110,6 +114,10 @@ ms=$(ready_ms 1)
 sleep_signal false
 await_on
 await 's "active"' activity
+# System1 can wake the session while a driver still hangs in its resume; only logind says that it is over.
+[[ $(prop DriversAwake) == 'b false' ]] || fail "System1's early end made DriversAwake '$(prop DriversAwake)'"
+busctl --address="$SYSTEM_BUS" call org.andromeda.System1 /org/andromeda/System1/Login test.Login LogindEnd
+await 'b true' prop DriversAwake
 
 sleep_signal true
 await 's "sleeping"' activity
