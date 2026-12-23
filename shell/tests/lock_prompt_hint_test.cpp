@@ -107,6 +107,47 @@ namespace {
     TEST_CHECK(lock_prompt::offHint(in, key).text.empty());
   }
 
+  // Another program holds the reader: say so, and that the password is the way in.
+  void busyReader() {
+    Input in;
+    in.readyText = "Type your password and press Enter.";
+    in.fingerprintBusy = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-busy", true));
+    in.status = "Password cleared";
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-busy", true));
+    in.face = true;
+    TEST_CHECK(shows(column(in), "Password cleared", false));
+  }
+
+  // A reader that keeps failing still comes back, so its line replaces the sensor hint, in the quiet colour.
+  void pausedReader() {
+    Input in = fingerprintOnly();
+    in.fingerprintPaused = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-paused", false));
+    in.face = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-face-fingerprint", false));
+  }
+
+  // PAM's notice on a refused password (an account locked after too many tries) stays while typing and over the
+  // biometric lines; only a newer error replaces it.
+  void accountNoticeSurvivesTyping() {
+    Input in = fingerprintLockedOut();
+    in.accountNotice = "The account is locked due to 3 failed logins.";
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.typing = true;
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.capsLock = true;
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.typing = false;
+    in.status = "Can't check your password: failure";
+    in.statusError = true;
+    TEST_CHECK(shows(column(in), in.status, true));
+    in.status.clear();
+    in.statusError = false;
+    in.authenticating = true;
+    TEST_CHECK(column(in).text.empty());
+  }
+
 } // namespace
 
 int main() {
@@ -117,5 +158,8 @@ int main() {
   faceOffStates();
   nothingSetUpSaysNothing();
   offHintOnlyWhenNoneListens();
+  busyReader();
+  pausedReader();
+  accountNoticeSurvivesTyping();
   return 0;
 }

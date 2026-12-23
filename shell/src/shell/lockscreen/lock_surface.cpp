@@ -2630,6 +2630,9 @@ lock_prompt::Input LockSurface::promptInput() const {
       .faceExhausted = m_authExtras.faceExhausted,
       .faceUnavailable = m_authExtras.faceUnavailable,
       .fingerprintLockedOut = m_authExtras.fingerprintLockedOut,
+      .fingerprintBusy = m_authExtras.fingerprintBusy,
+      .fingerprintPaused = m_authExtras.fingerprintPaused,
+      .accountNotice = m_authExtras.accountNotice,
   };
 }
 
@@ -2644,6 +2647,11 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   if (m_capsLock && style.showCapsLock) {
     isError = true;
     return i18n::tr("lockscreen.caps-lock-on");
+  }
+  // The system's notice on the last refused password stays, typing or not.
+  if (!m_authenticating && !m_error && !m_authExtras.accountNotice.empty()) {
+    isError = true;
+    return m_authExtras.accountNotice;
   }
   // A way in that is off until the next lock reads as an error: it shows with the hint hidden too.
   if (!m_authenticating && !m_error && m_password.empty()) {

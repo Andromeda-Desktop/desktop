@@ -104,6 +104,10 @@ public:
     bool faceExhausted = false;
     bool faceUnavailable = false;
     bool fingerprintLockedOut = false;
+    bool fingerprintBusy = false;
+    bool fingerprintPaused = false;
+    // The system's notice on the last refused password (PAM), until the next attempt.
+    std::string accountNotice;
     // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
     BiometricActivity faceActivity = BiometricActivity::Idle;
     BiometricActivity fingerprintActivity = BiometricActivity::Idle;
