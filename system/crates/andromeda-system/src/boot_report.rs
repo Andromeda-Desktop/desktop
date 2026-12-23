@@ -25,7 +25,16 @@ pub async fn begin(state: PathBuf, asleep: String) {
     if let Ok(Err(e)) = written.await {
         log::warn!("boot: note of the running boot: {e}");
     }
+    let crashed = tokio::task::spawn_blocking({
+        let state = state.clone();
+        move || crate::kernel_crash::report(&state)
+    });
+    let crashed = crashed.await.ok().flatten();
     let Some((id, start)) = other_boot(&earlier, &boot) else { return };
+    // The kernel said why.
+    if crashed.is_some_and(|time| time >= start) {
+        return;
+    }
     if other_boot(&asleep, &boot).is_some_and(|(slept, _)| slept == id) {
         return;
     }

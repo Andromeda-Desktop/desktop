@@ -124,16 +124,20 @@ pub async fn clear(conn: &Connection) {
     }
 }
 
+/// A kernel message about a sleep, a fault or a driver, with no raw address in it.
+pub fn is_driver_line(message: &str) -> bool {
+    let raw = message.split(|c: char| !c.is_ascii_hexdigit()).any(|word| word.len() >= 12);
+    // A driver whose resume fails logs "<driver> <device>: PM: failed to resume".
+    !raw && (message.contains(": PM: ") || SLEEP_LINES.iter().any(|prefix| message.starts_with(prefix)))
+}
+
 /// The kernel lines about a sleep, a fault or a driver, without the host name and raw addresses. Every user can read
 /// the report, and other lines name networks, serial numbers, mounts and logins.
 pub fn driver_lines(lines: &str) -> String {
-    let raw = |line: &str| line.split(|c: char| !c.is_ascii_hexdigit()).any(|word| word.len() >= 12);
     let mut out = String::new();
     for line in lines.lines() {
         let Some((head, message)) = line.split_once(" kernel: ") else { continue };
-        // A driver whose resume fails logs "<driver> <device>: PM: failed to resume".
-        let kept = message.contains(": PM: ") || SLEEP_LINES.iter().any(|prefix| message.starts_with(prefix));
-        if kept && !raw(message) {
+        if is_driver_line(message) {
             let time = head.split(' ').next().unwrap_or_default();
             let _ = writeln!(out, "{time} {message}");
         }
