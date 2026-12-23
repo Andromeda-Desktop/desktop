@@ -91,14 +91,14 @@ PY
   settle
   grim "$OUT/6f-reopened.png"; cp "$OUT/6f-reopened.png" "$OUT/last.png"
 
-  "$POINTER" 1280 720 move 1016 140 click 272 move 5 715 > /dev/null
+  "$POINTER" 1280 720 move 939 213 click 272 move 5 715 > /dev/null
   poll_for 5 theme_is dark || fail "Dark Mode tile did not switch the theme to dark"
   poll_for 5 panel_changed || fail "the sheet did not repaint dark"
   settle
   grim "$OUT/10-dark.png"; cp "$OUT/10-dark.png" "$OUT/last.png"
 
-  # A drag that starts on the Dark Mode tile goes to the pager and does not toggle the theme.
-  "$POINTER" 1280 720 move 1016 140 press 272 move 966 140 move 866 140 move 766 140 release 272 move 5 715 > /dev/null
+  # A drag that starts on the Dark Mode tile turns to page 2 and does not toggle the theme.
+  "$POINTER" 1280 720 move 939 213 press 272 move 889 213 move 789 213 move 689 213 release 272 move 5 715 > /dev/null
   settle
   theme_is dark || fail "the tile drag toggled the theme"
 

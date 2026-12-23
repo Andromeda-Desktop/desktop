@@ -2,14 +2,18 @@
 #include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
 #include "shell/control_center/sheet/quick_footer_layout.h"
+#include "shell/control_center/sheet/quick_tile_grid.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/control_center/shortcut_services.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -51,10 +55,67 @@ namespace {
     TEST_CHECK(plan(32.0F).wrapActions && plan(32.0F).actionWidth == 32.0F);
   }
 
+  void checkStoredTiles() {
+    using quick_tiles::Tile;
+    using quick_tiles::parse;
+    using quick_tiles::store;
+    // A plain id, as every config written before sizes existed holds it, takes the default size.
+    TEST_CHECK((parse("wifi") == Tile{.id = "wifi", .wide = true}));
+    TEST_CHECK((parse("airplane") == Tile{.id = "airplane", .wide = false}));
+    TEST_CHECK((parse("wifi:round") == Tile{.id = "wifi", .wide = false}));
+    TEST_CHECK((parse("airplane:wide") == Tile{.id = "airplane", .wide = true}));
+    TEST_CHECK((parse("author/plugin:entry") == Tile{.id = "author/plugin:entry", .wide = false}));
+    TEST_CHECK((parse(":wide") == Tile{.id = ":wide", .wide = false}));
+    for (const char* stored : {"wifi", "airplane", "wifi:round", "airplane:wide", "author/plugin:entry:wide"}) {
+      TEST_CHECK(store(parse(stored)) == stored);
+    }
+    TEST_CHECK(store(parse("wifi:wide")) == "wifi" && store(parse("airplane:round")) == "airplane");
+  }
+
+  void checkTileGrid() {
+    using quick_tiles::Place;
+    using quick_tiles::Tile;
+    const auto places = [](std::string_view sizes) {
+      std::vector<Tile> tiles;
+      for (const char size : sizes) {
+        tiles.push_back({.id = std::to_string(tiles.size()), .wide = size == 'w'});
+      }
+      return quick_tiles::place(tiles);
+    };
+    TEST_CHECK(places("").empty());
+    // The default page: four pills over six drops, full; the next tile starts page 2.
+    const std::vector<Place> page = places("wwwwrrrrrrw");
+    TEST_CHECK((page[1] == Place{.page = 0, .row = 0, .half = 1, .slot = 0}));
+    TEST_CHECK((page[3] == Place{.page = 0, .row = 1, .half = 1, .slot = 0}));
+    TEST_CHECK((page[4] == Place{.page = 0, .row = 2, .half = 0, .slot = 0}));
+    TEST_CHECK((page[9] == Place{.page = 0, .row = 2, .half = 1, .slot = 2}));
+    TEST_CHECK((page[10] == Place{.page = 1, .row = 0, .half = 0, .slot = 0}));
+    // A pill never shares a half; a later drop fills the gap it left.
+    const std::vector<Place> gap = places("rwr");
+    TEST_CHECK((gap[1] == Place{.page = 0, .row = 0, .half = 1, .slot = 0}));
+    TEST_CHECK((gap[2] == Place{.page = 0, .row = 0, .half = 0, .slot = 1}));
+    // Once a page turned, an earlier one stays as it is.
+    const std::vector<Place> turned = places("wwwwwrwr");
+    TEST_CHECK((turned[5] == Place{.page = 0, .row = 2, .half = 1, .slot = 0}));
+    TEST_CHECK((turned[6] == Place{.page = 1, .row = 0, .half = 0, .slot = 0}));
+    TEST_CHECK((turned[7] == Place{.page = 1, .row = 0, .half = 1, .slot = 0}));
+    // 18 drops or 6 pills fill a page, and no two tiles share a place.
+    TEST_CHECK(places(std::string(18, 'r')).back().page == 0 && places(std::string(19, 'r')).back().page == 1);
+    TEST_CHECK(places(std::string(6, 'w')).back().page == 0 && places(std::string(7, 'w')).back().page == 1);
+    const std::vector<Place> mixed = places("rwrrwrrrwwrwrrrrwrrwrwrrw");
+    for (std::size_t i = 0; i < mixed.size(); ++i) {
+      TEST_CHECK(mixed[i].row < quick_tiles::kRows && mixed[i].half < quick_tiles::kHalves);
+      TEST_CHECK(mixed[i].slot < quick_tiles::kRoundPerHalf);
+      TEST_CHECK(std::ranges::count(mixed, mixed[i]) == 1);
+    }
+  }
+
 } // namespace
 
 int main() {
   checkQuickFooter();
+  checkStoredTiles();
+  checkTileGrid();
   // Plugin shortcuts resolve before built-ins; an empty data dir keeps the user's plugins out.
   ::setenv("ANDROMEDA_DATA_HOME", "/nonexistent/control-center-tiles-test", 1);
 

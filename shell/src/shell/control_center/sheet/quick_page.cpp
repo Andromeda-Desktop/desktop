@@ -63,30 +63,91 @@ namespace {
   TOKENS_LIVE(kRoundIcon, Tokens::componentRoundIconSize);
   constexpr float kChevronGlyph = 12.0F;
   constexpr float kTileDragSlop = 8.0F;
-  constexpr std::size_t kDropsPerRow = 5;
+  constexpr std::chrono::milliseconds kTileHold{500};
   constexpr float kChevronHit = 12.0F; // the glyph sits at inset 12; the hit area grows by 6 each side
 
-  // A tile with an edit badge at its top-left corner: a remove badge overhanging at -4 / -4, an add badge at 0 / 0. The
-  // round tile leaves that corner of its box empty, so both sit on the rim; the add badge stays inside the box because
-  // the gallery has no margin and the first tile of a row touches the clip.
+  // A tile with its edit controls: a remove badge overhanging the top-left corner at -4 / -4 or an add badge at 0 / 0, and
+  // the resize handle on the rim at the bottom right. The round tile leaves the corners of its box empty, so the badges
+  // sit on the rim; the add badge stays inside the box because the gallery's tiles touch its clip.
   class BadgedCard : public Flex {
   public:
     Flex* badge = nullptr;
+    Flex* handle = nullptr; // clips `ring` to the arc of the bottom-right corner
+    Box* ring = nullptr;
     bool addMode = false;
     float scale = 1.0F;
 
   protected:
     void doArrange(Renderer& renderer, const LayoutRect& rect) override {
       Flex::doArrange(renderer, rect);
-      if (badge == nullptr) {
-        return;
+      if (badge != nullptr) {
+        const float size = (addMode ? Tokens::componentEditBadgeAdd : Tokens::componentEditBadgeRemove) * scale;
+        const float at = addMode ? 0.0F : -Tokens::componentEditBadgeInset * scale;
+        badge->arrange(renderer, LayoutRect{.x = at, .y = at, .width = size, .height = size});
       }
-      const float size = (addMode ? Tokens::componentEditBadgeAdd : Tokens::componentEditBadgeRemove) * scale;
-      const float x = addMode ? 0.0F : -Tokens::componentEditBadgeInset * scale;
-      const float y = x;
-      badge->arrange(renderer, LayoutRect{.x = x, .y = y, .width = size, .height = size});
+      if (handle != nullptr && ring != nullptr) {
+        // Both sizes end in a half circle, so the arc is a third of a ring as high as the tile.
+        const float d = rect.height;
+        const float arc = std::round(d / 3.0F);
+        handle->arrange(renderer, LayoutRect{.x = rect.width - arc, .y = d - arc, .width = arc, .height = arc});
+        ring->setPosition(arc - d, arc - d);
+        ring->setFrameSize(d, d);
+        ring->setRadius(d * 0.5F);
+      }
     }
   };
+
+  // A place of the edit grid or the gallery: the tile and, under a round one, its name. The name may be a gap wider than
+  // the tile, so it is no part of the column's own layout.
+  class EditCell : public Flex {
+  public:
+    BadgedCard* card = nullptr;
+    Label* name = nullptr;
+    float nameWidth = 0.0F;
+    float nameGap = 0.0F;
+
+  protected:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      LayoutSize size = Flex::doMeasure(renderer, constraints);
+      if (name != nullptr) {
+        size.height += nameGap + measureName(renderer).height;
+      }
+      return size;
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      Flex::doArrange(renderer, rect);
+      if (name != nullptr && card != nullptr) {
+        const LayoutSize size = measureName(renderer);
+        name->arrange(renderer, LayoutRect{.x = (rect.width - nameWidth) * 0.5F, .y = card->height() + nameGap,
+                                           .width = nameWidth, .height = size.height});
+      }
+    }
+
+  private:
+    LayoutSize measureName(Renderer& renderer) {
+      name->setMaxWidth(nameWidth);
+      LayoutConstraints constraints;
+      constraints.setExactWidth(nameWidth);
+      return static_cast<Node&>(*name).measure(renderer, constraints); // Label::measure(Renderer&) hides it
+    }
+  };
+
+  // The page behind a control; empty = none. A wide tile opens it from its body, a round one from the secondary action.
+  std::string_view detailFor(std::string_view type) {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kDetails{{
+        {"wifi", "detail-wifi"},
+        {"bluetooth", "detail-bluetooth"},
+        {"notification", "detail-focus"},
+        {"hotspot", "detail-hotspot"},
+        {"mic_mute", "detail-sound"},
+        {"audio", "detail-sound"},
+        {"power_profile", "detail-power"},
+        {"system", "detail-system"},
+        {"screen_time", "detail-screen-time"},
+    }};
+    const auto it = std::ranges::find(kDetails, type, &std::pair<std::string_view, std::string_view>::first);
+    return it != kDetails.end() ? it->second : std::string_view{};
+  }
 
   // A Button's own hit area has z-index 1 and covers its children; nested buttons must sit above it.
   constexpr std::int32_t kAboveCardArea = 2;
@@ -346,9 +407,13 @@ std::unique_ptr<Button> QuickPage::makeToggleRow(
 
 void QuickPage::attachTileDrag(Button& button, std::function<void(bool)> pressCard) {
   Button* source = &button;
-  button.setOnPress([this, source, pressCard = std::move(pressCard)](float x, float y, bool pressed) {
+  button.setOnPress([this, source, pressCard](float x, float y, bool pressed) {
     tilePress(source, x, y, pressed);
     pressCard(pressed);
+  });
+  button.inputArea()->setOnCancel([this, source, pressCard] {
+    tilePress(source, 0.0F, 0.0F, false);
+    pressCard(false);
   });
   button.setOnPointerMotion([this, source](float x, float y) { tileMotion(source, x, y); });
 }
@@ -358,6 +423,7 @@ void QuickPage::tilePress(Button* button, float x, float y, bool pressed) {
   if (m_pager == nullptr) {
     return;
   }
+  m_holdTimer.stop();
   if (!pressed && m_tileDragging) {
     m_pager->dragEnd(); // also when edit mode started mid-drag
   }
@@ -372,6 +438,18 @@ void QuickPage::tilePress(Button* button, float x, float y, bool pressed) {
     m_swallowClick = false;
     m_tilePressX = offsetIn(button, m_pager, false) + x;
     m_tilePressY = offsetIn(button, m_pager, true) + y;
+    // A round tile toggles anywhere, so its page opens from a hold (and from right-click and the Menu key).
+    const auto row = std::ranges::find_if(m_extras, [button](const ToggleRow& tile) {
+      return tile.body == button || tile.icon == button;
+    });
+    if (row != m_extras.end() && row->drop && !row->detail.empty()) {
+      m_holdTimer.start(kTileHold, [this, detail = row->detail] {
+        if (m_tileSource != nullptr && !m_tileDragging) {
+          m_swallowClick = true;
+          m_openTab(detail);
+        }
+      });
+    }
     return;
   }
   m_tileDragging = false;
@@ -386,6 +464,9 @@ void QuickPage::tileMotion(Button* button, float x, float y) {
   if (!m_tileDragging) {
     const float dx = position - m_tilePressX;
     const float dy = offsetIn(button, m_pager, true) + y - m_tilePressY;
+    if (std::hypot(dx, dy) >= kTileDragSlop * contentScale()) {
+      m_holdTimer.stop();
+    }
     if (std::abs(dx) < kTileDragSlop * contentScale() || std::abs(dx) < std::abs(dy)) {
       return;
     }
@@ -396,23 +477,12 @@ void QuickPage::tileMotion(Button* button, float x, float y) {
   m_pager->dragMove(position);
 }
 
-std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool plain) {
+std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool wide) {
   ToggleRow row;
   row.id = std::string(type);
   row.shortcut = ShortcutRegistry::create(type, m_services.shortcutServices());
   if (row.shortcut == nullptr) {
     return nullptr;
-  }
-  std::string_view detail;
-  if (plain) {
-  } else if (type == "wifi") {
-    detail = "detail-wifi";
-  } else if (type == "bluetooth") {
-    detail = "detail-bluetooth";
-  } else if (type == "notification") {
-    detail = "detail-focus";
-  } else if (type == "mic_mute") {
-    detail = "detail-sound";
   }
   if (type == "notification") {
     row.glyph = "moon";
@@ -423,39 +493,49 @@ std::unique_ptr<Button> QuickPage::makeTileRow(std::string_view type, bool plain
       row.imagePath = svg.string();
     }
   }
-  auto button = makeToggleRow(row, detail, Tokens::componentTileGap, !detail.empty());
+  const std::string_view detail = detailFor(type);
+  auto button = makeToggleRow(row, wide ? detail : std::string_view{}, Tokens::componentTileGap, wide && type == "wifi");
   row.title->setText(type == "notification" ? i18n::tr("control-center.quick.focus")
                      : type == "dark_mode"  ? i18n::tr("control-center.quick.dark-mode")
                                             : row.shortcut->defaultLabel());
   row.detail = std::string(detail);
-  if (type == "hotspot" && !plain) {
-    // A tap toggles the hotspot; the page opens from the secondary action (right-click, Menu key), as for other tiles.
-    row.detail = "detail-hotspot";
-    button->setOnRightClick([this] { m_openTab("detail-hotspot"); });
+  if (!wide && !detail.empty()) {
+    button->setOnRightClick([this, tab = row.detail] { m_openTab(tab); });
   }
   m_extras.push_back(std::move(row));
   return button;
 }
 
-std::unique_ptr<Flex> QuickPage::makeTileCard(std::string_view type, bool plain) {
-  auto row = makeTileRow(type, plain);
-  if (row == nullptr) {
-    return nullptr;
-  }
-  auto card = makeCard(plain);
-  card->setFlexGrow(1.0F);
-  addSingleRow(*card, std::move(row));
-  m_extras.back().card = card.get();
-  return card;
+std::unique_ptr<Flex> QuickPage::makeTile(const quick_tiles::Tile& tile) {
+  return tile.wide ? makeWideTile(tile.id) : makeDropTile(tile.id);
 }
 
-std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
+std::unique_ptr<Flex> QuickPage::makeWideTile(std::string_view type) {
   auto row = makeTileRow(type, true);
   if (row == nullptr) {
     return nullptr;
   }
   const float s = contentScale();
-  const float size = Tokens::componentTileHeight * s;
+  const float radius = Tokens::componentTileHeight * s * 0.5F;
+  Button* body = row.get();
+  auto card = makeCard(true);
+  card->setFlexGrow(1.0F);
+  addSingleRow(*card, std::move(row));
+  card->setRadius(radius);
+  card->setGlassPiece(radius);
+  body->setRadius(radius);
+  body->setPadding((Tokens::componentTileHeight - kRoundIcon) * s * 0.5F);
+  body->setGap(Tokens::spaceP8 * s);
+  m_extras.back().card = card.get();
+  return card;
+}
+
+std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
+  auto row = makeTileRow(type, false);
+  if (row == nullptr) {
+    return nullptr;
+  }
+  const float s = contentScale();
   Button* body = row.get();
   ToggleRow& tile = m_extras.back();
   tile.drop = true;
@@ -464,26 +544,35 @@ std::unique_ptr<Flex> QuickPage::makeDropTile(std::string_view type) {
     text->setParticipatesInLayout(false);
   }
   auto card = makeCard(true);
-  card->setMinWidth(size);
-  card->setMaxWidth(size);
-  card->setMinHeight(size);
-  card->setMaxHeight(size);
-  card->setRadius(size * 0.5F);
-  card->setGlassPiece(size * 0.5F);
   addSingleRow(*card, std::move(row));
   // The toggle fills the whole drop, so its on state colours the drop (concept C), not a disc inside it.
   body->setPadding(0.0F);
-  body->setRadius(size * 0.5F);
-  tile.icon->setControlHeight(size);
-  tile.icon->setMinWidth(size);
   tile.icon->setGlyphSize(Tokens::componentTileDropGlyph * s);
   if (tile.image != nullptr) {
     const float px = Tokens::componentTileDropGlyph * s;
     tile.image->setSize(px, px);
   }
-  tile.icon->setRadius(size * 0.5F);
   tile.card = card.get();
+  sizeDrop(tile, Tokens::componentTileHeight * s);
   return card;
+}
+
+void QuickPage::sizeDrop(ToggleRow& tile, float size) {
+  if (tile.card == nullptr || tile.dropSize == size) {
+    return;
+  }
+  tile.dropSize = size;
+  tile.card->setMinWidth(size);
+  tile.card->setMaxWidth(size);
+  tile.card->setMinHeight(size);
+  tile.card->setMaxHeight(size);
+  tile.card->setRadius(size * 0.5F);
+  tile.card->setGlassPiece(size * 0.5F);
+  tile.body->setMinHeight(size);
+  tile.body->setRadius(size * 0.5F);
+  tile.icon->setControlHeight(size);
+  tile.icon->setMinWidth(size);
+  tile.icon->setRadius(size * 0.5F);
 }
 
 std::unique_ptr<Flex> QuickPage::makeMixerRow(
@@ -709,15 +798,15 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_galleryArea = nullptr;
   m_editCards.clear();
   m_liftShadow = nullptr;
-  m_editRows.clear();
-  m_editHalf.clear();
-  m_galleryHalf.clear();
+  m_editGridCells = {};
+  m_galleryGridCells = {};
+  m_pageGridCells = {};
+  m_editScroll = nullptr;
   m_galleryIds.clear();
   m_galleryCards.clear();
   m_editOrder.clear();
   m_page = 0;
   m_pageStep = 0.0F;
-  m_halfWidth.clear();
   auto root = std::make_unique<Flex>();
   m_root = root.get();
   root->setDirection(FlexDirection::Vertical);
@@ -904,37 +993,45 @@ void QuickPage::goToPage(std::size_t page) {
 }
 
 const std::vector<std::string>& QuickPage::tileOrderDefault() {
-  // concept-c.html:165-175: the Wi-Fi and Bluetooth cards, then Focus, Dark Mode, Airplane, Night Light, Caffeine.
-  static const std::vector<std::string> kDefault = {"wifi",     "bluetooth",  "notification",   "dark_mode",
-                                                    "airplane", "nightlight", "caffeine",       "lid_keep_awake"};
+  // Page 1: the controls with a page behind them as pills (concept-c.html:165-175 opens with Wi-Fi and Bluetooth), then
+  // the plain toggles and actions as drops. Page 2 follows the same way.
+  static const std::vector<std::string> kDefault = {
+      "wifi",     "bluetooth", "notification",  "nightlight", "dark_mode",       "airplane",    "lid_keep_awake", "screen-record",
+      "clipboard", "audio",    "caffeine",      "hotspot",    "power_profile",   "mic_mute",    "keyboard_layout", "screen_time",
+      "wallpaper", "system"};
   return kDefault;
 }
 
 const std::vector<std::string>& QuickPage::tileIdsAll() {
   static const std::vector<std::string> kAll = [] {
     std::vector<std::string> ids = tileOrderDefault();
-    ids.insert(ids.end(), {"hotspot", "screen-record", "mic_mute"});
+    ids.insert(ids.end(), {"room_light", "weather", "session"});
     return ids;
   }();
   return kAll;
 }
 
-std::vector<std::string> QuickPage::savedTileOrder() const {
+std::vector<quick_tiles::Tile> QuickPage::savedTileOrder() const {
   const auto* config = m_services.config;
   const auto& stored = config != nullptr ? config->config().controlCenter.quickTiles : std::vector<std::string>{};
-  std::vector<std::string> order;
-  for (const std::string& id : stored.empty() ? tileOrderDefault() : stored) {
-    if (std::ranges::find(order, id) == order.end()) {
-      order.push_back(id);
+  std::vector<quick_tiles::Tile> order;
+  for (const std::string& entry : stored.empty() ? tileOrderDefault() : stored) {
+    if (quick_tiles::Tile tile = quick_tiles::parse(entry); !std::ranges::contains(order, tile.id, &quick_tiles::Tile::id)) {
+      order.push_back(std::move(tile));
     }
   }
   return order;
 }
 
-std::vector<std::string> QuickPage::tileOrder() const {
-  std::vector<std::string> order = savedTileOrder();
-  if (std::ranges::none_of(order, [this](const std::string& id) { return tileAvailable(id); })) {
-    return tileOrderDefault();
+std::vector<quick_tiles::Tile> QuickPage::tileOrder() const {
+  std::vector<quick_tiles::Tile> order = savedTileOrder();
+  std::erase_if(order, [this](const quick_tiles::Tile& tile) { return !tileAvailable(tile.id); });
+  if (order.empty()) {
+    for (const std::string& id : tileOrderDefault()) {
+      if (tileAvailable(id)) {
+        order.push_back(quick_tiles::parse(id));
+      }
+    }
   }
   return order;
 }
@@ -958,87 +1055,107 @@ bool QuickPage::tileAvailable(std::string_view id) const {
   if (id == "mic_mute") {
     return m_services.audio != nullptr && m_services.audio->defaultSource() != nullptr;
   }
-  return id == "wifi" || id == "bluetooth" || id == "notification" || id == "dark_mode" || id == "session";
+  if (id == "audio") {
+    return m_services.audio != nullptr && m_services.audio->defaultSink() != nullptr;
+  }
+  if (id == "power_profile") {
+    return m_services.powerProfiles != nullptr && !m_services.powerProfiles->activeProfile().empty();
+  }
+  if (id == "weather" && m_services.weather == nullptr) {
+    return false;
+  }
+  if (id == "keyboard_layout" || id == "room_light") {
+    return m_services.platform != nullptr && m_services.config != nullptr;
+  }
+  return std::ranges::contains(tileIdsAll(), id)
+      && (m_services.config == nullptr || ShortcutRegistry::isAvailable(id, m_services.config->config()));
 }
 
-void QuickPage::buildPages(const std::vector<std::string>& order) {
+std::vector<std::unique_ptr<Flex>> QuickPage::layCells(
+    const std::vector<quick_tiles::Tile>& tiles, std::vector<std::unique_ptr<Flex>> cells, FlexAlign rowAlign,
+    GridCells& grid
+) {
   const float s = contentScale();
+  std::vector<std::unique_ptr<Flex>> pages;
+  std::vector<std::array<Flex*, quick_tiles::kHalves>> rows; // of the page in progress
+  std::vector<Flex*> rounds;                                 // halves that hold round tiles
+  const std::vector<quick_tiles::Place> places = quick_tiles::place(tiles);
+  for (std::size_t i = 0; i < cells.size() && i < places.size(); ++i) {
+    const quick_tiles::Place& at = places[i];
+    if (at.page >= pages.size()) {
+      auto page = std::make_unique<Flex>();
+      page->setDirection(FlexDirection::Vertical);
+      page->setAlign(FlexAlign::Stretch);
+      page->setGap(Tokens::componentSheetGap * s);
+      pages.push_back(std::move(page));
+      rows.clear();
+    }
+    while (rows.size() <= at.row) {
+      auto row = std::make_unique<Flex>();
+      row->setDirection(FlexDirection::Horizontal);
+      row->setAlign(rowAlign);
+      row->setGap(Tokens::componentSheetGap * s);
+      std::array<Flex*, quick_tiles::kHalves> halves{};
+      for (Flex*& half : halves) {
+        auto cell = std::make_unique<Flex>();
+        cell->setDirection(FlexDirection::Horizontal);
+        cell->setAlign(rowAlign);
+        cell->setJustify(FlexJustify::SpaceBetween);
+        half = cell.get();
+        grid.halves.push_back(cell.get());
+        row->addChild(std::move(cell));
+      }
+      rows.push_back(halves);
+      pages.back()->addChild(std::move(row));
+    }
+    Flex* half = rows[at.row][at.half];
+    if (tiles[i].wide) {
+      cells[i]->setFlexGrow(1.0F);
+    } else if (half->children().empty()) {
+      rounds.push_back(half);
+    }
+    half->addChild(std::move(cells[i]));
+  }
+  // Empty slots keep a half that is not full on the columns of the others.
+  for (Flex* half : rounds) {
+    while (half->children().size() < quick_tiles::kRoundPerHalf) {
+      auto slot = std::make_unique<Flex>();
+      grid.slots.push_back(slot.get());
+      half->addChild(std::move(slot));
+    }
+  }
+  return pages;
+}
+
+void QuickPage::buildPages(const std::vector<quick_tiles::Tile>& order) {
   Flex* strip = m_pager->content();
   while (!strip->children().empty()) {
     strip->removeChild(strip->children().back().get());
   }
   m_pages.clear();
-  m_halfWidth.clear();
+  m_pageGridCells = {};
   m_extras.clear();
-  std::vector<std::string> connectivity;
-  std::vector<std::string> others;
-  for (const std::string& id : order) {
-    if (!tileAvailable(id)) {
-      continue;
-    }
-    (id == "wifi" || id == "bluetooth" ? connectivity : others).push_back(id);
-  }
-  std::ranges::sort(connectivity, std::greater<>{}); // "wifi" before "bluetooth"
-
-  const auto addCapsule = [this, s](Flex& pair, std::unique_ptr<Flex> card) {
-    const float radius = Tokens::componentTileHeight * s * 0.5F;
-    const float inset = (Tokens::componentTileHeight - kRoundIcon) * s * 0.5F;
-    auto* body = m_extras.back().body;
-    card->setRadius(radius);
-    card->setGlassPiece(radius);
-    body->setRadius(radius);
-    body->setPadding(inset);
-    body->setGap(Tokens::spaceP8 * s);
-    m_halfWidth.push_back(card.get());
-    pair.addChild(std::move(card));
-  };
-  auto page = std::make_unique<Flex>();
-  page->setDirection(FlexDirection::Vertical);
-  page->setAlign(FlexAlign::Stretch);
-  page->setGap(Tokens::componentSheetGap * s);
-  if (!connectivity.empty()) {
-    auto pair = std::make_unique<Flex>();
-    pair->setDirection(FlexDirection::Horizontal);
-    pair->setAlign(FlexAlign::Stretch);
-    pair->setGap(Tokens::componentSheetGap * s);
-    for (const std::string& id : connectivity) {
-      if (auto cap = makeTileCard(id); cap != nullptr) {
-        addCapsule(*pair, std::move(cap));
-      }
-    }
-    page->addChild(std::move(pair));
-  }
-  std::unique_ptr<Flex> row;
-  const auto closeRow = [&] {
-    // Empty slots keep the last row on the same columns as the full rows above it.
-    while (row->children().size() < kDropsPerRow) {
-      auto slot = std::make_unique<Flex>();
-      slot->setMinWidth(Tokens::componentTileHeight * s);
-      row->addChild(std::move(slot));
-    }
-    page->addChild(std::move(row));
-  };
-  for (const std::string& id : others) {
-    auto drop = makeDropTile(id);
-    if (drop == nullptr) {
-      continue;
-    }
-    if (row == nullptr) {
-      row = std::make_unique<Flex>();
-      row->setDirection(FlexDirection::Horizontal);
-      row->setAlign(FlexAlign::Center);
-      row->setJustify(FlexJustify::SpaceBetween);
-    }
-    row->addChild(std::move(drop));
-    if (row->children().size() == kDropsPerRow) {
-      closeRow();
+  std::vector<quick_tiles::Tile> built;
+  std::vector<std::unique_ptr<Flex>> cards;
+  for (const quick_tiles::Tile& tile : order) {
+    if (auto card = tileAvailable(tile.id) ? makeTile(tile) : nullptr; card != nullptr) {
+      built.push_back(tile);
+      cards.push_back(std::move(card));
     }
   }
-  if (row != nullptr) {
-    closeRow();
+  const std::vector<quick_tiles::Place> places = quick_tiles::place(built);
+  for (std::size_t i = 0; i < m_extras.size() && i < places.size(); ++i) {
+    m_extras[i].page = places[i].page;
   }
-  m_pages.push_back(page.get());
-  strip->addChild(std::move(page));
+  auto pages = layCells(built, std::move(cards), FlexAlign::Center, m_pageGridCells);
+  // A row of drops is as high as a row with a pill, so the sheet keeps its height whatever the pages hold.
+  for (Flex* half : m_pageGridCells.halves) {
+    half->setMinHeight(Tokens::componentTileHeight * contentScale());
+  }
+  for (auto& page : pages) {
+    m_pages.push_back(page.get());
+    strip->addChild(std::move(page));
+  }
   fillDots(m_pages.size());
 }
 
@@ -1203,21 +1320,41 @@ void QuickPage::sizePages(Renderer& renderer, float width) {
     page->setMaxWidth(width);
     page->setMinHeight(0.0F);
   }
-  const float half = std::floor((width - Tokens::componentSheetGap * contentScale()) * 0.5F);
-  for (Flex* cell : m_halfWidth) {
-    cell->setMinWidth(half);
-    cell->setMaxWidth(half);
+  const float gap = Tokens::componentSheetGap * contentScale();
+  const float half = std::floor((width - gap) * 0.5F);
+  // The edit grid keeps a margin for the remove badges (they overhang the tile) and the 1.04 lift; the gallery takes the
+  // same margin, so its columns stand under the grid's.
+  const float editHalf = std::floor((width - 2.0F * editGridMargin() - gap) * 0.5F);
+  // Three drops and their gaps fill a half exactly, so the drops share the pills' edges.
+  const auto dropSize = [&](float halfWidth) {
+    return std::min(Tokens::componentTileHeight * contentScale(), std::floor((halfWidth - 2.0F * gap) / 3.0F));
+  };
+  const auto sizeCells = [&](const GridCells& cells, float halfWidth) {
+    for (Flex* cell : cells.halves) {
+      cell->setMinWidth(halfWidth);
+      cell->setMaxWidth(halfWidth);
+    }
+    for (Flex* slot : cells.slots) {
+      slot->setMinWidth(dropSize(halfWidth));
+    }
+  };
+  sizeCells(m_pageGridCells, half);
+  sizeCells(m_editGridCells, editHalf);
+  sizeCells(m_galleryGridCells, editHalf);
+  const float drop = dropSize(m_editing ? editHalf : half);
+  for (ToggleRow& tile : m_extras) {
+    if (tile.drop) {
+      sizeDrop(tile, drop);
+    }
   }
-  // The edit grid keeps a margin for the remove badges (they overhang the tile) and the 1.04 lift.
-  const float editMargin = editGridMargin();
-  const float editHalf = std::floor((width - 2.0F * editMargin - Tokens::componentSheetGap * contentScale()) * 0.5F);
-  for (Flex* cell : m_editHalf) {
-    cell->setMinWidth(editHalf);
-    cell->setMaxWidth(editHalf);
-  }
-  for (Flex* cell : m_galleryHalf) {
-    cell->setMinWidth(half);
-    cell->setMaxWidth(half);
+  for (const std::vector<Flex*>* cells : {&m_editCards, &m_galleryCards}) {
+    for (Flex* node : *cells) {
+      if (auto* cell = static_cast<EditCell*>(node); cell->name != nullptr) {
+        cell->setMinWidth(drop);
+        cell->setMaxWidth(drop);
+        cell->nameWidth = drop + gap - Tokens::spaceP4 * contentScale();
+      }
+    }
   }
   LayoutConstraints constraints;
   constraints.setExactWidth(width);
@@ -1332,6 +1469,7 @@ float QuickPage::measureHeight(Renderer& renderer, float width) {
     return 0.0F;
   }
   sizePages(renderer, width);
+  sizeEdit(renderer, width, std::numeric_limits<float>::max());
   m_root->setSize(width, 0.0F);
   LayoutConstraints constraints;
   constraints.setExactWidth(width);
@@ -1342,7 +1480,9 @@ void QuickPage::doLayout(Renderer& renderer, float contentWidth, float bodyHeigh
   if (m_root == nullptr) {
     return;
   }
+  m_renderer = &renderer;
   sizePages(renderer, contentWidth);
+  sizeEdit(renderer, contentWidth, bodyHeight);
   m_root->setSize(contentWidth, bodyHeight);
   m_root->layout(renderer);
   placeProgress();
@@ -1352,17 +1492,39 @@ void QuickPage::doLayout(Renderer& renderer, float contentWidth, float bodyHeigh
   if (m_galleryArea != nullptr) {
     m_galleryArea->setFrameSize(m_editGallery->width(), m_editGallery->height());
   }
-  m_editReflowPending = false;
+  const bool reflowed = std::exchange(m_editReflowPending, false);
   m_slotPos.clear();
   for (const Flex* card : m_editCards) {
     m_slotPos.emplace_back(offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true));
   }
   if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()) {
-    const Flex* dragged = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-    std::erase_if(m_flipFrom, [dragged](const auto& entry) { return entry.first == dragged; });
+    std::erase_if(m_flipFrom, [this](const FlipFrom& from) {
+      return from.id == m_editOrder[static_cast<std::size_t>(m_dragIndex)].id;
+    });
+    // The tile that came under the pointer with this layout must not swap back until the pointer left it.
+    if (reflowed) {
+      m_dragOver = editSlotAt(m_dragX, m_dragY);
+    }
   }
   animateFlip();
   placeDraggedTile();
+}
+
+// The controls scroll in edit mode when the output is too low for both pages and the gallery.
+void QuickPage::sizeEdit(Renderer& renderer, float width, float bodyHeight) {
+  if (!m_editing || m_editScroll == nullptr) {
+    return;
+  }
+  LayoutConstraints constraints;
+  constraints.setExactWidth(width);
+  const float natural = m_editScroll->content()->measure(renderer, constraints).height;
+  const float above = m_editHeader->minHeight() + m_root->gap();
+  const float height = std::ceil(std::clamp(natural, 0.0F, std::max(1.0F, bodyHeight - above)));
+  m_editScroll->setMinHeight(height);
+  m_editScroll->setMaxHeight(height);
+  if (std::abs(m_editScroll->height() - height) >= 0.5F) {
+    m_editScroll->setSize(width, height);
+  }
 }
 
 // The dragged tile sits under the pointer, above the other rows; layout and FLIP never move it.
@@ -1393,30 +1555,74 @@ void QuickPage::animateScale(Flex& card, float to) {
   );
 }
 
-// The tiles that changed slot slide from where they were to where layout put them.
+void QuickPage::captureFlip() {
+  if (m_editRebuildPending) {
+    return; // the cells are still those of the first change
+  }
+  m_flipFrom.clear();
+  const auto capture = [this](const std::string& id, const Flex* node) {
+    const Flex* card = static_cast<const EditCell*>(node)->card;
+    m_flipFrom.push_back({.id = id, .x = offsetIn(node, m_root, false), .y = offsetIn(node, m_root, true),
+                          .width = card->width(), .height = card->height()});
+  };
+  for (std::size_t i = 0; i < m_editCards.size(); ++i) {
+    capture(m_editOrder[i].id, m_editCards[i]);
+  }
+  for (std::size_t i = 0; i < m_galleryCards.size(); ++i) {
+    capture(m_galleryIds[i], m_galleryCards[i]);
+  }
+}
+
+// The tiles that changed place or size move from where they were to where layout put them; a tile that was added or
+// removed comes from the other list.
 void QuickPage::animateFlip() {
-  for (const auto& [card, from] : m_flipFrom) {
-    AnimationManager* manager = card->animationManager();
-    const float toX = card->x();
-    const float toY = card->y();
-    const float dx = from.first - offsetIn(card, m_editGrid, false) + toX;
-    const float dy = from.second - offsetIn(card, m_editGrid, true) + toY;
-    if (manager == nullptr || (std::abs(dx - toX) < 0.5F && std::abs(dy - toY) < 0.5F)) {
+  const auto cellOf = [this](const std::string& id) -> Flex* {
+    if (const auto it = std::ranges::find(m_editOrder, id, &quick_tiles::Tile::id); it != m_editOrder.end()) {
+      const auto index = static_cast<std::size_t>(it - m_editOrder.begin());
+      return index < m_editCards.size() ? m_editCards[index] : nullptr;
+    }
+    const auto it = std::ranges::find(m_galleryIds, id);
+    return it != m_galleryIds.end() ? m_galleryCards[static_cast<std::size_t>(it - m_galleryIds.begin())] : nullptr;
+  };
+  for (const FlipFrom& from : m_flipFrom) {
+    auto* cell = static_cast<EditCell*>(cellOf(from.id));
+    AnimationManager* manager = cell != nullptr ? cell->animationManager() : nullptr;
+    if (manager == nullptr) {
       continue;
     }
-    Flex* target = card;
-    card->setPosition(dx, dy);
+    const float toX = cell->x();
+    const float toY = cell->y();
+    const float x = from.x - offsetIn(cell, m_root, false) + toX;
+    const float y = from.y - offsetIn(cell, m_root, true) + toY;
+    BadgedCard* card = cell->card;
+    const float toW = card->width();
+    const float toH = card->height();
+    const bool resized = std::abs(from.width - toW) >= 1.0F && from.width > 0.0F;
+    if (!resized && std::abs(x - toX) < 0.5F && std::abs(y - toY) < 0.5F) {
+      continue;
+    }
+    const auto apply = [this, cell, card, resized, from, x, y, toX, toY, toW, toH](float t) {
+      if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()
+          && m_editCards[static_cast<std::size_t>(m_dragIndex)] == cell) {
+        return;
+      }
+      cell->setPosition(x + (toX - x) * t, y + (toY - y) * t);
+      if (resized && m_renderer != nullptr) {
+        const float h = from.height + (toH - from.height) * t;
+        const float w = std::max(h, from.width + (toW - from.width) * t);
+        card->arrange(*m_renderer, LayoutRect{.x = card->x(), .y = card->y(), .width = w, .height = h});
+        card->setFrameSize(w, h); // a round tile's own limits hold its layout, not the pill it shrinks from
+      }
+    };
+    if (resized) {
+      cell->setZIndex(1);
+      if (cell->name != nullptr) {
+        fadeIn(*cell->name);
+      }
+    }
+    apply(0.0F);
     manager->animateSpring(
-        0.0F, 1.0F, springOf(Tokens::springMove),
-        [this, target, dx, dy, toX, toY](float t) {
-          if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()
-              && m_editCards[static_cast<std::size_t>(m_dragIndex)] == target) {
-            return;
-          }
-          target->setPosition(dx + (toX - dx) * t, dy + (toY - dy) * t);
-        },
-        {},
-        target, 0.0F, Unit::Progress
+        0.0F, 1.0F, springOf(Tokens::springMove), apply, [cell] { cell->setZIndex(0); }, cell, 0.0F, Unit::Progress
     );
   }
   m_flipFrom.clear();
@@ -1461,14 +1667,15 @@ void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
     row.image->setForegroundTint(colorSpecFromRole(active ? ColorRole::OnAccent : ColorRole::Label1));
     row.image->setOpacity(row.shortcut->enabled() ? 1.0F : 0.45F);
   } else {
-    row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->currentIcon());
+    row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->displayIcon());
   }
   row.icon->setVariant(active ? ButtonVariant::Primary : (row.drop ? ButtonVariant::Ghost : ButtonVariant::Tonal));
   row.icon->setEnabled(row.shortcut->enabled());
   row.subtitle->setText(subtitle);
+  row.subtitle->setVisible(!subtitle.empty());
   // A wide tile shows its title and state; only an icon-only round tile names itself in a tooltip.
   if (row.body != nullptr && row.drop) {
-    row.body->setTooltip(row.title->text() + "\n" + subtitle);
+    row.body->setTooltip(subtitle.empty() ? row.title->text() : row.title->text() + "\n" + subtitle);
   }
 }
 
@@ -1481,8 +1688,13 @@ void QuickPage::syncExtras() {
     std::string subtitle;
     if (shortcut->id() == "session") {
       subtitle = i18n::tr("control-center.quick.power-hint");
-    } else if (shortcut->id() == "mic_mute") {
+    } else if (shortcut->id() == "mic_mute" || shortcut->id() == "audio") {
       subtitle = i18n::tr(shortcut->active() ? "control-center.quick.muted" : "control-center.quick.on");
+    } else if (!shortcut->isToggle() || shortcut->id() == "power_profile") {
+      // An action or a choice has no on and off: its current value, or the name alone.
+      if (const std::string label = shortcut->displayLabel(); label != shortcut->defaultLabel()) {
+        subtitle = label;
+      }
     } else {
       const std::string label = shortcut->displayLabel();
       const bool named = shortcut->id() != "notification" && shortcut->id() != "dark_mode";
@@ -1690,6 +1902,45 @@ namespace {
     badge->addChild(std::move(glyph));
     return badge;
   }
+
+  // The arc on the rim at the tile's bottom right that makes it wide or round.
+  void addResizeHandle(BadgedCard& card, float s) {
+    auto clip = std::make_unique<Flex>();
+    clip->setParticipatesInLayout(false);
+    clip->setHitTestVisible(false);
+    clip->setClipChildren(true);
+    clip->setZIndex(3);
+    auto ring = ui::box({.participatesInLayout = false});
+    ring->setFill(clearColorSpec());
+    ring->setBorder(colorSpecFromRole(ColorRole::Label1), Tokens::componentEditHandle * s);
+    card.ring = ring.get();
+    clip->addChild(std::move(ring));
+    card.handle = clip.get();
+    card.addChild(std::move(clip));
+  }
+
+  // Puts a tile in its cell of the edit grid or gallery; a round tile takes its name along.
+  std::unique_ptr<EditCell> makeEditCell(std::unique_ptr<Flex> tile, const std::string& name, bool wide, float s) {
+    auto cell = std::make_unique<EditCell>();
+    cell->setDirection(FlexDirection::Vertical);
+    cell->setAlign(FlexAlign::Stretch);
+    cell->card = static_cast<BadgedCard*>(tile.get());
+    cell->card->scale = s;
+    cell->card->setFlexGrow(0.0F);
+    cell->addChild(std::move(tile));
+    if (!wide) {
+      auto label = makeLabel(cell->name, Tokens::typeCaption, s, ColorRole::Label2);
+      label->setText(name);
+      label->setMaxLines(2);
+      label->setEllipsize(TextEllipsize::End);
+      label->setTextAlign(TextAlign::Center);
+      label->setParticipatesInLayout(false);
+      label->setHitTestVisible(false);
+      cell->nameGap = Tokens::spaceP4 * s;
+      cell->addChild(std::move(label));
+    }
+    return cell;
+  }
 } // namespace
 
 void QuickPage::buildEditParts(Flex& root) {
@@ -1716,12 +1967,24 @@ void QuickPage::buildEditParts(Flex& root) {
   m_editHeader = header.get();
   root.addChild(std::move(header));
 
+  auto scroll = std::make_unique<ScrollView>();
+  scroll->setScrollbarVisible(false);
+  scroll->setViewportPaddingH(0.0F);
+  scroll->setViewportPaddingV(0.0F);
+  scroll->setContentScale(s);
+  scroll->setVisible(false);
+  m_editScroll = scroll.get();
+  Flex* content = scroll->content();
+  content->setDirection(FlexDirection::Vertical);
+  content->setAlign(FlexAlign::Stretch);
+  content->setGap(Tokens::componentSheetGap * s);
+  root.addChild(std::move(scroll));
+
   auto grid = std::make_unique<Flex>();
   grid->setDirection(FlexDirection::Vertical);
   grid->setAlign(FlexAlign::Stretch);
   grid->setGap(Tokens::componentSheetGap * s);
   grid->setPadding(editGridMargin(), editGridMargin(), 0.0F, editGridMargin());
-  grid->setVisible(false);
   m_editGrid = grid.get();
   auto area = std::make_unique<InputArea>();
   area->setParticipatesInLayout(false);
@@ -1735,20 +1998,23 @@ void QuickPage::buildEditParts(Flex& root) {
       if (card->parent() != nullptr) {
         card->parent()->setZIndex(0);
       }
-      m_flipFrom.clear();
-      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
+      captureFlip();
       PanelManager::instance().requestLayout();
     }
     m_dragIndex = -1;
+    m_dragOver = -1;
     m_pressedIndex = -1;
+    m_pressedHandle = false;
   };
   area->setOnPress([this, s, settleEditDrag](const InputArea::PointerData& d) {
     if (d.button != BTN_LEFT) {
       return;
     }
     if (d.pressed) {
-      m_pressedIndex = editSlotAt(d.localX, d.localY);
+      // Until the rebuild a change asked for, the cells and the order may differ.
+      m_pressedIndex = m_editRebuildPending ? -1 : editSlotAt(d.localX, d.localY);
       m_pressedBadge = false;
+      m_pressedHandle = false;
       m_dragMoved = false;
       m_pressX = d.localX;
       m_pressY = d.localY;
@@ -1758,13 +2024,22 @@ void QuickPage::buildEditParts(Flex& root) {
         const float cx = offsetIn(card, m_editGrid, false);
         const float cy = offsetIn(card, m_editGrid, true);
         m_pressedBadge = d.localX < cx + reach + 4.0F * s && d.localY < cy + reach + 4.0F * s;
+        const Flex* tile = static_cast<const EditCell*>(card)->card;
+        const float corner = Tokens::componentEditHandleHit * s;
+        m_pressedHandle = !m_pressedBadge && d.localX >= cx + tile->width() - corner
+            && d.localY >= cy + tile->height() - corner && d.localY < cy + tile->height() + 4.0F * s;
       }
       return;
     }
     const int index = m_pressedIndex;
     const bool badge = m_pressedBadge;
+    const bool handle = m_pressedHandle;
     settleEditDrag();
-    if (index >= 0 && badge && !m_dragMoved && m_editOrder.size() > 1) {
+    if (index >= 0 && handle && !m_dragMoved) {
+      const auto at = static_cast<std::size_t>(index);
+      resizeTile(at, !m_editOrder[at].wide);
+    } else if (index >= 0 && badge && !m_dragMoved && m_editOrder.size() > 1) {
+      captureFlip();
       m_editOrder.erase(m_editOrder.begin() + index);
       m_editRebuildPending = true;
       PanelManager::instance().refresh();
@@ -1772,6 +2047,16 @@ void QuickPage::buildEditParts(Flex& root) {
   });
   area->setOnMotion([this, s](const InputArea::PointerData& d) {
     if (m_pressedIndex < 0 || m_pressedBadge || m_editArea == nullptr || !m_editArea->pressed() || m_editReflowPending) {
+      return;
+    }
+    if (m_pressedHandle) {
+      // A pull resizes as soon as it is clear which way it goes, and back when it turns.
+      const float pull = d.localX - m_pressX;
+      if (const bool wide = pull > 0.0F; std::abs(pull) >= Tokens::componentEditHandleHit * s) {
+        m_dragMoved = true;
+        m_pressX = d.localX;
+        resizeTile(static_cast<std::size_t>(m_pressedIndex), wide);
+      }
       return;
     }
     if (m_dragIndex < 0) {
@@ -1792,8 +2077,14 @@ void QuickPage::buildEditParts(Flex& root) {
     placeDraggedTile();
     syncLiftShadow();
     PanelManager::instance().requestRedraw();
-    const int slot = editSlotAt(d.localX, d.localY);
-    if (slot < 0 || slot == m_dragIndex) {
+    int slot = editSlotAt(d.localX, d.localY);
+    if (slot < 0 && pastLastSlot(d.localX, d.localY)) {
+      slot = static_cast<int>(m_editCards.size()) - 1;
+    }
+    if (slot != m_dragOver) {
+      m_dragOver = -1;
+    }
+    if (slot < 0 || slot == m_dragIndex || slot == m_dragOver) {
       return;
     }
     const auto from = static_cast<std::ptrdiff_t>(m_dragIndex);
@@ -1807,10 +2098,7 @@ void QuickPage::buildEditParts(Flex& root) {
     }
     m_dragIndex = slot;
     m_editReflowPending = true;
-    m_flipFrom.clear();
-    for (Flex* card : m_editCards) {
-      m_flipFrom.push_back({card, {offsetIn(card, m_editGrid, false), offsetIn(card, m_editGrid, true)}});
-    }
+    captureFlip();
     reflowEditGrid();
     m_editCards[static_cast<std::size_t>(slot)]->setScale(Tokens::componentEditDragScale);
     PanelManager::instance().requestLayout();
@@ -1819,25 +2107,29 @@ void QuickPage::buildEditParts(Flex& root) {
   // press would drag it instead of the card under the pointer.
   area->setOnCancel(settleEditDrag);
   grid->addChild(std::move(area));
-  root.addChild(std::move(grid));
+  content->addChild(std::move(grid));
 
   auto gallery = std::make_unique<Flex>();
   gallery->setDirection(FlexDirection::Vertical);
   gallery->setAlign(FlexAlign::Stretch);
   gallery->setGap(Tokens::componentSheetGap * s);
-  gallery->setVisible(false);
+  gallery->setPadding(0.0F, editGridMargin(), 0.0F, editGridMargin());
   m_editGallery = gallery.get();
   auto galleryArea = std::make_unique<InputArea>();
   galleryArea->setParticipatesInLayout(false);
   galleryArea->setZIndex(10);
   m_galleryArea = galleryArea.get();
   galleryArea->setOnClick([this](const InputArea::PointerData& d) {
+    if (m_editRebuildPending) {
+      return;
+    }
     for (std::size_t i = 0; i < m_galleryCards.size(); ++i) {
       const Flex* card = m_galleryCards[i];
       const float cx = offsetIn(card, m_editGallery, false);
       const float cy = offsetIn(card, m_editGallery, true);
       if (d.localX >= cx && d.localX < cx + card->width() && d.localY >= cy && d.localY < cy + card->height()) {
-        m_editOrder.push_back(m_galleryIds[i]);
+        captureFlip();
+        m_editOrder.push_back(quick_tiles::parse(m_galleryIds[i]));
         m_editRebuildPending = true;
         PanelManager::instance().refresh();
         return;
@@ -1845,7 +2137,18 @@ void QuickPage::buildEditParts(Flex& root) {
     }
   });
   gallery->addChild(std::move(galleryArea));
-  root.addChild(std::move(gallery));
+  content->addChild(std::move(gallery));
+}
+
+void QuickPage::resizeTile(std::size_t index, bool wide) {
+  if (index >= m_editOrder.size() || m_editOrder[index].wide == wide) {
+    return;
+  }
+  captureFlip();
+  m_editOrder[index].wide = wide;
+  m_editRebuildPending = true;
+  m_editReflowPending = true; // no motion acts on the old layout
+  PanelManager::instance().refresh();
 }
 
 // The dragged tile lifts to E3 (rulebook 9.16): a soft shadow under it, behind the rows of the grid.
@@ -1868,12 +2171,13 @@ void QuickPage::syncLiftShadow() {
     shadow->setZIndex(-1);
     m_liftShadow = static_cast<Box*>(m_editGrid->addChild(std::move(shadow)));
   }
-  const Flex* card = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-  const float scale = card->scaleX();
+  const Flex* cell = m_editCards[static_cast<std::size_t>(m_dragIndex)];
+  const Flex* card = static_cast<const EditCell*>(cell)->card;
+  const float scale = cell->scaleX();
   const float w = card->width() * scale;
   const float h = card->height() * scale;
   m_liftShadow->setVisible(true);
-  m_liftShadow->setRadius(Style::scaledRadius(Tokens::componentTileRadius, s) * scale);
+  m_liftShadow->setRadius(h * 0.5F);
   m_liftShadow->setPosition(
       offsetIn(card, m_editGrid, false) + (card->width() - w) * 0.5F,
       offsetIn(card, m_editGrid, true) + (card->height() - h) * 0.5F + Tokens::elevationE3.keyY * s
@@ -1890,28 +2194,17 @@ void QuickPage::reflowEditGrid() {
   }
   clearChildren(*m_editGrid, m_editArea);
   m_liftShadow = nullptr;
-  m_editRows.clear();
-  m_editCards.clear();
-  m_editHalf.clear();
-  // Edit mode lays every tile out as a drop, kDropsPerRow to a row; empty slots keep the columns.
-  const float drop = Tokens::componentTileHeight * s;
-  for (std::size_t i = 0; i < held.size(); i += kDropsPerRow) {
-    auto row = std::make_unique<Flex>();
-    row->setDirection(FlexDirection::Horizontal);
-    row->setAlign(FlexAlign::Center);
-    row->setJustify(FlexJustify::SpaceBetween);
-    for (std::size_t j = i; j < i + kDropsPerRow; ++j) {
-      if (j < held.size()) {
-        m_editCards.push_back(held[j].get());
-        row->addChild(std::move(held[j]));
-      } else {
-        auto slot = std::make_unique<Flex>();
-        slot->setMinWidth(drop);
-        row->addChild(std::move(slot));
-      }
+  m_editGridCells = {};
+  // Every page under the one before it, each laid out as the sheet shows it.
+  auto pages = layCells(m_editOrder, std::move(held), FlexAlign::Start, m_editGridCells);
+  for (std::size_t i = 0; i < pages.size(); ++i) {
+    if (i > 0) {
+      Label* title = nullptr;
+      auto label = makeLabel(title, Tokens::typeFootnote, s, ColorRole::Label2);
+      title->setText(i18n::tr("control-center.quick.page", "page", std::to_string(i + 1)));
+      m_editGrid->addChild(std::move(label));
     }
-    m_editRows.push_back(row.get());
-    m_editGrid->addChild(std::move(row));
+    m_editGrid->addChild(std::move(pages[i]));
   }
 }
 
@@ -1930,6 +2223,16 @@ int QuickPage::editSlotAt(float x, float y) const {
   return -1;
 }
 
+// The free places behind the last tile: a tile dropped there goes to the end.
+bool QuickPage::pastLastSlot(float x, float y) const {
+  if (m_slotPos.empty() || m_slotPos.size() != m_editCards.size()) {
+    return false;
+  }
+  const auto [lastX, lastY] = m_slotPos.back();
+  const Flex* last = m_editCards.back();
+  return y >= lastY + last->height() ? y < m_editGrid->height() : y >= lastY && x >= lastX + last->width();
+}
+
 void QuickPage::rebuildEdit() {
   const float s = contentScale();
   m_extras.clear();
@@ -1939,88 +2242,66 @@ void QuickPage::rebuildEdit() {
   clearChildren(*m_editGrid, m_editArea);
   m_liftShadow = nullptr;
   clearChildren(*m_editGallery, m_galleryArea);
-  m_editRows.clear();
-  m_editHalf.clear();
-  m_galleryHalf.clear();
+  m_editGridCells = {};
+  m_galleryGridCells = {};
 
-  std::vector<std::unique_ptr<Flex>> cards;
-  std::vector<std::string> built; // ids that have a card: card index == order index
-  for (const std::string& id : m_editOrder) {
-    auto card = makeDropTile(id);
+  // Park the cards in a temporary row so reflowEditGrid() can take them over.
+  auto parking = std::make_unique<Flex>();
+  std::vector<quick_tiles::Tile> built; // tiles that have a card: card index == order index
+  for (const quick_tiles::Tile& tile : m_editOrder) {
+    auto card = makeTile(tile);
     if (card == nullptr) {
       continue;
     }
-    built.push_back(id);
-    auto* badged = static_cast<BadgedCard*>(card.get());
-    badged->scale = s;
+    built.push_back(tile);
+    auto cell = makeEditCell(std::move(card), m_extras.back().title->text(), tile.wide, s);
     auto badge = makeBadge(false, s);
-    badged->badge = badge.get();
-    card->addChild(std::move(badge));
-    m_editCards.push_back(card.get());
-    cards.push_back(std::move(card));
+    cell->card->badge = badge.get();
+    cell->card->addChild(std::move(badge));
+    addResizeHandle(*cell->card, s);
+    m_editCards.push_back(cell.get());
+    parking->addChild(std::move(cell));
   }
   m_editOrder = std::move(built);
-  m_editCards.clear();
-  // Park the cards in a temporary row so reflowEditGrid() can take them over.
-  auto parking = std::make_unique<Flex>();
-  for (auto& card : cards) {
-    m_editCards.push_back(card.get());
-    parking->addChild(std::move(card));
-  }
   m_editGrid->addChild(std::move(parking));
   reflowEditGrid();
 
+  std::vector<quick_tiles::Tile> offered; // all round: the gallery shows what there is, the grid its size
   std::vector<std::unique_ptr<Flex>> gallery;
-  // The gallery offers every tile plus controls that are not tiles.
-  std::vector<std::string> galleryIds = tileIdsAll();
-  galleryIds.emplace_back("session");
-  for (const std::string& id : galleryIds) {
-    if (!tileAvailable(id) || std::ranges::find(m_editOrder, id) != m_editOrder.end()) {
+  for (const std::string& id : tileIdsAll()) {
+    if (!tileAvailable(id) || std::ranges::contains(m_editOrder, id, &quick_tiles::Tile::id)) {
       continue;
     }
     auto card = makeDropTile(id);
     if (card == nullptr) {
       continue;
     }
-    auto* badged = static_cast<BadgedCard*>(card.get());
-    badged->scale = s;
-    badged->addMode = true;
     card->setFill(colorSpecFromRole(ColorRole::Fill1, 0.0F));
     card->setBorder(colorSpecFromRole(ColorRole::Separator), 1.0F);
     card->setOpacity(0.72F);
+    auto cell = makeEditCell(std::move(card), m_extras.back().title->text(), false, s);
+    cell->card->addMode = true;
     auto badge = makeBadge(true, s);
-    badged->badge = badge.get();
-    card->addChild(std::move(badge));
+    cell->card->badge = badge.get();
+    cell->card->addChild(std::move(badge));
+    offered.push_back({.id = id, .wide = false});
     m_galleryIds.push_back(id);
-    m_galleryCards.push_back(card.get());
-    gallery.push_back(std::move(card));
+    m_galleryCards.push_back(cell.get());
+    gallery.push_back(std::move(cell));
   }
   if (!gallery.empty()) {
     Label* title = nullptr;
     auto titleLabel = makeLabel(title, Tokens::typeFootnote, s, ColorRole::Label1);
     title->setText(i18n::tr("control-center.quick.add-controls"));
     m_editGallery->addChild(std::move(titleLabel));
-    const float drop = Tokens::componentTileHeight * s;
-    for (std::size_t i = 0; i < gallery.size(); i += kDropsPerRow) {
-      auto row = std::make_unique<Flex>();
-      row->setDirection(FlexDirection::Horizontal);
-      row->setAlign(FlexAlign::Center);
-      row->setJustify(FlexJustify::SpaceBetween);
-      for (std::size_t j = i; j < i + kDropsPerRow; ++j) {
-        if (j < gallery.size()) {
-          row->addChild(std::move(gallery[j]));
-        } else {
-          auto slot = std::make_unique<Flex>();
-          slot->setMinWidth(drop);
-          row->addChild(std::move(slot));
-        }
-      }
-      m_editGallery->addChild(std::move(row));
+    for (auto& page : layCells(offered, std::move(gallery), FlexAlign::Start, m_galleryGridCells)) {
+      m_editGallery->addChild(std::move(page));
     }
   }
   Label* hint = nullptr;
   auto hintLabel = makeLabel(hint, Tokens::typeFootnote, s, ColorRole::Label3);
   hint->setText(i18n::tr("control-center.quick.edit-hint"));
+  hint->setMaxLines(2);
   m_editGallery->addChild(std::move(hintLabel));
   syncExtras();
   m_editReflowPending = true;
@@ -2031,17 +2312,20 @@ void QuickPage::saveEdit() {
   if (m_services.config == nullptr) {
     return;
   }
-  const std::vector<std::string> saved = savedTileOrder();
-  std::vector<std::string> next = m_editOrder;
+  const std::vector<quick_tiles::Tile> saved = savedTileOrder();
+  std::vector<quick_tiles::Tile> next = m_editOrder;
   for (std::size_t i = 0; i < saved.size(); ++i) {
-    const std::string& id = saved[i];
-    if (!tileAvailable(id) && std::ranges::find(tileIdsAll(), id) != tileIdsAll().end() &&
-        std::ranges::find(next, id) == next.end()) {
-      next.insert(next.begin() + static_cast<std::ptrdiff_t>(std::min(i, next.size())), id);
+    const quick_tiles::Tile& tile = saved[i];
+    if (!tileAvailable(tile.id) && std::ranges::contains(tileIdsAll(), tile.id)
+        && !std::ranges::contains(next, tile.id, &quick_tiles::Tile::id)) {
+      next.insert(next.begin() + static_cast<std::ptrdiff_t>(std::min(i, next.size())), tile);
     }
   }
   if (next != saved) {
-    m_services.config->setOverride({"control_center", "quick_tiles"}, next);
+    std::vector<std::string> stored;
+    stored.reserve(next.size());
+    std::ranges::transform(next, std::back_inserter(stored), quick_tiles::store);
+    m_services.config->setOverride({"control_center", "quick_tiles"}, stored);
   }
 }
 
@@ -2049,6 +2333,7 @@ void QuickPage::onClose() {
   for (Timer& timer : m_staggerTimers) {
     timer.stop();
   }
+  m_holdTimer.stop();
   if (m_editing) {
     saveEdit();
     m_editing = false;
@@ -2066,17 +2351,16 @@ void QuickPage::setEditing(bool editing) {
   m_editing = editing;
   m_editRebuildPending = false;
   if (editing) {
-    m_editOrder.clear();
-    for (const std::string& id : tileOrder()) {
-      if (tileAvailable(id)) {
-        m_editOrder.push_back(id);
-      }
-    }
+    m_editOrder = tileOrder();
+    m_flipFrom.clear();
+    m_editScroll->setScrollOffset(0.0F);
     rebuildEdit();
     for (const std::vector<Flex*>* cards : {&m_editCards, &m_galleryCards}) {
       for (Flex* card : *cards) {
-        if (auto* badge = static_cast<BadgedCard*>(card)->badge; badge != nullptr) {
-          fadeIn(*badge);
+        for (Flex* part : {static_cast<EditCell*>(card)->card->badge, static_cast<EditCell*>(card)->card->handle}) {
+          if (part != nullptr) {
+            fadeIn(*part);
+          }
         }
       }
     }
@@ -2087,9 +2371,8 @@ void QuickPage::setEditing(bool editing) {
     clearChildren(*m_editGrid, m_editArea);
     clearChildren(*m_editGallery, m_galleryArea);
     m_editCards.clear();
-    m_editRows.clear();
-    m_editHalf.clear();
-    m_galleryHalf.clear();
+    m_editGridCells = {};
+    m_galleryGridCells = {};
     m_galleryCards.clear();
     m_galleryIds.clear();
     buildPages(m_editOrder);
@@ -2113,8 +2396,7 @@ void QuickPage::setEditing(bool editing) {
     part->setVisible(!editing);
   }
   m_editHeader->setVisible(editing);
-  m_editGrid->setVisible(editing);
-  m_editGallery->setVisible(editing);
+  m_editScroll->setVisible(editing);
   PanelManager::instance().requestLayout();
 }
 
@@ -2126,7 +2408,7 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
     return nullptr;
   }
   for (const ToggleRow& row : m_extras) {
-    if (row.detail == detailKey && row.title != nullptr && row.body != nullptr && row.body->visible()) {
+    if (!row.drop && row.detail == detailKey && row.title != nullptr && row.body != nullptr && row.body->visible()) {
       return row.title;
     }
   }
@@ -2136,6 +2418,7 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
 void QuickPage::setActive(bool active) {
   m_active = active;
   if (!active) {
+    m_holdTimer.stop();
     m_progressTimer.stop();
   } else if (m_mediaProgress != nullptr && m_services.mpris != nullptr) {
     if (const auto player = m_services.mpris->activePlayer()) {
@@ -2211,8 +2494,9 @@ bool QuickPage::moveFocus(int index, bool keyboard) {
 }
 
 // The tile nearest to tile `from` in direction (dx, dy) by card centres: the nearest row first, then the nearest
-// column; -1 when none. from -1 with dy -1 starts below the grid (Up from the sliders reaches the last row).
+// column; -1 when none. Up and Down stay on the page, Left and Right reach the next one. from -1 with dy -1 starts below the grid (Up from the sliders reaches the last row).
 int QuickPage::tileToward(int from, int dx, int dy) const {
+  const std::size_t page = from >= 0 ? m_extras[static_cast<std::size_t>(from)].page : m_page;
   const auto centre = [](const Node* n) {
     float x = 0.0F;
     float y = 0.0F;
@@ -2235,7 +2519,7 @@ int QuickPage::tileToward(int from, int dx, int dy) const {
   float bestMain = std::numeric_limits<float>::max();
   float bestCross = std::numeric_limits<float>::max();
   for (std::size_t i = 0; i < m_extras.size(); ++i) {
-    if (static_cast<int>(i) == from || !shown(i)) {
+    if (static_cast<int>(i) == from || !shown(i) || (dy != 0 && m_extras[i].page != page)) {
       continue;
     }
     const auto [cx, cy] = centre(m_extras[i].card);

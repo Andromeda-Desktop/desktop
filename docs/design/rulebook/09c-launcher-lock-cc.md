@@ -119,14 +119,14 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 | Part | Spec |
 |---|---|
 | order | control grid (pages) / page dots / brightness / volume + output button / media / phone / footer; a part whose device is absent hides, the sheet height follows (R2) |
-| control grid | 2 x 2 tiles per page (§9.3 tile); pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek |
-| tile | tap toggles; the chevron (12, label_3, at inset 12) or a right-click opens the detail page; a tile with nothing to toggle (Cast Screen) opens its detail on tap and shows no chevron |
+| control grid | 3 rows of 2 halves per page, g 8; a half holds one pill (h 56, §9.3 tile text) or three round controls, whose size is (half - 2 g) / 3, at most 56, so both share the outer edges; a control keeps its place in the order and starts a new page when none fits; pages Slide (P12) with drag, touchpad swipe, Page Up / Page Down, Left / Right at a row end; dots (§9.3) only when there are 2 or more pages; no peek |
+| tile | a control with a page behind it is a pill by default: its disc toggles, its body and the chevron (12) open the page; a round control toggles anywhere, and a hold of 500 ms, a right-click or the Menu key opens its page; a control with nothing to toggle runs its action and shows its current value or no second line |
 | volume row | pill (flex) + 48 output button (r 16, fill_2, symbol 16 of the current output); the pill shows only the percentage |
 | footer | h 32: battery symbol + "99% · Charging" footnote label_2; power profile small secondary button; edit and Settings icon buttons 32 |
 | detail page | Slides in inside the sheet (P12); page inset 8; header h 48 (padding 0 4 4, gap 12): back icon button 40 r 20 on the island glass tint with the rim, title-3 (15/20 600), the module's toggle at the end; content = grouped rows (§9.7) on glass_card cards r 12 with a glass_card_edge hairline (rows r 8 at p 4); footer: plain small buttons, the last opens the Settings page; Escape or back returns |
 | current item | the connected network, the current output or profile: leading symbol in a 24 accent circle (white symbol 12), no row fill and no lens; hover of any row = fill_1 (one step) |
 | inline form | (Wi-Fi password) field h 32 r 8 fill_2 + small primary button h 32 r 8: one height, one radius; never a white field on glass |
-| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4; drag to reorder across pages (the grid scrolls pages at the sheet edge after 400 ms); "Add controls" gallery below: tiles with a 1 px separator outline, an accent add badge 20; Done or Escape saves |
+| edit mode | from the footer pen: title-3 "Edit Controls" + small primary "Done"; every page stands under the one before it in its real shapes, round controls with their name below (caption, two lines); each tile shows a remove badge 16 (label_2 circle, white minus) at -4 / -4 and a resize arc 3 (label_1) on the bottom-right rim, a tap or a pull of 24 makes it a pill or round; drag to reorder across pages; every change of place or size moves on spring_move; "Add controls" gallery below: round tiles with a 1 px separator outline, an accent add badge 20; the controls scroll under the header on a low output; Done or Escape saves |
 
 Modules and their detail pages:
 
