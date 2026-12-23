@@ -41,7 +41,8 @@ namespace fingerprint_auth {
 
   enum class Status : std::uint8_t { Match, NoMatch, Error, InPlace, Disconnected, Invalid };
 
-  inline constexpr int kMaxRetries = 3;
+  // For one lock: a password check, a sleep or an fprintd restart in between grants no extra misses.
+  inline constexpr int kMaxMisses = 3;
   // The first cooldown; each further device failure in a row doubles it, up to kMaxCooldown.
   inline constexpr std::chrono::milliseconds kFirstCooldown{5000};
   inline constexpr std::chrono::milliseconds kMaxCooldown{60000};
@@ -51,10 +52,10 @@ namespace fingerprint_auth {
     [[nodiscard]] Phase phase() const noexcept { return m_phase; }
     [[nodiscard]] bool claimed() const noexcept { return m_claimed; }
     [[nodiscard]] std::uint64_t attempt() const noexcept { return m_attempt; }
-    [[nodiscard]] int retries() const noexcept { return m_retries; }
+    [[nodiscard]] int misses() const noexcept { return m_misses; }
     [[nodiscard]] bool active() const noexcept { return m_phase != Phase::Off; }
     // Too many misses: fingerprint stays off, across stop()/start(), sleep and fprintd restarts, until resetAttempts().
-    [[nodiscard]] bool lockedOut() const noexcept { return m_lockedOut; }
+    [[nodiscard]] bool lockedOut() const noexcept { return m_misses >= kMaxMisses; }
     // The reader failed twice or more in a row since it last saw a finger (a long TOO_HOT cutoff, USB errors): it
     // still comes back by itself, but a touch may do nothing for up to kMaxCooldown. One failure stays quiet.
     [[nodiscard]] bool paused() const noexcept {
@@ -72,19 +73,19 @@ namespace fingerprint_auth {
       return attempt == m_attempt && m_phase == expected;
     }
 
+    // Keeps the misses: the lock screen also starts again after a wrong password.
     Commands start() {
-      if (active() || m_lockedOut) {
+      if (active() || lockedOut()) {
         return None;
       }
-      m_retries = 0;
       m_failures = 0;
       m_reclaimed = false;
       m_verified = false;
-      return begin(false);
+      return begin();
     }
 
     // A new lock: the misses of the previous one no longer count.
-    void resetAttempts() noexcept { m_lockedOut = false; }
+    void resetAttempts() noexcept { m_misses = 0; }
 
     Commands stop() {
       if (!active()) {
@@ -98,7 +99,7 @@ namespace fingerprint_auth {
     // fprintd handles sleep itself and a call sent now may never be answered, so sleep sends nothing.
     Commands sleep() {
       m_asleep = true;
-      if (m_phase != Phase::Off && !m_lockedOut) {
+      if (m_phase != Phase::Off && !lockedOut()) {
         ++m_attempt;
         m_phase = Phase::Sleeping;
       }
@@ -111,7 +112,7 @@ namespace fingerprint_auth {
       if (m_phase != Phase::Sleeping) {
         return None;
       }
-      return (m_claimed ? VerifyStop : None) | begin(false);
+      return (m_claimed ? VerifyStop : None) | begin();
     }
 
     Commands deviceReply(std::uint64_t attempt, bool ok) {
@@ -148,7 +149,6 @@ namespace fingerprint_auth {
         m_phase = Phase::Verifying;
         m_verified = true;
         m_reclaimed = false;
-        m_retries += m_countRetry ? 1 : 0;
       } else if (claimLost && !m_reclaimed) {
         m_reclaimed = true;
         m_phase = Phase::ReclaimWait;
@@ -172,34 +172,34 @@ namespace fingerprint_auth {
     }
 
     // fprintd left the bus: its claim and device died with it. An attempt that is not asleep, aborted or off starts
-    // again (RequestDevice activates fprintd); the retry count stays, so a restart grants no extra misses.
+    // again (RequestDevice activates fprintd).
     Commands serviceLost() {
       m_claimed = false;
       m_claimInFlight = false;
       m_deviceKnown = false;
       m_reclaimed = false;
       m_verified = false;
-      if (m_phase == Phase::Off || m_phase == Phase::Sleeping || m_lockedOut) {
+      if (m_phase == Phase::Off || m_phase == Phase::Sleeping || lockedOut()) {
         return None;
       }
-      return begin(false);
+      return begin();
     }
 
     Commands retryDue() {
       if (m_phase == Phase::RetryWait) {
-        return begin(true);
+        return begin();
       }
       if (m_phase == Phase::ReclaimWait) {
         m_claimed = false;
         m_deviceKnown = false;
-        return begin(false);
+        return begin();
       }
       if (m_phase == Phase::Cooldown) {
         // The reader may have come back under another device object: give the claim back and ask fprintd again.
         const Commands release = m_claimed ? Release : None;
         m_claimed = false;
         m_deviceKnown = false;
-        return release | begin(false);
+        return release | begin();
       }
       return None;
     }
@@ -220,11 +220,8 @@ namespace fingerprint_auth {
       case Status::NoMatch:
         m_failures = 0;
         ++m_attempt;
-        if (m_retries >= kMaxRetries) {
-          lockOut();
-        } else {
-          m_phase = Phase::RetryWait;
-        }
+        ++m_misses;
+        m_phase = lockedOut() ? Phase::Idle : Phase::RetryWait;
         return VerifyStop;
       // The reader failed, not the finger: no miss is counted, and the reader is tried again after a cooldown.
       case Status::Error:
@@ -237,12 +234,13 @@ namespace fingerprint_auth {
         if (!done) {
           return None;
         }
-        if (m_retries >= kMaxRetries) {
+        ++m_misses;
+        if (lockedOut()) {
           ++m_attempt;
-          lockOut();
+          m_phase = Phase::Idle;
           return VerifyStop;
         }
-        return VerifyStop | begin(true);
+        return VerifyStop | begin();
       case Status::InPlace:
         m_failures = 0;
         break;
@@ -251,9 +249,8 @@ namespace fingerprint_auth {
     }
 
   private:
-    Commands begin(bool isRetry) {
+    Commands begin() {
       ++m_attempt;
-      m_countRetry = isRetry;
       if (m_asleep) {
         m_phase = Phase::Sleeping;
         return None;
@@ -271,11 +268,6 @@ namespace fingerprint_auth {
       }
       m_phase = Phase::StartingVerify;
       return VerifyStart;
-    }
-
-    void lockOut() noexcept {
-      m_phase = Phase::Idle;
-      m_lockedOut = true;
     }
 
     Commands claim() {
@@ -299,18 +291,15 @@ namespace fingerprint_auth {
 
     Phase m_phase = Phase::Off;
     std::uint64_t m_attempt = 0;
-    int m_retries = 0;
+    int m_misses = 0;
     bool m_claimed = false;
     bool m_claimInFlight = false;
     // A device proxy exists for this attempt; stop() drops it so the next start asks fprintd again.
     bool m_deviceKnown = false;
     bool m_reclaimed = false;
-    // The running VerifyStart re-arms after a miss and counts toward kMaxRetries.
-    bool m_countRetry = false;
     // Mirrors the session sleep, so an attempt that starts during sleep waits for wake.
     bool m_asleep = false;
     bool m_verified = false;
-    bool m_lockedOut = false;
     // Device failures (verify-disconnected, verify-unknown-error) since the sensor last saw a finger.
     int m_failures = 0;
   };

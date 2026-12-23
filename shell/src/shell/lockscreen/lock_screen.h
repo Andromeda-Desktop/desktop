@@ -225,6 +225,10 @@ private:
   void playIntroWhenSeen(LockIntro intro);
   bool startLock(const LockLifecycle::Request& request);
   [[nodiscard]] bool passwordOnly() const noexcept { return m_lifecycle.reason() == LockLifecycle::Relock::Phone; }
+  // False for a phone lock, and for the rest of a lock after kMaxRejectedPasswords wrong passwords.
+  [[nodiscard]] bool biometricsAllowed() const noexcept {
+    return !passwordOnly() && m_rejectedPasswords < kMaxRejectedPasswords;
+  }
   [[nodiscard]] bool faceEnabled() const;
   [[nodiscard]] bool fingerprintEnabled() const;
   void startFace();
@@ -312,6 +316,10 @@ private:
   // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
   bool m_fingerprintListened = false;
   std::string m_accountNotice;
+  // Wrong passwords in this lock. The limit is pam_faillock's default `deny`, so a password lockout ends face and
+  // fingerprint too.
+  static constexpr int kMaxRejectedPasswords = 3;
+  int m_rejectedPasswords = 0;
   AuthColumn::Status m_statusIsland;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;

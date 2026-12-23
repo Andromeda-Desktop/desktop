@@ -1247,6 +1247,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   self->m_status.clear();
   self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
+  self->m_rejectedPasswords = 0;
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
@@ -1837,7 +1838,7 @@ void LockScreen::onKeyboardLayoutChanged() {
 void LockScreen::acceptBiometric() {
   // The same gate as a password result: a match queued before a password check, or one for a lock that is not
   // (or no longer) up, unlocks nothing.
-  if (passwordOnly() || m_authenticating || !m_lifecycle.locked() || unlocking()) {
+  if (!biometricsAllowed() || m_authenticating || !m_lifecycle.locked() || unlocking()) {
     return;
   }
   m_status = i18n::tr("lockscreen.unlocked");
@@ -1951,6 +1952,9 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   m_lastRejected = result.rejected;
   if (result.rejected) {
     m_rejectedAt.push_back(wallClockMillis());
+    if (++m_rejectedPasswords == kMaxRejectedPasswords) {
+      kLog.info("{} wrong passwords; face and fingerprint stay off until the next unlock", m_rejectedPasswords);
+    }
   }
   updatePromptOnSurfaces();
   startFingerprint();
@@ -1972,11 +1976,11 @@ void LockScreen::stopFingerprint() {
 }
 
 bool LockScreen::fingerprintEnabled() const {
-  return !passwordOnly() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
+  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
 }
 
 bool LockScreen::faceEnabled() const {
-  return !passwordOnly() && (m_configService == nullptr || m_configService->config().lockscreen.face);
+  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.face);
 }
 
 bool LockScreen::faceOnRequest() const {

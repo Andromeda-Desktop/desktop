@@ -1,0 +1,8 @@
+#%PAM-1.0
+# Lock screen unlock on Debian and Ubuntu (pkg/deb-build.sh installs it over ../andromeda-lock). common-auth has no
+# pam_faillock and ends a failed login itself, so no line after it can record the failure: the lock screen's PAM helper
+# runs andromeda-lock-failed for that. No pam_fprintd: the lock screen runs fingerprint itself over fprintd D-Bus.
+auth       requisite    pam_faillock.so      preauth
+@include common-auth
+auth       required     pam_faillock.so      authsucc
+@include common-account
