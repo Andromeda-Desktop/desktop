@@ -276,7 +276,7 @@ void Application::syncScheduledShutdown() {
 // One activity at a time, by priority: call, screen recording, desktop file job, file transfer.
 void Application::syncLiveActivity() {
   if (m_linkService != nullptr) {
-    if (const auto call = m_linkService->activeCall(); call.has_value()) {
+    if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
       LiveActivity activity{
           .glyph = "phone",
           .title = call->caller,

@@ -1,3 +1,5 @@
+#include "system/desktop_entry.h"
+#include "notification/focus.h"
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
@@ -521,6 +523,71 @@ namespace settings {
         kRetentionHours, cfg.notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
     );
     entries.back().visibleWhen = [](const Config& c) { return c.notification.keepDismissedInHistory; };
+    // Each Focus has a sub-page: what breaks through it, and when it comes on by itself.
+    std::vector<SelectOption> apps;
+    for (const DesktopEntry& entry : desktopEntries()) {
+      if (!entry.noDisplay && !entry.hidden) {
+        apps.push_back({.value = focus::identity(entry.id, "", "", ""), .label = entry.name, .description = {}});
+      }
+    }
+    std::ranges::sort(apps, {}, &SelectOption::label);
+    constexpr std::array<std::string_view, 7> kDays{"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+    std::vector<SelectOption> days;
+    for (const std::string_view day : kDays) {
+      days.push_back({.value = std::string(day), .label = tr("settings.focus.days." + std::string(day)), .description = {}});
+    }
+    for (const focus::Focus& mode : focus::builtInFocuses()) {
+      const auto rules = std::ranges::find(cfg.notification.focusFilters, mode.id, &FocusFilterConfig::name);
+      const FocusFilterConfig set = rules != cfg.notification.focusFilters.end() ? *rules : FocusFilterConfig{};
+      const auto trigger = std::ranges::find(cfg.notification.focusTriggers, mode.id, &FocusTriggerConfig::name);
+      const FocusTriggerConfig schedule = trigger != cfg.notification.focusTriggers.end() ? *trigger : FocusTriggerConfig{};
+      const std::string tags = "focus do not disturb dnd " + mode.id;
+      const std::string name = mode.id == "dnd" ? tr("control-center.detail.focus.dnd") : mode.name;
+      const std::string detail = "focus:" + name + "\t" + mode.id;
+      const auto add = [&](const char* group, const char* key, std::vector<std::string> path, SettingControl control, const char* more) {
+        entries.push_back(makeEntry(SettingsSection::Notifications, group, tr("settings.focus." + std::string(key) + ".label"),
+                                    tr("settings.focus." + std::string(key) + ".description"), std::move(path),
+                                    std::move(control), tags + " " + more));
+        entries.back().detail = detail;
+      };
+      const std::vector<std::string> at{"notification", "focus", mode.id};
+      const std::vector<std::string> when{"notification", "focus_trigger", mode.id};
+      const auto under = [](std::vector<std::string> base, const char* key) {
+        base.emplace_back(key);
+        return base;
+      };
+      if (ctx.env.openDetail) {
+        const std::string allowed = set.apps.empty()
+            ? tr("settings.focus.summary-none")
+            : i18n::trp("settings.focus.summary-apps", static_cast<long>(set.apps.size()));
+        const bool timed = !schedule.start.empty() && !schedule.end.empty();
+        entries.push_back(makeEntry(
+            SettingsSection::Notifications, "focus", name,
+            timed ? std::format("{} · {} – {}", allowed, schedule.start, schedule.end) : allowed, at,
+            ButtonSetting{
+                .label = tr("settings.focus.choose"), .action = [open = ctx.env.openDetail, detail] { open(detail); }
+            },
+            tags + " schedule apps break through"
+        ));
+        entries.back().linkedPaths = {when};
+      }
+      add("focus-breaks", "apps", under(at, "apps"), ListSetting{.items = set.apps, .suggestedOptions = apps}, "apps allow break through");
+      add("focus-breaks", "calls", under(at, "calls"),
+          SelectSetting{.options = {{.value = "everyone", .label = tr("settings.focus.calls.everyone"), .description = {}},
+                                    {.value = "contacts", .label = tr("settings.focus.calls.contacts"), .description = {}},
+                                    {.value = "nobody", .label = tr("settings.focus.calls.nobody"), .description = {}}},
+                        .selectedValue = set.calls.empty() ? "everyone" : set.calls, .segmented = true},
+          "phone calls people contacts");
+      add("focus-breaks", "repeated-calls", under(at, "repeated_calls"), ToggleSetting{.checked = set.repeatedCalls}, "phone calls twice");
+      add("focus-breaks", "time-sensitive", under(at, "time_sensitive"), ToggleSetting{.checked = set.timeSensitive}, "critical alarm urgent");
+      add("focus-schedule", "start", under(when, "start"), TextSetting{.value = schedule.start, .placeholder = "22:00"}, "schedule time");
+      add("focus-schedule", "end", under(when, "end"), TextSetting{.value = schedule.end, .placeholder = "7:00"}, "schedule time");
+      add("focus-schedule", "days", under(when, "days"),
+          MultiSelectSetting{.options = days,
+                             .selectedValues = schedule.days.empty() ? std::vector<std::string>(kDays.begin(), kDays.end()) : schedule.days,
+                             .requireAtLeastOne = true},
+          "schedule week");
+    }
     entries.push_back(makeEntry(
         SettingsSection::Notifications, "apps", tr("settings.schema.notifications.filters.label"),
         tr("settings.schema.notifications.filters.description"), {"notification", "filter"},

@@ -207,6 +207,7 @@ public:
   [[nodiscard]] bool toggleDoNotDisturb();
   // Focus modes (docs/focus.md); the application saves focus().active() on each change.
   [[nodiscard]] const focus::FocusService& focus() const noexcept { return m_focus; }
+  void configureFocuses(std::vector<focus::Focus> focuses) { m_focus.configure(std::move(focuses)); }
   // Ends the Focus on now first (its summary posts); false for an unknown id. The manager ends it at `untilEpochSec`.
   bool startFocus(std::string_view id, std::optional<std::int64_t> untilEpochSec, std::string startedBy);
   void endFocus();

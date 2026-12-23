@@ -15,6 +15,7 @@
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 
+#include <ctime>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -1084,6 +1085,22 @@ void LinkService::onCall(
 ) {
   const bool wasRinging = m_call.has_value() && m_call->deviceId == deviceId && m_call->ringing;
   applyCall(deviceId, state, number, name, app);
+  if (state == "ringing" && !wasRinging) {
+    const auto now = static_cast<std::int64_t>(std::time(nullptr));
+    // An app call (Messenger) has a name and no number: whoever the app knows by name counts as a contact.
+    const bool contact = number.empty() ? !name.empty() : contactName(deviceId, number) != number;
+    const bool repeated = m_recentCalls.note(number.empty() ? name : numberKey(number), now);
+    const focus::Focus* active = m_notifications.focus().current(now);
+    m_callHeld = active != nullptr && active->callsSet
+        && focus::decide(active, {.link = focus::LinkKind::Call, .contact = contact, .repeatedCall = repeated}, false).verdict
+            == focus::Verdict::Hold;
+  }
+  if (state == "ringing" && m_callHeld) {
+    if (m_activityCallback) {
+      m_activityCallback();
+    }
+    return;
+  }
   if (m_activityCallback) {
     m_activityCallback();
     // The island shows the call and its actions; the alert sound replaces the toast's.

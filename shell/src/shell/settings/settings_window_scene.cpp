@@ -900,6 +900,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .selectedMonitorOverride = m_selectedSection == "bar" && selectedMonitorOverride != nullptr
           ? std::string_view(selectedMonitorOverride->match)
           : std::string_view(m_selectedMonitorOverride),
+      .detail = m_detail,
       .highlightKey = m_highlightKey,
       .scrollSection = m_scrollSection,
       .batteryDeviceOptions = batteryDeviceOptions(),
@@ -1176,7 +1177,9 @@ void SettingsWindow::rebuildSettingsContent() {
     addProblemsContent(scale);
     addSoftwareUpdateContent(scale);
   }
-  const std::size_t visibleEntries = detailOpen ? 0
+  const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);
+  const std::size_t visibleEntries = detailOpen && !detailRows
+      ? 0
       : settings::addSettingsContentSections(
             *m_contentContainer, m_settingsRegistry, makeContentContext(cfg, selectedBar, selectedMonitorOverride)
         );

@@ -229,7 +229,8 @@ struct NotificationFilterConfig {
   bool operator==(const NotificationFilterConfig&) const = default;
 };
 
-// [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user.
+// [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user. Without `focus` a
+// table named after a Focus turns on that one.
 struct FocusTriggerConfig {
   std::string name;
   std::string focus;
@@ -242,14 +243,18 @@ struct FocusTriggerConfig {
   bool operator==(const FocusTriggerConfig&) const = default;
 };
 
-// [notification.focus.<id>] (docs/focus.md §1 Focus filters): how a Focus changes the desktop while it is on. The
-// changes sit on top of the user's settings and never rewrite them.
+// [notification.focus.<id>] (docs/focus.md §1 Focus filters): who and what may break through a Focus, and how it
+// changes the desktop while it is on. The changes sit on top of the user's settings and never rewrite them.
 struct FocusFilterConfig {
   std::string name;              // the Focus id
   std::string wallpaper;         // image path; empty: the user's wallpaper
   std::string scheme;            // "light" | "dark"; empty: the user's scheme
   std::vector<std::string> bars; // names of the bars that show; empty: the user's bars
   bool hideBadges = false;       // no dock unread badge for apps the Focus holds
+  std::vector<std::string> apps; // desktop ids that break through
+  std::string calls;             // phone calls: "everyone" | "contacts" | "nobody"; empty: everyone
+  bool repeatedCalls = true;     // the same caller twice in 3 minutes breaks through
+  bool timeSensitive = true;     // critical notifications and alarms break through
 
   bool operator==(const FocusFilterConfig&) const = default;
 };

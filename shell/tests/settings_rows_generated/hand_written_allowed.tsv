@@ -31,6 +31,41 @@ launcher	shell.launcher.providers.session.global	per-provider rows over a runtim
 launcher	shell.launcher.providers.wallpaper.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.windows.global	per-provider rows over a runtime provider list
 dock	shell.desktop_layout	preset select that writes many keys
+notifications	notification.focus.dnd.apps	app picker: choices are the installed apps
+notifications	notification.focus.dnd.calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.dnd.repeated_calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.dnd.time_sensitive	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.dnd.start	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.dnd.end	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.dnd.days	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.work.apps	app picker: choices are the installed apps
+notifications	notification.focus.work.calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.work.repeated_calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.work.time_sensitive	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.work.start	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.work.end	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.work.days	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.personal.apps	app picker: choices are the installed apps
+notifications	notification.focus.personal.calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.personal.repeated_calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.personal.time_sensitive	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.personal.start	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.personal.end	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.personal.days	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.sleep.apps	app picker: choices are the installed apps
+notifications	notification.focus.sleep.calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.sleep.repeated_calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.sleep.time_sensitive	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.sleep.start	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.sleep.end	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.sleep.days	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.gaming.apps	app picker: choices are the installed apps
+notifications	notification.focus.gaming.calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.gaming.repeated_calls	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus.gaming.time_sensitive	the Focus rules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.gaming.start	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.gaming.end	the schedules are maps by Focus id, outside notificationSchema
+notifications	notification.focus_trigger.gaming.days	the schedules are maps by Focus id, outside notificationSchema
 notifications	notification.filter	notification filter list control
 power	idle.behavior.dim	one part of the idle rule list
 power	idle.behavior.lock	one part of the idle rule list

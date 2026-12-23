@@ -557,6 +557,10 @@ namespace noctalia::config::schema {
         field(&FocusFilterConfig::scheme, "scheme"),
         field(&FocusFilterConfig::bars, "bars"),
         field(&FocusFilterConfig::hideBadges, "hide_badges"),
+        field(&FocusFilterConfig::apps, "apps"),
+        field(&FocusFilterConfig::calls, "calls"),
+        field(&FocusFilterConfig::repeatedCalls, "repeated_calls"),
+        field(&FocusFilterConfig::timeSensitive, "time_sensitive"),
     };
     return s;
   }

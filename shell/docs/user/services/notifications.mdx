@@ -97,3 +97,22 @@ Shell notifications are toast-only and are not kept in history, with one excepti
 ## Related IPC
 
 For Do Not Disturb status/toggle commands and notification clear actions, see [Media & UI → Notifications](/noctalia/ipc/media-and-ui/#notifications).
+
+## Focus
+
+A Focus holds banners and sounds while it is on. The built-in ones are `dnd`, `work`, `personal`, `sleep` and `gaming`. What breaks through each of them, and when it comes on, is under **Settings → Notifications**, or in the config:
+
+```toml
+[notification.focus.work]
+apps           = ["org.gnome.Calendar"]  # desktop ids whose notifications show
+calls          = "contacts"              # everyone | contacts | nobody: whose calls to a linked phone show here
+repeated_calls = true                    # a second call within 3 minutes shows
+time_sensitive = true                    # alarms and critical notifications show
+
+[notification.focus_trigger.work]        # named after a Focus: turns that one on
+start = "9:00"
+end   = "17:00"                          # an end before the start is on the next day
+days  = ["mon", "tue", "wed", "thu", "fri"]
+```
+
+A held call stays off the desktop; the phone itself still rings.

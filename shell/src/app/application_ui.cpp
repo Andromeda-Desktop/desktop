@@ -1051,6 +1051,7 @@ void Application::initNotificationAndOsd() {
   applyDismissedHistory();
   m_configService.addReloadCallback(applyDismissedHistory);
   auto applyFocusTriggerConfig = [this] {
+    m_notificationManager.configureFocuses(focus::focusesFromConfig(m_configService.config().notification.focusFilters));
     m_focusTriggers = focus::triggersFromConfig(m_configService.config().notification.focusTriggers);
     scheduleFocusUpdate();
   };

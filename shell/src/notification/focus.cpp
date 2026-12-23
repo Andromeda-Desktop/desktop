@@ -25,18 +25,18 @@ namespace focus {
       return false;
     }
 
-    std::vector<Focus> builtIns() {
-      return {
-          {.id = "dnd", .name = "Do Not Disturb", .glyph = "moon"},
-          {.id = "work", .name = "Work", .glyph = "briefcase", .calls = People::Contacts, .messages = People::Contacts},
-          {.id = "personal", .name = "Personal", .glyph = "user", .calls = People::Everyone,
-           .messages = People::Everyone},
-          {.id = "sleep", .name = "Sleep", .glyph = "bed", .calls = People::Favourites},
-          {.id = "gaming", .name = "Gaming", .glyph = "device-gamepad-2", .calls = People::Favourites},
-      };
-    }
-
   } // namespace
+
+  std::vector<Focus> builtInFocuses() {
+    return {
+        {.id = "dnd", .name = "Do Not Disturb", .glyph = "moon"},
+        {.id = "work", .name = "Work", .glyph = "briefcase", .calls = People::Contacts, .messages = People::Contacts},
+        {.id = "personal", .name = "Personal", .glyph = "user", .calls = People::Everyone,
+         .messages = People::Everyone},
+        {.id = "sleep", .name = "Sleep", .glyph = "bed", .calls = People::Favourites},
+        {.id = "gaming", .name = "Gaming", .glyph = "device-gamepad-2", .calls = People::Favourites},
+    };
+  }
 
   std::string identity(std::string_view desktopEntry, std::string_view portalAppId, std::string_view scopeAppId,
                        std::string_view appName) {
@@ -74,7 +74,18 @@ namespace focus {
     return {.verdict = verdict, .hideContent = screenShared && verdict != Verdict::Hold};
   }
 
-  FocusService::FocusService() : m_focuses(builtIns()) {}
+  bool RecentCalls::note(const std::string& caller, std::int64_t nowEpochSec) {
+    constexpr std::int64_t kWindow = 3 * 60;
+    std::erase_if(m_calls, [nowEpochSec](const auto& call) { return call.second + kWindow < nowEpochSec; });
+    if (caller.empty()) {
+      return false;
+    }
+    const bool repeated = std::ranges::contains(m_calls, caller, &std::pair<std::string, std::int64_t>::first);
+    m_calls.emplace_back(caller, nowEpochSec);
+    return repeated;
+  }
+
+  FocusService::FocusService() : m_focuses(builtInFocuses()) {}
 
   const Focus* FocusService::find(std::string_view id) const {
     const auto it = std::ranges::find(m_focuses, id, &Focus::id);

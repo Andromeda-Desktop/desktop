@@ -648,7 +648,8 @@ namespace settings {
     const std::string_view selectedMonitorMatch = ctx.selectedMonitorOverride;
 
     const auto entryOnOpenPage = [&](const SettingEntry& entry) -> bool {
-      return settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
+      return entry.detail == ctx.detail
+          && settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
           && isEntryVisible(entry) && !settingEntryDrawnByPage(entry);
     };
     const auto* openPage = settingsPageFromId(ctx.selectedSection);
