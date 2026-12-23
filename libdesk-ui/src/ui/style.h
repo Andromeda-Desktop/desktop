@@ -62,6 +62,10 @@ namespace Style {
   [[nodiscard]] inline int glassWeight(int weight) noexcept {
     return weight == 400 ? weight + Tokens::typeRulesGlassWeightAdd : weight;
   }
+  // Control Center tiles are the clearest glass, so their text is heavier still: status text, and names one step more.
+  [[nodiscard]] inline int tileWeight(int weight) noexcept {
+    return Tokens::typeRulesTileWeight + (weight < Tokens::typeRulesTileWeight ? 0 : Tokens::typeRulesGlassWeightAdd);
+  }
   inline constexpr float scrollWheelStep = 56.0F;
   // Pointer distance in logical px before an armed drag becomes active.
   inline constexpr const float& dragStartThreshold = Tokens::motionSlop;

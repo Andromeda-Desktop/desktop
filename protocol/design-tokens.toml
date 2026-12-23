@@ -117,6 +117,7 @@ tracking = 0.0
 
 [type_rules]
 glass_weight_add = 100   # body and footnote on glass: 400 -> 500
+tile_weight = 600        # status text on Control Center tiles; their names are glass_weight_add heavier
 text_scale_s = 0.92
 text_scale_l = 1.15
 text_scale_xl = 1.3
