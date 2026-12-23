@@ -221,7 +221,7 @@ Find answers to common setup and troubleshooting questions for Andromeda.
 
   Three wrong passwords, or a lock from your phone, turn face and fingerprint unlock off until you unlock with the password. Fingerprint also stops after three fingers that do not match.
 
-  If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` (`common-auth` on Debian and Ubuntu) or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack.
+  If you changed your PAM stack for a security key or other authentication methods, make those changes in `system-auth` (`common-auth` on Debian and Ubuntu) or `andromeda-lock`. Fingerprint and face unlock run in the lock screen itself, not through this stack: with system-wide fingerprint login on (`pam-auth-update` on Debian and Ubuntu), a typed password is checked at once and does not wait for a finger. A stack that demands a finger as well (`required`) still gets it.
 
   A stack may ask for more than the password, such as a one-time code, a second factor or a smartcard PIN. The password field then shows each question and takes its answer. Escape in the empty field goes back to the password, and a question left open for 2 minutes does too; neither counts as a failed attempt.
 

@@ -2019,8 +2019,8 @@ void LockScreen::tryAuthenticate() {
   updatePromptOnSurfaces();
 
   const PamAuthenticator authenticator = m_authenticator;
-  // The andromeda-lock stack checks the password only, without pam_fprintd: the lock screen runs fingerprint itself
-  // over fprintd D-Bus.
+  // The andromeda-lock stack checks the password only: the lock screen runs fingerprint itself over fprintd D-Bus, and
+  // the helper keeps a pam_fprintd that the system's own stack brings along from listening (fingerprint_hold.h).
   const std::string pamService(kLockPamService);
   const std::string pamLanguage(i18n::Service::instance().language());
   const std::string pamStartFailure = i18n::tr("auth.pam.start-failed");
