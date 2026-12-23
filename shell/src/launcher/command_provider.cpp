@@ -232,6 +232,9 @@ std::vector<LauncherResult> CommandProvider::query(std::string_view text) const 
 }
 
 std::optional<LauncherResult> CommandProvider::resultById(const std::string& id) const {
+  if (id.starts_with(kSet)) {
+    return resultById(std::string(kLevel) + id.substr(kSet.size())); // the value was for that one time
+  }
   if (id.starts_with(kLevel)) {
     return resultWithId(levels(tr(std::string_view(id).substr(kLevel.size()))), id);
   }

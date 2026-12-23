@@ -8,13 +8,15 @@
 #include <variant>
 
 // What the launcher shows: plain search, the provider overview ("/"), the Files scope, the apps grid, a media mode
-// (Clipboard, Emoji, ...), or one provider's view.
+// (Clipboard, Emoji, ...), the
+// suggestions of an empty field, or one provider's view.
 namespace launcher_view {
 
   struct Default {};
   struct ProviderOverview {};
   struct Files {};
   struct Apps {};
+  struct Suggestions {};
   struct Media {
     std::string providerId;
   };
@@ -24,9 +26,9 @@ namespace launcher_view {
     std::optional<Return> returnView;
   };
 
-  template <typename Return> using View = std::variant<Default, ProviderOverview, Files, Apps, Media, Browser<Return>>;
+  template <typename Return> using View = std::variant<Default, ProviderOverview, Files, Apps, Suggestions, Media, Browser<Return>>;
 
-  // ProviderOverview comes only from a plain search; a provider view never opens over the Files scope.
+  // ProviderOverview and Suggestions come only from a plain search; a provider view never opens over the Files scope.
   template <typename Return> [[nodiscard]] bool canEnter(const View<Return>& from, const View<Return>& to) {
     return std::visit(
         [](const auto& f, const auto& t) {
@@ -34,7 +36,7 @@ namespace launcher_view {
           using To = std::decay_t<decltype(t)>;
           if constexpr (std::is_same_v<To, Default>) {
             return true;
-          } else if constexpr (std::is_same_v<To, ProviderOverview>) {
+          } else if constexpr (std::is_same_v<To, ProviderOverview> || std::is_same_v<To, Suggestions>) {
             return std::is_same_v<From, Default>;
           } else if constexpr (std::is_same_v<To, Files> || std::is_same_v<To, Apps> || std::is_same_v<To, Media>) {
             return true;

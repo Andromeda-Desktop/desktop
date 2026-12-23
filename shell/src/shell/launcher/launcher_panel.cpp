@@ -114,6 +114,7 @@ void LauncherPanel::finishActivation(
       m_usageTracker.recordPick(text, provider.id(), resultId);
     }
   }
+  rememberSearch();
   const auto activated = std::ranges::find(m_results, resultId, &LauncherResult::id);
   const bool isImage = activated != m_results.end()
       && (activated->presentation == "clipboard-image" || isMediaPresentation(*activated));
@@ -964,6 +965,7 @@ void LauncherPanel::onClose() {
   }
 
   m_query.clear();
+  m_recalled.clear();
   m_results.clear();
   m_allResults.clear();
   m_scopedProviderId.clear();
@@ -1089,7 +1091,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   }
   m_query = text;
   m_resultProviderId.clear();
-  if (showingProviderOverview()) {
+  if (showingProviderOverview() || (suggesting() && !text.empty())) {
     m_view.set(launcher_view::Default{});
   }
   if ((m_browserMode || usesStartLayout()) && !text.empty() && m_activeCategoryType != All) {
@@ -1118,7 +1120,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   if (outcome.providerViewMissing) {
     leaveProviderView();
   }
-  m_allResults = std::move(outcome.results);
+  m_allResults = suggesting() ? suggestions() : std::move(outcome.results);
   m_resultProviderId = std::move(outcome.resultProviderId);
   std::vector<LauncherCategory> newCategories = std::move(outcome.categories);
   bool hasRecentlyUsed = outcome.hasRecentlyUsed;

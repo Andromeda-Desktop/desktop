@@ -318,7 +318,7 @@ bool LauncherPanel::isContextActive(std::string_view context) const {
   return provider != m_providers.end() && StringUtils::trim(context) == (*provider)->prefix();
 }
 
-bool LauncherPanel::pillExpanded() const { return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView(); }
+bool LauncherPanel::pillExpanded() const { return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView() || suggesting(); }
 
 void LauncherPanel::showProviderOverview() {
   const std::string prefix = "/";
@@ -957,7 +957,7 @@ std::vector<LauncherResult> LauncherPanel::providerOverviewResults(std::string_v
 void LauncherPanel::applyActiveCategory() {
   m_confirm.clear(); // the rows are rebuilt, the asking one too
   m_results.clear();
-  if (m_view.providerViewId() == kSessionProviderId) {
+  if (m_view.providerViewId() == kSessionProviderId || suggesting()) {
     m_results = m_allResults;
     m_selectedIndex = 0;
     updateCategorySelectionChrome();

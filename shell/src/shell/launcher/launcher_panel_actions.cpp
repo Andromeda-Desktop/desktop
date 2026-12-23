@@ -22,12 +22,21 @@ namespace {
 
 } // namespace
 
+using launcher_detail::kFavorite;
+using launcher_detail::kForget;
+using launcher_detail::kPastSearchProviderId;
+
 std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
   if (index >= m_results.size()) {
     return {};
   }
   const LauncherResult& result = m_results[index];
   std::vector<LauncherAction> out;
+  const auto addForget = [&] {
+    if (result.suggested) {
+      out.push_back({.id = std::string(kForget), .title = i18n::tr("launcher.actions.forget"), .glyph = "eye-off"});
+    }
+  };
   if (const DesktopEntry* entry = entryFor(result); entry != nullptr) {
     out.push_back({.id = std::string(launcher_actions::kOpen), .title = i18n::tr("launcher.context-menu.open"),
                    .glyph = "app-window"});
@@ -56,18 +65,23 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
                      .danger = true, .askAgain = true});
     }
     addHabitActions(result, out);
+    addForget();
     return out;
   }
   const auto provider =
       std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
   if (provider != m_providers.end()) {
     out = (*provider)->actions(result);
+  } else if (result.providerId == kPastSearchProviderId) {
+    out.push_back({.id = std::string(launcher_actions::kOpen), .title = i18n::tr("launcher.actions.search-again"),
+                   .glyph = "search"});
   }
   if (out.empty()) {
     out.push_back({.id = std::string(launcher_actions::kOpen), .title = i18n::tr("launcher.pill.open"),
                    .glyph = "arrow-right"});
   }
   addHabitActions(result, out);
+  addForget();
   return out;
 }
 
@@ -119,6 +133,12 @@ bool LauncherPanel::runAction(std::size_t index, std::string_view actionId) {
     activateAt(index);
     return true;
   }
+  if (actionId == kForget) {
+    return forgetSuggestion(LauncherResult(m_results[index]));
+  }
+  if (actionId == kFavorite) {
+    return toggleFavorite(LauncherResult(m_results[index]));
+  }
   if (m_browserMode && isHabit(actionId)) {
     openActionsPane(index); // Ctrl+Enter from the list: the question needs the field
     return askHabit(actionId) || saveHabit(actionId);
@@ -138,6 +158,7 @@ bool LauncherPanel::runAction(std::size_t index, std::string_view actionId) {
     return false;
   case LauncherActionOutcome::Close:
     // Not finishActivation: only opening a result makes it rank higher.
+    rememberSearch();
     PanelManager::instance().closePanel(false);
     break;
   case LauncherActionOutcome::Paste:

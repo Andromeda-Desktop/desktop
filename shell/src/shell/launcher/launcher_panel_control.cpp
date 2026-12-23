@@ -57,15 +57,28 @@ bool LauncherPanel::moveControl(std::size_t index, double value) {
 
 void LauncherPanel::activateControl(std::size_t index) {
   const LauncherControl control = *m_results[index].control;
+  const auto used = [this, providerId = m_results[index].providerId, id = m_results[index].id] {
+    rememberSearch();
+    if (const LauncherProvider* provider = providerOf({.providerId = providerId});
+        provider != nullptr && provider->trackUsage() && tracksUsage()) {
+      const auto kept = provider->resultById(id);
+      m_usageTracker.record(providerId, kept.has_value() ? kept->id : id);
+    }
+  };
   switch (control.kind) {
   case LauncherControl::Kind::Switch:
-    if (moveControl(index, control.typed ? control.value : control.on ? 0.0 : 1.0) && control.closes) {
-      PanelManager::instance().closePanel(false);
+    if (moveControl(index, control.typed ? control.value : control.on ? 0.0 : 1.0)) {
+      used();
+      if (control.closes) {
+        PanelManager::instance().closePanel(false);
+      }
     }
     return;
   case LauncherControl::Kind::Level:
     if (control.typed) {
-      (void)moveControl(index, control.value);
+      if (moveControl(index, control.value)) {
+        used();
+      }
       return;
     }
     if (isAdjusting(m_results[index])) {

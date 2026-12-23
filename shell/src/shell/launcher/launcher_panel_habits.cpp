@@ -67,6 +67,13 @@ void LauncherPanel::addHabitActions(const LauncherResult& result, std::vector<La
     return;
   }
   std::vector<LauncherAction> own;
+  if (result.desktopEntryPath.empty() && launcher_actions::findKey(actions, LauncherActionKey::Pin) == nullptr) {
+    // An app is pinned by its own action, into the list that the Start layout and the apps grid share.
+    const bool pinned = std::ranges::contains(m_config->config().shell.launcher.favorites, target(result));
+    own.push_back({.id = std::string(kFavorite),
+                   .title = i18n::tr(pinned ? "launcher.context-menu.unpin" : "launcher.context-menu.pin"),
+                   .glyph = pinned ? "pinned-off" : "pin", .key = LauncherActionKey::Pin});
+  }
   const std::string nickname = nicknameOf(result);
   own.push_back({.id = std::string(kNickname),
                  .title = nickname.empty() ? i18n::tr("launcher.actions.set-nickname")
@@ -243,5 +250,20 @@ bool LauncherPanel::runResult(std::string_view providerId, const std::string& id
   if (provider->trackUsage() && (m_config == nullptr || m_config->config().shell.launcher.trackUsage)) {
     m_usageTracker.record(providerId, id);
   }
+  return true;
+}
+
+bool LauncherPanel::toggleFavorite(const LauncherResult& result) {
+  if (m_config == nullptr) {
+    return false;
+  }
+  std::vector<std::string> favorites = m_config->config().shell.launcher.favorites;
+  if (std::erase(favorites, target(result)) == 0) {
+    favorites.push_back(target(result));
+  }
+  if (!m_config->setOverride({"shell", "launcher", "favorites"}, std::move(favorites))) {
+    return false;
+  }
+  reapplyCurrentQuery();
   return true;
 }

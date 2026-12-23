@@ -151,6 +151,21 @@ int main() {
     again.recordPick("text " + std::to_string(i), "Apps", "a");
   }
   TEST_CHECK(again.hasPicks("text " + std::to_string(UsageTracker::kMaxPickTexts + 4)));
+  // Past searches keep each text once, newest first; a forgotten result is as never used.
+  for (std::size_t i = 0; i < UsageTracker::kMaxSearches + 5; ++i) {
+    again.recordSearch("search " + std::to_string(i));
+  }
+  again.recordSearch("search 10");
+  TEST_CHECK(again.searches().size() == UsageTracker::kMaxSearches && again.searches().front() == "search 10");
+  TEST_CHECK(std::ranges::count(again.searches(), "search 10") == 1);
+  again.record("Apps", "a");
+  TEST_CHECK(!again.recent().empty() && again.getCount("Apps", "a") == 1);
+  again.forget("Apps", "a");
+  TEST_CHECK(again.getCount("Apps", "a") == 0 && !again.hasPicks("text 300"));
+  TEST_CHECK(std::ranges::none_of(again.recent(), [](const UsageTracker::Use& use) { return use.resultId == "a"; }));
+  again.clear();
+  TEST_CHECK(again.searches().empty() && again.recent().empty());
+
   usage.clear();
   TEST_CHECK(providerOrder(broker.search(learned)).front() == "Plugin");
 

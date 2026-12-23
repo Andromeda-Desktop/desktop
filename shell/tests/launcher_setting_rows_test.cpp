@@ -59,6 +59,7 @@ public:
   }
   static std::size_t shown(const LauncherPanel& panel) { return panel.m_actions.shown.size(); }
   static std::string firstId(const LauncherPanel& panel) { return panel.m_results.at(panel.m_selectedIndex).id; }
+  static std::string text(const LauncherPanel& panel) { return panel.m_ui.input->value(); }
   static std::size_t results(const LauncherPanel& panel) { return panel.m_results.size(); }
 };
 using Access = LauncherPanelTestAccess;
@@ -198,8 +199,9 @@ int main() {
     TEST_CHECK(key(XKB_KEY_Return));
     turn();
     TEST_CHECK(steps(dock().magnificationScale) == size + 1 && !Access::control(panel).adjusting);
-    // Put Back the Default, from the actions; only the nickname stands under it.
+    // Put Back the Default, from the actions; only the pin and the nickname stand under it.
     TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
+    TEST_CHECK(key(XKB_KEY_Up));
     TEST_CHECK(key(XKB_KEY_Up));
     TEST_CHECK(key(XKB_KEY_Up));
     TEST_CHECK(Access::currentAction(panel) == "Put Back the Default");
@@ -298,6 +300,45 @@ int main() {
     TEST_CHECK(key(XKB_KEY_Escape) && ran.back() == "shell:volume-set 60%");
     Access::type(panel, "screenshot");
     draw("27-commands");
+
+    // Down on the empty field lists what was used last and the last search; Up goes back to the bare field.
+    Access::type(panel, "");
+    TEST_CHECK(Access::results(panel) == 0);
+    TEST_CHECK(key(XKB_KEY_Down));
+    TEST_CHECK(Access::results(panel) == 2 && Access::firstId(panel) == "level:volume");
+    draw("30-suggestions");
+    TEST_CHECK(key(XKB_KEY_Down) && Access::firstId(panel) == "volume 60%");
+    enter();
+    TEST_CHECK(Access::text(panel) == "volume 60%" && Access::control(panel).typed);
+    Access::type(panel, "");
+    TEST_CHECK(key(XKB_KEY_Down) && key(XKB_KEY_Up) && Access::results(panel) == 0);
+    // Up brings the last search back, then the one before it.
+    TEST_CHECK(key(XKB_KEY_Up) && Access::text(panel) == "volume 60%");
+    TEST_CHECK(key(XKB_KEY_Up) && Access::text(panel) == "volume 40");
+    // A pinned result leads, and a used one can be taken off.
+    Access::type(panel, "dock");
+    Access::select(panel, "entry:dock.position");
+    TEST_CHECK(key(XKB_KEY_period, KeyMod::Ctrl));
+    turn();
+    TEST_CHECK(config.config().shell.launcher.favorites == std::vector<std::string>{"Settings:entry:dock.position"});
+    Access::type(panel, "");
+    TEST_CHECK(key(XKB_KEY_Down) && Access::firstId(panel) == "entry:dock.position" && Access::results(panel) == 3);
+    draw("31-pinned");
+    Access::select(panel, "level:volume");
+    pick("remove from");
+    TEST_CHECK(Access::results(panel) == 2);
+    // Without usage tracking only the pin is left, and nothing once it goes.
+    TEST_CHECK(config.setOverride({"shell", "launcher", "track_usage"}, false));
+    turn();
+    TEST_CHECK(Access::results(panel) == 1 && Access::firstId(panel) == "entry:dock.position");
+    TEST_CHECK(key(XKB_KEY_period, KeyMod::Ctrl));
+    turn();
+    Access::type(panel, "");
+    (void)key(XKB_KEY_Down);
+    (void)key(XKB_KEY_Up);
+    TEST_CHECK(Access::results(panel) == 0 && Access::text(panel).empty());
+    TEST_CHECK(config.clearOverride({"shell", "launcher", "track_usage"}));
+    turn();
     Access::type(panel, "dock");
 
     // Closing the sheet on a level that just moved keeps it.

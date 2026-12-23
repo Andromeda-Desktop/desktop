@@ -159,6 +159,10 @@ void LauncherPanel::activateSelected() {
     setFilesScope(true);
     return;
   }
+  if (result.providerId == kPastSearchProviderId) {
+    setQuery(std::string(result.id));
+    return;
+  }
   if (result.providerId == kProviderOverviewProviderId && result.id.starts_with(kProviderOverviewResultPrefix)) {
     std::string prefix = result.id.substr(kProviderOverviewResultPrefix.size());
     if (!prefix.empty()) {
@@ -332,6 +336,13 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
   }
 
   if (KeybindMatcher::matches(KeybindAction::Up, sym, modifiers)) {
+    if (m_selectedIndex == 0 && suggesting()) {
+      closeSuggestions();
+      return true;
+    }
+    if (m_selectedIndex == 0 && recallSearch()) {
+      return true;
+    }
     if (sectionNav) {
       moveSectionSelection(true, -1, 1);
       return true;
@@ -341,6 +352,9 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
   }
 
   if (KeybindMatcher::matches(KeybindAction::Down, sym, modifiers)) {
+    if (openSuggestions()) {
+      return true;
+    }
     if (sectionNav) {
       moveSectionSelection(true, 1, 1);
       return true;

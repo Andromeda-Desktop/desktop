@@ -28,6 +28,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
+#include <fstream>
 #include <functional>
 #include <limits>
 
@@ -118,6 +120,33 @@ namespace {
     std::string out = type != nullptr ? type : "";
     g_free(type);
     return out;
+  }
+
+  // True when the mount that holds the path is a network or user-space filesystem, read without touching the path.
+  bool onNetwork(std::string_view path) {
+    std::ifstream mounts("/proc/self/mountinfo");
+    std::size_t longest = 0;
+    bool network = false;
+    for (std::string line; std::getline(mounts, line);) {
+      // "36 35 98:0 /root /mount/point options ... - type source options", with a space in a name as \040.
+      std::istringstream fields(line);
+      std::string skip;
+      std::string point;
+      fields >> skip >> skip >> skip >> skip >> point;
+      for (std::size_t at = 0; (at = point.find("\\040", at)) != std::string::npos; ++at) {
+        point.replace(at, 4, " ");
+      }
+      const std::size_t dash = line.find(" - ");
+      const bool holds = path.starts_with(point) && (point == "/" || path.size() == point.size() || path[point.size()] == '/');
+      if (point.empty() || dash == std::string::npos || !holds || point.size() < longest) {
+        continue;
+      }
+      longest = point.size();
+      const std::string_view type = std::string_view(line).substr(dash + 3);
+      network = std::ranges::any_of(std::array{"nfs", "cifs", "smb", "fuse", "9p", "afs", "ceph"},
+                                    [&](std::string_view t) { return type.starts_with(t) && !type.starts_with("fuseblk"); });
+    }
+    return network;
   }
 
   void openWith(const std::string& desktopId, const std::string& path, const std::string& token) {
@@ -252,6 +281,10 @@ void FilesProvider::reset() {
 }
 
 std::optional<LauncherResult> FilesProvider::resultById(const std::string& id) const {
+  if (id.starts_with('/') && onNetwork(id)) {
+    // Not looked at: a server that is gone would hold up the shell.
+    return fileResult(id, std::filesystem::path(id).has_extension() ? PathKind::File : PathKind::Folder);
+  }
   std::error_code ec;
   const auto status = id.starts_with('/') ? std::filesystem::status(id, ec) : std::filesystem::file_status();
   if (!std::filesystem::exists(status)) {

@@ -216,6 +216,17 @@ private:
   void stopAsking();
   [[nodiscard]] std::vector<LauncherAction> habitAnswers(const std::string& text) const;
   bool saveHabit(std::string_view actionId);
+  bool toggleFavorite(const LauncherResult& result);
+  // launcher_panel_suggestions.cpp: Down on the empty field lists what the user pinned, used last and searched last.
+  [[nodiscard]] std::vector<LauncherResult> suggestions();
+  bool openSuggestions();
+  void closeSuggestions();
+  [[nodiscard]] bool suggesting() const noexcept { return m_view.is<launcher_view::Suggestions>(); }
+  [[nodiscard]] bool tracksUsage() const;
+  // Up on the empty field, then on a search it brought back: the search before.
+  bool recallSearch();
+  void rememberSearch();
+  bool forgetSuggestion(const LauncherResult& result);
   void showActions(std::string title, std::vector<LauncherAction> actions);
   void filterActions(const std::string& text);
   void moveAction(int delta);
@@ -413,6 +424,8 @@ private:
   std::unique_ptr<LauncherSectionsAdapter> m_launcherSectionsAdapter;
 
   std::string m_query;
+  std::string m_recalled; // the past search that recallSearch() put in the field
+  std::size_t m_recallIndex = 0;
   std::string m_resultProviderId;
   std::string m_scopedProviderId;
   std::string m_scopedPlaceholder;

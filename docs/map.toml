@@ -378,6 +378,14 @@ build = "shell"
 notes = "A provider whose results can have a nickname or key answers resultById. A key is a compositor shortcut that runs `launcher-run <provider> <id>`."
 
 [[feature]]
+name = "launcher: suggestions and past searches"
+keywords = ["suggestions", "favourites", "recent apps", "past searches", "last search"]
+module = "shell"
+entry = ["shell/src/shell/launcher/launcher_panel_suggestions.cpp", "shell/src/launcher/usage_tracker.h"]
+test = "tests/e2e/launcher_suggestions.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher: files"
 keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
 module = "shell"

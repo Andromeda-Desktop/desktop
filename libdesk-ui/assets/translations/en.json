@@ -1500,6 +1500,7 @@
       "filter": "Filter actions",
       "float-or-tile": "Float or Tile",
       "force-close": "Force Close",
+      "forget": "Remove from Suggestions",
       "force-quit": "Force Quit",
       "minimize": "Minimize",
       "move-to-workspace": "Move to Workspace",
@@ -1518,6 +1519,7 @@
       "remove-nickname": "Remove Nickname “{name}”",
       "reveal": "Reveal in Files",
       "run-again": "{name} Now",
+      "search-again": "Search Again",
       "search-web": "Search",
       "send-to": "Send to {name}",
       "setting-failed": "Couldn’t change “{name}”",
@@ -1534,6 +1536,9 @@
       "use-key": "Use {key}",
       "use-nickname": "Use “{name}”",
       "workspace": "Workspace {index}"
+    },
+    "suggestions": {
+      "last-search": "Last Search"
     },
     "commands": {
       "brightness": "Brightness",

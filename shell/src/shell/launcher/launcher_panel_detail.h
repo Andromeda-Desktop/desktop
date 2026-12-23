@@ -158,6 +158,10 @@ namespace launcher_detail {
   constexpr std::string_view kApplicationsProviderId = "Applications";
   constexpr std::string_view kSessionProviderId = "Session";
   constexpr std::string_view kProviderOverviewProviderId = "__launcher_provider_overview__";
+  // A past search among the suggestions: Enter puts its text (the id) back in the field.
+  constexpr std::string_view kPastSearchProviderId = "__launcher_past_search__";
+  constexpr std::string_view kForget = "forget";     // takes a suggestion off the list
+  constexpr std::string_view kFavorite = "favorite"; // pins a result that is not an app
   constexpr std::string_view kProviderOverviewResultPrefix = "provider:";
 
   [[nodiscard]] inline bool isDescendantOf(const Node* node, const Node* ancestor) {
