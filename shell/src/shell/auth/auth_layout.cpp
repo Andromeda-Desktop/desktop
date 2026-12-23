@@ -39,12 +39,32 @@ namespace {
   constexpr float kGreetingW = 600.0F;
   constexpr float kGreetingH = 96.0F;
   constexpr const float& kGreetingGap = Tokens::spaceP24;
+  // Logo above the clock block: a share of the output's height, within these sizes. Smaller than the least, it hides.
+  constexpr float kLogoShare = 0.134F;
+  constexpr float kLogoMax = 160.0F;
+  constexpr float kLogoMin = 64.0F;
+  constexpr const float& kLogoGap = Tokens::spaceP24;
 
   float snap(float v) { return std::round(v); }
 
   // Height the greeting takes under the clock block, gap included.
   float greetingRoom(const AuthPlacementInput& in, float s) {
     return in.greeting ? (kGreetingGap + kGreetingH) * s : 0.0F;
+  }
+
+  // The logo's size where `room` (scaled px) is free for it, the gap under it not counted; 0 = no logo.
+  float logoSize(const AuthPlacementInput& in, float room, float s) {
+    const float size = std::floor(std::min({kLogoMax * s, in.sh * kLogoShare, room}));
+    return in.logo && size >= kLogoMin * s ? size : 0.0F;
+  }
+
+  // Puts the logo above `top`, the top of the clock block, where it fits under the status island.
+  void placeLogo(AuthPlacement& p, const AuthPlacementInput& in, float top, float s) {
+    const float size = logoSize(in, top - (kLogoGap + kMinTop) * s, s);
+    if (size > 0.0F) {
+      const float x = p.clockCentred ? p.clockX - size * 0.5F : p.clockX;
+      p.logo = {snap(x), snap(top - kLogoGap * s - size), size, size};
+    }
   }
 
   void sizeClock(AuthPlacement& p, const AuthPlacementInput& in, float layoutSize, float s) {
@@ -137,6 +157,7 @@ namespace {
       (chips ? chips : widgets ? widgets : media ? media : greeting) = false;
     }
     p.date = rect(0.0F, p.clockY - (kDateGap + kDateLine) * s, in.sw, kDateLine * s);
+    placeLogo(p, in, p.date.y, s);
     float y = p.clockY + p.clockHeight();
     if (greeting) {
       const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
@@ -169,11 +190,25 @@ namespace {
     p.clockCentred = false;
     p.clockX = snap(kEdge * s);
     sizeClock(p, in, 80.0F, s);
+    // Top 120; the logo pushes the block down to make its room, unless the card column would then reach the hint.
+    float dateTop = 120.0F * s;
+    if (const float size = logoSize(in, in.sh, s); size > 0.0F) {
+      const float moved = (kMinTop + kLogoGap) * s + size;
+      const float cardsBottom = moved
+          + (kDateLine + kDateGap) * s
+          + p.clockHeight()
+          + greetingRoom(in, s)
+          + (24.0F + stackHeight(in.cards, kCardH, kCardGap)) * s;
+      if (cardsBottom <= in.sh - (72.0F + kFootLine + 24.0F) * s) {
+        dateTop = std::max(dateTop, moved);
+      }
+    }
     fillClock(
-        p, in, in.sh * 0.5F - (120.0F + kDateLine + kDateGap) * s - greetingRoom(in, s),
+        p, in, in.sh * 0.5F - dateTop - (kDateLine + kDateGap) * s - greetingRoom(in, s),
         cx - 180.0F * s - kMinGap * s - kEdge * s
     );
-    p.date = rect(kEdge * s, 120.0F * s, 400.0F * s, kDateLine * s);
+    p.date = rect(kEdge * s, dateTop, 400.0F * s, kDateLine * s);
+    placeLogo(p, in, p.date.y, s);
     p.clockY = p.date.bottom() + snap(kDateGap * s);
     float blockBottom = p.clockY + p.clockHeight();
     if (in.greeting) {
@@ -211,8 +246,14 @@ namespace {
     );
     const float rowH = in.cards > 0 ? (24.0F + kWidgetH) * s : 0.0F;
     const float blockH = (kDateLine + kDateGap) * s + p.clockHeight() + greetingRoom(in, s) + rowH;
-    const float blockTop = snap(in.sh * 0.5F - blockH * 0.5F);
+    // The logo is part of the centred block, where the whole of it fits.
+    const float logo = logoSize(in, in.sh - blockH - (kLogoGap + 2.0F * kMinTop) * s, s);
+    const float logoRoom = logo > 0.0F ? logo + kLogoGap * s : 0.0F;
+    const float blockTop = snap(in.sh * 0.5F - (blockH + logoRoom) * 0.5F + logoRoom);
     p.date = rect(kEdge * s, blockTop, 400.0F * s, kDateLine * s);
+    if (logo > 0.0F) {
+      placeLogo(p, in, p.date.y, s);
+    }
     p.clockY = p.date.bottom() + snap(kDateGap * s);
     float blockBottom = p.clockY + p.clockHeight();
     if (in.greeting) {
@@ -256,6 +297,7 @@ namespace {
     const float blockH = p.clockHeight() + (kDateGap + kDateLine) * s + greetingRoom(in, s);
     const float limit = p.capsule.y - (kMinGap + aboveAccount(in)) * s - blockH;
     p.clockY = snap(std::max(kMinTop * s, std::min(in.sh * 0.4F, limit)));
+    placeLogo(p, in, p.clockY, s);
     p.date = rect(0.0F, p.clockY + p.clockHeight() + kDateGap * s, in.sw, kDateLine * s);
     if (in.greeting) {
       const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
@@ -295,15 +337,10 @@ AuthLayout authLayoutFromName(std::string_view name) noexcept {
 
 AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept {
   const float s = std::max(0.1F, in.scale);
-  switch (in.layout) {
-  case AuthLayout::Glance:
-    return placeGlance(in, s);
-  case AuthLayout::Split:
-    return placeSplit(in, s);
-  case AuthLayout::Minimal:
-    return placeMinimal(in, s);
-  case AuthLayout::Centered:
-    break;
-  }
-  return placeCentered(in, s);
+  AuthPlacement p = in.layout == AuthLayout::Glance ? placeGlance(in, s)
+      : in.layout == AuthLayout::Split              ? placeSplit(in, s)
+      : in.layout == AuthLayout::Minimal            ? placeMinimal(in, s)
+                                                    : placeCentered(in, s);
+  p.outputH = in.sh;
+  return p;
 }

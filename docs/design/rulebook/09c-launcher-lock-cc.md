@@ -38,6 +38,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
 | date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
 | materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
+| logo | the Andromeda logo without its tile (`lockscreen.logo`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 
@@ -110,6 +111,10 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | free grid | 32 px dot grid, moves snap to 4; selection 2 px accent_text + handles 10; dragging lifts (rotate -1°, E3); the auth area shows danger 10 % with "Auth area — widgets cannot be dropped here" |
 | gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
 | keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
+
+Logo motion (`shell/auth/logo_motion.h`): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
+is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.
 
 Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.

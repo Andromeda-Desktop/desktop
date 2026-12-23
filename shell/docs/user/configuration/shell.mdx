@@ -362,6 +362,17 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
 
+### Andromeda logo on the lock screen
+
+The Andromeda logo sits above the clock. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins; after waking from sleep only the hop plays. On every other lock the logo is still. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+
+```toml
+[lockscreen]
+logo = true
+```
+
+The logo takes only free room: it shrinks on small screens, and hides when a large clock (`clock_size = "fill"`) or a short screen leaves it less than 64 px. The Ryoku theme does not show it.
+
 ### Lock screen greeting
 
 The Andromeda lock screen can show a short greeting of your own between the clock and the password field, played once with an animation. Turn it on under **Settings → System → Security → Lock Screen → Greeting**. Typing, a click or a touch finishes a playing greeting at once, and with Reduce Motion it simply appears.
@@ -379,6 +390,18 @@ greeting_on_lock    = false     # play every other time the screen locks
 ```
 
 With `greeting_after = "stay"` the greeting stays on the lock screen after it plays (and shows still when it does not play); with `"fade"` it shows only while it plays, then fades away.
+
+The text can be in any script. Nepali and other Devanagari text gets a matching Devanagari font for each `greeting_font`, also when it is mixed with English:
+
+| `greeting_font` | English | Devanagari |
+| --- | --- | --- |
+| `flowing` | Sacramento | Kalam Light |
+| `handwritten` | Dancing Script | Tillana Medium |
+| `elegant` | Great Vibes | Amita |
+| `brush` | Kaushan Script | Ranga Bold |
+| `serif` | Instrument Serif Italic | Tiro Devanagari Hindi Italic |
+| `rounded` | Nunito | Baloo 2 |
+| `clock` | Inter Light | Mukta Light |
 
 ---
 
