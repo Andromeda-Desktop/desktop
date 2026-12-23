@@ -3046,6 +3046,8 @@ void wlr_scene_shadow_set_clipped_region(struct wlr_scene_shadow* shadow, struct
   scene_node_update(&shadow->node, NULL);
 }
 
+static void scene_output_dirty_optimized_blur(struct wlr_scene_output* output, struct wlr_scene_node* node);
+
 static void mark_all_optimized_blur_nodes_dirty(struct wlr_scene_node* node) {
   if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
@@ -6937,9 +6939,9 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   if (force_update || state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED)) {
     scene_output_update_geometry(scene_output, force_update);
   }
-  // The cache's blur size follows the output scale (blur_data_at_scale).
+  // The cache's blur size follows the scale of the output it is on (blur_data_at_scale).
   if (state->committed & WLR_OUTPUT_STATE_SCALE) {
-    mark_all_optimized_blur_nodes_dirty(&scene_output->scene->tree.node);
+    scene_output_dirty_optimized_blur(scene_output, &scene_output->scene->tree.node);
   }
 
   if (scene_output->scene->debug_damage_option == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT
