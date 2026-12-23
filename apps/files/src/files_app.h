@@ -4,7 +4,9 @@
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "render/core/thumbnail_service.h"
+#include "app/config_file.h"
 #include "files/file_ops_client.h"
+#include "files_settings.h"
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
@@ -33,6 +35,7 @@
 
 class AppNotifier;
 class FilesWindow;
+class SettingsWindow;
 
 // andromeda-files: one process per user (DeskApp single instance); every window shares the folder models, the
 // watcher and the FileOps1 client. A launch with folders opens one window per folder.
@@ -58,6 +61,13 @@ public:
   [[nodiscard]] std::vector<std::string>& undoStack() noexcept { return m_undo; }
   // Finished undo jobs, newest last: Redo undoes one. A new undoable job clears it.
   [[nodiscard]] std::vector<std::string>& redoStack() noexcept { return m_redo; }
+
+  // The user's choices (Files Settings, files.toml); the picker process keeps the defaults.
+  [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings; }
+  void changeSettings(const std::function<void(FilesSettings&)>& edit); // written, and applied to every window
+  void openSettings(const std::string& activationToken);
+  // The key was a command's default until the user gave the command another one: no window handles it any more.
+  [[nodiscard]] bool keyFreed(std::uint32_t sym, std::uint32_t modifiers) const;
 
   FilesWindow& openWindow(const std::filesystem::path& location);
   // The FilesWindow of the active AppWindow, or null.
@@ -97,6 +107,10 @@ protected:
 
 private:
   void addCommands();
+  void loadSettings();
+  void applySettings();
+  void applyKeys();
+  void openSettingsFile();
   void onJobChanged(const FileOpsClient::Job& job);
   void openPicker(std::uint64_t id, const PickerPortal::Request& request);
   void closePicker(std::uint64_t id);
@@ -110,6 +124,14 @@ private:
   void scheduleIdleQuit();
 
   DirectoryWatcher m_watcher;
+  std::unique_ptr<ConfigFile> m_config; // null in the picker process; its watch needs m_watcher
+  Signal<>::ScopedConnection m_configChanged;
+  FilesSettings m_settings;
+  std::optional<FilesSettingsError> m_settingsError;
+  std::set<std::string> m_keyed;      // commands whose shortcut the settings changed
+  std::vector<KeyChord> m_freedKeys;  // the default keys those commands gave up
+  AppWindow* m_settingsAppWindow = nullptr;
+  std::unique_ptr<SettingsWindow> m_settingsWindow;
   ThumbnailService m_thumbnails;
   std::unique_ptr<FileOpsClient> m_fileOps;
   std::unique_ptr<AppNotifier> m_notifier;

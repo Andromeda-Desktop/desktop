@@ -168,12 +168,12 @@ namespace {
   }
 
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
-  std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir) {
+  std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
     const fs::path home = g_get_home_dir();
     fs::path p = dir;
     while (true) {
-      if (p == home) {
+      if (p == home && !full) {
         out.emplace_back(homeName(), p);
         break;
       }
@@ -1670,17 +1670,31 @@ void FileBrowser::refreshSidebar() {
     list->addChild(std::move(flex));
   };
 
-  const auto rowsOf = [&](Place::Group group) {
+  // Group rows the user did not hide; a group with none has no title either.
+  const auto shown = [&](Place::Group group) {
+    return [this, group](const Place& place) {
+      return place.group == group && !m_behavior.hiddenPlaces.contains(group == Place::Group::Tags ? std::string("tags") : place.id);
+    };
+  };
+  const auto rowsOf = [&](Place::Group group, const char* title) {
+    if (!std::ranges::any_of(m_options.extraPlaces, shown(group))) {
+      return;
+    }
+    if (title != nullptr) {
+      caption(title);
+    }
     for (const Place& place : m_options.extraPlaces) {
-      if (place.group == group) {
+      if (shown(group)(place)) {
         row(place);
       }
     }
   };
   caption("Favourites");
-  rowsOf(Place::Group::Favourites);
+  rowsOf(Place::Group::Favourites, nullptr);
   const fs::path home = g_get_home_dir();
-  row({.label = homeName(), .glyph = "home", .path = home, .art = "home"});
+  if (!m_behavior.hiddenPlaces.contains("home")) {
+    row({.label = homeName(), .glyph = "home", .path = home, .art = "home"});
+  }
   const std::pair<GUserDirectory, std::pair<const char*, const char*>> dirs[] = {
       {G_USER_DIRECTORY_DESKTOP, {"Desktop", "desktop"}},
       {G_USER_DIRECTORY_DOCUMENTS, {"Documents", "documents"}},
@@ -1693,22 +1707,16 @@ void FileBrowser::refreshSidebar() {
     const char* path = g_get_user_special_dir(dir);
     std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
-    if (path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
+    if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
       row({.label = label.first, .glyph = "folder", .path = path, .art = label.second});
     }
   }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Locations; })) {
-    caption("Locations");
-    rowsOf(Place::Group::Locations);
+  if (m_ui->sidebarRows.empty() && !list->children().empty()) {
+    (void)list->removeChild(list->children().back().get()); // every row under the title is hidden
   }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Tags; })) {
-    caption("Tags");
-    rowsOf(Place::Group::Tags);
-  }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Last; })) {
-    caption(""); // a gap: the last group has no title
-    rowsOf(Place::Group::Last);
-  }
+  rowsOf(Place::Group::Locations, "Locations");
+  rowsOf(Place::Group::Tags, "Tags");
+  rowsOf(Place::Group::Last, ""); // a gap: the last group has no title
   if (m_host.invalidate) {
     m_host.invalidate();
   }
@@ -2217,8 +2225,9 @@ void FileBrowser::showTab(Tab tab) {
 
 void FileBrowser::newTab() {
   m_tabs[m_tab] = tabNow();
-  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab) + 1, Tab{.entry = current()});
-  ++m_tab;
+  const std::size_t at = m_behavior.newTabAtEnd ? m_tabs.size() : m_tab + 1;
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(at), Tab{.entry = current()});
+  m_tab = at;
   kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
   showTab(Tab{.entry = current()});
 }
@@ -2782,6 +2791,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     if (const auto v = m_host.viewFor(m_location)) {
       m_applyingView = true;
       m_sort = v->sort;
+      m_sort.foldersFirst = m_behavior.foldersFirst;
       m_options.showHidden = v->showHidden;
       m_group = v->group;
       m_extensions = v->extensions;
@@ -3495,7 +3505,7 @@ void FileBrowser::refreshChrome() {
       (void)ui.crumbRow->removeChild(ui.crumbRow->children().back().get());
     }
     const auto parts = m_listing.has_value() ? std::vector<std::pair<std::string, fs::path>>{{m_listing->title, {}}}
-                                             : pathSegments(m_location);
+                                             : pathSegments(m_location, m_behavior.fullPath);
     for (std::size_t i = 0; i < parts.size(); ++i) {
       const bool last = i + 1 == parts.size();
       if (i > 0) {
@@ -3591,7 +3601,7 @@ void FileBrowser::refreshPath() {
       }
     });
   };
-  const auto segments = pathSegments(m_location);
+  const auto segments = pathSegments(m_location, m_behavior.fullPath);
   if (field != nullptr) {
     Button* more = nullptr;
     ui.pathRow->addChild(ui::button({
@@ -3700,7 +3710,7 @@ void FileBrowser::foldedMenu(const Node* anchor) {
   if (hidden == 0 || !m_host.contextMenu) {
     return;
   }
-  const auto segments = pathSegments(m_location);
+  const auto segments = pathSegments(m_location, m_behavior.fullPath);
   std::vector<ContextMenuControlEntry> entries;
   std::vector<fs::path> dirs;
   for (std::size_t i = std::min(hidden, segments.size()); i-- > 0;) { // the nearest folder first
@@ -4263,9 +4273,48 @@ void FileBrowser::saveView() {
   m_host.viewSaved(m_location, viewState());
 }
 
+void FileBrowser::setBehavior(Behavior behavior) {
+  if (behavior == m_behavior) {
+    return;
+  }
+  const Behavior old = std::exchange(m_behavior, std::move(behavior));
+  if (old.foldersFirst != m_behavior.foldersFirst) {
+    m_sort.foldersFirst = m_behavior.foldersFirst; // not a view of the folder: nothing to save
+    applySort();
+  }
+  if (old.fullPath != m_behavior.fullPath) {
+    m_ui->pathShown.reset();
+    refreshChrome();
+  }
+  if (old.hiddenPlaces != m_behavior.hiddenPlaces) {
+    refreshSidebar();
+  }
+}
+
+void FileBrowser::reloadView() {
+  const auto v = !m_listing.has_value() && m_host.viewFor && !m_location.empty() ? m_host.viewFor(m_location) : std::nullopt;
+  if (!v || m_galleryTransient || !m_filter.empty()) {
+    return;
+  }
+  m_applyingView = true;
+  setSortOrder(v->sort);
+  setShowHidden(v->showHidden);
+  setGroupBy(v->group);
+  setShowExtensions(v->extensions);
+  setListColumns(v->columns);
+  setIconSize(v->iconSize);
+  setView(static_cast<View>(v->view));
+  m_applyingView = false;
+}
+
 void FileBrowser::setSortOrder(FileSort sort) {
   m_sort = sort;
+  m_sort.foldersFirst = m_behavior.foldersFirst;
   saveView();
+  applySort();
+}
+
+void FileBrowser::applySort() {
   for (auto& [name, e] : m_expanded) {
     e.view->setSort(m_sort);
   }
@@ -4559,6 +4608,10 @@ void FileBrowser::onItemPress(std::size_t index) {
   // A plain press on a selected item keeps the selection, so the whole selection can be dragged; a release without a
   // drag then selects only that item (Finder).
   m_collapseOnRelease.reset();
+  m_openOnRelease.reset();
+  if (m_behavior.singleClick && mods == 0) {
+    m_openOnRelease = name;
+  }
   if (!second && mods == 0 && m_selected.contains(name) && m_selected.size() > 1) {
     m_collapseOnRelease = name;
     setCursor(index, false);
@@ -4566,19 +4619,20 @@ void FileBrowser::onItemPress(std::size_t index) {
     select(index, mods);
   }
   // The second press opens, as Finder and Explorer do: waiting for its release adds the click's hold time.
-  if (second) {
-    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), name] {
-      if (alive.expired() || m_waiting) {
-        return;
-      }
-      for (std::size_t i = 0; i < m_rows.size(); ++i) {
-        if (m_rows[i]->name == name) {
-          onItemActivate(i);
-          return;
-        }
-      }
-    });
+  if (second && !m_behavior.singleClick) {
+    openSoon(name);
   }
+}
+
+void FileBrowser::openSoon(const std::string& name) {
+  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), name] {
+    if (alive.expired() || m_waiting) {
+      return;
+    }
+    if (const auto index = indexOf(name)) {
+      onItemActivate(*index);
+    }
+  });
 }
 
 void FileBrowser::pressItem(std::optional<std::size_t> index) {
@@ -4685,6 +4739,9 @@ void FileBrowser::setActive(bool active) {
 void FileBrowser::onItemRelease(std::size_t index) {
   if (auto name = std::exchange(m_collapseOnRelease, std::nullopt); name && index < m_rows.size() && m_rows[index]->name == *name) {
     select(index, 0);
+  }
+  if (auto name = std::exchange(m_openOnRelease, std::nullopt); name && index < m_rows.size() && m_rows[index]->name == *name) {
+    openSoon(*name);
   }
 }
 
@@ -5065,6 +5122,14 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     if (event.utf32 == U' ' && !m_typeAhead.active()) {
       return false; // Quick Look (FB2)
     }
+    if (m_behavior.typeToSearch && m_ui->searchField != nullptr) {
+      std::array<char, 6> typed{};
+      const std::string text(typed.data(), static_cast<std::size_t>(g_unichar_to_utf8(event.utf32, typed.data())));
+      focusSearch();
+      m_ui->searchField->setValue(text);
+      setFilter(text);
+      return true;
+    }
     const auto hit = m_typeAhead.feed(
         static_cast<char32_t>(event.utf32), m_rows.size(),
         [this](std::size_t i) -> std::string_view { return m_rows[i]->displayName(); }, cursorIndex()
@@ -5199,6 +5264,7 @@ void FileBrowser::logGeometry() {
 
 void FileBrowser::onItemDrag(std::size_t index) {
   m_collapseOnRelease.reset();
+  m_openOnRelease.reset();
   if (m_waiting || index >= m_rows.size() || !m_host.startDrag || m_rename.has_value()) {
     return;
   }

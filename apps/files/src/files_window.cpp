@@ -740,6 +740,9 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
         (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Shift)) == KeyMod::Alt) {
       return m_app.commands().isEnabled("file.info") && m_app.commands().run("file.info");
     }
+    if (event.pressed && m_app.keyFreed(event.sym, event.modifiers)) {
+      return false; // the list handles some of the default shortcuts too
+    }
     return m_browser->onKey(event);
   });
   m_window.setActiveCallback([this](bool active) {
@@ -1711,7 +1714,35 @@ void FilesWindow::makePane(std::size_t index) {
     (*self)->setPathBarAbove(true);
   }
   (*self)->setPathInHeader(headerPath());
-  (*self)->setTabsAlways(headerPath());
+  applySettings();
+}
+
+void FilesWindow::applySettings() {
+  if (m_picker || m_photos) {
+    return;
+  }
+  const FilesSettings& settings = m_app.settings();
+  for (const auto& pane : m_panes) {
+    if (pane != nullptr) {
+      pane->setTabsAlways(settings.tabBar == FilesSettings::TabBar::Always);
+      pane->setBehavior({.singleClick = settings.singleClick,
+                         .newTabAtEnd = settings.newTab == FilesSettings::NewTab::End,
+                         .fullPath = settings.fullPath,
+                         .foldersFirst = settings.foldersFirst,
+                         .typeToSearch = settings.typing == FilesSettings::Typing::Search,
+                         .hiddenPlaces = settings.hidden});
+    }
+  }
+}
+
+void FilesWindow::newViewChanged() {
+  if (!m_picker && !m_photos) {
+    for (const auto& pane : m_panes) {
+      if (pane != nullptr) {
+        pane->reloadView();
+      }
+    }
+  }
 }
 
 void FilesWindow::toggleSidebar() {
@@ -3999,6 +4030,40 @@ void FilesWindow::lockVault(const std::string& name) {
   });
 }
 
+void FilesWindow::confirmRemoval(const std::string& question, const std::string& body, const std::string& button, std::function<void()> run) {
+  m_window.presentSheet(
+      [this, question, body, button, run = std::move(run)](float s) {
+        auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP20 * s,
+                               .width = Tokens::componentFilesNameField * s});
+        box->addChild(ui::label({.text = question,
+                                 .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
+                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2}));
+        box->addChild(ui::label({.text = body,
+                                 .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
+                                 .maxLines = 3}));
+        auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
+        buttons->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
+                                      .variant = ButtonVariant::Default, .onClick = [this] { m_window.dismissSheet(); }}));
+        buttons->addChild(ui::button({.text = button, .fontSize = Style::fontSizeBody * s,
+                                      .variant = ButtonVariant::Destructive, .onClick = [this, run] {
+                                        m_window.dismissSheet();
+                                        run();
+                                      }}));
+        box->addChild(std::move(buttons));
+        return box;
+      },
+      [this] { m_window.dismissSheet(); });
+}
+
+void FilesWindow::deleteSelection() {
+  const auto paths = selectedPaths();
+  if (m_app.settings().askDelete || adminHere() != nullptr) {
+    askDeleteSelection();
+  } else if (!paths.empty()) {
+    startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
+  }
+}
+
 void FilesWindow::askDeleteSelection() {
   auto paths = m_browser->selectedPaths();
   if (paths.empty()) {
@@ -4007,33 +4072,13 @@ void FilesWindow::askDeleteSelection() {
   const std::string what = paths.size() == 1 ? i18n::tr("files.delete.confirm-one", "name", paths.front().filename().string())
                                                   : i18n::trp("files.delete.confirm-many", static_cast<long>(paths.size()));
   kLog.debug("ask delete {} items", paths.size());
-  m_window.presentSheet(
-      [this, paths, what](float s) {
-        auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP20 * s,
-                               .width = Tokens::componentFilesNameField * s});
-        box->addChild(ui::label({.text = what,
-                                 .fontSize = Tokens::typeTitle3.size * s, .fontWeight = FontWeight::SemiBold,
-                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2}));
-        box->addChild(ui::label({.text = i18n::tr("files.delete.body"),
-                                 .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
-                                 .maxLines = 3}));
-        auto buttons = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Tokens::spaceP8 * s});
-        buttons->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .fontSize = Style::fontSizeBody * s,
-                                      .variant = ButtonVariant::Default, .onClick = [this] { m_window.dismissSheet(); }}));
-        buttons->addChild(ui::button({.text = i18n::tr("files.delete.button"), .fontSize = Style::fontSizeBody * s,
-                                      .variant = ButtonVariant::Destructive, .onClick = [this, paths] {
-                                        m_window.dismissSheet();
-                                        if (AdminView* admin = adminHere()) {
-                                          admin->remove(paths);
-                                          return;
-                                        }
-                                        startJob("delete", paths.size(),
-                                                 [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
-                                      }}));
-        box->addChild(std::move(buttons));
-        return box;
-      },
-      [this] { m_window.dismissSheet(); });
+  confirmRemoval(what, i18n::tr("files.delete.body"), i18n::tr("files.delete.button"), [this, paths] {
+    if (AdminView* admin = adminHere()) {
+      admin->remove(paths);
+      return;
+    }
+    startJob("delete", paths.size(), [&](FileOpsClient& ops, auto done) { ops.remove(paths, done); });
+  });
 }
 
 void FilesWindow::emptyTrash() {
@@ -4917,7 +4962,17 @@ void FilesWindow::trashSelection() {
   if (inTrash() || paths.empty()) {
     return;
   }
-  startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
+  const auto trash = [this, paths] {
+    startJob("trash", paths.size(), [&](FileOpsClient& ops, auto done) { ops.trash(paths, done); });
+  };
+  if (!m_app.settings().askTrash) {
+    trash();
+    return;
+  }
+  kLog.debug("ask trash {} items", paths.size());
+  confirmRemoval(paths.size() == 1 ? i18n::tr("files.trash.confirm-one", "name", paths.front().filename().string())
+                                   : i18n::trp("files.trash.confirm-many", static_cast<long>(paths.size())),
+                 i18n::tr("files.trash.confirm-body"), i18n::tr("files.commands.edit-trash"), trash);
 }
 
 void FilesWindow::restoreSelection() {

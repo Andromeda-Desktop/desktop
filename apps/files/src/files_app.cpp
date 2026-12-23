@@ -10,11 +10,15 @@
 #include "files_window.h"
 #include "i18n/i18n.h"
 #include "job_text.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
+#include "system/launch_context.h"
 #include "tag_manager_sheet.h"
 #include "terminal_pane.h"
 #include "ui/controls/input.h"
 #include "select_pattern_sheet.h"
+#include "settings_window.h"
+#include "view_store.h"
 #include "smart_folder_sheet.h"
 
 #include <algorithm>
@@ -28,6 +32,7 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace fs = std::filesystem;
 
@@ -206,6 +211,15 @@ void FilesApp::startup() {
   const auto onMounts = +[](GUnixMountMonitor*, gpointer self) { static_cast<FilesApp*>(self)->refreshPlaces(); };
   g_signal_connect(m_mounts, "mounts-changed", G_CALLBACK(onMounts), this);
   addCommands();
+  if (!m_picker) {
+    m_config = std::make_unique<ConfigFile>("files", m_watcher);
+    m_configChanged = m_config->changed().connect([this] {
+      loadSettings();
+      applySettings();
+    });
+    loadSettings();
+    applySettings();
+  }
   if (m_picker) {
     if (bus() == nullptr) {
       kLog.error("the picker needs the session bus");
@@ -649,7 +663,7 @@ AppWindow& FilesApp::createWindow() {
       .navigation = true,
       .sidebarWidth = 240.0F,
       .moreMenu = true,
-      .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts"},
+      .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
       .sidebarToggle = !photos,
       .contentFollowsSize = true,
       .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
@@ -661,13 +675,15 @@ AppWindow& FilesApp::createWindow() {
                       .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxHeight)},
   });
   const bool plainLaunch = m_nextLocation.empty() && !m_picker;
-  std::string last = plainLaunch ? state().get<std::string>("/files/last_place", "") : "";
+  const bool reopen = plainLaunch && (photos || m_settings.start == FilesSettings::Start::Last);
+  std::string last = plainLaunch && !photos && m_settings.start == FilesSettings::Start::Folder ? m_settings.startFolder
+      : reopen ? state().get<std::string>("/files/last_place", "") : "";
   std::error_code ec;
   const bool lastFolder = last.starts_with('/') && fs::is_directory(last, ec);
   fs::path location = !m_nextLocation.empty() ? m_nextLocation : lastFolder ? fs::path(last) : fs::path(g_get_home_dir());
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
-  const nlohmann::json savedTabs = plainLaunch ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
+  const nlohmann::json savedTabs = reopen && m_settings.restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
       *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
   if (!lastFolder && !last.empty()) {
@@ -689,6 +705,11 @@ void FilesApp::gpuLost() {
 }
 
 void FilesApp::windowClosed(AppWindow& window) {
+  if (&window == m_settingsAppWindow) {
+    m_settingsWindow.reset();
+    m_settingsAppWindow = nullptr;
+    return;
+  }
   if (const auto it = m_dialogs.find(&window); it != m_dialogs.end()) {
     closePrintSavePicker(it->second);
     // Closed from the frame: the request ends as cancelled.
@@ -1162,7 +1183,7 @@ void FilesApp::addCommands() {
       {"edit.trash", i18n::tr("files.commands.edit-trash"), "Edit", chord(XKB_KEY_Delete, 0),
        [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.trashSelection(); }},
       {"edit.delete", i18n::tr("files.commands.edit-delete"), "Edit", chord(XKB_KEY_Delete, KeyMod::Shift),
-       [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.askDeleteSelection(); }},
+       [](const FilesWindow& w) { return !w.inTrash() && w.hasSelection(); }, [](FilesWindow& w) { w.deleteSelection(); }},
       {"edit.undo", i18n::tr("files.commands.edit-undo"), "Edit", chord(XKB_KEY_z, KeyMod::Ctrl), [](const FilesWindow& w) { return w.canUndo(); },
        [](FilesWindow& w) { w.undo(); }},
       {"edit.redo", i18n::tr("files.commands.edit-redo"), "Edit", chord(XKB_KEY_Z, KeyMod::Ctrl | KeyMod::Shift),
@@ -1233,9 +1254,11 @@ void FilesApp::addCommands() {
         .shortcut = spec.shortcut,
         .enabled = [this, enabled = spec.enabled, chooser = allowedInPicker(spec.id),
                     edit = std::string_view(spec.group) == "Edit",
-                    ctrlKey = spec.shortcut.has_value() && (spec.shortcut->modifiers & KeyMod::Ctrl) != 0 &&
-                              (spec.shortcut->modifiers & KeyMod::Alt) == 0] {
+                    id = std::string(spec.id)] {
           const FilesWindow* w = activeFilesWindow();
+          const AppCommand* command = commands().find(id); // the user can change the shortcut
+          const bool ctrlKey = command != nullptr && command->shortcut.has_value() &&
+                               (command->shortcut->modifiers & (KeyMod::Ctrl | KeyMod::Alt)) == KeyMod::Ctrl;
           // The inline rename field keeps Ctrl+A/C/X/V/Z for its text; the terminal pane keeps every Ctrl key
           // (Ctrl+C is SIGINT there).
           return w != nullptr && (chooser || !w->isPicker()) && !(edit && w->renaming()) &&
@@ -1303,6 +1326,18 @@ void FilesApp::addCommands() {
   });
 
   commands().add({
+      .id = "app.settings",
+      .label = i18n::tr("files.commands.app-settings"),
+      .group = "File",
+      .shortcut = chord(XKB_KEY_comma, KeyMod::Ctrl),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        AppWindow* window = activeWindow();
+        openSettings(window != nullptr ? window->activationToken() : std::string());
+      },
+  });
+
+  commands().add({
       .id = "file.new-window",
       .label = i18n::tr("files.commands.file-new-window"),
       .group = "File",
@@ -1313,4 +1348,156 @@ void FilesApp::addCommands() {
         openWindow(w != nullptr && !w->inTrash() ? w->location() : fs::path(g_get_home_dir()));
       },
   });
+}
+
+void FilesApp::loadSettings() {
+  if (!m_config->exists()) {
+    m_settings = {};
+    m_settingsError.reset();
+    return;
+  }
+  auto parsed = files_settings::parse(m_config->text());
+  if (auto* error = std::get_if<FilesSettingsError>(&parsed)) {
+    kLog.warn("{}:{}: {}", m_config->path().string(), error->line, error->message);
+    m_settingsError = std::move(*error); // the last good settings stay
+    return;
+  }
+  m_settings = std::get<FilesSettings>(std::move(parsed));
+  m_settingsError.reset();
+}
+
+void FilesApp::changeSettings(const std::function<void(FilesSettings&)>& edit) {
+  FilesSettings next = m_settings;
+  edit(next);
+  if (next == m_settings || m_config == nullptr) {
+    return;
+  }
+  m_settings = std::move(next);
+  // A file with an error is the user's unfinished edit: the change holds until they fix it, never over it.
+  if (!m_settingsError) {
+    m_config->write(files_settings::write(m_settings, m_config->text()));
+  }
+  applySettings();
+}
+
+void FilesApp::applySettings() {
+  kLog.debug("settings applied");
+  applyKeys();
+  for (auto& [window, files] : m_windows) {
+    files->applySettings();
+  }
+  if (m_settingsWindow != nullptr) {
+    m_settingsWindow->refresh();
+  }
+}
+
+void FilesApp::applyKeys() {
+  CommandTable& table = commands();
+  // Free every changed command first, so two of them can swap their keys.
+  for (const std::string& id : m_keyed) {
+    table.setShortcut(id, std::nullopt);
+  }
+  for (const std::string& id : m_keyed) {
+    table.resetShortcut(id);
+  }
+  m_keyed.clear();
+  m_freedKeys.clear();
+  for (const auto& [id, chord] : m_settings.keys) {
+    if (const AppCommand* command = table.find(id)) {
+      for (const auto& key : {command->shortcut, command->alternate}) {
+        if (key) {
+          m_freedKeys.push_back(*key);
+        }
+      }
+    }
+    table.setShortcut(id, std::nullopt);
+    m_keyed.insert(id);
+  }
+  for (const auto& [id, chord] : m_settings.keys) {
+    if (chord && !table.setShortcut(id, chord)) {
+      kLog.warn("{}: {} is taken by another command", id, keyChordDisplayLabel(*chord));
+    }
+  }
+}
+
+bool FilesApp::keyFreed(std::uint32_t sym, std::uint32_t modifiers) const {
+  constexpr std::uint32_t kMods = KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt | KeyMod::Super;
+  const auto lower = [](std::uint32_t key) { return xkb_keysym_to_lower(key == XKB_KEY_ISO_Left_Tab ? static_cast<std::uint32_t>(XKB_KEY_Tab) : key); };
+  return std::ranges::any_of(m_freedKeys, [&](const KeyChord& chord) {
+    return lower(chord.sym) == lower(sym) && chord.modifiers == (modifiers & kMods);
+  });
+}
+
+void FilesApp::openSettingsFile() {
+  const auto show = [this] {
+    GError* error = nullptr;
+    const auto mint = [this](const std::string& appId) {
+      return m_settingsAppWindow != nullptr ? m_settingsAppWindow->activationToken(appId) : std::string();
+    };
+    if (!app_launch::openUri(uri::fileUri(m_config->path().string()), mint, &error)) {
+      kLog.warn("open {}: {}", m_config->path().string(), error != nullptr ? error->message : "?");
+      g_clear_error(&error);
+    }
+  };
+  if (m_config->exists()) {
+    show();
+    return;
+  }
+  andromeda::writeFileAsync(m_config->path(), files_settings::write(m_settings, ""), {},
+                            [show, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
+                              if (ok && !alive.expired()) {
+                                show();
+                              }
+                            });
+}
+
+void FilesApp::openSettings(const std::string& activationToken) {
+  if (m_settingsAppWindow == nullptr) {
+    m_settingsAppWindow = &addWindow({.appId = info().id, .title = i18n::tr("files.settings.window"), .stateKey = "settings", .width = 1040,
+                                      .height = 680, .minWidth = 560, .minHeight = 400});
+    m_settingsWindow = std::make_unique<SettingsWindow>(
+        *m_settingsAppWindow,
+        SettingsWindow::Host{
+            .settings = [this]() -> const FilesSettings& { return m_settings; },
+            .change = [this](const auto& edit) { changeSettings(edit); },
+            .error = [this]() -> const std::optional<FilesSettingsError>& { return m_settingsError; },
+            .newView = [] {
+              const std::string saved = view_store::readDefault();
+              return saved.empty() ? FileBrowserViewState{} : view_store::decode(saved);
+            },
+            .setNewView =
+                [this](const FileBrowserViewState& view) {
+                  view_store::writeDefault(view_store::encode(view));
+                  kLog.debug("view default {}", view_store::encode(view));
+                  for (auto& [window, files] : m_windows) {
+                    files->newViewChanged();
+                  }
+                },
+            .changeable =
+                [this](const std::string& id) {
+                  const AppCommand* command = commands().find(id);
+                  return command != nullptr && command->run && !command->label.empty() && command->group != "Picker" &&
+                         command->group != "Conflict";
+                },
+            .commands = &commands(),
+            .file = m_config->path(),
+            .openFile = [this] { openSettingsFile(); },
+            .pickFolder =
+                [this](std::function<void(fs::path)> picked) {
+                  pickFiles(i18n::tr("files.settings.pick-folder"), i18n::tr("files.settings.pick"),
+                            [picked = std::move(picked)](const std::vector<fs::path>& chosen) {
+                              if (!chosen.empty()) {
+                                picked(chosen.front());
+                              }
+                            },
+                            true);
+                },
+        });
+    if (!m_settingsAppWindow->open()) {
+      closeWindow(*m_settingsAppWindow);
+      return;
+    }
+    kLog.debug("settings open");
+  }
+  m_settingsAppWindow->activate(activationToken);
 }

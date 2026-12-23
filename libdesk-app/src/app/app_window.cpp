@@ -370,17 +370,6 @@ Color stacked(const Color& top, const Color& bottom) {
 
   // Menu order of the command groups: File, Edit, View, Go, the app's own groups as registered, then Window.
   // "Ctrl+Shift+P" as keycaps; the key itself can be a plus.
-  std::vector<std::string> keycapTexts(const KeyChord& chord) {
-    std::vector<std::string> keys;
-    std::string label = keyChordDisplayLabel(chord);
-    for (std::size_t at = label.find('+', 1); at != std::string::npos && at + 1 < label.size(); at = label.find('+', 1)) {
-      keys.push_back(label.substr(0, at));
-      label.erase(0, at + 1);
-    }
-    keys.push_back(std::move(label));
-    return keys;
-  }
-
   std::vector<std::string> menuGroups(const std::vector<const AppCommand*>& commands) {
     std::vector<std::string> groups{"File", "Edit", "View", "Go"};
     for (const AppCommand* c : commands) {
@@ -392,6 +381,17 @@ Color stacked(const Color& top, const Color& bottom) {
     return groups;
   }
 } // namespace
+
+std::vector<std::string> AppWindow::keycapTexts(const KeyChord& chord) {
+  std::vector<std::string> keys;
+  const std::string label = keyChordDisplayLabel(chord); // "Ctrl + Shift + P"
+  for (std::size_t at = 0; at < label.size();) {
+    const std::size_t end = std::min(label.find(" + ", at), label.size());
+    keys.push_back(label.substr(at, end - at));
+    at = end + 3;
+  }
+  return keys;
+}
 
 AppWindow::AppWindow(AppLoop& loop, CommandTable& commands, StateStore& state, Config config)
     : m_loop(loop), m_commands(commands), m_state(state), m_config(std::move(config)) {

@@ -1,0 +1,58 @@
+#pragma once
+
+#include "core/input/key_chord.h"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <variant>
+
+// What the user chose in Settings, from $XDG_CONFIG_HOME/andromeda/files.toml. The defaults are the built-in behaviour.
+struct FilesSettings {
+  enum class Start : std::uint8_t { Last, Home, Folder };
+  enum class TabBar : std::uint8_t { Always, Two }; // Two: only from the second tab on
+  enum class NewTab : std::uint8_t { Next, End };
+  enum class Typing : std::uint8_t { Jump, Search };
+
+  // [open]
+  bool singleClick = false;
+  Start start = Start::Last;
+  std::string startFolder; // absolute; used with Start::Folder
+  bool restoreTabs = true;
+  // [tabs]
+  TabBar tabBar = TabBar::Always;
+  NewTab newTab = NewTab::Next;
+  bool fullPath = false; // the path starts at "/" inside the home folder too
+  // [view]; the view new folders open with is "Use as Defaults" (view_store)
+  bool foldersFirst = true;
+  Typing typing = Typing::Jump;
+  // [ask]
+  bool askTrash = false;
+  bool askDelete = true;
+  // [sidebar]: ids of the built-in rows and groups that do not show (files_settings::kSidebarRows)
+  std::set<std::string> hidden;
+  // [keys]: command id -> chord; nullopt (written as "") unbinds the command's default shortcut.
+  std::map<std::string, std::optional<KeyChord>> keys;
+
+  bool operator==(const FilesSettings&) const = default;
+};
+
+struct FilesSettingsError {
+  std::string message;
+  int line = 0; // 1-based; 0 when the error has no position
+  bool operator==(const FilesSettingsError&) const = default;
+};
+
+namespace files_settings {
+  // The sidebar rows Settings can hide: FileBrowser::Place ids, the user folders by art name, and the Tags group.
+  inline constexpr std::string_view kSidebarRows[] = {"recents", "starred",  "home",   "desktop", "documents", "downloads", "pictures",
+                                                      "music",   "videos",   "this-pc", "network", "tags",      "trash"};
+
+  // A wrong type, an unknown word or a bad chord is an error with its line; unknown keys are left alone.
+  [[nodiscard]] std::variant<FilesSettings, FilesSettingsError> parse(std::string_view text);
+  // The TOML for `settings`. Keys and tables of `previous` that this version does not know stay.
+  [[nodiscard]] std::string write(const FilesSettings& settings, std::string_view previous);
+} // namespace files_settings

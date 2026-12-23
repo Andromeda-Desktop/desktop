@@ -40,6 +40,7 @@ class Renderer;
 class ShaderSceneNode;
 class Subsurface;
 class StateStore;
+struct KeyChord;
 struct KeyboardEvent;
 struct PinchEvent;
 struct PointerEvent;
@@ -147,6 +148,7 @@ public:
     std::vector<std::string> keys; // keycap texts
   };
   void openShortcuts(std::vector<ShortcutRow> extra = {});
+  [[nodiscard]] static std::vector<std::string> keycapTexts(const KeyChord& chord); // one per key
   // An app node in the title's place (the Files path), as wide as the room the accessory leaves. The window title stays
   // the surface's title. A press on an empty part of the slot goes to the title click and drag. With a slot,
   // HeaderAccessoryWidths::keep is the width the accessory takes when there is room, and floor its last button's.

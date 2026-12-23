@@ -175,6 +175,17 @@ public:
     std::function<std::unique_ptr<Node>(float scale)> banner;
   };
 
+  // The user's choices for the whole app (Files Settings); the defaults are what pickers and Photos do.
+  struct Behavior {
+    bool singleClick = false;  // a plain click opens; Ctrl and Shift clicks and the keys still select
+    bool newTabAtEnd = false;  // else next to the shown one
+    bool fullPath = false;     // the path starts at "/", not at the home folder
+    bool foldersFirst = true;
+    bool typeToSearch = false; // a typed letter starts a search instead of jumping to a name
+    std::set<std::string> hiddenPlaces; // sidebar rows that do not show: a Place id, "tags", or an art name ("music")
+    bool operator==(const Behavior&) const = default;
+  };
+
   FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations, Host host, Options options);
   ~FileBrowser();
   FileBrowser(const FileBrowser&) = delete;
@@ -249,6 +260,8 @@ public:
   void setSort(FileSortKey key); // the current key again flips the direction
   void setSortOrder(FileSort sort);
   [[nodiscard]] FileSort sortOrder() const noexcept { return m_sort; }
+  void setBehavior(Behavior behavior);
+  void reloadView(); // Host::viewFor may answer differently for the folder shown
   [[nodiscard]] struct FileBrowserViewState viewState() const;
   [[nodiscard]] bool searchMode() const noexcept; // the search field has focus or text: the header shows only search
   [[nodiscard]] const Node* viewOptionsAnchor() const; // the header sort button; null before the header is built
@@ -448,6 +461,9 @@ private:
   Host m_host;
   Options m_options;
 
+  Behavior m_behavior;
+  std::optional<std::string> m_openOnRelease; // single click: the pressed row, unless a drag starts
+
   std::filesystem::path m_location;
   std::string m_listingId;
   std::string m_filter; // the header search text
@@ -461,6 +477,8 @@ private:
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved
   bool m_applyingView = false;             // navigate applies the folder's stored view: nothing to save
   void saveView();
+  void applySort();
+  void openSoon(const std::string& name); // after the running input callback
   std::vector<std::filesystem::path> m_galleryItems; // what the Gallery shows, in view order
   std::shared_ptr<FileGallery::State> m_galleryState = std::make_shared<FileGallery::State>(); // across rebuilds
   std::size_t m_galleryCurrent = 0;

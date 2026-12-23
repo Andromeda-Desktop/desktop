@@ -120,6 +120,8 @@ public:
   void toggleCompare();
   void toggleSplitView() { toggleSplit(); } // F3
   void toggleSidebar();                     // F9
+  void applySettings();                     // the app's settings changed
+  void newViewChanged();                    // the view of folders without their own changed
   void activatePane(std::size_t index) {
     if (m_panes[1] != nullptr && index < m_panes.size()) {
       setActivePane(index);
@@ -259,6 +261,7 @@ public:
   [[nodiscard]] std::string formatTarget() const;
   void askFormat();
   void eraseDrive(); // the Erase button of the open Format sheet
+  void deleteSelection(); // asks unless the settings say not to; an administrator folder always asks
   void askDeleteSelection(); // Shift+Del: delete for good after a confirm, no Trash, no undo
   [[nodiscard]] bool trashHasItems() const noexcept { return !m_trash.empty(); }
   void extractSelection(bool here);
@@ -303,6 +306,8 @@ private:
   void buildPlaces();
   void presentEmptyTrashSheet();
   void rebuild();
+  // A sheet with Cancel and a red button that runs `run`.
+  void confirmRemoval(const std::string& question, const std::string& body, const std::string& button, std::function<void()> run);
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                 std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {},
