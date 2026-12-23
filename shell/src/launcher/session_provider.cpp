@@ -34,6 +34,9 @@ namespace {
     if (action == "lock") {
       return "lock screen session";
     }
+    if (action == "lock_down") {
+      return "lock down lockdown password only";
+    }
     if (action == "logout") {
       return "logout log out sign out exit session";
     }
@@ -104,7 +107,7 @@ namespace {
       if (row.action == "command" && (!row.command.has_value() || StringUtils::trim(*row.command).empty())) {
         continue;
       }
-      if ((row.action == "lock" || row.action == "lock_and_suspend")
+      if ((row.action == "lock" || row.action == "lock_down" || row.action == "lock_and_suspend")
           && config != nullptr
           && !config->isLockScreenEnabled()) {
         continue;

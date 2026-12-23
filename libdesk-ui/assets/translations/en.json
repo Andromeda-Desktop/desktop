@@ -2019,6 +2019,12 @@
     "wrong-password": "Wrong password",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "password-reason": {
+      "age": "Password needed after 3 days",
+      "attempts": "Too many attempts",
+      "body": "Face and fingerprint unlock are off until you type your password",
+      "lock-down": "Locked down"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2326,6 +2332,7 @@
       "hibernate": "Hibernate",
       "lock": "Lock",
       "lock-and-suspend": "Lock & Sleep",
+      "lock-down": "Lock Down",
       "logout": "Log Out",
       "reboot": "Restart",
       "reboot-uefi": "Restart to UEFI",

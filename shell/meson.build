@@ -1447,6 +1447,7 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'password_requirement',
     'session_action_runner',
     'lock_client_state',
     'lock_notice_groups',

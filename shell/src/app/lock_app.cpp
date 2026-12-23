@@ -453,8 +453,8 @@ namespace {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
-      // A phone or sleep lock also reaches a held or queued lock: it revokes grace (phone: also face and fingerprint).
-      const bool upgrade = reason == "phone" || reason == "sleep";
+      // These also reach a held or queued lock: they revoke grace (phone and lockdown: also face and fingerprint).
+      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep";
       if (!upgrade && m_lock.isLockHeldOrQueued()) {
         return true;
       }
@@ -464,6 +464,9 @@ namespace {
       }
       if (reason == "phone") {
         return m_lock.lockFromPhone();
+      }
+      if (reason == "lockdown") {
+        return m_lock.lockDown();
       }
       if (reason == "sleep") {
         return m_lock.lockForSleep();

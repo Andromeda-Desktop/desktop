@@ -25,6 +25,7 @@
 #include "shell/lockscreen/lock_phone_row.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_requirement.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -93,7 +94,7 @@ public:
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
-    bool passwordOnly = false;
+    PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
     // The last error was a wrong password (shake), not a PAM error.
     bool rejected = false;
     bool face = false;
