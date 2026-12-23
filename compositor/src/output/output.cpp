@@ -3406,6 +3406,11 @@ namespace andromeda {
     bool& busyRetry = frame.busyRetry;
     if (frame.rendered) {
       wlr_output_state& state = frame.state;
+      // A capture that began while the frame was drawn would copy effects it must not show: draw the frame again.
+      if (!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks()))) {
+        submitted = false;
+        busyRetry = true;
+      }
       bool commitOk = false;
       // A failed submit leaves the buffer unfinished: no commit, and the retry redraws it.
       if (frame.built && submitted) {
