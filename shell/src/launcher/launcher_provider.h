@@ -29,6 +29,7 @@ struct LauncherControl {
   double maxValue = 1.0;
   double step = 1.0;
   std::string text;       // a level's value ("48 px") or the label of the choice in use
+  bool typed = false;     // the query named `value`: Enter sets a switch or a level to it at once
   bool closes = false;    // the change reshapes the launcher itself, so it closes
   bool adjusting = false; // set by LauncherPanel while Left and Right move the level
 };

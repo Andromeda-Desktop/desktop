@@ -5,6 +5,7 @@
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
 #include "application_internal.h"
+#include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/settings_control.h"
 #include "config/config_types.h"
@@ -58,7 +59,9 @@
 #include "launcher/app_provider.h"
 #include "launcher/dmenu_provider.h"
 #include "launcher/clipboard_provider.h"
+#include "launcher/command_provider.h"
 #include "launcher/emoji_provider.h"
+#include "shell/settings/shortcut_actions.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
 #include "launcher/settings_provider.h"
@@ -845,6 +848,38 @@ void Application::initPanelManagerAndPanels() {
             &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
         )
     );
+    launcherPanel->addProvider(std::make_unique<CommandProvider>(CommandProvider::Hooks{
+        .run =
+            [this](const std::string& action) {
+              if (const auto command = settings::shellCommand(action)) {
+                return !m_ipcService.execute(*command).starts_with("error");
+              }
+              return m_compositorPlatform.andromedaRuntime().requestAction(action);
+            },
+        .level = [this](std::string_view level) -> std::optional<CommandProvider::Level> {
+          if (level == "brightness") {
+            const auto* display = m_brightnessService != nullptr
+                ? m_brightnessService->findByOutput(m_compositorPlatform.preferredInteractiveOutput()) : nullptr;
+            return display != nullptr && display->controllable
+                ? std::optional(CommandProvider::Level{.value = display->brightness * 100.0}) : std::nullopt;
+          }
+          const bool volume = level == "volume";
+          const PipeWireService* audio = pipewire();
+          const AudioNode* node = audio == nullptr ? nullptr
+              : volume ? audio->defaultSink() : audio->defaultSource();
+          if (node == nullptr) {
+            return std::nullopt;
+          }
+          return CommandProvider::Level{
+              .value = node->volume * 100.0, .max = std::round(maxAudioVolume(m_configService.config().audio) * 100.0F)
+          };
+        },
+        .compositor = [this]() -> const SettingsControl* { return m_liveAppearance.settingsControl(); },
+        .failed =
+            [this](const std::string& title) {
+              m_toastOverlay.show(i18n::tr("launcher.commands.failed", "name", title));
+            },
+    }));
     auto settingsProvider = std::make_unique<SettingsProvider>(m_panelManager, m_configService, SettingsProvider::Hooks{
         .environment =
             [this] {

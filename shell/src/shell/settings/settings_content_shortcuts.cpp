@@ -5,6 +5,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/shortcut_actions.h"
 #include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -39,116 +40,15 @@ namespace settings {
         "apps", "shell", "windows", "workspaces", "screenshots", "media", "custom",
     };
 
-    std::string_view actionName(std::string_view action) { return action.substr(0, action.find(':')); }
-
-    std::string_view actionArgument(std::string_view action) {
-      const std::size_t colon = action.find(':');
-      return colon == std::string_view::npos ? std::string_view{} : action.substr(colon + 1);
-    }
-
     std::string lower(std::string_view text) {
       std::string out(text);
       std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
       return out;
     }
 
-    std::string firstWord(std::string_view text) {
-      const std::size_t start = text.find_first_not_of(' ');
-      if (start == std::string_view::npos) {
-        return {};
-      }
-      const std::size_t end = text.find(' ', start);
-      return std::string(text.substr(start, end == std::string_view::npos ? end : end - start));
-    }
-
     std::string basename(std::string_view path) {
       const std::size_t slash = path.rfind('/');
       return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
-    }
-
-    // "screenshot-region" reads as "Screenshot region".
-    std::string humanize(std::string_view verb) {
-      std::string text(verb);
-      std::ranges::replace(text, '-', ' ');
-      if (!text.empty()) {
-        text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
-      }
-      return text;
-    }
-
-    // A desktop-shell command: the argument of shell:, or a spawn of "andromeda-shell msg ..." (or the old "noctalia msg ...").
-    std::optional<std::string> shellCommand(std::string_view action) {
-      const std::string_view name = actionName(action);
-      const std::string_view argument = actionArgument(action);
-      if (name == "shell") {
-        return std::string(argument);
-      }
-      if (name != "spawn") {
-        return std::nullopt;
-      }
-      for (const std::string_view msg : {std::string_view("andromeda-shell msg "), std::string_view("noctalia msg ")}) {
-        if (argument.starts_with(msg)) {
-          return std::string(argument.substr(msg.size()));
-        }
-      }
-      return std::nullopt;
-    }
-
-    std::string shellTitle(std::string_view command) {
-      const std::string verb = firstWord(command);
-      std::string_view rest = command.substr(std::min(command.size(), verb.size()));
-      rest.remove_prefix(std::min(rest.size(), rest.find_first_not_of(' ')));
-      if (verb == "panel-toggle" || verb == "panel-open") {
-        static const std::map<std::string, std::string, std::less<>> kPanels{
-            {"launcher", "Launcher"},         {"clipboard", "Clipboard"},
-            {"control-center", "Control Center"}, {"notifications", "Notifications"},
-            {"notification-center", "Notifications"},
-            {"session", "Power Menu"},        {"wallpaper", "Wallpaper"},
-            {"shelf", "Files Shelf"},
-            {"display-mode", "Display Mode"},
-        };
-        const std::string panel = firstWord(rest);
-        if (panel == "launcher" && rest.find("/emo") != std::string_view::npos) {
-          return "Emoji";
-        }
-        const auto it = kPanels.find(panel);
-        return it != kPanels.end() ? it->second : humanize(panel);
-      }
-      if (verb == "session") {
-        return rest == "lock" ? "Lock Screen" : humanize(rest);
-      }
-      if (verb == "settings-toggle" || verb == "settings-open") {
-        return "Settings";
-      }
-      if (verb == "activity-open") {
-        return "Activity";
-      }
-      if (verb == "default-app-open") {
-        return rest == "files" ? "Files" : humanize(rest);
-      }
-      std::string title = humanize(verb);
-      if (!rest.empty() && verb == "media") {
-        title += " " + std::string(rest);
-      }
-      return title;
-    }
-
-    std::string_view shellCategory(std::string_view command, std::string_view chord) {
-      if (command.starts_with("default-app-open")) {
-        return "apps";
-      }
-      if (command.starts_with("screenshot") || command.starts_with("screen-record") || command.starts_with("annotate")) {
-        return "screenshots";
-      }
-      static constexpr std::array<std::string_view, 6> kMedia{
-          "volume-", "brightness-", "media", "mic-", "keyboard-backlight", "osd",
-      };
-      if (chord.starts_with("XF86") || std::ranges::any_of(kMedia, [&](std::string_view p) {
-            return command.starts_with(p);
-          })) {
-        return "media";
-      }
-      return "shell";
     }
 
     std::string execProgram(std::string_view exec) {
@@ -179,17 +79,6 @@ namespace settings {
     const CompositorAction* findAction(const SettingsControl& compositor, std::string_view name) {
       const auto it = std::ranges::find(compositor.actions(), name, &CompositorAction::name);
       return it != compositor.actions().end() ? &*it : nullptr;
-    }
-
-    std::string_view actionCategory(std::string_view name) {
-      if (name.starts_with("workspace-") || name.starts_with("output-") || name.starts_with("overview")
-          || name.starts_with("scratchpad") || name.starts_with("window-move-to-workspace")) {
-        return "workspaces";
-      }
-      if (name.starts_with("window-") || name.starts_with("column-") || name.starts_with("layout-")) {
-        return "windows";
-      }
-      return "shell";
     }
 
     // One row of the page: an action and every chord bound to it.
@@ -357,19 +246,8 @@ namespace settings {
 
     // What "+ Add…" offers in a category that is neither Apps nor a custom command.
     std::vector<Choice> actionChoices(const SettingsShortcutsContext& ctx, std::string_view category) {
-      static constexpr std::array<std::string_view, 26> kShell{
-          "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
-          "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
-          "panel-open wallpaper",        "settings-open",               "activity-open",
-          "window-switcher",             "session lock",                "screenshot-region",
-          "screenshot-fullscreen",       "screenshot-window",           "screenshot-annotate",
-          "screen-record-toggle",        "volume-up",                   "volume-down",
-          "volume-mute",                 "mic-mute",                    "media toggle",
-          "media next",                  "media previous",              "brightness-up",
-          "brightness-down",            "panel-toggle shelf",
-      };
       std::vector<Choice> out;
-      for (std::string_view command : kShell) {
+      for (std::string_view command : shellActions()) {
         if (shellCategory(command, {}) == category) {
           out.push_back({.title = shellTitle(command), .action = "shell:" + std::string(command)});
         }

@@ -1,10 +1,11 @@
 // Changes settings from the real search sheet with keys, through the real config: a switch, a level kept and put back,
-// a choice and the default. LAUNCHER_SHEET_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
+// a choice and the default, and typed values of a command. LAUNCHER_SHEET_SHOTS=dir also writes each step there as raw RGBA (name-WxH.rgba).
 #include "async_file_wait.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "i18n/i18n_service.h"
+#include "launcher/command_provider.h"
 #include "launcher/settings_provider.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
@@ -85,6 +86,17 @@ int main() {
               return !refuse && config.mutateOverrides(write.values, write.clears, &changed, write.stashes);
             },
         .failed = [&](const std::string& title) { failed.push_back(title); },
+    }));
+    std::vector<std::string> ran;
+    panel.addProvider(std::make_unique<CommandProvider>(CommandProvider::Hooks{
+        .run =
+            [&ran](const std::string& action) {
+              ran.push_back(action);
+              return true;
+            },
+        .level = [](std::string_view) { return CommandProvider::Level{.value = 65.0}; },
+        .compositor = {},
+        .failed = {},
     }));
     config.addReloadCallback([&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
 
@@ -204,6 +216,26 @@ int main() {
     TEST_CHECK(Access::control(panel).on == dock().magnification);
 
     refuse = false;
+
+    // A typed value is set by one Enter, and the next one after it.
+    Access::type(panel, "volume 40");
+    TEST_CHECK(Access::control(panel).typed && Access::control(panel).value == 40.0);
+    draw("25-value");
+    enter();
+    TEST_CHECK(ran == std::vector<std::string>{"shell:volume-set 40%"} && !Access::control(panel).adjusting);
+    Access::type(panel, "volume 60%");
+    enter();
+    TEST_CHECK(ran.back() == "shell:volume-set 60%");
+    // Its name alone moves like a setting, from what was just set.
+    Access::type(panel, "volume");
+    Access::select(panel, "level:volume");
+    enter();
+    TEST_CHECK(key(XKB_KEY_Right) && ran.back() == "shell:volume-set 65%");
+    draw("26-command-level");
+    TEST_CHECK(key(XKB_KEY_Escape) && ran.back() == "shell:volume-set 60%");
+    Access::type(panel, "screenshot");
+    draw("27-commands");
+    Access::type(panel, "dock");
 
     // Closing the sheet on a level that just moved keeps it.
     Access::select(panel, "entry:dock.item_spacing");

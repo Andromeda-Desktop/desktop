@@ -59,11 +59,15 @@ void LauncherPanel::activateControl(std::size_t index) {
   const LauncherControl control = *m_results[index].control;
   switch (control.kind) {
   case LauncherControl::Kind::Switch:
-    if (moveControl(index, control.on ? 0.0 : 1.0) && control.closes) {
+    if (moveControl(index, control.typed ? control.value : control.on ? 0.0 : 1.0) && control.closes) {
       PanelManager::instance().closePanel(false);
     }
     return;
   case LauncherControl::Kind::Level:
+    if (control.typed) {
+      (void)moveControl(index, control.value);
+      return;
+    }
     if (isAdjusting(m_results[index])) {
       endAdjusting(true);
       return;

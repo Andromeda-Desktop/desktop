@@ -360,6 +360,15 @@ build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
 
 [[feature]]
+name = "launcher: commands"
+keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
+module = "shell"
+entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/shell/settings/shortcut_actions.h"]
+test = "tests/e2e/launcher_commands.sh"
+build = "shell"
+notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
+
+[[feature]]
 name = "launcher: open windows"
 keywords = ["launcher windows", "switch window", "window search", "move to workspace"]
 module = "shell"
