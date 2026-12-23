@@ -357,8 +357,7 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
     windowTitle = title;
     appId = current->appId;
     if (m_appName) {
-      const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
-      title = entry.has_value() && !entry->name.empty() ? entry->name : appId;
+      title = app_identity::resolveRunningDesktopEntry(appId, windowDesktopEntries()).name;
     }
     if (title.empty()) {
       title = appId;
