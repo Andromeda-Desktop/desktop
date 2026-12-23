@@ -62,7 +62,7 @@ private:
   CountdownService& m_timers;
   Hooks m_hooks;
   float m_scale = 1.0F;
-  Flex* m_card = nullptr;
+  Flex* m_rowsBox = nullptr;
   std::vector<Row> m_rows;
   bool m_active = false;
   bool m_choosing = false; // the plus button shows the lengths under the running ones

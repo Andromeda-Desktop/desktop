@@ -61,12 +61,9 @@ TimerCard::~TimerCard() = default;
 
 std::unique_ptr<Flex> TimerCard::create(float scale) {
   m_scale = scale;
-  auto card = ui::column({
-      .out = &m_card,
-      .align = FlexAlign::Stretch,
-      .gap = Tokens::spaceP12 * scale,
-      .padding = Tokens::componentTilePadding * scale,
-  });
+  auto card = ui::column({.align = FlexAlign::Stretch, .padding = Tokens::componentTilePadding * scale});
+  // The rows have a column of their own: a rebuild empties it, and the card's fill is a child of the card.
+  card->addChild(ui::column({.out = &m_rowsBox, .align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale}));
   rebuild();
   return card;
 }
@@ -82,35 +79,35 @@ void TimerCard::setActive(bool active) {
 }
 
 void TimerCard::rebuild() {
-  if (m_card == nullptr) {
+  if (m_rowsBox == nullptr) {
     return;
   }
-  while (!m_card->children().empty()) {
-    (void)m_card->removeChild(m_card->children().back().get());
+  while (!m_rowsBox->children().empty()) {
+    (void)m_rowsBox->removeChild(m_rowsBox->children().back().get());
   }
   m_rows.clear();
   const auto timers = m_timers.timers().sorted();
   if (timers.empty()) {
     m_choosing = false;
-    m_card->addChild(ui::label({
+    m_rowsBox->addChild(ui::label({
         .text = i18n::tr("timer.title"),
         .fontSize = Tokens::typeFootnote.size * m_scale,
         .fontWeight = FontWeight::SemiBold,
         .color = colorSpecFromRole(ColorRole::Label2),
         .maxLines = 1,
     }));
-    m_card->addChild(makeLengths());
+    m_rowsBox->addChild(makeLengths());
     return;
   }
   m_rows.reserve(timers.size());
-  m_card->addChild(makeFirst(timers.front()));
-  m_card->addChild(makeButtons(timers.front()));
+  m_rowsBox->addChild(makeFirst(timers.front()));
+  m_rowsBox->addChild(makeButtons(timers.front()));
   if (m_choosing) {
-    m_card->addChild(makeLengths());
+    m_rowsBox->addChild(makeLengths());
   }
   for (const countdown::Item& timer : timers | std::views::drop(1)) {
-    m_card->addChild(ui::separator({}));
-    m_card->addChild(makeFurther(timer));
+    m_rowsBox->addChild(ui::separator({}));
+    m_rowsBox->addChild(makeFurther(timer));
   }
   setTimes(m_timers.now());
   count();
