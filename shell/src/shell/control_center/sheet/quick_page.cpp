@@ -55,6 +55,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <ranges>
 #include <utility>
 
 namespace {
@@ -124,7 +125,20 @@ namespace {
     }
 
   private:
+    // A word wider than the place gets smaller type, down to kLeastName; the label would break it anywhere.
+    void fitName(Renderer& renderer) {
+      constexpr float kLeastName = 0.8F;
+      const float size = Tokens::typeCaption.size * card->scale;
+      const TextFont font{static_cast<FontWeight>(Style::glassWeight(Tokens::typeCaption.weight))};
+      float widest = 0.0F;
+      for (const auto word : std::views::split(std::string_view(name->text()), ' ')) {
+        widest = std::max(widest, renderer.measureText(std::string_view(word), size, font).width);
+      }
+      const float room = nameWidth - 1.0F; // text widths round up to whole pixels
+      name->setFontSize(size * (widest > room ? std::max(kLeastName, room / widest) : 1.0F));
+    }
     LayoutSize measureName(Renderer& renderer) {
+      fitName(renderer);
       name->setMaxWidth(nameWidth);
       LayoutConstraints constraints;
       constraints.setExactWidth(nameWidth);
