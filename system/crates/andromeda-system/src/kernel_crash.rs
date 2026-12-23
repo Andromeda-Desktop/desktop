@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::crash::iso_time;
 use crate::sleep_report::is_driver_line;
+use andromeda_rt::crash::{VERSION, iso_time};
 
 /// Where the records are after systemd-pstore.service ran, and where they stay on a system without it.
 const STORES: [&str; 2] = ["/var/lib/systemd/pstore", "/sys/fs/pstore"];
@@ -167,7 +167,7 @@ fn save(state: &Path, time: u64, fault: &Fault) {
     let path = store.join(format!("kernel-{}-crash.txt", iso_time(time, true)));
     let text = format!(
         "component: kernel\nversion: {}\nsignal: kernel-crash\ntime: {}\nmessage: {}\nlocation: {}\nlog:\n{}",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         iso_time(time, false),
         fault.message,
         fault.location,
