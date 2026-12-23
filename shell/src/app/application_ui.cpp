@@ -1695,6 +1695,7 @@ void Application::initWidgetControllersAndCallbacks() {
         m_renderContext.setTextScale(newTextScale);
         m_bar.reload();
         m_dock.requestLayout();
+        m_desktopIcons.sync(); // its grid follows the height of a name
         m_desktopWidgetsController.requestLayout();
         m_lockscreenWidgetsController.requestLayout();
         m_panelManager.requestLayout();
