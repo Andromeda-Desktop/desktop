@@ -325,13 +325,18 @@ namespace {
       verifyUntilListening(machine);
     }
 
+    TEST_CHECK(machine.paused()); // six failures in a row
+
     TEST_CHECK(machine.verifyStatus(Status::InPlace, false) == fingerprint_auth::None);
+    TEST_CHECK(!machine.paused()); // the sensor saw a finger
     TEST_CHECK(machine.verifyStatus(failure, true) == fingerprint_auth::VerifyStop);
     TEST_CHECK(machine.cooldownDelay() == fingerprint_auth::kFirstCooldown);
+    TEST_CHECK(!machine.paused()); // one failure stays quiet
 
     // stop() during a cooldown gives the claim back.
     TEST_CHECK(machine.stop() == fingerprint_auth::Release);
     TEST_CHECK(machine.retryDue() == fingerprint_auth::None);
+    TEST_CHECK(!machine.paused());
 
     // Sleep during a cooldown: wake verifies again on the claim it still holds.
     TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);

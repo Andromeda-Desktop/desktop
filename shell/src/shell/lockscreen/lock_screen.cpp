@@ -427,6 +427,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
 
   m_password.clear();
   m_status.clear();
+  m_accountNotice.clear();
   m_statusKind = StatusKind::Info;
   m_wayland->stopKeyRepeat();
   invalidateDesktopCaptures();
@@ -1244,6 +1245,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   }
   // Idle status is empty; the surface renders the password hint itself.
   self->m_status.clear();
+  self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
@@ -1760,13 +1762,22 @@ void LockScreen::abortLockStart() {
 void LockScreen::clearInstances() { m_instances.clear(); }
 
 void LockScreen::updatePromptOnSurfaces() {
+  const bool faceOn = m_face != nullptr && faceEnabled() && m_face->available();
+  const bool fingerprintOn = m_fingerprint != nullptr && fingerprintEnabled();
   const LockSurface::AuthExtras extras{
       .passwordOnly = passwordOnly(),
       // The shake belongs to the password error that set it, not to a later status or the next lock.
       .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
-      .face = m_face != nullptr && faceEnabled() && m_face->available(),
+      .face = faceOn && !m_face->exhausted() && !m_face->unavailable(),
       .faceOnRequest = faceOnRequest(),
-      .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
+      .fingerprint = fingerprintOn && m_fingerprint->available(),
+      // Off for the rest of this lock: the line under the field says so until the next lock, not only once.
+      .faceExhausted = faceOn && m_face->exhausted(),
+      .faceUnavailable = faceOn && m_face->unavailable(),
+      .fingerprintLockedOut = fingerprintOn && m_fingerprint->lockedOut(),
+      .fingerprintBusy = fingerprintOn && m_fingerprint->busy(),
+      .fingerprintPaused = fingerprintOn && m_fingerprint->paused(),
+      .accountNotice = m_accountNotice,
       .faceActivity = m_faceActivity,
       .fingerprintActivity = m_fingerprintActivity,
       .faceMisses = m_faceMisses,
@@ -1872,6 +1883,9 @@ void LockScreen::tryAuthenticate() {
     return;
   }
 
+  // The wrong-password line offers the sensor only if it was listening when the password went in.
+  m_fingerprintListened = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available();
+  m_accountNotice.clear();
   stopFingerprint();
   stopFace();
   if (m_wayland != nullptr) {
@@ -1920,8 +1934,13 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
   }
 
   if (result.rejected) {
-    // A faillock lockout rejects even the right password; PAM's notice says so and for how long.
-    m_status = result.message.empty() ? i18n::tr("lockscreen.wrong-password") : result.message;
+    // A faillock lockout rejects even the right password; PAM's notice says so and for how long, and it stays under
+    // the field until the next attempt.
+    const bool sensor = m_fingerprintListened && m_fingerprint != nullptr && !m_fingerprint->lockedOut();
+    m_status = !result.message.empty() ? result.message
+        : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
+                                       : i18n::tr("lockscreen.wrong-password");
+    m_accountNotice = result.message;
   } else {
     m_status = i18n::tr(
         "lockscreen.pam-error", "message",

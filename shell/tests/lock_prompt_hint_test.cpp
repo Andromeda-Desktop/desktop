@@ -1,0 +1,165 @@
+#include "shell/lockscreen/lock_prompt_hint.h"
+#include "tests/test_check.h"
+
+#include <string>
+#include <string_view>
+
+using lock_prompt::Hint;
+using lock_prompt::Input;
+
+namespace {
+
+  // Keys stand in for their text, so each check names the string the screen shows.
+  std::string key(std::string_view k) { return std::string(k); }
+
+  Hint column(const Input& in) { return lock_prompt::columnHint(in, key); }
+
+  bool shows(const Hint& hint, const std::string& text, bool error) { return hint.text == text && hint.error == error; }
+
+  Input fingerprintOnly() {
+    Input in;
+    in.readyText = "Type your password and press Enter.";
+    in.fingerprint = true;
+    return in;
+  }
+
+  Input fingerprintLockedOut() {
+    Input in = fingerprintOnly();
+    in.fingerprint = false; // a locked-out reader no longer listens
+    in.fingerprintLockedOut = true;
+    return in;
+  }
+
+  void listeningReaderOffersItself() {
+    TEST_CHECK(shows(column(fingerprintOnly()), "lockscreen.hint-fingerprint", false));
+    Input ready = fingerprintOnly();
+    ready.status = ready.readyText;
+    TEST_CHECK(shows(column(ready), "lockscreen.hint-fingerprint", false));
+  }
+
+  void aMissShowsUntilReplaced() {
+    Input in = fingerprintOnly();
+    in.status = "Fingerprint did not match";
+    in.statusError = true;
+    TEST_CHECK(shows(column(in), "Fingerprint did not match", true));
+  }
+
+  // The bug from the laptop: after the last miss the line must say to use the password, and keep saying it once the
+  // one-off message is gone (typing then clearing, Escape, a wrong password, sleep and wake).
+  void lockoutStaysOnScreen() {
+    const Input idle = fingerprintLockedOut();
+    TEST_CHECK(shows(column(idle), "auth.fingerprint.too-many-attempts", true));
+
+    Input cleared = idle;
+    cleared.status = "Password cleared";
+    TEST_CHECK(shows(column(cleared), "auth.fingerprint.too-many-attempts", true));
+
+    Input wrong = idle;
+    wrong.status = "Wrong password";
+    wrong.statusError = true;
+    TEST_CHECK(shows(column(wrong), "Wrong password", true));
+
+    Input typing = idle;
+    typing.typing = true;
+    TEST_CHECK(column(typing).text.empty());
+    typing.capsLock = true;
+    TEST_CHECK(shows(column(typing), "lockscreen.caps-lock-on", false));
+
+    Input checking = idle;
+    checking.authenticating = true;
+    TEST_CHECK(column(checking).text.empty());
+  }
+
+  // A biometric that still listens is the hint; the one that is off says nothing over it.
+  void anotherWayInStillListens() {
+    Input in = fingerprintLockedOut();
+    in.face = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-face", false));
+    in.faceOnRequest = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-face-request", false));
+  }
+
+  void faceOffStates() {
+    Input in;
+    in.faceExhausted = true;
+    TEST_CHECK(shows(column(in), "auth.face.too-many-attempts", true));
+    in.faceExhausted = false;
+    in.faceUnavailable = true;
+    TEST_CHECK(shows(column(in), "auth.face.unavailable", true));
+    in.fingerprintLockedOut = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-biometrics-off", true));
+    in.faceUnavailable = false;
+    in.faceExhausted = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-biometrics-off", true));
+  }
+
+  void nothingSetUpSaysNothing() {
+    Input in;
+    TEST_CHECK(column(in).text.empty());
+    TEST_CHECK(lock_prompt::offHint(in, key).text.empty());
+  }
+
+  // The login-box styles use offHint directly: it is empty while any biometric listens.
+  void offHintOnlyWhenNoneListens() {
+    Input in = fingerprintLockedOut();
+    TEST_CHECK(shows(lock_prompt::offHint(in, key), "auth.fingerprint.too-many-attempts", true));
+    in.face = true;
+    TEST_CHECK(lock_prompt::offHint(in, key).text.empty());
+  }
+
+  // Another program holds the reader: say so, and that the password is the way in.
+  void busyReader() {
+    Input in;
+    in.readyText = "Type your password and press Enter.";
+    in.fingerprintBusy = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-busy", true));
+    in.status = "Password cleared";
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-busy", true));
+    in.face = true;
+    TEST_CHECK(shows(column(in), "Password cleared", false));
+  }
+
+  // A reader that keeps failing still comes back, so its line replaces the sensor hint, in the quiet colour.
+  void pausedReader() {
+    Input in = fingerprintOnly();
+    in.fingerprintPaused = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-fingerprint-paused", false));
+    in.face = true;
+    TEST_CHECK(shows(column(in), "lockscreen.hint-face-fingerprint", false));
+  }
+
+  // PAM's notice on a refused password (an account locked after too many tries) stays while typing and over the
+  // biometric lines; only a newer error replaces it.
+  void accountNoticeSurvivesTyping() {
+    Input in = fingerprintLockedOut();
+    in.accountNotice = "The account is locked due to 3 failed logins.";
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.typing = true;
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.capsLock = true;
+    TEST_CHECK(shows(column(in), in.accountNotice, true));
+    in.typing = false;
+    in.status = "Can't check your password: failure";
+    in.statusError = true;
+    TEST_CHECK(shows(column(in), in.status, true));
+    in.status.clear();
+    in.statusError = false;
+    in.authenticating = true;
+    TEST_CHECK(column(in).text.empty());
+  }
+
+} // namespace
+
+int main() {
+  listeningReaderOffersItself();
+  aMissShowsUntilReplaced();
+  lockoutStaysOnScreen();
+  anotherWayInStillListens();
+  faceOffStates();
+  nothingSetUpSaysNothing();
+  offHintOnlyWhenNoneListens();
+  busyReader();
+  pausedReader();
+  accountNoticeSurvivesTyping();
+  return 0;
+}

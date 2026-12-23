@@ -309,6 +309,9 @@ private:
   Timer m_unlockTransitionTimer;
   std::vector<std::int64_t> m_rejectedAt;
   bool m_lastRejected = false;
+  // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
+  bool m_fingerprintListened = false;
+  std::string m_accountNotice;
   AuthColumn::Status m_statusIsland;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;

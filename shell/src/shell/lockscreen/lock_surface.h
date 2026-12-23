@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/lockscreen/lock_prompt_hint.h"
+
 #include "capture/screencopy_capture.h"
 #include "config/config_service.h"
 #include "core/timer_manager.h"
@@ -98,6 +100,14 @@ public:
     // Face unlock waits for a tap on its glyph or Enter with an empty field.
     bool faceOnRequest = false;
     bool fingerprint = false;
+    // Off until the next lock: too many face misses, the camera unusable, too many fingerprint misses.
+    bool faceExhausted = false;
+    bool faceUnavailable = false;
+    bool fingerprintLockedOut = false;
+    bool fingerprintBusy = false;
+    bool fingerprintPaused = false;
+    // The system's notice on the last refused password (PAM), until the next attempt.
+    std::string accountNotice;
     // What each check is doing now (the unlock glyphs' look); the counts go up once per miss.
     BiometricActivity faceActivity = BiometricActivity::Idle;
     BiometricActivity fingerprintActivity = BiometricActivity::Idle;
@@ -250,6 +260,7 @@ private:
   void startRyokuStepping(RyokuScene& ryoku);
   [[nodiscard]] lockscreen_login_box::LoginBoxStyle resolveLoginStyle() const;
   [[nodiscard]] bool isLoginBoxEnabled() const;
+  [[nodiscard]] lock_prompt::Input promptInput() const;
   [[nodiscard]] std::string resolveStatusText(const lockscreen_login_box::LoginBoxStyle& style, bool& isError) const;
   [[nodiscard]] bool passwordFieldContainsPoint(float sceneX, float sceneY) const;
   void focusPasswordField();
