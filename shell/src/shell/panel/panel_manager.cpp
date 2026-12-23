@@ -3120,7 +3120,7 @@ void PanelManager::syncGlassPieces(bool material) {
     }
     sendSheetStroke();
     reapplyBodyGlass();
-    if (m_sheetElevated && m_morphSettled && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
+    if (m_sheetElevated && (active || m_morphSettled) && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
       restSheetClip();
     }
   }
@@ -3995,10 +3995,9 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
     m_contentFit.animation = 0;
   }
   if (piecesActive()) {
-    // No sheet shows an edge that could move, and a clip would cut the pieces.
-    if (std::exchange(m_cardClipRunning, false)) {
-      restSheetClip();
-    }
+    // No sheet shows an edge that could move, and the clip and shadow of the sheet before would cut and frame the pieces.
+    m_cardClipRunning = false;
+    restSheetClip();
     if (setCardHeight(target)) {
       placePanelChrome();
     }
