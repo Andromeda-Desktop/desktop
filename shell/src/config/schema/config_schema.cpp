@@ -231,6 +231,10 @@ namespace noctalia::config::schema {
             lock("lockscreen.owner-message", "lock screen owner message lost found contact", RowSpec::Kind::Text)
         ),
         field(
+            &LockscreenConfig::logo, "logo",
+            lock("lockscreen.logo", "lock screen andromeda logo animation eye login startup wake")
+        ),
+        field(
             &LockscreenConfig::greeting, "greeting",
             lock("lockscreen.greeting", "lock screen greeting hello welcome text animation")
         ),

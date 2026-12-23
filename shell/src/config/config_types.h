@@ -505,6 +505,9 @@ struct LockscreenConfig {
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
+  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
+  // from sleep, and is still on every other lock.
+  bool logo = true;
   // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
   // with an animation at the moments switched on below.
   bool greeting = false;

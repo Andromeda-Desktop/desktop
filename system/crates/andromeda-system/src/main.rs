@@ -33,6 +33,8 @@ mod sensors;
 mod session;
 mod sleep;
 mod sleep_cooldown;
+mod sleep_report;
+mod sleep_stall;
 mod sleep_stats;
 mod startup;
 mod state;
@@ -110,7 +112,8 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(memory::run(conn.clone()));
     tokio::spawn(network::run(conn.clone()));
     tokio::spawn(eap_chain::run(conn.clone(), eap_chains));
-    tokio::spawn(login::run(conn.clone(), sleep_rx));
+    tokio::spawn(sleep_report::report_unfinished(conn.clone(), state.clone()));
+    tokio::spawn(login::run(conn.clone(), sleep_rx, state.clone()));
     tokio::spawn(storage::run(conn.clone()));
     tokio::spawn(thermal::run(conn.clone()));
     tokio::spawn(sensors::run(conn.clone()));
