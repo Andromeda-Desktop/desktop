@@ -170,6 +170,7 @@ namespace files_settings {
     r.boolean("tabs", "full_path", s.fullPath);
     r.boolean("view", "folders_first", s.foldersFirst);
     r.boolean("view", "folder_sizes", s.folderSizes);
+    r.boolean("view", "git_marks", s.gitMarks);
     r.choice("view", "typing", kTypings, s.typing);
     r.boolean("ask", "trash", s.askTrash);
     r.boolean("ask", "delete", s.askDelete);
@@ -198,6 +199,7 @@ namespace files_settings {
     auto& view = tableIn(root, "view");
     view.insert_or_assign("folders_first", s.foldersFirst);
     view.insert_or_assign("folder_sizes", s.folderSizes);
+    view.insert_or_assign("git_marks", s.gitMarks);
     view.insert_or_assign("typing", nameOf(kTypings, s.typing));
     auto& ask = tableIn(root, "ask");
     ask.insert_or_assign("trash", s.askTrash);

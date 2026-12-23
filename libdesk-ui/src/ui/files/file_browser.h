@@ -238,6 +238,7 @@ public:
   void focusRename(); // a running rename field takes the keys back
   // Text after the status ("N items · free"), e.g. the other split pane's folder; empty = none.
   void setStatusSuffix(std::string suffix);
+  void setStatusNote(std::string note); // about the folder itself, before the suffix; "" = none
   void setCrumbAccent(bool accent); // the active split pane shows its last crumb in accent text
   [[nodiscard]] InputArea* focusArea() const noexcept;
   void setScale(float scale);
@@ -629,6 +630,7 @@ private:
   Node* m_placeCue = nullptr;                    // the Place::dropFiles row with the drop cue
   std::optional<std::string> m_dropItem;         // the folder row with the drop cue
   std::string m_statusSuffix;
+  std::string m_statusNote;
   // The status bar's free space, read off the UI thread (statvfs blocks on a hung network mount); one read at a time.
   void startMediaWorker();
   void readFreeSpace();

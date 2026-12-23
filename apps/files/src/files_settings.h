@@ -30,6 +30,7 @@ struct FilesSettings {
   bool foldersFirst = true;
   bool folderSizes = true; // the list's Size column counts folders in the background
   Typing typing = Typing::Jump;
+  bool gitMarks = false; // rows in a git repository show what changed
   // [ask]
   bool askTrash = false;
   bool askDelete = true;

@@ -47,6 +47,7 @@ int main() {
   all.fullPath = true;
   all.foldersFirst = false;
   all.folderSizes = false;
+  all.gitMarks = true;
   all.typing = FilesSettings::Typing::Search;
   all.askTrash = true;
   all.askDelete = false;

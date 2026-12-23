@@ -19,6 +19,7 @@
 #include "get_info_sheet.h"
 #include "job_pill.h"
 #include "share/link_share.h"
+#include "git_status.h"
 #include "service_menus.h"
 #include "system/launch_context.h"
 #include "phone_page.h"
@@ -122,6 +123,8 @@ public:
   void toggleCompare();
   void toggleSplitView() { toggleSplit(); } // F3
   void applyListLayout(const ListColumnLayout& layout);
+  void openScripts();
+  void reloadGit();
   void folderSizesChanged();
   void toggleSidebar();                     // F9
   void applySettings();                     // the app's settings changed
@@ -146,6 +149,10 @@ public:
                     AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Pointer); // right click on an item (mockup §4)
   // A menu row id: share.device:<id>, share.email, open.app:<desktop id>, or a command id.
   void runMenuCommand(const std::string& command, const std::vector<std::filesystem::path>& paths);
+  void addScriptRows(ContextMenuControlEntry& actions, std::vector<std::string>& ids);
+  void runScript(std::size_t index, const std::vector<std::filesystem::path>& paths);
+  void syncGit();
+  void showGit(FileBrowser& pane, const git_status::Status* status);
   [[nodiscard]] struct ContextMenuControlEntry shareEntry(std::vector<std::string>& ids);
   [[nodiscard]] struct ContextMenuControlEntry openWithEntry(const std::vector<std::filesystem::path>& paths,
                                                              std::vector<std::string>& ids);
@@ -424,6 +431,8 @@ private:
   LatestRequest m_trashRequest;
   std::vector<std::function<void()>> m_trashThen; // run when the newest Trash read applies
   std::vector<service_menus::Action> m_serviceActions; // the last item menu's Actions rows
+  std::vector<service_menus::Script> m_scripts; // of the item menu that is open
+  std::map<FileBrowser*, std::unique_ptr<GitWatch>> m_git; // [view] git_marks
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // D-Bus replies skip a closed window
   std::set<std::string> m_jobs; // started by this window, not finished
   enum class HistoryStep : std::uint8_t { Undo, Redo };

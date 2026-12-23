@@ -169,6 +169,7 @@
     "go-forward": "Forward",
     "go-home": "Home",
     "go-path": "Go to Folder…",
+    "go-scripts": "Open Scripts Folder",
     "go-trash": "Trash",
     "go-up": "Enclosing Folder",
     "picker-accept": "Choose",
@@ -407,6 +408,15 @@
   "goto": {
     "go": "Go",
     "title": "Go to Folder"
+  },
+  "git": {
+    "changed": "{count} changed",
+    "changed-plural": "{count} changed",
+    "conflicts": "{count} conflict",
+    "conflicts-plural": "{count} conflicts",
+    "new": "{count} new",
+    "new-plural": "{count} new",
+    "untracked": "New to git"
   },
   "info": {
     "folder": "Folder",
@@ -811,6 +821,8 @@
     "new-tab": "New tab opens",
     "new-tab-end": "At the end",
     "new-tab-next": "Next to this one",
+    "git-marks": "Git marks",
+    "git-marks-detail": "Amber for changed files, green for new ones, red for conflicts.",
     "new-view": "Folders open as",
     "no-key": "None",
     "no-match": "No settings match “{query}”",
@@ -982,6 +994,9 @@
     "phone-folders": "Only files can go to a phone, not folders.",
     "photos-imported": "All photos on this drive are imported",
     "place-hidden": "“{name}” is hidden. Settings shows it again.",
+    "script-failed": "“{name}” ended with an error.",
+    "script-not-started": "“{name}” could not start.",
+    "scripts-hint": "Runnable files in this folder show under Actions in a file’s menu.",
     "rotate-failed": "“{name}” cannot be rotated without loss.",
     "send-failed": "Could not send to {name}: {error}",
     "sending": "Sending {items} to {name}",

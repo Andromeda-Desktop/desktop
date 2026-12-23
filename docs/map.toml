@@ -1202,6 +1202,14 @@ test = "tests/e2e/files_columns.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files scripts and git marks"
+keywords = ["scripts folder", "actions menu", "git marks", "git status", "run script"]
+module = "shell"
+entry = ["apps/files/src/service_menus.cpp", "apps/files/src/git_status.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_scripts_git.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files search"
 keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
 module = "shell"

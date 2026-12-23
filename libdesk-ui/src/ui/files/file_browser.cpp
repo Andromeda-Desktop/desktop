@@ -4013,6 +4013,9 @@ void FileBrowser::refreshChrome() {
         text += " · Not updating live";
       }
     }
+    if (!m_statusNote.empty() && !selecting) {
+      text += "   " + m_statusNote;
+    }
     if (!m_statusSuffix.empty()) {
       text += "   " + m_statusSuffix;
     }
@@ -4277,6 +4280,13 @@ void FileBrowser::readFreeSpace() {
       }
     });
   });
+}
+
+void FileBrowser::setStatusNote(std::string note) {
+  if (note != m_statusNote) {
+    m_statusNote = std::move(note);
+    refreshChrome();
+  }
 }
 
 void FileBrowser::setStatusSuffix(std::string suffix) {

@@ -243,6 +243,7 @@ namespace {
 
 namespace {
   constexpr std::string_view kOpenInCommand = "open-in:"; // + FilesWindow::OpenIn
+  constexpr std::string_view kScriptCommand = "script:";   // + index in m_scripts
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
 
   constexpr const char* kSplitShare = "/files/split_share";
@@ -1265,6 +1266,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
   m_pickerDestination = nullptr;
   m_pickerName = nullptr;
   if (m_closingPane.has_value() && m_splitAnim == 0) { // it has left; the scene with its nodes goes when this returns
+    m_git.erase(m_closingPane->pane.get());
     DeferredCall::callLater([gone = std::shared_ptr<FileBrowser>(std::move(m_closingPane->pane))] {});
     m_closingPane.reset();
     m_splitAway = 1.0F;
@@ -1486,6 +1488,7 @@ void FilesWindow::onBrowserChanged() {
   }
   m_window.refreshNavigation();
   refreshSplitStatus();
+  syncGit();
   rememberPlace();
   if (std::exchange(m_sizesFor, location()) != location()) {
     m_app.folderSizes().restart();
@@ -1813,6 +1816,13 @@ void FilesWindow::applySettings() {
                          .hiddenPlaces = settings.hidden});
     }
   }
+  syncGit();
+}
+
+void FilesWindow::reloadGit() {
+  for (const auto& [pane, watch] : m_git) {
+    watch->refresh();
+  }
 }
 
 void FilesWindow::applyListLayout(const ListColumnLayout& layout) {
@@ -1944,6 +1954,7 @@ void FilesWindow::dropClosedPane() {
       closed.push_back(m_paneBars->removeChild(bar.rule));
       m_window.input().forgetDetached(); // while the closed pane still lives
     }
+    m_git.erase(m_closingPane->pane.get());
     m_closingPane.reset();
     m_splitAway = 1.0F;
   });
@@ -2673,7 +2684,8 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     }
     // Actions ›: KDE service menus that cover the selection, X-KDE-Submenu groups as their own submenus.
     m_serviceActions = service_menus::forItems(paths);
-    if (!m_serviceActions.empty()) {
+    m_scripts = adminHere() == nullptr ? service_menus::scripts() : std::vector<service_menus::Script>{};
+    if (!m_serviceActions.empty() || adminHere() == nullptr) {
       ContextMenuControlEntry actions{.label = i18n::tr("files.menu.actions"), .hasSubmenu = true};
       for (std::size_t i = 0; i < m_serviceActions.size(); ++i) {
         const auto& action = m_serviceActions[i];
@@ -2689,6 +2701,9 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
           group = actions.children.end() - 1;
         }
         group->children.push_back(std::move(row));
+      }
+      if (adminHere() == nullptr) {
+        addScriptRows(actions, ids);
       }
       entries.push_back(std::move(actions));
     }
@@ -2756,6 +2771,8 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     presentOpenWith(paths, true);
   } else if (command.starts_with(kOpenInCommand)) {
     openIn(paths.front(), static_cast<OpenIn>(std::stoi(command.substr(kOpenInCommand.size()))));
+  } else if (command.starts_with(kScriptCommand)) {
+    runScript(std::stoul(command.substr(kScriptCommand.size())), paths);
   } else if (command.starts_with("service:")) {
     const std::size_t i = std::stoul(command.substr(std::string_view("service:").size()));
     if (i < m_serviceActions.size()) {
@@ -2764,6 +2781,121 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     }
   } else {
     m_app.commands().run(command);
+  }
+}
+
+// The user's scripts under the service menus' rows, and the folder to put them in.
+void FilesWindow::addScriptRows(ContextMenuControlEntry& actions, std::vector<std::string>& ids) {
+  const auto separator = [&] {
+    if (!actions.children.empty() && !actions.children.back().separator) {
+      actions.children.push_back({.separator = true});
+    }
+  };
+  separator();
+  for (std::size_t i = 0; i < m_scripts.size(); ++i) {
+    const auto& script = m_scripts[i];
+    ids.push_back(std::format("{}{}", kScriptCommand, i));
+    ContextMenuControlEntry row{.id = static_cast<std::int32_t>(ids.size()), .label = script.name};
+    if (script.submenu.empty()) {
+      actions.children.push_back(std::move(row));
+    } else {
+      if (i == 0 || m_scripts[i - 1].submenu != script.submenu) {
+        actions.children.push_back({.label = script.submenu, .hasSubmenu = true});
+      }
+      actions.children.back().children.push_back(std::move(row));
+    }
+  }
+  separator();
+  if (const AppCommand* open = m_app.commands().find("go.scripts"); open != nullptr) {
+    ids.emplace_back("go.scripts");
+    actions.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = open->label, .glyph = "folder-open"});
+  }
+}
+
+void FilesWindow::runScript(std::size_t index, const std::vector<fs::path>& paths) {
+  if (index >= m_scripts.size() || paths.empty()) {
+    return;
+  }
+  const service_menus::Script& script = m_scripts[index];
+  // A list such as Recents is no folder: the script runs where the first item is.
+  const fs::path folder = inFolder() ? location() : paths.front().parent_path();
+  const bool ok = service_menus::runScript(script, paths, folder, [this, name = script.name, alive = std::weak_ptr<bool>(m_alive)](int code) {
+    kLog.info("script {} ended with {}", name, code);
+    if (!alive.expired() && code != 0) {
+      showToast(i18n::tr("files.toast.script-failed", "name", name), false);
+    }
+  });
+  kLog.info("script {} on {} items{}", script.name, paths.size(), ok ? "" : " did not start");
+  if (!ok) {
+    showToast(i18n::tr("files.toast.script-not-started", "name", script.name), false);
+  }
+}
+
+void FilesWindow::openScripts() {
+  const fs::path folder = service_menus::scriptsFolder();
+  std::error_code ec;
+  fs::create_directories(folder, ec);
+  if (ec) {
+    showToast(i18n::tr("files.window.create-failed", "name", folder.filename().string(), "error", ec.message()), false);
+    return;
+  }
+  m_browser->openPathInNewTab(folder);
+  showToast(i18n::tr("files.toast.scripts-hint"), false);
+}
+
+// The marks and the status line's note of each pane's repository; a compare has the marks to itself.
+void FilesWindow::syncGit() {
+  const bool on = !m_picker && !m_photos && m_app.settings().gitMarks;
+  const auto panes = browsers();
+  std::erase_if(m_git, [&](const auto& entry) {
+    const bool there = std::ranges::contains(panes, entry.first);
+    if (!on && there) {
+      entry.second->show({}); // takes the marks away
+    }
+    return !on || !there;
+  });
+  if (!on) {
+    return;
+  }
+  for (FileBrowser* pane : panes) {
+    auto& watch = m_git[pane];
+    if (watch == nullptr) {
+      watch = std::make_unique<GitWatch>(m_app.watcher(), [this, pane](const git_status::Status* status) { showGit(*pane, status); });
+    }
+    watch->show(pane->listingId().empty() && !m_compareOn && adminHere() == nullptr ? pane->location() : fs::path());
+  }
+}
+
+void FilesWindow::showGit(FileBrowser& pane, const git_status::Status* status) {
+  std::map<std::string, ColorSpec> marks;
+  std::string note;
+  if (status != nullptr) {
+    for (const auto& [path, mark] : status->marks) {
+      marks[path] = colorSpecFromRole(mark == git_status::Mark::New       ? ColorRole::Success
+                                      : mark == git_status::Mark::Changed ? ColorRole::Warning
+                                                                          : ColorRole::Danger);
+    }
+    const auto part = [&](std::string text) { note += (note.empty() ? "" : " · ") + std::move(text); };
+    if (!status->branch.empty()) {
+      part(status->branch);
+    }
+    if (status->untracked) {
+      part(i18n::tr("files.git.untracked"));
+    }
+    if (status->conflicts > 0) {
+      part(i18n::trp("files.git.conflicts", static_cast<long>(status->conflicts)));
+    }
+    if (status->changed > 0) {
+      part(i18n::trp("files.git.changed", static_cast<long>(status->changed)));
+    }
+    if (status->added > 0) {
+      part(i18n::trp("files.git.new", static_cast<long>(status->added)));
+    }
+  }
+  kLog.debug("git marks {} in {}", marks.size(), pane.location().string());
+  pane.setStatusNote(std::move(note));
+  if (!m_compareOn) {
+    pane.setRowMarks(std::move(marks));
   }
 }
 
@@ -3218,6 +3350,7 @@ void FilesWindow::toggleCompare() {
   m_compareOn = m_panes[1] != nullptr && !m_compareOn;
   kLog.debug("compare {}", m_compareOn ? "on" : "off");
   refreshCompare();
+  syncGit();
   // The click that runs this is a button of the header.
   DeferredCall::callLaterIfAlive(m_alive, [this] { refreshHeader(); });
 }
@@ -4971,6 +5104,7 @@ void FilesWindow::groupBy(FileGroupBy group) {
 }
 
 void FilesWindow::reload() {
+  reloadGit();
   if (isPicker()) {
     syncPickerDirectory(true);
   }

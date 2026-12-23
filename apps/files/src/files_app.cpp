@@ -1188,6 +1188,8 @@ void FilesApp::addCommands() {
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.focusSearch(); }},
+      {"go.scripts", i18n::tr("files.commands.go-scripts"), "Go", std::nullopt, [](const FilesWindow& w) { return !w.isPicker(); },
+       [](FilesWindow& w) { w.openScripts(); }},
       {"go.connect", i18n::tr("files.commands.go-connect"), "Go", chord(XKB_KEY_k, KeyMod::Ctrl), [](const FilesWindow&) { return true; },
        [](FilesWindow& w) { w.openConnect(""); }},
       {"go.path", i18n::tr("files.commands.go-path"), "Go", chord(XKB_KEY_l, KeyMod::Ctrl), always, [](FilesWindow& w) { w.openPathField(""); }},
