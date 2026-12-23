@@ -13,17 +13,28 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace setup_layer {
 
   using Path = std::vector<std::string>;
 
-  // ANDROMEDA_SETUP_DIR names a setup folder to try before it is in use. Empty without a home.
+  // The setup folder that an offline `config export` or `config validate` tries before it is in use; else empty.
+  [[nodiscard]] inline std::filesystem::path trialDir() { return xdg::detail::fromEnv("ANDROMEDA_SETUP_DIR"); }
+
+  // The text a file the owner writes itself gets with the setup on trial, as `<root>/<path>` in settings-scopes.toml
+  // ("config/settings.toml"). Empty without a trial.
+  [[nodiscard]] inline std::filesystem::path trialFile(std::string_view entry) {
+    const std::filesystem::path trial = trialDir();
+    return trial.empty() ? trial : trial / "new" / entry;
+  }
+
+  // Empty without a home.
   [[nodiscard]] inline std::filesystem::path file(std::string_view owner) {
     std::filesystem::path dir;
-    if (const char* trial = std::getenv("ANDROMEDA_SETUP_DIR"); trial != nullptr && trial[0] == '/') {
-      dir = trial;
+    if (std::filesystem::path trial = trialDir(); !trial.empty()) {
+      dir = std::move(trial);
     } else if (const std::string state = xdg::stateHome(); !state.empty()) {
       dir = std::filesystem::path(state) / "andromeda/setups/current";
     } else {

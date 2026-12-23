@@ -587,6 +587,9 @@ namespace {
 } // namespace
 
 std::string resolveOverridesPath(const std::string& stateDir) {
+  if (const std::filesystem::path trial = setup_layer::trialFile("state/shell/overrides.toml"); !trial.empty()) {
+    return trial.string();
+  }
   const std::filesystem::path dir(stateDir);
   const std::filesystem::path path = dir / "overrides.toml";
   const std::filesystem::path legacy = dir / "settings.toml";

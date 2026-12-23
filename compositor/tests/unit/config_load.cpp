@@ -5467,6 +5467,31 @@ ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
   CHECK_EQ(store.config().layout.gap, 7);
 }
 
+ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write("user/andromeda/config.toml", "include.files = [\"displays.toml\"]\n[output.DP-2]\nscale = 2.0\n");
+  tree.write("user/andromeda/displays.toml", "[output.DP-1]\nscale = 1.25\n[output.DP-2]\nscale = 1.5\n");
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = []\n[settings.output.DP-1]\nscale = 1.75\n");
+  ConfigStore& store = andromeda::configStore();
+  const auto scale = [&store](std::string_view name) {
+    return store.effective()["output"][name]["scale"].value_or(0.0);
+  };
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.25);
+  CHECK_EQ(scale("DP-2"), 2.0);
+
+  // On trial the setup brings the text our own files will have.
+  tree.write("trial/compositor.toml", "drop = [[\"layout\", \"gap\"]]\n[settings.output.DP-1]\nscale = 1.75\n");
+  tree.write("trial/new/config/settings.toml", "[layout]\ngap = 21\n");
+  tree.write("user/andromeda/settings.toml", "[layout]\ngap = 13\n");
+  const ScopedEnvironment trial("ANDROMEDA_SETUP_DIR", tree.path("trial").string());
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.75);
+  CHECK_EQ(store.config().layout.gap, 21);
+}
+
 // `config export full` written to a file loads as the configuration it came from.
 ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
   namespace overrides = andromeda::configoverrides;

@@ -8,6 +8,7 @@
 #include "config/store.h"
 #include "config/value_parse.h"
 #include "protocols/glass_material.h"
+#include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -885,6 +886,9 @@ namespace andromeda {
   }
 
   std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot) {
+    if (std::filesystem::path trial = setup_layer::trialFile("config/settings.toml"); !trial.empty()) {
+      return trial;
+    }
     // A root from a system config dir means the user has no config.toml yet: the user's choices still belong in
     // the user's config dir, never next to a read-only system file.
     std::vector<std::filesystem::path> systemDirs{std::filesystem::path(kDataDir) / "andromeda"};

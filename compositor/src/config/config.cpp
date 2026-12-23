@@ -19,6 +19,7 @@
 #include <exception>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -161,13 +162,45 @@ namespace andromeda {
       declare("pool", result.pools, result.presets, "preset");
     }
 
+    // Display changes are saved in the included displays.toml, which the setup covers: for the displays the setup names,
+    // what was saved after the import goes back on top.
+    void overlaySavedDisplays(configmerge::MergeResult& result, const std::set<std::string>& named) {
+      const auto included = std::ranges::find_if(result.loadedFiles, [](const std::filesystem::path& path) {
+        return path.filename() == "displays.toml";
+      });
+      if (named.empty() || included == result.loadedFiles.end()) {
+        return;
+      }
+      const std::filesystem::path trial = setup_layer::trialFile("config/displays.toml");
+      const std::string text = readGeneratedFile(trial.empty() ? *included : trial);
+      toml::table saved = toml::parse(text);
+      if (toml::table* outputs = saved["output"].as_table()) {
+        toml::table kept;
+        for (auto& [name, output] : *outputs) {
+          if (named.contains(std::string(name.str()))) {
+            kept.insert(name, std::move(output));
+          }
+        }
+        configmerge::deepMerge(result.merged, toml::table{{"output", std::move(kept)}});
+      }
+    }
+
     // Lays the setup in use over config.toml and its includes. Without its file the settings would silently be the
     // hand-written ones, so a broken file fails the load.
     void overlaySetup(configmerge::MergeResult& result, const std::filesystem::path& file) {
       try {
         toml::table layer = toml::parse_file(file.string());
+        std::set<std::string> displays;
         for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
           setup_layer::drop(result.merged, path);
+          if (path.size() > 1 && path[0] == "output") {
+            displays.insert(path[1]);
+          }
+        }
+        if (const toml::table* outputs = layer["settings"]["output"].as_table()) {
+          for (const auto& [name, output] : *outputs) {
+            displays.emplace(name.str());
+          }
         }
         const auto undeclared = [&result](std::string_view kind) {
           return [&result, kind](const configmerge::EffectDeclaration& declaration) {
@@ -181,6 +214,7 @@ namespace andromeda {
           declareOverrideEffects(result, *settings);
           configmerge::deepMerge(result.merged, std::move(*settings));
         }
+        overlaySavedDisplays(result, displays);
       } catch (const toml::parse_error& parseError) {
         emitDiag(
             ConfigDiagnostic::Severity::Error, nullptr,
