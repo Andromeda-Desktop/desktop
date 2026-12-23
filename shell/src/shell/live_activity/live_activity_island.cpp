@@ -397,6 +397,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .body = n.hideContent ? std::string{} : n.body,
         .defaultAction = hasAction(n, "default"),
         .appName = notificationDisplayAppName(n),
+        .sentName = n.appName,
         .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
                 .untilEpochSec = {}},
         .progress = n.hideContent ? std::nullopt : n.progress,
@@ -2276,7 +2277,11 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 }
                 m_notifications->popupEnded(id);
               } else {
+                const BannerItem ended = *m_banner;
                 endBanner();
+                if (m_openApp && (m_openApp(ended.desktopEntry) || m_openApp(ended.sentName))) {
+                  return;
+                }
               }
             }
             // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.

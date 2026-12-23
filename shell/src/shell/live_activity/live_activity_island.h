@@ -120,6 +120,8 @@ public:
   void setOpenPlayer(std::function<void(const std::string& busName, const std::string& desktopEntry)> openPlayer) {
     m_openPlayer = std::move(openPlayer);
   }
+  // Opens the app a banner without a default action came from, by desktop id or name; false when there is none.
+  void setOpenApp(std::function<bool(const std::string& app)> openApp) { m_openApp = std::move(openApp); }
   // False while hover cards must stay closed: a sheet is open beside the island.
   void setHoverGate(std::function<bool()> gate) { m_hoverGate = std::move(gate); }
   // Sources of the rest content, and the click on the rest pill.
@@ -392,6 +394,7 @@ private:
     std::string body;
     bool defaultAction = false;
     std::string appName;
+    std::string sentName; // the app name as sent, to find the app by
     AppMute app; // the app as the quiet menu holds it
     std::optional<float> progress; // 0..1: a bar under the text
     std::string time;
@@ -623,6 +626,7 @@ private:
   Timer m_callTimer;
   IconResolver m_iconResolver;
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

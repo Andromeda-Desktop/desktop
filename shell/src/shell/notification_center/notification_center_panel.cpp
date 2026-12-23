@@ -16,6 +16,7 @@
 #include "shell/notification_center/notification_reply_field.h"
 #include "ui/controls/input.h"
 #include "shell/panel/panel_manager.h"
+#include "system/app_open.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -603,7 +604,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
     if (p.button == BTN_RIGHT) {
       openQuietMenu(id, *marks->quiet);
     } else {
-      activate(id, "default");
+      openCard(id);
     }
   });
   area->addChild(std::move(content));
@@ -780,7 +781,7 @@ bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t m
   switch (sym) {
   case XKB_KEY_Return:
   case XKB_KEY_KP_Enter:
-    activate(m_selected, "default");
+    openCard(m_selected);
     return true;
   case XKB_KEY_Delete:
   case XKB_KEY_BackSpace:
@@ -852,6 +853,26 @@ void NotificationCenterPanel::activate(std::uint32_t id, const std::string& acti
   const std::string token = m_platform != nullptr ? m_platform->requestActivationToken(m_platform->lastPointerSurface()) : std::string{};
   (void)m_notifications->invokeAction(id, action, token, true);
   PanelManager::instance().closePanel();
+}
+
+void NotificationCenterPanel::openCard(std::uint32_t id) {
+  const NotificationHistoryEntry* entry = m_notifications != nullptr ? m_notifications->findHistoryEntry(id) : nullptr;
+  if (entry == nullptr) {
+    return;
+  }
+  const Notification& n = entry->notification;
+  if (hasAction(n, "default") && m_notifications->canInvokeActions(id)) {
+    activate(id, "default");
+    return;
+  }
+  // The app sent no action, or it has gone since.
+  if (app_open::open(m_platform, n.desktopEntry.value_or("")) || app_open::open(m_platform, n.appName)) {
+    PanelManager::instance().closePanel();
+    return;
+  }
+  if (const auto card = std::ranges::find(m_cards, id, &Card::id); card != m_cards.end() && card->marks->expandable) {
+    toggleExpanded(id);
+  }
 }
 
 void NotificationCenterPanel::loadIcons(Renderer& renderer) {

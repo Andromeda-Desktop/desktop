@@ -126,6 +126,8 @@ private:
   void styleSelected();
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
+  // The click on a card: the app's own "default" action, else the app itself, else the whole text.
+  void openCard(std::uint32_t id);
   // The Reply pill opens the card's reply field (rulebook §9.2 banner reply); Esc or a sent reply closes it.
   void openReply(std::uint32_t id);
   void closeReply();

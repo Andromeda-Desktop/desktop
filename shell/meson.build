@@ -838,6 +838,7 @@ _noctalia_source_paths = [
   'src/system/desktop_entry.cpp',
   'src/system/system_font.cpp',
   'src/system/desktop_entry_launch.cpp',
+  'src/system/app_open.cpp',
   'src/system/media_player_open.cpp',
   'src/system/terminal_launch.cpp',
   'src/system/brightness_schedule.cpp',
