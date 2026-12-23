@@ -41,7 +41,11 @@ headless_compositor "$RUNTIME" 1 "$RUNTIME/andromeda.toml" -uDBUS_SESSION_BUS_AD
   WLR_BACKENDS=wayland > "$RUNTIME/andromeda.log" 2>&1 &
 wait_compositor $! "$RUNTIME/wayland-0" 5 || { echo "andromeda did not start:" >&2; tail -n 20 "$RUNTIME/andromeda.log" >&2; exit 1; }
 
-env -u DISPLAY -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$H" \
+# Launcher entries run the shell by name, the old one included: they reach this shell, not the installed one.
+mkdir "$RUNTIME/bin"
+ln -s "$NOCTALIA" "$RUNTIME/bin/andromeda-shell"
+ln -s "$NOCTALIA" "$RUNTIME/bin/noctalia"
+env -u DISPLAY -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$H" PATH="$RUNTIME/bin:$PATH" \
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-0 ANDROMEDA_SOCKET="$RUNTIME/andromeda-wayland-0.sock" \
   ANDROMEDA_DEV_TOKENS="$ROOT/protocol/design-tokens.toml" NOCTALIA="$NOCTALIA" LOG="$RUNTIME/noctalia.log" \
   PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR" PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native" \
