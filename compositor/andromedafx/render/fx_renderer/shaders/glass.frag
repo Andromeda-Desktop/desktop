@@ -182,7 +182,9 @@ float glass_bend(float t) {
   // tan(atan(slope) - asin(sin(atan(slope)) / 1.5)) without a trigonometric call.
   float inner = slope * inversesqrt(2.25 + 1.25 * slope * slope);
   float turn = (slope - inner) / (1.0 + slope * inner);
-  return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y) * glass_state.y;
+  // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
+  return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y) * glass_state.y
+      * glass_state.y;
 }
 
 // The light line just inside the edge and the glow behind it, brightest where the edge faces up or down.
