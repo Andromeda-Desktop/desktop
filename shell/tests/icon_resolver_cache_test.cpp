@@ -174,9 +174,11 @@ int main() {
   IconResolver::invalidateThemeContent();
   {
     IconResolver resolver(true);
-    TEST_CHECK(resolver.resolve("cached-app", 48) == cachedSvg.string());
-    TEST_CHECK(resolver.resolve("bitmap-app", 48) == cachedPng.string());
-    TEST_CHECK(resolver.resolve("deleted-app", 48).empty());
+    for (int size : {0, 20, 32, 48, 64, 96, 144}) {
+      TEST_CHECK(resolver.resolve("cached-app", size) == cachedSvg.string());
+      TEST_CHECK(resolver.resolve("bitmap-app", size) == cachedPng.string());
+      TEST_CHECK(resolver.resolve("deleted-app", size).empty());
+    }
     TEST_CHECK(resolver.resolve("unlisted-app", 48).empty());
     TEST_CHECK(resolver.resolve("uncached-dir-app", 48).empty());
   }
@@ -236,6 +238,12 @@ int main() {
     writeCache(writer.build(1, dirs, {{.name = "unlisted-app", .images = {{1, kSvgFlag}}}}));
     resolver.invalidateMissingCache();
     TEST_CHECK(resolver.resolve("unlisted-app", 48) == unlistedSvg.string());
+    TEST_CHECK(resolver.resolve("unlisted-app", 96) == unlistedSvg.string());
+    // The old name lookup is never kept across cache content changes.
+    writeCache(validCache);
+    IconResolver::invalidateThemeContent();
+    TEST_CHECK(resolver.resolve("unlisted-app", 96).empty());
+    TEST_CHECK(resolver.resolve("cached-app", 96) == cachedSvg.string());
   }
 
   // 64x64/apps is listed in index.theme but only created now, after the root was read.

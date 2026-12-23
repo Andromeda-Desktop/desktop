@@ -21,8 +21,7 @@ struct IconSearchDir {
 };
 
 struct IconDirIndex;
-
-struct IconDirIndex;
+struct IconLookup;
 
 struct IconThemeWatchPaths {
   std::vector<std::string> baseDirs;
@@ -76,7 +75,7 @@ private:
   void ensureFresh();
   std::string findIcon(const std::string& name, int targetSize) const;
   const IconDirIndex& dirIndex(std::size_t searchDir) const;
-  bool dirHasIcon(std::size_t searchDir, const std::string& name, std::string_view extension) const;
+  bool dirHasIcon(std::size_t searchDir, IconLookup& lookup, std::string_view extension) const;
 
   std::unordered_map<std::string, std::string> m_cache;
   std::unordered_map<std::string, ResolvedIcon> m_symbolicPreferredCache;

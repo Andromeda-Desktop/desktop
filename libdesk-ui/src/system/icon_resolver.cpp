@@ -865,11 +865,11 @@ public:
     return static_cast<std::uint16_t>(it - m_directories.begin());
   }
 
-  bool hasImage(std::string_view iconName, std::uint16_t directory, std::uint16_t formatFlag) const {
+  std::optional<std::size_t> iconEntry(std::string_view iconName) const {
     const auto table = read32(kHashTableField);
     const auto buckets = table ? read32(*table) : std::nullopt;
     if (!buckets || *buckets == 0) {
-      return false;
+      return std::nullopt;
     }
     auto entry = read32(*table + kOffsetSize * (1 + nameHash(iconName) % *buckets));
     // Every entry takes several bytes, so more steps than bytes means the chain loops.
@@ -877,11 +877,15 @@ public:
       const auto nameOffset = read32(*entry + kEntryNameField);
       const auto name = nameOffset ? stringAt(*nameOffset) : std::nullopt;
       if (name == iconName) {
-        return (imageFlags(*entry, directory).value_or(0) & formatFlag) != 0;
+        return *entry;
       }
       entry = read32(*entry + kEntryChainField);
     }
-    return false;
+    return std::nullopt;
+  }
+
+  bool hasImage(std::optional<std::size_t> entry, std::uint16_t directory, std::uint16_t formatFlag) const {
+    return entry && (imageFlags(*entry, directory).value_or(0) & formatFlag) != 0;
   }
 
 private:
@@ -1092,22 +1096,54 @@ const IconDirIndex& IconResolver::dirIndex(std::size_t searchDir) const {
   return *m_dirIndexes[searchDir];
 }
 
-bool IconResolver::dirHasIcon(std::size_t searchDir, const std::string& name, std::string_view extension) const {
+// A single lookup visits many directories from the same mapped GTK cache.
+// Memoize only its name entry (including a miss) and fallback filename hashes
+// for this call. The original directory ordering, image flags and path existence
+// checks still apply. No result survives a call or crosses a theme generation.
+struct IconLookup {
+  explicit IconLookup(const std::string& iconName) : name(iconName), hasSlash(name.contains('/')) {}
+
+  std::optional<std::size_t> entryFor(const IconThemeCache& cache) {
+    for (const auto& [owner, entry] : entries) {
+      if (owner == &cache) {
+        return entry;
+      }
+    }
+    const auto entry = cache.iconEntry(name);
+    entries.emplace_back(&cache, entry);
+    return entry;
+  }
+
+  std::size_t filenameHash(std::string_view extension) {
+    auto& hash = extension == kSvgExtension ? svgHash : pngHash;
+    if (!hash) {
+      hash = std::hash<std::string_view>{}(std::format("{}{}", name, extension));
+    }
+    return *hash;
+  }
+
+  const std::string& name;
+  const bool hasSlash;
+  std::vector<std::pair<const IconThemeCache*, std::optional<std::size_t>>> entries;
+  std::optional<std::size_t> svgHash;
+  std::optional<std::size_t> pngHash;
+};
+
+bool IconResolver::dirHasIcon(std::size_t searchDir, IconLookup& lookup, std::string_view extension) const {
   const IconSearchDir& dir = m_searchDirs[searchDir];
-  if (name.contains('/')) {
-    return pathExists(std::format("{}{}{}", dir.path, name, extension));
+  if (lookup.hasSlash) {
+    return pathExists(std::format("{}{}{}", dir.path, lookup.name, extension));
   }
   const IconDirIndex& index = dirIndex(searchDir);
   bool listed = false;
   if (index.cache != nullptr) {
     const std::uint16_t flag = extension == kSvgExtension ? kCacheSvgFlag : kCachePngFlag;
-    listed = index.cache->hasImage(name, index.cacheDirectory, flag);
+    listed = index.cache->hasImage(lookup.entryFor(*index.cache), index.cacheDirectory, flag);
   } else if (!index.entryHashes.empty()) {
-    const std::string fileName = std::format("{}{}", name, extension);
-    listed = std::ranges::binary_search(index.entryHashes, std::hash<std::string_view>{}(fileName));
+    listed = std::ranges::binary_search(index.entryHashes, lookup.filenameHash(extension));
   }
   // The index can be wrong (hash collision, broken symlink, outdated cache), so check the file itself.
-  return listed && pathExists(std::format("{}{}{}", dir.path, name, extension));
+  return listed && pathExists(std::format("{}{}{}", dir.path, lookup.name, extension));
 }
 
 std::string IconResolver::findIcon(const std::string& name, int targetSize) const {
@@ -1116,13 +1152,14 @@ std::string IconResolver::findIcon(const std::string& name, int targetSize) cons
     return pathExists(name) ? name : std::string{};
   }
 
+  IconLookup lookup(name);
   if (targetSize <= 0) {
     // Legacy behavior: search dirs are pre-sorted scalable-first then largest;
     // return the first match. Callers with no size budget keep this exactly.
     for (std::size_t i = 0; i < m_searchDirs.size(); ++i) {
       const IconSearchDir& dir = m_searchDirs[i];
       for (const std::string_view ext : {kSvgExtension, kPngExtension}) {
-        if (dirHasIcon(i, name, ext)) {
+        if (dirHasIcon(i, lookup, ext)) {
           return std::format("{}{}{}", dir.path, name, ext);
         }
       }
@@ -1144,10 +1181,10 @@ std::string IconResolver::findIcon(const std::string& name, int targetSize) cons
         }
         theme = dir.theme;
       }
-      if (dirHasIcon(i, name, kSvgExtension)) {
+      if (dirHasIcon(i, lookup, kSvgExtension)) {
         return std::format("{}{}{}", dir.path, name, kSvgExtension);
       }
-      if (!dirHasIcon(i, name, kPngExtension)) {
+      if (!dirHasIcon(i, lookup, kPngExtension)) {
         continue;
       }
       std::string png = std::format("{}{}{}", dir.path, name, kPngExtension);
