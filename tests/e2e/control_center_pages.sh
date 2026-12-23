@@ -20,12 +20,12 @@ with_noctalia '
   sheet_shown() { "$NOCTALIA" msg panel-state | grep -q "^control-center quick"; }
   settle() { stable_grim "$OUT/now.png"; }
   click() { "$POINTER" 1280 720 move "$1" "$2" > /dev/null; "$POINTER" 1280 720 move "$1" "$2" click 272 > /dev/null; }
-  # The words of the open panel.
+  # The words of the open panel. Negated: tesseract misreads light text on dark glass.
   words() {
     local x y w h
     read -r x y w h _ <<< "$("$NOCTALIA" msg panel-rect)"
     grim -g "$x,$y ${w}x$h" "$OUT/words.png"
-    magick "$OUT/words.png" -colorspace Gray -resize 300% png:- | tesseract - - --psm 11 2> /dev/null
+    magick "$OUT/words.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 2> /dev/null
   }
   says() { words | grep -qi "$1"; }
   # find_word WORD: sets $at to the middle of the word on the screen; fails while the page does not show it.
@@ -33,7 +33,7 @@ with_noctalia '
     local x y w h
     read -r x y w h _ <<< "$("$NOCTALIA" msg panel-rect)"
     grim -g "$x,$y ${w}x$h" "$OUT/words.png"
-    at=$(magick "$OUT/words.png" -colorspace Gray -resize 300% png:- | tesseract - - --psm 11 tsv 2> /dev/null |
+    at=$(magick "$OUT/words.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 tsv 2> /dev/null |
       awk -F"\t" -v word="$1" "tolower(\$12) == tolower(word) { print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit }")
     [[ -n $at ]] && at="$((x + ${at% *})) $((y + ${at#* }))"
   }
