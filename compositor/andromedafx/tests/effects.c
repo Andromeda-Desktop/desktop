@@ -2626,7 +2626,7 @@ static bool shared_blur_frame(
   return ok;
 }
 
-// Two live blur nodes beyond each other's blur reach (4 px here) blur their backdrop once, and each looks as it does
+// Two live blur nodes beyond each other's blur reach (6 px here) blur their backdrop once, and each looks as it does
 // alone.
 static bool test_shared_blur(struct fixture* fixture) {
   static uint8_t both[TEST_WIDTH * TEST_HEIGHT * 4], left[sizeof(both)], right[sizeof(both)];
@@ -3166,7 +3166,7 @@ static bool test_blur_backdrop_damage(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
   struct wlr_swapchain* swapchain = create_swapchain(fixture);
-  // One pass of radius 1 reaches 4 px.
+  // One pass of radius 1 reaches 6 px.
   wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
   const float base[4] = {0.2f, 0.6f, 0.3f, 1}, red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
   wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
@@ -3180,15 +3180,15 @@ static bool test_blur_backdrop_damage(struct fixture* fixture) {
 
   wlr_scene_node_set_position(&above->node, 8, 7);
   // The frame also draws, and puts back, the reach around what it changes.
-  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above a live blur changes only itself");
+  ok = ok && frame_damage_is(output, swapchain, 1, 1, 16, 15, "a move above a live blur changes only itself");
   ok = ok && warm_up(output, swapchain);
   wlr_scene_node_set_position(&below->node, 3, 2);
-  ok = ok && frame_damage_is(output, swapchain, 0, 0, 12, 11, "a move below a live blur grows by its reach");
+  ok = ok && frame_damage_is(output, swapchain, 0, 0, 16, 15, "a move below a live blur grows by its reach");
   ok = ok && warm_up(output, swapchain);
   wlr_scene_update_batch_begin(scene);
   wlr_scene_node_set_position(&above->node, 7, 7);
   wlr_scene_update_batch_end(scene);
-  ok = ok && frame_damage_is(output, swapchain, 3, 3, 14, 13, "a move above it in a batch changes only itself");
+  ok = ok && frame_damage_is(output, swapchain, 1, 1, 16, 15, "a move above it in a batch changes only itself");
 
   uint32_t seed = 20261223;
   struct wlr_scene_rect* rects[2] = {below, above};
@@ -3992,8 +3992,9 @@ static bool frame_pixels(
 
 // `beside` is the blur of a second glass on the rest of the canvas, 0 for none: at another strength it draws from the
 // same scratch levels, at the same one both draw from one shared blur.
-static bool
-glass_role_partial_case(struct fixture* fixture, struct wlr_box box, float bend, int passes, float beside) {
+static bool glass_role_partial_case(
+    struct fixture* fixture, struct wlr_box box, float bezel, float bend, int passes, float beside
+) {
   static const float black[4] = {0, 0, 0, 1}, white[4] = {1, 1, 1, 1};
   struct wlr_swapchain* swapchain = create_swapchain(fixture);
   struct wlr_scene* scene = wlr_scene_create();
@@ -4007,6 +4008,7 @@ glass_role_partial_case(struct fixture* fixture, struct wlr_box box, float bend,
   wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f, 0.0f);
   struct fx_glass glass = kRoleGlass;
   glass.blur = passes == 1 ? 1.3f : 2.5f;
+  glass.bezel = bezel;
   glass.bend = bend;
   wlr_scene_blur_set_glass(blur, &glass);
   if (beside > 0.0f) {
@@ -4042,8 +4044,9 @@ glass_role_partial_case(struct fixture* fixture, struct wlr_box box, float bend,
     }
   }
   if (worst > 1) {
-    fprintf(stderr, "  glass %d,%d %dx%d bend %.0f passes %d beside %.1f: off by %d of 255 at %d,%d, spot at %d,%d\n",
-            box.x, box.y, box.width, box.height, bend, passes, beside, worst, worst_at % TEST_WIDTH,
+    fprintf(stderr,
+            "  glass %d,%d %dx%d bezel %.0f bend %.0f passes %d beside %.1f: off by %d of 255 at %d,%d, spot at %d,%d\n",
+            box.x, box.y, box.width, box.height, bezel, bend, passes, beside, worst, worst_at % TEST_WIDTH,
             worst_at / TEST_WIDTH, worst_spot % (TEST_WIDTH / 2) * 2, worst_spot / (TEST_WIDTH / 2) * 2);
   }
   wlr_scene_node_destroy(&scene->tree.node);
@@ -4053,18 +4056,33 @@ glass_role_partial_case(struct fixture* fixture, struct wlr_box box, float bend,
 
 // A small change under or beside role glass redraws every pixel whose bent edge or blur reads it, from a blur that is
 // fresh where they read: the partial frame equals a whole one.
+static const struct wlr_box kGlassPartialBoxes[] = {
+    {0, 0, 16, 16}, {0, 0, 16, 10}, {0, 6, 16, 10}, {0, 0, 10, 16}, {6, 0, 10, 16}
+};
+
 static bool test_glass_role_partial(struct fixture* fixture) {
-  static const struct wlr_box boxes[] = {{0, 0, 16, 16}, {0, 0, 16, 10}, {0, 6, 16, 10}, {0, 0, 10, 16}, {6, 0, 10, 16}};
   bool ok = true;
-  for (size_t b = 0; b < sizeof(boxes) / sizeof(boxes[0]); b++) {
-    ok &= glass_role_partial_case(fixture, boxes[b], 20.0f, 1, 0.0f);
-    ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 2, 0.0f);
+  for (size_t b = 0; b < sizeof(kGlassPartialBoxes) / sizeof(kGlassPartialBoxes[0]); b++) {
+    ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 20.0f, 1, 0.0f);
+    ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 2, 0.0f);
     if (b > 0) {
-      ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 1, 0.8f);
-      ok &= glass_role_partial_case(fixture, boxes[b], 100.0f, 1, 1.3f);
+      ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 1, 0.8f);
+      ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 1, 1.3f);
     }
   }
   return check(ok, "a partial frame of role glass equals a whole frame");
+}
+
+// A narrow bezel leaves most of the glass flat, where a change redraws only the blur's reach.
+static bool test_glass_role_partial_flat(struct fixture* fixture) {
+  bool ok = true;
+  for (size_t b = 0; b < sizeof(kGlassPartialBoxes) / sizeof(kGlassPartialBoxes[0]); b++) {
+    ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 1.0f, 100.0f, 1, 0.0f);
+    if (b > 0) {
+      ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 1.0f, 100.0f, 1, 1.3f);
+    }
+  }
+  return check(ok, "a partial frame of glass with a wide flat face equals a whole frame");
 }
 
 // The blur keeps its logical size on a scaled output.
@@ -4636,6 +4654,8 @@ int main(int argc, char* argv[]) {
     ok = test_glass_role_appear(&fixture);
   } else if (strcmp(argv[1], "glass-role-partial") == 0) {
     ok = test_glass_role_partial(&fixture);
+  } else if (strcmp(argv[1], "glass-role-partial-flat") == 0) {
+    ok = test_glass_role_partial_flat(&fixture);
   } else if (strcmp(argv[1], "blur-output-scale") == 0) {
     ok = test_blur_output_scale(&fixture);
   } else if (strcmp(argv[1], "audio-spectrum") == 0) {
