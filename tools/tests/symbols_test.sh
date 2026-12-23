@@ -52,6 +52,12 @@ grep -q '^#0 broken at compositor/src/a.c:2' trace.txt || fail "$(cat trace.txt)
 grep -qF '#1 abort in /usr/lib/libc.so.6+0x10' trace.txt || fail "$(cat trace.txt)"
 grep -q 'last line$' trace.txt || fail "no log: $(cat trace.txt)"
 
+# The one file a user saves holds several reports between its other parts.
+{ printf 'Andromeda report\n\n== Summary ==\ncrashes: 2\n\n== Crash reports ==\n--- /c/a.txt\n'; cat report.txt; printf '\n--- /c/b.txt\n'; cat report.txt
+  printf '\n== Services ==\nnone\n'; } > saved.txt
+"$TOOLS/trace-report.py" --symbols out/andromeda-symbols-v2026.1.1-x86_64.tar saved.txt > trace.txt || fail "saved file: $(cat trace.txt)"
+[[ $(grep -c '^#0 broken at compositor/src/a.c:2' trace.txt) == 2 ]] || fail "saved file: $(cat trace.txt)"
+
 # An older report without build IDs is matched by name, and says so.
 rm -rf cache
 report "" > old.txt

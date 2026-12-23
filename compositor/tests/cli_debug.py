@@ -60,6 +60,16 @@ with tempfile.TemporaryDirectory() as root:
         "message: the PC restarted or lost power while it ran\nlog:\n2026-12-23 09:01:00.000 [INF] last line\n"
     )
 
+    logs = root / "cache/andromeda"
+    logs.mkdir(parents=True)
+
+    def log_line(t, text):
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f".000 [INF] {text}\n"
+
+    (logs / "andromeda.log.1").write_text(log_line(now - 700000, "a line of last week"))
+    (logs / "andromeda.log").write_text(
+        log_line(now - 7130, "a line before the power cut") + log_line(now - 600, "a line of this session"))
+
     bin_dir = root / "bin"
     bin_dir.mkdir()
     coredumps = [
@@ -94,6 +104,7 @@ with tempfile.TemporaryDirectory() as root:
         path.chmod(0o755)
 
     env = dict(os.environ, XDG_STATE_HOME=str(root / "state"), XDG_CONFIG_HOME=str(root / "config"),
+               XDG_CACHE_HOME=str(root / "cache"),
                HOME=str(root), PATH=f"{bin_dir}:{os.environ.get('PATH', '/usr/bin')}")
 
     def run(*args):
@@ -138,12 +149,24 @@ with tempfile.TemporaryDirectory() as root:
                      "andromeda error [drm] page flip failed", "crashes: 4"):
         if not any(expected in line for line in lines):
             fail(f"report lacks '{expected}'", out.stdout)
-    report_dir = pathlib.Path(lines[-1].removeprefix("full report: "))
-    for name in ("summary.txt", "journal.txt", "crashes.json", "units.txt", "config.txt", "versions.txt"):
-        if not (report_dir / name).is_file():
-            fail(f"report dir lacks {name}", out.stdout)
-    if "tray slow" not in (report_dir / "journal.txt").read_text():
-        fail("journal.txt lacks the warning")
+    report = pathlib.Path(lines[-1].removeprefix("full report: ")).read_text()
+    for expected in ("== Summary ==", "tray slow", f"--- {crashes}/andromeda-{basic(now - 1800)}-100.txt\ncomponent: andromeda",
+                     "[render] boom", "== Services ==", "a line of this session"):
+        if expected not in report:
+            fail(f"the report file lacks '{expected}'", report)
+    if "a line of last week" in report or "lost power" in report:
+        fail("the report file holds more than its hour", report)
+
+    # Of one moment, from before the last restart: that run's report and log lines, not the newest ones.
+    saved = root / "out/report.txt"
+    out = run("report", "--at", str(now - 7100), "--file", str(saved))
+    report = saved.read_text()
+    if "the PC restarted or lost power while it ran" not in report or "a line before the power cut" not in report:
+        fail("a report of an earlier moment", report)
+    if "[render] boom" in report or "a line of this session" in report:
+        fail("a report of an earlier moment holds the newest lines", report)
+    if run("report", "--at", "noon").returncode != 2:
+        fail("a bad time is not a usage error")
 
     out = run("log", "shell", "--since", "1h")
     if out.returncode != 0 or "andromeda-shell warn tray slow" not in out.stdout or "ready" in out.stdout:
