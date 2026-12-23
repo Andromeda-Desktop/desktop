@@ -1003,6 +1003,15 @@ void SystemMonitorService::touchSampling() {
   start();
 }
 
+void SystemMonitorService::setDriversAwake(bool awake) {
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    m_driversAwake = awake;
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
+  }
+  m_wakeCv.notify_one();
+}
+
 SystemStats SystemMonitorService::latest() const {
   std::scoped_lock lock{m_statsMutex};
   return m_latest;
@@ -1249,9 +1258,10 @@ void SystemMonitorService::samplingLoop() {
     }
     cpuCoresWasEnabled = cpuCoresEnabled;
 
-    const bool pollGpuTemp = m_gpuTempRefs.load(std::memory_order_relaxed) > 0;
-    const bool pollGpuUsage = m_gpuUsageRefs.load(std::memory_order_relaxed) > 0;
-    const bool pollGpuVram = m_gpuVramRefs.load(std::memory_order_relaxed) > 0;
+    const bool driversAwake = m_driversAwake.load();
+    const bool pollGpuTemp = driversAwake && m_gpuTempRefs.load(std::memory_order_relaxed) > 0;
+    const bool pollGpuUsage = driversAwake && m_gpuUsageRefs.load(std::memory_order_relaxed) > 0;
+    const bool pollGpuVram = driversAwake && m_gpuVramRefs.load(std::memory_order_relaxed) > 0;
     const bool gpuRetained = pollGpuTemp || pollGpuUsage || pollGpuVram;
 
     if (!gpuRetained) {
@@ -1541,10 +1551,14 @@ void SystemMonitorService::samplingLoop() {
       });
     }
     if (!wanted()) {
-      m_running = false;
       wakeLock.unlock();
+      // Closing a driver session can block, and start() joins this thread on the main thread once m_running clears.
       releaseGpuReaders();
-      return;
+      wakeLock.lock();
+      if (!wanted()) {
+        m_running = false;
+        return;
+      }
     }
   }
 }

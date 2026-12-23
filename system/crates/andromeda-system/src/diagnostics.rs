@@ -24,11 +24,15 @@ pub struct Diagnostics {
     last: Arc<Mutex<HashMap<u32, Instant>>>,
 }
 
-fn append_task(out: &mut String, task: &Path, stack: &str) {
-    let comm = std::fs::read_to_string(task.join("comm")).unwrap_or_default();
+fn state(task: &Path) -> String {
     // The state is the first field after the parenthesised comm, which may itself hold spaces or ')'.
     let stat = std::fs::read_to_string(task.join("stat")).unwrap_or_default();
-    let state = stat.rsplit_once(") ").and_then(|(_, rest)| rest.split(' ').next()).unwrap_or("?");
+    stat.rsplit_once(") ").and_then(|(_, rest)| rest.split(' ').next()).unwrap_or("?").to_owned()
+}
+
+fn append_task(out: &mut String, task: &Path, stack: &str) {
+    let comm = std::fs::read_to_string(task.join("comm")).unwrap_or_default();
+    let state = state(task);
     let name = task.strip_prefix(task.ancestors().nth(3).unwrap_or(task)).unwrap_or(task);
     let _ = writeln!(out, "--- {} {} state={state}", name.display(), comm.trim_end());
     out.push_str(stack);
@@ -48,27 +52,50 @@ pub(crate) fn collect(proc_root: &Path, pid: u32) -> String {
     for task in tasks(proc_root, &own) {
         append_task(&mut out, &task, &std::fs::read_to_string(task.join("stack")).unwrap_or_default());
     }
-    let Ok(dir) = std::fs::read_dir(proc_root) else { return out };
-    let mut pids: Vec<String> = dir
+    append_where(&mut out, proc_root, |pid| pid != own, |_, stack| GPU_FRAMES.iter().any(|f| stack.contains(f)));
+    out
+}
+
+/// Every thread of systemd-sleep, whose write to `/sys/power/state` runs the kernel's whole sleep and wake, then every
+/// other task in uninterruptible sleep; at most `MAX_BYTES`.
+pub(crate) fn blocked(proc_root: &Path) -> String {
+    let mut out = String::new();
+    append_where(&mut out, proc_root, |pid| is_sleeper(&proc_root.join(pid)), |_, _| true);
+    append_where(&mut out, proc_root, |pid| !is_sleeper(&proc_root.join(pid)), |task, _| state(task) == "D");
+    out
+}
+
+fn is_sleeper(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("comm")).is_ok_and(|comm| comm.trim_end() == "systemd-sleep")
+}
+
+/// The `/proc` directories of the running systemd-sleep processes.
+pub(crate) fn sleepers(proc_root: &Path) -> Vec<std::path::PathBuf> {
+    let Ok(dir) = std::fs::read_dir(proc_root) else { return Vec::new() };
+    dir.flatten().map(|e| e.path()).filter(|path| is_sleeper(path)).collect()
+}
+
+/// Appends the tasks of every process `pids` accepts whose stack `wanted` accepts, up to `MAX_BYTES`.
+fn append_where(out: &mut String, proc_root: &Path, pids: impl Fn(&str) -> bool, wanted: impl Fn(&Path, &str) -> bool) {
+    let Ok(dir) = std::fs::read_dir(proc_root) else { return };
+    let mut names: Vec<String> = dir
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| name != &own && name.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|name| name.bytes().all(|b| b.is_ascii_digit()) && pids(name))
         .collect();
-    pids.sort_by_key(|p| p.parse::<u32>().unwrap_or(0));
-    for other in pids {
-        for task in tasks(proc_root, &other) {
+    names.sort_by_key(|p| p.parse::<u32>().unwrap_or(0));
+    for pid in names {
+        for task in tasks(proc_root, &pid) {
             if out.len() >= MAX_BYTES {
-                out.truncate(MAX_BYTES);
-                return out;
+                break;
             }
             let Ok(stack) = std::fs::read_to_string(task.join("stack")) else { continue };
-            if GPU_FRAMES.iter().any(|frame| stack.contains(frame)) {
-                append_task(&mut out, &task, &stack);
+            if wanted(&task, &stack) {
+                append_task(out, &task, &stack);
             }
         }
     }
     out.truncate(out.len().min(MAX_BYTES));
-    out
 }
 
 #[interface(name = "org.andromeda.System1.Diagnostics")]
@@ -114,6 +141,25 @@ mod tests {
         std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
         std::fs::write(dir.join("stat"), format!("{tid} ({comm}) D 1 2 3")).unwrap();
         std::fs::write(dir.join("stack"), stack).unwrap();
+    }
+
+    #[test]
+    fn a_stalled_sleep_lists_systemd_sleep_first_then_blocked_tasks_only() {
+        let root = std::env::temp_dir().join(format!("diag-blocked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        task(&root, "7", "7", "kworker/u65:3", "[<0>] nv_pm_notifier+0x1/0x2\n");
+        task(&root, "9", "9", "bash", "[<0>] do_wait+0x1/0x2\n");
+        std::fs::write(root.join("9/task/9/stat"), "9 (bash) S 1 2 3").unwrap();
+        task(&root, "50", "50", "systemd-sleep", "[<0>] pm_suspend+0x1/0x2\n");
+        std::fs::write(root.join("50/task/50/stat"), "50 (systemd-sleep) R 1 2 3").unwrap();
+        std::fs::write(root.join("50/comm"), "systemd-sleep\n").unwrap();
+        let out = blocked(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            out,
+            "--- 50/task/50 systemd-sleep state=R\n[<0>] pm_suspend+0x1/0x2\n\
+             --- 7/task/7 kworker/u65:3 state=D\n[<0>] nv_pm_notifier+0x1/0x2\n"
+        );
     }
 
     #[test]
