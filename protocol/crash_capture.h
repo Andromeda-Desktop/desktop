@@ -587,6 +587,9 @@ namespace andromeda::crash {
 #endif
   }
 
+  // The name install() was given; empty before.
+  inline std::string component() { return detail::gComponent; }
+
   // Installs the handler for SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT. Call once from the main thread, which gets
   // the static alternate stack; other threads call installThreadStack(). A no-op under AddressSanitizer, whose own
   // handler reports better.

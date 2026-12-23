@@ -2,6 +2,7 @@
 //! system bus; `DBUS_SYSTEM_BUS_ADDRESS` points it at a test bus.
 
 mod battery;
+mod boot_report;
 mod bus;
 mod crash;
 mod crashes;
@@ -112,6 +113,9 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(memory::run(conn.clone()));
     tokio::spawn(network::run(conn.clone()));
     tokio::spawn(eap_chain::run(conn.clone(), eap_chains));
+    // Read before report_unfinished removes it.
+    let asleep = tokio::fs::read_to_string(state.join(sleep_report::NOTE)).await.unwrap_or_default();
+    let boot = tokio::spawn(boot_report::begin(state.clone(), asleep));
     tokio::spawn(sleep_report::report_unfinished(conn.clone(), state.clone()));
     tokio::spawn(login::run(conn.clone(), sleep_rx, state.clone()));
     tokio::spawn(storage::run(conn.clone()));
@@ -131,5 +135,9 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     }
     log::info!("serving {NAME}");
     shutdown.cancelled().await;
+    if tokio::time::timeout(andromeda_rt::DRAIN, boot).await.is_err() {
+        log::warn!("boot: the report of the last boot did not end in time");
+    }
+    boot_report::end(&state).await;
     Ok(())
 }
