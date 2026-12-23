@@ -92,6 +92,10 @@ namespace {
   // A Button's own hit area has z-index 1 and covers its children; nested buttons must sit above it.
   constexpr std::int32_t kAboveCardArea = 2;
 
+  bool isHeadphones(const AudioNode& sink) {
+    return sink.name.starts_with("bluez_output.") || sink.portType == "headphones";
+  }
+
   std::string percent(float value) { return std::to_string(static_cast<int>(std::lround(value * 100.0F))); }
 
   std::unique_ptr<Label> makeLabel(Label*& out, const Tokens::Type& type, float scale, ColorRole role) {
@@ -811,6 +815,7 @@ std::unique_ptr<Flex> QuickPage::create() {
     }
     if (m_services.audio != nullptr) {
       if (const AudioNode* sink = m_services.audio->defaultSink(); sink != nullptr) {
+        showVolumeIcon(*sink, static_cast<float>(value));
         m_services.audio->setSinkVolume(sink->id, static_cast<float>(value));
       }
     }
@@ -1550,6 +1555,12 @@ void QuickPage::syncFooter() {
   }
 }
 
+// Headphones keep their own symbol while they sound; silence shows on every output.
+void QuickPage::showVolumeIcon(const AudioNode& sink, float volume) {
+  const std::string_view level = audioVolumeGlyph(volume, sink.muted, false);
+  m_volumeIcon->setGlyph(isHeadphones(sink) && level != "volume-mute" ? "headphones" : level);
+}
+
 void QuickPage::syncSliders() {
   if (m_services.config != nullptr) {
     m_brightnessIcon->setGlyph(m_services.config->config().brightness.automatic ? "brightness-auto" : "sun");
@@ -1577,9 +1588,8 @@ void QuickPage::syncSliders() {
   m_volumeRow->setVisible(sink != nullptr);
   m_volumeSlider->setValue(sink != nullptr ? sink->volume : 0.0);
   if (sink != nullptr) {
-    const bool headphones = sink->name.starts_with("bluez_output.") || sink->portType == "headphones";
-    m_volumeIcon->setGlyph(headphones ? "headphones" : "volume");
-    m_volumeChip->setGlyph(headphones ? "headphones" : "device-speaker");
+    showVolumeIcon(*sink, sink->volume);
+    m_volumeChip->setGlyph(isHeadphones(*sink) ? "headphones" : "device-speaker");
     const std::string device =
         sink->available ? audioDeviceLabel(*sink) : i18n::tr("control-center.audio.no-output-selected");
     if (m_volumeChipText != device) {

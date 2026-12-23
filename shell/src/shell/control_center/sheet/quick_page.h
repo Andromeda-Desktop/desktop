@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+struct AudioNode;
 class Box;
 class Button;
 class Flex;
@@ -147,6 +148,7 @@ private:
   std::unique_ptr<Flex> makePhoneTile();
   void syncToggleRow(ToggleRow& row, const std::string& subtitle);
   void syncSliders();
+  void showVolumeIcon(const AudioNode& sink, float volume);
   void syncExtras();
   void syncFooter();
   void sizeFooter(float width);
