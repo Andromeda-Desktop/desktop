@@ -75,9 +75,10 @@ int main(int argc, char** argv) {
   TEST_CHECK(row != dock.end() && row->control.has_value() && !row->control->closes);
   const auto plain = launcher::settingsResults(registry, config, "magnification");
   TEST_CHECK(std::ranges::none_of(plain, [](const auto& r) { return r.control.has_value(); }));
-  // tests/e2e/launcher_settings.sh presses Enter on the first row of these.
+  // tests/e2e/launcher_settings.sh and launcher_reopen.sh press Enter on the first row of these.
   for (const auto& [query, key] : {
            std::pair{"magnification", "entry:dock.magnification"},
+           std::pair{"dock magnification", "entry:dock.magnification"},
            std::pair{"magnified size", "entry:dock.magnification_scale"},
            std::pair{"dock position", "entry:dock.position"},
            std::pair{"lock before suspend", "entry:lockscreen.lock_before_suspend"},
