@@ -53,6 +53,7 @@ def main():
     report=g.graph_report(m,a.scratch_root)
     actual=g.hexdigest(g.canonical_json(report))
     print("REVIEW_RECHECK_SHA256",actual,flush=True)
+    must(report.get("v2_helper")==g.V2_HEAD,"build requires V3 reviewed graph provenance")
     must(report["status"]=="REVIEW_READY_NOT_APPROVED" and report["error_count"]==0,
          "unknown graph command/path remains; stop and return to reviewer")
     must(actual==a.approved_review_sha256,"reviewed graph/control files/source/tool hashes changed")

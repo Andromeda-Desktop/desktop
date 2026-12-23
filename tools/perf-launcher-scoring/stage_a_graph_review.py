@@ -17,6 +17,9 @@ import sys
 
 STAGE0_HEAD="bfc1afb27bf217c8c0aa9aa7b3622fa59431a030"
 V1_HEAD="1adf5bc703f8793e0de0e98dc8982eebb22e6cf3"
+V2_HEAD="cdb339275c90c2ba0444c1f18fc32004705ea82a"
+V2_BLOBS={"stage_a_graph_review.py":"c90a151e2748729c59079a09ca72c83771109501",
+          "stage_a_build.py":"478199e16187e018992d7a811c6bf1d64c0c44e1"}
 V1_BLOBS={"stage_a_graph_review.py":"feb7120f6ca32655dd3d043a2e7d5de034c50913",
           "stage_a_build.py":"72705771849955649b526b32937c68502a64f234"}
 A_COMMANDS_SHA256="c112ef05864da0f23c082d3c1ab2901de6ff1ae14600830413a6f4ca4c53140e"
@@ -150,12 +153,20 @@ def helper_scope(m):
          {(b"A",REL+name) for name in FILES},"V1 original graph/build helper diff changed")
     for name,blob in V1_BLOBS.items():
         must(m.one_line(m.git(root,"rev-parse",V1_HEAD+":"+REL+name))==blob,"V1 exact source blob mismatch")
-    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V1_HEAD],
-         "V2 must be an exact single child of V1 harness")
-    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,head).split(b"\0")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",V2_HEAD)).split()==[V2_HEAD,V1_HEAD],
+         "V2 not exact V1 child")
+    v2_diff=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V1_HEAD,V2_HEAD).split(b"\0")
+    must(v2_diff[-1:]==[b""] and len(v2_diff)==2*len(FILES)+1 and
+         {(v2_diff[i],v2_diff[i+1].decode("utf-8")) for i in range(0,len(v2_diff)-1,2)}==
+         {(b"M",REL+name) for name in FILES},"V2 original two-file diff changed")
+    for name,blob in V2_BLOBS.items():
+        must(m.one_line(m.git(root,"rev-parse",V2_HEAD+":"+REL+name))==blob,"V2 exact source blob mismatch")
+    must(m.one_line(m.git(root,"rev-list","--parents","-n","1",head)).split()==[head,V2_HEAD],
+         "V3 must be an exact single child of V2 harness")
+    d=m.git(root,"diff-tree","--no-commit-id","--name-status","-r","-z",V2_HEAD,head).split(b"\0")
     must(d[-1:]==[b""] and len(d)==2*len(FILES)+1,"unexpected child diff")
     found={(d[i],d[i+1].decode("utf-8")) for i in range(0,len(d)-1,2)}
-    must(found=={(b"M",REL+name) for name in FILES},"unexpected V2 harness child change")
+    must(found=={(b"M",REL+name) for name in FILES},"unexpected V3 harness child change")
     must(not m.git(root,"status","--porcelain","--untracked-files=no"),"helper checkout dirty")
     hashes={}
     for name in ("stage0.py",*FILES):
@@ -394,7 +405,15 @@ def graph_report(m,scratch):
         declared=Path(row["file"])
         must(to_path(str(declared))==candidate and (candidate.is_relative_to(src) or candidate.is_relative_to(b)),
              "compile input differs from exact own source graph")
-        if candidate.is_relative_to(src):
+        # Build tree is physically nested in src. Test ownership of the build
+        # FIRST: only absent .c paths already emitted by a classified generator
+        # are valid generated compilation inputs. Existing or unknown generated
+        # input is a HOLD, not a broadened source-path exemption.
+        if candidate.is_relative_to(b):
+            must(candidate.suffix==".c" and not candidate.exists() and not candidate.is_symlink() and
+                 str(candidate) in generated_outputs,"unverified or preexisting generated C input")
+            generated_inputs.add(str(candidate))
+        elif candidate.is_relative_to(src):
             must(candidate.is_file(),"source compile input is not an existing file")
             if not any(candidate.is_relative_to(src/d) for d in m.SOURCE_DIRS):
                 rel=candidate.relative_to(src).as_posix()
@@ -406,7 +425,7 @@ def graph_report(m,scratch):
                      "canonical shared protocol translation unit not verified tracked alias")
                 verify_blob(m,src,candidate,expected);source_hashes[str(candidate)]=expected
             ordinary_sources.add(str(candidate))
-        elif not candidate.exists(): generated_inputs.add(str(candidate))
+        else: raise RuntimeError("compile input outside exact source and own build")
         must(str(output) not in ordinary_outputs,"duplicate compiler output")
         ordinary_outputs.add(str(output))
         bad=("-fplugin","-specs","--specs","-wrapper","-save-temps","-fmodule-mapper","--sysroot","-fprofile","-B","-Xlinker")
@@ -529,18 +548,20 @@ def graph_report(m,scratch):
               *(meta/f for f in files)):
         controls[str(p)]=digest(p)
     report={"status":"HOLD_STAGE_A_GRAPH" if errors else "REVIEW_READY_NOT_APPROVED",
-            "candidate":CAND,"stage0":STAGE0_HEAD,"v1_helper":V1_HEAD,"helper_head":head,"helper_hashes":helpers,
+            "candidate":CAND,"stage0":STAGE0_HEAD,"v1_helper":V1_HEAD,"v2_helper":V2_HEAD,"helper_head":head,"helper_hashes":helpers,
             "scratch":str(root),"targets":targets,"command_count":len(lines),"counts":dict(counts),
             "commands_sha256":hexdigest(cmd_data),"dry_sha256":hexdigest(dry_data),
             "command_line_hashes_sha256":hexdigest(canonical_json(commands_hashes)),
             "control_hashes":controls,"baseline_hashes":base_before,"tools":tool_hashes,
             "generator_inputs":input_hashes,"generator_blobs":source_hashes,"external_paths":sorted(external_paths),
-            "ordinary_sources":len(ordinary_sources),"ordinary_outputs":len(ordinary_outputs),
+            "ordinary_sources":len(ordinary_sources),"ordinary_outputs":len(ordinary_outputs),"verified_generated_c_inputs":len(generated_inputs),
             "ccache_disabled":os.environ.get("CCACHE_DISABLE")=="1","ccache_configpath":"/dev/null",
             "execution_env_sha256":hexdigest(canonical_json(execution_env)),"ccache_exact_driver_counts":dict(wrapper_counts),
             "ordinary_source_paths_sha256":hexdigest(canonical_json(sorted(ordinary_sources))),
             "ordinary_output_paths_sha256":hexdigest(canonical_json(sorted(ordinary_outputs))),
-            "custom":custom,"errors":errors[:20],"error_count":len(errors),"error_digest":hexdigest(canonical_json(errors))}
+            "custom":custom,"errors":errors[:20],"error_count":len(errors),
+            "error_reasons":dict(collections.Counter(e["reason"] for e in errors)),
+            "error_digest":hexdigest(canonical_json(errors))}
     return report
 
 
