@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use netlink_sys::{Socket, SocketAddr, protocols::NETLINK_KOBJECT_UEVENT};
 
-use crate::crash::{iso_time, now_secs};
+use andromeda_rt::crash::{iso_time, now_secs};
 
 /// `MESSAGE_ID` of a systemd-coredump entry.
 pub const COREDUMP_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";

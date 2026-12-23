@@ -21,7 +21,7 @@ const NAME: &str = "org.andromeda.UpdateHelper1";
 const IDLE_EXIT: Duration = Duration::from_secs(300);
 
 fn main() -> Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-update-helper");
     // systemd sets STATE_DIRECTORY from StateDirectory=.
     let state_dir: std::path::PathBuf =
         std::env::var_os("STATE_DIRECTORY").map_or_else(|| "/var/lib/andromeda-update".into(), Into::into);

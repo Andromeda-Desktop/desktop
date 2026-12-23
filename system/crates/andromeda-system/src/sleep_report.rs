@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use zbus::Connection;
 
-use crate::crash::{iso_time, now_secs};
+use andromeda_rt::crash::{VERSION, iso_time, now_secs};
 
 pub const NOTE: &str = "sleep-pending";
 const KEEP: usize = 5;
@@ -155,7 +155,7 @@ fn write(state: &Path, fault: Fault, message: &str, driver: &str, log: &str) {
     let path = store.join(format!("sleep-{}-{}.txt", iso_time(time, true), fault.name()));
     let text = format!(
         "component: sleep\nversion: {}\nsignal: {}\ntime: {}\nmessage: {message}\nlocation: {}\nlog:\n{log}",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         fault.name(),
         iso_time(time, false),
         if driver.is_empty() { "?" } else { driver },
