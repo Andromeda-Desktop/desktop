@@ -185,11 +185,8 @@ std::optional<std::chrono::system_clock::time_point> GammaService::nextSwitch() 
   if (mode() != Mode::Scheduled) {
     return std::nullopt;
   }
-  if (!day_night_schedule::isManualMode(m_location)) {
-    const auto coords = day_night_schedule::resolveCoordinates(m_location, m_resolvedLatitude, m_resolvedLongitude);
-    if (!coords.latitude.has_value() || !coords.longitude.has_value()) {
-      return std::nullopt;
-    }
+  if (!day_night_schedule::isManualMode(m_location) && !(m_resolvedLatitude.has_value() && m_resolvedLongitude.has_value())) {
+    return std::nullopt;
   }
   const auto eval = day_night_schedule::evaluate(m_location, m_resolvedLatitude, m_resolvedLongitude);
   return std::chrono::system_clock::now() + eval.untilBoundary;
