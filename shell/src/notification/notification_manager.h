@@ -59,6 +59,7 @@ struct NotificationRequest {
   std::string appName;
   std::string summary;
   std::string body;
+  std::string link = {}; // of linked words in a body with markup
   NotificationOwner owner;
   std::string sender;
   Urgency urgency = Urgency::Normal;

@@ -134,6 +134,7 @@ private:
   void sendReply(std::uint32_t id, const std::string& text);
   // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
   void copyCode(std::uint32_t id);
+  void openLink(std::uint32_t id);
   void openQuietMenu(std::uint32_t id, const Node& anchor);
   void loadIcons(Renderer& renderer);
   // Moves the bars of running tasks in place: a rebuild for each step would drop the hover and the reply field.

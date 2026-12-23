@@ -433,6 +433,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           (n.appName != appName
            || n.summary != summary
            || n.body != body
+           || n.link != request.link
            || n.sender != sender
            || n.timeout != timeout
            || n.urgency != urgency
@@ -456,6 +457,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.dndPolicy = dndPolicy;
       n.summary = std::move(summary);
       n.body = std::move(body);
+      n.link = std::move(request.link);
       if (!sender.empty()) {
         n.sender = std::move(sender);
       }
@@ -530,6 +532,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .appName = std::move(appName),
           .summary = std::move(summary),
           .body = std::move(body),
+          .link = std::move(request.link),
           .owner = std::move(owner),
           .sender = std::move(sender),
           .timeout = timeout,

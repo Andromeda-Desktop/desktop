@@ -1933,6 +1933,7 @@
       "button": "Copy {code}",
       "copied": "Copied"
     },
+    "open-link": "Open {site}",
     "quiet": {
       "always": "Until I Turn It Back On",
       "apps": "Quiet apps",

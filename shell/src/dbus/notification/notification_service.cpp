@@ -6,6 +6,7 @@
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "net/uri.h"
+#include "notification/notification_link.h"
 #include "notification/notification_manager.h"
 #include "shell/settings/settings_pages.h"
 #include "util/string_utils.h"
@@ -443,6 +444,7 @@ namespace notification_dbus {
             .appName = StringUtils::truncateUtf8(app_name, kMaxStringLen),
             .summary = StringUtils::truncateUtf8(summary, kMaxStringLen),
             .body = StringUtils::sanitizeMarkup(StringUtils::truncateUtf8(body, kMaxStringLen)),
+            .link = linkInMarkup(StringUtils::truncateUtf8(body, kMaxStringLen)),
             .owner = std::move(owner),
             .sender = sender,
             .urgency = urgency,

@@ -3,6 +3,7 @@
 #include "shell/notification_center/quiet_menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "i18n/i18n.h"
+#include "net/url_open.h"
 #include "time/time_format.h"
 #include "shell/panel/panel_manager.h"
 #include "core/input/cursor_shape.h"
@@ -27,6 +28,7 @@
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
+#include "notification/notification_link.h"
 #include "notification/verification_code.h"
 #include "pipewire/pipewire_spectrum.h"
 #include "shell/chrome_motion.h"
@@ -387,9 +389,14 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
     // A one-time code in the text puts a Copy action first; the shell takes it, the app never sees it.
     const std::optional<VerificationCode> code =
         m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-    auto actions = namedActions(n, code.has_value() ? 2 : 3);
+    // A web link in the text puts an Open action last. It names the site it goes to, so it shares the row with one other.
+    const std::optional<NotificationLink> link = notificationLink(n);
+    auto actions = namedActions(n, (link.has_value() ? 2U : 3U) - (code.has_value() ? 1U : 0U) - (link.has_value() ? 1U : 0U));
     if (code.has_value()) {
       actions.insert(actions.begin(), {std::string(kCopyCodeAction), i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
+    if (link.has_value()) {
+      actions.emplace_back(std::string(kOpenLinkAction), i18n::tr("notifications.open-link", "site", link->site));
     }
     return BannerItem{
         .id = n.id,
@@ -3415,6 +3422,16 @@ void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
   const std::string key = m_banner->actions[index].first;
   const std::string token = m_wayland->requestActivationToken(inst.surface->wlSurface());
   const std::uint32_t id = takeBanner();
+  if (key == kOpenLinkAction) {
+    const Notification* notification = m_notifications != nullptr ? m_notifications->findNotification(id) : nullptr;
+    if (const auto link = notification != nullptr ? notificationLink(*notification) : std::nullopt; link.has_value()) {
+      (void)net::openInBrowser(link->url, token);
+    }
+    if (m_notifications != nullptr) {
+      m_notifications->popupEnded(id);
+    }
+    return;
+  }
   // A taken action closes the notification as Dismissed; one that could not run lets it end as the banner did.
   if (m_notifications != nullptr && !m_notifications->invokeAction(id, key, token, true)) {
     m_notifications->popupEnded(id);

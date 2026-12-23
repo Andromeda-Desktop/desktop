@@ -73,6 +73,7 @@ struct Notification {
   std::string appName;
   std::string summary;
   std::string body;
+  std::string link; // the address behind linked words, whose tag the body lost; see notification_link.h
   NotificationOwner owner;
   std::string sender; // D-Bus destination of the notification's signals; empty broadcasts
   int32_t timeout;

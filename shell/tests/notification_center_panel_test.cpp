@@ -316,6 +316,21 @@ int main() {
     (void)step(copy, 42);
   }
 
+  // A web link shows as a button that names its site, after the app's own actions; one behind linked words too.
+  notifications.clearHistory();
+  (void)notifications.addOrReplace(NotificationRequest{.appName = "Calendar", .summary = "Design review in 10 minutes",
+      .body = "Join at https://meet.example.com/abc-def.", .timeout = 0, .actions = {"snooze", "Snooze"}});
+  (void)notification_dbus::ingestNotify(notifications, "Reader", 0, "", "New on the blog",
+                                        "<a href=\"https://www.blog.example/new?a=1&amp;b=2\">Glass, explained</a>", {}, {}, 0, {});
+  for (const bool light : {false, true}) {
+    setPalette(tokenPalette(light));
+    Center center(context, renderer, notifications, light);
+    const Label* open = center.label("Open meet.example.com");
+    TEST_CHECK(open != nullptr && center.label("Snooze") != nullptr && Center::left(*center.label("Snooze")) < Center::left(*open));
+    TEST_CHECK(center.label("Glass, explained") != nullptr && center.label("Open blog.example") != nullptr);
+    center.shot(light ? "light-7-link" : "dark-7-link");
+  }
+
   std::filesystem::remove_all(dir);
   return 0;
 }

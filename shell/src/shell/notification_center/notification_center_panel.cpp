@@ -9,6 +9,8 @@
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
+#include "net/url_open.h"
+#include "notification/notification_link.h"
 #include "notification/verification_code.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
@@ -553,15 +555,21 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
     m_progress.push_back(progress);
   }
   // Up to three named actions as pills under the text; "default" is the card click. A one-time code in the text adds
-  // a Copy pill in front, which works after the app has gone too. An open reply field replaces the pills.
+  // a Copy pill in front, and a web link an Open pill at the end; both work after the app has gone too. An open reply
+  // field replaces the pills.
   const std::optional<VerificationCode> code = m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
   const bool appActions = m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
-  if (appActions || code.has_value()) {
-    auto named = appActions ? namedActions(n, code.has_value() ? 2 : 3) : std::vector<std::pair<std::string, std::string>>{};
+  const std::optional<NotificationLink> link = notificationLink(n);
+  if (appActions || code.has_value() || link.has_value()) {
+    const std::size_t own = (code.has_value() ? 1U : 0U) + (link.has_value() ? 1U : 0U);
+    auto named = appActions ? namedActions(n, 3U - own) : std::vector<std::pair<std::string, std::string>>{};
     if (code.has_value()) {
       named.insert(named.begin(), {std::string(kCopyCodeAction),
                                    m_copiedId == n.id ? i18n::tr("notifications.copy-code.copied")
                                                       : i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
+    if (link.has_value()) {
+      named.emplace_back(std::string(kOpenLinkAction), i18n::tr("notifications.open-link", "site", link->site));
     }
     if (m_replyId == n.id && std::ranges::any_of(named, [](const auto& a) { return a.first == "inline-reply"; })) {
       text->addChild(ui::column(
@@ -584,6 +592,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
             openReply(id);
           } else if (key == kCopyCodeAction) {
             copyCode(id);
+          } else if (key == kOpenLinkAction) {
+            openLink(id);
           } else {
             activate(id, key);
           }
@@ -829,6 +839,15 @@ void NotificationCenterPanel::sendReply(std::uint32_t id, const std::string& tex
     return;
   }
   closeReply();
+}
+
+void NotificationCenterPanel::openLink(std::uint32_t id) {
+  const NotificationHistoryEntry* entry = m_notifications != nullptr ? m_notifications->findHistoryEntry(id) : nullptr;
+  if (const auto link = entry != nullptr ? notificationLink(entry->notification) : std::nullopt; link.has_value()) {
+    const std::string token = m_platform != nullptr ? m_platform->requestActivationToken(m_platform->lastPointerSurface()) : std::string{};
+    (void)net::openInBrowser(link->url, token);
+    PanelManager::instance().closePanel();
+  }
 }
 
 void NotificationCenterPanel::copyCode(std::uint32_t id) {
