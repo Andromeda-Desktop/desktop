@@ -66,6 +66,8 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
     meson test -C shell/build-debug --no-rebuild --print-errorlogs
   } > /src/unit.log 2>&1 || unit=1
+  # The job log says what failed and why; the whole logs are in the artifact.
+  [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
   for t in $SCRIPTS; do
     if [ "${t##*/}" = logout.sh ]; then
       { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&
@@ -91,7 +93,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
     rc=0; bash "$t" > "$d/$n.log" 2>&1 || rc=$?
-    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; echo "$n" >> /src/e2e-failed.txt ;; esac
+    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; echo "$n" >> /src/e2e-failed.txt; tail -n 20 "$d/$n.log" | cut -c 1-400 ;; esac
   done
   mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
