@@ -363,9 +363,20 @@ int fx_lens_reach(float short_side, float liquid, float lens, float scale);
 int fx_glass_reach(const struct fx_glass* glass, float short_side, float scale);
 
 /**
- * Grows the drawn region of role glass by what its bent edge reads: `reach` px (fx_glass_reach), inside its node box.
+ * Initializes `flat` to the face of role glass that reads its backdrop straight behind each pixel: what lies inside the
+ * bezel and the corners of `shape` (render px, a plain rounded rectangle).
  */
-void fx_glass_expand_reads(pixman_region32_t* region, int reach, const struct wlr_box* box);
+void fx_glass_flat(
+    pixman_region32_t* flat, const struct fx_glass* glass, const struct wlr_box* shape, float radius, float scale
+);
+
+/**
+ * Grows the drawn region of glass by what its bent edge reads: `reach` px (fx_glass_reach) around the part outside
+ * `flat`, inside `box` (NULL = anywhere).
+ */
+void fx_glass_expand_reads(
+    pixman_region32_t* region, const pixman_region32_t* flat, int reach, const struct wlr_box* box
+);
 
 /**
  * Render blur.
