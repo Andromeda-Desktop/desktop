@@ -151,6 +151,13 @@ namespace noctalia::cli {
       Positional{"focus", "dnd, work, personal, sleep or gaming", {}, true, false, false},
       Positional{"minutes", "ends after this many minutes; omitted: until ended", {}, false, false, false},
   };
+  inline constexpr std::array kMsgTimerStartPositionals{
+      Positional{"time", "minutes, or a time such as 90s, 1h20 or 1:30", {}, true, false, false},
+      Positional{"name", {}, {}, false, false, true},
+  };
+  inline constexpr std::array kMsgTimerPositionals{
+      Positional{"id", "as timer-status prints it", {}, true, false, false},
+  };
   inline constexpr std::array kMsgNotificationShowPositionals{
       Positional{"summary", {}, {}, true, false, false},
       Positional{"body", {}, {}, true, false, true},
@@ -694,6 +701,19 @@ namespace noctalia::cli {
     inline constexpr Command focusEnd{"focus-end", "End the Focus that is on", {}, {}, {}, {}, {}, false};
     inline constexpr Command focusStatus{
         "focus-status", "Print the Focus that is on as JSON: id, until, held", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command timerStart{
+        "timer-start", "Start a timer and print its id", {}, {}, {}, kMsgTimerStartPositionals, {}, false
+    };
+    inline constexpr Command timerPause{
+        "timer-pause", "Pause a timer, or let a paused one go on", {}, {}, {}, kMsgTimerPositionals, {}, false
+    };
+    inline constexpr Command timerAdd{"timer-add", "Add a minute to a timer", {}, {}, {}, kMsgTimerPositionals, {}, false};
+    inline constexpr Command timerStop{
+        "timer-stop", "End a timer, or answer one that rings", {}, {}, {}, kMsgTimerPositionals, {}, false
+    };
+    inline constexpr Command timerStatus{
+        "timer-status", "Print the timers as JSON: id, name, state, total and left in seconds", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command notificationDndStatus{
         "notification-dnd-status", "Print notification Do Not Disturb state", {}, {}, {}, {}, {}, false
@@ -1257,6 +1277,11 @@ namespace noctalia::cli {
       msg::focusStart,
       msg::focusEnd,
       msg::focusStatus,
+      msg::timerStart,
+      msg::timerPause,
+      msg::timerAdd,
+      msg::timerStop,
+      msg::timerStatus,
       msg::notificationInvokeLatest,
       msg::notificationActionLatest,
       msg::notificationReplyLatest,

@@ -1036,6 +1036,7 @@ void Application::initIpc() {
     m_quickShareService->registerIpc(m_ipcService);
   }
   m_locationService.registerIpc(m_ipcService);
+  m_countdownService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1303,7 +1304,26 @@ bool Application::setOutputPower(bool on) {
   return result->has_value() ? **result : true;
 }
 
+void Application::sleepAfterTimers() {
+  if (!m_sleepAfterTimers.has_value() || m_countdownService.keepsAwake()) {
+    return;
+  }
+  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
+  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
+  if (m_idleManager.liveIdleSeconds() > 0) {
+    (void)runIdleAction(action);
+  }
+}
+
 bool Application::runIdleAction(const IdleActionRequest& action) {
+  const bool sleeps = action.kind == IdleActionKind::Suspend || action.kind == IdleActionKind::LockAndSuspend
+      || action.kind == IdleActionKind::Hibernate;
+  if (sleeps && m_countdownService.keepsAwake()) {
+    // A computer asleep cannot ring: the sleep waits for the timer, the lock does not.
+    kLog.info("idle sleep waits for a timer");
+    m_sleepAfterTimers = action;
+    return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
+  }
   switch (action.kind) {
   case IdleActionKind::None:
     return true;

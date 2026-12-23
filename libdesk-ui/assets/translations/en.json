@@ -7184,6 +7184,24 @@
       "year-plural": "{count} years"
     }
   },
+  "timer": {
+    "done": "Time’s up",
+    "done-named": "{name} is done",
+    "ended": "{length}, ended at {time}",
+    "ended-at": "Ended at {time}",
+    "ended-late": "{length}, ended at {time}, {late} ago",
+    "ends-at": "Ends at {time}",
+    "one-more": "+1 min",
+    "pause": "Pause",
+    "paused": "Paused, {left} left",
+    "resume": "Resume",
+    "start": "Start a timer for {length}",
+    "start-named": "Start a timer for {length}: {name}",
+    "stop": "Stop",
+    "timers": "Timers",
+    "title": "Timer",
+    "unnamed": "Timer for {length}"
+  },
   "tray": {
     "menu": {
       "empty": "No menu items…",

@@ -23,6 +23,7 @@ public:
   static constexpr std::string_view kEventPowerPlug = "power-plug";
   static constexpr std::string_view kEventPowerUnplug = "power-unplug";
   static constexpr std::string_view kEventScreenCapture = "screen-capture";
+  static constexpr std::string_view kEventAlarm = "alarm-clock-elapsed";
 
   SoundPlayer();
   ~SoundPlayer();

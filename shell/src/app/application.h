@@ -107,6 +107,7 @@
 #include "wayland/text_input_service.h"
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
+#include "countdown/countdown_service.h"
 
 #include <atomic>
 #include <cstdint>
@@ -281,6 +282,8 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
+  // Runs the idle sleep a timer held back, once none counts or rings and the computer is still idle.
+  void sleepAfterTimers();
   bool setOutputPower(bool on);
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
@@ -372,6 +375,8 @@ private:
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
+  CountdownService m_countdownService{m_configService, m_notificationManager};
+  std::optional<IdleActionRequest> m_sleepAfterTimers;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been

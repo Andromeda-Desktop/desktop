@@ -50,6 +50,16 @@ Supported JSON fields:
 - `category` (string): freedesktop category
 - `desktop_entry` (string): desktop entry id
 
+## Timers
+
+| Task                 | Command                                      | Notes                                                                                              |
+| -------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Start a timer        | <IpcCommand command="timer-start 10 tea" />  | Minutes, or a time such as `90s`, `1h20` or `1:30`; the name can be left out. Prints the timer's id. |
+| Pause or go on       | <IpcCommand command="timer-pause 1" />       | By the id.                                                                                         |
+| Add a minute         | <IpcCommand command="timer-add 1" />         | A timer that ended counts again.                                                                   |
+| End or answer it     | <IpcCommand command="timer-stop 1" />        |                                                                                                    |
+| Show the timers      | <IpcCommand command="timer-status" />        | JSON: `id`, `name`, `state` (`running`, `paused` or `done`), `total` and `left` in seconds.        |
+
 ## Clipboard
 
 | Action                  | Command                                        | Description                                                                                                                                                                                                                                   |

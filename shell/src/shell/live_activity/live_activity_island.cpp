@@ -415,7 +415,8 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .actions = std::move(actions),
         // A resident notice lives on as an island activity, so its banner leaves like a normal one.
         .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
-        .critical = n.urgency == Urgency::Critical,
+        .critical = n.urgency == Urgency::Critical || isShellAlarm(n),
+        .danger = n.urgency == Urgency::Critical,
         .respectsDnd = n.dndPolicy == NotificationDndPolicy::Respect,
     };
   };
@@ -439,7 +440,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   }
   m_consumed.insert(n.id);
   // No island can show it: it stays in the notification center only, and leaving fullscreen does not replay it.
-  if (everyIslandFullscreen() && n.urgency != Urgency::Critical) {
+  if (everyIslandFullscreen() && n.urgency != Urgency::Critical && !isShellAlarm(n)) {
     return true;
   }
   if (m_notifications != nullptr) {
@@ -2719,11 +2720,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (fillBanner) {
     const BannerItem& b = *m_banner;
     const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
-        (b.critical ? "|critical" : "");
+        (b.danger ? "|critical" : "");
     if (inst.bannerIconKey != key) {
-      inst.bannerCircle->setFill(colorSpecFromRole(b.critical ? ColorRole::Danger : ColorRole::Accent));
+      inst.bannerCircle->setFill(colorSpecFromRole(b.danger ? ColorRole::Danger : ColorRole::Accent));
     }
-    if (b.critical && inst.bannerIconKey != key) {
+    if (b.danger && inst.bannerIconKey != key) {
       // A critical banner shows the alert tile in place of the app's icon.
       inst.bannerGlyph->setGlyph("alert-triangle");
       inst.bannerImage->setVisible(false);
