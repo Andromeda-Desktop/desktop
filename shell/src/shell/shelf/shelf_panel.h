@@ -29,6 +29,10 @@ namespace shelf {
     ~ShelfPanel() override;
     void start(DirectoryWatcher&);
     void lock(bool);
+    // The held files, for the bar's Shelf widget; lives as long as this panel.
+    [[nodiscard]] Store& store() noexcept { return m_store; }
+    // Runs after the held files changed.
+    void setChangedCallback(std::function<void()> callback) { m_onChanged = std::move(callback); }
     [[nodiscard]] PollSource& indexPollSource() noexcept { return m_index; }
     bool pointer(const PointerEvent& event) { return m_edge.pointer(event); }
 
@@ -94,6 +98,7 @@ namespace shelf {
     ToastOverlay& m_toast;
     std::uint64_t m_undoReceipt = 0;
     Store m_store;
+    std::function<void()> m_onChanged;
     Edge m_edge;
     Timer m_search;
     Timer m_indexDeadline;

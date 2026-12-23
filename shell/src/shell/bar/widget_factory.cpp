@@ -49,6 +49,8 @@
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
+#include "shell/bar/widgets/shelf_widget.h"
+#include "shell/bar/widgets/shelf_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/show_desktop_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
@@ -104,7 +106,7 @@ WidgetFactory::WidgetFactory(const BarServices& services)
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
       m_renderContext(services.renderContext), m_scriptApi(services.scriptApi), m_bus(services.bus),
-      m_appMenuRegistrar(services.appMenuRegistrar) {
+      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf) {
   scripting::PluginRegistry::instance().ensureScanned();
 }
 
@@ -253,7 +255,10 @@ std::unique_ptr<Widget> WidgetFactory::create(
           }},
       {"island_divider", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
             return createWidget<SpacerWidget>(
-                context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 1, .line = true}
+                context.contentScale, context.verticalBar,
+                SpacerWidget::Options{
+                    .length = 1, .line = true, .lead = std::max(0.0F, Tokens::componentIslandGroupGap - context.widgetSpacing)
+                }
             );
           }},
       {"island_workspaces", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
@@ -297,7 +302,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
               return std::unique_ptr<Widget>{};
             }
             return createWidget<ClipboardWidget>(
-                context.contentScale, context.output,
+                context.contentScale, f.m_clipboard,
                 clipboardWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
@@ -394,6 +399,14 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, context.output, *f.m_screenshots, f.m_configService,
                 f.m_platform, *f.m_renderContext, context.barPosition,
                 screenshotWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"shelf", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_shelf == nullptr) {
+              return std::unique_ptr<Widget>{};
+            }
+            return createWidget<ShelfWidget>(
+                context.contentScale, f.m_shelf, shelfWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"session", [](const WidgetFactory&, const BuiltinWidgetContext& context) {

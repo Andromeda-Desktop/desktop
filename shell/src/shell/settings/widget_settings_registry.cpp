@@ -25,6 +25,7 @@
 #include "shell/bar/widgets/screenshot_widget_definition.h"
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
+#include "shell/bar/widgets/shelf_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
 #include "shell/bar/widgets/taskbar_widget_definition.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
@@ -144,6 +145,7 @@ namespace settings {
         projectWidgetDefinition<screenshotWidgetDefinition>(),
         projectWidgetDefinition<sessionWidgetDefinition>(),
         projectWidgetDefinition<settingsWidgetDefinition>(),
+        projectWidgetDefinition<shelfWidgetDefinition>(),
         projectWidgetDefinition<spacerWidgetDefinition>(),
         projectWidgetDefinition<taskbarWidgetDefinition>(),
         projectWidgetDefinition<trayWidgetDefinition>(),
@@ -233,6 +235,7 @@ namespace settings {
         {"notifications", "hide_when_no_unread"},
         {"privacy", "hide_inactive"},
         {"screenshot", "glyph"},
+        {"shelf", "glyph"},
         {"session", "glyph"},
         {"settings", "glyph"},
         {"spacer", "length"},
@@ -286,6 +289,7 @@ namespace settings {
         {.type = "power_profile", .labelKey = "settings.widgets.types.power-profile", .glyph = "balanced"},
         {.type = "privacy", .labelKey = "settings.widgets.types.privacy", .glyph = "shield-lock"},
         {.type = "screenshot", .labelKey = "settings.widgets.types.screenshot", .glyph = "screenshot"},
+        {.type = "shelf", .labelKey = "settings.widgets.types.shelf", .glyph = "stack-2"},
         {.type = "session", .labelKey = "settings.widgets.types.session", .glyph = "shutdown"},
         {.type = "settings", .labelKey = "settings.widgets.types.settings", .glyph = "settings"},
         {.type = "spacer", .labelKey = "settings.widgets.types.spacer", .glyph = "arrows-horizontal"},

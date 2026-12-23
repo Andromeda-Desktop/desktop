@@ -32,6 +32,9 @@ class GammaService;
 namespace noctalia::theme {
   class ThemeService;
 }
+namespace shelf {
+  class Store;
+}
 namespace scripting {
   class ScriptApiContext;
 }
@@ -74,4 +77,6 @@ struct BarServices {
   SessionBus* bus = nullptr;
   // X11 apps' menu bars (com.canonical.AppMenu.Registrar).
   AppMenuRegistrar* appMenuRegistrar = nullptr;
+  // The Files Shelf's held files.
+  shelf::Store* shelf = nullptr;
 };

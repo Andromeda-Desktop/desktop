@@ -834,6 +834,8 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/settings_widget_definition.cpp',
   'src/shell/bar/widgets/show_desktop_widget.cpp',
   'src/shell/bar/widgets/show_desktop_widget_definition.cpp',
+  'src/shell/bar/widgets/shelf_widget.cpp',
+  'src/shell/bar/widgets/shelf_widget_definition.cpp',
   'src/shell/bar/widgets/spacer_widget.cpp',
   'src/shell/bar/widgets/spacer_widget_definition.cpp',
   'src/shell/bar/widgets/taskbar_widget.cpp',

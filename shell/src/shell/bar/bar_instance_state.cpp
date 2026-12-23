@@ -20,6 +20,8 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/chrome_motion.h"
 #include "shell/bar/widgets/plugin_widget.h"
+#include "shell/bar/widgets/shelf_widget.h"
+#include "shell/shelf/shelf_store.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -61,6 +63,66 @@ using shell::ChromeTransition;
 namespace {
 
   constexpr Logger kLog("bar");
+
+  // Half the space around a symbol counts as the symbol for a drop: files are held by the pointer, not aimed by it.
+  const float kDropSlack = Tokens::spaceP8;
+
+  ShelfWidget* shelfAt(const BarInstance& instance, float x, float y) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        auto* shelfWidget = dynamic_cast<ShelfWidget*>(widget.get());
+        const Node* node = shelfWidget != nullptr ? shelfWidget->root() : nullptr;
+        if (node == nullptr || !node->visible()) {
+          continue;
+        }
+        float left = 0.0F;
+        float top = 0.0F;
+        Node::absolutePosition(node, left, top);
+        if (x >= left - kDropSlack && x < left + node->width() + kDropSlack && y >= top - kDropSlack
+            && y < top + node->height() + kDropSlack) {
+          return shelfWidget;
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  void showShelfHover(const BarInstance& instance, const ShelfWidget* over) {
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* shelfWidget = dynamic_cast<ShelfWidget*>(widget.get()); shelfWidget != nullptr) {
+          shelfWidget->setDropHover(shelfWidget == over);
+        }
+      }
+    }
+  }
+
+  // Files dropped on the bar's Shelf widget are held, as on the dock's Shelf; the rest of the bar takes no drop.
+  void attachShelfDrop(CompositorPlatform& platform, BarInstance& instance, shelf::Store* store) {
+    DragAndDrop* dnd = platform.wayland().dragAndDrop();
+    if (dnd == nullptr || store == nullptr || instance.surface == nullptr) {
+      return;
+    }
+    BarInstance* inst = &instance;
+    const auto onShelf = [inst, store](float x, float y) { return store->canReceive() ? shelfAt(*inst, x, y) : nullptr; };
+    const auto settle = [inst] { showShelfHover(*inst, nullptr); };
+    auto receiver = store->receiver([onShelf](float x, float y) { return onShelf(x, y) != nullptr; });
+    receiver.released = settle;
+    instance.shelfDrop = std::make_unique<BarDropTarget>(
+        *dnd, instance.surface->wlSurface(),
+        DropTarget{
+            .enter = [](const std::vector<std::string>&) { return true; },
+            .motion = [inst, onShelf](float x, float y) -> std::uint32_t {
+              const ShelfWidget* over = onShelf(x, y);
+              showShelfHover(*inst, over);
+              return over != nullptr ? DragAndDrop::Copy : DragAndDrop::None;
+            },
+            .leave = settle,
+            .drop = [](float, float, std::uint32_t, const std::string&, std::string, DropTarget::Done done) { done(false); },
+        },
+        std::move(receiver)
+    );
+  }
 
 } // namespace
 
@@ -282,6 +344,8 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
         edge, static_cast<float>(surfaceSpec.surfaceWidth), static_cast<float>(surfaceSpec.surfaceHeight), edgeMargin
     );
   }
+
+  attachShelfDrop(*m_platform, *instance, m_widgetFactory->shelf());
 
   m_surfaceMap[instance->surface.get()] = instance.get();
   instance->transitionId = m_transition.add(output.name);

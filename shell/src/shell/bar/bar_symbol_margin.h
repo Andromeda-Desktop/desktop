@@ -18,15 +18,16 @@ namespace bar_symbol_margin {
   // little wider or narrower and then sits in the middle of the same place, so a change of state moves nothing.
   // An empty name: the symbol it shows, which the user picks. nullopt: the widget keeps its whole box.
   [[nodiscard]] inline std::optional<std::string_view> symbolOf(std::string_view type) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kSymbols{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kSymbols{{
         {"network", "wifi"},
         {"bluetooth", "bluetooth"},
         {"volume", "volume-high"},
         {"notifications", "bell"},
         {"launcher", ""},
         {"control-center", ""},
-        {"clipboard", ""},
+        {"clipboard", "clipboard"},
         {"screenshot", ""},
+        {"shelf", ""},
     }};
     if (type.starts_with("island_")) {
       type.remove_prefix(std::string_view("island_").size());
