@@ -1,6 +1,5 @@
 #pragma once
 
-#include "pipewire/privacy_filter.h"
 #include "shell/bar/widget.h"
 #include "ui/tooltip_content.h"
 #include "ui/palette.h"
@@ -45,16 +44,12 @@ private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void syncState();
-  void refreshFilters() const;
   [[nodiscard]] Snapshot snapshot() const;
   [[nodiscard]] std::vector<TooltipRow> buildTooltipRows() const;
 
   PipeWireService* m_pipewire = nullptr;
   ConfigService* m_configService = nullptr;
   Options m_config;
-  mutable PrivacyFilter m_micFilter;
-  mutable PrivacyFilter m_camFilter;
-  mutable PrivacyFilter m_screenFilter;
 
   InputArea* m_area = nullptr;
   Glyph* m_micGlyph = nullptr;

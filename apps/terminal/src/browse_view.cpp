@@ -151,7 +151,7 @@ namespace term {
     m_rowHeight = Tokens::sizeRowCompact * s;
 
     auto root = ui::node({.width = slot.width, .height = slot.height, .participatesInLayout = false});
-    auto shade = ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, Tokens::componentTerminalPaletteDim),
+    auto shade = ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, Tokens::componentCommandPaletteDim),
                           .width = pane.width,
                           .height = pane.height});
     shade->setPosition(pane.x, pane.y);

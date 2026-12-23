@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace desk::motion {
 
@@ -77,11 +78,42 @@ namespace desk::motion {
     const double denominator = excess * coefficient / dimension + 1.0;
     return coefficient / (denominator * denominator);
   }
+  // The inverse of rubberBand: the finger travel past the limit that shows as `shown`, so a new grip on content that
+  // is past its limit starts where the content is.
+  [[nodiscard]] constexpr double rubberBandExcess(double shown, double dimension, double coefficient) {
+    const double share = shown / dimension < 0.99 ? shown / dimension : 0.99;
+    return (1.0 / (1.0 - share) - 1.0) * dimension / coefficient;
+  }
   // Rulebook 7.7: how far a release at `velocityPerMs` travels before it stops at deceleration `rate` per ms
   // (motion.projection_decay; motion.projection_decay_stepped for stepped pagers).
   [[nodiscard]] constexpr double projectedDistance(double velocityPerMs, double rate) {
     return velocityPerMs * rate / (1.0 - rate);
   }
+  // Free scrolling after a release at `velocity` per second: started with that velocity toward `distance`, the spring
+  // only slows down, by `rate` per ms. It ends where the speed falls under kGlideRestSpeed.
+  struct Glide {
+    double distance = 0.0;
+    SpringConfig spring{};
+  };
+  inline constexpr double kGlideRestSpeed = 10.0;
+  [[nodiscard]] Glide glide(double velocity, double rate);
+
+  // Rulebook 7.7: the speed of a finger from its last 100 ms of positions (least squares).
+  class VelocityTracker {
+  public:
+    void clear() { m_samples.clear(); }
+    // Times are ms of one clock and may wrap.
+    void push(double position, std::uint32_t timeMs);
+    // Units per second for a release at `nowMs`; 0 for a finger that rested before it.
+    [[nodiscard]] double velocity(std::uint32_t nowMs) const;
+
+  private:
+    struct Sample {
+      double position = 0.0;
+      std::uint32_t timeMs = 0;
+    };
+    std::vector<Sample> m_samples;
+  };
   // Rulebook 7.9: how far one frame advances motion, ms: the real gap since the last frame, so a slow frame drops
   // frames and the motion still ends on time; a gap over kStallGapMs (a hidden, frozen or newly mapped surface) is a
   // stall and advances kStallStepMs.

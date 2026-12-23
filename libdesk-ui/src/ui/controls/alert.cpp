@@ -62,9 +62,12 @@ namespace ui {
   }
 
   std::unique_ptr<Flex> alertFrame(float scale, float width) {
-    return ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale,
-                       .padding = Tokens::componentDialogAlertPadding * scale, .fill = colorSpecFromRole(ColorRole::Popover),
-                       .radius = Style::scaledRadius(Tokens::componentDialogAlertRadius, scale), .width = width * scale});
+    auto frame = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale,
+                             .padding = Tokens::componentDialogAlertPadding * scale,
+                             .fill = colorSpecFromRole(ColorRole::Popover),
+                             .radius = Style::scaledRadius(Tokens::componentDialogAlertRadius, scale), .width = width * scale});
+    frame->setElevation(&Tokens::elevationE4, scale);
+    return frame;
   }
 
   std::unique_ptr<Flex> alertCard(const AlertProps& props) {

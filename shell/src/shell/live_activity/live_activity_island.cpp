@@ -81,15 +81,24 @@ namespace {
   ColorSpec liveLabel() { return colorSpecFromRole(ColorRole::Label1); }
   ColorSpec liveLabel2() { return colorSpecFromRole(ColorRole::Label2); }
 
-  Button::ButtonPalette livePalette(bool destructive) {
-    const ColorSpec bg = destructive ? colorSpecFromRole(ColorRole::Danger) : colorSpecFromRole(ColorRole::Fill2);
-    const ColorSpec hover = destructive ? colorSpecFromRole(ColorRole::Danger, 0.85F) : colorSpecFromRole(ColorRole::Fill3);
-    const ColorSpec label = destructive ? colorSpecFromRole(ColorRole::OnAccent) : liveLabel();
-    const Button::ButtonStateColors normal{.bg = bg, .border = clearColorSpec(), .label = label};
-    return Button::ButtonPalette{
+  Button::ButtonPalette livePalette() {
+    const Button::ButtonStateColors normal{.bg = colorSpecFromRole(ColorRole::Fill2), .border = clearColorSpec(), .label = liveLabel()};
+    const Button::ButtonStateColors active{.bg = colorSpecFromRole(ColorRole::Fill3), .border = clearColorSpec(), .label = liveLabel()};
+    return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
+  }
+
+  // The destructive states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
+  Button::ButtonPalette destructivePalette(const Node* node) {
+    constexpr float kStateMix = 0.08F;
+    const Color danger = colorForRole(ColorRole::Danger, 1.0F, node);
+    const auto state = [](const ColorSpec& bg) {
+      return Button::ButtonStateColors{.bg = bg, .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::OnAccent)};
+    };
+    const Button::ButtonStateColors normal = state(colorSpecFromRole(ColorRole::Danger));
+    return {
         .normal = normal,
-        .hover = {.bg = hover, .border = clearColorSpec(), .label = label},
-        .pressed = {.bg = colorSpecFromRole(ColorRole::Fill3), .border = clearColorSpec(), .label = label},
+        .hover = state(fixedColorSpec(lerpColor(danger, rgba(1.0F, 1.0F, 1.0F, 1.0F), kStateMix))),
+        .pressed = state(fixedColorSpec(lerpColor(danger, rgba(0.0F, 0.0F, 0.0F, 1.0F), kStateMix))),
         .disabled = normal,
     };
   }
@@ -138,7 +147,7 @@ namespace {
   TOKENS_LIVE(kRestWidth, Tokens::componentIslandCenterRestWidth);
   constexpr float kArt = 20.0F;
   constexpr float kArtRadius = kArt * 0.5F;
-  constexpr float kRestPadding = 8.0F;
+  TOKENS_LIVE(kRestPadding, Tokens::componentIslandEndInset);
   constexpr float kRestMaxWidth = 280.0F;
   const std::int32_t kShadowPad = ui::surface_shadow::blurRadius() + 2;
   TOKENS_LIVE(kBannerHeight, Tokens::componentIslandCenterBannerHeight);
@@ -149,7 +158,6 @@ namespace {
   TOKENS_LIVE(kOsdHeight, Tokens::componentIslandCenterOsdHeight);
   constexpr float kOsdBarHeight = 4.0F;
   TOKENS_LIVE(kHoverArt, Tokens::componentIslandCenterArt);
-  TOKENS_LIVE(kHoverArtRadius, Tokens::componentIslandCenterArtRadius);
   constexpr float kHoverButton = 32.0F;
   constexpr float kHoverGap = 12.0F;
   constexpr float kHoverButtonGap = 8.0F;
@@ -159,6 +167,7 @@ namespace {
   // std::lerp in the global namespace, which clashes with lerp below.
   constexpr std::uint32_t kAxisSourceFinger = 1;
   constexpr std::uint32_t kAxisHorizontal = 1;
+  float cardRadius(float height) { return std::min(height * 0.5F, Style::scaledRadius(kBannerRadius)); }
   // Art, three buttons, their gaps and the padding: what the media face needs besides its text.
   float hoverFixed() { return 2.0F * kBannerPad + kHoverArt + 2.0F * kHoverGap + 3.0F * kHoverButton + 2.0F * kHoverButtonGap; }
   constexpr float kIdleTextMax = 220.0F;
@@ -374,13 +383,11 @@ bool LiveActivityIsland::showOsd(const OsdContent& content) {
 }
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
-  const NotificationConfig* shown = m_config != nullptr ? &m_config->config().notification : nullptr;
-  const auto item = [this, &n, shown] {
-    const bool actionsShown = shown == nullptr || shown->showActions;
+  const auto item = [this, &n] {
     // A one-time code in the text puts a Copy action first; the shell takes it, the app never sees it.
     const std::optional<VerificationCode> code =
-        actionsShown && m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-    auto actions = actionsShown ? namedActions(n, code.has_value() ? 2 : 3) : decltype(namedActions(n, 3)){};
+        m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
+    auto actions = namedActions(n, code.has_value() ? 2 : 3);
     if (code.has_value()) {
       actions.insert(actions.begin(), {std::string(kCopyCodeAction), i18n::tr("notifications.copy-code.button", "code", code->code)});
     }
@@ -389,7 +396,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .title = n.summary.empty() || n.hideContent ? notificationDisplayAppName(n) : n.summary,
         .body = n.hideContent ? std::string{} : n.body,
         .defaultAction = hasAction(n, "default"),
-        .appName = shown == nullptr || shown->showAppName ? notificationDisplayAppName(n) : std::string{},
+        .appName = notificationDisplayAppName(n),
         .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
                 .untilEpochSec = {}},
         .progress = n.hideContent ? std::nullopt : n.progress,
@@ -560,28 +567,15 @@ std::vector<island_privacy::Row> LiveActivityIsland::privacyRowsNow() {
   if (pipewire == nullptr || m_config == nullptr) {
     return {};
   }
-  const ShellConfig::PrivacyConfig& privacy = m_config->config().shell.privacy;
-  m_micFilter.update("shell.privacy.mic_filter_regex", privacy.micFilterRegex);
-  m_camFilter.update("shell.privacy.cam_filter_regex", privacy.camFilterRegex);
-  m_screenFilter.update("shell.privacy.screen_filter_regex", privacy.screenFilterRegex);
   std::vector<island_privacy::Capture> captures;
   for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
     island_privacy::Kind kind = island_privacy::Microphone;
-    bool filtered = false;
     switch (capture.kind) {
-    case PrivacyCaptureKind::Microphone: filtered = m_micFilter.matches(capture.appName); break;
-    case PrivacyCaptureKind::Camera:
-      kind = island_privacy::Camera;
-      filtered = m_camFilter.matches(capture.appName);
-      break;
-    case PrivacyCaptureKind::Screen:
-      kind = island_privacy::Screen;
-      filtered = m_screenFilter.matches(capture.appName);
-      break;
+    case PrivacyCaptureKind::Microphone: break;
+    case PrivacyCaptureKind::Camera: kind = island_privacy::Camera; break;
+    case PrivacyCaptureKind::Screen: kind = island_privacy::Screen; break;
     }
-    if (!filtered) {
-      captures.push_back({.kind = kind, .appName = capture.appName, .processId = capture.processId});
-    }
+    captures.push_back({.kind = kind, .appName = capture.appName, .processId = capture.processId});
   }
   const std::vector<island_privacy::Viewer> viewers =
       m_privacyActions.remoteViewers ? m_privacyActions.remoteViewers() : std::vector<island_privacy::Viewer>{};
@@ -599,7 +593,7 @@ void LiveActivityIsland::ensureSurfaces() {
       return output.output == inst->output;
     });
     if (outputGone || !space.has_value() || space->bottom != inst->space.bottom || space->end != inst->space.end
-        || space->lane != inst->space.lane
+        || space->lane != inst->space.lane || inst->cornerScale != Style::cornerRadiusScale()
         || (space->height > 0.0F
             && (std::abs(islandScale(*space) - inst->scale) > 0.001F || (inLane(*inst) && space->height != inst->space.height)))) {
       inst->animations.cancelAll();
@@ -676,6 +670,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->outputName = output.name;
     inst->space = *space;
     inst->scale = islandScale(*space);
+    inst->cornerScale = Style::cornerRadiusScale();
     inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
     kLog.info("center island surface width {} (logical output width {})", inst->width, output.logicalWidth);
     inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
@@ -685,7 +680,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->surface = std::make_unique<LayerSurface>(
         *m_wayland,
         LayerSurfaceConfig{
-            .nameSpace = "noctalia-live-activity",
+            .nameSpace = "andromeda-live-activity",
             .layer = LayerShellLayer::Overlay,
             .anchor = islandAnchor(*space),
             .width = surfaceW,
@@ -726,29 +721,27 @@ void LiveActivityIsland::ensureSurfaces() {
     }
     inst->surface->setInputRegion({});
     if (inst->dsk = inst->surface->dsk(); inst->dsk != nullptr) {
-      inst->dsk->setOnDensity([raw = inst.get()](float density) {
-        if (raw->sceneRoot != nullptr) {
-          raw->sceneRoot->setInkLift(std::round(density * 32.0F) / 32.0F);
-        }
-      });
       if (inst->dsk->hasShapes()) {
         // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
         // the pill.
         if (inLane(*inst)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
-          inst->pillShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-            onBackdrop(*raw, sample);
-          });
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
-        inst->cardShape->setOnLuminance([this, raw = inst.get()](glass::BackdropSample sample) {
-          if (!laneGlass(*raw)) {
-            onBackdrop(*raw, sample);
-          }
-        });
       }
-      if (!inst->dsk->hasShapeLuminance()) {
-        inst->dsk->setOnLuminance([this, raw = inst.get()](float value) { onBackdrop(*raw, {value, value, value}); });
+      if (roleGlass(*inst)) {
+        for (DskShapeClient* shape : {inst->pillShape.get(), inst->cardShape.get()}) {
+          if (shape == nullptr) {
+            continue;
+          }
+          shape->set(DskSurfaceClient::Property::Group, {static_cast<double>(kBarInkGroup), 0.0, 0.0, 0.0});
+          shape->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Bar));
+          shape->setOnInk([this, raw = inst.get(), card = shape == inst->cardShape.get()](glass::Ink ink, bool animate) {
+            (card && raw->cardRole == glass::Role::Notice ? raw->noticeInk : raw->barInk).take(ink);
+            showInks(*raw, animate);
+            raw->surface->requestRedraw();
+          });
+        }
       }
     }
     inst->liveWidth = std::min(inst->width, static_cast<float>(kExpandedWidth));
@@ -813,9 +806,6 @@ void LiveActivityIsland::retireInstance(std::unique_ptr<Instance> instance, bool
   instance->arrivalTimer.stop();
   instance->paletteConn.disconnect();
   instance->glassConn.disconnect();
-  if (instance->dsk != nullptr) {
-    instance->dsk->setBackdropProbe(false);
-  }
   if (instance->surface != nullptr) {
     instance->surface->setConfigureCallback({});
     instance->surface->setPrepareFrameCallback({});
@@ -881,7 +871,7 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
         inst->arriving = false;
         inst->dskOpacity = 1.0F;
         if (inst->surface != nullptr) {
-          inst->surface->requestRedraw();
+          inst->surface->requestLayout();
         }
       }
       m_transition.arrived(id);
@@ -892,7 +882,8 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
         if (Instance* done = shell::chromeFind(m_instances, id); done != nullptr) {
           done->arriving = false;
           done->dskOpacity = 1.0F;
-          done->surface->requestRedraw();
+          // Layout, not redraw: the bar may have hidden the island during the arrival, and only layout sends its opacity.
+          done->surface->requestLayout();
         }
         m_transition.arrived(id);
       });
@@ -960,24 +951,31 @@ float LiveActivityIsland::endPad(const Instance& inst) {
 }
 
 LiveActivityIsland::Rect LiveActivityIsland::cardRect(const Instance& inst, Face face) const {
-  return face == inst.morph.from() && face != inst.morph.shown() ? inst.morph.fromRect() : faceRect(inst, face);
+  if (face == inst.morph.shown()) {
+    return faceRect(inst, face);
+  }
+  if (face == inst.morph.from()) {
+    return inst.morph.fromRect();
+  }
+  const auto i = static_cast<std::size_t>(face);
+  return inst.presence[i] > 0.0F ? inst.leftRect[i] : faceRect(inst, face);
 }
 
 LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face face) const {
   float w = inst.liveWidth;
   float h = kHeight;
-  float radius = kLiveRadius;
+  float radius = Style::scaledRadius(kLiveRadius);
   switch (face) {
   case Face::Rest:
     if (inLane(inst)) {
       w = lanePillWidth(inst.space, inst.scale);
       h = std::max(w, inst.restLength);
-      radius = w * 0.5F;
+      radius = Style::pillRadius(w, w);
       break;
     }
     h = restPillHeight(inst.space, inst.scale);
     w = inst.restWidth;
-    radius = h * 0.5F;
+    radius = Style::pillRadius(h, h);
     break;
   case Face::HoverIdle:
     w = std::max(inst.restWidth, std::min(inst.faceWidth[static_cast<std::size_t>(face)], inst.liveWidth));
@@ -986,7 +984,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     // Concept C: every OSD is a 40 high capsule (a level OSD 240 wide, a text OSD hugs its text).
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], inst.restWidth, inst.liveWidth);
     h = inst.faceHeight[static_cast<std::size_t>(face)];
-    radius = h * 0.5F;
+    radius = Style::pillRadius(h, h);
     break;
   case Face::HoverMedia:
   case Face::Banner:
@@ -995,7 +993,7 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     // The card sizes to its content: 240..360 wide, 56 or more high on the 4 grid; a 56 card is a capsule.
     w = std::clamp(inst.faceWidth[static_cast<std::size_t>(face)], kMinCardWidth, inst.liveWidth);
     h = std::max(kMinCardHeight, inst.faceHeight[static_cast<std::size_t>(face)]);
-    radius = h <= kMinCardHeight ? h * 0.5F : static_cast<float>(kBannerRadius);
+    radius = h <= kMinCardHeight ? Style::pillRadius(h, h) : cardRadius(h);
     break;
   }
   if (inLane(inst)) {
@@ -1136,8 +1134,8 @@ void LiveActivityIsland::updateFace(Instance& inst) {
     velocity = norm > 1.0F ? dot / norm : 0.0F;
   }
   animateReveal(inst, face, velocity);
-  if (inst.material != nullptr && adaptiveLiquid(inst.compositorTint)) {
-    syncAppearance(inst);
+  if (m_barsPlaying && barsDrawn(inst, realSpectrum())) {
+    inst.surface->requestFrameTick();
   }
   inst.surface->requestLayout();
 }
@@ -1252,6 +1250,7 @@ struct LiveActivityIsland::MorphHost {
   Instance& inst;
 
   static std::uint32_t nowMs() { return monotonicMs(); }
+  static double speed() { return MotionService::instance().speed(); }
   AnimationManager::Id startDriver() { return self.startMirrorDriver(inst); }
   void cancel(AnimationManager::Id driver) { inst.animations.cancel(driver); }
   // AnimationManager cannot cancel a driver from inside its own tick.
@@ -1280,9 +1279,19 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
   const Face face = inst.morph.shown();
   const bool expanded = face != Face::Rest;
   const Rect r = faceRect(inst, face);
+  if (face == Face::Osd) {
+    inst.osdRole = inst.cardRole;
+  }
+  const glass::Role role = face == Face::Banner ? glass::Role::Notice
+      : face == Face::Osd                       ? inst.osdRole
+                                                : glass::Role::Bar;
+  const bool sameRole = std::exchange(inst.cardRole, role) == role;
   if (inst.dskTarget.has_value() && inst.dskTarget->x == r.x && inst.dskTarget->y == r.y && inst.dskTarget->w == r.w
-      && inst.dskTarget->h == r.h) {
+      && inst.dskTarget->h == r.h && (sameRole || !roleGlass(inst))) {
     return false;
+  }
+  if (roleGlass(inst)) {
+    showInks(inst);
   }
   const double k = inst.scale;
   const DskSurfaceClient::Value clip{r.x * k, r.y * k, r.w * k, r.h * k};
@@ -1299,7 +1308,7 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
   } else if (jump) {
     inst.dsk->set(DskSurfaceClient::Property::Clip, clip);
     inst.dsk->set(DskSurfaceClient::Property::Radius, radius);
-    if (inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint)) {
+    if (inst.dsk->hasTintProperty()) {
       inst.dsk->set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
     }
   } else {
@@ -1307,16 +1316,9 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
     startMirror(inst, r, grow, continueMirror);
     MorphHost host{*this, inst};
     const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
-    auto* instPtr = &inst;
-    inst.dsk->animate(
-        DskSurfaceClient::Property::Clip, curve, clip, {},
-        [this, instPtr, generation, continueMirror](std::uint32_t timeMs) {
-          MorphHost startedHost{*this, *instPtr};
-          instPtr->morph.started(startedHost, generation, timeMs, continueMirror);
-        }
-    );
+    inst.dsk->animate(DskSurfaceClient::Property::Clip, curve, clip, {}, mirrorStart(inst, generation, continueMirror));
     inst.dsk->animate(DskSurfaceClient::Property::Radius, curve, radius);
-    if (inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint)) {
+    if (inst.dsk->hasTintProperty()) {
       inst.dsk->animate(DskSurfaceClient::Property::Tint, curve, islandTint(inst, face));
     }
     if (level) {
@@ -1347,6 +1349,37 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
   }
   inst.surface->requestRedraw();
   return true;
+}
+
+bool LiveActivityIsland::roleGlass(const Instance& inst) { return inst.dsk != nullptr && inst.dsk->hasGlassRoles(); }
+
+std::optional<LiveActivityIsland::CardLook> LiveActivityIsland::cardLook(const Instance& inst, Face face) const {
+  if (roleGlass(inst)) {
+    // Always the same pair, so a turn-round halfway runs back along it.
+    const bool notice = face != Face::Rest && inst.cardRole == glass::Role::Notice;
+    return CardLook{
+        DskSurfaceClient::Property::Role,
+        DskSurfaceClient::roleValue(glass::Role::Bar, glass::Role::Notice, notice ? 1.0 : 0.0)
+    };
+  }
+  if (inst.dsk->hasTintProperty()) {
+    return CardLook{DskSurfaceClient::Property::Tint, islandTint(inst, face)};
+  }
+  return std::nullopt;
+}
+
+void LiveActivityIsland::showInks(Instance& inst, bool animate) {
+  if (inst.material == nullptr) {
+    return;
+  }
+  for (std::size_t i = 0; i < kFaceCount; ++i) {
+    const auto face = static_cast<Face>(i);
+    const glass::Role role = face == Face::Banner ? glass::Role::Notice
+        : face == Face::Osd                       ? inst.osdRole
+                                                  : glass::Role::Bar;
+    Node& node = *inst.faceNode[i];
+    (role == glass::Role::Notice ? inst.noticeInk : inst.barInk).show(node, role, animate && node.visible());
+  }
 }
 
 bool LiveActivityIsland::laneGlass(const Instance& inst) { return inst.pillShape != nullptr; }
@@ -1447,13 +1480,13 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   const DskSurfaceClient::Value radius{r.radius * k, 0.0, 0.0, 0.0};
   const DskSurfaceClient::Value elevation{expanded ? kExpandedElevation : 0.0, 0.0, 0.0, 0.0};
   const bool level = inst.dsk->hasElevationProperty();
-  const bool tinted = inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint);
+  const std::optional<CardLook> look = cardLook(inst, face);
   DskShapeClient& card = *inst.cardShape;
   if (jump) {
     card.set(DskSurfaceClient::Property::Clip, expanded ? clip : DskSurfaceClient::Value{});
     card.set(DskSurfaceClient::Property::Radius, radius);
-    if (tinted) {
-      card.set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
+    if (look) {
+      card.set(look->property, look->value);
     }
     if (level) {
       card.set(DskSurfaceClient::Property::Elevation, elevation);
@@ -1465,8 +1498,8 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
     // The card grows out of the pill.
     card.set(DskSurfaceClient::Property::Clip, {pill.x * k, pill.y * k, pill.w * k, pill.h * k});
     card.set(DskSurfaceClient::Property::Radius, {pill.radius * k, 0.0, 0.0, 0.0});
-    if (tinted) {
-      card.set(DskSurfaceClient::Property::Tint, islandTint(inst, Face::Rest));
+    if (const auto rest = cardLook(inst, Face::Rest)) {
+      card.set(rest->property, rest->value);
     }
     inst.cardOpen = true;
   }
@@ -1474,26 +1507,31 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
   const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
-  if (inst.cardOpen) {
-    auto* instPtr = &inst;
-    card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
-      // Shrunk into the pill: the card stops drawing a second glass there.
-      if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->cardOpen) {
-        instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
-        instPtr->cardOpen = false;
-        instPtr->surface->requestRedraw();
-      }
-    });
-    card.animate(DskSurfaceClient::Property::Radius, curve, radius);
-    if (tinted) {
-      card.animate(DskSurfaceClient::Property::Tint, curve, islandTint(inst, face));
-    }
-    if (level) {
-      card.animate(DskSurfaceClient::Property::Elevation, curve, elevation);
-    }
+  if (!inst.cardOpen) {
+    // Only the content moves: no compositor animation to wait for.
+    inst.morph.started(host, generation, monotonicMs(), continueMirror);
+    return;
   }
-  // A shape sends no `started`: the mirror starts with the request, a frame before the compositor.
-  inst.morph.started(host, generation, monotonicMs(), continueMirror);
+  auto* instPtr = &inst;
+  card.animate(
+      DskSurfaceClient::Property::Clip, curve, clip,
+      [instPtr](DskSurfaceClient::EndReason reason) {
+        // Shrunk into the pill: the card stops drawing a second glass there.
+        if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->cardOpen) {
+          instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
+          instPtr->cardOpen = false;
+          instPtr->surface->requestRedraw();
+        }
+      },
+      mirrorStart(inst, generation, continueMirror)
+  );
+  card.animate(DskSurfaceClient::Property::Radius, curve, radius);
+  if (look) {
+    card.animate(look->property, curve, look->value);
+  }
+  if (level) {
+    card.animate(DskSurfaceClient::Property::Elevation, curve, elevation);
+  }
 }
 
 void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
@@ -1507,7 +1545,7 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
   const DskSurfaceClient::Value radius{r.radius * k, 0.0, 0.0, 0.0};
   const double level =
       expanded ? kExpandedElevation : kRestElevation * (inst.space.restless ? 0.0F : inst.space.opacity);
-  const bool tinted = inst.dsk->hasTintProperty() && !adaptiveLiquid(inst.compositorTint);
+  const std::optional<CardLook> look = cardLook(inst, face);
   DskShapeClient& card = *inst.cardShape;
   inst.dskLevel = level;
   // A restless bar has no rest pill: at rest the card has no clip, so it draws no glass.
@@ -1516,8 +1554,8 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
     card.set(DskSurfaceClient::Property::Clip, glass ? clip : DskSurfaceClient::Value{});
     card.set(DskSurfaceClient::Property::Radius, radius);
     card.set(DskSurfaceClient::Property::Elevation, {level, 0.0, 0.0, 0.0});
-    if (tinted) {
-      card.set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
+    if (look) {
+      card.set(look->property, look->value);
     }
     inst.cardOpen = glass;
     return;
@@ -1526,8 +1564,8 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
     const Rect pill = faceRect(inst, Face::Rest);
     card.set(DskSurfaceClient::Property::Clip, {pill.x * k, pill.y * k, pill.w * k, pill.h * k});
     card.set(DskSurfaceClient::Property::Radius, {pill.radius * k, 0.0, 0.0, 0.0});
-    if (tinted) {
-      card.set(DskSurfaceClient::Property::Tint, islandTint(inst, Face::Rest));
+    if (const auto rest = cardLook(inst, Face::Rest)) {
+      card.set(rest->property, rest->value);
     }
     inst.cardOpen = true;
   }
@@ -1536,21 +1574,32 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
   MorphHost host{*this, inst};
   const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
   auto* instPtr = &inst;
-  card.animate(DskSurfaceClient::Property::Clip, curve, clip, [instPtr](DskSurfaceClient::EndReason reason) {
-    if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->space.restless
-        && instPtr->cardOpen) {
-      instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
-      instPtr->cardOpen = false;
-      instPtr->surface->requestRedraw();
-    }
-  });
+  card.animate(
+      DskSurfaceClient::Property::Clip, curve, clip,
+      [instPtr](DskSurfaceClient::EndReason reason) {
+        if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest
+            && instPtr->space.restless && instPtr->cardOpen) {
+          instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
+          instPtr->cardOpen = false;
+          instPtr->surface->requestRedraw();
+        }
+      },
+      mirrorStart(inst, generation, continueMirror)
+  );
   card.animate(DskSurfaceClient::Property::Radius, curve, radius);
   card.animate(DskSurfaceClient::Property::Elevation, curve, {level, 0.0, 0.0, 0.0});
-  if (tinted) {
-    card.animate(DskSurfaceClient::Property::Tint, curve, islandTint(inst, face));
+  if (look) {
+    card.animate(look->property, curve, look->value);
   }
-  // A shape sends no `started`: the mirror starts with the request, a frame before the compositor.
-  inst.morph.started(host, generation, monotonicMs(), continueMirror);
+}
+
+// The mirror starts with the compositor's own first frame, so the content keeps to its glass.
+std::function<void(std::uint32_t)>
+LiveActivityIsland::mirrorStart(Instance& inst, std::uint32_t generation, bool continueMirror) {
+  return [this, instPtr = &inst, generation, continueMirror](std::uint32_t timeMs) {
+    MorphHost host{*this, *instPtr};
+    instPtr->morph.started(host, generation, timeMs, continueMirror);
+  };
 }
 
 bool LiveActivityIsland::mirrored(const Instance& inst) { return inst.dsk != nullptr && MotionService::instance().enabled(); }
@@ -1574,7 +1623,7 @@ AnimationManager::Id LiveActivityIsland::startMirrorDriver(Instance& inst) {
   auto* instPtr = &inst;
   auto id = std::make_shared<AnimationManager::Id>(0);
   *id = inst.animations.animateTimer(
-      0.0F, 1.0F, kMirrorMaxMs, Easing::Linear, [this, instPtr](float) { stepMirror(*instPtr); },
+      0.0F, 1.0F, kMirrorMaxMs / MotionService::instance().speed(), Easing::Linear, [this, instPtr](float) { stepMirror(*instPtr); },
       [this, instPtr, id] { driverDone(*instPtr, *id); }, &inst
   );
   return *id;
@@ -1624,6 +1673,7 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
 void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.sceneRoot = ui::node({});
   inst.bannerIconKey.clear();
+  inst.bannerSwap.forget();
   inst.bannerCloseOn = false; // the new close button starts hidden; prepareFrame syncs it
   inst.barShapeKey.reset(); // the new bar boxes show until syncBarShapes hides them
   inst.sceneRoot->setSize(width, height);
@@ -1649,7 +1699,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
 
   auto shadowBox = ui::box({.out = &inst.shadow});
   shadowBox->setStyle(ui::surface_shadow::style(
-      m_config->config().shell.shadow, Style::glassTint(glass::Kind::Shape, inst.space.backgroundOpacity), ui::surface_shadow::Shape{}
+      m_config->config().shell.shadow, Style::islandGlass().tint, ui::surface_shadow::Shape{}
   ));
   auto material = ui::box({.out = &inst.material});
   material->setClipChildren(true);
@@ -1685,7 +1735,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   const bool lane = inLane(inst);
   const FlexDirection restDirection = lane ? FlexDirection::Vertical : FlexDirection::Horizontal;
   const float restArtSize = lane ? kLaneArt : kArt;
-  const float restArtRadius = lane ? kLaneArtRadius : kArtRadius;
+  const float restArtRadius = lane ? Style::scaledRadius(kLaneArtRadius) : kArtRadius;
   const float barsH = barsHeight(inst);
   auto bars = ui::node({.width = kBarWidth * 3.0F + kBarGap * 2.0F, .height = barsH});
   inst.bars = bars.get();
@@ -1713,7 +1763,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.mediaGroup = mediaGroup.get();
   const float restFont = Tokens::typeBody.size;
   const auto restWeight = FontWeight::SemiBold;
-  auto restContent = ui::flex(restDirection, {.align = FlexAlign::Center, .gap = Style::spaceSm});
+  auto restContent = ui::flex(
+      restDirection, {.align = FlexAlign::Center, .gap = lane ? Style::spaceSm : Tokens::componentIslandSymbolGap}
+  );
   restContent->addChild(std::move(mediaGroup));
   restContent->addChild(ui::glyph({
       .out = &inst.callGlyph,
@@ -1878,8 +1930,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   );
   inst.title->setLineHeight(Tokens::typeHeadline.line);
   inst.subtitle->setLineHeight(Tokens::typeFootnote.line);
-  inst.secondary->setCustomPalette(livePalette(false));
-  inst.action->setCustomPalette(livePalette(false));
+  inst.secondary->setCustomPalette(livePalette());
+  inst.action->setCustomPalette(livePalette());
   inst.faceNode[static_cast<std::size_t>(Face::Live)] = content.get();
   tint->addChild(std::move(content));
 
@@ -1907,17 +1959,18 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
         .height = kHoverButton,
         .onClick = std::move(onClick),
     });
-    (*out)->setCustomPalette(filled ? onPalette() : livePalette(false));
+    (*out)->setCustomPalette(filled ? onPalette() : livePalette());
     (*out)->setOnEnter([this, instPtr] { hoverEnter(*instPtr); });
     (*out)->setOnLeave([this, instPtr] { hoverLeave(*instPtr); });
     return button;
   };
-  auto hoverArtPlaceholder = artPlaceholder(kHoverArt, kHoverArtRadius, 20.0F);
+  const float hoverArtRadius = Style::innerRadius(cardRadius(kBannerHeight), kBannerPad);
+  auto hoverArtPlaceholder = artPlaceholder(kHoverArt, hoverArtRadius, 20.0F);
   inst.hoverArtPlaceholder = hoverArtPlaceholder.get();
   auto hoverRow = ui::row(
       {.align = FlexAlign::Center, .gap = kHoverGap, .width = inst.width, .height = kHoverArt},
       std::move(hoverArtPlaceholder),
-      ui::image({.out = &inst.hoverArt, .fit = ImageFit::Cover, .radius = kHoverArtRadius, .width = kHoverArt, .height = kHoverArt, .visible = false}),
+      ui::image({.out = &inst.hoverArt, .fit = ImageFit::Cover, .radius = hoverArtRadius, .width = kHoverArt, .height = kHoverArt, .visible = false}),
       ui::column(
           {.align = FlexAlign::Start, .flexGrow = 1.0F},
           ui::label({
@@ -2014,7 +2067,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       ui::glyph({.out = &inst.osdGlyph, .glyphSize = Tokens::componentIslandIcon, .color = liveLabel()}),
       ui::progressBar({
           .out = &inst.osdBar,
-          .fill = colorSpecFromRole(ColorRole::SliderFill),
+          .fill = liveLabel(),
           .track = colorSpecFromRole(ColorRole::SliderTrack),
           .radius = kOsdBarHeight * 0.5F,
           .height = kOsdBarHeight,
@@ -2040,12 +2093,12 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   auto bannerIcon = ui::node({.width = kBannerGlyph, .height = kBannerGlyph});
   auto bannerCircle = iconCircle(&inst.bannerGlyph, kBannerGlyph);
   inst.bannerCircle = bannerCircle.get();
-  bannerCircle->setRadius(Tokens::radiusR8); // the fallback is a tile like the app icon it stands in for
+  bannerCircle->setRadius(Style::scaledRadius(Tokens::radiusR8)); // the fallback is a tile like the app icon it stands in for
   bannerIcon->addChild(std::move(bannerCircle));
   bannerIcon->addChild(ui::image({
       .out = &inst.bannerImage,
       .fit = ImageFit::Cover,
-      .radius = Tokens::radiusR8,
+      .radius = Style::scaledRadius(Tokens::radiusR8),
       .width = kBannerGlyph,
       .height = kBannerGlyph,
       .visible = false,
@@ -2125,9 +2178,14 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .height = Tokens::sizeControlS,
       .visible = false,
       .participatesInLayout = false,
-      .onClick = [this] { closeBanner(); },
+      .onClick =
+          [this, instPtr] {
+            if (drawsBanner(*instPtr)) {
+              closeBanner();
+            }
+          },
   }));
-  inst.bannerClose->setCustomPalette(livePalette(false));
+  inst.bannerClose->setCustomPalette(livePalette());
   inst.bannerClose->setOpacity(0.0F);
   // The pointer leaves restArea when it enters the button, so the button keeps the island hovered too.
   inst.bannerClose->setOnEnter([this, instPtr] {
@@ -2171,7 +2229,11 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .onPress =
           [this, instPtr](const InputArea::PointerData& d) {
             if (d.button == BTN_LEFT) {
-              d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY) : bannerDragEnd(*instPtr);
+              if (d.pressed) {
+                instPtr->pressedBanner = instPtr->bannerSwap.drawn();
+              }
+              d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY)
+                        : bannerDragEnd(*instPtr, InputClock::now);
             } else if (d.button == BTN_RIGHT && d.pressed) {
               openQuietMenu(*instPtr, d.sceneX, d.sceneY);
             }
@@ -2197,6 +2259,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               return;
             }
             const bool fromBanner = instPtr->morph.shown() == Face::Banner;
+            if (fromBanner && m_banner.has_value() && m_banner->id != instPtr->pressedBanner) {
+              return; // another banner took the card since the press
+            }
             const auto source = sheetSource(*instPtr, fromBanner ? Face::Banner : Face::Rest);
             if (inLane(*instPtr)) {
               // The sheet opens beside the pill, where a hover card would lie.
@@ -2293,55 +2358,67 @@ void LiveActivityIsland::loadArt(Instance& inst, Renderer& renderer, const std::
   }
 }
 
-// The resting pill is small glass and flips with its backdrop like the bar islands. A card grows from the pill in
-// place, so it keeps the tone the pill had (no flip on hover); the probe runs only at rest.
-void LiveActivityIsland::onBackdrop(Instance& inst, glass::BackdropSample sample) {
-  if (inst.material == nullptr || !adaptiveLiquid(inst.compositorTint) || inst.morph.shown() != Face::Rest
-      || restHidden(inst) || inst.space.restless) {
+void LiveActivityIsland::syncAppearance(Instance& inst) {
+  if (roleGlass(inst)) {
+    inst.compositorTint = true;
+    showInks(inst);
     return;
   }
-  if (inst.restAppearance.sample(sample)) {
-    syncAppearance(inst);
-    inst.surface->requestRedraw();
+  const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
+  inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
+  applyIslandTone(*inst.material);
+  applyIslandTone(*inst.tint);
+  if (inst.dsk == nullptr || !inst.dsk->hasLiquidProperty()) {
+    return;
+  }
+  const auto send = [&](auto& target) {
+    sendPlainGlass(target, *inst.dsk, Style::islandGlass(), liquid, inst.compositorTint, inst.material);
+  };
+  send(*inst.dsk);
+  for (DskShapeClient* shape : {inst.pillShape.get(), inst.cardShape.get()}) {
+    if (shape != nullptr) {
+      send(*shape);
+    }
   }
 }
 
-void LiveActivityIsland::syncAppearance(Instance& inst) {
-  const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
-  inst.compositorTint = liquid && inst.dsk->hasTintProperty() && Style::compositorDrawsTint();
-  if (!adaptiveLiquid(inst.compositorTint)) {
-    inst.restAppearance.reset();
+bool LiveActivityIsland::drawsBanner(const Instance& inst) const {
+  return m_banner.has_value() && inst.bannerSwap.drawn() == m_banner->id;
+}
+
+bool LiveActivityIsland::syncBannerSwap(Instance& inst) {
+  if (!m_banner.has_value()) {
+    return false;
   }
-  const Face face = inst.morph.shown();
-  const LiquidAppearance& appearance = inst.restAppearance;
-  appearance.apply(*inst.material);
-  appearance.apply(*inst.tint);
-  const auto send = [&](auto& target, const Node* root) {
-    appearance.send(target, *inst.dsk, liquid, inst.compositorTint, root);
-    setSoftRim(target, *inst.dsk, true);
-  };
-  if (inst.dsk != nullptr && inst.dsk->hasLiquidProperty()) {
-    const Node* cardRoot = face == Face::Rest ? inst.material : inst.tint;
-    send(*inst.dsk, cardRoot);
-    if (inst.cardShape != nullptr) {
-      if (inst.pillShape != nullptr) {
-        send(*inst.pillShape, inst.material);
-      }
-      send(*inst.cardShape, cardRoot);
-    }
+  const bool seen = MotionService::instance().enabled() && inst.presence[static_cast<std::size_t>(Face::Banner)] > 0.0F;
+  const auto step = inst.bannerSwap.show(m_banner->id, seen);
+  if (step.start) {
+    auto* instPtr = &inst;
+    inst.animations.cancel(inst.bannerSwapId);
+    inst.bannerSwapId = inst.animations.animateSpring(
+        0.0F, 1.0F, revealSpring(true),
+        [this, instPtr](float t) {
+          if (instPtr->bannerSwap.travel(t, m_banner.has_value() ? m_banner->id : 0)) {
+            instPtr->surface->requestLayout();
+          }
+          applyReveal(*instPtr, instPtr->reveal);
+        },
+        [this, instPtr] {
+          instPtr->bannerSwapId = 0;
+          instPtr->bannerSwap.done();
+          applyReveal(*instPtr, instPtr->reveal);
+        },
+        &inst
+    );
   }
+  return step.fill;
 }
 
 void LiveActivityIsland::applyContent(Instance& inst) {
   Renderer& renderer = inst.surface->renderTarget().renderer();
   syncAppearance(inst);
-  const bool liquid = inst.dsk != nullptr && inst.dsk->hasLiquidProperty() && !Style::reduceTransparency();
   inst.material->setFill(
-      inst.compositorTint ? colorSpecFromRole(materialRole(), 0.0F)
-                          : colorSpecFromRole(
-                                materialRole(), liquid ? Style::islandGlass().tint
-                                                       : Style::glassTint(glass::Kind::Shape, inst.space.backgroundOpacity)
-                            )
+      colorSpecFromRole(materialRole(), inst.compositorTint ? 0.0F : Style::islandGlass().tint)
   );
   inst.tint->setFill(colorSpecFromRole(
       materialRole(), inst.compositorTint ? 0.0F : Style::islandGlass().tint
@@ -2446,7 +2523,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.restWidth = std::min({restCap, std::max(minWidth, restNode->width() + pads)});
   }
   if (restChanged) {
-    startRestChange(inst, inst.restWidth > lastRestWidth);
+    startRestChange(inst, lastRestWidth);
   }
   inst.liveWidth = std::min(inst.width, static_cast<float>(kExpandedWidth));
 
@@ -2465,7 +2542,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.progress->setProgress(std::clamp(*a.progress, 0.0F, 1.0F));
   }
   inst.action->setVisible(!a.actionGlyph.empty());
-  inst.action->setCustomPalette(livePalette(a.actionDestructive));
+  inst.action->setCustomPalette(a.actionDestructive ? destructivePalette(inst.action) : livePalette());
   if (!a.actionGlyph.empty()) {
     inst.action->setGlyph(a.actionGlyph);
   }
@@ -2519,7 +2596,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.faceHeight[static_cast<std::size_t>(Face::HoverMedia)] = static_cast<float>(kBannerHeight);
 
   // Idle hover face.
-  inst.idleTime->setText(timeText());
+  inst.idleTime->setText(clockTime());
   inst.idleDate->setText(fullDateText(nepaliCalendar()));
   std::string event;
   if (m_calendar != nullptr && m_calendar->enabled() && m_calendar->hasData()) {
@@ -2533,12 +2610,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     if (next != nullptr) {
       event = next->title;
       if (!next->allDay) {
-        const std::time_t t = std::chrono::system_clock::to_time_t(next->start);
-        std::tm local{};
-        localtime_r(&t, &local);
-        std::array<char, 16> buffer{};
-        const std::size_t n = std::strftime(buffer.data(), buffer.size(), "%H:%M", &local);
-        event = std::string(buffer.data(), n) + "  " + event;
+        const std::string format = m_config != nullptr ? m_config->config().shell.timeFormat : "%H:%M";
+        event = formatLocalUnixTime(std::chrono::system_clock::to_time_t(next->start), format) + "  " + event;
       }
     }
   }
@@ -2593,7 +2666,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.faceHeight[static_cast<std::size_t>(Face::Osd)] = kOsdHeight;
 
   // Banner face.
-  if (m_banner.has_value()) {
+  const bool fillBanner = syncBannerSwap(inst);
+  if (fillBanner) {
     for (std::size_t i = 0; i < inst.bannerActions.size(); ++i) {
       Button* button = inst.bannerActions[i];
       const bool on = i < m_banner->actions.size();
@@ -2613,7 +2687,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     if (reply == ReplyPhase::Sent || reply == ReplyPhase::Failed) {
       const bool sent = reply == ReplyPhase::Sent;
       inst.bannerReplyNoteGlyph->setGlyph(sent ? "check" : "alert-circle");
-      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::Accent : ColorRole::Danger));
+      inst.bannerReplyNoteGlyph->setColor(colorSpecFromRole(sent ? ColorRole::AccentText : ColorRole::DangerText));
       inst.bannerReplyNoteLabel->setText(i18n::tr(sent ? "notifications.inline-reply.sent" : "notifications.inline-reply.failed"));
     }
     inst.bannerTitle->setText(m_banner->title);
@@ -2624,7 +2698,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerApp->setText(m_banner->appName);
     inst.bannerTime->setText(m_banner->time);
   }
-  if (m_banner.has_value()) {
+  if (fillBanner) {
     const BannerItem& b = *m_banner;
     const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
         (b.critical ? "|critical" : "");
@@ -2658,7 +2732,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       }
     }
   }
-  {
+  if (fillBanner || !m_banner.has_value()) {
     const float fixed = 2.0F * kBannerPad + kBannerGlyph + kHoverGap;
     if (m_banner.has_value() && inst.bannerBody->visible()) {
       // Pango caps maxLines per '\n' paragraph: keep the newest lines (chat bodies append) that fit two lines.
@@ -2756,7 +2830,13 @@ bool LiveActivityIsland::prepareRestChange(Instance& inst, const std::array<Rest
   return changed;
 }
 
-void LiveActivityIsland::startRestChange(Instance& inst, bool grow) {
+void LiveActivityIsland::startRestChange(Instance& inst, float lastRestWidth) {
+  // The compositor's clip keeps its px/s over a new width; so does the content, on the same span.
+  const float pxPerSec = inst.restChangeId != 0 ? inst.animations.velocity(inst.restChangeId) * inst.restSpan : 0.0F;
+  const float drawnWidth = inst.restChangeId != 0 ? lastRestWidth - inst.restSpan * (1.0F - inst.restChange) : lastRestWidth;
+  inst.restSpan = inst.restWidth - drawnWidth;
+  const float velocity = std::abs(inst.restSpan) >= 1.0F ? pxPerSec / inst.restSpan : 0.0F;
+  const bool grow = inst.restWidth > lastRestWidth;
   inst.animations.cancel(inst.restChangeId);
   inst.restChange = 0.0F;
   auto* instPtr = &inst;
@@ -2770,7 +2850,7 @@ void LiveActivityIsland::startRestChange(Instance& inst, bool grow) {
     endRestChange(*instPtr);
     syncBarShapes(*instPtr);
   };
-  inst.restChangeId = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst);
+  inst.restChangeId = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst, velocity);
 }
 
 // P7a (7.6): a part in both states slides from where it was drawn, a leaving one fades out at its old place within a
@@ -2903,8 +2983,9 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     fill->setRadius(b.radius);
   }
   // The pill material shows at rest; every other face sits on the live tint. In the lane the pill stays beside its card.
-  const float restMix =
-      lerp(inst.morph.from() == Face::Rest ? 1.0F : 0.0F, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
+  inst.restMix = lerp(inst.restMixFrom, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
+  inst.presence.travel(static_cast<std::size_t>(inst.morph.shown()), t);
+  const float restMix = inst.restMix;
   const float pillMix = lane ? 1.0F : restMix;
   inst.material->setOpacity(pillMix);
   inst.tint->setOpacity(1.0F - restMix);
@@ -2927,27 +3008,25 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   for (std::size_t i = 0; i < kFaceCount; ++i) {
     const auto f = static_cast<Face>(i);
     Node* node = inst.faceNode[i];
-    float opacity = 0.0F;
-    float scale = 1.0F;
-    if (f == inst.morph.shown()) {
-      // 7.4: the incoming face starts at 50 % of the travel and fades in over the next 30 %.
-      opacity = std::clamp((t - 0.5F) / 0.3F, 0.0F, 1.0F);
-      scale = kFaceScale + (1.0F - kFaceScale) * opacity;
-    } else if (f == inst.morph.from()) {
-      // The outgoing face fades out at once (fade_out is about a quarter of the travel) and shrinks to 0.92.
-      const float out = std::clamp(t * 4.0F, 0.0F, 1.0F);
-      opacity = 1.0F - out;
-      scale = 1.0F - (1.0F - kFaceScale) * out;
-    }
+    float opacity = inst.presence[i] * (f == Face::Banner ? inst.bannerSwap.text() : 1.0F);
+    float scale = kFaceScale + (1.0F - kFaceScale) * opacity;
     if (lane && f == Face::Rest) {
       opacity = 1.0F;
       scale = 1.0F;
+    }
+    const Rect r = cardRect(inst, f);
+    float moveX = 0.0F;
+    float moveY = 0.0F;
+    if (f != Face::Rest && !inst.morph.settled() && r.w > 0.0F && r.h > 0.0F) {
+      // 7.4: a face stays inside the moving shape: on its centre and never larger than it.
+      scale = std::min({scale, cur.w / r.w, cur.h / r.h});
+      moveX = cur.x - r.x + (cur.w - r.w) * 0.5F;
+      moveY = cur.y - r.y + (cur.h - r.h) * 0.5F;
     }
     node->setVisible(opacity > 0.0F);
     node->setOpacity(opacity);
     node->setTransformOrigin(node->width() * 0.5F, node->height() * 0.5F);
     node->setScale(MotionService::instance().enabled() ? scale : 1.0F);
-    const Rect r = cardRect(inst, f);
     if (f == Face::Rest) {
       node->setPosition(
           std::round(
@@ -2956,7 +3035,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
           std::round(restR.y + (inLane(inst) ? inst.restPadTop : (restR.h - node->height()) * 0.5F) - pillBox.y)
       );
     } else {
-      node->setPosition(r.x - box.x, r.y - box.y);
+      node->setPosition(r.x + moveX - box.x, r.y + moveY - box.y);
     }
   }
 
@@ -2977,12 +3056,6 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // A faded-out pill draws nothing at all; syncBarShapes and barsDrawn stop its loops (restHidden).
   inst.sceneRoot->setVisible(!restHidden(inst));
-  if (inst.dsk != nullptr) {
-    inst.dsk->setBackdropProbe(
-        adaptiveLiquid(inst.compositorTint) && shown > 0.01F && !restHidden(inst) && !inst.space.restless
-        && inst.morph.shown() == Face::Rest
-    );
-  }
   if (lane) {
     syncLanePill(inst, shown > 0.01F && !restHidden(inst));
   }
@@ -3012,9 +3085,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     if (shown <= 0.01F) {
       inst.surface->clearGlassCard();
     } else {
-      inst.surface->setGlassCard(
-          GlassCard{.rect = GlassRect::from({ix, iy, iw, ih}), .radius = cur.radius * k, .softRim = true}
-      );
+      inst.surface->setGlassCard(GlassCard{.rect = GlassRect::from({ix, iy, iw, ih}), .radius = cur.radius * k});
     }
   } else {
     std::vector<InputRect> blur = shown <= 0.01F || inst.cardShape != nullptr
@@ -3095,6 +3166,9 @@ void LiveActivityIsland::syncContentRegion(Instance& inst, bool shown, std::opti
 void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity) {
   // The outgoing card is the last laid-out target: the model may already have dropped its content (m_osd).
   const Rect fromRect = inst.to;
+  inst.leftRect[static_cast<std::size_t>(inst.morph.shown())] = fromRect;
+  inst.presence.begin();
+  inst.restMixFrom = inst.restMix;
   inst.from = inst.cur;
   inst.reveal = 0.0F;
   auto* instPtr = &inst;
@@ -3213,7 +3287,6 @@ std::unique_ptr<Node> LiveActivityIsland::privacyFace(Instance& inst) {
     );
     slot.title->setLineHeight(Tokens::typeHeadline.line);
     slot.detail->setLineHeight(Tokens::typeFootnote.line);
-    slot.stop->setCustomPalette(livePalette(true));
     slot.row = row.get();
     face->addChild(std::move(row));
   }
@@ -3229,6 +3302,7 @@ void LiveActivityIsland::layoutPrivacy(Instance& inst, Renderer& renderer) {
       continue;
     }
     const island_privacy::Row& row = inst.privacyRows[i];
+    slot.stop->setCustomPalette(destructivePalette(slot.stop));
     slot.iconBg->setFill(colorSpecFromRole(privacyRole(row.kinds)));
     slot.icon->setGlyph(privacyGlyph(row.kinds));
     switch (row.owner) {
@@ -3284,7 +3358,7 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
         .onClick = [this, instPtr = &inst, i] { bannerAction(*instPtr, i); },
     }));
     if (i > 0) {
-      inst.bannerActions[i]->setCustomPalette(livePalette(false));
+      inst.bannerActions[i]->setCustomPalette(livePalette());
     }
   }
   inst.bannerButtons = row.get();
@@ -3302,7 +3376,7 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
           .out = &inst.bannerReplyNoteGlyph,
           .glyph = "check",
           .glyphSize = Tokens::sizeSymbol,
-          .color = colorSpecFromRole(ColorRole::Accent),
+          .color = colorSpecFromRole(ColorRole::AccentText),
       }),
       ui::label({
           .out = &inst.bannerReplyNoteLabel,
@@ -3322,7 +3396,7 @@ std::unique_ptr<Node> LiveActivityIsland::bannerActionRow(Instance& inst) {
 }
 
 void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
-  if (!m_banner.has_value() || index >= m_banner->actions.size()) {
+  if (!drawsBanner(inst) || index >= m_banner->actions.size()) {
     return;
   }
   if (m_banner->actions[index].first == kInlineReplyKey) {
@@ -3365,22 +3439,27 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
   if (inst.morph.shown() != Face::Banner || inst.dsk == nullptr || !MotionService::instance().enabled()) {
     return;
   }
-  if (!m_banner.has_value()) {
+  if (!drawsBanner(inst)) {
     return;
   }
   inst.dragSpring.reset();
   inst.scrollEnd.stop();
   inst.dragBannerId = m_banner->id;
   inst.dragging = true;
-  inst.dragMoved = false;
-  inst.dragAxis = BannerSwipeAxis::Undecided;
-  inst.dragStartX = x;
-  inst.dragStartY = y;
-  inst.dragTravelX = 0.0F;
-  inst.dragTravelY = 0.0F;
-  inst.dragLastTravel = 0.0F;
-  inst.dragLastAt = std::chrono::steady_clock::now();
-  inst.dragVelocity = 0.0F;
+  // A card caught on its way starts from where it is, along the axis it moves on, and the catch is no click.
+  const bool caught = inst.dragAxis != BannerSwipeAxis::Undecided && std::abs(inst.dragOffset) >= 0.5F;
+  inst.dragMoved = caught;
+  if (!caught) {
+    inst.dragAxis = BannerSwipeAxis::Undecided;
+  }
+  const float travel = caught ? bannerSwipeTravel(inst.dragOffset, bannerLimit(inst)) : 0.0F;
+  const bool horizontal = inst.dragAxis == BannerSwipeAxis::Horizontal;
+  inst.dragTravelX = horizontal ? travel : 0.0F;
+  inst.dragTravelY = horizontal ? 0.0F : travel;
+  inst.dragStartX = x - inst.dragTravelX;
+  inst.dragStartY = y - inst.dragTravelY;
+  inst.dragSpeed.clear();
+  pushDragSpeed(inst, caught ? inst.dragOffset : 0.0F);
 }
 
 std::size_t LiveActivityIsland::bannerPeekCount(const Instance& inst) const {
@@ -3469,7 +3548,7 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   }
   if (bannerDragStale(inst)) {
     inst.dragging = false;
-    startBannerSpring(inst, false);
+    startBannerSpring(inst, false, bannerDragSpeed(inst, InputClock::now));
     return;
   }
   inst.dragAxis = bannerSwipeAxis(inst.dragAxis, dx, dy);
@@ -3478,18 +3557,20 @@ void LiveActivityIsland::bannerDragTravel(Instance& inst, float dx, float dy) {
   }
   inst.dragMoved = true;
   const float travel = inst.dragAxis == BannerSwipeAxis::Horizontal ? dx : dy;
-  const auto now = std::chrono::steady_clock::now();
-  const float dtMs = std::chrono::duration<float, std::milli>(now - inst.dragLastAt).count();
-  // Samples closer than 4 ms are merged into the next one: they would give a wild speed.
-  if (dtMs >= 4.0F) {
-    inst.dragVelocity = dtMs < 80.0F ? std::clamp((travel - inst.dragLastTravel) / dtMs, -4.0F, 4.0F) : 0.0F;
-    inst.dragLastTravel = travel;
-    inst.dragLastAt = now;
-  }
   applyBannerOffset(inst, bannerSwipeOffset(travel, bannerLimit(inst)));
+  pushDragSpeed(inst, inst.dragOffset);
 }
 
-void LiveActivityIsland::bannerDragEnd(Instance& inst) {
+void LiveActivityIsland::pushDragSpeed(Instance& inst, float offset) {
+  inst.dragAt = InputClock::now;
+  inst.dragSpeed.push(offset, inst.dragAt);
+}
+
+float LiveActivityIsland::bannerDragSpeed(const Instance& inst, std::uint32_t at) {
+  return static_cast<float>(std::clamp(inst.dragSpeed.velocity(at), -4000.0, 4000.0));
+}
+
+void LiveActivityIsland::bannerDragEnd(Instance& inst, std::uint32_t at) {
   inst.scrollEnd.stop();
   if (!inst.dragging) {
     return;
@@ -3498,12 +3579,8 @@ void LiveActivityIsland::bannerDragEnd(Instance& inst) {
   if (!inst.dragMoved) {
     return;
   }
-  if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - inst.dragLastAt).count() > 80.0F) {
-    inst.dragVelocity = 0.0F;
-  }
-  startBannerSpring(
-      inst, !bannerDragStale(inst) && bannerSwipeDismisses(inst.dragOffset, inst.dragVelocity, bannerLimit(inst))
-  );
+  const float speed = bannerDragSpeed(inst, at);
+  startBannerSpring(inst, !bannerDragStale(inst) && bannerSwipeDismisses(inst.dragOffset, speed, bannerLimit(inst)), speed);
 }
 
 // A two-finger scroll over the banner drags it as a finger would, whatever the natural scrolling setting: the travel
@@ -3523,7 +3600,8 @@ bool LiveActivityIsland::bannerScroll(Instance& inst, const InputArea::PointerDa
   bannerDragTravel(inst, inst.dragTravelX, inst.dragTravelY);
   auto* instPtr = &inst;
   inst.scrollEnd.start(kScrollEnd, [this, instPtr] {
-    bannerDragEnd(*instPtr);
+    // The fingers left at the last event; the wait since then is no rest.
+    bannerDragEnd(*instPtr, instPtr->dragAt);
     // No click follows a scroll: the next click must not be taken for the end of a drag.
     instPtr->dragMoved = false;
   });
@@ -3748,7 +3826,7 @@ void LiveActivityIsland::closeBanner() {
   }
 }
 
-void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss) {
+void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss, float speed) {
   // The card keeps one row or column on the output: a surface with nothing visible gets no frame callbacks, and its
   // client would never draw again.
   const float target = dismiss ? bannerLimit(inst) : 0.0F;
@@ -3758,7 +3836,7 @@ void LiveActivityIsland::startBannerSpring(Instance& inst, bool dismiss) {
   const Tokens::Spring& token = horizontal ? (reduced ? Tokens::springClose : Tokens::springPage)
       : dismiss                             ? Tokens::springCollapse
                                             : Tokens::springMorph;
-  const float velocity = horizontal && reduced ? 0.0F : inst.dragVelocity * 1000.0F;
+  const float velocity = horizontal && reduced ? 0.0F : speed;
   inst.dragDismiss = dismiss;
   inst.dragSpring.emplace(inst.dragOffset, target, Style::spring(token), velocity);
   inst.surface->requestFrameTick();
@@ -3788,6 +3866,8 @@ void LiveActivityIsland::stepBannerSpring(Instance& inst, float deltaMs) {
 void LiveActivityIsland::finishBannerDrag(Instance& inst, bool dismiss) {
   auto* instPtr = &inst;
   if (dismiss && m_banner.has_value() && m_banner->id == inst.dragBannerId) {
+    // Off the output nothing has to fade: a banner that comes next must not bring the swiped one's text back.
+    inst.bannerSwap.forget();
     endBanner();
     // The card is off the output: settle the new face at once, then bring the surface back.
     MorphHost host{*this, *instPtr};
@@ -3882,6 +3962,19 @@ void LiveActivityIsland::syncHoverProgress(Instance& inst) {
   const auto position = mpris != nullptr ? mpris->positionActive() : std::nullopt;
   const bool known = player.has_value() && player->lengthUs > 0 && position.has_value();
   inst.hoverProgress->setProgress(known ? std::clamp(static_cast<float>(*position) / static_cast<float>(player->lengthUs), 0.0F, 1.0F) : 0.0F);
+  if (!known || player->playbackStatus != PlaybackStatus::Playing || inst.morph.shown() != Face::HoverMedia) {
+    inst.hoverTick.stop();
+    return;
+  }
+  // One wakeup per pixel of travel re-reads the projected position.
+  const float width = std::max(1.0F, inst.hoverProgress->width());
+  const auto interval = std::chrono::milliseconds(
+      static_cast<std::int64_t>(std::clamp(static_cast<float>(player->lengthUs / 1000) / width, 250.0F, 1000.0F))
+  );
+  inst.hoverTick.start(interval, [this, instPtr = &inst] {
+    syncHoverProgress(*instPtr);
+    instPtr->surface->requestRedraw();
+  });
 }
 
 void LiveActivityIsland::stepBars(Instance& inst, float deltaMs) {
@@ -3890,9 +3983,6 @@ void LiveActivityIsland::stepBars(Instance& inst, float deltaMs) {
     return;
   }
   inst.barsPhase += deltaMs / 1000.0F;
-  if (inst.morph.shown() == Face::HoverMedia && inst.hoverProgress != nullptr) {
-    syncHoverProgress(inst);
-  }
   bool settled = true;
   if (inst.bars != nullptr) {
     PipeWireSpectrum* spectrum = m_spectrum ? m_spectrum() : nullptr;
@@ -3932,17 +4022,14 @@ bool LiveActivityIsland::realSpectrum() const {
   return spectrum != nullptr && m_spectrumListener != 0 && !spectrum->idle();
 }
 
-// The client draws this instance's bars: real spectrum levels, the hover face, or Rest without compositor bar shapes.
+// The client draws this instance's bars: Rest is on screen, or still leaving it, without compositor bar shapes.
 bool LiveActivityIsland::barsDrawn(const Instance& inst, bool real) const {
-  return inst.morph.shown() == Face::HoverMedia || (inst.morph.shown() != Face::Rest && real)
-      || (inst.morph.shown() == Face::Rest && inst.mediaGroup != nullptr && inst.mediaGroup->visible()
-          && (real || !inst.barShapeKey) && !restUnderFullscreen(inst) && !restHidden(inst));
+  return (inst.morph.shown() == Face::Rest || !inst.morph.settled()) && inst.mediaGroup != nullptr && inst.mediaGroup->visible()
+      && (real || !inst.barShapeKey) && !restUnderFullscreen(inst) && !restHidden(inst);
 }
 
-// The bars move without new data (fake levels, the hover progress), so the instance asks for every frame tick.
-bool LiveActivityIsland::barsLoop(const Instance& inst, bool real) const {
-  return barsDrawn(inst, real) && (inst.morph.shown() == Face::HoverMedia || !real);
-}
+// Fake levels move without new data, so the instance asks for every frame tick.
+bool LiveActivityIsland::barsLoop(const Instance& inst, bool real) const { return barsDrawn(inst, real) && !real; }
 
 void LiveActivityIsland::syncBarShapes(Instance& inst) {
   std::optional<std::array<float, 6>> key;
@@ -4000,8 +4087,8 @@ void LiveActivityIsland::syncBarShapes(Instance& inst) {
 }
 
 void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
-  if (inst.morph.shown() != Face::Banner || !m_banner.has_value() || m_notifications == nullptr) {
-    return;
+  if (inst.morph.shown() != Face::Banner || !drawsBanner(inst) || m_notifications == nullptr) {
+    return; // no banner, or another one is taking the card
   }
   if (m_quietMenu == nullptr) {
     m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);

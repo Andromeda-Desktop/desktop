@@ -2,6 +2,7 @@
 
 #include "render/scene/input_area.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/scroll_motion.h"
 #include "ui/controls/scrollbar.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -44,7 +45,8 @@ public:
   // viewport, under the same layout-time semantics. Ignored once the node has
   // left content(), so callers need not clear it when they drop the node.
   void requestScrollIntoView(const Node* target);
-  void scrollBy(float delta);
+  // `notches`: the signed turn of the wheel that asks for it, which speeds it up; 0 = none.
+  void scrollBy(float delta, float notches = 0.0F);
   using DragHover = std::shared_ptr<const ScrollView*>;
   void dragHover(DragHover& token, float sceneX, float sceneY);
   void setScrollbarVisible(bool visible);
@@ -64,6 +66,9 @@ public:
   void setViewportPaddingV(float padding);
   // A vertical view fades its content to clear over up to `length` px at an edge with more content past it.
   void setEdgeFade(float length);
+  // Draws the view `side` px wider at its trailing edge (negative: the bar alone moves in) and `below` px taller than its
+  // layout, while a pane it is in moves to the size of that layout.
+  void showRoom(float side, float below);
   void setFill(const ColorSpec& fill);
   void setFill(const Color& fill);
   void clearFill();
@@ -77,7 +82,7 @@ public:
   void setCardStyle(float scale = 1.0F, float fillOpacity = 1.0F, bool showBorder = Style::cardBordersEnabled());
   void bindState(ScrollViewState* state);
   // Paging: the view rests on multiples of `step` (0 = off). A release or a wheel gesture springs to one page
-  // (spring.page, carrying the release velocity); the ends rubber-band while dragging.
+  // (spring.page, carrying the release velocity).
   void setPaging(float step);
   void scrollToPage(std::size_t page);
   void setOnScrollChanged(std::function<void(float)> callback);
@@ -91,9 +96,12 @@ public:
   void dragMove(float position);
   void dragEnd() { releaseDrag(); }
 
-  [[nodiscard]] float scrollOffset() const noexcept { return m_scrollOffset; }
-  [[nodiscard]] float maxScrollOffset() const noexcept { return m_maxScrollOffset; }
-  [[nodiscard]] bool scrollable() const noexcept { return m_maxScrollOffset > 0.0F; }
+  // Always within 0 and maxScrollOffset().
+  [[nodiscard]] float scrollOffset() const noexcept { return m_scroll.offset(); }
+  // Where the content is drawn: past the range while an end gives way to a finger or springs back.
+  [[nodiscard]] float scrollPosition() const noexcept { return m_scroll.position(); }
+  [[nodiscard]] float maxScrollOffset() const noexcept { return m_scroll.last(); }
+  [[nodiscard]] bool scrollable() const noexcept { return m_scroll.last() > 0.0F; }
   [[nodiscard]] ScrollOrientation orientation() const noexcept { return m_orientation; }
 
   [[nodiscard]] float contentViewportWidth(bool reserveScrollbarGutter = false) const noexcept;
@@ -120,17 +128,9 @@ private:
   void applyPalette();
   void onPaletteToneChanged() override { applyPalette(); }
   void applyScrollOffset();
-  void applyScrollOffsetValue(float offset, bool allowOverscroll = false);
+  void scrollShown(bool moved);
   void releaseDrag();
-  void stopScrollAnimation();
-  void jumpTo(float offset);
-  void animateScrollTo(float target, float velocityPxPerS = 0.0F);
-  void startFling();
-  void settlePage(float velocityPxPerMs);
-  void springToPage(std::size_t page, float velocityPxPerS);
-  [[nodiscard]] std::size_t pageCount() const noexcept;
   void updateTouchScrollAxis();
-  [[nodiscard]] float clampOffset(float offset) const noexcept;
 
   RectNode* m_background = nullptr;
   InputArea* m_viewportArea = nullptr;
@@ -154,18 +154,12 @@ private:
   ContentAlign m_contentAlign = ContentAlign::Centre;
   float m_viewportPaddingV = Style::spaceSm;
   float m_edgeFade = 0.0F;
-  float m_scrollOffset = 0.0F;
-  float m_targetScrollOffset = 0.0F;
-  float m_maxScrollOffset = 0.0F;
+  ScrollMotion m_scroll;
   bool m_measuring = false;
   float m_contentScale = 1.0F;
   float m_scrollWheelStep = Style::scrollWheelStep;
-  float m_dragStartPosition = 0.0F;
-  float m_dragStartOffset = 0.0F;
   float m_lastDragPosition = 0.0F;
-  float m_dragVelocity = 0.0F;
-  std::chrono::steady_clock::time_point m_lastDragSampleAt;
-  std::uint32_t m_scrollAnimId = 0;
+  float m_pixelScale = 1.0F;
   std::weak_ptr<const ScrollView*> m_hoverToken;
   std::uint32_t m_hoverAnim = 0;
   float m_hoverSpeed = 0;
@@ -181,6 +175,5 @@ private:
   // The pointer moves the content (wheel, touchpad, drag, scrollbar): hover follows the rows passing under it.
   // A scroll the app asks for (keyboard highlight, scroll into view) leaves hover until the pointer moves.
   bool m_pointerScroll = false;
-  float m_pageStep = 0.0F;
   ScrollOrientation m_orientation = ScrollOrientation::Vertical;
 };

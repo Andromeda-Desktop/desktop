@@ -49,6 +49,17 @@ namespace andromeda {
     m_animH.retarget(height, durationMs, curve);
   }
 
+  void ViewPresentation::settleTo(int width, int height, const SpringConfig& spring, std::array<double, 2> speed) {
+    m_animW.snap(m_width);
+    m_animW.settleSpring(width, spring, speed[0]);
+    m_animH.snap(m_height);
+    m_animH.settleSpring(height, spring, speed[1]);
+  }
+
+  std::array<double, 2> ViewPresentation::speed() const {
+    return {m_animW.animating() ? m_animW.velocity() : 0.0, m_animH.animating() ? m_animH.velocity() : 0.0};
+  }
+
   void ViewPresentation::snapTo(int width, int height) {
     m_animW.snap(width);
     m_animH.snap(height);
@@ -184,7 +195,7 @@ namespace andromeda {
   // Buffer crop
   void ViewPresentation::applyCrop(
       wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& geometry, const wlr_box& content,
-      const wlr_box& surfaceClip, int shiftX, int shiftY
+      const wlr_box& surfaceClip, int shiftX, int shiftY, bool extend
   ) const {
     // The root surface's own tree: subsurface positions are relative to it.
     wlr_scene_node* rootTree = nullptr;
@@ -211,7 +222,7 @@ namespace andromeda {
       int y = 0;
       wlr_scene_node_coords(&buffer->node.parent->node, &x, &y);
       const PresentedPiece piece =
-          presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height, shiftX, shiftY);
+          presentedPiece(base, geometry, content, surfaceClip, x - rootX, y - rootY, width, height, shiftX, shiftY, extend);
       if (piece.dest.width <= 0 || piece.dest.height <= 0) {
         wlr_scene_node_set_enabled(&buffer->node, false);
         return;
@@ -220,6 +231,7 @@ namespace andromeda {
       wlr_scene_node_set_position(&buffer->node, piece.dest.x - (x - rootX), piece.dest.y - (y - rootY));
       wlr_scene_buffer_set_source_box(buffer, &piece.src);
       wlr_scene_buffer_set_dest_size(buffer, piece.dest.width, piece.dest.height);
+      wlr_scene_buffer_set_fill_box(buffer, &piece.fill);
     };
     forTreeSurfaceBuffers(&tree->node, surface, apply);
   }
@@ -234,6 +246,7 @@ namespace andromeda {
             return;
           }
           wlr_scene_buffer_set_source_box(buffer, nullptr);
+          wlr_scene_buffer_set_fill_box(buffer, nullptr);
           int width = 0;
           int height = 0;
           wlr_scene_surface_get_size(sceneSurface, &width, &height);

@@ -878,7 +878,7 @@ namespace {
     std::erase(uuid, '-');
     const std::string busUnit = !appName.empty()
         ? std::format("app-{}@{}.service", escapeSystemdUnitName(appName), uuid)
-        : std::format("app-noctalia-{}.service", uuid);
+        : std::format("app-andromeda-{}.service", uuid);
     if (!uuid.empty() && startSystemdServiceOverBus(args, activationToken, workingDir, busUnit, !appName.empty(), onUnconfirmed)) {
       return true;
     }

@@ -1131,6 +1131,8 @@ namespace ui {
           : m_height(height), m_scale(scale), m_endSize(endSize) {}
 
       void setInput(Input* input) noexcept { m_input = input; }
+      // The last trailing node: the end inset follows it while it shows.
+      void setEnd(const Node* end) noexcept { m_end = end; }
 
       // Rulebook 11: the ring shows while the field has focus and the last input was the keyboard's.
       void showFocusRing() {
@@ -1184,15 +1186,16 @@ namespace ui {
         const float base = m_height.value_or(textScale >= Tokens::typeRulesTextScaleXl ? Tokens::sizeControlL
                                                                                          : Tokens::sizeControlM);
         const float h = base * m_scale;
-        if (h == m_applied) {
+        const float endSize = m_end != nullptr && m_end->visible() ? m_endSize : 0.0F;
+        if (std::pair{h, endSize} == m_applied) {
           return;
         }
-        m_applied = h;
+        m_applied = {h, endSize};
         setMinHeight(h);
         setMaxHeight(h);
         setRadius(h / 2.0F);
-        const float endInset = (h - m_endSize * m_scale) / 2.0F; // R5: concentric with the end cap
-        setPadding(0.0F, m_endSize > 0.0F ? endInset : Tokens::spaceP8 * m_scale, 0.0F,
+        const float endInset = (h - endSize * m_scale) / 2.0F; // R5: concentric with the end cap
+        setPadding(0.0F, endSize > 0.0F ? endInset : Tokens::spaceP8 * m_scale, 0.0F,
                    (h - Tokens::sizeSymbol * m_scale) / 2.0F);
         if (m_input != nullptr) {
           m_input->setControlHeight(h);
@@ -1204,10 +1207,40 @@ namespace ui {
       float m_endSize;
       Input* m_input = nullptr;
       Flex* m_ring = nullptr;
-      float m_applied = 0.0F;
+      const Node* m_end = nullptr;
+      std::pair<float, float> m_applied{}; // height px, logical end size
     };
 
   } // namespace
+
+  std::unique_ptr<Flex> emptyState(EmptyStateProps props) {
+    const float s = props.scale;
+    auto column = ui::column({.align = FlexAlign::Center, .gap = 0.0F, .maxWidth = Tokens::componentEmptyMaxWidth * s});
+    const auto space = [&column, s](float height) { column->addChild(node({.height = height * s})); };
+    column->addChild(glyph({.glyph = std::move(props.glyph), .glyphSize = Tokens::componentEmptySymbol * s,
+                            .color = colorSpecFromRole(ColorRole::Label3)}));
+    space(Tokens::spaceP16);
+    auto title = label({.text = std::move(props.title), .fontSize = Tokens::typeTitle3.size * s,
+                        .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2,
+                        .textAlign = TextAlign::Center, .ellipsize = props.titleEllipsize});
+    title->setLineHeight(Tokens::typeTitle3.line * s);
+    column->addChild(std::move(title));
+    if (!props.body.empty()) {
+      space(Tokens::spaceP4);
+      auto body = label({.text = std::move(props.body), .fontSize = Tokens::typeParagraph.size * s,
+                         .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 2, .textAlign = TextAlign::Center,
+                         .ellipsize = TextEllipsize::End});
+      body->setLineHeight(Tokens::typeParagraph.line * s);
+      column->addChild(std::move(body));
+    }
+    if (props.action) {
+      space(Tokens::spaceP16);
+      column->addChild(std::move(props.action));
+    }
+    auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 0.0F, .flexGrow = 1.0F});
+    box->addChild(std::move(column));
+    return box;
+  }
 
   std::unique_ptr<Flex> searchCapsule(SearchCapsuleProps props) {
     const float s = props.scale;
@@ -1234,10 +1267,10 @@ namespace ui {
       *props.out = field;
     }
     if (!props.keycap.empty()) {
-      capsule->addChild(keycap({.text = props.keycap, .scale = s}));
+      capsule->setEnd(capsule->addChild(keycap({.text = props.keycap, .scale = s})));
     }
     for (auto& node : props.trailing) {
-      capsule->addChild(std::move(node));
+      capsule->setEnd(capsule->addChild(std::move(node)));
     }
     if (props.focusRing) {
       capsule->showFocusRing();

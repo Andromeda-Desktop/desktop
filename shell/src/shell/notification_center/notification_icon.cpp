@@ -24,9 +24,9 @@ NotificationIconResult loadNotificationIcon(
     Image& image, Renderer& renderer, const NotificationIconSource& source, IconResolver* resolver,
     const ImageRequest& request, const NotificationIconRemote* remote
 ) {
-  constexpr std::string_view kGlyphPrefix = "noctalia-glyph:";
-  const bool glyph = source.icon.starts_with(kGlyphPrefix);
-  NotificationIconResult result{.glyph = glyph ? std::string(source.icon.substr(kGlyphPrefix.size())) : "bell"};
+  const std::optional<std::string_view> named = glyphIconName(source.icon);
+  const bool glyph = named.has_value();
+  NotificationIconResult result{.glyph = std::string(named.value_or("bell"))};
 
   const NotificationImageData* raw = source.raw;
   if (raw != nullptr && raw->width > 0 && raw->height > 0 && !raw->data.empty() && raw->bitsPerSample == 8

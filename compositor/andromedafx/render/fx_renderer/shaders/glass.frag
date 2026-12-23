@@ -1,0 +1,282 @@
+#define UPSAMPLE % d
+// 0 draws only the flat face, past the bezel and the corners (glass_interior).
+#define EDGE % d
+// The half-resolution level already holds the face's colours (GLASS_TONED).
+#define TONED % d
+
+// Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
+// protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
+// Colours are encoded; "logical" lengths are divided by glass_scale, the others are render px.
+
+precision highp float;
+
+varying highp vec2 v_texcoord;
+
+uniform sampler2D tex;
+uniform float alpha;
+
+#if UPSAMPLE
+// tex holds the half-resolution blur level: the last upsample of blur2.frag happens here.
+uniform float radius;
+uniform vec2 halfpixel;
+uniform vec4 sample_bounds;
+// The level is smooth enough to be read once per pixel (blur_reads_once).
+uniform bool single_tap;
+#else
+// The blur's sharp source, mixed over it by source_mix.
+uniform sampler2D source_tex;
+uniform float source_mix;
+#endif
+
+// Darkest and brightest tone, curve, colour boost: under white ink, under black ink.
+uniform vec4 glass_white;
+uniform vec4 glass_black;
+// 0 white ink to 1 black ink; how much the glass exists, 0 to 1.
+uniform vec2 glass_state;
+// Transfer function of a linear work buffer (1 sRGB, 8 gamma 2.2), 0 when it is encoded.
+uniform int glass_linear;
+
+float glass_tone(float v, vec3 range, bool black) {
+  return black ? range.y - (range.y - range.x) * (1.0 - pow(v, range.z))
+               : range.x + (range.y - range.x) * (1.0 - pow(1.0 - v, range.z));
+}
+
+vec3 glass_encoded(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  if (glass_linear == 0) {
+    return c;
+  }
+  return glass_linear == 1 ? mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c))
+                           : pow(c, vec3(1.0 / 2.2));
+}
+
+vec3 glass_decoded(vec3 c) {
+  if (glass_linear == 0) {
+    return c;
+  }
+  return glass_linear == 1 ? mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)) : pow(c, vec3(2.2));
+}
+
+float glass_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Colour shrinks with the room the range leaves it, so no hue clips.
+vec3 glass_face(vec3 c) {
+  float v = glass_luma(c);
+  float ink = glass_state.x;
+  float tone;
+  float room;
+  if (ink <= 0.0) {
+    tone = glass_tone(v, glass_white.xyz, false);
+    room = (tone - glass_white.x) / max(v, 0.02);
+  } else if (ink >= 1.0) {
+    tone = glass_tone(v, glass_black.xyz, true);
+    room = (glass_black.y - tone) / max(1.0 - v, 0.02);
+  } else {
+    tone = mix(glass_tone(v, glass_white.xyz, false), glass_tone(v, glass_black.xyz, true), ink);
+    room = mix((tone - glass_white.x) / max(v, 0.02), (glass_black.y - tone) / max(1.0 - v, 0.02), ink);
+  }
+  float chroma = mix(glass_white.w, glass_black.w, ink) * clamp(room, 0.0, 1.0);
+  return clamp(mix(v, tone, glass_state.y) + (c - v) * mix(1.0, chroma, glass_state.y), 0.0, 1.0);
+}
+
+#if EDGE
+// One UV step per render px.
+uniform vec2 glass_texel;
+// Render px per logical px.
+uniform float glass_scale;
+// Logical bezel width, bend, light strength, hairline strength.
+uniform vec4 glass_edge;
+// Logical hairline half width, logical short side.
+uniform vec2 glass_line;
+// The screen's vertical in render space.
+uniform vec2 glass_up;
+// Pointer light: x, y, reach, strength.
+uniform vec4 light;
+// Up to four shapes (x, y, width, height) that join by a smooth union over glass_merge. A negative first radius means
+// the quad's own corners, which can differ and flare.
+uniform int glass_count;
+uniform vec4 glass_shapes[4];
+uniform float glass_radii[4];
+uniform float glass_merge;
+// cos, sin of the first shape's clockwise rotation about its centre.
+uniform vec2 glass_rotation;
+
+uniform vec2 size;
+uniform vec2 position;
+uniform float radius_top_left;
+uniform float radius_top_right;
+uniform float radius_bottom_left;
+uniform float radius_bottom_right;
+
+uniform vec2 clip_size;
+uniform vec2 clip_position;
+uniform float clip_radius_top_left;
+uniform float clip_radius_top_right;
+uniform float clip_radius_bottom_left;
+uniform float clip_radius_bottom_right;
+
+float surface_alpha(vec2 size, vec2 position, float tl, float tr, float bl, float br);
+float corner_alpha(vec2 size, vec2 position, bool is_cutout, float tl, float tr, float bl, float br);
+float rounded_rect_distance_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
+float body_distance_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
+vec2 rounded_rect_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
+vec2 body_normal_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
+vec2 lens_mirror(vec2 uv);
+float smooth_union(float a, float b, float k);
+float pointer_near(vec2 p, vec4 light);
+
+float glass_distance(vec2 p) {
+  if (glass_radii[0] < 0.0) {
+    return body_distance_at(p, size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
+  }
+  float r = glass_radii[0];
+  float d = rounded_rect_distance_at(p, glass_shapes[0].zw, glass_shapes[0].xy, r, r, r, r);
+  for (int i = 1; i < 4; ++i) {
+    if (i >= glass_count) {
+      break;
+    }
+    r = glass_radii[i];
+    d = smooth_union(d, rounded_rect_distance_at(p, glass_shapes[i].zw, glass_shapes[i].xy, r, r, r, r), glass_merge);
+  }
+  return d;
+}
+
+vec2 glass_normal(vec2 p) {
+  if (glass_count >= 2) {
+    vec2 g = vec2(glass_distance(p + vec2(1.0, 0.0)) - glass_distance(p - vec2(1.0, 0.0)),
+                  glass_distance(p + vec2(0.0, 1.0)) - glass_distance(p - vec2(0.0, 1.0)));
+    return length(g) > 0.0 ? normalize(g) : vec2(0.0);
+  }
+  if (glass_radii[0] < 0.0) {
+    return body_normal_at(p, size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
+  }
+  float r = glass_radii[0];
+  return rounded_rect_normal_at(p, glass_shapes[0].zw, glass_shapes[0].xy, r, r, r, r);
+}
+
+// A point in the unrotated frame of the first shape, and a direction of that frame on screen.
+vec2 glass_frame(vec2 p) {
+  vec2 c = glass_shapes[0].xy + glass_shapes[0].zw * 0.5;
+  vec2 d = p - c;
+  return c + vec2(glass_rotation.x * d.x + glass_rotation.y * d.y, glass_rotation.x * d.y - glass_rotation.y * d.x);
+}
+
+vec2 glass_unframe(vec2 v) {
+  return vec2(glass_rotation.x * v.x - glass_rotation.y * v.y, glass_rotation.y * v.x + glass_rotation.x * v.y);
+}
+
+float glass_bell(float x) { return exp(-x * x); }
+
+// How far toward the middle a pixel `t` inside the edge reads the backdrop: Snell's law (n = 1.5) on a quarter
+// superellipse of exponent 2.4. fx_glass_reach (fx_pass.c) is its CPU twin.
+float glass_bend(float t) {
+  float bezel = glass_edge.x;
+  if (bezel <= 0.0 || t >= bezel) {
+    return 0.0;
+  }
+  float q = 1.0 - clamp(t / bezel, 0.02, 1.0);
+  float curve = pow(q, 1.4);
+  float rest = max(1.0 - curve * q, 1e-4);
+  float height = pow(rest, 1.0 / 2.4);
+  float slope = curve * height / rest;
+  // tan(atan(slope) - asin(sin(atan(slope)) / 1.5)) without a trigonometric call.
+  float inner = slope * inversesqrt(2.25 + 1.25 * slope * slope);
+  float turn = (slope - inner) / (1.0 + slope * inner);
+  return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y) * glass_state.y;
+}
+
+// The light line just inside the edge and the glow behind it, brightest where the edge faces up or down.
+vec3 glass_lit(vec3 c, float t, float up, float near) {
+  float at = 0.26 - 0.17 * (1.0 - up);
+  float line = 0.172 * max(up, near) * glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
+  float glow = 0.105 * pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
+  return min(c + glass_edge.z * glass_state.y * (line + glow) * (1.6 - 0.82 * glass_luma(c)), 1.0);
+}
+
+// The dark line on the outline, strongest where the edge faces sideways; d is the logical distance outside the edge.
+float glass_hairline(float d, float up) {
+  return glass_edge.w * glass_state.y * pow(max(1.0 - up, 0.0), 1.3) * glass_bell((0.2 - d) / glass_line.x);
+}
+#endif
+
+#if UPSAMPLE
+vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, sample_bounds.zw)); }
+
+vec4 backdrop(vec2 texcoord) {
+  vec2 uv = texcoord / 2.0;
+  if (single_tap) {
+    return sample_texel(uv);
+  }
+  vec4 sum = sample_texel(uv + vec2(-halfpixel.x * 2.0, 0.0) * radius);
+  sum += sample_texel(uv + vec2(-halfpixel.x, halfpixel.y) * radius) * 2.0;
+  sum += sample_texel(uv + vec2(0.0, halfpixel.y * 2.0) * radius);
+  sum += sample_texel(uv + vec2(halfpixel.x, halfpixel.y) * radius) * 2.0;
+  sum += sample_texel(uv + vec2(halfpixel.x * 2.0, 0.0) * radius);
+  sum += sample_texel(uv + vec2(halfpixel.x, -halfpixel.y) * radius) * 2.0;
+  sum += sample_texel(uv + vec2(0.0, -halfpixel.y * 2.0) * radius);
+  sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
+  return sum / 12.0;
+}
+#else
+vec4 backdrop(vec2 texcoord) {
+  vec4 blurred = texture2D(tex, texcoord);
+  return source_mix > 0.0 ? mix(blurred, texture2D(source_tex, texcoord), source_mix) : blurred;
+}
+#endif
+
+void main() {
+#if EDGE
+  vec2 p = gl_FragCoord.xy;
+  vec2 q = glass_rotation.y == 0.0 ? p : glass_frame(p);
+  float d = glass_distance(q);
+  float t = max(-d / glass_scale, 0.0);
+  float reach = max(glass_edge.x, 11.0);
+  vec2 texcoord = v_texcoord;
+  float up = 0.0;
+  if (t < reach) {
+    vec2 normal = glass_normal(q);
+    if (glass_rotation.y != 0.0) {
+      normal = glass_unframe(normal);
+    }
+    up = min(abs(dot(normal, glass_up)), 1.0);
+    texcoord = lens_mirror(texcoord - normal * glass_bend(t) * glass_scale * glass_texel);
+  }
+  vec4 color = backdrop(texcoord);
+#else
+  vec4 color = backdrop(v_texcoord);
+#endif
+
+#if EDGE || !TONED
+  vec3 face = glass_encoded(color.rgb / max(color.a, 1e-4));
+#endif
+#if !TONED
+  face = glass_face(face);
+#endif
+
+#if EDGE
+  float dark = 0.0;
+  if (t < reach) {
+    face = glass_lit(face, t, up, pointer_near(p, light));
+    dark = glass_hairline(d / glass_scale, up);
+  }
+  float quad = surface_alpha(size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
+  float clip = corner_alpha(
+      clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,
+      clip_radius_bottom_right
+  );
+  // A shape inside the quad: the quad only clips it, and the hairline crosses its outline, where only the dark draws.
+  // Flared corners reach outside the body that glass_distance measures, so there the quad is the coverage.
+  float cover = quad;
+  float over = quad;
+  if (glass_radii[0] >= 0.0) {
+    clip *= quad;
+    cover = clamp(0.5 - d, 0.0, 1.0);
+    over = cover + (1.0 - cover) * dark;
+  }
+  gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
+#elif TONED
+  gl_FragColor = color * alpha;
+#else
+  gl_FragColor = vec4(glass_decoded(face), 1.0) * alpha * color.a;
+#endif
+}

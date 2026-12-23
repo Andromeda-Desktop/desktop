@@ -315,64 +315,9 @@ namespace noctalia::system::cpu_temp {
       return Reading{.tempC = best->tempC, .source = formatThermalSource(best->type, best->inputPath)};
     }
 
-    [[nodiscard]] ProbeResult readConfiguredSensor(const std::filesystem::path& configuredPath) {
-      namespace fs = std::filesystem;
-
-      const std::string fileName = configuredPath.filename().string();
-      if (!isTempInputFileName(fileName)) {
-        return ProbeResult{
-            .reading = std::nullopt,
-            .error =
-                std::format("configured CPU temperature sensor is not a temp*_input file: {}", configuredPath.string())
-        };
-      }
-
-      std::error_code ec;
-      if (!fs::exists(configuredPath, ec) || ec) {
-        return ProbeResult{
-            .reading = std::nullopt,
-            .error = std::format("configured CPU temperature sensor does not exist: {}", configuredPath.string())
-        };
-      }
-      if (!fs::is_regular_file(configuredPath, ec) || ec) {
-        return ProbeResult{
-            .reading = std::nullopt,
-            .error = std::format(
-                "configured CPU temperature sensor is not readable as a regular file: {}", configuredPath.string()
-            )
-        };
-      }
-
-      const auto tempC = readInputCelsius(configuredPath);
-      if (!tempC.has_value()) {
-        return ProbeResult{
-            .reading = std::nullopt,
-            .error = std::format("configured CPU temperature sensor could not be parsed: {}", configuredPath.string())
-        };
-      }
-
-      const std::string label = labelForInputPath(configuredPath);
-      const std::string hwmonName = FileUtils::readSmallTextFile(configuredPath.parent_path() / "name").value_or("");
-      return ProbeResult{
-          .reading =
-              Reading{
-                  .tempC = *tempC,
-                  .source = "configured " + formatHwmonSource(hwmonName, label, configuredPath),
-              },
-          .error = {}
-      };
-    }
-
   } // namespace
 
-  ProbeResult read(
-      const std::filesystem::path& hwmonRoot, const std::filesystem::path& thermalRoot,
-      const std::string& configuredSensorPath
-  ) {
-    if (!configuredSensorPath.empty()) {
-      return readConfiguredSensor(std::filesystem::path{configuredSensorPath});
-    }
-
+  ProbeResult read(const std::filesystem::path& hwmonRoot, const std::filesystem::path& thermalRoot) {
     if (auto hwmon = chooseKnownHwmonSensor(hwmonRoot); hwmon.has_value()) {
       return ProbeResult{.reading = std::move(hwmon), .error = {}};
     }

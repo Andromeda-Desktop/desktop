@@ -1,9 +1,14 @@
 #include "ui/controls/segmented.h"
 
+#include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
+#include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/glyph.h"
+#include "ui/controls/label.h"
+#include "ui/controls/lens_track.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/controls/separator.h"
 #include "ui/palette.h"
@@ -11,8 +16,13 @@
 #include "render/scene/accessible.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <utility>
+
+namespace {
+  constexpr FontWeight kSelectedWeight = FontWeight::SemiBold;
+}
 
 Segmented::Segmented() {
   setAccessible({.role = AccessibleRole::TabList});
@@ -20,6 +30,11 @@ Segmented::Segmented() {
   setAlign(FlexAlign::Stretch);
   setGap(0.0F);
   applyOuterStyle();
+
+  // First child: the lens draws over the track and under every segment.
+  m_lens = std::make_unique<LensTrack>();
+  m_lens->attach(*this, animationManager(), false, m_scale);
+  m_paletteConn = paletteChanged().connect([this] { restyleLens(); });
 
   auto area = std::make_unique<InputArea>();
   area->setFocusable(true);
@@ -37,6 +52,22 @@ Segmented::Segmented() {
       }
   );
   m_rovingNav.bindFocusArea(m_focusArea);
+  m_focusArea->setOnFocusGain([this] {
+    m_rovingNav.onFocusGain();
+    syncFocusRing();
+  });
+  m_focusArea->setOnFocusLoss([this] {
+    m_rovingNav.onFocusLoss();
+    syncFocusRing();
+  });
+  m_focusArea->setOnFocusVisibleChange([this] { syncFocusRing(); });
+}
+
+Segmented::~Segmented() = default;
+
+void Segmented::setAnimationManager(AnimationManager* animations) {
+  m_lens->setAnimations(animations);
+  Flex::setAnimationManager(animations);
 }
 
 std::size_t Segmented::addOption(std::string_view label) { return addOption(label, std::string_view{}); }
@@ -54,6 +85,7 @@ std::size_t Segmented::addOption(std::string_view label, std::string_view glyph)
   m_rovingNav.registerItem(raw, [this, index] { setSelectedIndex(index); });
   addChild(std::move(btn));
   refreshVariants();
+  applyWeights();
   return index;
 }
 
@@ -63,6 +95,8 @@ void Segmented::setSelectedIndex(std::size_t index) {
   }
   m_selected = index;
   refreshVariants();
+  crossWeights();
+  placeLens(true);
   m_rovingNav.notifyExternalSelectionChanged();
   if (m_onChange) {
     m_onChange(index);
@@ -98,6 +132,7 @@ void Segmented::setScale(float scale) {
     }
   }
   refreshVariants();
+  restyleLens();
   markLayoutDirty();
 }
 
@@ -149,6 +184,7 @@ void Segmented::clearOptions() {
   m_buttons.clear();
   m_separators.clear();
   m_rovingNav.clearItems();
+  m_lens->hide();
   m_selected = 0;
   markLayoutDirty();
 }
@@ -184,6 +220,7 @@ void Segmented::setThumbRoles(ColorRole fill, ColorRole label) {
   m_thumbFill = fill;
   m_thumbLabel = label;
   refreshVariants();
+  restyleLens();
 }
 
 void Segmented::setEnabled(bool enabled) {
@@ -196,7 +233,8 @@ void Segmented::setEnabled(bool enabled) {
       btn->setEnabled(enabled);
     }
   }
-  setOpacity(enabled ? 1.0F : 0.55F);
+  setOpacity(Style::enabledOpacity(enabled));
+  syncFocusRing();
 }
 
 std::unique_ptr<Separator> Segmented::makeSegmentSeparator() {
@@ -221,6 +259,8 @@ Segmented::makeSegmentButton(std::string_view label, std::string_view glyph, std
   }
   applyButtonMetrics(*btn);
   btn->setOnClick([this, index] { setSelectedIndex(index); });
+  btn->setOnEnter([this, index] { paintSegment(index); });
+  btn->setOnLeave([this, index] { paintSegment(index); });
   btn->setTabStop(false);
   btn->setFlexGrow(m_equalSegmentWidths ? 1.0F : 0.0F);
   btn->setContentAlign(ButtonContentAlign::Center);
@@ -269,23 +309,101 @@ void Segmented::refreshVariants() {
     if (m_buttons[i] == nullptr) {
       continue;
     }
-    const bool on = i == m_selected;
-    const Button::ButtonStateColors none{
-        .bg = clearColorSpec(), .border = clearColorSpec(), .label = colorSpecFromRole(ColorRole::Label2)
-    };
-    const bool lensThumb = m_thumbFill == ColorRole::Lens;
-    const Button::ButtonStateColors thumb{
-        .bg = colorSpecFromRole(m_thumbFill), .border = lensThumb ? colorSpecFromRole(ColorRole::LensEdge) : clearColorSpec(),
-        .label = colorSpecFromRole(m_thumbLabel)
-    };
-    const auto& state = on ? thumb : none;
-    m_buttons[i]->setVariant(ButtonVariant::Ghost);
-    m_buttons[i]->setCustomPalette(Button::ButtonPalette{
-        .borderWidth = on && lensThumb ? 0.5F * m_scale : 0.0F, .normal = state, .hover = state, .pressed = state,
-        .disabled = state
-    });
+    paintSegment(i);
     m_buttons[i]->setRadii(Radii{r, r, r, r});
   }
+}
+
+// The wash follows the pointer alone: a clicked segment keeps the focus, which must not read as hover.
+void Segmented::paintSegment(std::size_t index) {
+  if (index >= m_buttons.size() || m_buttons[index] == nullptr) {
+    return;
+  }
+  Button& button = *m_buttons[index];
+  const bool on = index == m_selected;
+  const Button::ButtonStateColors rest{
+      .bg = clearColorSpec(), .border = clearColorSpec(),
+      .label = colorSpecFromRole(on ? m_thumbLabel : ColorRole::Label2)
+  };
+  auto hover = rest;
+  auto pressed = rest;
+  if (!on) {
+    hover.bg = colorSpecFromRole(ColorRole::Fill1);
+    pressed.bg = colorSpecFromRole(ColorRole::Fill2);
+  }
+  const auto& state = button.hovered() ? hover : rest;
+  button.setCustomPalette(Button::ButtonPalette{
+      .borderWidth = 0.0F, .normal = state, .hover = state, .pressed = pressed, .disabled = rest
+  });
+}
+
+void Segmented::applyWeights() {
+  for (std::size_t i = 0; i < m_buttons.size(); ++i) {
+    if (m_buttons[i] != nullptr && m_buttons[i]->label() != nullptr) {
+      m_buttons[i]->label()->setFontWeight(i == m_selected ? kSelectedWeight : FontWeight::Normal);
+    }
+  }
+}
+
+// Rulebook P1: the text weight crosses at half of the colour fade.
+void Segmented::crossWeights() {
+  if (animationManager() == nullptr || width() <= 0.0F) {
+    applyWeights();
+    return;
+  }
+  animationManager()->cancel(m_weightAnimId);
+  m_weightAnimId = animationManager()->animateGated(
+      0.0F, 1.0F, Style::spring(Tokens::springFade), [](float) {}, 0.5F, [this] { applyWeights(); },
+      [this] { m_weightAnimId = 0; }, this
+  );
+}
+
+float Segmented::heldWidth(Renderer& renderer, Button& button) const {
+  const Label* label = button.label();
+  if (label == nullptr || !label->visible()) {
+    return 0.0F;
+  }
+  float held = button.paddingLeft() + button.paddingRight()
+      + std::ceil(renderer.measureText(label->text(), label->fontSize(), TextFont{.weight = kSelectedWeight}).width);
+  if (Glyph* glyph = button.glyph(); glyph != nullptr && glyph->visible()) {
+    glyph->measure(renderer);
+    held += glyph->width() + button.gap();
+  }
+  return held;
+}
+
+void Segmented::holdWidths(Renderer& renderer) {
+  for (Button* btn : m_buttons) {
+    if (btn != nullptr) {
+      btn->setMinWidth(m_equalSegmentWidths ? 0.0F : heldWidth(renderer, *btn));
+    }
+  }
+}
+
+void Segmented::placeLens(bool animate) {
+  if (m_selected >= m_buttons.size() || m_buttons[m_selected] == nullptr) {
+    m_lens->hide();
+    return;
+  }
+  const Button& segment = *m_buttons[m_selected];
+  if (segment.width() <= 0.0F || segment.height() <= 0.0F) {
+    return;
+  }
+  m_lens->moveTo(
+      segment.x(), segment.x() + segment.width(), segment.y(), segment.height(), segment.height() * 0.5F, animate
+  );
+}
+
+void Segmented::restyleLens() {
+  m_lens->setFlat(m_thumbFill == ColorRole::Lens ? std::nullopt : std::optional(colorSpecFromRole(m_thumbFill)));
+  m_lens->restyle(m_scale);
+}
+
+void Segmented::syncFocusRing() {
+  m_focusRing.sync(
+      *this, m_enabled && FocusRing::wanted(m_focusArea),
+      {.width = width(), .height = height(), .radius = std::min(radius(), height() * 0.5F)}
+  );
 }
 
 void Segmented::applyOuterStyle() {
@@ -300,8 +418,36 @@ void Segmented::applyOuterStyle() {
 }
 
 void Segmented::doLayout(Renderer& renderer) {
+  holdWidths(renderer);
   Flex::doLayout(renderer);
+  settleLayout();
+}
+
+LayoutSize Segmented::doMeasure(Renderer& renderer, const LayoutConstraints& constraints) {
+  holdWidths(renderer);
+  LayoutSize size = Flex::doMeasure(renderer, constraints);
+  if (m_equalSegmentWidths && !constraints.hasExactWidth()) {
+    float held = paddingLeft() + paddingRight();
+    for (Button* btn : m_buttons) {
+      if (btn != nullptr) {
+        held += heldWidth(renderer, *btn);
+      }
+    }
+    size.width = constraints.constrainWidth(std::max(size.width, held));
+  }
+  return size;
+}
+
+void Segmented::doArrange(Renderer& renderer, const LayoutRect& rect) {
+  holdWidths(renderer);
+  Flex::doArrange(renderer, rect);
+  settleLayout();
+}
+
+void Segmented::settleLayout() {
   m_rovingNav.layoutOverlay(width(), height());
+  placeLens(false);
+  syncFocusRing();
 }
 
 float Segmented::effectiveFontSize() const noexcept {

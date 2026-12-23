@@ -887,6 +887,9 @@ void WaylandConnection::registerLayerSurface(const LayerSurface& layerSurface) {
 
 void WaylandConnection::unregisterSurface(wl_surface* surface) {
   if (surface != nullptr) {
+    if (WaylandSurface* owner = WaylandSurface::fromWl(surface); owner != nullptr) {
+      owner->ending().emit();
+    }
     m_seatHandler.forgetSurface(surface);
     if (m_dragAndDrop != nullptr) {
       m_dragAndDrop->clearTarget(surface);
@@ -1749,7 +1752,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 31U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 32U))
     );
     return;
   }

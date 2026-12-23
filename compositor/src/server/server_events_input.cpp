@@ -1187,7 +1187,7 @@ namespace andromeda {
       wlr_output* output = nullptr;
       if (cfg.mapToFocusedWindow) {
         if (View* view = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
-          const wlr_box geo = view->geometryBox();
+          const wlr_box geo = view->committedContentBox();
           if (geo.width > 0 && geo.height > 0) {
             region = {view->layoutTargetX(), view->layoutTargetY(), geo.width, geo.height};
           }

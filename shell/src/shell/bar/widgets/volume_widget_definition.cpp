@@ -35,7 +35,6 @@ const noctalia::bar::WidgetDefinition<VolumeWidget::Options>& volumeWidgetDefini
                   .control = settings::WidgetControlKind::Glyph,
                   .presentation =
                       settings::WidgetSettingPresentation{
-                          .descriptionKey = "settings.widgets.settings.glyph.volume-description",
                           .visibleWhen = showGlyph,
                       },
               }),
@@ -58,6 +57,7 @@ const noctalia::bar::WidgetDefinition<VolumeWidget::Options>& volumeWidgetDefini
               }),
               field<&Options::showLabel>({
                   .key = "show_label",
+                  .presentation = settings::WidgetSettingPresentation{.visibleWhen = showGlyph},
               }),
               field<&Options::muteColor>({
                   .key = "mute_color",

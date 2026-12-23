@@ -34,7 +34,7 @@ void IndexSearch::disconnect() {
 void IndexSearch::query(const std::string& text, std::string_view kind, Answer done) {
   send(text, kind, [done = std::move(done)](const std::string& resultText, Status, Rows rows) {
     done(resultText, std::move(rows));
-  }, 0);
+  }, 0, {}, nullptr);
 }
 
 void IndexSearch::search(const std::string& text, std::string_view kind, Answer done) {
@@ -43,15 +43,19 @@ void IndexSearch::search(const std::string& text, std::string_view kind, Answer 
   });
 }
 
-void IndexSearch::searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done) {
-  m_debounce.start(kSearchDebounce, [this, text, kind = std::string(kind), done = std::move(done)]() mutable {
-    send(text, kind, std::move(done), ++m_searches);
+void IndexSearch::searchWithStatus(const std::string& text, std::string_view kind, DetailedAnswer done,
+                                   const std::string& folder, const void* owner) {
+  m_typed[owner].debounce.start(kSearchDebounce, [this, text, folder, owner, kind = std::string(kind), done = std::move(done)]() mutable {
+    m_typed[owner].newest = ++m_searches;
+    send(text, kind, std::move(done), m_searches, folder, owner);
   });
 }
 
 void IndexSearch::cancelSearch() {
-  m_debounce.stop();
-  ++m_searches;
+  for (auto& [owner, typed] : m_typed) {
+    typed.debounce.stop();
+    typed.newest = ++m_searches;
+  }
 }
 
 void IndexSearch::resetAfterSearchTimeout() {
@@ -62,8 +66,13 @@ void IndexSearch::resetAfterSearchTimeout() {
   m_delivered = m_answers;
 }
 
-void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search) {
-  if (!m_client.query(kLimit, text, kind)) {
+void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search,
+                       const std::string& folder, const void* owner) {
+  if (!folder.empty() && !IndexClient::validFolder(folder)) {
+    done(text, Status::Unindexed, {});
+    return;
+  }
+  if (!m_client.query(kLimit, text, kind, folder)) {
     kLog.debug("andromeda-index not reachable");
     for (Asked& asked : std::exchange(m_asked, {})) {
       answered(std::move(asked), {}, Status::Unavailable);
@@ -71,7 +80,7 @@ void IndexSearch::send(const std::string& text, std::string_view kind, DetailedA
     done(text, Status::Unavailable, {});
     return;
   }
-  m_asked.push_back({.text = text, .done = std::move(done), .search = search});
+  m_asked.push_back({.text = text, .done = std::move(done), .search = search, .owner = owner});
 }
 
 void IndexSearch::doAddPollFds(std::vector<pollfd>& fds) {
@@ -90,6 +99,10 @@ void IndexSearch::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx)
     }
     Asked asked = std::move(m_asked.front());
     m_asked.pop_front();
+    if (rows.size() == 1 && rows.front() == "unindexed") {
+      answered(std::move(asked), {}, Status::Unindexed);
+      return;
+    }
     std::vector<std::string> paths;
     if (!superseded(asked)) {
       paths.reserve(rows.size());

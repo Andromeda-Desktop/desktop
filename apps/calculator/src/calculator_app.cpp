@@ -33,12 +33,13 @@
 namespace {
   using namespace desk_calc;
   constexpr Logger kLog("calculator");
+  // The key of the kind's name, and its units.
   constexpr std::array categories{
-    std::pair{"Length", "m km mi ft"}, std::pair{"Mass", "g kg lb oz"}, std::pair{"Temperature", "°C °F K"},
-    std::pair{"Area", "m² km² ha acre"}, std::pair{"Volume", "L mL gal"}, std::pair{"Speed", "km/h m/s mph"},
-    std::pair{"Time", "s min h day"}, std::pair{"Data", "B kB MB MiB Gb"},
-    std::pair{"Energy", "J kJ kcal kWh"}, std::pair{"Pressure", "Pa bar atm psi"},
-    std::pair{"Angle", "deg rad"}, std::pair{"Currency", "USD EUR NPR GBP JPY"},
+    std::pair{"kind.length", "m km mi ft"}, std::pair{"kind.mass", "g kg lb oz"}, std::pair{"kind.temperature", "°C °F K"},
+    std::pair{"kind.area", "m² km² ha acre"}, std::pair{"kind.volume", "L mL gal"}, std::pair{"kind.speed", "km/h m/s mph"},
+    std::pair{"kind.time", "s min h day"}, std::pair{"kind.data", "B kB MB MiB Gb"},
+    std::pair{"kind.energy", "J kJ kcal kWh"}, std::pair{"kind.pressure", "Pa bar atm psi"},
+    std::pair{"kind.angle", "deg rad"}, std::pair{"kind.currency", "USD EUR NPR GBP JPY"},
   };
 
   constexpr auto kCompactWidth = 320U;
@@ -96,8 +97,9 @@ namespace {
         : face == Face::Layer ? ButtonVariant::Outline : ButtonVariant::Ghost;
     b->setVariant(variant);
     auto palette = Button::defaultPalette(variant);
-    if (face == Face::Digit || face == Face::Edit || face == Face::Operator || face == Face::Function) {
-      palette.normal.bg = face == Face::Digit ? colorSpecFromRole(ColorRole::Fill2) : clearColorSpec();
+    if (face == Face::Digit) {
+      palette.normal.bg = colorSpecFromRole(ColorRole::Fill2);
+      palette.hover.bg = palette.pressed.bg = colorSpecFromRole(ColorRole::Fill3);
     }
     if (face == Face::Layer) {
       palette.normal.bg = clearColorSpec();
@@ -744,14 +746,15 @@ void CalculatorApp::updateReadout() {
     note = tr("wrap");
   } else if (m_result.rateDate > 0) {
     const auto date = shortDate(m_result.rateDate);
-    note = std::time(nullptr) - m_result.rateDate > 7 * 86400 ? "Stale · " + date : "Rates of " + date;
+    note = std::time(nullptr) - m_result.rateDate > 7 * 86400 ? i18n::tr("calculator.stalerates", "date", date)
+                                                             : i18n::tr("calculator.rates", "date", date);
   }
   m_note->setText(note);
   m_note->setVisible(!note.empty());
 
   const bool integer = status == Status::Success && m_result.bases.size() == 4;
   const bool conversion = !m_result.unit.empty() && !integer;
-  m_readoutTitle->setText(integer ? "INTEGER" : conversion ? "CONVERSION" : "CALCULATION");
+  m_readoutTitle->setText(tr(integer ? "integer" : conversion ? "conversion" : "calculation"));
   const bool integerLayer = integerKeypad();
   const bool trig = m_text.contains("sin") || m_text.contains("cos") || m_text.contains("tan");
   const bool angle = trig || (m_layout == 1 && m_compact == Layer::Scientific)
@@ -853,7 +856,7 @@ std::unique_ptr<Node> CalculatorApp::buildContent(Renderer&, float width, float 
   auto top = row(Tokens::spaceP4 * scale);
   top->setFillWidth(true);
   const bool conversion = !m_result.unit.empty() && m_result.bases.empty();
-  auto title = label(conversion ? "CONVERSION" : "CALCULATION", Style::fontSizeMini * scale, ColorRole::AccentText);
+  auto title = label(tr(conversion ? "conversion" : "calculation"), Style::fontSizeMini * scale, ColorRole::AccentText);
   title->setFlexGrow(1.0F);
   title->setFontFamily(std::string(Tokens::fontMono));
   m_readoutTitle = title.get();
@@ -895,20 +898,20 @@ std::unique_ptr<Node> CalculatorApp::buildContent(Renderer&, float width, float 
   auto setting = [&](std::string text, std::string name, std::function<void()> action) {
     return static_cast<Button*>(context->addChild(tool(std::move(text), std::move(name), std::move(action))));
   };
-  m_angle = setting("DEG", "Degrees or radians", [this] {
+  m_angle = setting("DEG", tr("angle"), [this] {
     m_request.angle = m_request.angle == Angle::Degrees ? Angle::Radians : Angle::Degrees;
     settingsChanged();
   });
-  m_word = setting("", "Word size", [this] {
+  m_word = setting("", tr("wordsize"), [this] {
     m_request.wordSize = m_request.wordSize == 64 ? 8 : static_cast<std::uint8_t>(m_request.wordSize * 2);
     settingsChanged();
   });
-  m_sign = setting("", "Integer signedness", [this] {
+  m_sign = setting("", tr("signedness"), [this] {
     m_request.signedWord = !m_request.signedWord;
     settingsChanged();
   });
-  m_bits = setting("Bits", "Edit binary bits", [this] { setSheet(Sheet::Bits); });
-  m_ops = setting("Ops", "More integer operators", [this] { setSheet(Sheet::Bits); });
+  m_bits = setting(tr("bits"), tr("editbits"), [this] { setSheet(Sheet::Bits); });
+  m_ops = setting(tr("operators"), tr("moreoperators"), [this] { setSheet(Sheet::Bits); });
   m_settings = static_cast<Flex*>(face->addChild(std::move(context)));
 
   auto expressionHint = label({}, Style::fontSizeCaption * scale);
@@ -1254,7 +1257,7 @@ std::unique_ptr<Node> CalculatorApp::buildPicker(float scale, Sheet sheet) {
     if (parsed.ec != std::errc{}) {
       return panel;
     }
-    panel->addChild(label("Binary", Style::fontSizeTitle * scale, ColorRole::Label1));
+    panel->addChild(label(tr("binary"), Style::fontSizeTitle * scale, ColorRole::Label1));
     auto list = std::make_unique<ScrollView>();
     list->setContentScale(scale);
     list->setMinHeight(Tokens::sizeControlL * scale * static_cast<float>(std::min<unsigned>(m_request.wordSize / 8, 4)));
@@ -1263,7 +1266,7 @@ std::unique_ptr<Node> CalculatorApp::buildPicker(float scale, Sheet sheet) {
       auto keys = row(Tokens::spaceP4 * scale);
       for (int j = 0; j < 8 && i >= 0; ++j, --i) {
         const auto mask = std::uint64_t{1} << static_cast<unsigned>(i);
-        auto bit = button((bits & mask) != 0 ? "1" : "0", "Toggle bit " + std::to_string(i), Face::Digit, scale,
+        auto bit = button((bits & mask) != 0 ? "1" : "0", i18n::tr("calculator.togglebit", "bit", i), Face::Digit, scale,
             [this, value = bits ^ mask] {
               char buffer[65]{};
               const auto chars = std::to_chars(buffer, buffer + sizeof(buffer), value, 2);
@@ -1285,13 +1288,13 @@ std::unique_ptr<Node> CalculatorApp::buildPicker(float scale, Sheet sheet) {
     list->setMinHeight(Tokens::sizeControlL * scale * 5);
     list->setMaxHeight(Tokens::sizeControlL * scale * 5);
     for (const auto& [title, choices] : categories) {
-      list->content()->addChild(label(title, Style::fontSizeCaption * scale));
+      list->content()->addChild(label(tr(title), Style::fontSizeCaption * scale));
       auto buttons = row(Tokens::spaceP4 * scale);
       std::string_view units(choices);
       while (!units.empty()) {
         const auto space = units.find(' ');
         const auto unit = std::string(units.substr(0, space));
-        auto chip = button(unit, "Convert to " + unit, Face::Edit, scale, [this, unit] {
+        auto chip = button(unit, i18n::tr("calculator.convert", "unit", unit), Face::Edit, scale, [this, unit] {
           setSheet(Sheet::None);
           useUnit(unit);
         });

@@ -341,6 +341,7 @@ namespace andromeda {
           integer("size", 1, 512, &In::Cursor::size),
           boolean("hardware_cursor", &In::Cursor::hardwareCursor),
           boolean("follows_focus", &In::Cursor::followsFocus),
+          boolean("follows_focus_floating", &In::Cursor::followsFocusFloating),
           boolean("hide_when_typing", &In::Cursor::hideWhenTyping),
           integer("hide_timeout_ms", 0, 3600000, &In::Cursor::hideTimeoutMs),
       };
@@ -374,6 +375,7 @@ namespace andromeda {
                 return kFollowsMouseNames[static_cast<size_t>(focus.followsMouse)];
               }
           ),
+          boolean("follows_mouse_floating", &In::Focus::followsMouseFloating),
           real("follows_mouse_max_scroll", 0.0, kMaxFollowsMouseScroll, &In::Focus::followsMouseMaxScroll),
           boolean("hover_raises", &In::Focus::hoverRaises),
       };

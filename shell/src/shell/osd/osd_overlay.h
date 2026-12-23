@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "wayland/glass_surface.h"
 #include "render/animation/animation_manager.h"
 #include "shell/osd/osd_reveal.h"
@@ -116,11 +117,18 @@ private:
     Label* value = nullptr;
     ProgressBar* progress = nullptr;
     float progressValueMinWidth = 0.0F;
-    float rowBaseX = 0.0F;
-    float rowBaseY = 0.0F;
+    std::optional<float> levelTarget;
+    float level = 0.0F; // on screen now
+    AnimationManager::Id levelAnim = 0;
     OsdReveal reveal;
-    // The animation of reveal.state(): show spring, hold timer or hide spring.
+    // What runs in reveal.state(): the show or the hide spring in animId, or the hold.
     AnimationManager::Id animId = 0;
+    bool leaving = false; // the last spring in animId is a hide
+    Timer hold;
+    // The compositor scales and fades the card on the reveal's springs; without it the shell only fades it.
+    bool compositorMotion = false;
+    bool contentWaits = false; // for the content gate
+    AnimationManager::Id contentFade = 0;
     float appliedCornerRadiusScale = -1.0F;
   };
 
@@ -134,7 +142,9 @@ private:
   void buildScene(Instance& inst, std::uint32_t width, std::uint32_t height);
   void updateInstanceContent(Instance& inst);
   void updateBlurRegion(Instance& inst) const;
-  void applyReveal(Instance& inst, float reveal);
+  void moveLevel(Instance& inst, float level);
+  void moveCard(Instance& inst, bool shown, std::function<void()> onDone);
+  void fadeContent(Instance& inst, bool in);
   void runReveal(Instance& inst, OsdReveal::Cmd cmd);
 
   WaylandConnection* m_wayland = nullptr;

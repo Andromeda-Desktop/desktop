@@ -11,10 +11,8 @@ namespace {
   constexpr float kMinimumLayoutExtent = 1.0F;
   constexpr int kHeightFitPasses = 2;
 
-  [[nodiscard]] float previewFrameHeight(float cardWidth, float scale) noexcept {
-    const float frameInset = Style::spaceXs * scale;
-    const float previewWidth = std::max(0.0F, cardWidth - frameInset * 2.0F);
-    return previewWidth / Style::windowSwitcherPreviewAspect + frameInset * 2.0F;
+  [[nodiscard]] float previewFrameHeight(float cardWidth) noexcept {
+    return std::max(0.0F, cardWidth) / Style::windowSwitcherPreviewAspect;
   }
 
 } // namespace
@@ -63,7 +61,7 @@ WindowSwitcherStyleLayout computeWindowSwitcherCarouselLayout(const WindowSwitch
     if (sideSlots >= 2) {
       layout.stripWidth += (farWidth - overlap) * 2.0F;
     }
-    layout.stripHeight = previewFrameHeight(selectedWidth, context.scale) + captionGap + captionHeight;
+    layout.stripHeight = previewFrameHeight(selectedWidth) + captionGap + captionHeight;
     layout.panelWidth = layout.stripWidth;
     layout.panelHeight = countHeight + sectionGap + layout.stripHeight;
   };
@@ -96,14 +94,18 @@ WindowSwitcherStyleLayout computeWindowSwitcherCarouselLayout(const WindowSwitch
       (context.selectedIndex % context.windowCount + context.windowCount - centerSlot % context.windowCount)
       % context.windowCount;
   const float selectedX = (layout.stripWidth - selectedWidth) * 0.5F;
+  if (context.showCaption) {
+    layout.captionX = selectedX;
+    layout.captionY = layout.stripY + previewFrameHeight(selectedWidth) + captionGap;
+    layout.captionWidth = selectedWidth;
+    layout.captionHeight = captionHeight;
+  }
   for (std::size_t slot = 0; slot < visibleCount; ++slot) {
     const std::size_t windowIndex = (start + slot) % context.windowCount;
     const auto relativeSlot = static_cast<long>(slot) - static_cast<long>(centerSlot);
     const auto distance = static_cast<std::size_t>(std::abs(relativeSlot));
     WindowSwitcherCardTarget& target = layout.cards[windowIndex];
     target.visible = true;
-    target.showCaption = context.showCaption && distance == 0;
-    target.wideCaption = target.showCaption;
     target.iconPlacement =
         relativeSlot > 0 ? WindowSwitcherHorizontalPlacement::Right : WindowSwitcherHorizontalPlacement::Left;
     target.closePlacement =
@@ -125,12 +127,9 @@ WindowSwitcherStyleLayout computeWindowSwitcherCarouselLayout(const WindowSwitch
       const float nearRight = selectedX + selectedWidth - overlap;
       target.x = relativeSlot < 0 ? nearLeft - farWidth + overlap : nearRight + nearWidth - overlap;
     }
-    const float previewHeight = previewFrameHeight(target.width, context.scale);
+    const float previewHeight = previewFrameHeight(target.width);
     target.height = previewHeight;
-    if (target.showCaption) {
-      target.height += captionGap + captionHeight;
-    }
-    const float selectedPreviewHeight = previewFrameHeight(selectedWidth, context.scale);
+    const float selectedPreviewHeight = previewFrameHeight(selectedWidth);
     target.y = (selectedPreviewHeight - previewHeight) * 0.5F;
   }
   return layout;

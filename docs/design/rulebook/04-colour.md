@@ -39,8 +39,8 @@ a hovered item, a header, a badge count or a decoration.
 ### 4.2 Contrast (computed, WCAG 2)
 
 label_1 18.4:1 light card, 13.7:1 dark card. label_2 7.3:1 light card, 6.6:1 light plane, 6.2:1 dark card.
-label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. Over glass the tint rule in §5.3 keeps
-label_2 at 4.5:1 or more.
+label_3 3.3:1 light / 3.2:1 dark (decorative only). accent text 6.2:1 / 5.8:1. For text over
+glass see §5.3.
 
 
 ### 4.3 Pure black

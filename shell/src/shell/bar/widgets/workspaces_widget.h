@@ -77,6 +77,7 @@ private:
   void retarget(Renderer& renderer);
   void updateContainerSize();
   void startAnimation();
+  [[nodiscard]] bool animating() const;
   void cancelAnimation();
   void finishAnimation();
   void syncLens(bool animate);
@@ -150,14 +151,18 @@ private:
     bool releaseVisualAfterAnimation = false;
     float inactiveWidth = 0.0F;
     float activeWidth = 0.0F;
-    float fromWidth = 0.0F;
     float targetX = 0.0F;
     float targetWidth = 0.0F;
     float currentX = 0.0F;
     float currentWidth = 0.0F;
-    float fromOpacity = 1.0F;
     float targetOpacity = 1.0F;
     float currentOpacity = 1.0F;
+    // One spring per value, so an interrupted item keeps its own speed. The velocities start the springs of an item
+    // that a rebuild recreated mid-travel.
+    AnimationManager::Id widthAnim = 0;
+    AnimationManager::Id opacityAnim = 0;
+    float widthVelocity = 0.0F;
+    float opacityVelocity = 0.0F;
   };
 
   // Main-axis capsule edges for a slide `progress` of the way from item `from` to item `to`: the capsule is that
@@ -189,6 +194,8 @@ private:
     bool showLabel = false;
     float width = 0.0F;
     float opacity = 1.0F;
+    float widthVelocity = 0.0F;
+    float opacityVelocity = 0.0F;
   };
 
   [[nodiscard]] bool workspaceUsesFocusedStyle(const Workspace& workspace, wl_output* output) const;
@@ -239,7 +246,6 @@ private:
   InputArea* m_hoveredArea = nullptr;
   bool m_isVertical = false;
 
-  AnimationManager::Id m_animId = 0;
   AnimationManager::Id m_trailStartId = 0;
   AnimationManager::Id m_trailEndId = 0;
   ColorSpec m_focusedColor = colorSpecFromRole(ColorRole::Accent);

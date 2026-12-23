@@ -38,8 +38,7 @@ namespace noctalia::cli {
       Command{"source", "Manage plugin sources", {}, {}, {}, {}, kMsgPluginsSourceSubcommands, false},
   };
 
-  inline constexpr std::array<std::string_view, 7> kMsgBarAutoHideSetStateChoices{"on",    "off", "smart", "true",
-                                                                                  "false", "1",   "0"};
+  inline constexpr std::array<std::string_view, 3> kMsgBarHideSetModeChoices{"never", "covered", "always"};
   inline constexpr std::array<std::string_view, 3> kMsgBarLayerSetLayerChoices{"top", "overlay", "auto"};
   inline constexpr std::array<std::string_view, 2> kMsgEffectsProfileSetKindChoices{"output", "input"};
   inline constexpr std::array<std::string_view, 4> kMsgDesktopLayoutSetPresetChoices{"andromeda", "macos", "windows", "tiling"};
@@ -63,8 +62,8 @@ namespace noctalia::cli {
   inline constexpr std::array kMsgAnnotatePositionals{
       Positional{"path", "Image file to annotate instead of the live screen", {}, false, false, true},
   };
-  inline constexpr std::array kMsgBarAutoHideSetPositionals{
-      Positional{"state", {}, kMsgBarAutoHideSetStateChoices, true, false, false},
+  inline constexpr std::array kMsgBarHideSetPositionals{
+      Positional{"mode", {}, kMsgBarHideSetModeChoices, true, false, false},
       Positional{"bar-name", {}, {}, false, false, false},
       Positional{"monitor-selector", {}, {}, false, false, false},
   };
@@ -74,10 +73,6 @@ namespace noctalia::cli {
   };
   inline constexpr std::array kMsgBarLayerSetPositionals{
       Positional{"layer", {}, kMsgBarLayerSetLayerChoices, true, false, false},
-      Positional{"bar-name", {}, {}, false, false, false},
-      Positional{"monitor-selector", {}, {}, false, false, false},
-  };
-  inline constexpr std::array kMsgBarReserveTogglePositionals{
       Positional{"bar-name", {}, {}, false, false, false},
       Positional{"monitor-selector", {}, {}, false, false, false},
   };
@@ -418,8 +413,8 @@ namespace noctalia::cli {
         {},
         false
     };
-    inline constexpr Command barAutoHideSet{
-        "bar-auto-hide-set", "Set auto-hide state for a bar", {}, {}, {}, kMsgBarAutoHideSetPositionals, {}, false
+    inline constexpr Command barHideSet{
+        "bar-hide-set", "Set when a bar hides", {}, {}, {}, kMsgBarHideSetPositionals, {}, false
     };
     inline constexpr Command barHide{"bar-hide", "Hide one or all bars and release their layout gaps",
                                      {},         {},
@@ -427,16 +422,6 @@ namespace noctalia::cli {
                                      {},         false};
     inline constexpr Command barLayerSet{
         "bar-layer-set", "Set one or all bar layers", {}, {}, {}, kMsgBarLayerSetPositionals, {}, false
-    };
-    inline constexpr Command barReserveToggle{
-        "bar-reserve-toggle",
-        "Temporarily toggle reserve space for one or all bars",
-        {},
-        {},
-        {},
-        kMsgBarReserveTogglePositionals,
-        {},
-        false
     };
     inline constexpr Command appMenu{"app-menu", "Open the focused window's app menu", {}, {}, {}, {}, {}, false};
     inline constexpr Command barShow{"bar-show", "Show one or all bars", {}, {}, {}, kMsgBarShowPositionals, {}, false};
@@ -755,7 +740,7 @@ namespace noctalia::cli {
         "notification-dismiss-latest", "Dismiss the most recent active notification", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command notificationShow{"notification-show",
-                                              "Show an internal Noctalia notification",
+                                              "Show an internal Andromeda notification",
                                               {},
                                               {},
                                               {},
@@ -1174,10 +1159,9 @@ namespace noctalia::cli {
       msg::annotate,
       msg::appLaunch,
       msg::defaultAppOpen,
-      msg::barAutoHideSet,
+      msg::barHideSet,
       msg::barHide,
       msg::barLayerSet,
-      msg::barReserveToggle,
       msg::appMenu,
       msg::barShow,
       msg::barToggle,

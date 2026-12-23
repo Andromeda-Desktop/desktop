@@ -34,10 +34,10 @@
 #include <vector>
 
 namespace {
-  // Board A1: items 24 high with 8 side padding, r 8; the app name ellipsizes at 200. Board A2: menus 220 wide.
+  // Board A1: items 24 high with 8 side padding and the bar's cell radius; the app name ellipsizes at 200. Board A2:
+  // menus 220 wide.
   constexpr int kItemHeight = 24;
   constexpr int kItemPad = 8;
-  constexpr int kItemRadius = 8;
   constexpr int kNameMax = 200;
   constexpr int kMenuWidth = 220;
   // Half the 160 center-island rest pill plus a gap.
@@ -273,7 +273,7 @@ void WindowMenuWidget::rebuildItems() {
               }
             },
     });
-    area->addChild(ui::box({.out = &item.fill, .radius = kItemRadius * m_contentScale, .visible = false}));
+    area->addChild(ui::box({.out = &item.fill, .visible = false}));
     area->addChild(ui::label({
         .out = &item.label,
         .text = labels[i].first,
@@ -434,6 +434,7 @@ void WindowMenuWidget::doLayout(Renderer& renderer, float containerWidth, float 
     item.area->setPosition(x, 0.0F);
     item.area->setFrameSize(w, h);
     item.fill->setSize(w, h);
+    item.fill->setRadius(resolvedBarCapsuleRadius(w, h));
     item.label->setPosition(kItemPad * s, std::round((h - item.label->height()) * 0.5F));
     x += w;
   }

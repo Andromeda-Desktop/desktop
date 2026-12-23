@@ -23,7 +23,7 @@ with_noctalia '
   printf "\n[location]\nauto_locate = true\n" >> "$CONFIG"
   wait_for "no location from GeoClue: $(msg location-status)" eval "[[ \$(msg location-status) == \"27.7172 85.3240 System location: Kathmandu\" ]]"
   step "resolved: $(msg location-status)"
-  grep -q "set DesktopId=dev.noctalia.Noctalia" "$OUT/geoclue.log" || fail "the shell did not name itself to GeoClue"
+  grep -q "set DesktopId=dev.andromeda.Settings" "$OUT/geoclue.log" || fail "the shell did not name itself to GeoClue"
   grep -q "set RequestedAccuracyLevel=4" "$OUT/geoclue.log" || fail "the shell did not ask for city accuracy"
   grep -q "call org.freedesktop.GeoClue2.Client.Start" "$OUT/geoclue.log" || fail "the shell did not start its client"
   ! grep -q "api.noctalia.dev" "$OUT/noctalia.log" || fail "an IP lookup was made while GeoClue was available"

@@ -2,10 +2,7 @@
 
 #include "scene/color.h"
 #include "scene/text_buffer.h"
-
-extern "C" {
-#include <wlr/types/wlr_buffer.h>
-}
+#include "wlr.h"
 
 #include <algorithm>
 #include <format>
@@ -28,7 +25,9 @@ namespace andromeda {
     }
     const std::string markup =
         std::format("<span foreground='{}'>{}</span>", rgbaHex(request.color), escapeMarkup(request.text));
-    std::string key = std::format("{}\x1f{}\x1f{}\x1f{}", markup, request.font, request.maxWidth, request.scale);
+    std::string key = std::format(
+        "{}\x1f{}\x1f{}\x1f{}\x1f{}", markup, request.font, request.maxWidth, request.scale, request.fontScale
+    );
     if (const auto found = m_index.find(key); found != m_index.end()) {
       m_entries.splice(m_entries.begin(), m_entries, found->second);
       return &found->second->label;
@@ -40,6 +39,7 @@ namespace andromeda {
         .maxWidth = request.maxWidth,
         .padding = 0,
         .scale = request.scale,
+        .fontScale = request.fontScale,
         .ellipsize = true,
     });
     if (rendered.buffer == nullptr) {
@@ -85,6 +85,79 @@ namespace andromeda {
       instance = cache;
     }
     return cache;
+  }
+
+  bool InkLabel::show(
+      wlr_scene_tree* parent, TabLabelCache& labels, TabLabelRequest request, const std::array<float, 4>& off,
+      const std::array<float, 4>& on, float level
+  ) {
+    const bool crossing = crosses(level) && off != on;
+    m_onAlpha = on[3];
+    m_width = m_height = 0;
+    for (size_t side = 0; side < m_nodes.size(); ++side) {
+      wlr_scene_buffer*& node = m_nodes[side];
+      const bool wanted = crossing || (off == on ? side == 1 : side == (level >= 1.0F ? 1U : 0U));
+      request.color = side == 1 ? on : off;
+      const TabLabel* label = wanted ? labels.label(request) : nullptr;
+      if (label == nullptr) {
+        if (node != nullptr) {
+          wlr_scene_node_destroy(&node->node);
+          node = nullptr;
+        }
+        continue;
+      }
+      if (node == nullptr) {
+        node = wlr_scene_buffer_create(parent, label->buffer);
+        if (node == nullptr) {
+          continue;
+        }
+        // Clicks belong to the chrome under the text.
+        node->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
+        if (side == 0 && m_nodes[1] != nullptr) {
+          wlr_scene_node_place_below(&node->node, &m_nodes[1]->node);
+        }
+      } else {
+        wlr_scene_buffer_set_buffer(node, label->buffer);
+      }
+      m_width = label->width;
+      m_height = label->height;
+    }
+    return m_width > 0;
+  }
+
+  void InkLabel::drop() {
+    for (wlr_scene_buffer*& node : m_nodes) {
+      if (node != nullptr) {
+        wlr_scene_node_destroy(&node->node);
+        node = nullptr;
+      }
+    }
+    m_width = m_height = 0;
+  }
+
+  void InkLabel::place(int x, int y, int width, int height) {
+    for (wlr_scene_buffer* node : m_nodes) {
+      if (node != nullptr) {
+        wlr_scene_buffer_set_dest_size(node, std::max(1, width), std::max(1, height));
+        wlr_scene_node_set_position(&node->node, x, y);
+      }
+    }
+  }
+
+  void InkLabel::setLevel(float level, float alpha) {
+    auto& [off, on] = m_nodes;
+    if (off == nullptr || on == nullptr) {
+      for (wlr_scene_buffer* node : m_nodes) {
+        if (node != nullptr) {
+          wlr_scene_buffer_set_opacity(node, alpha);
+        }
+      }
+      return;
+    }
+    // `on` over `off` with these weights is exactly the mix of the two inks by `level`.
+    const float rest = 1.0F - level * m_onAlpha;
+    wlr_scene_buffer_set_opacity(on, alpha * level);
+    wlr_scene_buffer_set_opacity(off, rest > 0.0F ? alpha * std::min(1.0F, (1.0F - level) / rest) : 0.0F);
   }
 
 } // namespace andromeda

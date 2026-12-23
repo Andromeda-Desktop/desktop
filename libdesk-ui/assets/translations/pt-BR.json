@@ -921,12 +921,12 @@
       "greeter-sync-pending": "Sincronizando aparência para o greeter. Se uma caixa de diálogo de autorização aparecer, aprove-o; autorização sem senha segue políticas do sistema.",
       "greeter-sync-pending-console": "Sincronizando aparência para o greeter. Se autorização é necessária, aprove a caixa de diálogo do polkit no Andromeda, em um TTY ou em um console.",
       "greeter-sync-pending-legacy": "Sincronizando através do utilitário legado. Aprovação do administrador é necessária.",
-      "greeter-sync-pending-manual": "Os arquivos estão preparados para a sincronização legada autenticada. Execute o auxiliar de aplicação posicional em um terminal, mantendo o NOCTALIA_GREETER_STATE_DIR caso utilize um caminho personalizado, ou configure o shell.greeter_sync.privilege_command e sincronize novamente.",
-      "greeter-sync-pending-manual-pkexec": "Sincronizando aparência para o greeter. Se autorização de administrador for necessária e não for apresentada uma caixa de diálogo, execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\".",
+      "greeter-sync-pending-manual": "Os arquivos estão preparados para a sincronização legada autenticada. Execute o auxiliar de aplicação posicional em um terminal, mantendo o ANDROMEDA_GREETER_STATE_DIR caso utilize um caminho personalizado, ou configure o shell.greeter_sync.privilege_command e sincronize novamente.",
+      "greeter-sync-pending-manual-pkexec": "Sincronizando aparência para o greeter. Se autorização de administrador for necessária e não for apresentada uma caixa de diálogo, execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\".",
       "greeter-sync-success": "Aparência sincronizada. As alterações serão aplicadas na próxima tela de login.",
       "greeter-sync-timeout": "A sincronização do Greeter ainda está aguardando autorização. Verifique se há uma caixa de diálogo do polkit em um TTY ou console, habilite o agente polkit nas configurações de Segurança ou execute o pkexec manualmente.",
-      "greeter-sync-timeout-manual": "A sincronização legada do Greeter ainda precisa da autorização. Execute o auxiliar de aplicação posicional em um terminal e preserve NOCTALIA_GREETER_STATE_DIR se você utiliza um caminho personalizado.",
-      "greeter-sync-timeout-manual-pkexec": "Sincronização com o greeter continua necessitando autorização. Execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "A sincronização legada do Greeter ainda precisa da autorização. Execute o auxiliar de aplicação posicional em um terminal e preserve ANDROMEDA_GREETER_STATE_DIR se você utiliza um caminho personalizado.",
+      "greeter-sync-timeout-manual-pkexec": "Sincronização com o greeter continua necessitando autorização. Execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "Este atalho aceita uma única tecla sem modificadores.",
       "keybind-invalid-printable": "Teclas imprimíveis (letras, números, símbolos) requerem uma tecla modificadora como Ctrl ou Alt.",
@@ -1312,8 +1312,8 @@
       "support-report": "Falha em salvar o relatório de suporte.",
       "sync-greeter": "Não foi possível sincronizar a aparência com o Andromeda Greeter.",
       "sync-greeter-timeout": "A sincronização do Greeter ainda está aguardando a autorização. Verifique se há uma caixa de diálogo do polkit em um TTY ou console, habilite o agente polkit nas configurações de Segurança ou execute o pkexec manualmente.",
-      "sync-greeter-timeout-manual": "A sincronização legada do Greeter ainda precisa da autorização do administrador. Execute o auxiliar de aplicação posicional em um terminal e preserve NOCTALIA_GREETER_STATE_DIR se você utiliza um caminho personalizado.",
-      "sync-greeter-timeout-manual-pkexec": "Sincronização com o greeter continua necessitando autorização. Execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "A sincronização legada do Greeter ainda precisa da autorização do administrador. Execute o auxiliar de aplicação posicional em um terminal e preserve ANDROMEDA_GREETER_STATE_DIR se você utiliza um caminho personalizado.",
+      "sync-greeter-timeout-manual-pkexec": "Sincronização com o greeter continua necessitando autorização. Execute em um terminal: pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "Não foi possível renomar o widget nomeado."
       },
@@ -1504,13 +1504,6 @@
       "accordion-direction": {
         "end": "Depois do primeiro widget",
         "start": "Antes do primeiro widget"
-      },
-      "bar": {
-        "auto-hide": {
-          "off": "Desligado",
-          "on": "Ligado",
-          "smart": "Inteligente"
-        }
       },
       "clipboard": {
         "auto-paste": {
@@ -1791,8 +1784,8 @@
         },
         "kind-label": "Tipo",
         "location-label": "Localização",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "ID da Fonte",
         "name-placeholder": "meus-plugins",
         "precedence-hint": "As fontes de nível inferior têm prioridade sobre as de nível superior quando oferecem o mesmo plug-in.",
@@ -1887,7 +1880,7 @@
           "label": "Arredondamento dos Cantos"
         },
         "custom-palette": {
-          "description": "Escolha uma paleta em ~/.config/noctalia/palettes/",
+          "description": "Escolha uma paleta em ~/.config/andromeda/shell/palettes/",
           "label": "Paleta Personalizada",
           "search-placeholder": "Busque paletas personalizadas..."
         },
@@ -1974,13 +1967,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "Desligado mantém a barra visível; Ligado a oculta até que você mova o ponteiro para a borda da tela; Inteligente mostra a barra em um espaço de trabalho vazio e a oculta quando há janelas abertas"
-        },
-        "auto-hide-delay": {
-          "description": "Aguardar esta quantidade de milissegundos depois que o ponteiro sair antes de ocultar a barra; 0 oculta imediatamente (somente no modo Ligado)",
-          "label": "Atraso de Auto-Ocultação"
-        },
         "background-opacity": {
           "description": "Opacidade do plano de fundo da barra"
         },
@@ -2112,15 +2098,8 @@
         "position": {
           "description": "Em qual borda da tela a barra está posicionada"
         },
-        "reserve-space": {
-          "description": "Afastar as janelas da borda da barra"
-        },
         "shadow": {
           "description": "Projete a sombra da superfície global a partir da barra"
-        },
-        "show-on-workspace-switch": {
-          "description": "Mostra brevemente a barra quando o espaço de trabalho ativo é alterado",
-          "label": "Mostrar na Transição de Espaço de Trabalho"
         },
         "show-tooltip": {
           "description": "Mostrar dicas ao passar o mouse sobre os widgets nesta barra; a configuração “Mostrar Dica” do próprio widget tem prioridade sobre esta",
@@ -2223,9 +2202,6 @@
           "description": "Exibir somente os aplicativos em execução no monitor ativo",
           "label": "Somente Monitor Ativo"
         },
-        "auto-hide": {
-          "description": "Desligado mantém o Dock visível; Ligado o oculta até que você mova o ponteiro para a borda da tela; Inteligente mostra o Dock em um espaço de trabalho vazio e o oculta quando há janelas abertas"
-        },
         "background-opacity": {
           "description": "Opacidade do plano de fundo do dock"
         },
@@ -2323,9 +2299,6 @@
         "position": {
           "description": "Em qual borda de tela o Dock ficará"
         },
-        "reserve-space": {
-          "description": "Afastar as janelas da borda do Dock"
-        },
         "shadow": {
           "description": "Projeta a sombra global da superfície a partir do Dock"
         },
@@ -2406,7 +2379,7 @@
             "label": "Ao Mudar o Modo do Tema"
           },
           "wallpaper-changed": {
-            "description": "Comando para executar quando o papel de parede mudar; fornece NOCTALIA_WALLPAPER_PATH e NOCTALIA_WALLPAPER_CONNECTOR",
+            "description": "Comando para executar quando o papel de parede mudar; fornece ANDROMEDA_WALLPAPER_PATH e ANDROMEDA_WALLPAPER_CONNECTOR",
             "label": "Ao Mudar o Papel de Parede"
           },
           "wifi-disabled": {
@@ -3197,9 +3170,6 @@
         }
       },
       "shared": {
-        "auto-hide": {
-          "label": "Auto-Ocultar"
-        },
         "background-opacity": {
           "label": "Opacidade do Plano de Fundo"
         },
@@ -3241,9 +3211,6 @@
         },
         "position": {
           "label": "Posição"
-        },
-        "reserve-space": {
-          "label": "Reservar Espaço"
         },
         "shadow": {
           "label": "Sombra"
@@ -3301,10 +3268,6 @@
         "date-format": {
           "description": "Formato de data padrão para a interface do usuário do shell sem configuração própria",
           "label": "Formato da Data"
-        },
-        "external-ip": {
-          "description": "Determinar o IP público da WAN da conexão (por meio de api.noctalia.dev) e exibi-lo na guia “Rede” da Central de Controle",
-          "label": "Mostrar IP da WAN"
         },
         "greeter-sync-auto": {
           "description": "Automaticamente sincronizar o greeter quando um papel de parede, cores ou modo do tema ou mudanças de fonte do shell forem feitas. Autorização ainda segue a política do sistema; esta configuração não ativa sincronização sem senha.",

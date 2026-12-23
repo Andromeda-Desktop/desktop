@@ -2,7 +2,6 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
-#include "render/text/font_weight_catalog.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/settings_window.h"
 #include "system/day_night_schedule.h"
@@ -30,7 +29,6 @@ namespace {
     if (path.size() == 2 && path[0] == "shell") {
       return path[1] == "corner_radius_scale"
           || path[1] == "lang"
-          || path[1] == "show_close_buttons"
           || path[1] == "settings_window_translucent";
     }
     if (path.size() == 2 && path[0] == "accessibility") {
@@ -66,8 +64,7 @@ void SettingsWindow::warnOnUnusableSchedule(const std::vector<std::string>& path
   if (isCustomSchedulePath(path) && location.customSchedule && !day_night_schedule::hasUsableCustomTimes(location)) {
     showTransientStatus(i18n::tr("settings.errors.custom-schedule-times"), true);
   } else if (path == std::vector<std::string>{"brightness", "scheduled"} && cfg.brightness.scheduled
-             && !location.customSchedule && !location.autoLocate && location.address.empty()
-             && !(location.latitude && location.longitude)) {
+             && !location.customSchedule && !location.autoLocate && location.address.empty()) {
     showTransientStatus(i18n::tr("settings.errors.brightness-schedule-location"), true);
   }
 }
@@ -98,6 +95,7 @@ void SettingsWindow::finishSettingsWrite(
     bool changed, bool forceSceneRebuild, bool pageResetPathsChanged, bool registryAlreadyCurrent,
     bool rebuildWhenUnchanged
 ) {
+  m_outsideConfigChange = false;
   const bool hadStatus = !m_statusMessage.empty();
   const bool hadPendingReset = !m_pendingResetPageScope.empty();
   markSettingsWriteSuccess(false);
@@ -108,6 +106,19 @@ void SettingsWindow::finishSettingsWrite(
         changed ? !registryAlreadyCurrent : true, pageResetPathsChanged || rebuildWhenUnchanged, true
     );
   }
+}
+
+void SettingsWindow::onConfigReloaded() {
+  if (!isOpen() || m_outsideConfigChange) {
+    return;
+  }
+  // A write from this window reloads too; finishSettingsWrite() clears the mark before the deferred call.
+  m_outsideConfigChange = true;
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    if (std::exchange(m_outsideConfigChange, false)) {
+      requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true);
+    }
+  });
 }
 
 void SettingsWindow::showTransientStatus(std::string message, bool isError) {
@@ -134,9 +145,6 @@ bool SettingsWindow::commitCompositorSetting(const std::vector<std::string>& pat
 void SettingsWindow::setSettingOverride(std::vector<std::string> path, ConfigOverrideValue value) {
   if (commitCompositorSetting(path, settings::compositorSettingText(value))) {
     return;
-  }
-  if (isFontPath(path)) {
-    text::invalidateFontWeightCatalogCache();
   }
   const bool isAvatarPath = path.size() == 2 && path[0] == "shell" && path[1] == "avatar_path";
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, path = std::move(path), value = std::move(value), isAvatarPath] mutable {
@@ -453,7 +461,7 @@ void SettingsWindow::createMonitorOverride(std::string barName, std::string matc
       return;
     }
     if (m_config->createMonitorOverride(barName, match)) {
-      navigateTo("bar", barName, false, {}, match);
+      navigateTo("bar", barName, {}, match);
       m_renamingMonitorOverrideBarName.clear();
       m_renamingMonitorOverrideMatch.clear();
       m_contentScrollState.offset = 0.0F;
@@ -509,7 +517,7 @@ void SettingsWindow::createDockMonitorOverride(std::string match) {
       return;
     }
     if (m_config->createDockMonitorOverride(match)) {
-      navigateTo("desktop-dock", {}, false, {}, match);
+      navigateTo("desktop-dock", {}, {}, match);
       m_renamingDockMonitorOverride.clear();
       m_contentScrollState.offset = 0.0F;
       markSettingsWriteSuccess();

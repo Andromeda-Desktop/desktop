@@ -28,7 +28,6 @@ struct WindowSwitcherStyleContext {
 struct WindowSwitcherCardTarget {
   bool visible = false;
   bool showCaption = false;
-  bool wideCaption = false;
   WindowSwitcherHorizontalPlacement iconPlacement = WindowSwitcherHorizontalPlacement::Left;
   WindowSwitcherHorizontalPlacement closePlacement = WindowSwitcherHorizontalPlacement::Right;
   WindowSwitcherTileDepth depth = WindowSwitcherTileDepth::Far;
@@ -54,6 +53,12 @@ struct WindowSwitcherStyleLayout {
   float countY = 0.0F;
   float countWidth = 0.0F;
   float countHeight = 0.0F;
+  // The selected window's title on its own plate, below every card's path: a card would cover the plate's glass.
+  // No width: each card shows its own.
+  float captionX = 0.0F;
+  float captionY = 0.0F;
+  float captionWidth = 0.0F;
+  float captionHeight = 0.0F;
   bool boxed = false;
 
   [[nodiscard]] bool sameGeometryAs(const WindowSwitcherStyleLayout& other) const noexcept;

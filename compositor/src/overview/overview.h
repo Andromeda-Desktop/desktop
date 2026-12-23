@@ -74,7 +74,7 @@ namespace andromeda {
     // The finger's progress (0 closed, 1 open) while a swipe drives the overview; the IPC `overview` event sends it so
     // shell chrome follows the hand instead of its own spring.
     [[nodiscard]] std::optional<double> fingerProgress() const { return m_fingerProgress; }
-    // True while a card mirrors `view`, so its client must keep drawing although its real frame is hidden.
+    // True while a card shows `view` on an output, so its client must keep drawing although its real frame is hidden.
     [[nodiscard]] bool presentsLive(const View* view) const;
 
     void toggle();
@@ -104,8 +104,8 @@ namespace andromeda {
     // Advances the zoom and workspace-row animations; returns true while either is still running.
     bool tickAnimations(double nowMsec) override;
     [[nodiscard]] bool hasActiveAnimations() const override;
-    // The overview zooms every output at once.
-    [[nodiscard]] bool animatesOn(const Output* /*output*/) const override { return true; }
+    // The overview zooms every output at once; its chrome fades on its own output only.
+    [[nodiscard]] bool animatesOn(const Output* output) const override;
 
     void onViewMapped(View* view);
     void onViewUnmapped(View* view, bool animateClose = true);
@@ -164,7 +164,7 @@ namespace andromeda {
     // false at either end. The wheel and middle-button drag use discrete steps;
     // touchpad navigation moves the rows continuously and selects on release.
     bool selectRelativeWorkspace(int delta, Output* output);
-    // The workspace row a pointer drag at this point pans. The row extends along its scrolling axis across the
+    // The workspace row a wheel or a pan at this point moves. The row extends along its scrolling axis across the
     // whole output, because its cards may overhang the centered workspace preview.
     [[nodiscard]] Workspace* pointerScrollWorkspace(double lx, double ly);
     // How much smaller than on the desktop `workspace` shows in the overview, so a pointer pan over it moves its
@@ -185,6 +185,8 @@ namespace andromeda {
     bool m_navigationStarted = false;
     double m_navigationStart = 0;
     double m_navigationScale = 1;
+    // The strip scroll a cancelled pan returns to, where the strip rested or was heading.
+    double m_navigationRest = 0;
     bool m_navigationCentered = false;
     // Finger-scroll deltas accumulated since the last pointer frame, and whether that axis reported a stop.
     double m_scrollDx = 0;
@@ -486,6 +488,10 @@ namespace andromeda {
     void applyPinnedOpacity(float alpha) const;
     void layoutOutput(OutputState& state);
     void layoutChrome(OutputState& state, const View* liveTarget);
+    // The zoom, the rows or a card moves, which every output shows.
+    [[nodiscard]] bool contentAnimating() const;
+    // The corner of a workspace's card as drawn this frame.
+    [[nodiscard]] int cardRadius(const WorkspaceView& view) const;
     // Lays the card out at its stored box, scale, opacity and clip.
     void layoutCard(Card& card, const View* liveTarget);
     // The workspace whose card or main area holds the point, on its output only.
@@ -549,8 +555,8 @@ namespace andromeda {
     void layoutDragCard();
     // Places the dragged card at its scale with the grab point under (m_dragX, m_dragY).
     void placeDragCard(Card& card);
-    // The workspace whose thumb in the Spaces or Task View row is under the point, and that thumb's box.
-    [[nodiscard]] Workspace* rowThumbAt(double lx, double ly, wlr_box* outBox);
+    // The workspace whose thumb in the Spaces or Task View row is under the point, and that thumb's box and corner.
+    [[nodiscard]] Workspace* rowThumbAt(double lx, double ly, wlr_box* outBox, int* outRadius);
     // Recomputes the drop target under the pointer without moving the dragged card: rows can slide under a still one.
     void retargetDrop(double lx, double ly);
     // Edge auto-scroll: holding a dragged card within kEdgeZone of an output edge steps the rows along the workspace
@@ -572,10 +578,10 @@ namespace andromeda {
     [[nodiscard]] View* swapTargetAt(double lx, double ly);
     void swapDragged(View& view, View& other);
     [[nodiscard]] bool cardInThumb(const Card& card) const;
-    // The workspace whose thumb is under the point (not a Frame or the main area), and its box.
-    [[nodiscard]] Workspace* thumbAt(double lx, double ly, wlr_box* outBox = nullptr);
+    // The workspace whose thumb is under the point (not a Frame or the main area), and its box and corner.
+    [[nodiscard]] Workspace* thumbAt(double lx, double ly, wlr_box* outBox = nullptr, int* outRadius = nullptr);
     // A thumb the pressed one can be reordered onto: another workspace of the same output.
-    [[nodiscard]] Workspace* thumbDropAt(double lx, double ly, wlr_box* outBox);
+    [[nodiscard]] Workspace* thumbDropAt(double lx, double ly, wlr_box* outBox = nullptr, int* outRadius = nullptr);
     void updateThumbDrag(double lx, double ly);
     void endThumbDrag(bool drop, double lx, double ly);
     void syncWorkspaceRows(OutputState& state, WorkspaceGroup& group);

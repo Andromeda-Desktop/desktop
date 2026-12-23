@@ -140,7 +140,7 @@ void LockEditor::open() {
   m_wallScroll = 0;
 
   auto config = LayerSurfaceConfig{
-      .nameSpace = "noctalia-lock-editor",
+      .nameSpace = "andromeda-lock-editor",
       .layer = LayerShellLayer::Overlay,
       .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,

@@ -122,9 +122,9 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
     m_decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(manager, m_toplevel);
     zxdg_toplevel_decoration_v1_set_mode(m_decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
   }
-  xdg_toplevel_set_title(m_toplevel, config.title.empty() ? "Noctalia" : validUtf8(config.title).c_str());
+  xdg_toplevel_set_title(m_toplevel, config.title.empty() ? "Andromeda" : validUtf8(config.title).c_str());
   setAccessibleTitle(config.title);
-  xdg_toplevel_set_app_id(m_toplevel, config.appId != nullptr ? config.appId : "dev.noctalia.Noctalia");
+  xdg_toplevel_set_app_id(m_toplevel, config.appId != nullptr ? config.appId : "dev.andromeda.Settings");
   m_minWidth = config.minWidth;
   m_minHeight = config.minHeight;
   if (config.minWidth > 0 || config.minHeight > 0) {
