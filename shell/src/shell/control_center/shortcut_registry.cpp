@@ -599,6 +599,61 @@ namespace {
     void onClick() override { PanelManager::instance().togglePanel("clipboard"); }
   };
 
+  // One press turns the last used VPN on, or every running one off. Its page has a switch for each.
+  class VpnShortcut final : public Shortcut {
+  public:
+    VpnShortcut(INetworkService* svc, ConfigService* config) : m_svc(svc), m_config(config) {}
+    std::string_view id() const override { return "vpn"; }
+    std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.vpn"); }
+    std::string displayLabel() const override {
+      if (m_svc == nullptr) {
+        return defaultLabel();
+      }
+      if (m_svc->state().vpn == VpnState::Activating) {
+        return i18n::tr("control-center.detail.vpn.connecting");
+      }
+      std::string first;
+      int more = 0;
+      for (const VpnConnectionInfo& vpn : m_svc->vpnConnections()) {
+        if (vpn.active) {
+          first.empty() ? (void)(first = vpn.name) : (void)++more;
+        }
+      }
+      return first.empty() ? defaultLabel() : more == 0 ? first : std::format("{} +{}", first, more);
+    }
+    std::string_view iconOn() const override { return "shield-check"; }
+    std::string_view iconOff() const override { return "shield"; }
+    bool isToggle() const override { return true; }
+    bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
+    bool active() const override {
+      return m_svc != nullptr
+          && (m_svc->state().vpn != VpnState::Off || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+    }
+    void onClick() override {
+      if (!enabled()) {
+        return;
+      }
+      // The list changes with each reply, so walk a copy.
+      const std::vector<VpnConnectionInfo> all = m_svc->vpnConnections();
+      if (std::ranges::any_of(all, &VpnConnectionInfo::active)) {
+        for (const VpnConnectionInfo& vpn : all) {
+          if (vpn.active) {
+            (void)m_svc->deactivateVpnConnection(vpn);
+          }
+        }
+        return;
+      }
+      const std::string last = m_config != nullptr ? m_config->stateString("control_center", "last_vpn").value_or("") : std::string{};
+      const auto it = std::ranges::find(all, last, &VpnConnectionInfo::name);
+      (void)m_svc->activateVpnConnection(it != all.end() ? *it : all.front());
+    }
+    void onRightClick() override { openTab("detail-vpn"); }
+
+  private:
+    INetworkService* m_svc;
+    ConfigService* m_config;
+  };
+
   using ShortcutCreator = std::unique_ptr<Shortcut> (*)(const ShortcutServices& services);
   using ShortcutAvailability = bool (*)(const Config& config);
 
@@ -621,6 +676,10 @@ namespace {
       builtinShortcut<WifiShortcut, &ShortcutServices::network>({
           .type = "wifi",
           .labelKey = "control-center.shortcuts.wifi",
+      }),
+      builtinShortcut<VpnShortcut, &ShortcutServices::network, &ShortcutServices::config>({
+          .type = "vpn",
+          .labelKey = "control-center.shortcuts.vpn",
       }),
       builtinShortcut<AirplaneShortcut>({
           .type = "airplane",

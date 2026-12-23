@@ -501,6 +501,21 @@ namespace control_center {
     Toggle* m_toggle = nullptr;
   };
 
+  // Every VPN the network service knows, with a switch each.
+  class VpnDetailPage final : public DetailPage {
+  public:
+    VpnDetailPage(INetworkService* network, ConfigService* config) : m_network(network), m_config(config) {}
+
+  private:
+    [[nodiscard]] std::string structureKey() const override;
+    void build() override;
+    [[nodiscard]] std::vector<FooterButton> footerButtons() override;
+
+    INetworkService* m_network = nullptr;
+    ConfigService* m_config = nullptr;
+    std::string m_pending; // the VPN switched on here that is not up yet
+  };
+
   // Caffeine: for how long the screen stays on, and whether a closed lid sleeps.
   class CaffeineDetailPage final : public DetailPage {
   public:

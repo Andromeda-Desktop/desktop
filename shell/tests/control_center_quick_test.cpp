@@ -16,6 +16,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/sheet/quick_page.h"
+#include "shell/control_center/shortcut_registry.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
 #include "tests/test_check.h"
@@ -124,8 +125,9 @@ namespace {
     void requestScan() override {}
     bool activateAccessPoint(const AccessPointInfo&) override { return false; }
     bool activateAccessPoint(const AccessPointInfo&, const std::string&) override { return false; }
-    bool activateVpnConnection(const VpnConnectionInfo&) override { return false; }
-    bool deactivateVpnConnection(const VpnConnectionInfo&) override { return false; }
+    bool activateVpnConnection(const VpnConnectionInfo& vpn) override { return setVpn(vpn, true); }
+    bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override { return setVpn(vpn, false); }
+    void addVpn(std::string name) { m_vpns.push_back({.path = "/" + name, .name = std::move(name)}); }
     void setWirelessEnabled(bool enabled, WirelessEnabledCompletion) override { m_state.wirelessEnabled = enabled; }
     void disconnect() override {}
     void forgetSsid(const std::string&) override {}
@@ -135,6 +137,12 @@ namespace {
     bool setAutoconnect(const std::string&, bool, AutoconnectCompletion) override { return false; }
 
   private:
+    bool setVpn(const VpnConnectionInfo& vpn, bool on) {
+      std::ranges::find(m_vpns, vpn.path, &VpnConnectionInfo::path)->active = on;
+      m_state.vpn = std::ranges::any_of(m_vpns, &VpnConnectionInfo::active) ? VpnState::Up : VpnState::Off;
+      return true;
+    }
+
     NetworkState m_state;
     std::vector<AccessPointInfo> m_aps;
     std::vector<VpnConnectionInfo> m_vpns;
@@ -454,6 +462,45 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
         "wallpaper", "system", "caffeine", "session"});
     page.onClose();
   }
+
+  // VPN: no control before one is set up, then one press for the last used and a page with a switch for each.
+  config.setOverride({"control_center", "quick_tiles"}, std::vector<std::string>{"wifi", "vpn", "bluetooth", "notification"});
+  {
+    QuickPage page(services, [](std::string_view) {});
+    Sheet sheet(context, renderer, page);
+    TEST_CHECK(std::ranges::none_of(Access::tiles(page), [](const Access::Tile& tile) { return tile.id == "vpn"; }));
+    page.onClose();
+  }
+  network.addVpn("Office");
+  network.addVpn("Home");
+  const auto vpn = ShortcutRegistry::create("vpn", services.shortcutServices());
+  TEST_CHECK(vpn->enabled() && !vpn->active() && vpn->displayLabel() == vpn->defaultLabel());
+  vpn->onClick();
+  TEST_CHECK(vpn->active() && vpn->displayLabel() == "Office"); // none used yet: the first
+  vpn->onClick();
+  TEST_CHECK(!vpn->active());
+  config.setStateString("control_center", "last_vpn", "Home");
+  vpn->onClick();
+  TEST_CHECK(vpn->displayLabel() == "Home");
+  (void)network.activateVpnConnection(network.vpnConnections()[0]);
+  TEST_CHECK(vpn->displayLabel() == "Office +1");
+  for (const bool light : {false, true}) {
+    setPalette(tokenPalette(light));
+    const Color backdrop = light ? Color{0.80F, 0.84F, 0.93F, 1.0F} : Color{0.10F, 0.11F, 0.17F, 1.0F};
+    QuickPage page(services, [](std::string_view) {});
+    Sheet sheet(context, renderer, page);
+    sheet.backdrop(backdrop);
+    TEST_CHECK(Access::tile(page, "vpn").wide);
+    sheet.shot(light ? "light-10-vpn" : "dark-10-vpn");
+    page.onClose();
+    control_center::VpnDetailPage list(&network, &config);
+    Sheet body(context, renderer, list);
+    body.backdrop(backdrop);
+    body.shot(light ? "light-11-vpn-page" : "dark-11-vpn-page");
+    list.onClose();
+  }
+  vpn->onClick();
+  TEST_CHECK(!vpn->active()); // one press ends both
 
   std::filesystem::remove_all(dir);
   return 0;

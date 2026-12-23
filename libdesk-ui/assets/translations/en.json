@@ -602,6 +602,13 @@
         "unavailable-body": "Nothing here can keep the screen on.",
         "until-off": "Until I turn it off"
       },
+      "vpn": {
+        "connected": "Connected",
+        "connecting": "Connecting...",
+        "none": "No VPN yet",
+        "none-body": "A VPN you add to the network settings shows here.",
+        "settings": "Network Settings..."
+      },
       "night-light": {
         "always": "Always On",
         "room-light-body": "Matches the light around you",
@@ -1027,6 +1034,7 @@
       "audio": "Audio",
       "bluetooth": "Bluetooth",
       "caffeine": "Caffeine",
+      "vpn": "VPN",
       "lid-keep-awake": "Lid keep awake",
       "clipboard": "Clipboard",
       "dark-mode": {

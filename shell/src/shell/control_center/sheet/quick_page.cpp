@@ -134,13 +134,14 @@ namespace {
 
   // The page behind a control; empty = none. A wide tile opens it from its body, a round one from the secondary action.
   std::string_view detailFor(std::string_view type) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kDetails{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 12> kDetails{{
         {"wifi", "detail-wifi"},
         {"bluetooth", "detail-bluetooth"},
         {"notification", "detail-focus"},
         {"nightlight", "detail-night-light"},
         {"caffeine", "detail-caffeine"},
         {"hotspot", "detail-hotspot"},
+        {"vpn", "detail-vpn"},
         {"mic_mute", "detail-sound"},
         {"audio", "detail-sound"},
         {"power_profile", "detail-power"},
@@ -995,7 +996,7 @@ const std::vector<std::string>& QuickPage::tileOrderDefault() {
   // the plain toggles and actions as drops. Page 2 follows the same way.
   static const std::vector<std::string> kDefault = {
       "wifi",     "bluetooth", "notification",  "nightlight", "dark_mode",       "airplane",    "lid_keep_awake", "screen-record",
-      "clipboard", "audio",    "caffeine",      "hotspot",    "power_profile",   "mic_mute",    "keyboard_layout", "screen_time",
+      "clipboard", "audio",    "caffeine",      "vpn",        "hotspot",    "power_profile",   "mic_mute",    "keyboard_layout", "screen_time",
       "wallpaper", "system"};
   return kDefault;
 }
@@ -1040,6 +1041,10 @@ bool QuickPage::tileAvailable(std::string_view id) const {
   }
   if (id == "hotspot") {
     return m_services.hotspot != nullptr;
+  }
+  if (id == "vpn") {
+    // Only once a VPN is set up: an empty control would lead nowhere.
+    return m_services.network != nullptr && !m_services.network->vpnConnections().empty();
   }
   if (id == "nightlight") {
     return m_services.nightLight != nullptr;

@@ -2491,6 +2491,7 @@ namespace control_center {
         {"control-center.tabs.bluetooth", "bluetooth", "detail-bluetooth"},
         {"control-center.quick.focus", "moon", "detail-focus"},
         {"control-center.shortcuts.nightlight", "nightlight-on", "detail-night-light"},
+        {"control-center.shortcuts.vpn", "shield-check", "detail-vpn"},
         {"control-center.shortcuts.caffeine", "caffeine-on", "detail-caffeine"},
         {"control-center.detail.hotspot.title", "access-point", "detail-hotspot"},
         {"control-center.detail.display.title", "sun", "detail-display"},
@@ -3175,6 +3176,57 @@ namespace control_center {
 
   std::vector<DetailPage::FooterButton> CaffeineDetailPage::footerButtons() {
     return {{tr("control-center.detail.power.settings"), [] { openSettings("battery"); }}};
+  }
+
+  // ---- VPN ----
+
+  std::string VpnDetailPage::structureKey() const {
+    if (m_network == nullptr) {
+      return "none";
+    }
+    std::string key = std::format("{}|{}", static_cast<int>(m_network->state().vpn), m_pending);
+    for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
+      key += std::format("|{}:{}", vpn.name, vpn.active);
+    }
+    return key;
+  }
+
+  void VpnDetailPage::build() {
+    if (m_network == nullptr || m_network->vpnConnections().empty()) {
+      addEmpty("shield", tr("control-center.detail.vpn.none"), tr("control-center.detail.vpn.none-body"));
+      return;
+    }
+    const bool activating = m_network->state().vpn == VpnState::Activating;
+    Flex* card = addGroup();
+    for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
+      if (vpn.name == m_pending && vpn.active && !activating) {
+        m_pending.clear();
+      }
+      DetailRow row;
+      row.glyph = vpn.active ? "shield-check" : "shield";
+      row.title = vpn.name;
+      row.secondary = vpn.name == m_pending && activating ? tr("control-center.detail.vpn.connecting")
+          : vpn.active                                    ? tr("control-center.detail.vpn.connected")
+                                                          : std::string{};
+      row.toggle = vpn.active;
+      row.onToggle = [this, vpn](bool on) {
+        if (!on) {
+          (void)m_network->deactivateVpnConnection(vpn);
+          return;
+        }
+        m_pending = vpn.name;
+        // The one-press control turns this one on next time.
+        if (m_config != nullptr) {
+          (void)m_config->setStateString("control_center", "last_vpn", vpn.name);
+        }
+        (void)m_network->activateVpnConnection(vpn);
+      };
+      addRow(*card, row);
+    }
+  }
+
+  std::vector<DetailPage::FooterButton> VpnDetailPage::footerButtons() {
+    return {{tr("control-center.detail.vpn.settings"), [] { openSettings("network"); }}};
   }
 
   // ---- Display ----

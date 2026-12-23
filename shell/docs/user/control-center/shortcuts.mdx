@@ -20,6 +20,7 @@ quick_tiles = ["wifi", "bluetooth:round", "nightlight", "airplane:wide"]
 | ----------------- | --------------- | ------------------------------------------------- | ------------------------ |
 | `wifi`            | Wi-Fi           | Toggle wireless on/off                            | Open network tab         |
 | `bluetooth`       | Bluetooth       | Toggle adapter on/off                             | Open bluetooth tab       |
+| `vpn`             | VPN             | Turn the last used VPN on, or running ones off    | Open its page            |
 | `nightlight`      | Night Light     | Toggle blue-light filter (forced -> scheduled-on) | Open its page            |
 | `notification`    | DND             | Toggle Do Not Disturb                             | Open notifications tab   |
 | `dark_mode`       | Dark Mode       | Toggle light/dark theme                           | -                        |
@@ -43,7 +44,7 @@ A pill opens the page behind the control from its body and toggles from its disc
 
 Toggle shortcuts show an active/inactive visual state. `power_profile`, `weather`, and `keyboard_layout` display dynamic labels such as the current power profile, temperature, or keyboard layout.
 
-`weather` is available only when `[weather].enabled = true`. `screen_time` is available only when `[shell].screen_time_enabled = true`.
+`weather` is available only when `[weather].enabled = true`. `vpn` shows once a VPN is set up in the network settings. `screen_time` is available only when `[shell].screen_time_enabled = true`.
 
 `screen_recorder` requires the official [`noctalia/screen_recorder` plugin](/noctalia/plugins/official-plugins/#screen_recorder) to be enabled; without it the shortcut stays disabled.
 

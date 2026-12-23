@@ -34,8 +34,8 @@ namespace quick_tiles {
 
   // A tile with a page behind it starts wide: its body opens that page. The others start round.
   [[nodiscard]] inline bool wideByDefault(std::string_view id) {
-    static constexpr std::array<std::string_view, 8> kWide{"wifi",     "bluetooth", "notification",  "nightlight",
-                                                           "caffeine", "hotspot",   "power_profile", "mic_mute"};
+    static constexpr std::array<std::string_view, 9> kWide{"wifi",     "bluetooth", "notification",  "nightlight",
+                                                           "caffeine", "hotspot",   "power_profile", "mic_mute", "vpn"};
     return std::ranges::find(kWide, id) != kWide.end();
   }
 

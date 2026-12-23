@@ -138,6 +138,7 @@ Modules and their detail pages:
 | Dark Mode | "On" / "Off" | none (toggle only); right-click offers Auto / Light / Dark |
 | Night Light | "Until 7:00" / "From 18:05" / "Always On" / "Off" | toggle; sunset to sunrise or always on; warmth slider (window slider §9.6); room light switch |
 | Airplane | "On" / "Off" | none |
+| VPN | the running VPN's name, "+1" with more, "Connecting..." / "Off" | a switch per VPN; the control shows once a VPN is set up and turns the last used one on |
 | Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, 2 hours, until turned off; the closed-lid switch |
 | Cast Screen | "" / receiver name | receivers list; "Stop casting" when active |
 | Phone (Link) | name / "Linked · 26%" | battery, ring, find, files, clipboard; actions as rows |
