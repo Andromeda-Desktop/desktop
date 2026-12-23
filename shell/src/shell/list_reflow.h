@@ -89,7 +89,7 @@ public:
       if (find(row.key) != nullptr) {
         row.kept.reset();
       } else if (row.kept == nullptr && row.node != nullptr && row.inView && (row.group.empty() || find(row.group) != nullptr)) {
-        row.kept = row.node->parent()->removeChild(row.node);
+        row.kept = fromOld(row.node);
       }
       row.node = nullptr;
     }
@@ -337,6 +337,15 @@ private:
       m_animations->cancel(row.growMotion);
     }
     return out;
+  }
+
+  // Out of the old list: a row of the list itself has no parent since take(), one in a group still has the group.
+  [[nodiscard]] std::unique_ptr<Node> fromOld(Node* node) {
+    if (node->parent() != nullptr) {
+      return node->parent()->removeChild(node);
+    }
+    const auto it = std::ranges::find(m_old, node, &std::unique_ptr<Node>::get);
+    return it != m_old.end() ? std::move(*it) : nullptr;
   }
 
   static void holdContent(Row& row) {
