@@ -84,7 +84,7 @@ defaults and can upset some USB devices, so it is not installed by default.
 
 ```sh
 git clone --recursive https://github.com/Andromeda-Desktop/desktop.git
-cd andromeda
+cd desktop
 just build
 just dev-nested   # opens a test desktop in a window
 ```

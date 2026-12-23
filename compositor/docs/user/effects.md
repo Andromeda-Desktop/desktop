@@ -22,8 +22,6 @@ effect = "reveal"
 
 Including a file only makes its preset available. The `border` and `effect` selectors are what turn it on. If your configuration already has an `[include]` table, append the paths to its `files` array and add the selectors to your existing `[effects]` and `[animation.windows_in]` tables rather than repeating the tables.
 
-On NixOS, see [Using bundled effects](installation.md#using-bundled-effects) for the path to use instead of `/usr/share`.
-
 Bundled presets:
 
 | Preset       | Kind      | Selector                                                                                                                                   |
