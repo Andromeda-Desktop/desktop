@@ -85,18 +85,12 @@ namespace settings {
         bool invertEnabled = true
     );
 
-    [[nodiscard]] std::unique_ptr<Flex>
-    makeRangeSlider(const RangeSliderSetting& setting, const std::vector<std::string>& lowPath);
-
     [[nodiscard]] std::unique_ptr<Input> makeText(
         const std::string& value, const std::string& placeholder, const std::vector<std::string>& path,
         float width = 0.0F, const std::string& emptyValue = {}
     );
 
     [[nodiscard]] std::unique_ptr<Node> makePathBrowse(const TextSetting& setting, std::vector<std::string> path);
-
-    [[nodiscard]] std::unique_ptr<Input>
-    makeOptionalNumber(const OptionalNumberSetting& setting, const std::vector<std::string>& path);
 
     [[nodiscard]] std::unique_ptr<Stepper>
     makeStepper(const StepperSetting& setting, const std::vector<std::string>& path);
@@ -107,17 +101,13 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Node>
     makeColorSpecPicker(const ColorSpecPickerSetting& setting, const std::vector<std::string>& path);
 
-    [[nodiscard]] std::unique_ptr<Flex> makeCollectionBlock(
-        const SettingEntry& entry, bool overridden, bool reserveTitleHeight = false, bool titleMaxTwoLines = false,
-        bool fillWidth = false, bool flexGrow = false, bool compactTitleDescription = false
-    );
+    [[nodiscard]] std::unique_ptr<Flex> makeCollectionBlock(const SettingEntry& entry, bool overridden);
 
     void makeListBlock(Flex& section, const SettingEntry& entry, const ListSetting& list);
     void makeStringMapBlock(Flex& section, const SettingEntry& entry, const StringMapSetting& map);
 
-    [[nodiscard]] std::unique_ptr<Flex> makeOverrideResetActions(const std::vector<std::string>& path);
-
   private:
+    [[nodiscard]] std::unique_ptr<Flex> makeOverrideResetActions(const std::vector<std::string>& path);
     [[nodiscard]] std::unique_ptr<Flex>
     makeStatusBadge(std::string_view label, const ColorSpec& fill, const ColorSpec& color, bool matchResetHeight);
     // Resets several config paths as one setting (e.g. a range slider's low + high paths).

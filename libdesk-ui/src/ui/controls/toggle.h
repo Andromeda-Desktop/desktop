@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 
@@ -51,6 +52,7 @@ private:
   void applyAnimatedState(float t);
   void onPaletteToneChanged() override { applyAnimatedState(m_animationProgress); }
   void updatePressWiden();
+  void syncFocusRing();
   void doLayout(Renderer& renderer) override;
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
@@ -73,5 +75,6 @@ private:
   float m_scale = 1.0F;
   float m_animationProgress = 0.0F;
   std::optional<Colors> m_colors;
+  FocusRing m_focusRing;
   Signal<>::ScopedConnection m_paletteConn;
 };

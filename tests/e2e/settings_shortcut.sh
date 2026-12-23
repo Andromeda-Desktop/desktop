@@ -21,7 +21,7 @@ focus_on_activate = false
 [layout]
 mode = "scrolling"
 [[window_rule]]
-match.app_id = "^dev.noctalia.Noctalia$"
+match.app_id = "^dev.andromeda.Settings$"
 default_floating = false
 [output.HEADLESS-1]
 workspaces = 3
@@ -41,7 +41,7 @@ run "$ANDROMEDA" msg config-reload > /dev/null
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" windows --json >&2; "$ANDROMEDA" workspaces --json >&2; exit 1; }
-  settings() { "$ANDROMEDA" windows --json | jq -c "[.[] | select(.app_id == \"dev.noctalia.Noctalia\")]"; }
+  settings() { "$ANDROMEDA" windows --json | jq -c "[.[] | select(.app_id == \"dev.andromeda.Settings\")]"; }
   workspace() { "$ANDROMEDA" workspaces --json | jq -r ".[] | select(.active) | .id"; }
   opened() { settings | jq -e "length == 1 and .[0].visible" > /dev/null; }
   presented() { settings | jq -e --arg id "$id" --arg ws "$ws2" "length == 1 and .[0].id == \$id and .[0].workspace == \$ws and .[0].active and .[0].visible" > /dev/null; }
@@ -122,7 +122,7 @@ with_noctalia '
   unchanged && tiled || fail "summon would have floated a tile on another layout"
   "$ANDROMEDA" msg workspace-set-layout:scrolling > /dev/null
   settle_shell
-  printf "\n[[window_rule]]\nmatch.app_id = \"^dev.noctalia.Noctalia$\"\nfocus_on_activate = false\n" >> "$RUNTIME/andromeda.toml"
+  printf "\n[[window_rule]]\nmatch.app_id = \"^dev.andromeda.Settings$\"\nfocus_on_activate = false\n" >> "$RUNTIME/andromeda.toml"
   "$ANDROMEDA" msg config-reload > /dev/null
   settle_shell
   shortcut

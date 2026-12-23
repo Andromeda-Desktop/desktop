@@ -11,7 +11,8 @@
 
 ControlCenterWidget::ControlCenterWidget(wl_output* /*output*/, Options options)
     : m_barGlyphId(std::move(options.glyph)),
-      m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)) {}
+      m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)),
+      m_cellSize(options.cellSize) {}
 
 void ControlCenterWidget::create() {
   auto area = ui::inputArea({});
@@ -49,8 +50,7 @@ void ControlCenterWidget::doLayout(Renderer& renderer, float /*containerWidth*/,
     m_glyph->measure(renderer);
     node->setSize(m_glyph->width(), m_glyph->height());
   }
-  // The symbol centres in an island cell.
-  const float cell = std::max({Tokens::componentIslandCell * m_contentScale, node->width(), node->height()});
+  const float cell = std::max({static_cast<float>(m_cellSize) * m_contentScale, node->width(), node->height()});
   Node* content = m_image != nullptr ? static_cast<Node*>(m_image) : static_cast<Node*>(m_glyph);
   if (content != nullptr) {
     content->setPosition((cell - content->width()) * 0.5F, (cell - content->height()) * 0.5F);

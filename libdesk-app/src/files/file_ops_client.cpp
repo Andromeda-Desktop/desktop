@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "dbus/reply_log.h"
+#include "dbus/service_notice.h"
 
 #include <algorithm>
 #include <set>
@@ -45,6 +46,11 @@ namespace {
       return "merge";
     }
     return "skip";
+  }
+
+  // For the user: the daemon's own message, or plain words for an error the bus made.
+  std::string reasonFor(const sdbus::Error& error) {
+    return service_notice::failureReason(error.getName(), error.getMessage());
   }
 } // namespace
 
@@ -122,13 +128,13 @@ void FileOpsClient::start(const char* method, std::function<void(sdbus::AsyncMet
           }
         };
       }
-      report(error.getMessage(), std::move(retry));
+      report(reasonFor(error), std::move(retry));
     }
     if (done) {
       // Never downgrade an exact create to NewFolder: it could silently choose a different name.
       const bool olderService = std::string_view(method) == "NewFolderExact" &&
                                 error.getName() == "org.freedesktop.DBus.Error.UnknownMethod";
-      done({}, olderService ? kExactFolderUnsupported : error.getMessage());
+      done({}, olderService ? kExactFolderUnsupported : reasonFor(error));
     }
   };
   try {
@@ -204,7 +210,7 @@ void FileOpsClient::listArchive(const std::filesystem::path& archive, ArchiveLis
             return;
           }
           if (error.has_value()) {
-            done({}, error->getMessage(), error->getName() == "org.andromeda.FileOps1.Error.PasswordNeeded");
+            done({}, reasonFor(*error), error->getName() == "org.andromeda.FileOps1.Error.PasswordNeeded");
             return;
           }
           std::vector<ArchiveEntry> entries;
@@ -216,7 +222,7 @@ void FileOpsClient::listArchive(const std::filesystem::path& archive, ArchiveLis
         });
   } catch (const sdbus::Error& e) {
     if (done) {
-      done({}, e.getMessage(), false);
+      done({}, reasonFor(e), false);
     }
   }
 }
@@ -280,7 +286,7 @@ void FileOpsClient::storageFolder(const std::filesystem::path& folder, FolderSiz
             return;
           }
           if (error.has_value()) {
-            done({}, error->getMessage());
+            done({}, reasonFor(*error));
             return;
           }
           std::vector<SizedPath> items;
@@ -292,7 +298,7 @@ void FileOpsClient::storageFolder(const std::filesystem::path& folder, FolderSiz
         });
   } catch (const sdbus::Error& e) {
     if (done) {
-      done({}, e.getMessage());
+      done({}, reasonFor(e));
     }
   }
 }

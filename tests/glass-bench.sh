@@ -74,12 +74,12 @@ make_config() {
   esac
   local src=$CONF_HOME/.config/andromeda/config.toml
   [[ -f $src ]] || src=<(printf '[general]\n')
-  sed -e '/^autostart *=/d' -e '/^reduce_transparency *=/d' -e '/^glass *=/d' \
+  sed -e '/^autostart *=/d' -e '/^reduce_transparency *=/d' -e '/^glass_tint *=/d' -e '/^window_glass_tint *=/d' \
     -e '/^glass_opacity *=/d' "$src" > "$dst"
   if grep -q '^\[appearance\]' "$dst"; then
-    sed -i "/^\[appearance\]/a reduce_transparency = $reduce\nglass = $glass" "$dst"
+    sed -i "/^\[appearance\]/a reduce_transparency = $reduce\nglass_tint = $glass\nwindow_glass_tint = $glass" "$dst"
   else
-    printf '\n[appearance]\nreduce_transparency = %s\nglass = %s\n' "$reduce" "$glass" >> "$dst"
+    printf '\n[appearance]\nreduce_transparency = %s\nglass_tint = %s\nwindow_glass_tint = %s\n' "$reduce" "$glass" "$glass" >> "$dst"
   fi
   printf '\n[output.HEADLESS-1]\nmode = "%s"\nscale = %s\n' "$BENCH_MODE" "${BENCH_SCALE:-1}" >> "$dst"
 }

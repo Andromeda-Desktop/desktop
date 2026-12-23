@@ -38,6 +38,32 @@ ANDROMEDA_TEST(cropSelectsTheWholeBufferWhenNothingIsHidden) {
   CHECK_EQ(static_cast<int>(src.height), 900);
 }
 
+ANDROMEDA_TEST(aSmallerBufferExtendsToItsBoxUnscaled) {
+  // A 620x420 surface with a 10 px shadow margin around a 600x400 geometry, in an 800x400 box.
+  const wlr_fbox base{0, 0, 620, 420};
+  const wlr_box geometry{10, 10, 600, 400};
+  const wlr_box clip{10, 10, 800, 400};
+
+  const auto left = andromeda::presentedPiece(base, geometry, geometry, clip, 0, 0, 620, 420, 0, 0, true);
+  CHECK_EQ(left.dest.x, 10);
+  CHECK_EQ(left.dest.width, 800);
+  CHECK_EQ(left.fill.x, 0);
+  CHECK_EQ(left.fill.width, 600);
+  CHECK_EQ(static_cast<int>(left.src.x), 10);
+  CHECK_EQ(static_cast<int>(left.src.width), 600);
+
+  const auto right = andromeda::presentedPiece(base, geometry, geometry, clip, 0, 0, 620, 420, 200, 0, true);
+  CHECK_EQ(right.dest.x, 10);
+  CHECK_EQ(right.dest.width, 800);
+  CHECK_EQ(right.fill.x, 200);
+  CHECK_EQ(right.fill.width, 600);
+
+  // A subsurface inside the window reaches no edge, so it keeps its own size.
+  const auto inner = andromeda::presentedPiece({0, 0, 50, 50}, geometry, geometry, clip, 100, 100, 50, 50, 0, 0, true);
+  CHECK_EQ(inner.dest.width, 50);
+  CHECK_EQ(inner.fill.width, 0);
+}
+
 ANDROMEDA_TEST(cropScalesTheSourceByThePresentedShrink) {
   // Animating down to half size: each presented pixel covers two buffer pixels,
   // so a full-width visible box still selects the full-width source.

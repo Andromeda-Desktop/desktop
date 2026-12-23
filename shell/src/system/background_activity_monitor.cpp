@@ -138,7 +138,7 @@ void BackgroundActivityMonitor::notifyPortalBackground(const std::string& appId,
     request.body = i18n::tr("notifications.internal.activity-portal-body");
     request.origin = NotificationOrigin::Internal;
     request.persistInHistory = true;
-    request.icon = std::string("noctalia-glyph:activity");
+    request.icon = std::string("andromeda-glyph:activity");
     if (!finding.units.empty()) {
       request.actions = {"stop", i18n::tr("notifications.internal.activity-stop")};
     }
@@ -384,7 +384,7 @@ void BackgroundActivityMonitor::notify(std::vector<Finding> findings) {
     request.body = std::move(body);
     request.origin = NotificationOrigin::Internal;
     request.persistInHistory = true;
-    request.icon = std::string("noctalia-glyph:activity");
+    request.icon = std::string("andromeda-glyph:activity");
     request.actions = std::move(actions);
     return m_notifications.addOrReplace(std::move(request));
   };

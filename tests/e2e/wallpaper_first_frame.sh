@@ -20,7 +20,7 @@ TOML
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
-  mapped() { "$ANDROMEDA" layers --json 2>/dev/null | python3 -c "import json,sys; sys.exit(not any(l[\"namespace\"]==\"noctalia-wallpaper\" and l[\"mapped\"] for l in json.load(sys.stdin)))"; }
+  mapped() { "$ANDROMEDA" layers --json 2>/dev/null | python3 -c "import json,sys; sys.exit(not any(l[\"namespace\"]==\"andromeda-wallpaper\" and l[\"mapped\"] for l in json.load(sys.stdin)))"; }
   for _ in $(seq 400); do mapped && break; sleep 0.01; done
   mapped || fail "the wallpaper layer never mapped"
   grim "$OUT/first.png"

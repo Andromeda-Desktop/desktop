@@ -79,7 +79,7 @@ namespace {
       if (ring) {
         const float r = 2.0F * scale;
         auto* box = static_cast<Box*>(addChild(ui::box({.border = colorSpecFromRole(ColorRole::Accent), .borderWidth = r,
-                                                        .radius = 4.0F * scale})));
+                                                        .radius = Style::scaledRadius(Tokens::radiusR4, scale)})));
         box->setPosition(-r - 1.0F * scale, -r - 1.0F * scale);
         box->setSize(width + 2.0F * (r + 1.0F * scale), height + 2.0F * (r + 1.0F * scale));
         m_ring = box;
@@ -502,9 +502,8 @@ std::unique_ptr<Node> PrintSheet::buildPreview(Renderer& renderer, float s, floa
     pv->addChild(note(i18n::tr("files.print.preview-loading")));
     return pv;
   case Preview::Failed:
-    pv->addChild(ui::glyph({.glyph = std::string("file"), .glyphSize = 40.0F * s,
-                            .color = colorSpecFromRole(ColorRole::Label3)}));
-    pv->addChild(note(i18n::tr("files.print.preview-none")));
+    pv->addChild(ui::emptyState({.glyph = "file", .title = i18n::tr("files.print.preview-none"),
+                                 .body = i18n::tr("files.print.preview-none-body"), .scale = s}));
     return pv;
   case Preview::Ready:
     break;
@@ -826,7 +825,8 @@ void PrintSheet::buildMore(Node& col, float s) {
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .padding = Tokens::spaceP4 * s});
   header->addChild(ui::button({.glyph = std::string("chevron-left"), .glyphSize = 14.0F * s,
                                .variant = ButtonVariant::Default, .tooltip = i18n::tr("files.print.back"),
-                               .radius = 16.0F * s, .width = 32.0F * s, .height = 32.0F * s,
+                               .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,
+                               .height = Tokens::sizeControlM * s,
                                .onClick = [this, rebuild] {
                                  m_screen = Screen::Main;
                                  rebuild();

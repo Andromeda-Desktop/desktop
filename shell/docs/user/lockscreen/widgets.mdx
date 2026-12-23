@@ -9,8 +9,8 @@ sidebar:
 
 Lockscreen widgets use the same widget types and per-type settings as [desktop widgets](/noctalia/desktop/widgets/). Layout is stored in a dedicated `[lockscreen_widgets]` section (not shared with `[desktop_widgets]` or `[lockscreen]` backdrop keys).
 
-- Declarative config: `[lockscreen_widgets]` in `~/.config/noctalia/*.toml`
-- GUI/editor overrides: `overrides.toml` under your Noctalia state directory (same as desktop widgets)
+- Declarative config: `[lockscreen_widgets]` in `~/.config/andromeda/shell/*.toml`
+- GUI/editor overrides: `overrides.toml` under your Andromeda state directory (same as desktop widgets)
 
 ```toml
 [lockscreen_widgets]
@@ -65,7 +65,7 @@ type = "login_box"
 output = "HP E273q"
 ```
 
-Noctalia reuses a matching login box instead of creating a default box for its new connector. If several login boxes target the same monitor, the first matching box in widget order is used. Newly generated defaults are appended after saved boxes, so a saved selector takes priority when its monitor returns or its identity metadata arrives. Login boxes for disconnected monitors are retained with their placement and size, so reconnecting restores the layout. Remove unused boxes explicitly from your configuration. A connected monitor without a matching box still receives a default login box, and at least one connected login box remains enabled.
+Andromeda reuses a matching login box instead of creating a default box for its new connector. If several login boxes target the same monitor, the first matching box in widget order is used. Newly generated defaults are appended after saved boxes, so a saved selector takes priority when its monitor returns or its identity metadata arrives. Login boxes for disconnected monitors are retained with their placement and size, so reconnecting restores the layout. Remove unused boxes explicitly from your configuration. A connected monitor without a matching box still receives a default login box, and at least one connected login box remains enabled.
 
 ### Login box settings
 

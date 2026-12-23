@@ -1,19 +1,29 @@
 #pragma once
 
+#include "design_tokens.h"
+
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct wlr_buffer;
+struct wlr_output;
+struct wlr_scene_buffer;
+struct wlr_scene_tree;
 typedef struct _cairo_surface cairo_surface_t;
 
 namespace andromeda {
 
+  // The one owner of compositor text. The buffer holds the text at the output's own scale and is one device pixel or
+  // less larger than its logical size there, which the scene draws 1:1 at any position (wlr_scene.c, snapped_src_box).
   struct TextBufferParams {
     std::string markup; // Pango markup
     std::string font = "monospace 11";
     int maxWidth = 800; // logical pixels (text wrap limit)
     int padding = 14;   // logical pixels on all sides
-    double scale = 1.0; // device-pixel scale (ceil of output scale)
+    double scale = 1.0; // the output's scale, fractions included
+    // Multiplies every font size of `font` and `markup` (appearance.ui_scale).
+    double fontScale = 1.0;
     // Logical pixels every wrapped continuation line is indented by, so a wrapped
     // list entry stays under its own text instead of returning to the margin.
     int hangingIndent = 0;
@@ -38,9 +48,23 @@ namespace andromeda {
   // Returns a buffer the caller owns (drop after wlr_scene_buffer_create).
   [[nodiscard]] TextBufferResult renderTextBuffer(const TextBufferParams& params);
 
-  // Loads fontconfig and the overview's font sets on the text thread at startup, off the main thread. Without it the
-  // first text the compositor draws (the first overview's workspace labels) waits 25-55 ms for them.
-  void warmTextRendering();
+  // Shows a rendered text or symbol under `parent` at its logical size, taking the buffer over. It takes no input.
+  wlr_scene_buffer* addTextNode(wlr_scene_tree* parent, const TextBufferResult& rendered);
+
+  // The scale text and symbols are drawn at for `output`; 1 without one.
+  [[nodiscard]] double rasterScale(const wlr_output* output);
+
+  // The device pixels of a buffer that covers `logical` pixels at `scale`: at every position the scene draws it 1:1,
+  // cutting at most the last row and column.
+  [[nodiscard]] int rasterPixels(double logical, double scale);
+
+  // A Pango font string for a type token, in px so it does not depend on the DPI.
+  [[nodiscard]] std::string tokenFont(const Tokens::Type& type, double ui = 1.0);
+
+  // Loads fontconfig and the overview's font sets on the text thread at startup, off the main thread, for each of
+  // `scales` (an output's scale times ui_scale). Without it the first text the compositor draws (the first overview's
+  // workspace labels) waits 25-55 ms for them.
+  void warmTextRendering(std::vector<double> scales);
 
   // Finishes the queued text jobs and joins the text thread. Call before exit: harfbuzz frees its data in an exit
   // handler that runs before the thread's static destructor, while a job may still use it. No text renders after.

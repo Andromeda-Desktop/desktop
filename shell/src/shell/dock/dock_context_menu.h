@@ -1,8 +1,10 @@
 #pragma once
 
+#include "ui/popup_parent.h"
 
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 class CompositorPlatform;
@@ -37,10 +39,18 @@ namespace shell::dock {
     std::function<void()> onFirstPresent;
   };
 
-  struct DockTrashMenuCallbacks {
+  // The dock's own menu: Dock Settings, and the Trash entries when openTrash is set.
+  struct DockOwnMenuCallbacks {
     std::function<void()> openTrash;
     std::function<void()> hideTrash;
+    std::function<void()> openSettings;
     std::function<void()> closeMenu;
+  };
+
+  // What a menu clears: its icon as drawn, across the whole dock at screen edge `edge`.
+  struct DockMenuPlace {
+    PopupAnchorRect anchor;
+    std::string_view edge;
   };
 
   // Route a pointer event to an open popup; returns true if consumed.
@@ -48,14 +58,13 @@ namespace shell::dock {
 
   [[nodiscard]] std::unique_ptr<DockPopup> createItemMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockConfig& dockConfig,
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   );
 
-  [[nodiscard]] std::unique_ptr<DockPopup> createTrashMenu(
+  [[nodiscard]] std::unique_ptr<DockPopup> createDockMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockConfig& dockConfig,
-      const DockTrashMenuCallbacks& callbacks
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockOwnMenuCallbacks& callbacks
   );
 
 } // namespace shell::dock

@@ -405,8 +405,6 @@ namespace shelf {
     constexpr std::size_t kPreviewLines = 4;
     constexpr std::size_t kLinkFileBytes = 64 * 1024;
     constexpr const char* kEntry = "Desktop Entry";
-    constexpr const char* kOnlyWeb = "Only web links and local files can be held";
-    constexpr const char* kNoHold = "Couldn't hold this drop";
 
     bool blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 
@@ -750,22 +748,22 @@ namespace shelf {
       return page;
     }
 
-    std::vector<Piece> fromHtml(std::string_view bytes, std::string& refusal) {
+    std::vector<Piece> fromHtml(std::string_view bytes, Reason& refusal) {
       const auto html = toUtf8(bytes);
       if (html.empty()) {
-        refusal = kNoHold;
+        refusal = Reason::Refused;
         return {};
       }
       const auto page = scrape(html);
       if (page.anchors == 1 && !page.outside && isWebUrl(page.href)) return {webLink(page.href, page.anchor.out)};
       if (page.all.out.empty()) {
-        refusal = kNoHold;
+        refusal = Reason::Refused;
         return {};
       }
       return {{kPlainMime, page.all.out}};
     }
 
-    std::vector<Piece> fromMozUrl(std::string_view bytes, std::string& refusal) {
+    std::vector<Piece> fromMozUrl(std::string_view bytes, Reason& refusal) {
       const auto text = toUtf8(bytes);
       std::vector<std::string_view> lines;
       for (std::string_view rest = text; !rest.empty() && lines.size() < 2 * kLimit;) {
@@ -779,7 +777,7 @@ namespace shelf {
       for (std::size_t i = 0; i < lines.size(); i += 2) {
         if (isWebUrl(lines[i])) pieces.push_back(webLink(lines[i], i + 1 < lines.size() ? lines[i + 1] : ""));
       }
-      if (pieces.empty()) refusal = kOnlyWeb;
+      if (pieces.empty()) refusal = Reason::OnlyWeb;
       return pieces;
     }
 
@@ -827,26 +825,26 @@ namespace shelf {
     return detail;
   }
 
-  std::vector<Piece> intake(std::string_view mime, std::string_view bytes, std::string& refusal) {
-    refusal.clear();
+  std::vector<Piece> intake(std::string_view mime, std::string_view bytes, Reason& refusal) {
+    refusal = Reason::None;
     std::vector<Piece> pieces;
     if (bytes.empty() || bytes.size() > byteLimit(mime)) {
-      refusal = kNoHold;
+      refusal = Reason::Refused;
     } else if (mime == uri::kUriListMime) {
       const auto urls = uri::parseUriList(bytes);
-      if (urls.empty() || !std::ranges::all_of(urls, [](const auto& url) { return isWebUrl(url); })) refusal = kOnlyWeb;
-      for (std::size_t i = 0; refusal.empty() && i < urls.size() && i < kLimit; ++i) pieces.push_back(webLink(urls[i], ""));
+      if (urls.empty() || !std::ranges::all_of(urls, [](const auto& url) { return isWebUrl(url); })) refusal = Reason::OnlyWeb;
+      for (std::size_t i = 0; refusal == Reason::None && i < urls.size() && i < kLimit; ++i) pieces.push_back(webLink(urls[i], ""));
     } else if (mime == kMozUrlMime) {
       return fromMozUrl(bytes, refusal);
     } else if (mime == kHtmlMime) {
       return fromHtml(bytes, refusal);
     } else if (plainFamily(mime)) {
       const auto text = trimmed(bytes);
-      if (text.empty()) refusal = kNoHold;
+      if (text.empty()) refusal = Reason::Refused;
       else if (isWebUrl(text)) pieces.push_back(webLink(text, ""));
       else pieces.push_back({std::string(mime), std::string(bytes)});
     } else {
-      refusal = kNoHold;
+      refusal = Reason::Refused;
     }
     return pieces;
   }

@@ -28,11 +28,8 @@ namespace noctalia::config::schema {
       noctalia::config::kClipboardHistoryMaxEntries,
       noctalia::config::kClipboardHistoryStepEntries,
   };
-  inline constexpr Range<std::int64_t> kOsdHideDelayMsRange{250, 10000, 50};
-  inline constexpr Range<float> kLockscreenTransitionDurationRange{100.0F, 30000.0F, 100.0F};
 
   // Bar.
-  inline constexpr Range<std::int64_t> kBarAutoHideDelayMsRange{0, 600000, 1000};
   inline constexpr Range<float> kBarFontScaleRange{0.2F, 2.5F, 0.01F};
   inline constexpr Range<float> kBarCapsuleBorderWidthRange{0.0F, 8.0F, 0.5F};
   inline constexpr Range<std::int64_t> kBarCapsuleAccordionMsRange{0, 2000, 25};

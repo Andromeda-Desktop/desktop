@@ -497,6 +497,10 @@ namespace {
 }
 
 - (void)scrollWheel:(NSEvent*)event {
+  // The scroll views glide on their own after the fingers lift.
+  if (event.momentumPhase != NSEventPhaseNone) {
+    return;
+  }
   // A callback may close this surface: keep the view alive and check the owner before each use.
   AndromedaSurfaceView* const keep = self;
   const bool precise = event.hasPreciseScrollingDeltas;

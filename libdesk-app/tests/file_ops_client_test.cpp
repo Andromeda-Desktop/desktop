@@ -93,7 +93,8 @@ int main() {
   // A call outside reportStartFailures answers only through its own callback: its caller shows the error itself.
   std::atomic<bool> refused = false;
   client.newFolder("/fixture", "New Folder", [&](const std::string& path, const std::string& error) {
-    refused = path.empty() && error == "FileOps unavailable";
+    // The bus wrote this message, not the daemon: the user must not see it.
+    refused = path.empty() && !error.empty() && !error.contains("FileOps unavailable");
   });
   bus.connection().enterEventLoopAsync();
   expect(waitFor([&] { return refused.load(); }), "an unreported call did not hear its refusal");
@@ -112,7 +113,8 @@ int main() {
       });
   bus.connection().enterEventLoopAsync();
   expect(waitFor([&] { return failures.load() == 1; }), "a missing daemon silently dropped NewFolder");
-  expect(reason == "FileOps unavailable" && retry && !created, "missing reason or retry on refused start");
+  expect(!reason.empty() && !reason.contains("FileOps unavailable") && retry && !created,
+         "missing plain reason or retry on refused start");
   if (retry) {
     std::exchange(retry, {})();
   }

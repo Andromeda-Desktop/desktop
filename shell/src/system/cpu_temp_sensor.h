@@ -16,9 +16,6 @@ namespace noctalia::system::cpu_temp {
     std::string error;
   };
 
-  [[nodiscard]] ProbeResult read(
-      const std::filesystem::path& hwmonRoot, const std::filesystem::path& thermalRoot,
-      const std::string& configuredSensorPath
-  );
+  [[nodiscard]] ProbeResult read(const std::filesystem::path& hwmonRoot, const std::filesystem::path& thermalRoot);
 
 } // namespace noctalia::system::cpu_temp

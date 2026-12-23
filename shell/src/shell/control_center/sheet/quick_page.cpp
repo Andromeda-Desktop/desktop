@@ -185,88 +185,67 @@ namespace {
     return button;
   }
 
-  // Card hover and press (docs: DESIGN.md "Quick-sheet row hover"): the card goes fill-1 -> fill-2 and scales 0.97.
-  struct CardMotion {
-    float hover = 0.0F;
-    float press = 0.0F;
-    AnimationManager::Id hoverId = 0;
-    AnimationManager::Id pressId = 0;
-  };
-
   desk::motion::SpringConfig springOf(const Tokens::Spring& token) {
     return Style::spring(token);
   }
 
-  // The row owns the animations (Node cancels them when the row dies); the state lives as long as a setter holds it.
-  void driveCard(
-      Button& row, const std::shared_ptr<CardMotion>& motion, float CardMotion::* value,
-      AnimationManager::Id CardMotion::* idMember, float target, const Tokens::Spring& token,
-      std::function<void(Flex&, float)> apply
-  ) {
-    AnimationManager::Id& id = motion.get()->*idMember;
-    auto* card = dynamic_cast<Flex*>(row.parent());
-    AnimationManager* manager = row.animationManager();
-    if (card == nullptr || manager == nullptr) {
-      return;
-    }
-    // The spring advances on frame ticks; a panel at rest ticks only after a paint request.
-    row.markPaintDirty();
-    if (id != 0 && manager->retarget(id, target, springOf(token))) {
-      return;
-    }
-    id = manager->animateSpring(
-        motion.get()->*value, target, springOf(token),
-        [card, motion, value, apply = std::move(apply)](float v) {
-          motion.get()->*value = v;
-          apply(*card, v);
-        },
-        {}, &row
-    );
-  }
+  struct CardPress {
+    float value = 0.0F;
+    AnimationManager::Id id = 0;
+  };
 
+  // Card hover and press (docs: DESIGN.md "Quick-sheet row hover"): the card goes fill-1 -> fill-2 and scales.
   // Returns the card's press motion, for a child control that takes the press itself (the tile icon).
   std::function<void(bool)> attachCardMotion(
       Button& row, float opacity, float scale, Button* icon, std::function<void(float, float, bool)> onPressExtra = {}
   ) {
     row.setStateFillless(true);
-    auto motion = std::make_shared<CardMotion>();
     Button* rowPtr = &row;
-    const auto hoverTo = [rowPtr, motion, opacity, icon](float target) {
-      driveCard(*rowPtr, motion, &CardMotion::hover, &CardMotion::hoverId, target, Tokens::springFade, [opacity, icon](Flex& card, float t) {
-        icon->setHoverMix(t);
-        // A compositor glass piece has no fill of its own at rest, so every piece shows the same glass tint.
-        const bool glass = Style::compositorDrawsTint();
-        // At rest the card keeps the role spec, so a theme change after a hover repaints it.
-        if (t <= 0.0F) {
-          if (glass) {
-            card.setFill(Color{0.0F, 0.0F, 0.0F, 0.0F});
-          } else {
-            card.setFill(colorSpecFromRole(ColorRole::GlassCard, opacity));
-          }
-          return;
+    row.setOnHoverFade([rowPtr, opacity, icon](float t) {
+      auto* card = dynamic_cast<Flex*>(rowPtr->parent());
+      if (card == nullptr) {
+        return;
+      }
+      icon->setHoverMix(t);
+      // A compositor glass piece has no fill of its own at rest, so every piece shows the same glass tint.
+      const bool glass = Style::compositorDrawsTint();
+      // At rest the card keeps the role spec, so a theme change after a hover repaints it.
+      if (t <= 0.0F) {
+        if (glass) {
+          card->setFill(Color{0.0F, 0.0F, 0.0F, 0.0F});
+        } else {
+          card->setFill(colorSpecFromRole(ColorRole::GlassCard, opacity));
         }
-        // One ladder step (rulebook P3): a glass tile rests clear, so its hover is fill_1.
-        const Color hover = resolveColorSpec(colorSpecFromRole(glass ? ColorRole::Fill1 : ColorRole::Fill2, opacity));
-        const Color rest = glass ? Color{hover.r, hover.g, hover.b, 0.0F}
-                                 : resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard, opacity));
-        card.setFill(lerpColor(rest, hover, t));
-      });
-    };
-    row.setOnEnter([hoverTo] { hoverTo(1.0F); });
-    row.setOnLeave([hoverTo] { hoverTo(0.0F); });
-    auto pressCard = [rowPtr, motion, scale](bool pressed) {
-      driveCard(
-          *rowPtr, motion, &CardMotion::press, &CardMotion::pressId, pressed ? 1.0F : 0.0F,
-          pressed ? Tokens::springPress : Tokens::springRelease,
-          [scale](Flex& card, float t) {
+        return;
+      }
+      // One ladder step (rulebook P3): a glass tile rests clear, so its hover is fill_1.
+      const Color hover = resolveColorSpec(colorSpecFromRole(glass ? ColorRole::Fill1 : ColorRole::Fill2, opacity));
+      const Color rest = glass ? Color{hover.r, hover.g, hover.b, 0.0F}
+                               : resolveColorSpec(colorSpecFromRole(ColorRole::GlassCard, opacity));
+      card->setFill(lerpColor(rest, hover, t));
+    });
+    auto pressCard = [rowPtr, press = std::make_shared<CardPress>(), scale](bool pressed) {
+      auto* card = dynamic_cast<Flex*>(rowPtr->parent());
+      AnimationManager* manager = rowPtr->animationManager();
+      if (card == nullptr || manager == nullptr) {
+        return;
+      }
+      // The spring advances on frame ticks; a panel at rest ticks only after a paint request.
+      rowPtr->markPaintDirty();
+      press->id = manager->drive(
+          press->id, press->value, pressed ? 1.0F : 0.0F,
+          springOf(pressed ? Tokens::springPress : Tokens::springRelease),
+          [card, press, scale](float t) {
+            press->value = t;
             // P2: 0.96 up to 96 px, 0.98 up to 240 px; wider cards press by the fill step only.
-            const float size = std::max(card.width(), card.height()) / scale;
+            const float size = std::max(card->width(), card->height()) / scale;
             const float depth = size <= 96.0F ? Tokens::motionPressScaleSmall
                 : size <= 240.0F             ? Tokens::motionPressScaleMedium
                                              : 1.0F;
-            card.setTransformOrigin(card.width() * 0.5F, card.height() * 0.5F);
-            card.setScale(1.0F - (1.0F - depth) * t);
-          }
+            card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
+            card->setScale(1.0F - (1.0F - depth) * t);
+          },
+          {}, rowPtr
       );
     };
     row.setOnPress([pressCard, onPressExtra = std::move(onPressExtra)](float x, float y, bool pressed) {
@@ -516,7 +495,7 @@ std::unique_ptr<Flex> QuickPage::makeWideTile(std::string_view type) {
     return nullptr;
   }
   const float s = contentScale();
-  const float radius = Tokens::componentTileHeight * s * 0.5F;
+  const float radius = Style::pillRadius(Tokens::componentTileHeight * s, Tokens::componentTileHeight * s);
   Button* body = row.get();
   auto card = makeCard(true);
   card->setFlexGrow(1.0F);
@@ -566,13 +545,14 @@ void QuickPage::sizeDrop(ToggleRow& tile, float size) {
   tile.card->setMaxWidth(size);
   tile.card->setMinHeight(size);
   tile.card->setMaxHeight(size);
-  tile.card->setRadius(size * 0.5F);
-  tile.card->setGlassPiece(size * 0.5F);
+  const float radius = Style::pillRadius(size, size);
+  tile.card->setRadius(radius);
+  tile.card->setGlassPiece(radius);
   tile.body->setMinHeight(size);
-  tile.body->setRadius(size * 0.5F);
+  tile.body->setRadius(radius);
   tile.icon->setControlHeight(size);
   tile.icon->setMinWidth(size);
-  tile.icon->setRadius(size * 0.5F);
+  tile.icon->setRadius(radius);
 }
 
 std::unique_ptr<Flex> QuickPage::makeMixerRow(
@@ -789,9 +769,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_swallowClick = false;
   m_flipFrom.clear();
   m_staggerPending = true;
-  for (Timer& timer : m_staggerTimers) {
-    timer.stop();
-  }
+  m_editMotion.clear();
   m_editReflowPending = false;
   m_editRebuildPending = false;
   m_editArea = nullptr;
@@ -1550,8 +1528,9 @@ void QuickPage::animateScale(Flex& card, float to) {
     return;
   }
   Flex* target = &card;
-  manager->animateSpring(
-      card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
+  AnimationManager::Id& id = m_editMotion[target].scale;
+  id = manager->drive(
+      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
   );
 }
 
@@ -1562,8 +1541,14 @@ void QuickPage::captureFlip() {
   m_flipFrom.clear();
   const auto capture = [this](const std::string& id, const Flex* node) {
     const Flex* card = static_cast<const EditCell*>(node)->card;
-    m_flipFrom.push_back({.id = id, .x = offsetIn(node, m_root, false), .y = offsetIn(node, m_root, true),
-                          .width = card->width(), .height = card->height()});
+    FlipFrom from{.id = id, .x = offsetIn(node, m_root, false) + node->translationX(),
+                  .y = offsetIn(node, m_root, true) + node->translationY(), .width = card->width(), .height = card->height()};
+    const AnimationManager* manager = node->animationManager();
+    if (const auto motion = m_editMotion.find(node); motion != m_editMotion.end() && manager != nullptr) {
+      from.speedX = manager->velocity(motion->second.x);
+      from.speedY = manager->velocity(motion->second.y);
+    }
+    m_flipFrom.push_back(std::move(from));
   };
   for (std::size_t i = 0; i < m_editCards.size(); ++i) {
     capture(m_editOrder[i].id, m_editCards[i]);
@@ -1574,7 +1559,7 @@ void QuickPage::captureFlip() {
 }
 
 // The tiles that changed place or size move from where they were to where layout put them; a tile that was added or
-// removed comes from the other list.
+// removed comes from the other list, and one still on its way keeps its speed.
 void QuickPage::animateFlip() {
   const auto cellOf = [this](const std::string& id) -> Flex* {
     if (const auto it = std::ranges::find(m_editOrder, id, &quick_tiles::Tile::id); it != m_editOrder.end()) {
@@ -1586,39 +1571,46 @@ void QuickPage::animateFlip() {
   };
   for (const FlipFrom& from : m_flipFrom) {
     auto* cell = static_cast<EditCell*>(cellOf(from.id));
-    AnimationManager* manager = cell != nullptr ? cell->animationManager() : nullptr;
-    if (manager == nullptr) {
+    if (cell == nullptr) {
       continue;
     }
-    const float toX = cell->x();
-    const float toY = cell->y();
-    const float x = from.x - offsetIn(cell, m_root, false) + toX;
-    const float y = from.y - offsetIn(cell, m_root, true) + toY;
+    AnimationManager* manager = cell->animationManager();
+    const bool held = m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()
+        && m_editCards[static_cast<std::size_t>(m_dragIndex)] == cell;
+    if (manager == nullptr || held) {
+      cell->setTranslation(0.0F, 0.0F);
+      continue;
+    }
+    const float dx = from.x - offsetIn(cell, m_root, false);
+    const float dy = from.y - offsetIn(cell, m_root, true);
+    if (std::abs(dx) >= 0.5F || std::abs(dy) >= 0.5F) {
+      EditMotion& motion = m_editMotion[cell];
+      const auto slide = [manager, cell](AnimationManager::Id& id, float offset, float speed, std::function<void(float)> apply) {
+        manager->cancel(id);
+        apply(offset);
+        id = manager->animateSpring(offset, 0.0F, springOf(Tokens::springMove), std::move(apply), {}, cell, speed, Unit::Px);
+      };
+      slide(motion.x, dx, from.speedX, [cell](float v) { cell->setTranslation(v, cell->translationY()); });
+      slide(motion.y, dy, from.speedY, [cell](float v) { cell->setTranslation(cell->translationX(), v); });
+    }
     BadgedCard* card = cell->card;
     const float toW = card->width();
     const float toH = card->height();
-    const bool resized = std::abs(from.width - toW) >= 1.0F && from.width > 0.0F;
-    if (!resized && std::abs(x - toX) < 0.5F && std::abs(y - toY) < 0.5F) {
+    if (std::abs(from.width - toW) < 1.0F || from.width <= 0.0F) {
       continue;
     }
-    const auto apply = [this, cell, card, resized, from, x, y, toX, toY, toW, toH](float t) {
-      if (m_dragIndex >= 0 && static_cast<std::size_t>(m_dragIndex) < m_editCards.size()
-          && m_editCards[static_cast<std::size_t>(m_dragIndex)] == cell) {
+    const auto apply = [this, card, from, toW, toH](float t) {
+      if (m_renderer == nullptr) {
         return;
       }
-      cell->setPosition(x + (toX - x) * t, y + (toY - y) * t);
-      if (resized && m_renderer != nullptr) {
-        const float h = from.height + (toH - from.height) * t;
-        const float w = std::max(h, from.width + (toW - from.width) * t);
-        card->arrange(*m_renderer, LayoutRect{.x = card->x(), .y = card->y(), .width = w, .height = h});
-        card->setFrameSize(w, h); // a round tile's own limits hold its layout, not the pill it shrinks from
-      }
+      const float h = from.height + (toH - from.height) * t;
+      const float w = std::max(h, from.width + (toW - from.width) * t);
+      card->arrange(*m_renderer, LayoutRect{.x = card->x(), .y = card->y(), .width = w, .height = h});
+      card->setFrameSize(w, h); // a round tile's own limits hold its layout, not the pill it shrinks from
     };
-    if (resized) {
-      cell->setZIndex(1);
-      if (cell->name != nullptr) {
-        fadeIn(*cell->name);
-      }
+    cell->setZIndex(1);
+    if (cell->name != nullptr) {
+      fadeIn(*cell->name);
     }
     apply(0.0F);
     manager->animateSpring(
@@ -1628,8 +1620,7 @@ void QuickPage::animateFlip() {
   m_flipFrom.clear();
 }
 
-void QuickPage::fadeIn(Node& node, float delayMs) {
-  (void)delayMs;
+void QuickPage::fadeIn(Node& node) {
   AnimationManager* manager = node.animationManager();
   if (manager == nullptr) {
     return;
@@ -1640,22 +1631,35 @@ void QuickPage::fadeIn(Node& node, float delayMs) {
 }
 
 void QuickPage::startStagger() {
-  // Rulebook P5: tiles stagger in after the content gate (35 % of the open spring), 8 ms apart, six at most.
-  const int kGateMs = static_cast<int>(PanelManager::openContentGate().count());
-  constexpr int kStaggerMs = 8;
-  for (std::size_t i = 0; i < std::min(m_extras.size(), m_staggerTimers.size()); ++i) {
-    Flex* card = m_extras[i].card;
-    if (card == nullptr) {
-      continue;
-    }
-    card->setOpacity(0.0F);
-    m_staggerTimers[i].start(std::chrono::milliseconds(kGateMs + kStaggerMs * static_cast<int>(i)), [this, i] {
-      if (i < m_extras.size() && m_extras[i].card != nullptr && !PanelManager::instance().pieceInMotion(*m_extras[i].card)) {
-        fadeIn(*m_extras[i].card);
-        PanelManager::instance().requestRedraw();
-      }
-    });
+  AnimationManager* manager = m_root != nullptr ? m_root->animationManager() : nullptr;
+  // A hop back from a detail page fades the sheet in as one.
+  if (manager == nullptr || PanelManager::instance().sheetHopping()) {
+    return;
   }
+  // Rulebook P5: the first tiles stagger in once the open spring has passed the content gate.
+  const std::size_t count = std::min<std::size_t>(m_extras.size(), Tokens::motionStaggerMax);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (m_extras[i].card != nullptr) {
+      m_extras[i].card->setOpacity(0.0F);
+    }
+  }
+  manager->animateGated(
+      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionContentGate,
+      [this, manager, count] {
+        for (std::size_t i = 0; i < std::min(count, m_extras.size()); ++i) {
+          Flex* card = m_extras[i].card;
+          if (card == nullptr || PanelManager::instance().pieceInMotion(*card)) {
+            continue;
+          }
+          manager->animateStaggered(
+              static_cast<int>(i), 0.0F, 1.0F, springOf(Tokens::springFade),
+              [card](float v) { card->setOpacity(v); }, {}, card, Unit::Progress
+          );
+        }
+        PanelManager::instance().requestRedraw();
+      },
+      {}, m_root
+  );
 }
 
 void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
@@ -1665,7 +1669,7 @@ void QuickPage::syncToggleRow(ToggleRow& row, const std::string& subtitle) {
   const bool active = row.shortcut->active();
   if (row.image != nullptr) {
     row.image->setForegroundTint(colorSpecFromRole(active ? ColorRole::OnAccent : ColorRole::Label1));
-    row.image->setOpacity(row.shortcut->enabled() ? 1.0F : 0.45F);
+    row.image->setOpacity(Style::enabledOpacity(row.shortcut->enabled()));
   } else {
     row.icon->setGlyph(!row.glyph.empty() ? row.glyph : row.shortcut->displayIcon());
   }
@@ -2066,8 +2070,14 @@ void QuickPage::buildEditParts(Flex& root) {
       m_dragIndex = m_pressedIndex;
       m_dragMoved = true;
       Flex* card = m_editCards[static_cast<std::size_t>(m_dragIndex)];
-      m_grabX = m_pressX - offsetIn(card, m_editGrid, false);
-      m_grabY = m_pressY - offsetIn(card, m_editGrid, true);
+      m_grabX = m_pressX - offsetIn(card, m_editGrid, false) - card->translationX();
+      m_grabY = m_pressY - offsetIn(card, m_editGrid, true) - card->translationY();
+      // The pointer has it now: a slide that still runs would move it off the pointer.
+      if (AnimationManager* manager = card->animationManager(); manager != nullptr) {
+        manager->cancel(std::exchange(m_editMotion[card].x, 0));
+        manager->cancel(std::exchange(m_editMotion[card].y, 0));
+      }
+      card->setTranslation(0.0F, 0.0F);
       card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
       animateScale(*card, Tokens::componentEditDragScale);
       card->setZIndex(5);
@@ -2177,7 +2187,7 @@ void QuickPage::syncLiftShadow() {
   const float w = card->width() * scale;
   const float h = card->height() * scale;
   m_liftShadow->setVisible(true);
-  m_liftShadow->setRadius(h * 0.5F);
+  m_liftShadow->setRadius(Style::pillRadius(w, h));
   m_liftShadow->setPosition(
       offsetIn(card, m_editGrid, false) + (card->width() - w) * 0.5F,
       offsetIn(card, m_editGrid, true) + (card->height() - h) * 0.5F + Tokens::elevationE3.keyY * s
@@ -2236,6 +2246,7 @@ bool QuickPage::pastLastSlot(float x, float y) const {
 void QuickPage::rebuildEdit() {
   const float s = contentScale();
   m_extras.clear();
+  m_editMotion.clear(); // the cells it moves are built again
   m_galleryCards.clear();
   m_galleryIds.clear();
   m_editCards.clear();
@@ -2330,9 +2341,6 @@ void QuickPage::saveEdit() {
 }
 
 void QuickPage::onClose() {
-  for (Timer& timer : m_staggerTimers) {
-    timer.stop();
-  }
   m_holdTimer.stop();
   if (m_editing) {
     saveEdit();
@@ -2413,6 +2421,36 @@ Label* QuickPage::sharedTitleFor(std::string_view detailKey) {
     }
   }
   return nullptr;
+}
+
+Node* QuickPage::pieceFor(std::string_view detailKey) {
+  Node* piece = detailKey == "detail-sound" ? static_cast<Node*>(m_mixerCard)
+      : detailKey == "detail-power"         ? static_cast<Node*>(m_profileBox)
+                                            : sharedTitleFor(detailKey);
+  while (piece != nullptr && !piece->glassPiece().has_value()) {
+    piece = piece->parent();
+  }
+  if (piece == nullptr || m_root == nullptr) {
+    return nullptr;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(piece, x, y);
+  x += piece->width() * 0.5F;
+  y += piece->height() * 0.5F;
+  // A tile on another page of the pager is not on show.
+  for (const Node* node = piece; node != m_root; node = node->parent()) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (float nx = 0.0F, ny = 0.0F; node->clipChildren()) {
+      Node::absolutePosition(node, nx, ny);
+      if (x < nx || y < ny || x > nx + node->width() || y > ny + node->height()) {
+        return nullptr;
+      }
+    }
+  }
+  return piece;
 }
 
 void QuickPage::setActive(bool active) {

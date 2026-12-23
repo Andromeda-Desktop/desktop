@@ -9,6 +9,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -16,7 +18,8 @@ namespace {
 } // namespace
 
 NotificationWidget::NotificationWidget(NotificationManager* manager, wl_output* /*output*/, Options options)
-    : m_manager(manager), m_hideWhenNoUnread(options.hideWhenNoUnread), m_showCount(options.showCount) {}
+    : m_manager(manager), m_hideWhenNoUnread(options.hideWhenNoUnread), m_showCount(options.showCount),
+      m_cellSize(options.cellSize) {}
 
 void NotificationWidget::create() {
   auto area = ui::inputArea({});
@@ -84,13 +87,16 @@ void NotificationWidget::doLayout(Renderer& renderer, float /*containerWidth*/, 
   m_glyph->setGlyph(m_glyphName);
   m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   m_glyph->measure(renderer);
-  m_glyph->setPosition(0.0F, 0.0F);
-  rootNode->setSize(m_glyph->width(), m_glyph->height());
+  const float cell = static_cast<float>(m_cellSize) * m_contentScale;
+  const float width = std::max(cell, m_glyph->width());
+  const float height = std::max(cell, m_glyph->height());
+  m_glyph->setPosition(std::round((width - m_glyph->width()) * 0.5F), std::round((height - m_glyph->height()) * 0.5F));
+  rootNode->setSize(width, height);
 
   if (m_dot != nullptr) {
     const float dotSize = kDotBaseSize * m_contentScale;
     // Inside the symbol box, not the §9.4 overhang: bar slots clip to the widget bounds (deviations.md).
-    m_dot->setPosition(m_glyph->width() - dotSize, 0.0F);
+    m_dot->setPosition(m_glyph->x() + m_glyph->width() - dotSize, m_glyph->y());
   }
   layoutCountBadge(renderer);
 }
@@ -102,7 +108,7 @@ void NotificationWidget::layoutCountBadge(Renderer& renderer) {
   }
   const float height = Tokens::componentBadgeHeight * m_contentScale;
   const float width = count_badge::layout(renderer, *m_countBadge, *m_countLabel, m_unreadCount, height, m_contentScale);
-  m_countBadge->setPosition(std::max(0.0F, m_glyph->width() - width), 0.0F);
+  m_countBadge->setPosition(m_glyph->x() + std::max(0.0F, m_glyph->width() - width), m_glyph->y());
 }
 
 void NotificationWidget::doUpdate(Renderer& renderer) {

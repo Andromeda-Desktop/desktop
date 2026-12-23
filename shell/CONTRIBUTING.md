@@ -1,6 +1,6 @@
 # Contributing
 
-This file collects contributor-facing details for Noctalia: design goals, stack notes, code style, contribution rules, testing, commit conventions, source layout, and debugging helpers.
+This file collects contributor-facing details for Andromeda: design goals, stack notes, code style, contribution rules, testing, commit conventions, source layout, and debugging helpers.
 
 For dependencies and normal build commands, start with [BUILDING.md](BUILDING.md). For the architecture and the invariants reviewers enforce (UI phases, layer boundaries, rendering, surfaces, config, plugins), read [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -121,7 +121,7 @@ The documentation site is generated from these files by `tools/sync-docs.sh`, wh
 
 ### Vendored code
 
-Do not patch vendored code under `third_party/` for Noctalia behavior; local edits are lost when the dependency is refreshed. Put compatibility code in Noctalia-owned sources under `src/`, or fix the issue upstream and update the vendored snapshot from upstream.
+Do not patch vendored code under `third_party/` for Andromeda behavior; local edits are lost when the dependency is refreshed. Put compatibility code in Andromeda-owned sources under `src/`, or fix the issue upstream and update the vendored snapshot from upstream.
 
 ### Palette colors
 
@@ -274,20 +274,20 @@ third_party/
 
 ## Debugging
 
-All debug commands use the `dev.noctalia.Debug` D-Bus service, available at runtime.
+All debug commands use the `dev.andromeda.Debug` D-Bus service, available at runtime.
 
 ```sh
 # Enable verbose debug logs
-gdbus call --session --dest dev.noctalia.Debug --object-path /dev/noctalia/Debug --method dev.noctalia.Debug.SetVerboseLogs true
+gdbus call --session --dest dev.andromeda.Debug --object-path /dev/andromeda/Debug --method dev.andromeda.Debug.SetVerboseLogs true
 
 # Disable verbose debug logs
-gdbus call --session --dest dev.noctalia.Debug --object-path /dev/noctalia/Debug --method dev.noctalia.Debug.SetVerboseLogs false
+gdbus call --session --dest dev.andromeda.Debug --object-path /dev/andromeda/Debug --method dev.andromeda.Debug.SetVerboseLogs false
 
 # Check current verbose log state
-gdbus call --session --dest dev.noctalia.Debug --object-path /dev/noctalia/Debug --method dev.noctalia.Debug.GetVerboseLogs
+gdbus call --session --dest dev.andromeda.Debug --object-path /dev/andromeda/Debug --method dev.andromeda.Debug.GetVerboseLogs
 
 # Emit an internal notification (app_name, summary, body, timeout_ms, urgency 0-2)
-gdbus call --session --dest dev.noctalia.Debug --object-path /dev/noctalia/Debug --method dev.noctalia.Debug.EmitInternalNotification "Noctalia" "Test" "Hello from debug" 5000 1
+gdbus call --session --dest dev.andromeda.Debug --object-path /dev/andromeda/Debug --method dev.andromeda.Debug.EmitInternalNotification "Andromeda" "Test" "Hello from debug" 5000 1
 ```
 
 ### Crash output
@@ -296,7 +296,7 @@ When reporting a crash, include the complete terminal output from the process if
 
 ### ASan crash reports
 
-AddressSanitizer (ASan) can find memory errors that a normal build reports only as a crash. It requires a temporary source build; it does not replace the Noctalia package you already use.
+AddressSanitizer (ASan) can find memory errors that a normal build reports only as a crash. It requires a temporary source build; it does not replace the Andromeda package you already use.
 
 Install the source-build dependencies for your distribution using the commands in [BUILDING.md](BUILDING.md#dependencies), then clone the repository:
 
@@ -305,7 +305,7 @@ git clone https://github.com/noctalia-dev/noctalia.git
 cd noctalia
 ```
 
-Stop the Noctalia instance started by your compositor, then configure and build ASan:
+Stop the Andromeda instance started by your compositor, then configure and build ASan:
 
 ```sh
 just configure asan && just build asan
@@ -314,7 +314,7 @@ just configure asan && just build asan
 Start the ASan binary in the foreground and save its output:
 
 ```sh
-ASAN_OPTIONS=log_path=/tmp/noctalia-asan ./build-asan/noctalia 2>&1 | tee noctalia-asan-terminal.log
+ASAN_OPTIONS=log_path=/tmp/andromeda-shell-asan ./build-asan/andromeda-shell 2>&1 | tee andromeda-shell-asan-terminal.log
 ```
 
-Reproduce the crash once. If Noctalia does not exit, press `Ctrl+C`. Attach both `noctalia-asan-terminal.log` and every `/tmp/noctalia-asan.*` file to the GitHub issue. The files in `/tmp` preserve the ASan report if the crash takes down the terminal. If the build or startup fails, attach that complete output instead.
+Reproduce the crash once. If Andromeda does not exit, press `Ctrl+C`. Attach both `andromeda-shell-asan-terminal.log` and every `/tmp/andromeda-shell-asan.*` file to the GitHub issue. The files in `/tmp` preserve the ASan report if the crash takes down the terminal. If the build or startup fails, attach that complete output instead.

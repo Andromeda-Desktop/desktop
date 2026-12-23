@@ -127,7 +127,8 @@ case "$action" in
     ;;
   start)
     case "$*" in
-      "--no-block andromeda-shell.service andromeda-lock.service") unit=units ;;
+      "--no-block andromeda-shell.service") unit=shell ;;
+      "--no-block andromeda-lock.service") unit=lock ;;
       "--no-block andromeda-session.target") unit=target ;;
       *) fail ;;
     esac
@@ -268,7 +269,7 @@ wait_for_file "$NATIVE" "$NATIVE/trace/target-inherited"
 wait_for_file "$NATIVE" "$NATIVE/trace/dbus-graphical"
 wait_for_file "$NATIVE" "$NATIVE/autostart-environment" true
 assert_autostart_environment "$NATIVE"
-[[ $(< "$NATIVE/trace/order") == $'systemd-graphical\nsystemd-configured\ndbus-graphical\nunits\ntarget' ]]
+[[ $(< "$NATIVE/trace/order") == $'systemd-graphical\nsystemd-configured\ndbus-graphical\nshell\nlock\ntarget' ]]
 ! grep -Fq 'systemctl --user set-environment' "$NATIVE/compositor.log"
 
 sed -i 's/ANDROMEDA_TEST_ONE = "alpha beta"/ANDROMEDA_TEST_ONE = "reloaded"/' "$NATIVE/config.toml"
@@ -282,7 +283,7 @@ if [[ $reloaded_value != "alpha beta" ]]; then
   exit 1
 fi
 [[ $(< "$NATIVE/manager/one") == "alpha beta" ]]
-[[ $(< "$NATIVE/trace/order") == $'systemd-graphical\nsystemd-configured\ndbus-graphical\nunits\ntarget' ]]
+[[ $(< "$NATIVE/trace/order") == $'systemd-graphical\nsystemd-configured\ndbus-graphical\nshell\nlock\ntarget' ]]
 stop_private "$NATIVE"
 [[ ! -e $NATIVE/trace/unexpected-systemctl ]]
 [[ ! -e $NATIVE/trace/unexpected-systemd-run ]]
@@ -297,7 +298,8 @@ assert_autostart_environment "$NO_SYSTEMD"
 [[ -e $NO_SYSTEMD/trace/systemctl-probed ]]
 [[ ! -e $NO_SYSTEMD/trace/unexpected-systemctl ]]
 [[ ! -e $NO_SYSTEMD/trace/unexpected-systemd-run ]]
-[[ ! -e $NO_SYSTEMD/trace/target-inherited && ! -e $NO_SYSTEMD/trace/units-inherited ]]
+[[ ! -e $NO_SYSTEMD/trace/target-inherited && ! -e $NO_SYSTEMD/trace/shell-inherited ]]
+[[ ! -e $NO_SYSTEMD/trace/lock-inherited ]]
 [[ $(< "$NO_SYSTEMD/trace/order") == dbus-graphical ]]
 stop_private "$NO_SYSTEMD"
 

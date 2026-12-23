@@ -1,20 +1,30 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
-#include "notification/notification_manager.h"
+#include "shell/settings/duration_choices.h"
+#include "shell/settings/notification_apps.h"
+#include "shell/settings/settings_choices.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_selection_style.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
-#include "ui/controls/stepper.h"
+#include "ui/controls/select.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,26 +33,59 @@ namespace settings {
 
   namespace {
 
-    void addToggleRow(
-        Flex& parent, float scale, const std::string& label, bool checked, const std::function<void(bool)>& onChange
+    // Milliseconds a pop-up stays; no value = the sender's own time.
+    constexpr std::array<double, 5> kTimesOnScreen{3000, 5000, 10000, 30000, 60000};
+
+    std::string timeOnScreenLabel(std::int64_t ms) {
+      if (ms == 0) {
+        return i18n::tr("settings.options.duration.until-dismissed");
+      }
+      if (ms % 1000 == 0) {
+        return durationLabel(ms / 1000);
+      }
+      return i18n::tr("time.units.second-plural", "count", std::format("{}", static_cast<double>(ms) / 1000.0));
+    }
+
+    void addTimeOnScreenRow(
+        Flex& card, float scale, NotificationFilterConfig& row, const std::function<void()>& persist
     ) {
-      auto row = ui::row({
-          .align = FlexAlign::Center,
-          .justify = FlexJustify::SpaceBetween,
-          .gap = Style::spaceSm * scale,
-          .minHeight = Style::controlHeight * scale,
-      });
-      row->addChild(makeLabel(
-          std::move(label), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Normal
-      ));
-      row->addChild(
-          ui::toggle({
-              .checked = checked,
-              .scale = scale,
-              .onChange = onChange,
+      // A negative stored time means the sender's own, as no value does.
+      const bool own = !row.overrideDuration.has_value() || *row.overrideDuration < 0;
+      const std::vector<double> times =
+          own ? std::vector<double>(kTimesOnScreen.begin(), kTimesOnScreen.end())
+              : choiceValues(kTimesOnScreen, static_cast<double>(*row.overrideDuration));
+
+      std::vector<std::string> labels{i18n::tr("settings.options.duration.default")};
+      std::size_t selected = 0;
+      for (std::size_t i = 0; i < times.size(); ++i) {
+        const auto ms = static_cast<std::int64_t>(times[i]);
+        labels.push_back(timeOnScreenLabel(ms));
+        if (!own && ms == *row.overrideDuration) {
+          selected = i + 1;
+        }
+      }
+
+      auto line = page_rows::labelRow({}, i18n::tr("settings.notifications.filter.override-duration"), scale);
+      line->addChild(
+          ui::select({
+              .options = std::move(labels),
+              .selectedIndex = selected,
+              .fontSize = Style::fontSizeBody * scale,
+              .controlHeight = Style::controlHeight * scale,
+              .glyphSize = Style::fontSizeBody * scale,
+              .width = metrics::kSelectWidth * scale,
+              .height = Style::controlHeight * scale,
+              .onSelectionChanged = [&row, persist, times](std::size_t index, std::string_view /*label*/) {
+                if (index == 0) {
+                  row.overrideDuration = std::nullopt;
+                } else if (index <= times.size()) {
+                  row.overrideDuration = static_cast<std::int32_t>(times[index - 1]);
+                }
+                persist();
+              },
           })
       );
-      parent.addChild(std::move(row));
+      card.addChild(std::move(line));
     }
 
   } // namespace
@@ -51,273 +94,141 @@ namespace settings {
       Flex& parent, SettingsContentContext& ctx, NotificationFilterConfig& row, const std::function<void()>& persist
   ) {
     const float scale = ctx.scale;
+    // A rule about an installed app is named in the sheet's title; any other rule says what it matches.
+    const bool editsSender = notification_apps::appOf(*desktopEntriesSnapshot(), row) == nullptr;
+    const bool editsText = editsSender || !row.matchContent.empty();
 
-    auto body = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceMd * scale,
-    });
+    auto body = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceMd * scale});
 
-    auto matchBlock = ui::column(
-        {.align = FlexAlign::Stretch, .gap = Style::spaceXs * scale},
-        makeLabel(
-            i18n::tr("settings.notifications.filter.match-label"), Style::fontSizeCaption * scale,
-            colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        )
-    );
-    Input* matchPtr = nullptr;
-    auto matchInput = ui::input({
-        .out = &matchPtr,
-        .value = row.match,
-        .placeholder = i18n::tr("settings.notifications.filter.match-placeholder"),
-        .fontSize = Style::fontSizeBody * scale,
-        .controlHeight = Style::controlHeight * scale,
-        .horizontalPadding = Style::spaceSm * scale,
-    });
-
-    auto matchContentBlock = ui::column(
-        {.align = FlexAlign::Stretch, .gap = Style::spaceXs * scale},
-        makeLabel(
-            i18n::tr("settings.notifications.filter.match-content-label"), Style::fontSizeCaption * scale,
-            colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        )
-    );
-    Input* matchContentPtr = nullptr;
-    auto matchContentInput = ui::input({
-        .out = &matchContentPtr,
-        .value = row.matchContent,
-        .placeholder = i18n::tr("settings.notifications.filter.match-content-placeholder"),
-        .fontSize = Style::fontSizeBody * scale,
-        .controlHeight = Style::controlHeight * scale,
-        .horizontalPadding = Style::spaceSm * scale,
-    });
-
-    const auto flushMatchContentFromInput = [&row, matchContentPtr] {
-      row.matchContent = StringUtils::trim(matchContentPtr->value());
-      matchContentPtr->setValue(row.matchContent);
+    const auto addInput = [&](const std::string& caption, const std::string& value, const std::string& placeholder) {
+      Input* input = nullptr;
+      body->addChild(ui::column(
+          {.align = FlexAlign::Stretch, .gap = Style::spaceXs * scale},
+          makeLabel(caption, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal),
+          ui::input({
+              .out = &input,
+              .value = value,
+              .placeholder = placeholder,
+              .fontSize = Style::fontSizeBody * scale,
+              .controlHeight = Style::controlHeight * scale,
+              .horizontalPadding = Style::spaceSm * scale,
+          })
+      ));
+      return input;
     };
-    const auto flushMatchFromInput = [&row, matchPtr] -> bool {
-      row.match = normalizeNotificationMatchToken(matchPtr->value());
-      if (row.match.empty() && row.matchContent.empty()) {
-        matchPtr->setInvalid(true);
-        return false;
+    Input* matchPtr = editsSender ? addInput(
+                                        i18n::tr("settings.notifications.filter.match-label"), row.match,
+                                        i18n::tr("settings.notifications.filter.match-placeholder")
+                                    )
+                                  : nullptr;
+    Input* contentPtr = editsText ? addInput(
+                                        i18n::tr("settings.notifications.filter.match-content-label"), row.matchContent,
+                                        i18n::tr("settings.notifications.filter.match-content-placeholder")
+                                    )
+                                  : nullptr;
+
+    // A rule that would match nothing keeps the sender it had.
+    const auto flushInputs = [&row, matchPtr, contentPtr] {
+      if (contentPtr != nullptr) {
+        row.matchContent = StringUtils::trim(contentPtr->value());
+        contentPtr->setValue(row.matchContent);
       }
-      matchPtr->setInvalid(false);
-      matchPtr->setValue(row.match);
-      return true;
+      if (matchPtr != nullptr) {
+        const std::string match = normalizeNotificationMatchToken(matchPtr->value());
+        if (!match.empty() || !row.matchContent.empty()) {
+          row.match = match;
+          matchPtr->setValue(row.match);
+        }
+        matchPtr->setInvalid(match.empty() && row.matchContent.empty());
+      }
     };
-    const auto persistDraft = [&row, matchPtr, flushMatchContentFromInput, persist] {
-      flushMatchContentFromInput();
-      const std::string draftMatch = normalizeNotificationMatchToken(matchPtr->value());
-      if (!draftMatch.empty()) {
-        row.match = draftMatch;
-        matchPtr->setInvalid(false);
-        matchPtr->setValue(row.match);
-      }
+    const auto commitInputs = [flushInputs, persist] {
+      flushInputs();
       persist();
     };
-    const auto commitMatch = [flushMatchContentFromInput, flushMatchFromInput, persist] {
-      flushMatchContentFromInput();
-      if (!flushMatchFromInput()) {
-        return;
+    for (Input* input : {matchPtr, contentPtr}) {
+      if (input != nullptr) {
+        input->setOnSubmit([commitInputs](const std::string& /*text*/) { commitInputs(); });
+        input->setOnFocusLoss(commitInputs);
       }
-      persist();
-    };
-    const auto commitMatchContent = [flushMatchContentFromInput, persist] {
-      flushMatchContentFromInput();
+    }
+    const auto persistChoice = [flushInputs, persist] {
+      flushInputs();
       persist();
     };
 
-    matchPtr->setOnSubmit([commitMatch](const std::string& /*text*/) { commitMatch(); });
-    matchPtr->setOnFocusLoss(commitMatch);
-    matchContentPtr->setOnSubmit([commitMatchContent](const std::string& /*text*/) { commitMatchContent(); });
-    matchContentPtr->setOnFocusLoss(commitMatchContent);
-    matchBlock->addChild(std::move(matchInput));
-    body->addChild(std::move(matchBlock));
-    matchContentBlock->addChild(std::move(matchContentInput));
-    body->addChild(std::move(matchContentBlock));
-
-    auto flagsBlock = ui::column(
-        {.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale},
-        makeLabel(
-            i18n::tr("settings.notifications.filter.flags-label"), Style::fontSizeCaption * scale,
-            colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        )
-    );
-    const auto urgencyEnabled = [&row](std::string_view level) {
-      return row.allowedUrgencies.empty() || std::ranges::contains(row.allowedUrgencies, level);
+    Flex* card = page_rows::addCard(*body, scale);
+    const auto addChoice = [&](const char* key, bool& value) {
+      page_rows::addSwitchRow(*card, {}, i18n::tr(key), value, scale, [&value, persistChoice](bool on) {
+        value = on;
+        persistChoice();
+      });
     };
-    const auto setUrgency = [&row, persistDraft](std::string_view level, bool enabled) {
-      std::vector<std::string> selected;
-      if (row.allowedUrgencies.empty()) {
-        selected = {"low", "normal", "critical"};
-      } else {
-        selected = row.allowedUrgencies;
-      }
-      if (enabled) {
-        if (!std::ranges::contains(selected, level)) {
+    addChoice("settings.notifications.filter.show-toast", row.showToast);
+    addChoice("settings.notifications.filter.save-history", row.saveHistory);
+    addChoice("settings.notifications.filter.play-sound", row.playSound);
+    addChoice("settings.notifications.filter.bypass-dnd", row.bypassDnd);
+    addChoice("settings.notifications.filter.allow-permanent", row.allowPermanent);
+    addTimeOnScreenRow(*card, scale, row, persistChoice);
+    addSettingsRowSeparators(*card, scale);
+
+    Flex* priorities = page_rows::addSection(
+        *body, i18n::tr("settings.notifications.filter.allowed-urgencies-label"), nullptr, scale
+    );
+    for (const char* level : {"low", "normal", "critical"}) {
+      const bool on = row.allowedUrgencies.empty() || std::ranges::contains(row.allowedUrgencies, level);
+      auto line = page_rows::labelRow(
+          {}, i18n::tr(std::string("settings.options.notification-urgency.") + level), scale
+      );
+      Toggle* toggle = nullptr;
+      line->addChild(ui::toggle({.out = &toggle, .checked = on, .scale = scale}));
+      toggle->setOnChange([&row, level, persistChoice, toggle](bool enabled) {
+        std::vector<std::string> selected = row.allowedUrgencies.empty()
+            ? std::vector<std::string>{"low", "normal", "critical"}
+            : row.allowedUrgencies;
+        if (!enabled && selected.size() <= 1) {
+          // An empty list means every priority, so the last one stays on.
+          toggle->setChecked(true);
+          return;
+        }
+        std::erase(selected, std::string(level));
+        if (enabled) {
           selected.emplace_back(level);
         }
-      } else if (selected.size() <= 1) {
-        return;
-      } else {
-        std::erase(selected, std::string(level));
-      }
-      row.allowedUrgencies = normalizeFilterAllowedUrgencyStrings(selected);
-      persistDraft();
-    };
-    auto urgenciesBlock = ui::column(
-        {.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale},
-        makeLabel(
-            i18n::tr("settings.notifications.filter.allowed-urgencies-label"), Style::fontSizeCaption * scale,
-            colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
-        )
-    );
-    addToggleRow(
-        *urgenciesBlock, scale, i18n::tr("settings.options.notification-urgency.low"), urgencyEnabled("low"),
-        [setUrgency](bool value) { setUrgency("low", value); }
-    );
-    addToggleRow(
-        *urgenciesBlock, scale, i18n::tr("settings.options.notification-urgency.normal"), urgencyEnabled("normal"),
-        [setUrgency](bool value) { setUrgency("normal", value); }
-    );
-    addToggleRow(
-        *urgenciesBlock, scale, i18n::tr("settings.options.notification-urgency.critical"), urgencyEnabled("critical"),
-        [setUrgency](bool value) { setUrgency("critical", value); }
-    );
-    body->addChild(std::move(urgenciesBlock));
-    addToggleRow(
-        *flagsBlock, scale, i18n::tr("settings.notifications.filter.show-toast"), row.showToast,
-        [&row, persistDraft](bool value) {
-          row.showToast = value;
-          persistDraft();
-        }
-    );
-    addToggleRow(
-        *flagsBlock, scale, i18n::tr("settings.notifications.filter.save-history"), row.saveHistory,
-        [&row, persistDraft](bool value) {
-          row.saveHistory = value;
-          persistDraft();
-        }
-    );
-    addToggleRow(
-        *flagsBlock, scale, i18n::tr("settings.notifications.filter.play-sound"), row.playSound,
-        [&row, persistDraft](bool value) {
-          row.playSound = value;
-          persistDraft();
-        }
-    );
-    addToggleRow(
-        *flagsBlock, scale, i18n::tr("settings.notifications.filter.bypass-dnd"), row.bypassDnd,
-        [&row, persistDraft](bool value) {
-          row.bypassDnd = value;
-          persistDraft();
-        }
-    );
-    addToggleRow(
-        *flagsBlock, scale, i18n::tr("settings.notifications.filter.allow-permanent"), row.allowPermanent,
-        [&row, persistDraft](bool value) {
-          row.allowPermanent = value;
-          persistDraft();
-        }
-    );
+        row.allowedUrgencies = normalizeFilterAllowedUrgencyStrings(selected);
+        persistChoice();
+      });
+      priorities->addChild(std::move(line));
+    }
+    addSettingsRowSeparators(*priorities, scale);
 
-    auto durationRow = ui::row({
-        .align = FlexAlign::Center,
-        .justify = FlexJustify::SpaceBetween,
-        .gap = Style::spaceSm * scale,
-        .minHeight = Style::controlHeight * scale,
-    });
-    durationRow->addChild(makeLabel(
-        i18n::tr("settings.notifications.filter.override-duration"), Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::Label1), FontWeight::Normal
-    ));
-
-    auto durationControls = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-
-    Stepper* overrideStepper = nullptr;
-    durationControls->addChild(
-        ui::stepper(
-            {.out = &overrideStepper,
-             .minValue = 0,
-             .maxValue = 3600000,
-             .step = 1000,
-             .value = row.overrideDuration.value_or(kDefaultNotificationTimeout),
-             .enabled = row.overrideDuration.has_value(),
-             .scale = scale,
-             .valueSuffix = " ms",
-             .onValueCommitted = [&row, persistDraft](int val) {
-               row.overrideDuration = val;
-               persistDraft();
-             }}
-        )
-    );
-
-    durationControls->addChild(
-        ui::toggle({
-            .checked = row.overrideDuration.has_value(),
-            .scale = scale,
-            .onChange = [&row, persistDraft, overrideStepper](bool checked) {
-              if (checked) {
-                row.overrideDuration = overrideStepper->value();
-              } else {
-                row.overrideDuration = std::nullopt;
-              }
-              overrideStepper->setEnabled(checked);
-              persistDraft();
-            },
-        })
-    );
-    durationRow->addChild(std::move(durationControls));
-    flagsBlock->addChild(std::move(durationRow));
-
-    body->addChild(std::move(flagsBlock));
-
+    SettingsControlFactory::bindRowClicks(*body);
     parent.addChild(std::move(body));
 
-    Button* applyButton = nullptr;
-    auto actions = ui::row(
+    if (matchPtr == nullptr && contentPtr == nullptr) {
+      return;
+    }
+    parent.addChild(ui::row(
         {.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true},
         ui::button({
-            .out = &applyButton,
             .text = i18n::tr("common.actions.apply"),
             .glyph = "check",
             .fontSize = Style::fontSizeBody * scale,
             .glyphSize = Style::fontSizeBody * scale,
-            .enabled =
-                !normalizeNotificationMatchToken(row.match).empty() || !StringUtils::trim(row.matchContent).empty(),
             .variant = ButtonVariant::Default,
             .minHeight = Style::controlHeight * scale,
             .paddingV = Style::spaceSm * scale,
             .paddingH = Style::spaceMd * scale,
             .radius = Style::scaledRadiusMd(scale),
             .flexGrow = 1.0F,
-            .onClick = [commitMatch, applyHostedEditor = ctx.afterNotificationFilterApply,
-                        closeHostedEditor = ctx.closeHostedEditor] {
-              commitMatch();
-              if (applyHostedEditor) {
-                applyHostedEditor();
-              }
-              if (closeHostedEditor) {
-                closeHostedEditor();
+            .onClick = [commitInputs, close = ctx.closeHostedEditor] {
+              commitInputs();
+              if (close) {
+                close();
               }
             },
         })
-    );
-    const auto refreshApply = [matchPtr, matchContentPtr, applyButton] {
-      applyButton->setEnabled(
-          !normalizeNotificationMatchToken(matchPtr->value()).empty()
-          || !StringUtils::trim(matchContentPtr->value()).empty()
-      );
-    };
-    matchPtr->setOnChange([matchPtr, refreshApply](const std::string& /*text*/) {
-      matchPtr->setInvalid(false);
-      refreshApply();
-    });
-    matchContentPtr->setOnChange([matchPtr, refreshApply](const std::string& /*text*/) {
-      matchPtr->setInvalid(false);
-      refreshApply();
-    });
-    parent.addChild(std::move(actions));
+    ));
   }
 
 } // namespace settings

@@ -134,7 +134,7 @@ namespace andromeda {
     card.box.y = static_cast<int>(std::lround(m_dragY - m_dragGrabY * card.box.height));
   }
 
-  Workspace* Overview::rowThumbAt(double lx, double ly, wlr_box* outBox) {
+  Workspace* Overview::rowThumbAt(double lx, double ly, wlr_box* outBox, int* outRadius) {
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
       if (group == nullptr || !boxContains(state->outputBox, lx, ly)
@@ -145,6 +145,7 @@ namespace andromeda {
         const WorkspaceView& view = state->workspaceViews[index];
         if (view.shown && view.kind == ov::CardKind::Thumb && boxContains(view.box, lx, ly)) {
           *outBox = view.box;
+          *outRadius = cardRadius(view);
           return group->workspaceAt(index);
         }
       }
@@ -157,6 +158,7 @@ namespace andromeda {
     OutputState* state = nullptr;
     size_t workspaceIndex = 0;
     wlr_box workspaceHint{};
+    int thumbRadius = 0;
     m_dropThumb = nullptr;
     if (WorkspaceGroup* group = plusTargetAt(lx, ly, &state, &workspaceHint)) {
       m_drop = {};
@@ -165,7 +167,9 @@ namespace andromeda {
       if (m_dropHint == nullptr) {
         m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
       }
-      m_dropHint->show(state->output, workspaceHint, kPlusHintRadius, HintLook::Ring);
+      m_dropHint->show(
+          state->output, workspaceHint, ov::plusRadius(config().appearance.uiScale), HintLook::Ring
+      );
       wlr_scene_node_raise_to_top(&card->tree->node);
       scheduleFrames();
       return;
@@ -182,7 +186,7 @@ namespace andromeda {
 
     // A thumb is one target, "move there": the window joins that workspace the way the window menu moves it.
     // The dragged window's own thumb takes no drop: a release there returns the card to its slot.
-    if (Workspace* thumb = rowThumbAt(lx, ly, &workspaceHint)) {
+    if (Workspace* thumb = rowThumbAt(lx, ly, &workspaceHint, &thumbRadius)) {
       m_drop = {};
       if (thumb == card->view->workspace()) {
         hideDropHint();
@@ -191,7 +195,7 @@ namespace andromeda {
         if (m_dropHint == nullptr) {
           m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
         }
-        m_dropHint->show(thumb->group()->output(), workspaceHint, kPlusHintRadius, HintLook::Ring);
+        m_dropHint->show(thumb->group()->output(), workspaceHint, thumbRadius, HintLook::Ring);
         wlr_scene_node_raise_to_top(&card->tree->node);
       }
       scheduleFrames();
@@ -491,7 +495,7 @@ namespace andromeda {
         && state.workspaceViews[card.workspaceIndex].kind == ov::CardKind::Thumb;
   }
 
-  Workspace* Overview::thumbAt(double lx, double ly, wlr_box* outBox) {
+  Workspace* Overview::thumbAt(double lx, double ly, wlr_box* outBox, int* outRadius) {
     for (const auto& state : m_outputs) {
       WorkspaceGroup* group = state->output->workspaceGroup();
       if (group == nullptr || !boxContains(state->outputBox, lx, ly)
@@ -504,6 +508,9 @@ namespace andromeda {
           if (outBox != nullptr) {
             *outBox = view.box;
           }
+          if (outRadius != nullptr) {
+            *outRadius = cardRadius(view);
+          }
           return group->workspaceAt(index);
         }
       }
@@ -511,8 +518,8 @@ namespace andromeda {
     return nullptr;
   }
 
-  Workspace* Overview::thumbDropAt(double lx, double ly, wlr_box* outBox) {
-    Workspace* target = thumbAt(lx, ly, outBox);
+  Workspace* Overview::thumbDropAt(double lx, double ly, wlr_box* outBox, int* outRadius) {
+    Workspace* target = thumbAt(lx, ly, outBox, outRadius);
     const Workspace* source = m_pressWorkspace.get();
     return target != nullptr && source != nullptr && target != source && target->group() == source->group() ? target
                                                                                                             : nullptr;
@@ -523,7 +530,8 @@ namespace andromeda {
     m_dragY = ly;
     updateEdgeScroll(lx, ly);
     wlr_box box{};
-    Workspace* target = thumbDropAt(lx, ly, &box);
+    int radius = 0;
+    Workspace* target = thumbDropAt(lx, ly, &box, &radius);
     if (target == nullptr || target->group() == nullptr) {
       hideDropHint();
       return;
@@ -531,7 +539,7 @@ namespace andromeda {
     if (m_dropHint == nullptr) {
       m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
     }
-    m_dropHint->show(target->group()->output(), box, kPlusHintRadius, HintLook::Ring);
+    m_dropHint->show(target->group()->output(), box, radius, HintLook::Ring);
     scheduleFrames();
   }
 
@@ -540,7 +548,7 @@ namespace andromeda {
       m_pressThumb = false;
       return;
     }
-    Workspace* target = drop ? thumbDropAt(lx, ly, nullptr) : nullptr;
+    Workspace* target = drop ? thumbDropAt(lx, ly) : nullptr;
     Workspace* source = m_pressWorkspace.get();
     m_thumbDragging = false;
     m_pressThumb = false;
@@ -626,7 +634,7 @@ namespace andromeda {
 
   void Overview::hideDropHint() {
     if (m_dropHint != nullptr) {
-      m_dropHint->hideImmediate();
+      m_dropHint->hide();
     }
   }
 
@@ -729,7 +737,7 @@ namespace andromeda {
         wl_event_source_timer_update(m_edgeTimer, 0);
       }
       if (m_edgeHint != nullptr) {
-        m_edgeHint->hideImmediate();
+        m_edgeHint->hide();
       }
     } else {
       if (m_edgeTimer == nullptr) {
@@ -743,8 +751,6 @@ namespace andromeda {
       if (m_edgeHint == nullptr) {
         m_edgeHint = std::make_unique<HintRect>(*m_server, m_tree);
       }
-      // A new edge fades in afresh, as in the prototype: the gradient must not morph across the output.
-      m_edgeHint->hideImmediate();
       m_edgeHint->show(output, edge, 0, HintLook::Edge, strong);
       if (dragCard() != nullptr) {
         wlr_scene_node_raise_to_top(&dragCard()->tree->node);
@@ -758,7 +764,7 @@ namespace andromeda {
       wl_event_source_timer_update(m_edgeTimer, 0);
     }
     if (m_edgeHint != nullptr) {
-      m_edgeHint->hideImmediate();
+      m_edgeHint->hide();
     }
     const bool wasArmed = static_cast<bool>(m_edgeOutput);
     Output* previous = m_edgeOutput.get();

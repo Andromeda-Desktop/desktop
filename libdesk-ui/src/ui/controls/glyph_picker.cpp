@@ -1,6 +1,5 @@
 #include "ui/controls/glyph_picker.h"
 
-#include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "render/text/glyph_registry.h"
 #include "ui/builders.h"
@@ -241,7 +240,6 @@ GlyphPicker::GlyphPicker(float chromeScale) : m_chromeScale(std::max(0.1F, chrom
           .columnGap = Style::spaceXs * m_chromeScale,
           .rowGap = Style::spaceXs * m_chromeScale,
           .overscanRows = 2,
-          .itemCursorShape = CursorShape::Pointer,
           .adapter = m_adapter.get(),
           .flexGrow = 1.0F,
           .onSelectionChanged = [this](std::optional<std::size_t>) { applySelectionToButton(); },
@@ -323,7 +321,10 @@ void GlyphPicker::setEnabled(bool enabled) {
   if (m_applyButton != nullptr) {
     m_applyButton->setEnabled(enabled);
   }
-  setOpacity(enabled ? 1.0F : 0.55F);
+  if (m_grid != nullptr) {
+    // The field, the select and the button dim themselves.
+    m_grid->setOpacity(Style::enabledOpacity(enabled));
+  }
 }
 
 std::optional<GlyphPickerResult> GlyphPicker::currentResult() const {

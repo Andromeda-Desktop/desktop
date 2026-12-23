@@ -53,6 +53,17 @@ namespace andromeda {
       return true;
     }
 
+    // Settling -> Tracking: a gesture takes the slide over where it is. Rejected in the other phases.
+    bool grab() {
+      auto* state = std::get_if<Settling>(&m_state);
+      if (state == nullptr) {
+        return false;
+      }
+      Settling settling = std::move(*state);
+      m_state.template emplace<Tracking>(std::move(settling.data), std::move(settling.hold));
+      return true;
+    }
+
     // Any phase -> Idle. Returns the data of the slide that ran so the caller can end what it showed; its hold goes.
     std::optional<Data> finish() {
       std::optional<Data> ended;

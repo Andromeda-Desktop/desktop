@@ -54,7 +54,7 @@ in
       type = toml.type;
       default = { };
       description = ''
-        Configuration written to {file}`$XDG_CONFIG_HOME/noctalia/config.toml`.
+        Configuration written to {file}`$XDG_CONFIG_HOME/andromeda/shell/config.toml`.
         See <https://docs.noctalia.dev/noctalia/configuration/> for more information and examples.
       '';
       example = lib.literalExpression ''
@@ -93,7 +93,7 @@ in
     };
 
     xdg.config.files = mkIf (cfg.settings != { }) {
-      "noctalia/config.toml".source = configToml;
+      "andromeda/shell/config.toml".source = configToml;
     };
 
     assertions = [

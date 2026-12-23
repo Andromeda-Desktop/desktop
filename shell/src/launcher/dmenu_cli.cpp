@@ -20,7 +20,7 @@ namespace noctalia::launcher {
 
   int runDmenuCli(int argc, char** argv) {
     auto parsed = cli::parseOrReport(
-        cli::kDmenuCmd, "noctalia dmenu", std::span<char* const>{argv + 2, static_cast<std::size_t>(argc - 2)}
+        cli::kDmenuCmd, "andromeda-shell dmenu", std::span<char* const>{argv + 2, static_cast<std::size_t>(argc - 2)}
     );
     if (!parsed)
       return 1;
@@ -41,7 +41,7 @@ namespace noctalia::launcher {
       }
     }
 
-    const auto socketPath = resolveDmenuSocketPath();
+    const auto socketPath = resolveDmenuSocketPath(true);
     if (socketPath.path.empty()) {
       std::println(stderr, "error: {}", socketPath.error);
       return 1;
@@ -52,7 +52,7 @@ namespace noctalia::launcher {
     const auto now = std::chrono::steady_clock::now();
     const ipc::Fd fd = ipc::connectTo(socketPath.path, now + std::chrono::seconds(2));
     if (!fd) {
-      std::println(stderr, "error: noctalia is not running");
+      std::println(stderr, "error: andromeda-shell is not running");
       return 1;
     }
     // Header line is the prompt, then candidate bytes follow on the same connection.

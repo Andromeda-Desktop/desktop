@@ -281,6 +281,7 @@ void DesktopButtonWidget::syncButtonStyle() {
     }
   }
   buttonPalette.hover.bg = m_hoverBackground;
+  buttonPalette.hover.wash = 0.0F;
 
   if (!m_showBackground) {
     const auto stripChrome = [](const Button::ButtonStateColors& state) {

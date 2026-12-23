@@ -44,8 +44,9 @@ Toggle::Toggle() {
     activateFromInput();
   });
   area->setFocusable(true);
-  area->setOnFocusGain([this] { applyState(); });
-  area->setOnFocusLoss([this] { applyState(); });
+  area->setOnFocusGain([this] { syncFocusRing(); });
+  area->setOnFocusLoss([this] { syncFocusRing(); });
+  area->setOnFocusVisibleChange([this] { syncFocusRing(); });
   area->setOnKeyDown([this](const InputArea::KeyData& key) {
     if (!key.pressed || !m_enabled) {
       return;
@@ -118,6 +119,7 @@ void Toggle::setEnabled(bool enabled) {
     m_inputArea->setEnabled(enabled);
   }
   applyState();
+  syncFocusRing();
 }
 
 void Toggle::setToggleSize(ToggleSize size) {
@@ -175,6 +177,13 @@ void Toggle::doLayout(Renderer& renderer) {
     m_inputArea->setPosition(0.0F, 0.0F);
     m_inputArea->setFrameSize(width(), height());
   }
+  syncFocusRing();
+}
+
+void Toggle::syncFocusRing() {
+  m_focusRing.sync(
+      *this, m_enabled && FocusRing::wanted(m_inputArea), {.width = width(), .height = height(), .radius = radius()}
+  );
 }
 
 LayoutSize Toggle::doMeasure(Renderer& renderer, const LayoutConstraints& constraints) {
@@ -250,9 +259,7 @@ void Toggle::applyAnimatedState(float t) {
   ColorSpec borderColor = colorSpecFromRole(ColorRole::Stroke);
 
   if (m_enabled) {
-    if (m_inputArea != nullptr && m_inputArea->focused()) {
-      borderColor = focusRingColorSpec();
-    } else if (hovered()) {
+    if (hovered()) {
       borderColor = colorSpecFromRole(ColorRole::Fill3);
     } else if (m_checked) {
       borderColor = colorSpecFromRole(colors.trackOn);
@@ -260,7 +267,7 @@ void Toggle::applyAnimatedState(float t) {
   }
 
   setFill(trackColor);
-  setBorder(borderColor, m_inputArea != nullptr && m_inputArea->focused() ? Style::focusRingWidth : Style::borderWidth);
+  setBorder(borderColor, Style::borderWidth);
   m_thumb->setPosition(thumbX, m_inset);
 
   auto thumbStyle = m_thumb->style();
@@ -279,10 +286,5 @@ void Toggle::applyAnimatedState(float t) {
   m_thumbShadow->setFrameSize(thumbW, m_thumbSize);
   m_thumbShadow->setStyle(shadowStyle);
 
-
-  if (m_enabled) {
-    setOpacity(1.0F);
-  } else {
-    setOpacity(0.55F);
-  }
+  setOpacity(Style::enabledOpacity(m_enabled));
 }

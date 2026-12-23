@@ -203,9 +203,12 @@ spawn ownership-tiled-anchor 0xFFFF0000
 verify_workspace_slide tiled ownership-tiled-close ownership-tiled-anchor 2
 "$ANDROMEDA" clock-advance 4000
 
+# A window that takes the focus lights up over some frames of the frozen clock.
 spawn ownership-floating-close 0xFF0000FF 600 360
+"$ANDROMEDA" clock-advance 1000
 "$ANDROMEDA" settle
 spawn ownership-floating-anchor 0xFFFF0000 120 120
+"$ANDROMEDA" clock-advance 1000
 "$ANDROMEDA" settle
 verify_workspace_slide floating ownership-floating-close ownership-floating-anchor 3
 

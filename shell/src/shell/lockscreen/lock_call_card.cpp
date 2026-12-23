@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
@@ -15,16 +16,6 @@
 #include <memory>
 
 namespace {
-
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.56F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 26.0F / 255.0F);
-  // Dark scheme danger and success (protocol/design-tokens.toml).
-  constexpr Color kDanger = rgba(217.0F / 255.0F, 48.0F / 255.0F, 37.0F / 255.0F, 1.0F);
-  constexpr Color kSuccess = rgba(63.0F / 255.0F, 185.0F / 255.0F, 80.0F / 255.0F, 1.0F);
-  constexpr Color kWhite = rgba(1.0F, 1.0F, 1.0F, 1.0F);
 
   float snap(float v) { return std::round(v); }
 
@@ -91,12 +82,12 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   const float y = snap(bottom - h);
   m_bg->setPosition(x, y);
   m_bg->setSize(w, h);
-  m_bg->setStyle(RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
+  m_bg->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
 
   m_avatar->setPosition(x + pad, y + pad);
   m_avatar->setSize(avatar, avatar);
-  m_avatar->setStyle(RoundedRectStyle{.fill = kFill2, .radius = avatar * 0.5F});
-  centreGlyph(renderer, m_avatarGlyph, "phone-call", 24.0F * s, kLabel1, x + pad, y + pad, avatar);
+  m_avatar->setStyle(RoundedRectStyle{.fill = lock_ink::fill2(), .radius = avatar * 0.5F});
+  centreGlyph(renderer, m_avatarGlyph, "phone-call", 24.0F * s, lock_ink::ink1(), x + pad, y + pad, avatar);
 
   const float textX = x + pad + avatar + 12.0F * s;
   const float textW = x + w - pad - textX;
@@ -104,13 +95,13 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   const float footLine = Tokens::typeFootnote.line * s;
   m_title->setFontSize(Tokens::typeTitle3.size * s);
   m_title->setLineHeight(titleLine);
-  m_title->setColor(kLabel1);
+  m_title->setColor(lock_ink::ink1());
   (void)m_title->setText(m_state.title);
   m_title->setMaxWidth(textW);
   m_title->measure(renderer);
   m_detail->setFontSize(Tokens::typeFootnote.size * s);
   m_detail->setLineHeight(footLine);
-  m_detail->setColor(kLabel2);
+  m_detail->setColor(lock_ink::ink2());
   (void)m_detail->setText(m_state.detail);
   m_detail->setMaxWidth(textW);
   m_detail->measure(renderer);
@@ -124,23 +115,25 @@ void LockCallCard::layout(Renderer& renderer, float cx, float bottom, float scal
   m_declineRect = {x + pad, by, bw, button};
   m_decline->setPosition(m_declineRect.x, by);
   m_decline->setSize(bw, button);
-  m_decline->setStyle(RoundedRectStyle{.fill = kDanger, .radius = button * 0.5F});
+  m_decline->setStyle(RoundedRectStyle{.fill = lock_ink::danger(), .radius = button * 0.5F});
   m_declineLabel->setFontSize(Tokens::typeBody.size * s);
-  m_declineLabel->setColor(kWhite);
+  m_declineLabel->setColor(lock_ink::onAccent());
   (void)m_declineLabel->setText(i18n::tr("lockscreen.call.decline"));
   m_declineLabel->measure(renderer);
   const float glyphBox = 16.0F * s;
   const float declineContent = glyphBox + 8.0F * s + m_declineLabel->width();
   const float dx = snap(m_declineRect.x + (bw - declineContent) * 0.5F);
-  centreGlyph(renderer, m_declineGlyph, "lock", 14.0F * s, kWhite, dx, by + (button - glyphBox) * 0.5F, glyphBox);
+  centreGlyph(
+      renderer, m_declineGlyph, "lock", 14.0F * s, lock_ink::onAccent(), dx, by + (button - glyphBox) * 0.5F, glyphBox
+  );
   m_declineLabel->setPosition(dx + glyphBox + 8.0F * s, snap(by + (button - m_declineLabel->height()) * 0.5F));
 
   const float ax = m_declineRect.x + bw + 8.0F * s;
   m_answer->setPosition(ax, by);
   m_answer->setSize(bw, button);
-  m_answer->setStyle(RoundedRectStyle{.fill = kSuccess, .radius = button * 0.5F});
+  m_answer->setStyle(RoundedRectStyle{.fill = lock_ink::success(), .radius = button * 0.5F});
   m_answerLabel->setFontSize(Tokens::typeBody.size * s);
-  m_answerLabel->setColor(kWhite);
+  m_answerLabel->setColor(lock_ink::onAccent());
   (void)m_answerLabel->setText(i18n::tr("lockscreen.call.answer-on-phone"));
   m_answerLabel->setMaxWidth(bw - 16.0F * s);
   m_answerLabel->measure(renderer);

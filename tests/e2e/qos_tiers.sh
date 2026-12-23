@@ -124,7 +124,7 @@ await "hidden long on battery: frozen" 11 6000 freeze
 await "hidden long on battery: one efficiency CPU" "${EFFICIENCY%%,*}" 1000 cpus
 
 # The switcher surface thaws it at once; closing the switcher with the app still hidden freezes it again.
-env WAYLAND_DISPLAY="$RUNTIME/wayland-0" XDG_RUNTIME_DIR="$RUNTIME" LAYER_NAMESPACE=noctalia-window-switcher \
+env WAYLAND_DISPLAY="$RUNTIME/wayland-0" XDG_RUNTIME_DIR="$RUNTIME" LAYER_NAMESPACE=andromeda-window-switcher \
   "$LAYER" HEADLESS-1 32 overlay-layer > "$OUT/switcher.log" 2>&1 &
 SWITCHER=$!
 await "switcher open: thawed" 00 1000 freeze

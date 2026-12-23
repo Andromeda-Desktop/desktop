@@ -1,6 +1,7 @@
 #include "server/tracker_motion.h"
 
 #include "config/config.h"
+#include "core/animation.h"
 #include "design_tokens.h"
 #include "input/gesture_physics.h"
 
@@ -59,6 +60,8 @@ namespace andromeda {
     const double target = restTarget(m_origin + m_tracker.projectedEndPos());
     const double velocity = m_tracker.velocity()
         * GesturePhysics::rubberBandDerivative(m_origin + m_tracker.pos(), m_minimum, m_maximum, kOverscrollPx);
+    m_lastTickMs.reset();
+    m_releaseMs = timeMs;
     startInertia(target, velocity, releaseSpring(), timeMs);
   }
 
@@ -66,7 +69,12 @@ namespace andromeda {
     if (m_phase == Phase::Interacting) {
       return;
     }
-    const double velocity = m_phase == Phase::Inertia ? m_spring.velocity() : 0.0;
+    const bool moving = m_phase == Phase::Inertia;
+    const double velocity = moving ? m_spring.velocity() : 0.0;
+    if (!moving) {
+      m_lastTickMs.reset();
+      m_releaseMs.reset();
+    }
     startInertia(std::clamp(target, m_minimum, m_maximum), velocity, spring, timeMs);
   }
 
@@ -84,21 +92,28 @@ namespace andromeda {
   ) {
     m_spring = desk::motion::Spring(m_position, target, spring, velocity);
     m_phase = Phase::Inertia;
-    m_lastTickMs = timeMs;
     m_events.push_back({.kind = Event::Kind::Inertia, .timeMs = timeMs, .position = target});
   }
 
-  bool TrackerMotion::tick(uint32_t nowMs) {
+  bool TrackerMotion::tick(double nowMs) {
     if (m_phase != Phase::Inertia) {
       return false;
     }
-    const double dt = m_lastTickMs ? static_cast<double>(nowMs - *m_lastTickMs) / 1000.0 : 0.0;
+    const auto eventMs = static_cast<uint32_t>(static_cast<uint64_t>(nowMs));
+    double stepMs = AnimatedValue::firstStep();
+    if (m_lastTickMs) {
+      stepMs = AnimatedValue::clockStep(nowMs - *m_lastTickMs);
+    } else if (m_releaseMs) {
+      // Signed: the frame clock samples the last vblank, which can precede the release event.
+      stepMs = AnimatedValue::clockStep(static_cast<double>(static_cast<int32_t>(eventMs - *m_releaseMs)));
+    }
     m_lastTickMs = nowMs;
-    m_position = m_spring.step(dt);
+    m_releaseMs.reset();
+    m_position = m_spring.step(stepMs / 1000.0);
     if (m_spring.settled()) {
       m_position = m_spring.target();
       m_phase = Phase::Idle;
-      m_events.push_back({.kind = Event::Kind::Idle, .timeMs = nowMs, .position = m_position});
+      m_events.push_back({.kind = Event::Kind::Idle, .timeMs = eventMs, .position = m_position});
     }
     return true;
   }

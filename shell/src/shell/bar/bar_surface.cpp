@@ -388,7 +388,7 @@ namespace bar_detail {
       }
     }
 
-    spec.exclusiveZone = barConfig.reserveSpace ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
+    spec.exclusiveZone = shell::chromeReservesEdge(barConfig.hide) ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
     return spec;
   }
 
@@ -670,8 +670,9 @@ namespace {
     }
 
     // An island has no neighbour to separate at its edges: a spacer with no visible widget on one side adds only an
-    // empty strip, so it collapses. Every island_break is an island edge.
-    auto collapseEdgeSpacers = [](std::vector<std::unique_ptr<Widget>>& widgets) {
+    // empty strip, so it collapses. Every island_break is an island edge. On a full-width bar a plain spacer at a lane's
+    // edge is the user's own inset and stays; a divider there separates nothing and collapses.
+    auto collapseEdgeSpacers = [dividersOnly = !instance.barConfig.islands](std::vector<std::unique_ptr<Widget>>& widgets) {
       const auto isBreak = [](const std::unique_ptr<Widget>& w) {
         const auto* spacer = dynamic_cast<SpacerWidget*>(w.get());
         return spacer != nullptr && spacer->isIslandBreak();
@@ -684,21 +685,20 @@ namespace {
         const auto first = std::find_if(begin, end, isContent);
         const auto last = std::find_if(std::make_reverse_iterator(end), std::make_reverse_iterator(begin), isContent).base();
         for (auto it = begin; it != end; ++it) {
-          if (dynamic_cast<SpacerWidget*>(it->get()) != nullptr && (*it)->root() != nullptr) {
+          const auto* spacer = dynamic_cast<SpacerWidget*>(it->get());
+          if (spacer != nullptr && (*it)->root() != nullptr && (spacer->isDivider() || !dividersOnly)) {
             (*it)->root()->setVisible(first != end && it > first && it < last);
           }
         }
         begin = end == widgets.end() ? end : std::next(end);
       }
     };
-    if (instance.barConfig.islands) {
-      collapseEdgeSpacers(instance.startWidgets);
-      collapseEdgeSpacers(instance.centerWidgets);
-      collapseEdgeSpacers(instance.endWidgets);
-    }
+    collapseEdgeSpacers(instance.startWidgets);
+    collapseEdgeSpacers(instance.centerWidgets);
+    collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
 
-    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = instance.barConfig.widgetCapsulePadding,
+    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
                              &renderer](std::vector<BarCapsuleRun>& runs) {
       for (auto& run : runs) {
         Node* shell = run.shell;
@@ -823,7 +823,7 @@ namespace {
         }
         const Widget* radiusSource = !run.widgets.empty() ? run.widgets.front() : nullptr;
         const float capsuleRadius = radiusSource != nullptr ? radiusSource->resolvedBarCapsuleRadius(shellW, shellH)
-                                                            : std::max(0.0F, std::min(shellW, shellH) * 0.5F);
+                                                            : Style::pillRadius(shellW, shellH);
         bg->setRadius(capsuleRadius);
         if (run.container == nullptr) {
           placeCapsuleHoverBoxes(
@@ -903,39 +903,11 @@ namespace {
     configureSection(instance.centerSection, FlexJustify::Center);
     configureSection(instance.endSection, FlexJustify::End);
 
-    // Anchor mode: if a center widget is flagged as the anchor, pin its center to the
-    // bar midline so surrounding siblings growing/shrinking cannot drift it sideways.
-    const Node* anchorNode = nullptr;
-    for (const auto& widget : instance.centerWidgets) {
-      if (widget != nullptr && widget->isAnchor() && widget->layoutBoundsNode() != nullptr) {
-        anchorNode = widget->layoutBoundsNode();
-        break;
-      }
-    }
-
-    const float barMidline = contentMainStart + contentMainSpan * 0.5F;
     const float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-
-    float centerSlotStart;
-    float centerSlotMain;
-    float centerSectionOffset; // offset of section origin within its slot along main axis
-    if (anchorNode != nullptr) {
-      const float anchorOffsetInSection = isVertical ? anchorNode->y() : anchorNode->x();
-      const float anchorSpan = isVertical ? anchorNode->height() : anchorNode->width();
-      const float anchorCenterInSection = anchorOffsetInSection + anchorSpan * 0.5F;
-      // Place the section so that the anchor's center sits at barMidline.
-      float desiredSectionStart = barMidline - anchorCenterInSection;
-      // Clamp so the section stays within the content area.
-      const float maxStart = contentMainEnd - centerNaturalMain;
-      desiredSectionStart = std::clamp(desiredSectionStart, contentMainStart, std::max(contentMainStart, maxStart));
-      centerSlotStart = desiredSectionStart;
-      centerSlotMain = std::min(centerNaturalMain, contentMainEnd - centerSlotStart);
-      centerSectionOffset = 0.0F;
-    } else {
-      centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
-      centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
-      centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
-    }
+    const float centerSlotMain = std::min(contentMainSpan, centerNaturalMain);
+    const float centerSlotStart = contentMainStart + std::max(0.0F, (contentMainSpan - centerSlotMain) * 0.5F);
+    // Offset of the section origin within its slot along the main axis.
+    const float centerSectionOffset = (centerSlotMain - centerNaturalMain) * 0.5F;
     const float centerSlotEnd = centerSlotStart + centerSlotMain;
     float startSlotMain;
     float endSlotMain;
@@ -977,9 +949,9 @@ namespace {
     applyBarWidgetHitTargets(instance.startSection, instance.startSlot, isVertical);
     applyBarWidgetHitTargets(instance.centerSection, instance.centerSlot, isVertical);
     applyBarWidgetHitTargets(instance.endSection, instance.endSlot, isVertical);
-    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
-    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
-    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, instance.barConfig.widgetCapsulePadding);
+    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
+    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
+    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
 
     // Ghost pills for capsule-less widgets: positioned on the bar-level underlay with the
     // metrics an enabled capsule would have (capsuleCross across the bar, capsule padding
@@ -1006,9 +978,10 @@ namespace {
           }
           float rootX = 0.0F;
           float rootY = 0.0F;
-          Node::absolutePosition(root, rootX, rootY);
-          rootX -= underlayX;
-          rootY -= underlayY;
+          // From the centre, which a press scale leaves in place.
+          Node::mapToScene(root, root->width() * 0.5F, root->height() * 0.5F, rootX, rootY);
+          rootX -= underlayX + root->width() * 0.5F;
+          rootY -= underlayY + root->height() * 0.5F;
           const float mainExtent = isVertical ? root->height() : root->width();
           const float pad = mainExtent > 0.5F ? widget->barCapsuleSpec().padding * widget->contentScale() : 0.0F;
           const float hoverW = isVertical ? hoverCross : root->width() + 2.0F * pad;
@@ -1057,7 +1030,7 @@ namespace {
             }
           }
 
-          const auto laidOut = capsuleMemberSlices(run, isVertical, instance.barConfig.widgetCapsulePadding);
+          const auto laidOut = capsuleMemberSlices(run, isVertical, Style::barCapsuleInsetSymbol);
           for (const auto& member : laidOut) {
             Widget* widget = run.widgets[member.widgetIndex];
             Box* box = widget->barHoverBox();
@@ -1158,7 +1131,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   const float barAreaW = barVisual.width;
   const float barAreaH = barVisual.height;
 
-  if (instance.sceneRoot == nullptr) {
+  const bool created = instance.sceneRoot == nullptr;
+  if (created) {
     instance.sceneRoot = ui::node({});
     instance.sceneRoot->setAnimationManager(&instance.animations);
     instance.sceneRoot->setSize(w, h);
@@ -1261,18 +1235,20 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
       updateWidgetHoverHighlight(*inst, next);
       updateAccordionExpansion(*inst, next);
     });
+    instance.inputDispatcher.setPressChangeCallback(
+        [this, inst = &instance](InputArea& area, std::uint32_t button, bool pressed) {
+          // The release of any button ends the hold, so it ends the press too.
+          if (button == BTN_LEFT || !pressed) {
+            animateAreaPress(*inst, area, pressed);
+          }
+        }
+    );
 
-    if (instance.barConfig.smartAutoHide && m_platform != nullptr) {
-      instance.smartAutoHidePinnedVisible = smartAutoHideWantsPinnedVisible(*m_platform, instance.output);
-    }
     // A new surface starts with no compositor translate: the shell places the content again.
     instance.compositorSlide = false;
     instance.compositorSliding = false;
     if (barConfigUsesSlideSurface(instance.barConfig)) {
       instance.slideRoot->setOpacity(1.0F);
-      const bool startHidden =
-          instance.barConfig.smartAutoHide ? !instance.smartAutoHidePinnedVisible : instance.barConfig.autoHide;
-      instance.hideOpacity = startHidden ? 0.0F : 1.0F;
     } else {
       instance.slideRoot->setOpacity(1.0F);
       instance.hideOpacity = 1.0F;
@@ -1301,7 +1277,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     const RoundedRectStyle bgStyle{
         .fill = paintBody ? colorForRole(materialRole(), barBodyTint(instance.barConfig), instance.sceneRoot.get())
                           : rgba(0.0F, 0.0F, 0.0F, 0.0F),
-        .border = resolveColorSpec(instance.barConfig.border, instance.sceneRoot.get()),
+        .border = resolveColorSpec(colorSpecFromRole(ColorRole::Stroke), instance.sceneRoot.get()),
         .fillMode = FillMode::Solid,
         .corners = concave.corners,
         .logicalInset = concave.logicalInset,
@@ -1387,10 +1363,17 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   );
   instance.slideHiddenDx = hiddenDelta.first;
   instance.slideHiddenDy = hiddenDelta.second;
+  if (!barHidesByIsland(instance.barConfig)) {
+    instance.pieces[0].rest = {barAreaX, barAreaY, barAreaW, barAreaH};
+  }
+  if (created && barConfigUsesSlideSurface(instance.barConfig)) {
+    placeHidingPieces(instance);
+  }
+  if (barHidesByIsland(instance.barConfig)) {
+    layoutBarIslands(instance, isVertical);
+  }
   syncBarSlideLayerTransform(instance);
 
-  // A rebuilt scene may sit on a new surface, so always send the region once.
-  instance.clickThroughInputRegion.reset();
   syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);  syncSheetTracker(instance);
 }
@@ -1428,9 +1411,6 @@ void Bar::updateWidgets(BarInstance& instance) {
   layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
   notifyCenterIslandSpace(instance);
   applyBarCompositorBlur(instance);
-  if (instance.barConfig.deadZone.clickThrough) {
-    syncBarAutoHideInputRegion(instance);
-  }
   syncSheetTracker(instance);
 }
 
@@ -1477,10 +1457,6 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
     notifyCenterIslandSpace(instance);
   }
   applyBarCompositorBlur(instance);
-  // Click-through input follows the widgets, which move whenever a widget resizes.
-  if (instance.barConfig.deadZone.clickThrough) {
-    syncBarAutoHideInputRegion(instance);
-  }
   syncSheetTracker(instance);
 }
 

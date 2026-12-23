@@ -507,4 +507,62 @@ namespace desk::motion {
     return m_value;
   }
 
+  Glide glide(double velocity, double rate) {
+    // An overdamped spring has two decaying modes. Released at decay x distance it moves only in the slow one, which
+    // is the exponential slow-down; the fast one corrects a target that moves.
+    constexpr double kFastDecay = 100.0;
+    const double decay = -std::log(rate) * 1000.0;
+    return {
+        .distance = velocity / decay,
+        .spring = {
+            .damping = (decay + kFastDecay) / (2.0 * std::sqrt(decay * kFastDecay)),
+            .stiffness = decay * kFastDecay,
+        },
+    };
+  }
+
+  namespace {
+    constexpr std::int32_t kVelocityWindowMs = 100;
+    // Fingers in motion report every frame; a longer silence before the release is a rest.
+    constexpr std::int32_t kFingerRestMs = 40;
+
+    std::int32_t msSince(std::uint32_t now, std::uint32_t then) { return static_cast<std::int32_t>(now - then); }
+  } // namespace
+
+  void VelocityTracker::push(double position, std::uint32_t timeMs) {
+    if (!m_samples.empty() && msSince(timeMs, m_samples.back().timeMs) < 0) {
+      m_samples.clear();
+    }
+    if (!m_samples.empty() && m_samples.back().timeMs == timeMs) {
+      m_samples.back().position = position;
+      return;
+    }
+    std::erase_if(m_samples, [&](const Sample& s) { return msSince(timeMs, s.timeMs) > kVelocityWindowMs; });
+    m_samples.push_back({position, timeMs});
+  }
+
+  double VelocityTracker::velocity(std::uint32_t nowMs) const {
+    if (m_samples.size() < 2 || msSince(nowMs, m_samples.back().timeMs) > kFingerRestMs) {
+      return 0.0;
+    }
+    const std::uint32_t origin = m_samples.front().timeMs;
+    double meanT = 0.0;
+    double meanP = 0.0;
+    for (const Sample& s : m_samples) {
+      meanT += msSince(s.timeMs, origin);
+      meanP += s.position;
+    }
+    const auto count = static_cast<double>(m_samples.size());
+    meanT /= count;
+    meanP /= count;
+    double covariance = 0.0;
+    double variance = 0.0;
+    for (const Sample& s : m_samples) {
+      const double t = msSince(s.timeMs, origin) - meanT;
+      covariance += t * (s.position - meanP);
+      variance += t * t;
+    }
+    return variance > 0.0 ? covariance / variance * 1000.0 : 0.0;
+  }
+
 } // namespace desk::motion

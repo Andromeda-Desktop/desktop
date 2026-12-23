@@ -59,6 +59,9 @@ public:
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba);
   // See RenderBackend::finishedOffscreenTexture.
   [[nodiscard]] TextureId finishedOffscreenTexture(RenderTarget& target);
+  // Draws `scene`, which `shown` presents, into the offscreen target `still` and returns its texture (bottom row first,
+  // premultiplied alpha), or an empty id. Run it outside a frame of `shown`.
+  [[nodiscard]] TextureId renderStill(RenderTarget& still, RenderTarget& shown, Node& scene);
   void setTextFontFamily(std::string family);
   void setTextScale(float scale);
   void setTextBaseDirection(bool rtl);

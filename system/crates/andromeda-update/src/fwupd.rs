@@ -28,12 +28,13 @@ fn text(dict: &Dict, key: &str) -> String {
 }
 
 /// Devices with an upgrade; fwupd missing means none. A device fwupd cannot update answers with an error: skipped.
-pub async fn check(system: &Connection) -> Result<Vec<Update>> {
-    let Ok(fwupd) = FwupdProxy::new(system).await else { return Ok(Vec::new()) };
+/// `None`: no fwupd, or no device it can update.
+pub async fn check(system: &Connection) -> Result<Option<Vec<Update>>> {
+    let Ok(fwupd) = FwupdProxy::new(system).await else { return Ok(None) };
     let devices = match fwupd.get_devices().await {
         Ok(devices) => devices,
         // No fwupd, or no devices it can handle (VMs). zbus returns org.freedesktop.DBus.Error.* replies as FDO.
-        Err(zbus::Error::FDO(_)) => return Ok(Vec::new()),
+        Err(zbus::Error::FDO(_)) => return Ok(None),
         Err(zbus::Error::MethodError(name, _, _))
             if name.as_str().starts_with("org.freedesktop.DBus.Error")
                 || matches!(
@@ -41,7 +42,7 @@ pub async fn check(system: &Connection) -> Result<Vec<Update>> {
                     "org.freedesktop.fwupd.NothingToDo" | "org.freedesktop.fwupd.NotSupported"
                 ) =>
         {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         Err(e) => return Err(e.into()),
     };
@@ -58,5 +59,5 @@ pub async fn check(system: &Connection) -> Result<Vec<Update>> {
             });
         }
     }
-    Ok(updates)
+    Ok(Some(updates))
 }

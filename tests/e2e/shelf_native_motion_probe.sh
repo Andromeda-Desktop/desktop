@@ -61,7 +61,7 @@ with_noctalia '
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
   actual_layer() {
     "$ANDROMEDA" layers --json | jq -ce "[.[] |
-      select(.mapped and (.namespace == \"noctalia-panel\" or .namespace == \"noctalia-attached-panel\"))] |
+      select(.mapped and (.namespace == \"andromeda-panel\" or .namespace == \"andromeda-attached-panel\"))] |
       max_by(.w * .h) // empty"
   }
   coords() {
@@ -102,7 +102,7 @@ with_noctalia '
     wait "$capture_pid"
   }
   card_stamp() { awk "\$1 == \"shelf\" && \$2 == \"card-frame\" {print \$3,\$4,\$5,\$6,\$7}" "$log" | tail -1; }
-  layer_churn() { grep -Ec "new layer surface ns=noctalia-panel " "$OUT/andromeda.log" || true; }
+  layer_churn() { grep -Ec "new layer surface ns=andromeda-panel " "$OUT/andromeda.log" || true; }
   verify_morph() {
     local phase=$1 host0 x0 y0 w0 h0 host1 x1 y1 w1 h1 restore
     restore=$(layer_churn)

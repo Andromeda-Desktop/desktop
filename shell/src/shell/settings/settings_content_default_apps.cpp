@@ -84,10 +84,11 @@ namespace settings {
   } // namespace
 
   void addSettingsDefaultApps(Flex& content, const SettingsDefaultAppsContext& ctx) {
-    Flex* body = addSettingsCard(content, i18n::tr("settings.default-apps.title"), ctx.scale);
+    Flex* body = addSettingsCard(content, {}, ctx.scale);
     for (const default_apps::CategorySpec& spec : default_apps::categories()) {
       addCategoryRow(*body, ctx, spec.category);
     }
+    addSettingsRowSeparators(*body, ctx.scale);
   }
 
 } // namespace settings

@@ -25,7 +25,7 @@ RUNS = int(os.environ.get("RUNS", "5"))
 LOAD = int(os.environ.get("LOAD", "0"))
 LOAD_WEIGHT = os.environ.get("LOAD_WEIGHT", "100")
 ANDROMEDA = os.environ.get("ANDROMEDA", "andromeda")
-SHELL_SOCK = os.path.join(os.environ["XDG_RUNTIME_DIR"], "noctalia-" + os.environ["WAYLAND_DISPLAY"] + ".sock")
+SHELL_SOCK = os.path.join(os.environ["XDG_RUNTIME_DIR"], "andromeda-shell-" + os.environ["WAYLAND_DISPLAY"] + ".sock")
 LINE = re.compile(r"launch (\S+) (mapped|raised) in (\d+) ms \((token|unmatched)\)")
 TIMEOUT_S = 10.0
 

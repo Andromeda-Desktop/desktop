@@ -193,7 +193,7 @@ namespace {
 
   std::string hostname() {
     char name[256] = {};
-    return ::gethostname(name, sizeof(name) - 1) == 0 && name[0] != '\0' ? std::string(name) : std::string("Noctalia");
+    return ::gethostname(name, sizeof(name) - 1) == 0 && name[0] != '\0' ? std::string(name) : std::string("Andromeda");
   }
 
   std::string randomKey() {
