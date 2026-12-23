@@ -9,6 +9,7 @@ namespace noctalia::launcher {
     std::string error;
   };
 
-  [[nodiscard]] DmenuSocketPathResult resolveDmenuSocketPath();
+  // `client` also finds a shell that still listens on the old socket name.
+  [[nodiscard]] DmenuSocketPathResult resolveDmenuSocketPath(bool client = false);
 
 } // namespace noctalia::launcher

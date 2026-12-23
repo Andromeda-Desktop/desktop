@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Session power actions reach logind through andromeda-system: a mock org.freedesktop.login1 on the test's private
-# system bus records each *WithFlags call while `noctalia msg session suspend|reboot|shutdown|hibernate|suspend-then-hibernate` runs. Hibernate and
+# system bus records each *WithFlags call while `andromeda-shell msg session suspend|reboot|shutdown|hibernate|suspend-then-hibernate` runs. Hibernate and
 # suspend-then-hibernate are also gated on CanHibernate/CanSuspendThenHibernate: with the mock reporting "no", the
 # call to logind must never happen. Writes calls.txt to $OUT (default ./artifacts/power-actions).
 set -euo pipefail

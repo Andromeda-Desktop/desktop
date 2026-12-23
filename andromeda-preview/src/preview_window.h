@@ -11,6 +11,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/animation/animation_manager.h"
 #include "core/timer_manager.h"
+#include "ui/controls/zoom_area.h"
 
 #include <array>
 #include <functional>
@@ -100,6 +101,8 @@ namespace preview {
     void requestFullscreen(bool fullscreen);
     void restoreParent();
     void goToPage(std::size_t index);
+    void layoutPicture();
+    // The document pages.
     void zoomTo(float zoom, float x, float y);
     void applyPan();
     void onPinch(const PinchEvent& event);
@@ -123,12 +126,12 @@ namespace preview {
     std::vector<std::size_t> m_pendingUploads;
     bool m_dirty = true;
     bool m_pointerInside = false;
-    Image* m_picture = nullptr;
+    ZoomArea* m_picture = nullptr;
+    ZoomPan::Place m_picturePlace{.fits = true};
     std::vector<Flex*> m_sheets;
     std::vector<float> m_pageTops;
     float m_zoom = 1.0F;
     float m_panX = 0.0F;
-    float m_panY = 0.0F;
     float m_dragX = 0.0F;
     float m_dragY = 0.0F;
     float m_pinchStart = 0.0F;

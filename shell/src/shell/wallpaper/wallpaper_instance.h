@@ -6,6 +6,7 @@
 #include "render/core/color.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
+#include "render/render_target.h"
 #include "render/scene/node.h"
 #include "render/scene/wallpaper_node.h"
 #include "wayland/layer_surface.h"
@@ -37,7 +38,6 @@ struct WallpaperInstance {
   // Wallpaper state
   std::string currentPath;
   std::string pendingPath;
-  std::string queuedPath;
   WallpaperSourceKind currentSourceKind = WallpaperSourceKind::Image;
   WallpaperSourceKind nextSourceKind = WallpaperSourceKind::Image;
   Color currentColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
@@ -57,4 +57,10 @@ struct WallpaperInstance {
   AnimationManager::Id transitionAnimId = 0;
   WallpaperTransition activeTransition = WallpaperTransition::Fade;
   TransitionParams transitionParams;
+  // What a transition showed when a new pick took over: the running transition starts from it instead of from the
+  // current wallpaper, which stays leased for a pick back to it.
+  std::unique_ptr<RenderTarget> frozenFrame;
+  TextureId frozenTexture;
+  bool frozenOpaque = false;
+  bool shownOpaque = false;
 };

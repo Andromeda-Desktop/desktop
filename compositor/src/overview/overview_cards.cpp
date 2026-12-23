@@ -333,6 +333,7 @@ namespace andromeda {
       if (source->src_box.width > 0 && source->src_box.height > 0) {
         wlr_scene_buffer_set_source_box(copy, &source->src_box);
       }
+      wlr_scene_buffer_set_fill_box(copy, &source->fill_box);
       wlr_scene_buffer_set_transform(copy, source->transform);
       wlr_scene_buffer_set_corner_radii(copy, source->corners);
       wlr_scene_buffer_set_corner_box(copy, &source->corner_box);
@@ -483,8 +484,14 @@ namespace andromeda {
     if (!m_active || view->presentationSuppressed()) {
       return false;
     }
-    return std::ranges::any_of(m_outputs, [view](const auto& state) {
-      return std::ranges::any_of(state->cards, [view](const auto& card) { return card->view == view; });
+    // Only a sampled buffer passes frame callbacks on, so a card past the edge or fully covered shows nothing.
+    const auto drawn = [](const auto& entry) {
+      return entry->buffer != nullptr && entry->buffer->primary_output != nullptr;
+    };
+    return std::ranges::any_of(m_outputs, [&](const auto& state) {
+      return std::ranges::any_of(state->cards, [&](const auto& card) {
+        return card->view == view && std::ranges::any_of(card->surfaces, drawn);
+      });
     });
   }
 

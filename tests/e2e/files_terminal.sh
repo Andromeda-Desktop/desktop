@@ -85,7 +85,7 @@ type_text '\u0003'
 wait_for "Ctrl+C did not stop the job" bash -c '! pgrep -f -x "sleep 30" > /dev/null'
 echo "PASS no cd into a running job; Ctrl+C reaches it"
 
-action view.terminal
+run wtype -k F4 # the real key: the focused shell must not take it
 wait_for "F4 did not hide the pane" logged "terminal pane off"
 action view.terminal
 wait_for "F4 did not show the pane again" seen 'terminal pane on' 2

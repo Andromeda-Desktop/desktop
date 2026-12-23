@@ -310,6 +310,13 @@ void WallpaperTile::setShowName(bool showName) {
   setCellSize(m_cellWidth, m_cellHeight);
 }
 
+void WallpaperTile::setShowStar(bool showStar) {
+  m_showStar = showStar;
+  if (m_starGlyph != nullptr) {
+    m_starGlyph->setVisible(showStar && m_hasEntry && !m_entry.isDir);
+  }
+}
+
 void WallpaperTile::setCellSize(float cellWidth, float cellHeight) {
   m_cellWidth = cellWidth;
   m_cellHeight = cellHeight;
@@ -376,7 +383,7 @@ void WallpaperTile::setEntry(const WallpaperEntry& entry, Renderer& renderer) {
   setAccessible({.role = AccessibleRole::ListItem, .name = entry.name, .actionName = "activate"});
 
   if (m_starGlyph != nullptr) {
-    m_starGlyph->setVisible(!entry.isDir);
+    m_starGlyph->setVisible(m_showStar && !entry.isDir);
   }
 
   if (entry.isDir) {
@@ -560,7 +567,7 @@ void WallpaperTile::setFavoriteState(bool favorited, std::optional<ThemeMode> th
   m_favorited = favorited;
   m_themeModeBadge = themeModeBadge;
   if (m_starGlyph != nullptr) {
-    m_starGlyph->setVisible(m_hasEntry && !m_entry.isDir);
+    m_starGlyph->setVisible(m_showStar && m_hasEntry && !m_entry.isDir);
   }
   if (m_modeBadge != nullptr) {
     if (themeModeBadge == ThemeMode::Light) {
@@ -658,7 +665,7 @@ void WallpaperTile::applyVisualState() {
   if (m_thumbHost == nullptr || m_thumb == nullptr) {
     return;
   }
-  setOpacity(m_missingFile ? 0.45F : 1.0F);
+  setOpacity(Style::enabledOpacity(!m_missingFile));
   setZIndex(m_hoveredVisual ? 1 : 0);
   animateThumbScale(m_hoveredVisual && !m_selected ? 1.02F : 1.0F);
   m_thumb->setTint(rgba(1.0F, 1.0F, 1.0F, 1.0F));

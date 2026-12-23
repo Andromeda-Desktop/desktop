@@ -76,6 +76,13 @@ public:
       float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
       std::function<void()> onComplete = {}, const void* owner = nullptr, float velocity = 0.0F, Threshold unit = Unit::Scale
   );
+  // Free scrolling after a release at `velocity` (rulebook 7.7): slows down from it and stops where the speed runs
+  // out. With a `step` it runs out within 5 px of a multiple of it, never by turning back. 0 with motion off or
+  // reduced, or for a speed too low to glide.
+  Id animateGlide(
+      float from, float velocity, std::function<void(float)> setter, std::function<void()> onComplete, const void* owner,
+      float step = 0.0F
+  );
   // Moves a running spring's target and keeps its velocity. False when `id` is not a running spring.
   bool retarget(Id id, float to);
   // Same, and switches to `spring` (for example expand -> collapse) without losing velocity.

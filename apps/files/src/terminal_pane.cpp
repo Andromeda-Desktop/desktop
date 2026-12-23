@@ -135,7 +135,7 @@ void TerminalPane::removeSplit(std::uint64_t id) {
     --m_active;
   }
   m_focusWanted = true;
-  m_window.requestRebuild();
+  m_host.rebuild();
 }
 
 void TerminalPane::split() {
@@ -144,7 +144,7 @@ void TerminalPane::split() {
   }
   if (addSplit(active().cwd, m_active + 1)) {
     m_focusWanted = true;
-    m_window.requestRebuild();
+    m_host.rebuild();
   }
 }
 
@@ -202,8 +202,7 @@ std::unique_ptr<Node> TerminalPane::build(Renderer& renderer, float scale, float
     });
   }
   const float gap = kMargin * s;
-  const auto count = static_cast<float>(m_splits.size());
-  m_cardWidth = (width - 2.0F * gap - gap * (count - 1.0F)) / count;
+  m_cardWidth = cardWidth(width);
   const float cardHeight = (m_height - 2.0F * kMargin - headerHeight()) * s;
 
   auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .height = Tokens::sizeControlS * s});
@@ -301,18 +300,33 @@ void TerminalPane::resizeTo(float height) {
     return;
   }
   m_height = next;
-  const float s = m_scale;
-  const float cardHeight = (m_height - 2.0F * kMargin - headerHeight()) * s;
-  m_outer->setSize(m_outer->width(), m_height * s);
+  sizeCards();
+  if (m_host.resizing) {
+    m_host.resizing(m_height);
+  }
+  m_window.invalidate();
+}
+
+float TerminalPane::cardWidth(float width) const {
+  const auto count = static_cast<float>(m_splits.size());
+  return (width - kMargin * m_scale * (count + 1.0F)) / count;
+}
+
+void TerminalPane::sizeCards() {
+  const float cardHeight = (m_height - 2.0F * kMargin - headerHeight()) * m_scale;
+  m_outer->setSize(m_outer->width(), m_height * m_scale);
   m_cardsRow->setSize(m_cardsRow->width(), cardHeight);
   for (Split& split : m_splits) {
     split.card->setSize(m_cardWidth, cardHeight);
     split.view->setSize(m_cardWidth, cardHeight);
   }
-  if (m_host.resizing) {
-    m_host.resizing(m_height);
+}
+
+void TerminalPane::setWidth(float width) {
+  if (m_built && !m_splits.empty() && cardWidth(width) != m_cardWidth) {
+    m_cardWidth = cardWidth(width);
+    sizeCards();
   }
-  m_window.invalidate();
 }
 
 void TerminalPane::focus() {

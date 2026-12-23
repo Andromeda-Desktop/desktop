@@ -3,9 +3,9 @@
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
 #include "guarded_map_order.h"
+#include "library_pane.h"
 #include "player_session.h"
 #include "transport_progress.h"
-#include "ui/controls/scroll_view.h"
 
 #include <filesystem>
 #include <functional>
@@ -18,9 +18,12 @@
 namespace desk { class FileChooser; }
 class Box;
 class Button;
+class CoverArt;
+class Flex;
 class Renderer;
 class Image;
 class Label;
+class LibrarySidebar;
 class MediaSessionMacos;
 class MprisServer;
 class MusicLibrary;
@@ -135,25 +138,42 @@ private:
   void playPlaylist(const std::string& name, std::size_t start);
   enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists };
   [[nodiscard]] bool libraryShown() const;
+  // A page of the history and the user's place on it.
+  struct LibraryLevel {
+    std::optional<LibraryPage> page = LibraryPage{}; // none: Now Playing
+    std::shared_ptr<LibraryPlace> place = std::make_shared<LibraryPlace>();
+  };
+  // An idle player has no Now Playing page: the level under it shows, or m_idleLevel when there is none.
+  [[nodiscard]] bool nowPlayingEmpty() const;
+  [[nodiscard]] const LibraryLevel& shownLevel() const;
+  [[nodiscard]] LibraryView shownView() const;
+  [[nodiscard]] bool canGoBack() const;
+  [[nodiscard]] bool canGoForward() const;
+  void dropEmptyNowPlaying();
+  void libraryChanged();
   void updateSidebar();
   void showView(LibraryView view);
-  // One library level above the view list: an album, a playlist or an artist.
-  struct LibraryLevel {
-    enum class Kind { Album, Playlist, Artist } kind;
-    std::size_t index = 0;
-    std::string artist;
-  };
   bool libraryBack();
   void libraryForward();
-  // Opens a level from the view; a new level drops the Forward history.
-  void openLevel(LibraryLevel level, bool fromHistory = false);
+  // Opens an album, a playlist or an artist from the page on screen.
+  void openLevel(LibraryPage page);
   void playAlbumAt(std::size_t album, std::size_t index);
   void playSongsAt(std::size_t index);
   void playAlbumShuffled(std::size_t album);
   void playQueue(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
-  [[nodiscard]] std::unique_ptr<Node> buildLibrary(Renderer& renderer, float scale, float width);
+  // Puts the page of the current state into the pane; the window's other parts keep their nodes.
+  void fillPane(Renderer& renderer);
+  void swapPage();
+  void syncPlayingRow();
+  [[nodiscard]] std::unique_ptr<Node> buildLibrary(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildNowPlaying(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildArt(Renderer& renderer, const std::filesystem::path& path, float size, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildEmpty(float scale);
+  void chooseFiles();
+  [[nodiscard]] const MusicTrack* playingTrack() const;
+  void syncNowPlaying(Renderer& renderer);
+  [[nodiscard]] std::filesystem::path looseArt(const std::string& path);
+  // Up, Down, Enter and typed letters belong to the library while no other control has the focus.
+  bool libraryKey(const KeyboardEvent& event);
   [[nodiscard]] AppWindow* videoHost() const;
   void releaseInhibitor();
   [[nodiscard]] std::unique_ptr<Node> buildPipContent(float width, float height);
@@ -198,12 +218,21 @@ private:
   std::string m_looseArtPath;
   std::filesystem::path m_looseArt;
   AppWindow* m_window = nullptr;
-  ScrollViewState m_libraryScroll;
-  LibraryView m_view = LibraryView::Albums;
-  std::optional<std::size_t> m_openAlbum;
-  std::optional<std::size_t> m_openPlaylist;
-  std::string m_openArtist;
+  LibraryPane* m_libraryPane = nullptr;
+  LibrarySidebar* m_sidebar = nullptr;
+  Node* m_stage = nullptr;
+  Flex* m_pane = nullptr;
+  Node* m_page = nullptr; // the pane's one child
+  bool m_swapQueued = false;
+  bool m_syncHover = false;
+  CoverArt* m_nowArt = nullptr;
+  Label* m_nowTitle = nullptr;
+  Label* m_nowDetail = nullptr;
+  std::string m_shownPath; // the track and mpv title on the Now Playing page
+  std::string m_shownTitle;
+  std::vector<LibraryLevel> m_levels = std::vector<LibraryLevel>(1); // a section and what was opened from it; never empty
   std::vector<LibraryLevel> m_forward; // levels Back left, newest last
+  LibraryLevel m_idleLevel;
   bool m_lastHasVideo = false;
   std::string m_nowPlayingPath;
   bool m_volumeRestored = false;
@@ -242,7 +271,7 @@ private:
   float m_controlsMix = 1.0F;    // its opacity, on spring.fade / spring.fade_out
   AnimationManager::Id m_controlsAnim = 0;
   void fadeControls(AppWindow& host, bool in);
-  // Audio-only panes give the bar's strip back while it is hidden; a rebuild follows only when that changes.
+  // Audio-only panes give the bar's strip back while it is hidden.
   [[nodiscard]] bool paneReservesBar() const;
   void refitPane(AppWindow& host);
   bool m_paneReservesBar = true;

@@ -42,6 +42,8 @@ namespace {
   // lands just short of a full minute from pushing the refresh out to two.
   constexpr auto kTooltipForceRefreshInterval = std::chrono::seconds(59);
 
+  // The battery drawings of libdesk-ui/data/symbols.toml; a state mark's body adds the mark's name.
+  constexpr const char* kBatteryBody = "andromeda-battery-body";
   // The graphic body has room for about four narrow characters, so durations of an hour or more use a clock-style
   // "2:54" instead of "2h 54m"; shorter ones keep the compact "53m" form.
   std::string formatGraphicDuration(std::int64_t seconds) {
@@ -125,23 +127,13 @@ void BatteryWidget::create() {
 void BatteryWidget::createGraphicMode() {
   auto* container = static_cast<InputArea*>(root());
 
-  container->addChild(
-      ui::box({
-          .out = &m_bodyBg,
-      })
-  );
-
-  container->addChild(
-      ui::box({
-          .out = &m_fillRect,
-      })
-  );
-
-  container->addChild(
-      ui::box({
-          .out = &m_terminalNub,
-      })
-  );
+  container->addChild(ui::glyph({.out = &m_body, .glyph = kBatteryBody}));
+  auto levelClip = std::make_unique<Node>();
+  levelClip->setClipChildren(true);
+  levelClip->setHitTestVisible(false);
+  levelClip->addChild(ui::glyph({.out = &m_level, .glyph = kBatteryBody}));
+  m_levelClip = container->addChild(std::move(levelClip));
+  container->addChild(ui::glyph({.out = &m_nub, .glyph = "andromeda-battery-nub"}));
 
   if (m_showLabel) {
     container->addChild(
@@ -158,7 +150,7 @@ void BatteryWidget::createGraphicMode() {
 
   container->addChild(
       ui::glyph({
-          .out = &m_overlayGlyph,
+          .out = &m_stateMark,
           .color = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)),
           .visible = false,
       })
@@ -233,16 +225,15 @@ void BatteryWidget::doLayout(Renderer& renderer, float containerWidth, float con
 
 void BatteryWidget::layoutGraphicMode(Renderer& renderer) {
   auto* rootNode = root();
-  if (m_bodyBg == nullptr || m_fillRect == nullptr || m_terminalNub == nullptr || rootNode == nullptr) {
+  if (m_body == nullptr || m_levelClip == nullptr || m_nub == nullptr || rootNode == nullptr) {
     return;
   }
 
-  // The reference's 26 x 24 battery symbol drawn at its 16 px icon height; units are symbol units times s. Vertical
-  // bars centre its body in a 22 px box (R9) and put the percent under it. Horizontal bars put the percent after it
-  // and hug it with the 2-unit side margin of the 24-grid icons, so the row gaps stay equal.
-  const float s = Tokens::componentIslandIcon / 24.0F * m_contentScale;
-  const float boxW = m_isVertical ? 22.0F * m_contentScale : 28.3F * s;
-  const float boxH = 24.0F * s;
+  // A 20 x 11 body and its nub, 22 wide, in the 16 px icon row; s scales those units. Vertical bars centre it in a
+  // 22 px box (R9) with the percent under it; horizontal bars give it 1 at each side and put the percent after it.
+  const float s = Tokens::componentIslandIcon / 16.0F * m_contentScale;
+  const float boxW = (m_isVertical ? 22.0F : 24.0F) * s;
+  const float boxH = 16.0F * s;
   float labelW = 0.0F;
   float labelH = 0.0F;
   if (m_overlayLabel != nullptr && m_overlayLabel->visible()) {
@@ -260,22 +251,17 @@ void BatteryWidget::layoutGraphicMode(Renderer& renderer) {
         m_isVertical ? boxH : std::round((boxH - labelH) * 0.5F)
     );
   }
-  const float offX = m_isVertical ? boxX + boxW * 0.5F - 11.0F * s : boxX + 1.9F * s;
-  if (m_overlayGlyph != nullptr && m_overlayGlyph->visible()) {
-    m_overlayGlyph->setGlyphSize(13.8F * s);
-    m_overlayGlyph->measure(renderer);
-    m_overlayGlyph->setPosition(
-        offX + 0.1F * s + (21.8F * s - m_overlayGlyph->width()) * 0.5F, (boxH - m_overlayGlyph->height()) * 0.5F
-    );
+  const float bodyX = std::round(boxX + (boxW - 22.0F * s) * 0.5F);
+  for (Glyph* glyph : {m_body, m_level, m_nub, m_stateMark}) {
+    glyph->setGlyphSize(20.0F * s);
+    glyph->measure(renderer);
   }
-  m_bodyBg->setRadius(4.4F * s);
-  m_bodyBg->setPosition(offX + 0.1F * s, 5.1F * s);
-  m_bodyBg->setSize(21.8F * s, 13.8F * s);
-  m_terminalNub->setRadius(0.9F * s);
-  m_terminalNub->setPosition(offX + 22.6F * s, 9.1F * s);
-  m_terminalNub->setSize(1.8F * s, 5.8F * s);
-  m_fillRect->setRadius(1.5F * s);
-  updateFillGeometry();
+  const float bodyY = std::round((boxH - m_body->height()) * 0.5F);
+  m_body->setPosition(bodyX, bodyY);
+  m_levelClip->setPosition(bodyX, bodyY);
+  m_stateMark->setPosition(bodyX, bodyY);
+  m_nub->setPosition(bodyX + 20.5F * s, bodyY);
+  updateLevelClip();
   rootNode->setSize(rootW, m_isVertical && labelW > 0.0F ? boxH + labelH : boxH);
 }
 
@@ -317,37 +303,32 @@ void BatteryWidget::layoutLabelOnlyMode(Renderer& renderer, float /*containerWid
   rootNode->setSize(m_label->width(), m_label->height());
 }
 
-void BatteryWidget::updateFillGeometry() {
-  if (m_fillRect == nullptr || m_bodyBg == nullptr) {
+void BatteryWidget::updateLevelClip() {
+  if (m_levelClip == nullptr || m_body == nullptr) {
     return;
   }
-
-  const float fraction = std::clamp(m_animatedPct / 100.0F, 0.0F, 1.0F);
-
-  const float s = m_bodyBg->height() / 13.8F;
-  m_fillRect->setPosition(m_bodyBg->x() + 3.4F * s, m_bodyBg->y() + 3.4F * s);
-  m_fillRect->setSize(15.0F * s * fraction, 7.0F * s);
+  // A nearly empty battery keeps a sliver that still reads as a level.
+  const float fraction = std::clamp(m_animatedPct / 100.0F, 0.15F, 1.0F);
+  m_levelClip->setFrameSize(m_body->width() * fraction, m_body->height());
 }
 
 void BatteryWidget::syncPalette() {
   const ColorSpec normalFg = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
-  const ColorSpec foreground = toneColor(normalFg);
-
-  m_bodyBg->setFill(Color{0.0F, 0.0F, 0.0F, 0.0F});
-  const float stroke = 1.8F * Tokens::componentIslandIcon / 24.0F * m_contentScale;
-  m_bodyBg->setBorder(foreground, stroke);
-  // An unknown state draws the body dashed.
-  auto style = m_bodyBg->style();
-  style.borderDash = m_lastTone == BatteryTone::Unknown ? stroke : 0.0F;
-  m_bodyBg->setStyle(style);
-  m_fillRect->setFill(foreground);
-  m_terminalNub->setFill(foreground);
+  const auto faded = [&normalFg](float alpha) {
+    ColorSpec color = normalFg;
+    color.alpha *= alpha;
+    return color;
+  };
+  // Rulebook 10: an unlit part at 32 %, a secondary part at 40 %.
+  m_body->setColor(faded(0.32F));
+  m_level->setColor(toneColor(normalFg));
+  m_nub->setColor(faded(0.4F));
   // The percent beside the symbol keeps the bar's ink: a tone colour (charging green) can match a bare bar's backdrop
-  // and vanish. The symbol carries the tone, with the bolt inside it.
+  // and vanish. The level carries the tone.
   if (m_overlayLabel != nullptr) {
     m_overlayLabel->setColor(normalFg);
   }
-  m_overlayGlyph->setColor(foreground);
+  m_stateMark->setColor(m_lastTone == BatteryTone::Critical ? toneColor(normalFg) : normalFg);
 }
 
 void BatteryWidget::doUpdate(Renderer& renderer) { syncState(renderer); }
@@ -383,6 +364,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
     return;
   }
 
+  const bool firstLevel = m_lastPct < 0.0 || !m_lastPresent;
   m_lastPct = s.percentage;
   m_lastState = s.state;
   m_lastPluggedIn = s.pluggedIn();
@@ -419,14 +401,13 @@ void BatteryWidget::syncState(Renderer& renderer) {
 
     // Whole percent: UPower's fractional percentage changes on every poll and would redraw a sub-pixel change.
     const auto newPct = static_cast<float>(pct);
-    // A 1 % step moves the fill by a fraction of a pixel: snap it instead of animating several frames.
-    if (m_animations != nullptr && std::abs(m_animatedPct - newPct) > 1.5F) {
-      m_animations->cancel(m_fillAnim);
-      m_fillAnim = m_animations->animateSpring(
-          m_animatedPct, newPct, Style::spring(Tokens::springMove),
+    // The first level has nothing to move from, and a 1 % step moves the fill by a fraction of a pixel: both snap.
+    if (m_animations != nullptr && !firstLevel && std::abs(m_animatedPct - newPct) > 1.5F) {
+      m_fillAnim = m_animations->drive(
+          m_fillAnim, m_animatedPct, newPct, Style::spring(Tokens::springMove),
           [this](float v) {
             m_animatedPct = v;
-            updateFillGeometry();
+            updateLevelClip();
             requestRedraw();
           },
           [this] { m_fillAnim = 0; }, this
@@ -434,7 +415,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
       requestFrameTick();
     } else {
       m_animatedPct = newPct;
-      updateFillGeometry();
+      updateLevelClip();
     }
 
     // Graphic mode label
@@ -443,21 +424,19 @@ void BatteryWidget::syncState(Renderer& renderer) {
       m_overlayLabel->measure(renderer);
     }
 
-    // State icon
-    const char* stateGlyph = batteryToneGlyph(tone, s.state);
-    if (m_overlayGlyph != nullptr && stateGlyph != nullptr) {
-      m_overlayGlyph->setGlyph(stateGlyph);
-      m_overlayGlyph->measure(renderer);
+    const char* mark = batteryToneGlyph(tone, s.state);
+    const std::string body = mark != nullptr ? std::format("{}-{}", kBatteryBody, mark) : std::string(kBatteryBody);
+    m_body->setGlyph(body);
+    m_level->setGlyph(body);
+    if (mark != nullptr) {
+      m_stateMark->setGlyph(std::format("andromeda-battery-{}", mark));
     }
+    m_stateMark->setVisible(mark != nullptr);
+    m_levelClip->setVisible(tone != BatteryTone::Unknown);
 
     if (m_overlayLabel != nullptr) {
       m_overlayLabel->setVisible(m_showLabel);
     }
-    if (m_overlayGlyph != nullptr) {
-      m_overlayGlyph->setVisible(stateGlyph != nullptr);
-    }
-    // The outlined symbol draws the state glyph inside the body, where the level fill would hide it.
-    m_fillRect->setVisible(stateGlyph == nullptr);
   } else if (m_displayMode == BatteryDisplayMode::Glyph) {
     const ColorSpec iconColor = toneColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
     // The icon carries the tone; the percent keeps the ink (see syncPalette).

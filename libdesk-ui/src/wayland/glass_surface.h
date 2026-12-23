@@ -1,7 +1,6 @@
 #pragma once
 
 #include "render/scene/node.h"
-#include "ui/contrast.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 #include "ui/style.h"
@@ -54,129 +53,50 @@ glassTintValue(ColorRole role, float alpha, const Node* node = nullptr) noexcept
   return {c.r, c.g, c.b, Style::reduceTransparency() ? 0.0 : alpha};
 }
 
-// Sends the island glass to `target` (`surface` or one of its shapes); none while `on` is false or with reduce
-// transparency.
+// Sends `material` to `target` (`surface` or one of its shapes) for a compositor without glass roles: none while `on` is
+// false or with reduce transparency, its tint only where the compositor draws it (`compositorTint`).
 template <typename Target>
-void sendIslandGlass(Target& target, const DskSurfaceClient& surface, bool on) {
-  const glass::Material material = Style::islandGlass();
+void sendPlainGlass(
+    Target& target, const DskSurfaceClient& surface, const glass::Material& material, bool on, bool compositorTint,
+    const Node* node
+) {
   setGlassMaterial(target, surface, on && !Style::reduceTransparency() ? &material : nullptr);
-}
-
-// Sends the island glass, or the thick content glass when `content`, to `target`; none with reduce transparency.
-template <typename Target>
-void sendSheetGlass(Target& target, const DskSurfaceClient& surface, bool content) {
-  const glass::Material material = content ? Style::contentGlass() : Style::islandGlass();
-  setGlassMaterial(target, surface, Style::reduceTransparency() ? nullptr : &material);
-}
-
-// Refracting glass uses the same directional reflection on every surface and shape.
-template <typename Target> void setSoftRim(Target& target, const DskSurfaceClient& surface, bool soft) {
-  if (surface.hasSoftRimProperty()) {
-    const auto style = Style::glassStyle();
-    const bool wide = soft && (style == glass::Style::Frosted || style == glass::Style::Tinted);
-    target.set(DskSurfaceClient::Property::SoftRim, {wide ? 1.0 : 0.0, 0.0, 0.0, 0.0});
+  if (surface.hasTintProperty()) {
+    target.set(
+        DskSurfaceClient::Property::Tint, glassTintValue(materialRole(), compositorTint ? material.tint : 0.0F, node)
+    );
   }
 }
 
-// The island glass tint value: the material tint where the compositor draws it (`compositorTint`), else 0.
-[[nodiscard]] inline DskSurfaceClient::Value islandGlassTint(bool compositorTint, const Node* node) noexcept {
-  return glassTintValue(materialRole(), compositorTint ? Style::islandGlass().tint : 0.0F, node);
-}
+// Sets the island tone, the scheme's, on `node`, the root of a surface that carries the island glass.
+template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(PaletteTone::Scheme); }
 
-// Sets the island tone on `node`, the root of a surface that carries the island glass.
-template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(glassTone(glass::Kind::Shape)); }
-
-[[nodiscard]] inline bool adaptiveLiquid(bool compositorTint) {
-  return compositorTint && Style::glassStyle() == glass::Style::Liquid && Style::compositorDrawsTint();
-}
-
-class LiquidAppearance {
+// The ink of one piece of role glass, as the compositor named it (dsk_surface_v1.ink), for the content on it. Until then
+// it is the one the role has with nothing measured.
+class GlassInk {
 public:
-  bool sample(glass::BackdropSample sample) {
-    if (!(sample.mean >= 0.0F && sample.mean <= 1.0F && sample.darkest >= 0.0F && sample.brightest <= 1.0F
-          && sample.darkest <= sample.brightest)) {
-      return false;
-    }
-    const auto oldTone = m_tone;
-    m_tone = glass::compactTone(m_tone, sample.mean);
-    if (m_tone != oldTone) {
-      m_fade = oldTone != glass::Tone::Scheme;
-    }
-    const auto oldBackdrop = m_backdrop;
-    // Round toward worse contrast, so small changes do not keep rewriting the tint.
-    m_backdrop = std::array{std::floor(sample.darkest * 32.0F) / 32.0F, std::ceil(sample.brightest * 32.0F) / 32.0F};
-    return m_tone != oldTone || m_backdrop != oldBackdrop;
-  }
+  void take(glass::Ink ink) { m_ink = ink; }
 
-  void reset() { *this = {}; }
-
-  // A backdrop sample has set this appearance since the last reset.
-  [[nodiscard]] bool measured() const noexcept { return m_backdrop.has_value(); }
-
-  [[nodiscard]] PaletteTone paletteTone() const {
-    switch (m_tone) {
-    case glass::Tone::Scheme: return glassTone(glass::Kind::Shape);
-    case glass::Tone::Dark: return PaletteTone::Dark;
-    case glass::Tone::Light: return PaletteTone::Light;
-    }
-    std::unreachable();
-  }
-
-  [[nodiscard]] glass::Material material(std::optional<float> tint = std::nullopt) const {
-    const PaletteTone tone = paletteTone();
-    auto material = Style::glassMaterial(glass::Kind::Shape, tone);
-    material.tint = tint.value_or(material.tint);
-    if (m_backdrop) {
-      const bool light = tone == PaletteTone::Light || (tone == PaletteTone::Scheme && isLightPalette());
-      const float threat = (*m_backdrop)[light ? 0 : 1];
-      const std::array backdrop{rgba(threat, threat, threat, 1.0F)};
-      material.tint = tintForContrast(
-          colorForRole(ColorRole::Label1, tone), colorForRole(materialRole(), tone), backdrop, material.tint, 5.0
-      );
-      material.dense = 0.0F;
-    }
-    return material;
-  }
-
-  // A flip between two measured tones fades the ink (spring.adapt, as the tint); the first measurement sets it.
-  void apply(Node& node, bool overrideTone = true) const {
-    if (overrideTone && m_fade) {
-      node.fadePaletteTone(paletteTone(), Style::spring(Tokens::springAdapt));
-    } else {
-      node.setPaletteTone(overrideTone ? std::optional{paletteTone()} : std::nullopt);
-    }
-  }
-
-  template <typename Target>
-  void send(Target& target, const DskSurfaceClient& surface, bool liquid, bool compositorTint, const Node* node) const {
-    send(target, surface, material(), liquid, compositorTint, node);
-  }
-
-  // send with `selected` in place of this appearance's own material (a fixed panel glass); the tint keeps its tone.
-  template <typename Target>
-  void send(
-      Target& target, const DskSurfaceClient& surface, const glass::Material& selected, bool liquid, bool compositorTint,
-      const Node* node
-  ) const {
-    setGlassMaterial(target, surface, liquid ? &selected : nullptr);
-    if (surface.hasTintProperty()) {
-      sendTint(target, compositorTint ? selected.tint : 0.0F, node);
-    }
-  }
-
-  template <typename Target> void sendTint(Target& target, float alpha, const Node* node) const {
-    const auto value = glassTintValue(materialRole(), alpha, node);
-    if (m_backdrop) {
-      target.setAdaptiveTint(m_tone, value);
-    } else {
-      target.set(DskSurfaceClient::Property::Tint, value);
+  // Shows the ink on `root`, content of glass of `role`. `animate`: it turns with the glass; else at once, but a running
+  // turn to the same ink goes on.
+  void show(Node& root, glass::Role role, bool animate = false) const {
+    root.setInkLift(1.0F);
+    const PaletteTone want = tone(m_ink.value_or(
+        glass::followsScheme(role) && isLightPalette() ? glass::Ink::Black : glass::Ink::White
+    ));
+    if (animate) {
+      root.fadePaletteTone(want, Style::spring(Tokens::springAdapt));
+    } else if (root.paletteTone() != want) {
+      root.setPaletteTone(want);
     }
   }
 
 private:
-  glass::Tone m_tone = glass::Tone::Scheme;
-  bool m_fade = false; // the last tone change left a measured tone
-  std::optional<std::array<float, 2>> m_backdrop;
+  [[nodiscard]] static PaletteTone tone(glass::Ink ink) {
+    return ink == glass::Ink::Black ? PaletteTone::Light : PaletteTone::Dark;
+  }
+
+  std::optional<glass::Ink> m_ink;
 };
 
 // Sets the tone of a surface root drawn with no glass body (a bare bar): its ink follows the backdrop under it.

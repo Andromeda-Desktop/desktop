@@ -8,6 +8,7 @@
 #include "render/scene/rect_node.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/clock_style.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
@@ -24,20 +25,6 @@ namespace {
   constexpr float kSampleFontSize = 24.0F;
   constexpr float kSampleMinFontSize = 12.0F;
 
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kLabel3 = rgba(1.0F, 1.0F, 1.0F, 0.46F);
-  // Dark thick tint 0.92: the preview behind it is the surface's own content, out of the compositor blur's reach.
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.62F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 0.10F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 0.16F);
-  constexpr Color kOn = rgba(1.0F, 1.0F, 1.0F, 0.92F);
-  constexpr Color kOnText = rgba(20.0F / 255.0F, 20.0F / 255.0F, 24.0F / 255.0F, 1.0F);
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
-  constexpr std::uint32_t kAccentTextInk = 0x8C85FFFFU;
-  // Mock section 2: a free slot has a 1.5 px dashed white 55 % edge; the picked slot a solid accent ring.
-  constexpr Color kSlotEdge = rgba(1.0F, 1.0F, 1.0F, 0.55F);
   constexpr Color kClear = rgba(0.0F, 0.0F, 0.0F, 0.0F);
 
   constexpr float kPanelWidth = 1120.0F;
@@ -289,15 +276,15 @@ void LockEditorGallery::layoutChip(
 ) {
   chip.label->setFontSize(Tokens::typeFootnote.size * s);
   chip.label->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Medium);
-  chip.label->setColor(on ? kOnText : kLabel2);
+  chip.label->setColor(on ? lock_ink::pickedInk() : lock_ink::ink2());
   chip.label->measure(renderer);
   const float h = kChipHeight * s;
   const float w = std::round(chip.label->width() + 24.0F * s);
   chip.rect = {x, y, w, h};
   place(chip.bg, x, y, w, h,
         RoundedRectStyle{
-            .fill = on ? kOn : hover ? kFill2 : kFill1,
-            .border = focused ? kAccentText : kClear,
+            .fill = on ? lock_ink::picked() : hover ? lock_ink::fill3() : lock_ink::fill2(),
+            .border = focused ? lock_ink::accentText() : kClear,
             .radius = h * 0.5F,
             .borderWidth = focused ? 2.0F * s : 0.0F,
         });
@@ -315,12 +302,12 @@ void LockEditorGallery::layoutBar(Renderer& renderer, Bar& bar, int axis, float 
   bar.rect = {x, y, w, rowH};
   bar.label->setText(i18n::tr(std::string("lockscreen.editor.") + kAxisKeys[static_cast<std::size_t>(axis)]));
   bar.label->setFontSize(Tokens::typeFootnote.size * s);
-  bar.label->setColor(kLabel2);
+  bar.label->setColor(lock_ink::ink2());
   bar.label->measure(renderer);
   bar.label->setPosition(x, std::round(y + (rowH - bar.label->height()) * 0.5F));
   bar.value->setText(axisText(axis, value));
   bar.value->setFontSize(Tokens::typeFootnote.size * s);
-  bar.value->setColor(kLabel1);
+  bar.value->setColor(lock_ink::ink1());
   bar.value->measure(renderer);
   bar.value->setPosition(std::round(x + w - bar.value->width()), std::round(y + (rowH - bar.value->height()) * 0.5F));
   const float trackX = x + labelWidth() * s;
@@ -328,15 +315,17 @@ void LockEditorGallery::layoutBar(Renderer& renderer, Bar& bar, int axis, float 
   const float trackH = kTrack * s;
   const float trackY = std::round(y + (rowH - trackH) * 0.5F);
   bar.trackRect = {trackX, y, trackW, rowH};
-  place(bar.track, trackX, trackY, trackW, trackH, RoundedRectStyle{.fill = kFill2, .radius = trackH * 0.5F});
+  place(
+      bar.track, trackX, trackY, trackW, trackH, RoundedRectStyle{.fill = lock_ink::fill3(), .radius = trackH * 0.5F}
+  );
   const float cx = trackX + trackW * std::clamp(fraction, 0.0F, 1.0F);
   place(bar.fill, trackX, trackY, std::max(trackH, cx - trackX), trackH,
-        RoundedRectStyle{.fill = kOn, .radius = trackH * 0.5F});
+        RoundedRectStyle{.fill = lock_ink::picked(), .radius = trackH * 0.5F});
   const float knob = kKnob * s;
   place(bar.knob, std::round(cx - knob * 0.5F), std::round(y + (rowH - knob) * 0.5F), knob, knob,
         RoundedRectStyle{
-            .fill = kOn,
-            .border = focused ? kAccentText : m_state.hover == hit ? kLabel2 : kClear,
+            .fill = lock_ink::picked(),
+            .border = focused ? lock_ink::accentText() : m_state.hover == hit ? lock_ink::ink2() : kClear,
             .radius = knob * 0.5F,
             .borderWidth = focused || m_state.hover == hit ? 2.0F * s : 0.0F,
         });
@@ -352,8 +341,8 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   if (state.slotsMode) {
     place(m_slot, slot.x, slot.y, slot.w, slot.h,
           RoundedRectStyle{
-              .fill = state.hover == Hit{Target::ClockSlot, -1} ? kFill1 : kClear,
-              .border = slotOn ? kAccentText : kSlotEdge,
+              .fill = state.hover == Hit{Target::ClockSlot, -1} ? lock_ink::fill2() : kClear,
+              .border = slotOn ? lock_ink::accentText() : lock_ink::slotEdge(),
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = (slotOn ? 2.0F : 1.5F) * s,
               .borderDash = slotOn ? 0.0F : 6.0F * s,
@@ -368,7 +357,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   if (handle) {
     const float d = Tokens::spaceP12 * s;
     place(m_handle, slot.x + slot.w - d * 0.5F, slot.y + slot.h - d * 0.5F, d, d,
-          RoundedRectStyle{.fill = kLabel1, .border = kAccentText, .radius = d * 0.5F, .borderWidth = Tokens::spaceP2 * s});
+          RoundedRectStyle{.fill = lock_ink::ink1(), .border = lock_ink::accentText(), .radius = d * 0.5F, .borderWidth = Tokens::spaceP2 * s});
     const float hit = Tokens::sizeHitMin * s;
     m_handleRect = {slot.x + slot.w - hit * 0.5F, slot.y + slot.h - hit * 0.5F, hit, hit};
   }
@@ -446,13 +435,13 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   const float y = std::round(sh - 24.0F * s - h);
   m_panelRect = {x, y, w, h};
   place(m_panelBg, x, y, w, h,
-        RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
+        RoundedRectStyle{.fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
 
   // Header: title, then the filter chips.
   const float chipY = y + pad;
   m_title->setText(i18n::tr("lockscreen.editor.clock-style"));
   m_title->setFontSize(Tokens::typeTitle3.size * s);
-  m_title->setColor(kLabel1);
+  m_title->setColor(lock_ink::ink1());
   m_title->measure(renderer);
   m_title->setPosition(x + pad, std::round(chipY + (kChipHeight * s - m_title->height()) * 0.5F));
   float fx = x + pad + m_title->width() + 16.0F * s;
@@ -484,8 +473,8 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
     const bool ring = on || state.focus == hit;
     place(tile.bg, tx, ty, tileW, tileH,
           RoundedRectStyle{
-              .fill = on || state.hover == hit ? kFill2 : kFill1,
-              .border = ring ? kAccentText : kClear,
+              .fill = on || state.hover == hit ? lock_ink::fill3() : lock_ink::fill2(),
+              .border = ring ? lock_ink::accentText() : kClear,
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = ring ? 1.5F * s : 0.0F,
           });
@@ -501,7 +490,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
     // One line that fits the tile: long samples (Words) shrink instead of wrapping.
     tile.sample->setMaxLines(1);
     tile.sample->setFontSize(kSampleFontSize * s);
-    tile.sample->setColor(style.neon ? kAccentText : kLabel1);
+    tile.sample->setColor(style.neon ? lock_ink::accentText() : lock_ink::ink1());
     tile.sample->measure(renderer);
     const float room = tileW - 16.0F * s;
     if (tile.sample->width() > room) {
@@ -510,7 +499,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
     }
     tile.name->setText(i18n::tr("settings.schema.lockscreen.clock-style." + std::string(style.id)));
     tile.name->setFontSize(Tokens::typeFootnote.size * s);
-    tile.name->setColor(on ? kLabel1 : kLabel3);
+    tile.name->setColor(on ? lock_ink::ink1() : lock_ink::ink3());
     tile.name->setMaxWidth(tileW - 8.0F * s);
     tile.name->measure(renderer);
     // Analog and Flip draw their own clock in the sample's place; Two-tone splits off the accent minutes.
@@ -524,16 +513,16 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
     if (dial) {
       if (style.layout == ClockLayout::Orbit) {
         m_tileOrbit.setVisible(true);
-        m_tileOrbit.layoutOrbit(std::round(tx + (tileW - art) * 0.5F), std::round(top), art, 10, 42, kLabel1, kAccentText);
+        m_tileOrbit.layoutOrbit(std::round(tx + (tileW - art) * 0.5F), std::round(top), art, 10, 42, lock_ink::ink1(), lock_ink::accentText());
       } else {
         m_tileDial.setVisible(true);
-        m_tileDial.layout(std::round(tx + (tileW - art) * 0.5F), std::round(top), art, 10, 42, kLabel1);
+        m_tileDial.layout(std::round(tx + (tileW - art) * 0.5F), std::round(top), art, 10, 42, lock_ink::ink1());
       }
     } else if (flip) {
       const float clockSize = art * 64.0F / 72.0F;
       m_tileFlip.setVisible(true);
       m_tileFlip.layout(renderer, std::round(tx + (tileW - FlipClock::widthFor(clockSize)) * 0.5F), std::round(top),
-                        clockSize, "10", "42", kLabel1);
+                        clockSize, "10", "42", lock_ink::ink1());
     } else if (style.twoTone || style.splitOutline) {
       // Two-tone fills the minutes in accent; Split draws them as outlines in the same ink.
       tile.sample->setText("10:");
@@ -546,7 +535,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
       minutes->setTracking(style.tracking);
       minutes->setStroke(style.splitOutline ? 0.025F : style.stroke);
       minutes->setFontSize(tile.sample->fontSize());
-      minutes->setColor(style.splitOutline ? kLabel1 : kAccentText);
+      minutes->setColor(style.splitOutline ? lock_ink::ink1() : lock_ink::accentText());
       minutes->measure(renderer);
       const float left = std::round(tx + (tileW - tile.sample->width() - minutes->width()) * 0.5F);
       tile.sample->setPosition(left, std::round(top));
@@ -569,7 +558,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
       under->setTracking(style.tracking);
       under->setStroke(style.neon ? 0.07F : 0.0F);
       under->setFontSize(tile.sample->fontSize());
-      under->setColor(style.neon ? withAlpha(kAccentText, 0.16F) : withAlpha(kLabel1, 0.1F));
+      under->setColor(style.neon ? withAlpha(lock_ink::accentText(), 0.16F) : withAlpha(lock_ink::ink1(), 0.1F));
       under->measure(renderer);
       under->setPosition(tile.sample->x(), tile.sample->y());
     }
@@ -590,7 +579,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   const float rowH = kRow * s;
   m_materialLabel->setText(i18n::tr("lockscreen.editor.material"));
   m_materialLabel->setFontSize(Tokens::typeFootnote.size * s);
-  m_materialLabel->setColor(kLabel2);
+  m_materialLabel->setColor(lock_ink::ink2());
   m_materialLabel->measure(renderer);
   m_materialLabel->setPosition(ox, std::round(oy + (rowH - m_materialLabel->height()) * 0.5F));
   float mx = ox + labelWidth() * s;
@@ -605,7 +594,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   oy += (kRow + kRowGap) * s;
   m_colorLabel->setText(i18n::tr("lockscreen.editor.colour"));
   m_colorLabel->setFontSize(Tokens::typeFootnote.size * s);
-  m_colorLabel->setColor(kLabel2);
+  m_colorLabel->setColor(lock_ink::ink2());
   m_colorLabel->measure(renderer);
   m_colorLabel->setPosition(ox, std::round(oy + (rowH - m_colorLabel->height()) * 0.5F));
   float sx = ox + labelWidth() * s;
@@ -617,18 +606,23 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
     swatch.rect = {sx, oy, ring, ring};
     place(swatch.ring, sx, oy, ring, ring,
           RoundedRectStyle{
-              .fill = state.hover == hit ? kFill1 : kClear,
-              .border = state.focus == hit ? kAccentText : on ? kOn : kClear,
+              .fill = state.hover == hit ? lock_ink::fill2() : kClear,
+              .border = state.focus == hit ? lock_ink::accentText() : on ? lock_ink::picked() : kClear,
               .radius = ring * 0.5F,
               .borderWidth = on || state.focus == hit ? 2.0F * s : 0.0F,
           });
     const float dot = kSwatch * s;
     const float dx = std::round(sx + (ring - dot) * 0.5F);
     const float dy = std::round(oy + (ring - dot) * 0.5F);
-    const Color wallpaper = state.wallpaperInk != 0 ? rgbaHex(state.wallpaperInk) : kLabel2;
-    RoundedRectStyle dotStyle{.fill = i == 0 ? kLabel1 : i == 1 ? kAccentText : wallpaper, .radius = dot * 0.5F};
+    const Color wallpaper = state.wallpaperInk != 0 ? rgbaHex(state.wallpaperInk) : lock_ink::ink2();
+    RoundedRectStyle dotStyle{
+        .fill = i == 0 ? lock_ink::ink1()
+            : i == 1   ? lock_ink::accentText()
+                       : wallpaper,
+        .radius = dot * 0.5F
+    };
     if (i == 3) {
-      const Color to = state.gradientTo != 0 ? rgbaHex(state.gradientTo) : rgbaHex(kAccentTextInk);
+      const Color to = state.gradientTo != 0 ? rgbaHex(state.gradientTo) : rgbaHex(Tokens::schemeDark.accentText);
       dotStyle.fillMode = FillMode::LinearGradient;
       dotStyle.gradientDirection = GradientDirection::Horizontal;
       dotStyle.gradientStops = {GradientStop{0.0F, wallpaper}, GradientStop{1.0F, to}, GradientStop{1.0F, to},
@@ -641,7 +635,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
 
   m_sizeLabel->setText(i18n::tr("settings.schema.lockscreen.clock-size.label"));
   m_sizeLabel->setFontSize(Tokens::typeFootnote.size * s);
-  m_sizeLabel->setColor(kLabel2);
+  m_sizeLabel->setColor(lock_ink::ink2());
   m_sizeLabel->measure(renderer);
   m_sizeLabel->setPosition(ox, std::round(oy + (rowH - m_sizeLabel->height()) * 0.5F));
   oy += rowH;

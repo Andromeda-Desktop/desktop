@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Screen recording encodes on the GPU and saves an MP4 with the desktop's audio. ANDROMEDA_RECORD_TEST_SOURCE stands in
-# for the ScreenCast portal stream. With no PipeWire in the sandbox, `noctalia msg screen-record-toggle` still records
+# for the ScreenCast portal stream. With no PipeWire in the sandbox, `andromeda-shell msg screen-record-toggle` still records
 # H.264 video only. Then a private PipeWire and WirePlumber start with a null sink as the default output playing a
 # 440 Hz tone, and the second recording must carry H.264 video plus AAC audio of about the recorded length whose loudness
 # shows the tone was captured from the sink's monitor. Writes probe-video-only.txt, probe.txt, volume.txt and both

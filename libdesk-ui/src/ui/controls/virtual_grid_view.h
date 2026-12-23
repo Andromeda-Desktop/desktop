@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -112,11 +113,32 @@ public:
   // Section headers (VirtualGridView::setSections): one pooled node per visible section, bound to section `section`.
   [[nodiscard]] virtual std::unique_ptr<Node> createSectionHeader() { return nullptr; }
   virtual void bindSectionHeader(Node& /*header*/, std::size_t /*section*/, float /*width*/, float /*height*/) {}
+
+  // Optional, for VirtualGridView::notifyItemsChanged: a value that stays with an item while its index and content
+  // change (the hash of a file's path). 0 = no key: its tile is bound again after every change and never moves. An
+  // adapter with keys sets the tile's opacity at rest in every bindTile.
+  [[nodiscard]] virtual std::uint64_t itemKey(std::size_t /*index*/) const { return 0; }
+  [[nodiscard]] virtual std::uint64_t sectionKey(std::size_t /*section*/) const { return 0; }
+  // True when `tile`, last bound to an item with the same key, already looks as bindTile would leave it.
+  [[nodiscard]] virtual bool tileShows(
+      const Node& /*tile*/, std::size_t /*index*/, bool /*selected*/, bool /*hovered*/
+  ) const {
+    return false;
+  }
+  // The index of each key in the items of now, or in the ones before the last notifyItemsChanged; nullopt = not there.
+  // Asked once per change, for the few tiles that come into view or leave it.
+  [[nodiscard]] virtual std::vector<std::optional<std::size_t>>
+  findItems(std::span<const std::uint64_t> keys, bool /*before*/) const {
+    return std::vector<std::optional<std::size_t>>(keys.size());
+  }
+  // The last change is laid out: the grid does not ask for the items before it again.
+  virtual void changeShown() {}
 };
 
 class VirtualGridView : public Flex {
 public:
   VirtualGridView();
+  ~VirtualGridView() override;
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_inputArea; }
 
@@ -129,6 +151,17 @@ public:
   void notifyDataChanged();
   // Rebind a single tile if it is currently in the visible window.
   void notifyItemChanged(std::size_t index);
+  // The next two need an adapter with item keys; without keys they equal notifyDataChanged().
+  // The items are the same in the same order, some look different: only those tiles are bound again.
+  void notifyStateChanged();
+  // Items came, went or changed place: a tile that still shows its item stays bound, the items in view move from their
+  // old place, new ones fade in and removed ones fade out.
+  void notifyItemsChanged();
+  // The items are of another place (a folder, a view): what moves is at rest and the pending change shows at once.
+  void settleItems();
+  // The next layout is the one a pane's motion ends with (a pane opens or closes beside this view): the items travel from
+  // where they are drawn to their place in it, and the first one in view stays in view. Any other new width shows at once.
+  void glideNextLayout();
 
   void setColumns(std::size_t columns); // 0 = auto from minCellWidth.
   void setMinCellWidth(float width);    // Used when columns == 0.
@@ -194,6 +227,9 @@ public:
   void setOnPageChanged(std::function<void(std::size_t page, std::size_t pages)> callback);
 
   [[nodiscard]] ScrollView& scrollView() noexcept { return *m_scroll; }
+  // The pooled nodes, the hidden ones too, for motion inside them.
+  [[nodiscard]] const std::vector<Node*>& tiles() const noexcept { return m_pool; }
+  [[nodiscard]] const std::vector<Node*>& sectionHeaders() const noexcept { return m_headerPool; }
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -202,6 +238,24 @@ protected:
 
 private:
   class Canvas;
+  struct Item;
+  struct Origin;
+  struct Places;
+  struct Reflow;
+
+  [[nodiscard]] std::unique_ptr<Item> makeItem();
+  void swapSlots(std::size_t a, std::size_t b);
+  void settle(Item& item);
+  void retire(Item& item);
+  void setShown(Item& item, float shown);
+  void travel(Item& item, const Origin& from);
+  void fadeIn(Item& item, bool afterMove);
+  void fadeOut(Item& item);
+  // Takes the tiles in view to the slots their items have now; the tiles of items that leave go to m_leaving.
+  void matchItems(Reflow& reflow, std::size_t firstRow, std::size_t lastRow, std::size_t poolRows);
+  void startReflow(Reflow& reflow);
+  [[nodiscard]] Origin originOf(const Item& item, const Reflow& reflow, float width) const;
+  void swapPlaces(Places& places);
 
   void onScrollChanged(float offset);
   void onPointerEnter(float localX, float localY);
@@ -245,6 +299,13 @@ private:
   std::vector<bool> m_slotBoundHovered;
   std::vector<bool> m_slotBoundOverlayHovered;
   SlotLayoutInputs m_tileLayoutInputs;
+  std::vector<std::unique_ptr<Item>> m_items;       // per slot of m_pool
+  std::vector<std::unique_ptr<Item>> m_headerItems; // per node of m_headerPool
+  std::vector<std::unique_ptr<Item>> m_leaving;     // out of the pool until their motion ends
+  std::vector<std::unique_ptr<Item>> m_spare;       // hidden tiles for the slots that m_leaving empties
+  bool m_stateChanged = false;
+  bool m_itemsChanged = false;
+  bool m_glides = false; // glideNextLayout
 
   std::size_t m_columns = 0;
   float m_minCellWidth = 96.0F;

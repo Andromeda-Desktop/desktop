@@ -291,6 +291,7 @@ hide_timeout_ms = 0
 | `size`             | 1 to 512        | Cursor size in logical pixels.                     |
 | `hardware_cursor`  | bool            | Use a hardware cursor plane when available.        |
 | `follows_focus`    | bool            | Follow keyboard-driven window focus.               |
+| `follows_focus_floating` | bool      | Whether `follows_focus` also acts on workspaces in the `floating` layout (default `false`). |
 | `hide_when_typing` | bool            | Hide after a non-modifier key press.               |
 | `hide_timeout_ms`  | 0 to 3600000    | Hide after inactivity; `0` disables the timeout.   |
 
@@ -324,9 +325,12 @@ Speed rises from zero at the inner edge of the trigger zone to `max_speed` at th
 ```toml
 [input.focus]
 follows_mouse = "off"
+follows_mouse_floating = false
 follows_mouse_max_scroll = 0.5
 hover_raises = true
 ```
+
+`follows_mouse` acts on workspaces in a tiling layout. In the `floating` layout windows overlap, so a click gives focus unless `follows_mouse_floating = true`.
 
 `follows_mouse` accepts `"off"`, `"sloppy"`, or `"always"`. The older `true` and `false` still load as `"sloppy"` and `"off"`.
 

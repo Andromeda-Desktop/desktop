@@ -1,7 +1,6 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "core/input/key_chord.h"
 #include "ui/controls/button.h"
 #include "ui/controls/color_swatch_preview.h"
 #include "ui/palette.h"
@@ -46,7 +45,6 @@ namespace settings {
     Input,
     Devices,
     Shortcuts,
-    Keybinds,
     Services,
     DateTime,
     Language,
@@ -94,6 +92,8 @@ namespace settings {
     std::string id; // stable key of a row without a config path
     // A row without a config path that commits itself (a system service); it calls `done` once the change landed.
     std::function<void(bool on, std::function<void()> done)> onChange;
+    // A toggle that is stored as something other than its path: the writes a flip commits.
+    std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(bool on)> groupedCommit = {};
   };
 
   struct SelectOption {
@@ -127,7 +127,6 @@ namespace settings {
     bool tiles = false;               // render as a row of preview tiles (mode, edge)
     SelectValueType valueType = SelectValueType::String; // storage type for option values
     float preferredWidth = 0.0F;                         // 0 = default settings dropdown width
-    std::vector<std::string> linkedPath;                 // companion path for groupedCommit / override reset
     std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(
         std::string_view selectedValue, const std::vector<std::string>& primaryPath
     )>
@@ -180,19 +179,6 @@ namespace settings {
         linkedCommit;
   };
 
-  /// Dual-thumb slider for a low/high pair on one axis. `entry.path` is the low (e.g. activity)
-  /// value; `highPath` is the high (e.g. critical) value. Both participate in override/reset together.
-  struct RangeSliderSetting {
-    double lowValue = 0.0;
-    double highValue = 1.0;
-    double minValue = 0.0;
-    double maxValue = 1.0;
-    double step = 0.01;
-    bool integerValue = false;
-    std::string valueSuffix;
-    std::vector<std::string> highPath;
-  };
-
   enum class TextSettingBrowseMode : std::uint8_t {
     None = 0,
     SelectFolder,
@@ -210,13 +196,6 @@ namespace settings {
     std::string browseFallbackDirectory;
     /// Stored when the user clears the field; empty stores "".
     std::string emptyValue;
-  };
-
-  struct OptionalNumberSetting {
-    std::optional<double> value;
-    double minValue = 0.0;
-    double maxValue = 1.0;
-    std::string placeholder;
   };
 
   struct OptionalStepperSetting {
@@ -254,18 +233,8 @@ namespace settings {
     std::string valuePlaceholder;
   };
 
-
-  struct KeybindListSetting {
-    std::vector<KeyChord> items;
-    std::size_t maxItems = 0;
-  };
-
   struct SessionPanelActionsSetting {
     std::vector<SessionPanelActionConfig> items;
-  };
-
-  struct IdleBehaviorsSetting {
-    std::vector<IdleBehaviorConfig> items;
   };
 
   struct NotificationFiltersSetting {
@@ -303,9 +272,8 @@ namespace settings {
   };
 
   using SettingControl = std::variant<
-      ToggleSetting, SelectSetting, SliderSetting, RangeSliderSetting, TextSetting, OptionalNumberSetting,
-      OptionalStepperSetting, StepperSetting, ListSetting, StringMapSetting, KeybindListSetting,
-      SessionPanelActionsSetting, IdleBehaviorsSetting, NotificationFiltersSetting, MultiSelectSetting,
+      ToggleSetting, SelectSetting, SliderSetting, TextSetting, OptionalStepperSetting, StepperSetting, ListSetting,
+      StringMapSetting, SessionPanelActionsSetting, NotificationFiltersSetting, MultiSelectSetting,
       ButtonSetting, ColorSpecPickerSetting, SearchPickerSetting, GestureActionSetting>;
 
   // Visibility predicate, evaluated against the same Config the registry was built from
@@ -319,9 +287,12 @@ namespace settings {
     std::string title;
     std::string subtitle;
     std::vector<std::string> path;
+    // Paths the control writes next to `path`: the row counts as changed when any of them is, and undo resets them all.
+    std::vector<std::vector<std::string>> linkedPaths = {};
+    // Undo writes these in place of clearing: for a row that shows one part of a stored value.
+    std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> resetWrites = {};
     SettingControl control;
-    bool advanced = false;
-    // The caption is the row's message (a storage or credential error), so main rows show it too.
+    // The caption is the row's message (a storage or credential error) and shows whatever the row table says.
     bool captionAlways = false;
     std::string searchText;
     SettingVisibility visibleWhen; // empty = always visible
@@ -332,6 +303,7 @@ namespace settings {
   struct RegistryEnvironment {
     // The compositor's own settings, once its settings manager has sent them; null leaves their pages out.
     const SettingsControl* compositorSettings = nullptr;
+    bool layoutGlassStashed = false;            // desktop_layout::Snapshot::glassStashed
     bool andromedaCompositor = false;           // the session runs on the andromeda compositor
     bool andromedaOverviewCloseOnLaunchSupported = false;
     bool screencopySupported = false;           // lockscreen blurred desktop + screenshot features
@@ -344,7 +316,6 @@ namespace settings {
     bool lightSensorAvailable = false;          // System1 Sensors.HasLight
     bool presenceSensorAvailable = false;       // System1 Sensors.HasPresence
     std::vector<std::string> powerProfiles;     // power-profiles-daemon profiles; empty without the daemon
-    bool keyboardBacklightAvailable = false;
     std::string schedExtScheduler; // the running sched_ext scheduler; app priority (CPU weights) has no effect under it
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked
     std::function<void()> openActivity;
@@ -358,7 +329,9 @@ namespace settings {
     std::vector<SelectOption> fontFamilies;
     std::string shellAvatarPath;
     std::vector<std::string> keyboardLayoutNames;
-    std::string wallpaperAccent; // "#rrggbb" picked from the wallpaper; empty before the pick
+    // The idle rules as they read without the Settings changes; none while Settings changed none.
+    std::optional<std::vector<IdleBehaviorConfig>> idleBaseline;
+    std::string wallpaperAccent;// "#rrggbb" picked from the wallpaper; empty before the pick
     std::string themeAccent;     // "#rrggbb" of the desktop theme in the shown scheme; empty when unknown
     std::string customAccent;    // "#rrggbb" of theme-overrides.toml in the shown scheme; empty when unset
     SystemBus* systemBus = nullptr;

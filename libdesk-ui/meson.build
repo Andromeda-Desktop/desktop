@@ -62,12 +62,12 @@ desk_ui_assets_dir = meson.current_source_dir() / 'assets'
 desk_ui_themes_dir = meson.current_source_dir() / 'themes'
 # The meson sandbox lets another project name these files only as File objects from here.
 desk_ui_asset_desktop_entries = files(
-  'assets/dev.noctalia.Noctalia.desktop',
-  'assets/dev.noctalia.Noctalia.Annotator.desktop',
+  'assets/dev.andromeda.Settings.desktop',
+  'assets/dev.andromeda.Annotator.desktop',
   'assets/dev.andromeda.Activity.desktop',
   'assets/dev.andromeda.Wallpaper.desktop',
 )
-desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.noctalia.Settings.svg')
+desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.andromeda.Settings.svg')
 
 # Windows builds only the event loop core and its tests.
 if is_win32
@@ -232,6 +232,12 @@ _protocol_headers += custom_target('tabler-glyphs-header',
   command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@OUTPUT@'],
 )
 
+_protocol_headers += custom_target('symbols-header',
+  input: ['protocols/gen-symbols.py', 'data/symbols.toml', 'data/tabler.json'],
+  output: 'symbols.h',
+  command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '@OUTPUT@'],
+)
+
 _protocol_headers += custom_target('design-tokens-header',
   input: ['protocols/gen-design-tokens.py', 'protocols/design-tokens.toml', 'protocols/theme-vocabulary.toml'],
   output: 'design_tokens.h',
@@ -324,7 +330,6 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/text/font_registry.cpp',
   'src/render/text/terminal_glyph_atlas.cpp',
   'src/render/text/terminal_sprites.cpp',
-  'src/render/text/font_weight_catalog.cpp',
   'src/render/text/glyph_registry.cpp',
   'src/time/time_format.cpp',
   'src/time/time_locale.cpp',
@@ -365,6 +370,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/roving_list_nav.cpp',
   'src/ui/controls/screen_corner.cpp',
   'src/ui/controls/scrollbar.cpp',
+  'src/ui/controls/scroll_motion.cpp',
   'src/ui/controls/scroll_view.cpp',
   'src/ui/controls/search_picker.cpp',
   'src/ui/controls/segmented.cpp',
@@ -379,11 +385,14 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/status_row.cpp',
   'protocols/dwindle_tree.cpp',
   'protocols/glass_material.cpp',
+  'protocols/glass_role.cpp',
   'protocols/i18n_catalog.cpp',
   'src/ui/controls/stepper.cpp',
   'src/ui/controls/toggle.cpp',
   'src/ui/controls/virtual_grid_view.cpp',
   'src/ui/controls/virtual_list_view.cpp',
+  'src/ui/controls/zoom_area.cpp',
+  'src/ui/controls/zoom_pan.cpp',
   'src/ui/dialogs/color_picker_dialog.cpp',
   'src/ui/dialogs/color_picker_dialog_popup.cpp',
   'src/ui/dialogs/dialog_popup_host.cpp',
@@ -408,8 +417,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/theme_palette.cpp',
   'src/ui/themes/theme_package.cpp',
   'src/ui/themes/theme_store.cpp',
+  'src/ui/hover_fade.cpp',
   'src/ui/palette.cpp',
   'src/ui/popup_chrome.cpp',
+  'src/ui/popup_return.cpp',
   'src/ui/scroll_into_view.cpp',
   'src/ui/split_layout.cpp',
   'src/ui/split_pane_focus.cpp',
@@ -497,7 +508,11 @@ if is_wayland and not meson.is_subproject()
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
+  test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',
+    dependencies: desk_ui_dep))
+  test('menu_aim', executable('menu_aim_test', 'tests/menu_aim_test.cpp', dependencies: desk_ui_dep))
   test('popup_place', executable('popup_place_test', 'tests/popup_place_test.cpp', dependencies: desk_ui_dep))
+  test('slider_segmented', executable('slider_segmented_test', 'tests/slider_segmented_test.cpp', dependencies: desk_ui_dep))
   test('media_info', executable('media_info_test', 'tests/media_info_test.cpp', dependencies: desk_ui_dep))
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))

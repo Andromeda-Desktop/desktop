@@ -80,7 +80,7 @@ namespace {
 
   [[nodiscard]] std::optional<WallpaperTransitionDirection>
   directionForPath(const WallpaperInstance& instance, const std::string& path) {
-    if (path == instance.currentPath) {
+    if (path == instance.currentPath && instance.frozenFrame == nullptr) {
       return WallpaperTransitionDirection::Reverse;
     }
 
@@ -89,6 +89,16 @@ namespace {
     }
 
     return std::nullopt;
+  }
+
+  // The wallpaper this output ends on when nothing else is picked.
+  [[nodiscard]] const std::string& headingPath(const WallpaperInstance& instance) {
+    if (!instance.loadingPath.empty()) {
+      return instance.loadingPath;
+    }
+    const bool leavesCurrent =
+        instance.transitioning && instance.transitionDirection == WallpaperTransitionDirection::Forward;
+    return leavesCurrent ? instance.pendingPath : instance.currentPath;
   }
 
   TransitionParams randomizeParams(WallpaperTransition type, float smoothness, float aspectRatio) {
@@ -190,23 +200,10 @@ namespace {
   }
 
   void
-  walkWallpaperCandidates(const std::filesystem::path& directory, bool recursive, std::vector<std::string>& out) {
+  walkWallpaperCandidates(const std::filesystem::path& directory, std::vector<std::string>& out) {
     out.clear();
     std::error_code ec;
     if (!std::filesystem::exists(directory, ec) || !std::filesystem::is_directory(directory, ec)) {
-      return;
-    }
-
-    if (recursive) {
-      FileUtils::walkDirectoryTree(
-          directory, [](const std::filesystem::directory_entry&) { return true; },
-          [&out](const std::filesystem::directory_entry& entry) {
-            std::error_code typeEc;
-            if (entry.is_regular_file(typeEc) && !typeEc && DirectoryScanner::isImagePath(entry.path())) {
-              out.push_back(entry.path().string());
-            }
-          }
-      );
       return;
     }
 
@@ -226,32 +223,31 @@ namespace {
     }
   }
 
-  // A rotation reads the last walk of its folder and asks the SharedWorker for a fresh one past kRewalk, so the tree
-  // walk runs on the main thread only the first time a folder is used.
-  void
-  collectWallpaperCandidates(const std::filesystem::path& directory, bool recursive, std::vector<std::string>& out) {
+  // A rotation reads the last scan of its folder and asks the SharedWorker for a fresh one past kRewalk, so the
+  // scan runs on the main thread only the first time a folder is used.
+  void collectWallpaperCandidates(const std::filesystem::path& directory, std::vector<std::string>& out) {
     struct Cached {
       std::vector<std::string> paths;
       std::chrono::steady_clock::time_point walkedAt;
       bool walking = false;
     };
     constexpr auto kRewalk = std::chrono::seconds(60);
-    static std::map<std::pair<std::string, bool>, Cached> cache;
+    static std::map<std::string, Cached> cache;
     static const auto alive = std::make_shared<int>(0);
-    const auto key = std::pair{directory.string(), recursive};
+    const std::string key = directory.string();
     auto it = cache.find(key);
     if (it == cache.end()) {
       Cached fresh;
-      walkWallpaperCandidates(directory, recursive, fresh.paths);
+      walkWallpaperCandidates(directory, fresh.paths);
       fresh.walkedAt = std::chrono::steady_clock::now();
       it = cache.emplace(key, std::move(fresh)).first;
     } else if (!it->second.walking && std::chrono::steady_clock::now() - it->second.walkedAt >= kRewalk) {
       it->second.walking = true;
       SharedWorker::instance().post<std::vector<std::string>>(
           alive,
-          [directory, recursive] {
+          [directory] {
             std::vector<std::string> paths;
-            walkWallpaperCandidates(directory, recursive, paths);
+            walkWallpaperCandidates(directory, paths);
             return paths;
           },
           [key](std::vector<std::string> paths) {
@@ -401,6 +397,12 @@ bool Wallpaper::onPointerEvent(const PointerEvent& event) {
 void Wallpaper::onGpuResourcesInvalidated() {
   // The texture cache re-uploads leased images after a reset; onImageChanged() applies them as they land.
   for (auto& inst : m_instances) {
+    if (inst->frozenFrame != nullptr) {
+      // Its pixels went with the old context.
+      inst->animations.cancel(inst->transitionAnimId);
+      finishTransition(*inst);
+      continue;
+    }
     updateRendererState(*inst);
     if (inst->surface != nullptr) {
       inst->surface->requestRedraw();
@@ -550,7 +552,6 @@ std::vector<WallpaperChange> Wallpaper::onStateChange() {
         inst->nextColor = rgba(0.0F, 0.0F, 0.0F, 1.0F);
         inst->currentPath.clear();
         inst->pendingPath.clear();
-        inst->queuedPath.clear();
         inst->transitionTime = 0.0F;
         inst->transitioning = false;
         inst->transitionDirection = WallpaperTransitionDirection::Forward;
@@ -560,27 +561,7 @@ std::vector<WallpaperChange> Wallpaper::onStateChange() {
       continue;
     }
 
-    if (inst->transitioning) {
-      switch (redirectActiveTransition(*inst, newPath)) {
-      case TransitionRedirect::AlreadyTargeting:
-        continue;
-      case TransitionRedirect::Redirected:
-        changes.push_back({.path = newPath, .connector = inst->connectorName});
-        continue;
-      case TransitionRedirect::Unrelated:
-        inst->queuedPath = newPath;
-        changes.push_back({.path = newPath, .connector = inst->connectorName});
-        continue;
-      }
-
-      std::unreachable();
-    }
-
-    if (newPath == inst->currentPath) {
-      cancelLoading(*inst);
-      continue;
-    }
-    if (newPath == inst->loadingPath) {
+    if (newPath == headingPath(*inst)) {
       continue;
     }
 
@@ -972,7 +953,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
       attempted = true;
       const std::string dir = wallpaper::resolveWallpaperDirectory(wallpaper, output, mode);
       std::vector<std::string> candidates;
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1006,7 +987,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
     if (attempted) {
       const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
       std::vector<std::string> candidates;
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (!candidates.empty()) {
         const std::string currentDefault = m_config->getDefaultWallpaperPath();
         const std::string picked =
@@ -1079,7 +1060,7 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
       std::vector<std::string> candidates;
       const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                                 : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-      collectWallpaperCandidates(dir, automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1100,7 +1081,7 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
   } else {
     std::vector<std::string> candidates;
     const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
       const std::string currentDefault = m_config->getDefaultWallpaperPath();
       const std::string picked =
@@ -1187,7 +1168,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
     std::vector<std::string> candidates;
     const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                               : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (candidates.empty()) {
       return SwitchOutcome::Unavailable;
     }
@@ -1222,7 +1203,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
       std::vector<std::string> candidates;
       const std::string dir = output != nullptr ? wallpaper::resolveWallpaperDirectory(wallpaper, *output, mode)
                                                 : wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-      collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+      collectWallpaperCandidates(dir, candidates);
       if (candidates.empty()) {
         continue;
       }
@@ -1239,7 +1220,7 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
   } else {
     std::vector<std::string> candidates;
     const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
-    collectWallpaperCandidates(dir, wallpaper.automation.recursive, candidates);
+    collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
       sawCandidates = true;
       const std::string currentDefault = m_config->getDefaultWallpaperPath();
@@ -1275,7 +1256,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->description = output.description;
 
   auto surfaceConfig = LayerSurfaceConfig{
-      .nameSpace = "noctalia-wallpaper",
+      .nameSpace = "andromeda-wallpaper",
       .layer = LayerShellLayer::Background,
       .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
       .width = 0,
@@ -1336,6 +1317,7 @@ void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
   inst.currentImage.reset();
   inst.nextImage.reset();
   cancelLoading(inst);
+  releaseFrozenFrame(inst);
 }
 
 void Wallpaper::releaseFirstFrame(WallpaperInstance& instance) {
@@ -1365,16 +1347,11 @@ void Wallpaper::refreshTextureCoverage(WallpaperInstance& instance) {
 // ── Wallpaper loading & transitions ──────────────────────────────────────────
 
 void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& path) {
-  // Nothing to do if we're already at (or heading toward) this wallpaper.
-  if (!instance.transitioning && path == instance.currentPath) {
-    cancelLoading(instance);
+  if (path == headingPath(instance)) {
     return;
   }
-
-  if (instance.transitioning) {
-    if (redirectActiveTransition(instance, path) == TransitionRedirect::Unrelated) {
-      instance.queuedPath = path;
-    }
+  if (redirectActiveTransition(instance, path) || (!instance.transitioning && path == instance.currentPath)) {
+    cancelLoading(instance);
     return;
   }
 
@@ -1385,9 +1362,6 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
-  if (path == instance.loadingPath) {
-    return;
-  }
   SharedTextureCache::Lease image;
   if (m_textureCache != nullptr) {
     image = m_textureCache->acquire(
@@ -1402,7 +1376,7 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
   if (!image.texture().valid()) {
-    // Decoding off the main thread; the current wallpaper stays up until onImageChanged() starts the change.
+    // Decoding off the main thread; what is on screen goes on until onImageChanged() starts the change.
     instance.loadingImage = std::move(image);
     instance.loadingPath = path;
     return;
@@ -1413,7 +1387,7 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
 }
 
 void Wallpaper::onImageChanged(WallpaperInstance& instance) {
-  if (!instance.loadingImage.empty() && !instance.transitioning) {
+  if (!instance.loadingImage.empty()) {
     if (instance.loadingImage.failed()) {
       kLog.warn("failed to load {}", instance.loadingPath);
       cancelLoading(instance);
@@ -1436,7 +1410,9 @@ void Wallpaper::beginWallpaperChange(
     const Color& color
 ) {
   releaseFirstFrame(instance);
-  if (instance.currentPath.empty()) {
+  if (instance.transitioning) {
+    freezeTransition(instance);
+  } else if (instance.currentPath.empty()) {
     const auto& wpConfig = m_config->config().wallpaper;
     if (wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
       instance.currentSourceKind = WallpaperSourceKind::Color;
@@ -1455,7 +1431,6 @@ void Wallpaper::beginWallpaperChange(
     instance.currentColor = color;
     instance.currentPath = path;
     instance.pendingPath.clear();
-    instance.queuedPath.clear();
     instance.transitionTime = 0.0F;
     instance.transitionDirection = WallpaperTransitionDirection::Forward;
     updateRendererState(instance);
@@ -1471,24 +1446,43 @@ void Wallpaper::beginWallpaperChange(
   startTransition(instance);
 }
 
-Wallpaper::TransitionRedirect
-Wallpaper::redirectActiveTransition(WallpaperInstance& instance, const std::string& path) {
-  if (!instance.transitioning) {
-    return TransitionRedirect::Unrelated;
-  }
-
-  const auto direction = directionForPath(instance, path);
+bool Wallpaper::redirectActiveTransition(WallpaperInstance& instance, const std::string& path) {
+  const auto direction = instance.transitioning ? directionForPath(instance, path) : std::nullopt;
   if (!direction.has_value()) {
-    return TransitionRedirect::Unrelated;
+    return false;
   }
-
-  instance.queuedPath.clear();
-  if (instance.transitionDirection == *direction) {
-    return TransitionRedirect::AlreadyTargeting;
+  if (instance.transitionDirection != *direction) {
+    startTransitionAnimation(instance, instance.transitionTime, *direction);
   }
+  return true;
+}
 
-  startTransitionAnimation(instance, instance.transitionTime, *direction);
-  return TransitionRedirect::Redirected;
+void Wallpaper::freezeTransition(WallpaperInstance& instance) {
+  if (const auto animId = std::exchange(instance.transitionAnimId, 0); animId != 0) {
+    instance.animations.cancel(animId);
+  }
+  auto frame = std::make_unique<RenderTarget>();
+  const TextureId texture =
+      m_renderContext->renderStill(*frame, instance.surface->renderTarget(), *instance.sceneRoot);
+  if (!texture) {
+    kLog.warn("no frame to change {} from; its transition ends", instance.connectorName);
+    settleTransition(instance);
+    return;
+  }
+  const bool opaque = instance.shownOpaque;
+  releaseFrozenFrame(instance);
+  instance.frozenFrame = std::move(frame);
+  instance.frozenTexture = texture;
+  instance.frozenOpaque = opaque;
+}
+
+void Wallpaper::releaseFrozenFrame(WallpaperInstance& instance) {
+  if (instance.frozenFrame == nullptr) {
+    return;
+  }
+  (void)m_renderContext->backend().makeCurrentNoSurface();
+  instance.frozenFrame.reset();
+  instance.frozenTexture = {};
 }
 
 void Wallpaper::startTransition(WallpaperInstance& instance) {
@@ -1509,8 +1503,9 @@ void Wallpaper::startTransition(WallpaperInstance& instance) {
   const auto& transitions = wpConfig.transitions;
   const auto picked =
       transitions[static_cast<std::size_t>(std::floor(randomFloat(0.0F, static_cast<float>(transitions.size()))))];
+  constexpr float kWallpaperEdgeSmoothness = 0.3F;
   instance.activeTransition = picked;
-  instance.transitionParams = randomizeParams(picked, wpConfig.edgeSmoothness, aspectRatio);
+  instance.transitionParams = randomizeParams(picked, kWallpaperEdgeSmoothness, aspectRatio);
   startTransitionAnimation(instance, 0.0F, WallpaperTransitionDirection::Forward);
 }
 
@@ -1521,7 +1516,6 @@ void Wallpaper::startTransitionAnimation(
     instance.animations.cancel(animId);
   }
 
-  const auto& wpConfig = m_config->config().wallpaper;
   fromTime = std::clamp(fromTime, 0.0F, 1.0F);
   const float toTime = transitionTargetTime(direction);
 
@@ -1529,7 +1523,8 @@ void Wallpaper::startTransitionAnimation(
   instance.transitionDirection = direction;
   setTransitionTime(instance, fromTime);
 
-  const float durationMs = std::abs(toTime - fromTime) * wpConfig.transitionDurationMs;
+  constexpr float kWallpaperTransitionDurationMs = 1500.0F;
+  const float durationMs = std::abs(toTime - fromTime) * kWallpaperTransitionDurationMs;
   if (durationMs <= 0.0F) {
     setTransitionTime(instance, toTime);
     finishTransition(instance);
@@ -1551,25 +1546,27 @@ void Wallpaper::startTransitionAnimation(
 
 void Wallpaper::finishTransition(WallpaperInstance& instance) {
   const bool displayedWallpaperChanged = instance.transitionDirection == WallpaperTransitionDirection::Forward;
-  instance.transitionAnimId = 0;
-
-  if (displayedWallpaperChanged) {
-    promotePendingWallpaper(instance);
-  } else {
-    discardPendingWallpaper(instance);
-  }
-
-  instance.transitionTime = 0.0F;
-  instance.transitioning = false;
-  instance.transitionDirection = WallpaperTransitionDirection::Forward;
+  settleTransition(instance);
   updateRendererState(instance);
   instance.surface->requestRedraw();
 
   if (displayedWallpaperChanged) {
     m_changed.emit();
   }
+}
 
-  runQueuedWallpaper(instance);
+void Wallpaper::settleTransition(WallpaperInstance& instance) {
+  instance.transitionAnimId = 0;
+  if (instance.transitionDirection == WallpaperTransitionDirection::Forward) {
+    promotePendingWallpaper(instance);
+  } else {
+    discardPendingWallpaper(instance);
+  }
+  releaseFrozenFrame(instance);
+
+  instance.transitionTime = 0.0F;
+  instance.transitioning = false;
+  instance.transitionDirection = WallpaperTransitionDirection::Forward;
 }
 
 void Wallpaper::promotePendingWallpaper(WallpaperInstance& instance) {
@@ -1584,14 +1581,6 @@ void Wallpaper::discardPendingWallpaper(WallpaperInstance& instance) {
   instance.nextSourceKind = WallpaperSourceKind::Image;
   instance.nextColor = defaultWallpaperColor();
   instance.pendingPath.clear();
-}
-
-void Wallpaper::runQueuedWallpaper(WallpaperInstance& instance) {
-  const auto queuedPath = std::exchange(instance.queuedPath, std::string{});
-
-  if (!queuedPath.empty() && queuedPath != instance.currentPath) {
-    loadWallpaper(instance, queuedPath);
-  }
 }
 
 void Wallpaper::updateRendererState(WallpaperInstance& instance) {
@@ -1620,6 +1609,7 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   }
   const TextureHandle currentTexture = instance.currentImage.texture();
   const TextureHandle nextTexture = instance.nextImage.texture();
+  const bool frozen = instance.frozenFrame != nullptr;
   if (instance.surface != nullptr) {
     const auto coversOpaquely =
         [&wpConfig](WallpaperSourceKind kind, const Color& color, const TextureHandle& texture) {
@@ -1632,13 +1622,17 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
           return fillsSurface && texture.opaque;
         };
     // The fill spans the whole surface beneath every source, so either it or every source drawn now must be opaque.
-    const bool sourcesOpaque = coversOpaquely(instance.currentSourceKind, instance.currentColor, currentTexture)
+    const bool sourcesOpaque =
+        (frozen ? instance.frozenOpaque
+                : coversOpaquely(instance.currentSourceKind, instance.currentColor, currentTexture))
         && (!instance.transitioning || coversOpaquely(instance.nextSourceKind, instance.nextColor, nextTexture));
-    instance.surface->setOpaque(fillColor.a >= 1.0F || sourcesOpaque);
+    instance.shownOpaque = fillColor.a >= 1.0F || sourcesOpaque;
+    instance.surface->setOpaque(instance.shownOpaque);
   }
   wallpaperNode->setSources(
-      instance.currentSourceKind, currentTexture.id, instance.currentColor, instance.nextSourceKind, nextTexture.id,
-      instance.nextColor, static_cast<float>(currentTexture.width), static_cast<float>(currentTexture.height),
+      frozen ? WallpaperSourceKind::Frame : instance.currentSourceKind,
+      frozen ? instance.frozenTexture : currentTexture.id, instance.currentColor, instance.nextSourceKind,
+      nextTexture.id, instance.nextColor, static_cast<float>(currentTexture.width), static_cast<float>(currentTexture.height),
       static_cast<float>(nextTexture.width), static_cast<float>(nextTexture.height)
   );
   wallpaperNode->setTransition(

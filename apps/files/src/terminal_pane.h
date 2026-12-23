@@ -27,6 +27,7 @@ public:
   struct Host {
     std::function<void(const std::filesystem::path&)> cwdChanged;
     std::function<void()> exited; // the shell ended (exit, Ctrl+D)
+    std::function<void()> rebuild; // the splits changed: build() again and swap the pane's nodes
     std::function<void(InputArea*)> focus;
     std::function<void(float)> resizing; // logical px, while the header is dragged
     std::function<void(float)> resized;  // logical px, when the drag ends
@@ -49,6 +50,8 @@ public:
   void focus();
   // The pane left the scene (F4 hid it): its nodes are gone.
   void detach();
+  // The room for the pane changed (px), without a build.
+  void setWidth(float width);
   [[nodiscard]] bool focused() const;
   // A key while the pane has focus; false when the window should handle it.
   bool key(const KeyboardEvent& event);
@@ -78,6 +81,8 @@ private:
   [[nodiscard]] Split* splitOf(std::uint64_t id);
   [[nodiscard]] Split& active() { return m_splits[m_active]; }
   void resizeTo(float height);
+  [[nodiscard]] float cardWidth(float width) const;
+  void sizeCards();
   void requestFrame();
 
   AppLoop& m_loop;

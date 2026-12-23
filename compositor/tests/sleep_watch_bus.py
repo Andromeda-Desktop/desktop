@@ -23,6 +23,8 @@ LOGIN = "org.andromeda.System1.Login"
 LOGIND_DELAY_MAX_US = 1_700_000
 SYSTEM1_BUDGET_US = 1_200_000
 LATE_S = 0.2
+# sleep_watch.cpp's kDarkenLimitMs.
+DARKEN_LIMIT_S = 0.5
 
 seen = {"inhibit": 0, "released": 0, "get": 0, "ready": 0, "preparing": 0}
 # logind's PreparingForSleep property.
@@ -118,9 +120,13 @@ child = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess
 GLib.io_add_watch(child.stdout.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, on_output)
 
 
-def tell_ready():
-    child.stdin.write(b"ready\n")
+def tell(word):
+    child.stdin.write(word.encode() + b"\n")
     child.stdin.flush()
+
+
+def tell_ready():
+    tell("ready")
 
 
 try:
@@ -211,6 +217,41 @@ try:
     preparing[0] = False
     bus.request_name(SYSTEM1)
     wait(lambda: said("sleeping 0") == wakes + 2, "a missed resume was not recovered from PreparingForSleep")
+    wait(lambda: len(holds) == 4, "System1 did not come back after the missed resume")
+
+    # The outputs power off late: SleepReady waits for them, and only for DARKEN_LIMIT_S.
+    tell("lit")
+    login.PrepareForSleep(True)
+    wait(lambda: said("sleeping 1") == sleeps + 5, "System1's PrepareForSleep not followed")
+    darkens = said("darken")
+    tell_ready()
+    wait(lambda: said("darken") == darkens + 1, "ready() did not power the outputs off")
+    settle(DARKEN_LIMIT_S / 4)
+    if seen["ready"] != 4:
+        fail("SleepReady while an output is still powered")
+    tell("off")
+    wait(lambda: seen["ready"] == 5, "no SleepReady once the outputs were off", DARKEN_LIMIT_S / 2)
+    login.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == wakes + 3, "System1's resume not followed")
+    tell("lit")
+    login.PrepareForSleep(True)
+    wait(lambda: said("sleeping 1") == sleeps + 6, "System1's PrepareForSleep not followed")
+    tell_ready()
+    wait(lambda: seen["ready"] == 6, "an output that stays powered blocks the sleep", DARKEN_LIMIT_S * 2)
+    login.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == wakes + 4, "System1's resume not followed")
+
+    # A resume while the outputs still power off ends that sleep: their late power-off sends no SleepReady.
+    login.PrepareForSleep(True)
+    wait(lambda: said("sleeping 1") == sleeps + 7, "System1's PrepareForSleep not followed")
+    tell_ready()
+    wait(lambda: said("darken") == darkens + 3, "ready() did not power the outputs off")
+    login.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == wakes + 5, "a resume during the power-off was dropped")
+    tell("off")
+    settle(DARKEN_LIMIT_S * 1.5)
+    if seen["ready"] != 6:
+        fail("SleepReady after the sleep already ended")
 finally:
     child.stdin.close()
     child.wait(timeout=5)

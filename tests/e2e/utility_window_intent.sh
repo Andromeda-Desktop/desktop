@@ -27,7 +27,7 @@ case "$1" in
     cat >> "$RUNTIME/andromeda.toml" <<'TOML'
 
 [[window_rule]]
-match.app_id = "^(dev[.]noctalia[.]Noctalia|dev[.]andromeda[.]Wallpaper|dev[.]andromeda[.]Activity)$"
+match.app_id = "^(dev[.]andromeda[.]Settings|dev[.]andromeda[.]Wallpaper|dev[.]andromeda[.]Activity)$"
 focus_on_activate = true
 TOML
     run "$ANDROMEDA" msg config-reload > /dev/null
@@ -108,7 +108,7 @@ with_noctalia '
   }
 
   case "$UTILITY_TEST_APP" in
-    all|settings) exercise dev.noctalia.Noctalia "settings-open about" "settings-toggle" "settings-toggle" ;;
+    all|settings) exercise dev.andromeda.Settings "settings-open about" "settings-toggle" "settings-toggle" ;;
   esac
   case "$UTILITY_TEST_APP" in
     all|wallpaper) exercise dev.andromeda.Wallpaper "panel-open wallpaper" "panel-toggle wallpaper" "panel-toggle wallpaper" ;;

@@ -43,7 +43,7 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" windows --json >&2; "$ANDROMEDA" workspaces --json >&2; exit 1; }
   app() { "$ANDROMEDA" windows --json | jq -c --arg app "$1" "[.[] | select(.app_id == \$app)]"; }
   activity() { app dev.andromeda.Activity; }
-  settings() { app dev.noctalia.Noctalia; }
+  settings() { app dev.andromeda.Settings; }
   workspace() { "$ANDROMEDA" workspaces --json | jq -er ".[] | select(.active) | .id"; }
   activities_on() {
     activity | jq -e --arg id "$id" --arg ws "$1" \

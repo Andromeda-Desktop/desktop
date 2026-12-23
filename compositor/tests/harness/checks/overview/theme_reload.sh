@@ -94,7 +94,7 @@ fi
 readonly D=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 mkfifo "$ANDROMEDA_RUNTIME_DIR/theme-in"
 "$D" settings-commit 3 style/appearance.scheme=light style/appearance.accent=#4060F0FF \
-  style/appearance.glass_style=liquid style/appearance.blur.saturation=1.4 \
+  style/appearance.glass_tint=0.5 style/appearance.blur.saturation=1.4 \
   < "$ANDROMEDA_RUNTIME_DIR/theme-in" > "$ANDROMEDA_RUNTIME_DIR/theme-out" 2>&1 &
 exec 3> "$ANDROMEDA_RUNTIME_DIR/theme-in"
 echo commit >&3

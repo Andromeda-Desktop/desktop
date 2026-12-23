@@ -6,10 +6,12 @@
 #include "dbus/request.h"
 #include "dbus/session.h"
 #include "dbus/session_table.h"
+#include "dbus/share_grants.h"
 #include "core/deferred_call.h"
 #include "core/poll_loop.h"
 #include "core/timer_manager.h"
 #include "pipewire/pipewire.h"
+#include "pipewire/share_sound.h"
 #include "wayland/wayland.h"
 
 #include <algorithm>
@@ -65,6 +67,12 @@ namespace xdpu {
       } catch (const std::exception&) {
         return std::nullopt;
       }
+    }
+
+    std::optional<bool> dictBool(const PortalResults& dict, const std::string& key) {
+      const auto it = dict.find(key);
+      return it != dict.end() && it->second.containsValueOfType<bool>() ? std::optional(it->second.get<bool>())
+                                                                        : std::nullopt;
     }
 
     const OutputInfo* findOutput(const WaylandContext& wayland, const std::string& name) {
@@ -154,7 +162,12 @@ namespace xdpu {
       return std::nullopt;
     }
 
-    std::vector<Session::Selection> parseRestoreData(const PortalResults& options) {
+    struct RestoredShare {
+      std::vector<Session::Selection> selections;
+      Session::Choices choices;
+    };
+
+    RestoredShare parseRestoreData(const PortalResults& options) {
       const auto it = options.find("restore_data");
       if (it == options.end() || !it->second.containsValueOfType<RestoreTuple>()) {
         return {};
@@ -182,16 +195,19 @@ namespace xdpu {
         return {};
       }
 
-      std::vector<Session::Selection> selections;
-      selections.reserve(entries.size());
+      RestoredShare share;
+      share.selections.reserve(entries.size());
       for (const PortalResults& entry : entries) {
         const auto selection = parseEntry(entry, *version);
         if (!selection) {
           return {};
         }
-        selections.push_back(*selection);
+        share.selections.push_back(*selection);
+        // Every entry carries the same choices.
+        share.choices = {.showPointer = dictBool(entry, "show_pointer"),
+                         .shareSound = dictBool(entry, "share_sound").value_or(false)};
       }
-      return selections;
+      return share;
     }
 
     std::optional<Session::Selection>
@@ -241,19 +257,30 @@ namespace xdpu {
       return matches;
     }
 
-    // Optional picker answers: "show_pointer" (an app that asked for no pointer gets it embedded) and "remember".
-    void applyChooserChoices(Session& session, std::string_view output) {
+    // An app that asked for no pointer gets it embedded when the user wants it shown.
+    void applyChoices(Session& session, const Session::Choices& choices) {
+      if (choices.showPointer == false) {
+        session.setCursorMode(kCursorHidden);
+      } else if (choices.showPointer == true && session.cursorMode() == kCursorHidden) {
+        session.setCursorMode(kCursorEmbedded);
+      }
+      session.setShareSound(choices.shareSound);
+    }
+
+    // The picker's optional answers.
+    struct ChooserChoices {
+      Session::Choices share;
+      std::optional<bool> remember;
+    };
+
+    ChooserChoices parseChooserChoices(std::string_view output) {
       const auto json = nlohmann::json::parse(firstLine(output), nullptr, false);
-      if (const auto it = json.find("show_pointer"); it != json.end() && it->is_boolean()) {
-        if (!it->get<bool>()) {
-          session.setCursorMode(kCursorHidden);
-        } else if (session.cursorMode() == kCursorHidden) {
-          session.setCursorMode(kCursorEmbedded);
-        }
-      }
-      if (const auto it = json.find("remember"); it != json.end() && it->is_boolean() && !it->get<bool>()) {
-        session.setPersistMode(0);
-      }
+      const auto answer = [&json](const char* key) {
+        const auto it = json.find(key);
+        return it != json.end() && it->is_boolean() ? std::optional(it->get<bool>()) : std::nullopt;
+      };
+      return {.share = {.showPointer = answer("show_pointer"), .shareSound = answer("share_sound").value_or(false)},
+              .remember = answer("remember")};
     }
 
     std::vector<Session::Selection>
@@ -303,6 +330,7 @@ namespace xdpu {
       uint64_t serial = 0;
       Session::DynamicMode mode = Session::DynamicMode::Manual;
       std::chrono::steady_clock::time_point createdAt;
+      bool shareSound = false;
     };
 
     struct PendingCapture {
@@ -320,6 +348,8 @@ namespace xdpu {
     Config config;
     WaylandContext& wayland;
     PipeWireContext& pipewire;
+    ShareGrants shareGrants;
+    ShareSound shareSound;
     std::map<std::string, DynamicGrant> dynamicGrants;
     ScreenCastCommand screenCastCommand;
     std::optional<Session::Selection> manualTarget;
@@ -335,7 +365,7 @@ namespace xdpu {
         const Config& config, WaylandContext& wayland, PipeWireContext& pipewire
     )
         : loop(loop), connection(connection), object(object), sessions(sessions), config(config), wayland(wayland),
-          pipewire(pipewire) {
+          pipewire(pipewire), shareGrants(connection), shareSound(pipewire.context()) {
       sessions.addClosedListener([this](Session&) {
         // A Start still choosing or starting captures ends with the session.
         for (const auto& operation : std::set(inflight)) {
@@ -435,7 +465,9 @@ namespace xdpu {
         return;
       }
       const uint32_t persistMode = optionValue<uint32_t>(options, "persist_mode").value_or(0);
-      session->setSelectionOptions(types, multiple, cursorMode, persistMode, parseRestoreData(options));
+      RestoredShare restored = parseRestoreData(options);
+      session->setSelectionOptions(types, multiple, cursorMode, persistMode, std::move(restored.selections));
+      session->setRestoreChoices(restored.choices);
 
       result.returnResults(uint32_t{0}, PortalResults{});
       DeferredCall::callLater([request = std::move(request)]() mutable { request.reset(); });
@@ -455,6 +487,10 @@ namespace xdpu {
       uint64_t screenCastSerial = 0;
       CaptureCursorMode captureCursorMode = CaptureCursorMode::Hidden;
       std::string parentWindow;
+      // The app's remembered share: used at once, or the picker's first switch positions when its source is gone.
+      enum class Remembered { None, Unavailable } remembered = Remembered::None;
+      Session::Choices rememberedChoices;
+      bool saveShare = false;
 
       StartOperation(Impl& portal, StartReply reply, std::shared_ptr<Session> session)
           : portal(portal), reply(std::move(reply)), session(std::move(session)) {}
@@ -468,14 +504,54 @@ namespace xdpu {
             portal.wayland, session->restoreSelections(), session->multiple(), session->sourceTypes()
         );
         if (!restored.empty()) {
+          applyChoices(*session, session->restoreChoices());
           startCaptures(restored);
           return;
         }
         if (const auto mode = joinDynamicMode()) {
+          session->setShareSound(joinedSound());
           startDynamic(std::nullopt, *mode);
           return;
         }
+        if (!ownsShare() || session->appId().empty()) {
+          runChooser();
+          return;
+        }
+        portal.shareGrants.load(session->appId(), [weak = weak_from_this()](std::optional<sdbus::Variant> data) {
+          if (const auto self = weak.lock(); self && !self->done) {
+            self->startRemembered(data);
+          }
+        });
+      }
+
+      // RemoteDesktop asks for, remembers and restores its own sessions.
+      bool ownsShare() const { return request != nullptr; }
+
+      void startRemembered(const std::optional<sdbus::Variant>& data) {
+        if (data) {
+          const RestoredShare share = parseRestoreData({{"restore_data", *data}});
+          auto selections =
+              resolveRestoreSelections(portal.wayland, share.selections, session->multiple(), session->sourceTypes());
+          if (!selections.empty()) {
+            applyChoices(*session, share.choices);
+            startCaptures(std::move(selections));
+            return;
+          }
+          remembered = Remembered::Unavailable;
+          rememberedChoices = share.choices;
+        }
         runChooser();
+      }
+
+      bool joinedSound() const {
+        const auto& sessions = portal.sessions.sessions();
+        const bool shared = std::ranges::any_of(sessions, [this](const auto& entry) {
+          const auto& other = entry.second;
+          return other != session && other->appId() == session->appId() && other->hasDynamicStreams()
+              && other->shareSound();
+        });
+        const auto grant = portal.dynamicGrants.find(session->appId());
+        return shared || (grant != portal.dynamicGrants.end() && grant->second.shareSound);
       }
 
       std::optional<Session::DynamicMode> activeDynamicMode() const {
@@ -571,7 +647,10 @@ namespace xdpu {
             {.appId = session->appId(),
              .parentWindow = parentWindow,
              .cursorMode = cursor == kCursorEmbedded ? "embedded" : cursor == kCursorMetadata ? "metadata" : "hidden",
-             .canRemember = session->persistMode() > 0}
+             .canRemember = ownsShare() && (!session->appId().empty() || session->persistMode() == 2),
+             .remember = remembered == Remembered::Unavailable,
+             .canShareSound = ownsShare() && !session->appId().empty(),
+             .shareSound = rememberedChoices.shareSound}
         );
         input.push_back('\n');
         process = AsyncProcess::start(
@@ -605,7 +684,18 @@ namespace xdpu {
                 self->finish(1, {});
                 return;
               }
-              applyChooserChoices(*self->session, child.output);
+              const ChooserChoices choices = parseChooserChoices(child.output);
+              applyChoices(*self->session, choices.share);
+              self->saveShare = choices.remember == true;
+              if (choices.remember == false) {
+                // While the app runs it may restart the share it was just given; only a lasting token needs Remember.
+                if (self->session->persistMode() == 2) {
+                  self->session->setPersistMode(0);
+                }
+                if (self->remembered == Remembered::Unavailable) {
+                  self->portal.shareGrants.forget(self->session->appId());
+                }
+              }
               self->startCaptures(std::move(selections));
             }
         );
@@ -817,6 +907,12 @@ namespace xdpu {
         // Process pending PipeWire events so stream node IDs are resolved.
         portal.pipewire.processPending();
         portal.reportActive();
+        if (session->shareSound()) {
+          session->setSoundHold(portal.shareSound.hold(session->appId()));
+        }
+        if (saveShare && !session->appId().empty()) {
+          portal.shareGrants.save(session->appId(), session->restoreDataVariant());
+        }
         finish(0, buildResults());
       }
 
@@ -843,7 +939,7 @@ namespace xdpu {
         }
         if (session->hasDynamicStreams()) {
           if (const auto mode = session->dynamicMode()) {
-            portal.rememberDynamicGrant(session->appId(), *mode);
+            portal.rememberDynamicGrant(session->appId(), *mode, session->shareSound());
           }
         }
 
@@ -853,11 +949,11 @@ namespace xdpu {
 
     std::set<std::shared_ptr<StartOperation>> inflight;
 
-    void rememberDynamicGrant(const std::string& appId, Session::DynamicMode mode) {
+    void rememberDynamicGrant(const std::string& appId, Session::DynamicMode mode, bool sound) {
       if (appId.empty() || mode == Session::DynamicMode::Static) {
         return;
       }
-      dynamicGrants[appId] = DynamicGrant{screenCastCommand.serial, mode, std::chrono::steady_clock::now()};
+      dynamicGrants[appId] = DynamicGrant{screenCastCommand.serial, mode, std::chrono::steady_clock::now(), sound};
     }
 
     std::optional<Session::DynamicMode> recentDynamicMode(const std::string& appId) {
@@ -932,14 +1028,14 @@ namespace xdpu {
         if (command.kind == ScreenCastCommand::Kind::FollowStop) {
           session->setDynamicMode(Session::DynamicMode::Manual);
           if (session->hasDynamicStreams()) {
-            rememberDynamicGrant(session->appId(), Session::DynamicMode::Manual);
+            rememberDynamicGrant(session->appId(), Session::DynamicMode::Manual, session->shareSound());
           }
           continue;
         }
         session->setDynamicMode(mode);
         session->setDynamicTarget(selection);
         if (selection && session->hasDynamicStreams()) {
-          rememberDynamicGrant(session->appId(), mode);
+          rememberDynamicGrant(session->appId(), mode, session->shareSound());
         }
       }
       const auto operations = inflight;
@@ -1029,7 +1125,7 @@ namespace xdpu {
   ScreenCastPortal::~ScreenCastPortal() = default;
 
   std::vector<Session::Selection> restoreSelections(const sdbus::Variant& data) {
-    return parseRestoreData({{"restore_data", data}});
+    return parseRestoreData({{"restore_data", data}}).selections;
   }
 
   void ScreenCastPortal::onConfigChanged(const Config&, const Config& newCfg) { m_impl->config = newCfg; }

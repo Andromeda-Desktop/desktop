@@ -111,7 +111,7 @@ with_noctalia '
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   HOME="$H" XDG_DATA_HOME="$H/.local/share" XDG_CONFIG_HOME="$H/.config" XDG_STATE_HOME="$H/.local/state" \
     "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
-  HOME="$H" XDG_STATE_HOME="$H/.local/state" "$INDEX" serve > "$OUT/index.log" 2>&1 &
+  HOME="$H" XDG_STATE_HOME="$H/.local/state" "$INDEX" serve "$H" > "$OUT/index.log" 2>&1 &
   INDEX_PID=$!
   wait_for "the index daemon did not start" grep -q watching "$OUT/index.log"
   # The mockup sections draw the window without the details pane; §2 opens it with Alt+P.

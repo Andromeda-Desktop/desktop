@@ -1586,12 +1586,12 @@ namespace andromeda {
       ScrollingResizeGrab(
           ScrollingLayout* layout, int column, int row, uint32_t edges, bool vertical, bool soloPrimary,
           bool clearedFullWidth, double startScroll, int startColumnX, int startPrimaryPx, int startPrevPrimaryPx,
-          int startStripPrimaryPx, int upperRow, int lowerRow, double startUpperWeight, double startLowerWeight
+          int upperRow, int lowerRow, double startUpperWeight, double startLowerWeight
       )
           : m_layout(layout), m_column(column), m_row(row), m_edges(edges), m_vertical(vertical),
             m_soloPrimary(soloPrimary), m_clearedFullWidth(clearedFullWidth), m_startScroll(startScroll),
             m_startColumnX(startColumnX), m_startPrimaryPx(startPrimaryPx), m_startPrevPrimaryPx(startPrevPrimaryPx),
-            m_startStripPrimaryPx(startStripPrimaryPx), m_upperRow(upperRow), m_lowerRow(lowerRow),
+            m_upperRow(upperRow), m_lowerRow(lowerRow),
             m_startUpperWeight(startUpperWeight), m_startLowerWeight(startLowerWeight) {}
 
       [[nodiscard]] bool unmaximizeOnBegin() const override { return m_clearedFullWidth; }
@@ -1661,30 +1661,17 @@ namespace andromeda {
           const double fraction = static_cast<double>(extent + gap) / static_cast<double>(viewportPrimary + gap);
           layout.setWidthFraction(columnIndex, fraction);
         };
-        const bool centerUnderfullStrip =
-            m_startStripPrimaryPx < viewportPrimary && layout.layoutConfig()->scrolling.centerUnderfullStrip;
-        const double centeredEdgeTravel =
-            std::max(0.0, static_cast<double>(viewportPrimary - m_startStripPrimaryPx) / 2.0);
-        auto centeredPrimaryDelta = [centeredEdgeTravel](double edgeDelta) {
-          return edgeDelta <= centeredEdgeTravel ? 2.0 * edgeDelta : edgeDelta + centeredEdgeTravel;
-        };
-
         if ((m_edges & primaryEndEdge) != 0) {
-          // While the strip fits, its center stays fixed. A boundary extent changes
-          // by two pointer pixels for each pixel the centered outer edge moves.
-          const double extentDelta = centerUnderfullStrip ? centeredPrimaryDelta(dPrimary) : dPrimary;
+          // The edge under the pointer moves alone, also in a centered strip: the scroll takes up the centering, and the
+          // release settles the strip back to the middle.
           const int newExtent = std::clamp(
-              m_startPrimaryPx + static_cast<int>(std::lround(extentDelta)), columnMinPrimary(m_column),
+              m_startPrimaryPx + static_cast<int>(std::lround(dPrimary)), columnMinPrimary(m_column),
               columnMaxPrimary(m_column)
           );
           setColumnPrimaryPx(m_column, newExtent);
-          if (centerUnderfullStrip) {
-            layout.setScroll(0.0);
-          } else {
-            layout.setScroll(
-                m_startScroll + static_cast<double>(layout.columnX(m_column, viewportPrimary) - m_startColumnX)
-            );
-          }
+          layout.setScroll(
+              m_startScroll + static_cast<double>(layout.columnX(m_column, viewportPrimary) - m_startColumnX)
+          );
         } else if ((m_edges & primaryStartEdge) != 0) {
           if (m_column > 0 && !m_soloPrimary) {
             // Shared boundary with the previous lane: keep the pair span fixed.
@@ -1713,21 +1700,16 @@ namespace andromeda {
               );
             }
           } else {
-            const double extentDelta = centerUnderfullStrip ? centeredPrimaryDelta(-dPrimary) : -dPrimary;
             const int newExtent = std::clamp(
-                m_startPrimaryPx + static_cast<int>(std::lround(extentDelta)), columnMinPrimary(m_column),
+                m_startPrimaryPx - static_cast<int>(std::lround(dPrimary)), columnMinPrimary(m_column),
                 columnMaxPrimary(m_column)
             );
             setColumnPrimaryPx(m_column, newExtent);
-            if (centerUnderfullStrip) {
-              layout.setScroll(0.0);
-            } else {
-              layout.setScroll(
-                  m_startScroll
-                  + static_cast<double>(layout.columnX(m_column, viewportPrimary) - m_startColumnX)
-                  + static_cast<double>(newExtent - m_startPrimaryPx)
-              );
-            }
+            layout.setScroll(
+                m_startScroll
+                + static_cast<double>(layout.columnX(m_column, viewportPrimary) - m_startColumnX)
+                + static_cast<double>(newExtent - m_startPrimaryPx)
+            );
           }
         }
 
@@ -1818,7 +1800,6 @@ namespace andromeda {
       int m_startColumnX;
       int m_startPrimaryPx;
       int m_startPrevPrimaryPx;
-      int m_startStripPrimaryPx;
       // First rows of the units either side of the dragged boundary; -1 for the column's edge gap there.
       int m_upperRow;
       int m_lowerRow;
@@ -1901,7 +1882,7 @@ namespace andromeda {
 
     return std::make_unique<ScrollingResizeGrab>(
         this, column, row, edges, v, soloPrimary, clearedFullWidth, startScroll, startColumnX, startPrimaryPx,
-        startPrevPrimaryPx, rawTotalWidth(viewportPrimary), upperRow, lowerRow, startUpperWeight, startLowerWeight
+        startPrevPrimaryPx, upperRow, lowerRow, startUpperWeight, startLowerWeight
     );
   }
 

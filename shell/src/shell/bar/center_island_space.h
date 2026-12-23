@@ -5,6 +5,9 @@
 
 #include <cstdint>
 
+// The bar's islands and the centre island beside them are two surfaces with one ink (dsk_surface_v1 group).
+inline constexpr std::uint32_t kBarInkGroup = 1;
+
 // Hairline stroke of the glass material (--stroke) in logical pixels.
 inline constexpr float kIslandStrokeWidth = 0.5F;
 
@@ -34,7 +37,6 @@ struct CenterIslandSpace {
   IslandLane lane = IslandLane::Row;
   float scale = 1.0F;             // the bar's content scale (ui_scale included): the island's layout scale
   float opacity = 1.0F;           // follows the bar's auto-hide fade
-  float backgroundOpacity = 1.0F; // the bar's island material
   ColorSpec border;
   float borderWidth = 0.0F;
 };

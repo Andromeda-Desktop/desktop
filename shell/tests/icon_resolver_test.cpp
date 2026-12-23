@@ -1,3 +1,4 @@
+#include "core/log.h"
 #include "system/icon_resolver.h"
 
 #include <array>
@@ -183,6 +184,7 @@ int main() {
            "an equivalent theme metadata rewrite should preserve the theme generation"
        )
       && ok;
+  flushLogs();
   std::fflush(stderr);
   (void)::dup2(savedStderr, STDERR_FILENO);
   ::close(savedStderr);

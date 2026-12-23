@@ -94,7 +94,7 @@ shelf_mapped_point() {
   local log=$1 x=$2 y=$3 nx ny lx ly surface sx sy
   read -r nx ny lx ly <<< "$(awk '$1 == "shelf" && $2 == "origin" {print $3, $4, $5, $6}' "$log" | tail -1)"
   [[ -n $ly ]] || return 1
-  surface=$("$ANDROMEDA" layers --json | jq -cer '[.[] | select(.mapped and .namespace == "noctalia-panel")] | last // empty') || return 1
+  surface=$("$ANDROMEDA" layers --json | jq -cer '[.[] | select(.mapped and .namespace == "andromeda-panel")] | last // empty') || return 1
   read -r sx sy <<< "$(jq -r '[.x, .y] | @tsv' <<< "$surface")"
   printf '%d %d\n' "$((x+sx+lx-nx))" "$((y+sy+ly-ny))"
 }
@@ -130,7 +130,7 @@ with_noctalia() {
       "$NOCTALIA" > "$OUT/noctalia.log" 2>&1 &
       poll_for 10 "$NOCTALIA" msg settings-close > /dev/null 2>&1 || true
       # The bar reserves its edge when it maps and moves windows aside: a window position read before then is stale.
-      bar_mapped() { "$ANDROMEDA" layers --json 2> /dev/null | jq -e "[.. | objects | select((.namespace? // \"\") | startswith(\"noctalia-bar\")) | select(.mapped == true)] | length > 0" > /dev/null; }
+      bar_mapped() { "$ANDROMEDA" layers --json 2> /dev/null | jq -e "[.. | objects | select((.namespace? // \"\") | startswith(\"andromeda-bar\")) | select(.mapped == true)] | length > 0" > /dev/null; }
       poll_for 5 bar_mapped || true
       eval "$1"
     ' _ "$1"

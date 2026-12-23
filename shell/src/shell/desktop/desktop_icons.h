@@ -208,10 +208,15 @@ private:
   float m_bandY1 = 0.0F;
   bool m_dirty = false;
   std::pair<std::uint32_t, std::uint32_t> m_configuredSize; // last configure that rebuilt the cells
+  // Grid geometry in px at the interface scale; rebuildCells sets it.
+  float m_scale = 1.0F;
+  int m_icon = 64;
+  int m_margin = 16;
   int m_cellW = 96;
   int m_cellH = 104;
   int m_plate = 72;
   int m_nameW = 92;
+  int m_nameGap = 4; // above the name and at its sides
   // Where each icon is drawn now, by file name: a rebuild starts from here, so a slot change glides (rulebook P13).
   std::map<std::string, std::pair<float, float>> m_shownAt;
   AnimationManager m_animations;
@@ -219,7 +224,7 @@ private:
   void glide(InputArea& area, const std::string& name, float x, float y);
   // Saved grid places by file name (DESIGN.md: positions per output, $XDG_STATE_HOME/andromeda/desktop-icons.json).
   std::map<std::string, Slot> m_slots;
-  // Snap to Grid off: the icon's top-left in px, x measured from the start corner's side. Its slot stays the nearest
+  // Snap to Grid off: the icon's top-left in px at interface scale 1, x measured from the start corner's side. Its slot stays the nearest
   // grid cell, so new files fill around it.
   std::map<std::string, std::pair<float, float>> m_freeAt;
   std::optional<bool> m_snapToGrid;

@@ -7,9 +7,9 @@ set -euo pipefail
 [[ $EUID == 0 ]] || { echo "run with sudo" >&2; exit 1; }
 case ${1:-} in
   greetd)
-    [[ -e /usr/share/noctalia-greeter/greetd.toml ]] || { echo "install andromeda-greeter-git first" >&2; exit 1; }
+    [[ -e /usr/share/andromeda-greeter/greetd.toml ]] || { echo "install andromeda-greeter-git first" >&2; exit 1; }
     [[ -e /etc/greetd/config.toml.pre-andromeda ]] || cp /etc/greetd/config.toml /etc/greetd/config.toml.pre-andromeda
-    install -m644 /usr/share/noctalia-greeter/greetd.toml /etc/greetd/config.toml
+    install -m644 /usr/share/andromeda-greeter/greetd.toml /etc/greetd/config.toml
     systemctl disable sddm
     systemctl enable greetd
     echo "greetd is the display manager from the next boot; 'sudo $0 sddm' undoes it"

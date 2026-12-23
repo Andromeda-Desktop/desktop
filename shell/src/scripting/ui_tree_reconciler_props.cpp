@@ -18,7 +18,6 @@ namespace ui {
     }
 
     const auto scaled = [this](double v) { return static_cast<float>(v) * m_scale; };
-    const auto scaledFont = [this](double v) { return static_cast<float>(v) * m_scale * m_fontScale; };
 
     // Common node props.
     if (const bool* visible = boolProp(desired, "visible")) {
@@ -269,9 +268,9 @@ namespace ui {
         label->setText(*text);
       }
       if (const double* fontSize = numProp(desired, "fontSize")) {
-        label->setFontSize(scaledFont(*fontSize));
+        label->setFontSize(scaled(*fontSize));
       } else {
-        label->setFontSize(Style::fontSizeBody * m_scale * m_fontScale);
+        label->setFontSize(Style::fontSizeBody * m_scale);
       }
       if (auto color = parseColor(desired, "color")) {
         label->setColor(*color);
@@ -446,11 +445,11 @@ namespace ui {
         button->setText("");
       }
       if (const double* fontSize = numProp(desired, "fontSize")) {
-        button->setFontSize(scaledFont(*fontSize));
+        button->setFontSize(scaled(*fontSize));
       } else if (text != nullptr && !text->empty()) {
         // Guarded on non-empty text: setFontSize creates the label, which
         // would flip a glyph-only button to the taller text chrome tier.
-        button->setFontSize(Style::fontSizeBody * m_scale * m_fontScale);
+        button->setFontSize(Style::fontSizeBody * m_scale);
       }
       if (const double* glyphSize = numProp(desired, "glyphSize")) {
         button->setGlyphSize(scaled(*glyphSize));
@@ -666,7 +665,7 @@ namespace ui {
       if (const std::string* placeholder = strProp(desired, "placeholder")) {
         select->setPlaceholder(*placeholder);
       }
-      select->setFontSize(Style::fontSizeBody * m_scale * m_fontScale);
+      select->setFontSize(Style::fontSizeBody * m_scale);
       if (onChangeProp != nullptr && *onChangeProp != slot.callbackName) {
         slot.callbackName = *onChangeProp;
         select->setOnSelectionChanged([this, name = slot.callbackName](std::size_t idx, std::string_view text) {
@@ -711,9 +710,9 @@ namespace ui {
         input->setPlaceholder(*placeholder);
       }
       if (const double* fontSize = numProp(desired, "fontSize")) {
-        input->setFontSize(scaledFont(*fontSize));
+        input->setFontSize(scaled(*fontSize));
       } else {
-        input->setFontSize(Style::fontSizeBody * m_scale * m_fontScale);
+        input->setFontSize(Style::fontSizeBody * m_scale);
       }
       // Multiline before password: they are mutually exclusive and multiline wins.
       if (const bool* multiline = boolProp(desired, "multiline")) {
@@ -766,15 +765,12 @@ namespace ui {
       // The scale check sits outside the text-presence gate: a render that
       // omits text (retained-prop convention) must still pick up a rescale.
       const std::string* text = strProp(desired, "text");
-      if ((text != nullptr && *text != slot.lastText)
-          || m_scale != slot.lastMarkdownScale
-          || m_fontScale != slot.lastMarkdownFontScale) {
+      if ((text != nullptr && *text != slot.lastText) || m_scale != slot.lastMarkdownScale) {
         if (text != nullptr) {
           slot.lastText = *text;
         }
         slot.lastMarkdownScale = m_scale;
-        slot.lastMarkdownFontScale = m_fontScale;
-        md->setMarkdown(slot.lastText, m_scale, m_fontScale);
+        md->setMarkdown(slot.lastText, m_scale);
       }
       if (width != nullptr) {
         md->setMinWidth(scaled(*width));

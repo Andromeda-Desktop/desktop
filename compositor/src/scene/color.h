@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <string>
 
@@ -80,6 +81,22 @@ namespace andromeda {
     out[1] = base[1] * a;
     out[2] = base[2] * a;
     out[3] = a;
+  }
+
+  // A 0xRRGGBBAA design token as straight alpha.
+  [[nodiscard]] inline std::array<float, 4> tokenColor(std::uint32_t value) {
+    const auto channel = [value](int shift) { return static_cast<float>((value >> shift) & 0xFFU) / 255.0F; };
+    return {channel(24), channel(16), channel(8), channel(0)};
+  }
+
+  // `level` of `on` over `off`, weighted by their coverage; all straight alpha.
+  [[nodiscard]] inline std::array<float, 4>
+  mixedColor(const std::array<float, 4>& off, const std::array<float, 4>& on, float level) {
+    std::array<float, 4> result{0.0F, 0.0F, 0.0F, std::lerp(off[3], on[3], level)};
+    for (size_t channel = 0; result[3] > 0.0F && channel < 3; ++channel) {
+      result[channel] = std::lerp(off[channel] * off[3], on[channel] * on[3], level) / result[3];
+    }
+    return result;
   }
 
   // Keycap surface: a subtle lift from the panel background toward the key accent.

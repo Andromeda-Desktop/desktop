@@ -18,6 +18,8 @@
 #include <unordered_set>
 #include <vector>
 
+inline constexpr const char* kShellNotificationAppName = "Andromeda";
+
 enum class NotificationEvent {
   Added,
   Updated,
@@ -247,6 +249,12 @@ public:
   [[nodiscard]] bool historyNeedsRecovery() const noexcept { return m_historyStore == HistoryStore::NeedsRecovery; }
   bool clearEncryptedHistoryForRecovery();
   [[nodiscard]] bool historyPersistenceReady() const noexcept { return m_historyStore == HistoryStore::Writable; }
+  // Whether a retry asks the user to unlock the keyring.
+  [[nodiscard]] bool historyKeyLocked() const noexcept {
+    return m_historyKeyProvider != nullptr
+        && (m_historyKeyProvider->state() == security::StorageKeyState::DeniedOrLocked
+            || m_historyKeyProvider->state() == security::StorageKeyState::Cancelled);
+  }
   void retryHistoryPersistence();
   /// Writes pending history to disk immediately (e.g. shutdown).
   void flushPersistedHistory();

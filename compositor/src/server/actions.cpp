@@ -802,9 +802,15 @@ namespace andromeda {
 
     bool warpCursorToWindow(Server& server, View& view) { return server.cursor()->warpToView(view); }
 
+    bool cursorFollowsFocus(const View* view) {
+      const Workspace* workspace = view != nullptr ? view->workspace() : nullptr;
+      return workspace != nullptr ? config().input.cursor.followsFocusIn(workspace->layoutMode())
+                                  : config().input.cursor.followsFocus;
+    }
+
     bool maybeWarpCursorToWindow(Server& server, View* view) {
       Overview* overview = server.overview();
-      if (config().input.cursor.followsFocus && view != nullptr && (overview == nullptr || !overview->active())) {
+      if (view != nullptr && cursorFollowsFocus(view) && (overview == nullptr || !overview->active())) {
         return warpCursorToWindow(server, *view);
       }
       return false;
@@ -2163,7 +2169,7 @@ namespace andromeda {
       // Without follow-warp, keep the seat on the pointer-selected source output and use the focus that arrived there.
       // With it enabled, retain the previously focused view so the seat and pointer travel together. Gesture avoids
       // revealing either target's column: the restored scroll offset above is what both strips must settle on.
-      const bool followFocus = config().input.cursor.followsFocus;
+      const bool followFocus = cursorFollowsFocus(seatFocus);
       View* seatTarget =
           followFocus && seatFocus != nullptr && seatFocus->mapped() ? seatFocus : sourceWs->focusedView();
       if (seatTarget == nullptr && seatFocus != nullptr && seatFocus->mapped()) {

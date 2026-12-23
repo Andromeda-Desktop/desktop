@@ -3,7 +3,6 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
-#include <regex>
 #include <tuple>
 #include <utility>
 
@@ -25,36 +24,10 @@ namespace calendar {
       return a.allDay == b.allDay && a.start == b.start && a.end == b.end;
     }
 
-    std::vector<std::regex> compileIgnorePatterns(const std::vector<std::string>& patterns) {
-      std::vector<std::regex> compiled;
-      compiled.reserve(patterns.size());
-      for (const auto& pattern : patterns) {
-        if (pattern.empty()) {
-          continue;
-        }
-        try {
-          compiled.emplace_back(pattern, std::regex_constants::ECMAScript | std::regex_constants::icase);
-        } catch (const std::regex_error&) {
-          // Skip invalid patterns, same as notification content filters.
-        }
-      }
-      return compiled;
-    }
-
-    // Title with every ignore-pattern match removed and whitespace collapsed, so two titles that
-    // differ only by an ignored fragment compare equal.
-    std::string dedupeKeyTitle(const std::string& title, const std::vector<std::regex>& ignorePatterns) {
-      std::string stripped = title;
-      for (const auto& pattern : ignorePatterns) {
-        stripped = std::regex_replace(stripped, pattern, " ");
-      }
-      return StringUtils::windowTitleSingleLine(stripped);
-    }
   } // namespace
 
   std::vector<CalendarEvent> mergeCalendarEvents(
-      const std::map<std::string, std::vector<CalendarEvent>>& eventsByAccount, bool dedupe,
-      const std::vector<std::string>& ignorePatterns
+      const std::map<std::string, std::vector<CalendarEvent>>& eventsByAccount, bool dedupe
   ) {
     std::vector<CalendarEvent> merged;
     for (const auto& [accountId, events] : eventsByAccount) {
@@ -62,12 +35,10 @@ namespace calendar {
     }
 
     if (dedupe && merged.size() > 1) {
-      const std::vector<std::regex> ignore = compileIgnorePatterns(ignorePatterns);
-
       std::vector<std::pair<std::string, CalendarEvent>> keyed;
       keyed.reserve(merged.size());
       for (auto& event : merged) {
-        keyed.emplace_back(dedupeKeyTitle(event.title, ignore), std::move(event));
+        keyed.emplace_back(StringUtils::windowTitleSingleLine(event.title), std::move(event));
       }
       // The id is the last key so equally rich copies keep the same representative across refreshes.
       std::ranges::sort(keyed, [](const auto& a, const auto& b) {

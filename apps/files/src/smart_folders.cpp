@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 #include <thread>
 
 #include <nlohmann/json.hpp>
@@ -60,9 +62,25 @@ namespace {
     return now - std::int64_t{days} * 24 * 3600 * 1'000'000'000;
   }
 
-  bool matches(const SmartFolder& f, const FileInfo& info, const std::string& name, std::int64_t cutoff) {
-    return (f.text.empty() || lower(name).find(lower(f.text)) != std::string::npos) && kindMatches(info, f.kind) &&
-           info.mtimeNs >= cutoff;
+  // The index's word rule: one word is in the name, each other one in the name or in a folder between it and the root.
+  bool textMatches(const std::vector<std::string>& words, const fs::path& path, const fs::path& root) {
+    const auto in = [](const std::string& text) {
+      return [&text](const std::string& word) { return text.find(word) != std::string::npos; };
+    };
+    if (words.empty()) {
+      return true;
+    }
+    const std::string name = lower(path.filename().string());
+    if (std::ranges::none_of(words, in(name))) {
+      return false;
+    }
+    const std::string below = lower(path.string().substr(root.string().size()));
+    return std::ranges::all_of(words, in(below));
+  }
+
+  std::vector<std::string> wordsOf(const std::string& text) {
+    std::istringstream in(lower(text));
+    return {std::istream_iterator<std::string>(in), {}};
   }
 
   void finish(smart_folders::Rows& rows) {
@@ -138,24 +156,30 @@ namespace smart_folders {
   }
 
   void run(const SmartFolder& folder, IndexSearch* index, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {
-    const std::int64_t cutoff = cutoffNs(folder.days);
-    if (folder.folder.empty() && index != nullptr && IndexSearch::available()) {
-      index->query(folder.text, folder.kind, [folder, cutoff, alive, done](const std::string&, Rows rows) {
-        if (alive.expired()) {
-          return;
-        }
-        std::erase_if(rows, [&](const auto& r) { return r->mtimeNs < cutoff; });
-        finish(rows);
-        done(std::move(rows));
-      });
+    // The index answers with its 200 best rows; the walk lists all of a folder's.
+    if (!folder.folder.empty() || index == nullptr || !IndexSearch::available()) {
+      walk(folder, std::move(alive), std::move(done));
       return;
     }
+    index->query(folder.text, folder.kind, [cutoff = cutoffNs(folder.days), alive, done](const std::string&, Rows rows) {
+      if (alive.expired()) {
+        return;
+      }
+      std::erase_if(rows, [&](const auto& r) { return r->mtimeNs < cutoff; });
+      finish(rows);
+      done(std::move(rows));
+    });
+  }
+
+  void walk(const SmartFolder& folder, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {
+    const std::int64_t cutoff = cutoffNs(folder.days);
     const char* home = std::getenv("HOME");
     const fs::path root = folder.folder.empty() ? fs::path(home != nullptr ? home : "/") : folder.folder;
     BlockingPool::instance().run([folder, root, cutoff, alive, done = std::move(done)] {
       Rows rows;
       std::error_code ec;
       std::size_t seen = 0;
+      const std::vector<std::string> words = wordsOf(folder.text);
       fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
       for (const fs::recursive_directory_iterator end; !ec && it != end && seen < kWalkLimit; it.increment(ec), ++seen) {
         if (alive.expired()) {
@@ -169,8 +193,11 @@ namespace smart_folders {
           }
           continue;
         }
+        if (!textMatches(words, it->path(), root)) {
+          continue;
+        }
         auto info = statFile(it->path());
-        if (info && matches(folder, *info, name, cutoff)) {
+        if (info && kindMatches(*info, folder.kind) && info->mtimeNs >= cutoff) {
           info->setNameKeepLabel(it->path().string());
           rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
         }

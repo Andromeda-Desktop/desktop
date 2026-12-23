@@ -19,8 +19,4 @@ RestartForceExitStatus=75
 RestartSec=1
 RestartSteps=5
 RestartMaxDelaySec=30
-ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || touch "$XDG_RUNTIME_DIR/noctalia-crashed"'
-
-[Install]
-# The old unit name, for one release; the package also ships it as a link.
-Alias=noctalia.service
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || touch "$XDG_RUNTIME_DIR/andromeda-shell-crashed"'
