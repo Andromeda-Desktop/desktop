@@ -65,6 +65,7 @@ void initLogLevelFromEnvironment();
 // Libraries that write to stderr themselves (glibc asserts, mesa, dbus) and spawned children inherit them.
 enum class TtyStdio { Keep, Redirect };
 // Opens (or rotates) $XDG_CACHE_HOME/andromeda/<name>, e.g. "shell/noctalia.log".
+// The writer flushes a line within 500 ms and forces it to disk within 10 s, 1 s after a warning or an error.
 void initLogFile(std::string_view name, TtyStdio stdio = TtyStdio::Keep);
 // Blocks until every queued line is written and the file flushed. Tests and shutdown only, never a frame path.
 void flushLogs();

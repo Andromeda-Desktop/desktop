@@ -165,7 +165,8 @@ namespace {
     return false;
   }
 
-  // Inside the startup window an info line reaches the file at once; a request flushes the lines queued before it.
+  // Inside the startup window an info line reaches the file at once; a request flushes the lines queued before it, and
+  // the writer flushes by itself within 500 ms.
   bool flushesWithoutWaiting() {
     const auto cacheRoot = makeTempRoot("noctalia-log-flush");
     if (!expect(useCacheHome(cacheRoot), "failed to set XDG_CACHE_HOME")) {
@@ -184,6 +185,11 @@ namespace {
     logInfo("startup line");
     ok = expect(appearsWithoutWaitingFlush(logPath, "startup line"), "a startup-window line stayed buffered") && ok;
     flushLogFileEachLineFor(std::chrono::seconds(0));
+
+    // The last line before a quiet time, or before a freeze, has none after it to push it out.
+    initLogFile("shell/noctalia.log");
+    logInfo("last line of a quiet time");
+    ok = expect(appearsWithoutWaitingFlush(logPath, "last line of a quiet time"), "the last line stayed buffered") && ok;
 
     flushLogs();
     std::filesystem::remove_all(cacheRoot);
