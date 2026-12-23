@@ -45,6 +45,7 @@ public:
   [[nodiscard]] bool busy() const noexcept { return m_busy && m_machine.phase() == fingerprint_auth::Phase::Idle; }
   [[nodiscard]] bool paused() const noexcept { return m_machine.paused(); }
 
+  // Does nothing after too many misses, until resetAttempts().
   void start();
   void stop();
   // A new lock: misses from the previous one no longer keep fingerprint off.

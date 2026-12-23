@@ -298,6 +298,26 @@ namespace {
     return true;
   }
 
+  // Debian's common-auth cannot count failures, so its lock stack has a second service that records one with
+  // pam_faillock (session/pam.d/debian). Without that file the stack itself counts, as Arch's system-auth does.
+  void recordRejection(const std::string& service, const std::string& user) {
+    const std::string failedService = service + "-failed";
+    if (::access(("/etc/pam.d/" + failedService).c_str(), F_OK) != 0) {
+      return;
+    }
+    PamConversationData convData{.password = ""};
+    const pam_conv conv = {.conv = &pamConversation, .appdata_ptr = &convData};
+    PamHandle pamh;
+    pamh.lastRc = pam().pam_start(failedService.c_str(), user.c_str(), &conv, &pamh.h);
+    if (pamh.lastRc != PAM_SUCCESS || pamh.h == nullptr) {
+      kLog.error("cannot record the wrong password: pam_start '{}' rc={}", failedService, pamh.lastRc);
+      return;
+    }
+    // Always a failure: the service ends in pam_deny.
+    pamh.lastRc = pam().pam_authenticate(pamh.h, 0);
+    kLog.debug("recorded a wrong password through '{}'", failedService);
+  }
+
   [[nodiscard]] PamAuthenticator::Result authenticateDirect(std::string_view password, std::string_view service) {
     std::string user = PamAuthenticator::currentUsername();
     if (user.empty()) {
@@ -361,6 +381,9 @@ namespace {
 
     kLog.warn("authentication failed for user='{}' rc={} ({})", user, rc, errStr);
     const bool rejected = rc == PAM_AUTH_ERR || rc == PAM_MAXTRIES;
+    if (rejected) {
+      recordRejection(serviceName, user);
+    }
     return PamAuthenticator::Result{
         .success = false,
         .rejected = rejected,
