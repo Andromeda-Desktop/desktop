@@ -1978,6 +1978,11 @@ namespace andromeda {
               st.card_bakes, static_cast<unsigned long long>(st.card_bake_px)
           );
           logLine(line);
+        } else {
+          // A frame that drew nothing has no line; card bakes run outside a frame's draw, so the next frame counts them.
+          fx_frame_stats& following = stats[(next + 1) % kDepth];
+          following.card_bakes += stats[next].card_bakes;
+          following.card_bake_px += stats[next].card_bake_px;
         }
       }
       built = next;
