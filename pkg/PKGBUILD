@@ -198,6 +198,7 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/target/release/andromeda-fileops "$pkgdir/usr/lib/andromeda/andromeda-fileops"
   install -Dm755 desktop/system/target/release/andromeda-fileops-admin "$pkgdir/usr/lib/andromeda/andromeda-fileops-admin"
   install -Dm755 desktop/system/target/release/andromeda-inspect "$pkgdir/usr/lib/andromeda/andromeda-inspect"
+  install -Dm755 desktop/system/target/release/andromeda-depth "$pkgdir/usr/lib/andromeda/andromeda-depth"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.FileOps1.service"

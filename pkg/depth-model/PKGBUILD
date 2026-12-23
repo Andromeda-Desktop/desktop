@@ -1,0 +1,20 @@
+# The wallpaper depth model of andromeda-depth. A package of its own: it changes almost never, so a desktop update does
+# not download it again. quantize.py rebuilds the file from the published model.
+pkgname=andromeda-depth-model
+pkgver=1
+pkgrel=1
+pkgdesc='Depth Anything V2 Small, repacked: finds what stands in front in a wallpaper for the Andromeda desktop'
+arch=(any)
+url=https://huggingface.co/depth-anything/Depth-Anything-V2-Small
+license=(Apache-2.0)
+_file=depth-anything-v2-small-q7.onnx
+source=("$_file::https://github.com/Andromeda-Desktop/desktop/releases/download/depth-model-v$pkgver/$_file"
+  "LICENSE::https://www.apache.org/licenses/LICENSE-2.0.txt")
+noextract=("$_file")
+sha256sums=(8da98052a04013d6f272bbc34e779180b6a12cb3b9bd5d4b8fdab1f228af2beb
+  cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
+
+package() {
+  install -Dm644 "$_file" "$pkgdir/usr/share/andromeda/depth/$_file"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
