@@ -4,6 +4,15 @@
 - **Islands:** left two (launcher + workspaces, then the app), center (rest pill, morphs), right (status). Each island
   is its own glass capsule; no full-width bar. The app's island alone changes with the app and ends at 200; a longer
   name is cut and its tooltip gives it whole (user, 2026-12-23).
+- **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
+  Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
+  180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
+  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+- **Live places:** at rest the first place says the weather and its next change, the second the next event. A running
+  thing (call, recording, paused job, file job, transfer, planned shutdown) takes an empty place, then the event's,
+  then the weather's, and keeps it until it ends; the next one waits as "+1". Faces cross in place on fade / fade_out,
+  the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
+  for a ringing call.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

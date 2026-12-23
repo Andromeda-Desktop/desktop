@@ -19,6 +19,8 @@ class ModemManagerService;
 class BluetoothService;
 class LinkService;
 class BrightnessService;
+class CalendarService;
+class LiveActivities;
 class ClipboardService;
 class EasyEffectsService;
 class RenderContext;
@@ -75,6 +77,8 @@ private:
   PipeWireSpectrum* m_audioSpectrum;
   HttpClient* m_httpClient;
   WeatherService* m_weather;
+  CalendarService* m_calendar;
+  const LiveActivities* m_liveActivities;
   GammaService* m_nightLight;
   BluetoothService* m_bluetooth;
   LinkService* m_link;
