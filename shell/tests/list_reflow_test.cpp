@@ -9,9 +9,9 @@
 
 int main() {
   AnimationManager animations;
-  Node viewport;
+  ScrollView viewport;
   viewport.setFrameSize(300.0F, 300.0F);
-  Node* list = viewport.addChild(std::make_unique<Node>());
+  Node* list = viewport.content();
   viewport.setAnimationManager(&animations);
   ListReflow reflow;
   const auto show = [&](const std::vector<std::string>& keys) {
