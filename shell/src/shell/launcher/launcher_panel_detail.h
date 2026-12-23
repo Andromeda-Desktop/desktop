@@ -331,24 +331,23 @@ namespace launcher_detail {
           })
       );
 
+      // The box keeps the titles on one edge: a symbol is smaller than an app icon.
       m_row->addChild(
-          ui::image({
-              .out = &m_image,
-              .width = iconSize,
-              .height = iconSize,
-              .visible = false,
-          })
-      );
-
-      m_row->addChild(
-          ui::glyph({
-              .out = &m_glyph,
-              .glyphSize = m_style.sheet ? iconSize * kSheetSymbolShare : iconSize,
-              .color = colorSpecFromRole(ColorRole::Label1),
-              .width = iconSize,
-              .height = iconSize,
-              .visible = false,
-          })
+          ui::row(
+              {.out = &m_iconBox, .align = FlexAlign::Center, .justify = FlexJustify::Center},
+              ui::image({
+                  .out = &m_image,
+                  .width = iconSize,
+                  .height = iconSize,
+                  .visible = false,
+              }),
+              ui::glyph({
+                  .out = &m_glyph,
+                  .glyphSize = m_style.sheet ? iconSize * kSheetSymbolShare : iconSize,
+                  .color = colorSpecFromRole(ColorRole::Label1),
+                  .visible = false,
+              })
+          )
       );
 
       m_image->setAsyncReadyCallback([this] {
@@ -467,12 +466,14 @@ namespace launcher_detail {
       m_badgeLabel->setVisible(false);
       m_badgeLabel->setParticipatesInLayout(false);
       m_image->setVisible(false);
-      m_image->setParticipatesInLayout(false);
       m_glyph->setVisible(false);
-      m_glyph->setParticipatesInLayout(false);
 
       m_answer = m_style.sheet && isAnswerRow(result);
       const bool showAppIcon = m_style.showIcons && !m_badgeVisible && !m_answer;
+      m_iconBox->setMinWidth(iconSize);
+      m_iconBox->setMinHeight(iconSize);
+      m_iconBox->setVisible(showAppIcon);
+      m_iconBox->setParticipatesInLayout(showAppIcon);
       const bool showLeadingVisual = m_badgeVisible || showAppIcon;
       if (m_badgeVisible) {
         m_badgeLabel->setText(singleLinePreview(result.badge));
@@ -481,8 +482,6 @@ namespace launcher_detail {
         m_badgeLabel->setParticipatesInLayout(true);
         m_image->clear(renderer);
       } else if (showAppIcon) {
-        m_image->setParticipatesInLayout(true);
-        m_glyph->setParticipatesInLayout(true);
         if (!m_iconPath.empty()) {
           const bool ready = refreshAsyncIcon(renderer);
           m_image->setVisible(ready);
@@ -776,6 +775,7 @@ namespace launcher_detail {
     Flex* m_row = nullptr;
     KeyFocusRing m_focusRing;
     Label* m_badgeLabel = nullptr;
+    Flex* m_iconBox = nullptr;
     Image* m_image = nullptr;
     Glyph* m_glyph = nullptr;
     Flex* m_textCol = nullptr;
