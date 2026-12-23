@@ -191,7 +191,7 @@ namespace {
       const auto args = noctalia::bar::parsePanelVerbArgs(action->args);
       if (args.panelId.empty()) {
         kLog.error(
-            "bar.{}.dead_zone.actions.{}: \"{}\" needs a panel id", instance.barConfig.name, gestureConfigKey(gesture),
+            "bar.{}.dead_zone.{}: \"{}\" needs a panel id", instance.barConfig.name, gestureConfigKey(gesture),
             action->verb
         );
         return false;
@@ -231,7 +231,7 @@ namespace {
     }
 
     // Routed through a scene-less InputArea for detent accumulation. Cycle actions fire once per
-    // gesture; other actions fire for every step, matching a widget's `scroll_repeat = "auto"`.
+    // gesture; other actions fire for every step, matching a widget's scroll bindings.
     instance.deadZoneAxisSink.setOnAxisHandler([&](const InputArea::PointerData& data) {
       const auto gesture = noctalia::bar::gestureForScroll(data.axis, data.scrollSteps());
       if (!gesture.has_value()) {
@@ -250,33 +250,18 @@ namespace {
   }
 
 
-  // Island content inset from its pill edge; the bar's main-axis padding equals it so the pill's outer edge sits at
-  // the bar's end margin.
-  float barIslandInset(const BarConfig& config) {
-    return std::round(Tokens::componentIslandInsetText * config.scale);
-  }
-
-  // R5: each island end is concentric with the item at that end: symbol ends 8 ((32 - 16) / 2), text ends 12.
+  // Island content inset from its pill edge. The bar's main-axis padding equals it, so the pill's outer edge sits at the
+  // bar's end margin.
   struct IslandInsets {
     float start;
     float end;
   };
 
   IslandInsets barIslandInsets(const BarConfig& config, std::size_t island) {
-    const float symbol = std::round(Tokens::componentIslandInsetSymbol * config.scale);
-    const float text = barIslandInset(config);
+    const float inset = std::round(Tokens::componentIslandEndInset * config.scale);
     const bool vertical = config.position == "left" || config.position == "right";
-    switch (island) {
-    case 0:
-      // The workspace dots lead: (32 - 7) / 2 rounds to the text inset. The app title ends a horizontal island; a
-      // vertical one ends at the app icon, whose 16 box carries about 2 of clear margin, so its ink also sits 12 in.
-      return {text, vertical ? std::round((Tokens::componentIslandInsetSymbol + 2.0F) * config.scale) : text};
-    case 2:
-      // Status symbols lead; the notification and mark symbols end it.
-      return {symbol, symbol};
-    default:
-      return {text, text};
-    }
+    // A vertical left island ends at the app icon, whose 16 box carries about 2 of clear margin.
+    return {inset, island == 0 && vertical ? std::round((Tokens::componentIslandEndInset - 2.0F) * config.scale) : inset};
   }
 
 
@@ -390,34 +375,11 @@ namespace bar_detail {
     }
   }
 
-  void applyLaneIslandInk(BarInstance& instance, std::size_t lane, bool adaptive) {
-    const auto& widgets = barLaneWidgets(instance, lane);
-    if (std::ranges::none_of(widgets, [](const auto& widget) { return islandBreakOf(widget) != nullptr; })) {
-      return;
-    }
-    std::vector<std::size_t> islandOfSegment;
-    for (std::size_t k = 0; k < instance.extraIslands.size(); ++k) {
-      if (instance.extraIslands[k].lane == lane) {
-        islandOfSegment.push_back(instance.islands.size() + k);
-      }
-    }
-    islandOfSegment.push_back(lane);
-    const auto segments = barLaneSegments(instance, lane);
-    for (std::size_t j = 0; j < segments.size(); ++j) {
-      const std::size_t island = j < islandOfSegment.size() ? islandOfSegment[j] : lane;
-      if (island >= instance.islandAppearances.size()) {
-        continue;
-      }
-      for (std::size_t i = segments[j].first; i < segments[j].last; ++i) {
-        if (Node* node = widgets[i]->layoutBoundsNode(); node != nullptr) {
-          instance.islandAppearances[island].apply(*node, adaptive);
-        }
-      }
-    }
-  }
-
   // Each island spans the bar's thickness and its widgets' extent plus an inset of 0.3 x thickness at both ends. A lane
   // with a shown island_break has one island per segment; the last one is islands[lane].
+  // The live activity rests in the center of a bar with no center widgets; about its resting length.
+  constexpr float kLiveActivityExtent = 200.0F;
+
   void layoutBarIslands(BarInstance& instance, bool isVertical) {
     if (!instance.barConfig.islands || instance.bg == nullptr || instance.slideRoot == nullptr) {
       return;
@@ -426,6 +388,11 @@ namespace bar_detail {
     float rootY = 0.0F;
     Node::absolutePosition(instance.slideRoot, rootX, rootY);
     const float cross = isVertical ? instance.bg->width() : instance.bg->height();
+    const bool byIsland = barHidesByIsland(instance.barConfig);
+    const std::array<Node*, 3> slots{instance.startSlot, instance.centerSlot, instance.endSlot};
+    instance.contentClip->setClipChildren(!byIsland);
+    float slideX = 0.0F;
+    float slideY = 0.0F;
     const auto place = [&](Box* island, Box* shadow, bool shown, float mainStart, float mainEnd, const IslandInsets& inset) {
       if (island == nullptr) {
         return;
@@ -442,15 +409,15 @@ namespace bar_detail {
       const float w = isVertical ? cross : main + inset.start + inset.end;
       const float h = isVertical ? main + inset.start + inset.end : cross;
       island->setPosition(
-          isVertical ? instance.bg->x() : mainStart - rootX - inset.start,
-          isVertical ? mainStart - rootY - inset.start : instance.bg->y()
+          isVertical ? instance.bg->x() + slideX : mainStart - rootX - inset.start,
+          isVertical ? mainStart - rootY - inset.start : instance.bg->y() + slideY
       );
       island->setSize(w, h);
-      island->setRadius(std::min(w, h) * 0.5F);
+      island->setRadius(Style::pillRadius(w, h));
       if (shadow != nullptr && instance.islandShadowStyle.has_value()) {
         // One setStyle with the final radius: a style-then-radius pair marks the shadow dirty on every bar update.
         RoundedRectStyle shadowStyle = *instance.islandShadowStyle;
-        shadowStyle.radius = std::min(w, h) * 0.5F;
+        shadowStyle.radius = Style::pillRadius(w, h);
         shadow->setStyle(shadowStyle);
         // The style cuts the island out at +offset, so the shadow node sits at the island + offset (as the dock).
         const ShadowDirectionOffset offset = instance.islandShadowOffset;
@@ -475,6 +442,21 @@ namespace bar_detail {
       const float sectionStart = isVertical ? y : x;
       const float sectionEnd = sectionStart + main;
       const IslandInsets inset = barIslandInsets(instance.barConfig, lane);
+      if (byIsland) {
+        auto& piece = instance.pieces[lane];
+        slideX = instance.slideHiddenDx * (1.0F - piece.shown);
+        slideY = instance.slideHiddenDy * (1.0F - piece.shown);
+        slots[lane]->setPosition(isVertical ? slideX : slots[lane]->x(), isVertical ? slots[lane]->y() : slideY);
+        float restStart = sectionStart - inset.start;
+        float restMain = shown ? main + inset.start + inset.end : 0.0F;
+        if (lane == 1 && instance.centerWidgets.empty()) {
+          restMain = kLiveActivityExtent * instance.barConfig.scale;
+          restStart = isVertical ? rootY + instance.bg->y() + (instance.bg->height() - restMain) * 0.5F
+                                 : rootX + instance.bg->x() + (instance.bg->width() - restMain) * 0.5F;
+        }
+        piece.rest = isVertical ? shell::ChromeRect{rootX + instance.bg->x(), restStart, cross, restMain}
+                                : shell::ChromeRect{restStart, rootY + instance.bg->y(), restMain, cross};
+      }
       const auto& widgets = barLaneWidgets(instance, lane);
       const auto segments = shown ? barLaneSegments(instance, lane) : std::vector<BarLaneSegment>(1);
       float segmentStart = sectionStart;
@@ -709,7 +691,7 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       break;
     }
     if (barSupportsSlideBehavior(m_hoveredInstance->barConfig) && m_hoveredInstance->sceneRoot != nullptr) {
-      revealAutoHideBar(*m_hoveredInstance);
+      updateHiding(*m_hoveredInstance);
     }
     break;
   }
@@ -718,11 +700,7 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       m_hoveredInstance->pointerInside = false;
       m_hoveredInstance->inputDispatcher.pointerLeave();
       updateAccordionExpansion(*m_hoveredInstance, nullptr);
-      const bool suppressAutoHide =
-          (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(*m_hoveredInstance) : false;
-      if (barPointerHideAllowed(*m_hoveredInstance) && !suppressAutoHide) {
-        startHideFadeOut(*m_hoveredInstance);
-      }
+      updateHiding(*m_hoveredInstance);
       m_hoveredInstance = nullptr;
     }
     break;
@@ -740,6 +718,9 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       break;
     }
     updateAccordionExpansion(*hovered, hovered->inputDispatcher.hoveredArea());
+    if (barHidesByIsland(hovered->barConfig)) {
+      updateHiding(*hovered);
+    }
     break;
   }
   case PointerEvent::Type::Button: {

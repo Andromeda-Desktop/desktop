@@ -12,51 +12,25 @@ A standalone application dock that displays pinned and running apps. Enabled by 
 enabled             = true       # set false to disable
 position            = "bottom"   # top | bottom | left | right
 active_monitor_only = false      # when true, only show apps/windows from the active monitor
-
-main_axis_padding   = 10          # inner padding along the icon row (main axis)
-cross_axis_padding  = 10          # inner padding perpendicular to the icon row
-item_spacing        = 10         # gap between items in pixels
-background_opacity  = 0.88
 compositor_blur     = true       # publish a compositor blur region for the dock
-border              = "outline_variant"  # color role or #RRGGBB for the dock outline
-border_width        = 0.0        # inside outline width in pixels; 0 disables it
-shadow              = true       # cast the global [shell.shadow]
-# radius_top_left   = 30         # optional per-corner overrides of the theme's dock.corner (0 to 80)
-concave_edge_corners = false     # carve the screen-edge corners inward; requires margin_edge = 0
-margin_ends         = 0          # inset from each end of the dock along its main axis
-margin_edge         = 12         # distance from the nearest screen edge (positive values float the dock)
 
 show_running        = true       # also show running apps not in the pinned list
-auto_hide           = false      # slide out when pointer leaves; reveal from edge trigger strip
-smart_auto_hide     = false      # show when the active workspace is empty; hide when it has windows
-reserve_space       = true       # reserve compositor exclusive zone / push windows away
-layer               = "top"      # top | overlay (overlay keeps the dock above fullscreen apps)
+hide                = "never"    # never | covered (a window is over it) | always
 
-active_scale        = 1.0        # icon scale for the focused app (clamped 0.1–1.75)
-inactive_scale      = 1.0        # icon scale for non-focused apps (clamped 0.1–1.0)
 magnification       = true       # magnify icons near the pointer (macOS-style)
 magnification_scale = 1.45       # max scale multiplier at the pointer center (1.0–2.0; 1.0 = off)
-active_opacity      = 1.0
-inactive_opacity    = 1.0
-show_instance_count = true       # badge with window count when an app has 2+ windows
 show_dots           = false      # running-window indicator dots below app icons
 
 launcher_position   = "start"    # none | start | end - optional launcher button on the dock
 launcher_icon       = "grid-dots" # Tabler glyph for the launcher button
-launcher_custom_image          = ""    # image path; overrides launcher_icon when set
-launcher_custom_image_colorize = false # tint the custom image with the icon color
 
 # Desktop entry IDs, StartupWMClass, or human-readable names
 pinned = ["firefox", "code", "kitty"]
 ```
 
-The icon size and the corner radius are theme values: `"dock.icon"` (24 to 80) and `"dock.corner"` (0 to 40) in `~/.config/andromeda/theme-overrides.toml` `[values]` (Settings, Dock). The old `icon_size` and `radius` keys in `[dock]` are ignored; values set in Settings move there once. Any `radius_*` key overrides just that corner. Per-monitor overrides keep `icon_size` (16 to 128) and `radius` (0 to 80).
+The icon size and the corner radius are theme values: `"dock.icon"` (24 to 80) and `"dock.corner"` (0 to 40) in `~/.config/andromeda/theme-overrides.toml` `[values]` (Settings, Dock). The old `icon_size` and `radius` keys in `[dock]` are ignored; values set in Settings move there once. Per-monitor overrides keep `icon_size` (16 to 128) and `radius` (0 to 80).
 
-`concave_edge_corners = true` inverts the two corners on the side that touches the screen edge, so the dock flares outward and blends into it. The corner radii still control the curve size. Only applies when the dock actually touches the edge (`margin_edge = 0`).
-
-`border_width` draws an inside outline using `border`.
-
-Shadow blur, offset, and alpha are global under `[shell.shadow]`. The dock only exposes `shadow = true|false`.
+Shadow blur, offset, and alpha are global under `[shell.shadow]`.
 
 `compositor_blur = true` publishes the dock's shape as a blur region when the compositor supports `ext-background-effect-v1`. Set it to `false` to clear the dock's blur request. It defaults to `true` and can be overridden per monitor. In the Settings GUI it lives under **Dock → Effects** and only appears when the compositor supports `ext-background-effect-v1`; on other compositors the key has no effect.
 
@@ -76,7 +50,7 @@ pinned              = ["firefox", "org.gnome.Nautilus"]
 match     = "DELL"
 enabled   = true
 position  = "left"
-auto_hide = true
+hide      = "always"
 ```
 
 Selectors use the same rules as bar monitor overrides: an exact connector name such as `eDP-1`, or a word-boundary token in the output description. `match` defaults to the subtable name, so `[dock.monitor."DP-1"]` works without an explicit `match` key.
@@ -108,15 +82,9 @@ If no match is found, a placeholder slot is reserved so the dock position is pre
 
 Dock application icons follow the global `[shell.app_icon_colorize]` / `[shell.app_icon_color]` settings (see [Shell → App icon colorization](/noctalia/configuration/shell/#app-icon-colorization)).
 
-Configure in **Settings → Appearance → Style → Icons**, or under `[shell]` in the Noctalia TOML config stack.
+Configure in **Settings → Appearance → Style → Icons**, or under `[shell]` in the Andromeda TOML config stack.
 
 ---
-
-## Active app emphasis
-
-- The focused app uses `active_scale` and `active_opacity`.
-- All other apps use `inactive_scale` and `inactive_opacity`.
-- Focus changes animate smoothly between the two states.
 
 ## Window actions and minimise state
 
@@ -131,7 +99,6 @@ Minimise features require a connected compositor backend reporting the window st
 When `magnification = true` (default), icons grow as the pointer moves along the dock - similar to the macOS dock. Icons under the pointer grow the most; nearby entries scale down smoothly with distance.
 
 - `magnification_scale` sets the maximum multiplier at the pointer center (default `1.45`, range `1.0`–`2.0`). At `1.0`, magnification is disabled even when `magnification` is on.
-- Magnification applies on top of `active_scale` / `inactive_scale`.
 - Icons may extend past the dock capsule into a small cross-axis pad (macOS-style); the background slab stays fixed size.
 - The launcher button participates when shown.
 - Hovering an entry shows a tooltip with its app name (launcher button shows **Launcher**).
@@ -150,29 +117,17 @@ Leaving the dock surface while dragging cancels the reorder. Tooltips are hidden
 
 ---
 
-## Auto-hide
+## Hiding
 
-Dock settings expose **Off**, **On**, and **Smart** as one control. In config they map to `auto_hide` and `smart_auto_hide`:
+`hide` sets when the dock leaves the screen edge. It can be set per monitor.
 
-- **Off**: `auto_hide = false`, `smart_auto_hide = false`
-- **On**: pointer auto-hide (`auto_hide = true`)
-- **Smart**: workspace-based hide (`smart_auto_hide = true`, `auto_hide = false`)
+- `never`: the dock stays, and windows keep clear of it.
+- `covered`: the dock leaves while a window is over it. A window that only touches it does not count.
+- `always`: the dock leaves whenever it is not in use.
 
-When `auto_hide = true`, the dock slides out after the pointer leaves and slides back in when the pointer reaches the matching screen edge trigger strip.
+With `covered` and `always`, windows use the whole screen, and the dock comes back when the pointer reaches its screen edge.
 
-### Smart auto-hide
-
-Set auto-hide to **Smart** in dock settings (or `smart_auto_hide = true` with `auto_hide = false` in config). The dock stays visible while the active workspace on that monitor is empty and hides when the workspace has windows.
-
-Windows reported as minimised by Andromeda, KDE Plasma, or labwc do not hide the dock. Minimising the last visible window keeps the dock visible; workspace occupancy and window counts still include minimised windows.
-
-- Mutually exclusive with pointer auto-hide; if both are set in config, smart auto-hide takes precedence.
-- Uses the same slide animation and edge reveal strip while hidden.
-- On compositors that report overview state (Niri), the dock is kept visible while overview is open.
-
-In the Andromeda overview the dock steps aside in every auto-hide mode: it slides out of view while the overview is open, takes no clicks, and slides back when the overview closes.
-
-`reserve_space` controls whether the dock keeps a compositor exclusive zone. With both auto-hide modes off, `reserve_space = true` keeps windows pushed away; `reserve_space = false` overlays the dock on top of full-screen clients. With pointer or smart auto-hide active, `reserve_space = false` retracts the dock as an overlay (no gap); `reserve_space = true` keeps the gap while the dock slides out of view.
+In the Andromeda overview the dock steps aside in every mode: it slides out of view while the overview is open, takes no clicks, and slides back when the overview closes.
 
 `layer` selects the Wayland layer-shell stacking layer (`top` or `overlay`). Use `overlay` so the dock stays reachable above fullscreen apps, the same idea as the bar's Wayland Layer setting.
 

@@ -1,5 +1,4 @@
 #include "shell/launcher/launcher_panel.h"
-#include "launcher/klipy_provider.h"
 #include "shell/panel/glass_piece.h"
 #include "wayland/drag_icon_surface.h"
 
@@ -56,8 +55,8 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
     return usesBrowserLayout() ? scaled(launcherSheetHeight()) : preferredHeight();
   }
   // Under the field: the tallest of the list (8 rows visible), the preview and the actions.
-  const bool strip = (m_ui.emojiStrip != nullptr && m_ui.emojiStrip->visible()) || (m_ui.packStrip != nullptr && m_ui.packStrip->visible());
-  // The mode or kind tabs stand over both sides; the sticker packs and emoji groups under the list alone.
+  const bool strip = m_ui.emojiStrip != nullptr && m_ui.emojiStrip->visible();
+  // The mode or kind tabs stand over both sides; the emoji groups under the list alone.
   const float tabs = pasteModeActive() || (m_ui.kindTabs != nullptr && m_ui.kindTabs->visible())
       ? Tokens::componentLauncherTabs * scale
       : 0.0F;
@@ -73,17 +72,15 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
   return field + tabs + std::max(list, side) + edge;
 }
 
-PanelPlacement LauncherPanel::panelPlacement() const noexcept {
-  return m_config != nullptr ? m_config->config().shell.panel.launcherPlacement : PanelPlacement::Floating;
-}
+PanelPlacement LauncherPanel::panelPlacement() const noexcept { return PanelPlacement::Floating; }
 
 void LauncherPanel::applyProviderConfig(LauncherProvider& provider) const {
+  constexpr std::string_view kLauncherProviderPrefix = "/";
   std::string triggerWord = std::string(provider.defaultPrefix());
-  std::string prefix = "/";
+  std::string prefix(kLauncherProviderPrefix);
   std::optional<bool> global;
   if (m_config != nullptr) {
     const auto& launcherCfg = m_config->config().shell.launcher;
-    prefix = launcherCfg.providerPrefix;
     if (provider.allowCustomPrefix()) {
       const std::string key = StringUtils::toLower(provider.id());
       auto it = std::ranges::find(launcherCfg.providers, key, &LauncherProviderConfig::name);
@@ -144,7 +141,7 @@ void LauncherPanel::prefetchAppIcons() {
   }
   // The size the next open resolves at: create() sets the layout mode and the panel scale only on open.
   const int size = static_cast<int>(std::round(launcherIconSize(launcherListStyleFrom(
-      usesBrowserLayout(), usesStartLayout(), m_config, shell::panel_surface::contentScale(m_config), panelCardOpacity()
+      usesBrowserLayout(), usesStartLayout(), m_config, shell::panel_surface::contentScale(m_config)
   ))));
   const std::uint64_t key = (desktopEntriesVersion() << 32U) ^ (IconResolver::themeGeneration() << 16U)
       ^ static_cast<std::uint64_t>(size);
@@ -344,7 +341,7 @@ void LauncherPanel::create() {
       .flexGrow = 1.0F,
   });
 
-  const LauncherListStyle initialStyle = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, scale, panelCardOpacity());
+  const LauncherListStyle initialStyle = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, scale);
   m_listAdapter = std::make_unique<LauncherResultAdapter>(initialStyle);
   m_gridAdapter = std::make_unique<LauncherAppGridAdapter>(initialStyle);
   m_listAdapter->setResults(&m_results);
@@ -404,18 +401,6 @@ void LauncherPanel::create() {
           },
       })
   );
-
-  // Stickers mode: pack chips under the grid; a click filters to that pack (DESIGN.md media modes).
-  resultsViewport->addChild(ui::row({
-      .out = &m_ui.packStrip,
-      .align = FlexAlign::Center,
-      .gap = Tokens::spaceP4 * scale,
-      .paddingH = Tokens::spaceP4 * scale,
-      .minHeight = Tokens::componentLauncherTabs * scale,
-      .fillWidth = true,
-      .visible = false,
-      .participatesInLayout = false,
-  }));
 
   // Emoji mode: one button per group under the grid; a click scrolls to that group (DESIGN.md media modes).
   resultsViewport->addChild(ui::row({
@@ -666,7 +651,7 @@ void LauncherPanel::refreshLauncherAppIconColorization() {
   if (m_listAdapter == nullptr || m_gridAdapter == nullptr || m_ui.grid == nullptr) {
     return;
   }
-  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity());
+  const LauncherListStyle style = launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale());
   m_listAdapter->setListStyle(style);
   m_gridAdapter->setListStyle(style);
   if (m_launcherSectionsAdapter != nullptr) {
@@ -808,6 +793,10 @@ void LauncherPanel::doLayout(Renderer& renderer, float width, float height) {
   syncLauncherViewLayout(&renderer);
   if (m_browserMode) {
     bindPreview(renderer);
+  }
+  if (m_ui.startFooter != nullptr) {
+    const Radii body = PanelManager::instance().bodyRadii();
+    m_ui.startFooter->setRadii(Radii{0.0F, 0.0F, body.br, body.bl});
   }
 
   m_ui.container->setSize(width, height);
@@ -951,7 +940,6 @@ void LauncherPanel::onClose() {
   m_actions = {};
   m_previewOpen = false;
   releasePreviewThumb();
-  stopPreviewGif();
   m_iconPrefetchTimer.start(std::chrono::seconds(1), [this] { prefetchAppIcons(); });
   if (m_actionsMenu != nullptr && m_actionsMenu->isOpen()) {
     m_actionsMenu->close();
@@ -972,10 +960,6 @@ void LauncherPanel::onClose() {
   m_scopedPlaceholder.clear();
   m_view.set(launcher_view::Default{});
   m_kindIndex = 0;
-  m_packIndex = 0;
-  if (auto* stickers = stickersProvider()) {
-    stickers->setPack({});
-  }
   if (auto* files = filesProvider()) {
     files->setScopeKind({});
   }
@@ -1079,7 +1063,7 @@ void LauncherPanel::onProviderResultsChanged(const LauncherProvider& provider) {
 InputArea* LauncherPanel::initialFocusArea() const { return m_ui.input != nullptr ? m_ui.input->inputArea() : nullptr; }
 
 bool LauncherPanel::ignorePointerEvent() const {
-  return m_config != nullptr && m_config->config().shell.launcher.ignoreMouse;
+  return false;
 }
 
 void LauncherPanel::onInputChanged(const std::string& text) {
@@ -1106,7 +1090,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   static const ShellConfig::LauncherConfig kDefaultLauncher{};
   const auto& launcher = m_config != nullptr ? m_config->config().shell.launcher : kDefaultLauncher;
   const bool trackUsage = m_config == nullptr || launcher.trackUsage;
-  m_searchBroker.setOverviewPrefix(m_config != nullptr ? launcher.providerPrefix : "/");
+  m_searchBroker.setOverviewPrefix("/");
   auto outcome = m_searchBroker.search({
       .text = text,
       .scopedProviderId = m_scopedProviderId,
@@ -1142,7 +1126,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   }
 
   const int iconTargetSize = static_cast<int>(
-      std::round(launcherIconSize(launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale(), panelCardOpacity())))
+      std::round(launcherIconSize(launcherListStyleFrom(m_browserMode, usesStartLayout(), m_config, contentScale())))
   );
   for (auto& result : m_allResults) {
     if (result.iconPath.empty() && !result.iconName.empty()) {
@@ -1282,7 +1266,6 @@ void LauncherPanel::applyEmptyState() {
   m_ui.emptyState->setVisible(empty);
   m_ui.emptyState->setParticipatesInLayout(empty);
   syncEmojiStrip();
-  syncPackStrip();
   if (m_browserMode && m_ui.body != nullptr && m_ui.results != nullptr) {
     const bool expanded = pillExpanded();
     m_ui.body->setVisible(expanded);
@@ -1312,14 +1295,6 @@ void LauncherPanel::applyEmptyState() {
     } else if (mode == "Emoji" && m_query.empty()) {
       glyph = "mood-smile";
       title = i18n::tr("launcher.empty.emoji");
-    } else if (mode == "Gifs") {
-      const auto it = std::ranges::find(m_providers, "Gifs", [](const auto& p) { return p->id(); });
-      const auto* gifs = it == m_providers.end() ? nullptr : dynamic_cast<const KlipyProvider*>(it->get());
-      if (gifs != nullptr && !gifs->failure().empty()) {
-        glyph = "gif";
-        title = i18n::tr("launcher.empty.gifs");
-        hint = gifs->failure();
-      }
     }
     m_ui.emptyLabel->setText(title);
     m_ui.emptyGlyph->setGlyph(glyph);

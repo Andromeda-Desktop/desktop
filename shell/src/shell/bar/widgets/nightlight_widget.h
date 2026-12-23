@@ -21,6 +21,5 @@ private:
   InputArea* m_area = nullptr;
   Glyph* m_glyph = nullptr;
   bool m_lastEnabled = false;
-  bool m_lastActive = false;
   bool m_lastForced = false;
 };

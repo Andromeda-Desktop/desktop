@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/glass_material.h"
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -35,17 +37,17 @@ public:
   void setAccent(double r, double g, double b);
   void setHighContrast(bool high);
   void setReducedMotion(bool reduce);
+  // org.andromeda.appearance animation-speed (a factor, 1 = default; 0: animations are off, every change is instant).
+  void setAnimationSpeed(double speed);
   // org.andromeda.appearance ui-scale and text-scale (factors, 1 = default): apps scale their windows and text;
   // corner-radius-scale (0..2, 1 = default) scales their corner radii.
   void setScales(double uiScale, double textScale, double cornerRadiusScale);
   // org.andromeda.appearance language: the shell's language tag; empty means each app reads its locale environment.
   void setLanguage(const std::string& language);
-  // org.andromeda.appearance glass, frost and liquid (0..1), reduce-transparency and compositor-blur (1 = on): apps
-  // take the same glass material as the shell.
-  void setGlass(double glass, double frost, double liquid, bool reduceTransparency, bool compositorBlur);
-  // org.andromeda.appearance glass-style (glass::Style: 0 frosted, 1 liquid, 2 clear, 3 tinted), edge-reflection (1 = on),
-  // liquid-tint and liquid-blur (0..1).
-  void setGlassStyle(std::uint32_t style, bool edgeReflection, double liquidTint, double liquidBlur);
+  // org.andromeda.appearance glass-tint, glass-blur, glass-lens, window-glass-tint and window-glass-blur (0..1),
+  // edge-reflection, reduce-transparency and compositor-blur (1 = on): apps take the same glass material as the shell.
+  // Installed older apps read glass, frost, liquid, glass-style, liquid-tint and liquid-blur, set from the same sliders.
+  void setGlass(const glass::Settings& settings, bool compositorBlur);
   // org.gnome.desktop.wm.preferences button-layout: GTK and Chromium title bars show minimize, maximize and close
   // on the same side as the compositor's title bars.
   void setButtonsLeft(bool left);
@@ -59,19 +61,25 @@ public:
     std::array<double, 3> accent{-1.0, -1.0, -1.0};
     std::uint32_t contrast = 0;
     std::uint32_t reducedMotion = 0;
+    double animationSpeed = 1.0;
     std::uint32_t pureBlack = 0;
     double uiScale = 1.0;
     double textScale = 1.0;
     double cornerRadiusScale = 1.0;
     std::string language;
-    double glass = 1.0;
-    double frost = 1.0;
-    double liquid = 0.5;
+    double glassTint = 0.0;
+    double glassBlur = 0.5;
+    double glassLens = 0.5;
+    double windowGlassTint = 0.5;
+    double windowGlassBlur = 0.4;
     std::uint32_t reduceTransparency = 0;
     std::uint32_t compositorBlur = 0;
-    std::uint32_t glassStyle = 0;
     std::uint32_t edgeReflection = 1;
-    double liquidTint = 0.15;
+    double glass = 0.5;
+    double frost = 0.4;
+    double liquid = 0.5;
+    std::uint32_t glassStyle = 1;
+    double liquidTint = 0.5;
     double liquidBlur = 0.1;
     std::string buttonLayout = ":minimize,maximize,close";
     bool operator==(const Values&) const = default;

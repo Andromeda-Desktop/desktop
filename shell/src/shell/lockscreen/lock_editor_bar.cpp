@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
@@ -16,19 +17,6 @@
 
 namespace {
 
-  // Dark scheme over the wallpaper (mock section 2, rulebook 9.15).
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kLabel3 = rgba(1.0F, 1.0F, 1.0F, 0.46F);
-  // The surface's own preview lies behind the bar, out of the compositor blur's reach: dark thick tint 0.92.
-  constexpr Color kThick = rgba(32.0F / 255.0F, 32.0F / 255.0F, 36.0F / 255.0F, 0.62F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 0.10F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 0.16F);
-  constexpr Color kOn = rgba(1.0F, 1.0F, 1.0F, 0.92F);
-  constexpr Color kOnText = rgba(20.0F / 255.0F, 20.0F / 255.0F, 24.0F / 255.0F, 1.0F);
-  constexpr Color kAccent = rgba(97.0F / 255.0F, 89.0F / 255.0F, 245.0F / 255.0F, 1.0F);
-  constexpr Color kAccentText = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
   constexpr Color kClear = rgba(0.0F, 0.0F, 0.0F, 0.0F);
 
   constexpr float kTop = 16.0F;
@@ -132,18 +120,18 @@ void LockEditorBar::layoutChip(
 ) {
   chip.label->setFontSize(Tokens::typeBody.size * s);
   chip.label->setFontWeight(on ? FontWeight::SemiBold : FontWeight::Medium);
-  chip.label->setColor(on ? kOnText : enabled ? kLabel2 : kLabel3);
+  chip.label->setColor(on ? lock_ink::pickedInk() : enabled ? lock_ink::ink2() : lock_ink::ink3());
   chip.label->measure(renderer);
   const float h = kChipHeight * s;
   const float w = std::round(chip.label->width() + kChipPad * 2.0F * s);
   chip.rect = {x, y, w, h};
   const bool hover = m_state.hover == Hit{Target::Segment, static_cast<int>(&chip - m_segments.data())};
-  const Color fill = on ? kOn : (hover && enabled) ? kFill1 : kClear;
+  const Color fill = on ? lock_ink::picked() : (hover && enabled) ? lock_ink::fill2() : kClear;
   place(
       chip.bg, x, y, w, h,
       RoundedRectStyle{
           .fill = fill,
-          .border = focusedChip ? kAccentText : kClear,
+          .border = focusedChip ? lock_ink::accentText() : kClear,
           .radius = h * 0.5F,
           .borderWidth = focusedChip ? 2.0F * s : 0.0F,
       }
@@ -172,7 +160,7 @@ void LockEditorBar::layout(Renderer& renderer, float sw, float scale) {
   const auto layoutSnap = [&](float x, float y) {
     const bool focusedSnap = focused(Target::Snap, -1);
     m_snap.label->setFontSize(Tokens::typeBody.size * s);
-    m_snap.label->setColor(m_state.snapZones ? kLabel1 : kLabel2);
+    m_snap.label->setColor(m_state.snapZones ? lock_ink::ink1() : lock_ink::ink2());
     m_snap.label->measure(renderer);
     const float h = kChipHeight * s;
     const float w = std::round(m_snap.label->width() + kChipPad * 2.0F * s);
@@ -180,8 +168,8 @@ void LockEditorBar::layout(Renderer& renderer, float sw, float scale) {
     const bool hover = m_state.hover == Hit{Target::Snap, -1};
     place(m_snap.bg, x, y, w, h,
           RoundedRectStyle{
-              .fill = m_state.snapZones || hover ? kFill1 : kClear,
-              .border = focusedSnap ? kAccentText : kClear,
+              .fill = m_state.snapZones || hover ? lock_ink::fill2() : kClear,
+              .border = focusedSnap ? lock_ink::accentText() : kClear,
               .radius = h * 0.5F,
               .borderWidth = focusedSnap ? 2.0F * s : 0.0F,
           });
@@ -209,7 +197,9 @@ void LockEditorBar::layout(Renderer& renderer, float sw, float scale) {
   const float barH = kBarHeight * s;
   m_barRect = {barX, barY, width, barH};
   place(m_barBg, barX, barY, width, barH,
-        RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = barH * 0.5F, .borderWidth = 0.5F * s});
+        RoundedRectStyle{
+            .fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = barH * 0.5F, .borderWidth = 0.5F * s
+        });
 
   float x = barX + kBarPad * s;
   const float chipY = barY + kBarPad * s;
@@ -225,15 +215,15 @@ void LockEditorBar::layout(Renderer& renderer, float sw, float scale) {
   x += 8.0F * s - kBarPad * s;
   const float chipH = kChipHeight * s;
   m_done.rect = {x, chipY, doneW, chipH};
-  place(m_done.bg, x, chipY, doneW, chipH, RoundedRectStyle{.fill = kAccent, .radius = chipH * 0.5F});
-  m_done.label->setColor(rgba(1.0F, 1.0F, 1.0F, 1.0F));
+  place(m_done.bg, x, chipY, doneW, chipH, RoundedRectStyle{.fill = lock_ink::accent(), .radius = chipH * 0.5F});
+  m_done.label->setColor(lock_ink::onAccent());
   m_done.label->setPosition(std::round(x + kChipPad * s), std::round(chipY + (chipH - m_done.label->height()) * 0.5F));
   const bool doneFocus = focused(Target::Done, -1);
   m_doneFocus->setVisible(doneFocus);
   if (doneFocus) {
     const float g = 3.0F * s;
     place(m_doneFocus, x - g, chipY - g, doneW + g * 2.0F, chipH + g * 2.0F,
-          RoundedRectStyle{.fill = kClear, .border = kAccentText, .radius = chipH * 0.5F + g, .borderWidth = Style::focusRingWidth * s});
+          RoundedRectStyle{.fill = kClear, .border = lock_ink::accentText(), .radius = chipH * 0.5F + g, .borderWidth = Style::focusRingWidth * s});
   }
 
   layoutPanel(renderer, sw, s);
@@ -268,7 +258,7 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
 
   m_layoutTitle->setText(i18n::tr("lockscreen.editor.layout"));
   m_layoutTitle->setFontSize(Tokens::typeTitle3.size * s);
-  m_layoutTitle->setColor(kLabel1);
+  m_layoutTitle->setColor(lock_ink::ink1());
   m_layoutTitle->measure(renderer);
   m_layoutTitle->setPosition(x + pad, cy);
   cy += m_layoutTitle->height() + kGap * s;
@@ -284,8 +274,8 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
     const bool hover = m_state.hover == Hit{Target::LayoutCard, i};
     place(card.bg, cx, cy, cardW, cardH,
           RoundedRectStyle{
-              .fill = hover ? kFill2 : kFill1,
-              .border = ring ? kAccentText : kClear,
+              .fill = hover ? lock_ink::fill3() : lock_ink::fill2(),
+              .border = ring ? lock_ink::accentText() : kClear,
               .radius = Style::scaledRadius(Tokens::radiusR16, s),
               .borderWidth = ring ? (focused(Target::LayoutCard, i) && !selected ? 1.5F : 2.0F) * s : 0.0F,
           });
@@ -311,16 +301,16 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
       clockY = cy + 40.0F * s;
     }
     place(card.clock, std::round(clockX), std::round(clockY), clockW, clockH,
-          RoundedRectStyle{.fill = kLabel2, .radius = Style::scaledRadius(Tokens::radiusR4, s)});
+          RoundedRectStyle{.fill = lock_ink::ink2(), .radius = Style::scaledRadius(Tokens::radiusR4, s)});
     const float lineW = i == 3 ? 0.0F : 96.0F * s;
     card.line->setVisible(lineW > 0.0F);
     const float lineX = i == 0 ? cx + (cardW - lineW) * 0.5F : clockX;
     const float lineH = 10.0F * s;
     place(card.line, std::round(lineX), std::round(clockY + clockH + 8.0F * s), lineW, lineH,
-          RoundedRectStyle{.fill = kFill2, .radius = lineH * 0.5F});
+          RoundedRectStyle{.fill = lock_ink::fill3(), .radius = lineH * 0.5F});
     card.label->setText(i18n::tr(std::string("lockscreen.editor.layouts.") + kLayoutNames[static_cast<std::size_t>(i)]));
     card.label->setFontSize(Tokens::typeFootnote.size * s);
-    card.label->setColor(kLabel2);
+    card.label->setColor(lock_ink::ink2());
     card.label->setMaxWidth(cardW - 24.0F * s);
     card.label->measure(renderer);
     card.label->setPosition(std::round(cx + 12.0F * s), std::round(cy + cardH - 8.0F * s - card.label->height()));
@@ -329,7 +319,7 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
 
   m_themeTitle->setText(i18n::tr("lockscreen.editor.theme"));
   m_themeTitle->setFontSize(Tokens::typeTitle3.size * s);
-  m_themeTitle->setColor(kLabel1);
+  m_themeTitle->setColor(lock_ink::ink1());
   m_themeTitle->measure(renderer);
   m_themeTitle->setPosition(x + pad, cy);
   cy += m_themeTitle->height() + kGap * s;
@@ -342,8 +332,8 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
     layoutChip(renderer, chip, tx, cy, s, on, true, focused(Target::ThemeChip, i));
     if (!on) {
       chip.bg->setStyle(RoundedRectStyle{
-          .fill = m_state.hover == Hit{Target::ThemeChip, i} ? kFill2 : kFill1,
-          .border = focused(Target::ThemeChip, i) ? kAccentText : kClear,
+          .fill = m_state.hover == Hit{Target::ThemeChip, i} ? lock_ink::fill3() : lock_ink::fill2(),
+          .border = focused(Target::ThemeChip, i) ? lock_ink::accentText() : kClear,
           .radius = chip.rect.h * 0.5F,
           .borderWidth = focused(Target::ThemeChip, i) ? 2.0F * s : 0.0F,
       });
@@ -352,7 +342,7 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
   }
   m_themeNote->setText(i18n::tr(m_state.theme == 0 ? "lockscreen.editor.theme-note" : "lockscreen.editor.theme-note-ryoku"));
   m_themeNote->setFontSize(Tokens::typeFootnote.size * s);
-  m_themeNote->setColor(kLabel2);
+  m_themeNote->setColor(lock_ink::ink2());
   m_themeNote->setMaxWidth(x + w - pad - tx - 8.0F * s);
   m_themeNote->measure(renderer);
   m_themeNote->setPosition(
@@ -362,7 +352,7 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
 
   m_panelRect = {x, y, w, cy - y};
   place(m_panelBg, x, y, w, cy - y,
-        RoundedRectStyle{.fill = kThick, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
+        RoundedRectStyle{.fill = lock_ink::glassEditor(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR28, s), .borderWidth = 0.5F * s});
 }
 
 LockEditorBar::Hit LockEditorBar::hitTest(float x, float y) const {

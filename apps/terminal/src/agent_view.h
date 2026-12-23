@@ -124,6 +124,15 @@ namespace term {
     void jumpToEnd();
     [[nodiscard]] std::vector<agent::Session::Command> slashMatches() const;
     void syncSlash();
+    // A card over the log (rulebook P10): grows from the composer and returns toward it.
+    struct Popover {
+      Flex* card = nullptr;
+      Box* shadow = nullptr; // empty for none
+      bool open = false;     // a closing card stays visible, without input
+      std::uint32_t scale = 0;
+      std::uint32_t fade = 0;
+    };
+    void showPopover(Popover& popover, bool open);
     [[nodiscard]] bool atBottom() const;
 
     agent::Host& m_host;
@@ -133,10 +142,9 @@ namespace term {
     float m_lastWidth = 0.0F; // the width of the item being built
     Flex* m_root = nullptr;
     Flex* m_composer = nullptr;
-    Flex* m_jump = nullptr;  // holds the jump pill while it shows
-    Box* m_jumpShadow = nullptr;
+    Popover m_jump; // holds the jump pill
     std::size_t m_seen = 0;  // items the user has seen at the bottom of the log
-    Flex* m_slash = nullptr; // the slash command menu over the composer
+    Popover m_slash; // the slash command menu over the composer
     std::size_t m_slashSelected = 0;
     std::string m_slashDismissed; // the composer text Esc closed the menu at
     VirtualListView* m_log = nullptr;

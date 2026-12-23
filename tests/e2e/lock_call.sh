@@ -2,7 +2,7 @@
 # Rulebook 9.15 call card on the lock screen, against a real andromeda-linkd, a headless phone and mock_gaze.py. Proves:
 # a call that rings while locked shows the call card; Decline on the card does not reach the phone while the session
 # is locked; the next unlock (face match) declines that call; an unlock without Decline leaves a ringing call alone;
-# the same card and Decline work with the lock delegated to `noctalia lock`. No password is ever submitted. Writes
+# the same card and Decline work with the lock delegated to `andromeda-shell lock`. No password is ever submitted. Writes
 # call-card.png, decline-pending.png, call-card-process.png, media-process.png, steps.txt, hold.jsonl, calls.txt to $OUT
 # (default ./artifacts/lock-call).
 set -euo pipefail
@@ -85,7 +85,7 @@ with_noctalia '
   [[ $(declines) == 1 ]] || fail "an unlock without Decline declined the call"
   step "unlock without Decline: the ringing call stays"
 
-  # Delegated: the lock process (`noctalia lock`) draws the lock; its own read-only Link1 client feeds the card.
+  # Delegated: the lock process (`andromeda-shell lock`) draws the lock; its own read-only Link1 client feeds the card.
   say "call {\"state\":\"idle\"}"
   "$NOCTALIA" lock > "$OUT/lock-process.log" 2>&1 &
   lockproc=$!

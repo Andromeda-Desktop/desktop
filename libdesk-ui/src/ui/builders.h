@@ -643,6 +643,17 @@ namespace ui {
     std::vector<std::unique_ptr<Node>> trailing; // control_s nodes after the field; use instead of a keycap
   };
 
+  // Rulebook 9.13: the centred column of a view with nothing to show. It grows to fill its parent's main axis.
+  struct EmptyStateProps {
+    std::string glyph;
+    std::string title;
+    std::string body; // the hint, two lines at most; empty: none
+    TextEllipsize titleEllipsize = TextEllipsize::End; // Middle for a title that ends in a file name
+    std::unique_ptr<Node> action; // one regular button, or what stands in its place; null: none
+    float scale = 1.0F;
+  };
+
+  [[nodiscard]] std::unique_ptr<Flex> emptyState(EmptyStateProps props);
   [[nodiscard]] std::unique_ptr<Flex> keycap(const KeycapProps& props);
   [[nodiscard]] std::unique_ptr<Flex> searchCapsule(SearchCapsuleProps props);
   [[nodiscard]] std::unique_ptr<Flex> flex(FlexDirection direction, const FlexProps& props);

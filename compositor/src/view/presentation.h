@@ -6,6 +6,7 @@ extern "C" {
 #include <wlr/util/box.h>
 }
 
+#include <array>
 #include <cstdint>
 
 struct wlr_scene_node;
@@ -35,9 +36,16 @@ namespace andromeda {
     // True when an animation is already heading exactly here, so a repeated
     // layout pass does not restart it from the current interpolated size.
     [[nodiscard]] bool targeting(int width, int height) const;
+    [[nodiscard]] std::array<int, 2> targetSize() const {
+      return {static_cast<int>(m_animW.target()), static_cast<int>(m_animH.target())};
+    }
     // Start from the presented size, not the committed one: mid-animation
     // retargets must continue from what is on screen.
     void animateTo(int width, int height, int durationMs, const AnimationCurve& curve = AnimationCurve{});
+    // Start from the presented size at `speed`, width and height in px per second.
+    void settleTo(int width, int height, const SpringConfig& spring, std::array<double, 2> speed);
+    // Width and height, px per second; 0 at rest.
+    [[nodiscard]] std::array<double, 2> speed() const;
     void snapTo(int width, int height);
     // Advance both axes. Returns true when the presented size moved this tick,
     // which is the caller's cue to re-derive everything drawn from it.
@@ -68,10 +76,11 @@ namespace andromeda {
 
     // Present the buffer at the animated size. `content` and `surfaceClip` use surface coordinates. A scene clip
     // alone cannot express this, because it crops 1:1 and caps the destination at the committed surface size. A
-    // `content` the size of `geometry` draws 1:1, shifted by `shiftX`, `shiftY` inside the clip.
+    // `content` the size of `geometry` draws 1:1, shifted by `shiftX`, `shiftY` inside the clip; with `extend`,
+    // its edge pixels repeat up to the clip edge.
     void applyCrop(
         wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& geometry, const wlr_box& content,
-        const wlr_box& surfaceClip, int shiftX = 0, int shiftY = 0
+        const wlr_box& surfaceClip, int shiftX = 0, int shiftY = 0, bool extend = false
     ) const;
     // Undo applyCrop: real buffer size, no source box.
     void resetCrop(wlr_scene_tree* tree, wlr_surface* surface) const;

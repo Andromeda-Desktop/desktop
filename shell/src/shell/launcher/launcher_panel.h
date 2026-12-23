@@ -39,7 +39,6 @@ class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
 class FilesProvider;
-class KlipyProvider;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -105,6 +104,7 @@ public:
   [[nodiscard]] float preferredWidth() const override;
   [[nodiscard]] float preferredHeight() const override;
   [[nodiscard]] bool fitsContentHeight() const noexcept override { return usesBrowserLayout() || usesStartLayout(); }
+  [[nodiscard]] bool centersWithCenterLane() const override { return usesStartLayout(); }
   [[nodiscard]] float centerTopFraction() const noexcept override { return usesBrowserLayout() ? 0.2F : 0.0F; }
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
   // The search sheet is one glass piece: the search line, the list and what stands beside it.
@@ -233,11 +233,8 @@ private:
   [[nodiscard]] bool modeDropOn(std::size_t index) const;
   void toggleModeDrop(std::size_t index);
   void syncEmojiStrip();
-  void syncPackStrip();
   [[nodiscard]] bool pillExpanded() const;
   [[nodiscard]] FilesProvider* filesProvider() const;
-  [[nodiscard]] KlipyProvider* stickersProvider() const;
-  void setStickerPack(std::size_t index);
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;
@@ -297,6 +294,7 @@ private:
     Flex* startAllHead = nullptr;
     Button* startViewButton = nullptr;
     Button* startBack = nullptr;
+    Flex* startFooter = nullptr;
     Button* startFiles = nullptr;
     VirtualGridView* startCardGrid = nullptr;
     Label* startName = nullptr;
@@ -336,7 +334,6 @@ private:
     // Media modes (DESIGN.md "Launcher media modes"): the provider the tabs scope the search to; empty = search.
     Flex* modeTabs = nullptr;
     Flex* emojiStrip = nullptr;
-    Flex* packStrip = nullptr;
     // Beside the list: a file's picture, name, size and age, or a clipboard entry's content.
     Flex* previewPane = nullptr;
     Image* previewImage = nullptr;
@@ -396,19 +393,6 @@ private:
   ThumbnailService* m_thumbnails = nullptr;
   ThumbnailService::Subscription m_thumbnailUploads;
   void releasePreviewThumb();
-  // Frames of the animated GIF preview; the textures belong to the panel and unload on change or close.
-  struct PreviewFrame {
-    TextureHandle handle;
-    std::chrono::milliseconds duration{0};
-  };
-  std::vector<PreviewFrame> m_previewFrames;
-  std::size_t m_previewFrame = 0;
-  std::string m_previewGifPath;
-  Renderer* m_previewRenderer = nullptr;
-  Timer m_previewFrameTimer;
-  bool playPreviewGif(Renderer& renderer, const std::string& path);
-  void stopPreviewGif();
-  void showNextPreviewFrame();
   struct ActionsView {
     bool open = false;
     std::string providerId;
@@ -424,13 +408,12 @@ private:
   ActionsView m_actions;
   std::string m_previewIconPath;
   std::size_t m_kindIndex = 0; // index into kFileKinds
-  std::size_t m_packIndex = 0;
   launcher_view::State<BrowserViewState> m_view;
   [[nodiscard]] bool filesScope() const noexcept { return m_view.is<launcher_view::Files>(); }
   [[nodiscard]] bool appsView() const noexcept { return m_view.is<launcher_view::Apps>(); }
   [[nodiscard]] bool previewSplit() const noexcept {
     const std::string_view mode = modeProviderId();
-    return !m_results.empty() && (mode == "Clipboard" || mode == "Gifs" || (m_previewOpen && mode.empty()));
+    return !m_results.empty() && (mode == "Clipboard" || (m_previewOpen && mode.empty()));
   }
   [[nodiscard]] std::string_view modeProviderId() const noexcept { return m_view.mediaProviderId(); }
   // A paste mode (clipboard, emoji, ...) shows the mode tabs and pastes; the power mode runs its rows.
@@ -439,10 +422,7 @@ private:
   // Leaves a provider view for plain search; the Files and overview views stay.
   void leaveProviderView();
   bool m_launcherShowIcons = true;
-  bool m_launcherShowAppOriginIndicator = true;
-  bool m_launcherCompact = false;
   bool m_launcherAppGrid = false;
-  bool m_launcherListItemBackground = false;
   bool m_usingAppGrid = false;
   ResultsTransition m_pendingResultsTransition = ResultsTransition::None;
   float m_launcherRowHeight = 0.0F;

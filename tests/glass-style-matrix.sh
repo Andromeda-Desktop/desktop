@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Glass style matrix: every wallpaper x glass setting x surface gets a screenshot and its frame cost while text scrolls
+# Glass matrix: every wallpaper x glass setting x surface gets a screenshot and its frame cost while text scrolls
 # behind the glass. Inside a Wayland session it runs nested in a window (that session's GPU and vsync); without one
 # (over SSH on the test laptop) it runs headless at MODE on this machine's GPU.
 # Usage: tests/glass-style-matrix.sh. Env: OUT, SECONDS_PER (default 4), MODE (headless, default 1920x1080@60), WALLS,
 # CONFIGS, SURFACES (space lists), SCHEME (dark|light), FOOT (0: no scrolling text window, the wallpaper shows),
-# PHOTO (an image file, the wall named photo).
-# Surfaces: desktop launcher cc settings toast menu (the desktop context menu). $OUT/index.html shows every shot.
+# PHOTO (an image file, the wall named photo), SHELL_CONFIG (TOML added to the shell's config, for example a dock).
+# Surfaces: desktop launcher calendar clipboard cc settings toast osd switcher menu (the desktop context menu).
+# $OUT/index.html shows every shot.
 # Report: $OUT/report.txt, one row per cell: frames, GPU p50/p99 ms (frame log col 4), CPU record p50/p99 ms (col 12),
 # GPU execution p50/p99 ms (col 13), mean blur kpx (col 6), compositor and shell CPU %. Shots: $OUT/<wall>/<config>-<surface>.png.
 set -euo pipefail
@@ -15,7 +16,7 @@ ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
 NOCTALIA=${NOCTALIA:-$ROOT/shell/build-f7/andromeda-shell}
 SECONDS_PER=${SECONDS_PER:-4}
 WALLS=${WALLS:-"light dark colour text"}
-CONFIGS=${CONFIGS:-"rt frosted frosted-noedge frosted-user liquid liquid-clear liquid-tinted"}
+CONFIGS=${CONFIGS:-"rt default tinted frosted frosted-noedge soft strong"}
 SURFACES=${SURFACES:-"desktop launcher cc settings toast"}
 MODE=${MODE:-1920x1080@60}
 SCHEME=${SCHEME:-dark}
@@ -58,19 +59,17 @@ cp "$RUNTIME/andromeda.toml" "$RUNTIME/base.toml"
 printf '\n[theme]\nmode = "%s"\n\n[desktop_icons]\nenabled = true\nstart_corner = "top_right"\n' "$SCHEME" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 # No idle power-off: a headless run gets no input for its whole length.
-printf '\n[idle]\nbehaviors = []\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+printf '\n[idle]\nbehaviors = []\n%s\n' "${SHELL_CONFIG:-}" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 # The [appearance] keys of each glass setting.
 cat > "$RUNTIME/configs" <<'CFG'
 rt reduce_transparency = true
-frosted glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = true
-frosted-noedge glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = false
-frosted-user glass_style = "frosted"|glass = 0.45|frost = 0.05|edge_reflection = true
-liquid glass_style = "liquid"|liquid_tint = 0.15|liquid_blur = 0.1|liquid = 0.5
-liquid-clear glass_style = "liquid"|liquid_tint = 0.0|liquid_blur = 0.0|liquid = 1.0
-liquid-tinted glass_style = "liquid"|liquid_tint = 0.5|liquid_blur = 1.0|liquid = 0.5
-liquid-light glass_style = "liquid"|liquid_tint = 0.8|liquid_blur = 0.1|liquid = 0.5
-clear glass_style = "clear"|liquid = 0.5
-tinted glass_style = "tinted"|edge_reflection = true
+contrast increase_contrast = true
+default glass_tint = 0.0|glass_blur = 0.5|glass_lens = 0.5
+tinted glass_tint = 0.5|window_glass_tint = 0.75
+frosted glass_tint = 1.0|window_glass_tint = 1.0|window_glass_blur = 0.6
+frosted-noedge glass_tint = 1.0|window_glass_tint = 1.0|window_glass_blur = 0.6|edge_reflection = false
+soft glass_blur = 0.0|window_glass_tint = 0.0|window_glass_blur = 0.0
+strong glass_blur = 1.0|glass_lens = 1.0|window_glass_blur = 1.0
 CFG
 export RUNTIME WALLDIR WALLS CONFIGS SURFACES SECONDS_PER SCHEME FOOT POINTER MODE
 with_noctalia '
@@ -78,10 +77,16 @@ with_noctalia '
   ticks() { awk "{print \$14 + \$15}" "/proc/$1/stat" 2> /dev/null || echo 0; }
   settle() { "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null; sleep 0.8; }
   close_all() {
-    for p in launcher control-center; do "$NOCTALIA" msg panel-close "$p" > /dev/null 2>&1 || true; done
+    for p in launcher clipboard control-center; do "$NOCTALIA" msg panel-close "$p" > /dev/null 2>&1 || true; done
     "$NOCTALIA" msg settings-close > /dev/null 2>&1 || true
+    if [[ ${#windows[@]} -gt 0 ]]; then
+      "$NOCTALIA" msg window-switcher close > /dev/null 2>&1 || true
+      kill "${windows[@]}" 2> /dev/null || true
+      windows=()
+    fi
     settle
   }
+  windows=()
   comp=$(pgrep -f -n "andromeda -c $RUNTIME/andromeda.toml")
   shellpid=$(pgrep -f -n -x "$NOCTALIA")
   if [[ $FOOT == 1 ]]; then
@@ -106,7 +111,19 @@ with_noctalia '
         case $surface in
           desktop) ;;
           launcher) "$NOCTALIA" msg panel-open launcher > /dev/null ;;
+          calendar) "$NOCTALIA" msg panel-open control-center calendar > /dev/null ;;
+          clipboard) "$NOCTALIA" msg panel-open clipboard > /dev/null ;;
           cc) "$NOCTALIA" msg panel-open control-center > /dev/null ;;
+          # The card closes after 1.5 s: show it again until the shot is taken.
+          osd) (while "$NOCTALIA" msg osd-show volume-high 60% > /dev/null; do sleep 0.8; done) & windows+=($!) ;;
+          switcher)
+            for title in Notes Mail Build; do
+              foot --title "$title" sh -c "sleep 60" > /dev/null 2>&1 &
+              windows+=($!)
+            done
+            sleep 1
+            "$NOCTALIA" msg window-switcher > /dev/null
+            ;;
           settings) "$NOCTALIA" msg settings-open appearance > /dev/null ;;
           toast) "$NOCTALIA" msg notification-show "Glass $wall $config" "Body text over the backdrop to read" > /dev/null ;;
           menu) "$POINTER" "$out_w" "$out_h" move $((out_w / 3)) $((out_h / 6)) click 273 > /dev/null ;;

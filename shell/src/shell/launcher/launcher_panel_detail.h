@@ -18,10 +18,6 @@
 #include "launcher/app_provider.h"
 #include "launcher/clipboard_provider.h"
 #include "launcher/files_provider.h"
-#include "launcher/klipy_provider.h"
-#include "render/core/image_decoder.h"
-#include "render/core/texture_manager.h"
-#include "util/file_utils.h"
 #include "launcher/search_ranker.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/async_texture_cache.h"
@@ -91,25 +87,19 @@ namespace launcher_detail {
   constexpr float kBehindOpacity = 0.42F; // result rows behind the open actions
   // Minimum trimmed query length before prefixed opt-in providers join the global search.
   constexpr float kIconSizeDefault = 32.0F;
-  constexpr float kIconSizeCompact = 24.0F;
   constexpr std::size_t kAppGridColumns = 6;
   // The apps grid beside the category list (rulebook 9.14).
   constexpr std::size_t kAppGridColumnsBesideCategories = 5;
   constexpr std::size_t kEmojiColumns = 12;
   constexpr std::size_t kMaxSectionColumns = kEmojiColumns;
-  // Klipy "sm" GIFs are short loops; the caps bound GPU memory for a hostile file.
-  constexpr int kMaxPreviewGifFrames = 120;
-  constexpr std::size_t kMaxPreviewGifBytes = 64ULL * 1024 * 1024;
 
-  // Cell grids of the media modes: emoji glyphs, or GIF and sticker thumbnails.
-  enum class CellGrid : std::uint8_t { None, Emoji, Gif, Sticker };
+  // Cell grids of the media modes: emoji glyphs, or sticker thumbnails.
+  enum class CellGrid : std::uint8_t { None, Emoji, Sticker };
 
   [[nodiscard]] inline std::size_t cellColumns(CellGrid grid) {
     switch (grid) {
     case CellGrid::Emoji:
       return kEmojiColumns;
-    case CellGrid::Gif:
-      return 3;
     case CellGrid::Sticker:
       return 4;
     case CellGrid::None:
@@ -120,8 +110,6 @@ namespace launcher_detail {
 
   [[nodiscard]] inline float cellRowHeight(CellGrid grid) {
     switch (grid) {
-    case CellGrid::Gif:
-      return Tokens::componentLauncherGifCell;
     case CellGrid::Sticker:
       return Tokens::componentLauncherStickerCell;
     case CellGrid::Emoji:
@@ -155,12 +143,8 @@ namespace launcher_detail {
     return std::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
   }
   // Tab order of the media modes; a mode shows only when its provider is registered.
-  constexpr std::array<std::string_view, 5> kModeProviders{"Clipboard", "Emoji", "Gifs", "Stickers", "Symbols"};
+  constexpr std::array<std::string_view, 4> kModeProviders{"Clipboard", "Emoji", "Stickers", "Symbols"};
   // Files scope kind chips: the daemon's kind word ("" = all) and the label key under launcher.files.kinds.
-  // Sticker packs: provider pack word, translation key.
-  constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kStickerPacks{{
-      {"", "all"}, {"klipy", "klipy"}, {"fluent", "fluent"},
-  }};
   constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kFileKinds{{
       {"", "all"}, {"folder", "folder"}, {"pdf", "pdf"}, {"image", "image"}, {"video", "video"},
       {"audio", "audio"}, {"doc", "doc"}, {"sheet", "sheet"}, {"slides", "slides"},
@@ -205,7 +189,7 @@ namespace launcher_detail {
 
   [[nodiscard]] inline bool isDetailPresentation(const LauncherResult& result) { return result.presentation == "detail"; }
   [[nodiscard]] inline bool isMediaPresentation(const LauncherResult& result) {
-    return result.presentation == "gif" || result.presentation == "sticker" || result.presentation == "file-image";
+    return result.presentation == "sticker" || result.presentation == "file-image";
   }
 
   [[nodiscard]] inline std::string providerOverviewId(std::string_view prefix) {
@@ -217,8 +201,6 @@ namespace launcher_detail {
   struct LauncherListStyle {
     float scale = 1.0F;
     bool showIcons = true;
-    bool showAppOriginIndicator = true;
-    bool compact = false;
     // Rulebook 9.14 pill rows: icon 24, one line, lens selection.
     bool pill = false;
     // Start sheet tiles: icon 32, two caption lines, r 8.
@@ -228,21 +210,20 @@ namespace launcher_detail {
     // The actions are open: the list steps back and only the current row keeps its strength.
     bool behind = false;
     std::optional<ColorSpec> appIconColorizeTint;
-    std::optional<ColorSpec> listItemBackground;
   };
 
   [[nodiscard]] inline float launcherIconSize(const LauncherListStyle& style) {
     if (style.pill) {
       return Tokens::componentLauncherRowIcon * style.scale;
     }
-    return (style.compact ? kIconSizeCompact : kIconSizeDefault) * style.scale;
+    return kIconSizeDefault * style.scale;
   }
 
   [[nodiscard]] inline float rowGap(const LauncherListStyle& style) {
     if (style.pill) {
       return Tokens::spaceP12 * style.scale;
     }
-    return (style.compact ? Style::spaceSm : Style::spaceMd) * style.scale;
+    return Style::spaceMd * style.scale;
   }
 
   [[nodiscard]] inline float launcherGridIconSize(const LauncherListStyle& style) {
@@ -254,15 +235,13 @@ namespace launcher_detail {
   [[nodiscard]] inline float launcherTextStackHeight(Renderer& renderer, const LauncherListStyle& style) {
     const float bodySize = Style::fontSizeBody * style.scale;
     float textHeight = stableLabelHeight(renderer.measureFont(bodySize, {FontWeight::SemiBold}));
-    if (!style.compact) {
-      const float captionSize = Style::fontSizeCaption * style.scale;
-      textHeight += stableLabelHeight(renderer.measureFont(captionSize, {FontWeight::Normal}));
-    }
+    const float captionSize = Style::fontSizeCaption * style.scale;
+    textHeight += stableLabelHeight(renderer.measureFont(captionSize, {FontWeight::Normal}));
     return textHeight;
   }
 
   [[nodiscard]] inline float launcherRowHeight(Renderer& renderer, const LauncherListStyle& style) {
-    const float paddingY = (style.compact ? Style::spaceXs * 0.5F : Style::spaceXs) * style.scale;
+    const float paddingY = Style::spaceXs * style.scale;
     const float textHeight = launcherTextStackHeight(renderer, style);
     if (!style.showIcons) {
       return std::ceil(textHeight + paddingY * 2.0F);
@@ -271,10 +250,10 @@ namespace launcher_detail {
   }
 
   [[nodiscard]] inline float launcherRowHeightEstimate(const LauncherListStyle& style) {
-    const float paddingY = (style.compact ? Style::spaceXs * 0.5F : Style::spaceXs) * style.scale;
+    const float paddingY = Style::spaceXs * style.scale;
     const float bodySize = Style::fontSizeBody * style.scale;
     const float captionSize = Style::fontSizeCaption * style.scale;
-    const float textHeight = bodySize + (style.compact ? 0.0F : captionSize);
+    const float textHeight = bodySize + captionSize;
     if (!style.showIcons) {
       return std::ceil(textHeight + paddingY * 2.0F);
     }
@@ -282,20 +261,14 @@ namespace launcher_detail {
   }
 
   [[nodiscard]] inline LauncherListStyle
-  launcherListStyleFrom(bool pill, bool start, const ConfigService* config, float scale, float cardOpacity) {
+  launcherListStyleFrom(bool pill, bool start, const ConfigService* config, float scale) {
     LauncherListStyle style{
-        .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt,
-        .listItemBackground = std::nullopt
+        .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt
     };
     if (config != nullptr) {
       const auto& launcher = config->config().shell.launcher;
       style.showIcons = launcher.showIcons;
-      style.showAppOriginIndicator = launcher.showAppOriginIndicator;
-      style.compact = launcher.compact;
       style.appIconColorizeTint = effectiveShellAppIconColorizationTint(config->config().shell);
-      if (config->config().shell.panel.listItemBackground) {
-        style.listItemBackground = colorSpecFromRole(ColorRole::Fill2, cardOpacity);
-      }
     }
     return style;
   }
@@ -328,8 +301,7 @@ namespace launcher_detail {
         : m_style(style) {
       const float iconSize = launcherIconSize(m_style);
       const float gap = rowGap(m_style);
-      const float paddingV =
-          m_style.pill ? 0.0F : (m_style.compact ? Style::spaceXs * 0.5F : Style::spaceXs) * m_style.scale;
+      const float paddingV = m_style.pill ? 0.0F : Style::spaceXs * m_style.scale;
       auto row = ui::row(
           {.out = &m_row,
            .align = FlexAlign::Center,
@@ -524,7 +496,7 @@ namespace launcher_detail {
       m_pinnedGlyph->setGlyphSize(Style::fontSizeBody * m_style.scale);
       m_pinnedGlyph->setVisible(result.pinned);
       m_pinnedGlyph->setParticipatesInLayout(result.pinned);
-      const bool hasOrigin = m_style.showAppOriginIndicator && !result.originGlyph.empty();
+      const bool hasOrigin = !result.originGlyph.empty();
       if (hasOrigin) {
         m_originGlyph->setGlyph(result.originGlyph);
       }
@@ -544,7 +516,7 @@ namespace launcher_detail {
       // Clipboard rows put the subtitle under the title (row_tall); other pill rows put it after the title.
       const bool twoLine = m_style.pill && isTwoLineRow(result);
       // The kind at the row's end makes room for the open actions; a second line needs none.
-      const bool showSubtitle = !m_style.compact && (!m_style.behind || twoLine) && !subtitle.empty();
+      const bool showSubtitle = (!m_style.behind || twoLine) && !subtitle.empty();
       if (m_style.pill) {
         m_textCol->setDirection(twoLine ? FlexDirection::Vertical : FlexDirection::Horizontal);
         m_textCol->setAlign(twoLine ? FlexAlign::Start : FlexAlign::Center);
@@ -633,7 +605,7 @@ namespace launcher_detail {
       } else if (m_hovered) {
         m_row->setFill(colorSpecFromRole(ColorRole::Fill3));
       } else {
-        m_row->setFill(m_style.listItemBackground.value_or(clearColorSpec()));
+        m_row->setFill(clearColorSpec());
       }
       if (m_reorderTarget) {
         m_row->setBorder(colorSpecFromRole(ColorRole::Accent), Style::focusRingWidth);
@@ -684,7 +656,7 @@ namespace launcher_detail {
       // Start tiles: p 8, icon 32, g 8, two 16 caption lines fill the 80 tile.
       const float gap = (m_style.start ? Tokens::spaceP8 : Style::spaceXs) * m_style.scale;
       const float padding = Style::spaceSm * m_style.scale;
-      const float radius = Style::scaledRadius(m_style.start ? Tokens::radiusR8 : Tokens::radiusR16, m_style.scale);
+      const float radius = Style::scaledRadius(m_style.start ? Tokens::radiusR12 : Tokens::radiusR16, m_style.scale);
       auto col = ui::column({
           .out = &m_col,
           .align = FlexAlign::Center,
@@ -827,7 +799,7 @@ namespace launcher_detail {
       m_pinnedGlyph->setVisible(result.pinned && selected);
       m_pinnedGlyph->setPosition(Style::rtl() ? padding : width - padding - pinSize, padding);
       m_pinnedGlyph->setFrameSize(pinSize, pinSize);
-      const bool hasOrigin = m_style.showAppOriginIndicator && !result.originGlyph.empty();
+      const bool hasOrigin = !result.originGlyph.empty();
       if (hasOrigin) {
         m_originGlyph->setGlyph(result.originGlyph);
       }
@@ -953,7 +925,7 @@ namespace launcher_detail {
     void applyVisualState() {
       m_focusRing.sync(m_selected);
       setLift(m_selected || m_hovered, true);
-      m_col->setFill(m_style.listItemBackground.value_or(clearColorSpec()));
+      m_col->setFill(clearColorSpec());
       if (m_reorderTarget) {
         m_col->setBorder(colorSpecFromRole(ColorRole::Accent), Style::focusRingWidth);
       } else {

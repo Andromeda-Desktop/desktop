@@ -27,6 +27,8 @@ public:
   using FocusChangeCallback = std::function<void(InputArea* oldArea, InputArea* newArea)>;
   // Every button press at scene x, y, before it reaches its area.
   using PressCallback = std::function<void(float x, float y)>;
+  // An area takes a held button, or gives it up on release or cancel (button 0); called before the area hears of it.
+  using PressChangeCallback = std::function<void(InputArea& area, std::uint32_t button, bool pressed)>;
   struct TabFocusSnapshot {
     std::optional<std::size_t> index;
     std::optional<std::string> key;
@@ -55,6 +57,7 @@ public:
   void setCursorShapeCallback(CursorShapeCallback callback);
   void setHoverChangeCallback(HoverChangeCallback callback);
   void setFocusChangeCallback(FocusChangeCallback callback);
+  void setPressChangeCallback(PressChangeCallback callback) { m_pressChangeCallback = std::move(callback); }
   void setPressCallback(PressCallback callback);
   void setTextInputContext(
       Surface* surface, TextInputService* service, bool keyboardFocusActivation = false,
@@ -71,8 +74,11 @@ public:
   bool pointerButton(
       float x, float y, std::uint32_t button, bool pressed, std::uint32_t serial, std::uint32_t time, bool touch
   );
-  // The end of a touchpad scroll goes to the captured or hovered area, or the nearest ancestor that takes it.
+  // The end of a touchpad scroll goes to the area that took the scroll, else to the captured or hovered area; from
+  // there to the nearest ancestor that takes it.
   bool pointerAxisStop(std::uint32_t axis);
+  // The same for whichever scene has a touchpad scroll on `axis`: a display has one, and the end names no scene.
+  static void axisStopped(std::uint32_t axis);
   bool pointerAxis(
       float x, float y, std::uint32_t axis, std::uint32_t axisSource, double value, std::int32_t discrete,
       std::int32_t value120, float lines, std::uint32_t axisGestureSerial = 0
@@ -134,6 +140,7 @@ private:
   HoverChangeCallback m_hoverChangeCallback;
   FocusChangeCallback m_focusChangeCallback;
   PressCallback m_pressCallback;
+  PressChangeCallback m_pressChangeCallback;
   Surface* m_textInputSurface = nullptr;
   TextInputService* m_textInputService = nullptr;
   bool m_textInputKeyboardFocusActivation = false;
@@ -144,6 +151,13 @@ private:
   InputArea* m_focusedArea = nullptr;
   InputArea* m_capturedArea = nullptr; // held while any button is pressed
   TouchScrollGesture m_touchGesture;
+  // Per axis: a finger scroll that has not ended, and the area that took it.
+  struct FingerScroll {
+    bool active = false;
+    InputArea* area = nullptr;
+  };
+  std::array<FingerScroll, 2> m_fingerScroll{};
+  void endFingerScrolls();
   // A finger scroll under an area that locks the scroll axis: Deciding holds the motion until one axis passes the
   // slop; then only that axis goes on until its stop or a pause.
   enum class AxisLock : std::uint8_t { Idle, Deciding, Vertical, Horizontal };

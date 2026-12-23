@@ -1,4 +1,7 @@
 #include "player_app.h"
+#include "clock_text.h"
+#include "cover_art.h"
+#include "library_sidebar.h"
 #include "track_names.h"
 #include "track_panel.h"
 
@@ -20,8 +23,8 @@
 #include "music_library.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
-#include "ui/controls/scroll_view.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -56,19 +59,11 @@
 
 namespace {
   constexpr Logger kLog("player");
-  constexpr float kAlbumTile = 160.0F;
+  constexpr float kNowPlayingArt = 280.0F;
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
-
-  std::string clock(double seconds) {
-    const auto total = static_cast<std::int64_t>(std::max(0.0, std::floor(seconds)));
-    const auto h = total / 3600;
-    const auto m = total / 60 % 60;
-    const auto s = total % 60;
-    return h > 0 ? std::format("{}:{:02}:{:02}", h, m, s) : std::format("{}:{:02}", m, s);
-  }
 
   std::string pathFromUri(const std::string& uri) {
     if (uri.starts_with("file://")) {
@@ -304,39 +299,40 @@ void PlayerApp::startup() {
   m_library = std::make_unique<MusicLibrary>(root, std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/library.json");
   m_library->scan([this] {
     for (const auto& view : m_sessions) {
-      if (view->m_pendingOpen) {
-        continue;
-      }
-      view->updateSidebar();
-      if (view->m_window != nullptr) {
-        view->m_window->requestRebuild();
+      if (!view->m_pendingOpen) {
+        view->libraryChanged();
       }
     }
   });
   const auto available = [this] { return !focused().m_pendingOpen; };
+  // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().togglePause(); }});
   commands().add({.id = "player.forward", .label = i18n::tr("player.commands.player-forward"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = 0}, .enabled = available,
-                  .run = [this] { focused().mpv().seekBy(10.0); }});
+                  .run = [this] { focused().mpv().seekBy(10.0); },
+                  .alternate = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Ctrl}});
   // mpv volume-max is 130; the level is saved across launches (onPlayerChanged).
   commands().add({.id = "player.volume-up", .label = i18n::tr("player.commands.player-volume-up"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_Up, .modifiers = 0}, .enabled = available,
-                  .run = [this] { focused().mpv().setVolume(std::min(130.0, focused().mpv().state().volume + 5.0)); }});
+                  .run = [this] { focused().mpv().setVolume(std::min(130.0, focused().mpv().state().volume + 5.0)); },
+                  .alternate = KeyChord{.sym = XKB_KEY_Up, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.volume-down", .label = i18n::tr("player.commands.player-volume-down"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_Down, .modifiers = 0}, .enabled = available,
-                  .run = [this] { focused().mpv().setVolume(std::max(0.0, focused().mpv().state().volume - 5.0)); }});
+                  .run = [this] { focused().mpv().setVolume(std::max(0.0, focused().mpv().state().volume - 5.0)); },
+                  .alternate = KeyChord{.sym = XKB_KEY_Down, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.back", .label = i18n::tr("player.commands.player-back"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = 0}, .enabled = available,
-                  .run = [this] { focused().mpv().seekBy(-10.0); }});
+                  .run = [this] { focused().mpv().seekBy(-10.0); },
+                  .alternate = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "go.back", .label = i18n::tr("player.commands.go-back"), .group = "Go",
                   .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Alt},
-                  .enabled = [this] { return focused().m_openAlbum.has_value() || focused().m_openPlaylist.has_value() || !focused().m_openArtist.empty(); },
+                  .enabled = [this] { return focused().canGoBack(); },
                   .run = [this] { focused().libraryBack(); }});
   commands().add({.id = "go.forward", .label = i18n::tr("player.commands.go-forward"), .group = "Go",
                   .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
-                  .enabled = [this] { return !focused().m_forward.empty(); }, .run = [this] { focused().libraryForward(); }});
+                  .enabled = [this] { return focused().canGoForward(); }, .run = [this] { focused().libraryForward(); }});
   commands().add({.id = "player.next", .label = i18n::tr("player.commands.player-next"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().next(); }});
@@ -358,7 +354,8 @@ void PlayerApp::startup() {
                   .run = [this] { focused().toggleFullscreen(); }});
   commands().add({.id = "player.mute", .label = i18n::tr("player.commands.player-mute"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_m, .modifiers = 0}, .enabled = available,
-                  .run = [this] { focused().mpv().toggleMute(); }});
+                  .run = [this] { focused().mpv().toggleMute(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_m, .modifiers = KeyMod::Ctrl | KeyMod::Shift}});
 }
 
 void PlayerWindow::requestPip() {
@@ -798,7 +795,7 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
   if (name == "library.show-album" && !parameter.empty() && m_library != nullptr) {
     if (const MusicAlbum* album = m_library->findAlbum(parameter.front())) {
       view.showView(PlayerWindow::LibraryView::Albums);
-      view.openLevel({.kind = PlayerWindow::LibraryLevel::Kind::Album, .index = static_cast<std::size_t>(album - m_library->albums().data())});
+      view.openLevel(albumPage(*m_library, *album));
     }
     return;
   }
@@ -821,7 +818,7 @@ AppWindow& PlayerWindow::createWindow() {
       .minWidth = 320,
       .minHeight = 240,
       .navigation = true,
-      .sidebarWidth = 200.0F,
+      .sidebarWidth = Tokens::componentSidebarWidth,
       .transparentContent = true,
       .headerWhenFullscreen = false,
       .contentFollowsSize = true,
@@ -835,7 +832,11 @@ AppWindow& PlayerWindow::createWindow() {
     placeVideo();
     syncCapsuleGlass();
     syncCaptionPosition();
+    if (std::exchange(m_syncHover, false)) {
+      m_window->input().syncPointerHover(); // the new page came under a still pointer
+    }
   });
+  window.setFirstKeyHandler([this](const KeyboardEvent& event) { return m_window != nullptr && libraryKey(event); });
   return window;
 }
 
@@ -1006,7 +1007,6 @@ std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
                             .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
-  controls->setPaletteTone(glassTone(glass::Kind::Shape));
   const float side = Tokens::sizeControlL * s;
   const float small = Tokens::sizeControlM * s;
   const float gap = Tokens::spaceP8 * s;
@@ -1108,13 +1108,7 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     placeVideo();
   }
 #endif
-  if (m_app.quitting() || !m_session.openDocuments(paths, start, mode)) {
-    return false;
-  }
-  if (m_window != nullptr) {
-    m_window->requestRebuild();
-  }
-  return true;
+  return !m_app.quitting() && m_session.openDocuments(paths, start, mode);
 }
 
 void PlayerWindow::playAlbum(const std::string& title, const std::string& artist) {
@@ -1175,20 +1169,18 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (!s.idle && s.path != m_nowPlayingPath) {
     m_nowPlayingPath = s.path;
     // mpv reports the new path before its media-title: the library knows the title already.
-    std::string title;
-    if (m_app.m_library != nullptr) {
-      for (const MusicTrack& t : m_app.m_library->tracks()) {
-        if (t.path == s.path) {
-          title = t.title;
-          break;
-        }
-      }
-    }
-    kLog.info("now playing {}", !title.empty() ? title : s.path);
-    if (m_window != nullptr) {
-      m_window->requestRebuild();
-    }
+    const MusicTrack* track = playingTrack();
+    kLog.info("now playing {}", track != nullptr && !track->title.empty() ? track->title : s.path);
+    previewAt(std::nullopt);
+    m_timelineDuration = -1.0;
+    m_bufferPixel = -1;
+    m_shownProgress.reset();
   }
+  // mpv's media-title can arrive after the path.
+  if (m_nowTitle != nullptr && !s.idle && (s.path != m_shownPath || s.title != m_shownTitle)) {
+    m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
+  }
+  syncPlayingRow();
 #if defined(__APPLE__)
   if (m_app.m_selected == this && m_app.m_media != nullptr) {
     m_app.m_media->update(seeked);
@@ -1630,6 +1622,7 @@ void PlayerWindow::forgetControls(AppWindow& window) {
     m_pipPlayButton = nullptr;
   } else if (&window == m_window) {
     clearTransport();
+    m_sidebar = nullptr;
     mpv().setSubtitleCeiling();
     m_choosingSubtitle = false;
     m_chooser.reset();
@@ -1651,6 +1644,11 @@ void PlayerWindow::clearTransport() {
   m_time = m_remaining = m_volumeText = nullptr;
   m_seek = m_volumeSlider = nullptr;
   m_controlsBar = nullptr;
+  m_stage = m_page = nullptr;
+  m_pane = nullptr;
+  m_libraryPane = nullptr;
+  m_nowArt = nullptr;
+  m_nowTitle = m_nowDetail = nullptr;
   m_playButton = m_nextButton = m_tracksButton = nullptr;
   m_chaptersButton = m_moreButton = m_volumeButton = nullptr;
   m_shownProgress.reset();
@@ -1744,8 +1742,14 @@ bool PlayerWindow::paneReservesBar() const {
 }
 
 void PlayerWindow::refitPane(AppWindow& host) {
-  if (&host == m_window && paneReservesBar() != m_paneReservesBar) {
-    host.requestRebuild();
+  const bool reserves = paneReservesBar();
+  if (&host != m_window || reserves == m_paneReservesBar) {
+    return;
+  }
+  m_paneReservesBar = reserves;
+  if (m_stage != nullptr) {
+    m_stage->markLayoutDirty();
+    host.invalidate();
   }
 }
 
@@ -1755,96 +1759,187 @@ bool PlayerWindow::libraryShown() const {
       && (!m_app.m_library->tracks().empty() || !m_app.m_library->playlists().empty());
 }
 
+bool PlayerWindow::nowPlayingEmpty() const { return !m_levels.back().page.has_value() && mpv().state().idle; }
+
+const PlayerWindow::LibraryLevel& PlayerWindow::shownLevel() const {
+  if (!nowPlayingEmpty()) {
+    return m_levels.back();
+  }
+  return m_levels.size() > 1 ? m_levels[m_levels.size() - 2] : m_idleLevel;
+}
+
+PlayerWindow::LibraryView PlayerWindow::shownView() const {
+  const LibraryLevel& shown = shownLevel();
+  if (!shown.page.has_value()) {
+    return LibraryView::NowPlaying;
+  }
+  switch (m_levels.front().page.value_or(*shown.page).kind) {
+  case LibraryPage::Kind::Albums:
+  case LibraryPage::Kind::Album: return LibraryView::Albums;
+  case LibraryPage::Kind::Artists:
+  case LibraryPage::Kind::Artist: return LibraryView::Artists;
+  case LibraryPage::Kind::Songs: return LibraryView::Songs;
+  case LibraryPage::Kind::Playlists:
+  case LibraryPage::Kind::Playlist: return LibraryView::Playlists;
+  }
+  return LibraryView::Albums;
+}
+
+bool PlayerWindow::canGoBack() const { return libraryShown() && m_levels.size() > (nowPlayingEmpty() ? 2U : 1U); }
+
+bool PlayerWindow::canGoForward() const {
+  return libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
+}
+
+// Makes the level on screen the newest one before the history changes.
+void PlayerWindow::dropEmptyNowPlaying() {
+  if (!nowPlayingEmpty()) {
+    return;
+  }
+  m_levels.pop_back();
+  if (m_levels.empty()) {
+    m_levels.push_back(std::exchange(m_idleLevel, {}));
+  }
+}
+
+void PlayerWindow::libraryChanged() {
+  const auto lost = [this](const LibraryLevel& level) {
+    return level.page.has_value() && !pageIndex(*m_app.m_library, *level.page).has_value();
+  };
+  std::erase_if(m_levels, lost);
+  std::erase_if(m_forward, lost);
+  if (m_window == nullptr) {
+    return;
+  }
+  if (m_libraryPane != nullptr) {
+    m_libraryPane->savePlace();
+  }
+  if (libraryShown() != (m_sidebar != nullptr)) {
+    updateSidebar();
+    m_window->requestRebuild();
+  } else if (m_pane != nullptr) {
+    // At once: the page on screen still counts in the old library.
+    m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+    m_window->refreshNavigation();
+  }
+}
+
 void PlayerWindow::updateSidebar() {
   if (m_window == nullptr) {
     return;
   }
   // Video gets the whole window; music and the library get the sections.
   if (!libraryShown()) {
+    m_sidebar = nullptr;
     m_window->setSidebarBuilder(nullptr);
     return;
   }
   m_window->setSidebarBuilder([this](Renderer&, float width, float) {
-    const float s = m_window->uiScale();
-    auto list = ui::column({.align = FlexAlign::Stretch, .gap = 2.0F * s, .padding = Style::spaceSm * s, .width = width});
-    const auto row = [&](std::string label, const char* glyph, LibraryView view) {
-      const bool current = m_view == view;
-      list->addChild(ui::button({
-          .text = std::move(label),
-          .glyph = std::string(glyph),
-          .glyphSize = 16.0F * s,
-          .selected = current,
-          .contentAlign = ButtonContentAlign::Start,
-          .variant = current ? ButtonVariant::TabActive : ButtonVariant::Ghost,
-          .radius = Style::scaledRadiusSm(s),
-          .height = 32.0F * s,
-          .onClick = [this, view] { showView(view); },
-      }));
+    std::vector<LibrarySidebar::Entry> entries;
+    const auto section = [&](LibraryView view, const char* symbol, const char* name) {
+      entries.push_back({.id = static_cast<int>(view), .symbol = symbol, .name = i18n::tr(name)});
     };
     if (!mpv().state().idle) {
-      row(i18n::tr("player.library.now-playing"), "player-play", LibraryView::NowPlaying);
+      section(LibraryView::NowPlaying, "player-play", "player.library.now-playing");
     }
-    row(i18n::tr("player.library.albums"), "disc", LibraryView::Albums);
-    row(i18n::tr("player.library.artists"), "microphone-2", LibraryView::Artists);
-    row(i18n::tr("player.library.songs"), "music", LibraryView::Songs);
-    row(i18n::tr("player.library.playlists"), "playlist", LibraryView::Playlists);
-    return list;
+    section(LibraryView::Albums, "disc", "player.library.albums");
+    section(LibraryView::Artists, "microphone-2", "player.library.artists");
+    section(LibraryView::Songs, "music", "player.library.songs");
+    section(LibraryView::Playlists, "playlist", "player.library.playlists");
+    auto sidebar = std::make_unique<LibrarySidebar>(m_window->uiScale(), width, std::move(entries),
+                                                    static_cast<int>(shownView()),
+                                                    [this](int id) { showView(static_cast<LibraryView>(id)); });
+    m_sidebar = sidebar.get();
+    return sidebar;
   });
 }
 
 void PlayerWindow::showView(LibraryView view) {
-  m_view = view;
-  m_forward.clear();
-  m_openAlbum.reset();
-  m_openPlaylist.reset();
-  m_openArtist.clear();
-  m_libraryScroll = {};
-  if (m_window != nullptr) {
-    m_window->requestRebuild();
+  LibraryLevel level;
+  switch (view) {
+  case LibraryView::NowPlaying: level.page.reset(); break;
+  case LibraryView::Albums: level.page = {.kind = LibraryPage::Kind::Albums}; break;
+  case LibraryView::Artists: level.page = {.kind = LibraryPage::Kind::Artists}; break;
+  case LibraryView::Songs: level.page = {.kind = LibraryPage::Kind::Songs}; break;
+  case LibraryView::Playlists: level.page = {.kind = LibraryPage::Kind::Playlists}; break;
   }
+  m_levels.clear();
+  m_levels.push_back(std::move(level));
+  m_forward.clear();
+  swapPage();
 }
 
 bool PlayerWindow::libraryBack() {
-  if (m_openAlbum.has_value()) {
-    m_forward.push_back({.kind = LibraryLevel::Kind::Album, .index = *std::exchange(m_openAlbum, std::nullopt)});
-  } else if (m_openPlaylist.has_value()) {
-    m_forward.push_back({.kind = LibraryLevel::Kind::Playlist, .index = *std::exchange(m_openPlaylist, std::nullopt)});
-  } else if (!m_openArtist.empty()) {
-    m_forward.push_back({.kind = LibraryLevel::Kind::Artist, .artist = std::exchange(m_openArtist, {})});
-  } else {
+  if (!canGoBack()) {
     return false;
   }
+  dropEmptyNowPlaying();
+  m_forward.push_back(std::move(m_levels.back()));
+  m_levels.pop_back();
   kLog.debug("library back");
-  m_libraryScroll = {};
-  if (m_window != nullptr) {
-    m_window->requestRebuild();
-  }
+  swapPage();
   return true;
 }
 
 void PlayerWindow::libraryForward() {
-  if (m_forward.empty()) {
+  if (!canGoForward()) {
     return;
   }
-  LibraryLevel level = std::move(m_forward.back());
+  dropEmptyNowPlaying();
+  m_levels.push_back(std::move(m_forward.back()));
   m_forward.pop_back();
-  openLevel(std::move(level), true);
+  kLog.debug("library forward");
+  swapPage();
 }
 
-void PlayerWindow::openLevel(LibraryLevel level, bool fromHistory) {
-  if (!fromHistory) {
-    m_forward.clear();
+void PlayerWindow::openLevel(LibraryPage page) {
+  dropEmptyNowPlaying();
+  kLog.debug("library open {}", static_cast<int>(page.kind));
+  m_levels.push_back({.page = std::move(page)});
+  m_forward.clear();
+  swapPage();
+}
+
+void PlayerWindow::swapPage() {
+  if (m_libraryPane != nullptr) {
+    m_libraryPane->savePlace();
   }
-  switch (level.kind) {
-  case LibraryLevel::Kind::Album: m_openAlbum = level.index; break;
-  case LibraryLevel::Kind::Playlist: m_openPlaylist = level.index; break;
-  case LibraryLevel::Kind::Artist: m_openArtist = std::move(level.artist); break;
+  if (m_window == nullptr) {
+    return;
   }
-  kLog.debug("library open {} {}", static_cast<int>(level.kind), fromHistory ? "forward" : "new");
-  m_libraryScroll = {};
-  if (m_window != nullptr) {
-    m_window->requestRebuild();
+  if (m_sidebar != nullptr) {
+    m_sidebar->select(static_cast<int>(shownView()));
+    m_window->invalidate();
   }
+  if (std::exchange(m_swapQueued, true)) {
+    return;
+  }
+  // The page that leaves can be the one whose row or button asked for this.
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    m_swapQueued = false;
+    if (m_window != nullptr && m_pane != nullptr) {
+      m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+      m_window->refreshNavigation();
+    }
+  });
+}
+
+bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
+  const InputArea* focus = m_window->input().focusedArea();
+  bool taken = false;
+  if (m_sidebar != nullptr && focus == m_sidebar->focusArea()) {
+    taken = m_sidebar->onKey(event);
+  } else if (m_libraryPane != nullptr && (focus == nullptr || focus == m_libraryPane->focusArea())) {
+    taken = m_libraryPane->onKey(event);
+    if (taken) {
+      m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
+      m_libraryPane->syncFocus();
+    }
+  }
+  if (taken) {
+    m_window->invalidate();
+  }
+  return taken;
 }
 
 void PlayerWindow::playAlbumAt(std::size_t album, std::size_t index) {
@@ -1879,200 +1974,117 @@ void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGa
   placeVideo();
 #endif
   mpv().loadList(paths, albumGain, start);
-  m_view = LibraryView::NowPlaying;
-  updateSidebar();
-  if (m_window != nullptr) {
-    m_window->requestRebuild();
+  if (m_levels.back().page.has_value()) {
+    m_levels.push_back({.page = std::nullopt});
+  }
+  m_forward.clear();
+  // The first track of an idle player brings the bar and the Now Playing section: the idle change rebuilds the window.
+  if (!mpv().state().idle) {
+    swapPage();
+  } else if (m_libraryPane != nullptr) {
+    m_libraryPane->savePlace();
   }
 }
 
-std::unique_ptr<Node> PlayerWindow::buildArt(Renderer& renderer, const std::filesystem::path& path, float size, float s) {
-  // fill_1 shows while a cover decodes; an album with no cover shows the disc symbol on it.
-  auto box = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .width = size, .height = size});
-  box->setFill(colorSpecFromRole(ColorRole::Fill1));
-  box->setRadius(Style::scaledRadiusSm(s));
-  if (path.empty()) {
-    box->addChild(ui::glyph({.glyph = std::string("disc"), .glyphSize = std::round(size * 0.3F),
-                             .color = colorSpecFromRole(ColorRole::Label3)}));
-    return box;
+void PlayerWindow::fillPane(Renderer& renderer) {
+  const float s = m_window->uiScale();
+  const MpvPlayer::State& st = mpv().state();
+  const bool focused = m_libraryPane != nullptr && m_libraryPane->focusArea()->focused();
+  m_libraryPane = nullptr;
+  m_nowArt = nullptr;
+  m_nowTitle = m_nowDetail = nullptr;
+  if (m_page != nullptr) {
+    const auto old = m_pane->removeChild(std::exchange(m_page, nullptr));
+    m_window->input().forgetDetached(); // while the page still lives
+    m_syncHover = true;
   }
-  auto image = ui::image({.fit = ImageFit::Cover, .radius = Style::scaledRadiusSm(s), .width = size, .height = size});
-  // Decoded off the loop thread once; later rebuilds take the resident texture.
-  (void)image->load(renderer, path.string(), {.targetSize = static_cast<int>(size), .mipmap = true});
-  box->addChild(std::move(image));
-  return box;
+  std::unique_ptr<Node> page;
+  if (m_pip != nullptr) {
+    auto away = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
+                            .flexGrow = 1.0F});
+    away->setFill(colorSpecFromRole(ColorRole::SolidRegular));
+    away->addChild(ui::glyph({.glyph = std::string("picture-in-picture"), .glyphSize = Tokens::componentEmptySymbol * s,
+                              .color = colorSpecFromRole(ColorRole::Label3)}));
+    away->addChild(ui::label({.text = i18n::tr("player.pip.playing"), .fontSize = Style::fontSizeBody * s,
+                              .color = colorSpecFromRole(ColorRole::Label2)}));
+    page = std::move(away);
+  } else if (libraryShown() && shownLevel().page.has_value()) {
+    page = buildLibrary(s);
+  } else if (!st.idle && !st.hasVideo) {
+    page = buildNowPlaying(renderer, s);
+  } else if (st.idle) {
+    page = buildEmpty(s);
+  }
+  if (page == nullptr) {
+    return;
+  }
+  m_page = m_pane->addChild(std::move(page));
+  if (m_libraryPane != nullptr && (std::exchange(shownLevel().place->focused, false) || focused)) {
+    m_window->input().setFocus(m_libraryPane->focusArea());
+  }
 }
 
-std::unique_ptr<Node> PlayerWindow::buildLibrary(Renderer& renderer, float s, float width) {
-  auto scroll = ui::scrollView({.state = &m_libraryScroll, .contentScale = s, .viewportPaddingH = Style::spaceMd * s,
-                                .viewportPaddingV = Style::spaceMd * s,
-                                .fill = colorSpecFromRole(ColorRole::SolidRegular)});
-  scroll->setFlexGrow(1.0F);
-  Flex* list = scroll->content();
-  list->setGap(2.0F * s);
-  const auto& tracks = m_app.m_library->tracks();
-  const auto& albums = m_app.m_library->albums();
-  const auto heading = [&](const std::string& text, const std::string& detail) {
-    list->addChild(ui::label({.text = text, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-    if (!detail.empty()) {
-      list->addChild(ui::label({.text = detail, .fontSize = Style::fontSizeBody * s,
-                                .color = colorSpecFromRole(ColorRole::Label2)}));
-    }
-  };
-  const auto row = [&](std::string text, std::function<void()> onClick) {
-    list->addChild(ui::button({
-        .text = std::move(text),
-        .contentAlign = ButtonContentAlign::Start,
-        .variant = ButtonVariant::Ghost,
-        .height = 36.0F * s,
-        .onClick = std::move(onClick),
-    }));
-  };
-  const auto songs = [](std::size_t n) { return i18n::trp("player.library.song-count", static_cast<long>(n)); };
-  const auto trackRow = [&](const MusicTrack& t, std::size_t number, std::function<void()> onClick) {
-    row(std::format("{:>2}   {}   {}", number, t.title, clock(t.duration)), std::move(onClick));
-  };
-  // Albums as a grid of square covers, title and artist under each (direction A, .agent/DESIGN.md).
-  const auto albumRows = [&](const std::string& artist) {
-    const float tile = kAlbumTile * s;
-    const float gap = Style::spaceMd * s;
-    const float inner = std::max(tile, width - 2.0F * Style::spaceMd * s);
-    const auto columns = std::max<std::size_t>(1, static_cast<std::size_t>((inner + gap) / (tile + gap)));
-    std::unique_ptr<Flex> line;
-    std::size_t inLine = 0;
-    const auto flush = [&] {
-      if (line != nullptr) {
-        list->addChild(std::move(line));
-      }
-      inLine = 0;
-    };
-    for (std::size_t a = 0; a < albums.size(); ++a) {
-      const MusicAlbum& album = albums[a];
-      if (!artist.empty() && album.artist != artist) {
-        continue;
-      }
-      if (line == nullptr || inLine == columns) {
-        flush();
-        line = ui::row({.align = FlexAlign::Start, .gap = gap});
-      }
-      auto cell = ui::column({.align = FlexAlign::Start, .gap = Style::spaceXs * s, .width = tile});
-      cell->addChild(buildArt(renderer, album.art, tile, s));
-      auto title = ui::label({.text = album.title, .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::SemiBold,
-                              .color = colorSpecFromRole(ColorRole::Label1), .width = tile, .maxLines = 1,
-                              .ellipsize = TextEllipsize::End});
-      auto artistLabel = ui::label({.text = album.artist, .fontSize = Style::fontSizeCaption * s,
-                                    .color = colorSpecFromRole(ColorRole::Label2), .width = tile, .maxLines = 1,
-                                    .ellipsize = TextEllipsize::End});
-      title->measure(renderer);
-      artistLabel->measure(renderer);
-      const float cellHeight = tile + 2.0F * Style::spaceXs * s + title->height() + artistLabel->height();
-      cell->addChild(std::move(title));
-      cell->addChild(std::move(artistLabel));
-      // An InputArea takes no size from its child: the row lays it out by this size.
-      auto press = ui::inputArea({});
-      press->setSize(tile, cellHeight);
-      press->setOnPress([this, a](const InputArea::PointerData& data) {
-        if (data.pressed && data.button == BTN_LEFT) {
-          openLevel({.kind = LibraryLevel::Kind::Album, .index = a});
+std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
+  const LibraryLevel& level = shownLevel();
+  const LibraryPage& page = *level.page;
+  const std::size_t item = pageIndex(*m_app.m_library, page).value_or(0);
+  LibraryPane::Host host{
+      .open = [this](LibraryPage next) { openLevel(std::move(next)); },
+      .play = [this, kind = page.kind, item](std::size_t index) {
+        if (kind == LibraryPage::Kind::Album) {
+          playAlbumAt(item, index);
+        } else if (kind == LibraryPage::Kind::Songs) {
+          playSongsAt(index);
+        } else if (item < m_app.m_library->playlists().size()) {
+          playPlaylist(m_app.m_library->playlists()[item].name, index);
         }
-      });
-      press->addChild(std::move(cell));
-      line->addChild(std::move(press));
-      ++inLine;
-    }
-    flush();
-    list->setGap(Style::spaceMd * s);
+      },
+      .shuffle = [this, item] { playAlbumShuffled(item); },
   };
+  auto pane = std::make_unique<LibraryPane>(*m_app.m_library, page, level.place, std::move(host), s);
+  pane->setFlexGrow(1.0F);
+  m_libraryPane = pane.get();
+  syncPlayingRow();
+  return pane;
+}
 
-  if (m_openAlbum.has_value() && *m_openAlbum < albums.size()) {
-    const MusicAlbum& album = albums[*m_openAlbum];
-    auto header = ui::row({.align = FlexAlign::End, .gap = Style::spaceLg * s});
-    header->addChild(buildArt(renderer, album.art, 200.0F * s, s));
-    auto info = ui::column({.align = FlexAlign::Start, .gap = Style::spaceXs * s, .flexGrow = 1.0F});
-    info->addChild(ui::label({.text = album.title, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 2, .ellipsize = TextEllipsize::End}));
-    info->addChild(ui::label({.text = std::format("{}{}{} · {}", album.artist, album.year.empty() ? "" : " · ", album.year,
-                                                  songs(album.tracks.size())),
-                              .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2)}));
-    auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s});
-    actions->addChild(ui::button({.text = i18n::tr("player.library.play"), .glyph = std::string("player-play"),
-                                  .variant = ButtonVariant::Primary,
-                                  .onClick = [this, a = *m_openAlbum] { playAlbumAt(a, 0); }}));
-    actions->addChild(ui::button({.text = i18n::tr("player.library.shuffle"), .glyph = std::string("arrows-shuffle"),
-                                  .onClick = [this, a = *m_openAlbum] { playAlbumShuffled(a); }}));
-    info->addChild(std::move(actions));
-    header->addChild(std::move(info));
-    list->addChild(std::move(header));
-    list->addChild(ui::node({.height = Style::spaceMd * s}));
-    for (std::size_t i = 0; i < album.tracks.size(); ++i) {
-      const MusicTrack& t = tracks[album.tracks[i]];
-      trackRow(t, t.track > 0 ? static_cast<std::size_t>(t.track) : i + 1, [this, a = *m_openAlbum, i] { playAlbumAt(a, i); });
-    }
-    return scroll;
+void PlayerWindow::syncPlayingRow() {
+  const MpvPlayer::State& st = mpv().state();
+  if (m_libraryPane != nullptr
+      && m_libraryPane->setPlaying(st.idle ? std::string_view() : std::string_view(st.path), st.paused || st.eof)) {
+    m_window->invalidate();
   }
-  if (m_openPlaylist.has_value() && *m_openPlaylist < m_app.m_library->playlists().size()) {
-    const MusicPlaylist& playlist = m_app.m_library->playlists()[*m_openPlaylist];
-    heading(playlist.name, songs(playlist.entries.size()));
-    for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
-      const auto& entry = playlist.entries[i];
-      const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path == entry; });
-      MusicTrack shown = it != tracks.end() ? *it : MusicTrack{.path = entry, .title = entry.filename().string()};
-      trackRow(shown, i + 1, [this, name = playlist.name, i] { playPlaylist(name, i); });
-    }
-    return scroll;
+}
+
+std::unique_ptr<Node> PlayerWindow::buildEmpty(float s) {
+  auto empty = ui::emptyState({.glyph = "movie", .title = i18n::tr("player.empty.title"), .body = i18n::tr("player.empty.hint"),
+                               .action = ui::button({.text = i18n::tr("player.empty.open"), .onClick = [this] { chooseFiles(); }}),
+                               .scale = s});
+  empty->setFill(colorSpecFromRole(ColorRole::SolidRegular));
+  return empty;
+}
+
+void PlayerWindow::chooseFiles() {
+  if (m_chooser == nullptr) {
+    m_chooser = std::make_unique<desk::FileChooser>(m_app.bus());
   }
-  switch (m_view) {
-  case LibraryView::NowPlaying:
-  case LibraryView::Albums:
-    heading(i18n::tr("player.library.albums"), {});
-    albumRows({});
-    break;
-  case LibraryView::Artists:
-    if (!m_openArtist.empty()) {
-      heading(m_openArtist, {});
-      albumRows(m_openArtist);
-      break;
+  m_window->exportHandle([this](const std::string& parent) {
+    if (m_window == nullptr || m_chooser == nullptr) {
+      return;
     }
-    heading(i18n::tr("player.library.artists"), {});
-    {
-      std::vector<std::string> artists;
-      for (const MusicAlbum& album : albums) {
-        if (!std::ranges::contains(artists, album.artist)) {
-          artists.push_back(album.artist);
-        }
+    m_chooser->openFiles(parent, i18n::tr("player.empty.open-title"), [this](std::vector<std::filesystem::path> files) {
+      if (files.empty() || m_window == nullptr) {
+        return;
       }
-      std::ranges::sort(artists);
-      for (const std::string& artist : artists) {
-        row(artist, [this, artist] {
-          openLevel({.kind = LibraryLevel::Kind::Artist, .artist = artist});
-        });
+      std::vector<std::string> paths;
+      paths.reserve(files.size());
+      for (const auto& file : files) {
+        paths.push_back(file.string());
       }
-    }
-    break;
-  case LibraryView::Songs: {
-    heading(i18n::tr("player.library.songs"), songs(tracks.size()));
-    // Songs in library order (artist, album, disc, track): a click plays from there to the end.
-    for (std::size_t a = 0, n = 0; a < albums.size(); ++a) {
-      for (const std::size_t i : albums[a].tracks) {
-        const MusicTrack& t = tracks[i];
-        row(std::format("{}  ·  {} — {}", t.title, t.artist, t.album), [this, n] { playSongsAt(n); });
-        ++n;
-      }
-    }
-    break;
-  }
-  case LibraryView::Playlists:
-    heading(i18n::tr("player.library.playlists"), {});
-    for (std::size_t p = 0; p < m_app.m_library->playlists().size(); ++p) {
-      const MusicPlaylist& playlist = m_app.m_library->playlists()[p];
-      row(std::format("{}  ·  {}", playlist.name, songs(playlist.entries.size())), [this, p] {
-        openLevel({.kind = LibraryLevel::Kind::Playlist, .index = p});
-      });
-    }
-    break;
-  }
-  return scroll;
+      m_app.cancelOpen();
+      play(paths);
+    });
+  });
 }
 
 void PlayerWindow::playAlbumShuffled(std::size_t album) {
@@ -2090,79 +2102,98 @@ void PlayerWindow::playAlbumShuffled(std::size_t album) {
 
 void PlayerWindow::playSongsAt(std::size_t index) {
   std::vector<std::string> paths;
-  for (const MusicAlbum& album : m_app.m_library->albums()) {
-    for (const std::size_t i : album.tracks) {
-      paths.push_back(m_app.m_library->tracks()[i].path.string());
-    }
+  for (const std::size_t i : m_app.m_library->songs()) {
+    paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
   playQueue(paths, false, index);
 }
 
-std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s) {
-  const MpvPlayer::State& st = mpv().state();
-  std::string title = st.title;
-  std::string artist;
-  std::string album;
-  std::filesystem::path art;
-  if (m_app.m_library != nullptr) {
-    const auto& tracks = m_app.m_library->tracks();
-    const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path == st.path; });
-    if (it != tracks.end()) {
-      // mpv's media-title arrives after the path: the tag title is known already.
-      title = !it->title.empty() ? it->title : title;
-      artist = it->artist;
-      album = it->album;
-      // By track index: a compilation's album artist is "Various Artists", not the track's artist.
-      const auto index = static_cast<std::size_t>(it - tracks.begin());
-      for (const MusicAlbum& a : m_app.m_library->albums()) {
-        if (std::ranges::contains(a.tracks, index)) {
-          art = a.art;
-          break;
-        }
-      }
-    }
+const MusicTrack* PlayerWindow::playingTrack() const {
+  if (m_app.m_library == nullptr) {
+    return nullptr;
   }
+  const auto& tracks = m_app.m_library->tracks();
+  const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path.native() == mpv().state().path; });
+  return it != tracks.end() ? &*it : nullptr;
+}
+
+std::filesystem::path PlayerWindow::looseArt(const std::string& path) {
   std::error_code localError;
   // A local file outside the library: its cover is looked up once per file (headers only) on a worker, since it reads
   // tags and writes the cover cache. A URL never is: an http read has no timeout.
-  if (art.empty() && st.path.starts_with('/') && std::filesystem::is_regular_file(st.path, localError)) {
-    if (m_looseArtPath != st.path) {
-      m_looseArtPath = st.path;
-      m_looseArt.clear();
-      BlockingPool::instance().run<std::filesystem::path>(
-          m_alive,
-          [path = st.path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
-            MusicTrack track;
-            if (!MusicLibrary::readTags(path, track)) {
-              return std::filesystem::path{};
-            }
-            MusicAlbum single{.title = track.album, .artist = track.artist, .tracks = {0}};
-            const std::vector<MusicTrack> one{track};
-            MusicLibrary::findArt(single, one, cache);
-            return single.art;
-          },
-          [this, path = st.path](std::filesystem::path found) {
-            if (m_looseArtPath == path && !found.empty()) {
-              m_looseArt = std::move(found);
-              m_window->requestRebuild();
-            }
-          }
-      );
-    }
-    art = m_looseArt;
+  if (!path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
+    return {};
   }
+  if (m_looseArtPath != path) {
+    m_looseArtPath = path;
+    m_looseArt.clear();
+    BlockingPool::instance().run<std::filesystem::path>(
+        m_alive,
+        [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
+          MusicTrack track;
+          if (!MusicLibrary::readTags(path, track)) {
+            return std::filesystem::path{};
+          }
+          MusicAlbum single{.title = track.album, .artist = track.artist, .tracks = {0}};
+          const std::vector<MusicTrack> one{track};
+          MusicLibrary::findArt(single, one, cache);
+          return single.art;
+        },
+        [this, path](std::filesystem::path found) {
+          if (m_looseArtPath != path || found.empty()) {
+            return;
+          }
+          m_looseArt = std::move(found);
+          if (m_nowArt != nullptr) {
+            m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
+          }
+        }
+    );
+  }
+  return m_looseArt;
+}
+
+std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s) {
   auto panel = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
                            .flexGrow = 1.0F});
   panel->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-  panel->addChild(buildArt(renderer, art, 280.0F * s, s));
-  panel->addChild(ui::label({.text = title, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
+  m_nowArt = static_cast<CoverArt*>(panel->addChild(std::make_unique<CoverArt>(s)));
+  panel->addChild(ui::label({.out = &m_nowTitle, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  if (!artist.empty() || !album.empty()) {
-    panel->addChild(ui::label({.text = artist + (artist.empty() || album.empty() ? "" : " — ") + album,
-                               .fontSize = Style::fontSizeBody * s, .color = colorSpecFromRole(ColorRole::Label2),
-                               .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  }
+  panel->addChild(ui::label({.out = &m_nowDetail, .fontSize = Style::fontSizeBody * s,
+                             .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::End}));
+  syncNowPlaying(renderer);
   return panel;
+}
+
+void PlayerWindow::syncNowPlaying(Renderer& renderer) {
+  const MpvPlayer::State& st = mpv().state();
+  m_shownPath = st.path;
+  m_shownTitle = st.title;
+  std::string title = st.title;
+  std::string detail;
+  std::filesystem::path art;
+  if (const MusicTrack* track = playingTrack()) {
+    // mpv's media-title arrives after the path: the tag title is known already.
+    title = !track->title.empty() ? track->title : title;
+    detail = track->artist + (track->artist.empty() || track->album.empty() ? "" : " — ") + track->album;
+    // By track index: a compilation's album artist is "Various Artists", not the track's artist.
+    const auto index = static_cast<std::size_t>(track - m_app.m_library->tracks().data());
+    for (const MusicAlbum& album : m_app.m_library->albums()) {
+      if (std::ranges::contains(album.tracks, index)) {
+        art = album.art;
+        break;
+      }
+    }
+  }
+  if (art.empty()) {
+    art = looseArt(st.path);
+  }
+  m_nowArt->show(renderer, art, kNowPlayingArt * m_window->uiScale());
+  m_nowTitle->setText(title);
+  m_nowDetail->setText(detail);
+  m_nowDetail->setVisible(!detail.empty());
+  m_nowDetail->setParticipatesInLayout(!detail.empty());
 }
 
 std::unique_ptr<Slider> PlayerWindow::buildSeek(float scale, bool compact) {
@@ -2245,8 +2276,7 @@ void PlayerWindow::previewAt(std::optional<double> position) {
     return;
   }
   const float s = m_window->uiScale();
-  const float t = static_cast<float>(Style::rtl() ? 1.0 - *position : *position);
-  const float x = m_seek->x() + t * m_seek->width() - m_cue->width() * 0.5F;
+  const float x = m_seek->x() + m_seek->xAt(static_cast<float>(*position)) - m_cue->width() * 0.5F;
   m_cue->setPosition(std::clamp(x, 0.0F, m_controlsBar->width() - m_cue->width()), -m_cue->height() - Tokens::spaceP20 * s);
   m_cue->setVisible(true);
   m_window->invalidate();
@@ -2352,8 +2382,7 @@ void PlayerWindow::syncCapsuleGlass(bool moving) {
     return;
   }
   const bool tinted = surface->setGlassCard(GlassCard{
-      .rect = rect, .radius = radius, .material = Style::islandGlass(), .softRim = true,
-      .opacity = m_controlsMix, .node = m_controlsBar});
+      .rect = rect, .radius = radius, .material = Style::islandGlass(), .opacity = m_controlsMix, .node = m_controlsBar, .role = glass::Role::Bar, .inkRoot = m_controlsBar});
   m_capsuleFill->setVisible(!tinted);
 }
 
@@ -2389,7 +2418,6 @@ std::unique_ptr<Node> PlayerWindow::buildCapsule(float scale, float width, float
                                  .visible = m_controlsVisible || m_controlsMix > 0.0F,
                                  .onMotion = [this](const auto&) { showControls(); }});
   m_controlsBar = capsule.get();
-  capsule->setPaletteTone(glassTone(glass::Kind::Shape));
   capsule->addChild(ui::box({.out = &m_capsuleFill, .radius = Style::scaledRadius(Tokens::radiusR16, scale), .width = w, .height = h,
                              .configure = [](Box& box) { box.setGlassFill(glass::Kind::Shape); }}));
   auto seek = buildSeek(scale, false);
@@ -2502,6 +2530,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
     }
   }
   auto content = std::make_unique<Stage>();
+  m_stage = content.get();
   content->setSize(width, height);
   content->setFlexGrow(1.0F);
   const float barHeight = Tokens::sizeRowTwo * s;
@@ -2532,35 +2561,12 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   // An InputArea does not stretch its child: the pane takes the area's size, and its child grows into it.
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});
-  if (m_pip != nullptr) {
-    auto away = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
-                            .flexGrow = 1.0F});
-    away->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-    away->addChild(ui::glyph({.glyph = std::string("picture-in-picture"), .glyphSize = 48.0F * s,
-                              .color = colorSpecFromRole(ColorRole::Label3)}));
-    away->addChild(ui::label({.text = i18n::tr("player.pip.playing"), .fontSize = Style::fontSizeBody * s,
-                              .color = colorSpecFromRole(ColorRole::Label2)}));
-    pane->addChild(std::move(away));
-  } else if (libraryShown() && !(m_view == LibraryView::NowPlaying && !st.idle)) {
-    pane->addChild(buildLibrary(renderer, s, width));
-  } else if (!st.idle && !st.hasVideo) {
-    pane->addChild(buildNowPlaying(renderer, s));
-  } else if (st.idle) {
-    auto empty = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
-                             .flexGrow = 1.0F});
-    empty->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-    empty->addChild(ui::glyph({.glyph = std::string("movie"), .glyphSize = 48.0F * s,
-                               .color = colorSpecFromRole(ColorRole::Label3)}));
-    empty->addChild(ui::label({.text = i18n::tr("player.empty.title"),
-                               .fontSize = Tokens::typeTitle3.size * s, .color = colorSpecFromRole(ColorRole::Label1)}));
-    empty->addChild(ui::label({.text = i18n::tr("player.empty.hint"), .fontSize = Style::fontSizeBody * s,
-                               .color = colorSpecFromRole(ColorRole::Label2)}));
-    pane->addChild(std::move(empty));
-  }
-  const auto place = [&content, area = area.get(), pane = pane.get(), reservesBar = m_paneReservesBar, barHeight,
+  m_pane = pane.get();
+  fillPane(renderer);
+  const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight,
                       edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
-    content->setPlace([=](float w, float h) {
-      const float paneH = reservesBar ? std::max(0.0F, h - barHeight) : h;
+    content->setPlace([=, this](float w, float h) {
+      const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
       area->setSize(w, paneH);
       pane->setSize(w, paneH);
       if (controls == nullptr) {
@@ -2604,7 +2610,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   bar->addChild(ui::button({
       .out = &m_playButton,
       .glyph = std::string(st.paused || st.eof ? "player-play" : "player-pause"),
-      .glyphSize = 20.0F * s,
+      .glyphSize = Tokens::sizeSymbolL * s,
       .variant = ButtonVariant::Ghost,
       .onClick = [this] { mpv().togglePause(); },
   }));
@@ -2616,15 +2622,26 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   const float buttons = (queue ? 6.0F : 4.0F) * (Tokens::sizeControlL + Style::spaceSm);
   const float clocks = 2.0F * (Tokens::sizeRowTwo + Style::spaceSm);
   const bool showTimes = width >= (2.0F * Style::spaceMd + buttons + clocks + Tokens::sizeRowTwo) * s;
+  // A time stays outside the bar's layout: its text changes every second and must not lay out the window.
+  const auto addTime = [&](Label*& out, const std::string& text, TextAlign align) {
+    const float slotWidth = Tokens::sizeRowTwo * s;
+    const float line = std::round(Tokens::typeFootnote.line * s * renderer.textScale());
+    auto slot = ui::node({.width = slotWidth, .height = barHeight});
+    auto label = ui::label({.out = &out, .text = text, .fontSize = Tokens::typeFootnote.size * s,
+                            .fontFeatures = "tnum", .color = colorSpecFromRole(ColorRole::Label2), .minWidth = slotWidth,
+                            .maxLines = 1, .textAlign = align});
+    label->setLineHeight(Tokens::typeFootnote.line * s);
+    label->setPosition(0.0F, std::round((barHeight - line) / 2.0F));
+    label->setParticipatesInLayout(false);
+    slot->addChild(std::move(label));
+    bar->addChild(std::move(slot));
+  };
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_time, .text = clock(st.progress().elapsed()), .fontSize = Style::fontSizeCaption * s,
-                             .color = colorSpecFromRole(ColorRole::Label2), .width = Tokens::sizeRowTwo * s, .textAlign = TextAlign::End}));
+    addTime(m_time, clock(st.progress().elapsed()), TextAlign::End);
   }
   bar->addChild(buildSeek(s, true));
   if (showTimes) {
-    bar->addChild(ui::label({.out = &m_remaining, .text = "-" + clock(st.duration - st.progress().elapsed()),
-                             .fontSize = Style::fontSizeCaption * s, .color = colorSpecFromRole(ColorRole::Label2),
-                             .width = Tokens::sizeRowTwo * s}));
+    addTime(m_remaining, "-" + clock(st.duration - st.progress().elapsed()), TextAlign::Start);
   }
   bar->addChild(ui::button({
       .out = &m_tracksButton,

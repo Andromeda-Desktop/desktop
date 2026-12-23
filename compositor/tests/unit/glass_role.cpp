@@ -1,0 +1,123 @@
+#include "protocols/glass_role.h"
+
+#include "check.h"
+
+#include <cmath>
+#include <vector>
+
+namespace {
+  using namespace glass;
+
+  constexpr Role kRoles[] = {Role::Bar, Role::Dock, Role::Module, Role::Menu, Role::Panel, Role::Notice, Role::Tip};
+  constexpr Ink kInks[] = {Ink::White, Ink::Black};
+
+  // Least contrast of primary text, by role, over the worst backdrop: white ink, black ink.
+  constexpr float kFloor[kRoleCount][2] = {{3.9F, 3.4F}, {2.8F, 2.7F}, {3.2F, 3.4F}, {3.9F, 4.5F}, {4.0F, 4.9F}, {5.2F, 6.4F}, {12.0F, 14.0F}};
+
+  std::vector<RoleSettings> everySetting() {
+    std::vector<RoleSettings> all;
+    for (int tint = 0; tint <= 10; ++tint) {
+      for (const float other : {0.0F, 0.5F, 1.0F}) {
+        for (const bool contrast : {false, true}) {
+          for (const bool solid : {false, true}) {
+            all.push_back({.tint = static_cast<float>(tint) / 10.0F, .blur = other, .lens = other, .edgeLight = solid, .reduceTransparency = solid, .increaseContrast = contrast});
+          }
+        }
+      }
+    }
+    return all;
+  }
+} // namespace
+
+ANDROMEDA_TEST(noSettingTakesTextBelowItsRolesFloor) {
+  for (const Role role : kRoles) {
+    for (const RoleSettings& s : everySetting()) {
+      for (const Ink ink : kInks) {
+        CHECK(worstContrast(recipe(role, s).range(ink), ink, 1.0F) >= kFloor[static_cast<int>(role)][static_cast<int>(ink)]);
+      }
+    }
+  }
+}
+
+ANDROMEDA_TEST(glassNeverLeavesItsRangeAndNeverInvertsTheBackdrop) {
+  for (const Role role : kRoles) {
+    for (const RoleSettings& s : everySetting()) {
+      for (const Ink ink : kInks) {
+        const Range range = recipe(role, s).range(ink);
+        float previous = -1.0F;
+        for (int i = 0; i <= 255; ++i) {
+          const float out = tone(range, ink, static_cast<float>(i) / 255.0F);
+          CHECK(out >= range.lo - 1e-5F);
+          CHECK(out <= range.hi + 1e-5F);
+          CHECK(out >= previous - 1e-5F);
+          previous = out;
+        }
+      }
+    }
+  }
+}
+
+ANDROMEDA_TEST(moreTintNeverMakesTextHarderToRead) {
+  for (const Role role : kRoles) {
+    for (const Ink ink : kInks) {
+      float previous = 0.0F;
+      for (int i = 0; i <= 20; ++i) {
+        const float c = worstContrast(recipe(role, {.tint = static_cast<float>(i) / 20.0F}).range(ink), ink, 1.0F);
+        CHECK(c >= previous - 1e-4F);
+        previous = c;
+      }
+    }
+  }
+}
+
+// The tip is one fixed tone, so Tint leaves it.
+ANDROMEDA_TEST(everyStepOfTintAndBlurMovesTheGlassOneWay) {
+  for (const Role role : kRoles) {
+    Recipe tint = recipe(role, {.tint = 0.0F});
+    Recipe blur = recipe(role, {.blur = 0.0F});
+    for (int i = 1; i <= 20; ++i) {
+      const float v = static_cast<float>(i) / 20.0F;
+      const Recipe tinted = recipe(role, {.tint = v});
+      if (role != Role::Tip) {
+        CHECK(tinted.blur > tint.blur);
+        CHECK(tinted.white.hi < tint.white.hi);
+        CHECK(tinted.black.lo > tint.black.lo);
+      }
+      tint = tinted;
+      const Recipe blurred = recipe(role, {.blur = v});
+      CHECK(blurred.blur > blur.blur);
+      blur = blurred;
+    }
+  }
+}
+
+ANDROMEDA_TEST(increaseContrastHoldsSecondaryText) {
+  for (const Role role : kRoles) {
+    for (RoleSettings s : everySetting()) {
+      s.increaseContrast = true;
+      s.reduceTransparency = false;
+      for (const Ink ink : kInks) {
+        CHECK(worstContrast(recipe(role, s).range(ink), ink, secondaryAlpha(ink)) >= 4.5F);
+      }
+    }
+  }
+}
+
+ANDROMEDA_TEST(reduceTransparencyShowsNothingOfTheBackdrop) {
+  for (const Role role : kRoles) {
+    const Recipe r = recipe(role, {.reduceTransparency = true});
+    CHECK(r.solid);
+    for (const Ink ink : kInks) {
+      CHECK_EQ(tone(r.range(ink), ink, 0.0F), tone(r.range(ink), ink, 1.0F));
+    }
+  }
+}
+
+ANDROMEDA_TEST(inkHoldsInsideTheBandAndMidTonesKeepWhite) {
+  CHECK(nextInk(Ink::White, 0.70F) == Ink::White);
+  CHECK(nextInk(Ink::Black, 0.70F) == Ink::Black);
+  CHECK(nextInk(Ink::White, 0.90F) == Ink::Black);
+  CHECK(nextInk(Ink::Black, 0.50F) == Ink::White);
+}
+
+int main() { return RUN_TESTS(); }

@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -19,6 +21,61 @@ namespace {
   std::uint32_t extentFor(float value) noexcept { return static_cast<std::uint32_t>(std::max(1.0F, std::ceil(value))); }
 
   int roundedInt(float value) noexcept { return static_cast<int>(std::lround(value)); }
+
+  // The side a positioner edge names on each axis: 1 right or bottom, -1 left or top, 0 the middle.
+  struct Sides {
+    int x = 0;
+    int y = 0;
+  };
+
+  Sides sidesOf(PopupAnchor anchor) noexcept {
+    using A = PopupAnchor;
+    return {
+        .x = anchor == A::Right || anchor == A::TopRight || anchor == A::BottomRight ? 1
+            : anchor == A::Left || anchor == A::TopLeft || anchor == A::BottomLeft   ? -1
+                                                                                     : 0,
+        .y = anchor == A::Bottom || anchor == A::BottomLeft || anchor == A::BottomRight ? 1
+            : anchor == A::Top || anchor == A::TopLeft || anchor == A::TopRight         ? -1
+                                                                                        : 0,
+    };
+  }
+
+  static_assert(static_cast<std::uint32_t>(PopupAnchor::BottomRight) == static_cast<std::uint32_t>(PopupGravity::BottomRight));
+  Sides sidesOf(PopupGravity gravity) noexcept { return sidesOf(static_cast<PopupAnchor>(gravity)); }
+
+  PopupAnchor anchorAt(Sides sides) noexcept {
+    using A = PopupAnchor;
+    constexpr A kGrid[3][3] = {
+        {A::TopLeft, A::Top, A::TopRight}, {A::Left, A::None, A::Right}, {A::BottomLeft, A::Bottom, A::BottomRight}
+    };
+    return kGrid[sides.y + 1][sides.x + 1];
+  }
+
+  // Moves the shadow, and the gap of a popup beside its anchor, from the offset into the anchor. A flip mirrors the
+  // anchor but not the offset, so only then does the card sit right on both sides.
+  void placeCard(
+      std::int32_t& start, std::int32_t& extent, std::int32_t& offset, int& anchor, int gravity, int before, int after
+  ) noexcept {
+    if (anchor == 0 || gravity == 0) {
+      offset += gravity > 0 ? -before : gravity < 0 ? after : (after - before) / 2;
+      return;
+    }
+    const std::int32_t end = start + extent;
+    if (anchor != gravity) {
+      start -= before;
+      extent = end + after - start;
+      return;
+    }
+    const std::int32_t gap = std::exchange(offset, 0) * gravity;
+    const std::int32_t first = start - gap + after;
+    const std::int32_t last = end + gap - before;
+    // An anchor too small for the shadow turns inside out, so the popup counts from its other end.
+    if (first >= last) {
+      anchor = -anchor;
+    }
+    start = std::min(first, last);
+    extent = std::max(1, std::abs(last - first));
+  }
 
 } // namespace
 
@@ -56,49 +113,45 @@ namespace popup_chrome {
     return geometry;
   }
 
-  std::int32_t
-  adjustedOffsetX(std::int32_t baseOffset, const Geometry& geometry, HorizontalAttachment attachment) noexcept {
-    switch (attachment) {
-    case HorizontalAttachment::Left:
-      return baseOffset - geometry.bleed.left;
-    case HorizontalAttachment::Right:
-      return baseOffset + geometry.bleed.right;
-    case HorizontalAttachment::Center:
-      return baseOffset
-          + static_cast<std::int32_t>(
-                 std::lround(static_cast<float>(geometry.bleed.right - geometry.bleed.left) * 0.5F)
-          );
-    }
-    return baseOffset;
-  }
-
-  std::int32_t
-  adjustedOffsetY(std::int32_t baseOffset, const Geometry& geometry, VerticalAttachment attachment) noexcept {
-    switch (attachment) {
-    case VerticalAttachment::Top:
-      return baseOffset - geometry.bleed.up;
-    case VerticalAttachment::Bottom:
-      return baseOffset + geometry.bleed.down;
-    case VerticalAttachment::Center:
-      return baseOffset
-          + static_cast<std::int32_t>(std::lround(static_cast<float>(geometry.bleed.down - geometry.bleed.up) * 0.5F));
-    }
-    return baseOffset;
-  }
-
-  void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment) noexcept {
+  void applyToConfig(PopupSurfaceConfig& config, const Geometry& geometry) noexcept {
     config.width = geometry.surfaceWidth;
     config.height = geometry.surfaceHeight;
-    config.offsetX = adjustedOffsetX(config.offsetX, geometry, attachment.horizontal);
-    config.offsetY = adjustedOffsetY(config.offsetY, geometry, attachment.vertical);
+    config.anchorWidth = std::max(1, config.anchorWidth);
+    config.anchorHeight = std::max(1, config.anchorHeight);
+    Sides anchor = sidesOf(config.anchor);
+    const Sides gravity = sidesOf(config.gravity);
+    const auto& bleed = geometry.bleed;
+    placeCard(config.anchorX, config.anchorWidth, config.offsetX, anchor.x, gravity.x, bleed.left, bleed.right);
+    placeCard(config.anchorY, config.anchorHeight, config.offsetY, anchor.y, gravity.y, bleed.up, bleed.down);
+    config.anchor = anchorAt(anchor);
+  }
+
+  Attachment drawnAttachment(
+      const PopupSurfaceConfig& config, const Geometry& geometry, Attachment attachment, std::int32_t x, std::int32_t y
+  ) noexcept {
+    const Sides anchor = sidesOf(config.anchor);
+    const Sides gravity = sidesOf(config.gravity);
+    const auto after = [](std::int32_t start, float content, float extent, std::int32_t anchor, std::int32_t size) {
+      return static_cast<float>(start) + content + extent * 0.5F >
+             static_cast<float>(anchor) + static_cast<float>(size) * 0.5F;
+    };
+    if (anchor.x != 0 && anchor.x == gravity.x) {
+      attachment.horizontal =
+          after(x, geometry.contentX(), geometry.contentWidth, config.anchorX, config.anchorWidth)
+          ? HorizontalAttachment::Left
+          : HorizontalAttachment::Right;
+    }
+    if (anchor.y != 0 && anchor.y == gravity.y) {
+      attachment.vertical =
+          after(y, geometry.contentY(), geometry.contentHeight, config.anchorY, config.anchorHeight)
+          ? VerticalAttachment::Top
+          : VerticalAttachment::Bottom;
+    }
+    return attachment;
   }
 
   void setContentInputRegion(Surface& surface, const Geometry& geometry) {
     surface.setInputRegion({geometry.inputRect()});
-  }
-
-  std::function<void(float)> inkLiftOnDensity(Node& root) {
-    return [node = &root](float density) { node->setInkLift(std::round(density * 32.0F) / 32.0F); };
   }
 
   CardShape menuCardShape(const Geometry& geometry, float contentScale, bool shellLayer) {
@@ -137,15 +190,21 @@ namespace popup_chrome {
 
   void CardGlass::setFullCard() {
     const auto& r = m_shape.rect;
+    const bool roleGlass = m_surface->supportsGlassRoles();
     const GlassCard card{
         .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
         .radius = m_shape.radius,
-        .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
+        .material = m_shape.shellLayer ? Style::islandGlass() : glass::kBlurOnly,
         .node = m_shape.shellLayer ? m_root : nullptr,
-        .onDensity = m_shape.shellLayer ? inkLiftOnDensity(*m_root) : std::function<void(float)>{},
+        .role = m_shape.role,
+        .shadow = Style::popupShadowsEnabled(),
+        .inkRoot = m_shape.shellLayer || roleGlass ? m_root : nullptr,
     };
-    if (m_surface->setGlassCard(card) && m_shape.shellLayer) {
+    if (m_surface->setGlassCard(card) && (m_shape.shellLayer || roleGlass)) {
       m_card->setFill(clearColorSpec());
+    }
+    if (roleGlass) {
+      m_card->clearBorder();
     }
   }
 
@@ -205,10 +264,11 @@ namespace popup_chrome {
   }
 
   RectNode* addShadow(
-      Node& parent, const Geometry& geometry, const ShadowStyle& shadow, float radius,
+      Node& parent, Surface* glass, const Geometry& geometry, const ShadowStyle& shadow, float radius,
       float backgroundOpacity
   ) {
-    if (!ui::surface_shadow::enabled(true, shadow)) {
+    if (!ui::surface_shadow::enabled(Style::popupShadowsEnabled(), shadow)
+        || (glass != nullptr && glass->supportsGlassRoles())) {
       return nullptr;
     }
 

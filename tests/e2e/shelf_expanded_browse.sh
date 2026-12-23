@@ -53,20 +53,24 @@ with_noctalia '
   shown() { [[ $("$NOCTALIA" msg panel-state) == shelf* ]]; }
   closed() { [[ $("$NOCTALIA" msg panel-state) == none ]]; }
   layer() {
-    "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)] | last // empty"
+    "$ANDROMEDA" layers --json | jq -cer "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)] | last // empty"
   }
   point() {
     shelf_mapped_point "$log" "$1" "$2"
   }
   click() { ptr move "$1" "$2" click 272; }
+  # The log holds where a target was at the last layout: true once two looks in a row agree.
+  at_rest() { local was; was=$("$@"); settle_shell; sleep 0.1; [[ -n $was && $was == "$("$@")" ]]; }
   press_control() {
     local x y
+    wait_for "The $1 button did not come to rest" at_rest control "$1"
     read -r x y <<< "$(control "$1")"
     read -r x y <<< "$(point "$x" "$y")"
     click "$x" "$y"
   }
   press_result() {
     local x y
+    wait_for "$1 did not come to rest" at_rest result "$1"
     read -r x y <<< "$(result "$1")"
     read -r x y <<< "$(point "$x" "$y")"
     reset_log
@@ -111,8 +115,10 @@ with_noctalia '
     local name=$1 expected=$2 x y ax ay aw ah mark drag_pid
     if [[ $name == file://* ]]; then
       local rank
+      wait_for "$name did not come to rest" at_rest ranked "${name#file://}"
       read -r rank x y <<< "$(ranked "${name#file://}")"
     else
+      wait_for "$name did not come to rest" at_rest result "$name"
       read -r x y <<< "$(result "$name")"
     fi
     read -r x y <<< "$(point "$x" "$y")"
@@ -267,7 +273,7 @@ with_noctalia '
   if [[ ${SHELF_TEST_LOCAL_ONLY:-0} == 1 ]]; then exit 0; fi
 
   # Actual per-user Search service; names first, same paths as Files, then content-only result.
-  XDG_STATE_HOME="$H/.local/state" "$INDEX" serve > "$OUT/index.log" 2>&1 &
+  XDG_STATE_HOME="$H/.local/state" "$INDEX" serve "$HOME" > "$OUT/index.log" 2>&1 &
   index_pid=$!
   wait_for "Indexer did not start" test -S "$RUNTIME/andromeda-index.sock"
   # Ensure content extraction is ready before testing the UI; no canned socket and no whole-disk scan.

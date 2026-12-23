@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every glass shape of a surface counts toward its density, and the darkest spot decides for light glass: a small first
-# shape over black keeps full density although a larger second shape sits over a white surface.
+# Every glass shape of a surface counts toward its density by its area: light glass stays clear while most of it is over
+# white, although its small first shape is over black, and thickens fully once that shape is the larger one.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -46,10 +46,14 @@ layer_command dsk-new-shape b
 layer_command dsk-shape b-liquid 6 1 1 0 0
 layer_command dsk-shape b-tint 8 1 1 1 0.5
 layer_command dsk-shape b-clip 3 320 60 60 30
-last_density() { awk '$1 == "dsk-density" { v = $2 } END { print v + 0 }' "$LAYER_LOG"; }
-for _ in $(seq 60); do
-  awk -v d="$(last_density)" 'BEGIN { exit !(d >= 0.99) }' && exit 0
-  sleep 0.1
-done
-echo "a 20x20 shape over black did not keep light glass at full density beside a 60x30 shape over white: $(grep dsk-density "$LAYER_LOG" | tr '\n' ' ')"
-exit 1
+density_is() { awk -v op="$1" -v t="$2" '$1 == "dsk-density" { v = $2 } END { exit !(v != "" && (op == "<" ? v < t : v > t)) }' "$LAYER_LOG"; }
+expect_density() {
+  await_until 60 0.1 density_is "$1" "$2" || {
+    echo "$3: want density $1 $2, got $(grep dsk-density "$LAYER_LOG" | tr '\n' ' ')"
+    exit 1
+  }
+}
+expect_density '<' 0.01 "a 20x20 shape over black beside a 60x30 shape over white"
+layer_command dsk-shape a-grown 3 10 10 200 80
+expect_density '>' 0.99 "a 200x80 shape over black beside a 60x30 shape over white"
+echo "ok: the density follows what lies behind most of the glass"

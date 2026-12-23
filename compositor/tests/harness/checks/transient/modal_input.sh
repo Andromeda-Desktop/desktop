@@ -78,9 +78,18 @@ for _ in $(seq 80); do
   sleep 0.05
 done
 
-# Keyboard: focusing the parent focuses its dialog, and the parent is shaded by animation.dialogs.dim (0.3).
+# Keyboard: focusing the parent focuses its dialog, and the parent is shaded: 40 % in dark, 20 % in light, or by
+# animation.dialogs.dim.
 expect_attached "keyboard"
-expect_parent_colour "shaded" $((170 * 7 / 10))
+expect_parent_colour "shaded in dark" $((170 * 6 / 10))
+printf '\n[appearance]\nscheme = "light"\n' | cat "$BASE_CONFIG" - > "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
+expect_parent_colour "shaded in light" $((170 * 8 / 10))
+printf '\n[animation.dialogs]\ndim = 0.6\n' | cat "$BASE_CONFIG" - > "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
+expect_parent_colour "shaded by a configured dim" $((170 * 4 / 10))
+cp "$BASE_CONFIG" "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
 
 # Pointer: a press on the parent, clear of the dialog, focuses the dialog.
 "$ANDROMEDA" msg "window-focus:$(field transient-unrelated id)" > /dev/null

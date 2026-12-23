@@ -56,7 +56,7 @@ public:
       return std::nullopt;
     }
     const float glyphSize = Style::fontSizeBody * m_style.scale;
-    const float gap = (m_style.compact ? Style::spaceSm : Style::spaceMd) * m_style.scale;
+    const float gap = Style::spaceMd * m_style.scale;
     const float padding = Style::spaceSm * m_style.scale;
     const float pinnedWidth = (*m_results)[index].pinned ? glyphSize + gap : 0.0F;
     const float left = std::max(padding, cellWidth - padding - pinnedWidth - glyphSize);

@@ -1,18 +1,20 @@
 #include "shell/auth/greeting_line.h"
 
+#include "core/timer_manager.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/label.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
 
 namespace {
 
-  constexpr Color kTextShadow = rgba(0.0F, 0.0F, 0.0F, 0.30F);
   // Write: the outline's width in em.
   constexpr float kOutlineEm = 0.018F;
   // Room around the line for script swashes that reach past its box, in em.
@@ -21,7 +23,7 @@ namespace {
   Label* addLabel(Node& parent, bool shadow) {
     auto label = std::make_unique<Label>();
     if (shadow) {
-      label->setShadow(kTextShadow, 0.0F, 1.0F);
+      label->setShadow(lock_ink::textShadow(), 0.0F, 1.0F);
     }
     return static_cast<Label*>(parent.addChild(std::move(label)));
   }
@@ -34,9 +36,16 @@ namespace {
 
 } // namespace
 
+// The hold dies with the scene, which the host may free before this line.
+struct GreetingLine::Root final : Node {
+  Timer hold;
+};
+
 void GreetingLine::build(Node& parent, AnimationManager& animations) {
   m_animations = &animations;
-  m_root = parent.addChild(std::make_unique<Node>());
+  auto line = std::make_unique<Root>();
+  m_root = line.get();
+  parent.addChild(std::move(line));
   m_clip = addClip(*m_root);
   for (Label*& ghost : m_ghosts) {
     ghost = addLabel(*m_clip, false);
@@ -228,6 +237,7 @@ void GreetingLine::cancel() {
     m_animations->cancel(m_anim);
   }
   m_anim = 0;
+  m_root->hold.stop();
 }
 
 void GreetingLine::setWaiting(bool waiting) { m_waiting = waiting; }
@@ -282,13 +292,15 @@ void GreetingLine::startHold() {
   m_phase = Phase::Holding;
   m_holdAlpha = 1.0F;
   apply(greetingRestFrame());
-  const float total = kGreetingHoldMs + kGreetingFadeMs;
+  m_root->hold.start(std::chrono::milliseconds(static_cast<std::int64_t>(kGreetingHoldMs)), [this] { fadeOut(); });
+}
+
+void GreetingLine::fadeOut() {
   m_anim = m_animations->animateTimer(
-      0.0F, total, total, Easing::Linear,
-      [this](float ms) {
-        m_holdAlpha =
-            ms < kGreetingHoldMs ? 1.0F : std::clamp(1.0F - (ms - kGreetingHoldMs) / kGreetingFadeMs, 0.0F, 1.0F);
-        m_root->setOpacity(m_holdAlpha);
+      1.0F, 0.0F, kGreetingFadeMs, Easing::Linear,
+      [this](float alpha) {
+        m_holdAlpha = alpha;
+        m_root->setOpacity(alpha);
       },
       [this] {
         m_anim = 0;

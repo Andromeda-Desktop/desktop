@@ -13,7 +13,7 @@ import PluginApiBadge from '../../../../components/PluginApiBadge.astro';
 These ship from the default **official** source ([`github.com/noctalia-dev/official-plugins`](https://github.com/noctalia-dev/official-plugins)). Each is installed and enabled like any other plugin - see [Using Plugins](/noctalia/plugins/). Once enabled, an entry can be driven over IPC:
 
 ```sh
-noctalia msg plugin <author/plugin:entry> <target> <event> [payload]
+andromeda-shell msg plugin <author/plugin:entry> <target> <event> [payload]
 ```
 
 `<target>` selects which live instances receive the event:
@@ -136,7 +136,7 @@ The first setup is explicit: open the **manager panel** and choose **Install mod
 
 <PluginMeta icon="movie" id="noctalia/mpvpaper" />
 
-Animated and video wallpapers via [mpvpaper](https://github.com/GhostNaN/mpvpaper). A headless **service** supervises one `mpvpaper` instance per output; a **panel** (`picker`) browses your video directory as a thumbnail grid and applies a video per output (or to all); a bar **widget** (`mpvpaper`) toggles the panel. When a video is assigned to an output, Noctalia drops its own wallpaper surface there so the video shows through - the bar and dock still draw above it. Assignments persist across restarts.
+Animated and video wallpapers via [mpvpaper](https://github.com/GhostNaN/mpvpaper). A headless **service** supervises one `mpvpaper` instance per output; a **panel** (`picker`) browses your video directory as a thumbnail grid and applies a video per output (or to all); a bar **widget** (`mpvpaper`) toggles the panel. When a video is assigned to an output, Andromeda drops its own wallpaper surface there so the video shows through - the bar and dock still draw above it. Assignments persist across restarts.
 
 Requires the external `mpvpaper` command (which pulls in `mpv`; `mpv` also renders the picker thumbnails). Works on `wlr-layer-shell` compositors (Niri, Hyprland, Sway, Mango). Supported files: `mp4`, `webm`, `mkv`, `mov`, `gif`.
 

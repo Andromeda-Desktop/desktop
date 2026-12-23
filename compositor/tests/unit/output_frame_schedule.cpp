@@ -103,4 +103,11 @@ ANDROMEDA_TEST(effectFrameDelayNeverDropsBelowOneMillisecond) {
   CHECK_EQ(andromeda::effectFrameDelayMs(2000, 1000, 1000), uint64_t{1});
 }
 
+ANDROMEDA_TEST(theFirstFrameOfAMotionMovesByOneRefresh) {
+  CHECK_EQ(andromeda::firstFrameStepMs(16'000'000, 144'000), 16.0);
+  // Variable refresh reports no cadence of its own: the mode's rate stands in.
+  CHECK_EQ(andromeda::firstFrameStepMs(0, 125'000), 8.0);
+  CHECK_EQ(andromeda::firstFrameStepMs(0, 0), 0.0);
+}
+
 int main() { return RUN_TESTS(); }

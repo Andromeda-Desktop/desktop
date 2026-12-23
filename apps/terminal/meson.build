@@ -27,7 +27,7 @@ _desk_term_dep = _desk_term_sp.get_variable('desk_term_dep')
 # The .app bundle has no socket activation or libexec: ptyd and agentd sit beside the executable.
 _helpers_arg = is_macos ? ['-DANDROMEDA_HELPERS_BESIDE_EXE'] : []
 _core = static_library('terminal_core', 'src/workspace_watcher.cpp', 'src/workspace_bar.cpp', 'src/window_workspaces.cpp', 'src/session_layout.cpp',
-  'src/palette_model.cpp', 'src/browse_model.cpp',
+  'src/browse_model.cpp',
   dependencies: [_desk_term_dep, dependency('threads'), _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true), dependency('nlohmann_json')],
   cpp_args: _warnings)
 _core_dep = declare_dependency(link_with: _core,
@@ -133,8 +133,6 @@ test('workspace_model', executable('workspace_model_test', 'tests/workspace_mode
 
 test('terminal_find', executable('terminal_find_test', 'tests/terminal_find_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings))
-test('palette_model', executable('palette_model_test', 'tests/palette_model_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
 test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings))
 test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
@@ -168,7 +166,7 @@ endif
 _terminfo_dir = get_option('prefix') / get_option('datadir') / 'terminfo'
 _app_src = files('src/app_main.cpp',
   'src/terminal_app.cpp',
-  'src/terminal_window.cpp', 'src/command_palette.cpp', 'src/browse_view.cpp',
+  'src/terminal_window.cpp', 'src/browse_view.cpp',
   'src/settings_store.cpp',
   'src/theme_cli.cpp', 'src/terminal_control.cpp', 'src/control_cli.cpp',
   'src/prefs_window.cpp',
