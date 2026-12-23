@@ -1903,6 +1903,7 @@
       "wallpaper-blur": "Blur",
       "wallpaper-dim": "Dim",
       "wallpaper-foot": "0 = sharp wallpaper · Same as desktop · Live wallpapers pause on battery saver and while the screen is off",
+      "wallpaper-foot-software": "This video plays without GPU decoding, which uses more battery. A VA-API driver for your graphics card may fix it.",
       "wallpaper-empty": "No wallpapers in {dir}",
       "layouts": {
         "centered": "Centered",

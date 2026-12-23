@@ -230,6 +230,9 @@ int runLockHelper(int argc, char* argv[]) {
   if (argc == 5 && std::strcmp(argv[2], "--thumbnail") == 0) {
     return lock_thumbnail::render(argv[3], argv[4]);
   }
+  if (argc == 4 && std::strcmp(argv[2], "--decoder") == 0) {
+    return lock_thumbnail::decoder(argv[3]);
+  }
   int startFd = -1;
   for (int i = 2; i + 1 < argc; ++i) {
     if (std::strcmp(argv[i], "--start-fd") == 0) {

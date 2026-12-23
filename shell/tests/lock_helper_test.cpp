@@ -235,6 +235,22 @@ int main(int argc, char* argv[]) {
   int status = 0;
   TEST_CHECK(::waitpid(pid, &status, 0) == pid);
   TEST_CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+  // `--decoder` tells the editor who decodes a video: 0 the GPU, 3 the processor; a file that is no video fails.
+  const auto decoder = [&](const std::string& file) {
+    const pid_t check = ::fork();
+    if (check == 0) {
+      ::execl(argv[1], argv[1], "lock-helper", "--decoder", file.c_str(), nullptr);
+      ::_exit(127);
+    }
+    int result = 0;
+    TEST_CHECK(check > 0 && ::waitpid(check, &result, 0) == check && WIFEXITED(result));
+    return WEXITSTATUS(result);
+  };
+  const int known = decoder(std::string(argv[2]) + "/bluered.webm");
+  TEST_CHECK(known == 0 || known == 3);
+  TEST_CHECK(decoder(green) != 0 && decoder(green) != 3);
+
   ::unlink(green.c_str());
   ::unlink(broken.c_str());
   return 0;

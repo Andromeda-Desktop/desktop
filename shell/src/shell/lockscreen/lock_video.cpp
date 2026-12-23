@@ -124,6 +124,7 @@ void LockVideo::start() {
   }
   gstreamer().gst_bin_add_many(GST_BIN_CAST(pipeline), source, decoder, convert, filter, sink, nullptr);
   m_pipeline = pipeline;
+  m_convert = convert;
   m_sink = sink;
   g_object_set(source, "location", m_path.c_str(), nullptr);
   g_signal_connect(decoder, "pad-added", G_CALLBACK(linkDecoded), convert);
@@ -179,6 +180,7 @@ void LockVideo::stop() noexcept {
     gstreamer().gst_object_unref(m_pipeline);
   }
   m_pipeline = nullptr;
+  m_convert = nullptr;
   m_sink = nullptr;
 }
 
@@ -187,6 +189,23 @@ void LockVideo::releaseSample() noexcept {
     gstreamer().gst_sample_unref(m_sample);
     m_sample = nullptr;
   }
+}
+
+bool LockVideo::decodesOnGpu() const {
+  if (!m_dmabuf || !m_hadFrame || m_convert == nullptr) {
+    return false;
+  }
+  GstPad* pad = gstreamer().gst_element_get_static_pad(m_convert, "sink");
+  GstCaps* caps = gstreamer().gst_pad_get_current_caps(pad);
+  gstreamer().gst_object_unref(pad);
+  if (caps == nullptr) {
+    return false;
+  }
+  const GstCapsFeatures* features = gstreamer().gst_caps_get_features(caps, 0);
+  const bool gpu = gstreamer().gst_caps_features_contains(features, "memory:VAMemory")
+      || gstreamer().gst_caps_features_contains(features, GST_CAPS_FEATURE_MEMORY_DMABUF);
+  gstreamer().gst_caps_unref(caps);
+  return gpu;
 }
 
 bool LockVideo::fallBack() {
