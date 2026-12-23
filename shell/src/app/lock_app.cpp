@@ -1,5 +1,7 @@
 #include "app/lock_app.h"
 
+#include "a11y/atspi_bridge.h"
+#include "a11y/atspi_poll_source.h"
 #include "app/application.h"
 #include "app/application_internal.h"
 #include "app/deferred_call_poll_source.h"
@@ -80,6 +82,9 @@ namespace {
 
   class LockApp {
   public:
+    // The bridge holds a proxy on the session bus and reads the lock surfaces.
+    ~LockApp() { AtspiBridge::instance().stop(); }
+
     int run() {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
@@ -214,6 +219,8 @@ namespace {
       try {
         m_sessionBus = std::make_unique<SessionBus>();
         m_sessionBusPoll = std::make_unique<SessionBusPollSource>(*m_sessionBus);
+        // Costs nothing until a screen reader runs; then it reads the lock screen as it reads the desktop.
+        AtspiBridge::instance().start(m_sessionBus->connection(), "andromeda-lock");
         m_mpris = std::make_unique<MprisService>(*m_sessionBus, false);
       } catch (const std::exception& e) {
         kLog.warn("session bus: {}", e.what());
@@ -523,6 +530,7 @@ namespace {
       sources.push_back(&m_lockKeysPoll);
       sources.push_back(&m_pixelStreams);
       sources.push_back(&m_textures);
+      sources.push_back(&m_atspiPoll);
       return sources;
     }
 
@@ -572,6 +580,7 @@ namespace {
     EventStreamPollSource m_eventStreamPoll{m_platform};
     KeyboardLayoutPollSource m_keyboardLayoutPoll{m_platform};
     LockKeysPollSource m_lockKeysPoll{m_lockKeys};
+    AtspiPollSource m_atspiPoll;
 
     bool m_sessionLocked = false;
     bool m_widgetsShown = false;

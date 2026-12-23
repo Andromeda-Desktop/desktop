@@ -2024,6 +2024,7 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "window-title": "Lock screen",
     "wrong-password": "Wrong password",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
