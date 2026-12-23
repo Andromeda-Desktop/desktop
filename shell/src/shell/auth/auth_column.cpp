@@ -730,6 +730,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
        .weight = m_state.greetingWeight,
        .size = m_state.greetingSize * s,
        .minSize = 40.0F * s,
+       .devanagari = m_state.greetingDevanagari,
        .animation = m_state.greetingAnimation,
        .fade = m_state.greetingFade,
        .centred = place.clockCentred,
