@@ -99,6 +99,7 @@ void LivePlaceView::build(Side& side) {
       .glyph = "close",
       .glyphSize = kButtonGlyph * m_scale,
       .variant = ButtonVariant::Tonal,
+      .minHeight = kButton * m_scale,
       .radius = kButton * 0.5F * m_scale,
       .width = kButton * m_scale,
       .height = kButton * m_scale,
