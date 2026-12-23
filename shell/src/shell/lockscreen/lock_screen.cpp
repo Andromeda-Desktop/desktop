@@ -1760,13 +1760,19 @@ void LockScreen::abortLockStart() {
 void LockScreen::clearInstances() { m_instances.clear(); }
 
 void LockScreen::updatePromptOnSurfaces() {
+  const bool faceOn = m_face != nullptr && faceEnabled() && m_face->available();
+  const bool fingerprintOn = m_fingerprint != nullptr && fingerprintEnabled();
   const LockSurface::AuthExtras extras{
       .passwordOnly = passwordOnly(),
       // The shake belongs to the password error that set it, not to a later status or the next lock.
       .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
-      .face = m_face != nullptr && faceEnabled() && m_face->available(),
+      .face = faceOn && !m_face->exhausted() && !m_face->unavailable(),
       .faceOnRequest = faceOnRequest(),
-      .fingerprint = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available(),
+      .fingerprint = fingerprintOn && m_fingerprint->available(),
+      // Off for the rest of this lock: the line under the field says so until the next lock, not only once.
+      .faceExhausted = faceOn && m_face->exhausted(),
+      .faceUnavailable = faceOn && m_face->unavailable(),
+      .fingerprintLockedOut = fingerprintOn && m_fingerprint->lockedOut(),
       .faceActivity = m_faceActivity,
       .fingerprintActivity = m_fingerprintActivity,
       .faceMisses = m_faceMisses,

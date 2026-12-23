@@ -1449,6 +1449,7 @@ if build_tests
     'session_action_runner',
     'lock_client_state',
     'lock_notice_groups',
+    'lock_prompt_hint',
     'power_inhibitors',
     'auth_layout',
     'lock_free_layout',
