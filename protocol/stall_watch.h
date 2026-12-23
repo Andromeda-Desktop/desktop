@@ -462,7 +462,7 @@ namespace andromeda::stall {
       }
     }
 
-    // The watched thread's stack, one "#n address module+offset name" line per frame.
+    // The watched thread's stack, one "#n address module+offset name" line per frame, then the build IDs of its modules.
     std::string takeStack() const {
       const std::lock_guard captureLock(detail::gCaptureLock);
       while (sem_trywait(&detail::gStackDone) == 0) {
@@ -508,6 +508,13 @@ namespace andromeda::stall {
         );
       }
       free(names);
+      struct Text {
+        std::string& to;
+        void str(const char* text) { to += text; }
+        void put(const char* text, std::size_t length) { to.append(text, length); }
+      } text{out};
+      text.str("modules:\n");
+      crash::detail::putBuildIds(text, count);
       return out;
     }
 

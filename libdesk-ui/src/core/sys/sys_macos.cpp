@@ -73,6 +73,8 @@ namespace sys {
     return bootTimeMs() - agoMs;
   }
 
+  void installCrashReports(std::string_view) {}
+
   void installCrashThreadStack() {}
 
   // macOS has no tmpfs by default; a RAM disk is rare enough to count as a disk.

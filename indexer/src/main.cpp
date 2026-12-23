@@ -2,6 +2,7 @@
 #include "crawler.h"
 #include "index_db.h"
 #include "live_index.h"
+#include "protocols/crash_capture.h"
 #include "protocols/xdg_dirs.h"
 #include "query_server.h"
 #include "roots.h"
@@ -77,6 +78,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
+  andromeda::crash::install("andromeda-index", ANDROMEDA_RELEASE);
   using namespace andromeda::index;
   if (argc < 2) {
     return usage();

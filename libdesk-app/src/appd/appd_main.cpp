@@ -48,6 +48,8 @@ namespace {
 } // namespace
 
 int main(int argc, char** startup) {
+  // Each app replaces the name with its own after the fork (DeskApp).
+  sys::installCrashReports("andromeda-appd");
   const bool cold = argc == 2 && std::string_view(startup[1]) == "--no-preload";
   std::function<void()> warmup;
   if (!cold) warmup = [] {

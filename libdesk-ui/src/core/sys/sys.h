@@ -42,6 +42,8 @@ namespace sys {
   [[nodiscard]] ServiceReadyResult notifyServiceReady();
 
   // The crash reporter: Linux writes its own report (protocols/crash_capture.h); macOS leaves it to ReportCrash.
+  // `component` names the program in its reports; call it again after a fork that turns into another program.
+  void installCrashReports(std::string_view component);
   void installCrashThreadStack();
   // The nearest existing directory of `path` is on a memory file system (tmpfs).
   [[nodiscard]] bool inMemoryFilesystem(const std::filesystem::path& path);

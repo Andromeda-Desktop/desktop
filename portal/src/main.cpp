@@ -3,6 +3,8 @@
 #include "core/poll_loop.h"
 #include "dbus/dbus.h"
 #include "pipewire/pipewire.h"
+#include "protocols/crash_capture.h"
+#include "release_version.h"
 #include "andromeda/ipc.h"
 #include "wayland/wayland.h"
 
@@ -16,6 +18,7 @@
 #include <unistd.h>
 
 int main() {
+  andromeda::crash::install("xdg-desktop-portal-andromeda", ANDROMEDA_RELEASE);
   try {
     // Library worker threads must inherit the termination signal mask.
     sigset_t mask;

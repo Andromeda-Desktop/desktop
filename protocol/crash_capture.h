@@ -16,7 +16,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cxxabi.h>
+#include <dlfcn.h>
 #include <elf.h>
+#include <exception>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <filesystem>
@@ -24,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <sys/mman.h>
+#include <typeinfo>
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -58,6 +62,15 @@ namespace andromeda::crash {
     inline std::uintptr_t gOffsets[kMaxFrames];
     // Where the start of the frame's module is mapped, 0 when unknown.
     inline std::uintptr_t gBases[kMaxFrames];
+    // Why the process aborts: the uncaught exception, set before the signal. glibc keeps the text of a failed assert() or
+    // a heap check in its own __abort_msg.
+    inline char gReason[1024];
+    struct AbortMessage {
+      unsigned int size;
+      char text[1];
+    };
+    inline AbortMessage** gAbortMessage = nullptr;
+    inline std::terminate_handler gPreviousTerminate = nullptr;
     inline constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
 
     inline void copyString(char* dst, std::size_t size, std::string_view src) noexcept {
@@ -303,7 +316,7 @@ namespace andromeda::crash {
 
     // Writes "<module> <build ID>" for each module of the last resolveModules(). Through /proc/self/mem: a page that
     // cannot be read is an error there, not a second fault.
-    inline void putBuildIds(Out& out, int count) noexcept {
+    inline void putBuildIds(auto& out, int count) noexcept {
       const int mem = ::open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
       if (mem < 0) {
         return;
@@ -364,6 +377,56 @@ namespace andromeda::crash {
       (void)::sigaction(sig, &fallback, nullptr);
       // The signal stays blocked while the handler runs; it arrives with the default action when the handler returns.
       ::raise(sig);
+    }
+
+    // The text as one line of the report.
+    inline void putLine(Out& out, const char* text, std::size_t length) noexcept {
+      while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\0')) {
+        --length;
+      }
+      for (std::size_t i = 0; i < length && text[i] != '\0'; ++i) {
+        out.put(text[i] == '\n' || text[i] == '\r' ? " " : &text[i], 1);
+      }
+      out.put("\n", 1);
+    }
+
+    inline void putReason(Out& out) noexcept {
+      const AbortMessage* abort = gAbortMessage != nullptr ? *gAbortMessage : nullptr;
+      if (gReason[0] == '\0' && abort == nullptr) {
+        return;
+      }
+      out.str("message: ");
+      if (gReason[0] != '\0') {
+        putLine(out, gReason, std::strlen(gReason));
+      } else {
+        constexpr std::size_t kMost = 1024;
+        putLine(out, abort->text, abort->size < kMost ? abort->size : kMost);
+      }
+    }
+
+    // An exception nobody caught: its type and text are gone once the process aborts.
+    [[noreturn]] inline void onTerminate() {
+      if (gReason[0] == '\0') {
+        const std::type_info* type = abi::__cxa_current_exception_type();
+        int status = 0;
+        char* name = type != nullptr ? abi::__cxa_demangle(type->name(), nullptr, nullptr, &status) : nullptr;
+        std::string reason = type == nullptr ? "std::terminate() without an exception"
+                                             : "uncaught " + std::string(name != nullptr ? name : type->name());
+        std::free(name);
+        try {
+          if (type != nullptr) {
+            std::rethrow_exception(std::current_exception());
+          }
+        } catch (const std::exception& e) {
+          reason += std::string(": ") + e.what();
+        } catch (...) {
+        }
+        copyString(gReason, sizeof(gReason), reason);
+      }
+      if (gPreviousTerminate != nullptr) {
+        gPreviousTerminate();
+      }
+      std::abort();
     }
 
     inline void onFatalSignal(int sig, siginfo_t* info, void* context) {
@@ -436,7 +499,11 @@ namespace andromeda::crash {
         }
         out.str("time: ");
         putTime(out, now.tv_sec, false);
-        out.str("\nbacktrace:\n");
+        out.str("\n");
+        if (sig == SIGABRT) {
+          putReason(out);
+        }
+        out.str("backtrace:\n");
         for (int i = 0; i < count; ++i) {
           out.str("#");
           out.dec(static_cast<std::uint64_t>(i));
@@ -606,6 +673,12 @@ namespace andromeda::crash {
     // backtrace() loads libgcc_s on its first call, which allocates: never let that first call be the handler's.
     void* warm[2];
     (void)::backtrace(warm, 2);
+
+    // Private to glibc: absent on another libc, and then only the text is missing.
+    gAbortMessage = static_cast<AbortMessage**>(::dlvsym(RTLD_DEFAULT, "__abort_msg", "GLIBC_PRIVATE"));
+    if (const std::terminate_handler previous = std::set_terminate(&onTerminate); previous != &onTerminate) {
+      gPreviousTerminate = previous;
+    }
 
     stack_t stack{};
     stack.ss_sp = gAltStack;

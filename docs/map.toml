@@ -1033,7 +1033,7 @@ notes = "Design notes in docs/system-health.md."
 
 [[feature]]
 name = "release symbols: a crash report to a line"
-keywords = ["symbols", "debug symbols", "build id", "trace report", "addr2line", "dbgsym", "backtrace"]
+keywords = ["symbols", "debug symbols", "build id", "crash file", "exception", "assert", "trace report", "addr2line", "dbgsym", "backtrace"]
 module = "compositor"
 entry = ["tools/trace-report.py", "tools/symbols-pack.sh", "tools/symbols-check.py", "protocol/crash_capture.h"]
 test = "tools/tests/symbols_test.sh"

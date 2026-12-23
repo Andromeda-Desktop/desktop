@@ -310,6 +310,9 @@ namespace andromeda {
       if (const auto& frame = top ? top : first) {
         // Frames below the first hold return addresses: the call is the byte before.
         crash.top = symbolize(frame->module, frame->offset - (frame->index > 0 ? 1 : 0));
+        if (!message.empty()) {
+          crash.top = clip(crash.top + ": " + message, 240);
+        }
       } else if (!location.empty()) {
         crash.top = clip(location + (message.empty() ? "" : ": " + message), 160);
       } else if (!message.empty()) {

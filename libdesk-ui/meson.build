@@ -440,6 +440,9 @@ if host_machine.system() == 'darwin'
   _sys_sources = files('src/core/sys/sys_macos.cpp', 'src/core/files/directory_watcher_macos.cpp',
       'src/core/freedesktop_thumbnails_none.cpp', 'src/a11y/a11y_roots_none.cpp')
 elif host_machine.system() == 'linux'
+  # The release a crash report names; the packages set ANDROMEDA_VERSION. Only sys_linux.cpp includes it.
+  _release = run_command('sh', '-c', 'printf %s "${ANDROMEDA_VERSION:-dev}"', check: true).stdout()
+  configure_file(output: 'release_version.h', configuration: {'ANDROMEDA_RELEASE': '"' + _release + '"'})
   _sys_sources = files('src/core/sys/sys_linux.cpp', 'src/core/files/directory_watcher.cpp',
       'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp',
       'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp', 'src/system/icon_theme_poll_source.cpp')
