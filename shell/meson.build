@@ -1332,6 +1332,7 @@ if build_tests
     'context_menu_popup',
     'popup_glass_motion',
     'control_center_devices',
+    'control_center_quick',
     'control_center_tiles',
     'dialog_request',
     'cpu_freq',

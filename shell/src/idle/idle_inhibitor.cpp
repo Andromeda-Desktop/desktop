@@ -90,13 +90,40 @@ void IdleInhibitor::setLidChangeCallback(ChangeCallback callback) { m_lidChangeC
 
 void IdleInhibitor::toggle() { setEnabled(!m_enabled); }
 
-void IdleInhibitor::setEnabled(bool enabled) {
-  if (m_enabled == enabled) {
+void IdleInhibitor::setEnabled(bool enabled) { apply(enabled, std::nullopt); }
+
+void IdleInhibitor::enableUntil(std::chrono::system_clock::time_point end) { apply(true, end); }
+
+void IdleInhibitor::watchEnd() {
+  if (!m_end.has_value()) {
+    m_endTimer.stop();
+    return;
+  }
+  // The timer runs on a clock that stops during suspend, so it looks at the wall clock at least once a minute.
+  const auto left = std::chrono::ceil<std::chrono::milliseconds>(*m_end - std::chrono::system_clock::now());
+  const auto wait = std::clamp(left, std::chrono::milliseconds(0), std::chrono::milliseconds(std::chrono::minutes(1)));
+  m_endTimer.start(wait, [this] {
+    if (m_end.has_value() && std::chrono::system_clock::now() >= *m_end) {
+      setEnabled(false);
+    } else {
+      watchEnd();
+    }
+  });
+}
+
+void IdleInhibitor::apply(bool enabled, std::optional<std::chrono::system_clock::time_point> end) {
+  if (m_enabled == enabled && m_end == end) {
     return;
   }
 
   const bool wasEnabled = m_enabled;
   m_enabled = enabled;
+  m_end = end;
+  watchEnd();
+  if (wasEnabled == enabled) {
+    notifyChanged();
+    return;
+  }
   if (!m_enabled) {
     m_loggedWaylandEnable = false;
     m_loggedLogindEnable = false;

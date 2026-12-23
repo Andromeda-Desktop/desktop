@@ -79,6 +79,7 @@ with_noctalia '
   settle_shell
   sleep 0.4
   grim "$OUT/desktop-menu.png"
+  # Change Wallpaper is the last but one: Desktop Settings follows it.
   wtype -k End
   wtype -k Up
   wtype -k Return

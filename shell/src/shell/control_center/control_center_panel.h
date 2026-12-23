@@ -126,6 +126,9 @@ private:
     DetailSystem,
     DetailScreenTime,
     DetailMedia,
+    DetailNightLight,
+    DetailVpn,
+    DetailCaffeine,
     Count,
   };
 
@@ -159,6 +162,9 @@ private:
       {TabId::DetailSystem, "detail-system", "control-center.detail.system.title", "activity-heartbeat"},
       {TabId::DetailScreenTime, "detail-screen-time", "control-center.detail.screen-time.title", "hourglass"},
       {TabId::DetailMedia, "detail-media", "control-center.detail.media.title", "disc"},
+      {TabId::DetailVpn, "detail-vpn", "control-center.shortcuts.vpn", "shield-check"},
+      {TabId::DetailNightLight, "detail-night-light", "control-center.shortcuts.nightlight", "nightlight-on"},
+      {TabId::DetailCaffeine, "detail-caffeine", "control-center.shortcuts.caffeine", "caffeine-on"},
   }};
 
   // Sheet detail pages (rulebook 9.16): reached from the quick sheet, opened by context.

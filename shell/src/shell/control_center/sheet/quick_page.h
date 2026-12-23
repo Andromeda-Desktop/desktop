@@ -4,13 +4,13 @@
 #include "shell/control_center/shortcut_registry.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "shell/control_center/sheet/quick_tile_grid.h"
 #include "shell/control_center/sheet/sheet_page.h"
 
 #include <array>
 #include <chrono>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -21,6 +21,7 @@
 struct AudioNode;
 class Box;
 class Button;
+enum class FlexAlign : std::uint8_t;
 class Flex;
 class Glyph;
 class Image;
@@ -52,6 +53,8 @@ public:
   [[nodiscard]] float measureHeight(Renderer& renderer, float width);
 
 private:
+  friend class QuickPageTestAccess;
+
   // A row of the connectivity card or a small card: round toggle icon, title, subtitle.
   struct ToggleRow {
     std::unique_ptr<Shortcut> shortcut;
@@ -66,6 +69,8 @@ private:
     Button* body = nullptr;    // the tile row (tooltip, right-click)
     std::string detail;        // detail tab key; empty = none
     Spinner* spinner = nullptr;
+    std::size_t page = 0;
+    float dropSize = 0.0F;
     bool drop = false; // the icon fills a round drop: off shows the piece glass, not a tonal disc (concept C)
   };
 
@@ -79,20 +84,34 @@ private:
   std::unique_ptr<Button> makeToggleRow(
       ToggleRow& row, std::string_view detailTab, float iconTextGap, bool spinner = false
   );
-  // A small toggle card for the shortcut `type`, kept in m_extras; null when the type has no shortcut.
   // The toggle row of a tile, registered in m_extras; its card is set by the caller.
-  std::unique_ptr<Button> makeTileRow(std::string_view type, bool plain);
-  std::unique_ptr<Flex> makeTileCard(std::string_view type, bool plain = false);
-  // A round toggle (concept C drop): symbol only, the name in its tooltip; null when the type has no shortcut.
+  std::unique_ptr<Button> makeTileRow(std::string_view type, bool wide);
+  // The tile of a shortcut in its size, kept in m_extras; null when the type has no shortcut.
+  std::unique_ptr<Flex> makeTile(const quick_tiles::Tile& tile);
+  // A pill half a page wide: round toggle icon, name, state; the body opens the page behind the control.
+  std::unique_ptr<Flex> makeWideTile(std::string_view type);
+  // A round toggle (concept C drop): symbol only, the name in its tooltip.
   std::unique_ptr<Flex> makeDropTile(std::string_view type);
+  static void sizeDrop(ToggleRow& tile, float size);
   void attachTileDrag(Button& button, std::function<void(bool)> pressCard);
   void tilePress(Button* button, float x, float y, bool pressed);
   void tileMotion(Button* button, float x, float y);
-  // Fills the pager with 2 x 2 pages of the tiles in `order`; an unavailable tile is skipped.
-  void buildPages(const std::vector<std::string>& order);
-  // The stored order (or the default), deduplicated; tileOrder() falls back to the default when none is available.
-  [[nodiscard]] std::vector<std::string> savedTileOrder() const;
-  [[nodiscard]] std::vector<std::string> tileOrder() const;
+  // Nodes of a control grid that follow the sheet's width.
+  struct GridCells {
+    std::vector<Flex*> halves; // half a page each
+    std::vector<Flex*> slots;  // empty round places
+  };
+  // One column per page (quick_tile_grid.h), three rows of two halves, with cells[i] in the place of tiles[i].
+  std::vector<std::unique_ptr<Flex>> layCells(
+      const std::vector<quick_tiles::Tile>& tiles, std::vector<std::unique_ptr<Flex>> cells, FlexAlign rowAlign,
+      GridCells& grid
+  );
+  // Fills the pager with the pages of the tiles in `order`; an unavailable tile is skipped.
+  void buildPages(const std::vector<quick_tiles::Tile>& order);
+  // The stored order (or the default), deduplicated; tileOrder() holds the available ones of it, or of the default when
+  // none is.
+  [[nodiscard]] std::vector<quick_tiles::Tile> savedTileOrder() const;
+  [[nodiscard]] std::vector<quick_tiles::Tile> tileOrder() const;
   void saveEdit();
   [[nodiscard]] static const std::vector<std::string>& tileOrderDefault();
   // The default tiles and the ones only the edit gallery offers.
@@ -110,19 +129,9 @@ private:
   [[nodiscard]] int tileToward(int from, int dx, int dy) const;
   // Edit-mode motion: scale on `snap`, tile moves on `move`, badges on `fade` (rulebook 9.16).
   void animateScale(Flex& card, float to);
+  void captureFlip();
   void animateFlip();
-  // Where the tile is on screen, in the edit grid.
-  [[nodiscard]] std::pair<float, float> editPlace(const Flex& card) const;
-  // Where a part of edit mode is on screen, in the page, and how fast it slides.
-  struct EditFlip {
-    Node* node = nullptr;
-    float x = 0.0F;
-    float y = 0.0F;
-    float velocityX = 0.0F;
-    float velocityY = 0.0F;
-  };
-  [[nodiscard]] EditFlip editFlip(Node& node) const;
-  void fadeIn(Node& node, float from = 0.0F, float to = 1.0F);
+  void fadeIn(Node& node);
   void startStagger();
   bool focusSlider(Slider* slider);
   // The column below the tiles, top to bottom; Up and Down skip hidden steps.
@@ -139,7 +148,10 @@ private:
   void buildEditParts(Flex& root);
   void rebuildEdit();
   void reflowEditGrid();
+  void resizeTile(std::size_t index, bool wide);
+  void sizeEdit(Renderer& renderer, float width, float bodyHeight);
   [[nodiscard]] int editSlotAt(float x, float y) const;
+  [[nodiscard]] bool pastLastSlot(float x, float y) const;
   [[nodiscard]] static float offsetIn(const Node* node, const Node* ancestor, bool y);
   void refreshDots(float offset);
   // A mixer card row: `icon`, a thin accent slider that grows, `trailer`.
@@ -168,7 +180,7 @@ private:
   std::vector<ToggleRow> m_extras;
   ScrollView* m_pager = nullptr;
   std::vector<Flex*> m_pages; // page 1 first
-  std::vector<Flex*> m_halfWidth; // extra cards and fillers: half a page each
+  GridCells m_pageGridCells;
   std::vector<Flex*> m_dots;
   Flex* m_dotsRow = nullptr;
   float m_pageStep = 0.0F; // page width + the gap between pages
@@ -187,18 +199,27 @@ private:
   Flex* m_editGallery = nullptr;
   InputArea* m_editArea = nullptr;
   InputArea* m_galleryArea = nullptr;
-  std::vector<std::string> m_editOrder;
-  std::vector<Flex*> m_editCards;   // cards of m_editOrder, same order
-  std::vector<Flex*> m_editRows;
-  std::vector<Flex*> m_editHalf; // edit and gallery cells and fillers: half a page each
-  std::vector<Flex*> m_galleryHalf;
+  ScrollView* m_editScroll = nullptr; // the grid and the gallery
+  std::vector<quick_tiles::Tile> m_editOrder;
+  std::vector<Flex*> m_editCards; // cells of m_editOrder, same order
+  GridCells m_editGridCells;
+  GridCells m_galleryGridCells;
+  Renderer* m_renderer = nullptr; // of the last layout, for a tile that changes size between two
   bool m_editReflowPending = false;
   bool m_editRebuildPending = false;
   bool m_focusFirstTile = false;
   bool m_staggerPending = false;
-  std::vector<EditFlip> m_flipFrom; // the parts a reflow or rebuild moves, as they were before it
-  Label* m_galleryTitle = nullptr;
-  Label* m_editHint = nullptr;
+  // Where a tile stood on the sheet, and how large, before a reflow.
+  struct FlipFrom {
+    std::string id;
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    float speedX = 0.0F; // of the slide it was still on
+    float speedY = 0.0F;
+  };
+  std::vector<FlipFrom> m_flipFrom;
   Button* m_notificationsButton = nullptr;
   Box* m_unreadBadge = nullptr; // accent dot on the footer bell while there are unread notifications
   std::vector<std::pair<float, float>> m_slotPos; // edit slot origins in the grid from the last layout (not animated)
@@ -212,8 +233,9 @@ private:
     AnimationManager::Id y = 0;
     AnimationManager::Id scale = 0;
   };
-  std::unordered_map<const Node*, EditMotion> m_editMotion;
+  std::unordered_map<const Flex*, EditMotion> m_editMotion;
   Timer m_progressTimer;
+  Timer m_holdTimer;
   bool m_active = false;
   Button* m_tileSource = nullptr;
   bool m_tileDragging = false;
@@ -228,6 +250,8 @@ private:
   [[nodiscard]] float editGridMargin() const;
   int m_pressedIndex = -1;
   bool m_pressedBadge = false;
+  bool m_pressedHandle = false;
+  int m_dragOver = -1; // the slot that came under the pointer with the last reflow
   float m_pressY = 0.0F;
   float m_pressX = 0.0F;
   bool m_dragMoved = false;
@@ -244,7 +268,7 @@ private:
   Flex* m_volumeRow = nullptr;
   Slider* m_brightnessSlider = nullptr;
   Button* m_brightnessIcon = nullptr; // toggles automatic brightness
-  Label* m_brightnessValue = nullptr;
+  Button* m_brightnessValue = nullptr; // the level; opens the Display page
   Slider* m_volumeSlider = nullptr;
   Glyph* m_volumeIcon = nullptr;
   Button* m_volumeChip = nullptr; // the output device; opens the Sound page

@@ -28,6 +28,18 @@ PY
   panel_matches() { ! BOX=880,245,1280,395 panel_changed "$1"; }
   # settle: wait until two shots 0.2 s apart are equal (animations done).
   settle() { stable_grim "$OUT/now.png"; }
+  # The page, its size and what differs from REF, so the job log tells a lost key from a sheet that came back changed.
+  why() {
+    echo "panel $("$NOCTALIA" msg panel-state), rect $("$NOCTALIA" msg panel-rect), was rect ${rect:-}" >&2
+    python3 -I - "$1" "$OUT"/press-miss-*.png <<PY >&2
+import sys
+from PIL import Image, ImageChops
+ref, *shots = (Image.open(p).convert("RGB").crop((880, 245, 1280, 395)) for p in sys.argv[1:])
+for n, shot in enumerate(shots, 1):
+    d = ImageChops.difference(ref, shot)
+    print("miss", n, "differs in", d.point(lambda v: 255 if v > 4 else 0).getbbox(), "by up to", max(hi for _, hi in d.getextrema()))
+PY
+  }
   # step NAME X Y: click, wait for the sheet to change, keep the shot as $OUT/NAME.png.
   step() {
     "$POINTER" 1280 720 move "$2" "$3" > /dev/null
@@ -37,9 +49,9 @@ PY
     grim "$OUT/$1.png"; cp "$OUT/$1.png" "$OUT/last.png"
   }
 
-  # A keyboard that stays bound: the shell binds a new virtual keyboard after it appears, and the keys that client sends
-  # first are lost. The pointer-client calls below create one each; with this one held, their keys arrive at once.
-  "$POINTER" 1280 720 keyboard-only mod none pause 300000 > /dev/null 2>&1 &
+  # A keyboard and a pointer that stay bound: the shell binds a new virtual one after it appears, and what that client
+  # sends first is lost. The pointer-client calls below create one each; with these held, their input arrives at once.
+  "$POINTER" 1280 720 mod none pause 300000 > /dev/null 2>&1 &
   holder=$!
   poll_for 5 grep -q "keyboard: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held keyboard"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
@@ -51,6 +63,7 @@ PY
   poll_for 5 panel_changed || fail "the sheet did not open"
   settle
   grim "$OUT/1-page1.png"; cp "$OUT/1-page1.png" "$OUT/last.png"
+  rect=$("$NOCTALIA" msg panel-rect)
 
   # The Wi-Fi chevron opens the Wi-Fi page; Escape returns to the sheet.
   step 3-wifi-page 1070 87
@@ -58,7 +71,7 @@ PY
   key() { local a=() k; for k in "$@"; do a+=(tap "$k"); done; "$POINTER" 1280 720 "${a[@]}" > /dev/null; }
   # press_until REF KEY: a key can still be lost while the shell takes focus of a new virtual keyboard, so resend
   # until the screen matches REF (at most 3 sends).
-  press_until() { local ref=$1 try; shift; for try in 1 2 3; do key "$@"; poll_for 2 panel_matches "$ref" && return 0; cp "$OUT/now.png" "$OUT/press-miss-$try.png"; done; return 1; }
+  press_until() { local ref=$1 try; shift; for try in 1 2 3; do key "$@"; poll_for 2 panel_matches "$ref" && return 0; cp "$OUT/now.png" "$OUT/press-miss-$try.png"; done; why "$ref"; return 1; }
   press_until "$OUT/4-back.png" 1 || fail "Escape did not return from the Wi-Fi page"
   cp "$OUT/4-back.png" "$OUT/last.png"
   for try in 1 2 3; do key 53; poll_for 2 panel_changed && break; done
@@ -92,14 +105,14 @@ PY
   settle
   grim "$OUT/6f-reopened.png"; cp "$OUT/6f-reopened.png" "$OUT/last.png"
 
-  "$POINTER" 1280 720 move 1016 140 click 272 move 5 715 > /dev/null
+  "$POINTER" 1280 720 move 939 213 click 272 move 5 715 > /dev/null
   poll_for 5 theme_is dark || fail "Dark Mode tile did not switch the theme to dark"
   poll_for 5 panel_changed || fail "the sheet did not repaint dark"
   settle
   grim "$OUT/10-dark.png"; cp "$OUT/10-dark.png" "$OUT/last.png"
 
-  # A drag that starts on the Dark Mode tile goes to the pager and does not toggle the theme.
-  "$POINTER" 1280 720 move 1016 140 press 272 move 966 140 move 866 140 move 766 140 release 272 move 5 715 > /dev/null
+  # A drag that starts on the Dark Mode tile turns to page 2 and does not toggle the theme.
+  "$POINTER" 1280 720 move 939 213 press 272 move 889 213 move 789 213 move 689 213 release 272 move 5 715 > /dev/null
   settle
   theme_is dark || fail "the tile drag toggled the theme"
 
