@@ -7,14 +7,14 @@ umask 077
 [ "$PATH" = /usr/bin:/bin ] && [ "$LANG" = C ] && [ "$LC_ALL" = C ] || { echo 'UNAVAILABLE: clean environment required'; exit 1; }
 case "$HOME" in /*) ;; *) echo 'UNAVAILABLE: absolute private HOME required'; exit 1;; esac
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo 'UNAVAILABLE: Linux x86_64 fixture only'; exit 1; }
-test "$(git rev-parse HEAD^)" = 90c382656b1f5a05de48ebd42cd2f5cac8e188cd
+test "$(git rev-parse HEAD^)" = 4337646dde12dd3623e95701fef498acfb68f0d4
 head="$(git rev-parse HEAD)"
 printf 'NATIVE_HARNESS_HEAD=%s\n' "$head"
 src="$PWD/tools/perf-language-layout"
 test "$(git hash-object --no-filters "$src/README.md")" = b1fc112d448bd9f83937975f9ae0a8785ed34fbc
 test "$(git hash-object --no-filters "$src/cpp.cpp")" = b4ca6ff72bcbd3e6b43d4f93dbe7c253a94b78e8
 test "$(git hash-object --no-filters "$src/rust.rs")" = f54dc54e6efc5821227be3320246254af9d333c2
-test "$(git hash-object --no-filters "$src/zig.zig")" = 385ae2f6549480417cf0d2e5115c10dd5908605f
+test "$(git hash-object --no-filters "$src/zig.zig")" = d1cd6413a302ae99aa64a82e756e359124cf6199
 for tool in git mktemp cp sha256sum wc; do
     command -v "$tool" >/dev/null || { echo "UNAVAILABLE: $tool"; exit 1; }
 done
@@ -26,7 +26,7 @@ echo "Private scratch: $work"
 test "$(git hash-object --no-filters README.md)" = b1fc112d448bd9f83937975f9ae0a8785ed34fbc
 test "$(git hash-object --no-filters cpp.cpp)" = b4ca6ff72bcbd3e6b43d4f93dbe7c253a94b78e8
 test "$(git hash-object --no-filters rust.rs)" = f54dc54e6efc5821227be3320246254af9d333c2
-test "$(git hash-object --no-filters zig.zig)" = 385ae2f6549480417cf0d2e5115c10dd5908605f
+test "$(git hash-object --no-filters zig.zig)" = d1cd6413a302ae99aa64a82e756e359124cf6199
 # Do not use any package manager, fetch toolchains, change defaults, or inherit compiler/loader settings.
 set +e
 /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=C LC_ALL=C \
@@ -44,7 +44,7 @@ deadline=time.monotonic()+840
 R=random.Random(20261224)
 if platform.system()!="Linux" or platform.machine()!="x86_64": raise SystemExit("UNAVAILABLE platform")
 if len(sys.argv)!=2 or not re.fullmatch(r"[0-9a-f]{40}",sys.argv[1]): raise SystemExit("Wrong exact head argument")
-print("PIN",sys.argv[1],"SOURCE_COMPAT_PARENT","90c382656b1f5a05de48ebd42cd2f5cac8e188cd",
+print("PIN",sys.argv[1],"SOURCE_COMPAT_PARENT","4337646dde12dd3623e95701fef498acfb68f0d4",
       "HISTORICAL_CORPUS","32bc5ad722b72c894e323b8d77b7d7ec17a40e3d",
       platform.system(),platform.machine(),"python",platform.python_version(),flush=True)
 # Exact minimal environment. Root clears inherited environment before launching even the shell.
@@ -60,7 +60,7 @@ def digest(path):
 SOURCE_BLOBS={"README.md":"b1fc112d448bd9f83937975f9ae0a8785ed34fbc",
               "cpp.cpp":"b4ca6ff72bcbd3e6b43d4f93dbe7c253a94b78e8",
               "rust.rs":"f54dc54e6efc5821227be3320246254af9d333c2",
-              "zig.zig":"385ae2f6549480417cf0d2e5115c10dd5908605f"}
+              "zig.zig":"d1cd6413a302ae99aa64a82e756e359124cf6199"}
 def verify_sources():
     for name,sha in SOURCE_BLOBS.items():
         p=pathlib.Path(name)
