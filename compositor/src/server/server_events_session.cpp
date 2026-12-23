@@ -194,10 +194,18 @@ namespace andromeda {
   }
 
   // Follows both the end of the system's resume and the session's return to its VT, in either order: a card opened by
-  // an inactive session takes no modeset, and its outputs would stay off.
+  // an inactive session takes no modeset, and its outputs would stay off. A stalled resume does not end by itself, so
+  // when no screen of the primary card shows the session, each closed card that answers opens before the end.
   void Server::reopenSecondaryCards() {
-    if (m_session != nullptr && m_session->active && m_sleepWatch != nullptr && m_sleepWatch->systemAwake()) {
+    if (m_session == nullptr || !m_session->active || m_sleepWatch == nullptr) {
+      return;
+    }
+    if (m_sleepWatch->systemAwake()) {
       m_backendManager->reopenSecondaryCards();
+    } else if (m_sleepWatch->resumeStalled() && std::ranges::none_of(m_outputs, [](const auto& output) {
+                 return output->desktopEnabled() && !output->lidDark();
+               })) {
+      m_backendManager->askSecondaryCards();
     }
   }
 

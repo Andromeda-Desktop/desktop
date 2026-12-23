@@ -1362,13 +1362,22 @@ namespace andromeda {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
           [this] { lockBehindBlank(); },
-          [this] {
-            m_backendManager->closeSecondaryCards();
-            darkenForSleep(true);
-          },
+          [this] { darkenForSleep(true); },
           [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); },
-          [this] { reopenSecondaryCards(); }
+          [this] { m_backendManager->closeSecondaryCards(); }, [this] { reopenSecondaryCards(); },
+          [this] {
+            if (m_appsBus != nullptr) {
+              m_appsBus->setDriversAwake(true);
+            }
+            reopenSecondaryCards();
+          }
       );
+      m_backendManager->setSecondaryCardHandler([this](const std::string& node, bool answers) {
+        if (m_session != nullptr && m_session->active
+            && (m_sleepWatch->systemAwake() || (answers && m_sleepWatch->resumeStalled()))) {
+          m_backendManager->reopenSecondaryCard(node);
+        }
+      });
     }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
@@ -1995,6 +2004,9 @@ namespace andromeda {
   }
 
   void Server::onPrepareForSleep(bool sleeping) {
+    if (sleeping && m_appsBus != nullptr) {
+      m_appsBus->setDriversAwake(false);
+    }
     applyActivity(sleeping ? SessionEvent::Sleep : SessionEvent::Resume);
     if (!sleeping) {
       darkenForSleep(false);

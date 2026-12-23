@@ -1,6 +1,7 @@
 #include "server/backend_manager.h"
 
 #include "core/log.h"
+#include "core/process.h"
 #include "core/scanout_keeper.h"
 #include "protocols/async_file_writer.h"
 #include "server/dmabuf_modifiers.h"
@@ -17,16 +18,20 @@
 
 #if ANDROMEDA_HAS_NATIVE_DRM_POLICY
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <expected>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <libudev.h>
 #include <string>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <unistd.h>
 #include <vector>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
@@ -37,6 +42,30 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("drm");
+
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+    // Whether the driver of `node` answers for each connector; blocks while the driver does. The descriptor is the
+    // card's DRM master, so the kernel asks the driver itself. For a forked child: only system calls.
+    bool cardAnswers(const char* node) {
+      const int fd = open(node, O_RDWR | O_CLOEXEC);
+      if (fd < 0) {
+        return false;
+      }
+      std::array<uint32_t, 32> connectors{};
+      drm_mode_card_res resources{};
+      resources.connector_id_ptr = reinterpret_cast<uintptr_t>(connectors.data());
+      resources.count_connectors = connectors.size();
+      bool answers = ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &resources) == 0;
+      const size_t count = std::min<size_t>(resources.count_connectors, connectors.size());
+      for (size_t i = 0; answers && i < count; ++i) {
+        drm_mode_get_connector connector{};
+        connector.connector_id = connectors[i];
+        answers = ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &connector) == 0 || errno == ENOENT;
+      }
+      close(fd);
+      return answers;
+    }
+#endif
 
     // The overlay plane needs wlroots' libliftoff path, taken only with WLR_DRM_FORCE_LIBLIFTOFF. It is set only
     // around backend creation so clients never inherit it, never over a user value or WLR_DRM_NO_ATOMIC, and creation
@@ -423,23 +452,65 @@ namespace andromeda {
           continue;
         }
         kLog.info("closing secondary DRM card {} for the sleep", node);
-        m_closedCards.emplace_back(node);
+        m_closedCards.push_back(std::make_unique<ClosedCard>(this, node));
         std::free(node);
         wlr_backend_destroy(secondary);
       }
 #endif
     }
 
+    void setSecondaryCardHandler(std::function<void(const std::string&, bool)> handler) {
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+      m_secondaryCard = std::move(handler);
+#endif
+    }
+
+    void askSecondaryCards() {
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+      for (const auto& card : m_closedCards) {
+        if (card->question != nullptr) {
+          continue;
+        }
+        const int completion = startChildCheck([node = card->node.c_str()] { return cardAnswers(node); });
+        if (completion < 0) {
+          kLog.warn("cannot ask secondary DRM card {}: {}", card->node, std::strerror(errno));
+          continue;
+        }
+        card->question = wl_event_loop_add_fd(
+            wl_display_get_event_loop(m_display), completion, WL_EVENT_READABLE, onCardAnswer, card.get()
+        );
+        if (card->question == nullptr) {
+          close(completion);
+          continue;
+        }
+        card->completionFd = completion;
+      }
+#endif
+    }
+
     void reopenSecondaryCards() {
 #if ANDROMEDA_HAS_NATIVE_DRM_POLICY
-      for (const std::string& node : std::exchange(m_closedCards, {})) {
-        if (m_session == nullptr) {
-          return;
+      std::vector<std::string> nodes;
+      for (const auto& card : m_closedCards) {
+        if (card->question == nullptr) {
+          nodes.push_back(card->node);
         }
-        kLog.info("opening secondary DRM card {} again after the sleep", node);
-        wlr_session_add_event event{.path = node.c_str()};
-        wl_signal_emit_mutable(&m_session->events.add_drm_card, &event);
       }
+      for (const std::string& node : nodes) {
+        reopenSecondaryCard(node);
+      }
+#endif
+    }
+
+    void reopenSecondaryCard(const std::string& node) {
+#if ANDROMEDA_HAS_NATIVE_DRM_POLICY
+      const auto closed = std::erase_if(m_closedCards, [&](const auto& card) { return card->node == node; });
+      if (closed == 0 || m_session == nullptr) {
+        return;
+      }
+      kLog.info("opening secondary DRM card {} again after the sleep", node);
+      wlr_session_add_event event{.path = node.c_str()};
+      wl_signal_emit_mutable(&m_session->events.add_drm_card, &event);
 #endif
     }
 
@@ -455,6 +526,36 @@ namespace andromeda {
     // wlroots' autocreate gives each later card the first one as its parent; the policy's own backends have none.
     [[nodiscard]] bool isSecondaryCard(wlr_backend* drm) const {
       return m_policyActive ? drm != m_primary : wlr_drm_backend_get_parent(drm) != nullptr;
+    }
+
+    // A card that closeSecondaryCards() closed for a sleep.
+    struct ClosedCard {
+      ClosedCard(Impl* impl, std::string path) : owner(impl), node(std::move(path)) {}
+      ~ClosedCard() {
+        if (question != nullptr) {
+          wl_event_source_remove(question);
+          close(completionFd);
+        }
+      }
+      ClosedCard(const ClosedCard&) = delete;
+      ClosedCard& operator=(const ClosedCard&) = delete;
+
+      Impl* owner;
+      std::string node;
+      // Set together, while a child asks the card.
+      wl_event_source* question = nullptr;
+      int completionFd = -1;
+    };
+
+    static int onCardAnswer(int /*fd*/, uint32_t /*mask*/, void* data) {
+      auto* card = static_cast<ClosedCard*>(data);
+      wl_event_source_remove(std::exchange(card->question, nullptr));
+      const bool answers = shellCommandSucceeded(std::exchange(card->completionFd, -1));
+      kLog.info("secondary DRM card {} {} during the resume", card->node, answers ? "answers" : "gives no answer");
+      if (const auto& handler = card->owner->m_secondaryCard) {
+        handler(std::string(card->node), answers);
+      }
+      return 0;
     }
 
     struct DrmBackendRecord {
@@ -1029,8 +1130,8 @@ namespace andromeda {
     std::vector<DrmDeviceIdentity> m_ignoredDevices;
     std::vector<std::unique_ptr<DrmBackendRecord>> m_drmBackends;
     std::vector<std::string> m_pendingDrmCards;
-    // Device nodes closeSecondaryCards() closed for a sleep.
-    std::vector<std::string> m_closedCards;
+    std::vector<std::unique_ptr<ClosedCard>> m_closedCards;
+    std::function<void(const std::string& node, bool answers)> m_secondaryCard;
     wl_listener m_sessionAdd{};
     wl_listener m_sessionDestroy{};
 #endif
@@ -1068,5 +1169,10 @@ namespace andromeda {
   bool BackendManager::activateHandoffSession() { return m_impl->activateHandoffSession(); }
   void BackendManager::closeSecondaryCards() { m_impl->closeSecondaryCards(); }
   void BackendManager::reopenSecondaryCards() { m_impl->reopenSecondaryCards(); }
+  void BackendManager::reopenSecondaryCard(const std::string& node) { m_impl->reopenSecondaryCard(node); }
+  void BackendManager::askSecondaryCards() { m_impl->askSecondaryCards(); }
+  void BackendManager::setSecondaryCardHandler(std::function<void(const std::string& node, bool answers)> handler) {
+    m_impl->setSecondaryCardHandler(std::move(handler));
+  }
 
 } // namespace andromeda

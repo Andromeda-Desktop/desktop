@@ -25,6 +25,8 @@ SYSTEM1_BUDGET_US = 1_200_000
 LATE_S = 0.2
 # sleep_watch.cpp's kDarkenLimitMs.
 DARKEN_LIMIT_S = 0.5
+# sleep_watch.cpp's kStalledMs.
+STALLED_S = 1.0
 
 seen = {"inhibit": 0, "released": 0, "get": 0, "ready": 0, "preparing": 0}
 # logind's PreparingForSleep property.
@@ -181,8 +183,13 @@ try:
     settle(LATE_S)
     if said("resumed") != resumes:
         fail("System1's early end counted as the end of the system's resume")
+    stalls = said("stalled")
+    wait(lambda: said("stalled") == stalls + 1, "a resume that does not end was not reported as stalled")
     logind.PrepareForSleep(False)
     wait(lambda: said("resumed") == resumes + 1, "logind's end after System1's was dropped")
+    settle(STALLED_S * 1.2)
+    if said("stalled") != stalls + 1:
+        fail("a stall reported after the resume ended")
     if said("sleeping 0") != 4:
         fail("one sleep woke the session twice")
 
@@ -237,13 +244,14 @@ try:
     darkens = said("darken")
     tell_ready()
     wait(lambda: said("darken") == darkens + 1, "ready() did not power the outputs off")
-    if [line for line in lines if line in ("asked", "darken")][-2:] != ["asked", "darken"]:
-        fail("ready() powered the outputs off from inside its caller, which can be an event of one of them")
+    settled = said("settled")
     settle(DARKEN_LIMIT_S / 4)
-    if seen["ready"] != 4:
-        fail("SleepReady while an output is still powered")
+    if seen["ready"] != 4 or said("settled") != settled:
+        fail("the sleep went ahead while an output is still powered")
     tell("off")
     wait(lambda: seen["ready"] == 5, "no SleepReady once the outputs were off", DARKEN_LIMIT_S / 2)
+    if [line for line in lines if line in ("told", "settled")][-2:] != ["told", "settled"]:
+        fail("settled() ran inside outputSettled(), which can be an event of an output it destroys")
     login.PrepareForSleep(False)
     wait(lambda: said("sleeping 0") == wakes + 3, "System1's resume not followed")
     tell("lit")

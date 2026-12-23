@@ -16,19 +16,22 @@ namespace andromeda {
 
   // Holds each sleep until the session is ready for it: through System1 (Login.HoldSleep; System1 holds the only
   // logind delay), or without System1 through an own logind delay lock. `sleeping(true)` runs before the system
-  // sleeps; ready() runs `darken()`, and the hold ends once `dark()` is true or the outputs took too long to power off.
+  // sleeps; ready() runs `darken()`; once `dark()` is true or the outputs took too long to power off, `settled()` runs
+  // from the event loop, where it may destroy an output, and the hold ends.
   // When the hold budget has 1 s left, `late()` runs, then the same steps.
   // A sleep starts only through the relay that holds it, but ends through either: System1 can leave the bus across a
   // resume before it relays logind's end, and a missed end keeps the session in its sleep phase, refusing every
   // unlock. When System1 leaves or comes back, or the bus reopens, during a sleep, logind's PreparingForSleep says
   // whether the sleep is already over. Without a system bus it does nothing.
   // System1 also ends the sleep for the session when a driver hangs in its resume, so `sleeping(false)` says only that
-  // the session is awake; `resumed()` follows when logind says the kernel's whole resume is done.
+  // the session is awake; `resumed()` follows when logind says the kernel's whole resume is done, and `stalled()` runs
+  // when that takes over 1 s.
   class SleepWatch {
   public:
     SleepWatch(
         wl_event_loop* loop, std::function<void(bool sleeping)> sleeping, std::function<void()> late,
-        std::function<void()> darken, std::function<bool()> dark, std::function<void()> resumed
+        std::function<void()> darken, std::function<bool()> dark, std::function<void()> settled,
+        std::function<void()> stalled, std::function<void()> resumed
     );
     ~SleepWatch();
 
@@ -41,15 +44,16 @@ namespace andromeda {
     void outputSettled();
     // No sleep runs, and the last one's resume is done.
     [[nodiscard]] bool systemAwake() const { return m_hold == Hold::Awake; }
+    // The session is awake, and something still holds up the system's resume.
+    [[nodiscard]] bool resumeStalled() const { return m_hold == Hold::Stalled; }
 
   private:
     // Who sends PrepareForSleep and takes the hold.
     enum class Relay : std::uint8_t { None, Logind, System1 };
-    // Awake; Waiting: a sleep waits for ready(); Ready: ready() ran, darken() follows from the event loop, because
-    // ready() can come from an event of an output that darken() destroys; Darkening: the sleep waits for the outputs to
-    // power off; Released: the hold ended for this sleep; Resuming: the session is awake, and logind has not said that
-    // the system is.
-    enum class Hold : std::uint8_t { Awake, Waiting, Ready, Darkening, Released, Resuming };
+    // Awake; Waiting: a sleep waits for ready(); Darkening: it waits for the outputs to power off; Dark: they are off,
+    // and settled() follows from the event loop; Released: the hold ended for this sleep; Resuming: the session is
+    // awake, and logind has not said that the system is; Stalled: so for over 1 s.
+    enum class Hold : std::uint8_t { Awake, Waiting, Darkening, Dark, Released, Resuming, Stalled };
 
     static int onDeadline(void* data);
     static int onLogindPrepare(sd_bus_message* message, void* data, sd_bus_error* error);
@@ -77,13 +81,15 @@ namespace andromeda {
     std::function<void()> m_late;
     std::function<void()> m_darken;
     std::function<bool()> m_dark;
+    std::function<void()> m_settled;
+    std::function<void()> m_stalled;
     std::function<void()> m_resumed;
     bus::Client m_bus;
     sd_bus_slot* m_holdSlot = nullptr;
     sd_bus_slot* m_inhibitSlot = nullptr;
     sd_bus_slot* m_budgetSlot = nullptr;
     sd_bus_slot* m_preparingSlot = nullptr;
-    // The time limit of Waiting (then `late()` runs) and of Darkening, and the end of Ready.
+    // The time limit of Waiting (then `late()` runs), Darkening and Resuming, and the end of Dark.
     wl_event_source* m_deadline = nullptr;
     Relay m_relay = Relay::None;
     Hold m_hold = Hold::Awake;
