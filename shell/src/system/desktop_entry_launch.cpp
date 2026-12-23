@@ -9,6 +9,7 @@
 #include "core/process/process.h"
 #include "system/desktop_entry.h"
 #include "system/launch_context.h"
+#include "system/launch_files.h"
 #include "system/terminal_launch.h"
 #include "util/file_utils.h"
 
@@ -399,6 +400,7 @@ namespace {
       const std::vector<std::string>& args, std::string_view appName, std::string_view workingDir,
       const desktop_entry_launch::LaunchOptions& options, bool runAsSystemdService
   ) {
+    launch_files::launched(std::string(appName));
     SharedWorker::instance().post(
         [args, name = appNameOrDefault(appName), workingDir = std::string(workingDir),
          token = options.activationToken, attempt = options.attempt, runAsSystemdService] {
