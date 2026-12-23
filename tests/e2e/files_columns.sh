@@ -44,10 +44,12 @@ keys() { run "$POINTER" 1280 720 keyboard-only "$@" > /dev/null; }
 P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
 at() { local line; line=$(grep -E "geometry $1( |$)" "$LOG" | tail -n 1); [[ -n $line ]] || fail "no geometry for $1"
   read -r x y <<< "$(awk '{print $(NF-1), $NF}' <<< "$line")"; echo "$((WX + x)) $((WY + y))"; }
-drag() { P move "$1" "$2" pause 80 press 272 pause 80 move $((($1 * 3 + $3) / 4)) "$2" pause 60 move $((($1 + $3) / 2)) "$2" pause 60 \
-  move "$3" "$2" pause 150 release 272; }
+drag() { P move "$1" "$2" pause 80 press 272 pause 200 move $((($1 * 3 + $3) / 4)) "$2" pause 200 move $((($1 + $3) / 2)) "$2" pause 200 \
+  move "$3" "$2" pause 400 release 272; }
 wait_log 0 "geometry item beta" || fail "Files did not list beta"
 settle
+# The log counts from the surface, which starts a resize band before the window.
+M=$(grep -oE "geometry surface-margin [0-9]+" "$LOG" | tail -n 1 | awk '{print $NF}'); WX=$((WX - M)); WY=$((WY - M))
 m=$(mark); keys mod control tap 3 mod none                        # Ctrl+2: the list
 wait_log "$m" "geometry column-grip Date" || fail "the list's header has no lines to drag"
 # The details pane leaves a small window no room for Kind: Alt+P closes it.
