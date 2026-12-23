@@ -1,5 +1,6 @@
 #include "auth/pam_authenticator.h"
 
+#include "auth/fingerprint_hold.h"
 #include "core/lazy_library.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -395,7 +396,11 @@ namespace {
       return PamAuthenticator::Result{.success = false, .message = i18n::tr("auth.pam.start-failed")};
     }
 
-    int rc = pam().pam_authenticate(pamh.h, 0);
+    int rc = PAM_SUCCESS;
+    {
+      const FingerprintHold hold(serviceName);
+      rc = pam().pam_authenticate(pamh.h, 0);
+    }
     kLog.debug("pam_authenticate rc={} ({})", rc, pam().pam_strerror(pamh.h, rc));
     if (rc == PAM_SUCCESS) {
       // An unprivileged locker can't read /etc/shadow for the account stack, so
