@@ -2779,8 +2779,6 @@ namespace control_center {
     auto form = notificationReplyField({
         .input = &m_reply,
         .scale = s,
-        .surfaceRole = ColorRole::Fill2,
-        .surfaceOpacity = panelCardOpacity(),
         .onSend =
             [this, id](const std::string& text) {
               if (m_notifications == nullptr || !m_notifications->invokeInlineReply(id, text)) {

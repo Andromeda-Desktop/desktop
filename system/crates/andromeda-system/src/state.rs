@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::bus::{self, Props};
 use crate::expr::{Schema, Type, Value, Values};
+use crate::sleep_report::{Fault, shown_driver};
 
 const PROFILES: &[&str] = &["power-saver", "balanced", "performance"];
 /// UPower's warning levels in order; `unknown` is left out, so it reads as an absent field.
@@ -56,6 +57,9 @@ const FIELDS: &[(&str, Type)] = &[
     // From Power `LastSleep`: the share of the last sleep's suspend-to-idle time in hardware sleep (%; on battery,
     // >= 5 min, S0ix platforms). Absent when that sleep could not measure it or ended before this session part.
     ("sleep.hw_sleep_pct", Type::Num),
+    // From Power `SleepFault`: none, stuck or unfinished, and what the alert names as the cause (absent for none).
+    ("sleep.fault", Type::Str),
+    ("sleep.fault_by", Type::Str),
     // This boot and login, and the median of the earlier ones (absent below 5 of them); seconds.
     ("startup.boot_s", Type::Num),
     ("startup.boot_median_s", Type::Num),
@@ -119,6 +123,11 @@ impl Snapshot {
         self.put(LEARNED_UNPLUG, learned.map(|m| Value::Num(m.into())));
         let last = bus::get::<(u64, f64)>(props, "LastSleep").filter(|(at, pct)| *at >= since_s && !pct.is_nan());
         self.put("sleep.hw_sleep_pct", last.map(|(_, pct)| Value::Num(pct)));
+        // An unfinished sleep is found at boot, before any session part starts.
+        let fault = bus::get::<(u64, String, String)>(props, "SleepFault")
+            .filter(|(at, kind, _)| *at > 0 && (*at >= since_s || kind == Fault::Unfinished.name()));
+        self.put("sleep.fault_by", fault.as_ref().map(|(_, _, driver)| Value::Str(shown_driver(driver))));
+        self.put("sleep.fault", Some(Value::Str(fault.map_or_else(|| "none".to_owned(), |(_, kind, _)| kind))));
     }
 
     /// Sets the fields that follow the clock; `now_s` is unix time. Call before each step.
