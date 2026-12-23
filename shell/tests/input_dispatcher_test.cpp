@@ -50,6 +50,7 @@ namespace {
     i18n::Service::instance().addDomain("press-test", dir);
     i18n::Service::instance().init("de");
     std::filesystem::remove_all(dir);
+    setLogLevel(LogLevel::Debug);
     setLogSink([](LogLevel, const char* section, std::string_view message) {
       if (section != nullptr && std::string_view(section) == "input") {
         gLogged.emplace_back(message);
@@ -68,9 +69,9 @@ namespace {
     }
     flushLogs();
     setLogSink(nullptr);
-    const std::vector<std::string> want = {
-        "pressed the button \"Save\"", "pressed a button", "pressed a button", "pressed a button"
-    };
+    setLogLevel(LogLevel::Info);
+    // The log drops a line that repeats the one before it, so the three labels that are not ours leave one.
+    const std::vector<std::string> want = {"pressed the button \"Save\"", "pressed a button"};
     if (gLogged != want) {
       for (const std::string& line : gLogged) {
         std::println(stderr, "  logged: {}", line);
