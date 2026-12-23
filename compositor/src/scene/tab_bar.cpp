@@ -288,14 +288,13 @@ namespace andromeda {
       return;
     }
     if (slot.label == nullptr) {
-      slot.label = wlr_scene_buffer_create(m_tree, label->buffer);
+      slot.label = wlr_scene_buffer_create(m_tree, nullptr);
       if (slot.label == nullptr) {
         return;
       }
       slot.label->point_accepts_input = rejectInput;
-    } else {
-      wlr_scene_buffer_set_buffer(slot.label, label->buffer);
     }
+    slot.image.show(slot.label, label->buffer);
     wlr_scene_buffer_set_dest_size(slot.label, std::max(1, zoomed(label->width)), std::max(1, zoomed(label->height)));
     wlr_scene_buffer_set_opacity(slot.label, alpha);
     int x = rect.x + padding;
@@ -318,6 +317,7 @@ namespace andromeda {
     if (slot.label != nullptr) {
       wlr_scene_node_destroy(&slot.label->node);
       slot.label = nullptr;
+      slot.image.reset();
     }
   }
 

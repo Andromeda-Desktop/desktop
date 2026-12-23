@@ -232,18 +232,13 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&card.border->node, borderVisible);
     if (borderVisible) {
       card.borderPadding = scaledWidth(view->borderEffectPadding());
-      applyBorderGeometry(
-          card.border,
-          makeBorderRing(
-              contentW, contentH + static_cast<int>(std::lround(view->titleBarHeight() * z)), outerRadius, innerWidth,
-              outerWidth, card.borderPadding
-          ),
-          innerWidth, outerWidth
+      const int titleHeight = static_cast<int>(std::lround(view->titleBarHeight() * z));
+      BorderRing ring = makeBorderRing(
+          contentW, contentH + titleHeight, outerRadius, innerWidth, outerWidth, card.borderPadding
       );
-      wlr_scene_node_set_position(
-          &card.border->node, card.border->node.x,
-          card.border->node.y - static_cast<int>(std::lround(view->titleBarHeight() * z))
-      );
+      // Placed once: a node that moves away and back counts as a change, and the Deck would bake the card again.
+      ring.box.y -= titleHeight;
+      applyBorderGeometry(card.border, ring, innerWidth, outerWidth);
       const std::array<float, 4> innerColor = tint(cardBorderColor(card, liveTarget), presentedOpacity);
       const std::array<float, 4> outerColor = tint(view->borderColors().outer, presentedOpacity);
       wlr_scene_border_set_colors(card.border, innerColor.data(), outerColor.data());
@@ -262,17 +257,13 @@ namespace andromeda {
       constexpr int kRingWidth = 2;
       const int titleHeight = static_cast<int>(std::lround(view->titleBarHeight() * z));
       const int inset = (borderVisible ? innerWidth + outerWidth : 0) + kRingGap;
-      applyBorderGeometry(
-          card.focusRing,
-          makeBorderRing(
-              contentW + 2 * inset, contentH + titleHeight + 2 * inset,
-              outerRadius > 0 ? outerRadius + kRingGap + kRingWidth : 0, kRingWidth, 0
-          ),
-          kRingWidth, 0
+      BorderRing focus = makeBorderRing(
+          contentW + 2 * inset, contentH + titleHeight + 2 * inset,
+          outerRadius > 0 ? outerRadius + kRingGap + kRingWidth : 0, kRingWidth, 0
       );
-      wlr_scene_node_set_position(
-          &card.focusRing->node, card.focusRing->node.x - inset, card.focusRing->node.y - inset - titleHeight
-      );
+      focus.box.x -= inset;
+      focus.box.y -= inset + titleHeight;
+      applyBorderGeometry(card.focusRing, focus, kRingWidth, 0);
       const std::array<float, 4> ring = tint(config().colors.accentPrimary, presentedOpacity);
       wlr_scene_border_set_colors(card.focusRing, ring.data(), ring.data());
     }

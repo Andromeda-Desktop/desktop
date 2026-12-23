@@ -23,8 +23,8 @@ EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 "$ANDROMEDA" settle > /dev/null
 
-# Only desktop 4 holds a window, the first card beyond the three in view (desktops 1 to 3): a card with a window is
-# baked again on every pass of a glide, so its bakes tell the prewarmed card from the ones in view, which are empty.
+# Desktop 4 holds the only window and is the first card beyond the three in view (desktops 1 to 3), which are baked
+# and stay as they are: a bake during the glide is that of the card beyond the view.
 readonly BLUE='r < 0.4 && g < 0.4 && b > 0.7'
 readonly SHOT="$ANDROMEDA_RUNTIME_DIR/deck-prewarm.png"
 "$ANDROMEDA" msg workspace-switch:4 > /dev/null
@@ -70,7 +70,7 @@ entered=$("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE")
 baked=$(bakes_since "$t_glide")
 "$ANDROMEDA" clock-resume > /dev/null
 ((entered == 0)) || { echo "desktop 4 was already in view when the glide was read: $entered blue pixels"; exit 1; }
-((baked >= 4)) || { echo "the glide toward desktop 4 rendered $baked bakes before it entered the view, too few for the card beyond it"; exit 1; }
+((baked >= 1)) || { echo "the glide toward desktop 4 did not bake its card before it entered the view"; exit 1; }
 
 "$ANDROMEDA" settle > /dev/null
 idle_frames

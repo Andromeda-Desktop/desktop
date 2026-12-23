@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
+#include "scene/text_buffer.h"
 #include "view/chrome_attachment.h"
 
 #include <array>
@@ -86,6 +87,7 @@ namespace andromeda {
     SurfaceBlur m_blur;
     SurfaceBlurOptions m_blurOptions;
     wlr_scene_buffer* m_label = nullptr;
+    ShownImage m_labelImage;
     wlr_scene_rect* m_close = nullptr;
     wlr_scene_rect* m_maximize = nullptr;
     wlr_scene_rect* m_minimize = nullptr;

@@ -375,7 +375,6 @@ namespace andromeda {
       wlr_scene_buffer_set_opacity(glyph, lights ? m_alpha * level : m_alpha);
       wlr_scene_buffer_set_dest_size(glyph, std::max(1, zoomed(box->width)), std::max(1, zoomed(box->height)));
       wlr_scene_node_set_position(&glyph->node, zoomed(box->x), zoomed(box->y - m_geometry.titleBarHeight));
-      wlr_scene_node_raise_to_top(&glyph->node);
     }
 
     const auto hoveredCell = [&]() -> std::optional<wlr_box> {
@@ -487,15 +486,15 @@ namespace andromeda {
       if (m_label != nullptr) {
         wlr_scene_node_destroy(&m_label->node);
         m_label = nullptr;
+        m_labelImage.reset();
       }
     } else {
       if (m_label == nullptr) {
-        m_label = wlr_scene_buffer_create(m_tree, label->buffer);
+        m_label = wlr_scene_buffer_create(m_tree, nullptr);
         m_label->point_accepts_input = rejectInput;
         wlr_scene_node_place_above(&m_label->node, &m_background->node);
-      } else {
-        wlr_scene_buffer_set_buffer(m_label, label->buffer);
       }
+      m_labelImage.show(m_label, label->buffer);
       wlr_scene_buffer_set_dest_size(m_label, std::max(1, zoomed(label->width)), std::max(1, zoomed(label->height)));
       const int labelX = parts.centredTitle ? parts.title.x + std::max(0, (parts.title.width - label->width) / 2)
                                             : parts.title.x;
