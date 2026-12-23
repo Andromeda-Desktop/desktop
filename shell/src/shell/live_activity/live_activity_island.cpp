@@ -3774,8 +3774,11 @@ void LiveActivityIsland::stepBannerSpring(Instance& inst, float deltaMs) {
     inst.dragDismiss = false;
     inst.dragSpring.emplace(inst.dragSpring->value(), 0.0, Style::spring(Tokens::springMorph), inst.dragSpring->velocity());
   }
-  applyBannerOffset(inst, static_cast<float>(inst.dragSpring->step(deltaMs / 1000.0)));
-  if (!inst.dragSpring->settled()) {
+  applyBannerOffset(
+      inst, static_cast<float>(inst.dragSpring->step(deltaMs * MotionService::instance().speed() / 1000.0))
+  );
+  const bool gone = inst.dragDismiss && std::abs(inst.dragOffset) >= std::abs(bannerLimit(inst)) - 1.0F;
+  if (!gone && !inst.dragSpring->settled()) {
     inst.surface->requestFrameTick();
     return;
   }
@@ -3797,6 +3800,17 @@ void LiveActivityIsland::finishBannerDrag(Instance& inst, bool dismiss) {
     instPtr->dskTarget.reset();
     syncDsk(*instPtr, false, false);
     applyReveal(*instPtr, 1.0F);
+    if (instPtr->dsk != nullptr && !MotionService::instance().reduced()) {
+      // The new face comes down from the output's top edge.
+      const Rect face = faceRect(*instPtr, instPtr->morph.shown());
+      const float hidden = -(face.y + face.h - 1.0F) * instPtr->scale;
+      instPtr->dragAxis = BannerSwipeAxis::Vertical;
+      instPtr->dragDismiss = false;
+      applyBannerOffset(*instPtr, hidden);
+      instPtr->dragSpring.emplace(hidden, 0.0, Style::spring(Tokens::springMorph), 0.0);
+      instPtr->surface->requestFrameTick();
+      return;
+    }
   }
   if (instPtr->dsk != nullptr) {
     applyBannerOffset(*instPtr, 0.0F);
