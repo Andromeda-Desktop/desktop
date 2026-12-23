@@ -964,7 +964,7 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>bar</td>
 <td>bar islands, center island with its OSD</td>
 <td>one ink for the whole bar, from the backdrop</td>
-<td>.12 to .50</td>
+<td>.08 to .50</td>
 <td>.42 to .96</td>
 <td>4.5</td>
 </tr>
@@ -972,7 +972,7 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>dock</td>
 <td>dock, shelf edge</td>
 <td>as the bar, decided for itself</td>
-<td>.08 to .60</td>
+<td>.05 to .60</td>
 <td>.36 to .97</td>
 <td>4.8</td>
 </tr>
@@ -980,7 +980,7 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>module</td>
 <td>control center tiles, calendar, desktop widgets</td>
 <td>white in both schemes</td>
-<td>.12 to .56</td>
+<td>.08 to .56</td>
 <td>-</td>
 <td>3</td>
 </tr>
@@ -2368,7 +2368,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>snap preview</td>
-<td>a rect at the target bounds, r 12, fill_1 + 1 px stroke label_3, Grows from the pointer on open</td>
+<td>a frosted pane at the target bounds: r 12, menu glass (§5.2) with its rim light, E3; under the dragged window; Grows from the pointer on open</td>
 </tr>
 <tr>
 <td>active state</td>
@@ -2505,7 +2505,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>trailing</td>
-<td>idle: face symbol 16 label_2 (face enrolled) or fingerprint symbol 16 label_2 (reader present); typing: go button 24 circle, accent, white arrow 12</td>
+<td>idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12</td>
+</tr>
+<tr>
+<td>unlock glyphs</td>
+<td>face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock</td>
 </tr>
 <tr>
 <td>hint</td>
@@ -2533,7 +2537,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>idle, face enrolled</td>
-<td>placeholder, face symbol</td>
+<td>placeholder, face glyph (scans while the camera looks)</td>
 <td>"Looking for you…" while the camera scans</td>
 </tr>
 <tr>
@@ -2543,7 +2547,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>fingerprint ready</td>
-<td>placeholder, fingerprint symbol</td>
+<td>placeholder, fingerprint glyph (reads while a finger is on the sensor)</td>
 <td>"Touch the sensor"</td>
 </tr>
 <tr>

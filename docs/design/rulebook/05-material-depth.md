@@ -21,9 +21,9 @@ readable on its first frame and on both halves of a split backdrop. The values l
 
 | Role | Surfaces | Ink | Range, white ink | Range, dark ink | Blur |
 |---|---|---|---|---|---|
-| bar | bar islands, center island with its OSD | one ink for the whole bar, from the backdrop | .12 to .50 | .42 to .96 | 4.5 |
-| dock | dock, shelf edge | as the bar, decided for itself | .08 to .60 | .36 to .97 | 4.8 |
-| module | control center tiles, calendar, desktop widgets | white in both schemes | .12 to .56 | - | 3 |
+| bar | bar islands, center island with its OSD | one ink for the whole bar, from the backdrop | .08 to .50 | .42 to .96 | 4.5 |
+| dock | dock, shelf edge | as the bar, decided for itself | .05 to .60 | .36 to .97 | 4.8 |
+| module | control center tiles, calendar, desktop widgets | white in both schemes | .08 to .56 | - | 3 |
 | menu | menus, popovers, tray | the scheme | .07 to .50 | .50 to .98 | 3.6 |
 | panel | launcher, clipboard, switcher, sheets, plugin panels | the scheme | .07 to .49 | .52 to .98 | 4.4 |
 | notice | notifications, banners, toasts | the scheme | .09 to .42 | .60 to .98 | 5.7 |
