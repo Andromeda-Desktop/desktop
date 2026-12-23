@@ -366,7 +366,7 @@ void DesktopIcons::resetDraggedCells() {
     }
   }
   if (m_surface != nullptr) {
-    m_surface->requestRedraw();
+    m_surface->requestUpdateOnly(); // sends the content region of the new places
   }
 }
 
@@ -1091,7 +1091,7 @@ void DesktopIcons::moveSelected(float dx, float dy) {
       m_cells[i].area->setPosition(m_cells[i].x + dx, m_cells[i].y + dy);
     }
   }
-  m_surface->requestRedraw();
+  m_surface->requestUpdateOnly(); // sends the content region of the new places
 }
 
 void DesktopIcons::drop() {
@@ -1163,12 +1163,12 @@ void DesktopIcons::glide(InputArea& area, const std::string& name, float x, floa
   m_animations.animateSpatial(fromX, x, move, [this, node, name](float v) {
     node->setPosition(v, node->y());
     m_shownAt[name].first = v;
-    m_surface->requestRedraw();
+    m_surface->requestUpdateOnly(); // the content region follows the icon, or the compositor cuts it off
   }, {}, node, 0.0F, Unit::Px);
   m_animations.animateSpatial(fromY, y, move, [this, node, name](float v) {
     node->setPosition(node->x(), v);
     m_shownAt[name].second = v;
-    m_surface->requestRedraw();
+    m_surface->requestUpdateOnly();
   }, {}, node, 0.0F, Unit::Px);
   m_surface->requestFrameTick();
 }
