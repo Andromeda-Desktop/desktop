@@ -236,6 +236,10 @@ Find answers to common setup and troubleshooting questions for Andromeda.
   To suspend without locking (for example lid close or `systemctl suspend`), set `[lockscreen].lock_before_suspend = false` in Settings → System → Security → Lock Screen, or in TOML. Explicit **Lock and Suspend** session/idle actions still lock first.
 </FaqItem>
 
+<FaqItem question="Why does the lock screen editor say my video plays without GPU decoding?">
+  No VA-API driver on this computer decodes that video, so the processor does it, which uses more battery. A driver for your graphics card may be missing: `intel-media-va-driver` or `mesa-va-drivers` on Debian and Ubuntu (both come with `va-driver-all`), `intel-media-driver` on Arch for Intel graphics (AMD is part of `mesa`). `vainfo` lists what your card can decode; a video in one of those formats, most often H.264, plays on the GPU.
+</FaqItem>
+
 <FaqItem question="Why can't NetworkManager communicate with wpa_supplicant?" id="wpa-supplicant">
   If your wireless management tools (like `NetworkManager` or desktop applets) fail to communicate with `wpa_supplicant`, it is often a matter of missing D-Bus permissions or incorrect service options. The steps below allow users in the `wheel` group to interact with the wpa_supplicant daemon.
 
