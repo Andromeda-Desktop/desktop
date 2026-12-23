@@ -1,4 +1,5 @@
 #include "config/config.h"
+#include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
@@ -7,6 +8,7 @@
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
 #include "server/actions.h"
 #include "server/focus_grab.h"
@@ -21,11 +23,34 @@
 #include "workspace/workspace.h"
 
 #include <algorithm>
+#include <format>
 #include <string>
 #include <string_view>
 
 namespace andromeda {
   namespace {
+    constexpr Logger kLog("action");
+
+    // "window-close (Super+Q)", as the log shows an action and what ran it. A command's arguments stay out.
+    std::string trailText(const Keybind& bind, KeybindSource source) {
+      std::string text;
+      if (const auto* arg = payloadIf<SpawnArg>(bind); arg != nullptr) {
+        Keybind bare = bind;
+        bare.payload = SpawnArg{};
+        text = std::format(
+            "{} {}", formatAction(bare),
+            bind.action == KeybindAction::Shell ? trail::commandName(arg->command) : trail::programName(arg->command)
+        );
+      } else {
+        text = formatAction(bind);
+      }
+      if (source == KeybindSource::Program) {
+        return text + " (a program)";
+      }
+      const std::string chord = formatChord(bind);
+      return std::format("{} ({})", text, chord.empty() ? "a gesture" : chord);
+    }
+
     uint32_t modifierMaskForKeysym(uint32_t keysym) {
       switch (keysym) {
       case XKB_KEY_Shift_L:
@@ -160,10 +185,19 @@ namespace andromeda {
     // Config reload may replace the keybind storage while its action runs, so
     // retain the transition before dispatching the primary action.
     const std::optional<SubmapArg> submapAfter = bind.submapAfter;
+    // Before the action runs: a freeze or a crash in it then has its name as the last line.
+    const std::string trailLine = trailText(bind, source);
+    const bool logged = m_actionRepeats.pass(trailLine, trail::kHeldKey);
+    if (logged) {
+      kLog.info("{}", trailLine);
+    }
     Overview* overview = this->overview();
     bool handled = overview != nullptr && overview->handleKeybindAction(bind.action);
     if (!handled) {
       handled = handler(*this, bind, error);
+    }
+    if (!handled && logged) {
+      kLog.info("{} did nothing: {}", trailLine, error != nullptr && !error->empty() ? *error : "no reason given");
     }
     refreshPendingAloneRules();
     if (!submapAfter.has_value()) {

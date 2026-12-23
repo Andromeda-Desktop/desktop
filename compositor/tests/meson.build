@@ -3,6 +3,7 @@
 unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
+  ['action-trail', ['unit/action_trail.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],

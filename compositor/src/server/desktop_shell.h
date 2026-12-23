@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/action_trail.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
 #include "util/tracked.h"
@@ -144,6 +145,7 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
+    trail::Repeats m_actionRepeats;
     UtilityRegistration m_settings;
     UtilityRegistration m_activity;
     UtilityRegistration m_wallpaper;

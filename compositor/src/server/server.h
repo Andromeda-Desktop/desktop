@@ -1189,6 +1189,7 @@ namespace andromeda {
       std::chrono::steady_clock::time_point lastTriggered;
     };
     std::vector<BindCooldown> m_bindCooldowns;
+    trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
     std::vector<std::string> m_activeSubmaps;
     // The last tick's instant: an output's earlier one is skipped, and several outputs can tick per vblank.
