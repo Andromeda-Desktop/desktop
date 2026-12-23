@@ -354,6 +354,11 @@ bool ThumbnailService::uploadPending(TextureManager& textures) {
     kLog.debug("thumbnails uploaded {} in {:.2f} ms", uploaded,
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
   }
+  if (changed) {
+    ++m_uploadRevision;
+    m_unannounced = m_unannounced || !m_announced;
+  }
+  m_announced = false;
   return changed;
 }
 
@@ -410,7 +415,9 @@ void ThumbnailService::dispatch(const std::vector<pollfd>& fds, std::size_t star
     std::scoped_lock lock(m_resultMutex);
     hasResults = !m_results.empty();
   }
-  if (hasResults) {
+  if (hasResults || m_unannounced) {
+    m_announced = hasResults;
+    m_unannounced = false;
     notifyPendingUpload();
   }
 }

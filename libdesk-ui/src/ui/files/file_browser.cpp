@@ -644,6 +644,9 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
   if (m_options.thumbnails != nullptr) {
     // A finished decode only wakes us: the next layout uploads it with the render context current.
     auto sub = std::make_shared<ThumbnailService::Subscription>(m_options.thumbnails->subscribePendingUpload([this] {
+      if (m_ui->stage != nullptr) {
+        m_ui->stage->markLayoutDirty(); // invalidate() asks for a layout only when a node is dirty
+      }
       if (m_host.invalidate) {
         m_host.invalidate();
       }
@@ -2093,8 +2096,12 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       }
       syncListHeader(); // before the pages arrange below, so a narrow split pane drops Date and Kind at once
     }
-    if (m_options.thumbnails != nullptr && m_options.thumbnails->uploadPending(renderer.textureManager())) {
-      redrawPages();
+    if (m_options.thumbnails != nullptr) {
+      (void)m_options.thumbnails->uploadPending(renderer.textureManager());
+      if (const auto revision = m_options.thumbnails->uploadRevision(); revision != m_thumbRevision) {
+        m_thumbRevision = revision;
+        redrawPages();
+      }
     }
     const float pad = kContentPad * m_ui->scale;
     for (std::size_t i = 0; i < 2; ++i) {

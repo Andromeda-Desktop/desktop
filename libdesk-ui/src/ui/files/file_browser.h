@@ -596,6 +596,7 @@ private:
   std::string m_geometry; // last DESK_FILES_GEOMETRY dump
   int m_peekListener = 0;
   std::shared_ptr<void> m_thumbWake; // ThumbnailService::Subscription
+  std::uint64_t m_thumbRevision = 0; // ThumbnailService::uploadRevision() the pages last drew
   std::vector<std::shared_ptr<const FileInfo>> m_statWanted;
   bool m_statPosted = false;
   FileGroupBy m_group = FileGroupBy::None;

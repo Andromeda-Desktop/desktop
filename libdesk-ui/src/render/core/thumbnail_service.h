@@ -101,6 +101,9 @@ public:
   // Uploads decoded pixmaps to textures. Must run on the main thread with the
   // owning render context current.
   [[nodiscard]] bool uploadPending(TextureManager& textures);
+  // Rises with each uploadPending() that changed an entry. A service shared by windows: one window's layout uploads
+  // for all of them, so each compares this with the value it last drew.
+  [[nodiscard]] std::uint64_t uploadRevision() const noexcept { return m_uploadRevision; }
   void abandonGpuResources() noexcept;
   void invalidateGpuResources(TextureManager& textures);
 
@@ -177,6 +180,9 @@ private:
 
   // Main thread only state.
   TextureManager* m_textureManager = nullptr;
+  std::uint64_t m_uploadRevision = 0;
+  bool m_announced = false; // the listeners know about the results waiting for upload
+  bool m_unannounced = false; // a layout uploaded results before their wakeup: the listeners are still to be told
   std::unordered_map<RequestKey, CacheEntry, RequestKeyHash> m_entries;
   std::unordered_set<RequestKey, RequestKeyHash> m_unowned; // entries at refCount 0: dropped at the next dispatch
   std::unordered_map<std::uint64_t, PendingListener> m_pendingListeners;
