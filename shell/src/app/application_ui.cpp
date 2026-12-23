@@ -1318,6 +1318,7 @@ void Application::initNotificationAndOsd() {
           },
   });
   (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
+  (void)m_calendarService.addChangeCallback([this] { m_bar.refresh(); });
   m_osdOverlay.setIsland(
       [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
@@ -1464,6 +1465,8 @@ void Application::initBarDockAndLayout() {
       .audioSpectrum = m_pipewireSpectrum.get(),
       .httpClient = &m_httpClient,
       .weather = &m_weatherService,
+      .calendar = &m_calendarService,
+      .liveActivities = &m_liveActivities,
       .renderContext = &m_renderContext,
       .nightLight = &m_gammaService,
       .theme = &m_themeService,

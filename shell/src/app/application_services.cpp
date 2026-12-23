@@ -137,6 +137,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <ranges>
+#include <vector>
 #include <gio/gio.h>
 #include <malloc.h>
 #include <optional>
@@ -273,11 +275,14 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// One activity at a time, by priority: call, screen recording, desktop file job, file transfer.
+// Everything running, by priority: call, screen recording, paused jobs, shutdown, desktop file job, file transfer. The
+// center island shows the first; the live places of a bar show each.
 void Application::syncLiveActivity() {
+  std::vector<LiveActivity> items;
   if (m_linkService != nullptr) {
     if (const auto call = m_linkService->activeCall(); call.has_value() && !(call->ringing && m_linkService->callHeld())) {
       LiveActivity activity{
+          .key = "call",
           .glyph = "phone",
           .title = call->caller,
           .subtitle = call->ringing ? i18n::tr("live-activity.call-ringing") : call->device,
@@ -298,41 +303,43 @@ void Application::syncLiveActivity() {
         activity.actionDestructive = true;
         activity.since = call->since;
       }
-      m_liveActivity.setActivity(std::move(activity));
-      return;
+      items.push_back(std::move(activity));
     }
   }
   if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "recording",
         .glyph = "video",
         .title = i18n::tr("live-activity.recording"),
+        .placeTitle = i18n::tr("live-activity.place-recording"),
         .actionGlyph = "player-stop",
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
     });
-    return;
   }
-  // A resident notice (x-andromeda-resident, a paused job) rests in the island until its sender closes it.
-  const auto& notices = m_notificationManager.all();
-  if (const auto resident = std::ranges::find_if(notices.rbegin(), notices.rend(), &Notification::resident);
-      resident != notices.rend()) {
+  // Each resident notice (x-andromeda-resident, a paused job) rests here until its sender closes it, newest first.
+  for (const Notification& notice : m_notificationManager.all() | std::views::reverse) {
+    if (!notice.resident) {
+      continue;
+    }
     const auto glyphFor = [](const std::string& key) {
       return key == "resume" ? "player-play" : key == "stop" ? "player-stop" : "check";
     };
     LiveActivity activity{
+        .key = std::format("notice-{}", notice.id),
         .glyph = "player-pause",
-        .title = resident->summary,
-        .subtitle = resident->body,
+        .title = notice.summary,
+        .subtitle = notice.body,
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("notification-center", PanelOpenRequest{.output = output});
         },
         .compact = LiveActivity::Compact::Status,
     };
-    const auto invoke = [this, id = resident->id](std::string key) {
+    const auto invoke = [this, id = notice.id](std::string key) {
       return [this, id, key = std::move(key)] { (void)m_notificationManager.invokeAction(id, key, false); };
     };
-    const std::vector<std::string>& actions = resident->actions;
+    const std::vector<std::string>& actions = notice.actions;
     if (actions.size() >= 2) {
       activity.actionGlyph = glyphFor(actions[0]);
       activity.action = invoke(actions[0]);
@@ -344,21 +351,24 @@ void Application::syncLiveActivity() {
       activity.action = invoke(actions[2]);
       activity.actionDestructive = actions[2] == "stop";
     }
-    m_liveActivity.setActivity(std::move(activity));
-    return;
+    items.push_back(std::move(activity));
   }
   if (m_powerConfigService != nullptr && m_powerConfigService->state().scheduledUsec > 0) {
     const PowerConfigState& power = m_powerConfigService->state();
     const auto at = static_cast<std::int64_t>(power.scheduledUsec / 1000000U);
     const bool reboot = power.scheduledAction == "reboot";
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "shutdown",
         .glyph = "clock",
         .title = i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot" : "control-center.power-menu.scheduled-shutdown",
                           "time", formatLocalUnixTime(at, m_configService.config().shell.timeFormat)),
+        .placeTitle = i18n::tr(reboot ? "live-activity.place-reboot" : "live-activity.place-shutdown"),
+        .placeSubtitle = i18n::tr(
+            "live-activity.place-at", "time", formatLocalUnixTime(at, m_configService.config().shell.timeFormat)
+        ),
         .actionGlyph = "close",
         .action = [this] { m_powerConfigService->cancelScheduledShutdown(); },
     });
-    return;
   }
   // Restart or Shut Down waiting behind a block inhibitor or an update ("When done", DESIGN.md D3).
   if (const std::string& queued = m_sessionGuard.queued(); !queued.empty()) {
@@ -371,28 +381,38 @@ void Application::syncLiveActivity() {
       const SessionGuard::Blocker& first = m_sessionGuard.blockers().front();
       subtitle = first.who + " · " + first.why;
     }
-    m_liveActivity.setActivity(LiveActivity{
+    items.push_back(LiveActivity{
+        .key = "session",
         .glyph = updating ? "refresh" : "hourglass",
         .title = i18n::tr(updating ? "control-center.power-menu.waiting-update"
                                    : "control-center.power-menu.waiting-" + queued),
         .subtitle = std::move(subtitle),
+        .placeTitle = i18n::tr(queued == "shutdown" ? "live-activity.place-shutdown" : "live-activity.place-reboot"),
+        .placeSubtitle = i18n::tr(updating ? "live-activity.place-after-update" : "live-activity.place-when-done"),
         .actionGlyph = "close",
         .action = [this] { m_sessionGuard.cancel(); },
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "session"});
         },
     });
-    return;
   }
   if (const DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     if (const auto job = ops->progress(); job.has_value()) {
       static constexpr std::array<const char*, 5> kTitles{"files-copy", "files-move", "files-trash", "files-delete",
                                                           "files-undo"};
-      m_liveActivity.setActivity(LiveActivity{
+      static constexpr std::array<const char*, 5> kPlaceStates{"place-copying", "place-moving", "place-trashing",
+                                                               "place-deleting", "place-undoing"};
+      items.push_back(LiveActivity{
+          .key = "files",
           .glyph = job->kind == DesktopFileOps::Kind::Trash || job->kind == DesktopFileOps::Kind::Delete ? "trash" : "files",
           .title = i18n::trp(std::string("live-activity.") + kTitles[static_cast<std::size_t>(job->kind)],
                              static_cast<long>(job->items)),
           .subtitle = job->current,
+          .placeTitle = i18n::trp("live-activity.place-items", static_cast<long>(job->items)),
+          .placeSubtitle = i18n::tr(
+              std::string("live-activity.") + kPlaceStates[static_cast<std::size_t>(job->kind)], "percent",
+              std::to_string(std::lround(std::clamp(job->fraction, 0.0F, 1.0F) * 100.0F))
+          ),
           .progress = job->fraction,
           .actionGlyph = "close",
           .action = [this] {
@@ -401,12 +421,12 @@ void Application::syncLiveActivity() {
             }
           },
       });
-      return;
     }
   }
   if (m_linkService != nullptr) {
     if (const auto transfer = m_linkService->activeTransfer(); transfer.has_value()) {
-      m_liveActivity.setActivity(LiveActivity{
+      items.push_back(LiveActivity{
+          .key = "transfer-" + transfer->transferId,
           .glyph = "device-mobile",
           .title = transfer->title,
           .subtitle = transfer->subtitle,
@@ -414,10 +434,15 @@ void Application::syncLiveActivity() {
           .actionGlyph = "close",
           .action = [this, id = transfer->transferId] { m_linkService->cancelTransfer(id); },
       });
-      return;
     }
   }
-  m_liveActivity.setActivity(std::nullopt);
+  std::optional<LiveActivity> first;
+  if (!items.empty()) {
+    first = items.front();
+  }
+  m_liveActivities.set(std::move(items));
+  m_liveActivity.setActivity(std::move(first));
+  m_bar.refresh();
 }
 
 void Application::scheduleNotificationShellRefresh() {

@@ -29,6 +29,7 @@ namespace noctalia::config {
     constexpr int kChromeHideMigrationVersion = 24;
     constexpr int kRetiredLookKeysMigrationVersion = 25;
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
+    constexpr int kLivePlacesMigrationVersion = 27;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -181,6 +182,24 @@ namespace noctalia::config {
         seedWidget("notifications", "cell_size", 40);
         if ((*bar)["padding"].value<std::int64_t>() == 0) {
           bar->insert_or_assign("padding", 12);
+        }
+      }
+    }
+
+    // The Windows layout's live places took over from its weather, which they show at rest. A lane the user changed stays.
+    void migrateLivePlaces(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr || !listContains(*bar, "center", "start") || !listContains(*bar, "center", "windows_taskbar")) {
+          continue;
+        }
+        if (const auto* start = (*bar)["start"].as_array();
+            start != nullptr && start->size() == 1 && listContains(*bar, "start", "weather")) {
+          bar->insert_or_assign("start", toml::array{"live_places"});
         }
       }
     }
@@ -771,6 +790,11 @@ namespace noctalia::config {
             .toVersion = kDesktopLayoutBarsMigrationVersion,
             .summary = "bar: the Windows and macOS layouts round their cells at 12",
             .apply = migrateDesktopLayoutBars,
+        },
+        {
+            .toVersion = kLivePlacesMigrationVersion,
+            .summary = "bar: the Windows layout shows live places where its weather was",
+            .apply = migrateLivePlaces,
         },
     };
     return migrations;

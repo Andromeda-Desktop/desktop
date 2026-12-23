@@ -102,7 +102,7 @@ namespace desktop_layout {
     // macOS 12 from the leading edge, 16 from the trailing edge and between items.
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
-          {"weather"}, {"start", "search_pill", "task_view", "windows_taskbar"},
+          {"live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
           {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
            "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12

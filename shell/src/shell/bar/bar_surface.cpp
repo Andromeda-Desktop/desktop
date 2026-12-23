@@ -23,6 +23,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -655,7 +656,14 @@ namespace {
         }
         if (startFixed) {
           const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
-          instance.fixedStart = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale).start;
+          const auto fixed = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale);
+          instance.fixedStart = fixed.start;
+          for (auto& item : instance.startWidgets) {
+            if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
+              live->setPlaces(fixed.places);
+              live->layout(renderer, barAreaW, barAreaH);
+            }
+          }
           taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
                                                    - barMainPaddingEnd(instance.barConfig)
                                                    - sectionWidth(instance.endWidgets, nullptr, gap)));
