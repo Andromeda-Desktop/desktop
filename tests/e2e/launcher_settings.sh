@@ -15,11 +15,11 @@ with_noctalia '
   layer() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"$1\" and .mapped == true)] | $2" > /dev/null; }
   saved() { [[ -f $conf ]] && grep -q "$1" "$conf"; }
 
-  wait_for "the dock is not at the bottom" layer noctalia-dock "any(.width > .height)"
+  wait_for "the dock is not at the bottom" layer andromeda-dock "any(.width > .height)"
   open_search magnification
   wtype -k Return
   wait_for "Enter did not turn Magnification off" saved "^magnification = false"
-  layer noctalia-panel "length > 0" || { echo "the sheet closed on a switch" >&2; exit 1; }
+  layer andromeda-panel "length > 0" || { echo "the sheet closed on a switch" >&2; exit 1; }
   settle_shell; grim "$OUT/switch.png"
   wtype -k Return
   wait_for "a second Enter did not turn Magnification on" eval "! grep -q \"^magnification = false\" \"$conf\""
@@ -30,14 +30,14 @@ with_noctalia '
   settle_shell; grim "$OUT/level.png"
   wtype -k Escape
   wait_for "Esc did not put Item Spacing back" eval "! grep -q \"^item_spacing\" \"$conf\""
-  layer noctalia-panel "length > 0" || { echo "Esc on a level closed the sheet" >&2; exit 1; }
+  layer andromeda-panel "length > 0" || { echo "Esc on a level closed the sheet" >&2; exit 1; }
 
   open_search "dock position"
   wtype -k Return
   settle_shell; grim "$OUT/choices.png"
   wtype -k Down; wtype -k Return
   wait_for "the choice was not saved" saved "^position = \"left\""
-  wait_for "the dock did not move to the left edge" layer noctalia-dock "any(.width < .height and .x == 0)"
+  wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.width < .height and .x == 0)"
   settle_shell; grim "$OUT/left.png"
 
   open_search "lock before suspend"
