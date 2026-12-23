@@ -8,9 +8,9 @@ namespace glass {
 
   namespace {
     constexpr std::array<Recipe, kRoleCount> kRecipes{{
-        {.white = {.12F, .50F, 1.9F, 1.75F}, .black = {.42F, .96F, 1.8F, 1.2F}, .blur = 4.5F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
-        {.white = {.08F, .60F, 1.6F, 1.75F}, .black = {.36F, .97F, 1.7F, 1.2F}, .blur = 4.8F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
-        {.white = {.12F, .56F, 1.9F, 1.75F}, .black = {.42F, .96F, 1.8F, 1.2F}, .blur = 3.0F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
+        {.white = {.08F, .50F, 1.6F, 1.75F},.black = {.42F, .96F, 1.8F, 1.2F}, .blur = 4.5F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
+        {.white = {.05F, .60F, 1.35F, 1.75F},.black = {.36F, .97F, 1.7F, 1.2F}, .blur = 4.8F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
+        {.white = {.08F, .56F, 1.6F, 1.75F},.black = {.42F, .96F, 1.8F, 1.2F}, .blur = 3.0F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .10F},
         {.white = {.07F, .50F, 1.35F, 1.8F}, .black = {.50F, .98F, 1.35F, 1.4F}, .blur = 3.6F, .bezel = 13, .bend = 100, .rim = 1, .shadow = .26F},
         {.white = {.07F, .49F, 1.35F, 1.8F}, .black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
         {.white = {.09F, .42F, 1.4F, 1.75F}, .black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
