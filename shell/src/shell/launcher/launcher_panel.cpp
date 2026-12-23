@@ -109,7 +109,7 @@ void LauncherPanel::finishActivation(
   if (trackUsage && provider.trackUsage()) {
     m_usageTracker.record(provider.id(), resultId);
     // What this very text meant, for the main search only: a mode has its own order.
-    if (const std::string text = SearchBroker::foldedText(m_query);
+    if (const std::string text = SearchBroker::foldedText(typedSearch());
         !text.empty() && m_resultProviderId.empty() && m_scopedProviderId.empty()) {
       m_usageTracker.recordPick(text, provider.id(), resultId);
     }
@@ -565,7 +565,13 @@ void LauncherPanel::create() {
       auto area = std::make_unique<InputArea>();
       area->setParticipatesInLayout(false);
       area->setCursorShape(CursorShape::Pointer);
-      area->setOnClick([this](const InputArea::PointerData&) { setFilesScope(false); });
+      area->setOnClick([this](const InputArea::PointerData&) {
+        if (filesScope()) {
+          setFilesScope(false);
+        } else {
+          leaveQuicklink(m_query);
+        }
+      });
       token->addChild(std::move(area));
       return token;
     };
@@ -1053,6 +1059,10 @@ void LauncherPanel::setQuery(const std::string& query) {
     return;
   }
   leaveProviderView();
+  if (!m_view.quicklink().empty()) {
+    m_view.set(launcher_view::Default{});
+    syncFieldToken();
+  }
   m_ui.input->setValue(singleLinePreview(query));
   if (m_ui.grid != nullptr) {
     m_ui.grid->scrollView().setScrollOffset(0.0F);
@@ -1085,6 +1095,9 @@ void LauncherPanel::onInputChanged(const std::string& text) {
     m_desktopEntriesVersion = desktopVersion;
   }
 
+  if (enterQuicklink(text)) {
+    return;
+  }
   if (text != m_query) {
     m_previewOpen = false;
     m_previewTextShown = false;
@@ -1094,7 +1107,9 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   if (showingProviderOverview() || (suggesting() && !text.empty())) {
     m_view.set(launcher_view::Default{});
   }
-  if ((m_browserMode || usesStartLayout()) && !text.empty() && m_activeCategoryType != All) {
+  // Every provider sees the quicklink's name too: an app called "YT Music" stays under the search for "music".
+  const std::string typed = typedSearch();
+  if ((m_browserMode || usesStartLayout()) && !typed.empty() && m_activeCategoryType != All) {
     m_activeCategoryType = All;
     const auto allSlot = std::ranges::find(m_categoryFilterSlots, All, &CategoryFilterSlot::type);
     m_activeCategorySlotIndex =
@@ -1105,13 +1120,13 @@ void LauncherPanel::onInputChanged(const std::string& text) {
   const bool trackUsage = m_config == nullptr || launcher.trackUsage;
   m_searchBroker.setOverviewPrefix("/");
   auto outcome = m_searchBroker.search({
-      .text = text,
+      .text = typed,
       .scopedProviderId = m_scopedProviderId,
       .providerViewId = filesScope() ? std::string("Files")
           : !modeProviderId().empty()
           ? std::string(modeProviderId())
           : (m_scopedProviderId.empty() ? std::string(m_view.providerViewId()) : std::string()),
-      .applicationsOnly = (m_browserMode && modeProviderId().empty() && (text.empty() || appsView()))
+      .applicationsOnly = (m_browserMode && modeProviderId().empty() && (typed.empty() || appsView()))
           || (usesStartLayout() && text.empty()),
       .trackUsage = trackUsage,
       .sortByUsage = trackUsage && m_config != nullptr && launcher.sortByUsage,

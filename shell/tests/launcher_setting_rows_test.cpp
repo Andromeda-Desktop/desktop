@@ -6,6 +6,7 @@
 #include "core/input/key_modifiers.h"
 #include "i18n/i18n_service.h"
 #include "launcher/command_provider.h"
+#include "launcher/quicklink_provider.h"
 #include "launcher/settings_provider.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
@@ -108,6 +109,7 @@ int main() {
         .compositor = {},
         .failed = {},
     }));
+    panel.addProvider(std::make_unique<QuicklinkProvider>(&config));
     config.addReloadCallback([&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
 
     RenderTarget target;
@@ -339,6 +341,31 @@ int main() {
     TEST_CHECK(Access::results(panel) == 0 && Access::text(panel).empty());
     TEST_CHECK(config.clearOverride({"shell", "launcher", "track_usage"}));
     turn();
+
+    // "gh " becomes a token and the rest its value; Backspace on the empty value gives the letters back.
+    Access::type(panel, "gh");
+    TEST_CHECK(Access::firstId(panel) == "ask:gh");
+    enter();
+    TEST_CHECK(Access::text(panel).empty() && Access::firstId(panel) == "link:gh:");
+    Access::type(panel, "andromeda dock");
+    TEST_CHECK(Access::firstId(panel) == "link:gh:andromeda dock" && Access::text(panel) == "andromeda dock");
+    draw("32-quicklink");
+    TEST_CHECK(key(XKB_KEY_Escape) && Access::text(panel).empty() && Access::results(panel) == 0);
+    Access::type(panel, "gh ");
+    TEST_CHECK(key(XKB_KEY_BackSpace) && Access::text(panel) == "gh" && Access::firstId(panel) == "ask:gh");
+    // A typed address is saved under a short name from its actions.
+    Access::type(panel, "https://example.com/find?q={query}");
+    pick("save as");
+    Access::filter(panel, "two words");
+    TEST_CHECK(Access::shown(panel) == 0);
+    Access::filter(panel, "Ex");
+    TEST_CHECK(Access::currentAction(panel) == "Use “ex”");
+    draw("33-quicklink-name");
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    Access::type(panel, "ex a&b");
+    TEST_CHECK(Access::firstId(panel) == "link:ex:a&b" && Access::text(panel) == "a&b");
+    TEST_CHECK(key(XKB_KEY_Escape));
     Access::type(panel, "dock");
 
     // Closing the sheet on a level that just moved keeps it.

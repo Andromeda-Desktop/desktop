@@ -111,7 +111,7 @@ bool LauncherPanel::modeDropOn(std::size_t index) const {
 
 void LauncherPanel::syncModeDrops() {
   // Only while the field is empty and nothing else uses the line's end.
-  const bool shown = m_query.empty() && !m_actions.open;
+  const bool shown = m_query.empty() && !m_actions.open && m_view.quicklink().empty();
   if (m_ui.modeRow != nullptr) {
     m_ui.modeRow->setVisible(shown);
     m_ui.modeRow->setParticipatesInLayout(shown);
@@ -200,10 +200,7 @@ void LauncherPanel::setFilesScope(bool on) {
     }
   }
   syncKindTabs();
-  if (m_ui.filesToken != nullptr) {
-    m_ui.filesToken->setVisible(on);
-    m_ui.filesToken->setParticipatesInLayout(on);
-  }
+  syncFieldToken();
   if (m_ui.launcherSections != nullptr) {
     m_ui.launcherSections->scrollView().setScrollOffset(0.0F);
   }

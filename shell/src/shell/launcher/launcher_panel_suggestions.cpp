@@ -1,3 +1,4 @@
+#include "launcher/quicklink_provider.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "ui/controls/input.h"
@@ -77,9 +78,9 @@ void LauncherPanel::closeSuggestions() {
 }
 
 bool LauncherPanel::recallSearch() {
-  const bool again = !m_recalled.empty() && m_query == m_recalled;
-  if (!m_browserMode || !tracksUsage() || !m_view.is<launcher_view::Default>() || !m_scopedProviderId.empty()
-      || (!m_query.empty() && !again)) {
+  const bool again = !m_recalled.empty() && typedSearch() == m_recalled;
+  const bool plain = m_view.is<launcher_view::Default>() && m_query.empty();
+  if (!m_browserMode || !tracksUsage() || !m_scopedProviderId.empty() || (!plain && !again)) {
     return false;
   }
   const auto& searches = m_usageTracker.searches();
@@ -98,7 +99,7 @@ bool LauncherPanel::recallSearch() {
 void LauncherPanel::rememberSearch() {
   if (tracksUsage() && m_resultProviderId.empty() && m_scopedProviderId.empty() && modeProviderId().empty()
       && !filesScope()) {
-    m_usageTracker.recordSearch(StringUtils::trim(m_query));
+    m_usageTracker.recordSearch(StringUtils::trim(typedSearch()));
   }
 }
 
@@ -113,4 +114,49 @@ bool LauncherPanel::forgetSuggestion(const LauncherResult& result) {
     closeSuggestions();
   }
   return true;
+}
+
+std::string LauncherPanel::typedSearch() const {
+  return m_view.quicklink().empty() ? m_query : std::string(m_view.quicklink()) + " " + m_query;
+}
+
+bool LauncherPanel::enterQuicklink(const std::string& text) {
+  if (!m_browserMode || m_ui.input == nullptr || !m_scopedProviderId.empty() || !m_view.is<launcher_view::Default>()) {
+    return false;
+  }
+  const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+  auto split = links == nullptr ? std::nullopt : links->splitValue(text);
+  if (!split.has_value()) {
+    return false;
+  }
+  m_view.set(launcher_view::Quicklink{.name = std::move(split->first)});
+  m_ui.input->setValue(split->second);
+  syncFieldToken();
+  onInputChanged(split->second);
+  return true;
+}
+
+void LauncherPanel::leaveQuicklink(const std::string& text) {
+  m_view.set(launcher_view::Default{});
+  syncFieldToken();
+  if (m_ui.input != nullptr) {
+    m_ui.input->setValue(text);
+  }
+  onInputChanged(text);
+}
+
+void LauncherPanel::syncFieldToken() {
+  if (m_ui.filesToken == nullptr || m_ui.filesTokenLabel == nullptr) {
+    return;
+  }
+  const std::string_view name = m_view.quicklink();
+  const bool shown = filesScope() || !name.empty();
+  if (!name.empty()) {
+    const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+    m_ui.filesTokenLabel->setText(links != nullptr ? links->site(name) : std::string(name));
+  } else if (filesScope() && m_kindIndex == 0) {
+    m_ui.filesTokenLabel->setText(i18n::tr("launcher.files.title"));
+  }
+  m_ui.filesToken->setVisible(shown);
+  m_ui.filesToken->setParticipatesInLayout(shown);
 }

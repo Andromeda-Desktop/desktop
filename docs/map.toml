@@ -386,6 +386,15 @@ test = "tests/e2e/launcher_suggestions.sh"
 build = "shell"
 
 [[feature]]
+name = "launcher: quicklinks and addresses"
+keywords = ["quicklink", "web address", "search engine", "bookmark", "firefox engine", "gh"]
+module = "shell"
+entry = ["shell/src/launcher/quicklink_provider.cpp", "shell/src/launcher/web_links.cpp", "shell/src/launcher/web_search_provider.cpp"]
+test = "tests/e2e/launcher_quicklinks.sh"
+build = "shell"
+notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
+
+[[feature]]
 name = "launcher: files"
 keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
 module = "shell"

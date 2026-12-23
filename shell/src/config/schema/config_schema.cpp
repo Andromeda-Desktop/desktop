@@ -1888,6 +1888,7 @@ namespace noctalia::config::schema {
           ),
           field(&ShellConfig::LauncherConfig::nicknames, "nicknames"),
           field(&ShellConfig::LauncherConfig::favorites, "favorites"),
+          field(&ShellConfig::LauncherConfig::quicklinks, "quicklinks"),
           enumField(
               &ShellConfig::LauncherConfig::emojiSkinTone, "emoji_skin_tone", kEmojiSkinTones,
               RowSpec{

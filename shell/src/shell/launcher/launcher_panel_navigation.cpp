@@ -318,7 +318,10 @@ bool LauncherPanel::isContextActive(std::string_view context) const {
   return provider != m_providers.end() && StringUtils::trim(context) == (*provider)->prefix();
 }
 
-bool LauncherPanel::pillExpanded() const { return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView() || suggesting(); }
+bool LauncherPanel::pillExpanded() const {
+  return !m_query.empty() || !modeProviderId().empty() || filesScope() || appsView() || suggesting()
+      || !m_view.quicklink().empty();
+}
 
 void LauncherPanel::showProviderOverview() {
   const std::string prefix = "/";

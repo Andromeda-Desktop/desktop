@@ -251,6 +251,16 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
     setFilesScope(false);
     return true;
   }
+  if (!m_view.quicklink().empty() && m_query.empty()) {
+    if (sym == XKB_KEY_BackSpace) {
+      leaveQuicklink(std::string(m_view.quicklink()));
+      return true;
+    }
+    if (KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)) {
+      leaveQuicklink({});
+      return true;
+    }
+  }
   if (!m_query.empty() && KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)) {
     setQuery("");
     return true;

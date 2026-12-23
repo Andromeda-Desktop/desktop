@@ -225,6 +225,13 @@ private:
   [[nodiscard]] bool tracksUsage() const;
   // Up on the empty field, then on a search it brought back: the search before.
   bool recallSearch();
+  // "gh " typed in plain search turns into the token of that quicklink; the rest of the text is its value.
+  bool enterQuicklink(const std::string& text);
+  // Back to plain search, with this text in the field.
+  void leaveQuicklink(const std::string& text);
+  void syncFieldToken();
+  // The whole search, the quicklink's name included.
+  [[nodiscard]] std::string typedSearch() const;
   void rememberSearch();
   bool forgetSuggestion(const LauncherResult& result);
   void showActions(std::string title, std::vector<LauncherAction> actions);
@@ -462,8 +469,8 @@ private:
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
-    // The field asks for a nickname, or the next keys pressed (`chord`) become the result's.
-    enum class Asking : std::uint8_t { Nothing, Nickname, Key };
+    // The field asks for a nickname or the name of a quicklink, or the next keys pressed (`chord`) become the result's.
+    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink };
     Asking asking = Asking::Nothing;
     std::string chord;
   };

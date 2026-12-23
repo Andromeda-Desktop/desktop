@@ -72,6 +72,9 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
       std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
   if (provider != m_providers.end()) {
     out = (*provider)->actions(result);
+    if (!m_browserMode) {
+      std::erase_if(out, [](const LauncherAction& action) { return isHabit(action.id); }); // they ask in the sheet
+    }
   } else if (result.providerId == kPastSearchProviderId) {
     out.push_back({.id = std::string(launcher_actions::kOpen), .title = i18n::tr("launcher.actions.search-again"),
                    .glyph = "search"});
@@ -389,6 +392,8 @@ std::string LauncherPanel::emptyActionsText() const {
   switch (m_actions.asking) {
   case ActionsView::Asking::Nickname:
     return i18n::tr("launcher.actions.nickname-example");
+  case ActionsView::Asking::Quicklink:
+    return i18n::tr("launcher.quicklinks.name-example");
   case ActionsView::Asking::Key:
     return i18n::tr("launcher.actions.key-waiting");
   case ActionsView::Asking::Nothing:

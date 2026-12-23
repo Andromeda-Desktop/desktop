@@ -1540,6 +1540,17 @@
     "suggestions": {
       "last-search": "Last Search"
     },
+    "quicklinks": {
+      "address": "Address",
+      "name-example": "A short name, like “gh”",
+      "name-hint": "Short name for {name}",
+      "open": "Open {name}",
+      "remove": "Remove Quicklink “{name}”",
+      "save": "Save as Quicklink…",
+      "search": "Search {site} for “{query}”",
+      "search-site": "Search {site}",
+      "title": "Quicklinks"
+    },
     "commands": {
       "brightness": "Brightness",
       "failed": "“{name}” didn’t work",
@@ -4598,6 +4609,10 @@
         "launcher-nicknames": {
           "description": "Your own short names for results in search. Set one from a result with Ctrl+K",
           "label": "Nicknames"
+        },
+        "launcher-quicklinks": {
+          "description": "Short names for web addresses. Put {query} where the text you type should go",
+          "label": "Quicklinks"
         },
         "launcher-pinned-apps": {
           "description": "The apps of the Pinned view, in your order",

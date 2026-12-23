@@ -151,6 +151,24 @@ Run what a keyboard shortcut can run, by its name in **Settings → Shortcuts**.
 - **Values**: `volume 40`, `brightness 60%`, `microphone volume 80` and `workspace 3` do it when you press **Enter**, and search stays open for the first three. A value past the limit is set to the limit. Without a number, **Enter** on Volume, Brightness or Microphone Volume starts moving it with the arrow keys.
 - **Switches**: Wi-Fi, Bluetooth, the hotspot, airplane mode, Do Not Disturb, Dark Mode, Night Light, Caffeine and the microphone show their switch in the row. `wifi off` turns it off whatever it was.
 
+### Web addresses and quicklinks
+
+A typed address such as `github.com/noctalia-dev` or `localhost:3000` opens in your browser when you press **Enter**. The last row of every search still searches the web, with the search engine your browser uses (Chromium and Firefox browsers).
+
+A **quicklink** is a short name for an address, or for a search on a site:
+
+- `gh andromeda dock` searches GitHub. `wiki`, `yt` and `aw` (Arch Wiki) work the same way. The short name turns into a token once you press **Space**; **Backspace** takes it back.
+- **Ctrl+K → Save as Quicklink…** on a typed address gives it a name. Put `{query}` where your text should go, for example `https://example.com/find?q={query}`.
+- **Ctrl+K → Remove Quicklink** takes one away, also a built-in one. **Settings → Launcher → Quicklinks** lists yours.
+- **Prefix**: `/link ` lists them all (also available globally).
+
+```toml
+[shell.launcher.quicklinks]
+"docs" = "https://docs.example.com/team"
+"mdn" = "https://developer.mozilla.org/en-US/search?q={query}"
+"yt" = ""   # turns a built-in one off
+```
+
 ### Files
 
 Find files and folders by name, and documents by the words inside.
