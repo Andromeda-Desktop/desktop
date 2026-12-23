@@ -35,6 +35,10 @@ namespace launcher_actions {
   // list, titled "Open With: Viewer", so typing an app's name reaches it.
   [[nodiscard]] std::vector<LauncherAction> filter(const std::vector<LauncherAction>& actions, std::string_view text);
 
+  // The row to start on: the choice in use in a plain list, and with text the first one that changes something, so
+  // "workspace" and Enter never move a window to where it is.
+  [[nodiscard]] std::size_t firstPick(const std::vector<LauncherAction>& shown, bool typed);
+
   // Two picks for one action. A held key repeats and a double click lands twice, so the second pick counts only after
   // the key went up and a moment passed.
   class Confirm {
