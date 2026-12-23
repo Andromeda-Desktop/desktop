@@ -124,6 +124,11 @@ namespace launcher_actions {
     return out;
   }
 
+  std::size_t firstPick(const std::vector<LauncherAction>& shown, bool typed) {
+    const auto it = std::ranges::find(shown, !typed, &LauncherAction::checked);
+    return it == shown.end() ? 0 : static_cast<std::size_t>(it - shown.begin());
+  }
+
   bool Confirm::pick(std::string_view id, Clock::time_point now) {
     if (m_id == id) {
       if (m_released && now - m_at >= kMinimumGap) {
