@@ -29,6 +29,7 @@ namespace noctalia::config {
     constexpr int kChromeHideMigrationVersion = 24;
     constexpr int kRetiredLookKeysMigrationVersion = 25;
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
+    constexpr int kPluginSourcesMigrationVersion = 27;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -182,6 +183,34 @@ namespace noctalia::config {
         if ((*bar)["padding"].value<std::int64_t>() == 0) {
           bar->insert_or_assign("padding", 12);
         }
+      }
+    }
+
+    // A setup with enabled plugins and no source of its own used the built-in ones: keep them as removable sources.
+    void migratePluginSources(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      if (!root.contains(kConfigVersionKey)) {
+        return;
+      }
+      const auto effectiveList = [&root, &base](std::string_view key) -> const toml::array* {
+        const toml::array* own = root["plugins"][key].as_array();
+        return own != nullptr ? own : base["plugins"][key].as_array();
+      };
+      const toml::array* enabled = effectiveList("enabled");
+      if (enabled != nullptr && !enabled->empty() && effectiveList("source") == nullptr) {
+        if (auto* plugins = root.insert("plugins", toml::table{}).first->second.as_table(); plugins != nullptr) {
+          toml::array sources;
+          for (const auto& [name, location] : {
+                   std::pair{"official", "https://github.com/noctalia-dev/official-plugins"},
+                   std::pair{"community", "https://github.com/noctalia-dev/community-plugins"},
+               }) {
+            sources.push_back(toml::table{{"name", name}, {"kind", "git"}, {"location", location}});
+          }
+          plugins->insert("source", std::move(sources));
+        }
+      }
+      if (auto* plugins = root["plugins"].as_table();
+          plugins != nullptr && (*plugins)["auto_update"].value<std::string_view>() == "official") {
+        plugins->insert_or_assign("auto_update", "none");
       }
     }
 
@@ -771,6 +800,11 @@ namespace noctalia::config {
             .toVersion = kDesktopLayoutBarsMigrationVersion,
             .summary = "bar: the Windows and macOS layouts round their cells at 12",
             .apply = migrateDesktopLayoutBars,
+        },
+        {
+            .toVersion = kPluginSourcesMigrationVersion,
+            .summary = "plugins: the former built-in sources become the user's own where plugins are enabled",
+            .apply = migratePluginSources,
         },
     };
     return migrations;
