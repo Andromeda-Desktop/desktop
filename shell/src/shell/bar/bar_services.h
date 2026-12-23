@@ -4,6 +4,7 @@ class AppMenuRegistrar;
 class BluetoothService;
 class LinkService;
 class BrightnessService;
+class CalendarService;
 class ClipboardService;
 class CompositorPlatform;
 class ConfigService;
@@ -12,6 +13,7 @@ class FileWatcher;
 class HttpClient;
 class IdleInhibitor;
 class INetworkService;
+class LiveActivities;
 class LockKeysService;
 class ModemManagerService;
 class MprisService;
@@ -53,6 +55,9 @@ struct BarServices {
   PipeWireSpectrum* audioSpectrum = nullptr;
   HttpClient* httpClient = nullptr;
   WeatherService* weather = nullptr;
+  CalendarService* calendar = nullptr;
+  // Everything running now, for the live places.
+  const LiveActivities* liveActivities = nullptr;
   RenderContext* renderContext = nullptr;
   // Shared off-thread icon decode; null in tests (widgets then decode in place).
   GammaService* nightLight = nullptr;
