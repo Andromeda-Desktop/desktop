@@ -568,13 +568,70 @@ trait Login1 {
 
 /// Relays logind's `PrepareForSleep` and the names of changed mirrored properties until the connection closes.
 /// Also owns System1's logind sleep delay: `holds` carries `HoldSleep`, `SleepReady` and holder exits.
-pub async fn run(conn: Connection, mut holds: mpsc::UnboundedReceiver<Event>) {
-    if let Err(e) = relay(&conn, &mut holds).await {
+pub async fn run(conn: Connection, mut holds: mpsc::UnboundedReceiver<Event>, state: std::path::PathBuf) {
+    if let Err(e) = relay(&conn, &mut holds, &state).await {
         log::warn!("login: logind signal relay stopped: {e}");
     }
 }
 
-async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) -> zbus::Result<()> {
+/// One sleep, from logind's `PrepareForSleep(true)` to its `false`.
+struct Asleep {
+    /// seat0's active session when the sleep began.
+    session: Option<String>,
+    stuck: mpsc::UnboundedReceiver<crate::sleep_stall::StuckSleep>,
+    watch: tokio::task::JoinHandle<()>,
+}
+
+impl Asleep {
+    fn begin(conn: &Connection, state: &Path) -> Self {
+        let (sender, stuck) = mpsc::unbounded_channel();
+        let watch = tokio::spawn(crate::sleep_stall::watch(conn.clone(), state.to_owned(), sender));
+        Self { session: None, stuck, watch }
+    }
+}
+
+impl Drop for Asleep {
+    fn drop(&mut self) {
+        self.watch.abort();
+    }
+}
+
+/// Waits until the current sleep is stuck, and names the session to give back; None once nothing more can come.
+async fn stuck_sleep(asleep: &mut Option<Asleep>) -> Option<(crate::sleep_stall::StuckSleep, Option<String>)> {
+    let asleep = asleep.as_mut()?;
+    Some((asleep.stuck.recv().await?, asleep.session.clone()))
+}
+
+/// systemd-sleep freezes every user session and thaws them only when the kernel's whole wake is over.
+async fn thaw_sessions(conn: &Connection) {
+    if !crate::sleep_cooldown::frozen(Path::new(crate::sleep_cooldown::USER_SESSIONS)) {
+        return;
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(2), crate::units::thaw(conn, "user.slice")).await {
+        Ok(Ok(())) => log::info!("login: user sessions run again"),
+        Ok(Err(e)) => log::error!("login: user sessions stay frozen: {e}"),
+        Err(_) => log::error!("login: user sessions stay frozen: systemd does not answer"),
+    }
+}
+
+/// Takes the VT back for `session`: the kernel keeps its own console in front until every driver has resumed, but
+/// still switches on request. logind can hang in the same driver, so its answer has a limit.
+async fn activate_session(conn: &Connection, session: &str) {
+    let body = (session,);
+    let activated = call(conn, LOGIN1_PATH, MANAGER, "ActivateSession", &body);
+    match tokio::time::timeout(std::time::Duration::from_secs(2), activated).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => log::warn!("login: session {session} not activated: {e}"),
+        Err(_) => log::warn!("login: session {session} not activated: logind does not answer"),
+    }
+}
+
+/// Whether logind is in a sleep now.
+pub async fn preparing_for_sleep(conn: &Connection) -> Result<bool> {
+    property(conn, LOGIN1_PATH, MANAGER, "PreparingForSleep").await
+}
+
+async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>, state: &Path) -> zbus::Result<()> {
     // Proxies of a well-known name take signals only from its current owner, so no other peer can fake one.
     let login1 = Login1Proxy::builder(conn).cache_properties(CacheProperties::No).build().await?;
     let props = zbus::fdo::PropertiesProxy::builder(conn)
@@ -590,6 +647,7 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     let mut logind_owner = dbus.receive_name_owner_changed_with_args(&[(0, LOGIN1)]).await?;
     let mut delay = sleep::Delay::new(conn).await;
+    let mut asleep: Option<Asleep> = None;
     loop {
         let deadline = delay.deadline();
         // One bad signal must not end the relay: the shell would miss every later PrepareForSleep.
@@ -597,6 +655,7 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
             Some(signal) = sleep.next() => match signal.args() {
                 Ok(args) => {
                     let start = *args.start();
+                    asleep = start.then(|| Asleep::begin(conn, state));
                     if start {
                         sleep::note_replaced_kernel();
                         delay.apply(conn, Event::Prepare).await;
@@ -604,9 +663,16 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
                     // On resume, relay first: taking logind's delay again is a round trip the holders need not wait
                     // for, and a daemon that dies during it would otherwise never relay the end of the sleep.
                     let sent = Login::prepare_for_sleep(emitter, start).await;
-                    if !start {
+                    if let Some(asleep) = &mut asleep {
+                        crate::sleep_report::begin(state).await;
+                        asleep.session = active_session(conn).await;
+                    } else {
                         delay.apply(conn, Event::Resume).await;
+                        crate::sleep_report::end(state).await;
+                        crate::sleep_report::clear(conn).await;
                         tokio::spawn(record_sleep(conn.clone()));
+                        // A session that freezes now ends in a power cut, which loses what the journal has not synced.
+                        tokio::spawn(crate::sleep_stall::sync_journal());
                     }
                     sent
                 }
@@ -616,6 +682,14 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
                 delay.apply(conn, event).await;
                 Ok(())
             }
+            Some((crate::sleep_stall::StuckSleep, session)) = stuck_sleep(&mut asleep) => {
+                log::error!("login: the sleep hangs in a driver or a sleep hook; giving the session back");
+                thaw_sessions(conn).await;
+                if let Some(id) = session {
+                    activate_session(conn, &id).await;
+                }
+                Login::prepare_for_sleep(emitter, false).await
+            }
             () = tokio::time::sleep_until(deadline.unwrap_or_else(tokio::time::Instant::now)), if deadline.is_some() => {
                 delay.apply(conn, Event::Budget).await;
                 Ok(())
@@ -623,7 +697,9 @@ async fn relay(conn: &Connection, holds: &mut mpsc::UnboundedReceiver<Event>) ->
             Some(signal) = logind_owner.next() => {
                 // A new logind has no sleep in progress and none of the old one's inhibitors.
                 if signal.args().is_ok_and(|args| args.new_owner().is_some()) {
+                    asleep = None;
                     delay.apply(conn, Event::Resume).await;
+                    crate::sleep_report::end(state).await;
                 }
                 Ok(())
             }
@@ -932,6 +1008,18 @@ impl Login {
         }
         call(conn, path.as_str(), SESSION, "SetBrightness", &(&subsystem, &name, value)).await?;
         Ok(())
+    }
+}
+
+/// The id of seat0's active session.
+async fn active_session(conn: &Connection) -> Option<String> {
+    let seat = "/org/freedesktop/login1/seat/seat0";
+    match property::<(String, OwnedObjectPath)>(conn, seat, "org.freedesktop.login1.Seat", "ActiveSession").await {
+        Ok((id, _)) => Some(id).filter(|id| !id.is_empty()),
+        Err(e) => {
+            log::warn!("login: seat0's active session: {e}");
+            None
+        }
     }
 }
 

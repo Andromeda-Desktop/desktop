@@ -28,6 +28,9 @@ SessionActivityWatch::SessionActivityWatch(SessionBus& bus)
         if (iface != kAppsInterface) {
           return;
         }
+        if (const auto it = changed.find("DriversAwake"); it != changed.end()) {
+          applyDriversAwake(it->second.get<bool>());
+        }
         if (const auto it = changed.find("Activity"); it != changed.end()) {
           apply(it->second.get<std::string>());
         }
@@ -55,6 +58,23 @@ SessionActivityWatch::SessionActivityWatch(SessionBus& bus)
         }
       }
   );
+  m_apps->getPropertyAsync("DriversAwake").onInterface(kAppsInterface).uponReplyInvoke(
+      [this, alive](std::optional<sdbus::Error> error, const sdbus::Variant& value) {
+        if (!alive.expired() && !error.has_value()) {
+          applyDriversAwake(value.get<bool>());
+        }
+      }
+  );
+}
+
+void SessionActivityWatch::applyDriversAwake(bool awake) {
+  if (m_driversAwake == awake) {
+    return;
+  }
+  m_driversAwake = awake;
+  for (const SleepListener& listener : m_driversListeners) {
+    listener(awake);
+  }
 }
 
 void SessionActivityWatch::applyPresenting(bool presenting) {

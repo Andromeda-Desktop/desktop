@@ -79,7 +79,8 @@ PY
   cp "$OUT/4-back.png" "$OUT/last.png"
   poll_for 5 panel_changed || fail "an unprimed / after Escape did not reopen the search"
   panel_matches "$OUT/closed.png" && fail "the sheet closed instead of reopening the search"
-  # Escape: search -> sheet.
+  # Escape: search -> sheet, from a search at rest: its shadow and clip must not stay behind the tiles.
+  settle
   press_until "$OUT/4-back.png" 1 || fail "Escape did not return from the search to the sheet"
   # Escape: Wi-Fi page -> sheet -> closed.
   step 6e-wifi-again 1070 87
