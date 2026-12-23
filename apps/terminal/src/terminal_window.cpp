@@ -2405,6 +2405,16 @@ fi)", {path, prompt})});
     const bool any = target == PaletteTarget::Any;
     open.ui = std::make_shared<CommandPalette>(
         m_window.animations(), std::move(items), any && m_loadRecent ? m_loadRecent() : std::vector<std::string>{},
+        CommandPalette::Labels{
+            .placeholder = i18n::tr("terminal.palette.placeholder"),
+            .recent = i18n::tr("terminal.palette.recent"),
+            .rest = i18n::tr("terminal.palette.sessions"),
+            .show = i18n::tr("terminal.palette.show"),
+            .apply = i18n::tr("terminal.palette.apply"),
+            .run = i18n::tr("terminal.palette.run"),
+            .noMatch = [](const std::string& query) { return i18n::tr("terminal.palette.no-match", "query", query); },
+            .noMatchHint = [](const std::string& query) { return i18n::tr("terminal.palette.new-named", "query", query); },
+        },
         CommandPalette::Host{
             .run =
                 [this, any](const palette::Item& item) {

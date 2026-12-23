@@ -170,13 +170,17 @@
     "trash-empty": "Empty Trash…",
     "view-compare": "Compare Folders",
     "view-details": "Show Details",
+    "view-columns": "Show as Columns",
     "view-extensions": "Show File Extensions",
     "view-group-date": "Group by Date",
     "view-group-kind": "Group by Kind",
+    "view-gallery": "Show as Gallery",
     "view-group-none": "Don’t Group",
     "view-group-size": "Group by Size",
     "view-group-tags": "Group by Tags",
     "view-hidden": "Show Hidden Files",
+    "view-icons": "Show as Icons",
+    "view-list": "Show as List",
     "view-next-tab": "Show Next Tab",
     "view-options": "View Options…",
     "view-previous-tab": "Show Previous Tab",
@@ -190,7 +194,9 @@
     "view-zoom-in": "Bigger Icons",
     "view-zoom-out": "Smaller Icons",
     "view-zoom-reset": "Default Icon Size",
-    "window-close-tab": "Close Tab"
+    "window-close-tab": "Close Tab",
+    "window-find-command": "Find a Command",
+    "window-shortcuts": "Keyboard Shortcuts"
   },
   "compress": {
     "about": "About {size}",
@@ -756,6 +762,12 @@
     "port-range": "The port must be a number from 1 to 65535.",
     "scheme": "Files cannot connect with \"{scheme}\". Use smb, sftp, dav, davs, nfs or ftp.",
     "user": "The user name in the address is not valid."
+  },
+  "shortcuts": {
+    "nth-tab": "Show a Tab by Number",
+    "open-in-tab": "Open Folder in New Tab",
+    "quick-look": "Quick Look",
+    "type-path": "Type a Path"
   },
   "smart": {
     "30d": "30 Days",

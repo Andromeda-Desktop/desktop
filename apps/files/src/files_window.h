@@ -86,6 +86,8 @@ public:
   void stepTab(int delta);
   [[nodiscard]] std::size_t tabCount() const;
   void reopenTab();
+  void findCommand();   // Ctrl+Shift+P
+  void showShortcuts(); // F1
   [[nodiscard]] bool canReopenTab() const;
   void openConnect(const std::string& address); // Connect to Server sheet; "" = empty address
   void openWith(); // Open With sheet for the selected files (one content type)

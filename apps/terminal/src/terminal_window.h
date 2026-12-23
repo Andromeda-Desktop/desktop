@@ -2,7 +2,6 @@
 
 #include "workspace_bar.h"
 #include "browse_view.h"
-#include "command_palette.h"
 #include "settings_store.h"
 #include "core/timer_manager.h"
 #include "session_layout.h"
@@ -13,6 +12,7 @@
 #include "terminal_view.h"
 #include "agent_view.h"
 #include "app/app_window.h"
+#include "app/command_palette.h"
 #include "app/split_view.h"
 #include "ui/split_layout.h"
 
@@ -48,6 +48,8 @@ class AppNotifier;
 class ThumbnailService;
 
 namespace term {
+
+  namespace palette = ::command_palette;
 
   class FileActions;
 

@@ -15,6 +15,7 @@
 #include "platform/subsurface.h"
 
 #include "app/app_loop.h"
+#include "app/command_palette.h"
 #include "app/command_table.h"
 #include "app/state_store.h"
 #include "core/deferred_call.h"
@@ -284,6 +285,32 @@ namespace {
     }
   };
 
+  // Holds the command palette over the content: its root is out of the layout, and its lens follows the laid-out rows.
+  class PaletteLayer final : public Node {
+  public:
+    std::shared_ptr<CommandPalette> palette;
+    const Node* over = nullptr; // the main pane; the palette covers it below `inset`
+    float inset = 0.0F;
+    bool travel = false;
+
+  protected:
+    // The layer covers the window; a press beside the palette reaches the content, which takes the keys and closes it.
+    [[nodiscard]] bool containsLocalPoint(float, float, bool) const override { return false; }
+    void doLayout(Renderer& renderer) override {
+      if (!children().empty()) {
+        float x = 0.0F;
+        float y = 0.0F;
+        float left = 0.0F;
+        float top = 0.0F;
+        Node::absolutePosition(over, x, y);
+        Node::absolutePosition(this, left, top);
+        children().front()->setPosition(x - left, y - top + inset);
+        children().front()->layout(renderer);
+        palette->afterLayout(std::exchange(travel, false));
+      }
+    }
+  };
+
   // Select dropdowns of the window's controls: scene coordinates include the shadow margin, xdg anchors do not.
   class WindowSelectPopup final : public SelectDropdownPopup {
   public:
@@ -342,6 +369,18 @@ Color stacked(const Color& top, const Color& bottom) {
 }
 
   // Menu order of the command groups: File, Edit, View, Go, the app's own groups as registered, then Window.
+  // "Ctrl+Shift+P" as keycaps; the key itself can be a plus.
+  std::vector<std::string> keycapTexts(const KeyChord& chord) {
+    std::vector<std::string> keys;
+    std::string label = keyChordDisplayLabel(chord);
+    for (std::size_t at = label.find('+', 1); at != std::string::npos && at + 1 < label.size(); at = label.find('+', 1)) {
+      keys.push_back(label.substr(0, at));
+      label.erase(0, at + 1);
+    }
+    keys.push_back(std::move(label));
+    return keys;
+  }
+
   std::vector<std::string> menuGroups(const std::vector<const AppCommand*>& commands) {
     std::vector<std::string> groups{"File", "Edit", "View", "Go"};
     for (const AppCommand* c : commands) {
@@ -450,33 +489,56 @@ void AppWindow::openMoreMenu() {
     m_menu = std::make_unique<ContextMenuPopup>(m_loop.display(), m_loop.renderContext());
     m_menu->setOnDismissed([this] { updateFloatingSidebar(); });
   }
-  // One header per group in menu-bar order, then each group's commands in registration order.
   std::vector<const AppCommand*> commands;
   for (const AppCommand& c : m_commands.commands()) {
     if (c.run && !c.label.empty() && c.group != "Window") {
       commands.push_back(&c);
     }
   }
-  std::vector<ContextMenuControlEntry> entries;
-  for (const std::string& group : menuGroups(commands)) {
-    bool first = true;
-    for (std::size_t i = 0; i < commands.size(); ++i) {
-      const AppCommand& c = *commands[i];
-      if (c.group != group) {
-        continue;
-      }
-      if (first) {
-        if (!entries.empty()) {
-          entries.push_back({.separator = true});
-        }
-        entries.push_back({.label = m_commands.groupTitle(group), .header = true});
-        first = false;
-      }
-      entries.push_back({.id = static_cast<std::int32_t>(i + 1),
-                         .label = c.label,
-                         .shortcut = c.shortcut ? keyChordDisplayLabel(*c.shortcut) : std::string(),
-                         .enabled = !c.enabled || c.enabled()});
+  const bool grouped = !m_config.moreTop.empty(); // the groups as submenus, under the commands people open this for
+  for (const std::string& id : m_config.moreTop) {
+    if (const AppCommand* c = m_commands.find(id); c != nullptr && !std::ranges::contains(commands, c)) {
+      commands.push_back(c); // a Window command such as Find a Command
     }
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  const auto row = [&](std::size_t i) {
+    const AppCommand& c = *commands[i];
+    return ContextMenuControlEntry{.id = static_cast<std::int32_t>(i + 1),
+                                   .label = c.label,
+                                   .shortcut = c.shortcut ? keyChordDisplayLabel(*c.shortcut) : std::string(),
+                                   .enabled = !c.enabled || c.enabled()};
+  };
+  for (const std::string& id : m_config.moreTop) {
+    if (const auto it = std::ranges::find(commands, id, &AppCommand::id); it != commands.end()) {
+      entries.push_back(row(static_cast<std::size_t>(it - commands.begin())));
+    }
+  }
+  if (grouped) {
+    entries.push_back({.separator = true});
+  }
+  // Each group in menu-bar order with its commands in registration order, under a header or in its own submenu.
+  for (const std::string& group : menuGroups(commands)) {
+    std::vector<ContextMenuControlEntry> rows;
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+      if (commands[i]->group == group && group != "Window") {
+        rows.push_back(row(i));
+      }
+    }
+    if (rows.empty()) {
+      continue;
+    }
+    if (grouped) {
+      if (std::ranges::any_of(rows, &ContextMenuControlEntry::enabled)) { // Conflict, Picker: only while they apply
+        entries.push_back({.label = m_commands.groupTitle(group), .hasSubmenu = true, .children = std::move(rows)});
+      }
+      continue;
+    }
+    if (!entries.empty()) {
+      entries.push_back({.separator = true});
+    }
+    entries.push_back({.label = m_commands.groupTitle(group), .header = true});
+    std::ranges::move(rows, std::back_inserter(entries));
   }
   if (entries.empty()) {
     return;
@@ -489,6 +551,7 @@ void AppWindow::openMoreMenu() {
   m_menu->setOnActivate([this, ids, alive = std::weak_ptr<bool>(m_alive)](const ContextMenuControlEntry& entry) {
     if (entry.id > 0 && static_cast<std::size_t>(entry.id) <= ids.size()) {
       DeferredCall::callLaterIfAlive(alive, [this, id = ids[static_cast<std::size_t>(entry.id) - 1]] {
+        kLog.debug("menu command {}", id);
         m_commands.run(id);
       });
     }
@@ -507,6 +570,186 @@ void AppWindow::openMoreMenu() {
                                 .height = static_cast<std::int32_t>(m_moreButton->height())},
       .parent = PopupParent{.surface = m_surface.get()},
   });
+}
+
+void AppWindow::openCommandPalette(std::function<void()> closed) {
+  if (m_paletteLayer != nullptr) {
+    closeCommandPalette();
+    return;
+  }
+  if (m_surface == nullptr || m_root == nullptr || m_mainNode == nullptr || m_sheetBuilder) {
+    return;
+  }
+  std::vector<command_palette::Item> items;
+  for (const AppCommand& c : m_commands.commands()) {
+    if (!c.run || c.label.empty() || c.id == kFindCommand) {
+      continue;
+    }
+    const bool on = !c.enabled || c.enabled();
+    items.push_back({.kind = command_palette::Kind::Action, .id = c.id, .label = c.label,
+                     .sub = m_commands.groupTitle(c.group),
+                     .keys = c.shortcut ? keycapTexts(*c.shortcut) : std::vector<std::string>{},
+                     .off = on ? std::string() : i18n::tr("desk.find-command.off"), .glyph = "command"});
+  }
+  const std::string recentKey = "/palette/recent";
+  m_paletteClosed = std::move(closed);
+  m_palette = std::make_shared<CommandPalette>(
+      m_animations, std::move(items), m_state.get<std::vector<std::string>>(recentKey, {}),
+      CommandPalette::Labels{
+          .placeholder = i18n::tr("desk.find-command.placeholder"),
+          .recent = i18n::tr("desk.find-command.recent"),
+          .rest = i18n::tr("desk.find-command.all"),
+          .show = {},
+          .apply = {},
+          .run = i18n::tr("desk.find-command.run"),
+          .noMatch = [](const std::string& query) { return i18n::tr("desk.find-command.no-match", "query", query); },
+          .noMatchHint = {},
+      },
+      CommandPalette::Host{
+          .run =
+              [this, recentKey](const command_palette::Item& item) {
+                std::vector<std::string> recent = m_state.get<std::vector<std::string>>(recentKey, {});
+                std::erase(recent, item.id);
+                recent.insert(recent.begin(), item.id);
+                recent.resize(std::min<std::size_t>(recent.size(), 10));
+                m_state.set(recentKey, recent);
+                closeCommandPalette();
+                DeferredCall::callLaterIfAlive(m_alive, [this, id = item.id] { m_commands.run(id); });
+              },
+          .runNoMatch = [](const std::string&) {},
+          .current = [](const command_palette::Item*) {},
+          .close = [this] { closeCommandPalette(); },
+          .relayout =
+              [this] {
+                if (auto* layer = static_cast<PaletteLayer*>(m_paletteLayer)) {
+                  layer->travel = true;
+                  layer->markLayoutDirty();
+                  m_surface->requestLayout();
+                }
+              },
+      });
+  kLog.debug("command palette open, {} commands", m_commands.commands().size());
+  updateInPlace([this](Renderer& renderer) {
+    attachCommandPalette(renderer);
+    m_palette->grow();
+  });
+  m_input.setFocus(m_palette->focusArea());
+}
+
+void AppWindow::attachCommandPalette(Renderer& renderer) {
+  const float header = m_headerNode != nullptr && !m_config.contentCard ? headerHeight() : 0.0F;
+  const LayoutRect area{.x = 0.0F, .y = 0.0F, .width = m_mainNode->width(), .height = m_mainNode->height() - header};
+  auto layer = std::make_unique<PaletteLayer>();
+  layer->palette = m_palette;
+  layer->over = m_mainNode;
+  layer->inset = header;
+  const auto margin = static_cast<float>(m_surface->margin());
+  layer->setPosition(margin, margin);
+  layer->setSize(m_root->width() - 2.0F * margin, m_root->height() - 2.0F * margin);
+  layer->addChild(m_palette->build(m_uiScale, area.width, area.height, area, area));
+  m_paletteLayer = m_root->addChild(std::move(layer));
+  m_paletteLayer->layout(renderer);
+}
+
+void AppWindow::closeCommandPalette() {
+  if (m_palette == nullptr) {
+    return;
+  }
+  const std::shared_ptr<CommandPalette> palette = std::exchange(m_palette, nullptr);
+  Node* layer = std::exchange(m_paletteLayer, nullptr);
+  kLog.debug("command palette closed");
+  const bool focused = m_input.focusedArea() == palette->focusArea();
+  palette->shrink([this, palette, layer, alive = std::weak_ptr<bool>(m_alive)] {
+    // Later: the root's destructor cancels the animation that runs this.
+    DeferredCall::callLaterIfAlive(alive, [this, palette, layer] {
+      if (m_root != nullptr && std::ranges::any_of(m_root->children(), [&](const auto& child) { return child.get() == layer; })) {
+        const auto removed = m_root->removeChild(layer);
+        m_input.forgetDetached();
+        invalidate();
+      }
+    });
+  });
+  if (focused) {
+    m_input.setFocus(nullptr);
+    if (m_paletteClosed) {
+      m_paletteClosed();
+    }
+  }
+}
+
+void AppWindow::openShortcuts(std::vector<ShortcutRow> extra) {
+  std::vector<std::pair<std::string, std::vector<ShortcutRow>>> groups;
+  const auto add = [&](ShortcutRow row) {
+    auto it = std::ranges::find(groups, row.group, &std::pair<std::string, std::vector<ShortcutRow>>::first);
+    if (it == groups.end()) {
+      it = groups.insert(groups.end(), {row.group, {}});
+    }
+    it->second.push_back(std::move(row));
+  };
+  std::vector<const AppCommand*> commands;
+  for (const AppCommand& c : m_commands.commands()) {
+    if (c.run && c.shortcut && !c.label.empty()) {
+      commands.push_back(&c);
+    }
+  }
+  for (const std::string& group : menuGroups(commands)) {
+    for (const AppCommand* c : commands) {
+      if (c->group == group) {
+        add({.group = group, .label = c->label, .keys = keycapTexts(*c->shortcut)});
+      }
+    }
+  }
+  for (ShortcutRow& row : extra) {
+    add(std::move(row));
+  }
+  kLog.debug("shortcut list open, {} groups", groups.size());
+  auto scrolled = std::make_shared<ScrollViewState>();
+  presentSheet(
+      [this, groups = std::move(groups), scrolled](float s) -> std::unique_ptr<Node> {
+        constexpr float kSheetWidth = 480.0F;
+        constexpr float kListHeight = 440.0F;
+        const auto pad = Tokens::componentDialogPadding * s;
+        auto sheet = ui::column({.align = FlexAlign::Stretch, .width = kSheetWidth * s});
+        auto header = ui::row({.align = FlexAlign::Center, .paddingH = pad, .height = Tokens::componentDialogHeader * s});
+        header->addChild(ui::label({.text = i18n::tr("desk.shortcuts.title"), .fontSize = Tokens::typeTitle3.size * s,
+                                    .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1)}));
+        sheet->addChild(std::move(header));
+        // A short window keeps the footer in view.
+        const float room = m_surface == nullptr ? kListHeight * s
+                                                : static_cast<float>(m_surface->height()) - 2.0F * m_surface->margin() -
+                                                      (Tokens::componentDialogHeader + 2.0F * Tokens::componentDialogPadding +
+                                                       2.0F * Tokens::spaceP40) * s;
+        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s, .scrollbarAutoHide = true,
+                                      .height = std::clamp(room, Tokens::sizeControlM * s, kListHeight * s)});
+        scroll->content()->setGap(0.0F);
+        scroll->content()->setAlign(FlexAlign::Stretch);
+        for (const auto& [group, rows] : groups) {
+          auto title = ui::row({.align = FlexAlign::End, .paddingH = pad, .height = Tokens::sizeControlL * s});
+          title->setPadding(0.0F, pad, Tokens::spaceP4 * s, pad);
+          title->addChild(ui::label({.text = m_commands.groupTitle(group), .fontSize = Style::fontSizeCaption * s,
+                                     .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2)}));
+          scroll->content()->addChild(std::move(title));
+          for (const ShortcutRow& shortcut : rows) {
+            auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .paddingH = pad,
+                                .height = Tokens::sizeControlM * s});
+            row->addChild(ui::label({.text = shortcut.label, .fontSize = Style::fontSizeBody * s,
+                                     .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1,
+                                     .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
+            for (const std::string& key : shortcut.keys) {
+              row->addChild(ui::keycap({.text = key, .scale = s}));
+            }
+            scroll->content()->addChild(std::move(row));
+          }
+        }
+        sheet->addChild(std::move(scroll));
+        auto footer = ui::row({.align = FlexAlign::Center, .padding = pad});
+        footer->addChild(ui::spacer());
+        footer->addChild(ui::button({.text = i18n::tr("desk.shortcuts.done"), .variant = ButtonVariant::Primary,
+                                     .onClick = [this] { dismissSheet(); }}));
+        sheet->addChild(std::move(footer));
+        return sheet;
+      },
+      [this] { dismissSheet(); });
 }
 
 bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
@@ -871,6 +1114,7 @@ void AppWindow::close() {
   m_sheetsLeaving.clear();
   m_overlay = nullptr;
   m_panelLayer = nullptr;
+  m_paletteLayer = nullptr;
   m_ghost = nullptr;
   m_titleLabel = nullptr;
   m_titleRow = nullptr;
@@ -2167,6 +2411,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_root.reset();
   m_overlay = nullptr;
   m_panelLayer = nullptr;
+  m_paletteLayer = nullptr;
   m_ghost = nullptr;
   m_sheetsLeaving.clear();
   const double teardownMs = since(teardownStart);
@@ -2333,6 +2578,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     layer->setSize(width, height);
     m_panelLayer = m_root->addChild(std::move(layer));
   }
+  if (m_palette != nullptr) {
+    attachCommandPalette(renderer);
+  }
   m_sheetCard = nullptr;
   m_sheetShade = nullptr;
   m_sheetScrim = nullptr;
@@ -2361,6 +2609,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_input.setSceneRoot(m_root.get());
   if (m_input.focusedArea() == nullptr)
     m_input.restoreTabFocus(std::move(focus));
+  if (m_palette != nullptr && !m_sheetBuilder) {
+    m_input.setFocus(m_palette->focusArea());
+  }
   focusSheetDefault();
   m_surface->setSceneRoot(m_root.get());
   if (m_onLayout) {

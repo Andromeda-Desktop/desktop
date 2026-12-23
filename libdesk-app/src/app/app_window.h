@@ -81,6 +81,8 @@ public:
     bool headerWhenFullscreen = true;
     bool header = true; // false: a chromeless window (picture in picture); the content is the whole window
     bool moreMenu = false; // a More (…) circle before the window buttons: the commands by group (File, Edit, View, Go)
+    // Set: the More menu starts with these commands (ids), and the groups are submenus under them.
+    std::vector<std::string> moreTop;
     // A sidebar button that runs view.toggle-sidebar: before the caption title of a content card, else first in the header.
     bool sidebarToggle = false;
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
@@ -132,6 +134,19 @@ public:
   void setHeaderAccessoryWidths(std::function<HeaderAccessoryWidths(Renderer&)> widths) {
     m_headerAccessoryWidths = std::move(widths);
   }
+  // The command palette over the content (Ctrl+Shift+P): every command of the table by name, with its keys. Opened again,
+  // it closes. `closed` runs when it leaves with the keys, for the app to give them back to its content. The command that
+  // opens it has the id kFindCommand, so it does not list itself.
+  static constexpr std::string_view kFindCommand = "window.find-command";
+  void openCommandPalette(std::function<void()> closed = {});
+  void closeCommandPalette();
+  // A sheet that lists every command with a shortcut, by group. `extra`: keys the app handles outside its command table.
+  struct ShortcutRow {
+    std::string group; // a menu section id
+    std::string label;
+    std::vector<std::string> keys; // keycap texts
+  };
+  void openShortcuts(std::vector<ShortcutRow> extra = {});
   // An app node in the title's place (the Files path), as wide as the room the accessory leaves. The window title stays
   // the surface's title. A press on an empty part of the slot goes to the title click and drag. With a slot,
   // HeaderAccessoryWidths::keep is the width the accessory takes when there is room, and floor its last button's.
@@ -447,6 +462,10 @@ private:
   void swapSidebar(Renderer& renderer, float height);
   Node* m_titleRow = nullptr;
   Button* m_sidebarButton = nullptr;
+  std::shared_ptr<class CommandPalette> m_palette; // open; shared, as the close motion outlives it here
+  Node* m_paletteLayer = nullptr;                  // in m_root
+  std::function<void()> m_paletteClosed;
+  void attachCommandPalette(Renderer& renderer);
   Node* m_titleSlotArea = nullptr; // in m_titleRow, with a slot builder
   Node* m_titleSlot = nullptr;     // in m_titleSlotArea
   Node* m_panelLayer = nullptr; // over the content: the title panel

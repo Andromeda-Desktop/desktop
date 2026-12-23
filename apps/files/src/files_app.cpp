@@ -649,6 +649,7 @@ AppWindow& FilesApp::createWindow() {
       .navigation = true,
       .sidebarWidth = 240.0F,
       .moreMenu = true,
+      .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts"},
       .sidebarToggle = !photos,
       .contentFollowsSize = true,
       .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
@@ -1103,7 +1104,15 @@ void FilesApp::addCommands() {
        [](const FilesWindow& w) { return w.inSmartFolder(); }, [](FilesWindow& w) { w.removeSmartFolder(); }},
       {"view.toggle-sidebar", i18n::tr("files.commands.view-sidebar"), "View", chord(XKB_KEY_F9, 0),
        [](const FilesWindow& w) { return !w.isPicker() && !w.isPhotos(); }, [](FilesWindow& w) { w.toggleSidebar(); }},
-      {"view.split", i18n::tr("files.commands.view-split"), "View", std::nullopt, [](const FilesWindow& w) { return !w.isPicker(); },
+      {"view.icons", i18n::tr("files.commands.view-icons"), "View", chord(XKB_KEY_1, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Icons); }},
+      {"view.list", i18n::tr("files.commands.view-list"), "View", chord(XKB_KEY_2, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::List); }},
+      {"view.columns", i18n::tr("files.commands.view-columns"), "View", chord(XKB_KEY_3, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Columns); }},
+      {"view.gallery", i18n::tr("files.commands.view-gallery"), "View", chord(XKB_KEY_4, KeyMod::Ctrl), always,
+       [](FilesWindow& w) { w.setView(FileBrowser::View::Gallery); }},
+      {"view.split", i18n::tr("files.commands.view-split"), "View", chord(XKB_KEY_F3, 0), [](const FilesWindow& w) { return !w.isPicker(); },
        [](FilesWindow& w) { w.toggleSplitView(); }},
       {"view.compare", i18n::tr("files.commands.view-compare"), "View", std::nullopt, [](const FilesWindow& w) { return w.canCompare(); },
        [](FilesWindow& w) { w.toggleCompare(); }},
@@ -1194,14 +1203,14 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.stepIconSize(0); }},
       {"view.details", i18n::tr("files.commands.view-details"), "View", chord(XKB_KEY_p, KeyMod::Alt), [](const FilesWindow& w) { return w.canShowDetails(); },
        [](FilesWindow& w) { w.toggleDetails(); }},
-      // Ctrl+(Shift+)Tab lives in FileBrowser::onKey (pickers have no commands); these entries put the tabs in the More menu.
+      // FileBrowser::onKey has the tab and view keys too: a picker has no commands.
       {"file.new-tab", i18n::tr("files.commands.file-new-tab"), "File", chord(XKB_KEY_t, KeyMod::Ctrl), [](const FilesWindow& w) { return !w.isPicker(); },
        [](FilesWindow& w) { w.newTab(); }},
       {"file.reopen-tab", i18n::tr("files.commands.file-reopen-tab"), "File", chord(XKB_KEY_T, KeyMod::Ctrl | KeyMod::Shift),
        [](const FilesWindow& w) { return !w.isPicker() && w.canReopenTab(); }, [](FilesWindow& w) { w.reopenTab(); }},
-      {"view.next-tab", i18n::tr("files.commands.view-next-tab"), "View", std::nullopt, [](const FilesWindow& w) { return w.tabCount() > 1; },
+      {"view.next-tab", i18n::tr("files.commands.view-next-tab"), "View", chord(XKB_KEY_Tab, KeyMod::Ctrl), [](const FilesWindow& w) { return w.tabCount() > 1; },
        [](FilesWindow& w) { w.stepTab(1); }},
-      {"view.previous-tab", i18n::tr("files.commands.view-previous-tab"), "View", std::nullopt,
+      {"view.previous-tab", i18n::tr("files.commands.view-previous-tab"), "View", chord(XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift),
        [](const FilesWindow& w) { return w.tabCount() > 1; }, [](FilesWindow& w) { w.stepTab(-1); }},
       {"picker.accept", i18n::tr("files.commands.picker-accept"), "Picker", std::nullopt, [](const FilesWindow& w) { return w.isPicker(); },
        [](FilesWindow& w) { w.pickerAccept(); }},
@@ -1264,6 +1273,31 @@ void FilesApp::addCommands() {
         }
         if (AppWindow* window = activeWindow()) {
           closeWindow(*window);
+        }
+      },
+  });
+
+  commands().add({
+      .id = std::string(AppWindow::kFindCommand),
+      .label = i18n::tr("files.commands.window-find-command"),
+      .group = "Window",
+      .shortcut = chord(XKB_KEY_P, KeyMod::Ctrl | KeyMod::Shift),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        if (FilesWindow* w = activeFilesWindow()) {
+          w->findCommand();
+        }
+      },
+  });
+  commands().add({
+      .id = "window.shortcuts",
+      .label = i18n::tr("files.commands.window-shortcuts"),
+      .group = "Window",
+      .shortcut = chord(XKB_KEY_F1, 0),
+      .enabled = [this] { return !m_picker; },
+      .run = [this] {
+        if (FilesWindow* w = activeFilesWindow()) {
+          w->showShortcuts();
         }
       },
   });

@@ -9,7 +9,7 @@
 #include <vector>
 
 // The command palette's rows and its fuzzy ranking (Ctrl+Shift+P). No UI.
-namespace term::palette {
+namespace command_palette {
 
   enum class Kind : std::uint8_t { Session, Action, Theme };
 
@@ -49,4 +49,4 @@ namespace term::palette {
   // and matches the rest of it.
   [[nodiscard]] std::vector<Match> rank(std::string_view query, std::span<const Item> items);
 
-} // namespace term::palette
+} // namespace command_palette

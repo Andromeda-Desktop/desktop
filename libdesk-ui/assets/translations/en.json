@@ -8345,6 +8345,18 @@
       "update-restart": "Restart to Update",
       "zoom": "Zoom"
     },
+    "shortcuts": {
+      "done": "Done",
+      "title": "Keyboard Shortcuts"
+    },
+    "find-command": {
+      "all": "Commands",
+      "no-match": "No command matches “{query}”",
+      "off": "Not available now",
+      "placeholder": "Find a command",
+      "recent": "Recent",
+      "run": "Run"
+    },
     "menu": {
       "edit": "Edit",
       "file": "File",

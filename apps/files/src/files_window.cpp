@@ -710,6 +710,9 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   }
   // The terminal pane takes every key while it has focus, before the window's shortcuts (as Andromeda Terminal).
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    if (event.pressed && event.repeat && event.sym == XKB_KEY_F3 && !terminalFocused()) {
+      return true; // a held key must not open and close the second pane over and over
+    }
     if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsOverlay) {
       m_detailsOverlay = false;
       m_window.requestRebuild();
@@ -730,10 +733,6 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     if (event.pressed && (event.utf32 == '/' || event.utf32 == '~') && (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt)) == 0 &&
         !renaming()) {
       openPathField(event.utf32 == '/' ? std::string("/") : std::string("~/"));
-      return true;
-    }
-    if (event.pressed && !event.repeat && event.sym == XKB_KEY_F3 && (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Shift)) == 0) {
-      toggleSplit();
       return true;
     }
     // Alt+Enter = Properties (Windows, Dolphin), besides Ctrl+I (Finder).
@@ -4528,6 +4527,22 @@ void FilesWindow::focusSearch() { m_browser->focusSearch(); }
 void FilesWindow::newTab() { m_browser->newTab(); }
 bool FilesWindow::closeTab() { return m_browser->closeTab(); }
 void FilesWindow::stepTab(int delta) { m_browser->stepTab(delta); }
+void FilesWindow::findCommand() {
+  m_window.openCommandPalette([this] { m_browser->focusList(); });
+}
+
+void FilesWindow::showShortcuts() {
+  const auto row = [](const char* group, const char* label, std::vector<std::string> keys) {
+    return AppWindow::ShortcutRow{.group = group, .label = i18n::tr(label), .keys = std::move(keys)};
+  };
+  m_window.openShortcuts({
+      row("File", "files.shortcuts.quick-look", {"Space"}),
+      row("File", "files.shortcuts.open-in-tab", {"Ctrl", "Enter"}),
+      row("View", "files.shortcuts.nth-tab", {"Alt", "1…9"}),
+      row("Go", "files.shortcuts.type-path", {"/"}),
+  });
+}
+
 void FilesWindow::reopenTab() { (void)m_browser->reopenTab(); }
 bool FilesWindow::canReopenTab() const { return m_browser->canReopenTab(); }
 std::size_t FilesWindow::tabCount() const { return m_browser->tabCount(); }

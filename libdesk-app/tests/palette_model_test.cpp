@@ -1,4 +1,4 @@
-#include "palette_model.h"
+#include "app/palette_model.h"
 
 #include <algorithm>
 #include <chrono>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-using namespace term::palette;
+using namespace command_palette;
 
 namespace {
 

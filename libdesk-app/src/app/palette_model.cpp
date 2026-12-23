@@ -1,10 +1,10 @@
-#include "palette_model.h"
+#include "app/palette_model.h"
 
 #include "util/fuzzy_match.h"
 
 #include <algorithm>
 
-namespace term::palette {
+namespace command_palette {
 
   namespace {
 
@@ -52,4 +52,4 @@ namespace term::palette {
     return out;
   }
 
-} // namespace term::palette
+} // namespace command_palette
