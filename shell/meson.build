@@ -1383,6 +1383,7 @@ if build_tests
     'image_source_log',
     'image_load',
     'island_queue',
+    'list_reflow',
     'island_morph',
     'island_lane_layout',
     'island_banner_swap',
