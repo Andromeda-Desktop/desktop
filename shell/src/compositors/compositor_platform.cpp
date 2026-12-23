@@ -575,6 +575,15 @@ bool CompositorPlatform::commandWindow(const std::string& windowId, WindowComman
   return false;
 }
 
+std::vector<WindowWorkspace> CompositorPlatform::workspacesForWindow(std::string_view windowId) const {
+  return m_workspaceMetadataBackend != nullptr ? m_workspaceMetadataBackend->workspacesForWindow(windowId)
+                                               : std::vector<WindowWorkspace>{};
+}
+
+bool CompositorPlatform::moveWindowToWorkspace(const std::string& windowId, const WindowWorkspace& target) const {
+  return m_workspaceMetadataBackend != nullptr && m_workspaceMetadataBackend->moveWindowToWorkspace(windowId, target);
+}
+
 bool CompositorPlatform::minimizeToplevelInfo(const ToplevelInfo& window) {
   const auto state = windowMinimizeState(window);
   if (!state.has_value() || !state->minimizable || state->minimized) {

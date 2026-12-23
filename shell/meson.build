@@ -1404,6 +1404,7 @@ if build_tests
     'launcher_panel_pick',
     'launcher_sheet',
     'launcher_setting_rows',
+    'window_provider',
     'layout_measure_reuse',
     'location_service',
     'live_motion',

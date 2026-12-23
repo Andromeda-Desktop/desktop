@@ -1504,6 +1504,7 @@
       "force-close": "Force Close",
       "force-quit": "Force Quit",
       "minimize": "Minimize",
+      "move-to-workspace": "Move to Workspace",
       "none": "No matching action",
       "open-in-settings": "Open in Settings",
       "open-terminal": "Open Terminal Here",
@@ -1520,7 +1521,8 @@
       "trash-failed": "Couldn’t move “{name}” to the Trash",
       "trashed": "“{name}” moved to the Trash",
       "turn-off": "Turn Off",
-      "turn-on": "Turn On"
+      "turn-on": "Turn On",
+      "workspace": "Workspace {index}"
     },
     "start": {
       "all": "All",

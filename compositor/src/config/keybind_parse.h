@@ -250,6 +250,7 @@ namespace andromeda {
   struct WorkspaceArg {
     WorkspaceReference reference;
     std::string output; // empty = positions use the cursor-preferred output, names resolve globally
+    std::string window; // the window to move (window-move-to-workspace); empty = the focused window
     bool operator==(const WorkspaceArg&) const = default;
   };
   struct OutputArg {
@@ -369,6 +370,7 @@ namespace andromeda {
     Command,
     Fraction,
     Workspace,
+    WindowWorkspace,
     Output,
     OptionalOutput,
     OptionalScratchpad,

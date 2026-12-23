@@ -123,9 +123,10 @@ Run enabled session menu actions from the launcher.
 
 Find and focus any currently open window.
 
-- **Prefix**: `/win `
+- **Prefix**: `/win ` (also available globally).
 - **Source**: Lists the windows reported by your compositor across every monitor and workspace.
-- **Functionality**: Fuzzy-matches against the window title and app id. Activating a result focuses the window, switching to its workspace if needed.
+- **Functionality**: Every word you type must be in the window's title, its app's name or its app id; title matches come first. Activating a result focuses the window, switching to its workspace if needed.
+- **Actions**: **Ctrl+K** closes, minimizes, floats, tiles or force closes the window without switching to it, and on Andromeda moves it to another workspace.
 - **Minimised windows**: On Andromeda, KDE Plasma, and labwc, results include a **Minimised** status when reported by the connected compositor backend. Activating a minimised result restores and focuses it.
 
 ---

@@ -159,8 +159,19 @@ namespace andromeda {
       return std::nullopt;
     }
 
-    bool parseWorkspaceArg(std::string_view arg, WorkspaceArg& workspace) {
+    bool parseWorkspaceArg(std::string_view arg, WorkspaceArg& workspace, bool takesWindow) {
       std::string_view selector = arg;
+      if (takesWindow && std::ranges::count(arg, '/') == 2) {
+        const size_t last = arg.rfind('/');
+        if (last + 1 == arg.size()) {
+          return false; // a trailing slash names no window; it must not fall back to the focused one
+        }
+        workspace.window = arg.substr(last + 1);
+        selector = arg.substr(0, last);
+        if (selector.ends_with('/')) {
+          selector.remove_suffix(1); // "2//<window-id>": no output named
+        }
+      }
       const size_t separator = selector.find('/');
       if (separator != std::string_view::npos) {
         if (separator == 0
@@ -501,15 +512,16 @@ namespace andromeda {
          KeybindAction::WindowMoveToOutputUp},
         {"window-move-to-scratchpad", "[<scratchpad>]", "Move the focused window into a scratchpad",
          KeybindAction::WindowMoveToScratchpad, ActionArgKind::OptionalScratchpad},
-        {"window-move-to-workspace", "<workspace>[/<output>]", "Move the focused window to the selected workspace",
-         KeybindAction::WindowMoveToWorkspace, ActionArgKind::Workspace},
+        {"window-move-to-workspace", "<workspace>[/[<output>][/<window-id>]]",
+         "Move the focused or given window to a workspace", KeybindAction::WindowMoveToWorkspace,
+         ActionArgKind::WindowWorkspace},
         {"window-move-to-workspace-next", "", "Move the focused window to the next workspace",
          KeybindAction::WindowMoveToWorkspaceNext},
         {"window-move-to-workspace-previous", "", "Move the focused window to the previous workspace",
          KeybindAction::WindowMoveToWorkspacePrevious},
-        {"window-move-to-workspace-silent", "<workspace>[/<output>]",
-         "Move the focused window to the selected workspace silently", KeybindAction::WindowMoveToWorkspaceSilent,
-         ActionArgKind::Workspace},
+        {"window-move-to-workspace-silent", "<workspace>[/[<output>][/<window-id>]]",
+         "Move the focused or given window to a workspace silently",
+         KeybindAction::WindowMoveToWorkspaceSilent, ActionArgKind::WindowWorkspace},
         {"window-move-to-workspace-silent-next", "", "Move the focused window to the next workspace silently",
          KeybindAction::WindowMoveToWorkspaceSilentNext},
         {"window-move-to-workspace-silent-previous", "", "Move the focused window to the previous workspace silently",
@@ -746,12 +758,13 @@ namespace andromeda {
         output.payload = FractionArg{.fraction = delta};
         return true;
       }
-      case ActionArgKind::Workspace: {
+      case ActionArgKind::Workspace:
+      case ActionArgKind::WindowWorkspace: {
         if (!takeActionArg(value, spec, arg)) {
           break;
         }
         WorkspaceArg workspace;
-        if (!parseWorkspaceArg(arg, workspace)) {
+        if (!parseWorkspaceArg(arg, workspace, spec.argKind == ActionArgKind::WindowWorkspace)) {
           break;
         }
         output.action = spec.action;
@@ -1222,6 +1235,7 @@ namespace andromeda {
       }
       return {};
     case ActionArgKind::Workspace:
+    case ActionArgKind::WindowWorkspace:
       if (const auto* workspace = payloadIf<WorkspaceArg>(bind)) {
         std::string selector;
         if (const auto* index = std::get_if<WorkspaceIndex>(&workspace->reference)) {
@@ -1232,6 +1246,9 @@ namespace andromeda {
         }
         if (!workspace->output.empty()) {
           selector += "/" + workspace->output;
+        }
+        if (!workspace->window.empty()) {
+          selector += (workspace->output.empty() ? "//" : "/") + workspace->window;
         }
         return withArg(selector);
       }

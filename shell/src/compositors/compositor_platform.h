@@ -121,6 +121,9 @@ public:
   // Acts on one window by its compositor id, focused or not. False when the compositor has no such command or refused.
   enum class WindowCommand : std::uint8_t { Close, Minimize, ToggleFloating, Kill };
   bool commandWindow(const std::string& windowId, WindowCommand command) const;
+  // Where the window can go, its own output first; empty when the compositor cannot move a window by its id.
+  [[nodiscard]] std::vector<WindowWorkspace> workspacesForWindow(std::string_view windowId) const;
+  bool moveWindowToWorkspace(const std::string& windowId, const WindowWorkspace& target) const;
   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(std::string_view windowId) const;
 
   // Removed in D2b.

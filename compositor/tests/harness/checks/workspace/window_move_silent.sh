@@ -2,7 +2,7 @@
 # A silent workspace move delivers the window to the target workspace while the
 # active workspace and the seat stay where they were, the plain move keeps
 # following the window, and an emptied source keeps its empty workspace active.
-# The named, next, and previous silent forms share one rule.
+# The named, next, and previous silent forms share one rule. A window can also be named by its id.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
@@ -147,5 +147,25 @@ accepts "window-move-to-workspace-silent-next"
 await_workspace silent-anchor "$two_id"
 assert_active ONE
 expect_active none
+
+# A window named by its id moves whatever is focused, and the seat stays where it was. Its position counts on its own
+# output, and an id that names no window is an error.
+accepts "workspace-switch:TWO"
+seat=$(active_titles)
+[[ -n $seat ]] || { echo "TWO has windows but none holds the seat"; exit 1; }
+for other in silent-source silent-anchor silent-last; do
+  [[ $other == "$seat" ]] || break
+done
+accepts "window-move-to-workspace-silent:1//$(id_of "$other")"
+await_workspace "$other" "$one_id"
+assert_active TWO
+expect_active "$seat"
+accepts "window-move-to-workspace:TWO/HEADLESS-1/$(id_of "$other")"
+await_workspace "$other" "$two_id"
+expect_active "$other"
+if "$ANDROMEDA" msg "window-move-to-workspace-silent:1//no-such-window" > /dev/null 2>&1; then
+  echo "a move accepted a window that does not exist"
+  exit 1
+fi
 
 echo "silent workspace moves keep the active workspace and the seat in place"

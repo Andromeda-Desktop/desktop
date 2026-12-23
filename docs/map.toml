@@ -360,6 +360,15 @@ build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
 
 [[feature]]
+name = "launcher: open windows"
+keywords = ["launcher windows", "switch window", "window search", "move to workspace"]
+module = "shell"
+entry = ["shell/src/launcher/window_provider.cpp", "shell/src/compositors/andromeda/andromeda_workspace_backend.cpp"]
+test = "tests/e2e/launcher_windows.sh"
+build = "shell"
+notes = "Moving a window by its id is window-move-to-workspace-silent:<workspace>/<output>/<window-id> in the compositor (server/actions.cpp)."
+
+[[feature]]
 name = "launcher: file search"
 keywords = ["launcher files", "file search", "search files", "index search"]
 module = "shell"
