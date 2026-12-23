@@ -825,6 +825,15 @@ build = "shell"
 notes = "Entries include a directory (ui/tooltip)."
 
 [[feature]]
+name = "notes: files, merge, index and search"
+keywords = ["notes", "note", "markdown note", "key points", "note store"]
+module = "shell"
+entry = ["libdesk-system/src/notes/store.h", "libdesk-system/src/notes/note.h", "libdesk-system/src/notes/merge.h", "libdesk-system/src/notes/index.h"]
+test = "shell/tests/notes_model_test.cpp"
+build = "shell"
+notes = "Store is the only writer of the Notes folder; call it on a worker thread."
+
+[[feature]]
 name = "libdesk-system: session and system bus"
 keywords = ["session bus", "system bus", "dbus connection", "bus", "libdesk system"]
 module = "shell"

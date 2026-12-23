@@ -1344,6 +1344,8 @@ if build_tests
     'desktop_widget_output',
     'widget_grid',
     'wallpaper_depth',
+    'notes_model',
+    'notes_store',
     'disk_mounts',
     'dock_drop_launch',
     'dock_edge_overlap',
