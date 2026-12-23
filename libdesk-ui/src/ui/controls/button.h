@@ -14,6 +14,7 @@
 #include <vector>
 
 class Glyph;
+class HoverFade;
 class InputArea;
 class Label;
 
@@ -41,6 +42,8 @@ public:
     ColorSpec bg;
     ColorSpec border;
     ColorSpec label;
+    // Mixed into bg: white above 0, black below (an accent has no fill step above it).
+    float wash = 0.0F;
   };
 
   struct ButtonPalette {
@@ -88,6 +91,8 @@ public:
   void setOnFocusChange(std::function<void(bool focused)> callback) { m_onFocusChange = std::move(callback); }
   // Hover and pressed keep the label color but draw no background or border: the owner shows the state itself.
   void setStateFillless(bool fillless);
+  // Runs with the hover state 0..1 as it fades, for an owner that shows it on more than the button (a row's cell).
+  void setOnHoverFade(std::function<void(float)> callback);
   // Mixes the background 8 % * amount toward the label color; the owner drives amount 0..1 (a card hover).
   void setHoverMix(float amount);
   void setHoveredVisual(bool hovered);
@@ -132,6 +137,8 @@ private:
     applyVariant();
   }
   void applyVisualState();
+  [[nodiscard]] bool showsHover() const noexcept;
+  void applyPressScale();
   [[nodiscard]] float effectiveBorderWidth() const noexcept;
   void resolveVisualStateColors(Color& bg, Color& border, Color& label) const;
   void doLayout(Renderer& renderer) override;
@@ -162,6 +169,10 @@ private:
   float m_checkBadgeScale = 1.0F;
   InputArea* m_inputArea = nullptr;
   std::uint32_t m_animId = 0;
+  std::uint32_t m_pressAnimId = 0;
+  float m_pressScale = 1.0F;
+  bool m_pressedIn = false;
+  bool m_blendReversed = false; // the running blend goes from 1 to 0
   std::function<void()> m_onClick;
   std::function<void()> m_onRightClick;
   std::function<void(float, float, std::uint32_t, std::uint32_t)> m_onRightClickWithPointer;
@@ -193,6 +204,7 @@ private:
   bool m_focusRingInset = false;
   bool m_hoverSuppressed = false;
   bool m_statefillless = false;
+  std::unique_ptr<HoverFade> m_hoverFade;
   float m_hoverMix = 0.0F;
   bool m_hoveredVisual = false;
   bool m_pressedVisual = false;

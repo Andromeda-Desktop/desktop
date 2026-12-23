@@ -1,6 +1,8 @@
 #include "ui/controls/virtual_grid_view.h"
 
 #include "core/input/pointer_axis.h"
+#include "render/animation/animation_manager.h"
+#include "render/animation/motion_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/box.h"
@@ -12,9 +14,16 @@
 #include <cmath>
 #include "core/input/input_codes.h"
 #include <memory>
+#include <unordered_map>
 #include <utility>
 
 namespace {
+  constexpr std::size_t kNoSlot = static_cast<std::size_t>(-1);
+  // A longer list changes at once: findItems walks all of it.
+  constexpr std::size_t kReflowMaxItems = 20000;
+  // More tiles than this leaving the view at one time are gone at once; each one needs a tile of its own.
+  constexpr std::size_t kMaxLeaving = 24;
+
   void forgetItemHover(InputArea* area) {
     if (area != nullptr && area->hovered()) {
       if (auto* input = InputDispatcher::owning(area)) {
@@ -56,6 +65,58 @@ private:
   float m_virtualHeight = 0.0F;
 };
 
+// A pooled node: the keyed item it shows and its motion.
+struct VirtualGridView::Item {
+  Node* node = nullptr;
+  std::size_t slot = kNoSlot;
+  std::uint64_t key = 0;
+  bool drawn = false;   // false: the next layout binds it even when tileShows() would agree
+  bool leaving = false; // its item is no longer in view
+  bool returned = false; // it left and came back in the change being laid out
+  float opacity = 1.0F; // at rest, as bindTile left it
+  float shown = 1.0F;   // the part of `opacity` a fade shows
+  AnimationManager::Id moveX = 0;
+  AnimationManager::Id moveY = 0;
+  AnimationManager::Id fade = 0;
+  AnimationManager::Id gate = 0; // waits to fade in
+
+  [[nodiscard]] bool atRest() const { return moveX == 0 && moveY == 0 && fade == 0 && gate == 0; }
+};
+
+// Where a tile was on screen before a change, in the canvas coordinates of after it, and its speed.
+struct VirtualGridView::Origin {
+  float x = 0.0F;
+  float y = 0.0F;
+  float speedX = 0.0F;
+  float speedY = 0.0F;
+};
+
+// Where a layout put the items.
+struct VirtualGridView::Places {
+  std::size_t columns = 1;
+  float cellWidth = 0.0F;
+  float cellHeight = 0.0F;
+  float width = 0.0F;
+  std::vector<std::size_t> sectionStarts;
+  std::vector<std::size_t> sectionFirstRow;
+};
+
+struct VirtualGridView::Reflow {
+  float shift = 0.0F; // how far the change itself moved the scroll offset
+  float widened = 0.0F; // how much wider the change made the canvas
+  std::optional<Places> before; // glideNextLayout: the places in the last layout
+  bool itemsChanged = false;
+  float viewTop = 0.0F;
+  float viewBottom = 0.0F;
+  std::vector<std::optional<Origin>> from; // per slot; nullopt: the item was not in view
+  std::vector<Item*> out;
+  std::unordered_map<std::uint64_t, Origin> headers;
+
+  [[nodiscard]] bool inView(float y, float height) const { return y + height > viewTop && y < viewBottom; }
+};
+
+VirtualGridView::~VirtualGridView() = default;
+
 VirtualGridView::VirtualGridView() {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
@@ -74,7 +135,7 @@ VirtualGridView::VirtualGridView() {
         || !m_scroll->scrollable()) {
       return false;
     }
-    m_scroll->scrollBy(data.scrollDelta(Style::scrollWheelStep));
+    m_scroll->scrollBy(data.scrollDelta(Style::scrollWheelStep), data.axisLines);
     return true;
   });
   m_scroll = static_cast<ScrollView*>(addChild(std::move(scroll)));
@@ -140,8 +201,16 @@ void VirtualGridView::setAdapter(VirtualGridAdapter* adapter) {
       m_inputArea->removeChild(area);
     }
   }
+  for (const auto* parked : {&m_leaving, &m_spare}) {
+    for (const auto& item : *parked) {
+      m_canvas->removeChild(item->node);
+    }
+  }
+  m_leaving.clear();
+  m_spare.clear();
   m_poolTooltipAreas.clear();
   m_pool.clear();
+  m_items.clear();
   m_slotBoundIndex.clear();
   m_selectedIndex.reset();
   m_hoveredIndex.reset();
@@ -153,16 +222,410 @@ void VirtualGridView::notifyDataChanged() {
   // Force every visible slot to rebind on the next layout.
   std::ranges::fill(m_slotBoundIndex, std::nullopt);
   std::ranges::fill(m_headerBound, std::nullopt);
+  for (const auto& item : m_items) {
+    item->drawn = false;
+  }
   markLayoutDirty();
 }
 
 void VirtualGridView::notifyItemChanged(std::size_t index) {
-  for (auto& boundIndex : m_slotBoundIndex) {
-    if (boundIndex.has_value() && *boundIndex == index) {
-      boundIndex.reset();
+  for (std::size_t slot = 0; slot < m_slotBoundIndex.size(); ++slot) {
+    if (m_slotBoundIndex[slot] == index) {
+      m_slotBoundIndex[slot].reset();
+      m_items[slot]->drawn = false;
       markLayoutDirty();
       return;
     }
+  }
+}
+
+void VirtualGridView::notifyStateChanged() {
+  m_stateChanged = true;
+  markLayoutDirty();
+}
+
+void VirtualGridView::notifyItemsChanged() {
+  std::ranges::fill(m_slotBoundIndex, std::nullopt);
+  std::ranges::fill(m_headerBound, std::nullopt);
+  m_itemsChanged = true;
+  markLayoutDirty();
+}
+
+void VirtualGridView::glideNextLayout() {
+  m_glides = true;
+  markLayoutDirty();
+}
+
+void VirtualGridView::swapPlaces(Places& places) {
+  std::swap(places.columns, m_layoutColumns);
+  std::swap(places.cellWidth, m_cellWidth);
+  std::swap(places.cellHeight, m_cellHeightResolved);
+  std::swap(places.width, m_virtualWidth);
+  std::swap(places.sectionStarts, m_sectionStarts);
+  std::swap(places.sectionFirstRow, m_sectionFirstRow);
+}
+
+void VirtualGridView::settleItems() {
+  m_itemsChanged = false;
+  m_glides = false;
+  for (const auto& item : m_items) {
+    settle(*item);
+  }
+  for (const auto& item : m_headerItems) {
+    settle(*item);
+  }
+  while (!m_leaving.empty()) {
+    retire(*m_leaving.back());
+  }
+}
+
+std::unique_ptr<VirtualGridView::Item> VirtualGridView::makeItem() {
+  auto tile = m_adapter->createTile();
+  if (tile == nullptr) {
+    return nullptr;
+  }
+  tile->setVisible(false);
+  tile->setParticipatesInLayout(false);
+  auto item = std::make_unique<Item>();
+  item->node = m_canvas->addChild(std::move(tile));
+  return item;
+}
+
+void VirtualGridView::swapSlots(std::size_t a, std::size_t b) {
+  std::swap(m_pool[a], m_pool[b]);
+  std::swap(m_items[a], m_items[b]);
+  std::swap(m_slotBoundIndex[a], m_slotBoundIndex[b]);
+  std::vector<bool>::swap(m_slotBoundSelected[a], m_slotBoundSelected[b]);
+  std::vector<bool>::swap(m_slotBoundHovered[a], m_slotBoundHovered[b]);
+  std::vector<bool>::swap(m_slotBoundOverlayHovered[a], m_slotBoundOverlayHovered[b]);
+  m_items[a]->slot = a;
+  m_items[b]->slot = b;
+}
+
+void VirtualGridView::settle(Item& item) {
+  if (AnimationManager* animations = animationManager()) {
+    for (const AnimationManager::Id id : {item.moveX, item.moveY, item.fade, item.gate}) {
+      if (id != 0) {
+        animations->cancel(id);
+      }
+    }
+  }
+  item.moveX = item.moveY = item.fade = item.gate = 0;
+  item.node->setTranslation(0.0F, 0.0F);
+  if (item.shown != 1.0F) {
+    setShown(item, 1.0F);
+  }
+}
+
+// A tile whose leaving motion ended waits, hidden, for the next slot that needs one.
+void VirtualGridView::retire(Item& item) {
+  settle(item);
+  item.leaving = false;
+  item.key = 0;
+  item.drawn = false;
+  item.node->setVisible(false);
+  item.node->setZIndex(0);
+  const auto at = std::ranges::find(m_leaving, &item, &std::unique_ptr<Item>::get);
+  m_spare.push_back(std::move(*at));
+  m_leaving.erase(at);
+}
+
+void VirtualGridView::setShown(Item& item, float shown) {
+  item.shown = shown;
+  item.node->setOpacity(item.opacity * shown);
+}
+
+// `width`: of the tile after the change.
+VirtualGridView::Origin VirtualGridView::originOf(const Item& item, const Reflow& reflow, float width) const {
+  const AnimationManager* animations = animationManager();
+  const auto speed = [&](AnimationManager::Id id) { return animations != nullptr && id != 0 ? animations->velocity(id) : 0.0F; };
+  return Origin{
+      .x = item.node->x() + item.node->translationX() + (Style::rtl() ? reflow.widened + item.node->width() - width : 0.0F),
+      .y = item.node->y() + item.node->translationY() + reflow.shift,
+      .speedX = speed(item.moveX),
+      .speedY = speed(item.moveY),
+  };
+}
+
+// Moves a tile that already has its new place there from where it was, at the speed it had.
+void VirtualGridView::travel(Item& item, const Origin& from) {
+  Node* node = item.node;
+  const float dx = from.x - node->x();
+  const float dy = from.y - node->y();
+  if (std::abs(dx - node->translationX()) < 0.01F && std::abs(dy - node->translationY()) < 0.01F) {
+    return; // the same place: a running motion goes on
+  }
+  AnimationManager* animations = animationManager();
+  const MotionService& motion = MotionService::instance();
+  const bool moves = animations != nullptr && motion.enabled() && !motion.reduced();
+  MotionTraceLabel trace("grid.reflow");
+  const auto axis = [&](AnimationManager::Id Item::*id, float distance, float speed, bool vertical) {
+    if (animations != nullptr && item.*id != 0) {
+      animations->cancel(item.*id);
+      item.*id = 0;
+    }
+    const auto set = [node, vertical](float v) {
+      node->setTranslation(vertical ? node->translationX() : v, vertical ? v : node->translationY());
+    };
+    if (!moves || (std::abs(distance) < 0.5F && speed == 0.0F)) {
+      set(0.0F);
+      return;
+    }
+    set(distance);
+    item.*id = animations->animateSpring(
+        distance, 0.0F, Style::spring(Tokens::springMove), set,
+        [this, &item, id] {
+          item.*id = 0;
+          if (item.leaving && item.atRest()) {
+            retire(item);
+          }
+        },
+        node, speed, Unit::Px);
+  };
+  axis(&Item::moveX, dx, from.speedX, false);
+  axis(&Item::moveY, dy, from.speedY, true);
+}
+
+// Rulebook P13: the content of a new row waits until the others are 35 % on their way.
+void VirtualGridView::fadeIn(Item& item, bool afterMove) {
+  AnimationManager* animations = animationManager();
+  if (animations == nullptr) {
+    setShown(item, 1.0F);
+    return;
+  }
+  const auto fade = [this, &item, animations] {
+    MotionTraceLabel trace("grid.in");
+    item.fade = animations->drive(
+        item.fade, item.shown, 1.0F, Style::spring(Tokens::springFade), [this, &item](float v) { setShown(item, v); },
+        [this, &item] {
+          item.fade = 0;
+          if (item.leaving && item.atRest()) {
+            retire(item);
+          }
+        },
+        item.node);
+  };
+  if (!afterMove) {
+    fade();
+    return;
+  }
+  item.gate = animations->animateGated(
+      0.0F, 1.0F, Style::spring(Tokens::springMove), [](float) {}, Tokens::motionContentGate,
+      [&item, fade] {
+        item.gate = 0;
+        fade();
+      },
+      {}, item.node);
+}
+
+void VirtualGridView::fadeOut(Item& item) {
+  AnimationManager* animations = animationManager();
+  if (animations == nullptr || !MotionService::instance().enabled()) {
+    retire(item);
+    return;
+  }
+  if (item.gate != 0) {
+    animations->cancel(item.gate);
+    item.gate = 0;
+  }
+  item.node->setZIndex(-1);
+  MotionTraceLabel trace("grid.out");
+  item.fade = animations->drive(
+      item.fade, item.shown, 0.0F, Style::spring(Tokens::springFadeOut), [this, &item](float v) { setShown(item, v); },
+      [this, &item] { retire(item); }, item.node);
+}
+
+void VirtualGridView::matchItems(Reflow& reflow, std::size_t firstRow, std::size_t lastRow, std::size_t poolRows) {
+  std::unordered_map<std::uint64_t, Item*> old;
+  for (const auto& item : m_items) {
+    if (item->key != 0 && item->node->visible()) {
+      old.emplace(item->key, item.get());
+    }
+  }
+  for (const auto& item : m_leaving) {
+    old.emplace(item->key, item.get());
+  }
+  reflow.from.resize(m_pool.size());
+  const auto dropOverlayHover = [this](std::size_t slot) {
+    if (m_slotBoundOverlayHovered[slot]) {
+      m_adapter->applyOverlayHover(*m_pool[slot], false);
+      m_slotBoundOverlayHovered[slot] = false;
+    }
+  };
+  for (std::size_t row = firstRow; row <= lastRow; ++row) {
+    for (std::size_t col = 0; col < m_layoutColumns; ++col) {
+      const std::size_t slot = (row % poolRows) * m_layoutColumns + col;
+      const auto index = indexAtRowCol(row, col);
+      if (!index.has_value() || slot >= m_pool.size()) {
+        continue;
+      }
+      const auto it = old.find(m_adapter->itemKey(*index));
+      if (it == old.end()) {
+        continue;
+      }
+      Item* item = it->second;
+      old.erase(it);
+      reflow.from[slot] = originOf(*item, reflow, m_cellWidth);
+      if (item->slot == kNoSlot) { // it was on its way out: it comes back from where it is
+        dropOverlayHover(slot);
+        const auto at = std::ranges::find(m_leaving, item, &std::unique_ptr<Item>::get);
+        std::swap(*at, m_items[slot]);
+        (*at)->slot = kNoSlot;
+        item->slot = slot;
+        item->returned = std::exchange(item->leaving, false);
+        item->node->setZIndex(0);
+        m_pool[slot] = item->node;
+      } else if (item->slot != slot) {
+        swapSlots(item->slot, slot);
+      }
+    }
+  }
+
+  for (const auto& [key, item] : old) {
+    if (!item->leaving && reflow.inView(originOf(*item, reflow, m_cellWidth).y, m_cellHeightResolved)) {
+      reflow.out.push_back(item);
+    }
+  }
+  // A glide leaves with what a narrower view has no room for: never more than was in view.
+  if (!reflow.before.has_value() && m_leaving.size() + reflow.out.size() > kMaxLeaving) {
+    reflow.out.clear();
+  }
+  for (Item*& item : reflow.out) {
+    if (item->slot == kNoSlot) {
+      item->leaving = true;
+      continue;
+    }
+    std::unique_ptr<Item> fresh;
+    if (m_spare.empty()) {
+      fresh = makeItem();
+    } else {
+      fresh = std::move(m_spare.back());
+      m_spare.pop_back();
+    }
+    if (fresh == nullptr) {
+      item = nullptr;
+      continue;
+    }
+    item->leaving = true;
+    const std::size_t slot = item->slot;
+    dropOverlayHover(slot);
+    fresh->slot = slot;
+    m_pool[slot] = fresh->node;
+    std::swap(m_items[slot], fresh);
+    item->slot = kNoSlot;
+    m_leaving.push_back(std::move(fresh));
+  }
+  std::erase(reflow.out, nullptr);
+  // Tiles that lost their slot to a returning one and have no motion of their own.
+  for (std::size_t i = m_leaving.size(); i-- > 0;) {
+    if (!m_leaving[i]->leaving) {
+      retire(*m_leaving[i]);
+    }
+  }
+}
+
+void VirtualGridView::startReflow(Reflow& reflow) {
+  const float viewHeight = reflow.viewBottom - reflow.viewTop;
+  // From outside the view: at most one view away, so a tile never runs through a whole folder.
+  const auto near = [viewHeight](Origin origin, float y) {
+    origin.y = std::clamp(origin.y, y - viewHeight, y + viewHeight);
+    return origin;
+  };
+  const auto placeOf = [&](std::size_t index) {
+    Origin origin;
+    cellOrigin(index, origin.x, origin.y);
+    return origin;
+  };
+  bool moved = false;
+  const auto move = [&](Item& item, const Origin& from) {
+    if (reflow.inView(from.y, item.node->height()) || reflow.inView(item.node->y(), item.node->height())) {
+      travel(item, from);
+      moved = moved || item.moveX != 0 || item.moveY != 0;
+    } else {
+      settle(item);
+    }
+  };
+
+  std::vector<std::uint64_t> keys;
+  std::vector<Item*> entered;
+  std::vector<Item*> fading;
+  for (std::size_t slot = 0; slot < m_items.size(); ++slot) {
+    Item& item = *m_items[slot];
+    if (!m_slotBoundIndex[slot].has_value() || item.key == 0) {
+      continue;
+    }
+    if (reflow.from[slot].has_value()) {
+      move(item, *reflow.from[slot]);
+      if (std::exchange(item.returned, false)) {
+        fadeIn(item, false);
+      }
+    } else if (reflow.inView(item.node->y(), item.node->height())) {
+      keys.push_back(item.key);
+      entered.push_back(&item);
+    }
+  }
+  if (!entered.empty()) {
+    const auto before = m_adapter->findItems(keys, reflow.itemsChanged);
+    for (std::size_t i = 0; i < entered.size(); ++i) {
+      if (before[i].has_value()) {
+        float cell = m_cellWidth;
+        if (reflow.before.has_value()) {
+          cell = reflow.before->cellWidth;
+          swapPlaces(*reflow.before);
+        }
+        Origin origin = placeOf(*before[i]);
+        if (reflow.before.has_value()) {
+          swapPlaces(*reflow.before);
+        }
+        origin.x += Style::rtl() ? reflow.widened + cell - m_cellWidth : 0.0F;
+        origin.y += reflow.shift;
+        move(*entered[i], near(origin, entered[i]->node->y()));
+      } else {
+        setShown(*entered[i], 0.0F);
+        fading.push_back(entered[i]);
+      }
+    }
+  }
+
+  if (!reflow.out.empty()) {
+    keys.clear();
+    for (const Item* item : reflow.out) {
+      keys.push_back(item->key);
+    }
+    const auto now = m_adapter->findItems(keys, false);
+    for (std::size_t i = 0; i < reflow.out.size(); ++i) {
+      Item& item = *reflow.out[i];
+      const Origin from = originOf(item, reflow, m_cellWidth);
+      if (!now[i].has_value()) {
+        item.node->setPosition(from.x - item.node->translationX(), item.node->y() + reflow.shift);
+        fadeOut(item);
+        continue;
+      }
+      const Origin to = near(placeOf(*now[i]), from.y);
+      item.node->setPosition(to.x, to.y);
+      travel(item, from);
+      if (item.moveX == 0 && item.moveY == 0) {
+        retire(item);
+      } else {
+        moved = true;
+      }
+    }
+  }
+
+  for (std::size_t i = 0; i < m_headerItems.size(); ++i) {
+    Item& header = *m_headerItems[i];
+    if (!m_headerBound[i].has_value() || header.key == 0) {
+      continue;
+    }
+    if (const auto it = reflow.headers.find(header.key); it != reflow.headers.end()) {
+      move(header, it->second);
+    } else if (reflow.inView(header.node->y(), header.node->height())) {
+      setShown(header, 0.0F);
+      fading.push_back(&header);
+    }
+  }
+  for (Item* item : fading) {
+    fadeIn(*item, moved);
   }
 }
 
@@ -229,7 +692,8 @@ void VirtualGridView::setSections(std::vector<std::size_t> starts, float headerH
   m_sectionWanted = std::move(starts);
   m_sectionHeaderH = std::max(0.0F, headerHeight);
   m_rowCount = layoutSections(m_layoutColumns);
-  notifyDataChanged();
+  std::ranges::fill(m_headerBound, std::nullopt); // a tile keeps its item: only its place depends on the sections
+  markLayoutDirty();
 }
 
 std::size_t VirtualGridView::layoutSections(std::size_t columns) {
@@ -425,7 +889,7 @@ std::size_t VirtualGridView::currentPage() const noexcept {
   if (m_pageRows == 0 || m_pageStride <= 0.0F) {
     return 0;
   }
-  const auto page = static_cast<std::size_t>(std::lround(std::max(m_scroll->scrollOffset(), 0.0F) / m_pageStride));
+  const auto page = static_cast<std::size_t>(std::lround(m_scroll->scrollOffset() / m_pageStride));
   return std::min(page, m_pageCount - 1);
 }
 
@@ -550,7 +1014,7 @@ void VirtualGridView::setBandRect(std::optional<LayoutRect> rect) {
   if (m_band == nullptr) {
     // FILES-UX §0.2: accent 16 % fill, 1 px accent stroke at 56 %, r 4.
     auto band = std::make_unique<Box>();
-    band->setFill(colorSpecFromRole(ColorRole::Accent, 0.16F));
+    band->setFill(dropTint());
     band->setBorder(colorSpecFromRole(ColorRole::Accent, 0.56F), Style::borderWidth);
     band->setRadius(Style::scaledRadius(Tokens::radiusR4, m_scale));
     band->setZIndex(40);
@@ -600,6 +1064,22 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   const float innerW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
   const float viewportH = std::max(0.0F, ourH - 2.0F * padV);
   const float scrollbarGutter = m_scroll->scrollbarGutter();
+
+  const bool glides = std::exchange(m_glides, false) && m_cellWidth > 0.0F;
+  std::optional<Places> before;
+  std::size_t firstInView = 0;
+  float firstOffset = 0.0F; // its row, from the top of the view
+  if (glides) {
+    before = Places{.columns = m_layoutColumns, .cellWidth = m_cellWidth, .cellHeight = m_cellHeightResolved,
+                    .width = m_virtualWidth, .sectionStarts = m_sectionStarts, .sectionFirstRow = m_sectionFirstRow};
+    if (m_rowCount > 0) {
+      const float top = m_scroll->scrollOffset();
+      std::size_t row = rowAtY(top);
+      row += row + 1 < m_rowCount && rowTop(row) + m_cellHeightResolved / 2.0F < top ? 1 : 0;
+      firstInView = indexAtRowCol(row, 0).value_or(0);
+      firstOffset = rowTop(row) - top;
+    }
+  }
 
   m_itemCount = m_adapter->itemCount();
 
@@ -652,12 +1132,21 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     metrics = resolveMetrics(viewportW);
   }
 
+  const float offsetBefore = m_scroll->scrollOffset();
+  const bool scrollsToItem = m_pendingScrollToIndex;
   const std::size_t previousLayoutColumns = m_layoutColumns;
   const std::size_t columns = metrics.columns;
   const float cellW = metrics.cellW;
   const float cellH = metrics.cellH;
   const SlotLayoutInputs tileInputs = SlotLayoutInputs::of(renderer, cellW, cellH);
   const bool layoutAllTiles = tileInputs != m_tileLayoutInputs;
+  // A change that brings or drops the scrollbar changes the width alone; a glide starts from any earlier layout.
+  SlotLayoutInputs same = tileInputs;
+  same.width = m_tileLayoutInputs.width;
+  same.height = glides ? m_tileLayoutInputs.height : same.height;
+  const bool reflows = (m_itemsChanged || glides) && !m_strip && m_pageRows == 0
+      && (glides || columns == previousLayoutColumns) && same == m_tileLayoutInputs && m_itemCount <= kReflowMaxItems;
+  const float widthBefore = m_virtualWidth;
   m_tileLayoutInputs = tileInputs;
   const std::size_t rowCount = metrics.rowCount;
   float virtualHeight = metrics.virtualHeight;
@@ -702,6 +1191,10 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   // current viewport stable when the target row is already fully visible; this
   // makes keyboard navigation scroll only at the viewport edges instead of
   // pinning each selected row to the top.
+  if (reflows && glides && !m_pendingScrollToIndex && columns != previousLayoutColumns && offsetBefore > 0.0F
+      && firstInView < m_itemCount) {
+    m_scroll->requestScrollToOffset(std::max(0.0F, rowTop(rowColOf(firstInView).first) - firstOffset));
+  }
   if (m_pendingScrollToIndex) {
     m_pendingScrollToIndex = false;
     if (paged) {
@@ -793,14 +1286,13 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   }
   while (m_pool.size() < desiredPoolSize) {
     const std::size_t slot = m_pool.size();
-    auto tile = m_adapter->createTile();
-    if (tile == nullptr) {
+    auto item = makeItem();
+    if (item == nullptr) {
       break;
     }
-    tile->setVisible(false);
-    tile->setParticipatesInLayout(false);
-    Node* raw = m_canvas->addChild(std::move(tile));
-    m_pool.push_back(raw);
+    item->slot = slot;
+    m_pool.push_back(item->node);
+    m_items.push_back(std::move(item));
     m_slotBoundIndex.emplace_back();
     m_slotBoundSelected.push_back(false);
     m_slotBoundHovered.push_back(false);
@@ -840,6 +1332,31 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   m_visibleStartIndex = firstRow * columns;
   std::vector<bool> slotActive(m_pool.size(), false);
 
+  if ((m_itemsChanged || glides) && !reflows) {
+    settleItems();
+    m_adapter->changeShown();
+  }
+  Reflow reflow;
+  if (reflows) {
+    const float offset = m_scroll->scrollOffset();
+    reflow.shift = scrollsToItem && !glides ? 0.0F : offset - offsetBefore;
+    reflow.widened = virtualWidth - widthBefore;
+    reflow.before = std::move(before);
+    reflow.itemsChanged = m_itemsChanged;
+    reflow.viewTop = offset;
+    reflow.viewBottom = offset + viewportH;
+    if (poolRows > 0 && visibleRowCount > 0) {
+      matchItems(reflow, firstRow, lastRow, poolRows);
+    } else {
+      reflow.from.resize(m_pool.size());
+    }
+    for (const auto& header : m_headerItems) {
+      if (header->key != 0 && header->node->visible()) {
+        reflow.headers.emplace(header->key, originOf(*header, reflow, virtualWidth));
+      }
+    }
+  }
+
   if (poolRows > 0 && visibleRowCount > 0) {
     for (std::size_t row = firstRow; row <= lastRow; ++row) {
       const std::size_t poolRow = row % poolRows;
@@ -878,12 +1395,29 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         const bool hovered = m_hoveredIndex.has_value() && *m_hoveredIndex == logicalIndex;
         const bool overlayHovered = m_hoveredOverlayIndex.has_value() && *m_hoveredOverlayIndex == logicalIndex;
         updateTooltipAnchor(slot, logicalIndex, overlayHovered);
-        const bool dirty = !m_slotBoundIndex[slot].has_value()
+        // A keyed tile tells by itself whether it shows the new size.
+        const bool dirty = m_stateChanged || (layoutAllTiles && m_items[slot]->key != 0)
+            || !m_slotBoundIndex[slot].has_value()
             || *m_slotBoundIndex[slot] != logicalIndex
             || m_slotBoundSelected[slot] != selected
             || m_slotBoundHovered[slot] != hovered;
+        bool redrawn = false;
         if (dirty) {
-          m_adapter->bindTile(*tile, logicalIndex, selected, hovered);
+          Item& item = *m_items[slot];
+          if (const std::uint64_t key = m_adapter->itemKey(logicalIndex); item.key != key) {
+            settle(item);
+            item.key = key;
+            item.drawn = false;
+          }
+          if (!item.drawn || !m_adapter->tileShows(*tile, logicalIndex, selected, hovered)) {
+            m_adapter->bindTile(*tile, logicalIndex, selected, hovered);
+            redrawn = true;
+            item.drawn = item.key != 0;
+            item.opacity = tile->opacity();
+            if (item.key != 0 && item.shown != 1.0F) {
+              setShown(item, item.shown);
+            }
+          }
           m_slotBoundIndex[slot] = logicalIndex;
           if (tooltipArea->hovered()) {
             tooltipArea->requestTooltipRefresh(true);
@@ -899,16 +1433,21 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         // Canvas's doLayout is a no-op, so we lay out each pool tile explicitly
         // here — otherwise the inner glyph/label children never get measured.
         // A scroll only moves the content node: a tile that kept its row and inputs keeps its layout.
-        if (dirty || layoutAllTiles || tile->layoutDirty()) {
+        if (redrawn || layoutAllTiles || tile->layoutDirty()) {
           tile->layout(renderer);
         }
       }
     }
   }
 
+  m_stateChanged = false;
+
   for (std::size_t slot = 0; slot < m_pool.size(); ++slot) {
     if (!slotActive[slot] && m_pool[slot] != nullptr) {
       m_pool[slot]->setVisible(false);
+      if (!m_items[slot]->atRest()) {
+        settle(*m_items[slot]);
+      }
       m_slotBoundIndex[slot].reset();
       if (slot < m_poolTooltipAreas.size() && m_poolTooltipAreas[slot] != nullptr) {
         forgetItemHover(m_poolTooltipAreas[slot]);
@@ -930,8 +1469,16 @@ void VirtualGridView::doLayout(Renderer& renderer) {
         header->setParticipatesInLayout(false);
         m_headerPool.push_back(m_canvas->addChild(std::move(header)));
         m_headerBound.emplace_back();
+        m_headerItems.push_back(std::make_unique<Item>());
+        m_headerItems.back()->node = m_headerPool.back();
       }
       Node* header = m_headerPool[headersUsed];
+      if (m_headerBound[headersUsed] != k) {
+        if (const std::uint64_t key = m_adapter->sectionKey(k); m_headerItems[headersUsed]->key != key) {
+          settle(*m_headerItems[headersUsed]);
+          m_headerItems[headersUsed]->key = key;
+        }
+      }
       const float top = sectionTop(k);
       header->setPosition(0.0F, top);
       const bool resized = std::abs(header->width() - virtualWidth) > 0.5F;
@@ -948,6 +1495,11 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   for (std::size_t i = headersUsed; i < m_headerPool.size(); ++i) {
     m_headerPool[i]->setVisible(false);
     m_headerBound[i].reset();
+  }
+  if (reflows) {
+    m_itemsChanged = false;
+    startReflow(reflow);
+    m_adapter->changeShown();
   }
 
   // Step 5: position the input overlay across the entire virtual canvas.
@@ -1014,12 +1566,13 @@ void VirtualGridView::onPointerEnter(float localX, float localY) { onPointerMoti
 void VirtualGridView::onPointerMotion(float localX, float localY) {
   if (m_swipePress) {
     // Viewport coordinates: the canvas moves under the pointer while a page spring runs.
-    if (!m_swiping && std::abs(localX - m_scroll->scrollOffset() - m_swipePressViewX) >= Style::dragStartThreshold * m_scale) {
+    if (!m_swiping
+        && std::abs(localX - m_scroll->scrollPosition() - m_swipePressViewX) >= Style::dragStartThreshold * m_scale) {
       m_swiping = true;
       m_scroll->dragBegin(m_swipePressViewX);
     }
     if (m_swiping) {
-      m_scroll->dragMove(localX - m_scroll->scrollOffset());
+      m_scroll->dragMove(localX - m_scroll->scrollPosition());
       return;
     }
   }
@@ -1108,7 +1661,7 @@ void VirtualGridView::onPointerPress(float localX, float localY) {
     m_swipePress = true;
     m_swiping = false;
     m_swipePressIndex = idx;
-    m_swipePressViewX = localX - m_scroll->scrollOffset();
+    m_swipePressViewX = localX - m_scroll->scrollPosition();
   }
   if (!idx.has_value()) {
     if (m_adapter != nullptr && m_pageRows == 0 && !m_strip && m_adapter->onEmptyPointerPress(localX, localY)) {
@@ -1213,9 +1766,9 @@ bool VirtualGridView::absoluteAnchorForIndex(std::size_t index, float& outX, flo
     if (!m_slotBoundIndex[slot].has_value() || *m_slotBoundIndex[slot] != index || m_pool[slot] == nullptr) {
       continue;
     }
-    Node::absolutePosition(m_pool[slot], outX, outY);
-    outX += m_pool[slot]->width() * 0.5F;
-    outY += m_pool[slot]->height() * 0.5F;
+    // Its place at rest: a tile that still moves there takes its input there already.
+    const Node* tile = m_pool[slot];
+    Node::mapToScene(m_canvas, tile->x() + tile->width() * 0.5F, tile->y() + tile->height() * 0.5F, outX, outY);
     return true;
   }
 

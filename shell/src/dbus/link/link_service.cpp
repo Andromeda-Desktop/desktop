@@ -444,7 +444,7 @@ void LinkService::onHotspot(const std::string& deviceId, const std::string& ssid
   );
   request.body = joined ? i18n::tr("notifications.internal.link-hotspot-joined-body") : std::string();
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   request.replacesId = m_hotspotNotice;
   request.timeout = joined ? 0 : 5000;
   const std::uint32_t shown = m_notifications.addOrReplace(std::move(request));
@@ -465,7 +465,7 @@ void LinkService::onHotspotRequested(const std::string& deviceId, const std::str
   request.body = i18n::tr("notifications.internal.link-hotspot-ask-body");
   request.origin = NotificationOrigin::Internal;
   request.urgency = Urgency::Critical;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   request.replacesId = m_hotspotAsk;
   request.timeout = 0;
   request.actions = {"hotspot:allow",   i18n::tr("notifications.internal.link-hotspot-allow"),
@@ -491,7 +491,7 @@ void LinkService::onReceived(const std::string& deviceId, const std::string& kin
   );
   request.body = text;
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   // "default" makes a click on the toast do the same as the button.
   request.actions = {"default", action, link ? "open" : "copy", action};
   if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
@@ -640,7 +640,7 @@ void LinkService::onOffered(
                                         );
   request.body = body;
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   // The daemon declines after 120 s without an answer.
   request.timeout = 120000;
   request.actions = {
@@ -734,7 +734,7 @@ void LinkService::onProgress(const std::string& transferId, std::uint64_t bytes,
   );
   request.body = body;
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   request.timeout = 0;
   request.transient = true;
   request.actions = {"cancel", i18n::tr("notifications.internal.link-cancel")};
@@ -773,7 +773,7 @@ void LinkService::onFinished(
   NotificationRequest request;
   request.appName = i18n::tr("notifications.internal.link");
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   if (status == "done") {
     request.summary = i18n::tr(
         transfer.incoming ? "notifications.internal.link-received-files" : "notifications.internal.link-sent-files",
@@ -1035,7 +1035,7 @@ void LinkService::onPinged(const std::string& deviceId, const std::string& messa
   request.summary = i18n::tr("notifications.internal.link-ping", "device", deviceName(deviceId));
   request.body = message;
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:device-mobile-message");
+  request.icon = std::string("andromeda-glyph:device-mobile-message");
   (void)m_notifications.addOrReplace(std::move(request));
 }
 
@@ -1068,7 +1068,7 @@ void LinkService::onRingRequested(const std::string& deviceId, bool on) {
   request.urgency = Urgency::Critical;
   request.dndPolicy = NotificationDndPolicy::Bypass;
   request.timeout = 0;
-  request.icon = std::string("noctalia-glyph:device-mobile");
+  request.icon = std::string("andromeda-glyph:device-mobile");
   request.actions = {"default", stop, "stop", stop};
   m_ringNotification = m_notifications.addOrReplace(std::move(request));
   m_link->callMethodAsync("DesktopRinging")
@@ -1115,7 +1115,7 @@ void LinkService::onCall(
   request.origin = NotificationOrigin::Internal;
   request.urgency = Urgency::Critical;
   request.timeout = 0;
-  request.icon = std::string("noctalia-glyph:phone-call");
+  request.icon = std::string("andromeda-glyph:phone-call");
   request.actions = {
       "call:mute", i18n::tr("notifications.internal.link-call-mute"), "call:decline",
       i18n::tr("notifications.internal.link-call-decline")

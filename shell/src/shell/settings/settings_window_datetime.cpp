@@ -24,7 +24,9 @@ namespace {
 
 } // namespace
 
-void SettingsWindow::addDateTimeContent(float scale) {
+void SettingsWindow::addDateTimeContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_selectedSection != "date-time") {
     m_timeDateService.reset();
     return;
@@ -53,10 +55,12 @@ void SettingsWindow::addDateTimeContent(float scale) {
       });
     }
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsDateTime(
       *m_contentContainer,
       settings::SettingsDateTimeContext{
           .scale = scale,
+          .factory = &factory,
           .timedate = m_timeDateService.get(),
           .config = m_config != nullptr ? &m_config->config() : nullptr,
           .setTimezone =
@@ -82,6 +86,9 @@ void SettingsWindow::addDateTimeContent(float scale) {
               },
           .setOverride = [this](std::vector<std::string> path,
                                 ConfigOverrideValue value) { setSettingOverride(std::move(path), std::move(value)); },
+          .isOverridden = [this](const std::vector<std::string>& path
+                          ) { return m_config != nullptr && m_config->hasEffectiveOverride(path); },
+          .clearOverride = [this](std::vector<std::string> path) { clearSettingOverride(std::move(path)); },
           .accounts = std::move(accounts),
           .addAccount = [this] { openCalendarAccountEditor(std::nullopt); },
           .openRegion = [this] { navigateTo("language"); },

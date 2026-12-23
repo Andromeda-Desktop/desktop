@@ -418,7 +418,6 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::create(
             .showLabel = getBoolSetting(settings, "show_label", true),
             .labelMinWidth = getFloatSetting(settings, "label_min_width", 0.0F),
             .shadow = getBoolSetting(settings, "shadow", true),
-            .config = m_scriptDeps.configService,
         }
     );
     applyCommonSettings(*widget, settings);

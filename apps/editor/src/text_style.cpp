@@ -192,7 +192,7 @@ namespace editor {
                 const float y0 = top ? top->y : -1.0F;
                 const float y1 = bottom ? bottom->y + bottom->height : height + 1.0F;
                 rects.push_back({.x = 0.0F, .y = y0, .width = fieldWidth, .height = y1 - y0,
-                                 .fill = accentSpec(style, kCurrentLineAlpha)});
+                                 .fill = accentSpec(style, kCurrentLineAlpha), .bleeds = true});
                 if (band) {
                   band->setPosition(0.0F, y0);
                   band->setFrameSize(gutterWidth, y1 - y0);

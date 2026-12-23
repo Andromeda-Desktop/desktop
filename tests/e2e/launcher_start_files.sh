@@ -104,7 +104,7 @@ BEFORE_NOCTALIA='
   LOG="$OUT/noctalia.log"
   fail() { echo "FAIL: $*"; cat "$OUT/launches"; exit 1; }
   pick() { printf "[Default Applications]\ninode/directory=%s;\n" "$1" > "$HOME/.config/mimeapps.list"; }
-  layer() { "$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"noctalia-panel\" and .mapped)][0] // empty"; }
+  layer() { "$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"andromeda-panel\" and .mapped)][0] // empty"; }
   closed() { [[ -z $(layer) ]]; }
   count() { wc -l < "$OUT/launches"; }
   remove_entries() {

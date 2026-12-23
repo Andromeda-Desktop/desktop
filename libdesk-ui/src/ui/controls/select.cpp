@@ -1,7 +1,6 @@
 #include "ui/controls/select.h"
 
 #include "core/input/keybind_matcher.h"
-#include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
@@ -58,7 +57,6 @@ Select::Select() {
 
   auto triggerArea = std::make_unique<InputArea>();
   triggerArea->setFocusable(true);
-  triggerArea->setCursorShape(CursorShape::Pointer);
   triggerArea->setOnEnter([this](const InputArea::PointerData& /*data*/) {
     applyVisualState();
     markPaintDirty();
@@ -170,6 +168,7 @@ void Select::setEnabled(bool enabled) {
   if (!m_enabled && m_open) {
     closeMenu();
   }
+  setOpacity(Style::enabledOpacity(enabled));
   applyVisualState();
   markPaintDirty();
 }
@@ -353,20 +352,15 @@ void Select::applyVisualState() {
   ColorSpec triggerText = selectedText().empty() ? colorSpecFromRole(ColorRole::Label2, kPlaceholderAlpha)
                                                  : colorSpecFromRole(ColorRole::Label1);
 
-  if (!m_enabled) {
-    triggerBg = resolved(this, ColorRole::Fill2, m_surfaceOpacity * 0.75F);
-    triggerBorder = resolved(this, ColorRole::Stroke, Style::disabledOutlineAlpha);
-    triggerText = colorSpecFromRole(ColorRole::Label1, 0.55F);
-  } else if (triggerHovered || triggerPressed) {
-    triggerBg = resolved(this, ColorRole::Fill2, m_surfaceOpacity);
+  if (m_enabled && (triggerHovered || triggerPressed)) {
     triggerBorder = resolved(this, ColorRole::Fill3);
-  } else if (triggerFocused) {
+  } else if (m_enabled && triggerFocused) {
     triggerBorder = resolveColorSpec(focusRingColorSpec(), this);
   }
 
   m_triggerLabel->setColor(triggerText);
   // A placeholder dims only the text: the chevron still says the control is enabled.
-  m_triggerGlyph->setColor(m_enabled ? colorSpecFromRole(ColorRole::Label1) : triggerText);
+  m_triggerGlyph->setColor(colorSpecFromRole(ColorRole::Label1));
   m_triggerGlyph->setRotation(m_caretProgress * std::numbers::pi_v<float>);
 
   float resolvedBorderWidth = 0.0F;

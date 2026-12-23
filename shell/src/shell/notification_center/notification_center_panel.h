@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/list_reflow.h"
 #include "shell/notification_center/notification_center_model.h"
 #include "shell/panel/panel.h"
 #include "system/icon_resolver.h"
@@ -8,7 +9,6 @@
 #include <memory>
 #include <optional>
 #include <set>
-#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -17,9 +17,9 @@ class ClipboardService;
 class CompositorPlatform;
 class Flex;
 class Glyph;
+class HoverFade;
 class Image;
 class Input;
-class InputArea;
 class Label;
 class NotificationManager;
 class ScrollView;
@@ -56,21 +56,23 @@ protected:
   void doUpdate(Renderer& renderer) override;
 
 private:
-  // Shared by a card's hover handlers and the layout that finds out whether its text was cut.
-  struct CardHover {
-    bool hovered = false;
+  // What a card shows under the pointer. Shared by its hover fade and the layout that finds out whether its text was cut.
+  struct CardMarks {
+    Button* clear = nullptr;
+    Button* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
+    Label* age = nullptr;     // the clear mark takes its place
     bool expandable = false;
+    float shown = 0.0F;
+    void apply() const;
   };
   struct Card {
+    std::uint32_t id = 0;
     Flex* node = nullptr;
-    InputArea* area = nullptr;
-    Flex* clear = nullptr;
-    Flex* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
-    Label* age = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
     bool expanded = false;
-    std::shared_ptr<CardHover> hover;
+    std::shared_ptr<CardMarks> marks;
+    HoverFade* hover = nullptr;
   };
   // A back card of a collapsed stack: `node` clips `card` to the strip it shows under the card in front.
   struct Peek {
@@ -90,10 +92,7 @@ private:
 
   [[nodiscard]] std::string contentKey() const;
   void rebuild();
-  void captureReflow();
-  void collapseGroup(const std::string& key);
   void toggleExpanded(std::uint32_t id);
-  void playReflow();
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
@@ -119,16 +118,8 @@ private:
   Flex* m_list = nullptr;
   std::vector<Card> m_cards;
   std::vector<Peek> m_peeks;
-  // Reflow (rulebook P13): every card, peek and footer under a stable key; a card new to the layout starts at
-  // `from`'s place (its group's front card), so an expanded stack slides out from under it.
-  struct Moving {
-    std::string key;
-    std::string from;
-    Node* node = nullptr;
-  };
-  std::vector<Moving> m_moving;
-  // Scene y of each key before a group toggle; the next layout after the rebuild slides every node from it.
-  std::unordered_map<std::string, float> m_reflowFrom;
+  // Every card, peek and footer; an expanded stack slides out from under its group's front card and folds back under it.
+  ListReflow m_reflow;
   std::vector<IconSlot> m_icons;
   std::set<std::string> m_openGroups;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.

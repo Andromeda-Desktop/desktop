@@ -90,8 +90,8 @@ m=$(mark); action go "[<'file://$A'>]"
 wait_log "$m" "view list" || fail "Alpha did not open in its list view"
 m=$(mark); keys mod control tap 36 mod none                      # Ctrl+J
 wait_log "$m" "view options" || fail "Ctrl+J did not open View Options"
-run "$ANDROMEDA" settle > /dev/null
-run grim "$OUT/view-options.png"
+wait_log "$m" "popup configured" || fail "View Options did not reach the screen"
+run bash -c 'stable_grim "$1"' _ "$OUT/view-options.png"
 keys tap 1
 kill "$FILES_PID" 2> /dev/null || true; wait "$FILES_PID" 2> /dev/null || true
 

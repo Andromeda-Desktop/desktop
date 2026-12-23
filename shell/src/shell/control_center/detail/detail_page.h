@@ -2,6 +2,7 @@
 
 #include "notification/notification.h"
 #include "shell/control_center/sheet/sheet_page.h"
+#include "shell/list_reflow.h"
 
 #include <cstdint>
 #include <functional>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class Button;
@@ -48,6 +50,7 @@ namespace control_center {
 
   // One row of a grouped card (rulebook 9.7): symbol, title, optional second line, trailing value and symbols.
   struct DetailRow {
+    std::string key; // names the row across rebuilds of the page; its title when empty
     std::string glyph;
     std::string title;
     std::string secondary;
@@ -55,6 +58,7 @@ namespace control_center {
     bool monoTitle = false;  // the title is a value in the mono face
     std::vector<RowIcon> icons;
     std::string trailing;
+    Label** trailingLabel = nullptr; // receives the label of `trailing`, for a value that changes in place
     std::vector<std::string> trailingGlyphs;
     // A 24 round avatar before the title: the pixels, else the first icon name or file that resolves; none when neither does.
     std::shared_ptr<const NotificationImageData> avatarImage;
@@ -164,6 +168,7 @@ namespace control_center {
     void doLayout(Renderer& renderer, float contentWidth, float bodyHeight) override;
     void doUpdate(Renderer& renderer) override;
     void rebuild();
+    void nameRows();
     void addSeparator(Flex& card);
 
     Flex* m_root = nullptr;
@@ -179,6 +184,8 @@ namespace control_center {
     std::vector<SliderBinding> m_sliders;
     std::vector<IconSlot> m_icons;
     std::vector<Ellipsized> m_ellipsized;
+    ListReflow m_reflow;
+    std::unordered_map<const Node*, std::string> m_names; // of the sections, cards and rows in the list
   };
 
 } // namespace control_center

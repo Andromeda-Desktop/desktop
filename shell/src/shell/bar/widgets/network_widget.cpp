@@ -260,30 +260,36 @@ void NetworkWidget::doLayout(Renderer& renderer, float containerWidth, float con
 }
 
 void NetworkWidget::setCycling(bool cycling) {
-  if (!cycling || m_animations == nullptr) {
+  if (!cycling) {
     if (m_cycleAnim != 0 && m_animations != nullptr) {
       m_animations->cancel(m_cycleAnim);
     }
     m_cycleAnim = 0;
     return;
   }
-  if (m_cycleAnim != 0) {
+  if (m_cycleAnim != 0 || m_animations == nullptr) {
     return;
   }
+  m_cycleStep = 0;
+  m_glyph->setGlyph(network_display::kWifiCycle[0]);
+  runCycle();
+}
+
+void NetworkWidget::runCycle() {
   constexpr float kCycleMs = 1200.0F;
-  constexpr auto kSteps = static_cast<float>(std::size(network_display::kWifiCycle));
+  constexpr std::size_t kSteps = std::size(network_display::kWifiCycle);
   m_cycleAnim = m_animations->animateTimer(
-      0.0F, kSteps, kCycleMs, Easing::Linear,
-      [this](float step) {
-        const auto index = std::min(static_cast<std::size_t>(step), std::size(network_display::kWifiCycle) - 1);
-        m_glyph->setGlyph(network_display::kWifiCycle[index]);
+      0.0F, static_cast<float>(kSteps), kCycleMs, Easing::Linear,
+      [this](float progress) {
+        const std::size_t step = static_cast<std::size_t>(progress) % kSteps;
+        if (step == m_cycleStep) {
+          return;
+        }
+        m_cycleStep = step;
+        m_glyph->setGlyph(network_display::kWifiCycle[step]);
         requestRedraw();
       },
-      [this] {
-        m_cycleAnim = 0;
-        setCycling(true);
-      },
-      this
+      [this] { runCycle(); }, this
   );
 }
 
@@ -494,7 +500,7 @@ std::vector<TooltipRow> NetworkWidget::buildTooltipRows() const {
       rows.push_back({i18n::tr("bar.widgets.network.ip"), s.ipv4});
     }
 
-    if (m_monitor != nullptr && m_monitor->isRunning()) {
+    if (m_monitor != nullptr) {
       m_monitor->touchSampling();
       const SystemStats stats = m_monitor->latest();
       rows.push_back(

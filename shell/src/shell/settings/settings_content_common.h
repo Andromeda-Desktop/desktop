@@ -62,9 +62,9 @@ namespace settings {
   // Hairline between the rows of a card body.
   void addSettingsRowSeparators(Flex& body, float scale);
   // A full-width chevron row that opens another view or a fold; `trailing` is a muted value or count.
-  [[nodiscard]] std::unique_ptr<Button> makeSettingsLinkRow(std::string_view label, std::string_view trailing, float scale,
-                                                          std::function<void()> onClick,
-                                                          std::string_view glyph = "chevron-right");
+  [[nodiscard]] std::unique_ptr<Flex> makeSettingsLinkRow(std::string_view label, std::string_view trailing, float scale,
+                                                        std::function<void()> onClick,
+                                                        std::string_view glyph = "chevron-right");
 
   [[nodiscard]] std::optional<std::size_t>
   optionIndex(const std::vector<SelectOption>& options, std::string_view value);
@@ -86,14 +86,5 @@ namespace settings {
   [[nodiscard]] std::string
   sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
   [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
-
-  [[nodiscard]] std::string sanitizedIdleBehaviorName(std::string_view text);
-  [[nodiscard]] std::string uniqueIdleBehaviorName(
-      std::string base, const std::vector<IdleBehaviorConfig>& rows,
-      std::optional<std::size_t> ignoreIndex = std::nullopt
-  );
-  void normalizeIdleBehaviorNames(std::vector<IdleBehaviorConfig>& rows);
-  [[nodiscard]] std::string idleBehaviorRowSummary(const IdleBehaviorConfig& row);
-  [[nodiscard]] std::string notificationFilterRowSummary(const NotificationFilterConfig& filter);
 
 } // namespace settings

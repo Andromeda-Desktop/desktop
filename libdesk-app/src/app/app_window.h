@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/app_popover.h"
+#include "app/pane_slide.h"
 #include "core/deferred_close.h"
 #include "core/shown_timer.h"
 #include "ui/controls/context_menu.h"
@@ -230,23 +231,30 @@ public:
     presentAlert(alert, std::move(onCancel));
   }
   void dismissSheet();
-  // Collapses or restores the sidebar on spring.page (the Files Gallery is full-bleed); the header stays in place.
+  // Slides the sidebar out or back on spring.page (the Files Gallery is full-bleed). The window lays out once, for the
+  // state the slide ends at; the sidebar and the pane then move over that layout, and the window buttons stay in place.
   void setSidebarVisible(bool visible);
   // Keep the sidebar out of content layout; reveal from the window edge or pin using the normal toggle.
   void setSidebarFloating(bool floating);
   // Search can take focus in a hidden floating sidebar without pinning it open.
   void revealSidebarForFocus();
-  // Gives the keys to the content when a hiding floating sidebar had them.
+  // Gives the keys to the content when a hiding sidebar had them.
   void setContentFocus(std::function<void()> focus) { m_contentFocus = std::move(focus); }
   // The user's show/hide: this one is saved and restored at the next start.
   void toggleSidebar();
   // The sidebar builds again in place; the content keeps its nodes.
   void rebuildSidebar();
+  // The header accessory builds again in place (setHeaderAccessoryBuilder).
+  void rebuildHeaderAccessory();
   [[nodiscard]] bool sidebarVisible() const noexcept {
     return m_sidebarFloating ? m_floatingSidebarShown : m_sidebarVisible;
   }
-  // Runs once the sidebar spring of setSidebarVisible comes to rest.
-  void setSidebarSettled(std::function<void()> settled) { m_sidebarSettled = std::move(settled); }
+  // Runs before the layout that gives the content a new size (px): the window resized or its sidebar toggled. Content that
+  // sizes its own parts sets them here, and that one layout places them.
+  void setContentSizeCallback(std::function<void(float width, float height)> callback) { m_onContentSize = std::move(callback); }
+  // While the sidebar slides, the content shows itself for a pane `shown` px wide or says how it moves with the pane;
+  // `far` is the pane's width at the other end of the slide. Without one the content travels with the leading edge.
+  void setContentSlide(std::function<PaneContent(float shown, float far)> slide) { m_contentSlide = std::move(slide); }
   // Asks for a new window size (logical px before ui scale). False when the compositor sizes the window: then the
   // size becomes the minimum, so the compositor grows it.
   bool requestSize(std::uint32_t width, std::uint32_t height);
@@ -349,12 +357,13 @@ public:
   void toggleMaximized();
   void toggleFullscreen();
   [[nodiscard]] bool fullscreen() const noexcept;
-  // An interactive resize or the docked sidebar's spring moves the content size: content that depends on its width
-  // waits for the layout after it ends.
+  // An interactive resize moves the content size: content that depends on its width waits for the layout after it ends.
   [[nodiscard]] bool contentSizeMoving() const noexcept;
-  // The content area in surface coordinates (logical px), as of the last layout.
+  // The content area on screen in surface coordinates (logical px); it moves while the sidebar slides.
   using Rect = LayoutRect;
   [[nodiscard]] Rect contentRect() const noexcept { return m_contentRect; }
+  // The content's size in the layout (px): contentRect()'s once no slide runs.
+  [[nodiscard]] std::pair<float, float> contentSize() const noexcept { return m_contentSize; }
   // After each layout (size, scale or fullscreen change).
   void setLayoutCallback(std::function<void()> callback) { m_onLayout = std::move(callback); }
 
@@ -380,7 +389,7 @@ public:
   // The app routes events here only for this window's surface (DeskApp::routePointer, routeKey).
   void onPointerEvent(const PointerEvent& event);
   void onPinchEvent(const PinchEvent& event);
-  void onAxisStop(std::uint32_t axis);
+  void onAxisStop();
   void onKeyboardEvent(const KeyboardEvent& event);
 
   // Builds the scene before the loop runs, while EGL loads: the build needs no GL.
@@ -393,6 +402,11 @@ private:
   void prepareFrame(bool needsLayout);
   void buildScene(Renderer& renderer, float width, float height);
   [[nodiscard]] std::unique_ptr<Flex> buildHeader();
+  [[nodiscard]] std::unique_ptr<Node> takeHeaderAccessory(Flex& row); // built for this header row
+  // `swap` puts a new part into the scene and returns the old one: focus moves to the control with the same key, and
+  // the next layout finds what is under the pointer.
+  void swapPart(const std::function<std::unique_ptr<Node>()>& swap);
+  bool m_hoverStale = false;
   void updateHeaderInset(float sidebarWidth);
   void saveGeometry();
   // xdg_toplevel resize edges under the pointer, 0 outside the band or while maximized.
@@ -436,6 +450,9 @@ private:
   bool m_sheetHandoff = false; // dismissed this turn: a sheet presented now replaces it in place, without a new fade
   float m_sheetMix = 1.0F; // open motion: card opacity, scale 0.96 -> 1 (M31)
   std::uint32_t m_sheetAnim = 0;
+  void setSheetMix(float mix);
+  // Opens or closes from the place and speed on screen; one handle carries both ways.
+  void driveSheet(bool shown, std::function<void()> settled);
   std::function<void()> m_onClosed;
   DeferredClose m_deferredClose;
   std::function<void()> m_onParentLost;
@@ -443,6 +460,10 @@ private:
   bool m_closeRequested = false;
   std::function<bool()> m_closeGuard;
   std::function<void()> m_onLayout;
+  std::function<void(float, float)> m_onContentSize;
+  std::function<PaneContent(float, float)> m_contentSlide;
+  std::pair<float, float> m_contentSize{};
+  bool m_layoutAhead = false; // changes made now are in the layout of this frame
   bool m_sheetAttach = false; // a sheet waits to join the scene without a rebuild
   bool m_sheetDetach = false; // a closed sheet waits to leave it
   Rect m_contentRect;
@@ -480,6 +501,7 @@ private:
   [[nodiscard]] float floatingSidebarHeight(float bodyHeight) const noexcept;
   void showFloatingSidebar(bool shown);
   void placeFloatingSidebar(float height, float margin);
+  [[nodiscard]] bool focusInside(const Node* subtree) const noexcept;
   [[nodiscard]] bool focusInFloatingSidebar() const noexcept;
   InputArea* m_floatingSidebar = nullptr;
   float m_floatingSidebarBuildHeight = 0.0F;
@@ -540,7 +562,24 @@ private:
   void syncSceneLayer(float width, float height, float margin, float radius);
   void sceneTick();
   void wakeScene();
-  float m_sidebarMix = 1.0F; // 0 = collapsed
+  float m_sidebarMix = 1.0F; // how far the sidebar is out on screen: 0 = collapsed
+  bool m_sidebarSliding = false; // the pane is drawn away from its layout
+  // The main pane in the window body; gap: the card's inset at the sidebar's side.
+  struct Pane {
+    float x = 0.0F;
+    float width = 0.0F;
+    float gap = 0.0F;
+  };
+  [[nodiscard]] Pane pane(float bodyWidth, float sidebarMix) const noexcept;
+  [[nodiscard]] float sidebarFullWidth() const noexcept;
+  [[nodiscard]] float dockWidth() const noexcept; // sidebarFullWidth(), or 0 for a floating sidebar
+  void dockSidebar();
+  void showSidebar();
+  [[nodiscard]] float headerLeading(float sidebarWidth) const noexcept;
+  Box* m_sidebarUnder = nullptr; // the sidebar tint under the pane's concave corners; null without them
+  Flex* m_holderNode = nullptr;  // clips the content
+  const Node* m_headerTrail = nullptr; // the first header child that keeps its place at the window's end
+  Box* m_paneTail = nullptr;
   [[nodiscard]] float frameRadius() const noexcept;
   std::optional<int> m_frameRadius;
   float m_cardGap = 0.0F; // contentCard: the inset around the main pane, in surface px
@@ -555,7 +594,6 @@ private:
   Timer m_floatingSidebarTimer;
   bool m_floatingSidebarPendingReveal = false;
   std::function<void()> m_contentFocus;
-  std::function<void()> m_sidebarSettled;
   std::uint32_t m_sidebarAnim = 0;
   std::unique_ptr<ContextMenuPopup> m_menu;
   std::unique_ptr<class SelectDropdownPopup> m_select;

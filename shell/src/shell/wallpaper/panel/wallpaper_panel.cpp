@@ -21,6 +21,7 @@
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/wallpaper/panel/wallpaper_tile.h"
 #include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/wallpaper/wallpaper_selection.h"
 #include "theme/theme_service.h"
 #include "ui/builders.h"
 #include "ui/dialogs/color_picker_dialog.h"
@@ -86,11 +87,7 @@ namespace {
   std::string colorWallpaperPath(const Color& color) { return "color:" + formatRgbHex(color); }
 
   bool wallpaperEntryIsCurrent(const WallpaperEntry& entry, std::string_view currentWallpaperPath) {
-    if (entry.isDir) {
-      return false;
-    }
-    return FileUtils::normalizeWallpaperPath(entry.absPath.string())
-        == FileUtils::normalizeWallpaperPath(currentWallpaperPath);
+    return !entry.isDir && wallpaper::samePicture(entry.absPath.string(), currentWallpaperPath);
   }
 
   [[nodiscard]] WallpaperFavorite wallpaperFavoriteFromTheme(const ThemeConfig& theme) {
@@ -353,8 +350,8 @@ WallpaperPanel::WallpaperPanel(
 )
     : m_wayland(wayland), m_config(config), m_thumbnails(thumbnails), m_scanner(scanner), m_themeService(themeService) {
   if (m_config != nullptr) {
-    m_flatten = m_config->stateBool("wallpaper_panel", "flatten").value_or(false);
-    m_showNames = m_config->config().shell.panel.wallpaperShowNames;
+    m_flatten = wallpaper::includesSubfolders(*m_config);
+    m_showNames = true;
     if (const std::optional<std::string> sort = m_config->stateString("wallpaper_panel", "sort")) {
       m_sortMode = sortModeFromState(*sort);
     }
@@ -382,9 +379,7 @@ void WallpaperPanel::updateHost() {
   }
 }
 
-PanelPlacement WallpaperPanel::panelPlacement() const noexcept {
-  return m_config == nullptr ? PanelPlacement::Attached : m_config->config().shell.panel.wallpaperPlacement;
-}
+PanelPlacement WallpaperPanel::panelPlacement() const noexcept { return PanelPlacement::Attached; }
 
 void WallpaperPanel::create() {
   const float scale = contentScale();
@@ -837,7 +832,7 @@ void WallpaperPanel::onOpen(std::string_view /*context*/) {
     m_filterInput->setValue("");
   }
   syncFlattenButton();
-  const bool showNames = m_config == nullptr || m_config->config().shell.panel.wallpaperShowNames;
+  constexpr bool showNames = true;
   if (showNames != m_showNames) {
     m_showNames = showNames;
     if (m_adapter != nullptr) {
@@ -984,18 +979,10 @@ std::filesystem::path WallpaperPanel::rootDirectoryForSelection() const {
   const ThemeMode mode = wallpaper::effectiveThemeMode(configured, isLight);
 
   const auto& choice = m_monitorChoices[m_selectedMonitorIndex];
-  if (choice.connector.empty() || !wp.perMonitorDirectories) {
+  if (m_wayland == nullptr) {
     return std::filesystem::path(wallpaper::resolveGlobalWallpaperDirectory(wp, mode));
   }
-
-  if (m_wayland != nullptr) {
-    for (const auto& out : m_wayland->outputs()) {
-      if (out.connectorName == choice.connector) {
-        return std::filesystem::path(wallpaper::resolveWallpaperDirectory(wp, out, mode));
-      }
-    }
-  }
-  return std::filesystem::path(wallpaper::resolveGlobalWallpaperDirectory(wp, mode));
+  return std::filesystem::path(wallpaper::selectionDirectory(wp, m_wayland->outputs(), choice.connector, mode));
 }
 
 std::filesystem::path WallpaperPanel::activeDirectoryForSelection() const {
@@ -1010,8 +997,7 @@ std::string WallpaperPanel::currentWallpaperPathForSelection() const {
     return {};
   }
 
-  const auto& choice = m_monitorChoices[m_selectedMonitorIndex];
-  return choice.connector.empty() ? m_config->getDefaultWallpaperPath() : m_config->getWallpaperPath(choice.connector);
+  return wallpaper::selectionWallpaper(*m_config, m_monitorChoices[m_selectedMonitorIndex].connector);
 }
 
 std::optional<Color> WallpaperPanel::selectedFillColor() const {
@@ -1022,9 +1008,7 @@ std::optional<Color> WallpaperPanel::selectedFillColor() const {
   const auto& wp = m_config->config().wallpaper;
   const auto& choice = m_monitorChoices[m_selectedMonitorIndex];
   Color sourceColor;
-  const std::string currentPath =
-      choice.connector.empty() ? m_config->getDefaultWallpaperPath() : m_config->getWallpaperPath(choice.connector);
-  if (parseColorWallpaperPath(currentPath, sourceColor)) {
+  if (parseColorWallpaperPath(wallpaper::selectionWallpaper(*m_config, choice.connector), sourceColor)) {
     return sourceColor;
   }
 
@@ -1040,19 +1024,6 @@ std::optional<Color> WallpaperPanel::selectedFillColor() const {
     return resolveColorSpec(*wp.fillColor);
   }
   return std::nullopt;
-}
-
-std::vector<std::string> WallpaperPanel::allMonitorConnectors() const {
-  std::vector<std::string> connectors;
-  if (m_wayland == nullptr) {
-    return connectors;
-  }
-  for (const auto& out : m_wayland->outputs()) {
-    if (!out.connectorName.empty()) {
-      connectors.push_back(out.connectorName);
-    }
-  }
-  return connectors;
 }
 
 std::string WallpaperPanel::displayNameForWallpaperPath(std::string_view path) {
@@ -1386,8 +1357,7 @@ void WallpaperPanel::toggleFavoriteForPath(const std::string& path) {
   } else {
     std::optional<WallpaperFavorite> preset;
     const std::string currentPath = currentWallpaperPathForSelection();
-    if (!currentPath.empty()
-        && FileUtils::normalizeWallpaperPath(path) == FileUtils::normalizeWallpaperPath(currentPath)) {
+    if (!currentPath.empty() && wallpaper::samePicture(path, currentPath)) {
       preset = wallpaperFavoriteFromTheme(m_config->config().theme);
     }
     m_config->addWallpaperFavorite(path, preset);
@@ -1405,19 +1375,13 @@ void WallpaperPanel::applyWallpaperPath(const std::string& path, const Wallpaper
     return;
   }
 
-  const auto& choice = m_monitorChoices[m_selectedMonitorIndex];
-  const std::optional<std::string> connector =
-      choice.connector.empty() ? std::optional<std::string>{} : std::optional<std::string>{choice.connector};
-  m_config->applyWallpaperSelection(connector, path, applyTheme, allMonitorConnectors());
+  wallpaper::applySelection(
+      *m_config,
+      m_wayland != nullptr ? std::span<const WaylandOutput>(m_wayland->outputs()) : std::span<const WaylandOutput>(),
+      m_monitorChoices[m_selectedMonitorIndex].connector, path, applyTheme
+  );
   rebindGrid();
   syncBrowseChrome();
-}
-
-const WallpaperFavorite* WallpaperPanel::favoriteThemeToApply(std::string_view path) const {
-  if (m_config == nullptr || !m_config->isWallpaperFavorite(path)) {
-    return nullptr;
-  }
-  return m_config->wallpaperFavorite(path);
 }
 
 void WallpaperPanel::selectVisibleIndex(std::size_t index) {
@@ -1752,7 +1716,7 @@ void WallpaperPanel::applyWallpaperFromEntry(const WallpaperEntry& entry) {
   }
 
   const std::string path = entry.absPath.string();
-  applyWallpaperPath(path, favoriteThemeToApply(path));
+  applyWallpaperPath(path, m_config != nullptr ? wallpaper::favoriteTheme(*m_config, path) : nullptr);
   kLog.info(
       "applied wallpaper {} to {}", path,
       m_selectedMonitorIndex == 0 ? "ALL" : m_monitorChoices[m_selectedMonitorIndex].connector

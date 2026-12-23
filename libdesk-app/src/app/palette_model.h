@@ -8,8 +8,8 @@
 #include <string_view>
 #include <vector>
 
-// The command palette's rows and its fuzzy ranking (Ctrl+Shift+P). No UI.
-namespace command_palette {
+// The command palette's rows and its fuzzy ranking. No UI.
+namespace desk::palette {
 
   enum class Kind : std::uint8_t { Session, Action, Theme };
 
@@ -25,6 +25,8 @@ namespace command_palette {
     std::string glyph;                     // symbol name; a theme row shows its swatch instead
     bool danger = false;                   // the symbol in danger_text (a failed command)
     std::array<std::uint32_t, 3> swatch{}; // a theme's surface, accent and one ANSI colour, 0xRRGGBBAA
+    bool subAtEnd = false;                 // the sub sits at the row's end, in place of the trailing text
+    std::string terms;                     // matched after the sub, never shown
   };
 
   struct Fuzzy {
@@ -36,7 +38,8 @@ namespace command_palette {
     std::size_t item = 0;
     float score = 0.0F;
     std::vector<std::uint32_t> hits;    // in the label
-    std::vector<std::uint32_t> subHits; // in the sub, when only the sub matched
+    std::vector<std::uint32_t> subHits; // in the sub, when the label did not match
+    int tier = 0;                       // 0: label or inline sub, 1: a sub at the row's end, 2: terms
   };
 
   // Subsequence match, case-blind for ASCII; spaces in the query are ignored.
@@ -44,9 +47,10 @@ namespace command_palette {
   // little lower. nullopt: no match.
   [[nodiscard]] std::optional<Fuzzy> fuzzy(std::string_view query, std::string_view text);
 
-  // Usable rows first, then rows that cannot run; each group by score, best
-  // first, ties in item order. A query that starts with "theme" lists only themes
-  // and matches the rest of it.
-  [[nodiscard]] std::vector<Match> rank(std::string_view query, std::span<const Item> items);
+  // Usable rows first, then rows that cannot run; each group by tier, then by
+  // score, best first, ties in item order: an empty query lists all. With
+  // `themePrefix` a query that starts with "theme" lists only themes and matches
+  // the rest of it.
+  [[nodiscard]] std::vector<Match> rank(std::string_view query, std::span<const Item> items, bool themePrefix = true);
 
-} // namespace command_palette
+} // namespace desk::palette

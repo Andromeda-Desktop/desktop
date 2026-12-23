@@ -116,7 +116,7 @@ DetailsPane::DetailsPane(ThumbnailService* thumbnails, Actions actions)
 
 DetailsPane::~DetailsPane() { *m_alive = false; }
 
-std::unique_ptr<Node> DetailsPane::build(float scale) {
+std::unique_ptr<Flex> DetailsPane::build(float scale) {
   m_scale = scale;
   // The 0.5 px sep hairline on the left edge (mockup .info border-left), then the content column.
   auto pane = ui::row({.align = FlexAlign::Stretch});

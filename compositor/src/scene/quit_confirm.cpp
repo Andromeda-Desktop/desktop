@@ -111,7 +111,7 @@ namespace andromeda {
     wlr_box outputBox{};
     bool haveOutput = false;
     if (output != nullptr) {
-      scale = std::max(1.0, std::ceil(static_cast<double>(output->scale)));
+      scale = rasterScale(output);
       wlr_output_layout_get_box(m_server.outputLayout(), output, &outputBox);
       outputLogicalWidth = outputBox.width;
       haveOutput = true;
@@ -241,14 +241,8 @@ namespace andromeda {
     wlr_scene_rect_set_corner_radius(panelRect, nestedRadius(cornerRadius, kBorderWidth));
     (void)panelRect;
 
-    wlr_scene_buffer* sceneBuf = wlr_scene_buffer_create(m_tree, rendered.buffer);
-    wlr_buffer_drop(rendered.buffer); // scene holds the lock
-    if (sceneBuf != nullptr) {
-      // Map device-pixel buffer to logical output size; pass clicks through
-      // (the click-cancel is global in Cursor::handleButton).
-      wlr_scene_buffer_set_dest_size(sceneBuf, rendered.logicalWidth, rendered.logicalHeight);
-      sceneBuf->point_accepts_input = [](wlr_scene_buffer*, double*, double*) -> bool { return false; };
-    }
+    // Clicks pass through: the click-cancel is global in Cursor::handleButton.
+    addTextNode(m_tree, rendered);
 
     // Position: centered on both axes of the preferred output.
     if (haveOutput) {

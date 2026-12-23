@@ -52,10 +52,13 @@ private:
   void measure(Renderer& renderer);
   void apply(const GreetingFrame& frame);
   void startHold();
+  void fadeOut();
   void cancel();
 
+  struct Root;
+
   AnimationManager* m_animations = nullptr;
-  Node* m_root = nullptr;
+  Root* m_root = nullptr;
   // Write and Type reveal the line from the left inside this clip.
   Node* m_clip = nullptr;
   Label* m_outline = nullptr;

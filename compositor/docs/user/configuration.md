@@ -55,7 +55,7 @@ files = [
 
 [include.optional]
 files = [
-  "~/.config/andromeda/noctalia.toml",
+  "~/.config/andromeda/andromeda-shell.toml",
 ]
 ```
 
@@ -74,7 +74,7 @@ If any included file defines `[drm]`, also declare `[drm]` in the main file. Thi
 
 ## Settings made in a settings app
 
-Changes made from a desktop settings app (Noctalia's Settings) are written to
+Changes made from a desktop settings app (Andromeda's Settings) are written to
 `settings.toml` next to `config.toml`. Andromeda loads it after `config.toml` and
 its includes, without an include line, so a value chosen in the app wins over
 the same key written by hand. Resetting a setting in the app removes it from
@@ -105,7 +105,7 @@ Overrides live in memory only. They are never written to a file and last until t
 
 ```toml
 [general]
-autostart = ["noctalia", "kitty"]
+autostart = ["andromeda-shell", "kitty"]
 mod_key = "Super"
 xwayland = true
 xwayland_native_resolution = false
@@ -169,7 +169,7 @@ ELECTRON_OZONE_PLATFORM_HINT = "auto"
 SDL_VIDEODRIVER = "wayland"
 ```
 
-These variables apply to Andromeda and commands started in its session. In a managed native session, they are also published to the systemd user manager for session services such as Noctalia. Nested sessions do not modify the host session environment.
+These variables apply to Andromeda and commands started in its session. In a managed native session, they are also published to the systemd user manager for session services such as the Andromeda shell. Nested sessions do not modify the host session environment.
 
 Names must match `[A-Za-z_][A-Za-z0-9_]*`, and values must be strings. Andromeda owns its display, input-emulation, and session variables, so this section cannot override `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY`, `ANDROMEDA_SOCKET`, `LIBEI_SOCKET`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP`, or `XDG_SESSION_TYPE`.
 

@@ -9,6 +9,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/chrome_windows.h"
 #include "shell/dock/dock_geometry.h"
 #include "shell/dock/dock_items.h"
 #include "ui/surface_shadow.h"
@@ -29,14 +30,7 @@ namespace shell::dock {
 
   namespace {
 
-    [[nodiscard]] bool dockUsesSlideAutoHide(const DockConfig& cfg, const DockInstance& instance) noexcept {
-      if (cfg.smartAutoHide) {
-        return !instance.smartAutoHidePinnedVisible;
-      }
-      return cfg.autoHide;
-    }
-
-    [[nodiscard]] bool dockUsesAnyAutoHide(const DockConfig& cfg) noexcept { return cfg.autoHide || cfg.smartAutoHide; }
+    constexpr float kDockBackgroundOpacity = 0.70F;
 
     void applyDockScrollOffset(DockInstance& instance, const DockConfig& cfg) {
       if (instance.row == nullptr) {
@@ -92,11 +86,11 @@ namespace shell::dock {
     }
   }
 
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& cfg) {
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& /*cfg*/) {
     if (instance.slideRoot == nullptr) {
       return;
     }
-    if (dockUsesSlideAutoHide(cfg, instance) || instance.hideOpacity < 0.999F) {
+    if (!instance.shown || instance.hideOpacity < 0.999F) {
       const float t = 1.0F - instance.hideOpacity;
       instance.slideRoot->setPosition(instance.slideHiddenDx * t, instance.slideHiddenDy * t);
     } else {
@@ -104,9 +98,7 @@ namespace shell::dock {
     }
   }
 
-  // Match the bar: while slid away use the edge strip (or full surface when pinned/hovered).
-  // Never hit-test the slide-translated panel — that goes off-surface when smart_auto_hide
-  // flips to pinned before hideOpacity recovers (dock rebuild on a new window).
+  // Never hit-test the slide-translated panel — it goes off-surface when hiding reverses before hideOpacity recovers.
   void
   syncDockAutoHideInputRegion(DockInstance& instance, const DockConfig& cfg, DockPanelGeometry panelGeometry) {
     if (instance.surface == nullptr) {
@@ -131,14 +123,14 @@ namespace shell::dock {
       return;
     }
 
-    if (!dockUsesAnyAutoHide(cfg)) {
+    if (shell::chromeReservesEdge(cfg.hide)) {
       instance.surface->setInputRegion(
           shell::dock::computeInputRegion(cfg, panelGeometry, surfW, surfH, false, instance.fractionalScale)
       );
       return;
     }
 
-    const bool fullSurface = instance.pointerInside || (cfg.smartAutoHide && instance.smartAutoHidePinnedVisible);
+    const bool fullSurface = instance.pointerInside || (cfg.hide == shell::ChromeHiding::WhenCovered && instance.shown);
     if (fullSurface) {
       instance.surface->setInputRegion({InputRect{0, 0, surfW, surfH}});
       return;
@@ -155,28 +147,8 @@ namespace shell::dock {
     }
     instance.shapeClip = clip;
     instance.shape->set(DskSurfaceClient::Property::Clip, clip);
-    const auto concave = dockConcaveShape(cfg);
-    // One radius per shape: the convex corners'. The concave corners face the screen edge.
-    int edge = 0;
-    double flare = 0.0;
-    double radius = concave.radii.tl;
-    if (concave.corners.bl == CornerShape::Concave && concave.corners.br == CornerShape::Concave) {
-      edge = 3;
-      flare = concave.logicalInset.left;
-    } else if (concave.corners.tl == CornerShape::Concave && concave.corners.tr == CornerShape::Concave) {
-      edge = 1;
-      flare = concave.logicalInset.left;
-      radius = concave.radii.bl;
-    } else if (concave.corners.tl == CornerShape::Concave && concave.corners.bl == CornerShape::Concave) {
-      edge = 4;
-      flare = concave.logicalInset.top;
-      radius = concave.radii.tr;
-    } else if (concave.corners.tr == CornerShape::Concave && concave.corners.br == CornerShape::Concave) {
-      edge = 2;
-      flare = concave.logicalInset.top;
-    }
+    const double radius = dockCornerRadius(cfg);
     instance.shape->set(DskSurfaceClient::Property::Radius, {std::min({radius, clip[2] * 0.5, clip[3] * 0.5}), 0.0, 0.0, 0.0});
-    instance.shape->set(DskSurfaceClient::Property::Join, {static_cast<double>(edge), flare, 0.0, 0.0});
   }
 
   void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end) {
@@ -187,7 +159,6 @@ namespace shell::dock {
     const float shiftStart = start - instance.zoomGrow[0];
     instance.zoomGrow = {start, end};
     const bool vert = shell::dock::isVerticalEdge(cfg.position);
-    const auto concave = dockConcaveShape(cfg);
     DockPanelGeometry grown = instance.restPanel;
     if (vert) {
       grown.panelY -= start;
@@ -197,15 +168,13 @@ namespace shell::dock {
       grown.panelW += start + end;
     }
     // The hover tick owns these sizes: setFrameSize, since a layout of slideRoot would put the row items back at rest.
-    const float panelW = grown.panelW + concave.logicalInset.left + concave.logicalInset.right;
-    const float panelH = grown.panelH + concave.logicalInset.top + concave.logicalInset.bottom;
-    instance.panel->setPosition(grown.panelX - concave.logicalInset.left, grown.panelY - concave.logicalInset.top);
-    instance.panel->setFrameSize(panelW, panelH);
+    instance.panel->setPosition(grown.panelX, grown.panelY);
+    instance.panel->setFrameSize(grown.panelW, grown.panelH);
     if (instance.shadow != nullptr) {
       instance.shadow->setPosition(
           instance.shadow->x() - (vert ? 0.0F : shiftStart), instance.shadow->y() - (vert ? shiftStart : 0.0F)
       );
-      instance.shadow->setFrameSize(panelW, panelH);
+      instance.shadow->setFrameSize(grown.panelW, grown.panelH);
     }
     if (vert) {
       instance.viewport->setPosition(instance.viewport->x(), grown.panelY);
@@ -232,9 +201,6 @@ namespace shell::dock {
     // Compositor blur is independent of scene opacity — clear it while auto-hide
     // has faded the dock out so a transparent buffer does not leave a blur halo.
     const bool visible = dockGlassVisible(instance, cfg);
-    if (instance.dsk != nullptr) {
-      instance.dsk->setBackdropProbe(visible && adaptiveLiquid(instance.dsk->hasTintProperty()));
-    }
     if (!visible) {
       if (instance.shape != nullptr) {
         setDockShapeClip(instance, cfg, {});
@@ -246,19 +212,14 @@ namespace shell::dock {
     if (instance.panel == nullptr) {
       return;
     }
-    const auto concave = dockConcaveShape(cfg);
     float absX = 0.0F;
     float absY = 0.0F;
     Node::absolutePosition(instance.panel, absX, absY);
 
-    const float insetL = concave.logicalInset.left;
-    const float insetT = concave.logicalInset.top;
-    const float insetR = concave.logicalInset.right;
-    const float insetB = concave.logicalInset.bottom;
-    const double x = absX + insetL;
-    const double y = absY + insetT;
-    const double w = instance.panel->width() - insetL - insetR;
-    const double h = instance.panel->height() - insetT - insetB;
+    const double x = absX;
+    const double y = absY;
+    const double w = instance.panel->width();
+    const double h = instance.panel->height();
     if (instance.shape != nullptr) {
       // Unrounded: the compositor draws the shape's edge and rim at the sub-pixel place of the panel's own border.
       setDockShapeClip(instance, cfg, {x, y, w, h});
@@ -267,7 +228,7 @@ namespace shell::dock {
     // Without dsk shapes: the card owner sends the region.
     instance.surface->setGlassCard(GlassCard{
         .rect = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h)},
-        .radius = glassCorners(concave.corners, concave.radii, static_cast<float>(std::min(w, h)) * 0.5F, false),
+        .radius = std::clamp(dockCornerRadius(cfg), 0.0F, std::max(0.0F, static_cast<float>(std::min(w, h)) * 0.5F)),
     });
   }
 
@@ -279,21 +240,13 @@ namespace shell::dock {
     }
     if (instance.dsk == nullptr) {
       instance.dsk = instance.surface->dsk();
-      if (instance.dsk != nullptr && !instance.dsk->hasShapeLuminance()) {
-        instance.dsk->setOnLuminance([inst = &instance](float value) {
-          if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true)
-              && inst->liquidAppearance.sample({value, value, value})) {
-            applyPanelPalette(*inst, inst->config);
-            inst->surface->requestRedraw();
-          }
-        });
-      }
     }
     if (instance.dsk != nullptr && instance.dsk->hasShapes() && instance.shape == nullptr) {
       instance.shape = std::make_unique<DskShapeClient>(*instance.dsk);
-      instance.shape->setOnLuminance([inst = &instance](glass::BackdropSample sample) {
-        if (dockGlassVisible(*inst, inst->config) && adaptiveLiquid(true) && inst->liquidAppearance.sample(sample)) {
-          applyPanelPalette(*inst, inst->config);
+      instance.shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
+        inst->glassInk.take(ink);
+        if (inst->sceneRoot != nullptr) {
+          inst->glassInk.show(*inst->sceneRoot, glass::Role::Dock, animate);
           inst->surface->requestRedraw();
         }
       });
@@ -309,10 +262,11 @@ namespace shell::dock {
 
     const auto& shadowConfig = deps.config.config().shell.shadow;
     const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h);
-    const auto concave = shell::dock::dockConcaveShape(cfg);
+    const float cornerRadius = shell::dock::dockCornerRadius(cfg);
+    const Radii radii{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
     if (instance.shape != nullptr) {
       // Level 1 = the float plane (tokens elevation.e2), as the bar islands.
-      const bool shadow = ui::surface_shadow::enabled(cfg.shadow, shadowConfig);
+      const bool shadow = ui::surface_shadow::enabled(true, shadowConfig);
       instance.shape->set(DskSurfaceClient::Property::Elevation, {shadow ? 1.0 : 0.0, 0.0, 0.0, 0.0});
     }
 
@@ -328,17 +282,15 @@ namespace shell::dock {
 
       // Shadow
       // A dock shape gets its shadow from the compositor (elevation).
-      if (instance.shape == nullptr && ui::surface_shadow::enabled(cfg.shadow, shadowConfig)) {
+      if (instance.shape == nullptr && ui::surface_shadow::enabled(true, shadowConfig)) {
         instance.shadow = static_cast<Box*>(instance.slideRoot->addChild(ui::box()));
       }
 
       // Panel background (icons render as a sibling so magnification can extend past the capsule).
       instance.panel = static_cast<Box*>(instance.slideRoot->addChild(
           ui::box({
-              .configure = [concave](Box& box) {
-                box.setCornerShapes(concave.corners);
-                box.setLogicalInset(concave.logicalInset);
-                box.setRadii(concave.radii);
+              .configure = [radii](Box& box) {
+                box.setRadii(radii);
                 box.setClipChildren(false);
               },
           })
@@ -403,12 +355,11 @@ namespace shell::dock {
         callbacks.rebuildItems(instance);
       }
 
-      if (dockUsesAnyAutoHide(cfg)) {
-        instance.smartAutoHidePinnedVisible =
-            cfg.smartAutoHide && smartAutoHideWantsPinnedVisible(deps.platform, instance.output);
+      instance.restPanel = panelGeometry;
+      if (!shell::chromeReservesEdge(cfg.hide)) {
+        instance.shown = dockShouldShow(instance, deps.platform, shadowConfig, false);
         instance.slideRoot->setOpacity(1.0F);
-        const bool startHidden =
-            instance.visibility.aside() || (cfg.smartAutoHide ? !instance.smartAutoHidePinnedVisible : cfg.autoHide);
+        const bool startHidden = instance.visibility.aside() || !instance.shown;
         instance.hideOpacity = startHidden ? 0.0F : 1.0F;
       } else if (instance.transitionArrival) {
         instance.slideRoot->setOpacity(1.0F);
@@ -424,10 +375,7 @@ namespace shell::dock {
 
       instance.surface->setSceneRoot(instance.sceneRoot.get());
     } else {
-      // Update corner shapes/radii/inset on reconfigure.
-      instance.panel->setCornerShapes(concave.corners);
-      instance.panel->setLogicalInset(concave.logicalInset);
-      instance.panel->setRadii(concave.radii);
+      instance.panel->setRadii(radii);
     }
 
     // Update root size on reconfigure.
@@ -442,34 +390,21 @@ namespace shell::dock {
       const auto shadowOffsetX = static_cast<float>(shadowOff.x);
       const auto shadowOffsetY = static_cast<float>(shadowOff.y);
       const RoundedRectStyle shadowStyle = ui::surface_shadow::style(
-          shadowConfig, Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity),
-          ui::surface_shadow::Shape{
-              .corners = concave.corners, .logicalInset = concave.logicalInset, .radius = concave.radii
-          }
+          shadowConfig, Style::glassTint(glass::Kind::Shape, kDockBackgroundOpacity),
+          ui::surface_shadow::Shape{.radius = radii}
       );
       instance.shadow->setStyle(shadowStyle);
       instance.shadow->setZIndex(-1);
-      instance.shadow->setPosition(
-          panelGeometry.panelX - concave.logicalInset.left + shadowOffsetX,
-          panelGeometry.panelY - concave.logicalInset.top + shadowOffsetY
-      );
-      instance.shadow->setSize(
-          panelGeometry.panelW + concave.logicalInset.left + concave.logicalInset.right,
-          panelGeometry.panelH + concave.logicalInset.top + concave.logicalInset.bottom
-      );
+      instance.shadow->setPosition(panelGeometry.panelX + shadowOffsetX, panelGeometry.panelY + shadowOffsetY);
+      instance.shadow->setSize(panelGeometry.panelW, panelGeometry.panelH);
     }
 
     // Panel
     instance.restPanel = panelGeometry;
     instance.zoomGrow = {};
     applyPanelPalette(instance, cfg);
-    instance.panel->setPosition(
-        panelGeometry.panelX - concave.logicalInset.left, panelGeometry.panelY - concave.logicalInset.top
-    );
-    instance.panel->setSize(
-        panelGeometry.panelW + concave.logicalInset.left + concave.logicalInset.right,
-        panelGeometry.panelH + concave.logicalInset.top + concave.logicalInset.bottom
-    );
+    instance.panel->setPosition(panelGeometry.panelX, panelGeometry.panelY);
+    instance.panel->setSize(panelGeometry.panelW, panelGeometry.panelH);
 
     // The viewport follows the visible pill on its main axis and spans the surface on its cross axis,
     // allowing magnified icons to grow away from the screen edge without escaping past the pill ends.
@@ -497,7 +432,7 @@ namespace shell::dock {
     shell::dock::syncDockItemRestPositions(instance, cfg);
     // The layout put the icons and pill back at rest while the zoom state keeps its scales: re-apply it in this frame,
     // or the icons show rest sizes until the zoom changes (a tap on the launcher rebuilds the dock).
-    if (instance.hoverPointerValid || instance.hoverAmount > 0.0F) {
+    if (shell::dock::hoverZoomRunning(instance)) {
       (void)shell::dock::updateHoverZoom(instance, instance.snapshot, 0.0F, true);
     }
 
@@ -530,26 +465,32 @@ namespace shell::dock {
   void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
     if (instance.panel == nullptr)
       return;
+    if (instance.shape != nullptr && instance.dsk->hasGlassRoles() && cfg.compositorBlur) {
+      instance.shape->set(DskSurfaceClient::Property::Role, DskSurfaceClient::roleValue(glass::Role::Dock));
+      if (instance.sceneRoot != nullptr) {
+        instance.glassInk.show(*instance.sceneRoot, glass::Role::Dock);
+      }
+      instance.panel->setFill(clearColorSpec());
+      return;
+    }
     const bool liquid = instance.dsk != nullptr && instance.dsk->hasLiquidProperty() && !Style::reduceTransparency();
     const bool compositorTint = liquid && instance.dsk->hasTintProperty() && cfg.compositorBlur && Style::compositorDrawsTint();
-    auto& appearance = instance.liquidAppearance;
-    if (!adaptiveLiquid(compositorTint)) {
-      appearance.reset();
-    }
     if (instance.sceneRoot != nullptr) {
-      appearance.apply(*instance.sceneRoot);
+      instance.sceneRoot->setInkLift(std::nullopt);
+      applyIslandTone(*instance.sceneRoot);
     }
+    const Node* root = instance.sceneRoot.get();
     if (instance.shape != nullptr) {
-      appearance.send(*instance.shape, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
-    } else if (instance.dsk != nullptr && instance.dsk->hasLiquidProperty()) {
-      appearance.send(*instance.dsk, *instance.dsk, liquid, compositorTint, instance.sceneRoot.get());
+      sendPlainGlass(*instance.shape, *instance.dsk, Style::islandGlass(), liquid, compositorTint, root);
+    } else if (liquid) {
+      sendPlainGlass(*instance.dsk, *instance.dsk, Style::islandGlass(), true, compositorTint, root);
     }
     // The compositor draws the tint (dsk v9): the dock paints no material fill.
     const float opacity = compositorTint ? 0.0F
         : liquid                         ? Style::islandGlass().tint
-                                         : Style::glassTint(glass::Kind::Shape, cfg.backgroundOpacity);
+                                         : Style::glassTint(glass::Kind::Shape, kDockBackgroundOpacity);
     instance.panel->setFill(colorSpecFromRole(materialRole(), opacity));
-    instance.panel->setBorder(cfg.border, cfg.borderWidth);
+    instance.panel->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.0F);
   }
 
   void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
@@ -599,7 +540,7 @@ namespace shell::dock {
 
   void revealAutoHideDock(DockInstance& inst) {
     const auto& cfg = inst.config;
-    if (!dockUsesAnyAutoHide(cfg) || inst.surface == nullptr || inst.slideRoot == nullptr) {
+    if (shell::chromeReservesEdge(cfg.hide) || inst.surface == nullptr || inst.slideRoot == nullptr) {
       return;
     }
 
@@ -631,9 +572,10 @@ namespace shell::dock {
     if (!inst.visibility.following()) {
       TooltipManager::instance().forceDestroy();
       // What the dock shows with the overview closed: an auto-hide dock stays as it was, a fixed one is shown.
-      const float rest = dockUsesAnyAutoHide(inst.config) && !inst.visibility.aside() ? inst.hideOpacity
-                         : dockUsesAnyAutoHide(inst.config)                           ? 0.0F
-                                                                                      : 1.0F;
+      const bool autoHiding = !shell::chromeReservesEdge(inst.config.hide);
+      const float rest = autoHiding && !inst.visibility.aside() ? inst.hideOpacity
+                         : autoHiding                           ? 0.0F
+                                                                : 1.0F;
       if (const auto running = inst.visibility.apply(DockVisibility::FollowBegan{.rest = rest}).cancel) {
         inst.animations.cancel(*running);
       }
@@ -656,9 +598,9 @@ namespace shell::dock {
       startHideFadeOut(inst);
       return;
     }
-    // Back to the auto-hide state: an auto-hide dock stays away until hovered or smart auto-hide pins it.
+    // Back to the auto-hide state: an auto-hide dock stays away unless chromeShown wants it visible.
     syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
-    if (!dockUsesAnyAutoHide(inst.config)) {
+    if (shell::chromeReservesEdge(inst.config.hide)) {
       animateDockHide(inst, 1.0F);
     }
     if (inst.surface) {
@@ -666,49 +608,61 @@ namespace shell::dock {
     }
   }
 
-  static bool workspaceKeyMatchesAssignment(std::string_view assignmentKey, const Workspace& workspace) {
-    if (assignmentKey.empty()) {
-      return false;
+  ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
+    const DockConfig& cfg = instance.config;
+    const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
+    const auto geometry = shell::dock::computeSurfaceGeometry(
+        cfg, shadowConfig, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
+        instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
+        instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
+    );
+    const auto outW = static_cast<float>(instance.outputLogicalWidth);
+    const auto outH = static_cast<float>(instance.outputLogicalHeight);
+    const auto surfW = static_cast<float>(
+        instance.surface != nullptr && instance.surface->width() > 0 ? instance.surface->width() : geometry.surfaceW
+    );
+    const auto surfH = static_cast<float>(
+        instance.surface != nullptr && instance.surface->height() > 0 ? instance.surface->height() : geometry.surfaceH
+    );
+    float originX = 0.0F;
+    float originY = 0.0F;
+    if (shell::dock::isVerticalEdge(cfg.position)) {
+      originY = (outH - surfH) * 0.5F;
+      originX = cfg.position == DockEdge::Right ? outW - static_cast<float>(geometry.marginRight) - surfW
+                                                : static_cast<float>(geometry.marginLeft);
+    } else {
+      originX = (outW - surfW) * 0.5F;
+      originY = cfg.position == DockEdge::Bottom ? outH - static_cast<float>(geometry.marginBottom) - surfH
+                                                 : static_cast<float>(geometry.marginTop);
     }
-    if (!workspace.id.empty() && assignmentKey == workspace.id) {
-      return true;
-    }
-    if (!workspace.name.empty() && assignmentKey == workspace.name) {
-      return true;
-    }
-    return workspace.index > 0 && assignmentKey == std::to_string(workspace.index);
+    const DockPanelGeometry panel = instance.restPanel.panelW > 0.0F && instance.restPanel.panelH > 0.0F
+        ? instance.restPanel
+        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH);
+    return {
+        .x = originX + panel.panelX,
+        .y = originY + panel.panelY,
+        .width = panel.panelW,
+        .height = panel.panelH,
+    };
   }
 
-  bool activeWorkspaceHasWindows(const CompositorPlatform& platform, wl_output* output) {
-    const auto workspaces = platform.workspaces(output);
-    const auto active = std::ranges::find_if(workspaces, [](const Workspace& w) { return w.active; });
-    if (active == workspaces.end()) {
-      return false;
-    }
-    const auto assignments = platform.workspaceWindowAssignments(output);
-    for (const auto& assignment : assignments) {
-      if (assignment.minimizeState.has_value() && assignment.minimizeState->minimized) {
-        continue;
-      }
-      if (workspaceKeyMatchesAssignment(assignment.workspaceKey, *active)) {
-        return true;
-      }
-    }
-    if (!assignments.empty()) {
-      return false;
-    }
-    if (platform.hasUnminimizedToplevels(output) == false) {
-      return false;
-    }
-    return active->occupied;
-  }
-
-  bool smartAutoHideWantsPinnedVisible(const CompositorPlatform& platform, wl_output* output) {
-    // The Andromeda overview sends the dock away instead (setOverviewSteppedAside).
-    if (platform.hasOverviewState() && platform.isOverviewOpen() && !platform.overviewStepsChromeAside()) {
-      return true;
-    }
-    return !activeWorkspaceHasWindows(platform, output);
+  bool dockShouldShow(
+      const DockInstance& instance, const CompositorPlatform& platform,
+      const ShellConfig::ShadowConfig& shadowConfig, bool held
+  ) {
+    const bool overview =
+        platform.hasOverviewState() && platform.isOverviewOpen() && !platform.overviewStepsChromeAside();
+    const bool covered = instance.config.hide == ChromeHiding::WhenCovered
+        && chromeCovered(dockRestPanelRect(instance, shadowConfig), chromeWindowRects(platform, instance.output));
+    return chromeShown(
+        instance.config.hide,
+        ChromeHidingFacts{
+            .covered = covered,
+            .pointerInside = instance.pointerInside,
+            .held = held,
+            .overview = overview,
+        }
+    );
   }
 
 } // namespace shell::dock

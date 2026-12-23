@@ -1,6 +1,5 @@
 #include "input/cursor.h"
 
-#include "input/event_time.h"
 #include "input/seat.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
@@ -12,11 +11,6 @@
 
 
 namespace andromeda {
-
-  namespace {
-    constexpr int kDataDragEdgeScrollTickMs = 16;
-    constexpr uint32_t kDataDragEdgeScrollMaxElapsedMs = 50;
-  } // namespace
 
   Workspace* Cursor::dataDragEdgeScrollTarget(double* speed) const {
     *speed = 0;
@@ -80,7 +74,7 @@ namespace andromeda {
       m_dataDragEdgeScrollSpeed = speed;
       return;
     }
-    if (m_dataDragEdgeScrollTimer == nullptr) {
+    if (m_dataDragEdgeScrollTimer == nullptr && edge.delayMs > 0) {
       m_dataDragEdgeScrollTimer =
           wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDataDragEdgeScrollTimer, this);
       if (m_dataDragEdgeScrollTimer == nullptr) {
@@ -88,76 +82,81 @@ namespace andromeda {
       }
     }
     m_dataDragEdgeScrollWorkspace = workspace;
+    m_dataDragEdgeScrollOutput = workspace->group()->output();
     m_dataDragEdgeScrollSpeed = speed;
-    m_dataDragEdgeScrollLastMsec = 0;
-    m_dataDragEdgeScrollPending = true;
-    if (edge.delayMs > 0) {
+    m_dataDragEdgeScrollLastMsec.reset();
+    m_dataDragEdgeScrollPending = edge.delayMs > 0;
+    if (m_dataDragEdgeScrollPending) {
       wl_event_source_timer_update(m_dataDragEdgeScrollTimer, edge.delayMs);
     } else {
-      handleDataDragEdgeScrollTimer();
+      m_dataDragEdgeScrollOutput->requestFrame();
     }
   }
 
   void Cursor::cancelDataDragEdgeScroll() {
-    // The timer runs only while an edge scroll waits or ticks; this runs on every drag motion.
-    if (m_dataDragEdgeScrollTimer != nullptr && (m_dataDragEdgeScrollPending || m_dataDragEdgeScrollWorkspace != nullptr)) {
+    // The timer is armed only while an edge scroll waits; this runs on every drag motion.
+    if (std::exchange(m_dataDragEdgeScrollPending, false)) {
       wl_event_source_timer_update(m_dataDragEdgeScrollTimer, 0);
     }
     m_dataDragEdgeScrollWorkspace = nullptr;
+    m_dataDragEdgeScrollOutput = nullptr;
     m_dataDragEdgeScrollSpeed = 0;
-    m_dataDragEdgeScrollLastMsec = 0;
-    m_dataDragEdgeScrollPending = false;
+    m_dataDragEdgeScrollLastMsec.reset();
   }
 
   int Cursor::onDataDragEdgeScrollTimer(void* data) {
-    return static_cast<Cursor*>(data)->handleDataDragEdgeScrollTimer();
+    auto* self = static_cast<Cursor*>(data);
+    self->m_dataDragEdgeScrollPending = false;
+    double speed = 0;
+    if (const Workspace* workspace = self->dataDragEdgeScrollTarget(&speed); workspace != nullptr) {
+      workspace->group()->output()->requestFrame();
+    } else {
+      self->cancelDataDragEdgeScroll();
+    }
+    return 0;
   }
 
-  int Cursor::handleDataDragEdgeScrollTimer() {
+  Cursor::EdgeScroll::EdgeScroll(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->registerAnimatable(this); }
+
+  Cursor::EdgeScroll::~EdgeScroll() { m_cursor.m_server->unregisterAnimatable(this); }
+
+  bool Cursor::EdgeScroll::hasActiveAnimations() const {
+    return m_cursor.m_dataDragEdgeScrollWorkspace != nullptr && !m_cursor.m_dataDragEdgeScrollPending;
+  }
+
+  bool Cursor::EdgeScroll::animatesOn(const Output* output) const {
+    return hasActiveAnimations() && m_cursor.m_dataDragEdgeScrollOutput == output;
+  }
+
+  bool Cursor::tickDataDragEdgeScroll(double nowMsec) {
     double speed = 0;
     Workspace* workspace = dataDragEdgeScrollTarget(&speed);
     const int direction = (speed > 0) - (speed < 0);
     const int activeDirection = (m_dataDragEdgeScrollSpeed > 0) - (m_dataDragEdgeScrollSpeed < 0);
     if (workspace == nullptr) {
       cancelDataDragEdgeScroll();
-      return 0;
+      return false;
     }
     if (workspace != m_dataDragEdgeScrollWorkspace || direction != activeDirection) {
       updateDataDragEdgeScroll();
-      return 0;
+      return m_edgeScroll.hasActiveAnimations();
     }
     m_dataDragEdgeScrollSpeed = speed;
 
-    const uint32_t now = monotonicMsec();
-    if (m_dataDragEdgeScrollPending) {
-      m_dataDragEdgeScrollPending = false;
-      m_dataDragEdgeScrollLastMsec = now;
-      wl_event_source_timer_update(m_dataDragEdgeScrollTimer, kDataDragEdgeScrollTickMs);
-      return 0;
-    }
-
-    const uint32_t elapsed = std::min(now - m_dataDragEdgeScrollLastMsec, kDataDragEdgeScrollMaxElapsedMs);
-    m_dataDragEdgeScrollLastMsec = now;
-    if (elapsed == 0) {
-      wl_event_source_timer_update(m_dataDragEdgeScrollTimer, kDataDragEdgeScrollTickMs);
-      return 0;
-    }
+    // A strip still in motion goes on from where it is drawn.
     ScrollingLayout* scrolling = workspace->scrollingLayout();
-    if (scrolling == nullptr) {
-      cancelDataDragEdgeScroll();
-      return 0;
-    }
+    const bool first = !m_dataDragEdgeScrollLastMsec.has_value();
+    const double elapsed =
+        first ? AnimatedValue::firstStep() : AnimatedValue::clockStep(nowMsec - *m_dataDragEdgeScrollLastMsec);
+    const double from = first ? workspace->shownScroll() : scrolling->scroll();
+    m_dataDragEdgeScrollLastMsec = nowMsec;
     const auto maximum = static_cast<double>(scrolling->maxScroll(workspace->scrollViewportExtent()));
-    const double oldScroll = scrolling->scroll();
-    const double nextScroll = std::clamp(oldScroll + speed * static_cast<double>(elapsed) / 1000.0, 0.0, maximum);
-    if (nextScroll == oldScroll) {
-      cancelDataDragEdgeScroll();
-      return 0;
+    const double next = std::clamp(from + speed * elapsed / 1000.0, 0.0, maximum);
+    if (next != scrolling->scroll()) {
+      scrolling->setScroll(next);
+      workspace->followScroll();
     }
-    scrolling->setScroll(nextScroll);
-    workspace->markArrange(false);
-    wl_event_source_timer_update(m_dataDragEdgeScrollTimer, kDataDragEdgeScrollTickMs);
-    return 0;
+    return true;
   }
 
 } // namespace andromeda

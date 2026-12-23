@@ -103,9 +103,23 @@ namespace shelf {
     std::string mime;
     std::string bytes;
   };
+  // What the Shelf tells the user. Worker threads give only the reason; the panel words it on the main thread.
+  enum class Reason : std::uint8_t {
+    None,
+    Refused,
+    OnlyWeb,
+    Full,
+    ImageTooLarge,
+    TextTooLarge,
+    SomeRefused,
+    Unpinned,
+    Removed,
+    NotRestored,
+    NotSaved,
+  };
   // Web and text drops (every drop except local files and images) as the captures they become; empty with `refusal`
   // set when nothing can be held. Bounded by byteLimit(mime).
-  std::vector<Piece> intake(std::string_view mime, std::string_view bytes, std::string& refusal);
+  std::vector<Piece> intake(std::string_view mime, std::string_view bytes, Reason& refusal);
 
   struct Source {
     Kind kind = Kind::File;

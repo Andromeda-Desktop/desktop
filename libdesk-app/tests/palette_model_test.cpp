@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-using namespace command_palette;
+using namespace desk::palette;
 
 namespace {
 
@@ -155,6 +155,18 @@ int main() {
   const std::vector<Item> words = {{.label = "hello"}, {.label = "logs"}};
   const auto byStart = rank("lo", words);
   CHECK(byStart.size() == 2 && byStart[0].item == 1);
+
+  // The label, then the sub, then the terms; an empty query lists all in item order; "theme" can be a plain word.
+  const std::vector<Item> files = {{.label = "main.cpp", .sub = "src", .subAtEnd = true, .terms = "zq"},
+                                   {.label = "zq.h", .sub = "src", .subAtEnd = true},
+                                   {.label = "theme.cpp", .sub = "zq", .subAtEnd = true}};
+  const auto parts = rank("zq", files, false);
+  CHECK(parts.size() == 3 && parts[0].item == 1 && parts[1].item == 2 && parts[2].item == 0);
+  CHECK(parts.size() == 3 && parts[1].subHits.size() == 2 && parts[2].hits.empty() && parts[2].subHits.empty());
+  const auto all = rank("", files, false);
+  CHECK(all.size() == 3 && all[0].item == 0 && all[1].item == 1 && all[2].item == 2);
+  const auto word = rank("theme", files, false);
+  CHECK(word.size() == 1 && word[0].item == 2);
 
   // Perf budget (FRAME.md): ~200 rows filtered per key in well under 0.3 ms on a desktop CPU.
   std::mt19937 rng(7);

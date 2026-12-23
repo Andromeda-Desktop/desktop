@@ -66,6 +66,17 @@ ANDROMEDA_TEST(tabBarGapFollowsTheWorkspaceGapUnlessSet) {
   CHECK_EQ(andromeda::resolveWorkspaceLayout(config, identity("DP-1"), "wide", 0).tabs.barGap, 0);
 }
 
+ANDROMEDA_TEST(tabBarSizesFollowTheUiScaleAndTheLayoutGapDoesNot) {
+  Config config;
+  config.layout.gap = 10;
+  config.appearance.uiScale = 1.5;
+  config.appearance.tabBar.height = 24;
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barHeight, 36);
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barGap, 10);
+  config.appearance.tabBar.gap = 6;
+  CHECK_EQ(andromeda::resolveGlobalLayout(config).tabs.barGap, 9);
+}
+
 ANDROMEDA_TEST(workspaceOverridesApplyGlobalThenOutputSpecificRules) {
   Config config;
   config.layout.gap = 8;
@@ -613,6 +624,25 @@ ANDROMEDA_TEST(terminalsNeverThrottleUnlessAUserRuleSaysOtherwise) {
   normal.qos = andromeda::qos::Rule::Normal;
   config.windowRules.push_back(std::move(normal));
   CHECK(resolve("foot") == andromeda::qos::Rule::Normal);
+}
+
+ANDROMEDA_TEST(shellRulesWrittenWithTheOldNamesStillApply) {
+  Config config;
+  LayerRule bar;
+  bar.namespacePatterns.add("^noctalia-bar-");
+  bar.blur = true;
+  config.layerRules.push_back(std::move(bar));
+  WindowRule settings;
+  settings.appIdPatterns.add("^dev.noctalia.Noctalia$");
+  settings.focusOnActivate = false;
+  config.windowRules.push_back(std::move(settings));
+
+  const auto layer = andromeda::resolveLayerRules(config, "andromeda-bar-main", andromeda::LayerShellLayer::Top, 0);
+  CHECK(layer.blur && *layer.blur);
+  const auto window = andromeda::resolveWindowRules(
+      config, "dev.andromeda.Settings", std::nullopt, std::nullopt, ContentType::None, {}, 0
+  );
+  CHECK(window.focusOnActivate && !*window.focusOnActivate);
 }
 
 ANDROMEDA_TEST(windowRulesMergeMatchingFieldsInOrder) {

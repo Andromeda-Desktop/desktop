@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -25,8 +26,8 @@ class Appearance {
 public:
   Appearance(SessionBus& bus, std::function<void()> changed);
   ~Appearance();
-  // Reduced motion or battery saver: decorative motion (theme scenes) stays still.
-  [[nodiscard]] bool holdMotion() const noexcept { return m_reducedMotion || m_powerSaver; }
+  // Reduced motion, animations off or battery saver: decorative motion (theme scenes) stays still.
+  [[nodiscard]] bool holdMotion() const noexcept { return m_reducedMotion || m_animationSpeed == 0.0 || m_powerSaver; }
   // org.andromeda.appearance ui-scale and text-scale from the shell; 1 until it publishes them.
   [[nodiscard]] float uiScale() const noexcept { return static_cast<float>(m_uiScale); }
   [[nodiscard]] float textScale() const noexcept { return static_cast<float>(m_textScale); }
@@ -45,6 +46,7 @@ private:
   void takeTable(bool backend, const sdbus::Variant& value);
   // Stores one setting; false for a namespace, key or type this class does not follow.
   bool take(const std::string& ns, const std::string& key, const sdbus::Variant& value);
+  bool takeGlass(const std::string& key, const sdbus::Variant& value);
   void apply();
 
   struct Waiting {};
@@ -65,6 +67,7 @@ private:
   ColorScheme m_scheme = ColorScheme::System;
   bool m_hasAccent = false;
   bool m_reducedMotion = false;
+  double m_animationSpeed = 1.0; // 0: animations are off
   bool m_highContrast = false;
   bool m_pureBlack = false;
   bool m_powerSaver = false;
@@ -76,11 +79,22 @@ private:
   bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
   // Style::setGlass inputs; the defaults match Style's.
   glass::Settings m_glass;
+  // The glass sliders the shell published; one it has not takes the converted old keys.
+  struct GlassKeys {
+    std::optional<float> tint;
+    std::optional<float> blur;
+    std::optional<float> lens;
+    std::optional<float> windowTint;
+    std::optional<float> windowBlur;
+  };
+  GlassKeys m_glassKeys;
+  std::optional<glass::OldSettings> m_oldGlass;
   bool m_compositorBlur = false;
   struct Applied {
     bool light = false;
     bool hasAccent = false;
     bool reducedMotion = false;
+    bool animates = true;
     bool highContrast = false;
     bool pureBlack = false;
     bool powerSaver = false;

@@ -47,7 +47,7 @@
 namespace {
 
   constexpr Logger kLog("polkit");
-  constexpr auto kAgentObjectPath = "/org/noctalia/PolkitAuthenticationAgent";
+  constexpr auto kAgentObjectPath = "/org/andromeda/PolkitAuthenticationAgent";
   constexpr auto kAgentInterface = "org.freedesktop.PolicyKit1.AuthenticationAgent";
   constexpr auto kAuthorityInterface = "org.freedesktop.PolicyKit1.Authority";
   const sdbus::ServiceName kAuthorityName{"org.freedesktop.PolicyKit1"};

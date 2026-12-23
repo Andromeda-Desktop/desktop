@@ -9,8 +9,8 @@
 class OsdReveal {
 public:
   enum class State : std::uint8_t { Hidden, ShowPending, Showing, Holding, Hiding };
-  // What the caller does with its one animation slot. Show, Hold and Hide replace the running animation;
-  // Show and Hide spring from reveal().
+  // What the caller does with its one animation slot. Show, Hold and Hide replace what runs; Show and Hide spring from
+  // reveal(). Stop ends the hold; a hide spring may run on to the next frame, whose Show turns it around.
   enum class Cmd : std::uint8_t { Keep, Stop, Show, Hold, Hide };
 
   [[nodiscard]] State state() const noexcept { return m_state; }

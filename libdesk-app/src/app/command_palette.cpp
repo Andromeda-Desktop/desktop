@@ -1,7 +1,8 @@
 #include "app/command_palette.h"
 
+#include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
-#include "render/scene/input_dispatcher.h"
+#include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
@@ -72,35 +73,37 @@ namespace {
     return out;
   }
 
+  // Moves what `row` holds up to its growing child by `lead` px and what follows that child by `trail` px.
+  void slideParts(const Flex& row, float lead, float trail) {
+    bool past = false;
+    for (const auto& child : row.children()) {
+      if (!child->participatesInLayout()) {
+        continue;
+      }
+      child->setTranslation(past ? trail : lead, 0.0F);
+      past = past || child->flexGrow() > 0.0F;
+    }
+  }
+
 } // namespace
 
-CommandPalette::CommandPalette(AnimationManager& animations, std::vector<command_palette::Item> items,
-                               std::vector<std::string> recent, Labels labels, Host host)
-    : m_animations(animations), m_items(std::move(items)), m_recent(std::move(recent)),
-      m_labels(std::move(labels)), m_host(std::move(host)) {}
+CommandPalette::CommandPalette(AnimationManager& animations, std::vector<desk::palette::Item> items,
+                               std::vector<std::string> recent, Host host)
+    : m_animations(animations), m_items(std::move(items)), m_recent(std::move(recent)), m_host(std::move(host)) {}
 
 InputArea* CommandPalette::focusArea() const { return m_input->inputArea(); }
 
 std::unique_ptr<Node> CommandPalette::build(float scale, float slotWidth, float slotHeight, Rect dim, Rect dock) {
   const float s = m_scale = scale;
-  const float inset = Tokens::spaceP8 * s;
-  auto root = ui::node({.width = slotWidth, .height = slotHeight, .participatesInLayout = false});
+  auto root = ui::node({.participatesInLayout = false});
   m_root = root.get();
-  auto shade = ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, Tokens::componentTerminalPaletteDim),
-                        .width = dim.width,
-                        .height = dim.height});
-  shade->setPosition(dim.x, dim.y);
-  root->addChild(std::move(shade));
+  root->addChild(ui::box(
+      {.out = &m_shade, .fill = colorSpecFromRole(ColorRole::Shadow, Tokens::componentCommandPaletteDim)}));
 
-  const float stackWidth = dock.width - 2.0F * inset;
-  m_rowWidth = stackWidth - 2.0F * Tokens::spaceP4 * s;
   auto stack = ui::column({.out = &m_stack,
                            .align = FlexAlign::Stretch,
                            .justify = FlexJustify::End,
-                           .gap = Tokens::spaceP4 * s,
-                           .width = stackWidth,
-                           .height = dock.height - 2.0F * inset});
-  stack->setPosition(dock.x + inset, dock.y + inset);
+                           .gap = Tokens::spaceP4 * s});
   const auto shadow = [&](Box** out) {
     auto box =
         ui::box({.out = out,
@@ -125,14 +128,10 @@ std::unique_ptr<Node> CommandPalette::build(float scale, float slotWidth, float 
   results->addChild(ui::box({.out = &m_lens,
                              .fill = colorSpecFromRole(ColorRole::Lens),
                              .radius = rowRadius,
-                             .width = m_rowWidth,
-                             .height = Tokens::sizeRowCompact * s,
                              .visible = false,
                              .participatesInLayout = false}));
   results->addChild(ui::box({.out = &m_lensEdge,
                              .fill = colorSpecFromRole(ColorRole::LensEdge),
-                             .width = m_rowWidth - 2.0F * rowRadius,
-                             .height = 0.5F * s,
                              .visible = false,
                              .participatesInLayout = false}));
   results->addChild(ui::column({.out = &m_rows, .align = FlexAlign::Stretch}));
@@ -149,12 +148,11 @@ std::unique_ptr<Node> CommandPalette::build(float scale, float slotWidth, float 
                        .borderWidth = 0.5F * s,
                        .minHeight = lineHeight,
                        .maxHeight = lineHeight});
-  line->addChild(ui::glyph({.glyph = std::string("chevron-right"),
-                            .glyphSize = Tokens::sizeSymbol * s,
-                            .color = colorSpecFromRole(ColorRole::Label2)}));
+  line->addChild(ui::glyph(
+      {.glyph = m_host.glyph, .glyphSize = Tokens::sizeSymbol * s, .color = colorSpecFromRole(ColorRole::Label2)}));
   line->addChild(ui::input({.out = &m_input,
-                            .value = m_query,
-                            .placeholder = m_labels.placeholder,
+                            .value = m_host.text,
+                            .placeholder = m_host.placeholder,
                             .fontSize = Tokens::typeTitle3.size * s,
                             .horizontalPadding = 0.0F,
                             .frameVisible = false,
@@ -163,6 +161,7 @@ std::unique_ptr<Node> CommandPalette::build(float scale, float slotWidth, float 
                             .onChange =
                                 [this](const std::string& text) {
                                   m_query = text;
+                                  m_rank = ask(text);
                                   filter();
                                   fillRows();
                                   if (!m_detached) {
@@ -172,24 +171,83 @@ std::unique_ptr<Node> CommandPalette::build(float scale, float slotWidth, float 
                             .onKeyEvent = [this](std::uint32_t sym, std::uint32_t mods) { return key(sym, mods); },
                             .onFocusLoss =
                                 [this] {
-                                  // A window rebuild takes the field away and builds it again.
-                                  if (!m_detached && !InputDispatcher::inSceneTeardown()) {
+                                  if (!m_detached) {
                                     m_host.close();
                                   }
                                 }}));
+  m_input->inputArea()->setCapturesTab(true);
+  line->addChild(ui::label({.out = &m_help,
+                            .fontSize = Tokens::typeFootnote.size * s,
+                            .color = colorSpecFromRole(ColorRole::Label2),
+                            .maxLines = 1,
+                            .visible = false}));
   line->addChild(ui::keycap({.text = "esc", .scale = s}));
   stack->addChild(std::move(line));
   root->addChild(std::move(stack));
 
+  m_query = m_host.text;
+  m_rank = ask(m_query);
   filter();
-  fillRows();
+  place(slotWidth, slotHeight, dim, dock);
   return root;
+}
+
+void CommandPalette::place(float slotWidth, float slotHeight, Rect dim, Rect dock) {
+  const float s = m_scale;
+  const float inset = Tokens::spaceP8 * s;
+  m_dock = dock;
+  m_shift = m_stretch = 0.0F;
+  m_root->setSize(slotWidth, slotHeight);
+  m_shade->setPosition(dim.x, dim.y);
+  m_shade->setSize(dim.width, dim.height);
+  const float stackWidth = dock.width - 2.0F * inset;
+  m_rowWidth = stackWidth - 2.0F * Tokens::spaceP4 * s;
+  m_stack->setPosition(dock.x + inset, dock.y + inset);
+  m_stack->setSize(stackWidth, dock.height - 2.0F * inset);
+  m_stack->setTranslation(0.0F, 0.0F);
+  slideParts(*m_line, 0.0F, 0.0F);
+  m_lens->setSize(m_rowWidth, Tokens::sizeRowCompact * s);
+  m_lensEdge->setSize(m_rowWidth - 2.0F * Style::scaledRadius(Tokens::radiusR8, s), 0.5F * s);
+  fillRows();
+}
+
+std::string CommandPalette::ask(const std::string& text) {
+  if (!m_host.query || m_detached) {
+    return text;
+  }
+  m_asking = true;
+  std::string rank = m_host.query(text);
+  m_asking = false;
+  return rank;
+}
+
+void CommandPalette::setHelp(const std::string& text) {
+  m_help->setText(text);
+  m_help->setVisible(!text.empty());
+}
+
+void CommandPalette::setItems(std::vector<desk::palette::Item> items) {
+  if (m_asking) {
+    m_items = std::move(items); // the change that asked ranks them
+    return;
+  }
+  const std::string id = m_current < m_list.size() ? m_items[m_list[m_current].item].id : std::string();
+  m_items = std::move(items);
+  filter();
+  const auto same = std::ranges::find_if(m_list, [&](const desk::palette::Match& m) { return m_items[m.item].id == id; });
+  if (same != m_list.end()) {
+    setCurrent(static_cast<std::size_t>(same - m_list.begin()));
+  }
+  fillRows();
+  if (!m_detached) {
+    m_host.relayout();
+  }
 }
 
 void CommandPalette::filter() {
   m_list.clear();
   m_recentCount = 0;
-  if (m_query.empty()) {
+  if (m_rank.empty()) {
     std::unordered_map<std::string_view, std::size_t> byId;
     for (std::size_t i = 0; i < m_items.size(); ++i) {
       byId.emplace(m_items[i].id, i);
@@ -202,23 +260,18 @@ void CommandPalette::filter() {
     m_recentCount = m_list.size();
     // Other sessions, in sidebar order from the top; m_list runs from the line
     // upward.
-    std::vector<command_palette::Match> sessions;
+    std::vector<desk::palette::Match> sessions;
     for (std::size_t i = 0; i < m_items.size() && sessions.size() < 4; ++i) {
-      if (m_items[i].kind == command_palette::Kind::Session && m_items[i].trailing != "this pane" &&
-          !std::ranges::contains(m_list, i, &command_palette::Match::item)) {
+      if (m_items[i].kind == desk::palette::Kind::Session && m_items[i].trailing != "this pane" &&
+          !std::ranges::contains(m_list, i, &desk::palette::Match::item)) {
         sessions.push_back({.item = i});
       }
     }
     m_list.insert(m_list.end(), sessions.rbegin(), sessions.rend());
-    if (std::ranges::none_of(m_items, [](const command_palette::Item& item) { return item.kind == command_palette::Kind::Session; })) {
-      for (std::size_t i = 0; i < m_items.size(); ++i) {
-        if (m_items[i].off.empty() && !std::ranges::contains(m_list, i, &command_palette::Match::item)) {
-          m_list.push_back({.item = i});
-        }
-      }
-    }
-  } else {
-    m_list = command_palette::rank(m_query, m_items);
+  }
+  m_sections = !m_list.empty();
+  if (!m_rank.empty() || (m_host.list && !m_sections)) {
+    m_list = desk::palette::rank(m_rank, m_items, !m_host.list);
   }
   m_offset = 0;
   setCurrent(0);
@@ -226,20 +279,21 @@ void CommandPalette::filter() {
 
 void CommandPalette::setCurrent(std::size_t index) {
   m_current = index;
-  const auto rows = static_cast<std::size_t>(Tokens::componentTerminalPaletteRows);
+  const auto rows = static_cast<std::size_t>(Tokens::componentCommandPaletteRows);
   if (m_current < m_offset) {
     m_offset = m_current;
   } else if (m_current >= m_offset + rows) {
     m_offset = m_current + 1 - rows;
   }
-  if (!m_detached) {
+  if (!m_detached && m_host.current) {
     m_host.current(m_current < m_list.size() ? &m_items[m_list[m_current].item] : nullptr);
   }
 }
 
 void CommandPalette::fillRows() {
   const float s = m_scale;
-  const float header = Tokens::componentTerminalPaletteHeader * s;
+  const float header = Tokens::componentCommandPaletteHeader * s;
+  m_ends.clear();
   std::vector<std::unique_ptr<Node>> removed;
   while (!m_rows->children().empty()) {
     removed.push_back(m_rows->removeChild(m_rows->children().back().get()));
@@ -260,32 +314,32 @@ void CommandPalette::fillRows() {
   float y = Tokens::spaceP4 * s;
   m_lensShown = false;
   if (m_list.empty()) {
-    m_results->setVisible(!m_query.empty());
-    if (!m_query.empty()) {
+    const bool told = !m_query.empty() && m_host.noMatch != nullptr;
+    m_results->setVisible(told);
+    if (told) {
+      NoMatch text = m_host.noMatch(m_query);
       auto empty = ui::column({.align = FlexAlign::Start,
                                .gap = Tokens::spaceP4 * s,
                                .paddingV = Tokens::spaceP12 * s,
                                .paddingH = Tokens::spaceP8 * s});
-      empty->addChild(ui::label({.text = m_labels.noMatch(m_query),
+      empty->addChild(ui::label({.text = std::move(text.title),
                                  .fontSize = Tokens::typeBody.size * s,
                                  .color = colorSpecFromRole(ColorRole::Label1),
                                  .maxLines = 1}));
-      if (m_labels.noMatchHint) {
-        empty->addChild(footnote(m_labels.noMatchHint(m_query), FontWeight::Normal));
-      }
+      empty->addChild(footnote(std::move(text.hint), FontWeight::Normal));
       m_rows->addChild(std::move(empty));
     }
   } else {
     m_results->setVisible(true);
-    const auto rows = static_cast<std::size_t>(Tokens::componentTerminalPaletteRows);
+    const auto rows = static_cast<std::size_t>(Tokens::componentCommandPaletteRows);
     const std::size_t end = std::min(m_list.size(), m_offset + rows);
     if (const std::size_t more = m_list.size() - end; more > 0) {
-      headerLine(std::format("{} more · ↑ scrolls", more), FontWeight::Normal);
+      headerLine(i18n::tr("desk.palette.more", "count", more), FontWeight::Normal);
       y += header;
     }
     for (std::size_t i = end; i-- > m_offset;) {
-      if (m_query.empty() && (i + 1 == m_list.size() || i + 1 == m_recentCount)) {
-        headerLine(i >= m_recentCount ? m_labels.rest : m_labels.recent, FontWeight::SemiBold);
+      if (m_sections && (i + 1 == m_list.size() || i + 1 == m_recentCount)) {
+        headerLine(i18n::tr(i >= m_recentCount ? "desk.palette.sessions" : "desk.palette.recent"), FontWeight::SemiBold);
         y += header;
       }
       if (i == m_current) {
@@ -301,17 +355,17 @@ void CommandPalette::fillRows() {
 
 std::unique_ptr<Flex> CommandPalette::makeRow(std::size_t index, bool current) {
   const float s = m_scale;
-  const command_palette::Match& match = m_list[index];
-  const command_palette::Item& item = m_items[match.item];
+  const desk::palette::Match& match = m_list[index];
+  const desk::palette::Item& item = m_items[match.item];
   const float height = Tokens::sizeRowCompact * s;
   auto row = ui::row({.align = FlexAlign::Center,
                       .gap = Tokens::spaceP8 * s,
                       .paddingH = Tokens::spaceP8 * s,
                       .minHeight = height,
                       .maxHeight = height,
-                      .opacity = item.off.empty() ? 1.0F : Tokens::componentTerminalPaletteOffOpacity});
+                      .opacity = item.off.empty() ? 1.0F : Tokens::componentCommandPaletteOffOpacity});
   const float symbol = Tokens::sizeSymbol * s;
-  if (item.kind == command_palette::Kind::Theme) {
+  if (item.kind == desk::palette::Kind::Theme) {
     auto swatch = ui::row({.align = FlexAlign::Center, .gap = 2.0F * s, .width = symbol});
     for (const std::uint32_t colour : item.swatch) {
       swatch->addChild(ui::box(
@@ -329,21 +383,29 @@ std::unique_ptr<Flex> CommandPalette::makeRow(std::size_t index, bool current) {
                            .maxWidth = m_rowWidth * 0.6F,
                            .maxLines = 1,
                            .configure = [](Label& label) { label.setUseMarkup(true); }}));
-  row->addChild(ui::label({.text = marked(item.sub, match.subHits),
+  Label* sub = nullptr;
+  row->addChild(ui::label({.out = &sub,
+                           .text = marked(item.sub, match.subHits),
                            .fontSize = Tokens::typeFootnote.size * s,
                            .color = colorSpecFromRole(ColorRole::Label2),
                            .minWidth = 0.0F,
                            .maxLines = 1,
+                           .textAlign = item.subAtEnd ? TextAlign::End : TextAlign::Start,
                            .flexGrow = 1.0F,
                            .configure = [](Label& label) { label.setUseMarkup(true); }}));
+  if (item.subAtEnd) {
+    m_ends.push_back(sub);
+  }
   const auto endText = [&](std::string text) {
     row->addChild(ui::label({.text = std::move(text),
                              .fontSize = Tokens::typeFootnote.size * s,
                              .color = colorSpecFromRole(ColorRole::Label2),
                              .maxLines = 1}));
   };
-  if (current) {
-    endText(item.kind == command_palette::Kind::Session ? m_labels.show : item.kind == command_palette::Kind::Theme ? m_labels.apply : m_labels.run);
+  if (current && !m_host.list) {
+    endText(i18n::tr(item.kind == desk::palette::Kind::Session ? "desk.palette.show"
+                     : item.kind == desk::palette::Kind::Theme ? "desk.palette.apply"
+                                                         : "desk.palette.run"));
   } else if (!item.off.empty()) {
     endText(item.off);
   } else if (!item.keys.empty()) {
@@ -352,7 +414,7 @@ std::unique_ptr<Flex> CommandPalette::makeRow(std::size_t index, bool current) {
       caps->addChild(ui::keycap({.text = cap, .scale = s}));
     }
     row->addChild(std::move(caps));
-  } else if (!item.trailing.empty()) {
+  } else if (!item.trailing.empty() && !item.subAtEnd) {
     endText(item.trailing);
   }
   row->addChild(
@@ -363,22 +425,29 @@ std::unique_ptr<Flex> CommandPalette::makeRow(std::size_t index, bool current) {
   return row;
 }
 
-void CommandPalette::afterLayout(bool animate) {
-  const auto place = [](Box* shadow, const Flex* card, float s) {
+void CommandPalette::placeShadows() {
+  const auto place = [this](Box* shadow, const Flex* card) {
     shadow->setVisible(card->visible());
     shadow->setRadius(card->radius());
-    shadow->setSize(card->width(), card->height());
-    shadow->setPosition(card->x(), card->y() + Tokens::elevationE3.keyY * s);
+    shadow->setFrameSize(card->width(), card->height());
+    shadow->setPosition(card->x(), card->y() + Tokens::elevationE3.keyY * m_scale);
   };
-  place(m_resultsShadow, m_results, m_scale);
-  place(m_lineShadow, m_line, m_scale);
+  place(m_resultsShadow, m_results);
+  place(m_lineShadow, m_line);
+}
+
+void CommandPalette::afterLayout(bool animate) {
+  if (m_shift != 0.0F || m_stretch != 0.0F) {
+    showSlide();
+  }
+  placeShadows();
   const float x = Tokens::spaceP4 * m_scale;
   m_lens->setVisible(m_lensShown);
   m_lensEdge->setVisible(m_lensShown);
   const auto set = [this, x](float y) {
     m_lensY = y;
     m_lens->setPosition(x, y);
-    m_lensEdge->setPosition(x + (m_rowWidth - m_lensEdge->width()) / 2.0F, y);
+    m_lensEdge->setPosition(x + (m_lens->width() - m_lensEdge->width()) / 2.0F, y);
   };
   if (!m_lensShown) {
     return;
@@ -396,14 +465,42 @@ void CommandPalette::afterLayout(bool animate) {
   }
 }
 
+void CommandPalette::slide(Rect dim, Rect dock) {
+  m_shade->setPosition(dim.x, dim.y);
+  m_shade->setFrameSize(dim.width, dim.height);
+  m_shift = dock.x - m_dock.x;
+  m_stretch = dock.width - m_dock.width;
+  showSlide();
+  placeShadows();
+}
+
+void CommandPalette::showSlide() {
+  const float lead = Style::rtl() ? m_stretch : 0.0F;
+  const float trail = Style::rtl() ? 0.0F : m_stretch;
+  const float rowWidth = m_rowWidth + m_stretch;
+  m_stack->setTranslation(m_shift, 0.0F);
+  for (Flex* card : {m_results, m_line}) {
+    card->showFrameSize(rowWidth + 2.0F * Tokens::spaceP4 * m_scale, card->height());
+  }
+  m_lens->setFrameSize(rowWidth, m_lens->height());
+  m_lensEdge->setFrameSize(rowWidth - 2.0F * Style::scaledRadius(Tokens::radiusR8, m_scale), m_lensEdge->height());
+  slideParts(*m_line, lead, trail);
+  for (const auto& row : m_rows->children()) {
+    slideParts(static_cast<const Flex&>(*row), lead, trail);
+  }
+  for (Label* end : m_ends) {
+    end->setTranslation(trail, 0.0F);
+  }
+}
+
 void CommandPalette::grow() {
   m_root->setOpacity(0.0F);
   m_stack->setTransformOrigin(m_stack->width() / 2.0F, m_stack->height());
   m_stack->setScale(kGrowFrom);
   m_animations.animateSpatial(
       kGrowFrom, 1.0F, Style::spring(Tokens::springOpen), [this](float v) { m_stack->setScale(v); }, {}, m_stack);
-  m_animations.animateSpring(
-      0.0F, 1.0F, Style::spring(Tokens::springFade), [this](float v) { m_root->setOpacity(v); }, {}, m_root);
+  m_fade = m_animations.drive(
+      m_fade, 0.0F, 1.0F, Style::spring(Tokens::springFade), [this](float v) { m_root->setOpacity(v); }, {}, m_root);
 }
 
 // A host callback may detach the palette while it runs: the callbacks stay,
@@ -412,8 +509,8 @@ void CommandPalette::detach() { m_detached = true; }
 
 void CommandPalette::shrink(std::function<void()> done) {
   detach();
-  m_animations.animateSpring(
-      m_root->opacity(), 0.0F, Style::spring(Tokens::springFadeOut), [this](float v) { m_root->setOpacity(v); },
+  m_fade = m_animations.drive(
+      m_fade, m_root->opacity(), 0.0F, Style::spring(Tokens::springFadeOut), [this](float v) { m_root->setOpacity(v); },
       std::move(done), m_root);
 }
 
@@ -446,10 +543,8 @@ bool CommandPalette::key(std::uint32_t sym, std::uint32_t /*mods*/) {
     case kReturn:
     case kKeypadEnter:
       if (m_list.empty()) {
-        if (!m_query.empty()) {
-          if (!m_detached) {
-            m_host.runNoMatch(m_query);
-          }
+        if (!m_query.empty() && !m_detached && m_host.runNoMatch) {
+          m_host.runNoMatch(m_query);
         }
       } else {
         pick(m_current);
