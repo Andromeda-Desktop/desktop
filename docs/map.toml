@@ -369,6 +369,15 @@ build = "shell"
 notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
 
 [[feature]]
+name = "launcher: nicknames, keys and picks"
+keywords = ["nickname", "launcher key", "learned picks", "answer card", "launcher-run"]
+module = "shell"
+entry = ["shell/src/shell/launcher/launcher_panel_habits.cpp", "shell/src/launcher/search_broker.cpp", "shell/src/launcher/usage_tracker.h"]
+test = "tests/e2e/launcher_habits.sh"
+build = "shell"
+notes = "A provider whose results can have a nickname or key answers resultById. A key is a compositor shortcut that runs `launcher-run <provider> <id>`."
+
+[[feature]]
 name = "launcher: files"
 keywords = ["launcher files", "matched line", "typed path", "file drag", "show all files"]
 module = "shell"

@@ -31,6 +31,7 @@ public:
   [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
   [[nodiscard]] std::string_view defaultGlyphName() const override { return "settings"; }
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
   // Opens the Settings window at the result; a result with a control changes through setControl() instead.
   bool activate(const LauncherResult& result) override;
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;

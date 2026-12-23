@@ -47,6 +47,10 @@ namespace {
     [[nodiscard]] std::string displayName() const override { return m_id; }
     [[nodiscard]] std::string_view defaultGlyphName() const override { return "file"; }
     [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override {
+      // A sum has its answer and the web row.
+      if (text.contains('*') ? m_id != "Calculator" && m_id != "Web" : m_id == "Calculator") {
+        return {};
+      }
       return text.empty() && m_id != "Clipboard" && m_id != "Emoji" ? std::vector<LauncherResult>{} : m_results;
     }
     bool activate(const LauncherResult& result) override {
@@ -155,6 +159,11 @@ int main() {
   ));
   panel.addProvider(std::make_unique<CannedProvider>(
       "Web", std::vector<LauncherResult>{{.id = "web", .title = "Search the web for “report”", .glyphName = "world-search", .score = 99}}
+  ));
+
+  panel.addProvider(std::make_unique<CannedProvider>(
+      "Calculator",
+      std::vector<LauncherResult>{{.id = "math", .title = "= 1,452", .subtitle = "12 * 121", .glyphName = "calculator", .presentation = "answer", .score = 10000}}
   ));
 
   // Two paste modes; neither joins the search above, their prefix keeps them out.
@@ -268,6 +277,14 @@ int main() {
   TEST_CHECK(g_ran.empty());
   TEST_CHECK(key(XKB_KEY_Up));
   TEST_CHECK(Access::title(panel, restart) == "Restart");
+
+  // An answer is a card: taller than a row, the answer without its "=".
+  Access::type(panel, "12 * 121");
+  TEST_CHECK(draw("11-answer") > 64.0F + 92.0F + 50.0F);
+  TEST_CHECK(!Access::preview(panel));
+  TEST_CHECK(Access::title(panel, Access::selected(panel)) == "= 1,452");
+  TEST_CHECK(key(XKB_KEY_Down));
+  draw("12-answer-behind");
 
   Access::mode(panel, "Clipboard");
   draw("7-clipboard");

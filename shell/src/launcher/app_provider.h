@@ -29,6 +29,7 @@ public:
 
   [[nodiscard]] std::vector<LauncherCategory> categories() const override;
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
 
   bool activate(const LauncherResult& result) override;
   [[nodiscard]] bool opensWindow(const LauncherResult& result) const override;

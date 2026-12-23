@@ -15,6 +15,15 @@ public:
   UsageTracker();
 
   void record(std::string_view providerId, std::string_view resultId);
+  // The result opened for this typed text (folded, trimmed). Kept for the kMaxPickTexts texts used last.
+  void recordPick(std::string_view text, std::string_view providerId, std::string_view resultId);
+  struct Pick {
+    int count = 0;
+    std::int64_t lastUsed = 0;
+  };
+  [[nodiscard]] std::optional<Pick> pick(std::string_view text, std::string_view providerId, std::string_view resultId);
+  [[nodiscard]] bool hasPicks(std::string_view text);
+  static constexpr std::size_t kMaxPickTexts = 300;
   void clear();
   [[nodiscard]] int getCount(std::string_view providerId, std::string_view resultId);
   [[nodiscard]] int getRecentlyUsedIndex(std::string_view providerId, std::string_view resultId);
@@ -29,9 +38,11 @@ private:
   std::string m_usageCountsPath;
   std::string m_recentlyUsedPath;
   std::string m_lastUsedPath;
+  std::string m_picksPath;
   bool m_loaded = false;
   std::unordered_map<std::string, std::unordered_map<std::string, int>> m_counts;
   std::unordered_map<std::string, std::deque<std::string>> m_recentlyUsed;
   std::unordered_map<std::string, std::unordered_map<std::string, int>> m_recentlyUsedIndex;
   std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> m_lastUsed;
+  std::unordered_map<std::string, std::unordered_map<std::string, Pick>> m_picks; // text -> "provider:id"
 };

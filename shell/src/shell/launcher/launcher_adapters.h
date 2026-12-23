@@ -426,11 +426,17 @@ public:
     }
   }
 
-  // Unscaled height of a result row: a media cell row, a two-line row or a plain row.
+  // Unscaled height of a result row: a media cell row, an answer, a two-line row or a plain row.
   [[nodiscard]] float resultRowHeight(const LauncherSectionRowData& row) const {
     if (m_cellGrid == CellGrid::None && m_results != nullptr && row.resultCount > 0
-        && row.resultIndices[0] < m_results->size() && isTwoLineRow((*m_results)[row.resultIndices[0]])) {
-      return Tokens::componentLauncherRowTall;
+        && row.resultIndices[0] < m_results->size()) {
+      const LauncherResult& result = (*m_results)[row.resultIndices[0]];
+      if (isAnswerRow(result)) {
+        return Tokens::componentLauncherAnswer;
+      }
+      if (isTwoLineRow(result)) {
+        return Tokens::componentLauncherRowTall;
+      }
     }
     return cellRowHeight(m_cellGrid);
   }

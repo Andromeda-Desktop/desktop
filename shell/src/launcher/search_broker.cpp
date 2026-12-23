@@ -190,6 +190,54 @@ SearchBroker::Outcome SearchBroker::search(const Request& request) {
         outcome.categories.end(), std::make_move_iterator(categories.begin()), std::make_move_iterator(categories.end())
     );
   }
+  applyHabits(request, outcome.results, now);
   search_ranker::sort(outcome.results, demotedProviders());
   return outcome;
+}
+
+std::string SearchBroker::foldedText(std::string_view text) {
+  return StringUtils::foldForSearch(StringUtils::trimRightView(StringUtils::trimLeftView(text)));
+}
+
+void SearchBroker::applyHabits(const Request& request, std::vector<LauncherResult>& results, std::int64_t now) const {
+  const std::string text = foldedText(request.text);
+  if (text.empty() || request.applicationsOnly) {
+    return;
+  }
+  if (request.trackUsage && request.sortByUsage && m_usage.hasPicks(text)) {
+    for (LauncherResult& result : results) {
+      if (const auto pick = m_usage.pick(text, result.providerId, result.id)) {
+        result.score += search_ranker::pickBoost(search_ranker::frecency(pick->count, pick->lastUsed, now));
+      }
+    }
+  }
+  if (request.nicknames == nullptr) {
+    return;
+  }
+  for (const auto& [nickname, target] : *request.nicknames) {
+    const std::string name = foldedText(nickname);
+    const std::size_t colon = target.find(':');
+    if (!name.starts_with(text) || colon == std::string::npos) {
+      continue;
+    }
+    const double score = name == text ? search_ranker::kNicknameScore : search_ranker::kNicknameStartScore;
+    const std::string_view providerId = std::string_view(target).substr(0, colon);
+    const std::string id = target.substr(colon + 1);
+    const auto shown = std::ranges::find_if(results, [&](const LauncherResult& r) {
+      return r.id == id && r.providerId == providerId;
+    });
+    if (shown != results.end()) {
+      shown->score = std::max(shown->score, score);
+      continue;
+    }
+    const auto provider = std::ranges::find(m_providers, providerId, [](const auto& p) { return p->id(); });
+    if (provider == m_providers.end()) {
+      continue;
+    }
+    if (auto result = (*provider)->resultById(id)) {
+      result->providerId = std::string(providerId);
+      result->score = score;
+      results.push_back(std::move(*result));
+    }
+  }
 }

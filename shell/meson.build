@@ -607,6 +607,7 @@ _noctalia_source_paths = [
   'src/shell/notification_center/notification_reply_field.cpp',
   'src/shell/calendar_panel/calendar_panel.cpp',
   'src/shell/launcher/launcher_panel_actions.cpp',
+  'src/shell/launcher/launcher_panel_habits.cpp',
   'src/shell/launcher/launcher_panel_control.cpp',
   'src/shell/launcher/launcher_panel_input.cpp',
   'src/shell/launcher/launcher_panel_modes.cpp',

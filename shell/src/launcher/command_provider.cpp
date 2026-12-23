@@ -89,6 +89,15 @@ launcher::TypedValue launcher::typedValue(std::string_view text) {
   return {.words = std::move(words), .value = value};
 }
 
+std::string launcher::chordText(std::string_view chord) {
+  std::string key(chord);
+  std::ranges::replace(key, '+', ' ');
+  if (key.starts_with("Mod ")) {
+    key.replace(0, 3, "Super");
+  }
+  return key;
+}
+
 std::vector<launcher::Command> launcher::commands(
     const std::vector<CompositorAction>& actions, const std::vector<CompositorKeybind>& keybinds
 ) {
@@ -99,11 +108,7 @@ std::vector<launcher::Command> launcher::commands(
     const auto bind = std::ranges::find_if(keybinds, [&](const CompositorKeybind& b) {
       return command.has_value() ? settings::shellCommand(b.action) == command : b.action == action;
     });
-    std::string key = bind != keybinds.end() ? bind->chord : std::string{};
-    std::ranges::replace(key, '+', ' ');
-    if (key.starts_with("Mod ")) {
-      key.replace(0, 3, "Super");
-    }
+    std::string key = bind != keybinds.end() ? chordText(bind->chord) : std::string{};
     out.push_back({.action = std::move(action), .title = std::move(title), .glyph = std::move(glyph),
                    .key = std::move(key), .named = named});
   };
@@ -224,6 +229,13 @@ std::vector<LauncherResult> CommandProvider::query(std::string_view text) const 
   );
   std::ranges::move(named, std::back_inserter(out));
   return out;
+}
+
+std::optional<LauncherResult> CommandProvider::resultById(const std::string& id) const {
+  if (id.starts_with(kLevel)) {
+    return resultWithId(levels(tr(std::string_view(id).substr(kLevel.size()))), id);
+  }
+  return resultWithId(query({}), id);
 }
 
 bool CommandProvider::activate(const LauncherResult& result) {

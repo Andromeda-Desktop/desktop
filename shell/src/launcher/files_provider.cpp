@@ -251,6 +251,17 @@ void FilesProvider::reset() {
   m_passageWanted.reset();
 }
 
+std::optional<LauncherResult> FilesProvider::resultById(const std::string& id) const {
+  std::error_code ec;
+  const auto status = id.starts_with('/') ? std::filesystem::status(id, ec) : std::filesystem::file_status();
+  if (!std::filesystem::exists(status)) {
+    return std::nullopt;
+  }
+  const bool folder = std::filesystem::is_directory(status);
+  const bool repo = folder && std::filesystem::exists(std::filesystem::path(id) / ".git", ec);
+  return fileResult(id, repo ? PathKind::Repo : folder ? PathKind::Folder : PathKind::File);
+}
+
 bool FilesProvider::answersPlace(std::string_view text) const { return launcher::typedPath(text).has_value(); }
 
 std::vector<LauncherResult> FilesProvider::query(std::string_view text) const { return request(text, false); }

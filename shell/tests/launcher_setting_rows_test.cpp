@@ -53,6 +53,12 @@ public:
   static std::string currentAction(const LauncherPanel& panel) {
     return panel.m_actions.shown.at(panel.m_actions.current).title;
   }
+  static void filter(LauncherPanel& panel, const std::string& text) {
+    panel.m_ui.input->setValue(text);
+    panel.filterActions(text);
+  }
+  static std::size_t shown(const LauncherPanel& panel) { return panel.m_actions.shown.size(); }
+  static std::string firstId(const LauncherPanel& panel) { return panel.m_results.at(panel.m_selectedIndex).id; }
   static std::size_t results(const LauncherPanel& panel) { return panel.m_results.size(); }
 };
 using Access = LauncherPanelTestAccess;
@@ -192,8 +198,9 @@ int main() {
     TEST_CHECK(key(XKB_KEY_Return));
     turn();
     TEST_CHECK(steps(dock().magnificationScale) == size + 1 && !Access::control(panel).adjusting);
-    // Put Back the Default, from the actions.
+    // Put Back the Default, from the actions; only the nickname stands under it.
     TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
+    TEST_CHECK(key(XKB_KEY_Up));
     TEST_CHECK(key(XKB_KEY_Up));
     TEST_CHECK(Access::currentAction(panel) == "Put Back the Default");
     draw("23-setting-actions");
@@ -224,6 +231,54 @@ int main() {
     TEST_CHECK(Access::control(panel).on == dock().magnification);
 
     refuse = false;
+
+    // A nickname: the field asks for it, Enter keeps it, and typing it finds the setting first.
+    const auto nicknames = [&config] { return config.config().shell.launcher.nicknames; };
+    const auto pick = [&](const std::string& action) {
+      TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
+      Access::filter(panel, action);
+      TEST_CHECK(key(XKB_KEY_Return));
+    };
+    Access::select(panel, "entry:dock.magnification");
+    pick("set nick");
+    TEST_CHECK(Access::actionsOpen(panel) && Access::shown(panel) == 0);
+    draw("28-nickname-empty");
+    TEST_CHECK(key(XKB_KEY_Return)); // nothing typed: nothing to keep
+    Access::filter(panel, " Zoom");
+    TEST_CHECK(Access::currentAction(panel) == "Use “zoom”");
+    draw("29-nickname");
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    TEST_CHECK(!Access::actionsOpen(panel));
+    TEST_CHECK(nicknames().size() == 1 && nicknames().at("zoom") == "Settings:entry:dock.magnification");
+    Access::type(panel, "zoom");
+    TEST_CHECK(Access::firstId(panel) == "entry:dock.magnification");
+    // Another result takes the name over, and says whose it was; Escape goes back one step.
+    Access::type(panel, "dock");
+    Access::select(panel, "entry:dock.position");
+    pick("set nick");
+    Access::filter(panel, "zoom");
+    TEST_CHECK(Access::currentAction(panel) == "Use “zoom” instead of “Magnification”");
+    TEST_CHECK(key(XKB_KEY_Escape));
+    TEST_CHECK(Access::actionsOpen(panel) && Access::shown(panel) > 1);
+    TEST_CHECK(key(XKB_KEY_Escape));
+    TEST_CHECK(!Access::actionsOpen(panel));
+    pick("set nick");
+    Access::filter(panel, "zoom");
+    TEST_CHECK(key(XKB_KEY_Return));
+    turn();
+    TEST_CHECK(nicknames().size() == 1 && nicknames().at("zoom") == "Settings:entry:dock.position");
+    pick("remove nick");
+    turn();
+    TEST_CHECK(nicknames().empty());
+    // A key runs a result without the launcher: a switch flips.
+    const bool magnified = dock().magnification;
+    TEST_CHECK(panel.runResult("Settings", "entry:dock.magnification"));
+    turn();
+    TEST_CHECK(dock().magnification == !magnified);
+    TEST_CHECK(panel.runResult("Settings", "entry:dock.magnification"));
+    turn();
+    TEST_CHECK(!panel.runResult("Settings", "entry:dock.gone") && !panel.runResult("Nobody", "x"));
 
     // A typed value is set by one Enter, and the next one after it.
     Access::type(panel, "volume 40");

@@ -135,6 +135,8 @@ namespace launcher_detail {
   constexpr std::string_view kAppsContext = "apps";
   [[nodiscard]] inline bool isAppsQuery(std::string_view query) { return query == kAppsContext; }
   [[nodiscard]] inline bool isTwoLineRow(const LauncherResult& result) { return result.presentation.starts_with("clipboard"); }
+  // A sum or conversion: a card with the answer over what was typed.
+  [[nodiscard]] inline bool isAnswerRow(const LauncherResult& result) { return result.presentation == "answer"; }
   [[nodiscard]] inline std::string formatByteSize(std::size_t bytes) {
     if (bytes < 1024) {
       return std::format("{} B", bytes);
@@ -465,7 +467,8 @@ namespace launcher_detail {
       m_glyph->setVisible(false);
       m_glyph->setParticipatesInLayout(false);
 
-      const bool showAppIcon = m_style.showIcons && !m_badgeVisible;
+      m_answer = m_style.sheet && isAnswerRow(result);
+      const bool showAppIcon = m_style.showIcons && !m_badgeVisible && !m_answer;
       const bool showLeadingVisual = m_badgeVisible || showAppIcon;
       if (m_badgeVisible) {
         m_badgeLabel->setText(singleLinePreview(result.badge));
@@ -514,23 +517,28 @@ namespace launcher_detail {
           0.0F, width - leadingWidth - pinnedWidth - originWidth - hintWidth - horizontalPad
               - (controlWidth > 0.0F ? controlWidth + gap : 0.0F)
       );
-      m_title->setText(singleLinePreview(result.title));
+      // The row's title is "= 48"; the card shows the answer alone.
+      m_title->setText(singleLinePreview(m_answer && result.title.starts_with("= ") ? result.title.substr(2) : result.title));
+      m_title->setFontSize((m_answer ? Tokens::typeTitle1.size : Style::fontSizeBody) * m_style.scale);
+      m_title->setFontWeight(m_answer ? FontWeight::SemiBold : m_style.pill ? FontWeight::Normal : FontWeight::SemiBold);
       m_title->setMaxWidth(textWidth);
 
       // surfaces.html: a pill row names an app's kind, not its generic name.
       const std::string subtitle =
           m_style.pill && result.providerId == kApplicationsProviderId ? i18n::tr("launcher.top-hit.application") : result.subtitle;
       // Clipboard rows put the subtitle under the title (row_tall); other pill rows put it after the title.
-      const bool twoLine = m_style.pill && isTwoLineRow(result);
+      const bool twoLine = m_answer || (m_style.pill && isTwoLineRow(result));
       // The kind at the row's end makes room for the open actions; a second line needs none.
       const bool showSubtitle = (!m_style.behind || twoLine) && !subtitle.empty();
       if (m_style.pill) {
         m_textCol->setDirection(twoLine ? FlexDirection::Vertical : FlexDirection::Horizontal);
-        m_textCol->setAlign(twoLine ? FlexAlign::Start : FlexAlign::Center);
-        m_textCol->setGap(twoLine ? 0.0F : Tokens::spaceP8 * m_style.scale);
+        m_textCol->setAlign(twoLine && !m_answer ? FlexAlign::Start : FlexAlign::Center);
+        m_textCol->setGap(m_answer ? Tokens::spaceP4 * m_style.scale : twoLine ? 0.0F : Tokens::spaceP8 * m_style.scale);
         // A control takes the row's end, so the kind follows the title.
         m_textCol->setJustify(
-            m_style.sheet && !result.control.has_value() ? FlexJustify::SpaceBetween : FlexJustify::Start
+            m_answer                                            ? FlexJustify::Center
+            : m_style.sheet && !result.control.has_value() ? FlexJustify::SpaceBetween
+                                                           : FlexJustify::Start
         );
       }
       if (!showSubtitle) {
@@ -600,7 +608,7 @@ namespace launcher_detail {
         // Rulebook 9.14: the current row is the lens; text keeps its label colours.
         m_row->setFill(
             m_selected ? colorSpecFromRole(m_style.behind ? ColorRole::Fill2 : ColorRole::Lens)
-                       : (m_hovered && !m_style.behind ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
+                       : (m_answer || (m_hovered && !m_style.behind) ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec())
         );
         m_row->clearBorder();
         const ColorSpec label1 = colorSpecFromRole(ColorRole::Label1);
@@ -774,6 +782,7 @@ namespace launcher_detail {
     std::string m_iconPath;
     std::string m_fallbackGlyph;
     int m_iconTargetSize = 0;
+    bool m_answer = false;
     bool m_thumbnail = false;
     bool m_badgeVisible = false;
     bool m_reorderTarget = false;

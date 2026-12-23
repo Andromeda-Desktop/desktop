@@ -989,6 +989,17 @@ void Application::initIpc() {
     return openDefaultApp(StringUtils::trim(args), nullptr, ipcLaunchGrant());
   });
   if (m_launcherPanel != nullptr) {
+    m_ipcService.bind(noctalia::cli::msg::launcherRun, [this](const std::string& args) -> std::string {
+      const std::string text = StringUtils::trim(args);
+      const std::size_t space = text.find(' ');
+      if (space == std::string::npos) {
+        return "error: launcher-run needs a provider and an id\n";
+      }
+      if (!m_launcherPanel->runResult(text.substr(0, space), StringUtils::trim(std::string_view(text).substr(space + 1)))) {
+        return std::format("error: no launcher result \"{}\"\n", text);
+      }
+      return "ok\n";
+    });
     m_launcherPanel->setDefaultFilesResolver([resolveDefaultApp]() -> std::optional<LauncherPanel::DefaultApp> {
       auto choice = resolveDefaultApp("files");
       if (!choice.has_value()) {

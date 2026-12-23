@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -87,6 +88,11 @@ enum class LauncherActionOutcome : std::uint8_t {
   Refresh,  // the launcher stays and asks its providers again
 };
 
+[[nodiscard]] inline std::optional<LauncherResult> resultWithId(std::vector<LauncherResult> results, std::string_view id) {
+  const auto it = std::ranges::find(results, id, &LauncherResult::id);
+  return it == results.end() ? std::nullopt : std::optional(std::move(*it));
+}
+
 class LauncherProvider {
 public:
   virtual ~LauncherProvider() = default;
@@ -146,6 +152,10 @@ public:
   // True while an async provider is still producing results. The launcher uses
   // it to show a loading state instead of "No results found".
   [[nodiscard]] virtual bool isLoading() const { return false; }
+
+  // The result with this id as it is now, whatever is typed; nullopt when it is gone or a later search cannot have it
+  // again (an open window, a sum). A result that has one can get a nickname and a key.
+  [[nodiscard]] virtual std::optional<LauncherResult> resultById(const std::string& /*id*/) const { return std::nullopt; }
 
   // True when the text is a place this provider opens by itself (a typed path): then only it answers.
   [[nodiscard]] virtual bool answersPlace(std::string_view /*text*/) const { return false; }

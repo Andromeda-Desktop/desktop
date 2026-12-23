@@ -45,6 +45,24 @@ Type `/` by itself to show a lightweight overview of available prefixed provider
 
 The launcher tracks how often you activate specific results (applications and wallpapers). Frequently used items receive a score boost, surfacing them at the top of the results list even with partial queries.
 
+### Your picks
+
+Search also learns what you choose for a text. Pick Firefox after typing `br` and it moves up for `br`; pick it twice and it leads. The other texts are not affected. This follows **Track Usage** like the boost above, and **Reset Usage Data** clears it.
+
+### Nicknames and keys
+
+**Ctrl+K** on a result has two actions that make it quicker next time:
+
+- **Set Nickname…** gives the result your own short name. Type `mail`, press **Enter**, and `mail` in full always finds it first. A nickname belongs to one result; taking one that is in use says whose it was.
+- **Set Key…** waits for the keys you press and runs the result with them from anywhere, without opening search. The key is the same shortcut that **Settings → Shortcuts** shows. A key that is in use says what it does now before you take it.
+
+The same menu changes and removes both. They work for apps, files, settings, commands, panels and session actions. **Settings → Launcher → Nicknames** lists every nickname, and so does the config:
+
+```toml
+[shell.launcher.nicknames]
+"mail" = "Applications:/usr/share/applications/org.gnome.Geary.desktop"
+```
+
 ### Application categories
 
 The **Categories** view, marked with a tag icon, lets you switch between desktop-entry categories such as Internet, Development, Games, Office, System, and Utilities. Category tabs show icons and text by default. Enable **Category Icons Only** in **Settings → Desktop → Launcher** (`shell.launcher.category_icons_only = true`) to hide their text labels; hover tooltips still show the full names. This setting applies only to app category tabs (and to the category chips in the Simple layout). **All** remains an uninterrupted list or grid.
@@ -77,7 +95,7 @@ A built-in expression evaluator powered by [`libqalculate`](https://qalculate.gi
 
 - **Prefix**: `/calc ` (also available globally).
 - **Trigger**: Automatically activates in global search when the query contains a digit. The explicit `/calc` prefix also accepts digit-free expressions such as `/calc EUR`.
-- **Functionality**: Standard arithmetic and functions (`sin`, `cos`, `sqrt`, `pi`, `e`, …), plus unit conversion (`10 cm to in`, `100 km/h to mph`), number bases (`0xff`), and currency conversion (`10 USD to EUR`). Decimal and thousands separators follow the system numeric locale (for example `10000,50+2000,25` under `pt_BR`). Pressing **Enter** copies the result to your clipboard.
+- **Functionality**: Standard arithmetic and functions (`sin`, `cos`, `sqrt`, `pi`, `e`, …), plus unit conversion (`10 cm to in`, `100 km/h to mph`), number bases (`0xff`), and currency conversion (`10 USD to EUR`). Decimal and thousands separators follow the system numeric locale (for example `10000,50+2000,25` under `pt_BR`). The answer stands in large type above the other results, and pressing **Enter** copies it to your clipboard.
 - **Currency rates**: Exchange rates are cached locally and refreshed in the background from libqalculate's ECB/global providers. Refresh is also skipped when `[shell].offline_mode` is enabled; in either case the last cached rates are used.
 - **User definitions**: Constants, functions, and units you define in libqalculate's XML files under `$XDG_DATA_HOME/qalculate/definitions/` (default `~/.local/share/qalculate/definitions/`) are available too. Edit them by hand or graphically with [Qalculate! (GTK)](https://github.com/Qalculate/qalculate-gtk). Changes are picked up the next time the launcher opens.
 

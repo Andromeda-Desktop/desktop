@@ -6,10 +6,20 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
+#include <ranges>
 
 namespace {
   constexpr std::size_t kMaxRecentlyUsedCount = 20;
+
+  std::int64_t nowSeconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  }
+
+  std::string pickKey(std::string_view providerId, std::string_view resultId) {
+    return std::string(providerId) + ':' + std::string(resultId);
+  }
 }
 
 UsageTracker::UsageTracker() {
@@ -17,13 +27,13 @@ UsageTracker::UsageTracker() {
   m_usageCountsPath = (dir.empty() ? "." : dir) + "/usage_counts.json";
   m_recentlyUsedPath = (dir.empty() ? "." : dir) + "/recently_used.json";
   m_lastUsedPath = (dir.empty() ? "." : dir) + "/usage_times.json";
+  m_picksPath = (dir.empty() ? "." : dir) + "/search_picks.json";
 }
 
 void UsageTracker::record(std::string_view providerId, std::string_view resultId) {
   ensureLoaded();
   ++m_counts[std::string(providerId)][std::string(resultId)];
-  m_lastUsed[std::string(providerId)][std::string(resultId)] =
-      std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  m_lastUsed[std::string(providerId)][std::string(resultId)] = nowSeconds();
 
   auto& recentlyUsedList = m_recentlyUsed[std::string(providerId)];
   const auto id = std::string(resultId);
@@ -41,7 +51,41 @@ void UsageTracker::record(std::string_view providerId, std::string_view resultId
   save();
 }
 
+void UsageTracker::recordPick(std::string_view text, std::string_view providerId, std::string_view resultId) {
+  ensureLoaded();
+  auto& pick = m_picks[std::string(text)][pickKey(providerId, resultId)];
+  ++pick.count;
+  pick.lastUsed = nowSeconds();
+  if (m_picks.size() > kMaxPickTexts) {
+    // Never the text just picked for, even when the clock went back or many share its second.
+    const auto last = [text](const auto& entry) {
+      return entry.first == text
+          ? std::numeric_limits<std::int64_t>::max()
+          : std::ranges::max(entry.second | std::views::transform([](const auto& p) { return p.second.lastUsed; }));
+    };
+    m_picks.erase(std::ranges::min_element(m_picks, {}, last));
+  }
+  save();
+}
+
+std::optional<UsageTracker::Pick>
+UsageTracker::pick(std::string_view text, std::string_view providerId, std::string_view resultId) {
+  ensureLoaded();
+  const auto picks = m_picks.find(std::string(text));
+  if (picks == m_picks.end()) {
+    return std::nullopt;
+  }
+  const auto it = picks->second.find(pickKey(providerId, resultId));
+  return it == picks->second.end() ? std::nullopt : std::optional(it->second);
+}
+
+bool UsageTracker::hasPicks(std::string_view text) {
+  ensureLoaded();
+  return m_picks.contains(std::string(text));
+}
+
 void UsageTracker::clear() {
+  m_picks.clear();
   m_counts.clear();
   m_recentlyUsed.clear();
   m_recentlyUsedIndex.clear();
@@ -139,9 +183,23 @@ void UsageTracker::ensureLoaded() {
       }
     }
   }
+  {
+    std::ifstream file(m_picksPath);
+    if (file.is_open()) {
+      try {
+        const auto json = nlohmann::json::parse(file);
+        for (const auto& [text, picks] : json.items()) {
+          for (const auto& [key, pick] : picks.items()) {
+            m_picks[text][key] = {.count = pick.at(0).get<int>(), .lastUsed = pick.at(1).get<std::int64_t>()};
+          }
+        }
+      } catch (const nlohmann::json::exception&) {
+        // Ignore malformed file — starts fresh
+      }
+    }
+  }
   // Counts from before use times were kept migrate as used now (docs/search.md §3).
-  const auto now =
-      std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const auto now = nowSeconds();
   bool migrated = false;
   for (const auto& [provider, ids] : m_counts) {
     auto& times = m_lastUsed[provider];
@@ -159,4 +217,12 @@ void UsageTracker::save() const {
   writeTextFileAtomicAsync(m_usageCountsPath, nlohmann::json(m_counts).dump(2) + '\n');
   writeTextFileAtomicAsync(m_recentlyUsedPath, nlohmann::json(m_recentlyUsed).dump(2) + '\n');
   writeTextFileAtomicAsync(m_lastUsedPath, nlohmann::json(m_lastUsed).dump(2) + '\n');
+  // "ps": {"Applications:/usr/share/applications/gimp.desktop": [count, last use]}
+  auto picks = nlohmann::json::object();
+  for (const auto& [text, results] : m_picks) {
+    for (const auto& [key, pick] : results) {
+      picks[text][key] = {pick.count, pick.lastUsed};
+    }
+  }
+  writeTextFileAtomicAsync(m_picksPath, picks.dump(2) + '\n');
 }

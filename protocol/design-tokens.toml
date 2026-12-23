@@ -937,6 +937,7 @@ icon = 64.0
 section_header = 28.0
 row = 50.0
 row_tall = 52.0  # two-line rows (clipboard)
+answer = 92.0  # a sum or conversion: the answer in title-1 over what was typed, a fill_1 card in the list
 row_icon = 30.0
 row_radius = "= component.sheet.radius - component.launcher.results_padding"
 emoji = 32.0

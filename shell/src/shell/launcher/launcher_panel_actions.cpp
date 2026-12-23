@@ -55,6 +55,7 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
       out.push_back({.id = "force-quit", .title = i18n::tr("launcher.actions.force-quit"), .glyph = "alert-triangle",
                      .danger = true, .askAgain = true});
     }
+    addHabitActions(result, out);
     return out;
   }
   const auto provider =
@@ -66,6 +67,7 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
     out.push_back({.id = std::string(launcher_actions::kOpen), .title = i18n::tr("launcher.pill.open"),
                    .glyph = "arrow-right"});
   }
+  addHabitActions(result, out);
   return out;
 }
 
@@ -116,6 +118,10 @@ bool LauncherPanel::runAction(std::size_t index, std::string_view actionId) {
   if (actionId == launcher_actions::kOpen) {
     activateAt(index);
     return true;
+  }
+  if (m_browserMode && isHabit(actionId)) {
+    openActionsPane(index); // Ctrl+Enter from the list: the question needs the field
+    return askHabit(actionId) || saveHabit(actionId);
   }
   const LauncherResult result = m_results[index]; // the action may rebuild the results
   LauncherActionOutcome outcome = LauncherActionOutcome::Ignored;
@@ -358,6 +364,18 @@ std::unique_ptr<Flex> LauncherPanel::createActionsPane() {
   return pane;
 }
 
+std::string LauncherPanel::emptyActionsText() const {
+  switch (m_actions.asking) {
+  case ActionsView::Asking::Nickname:
+    return i18n::tr("launcher.actions.nickname-example");
+  case ActionsView::Asking::Key:
+    return i18n::tr("launcher.actions.key-waiting");
+  case ActionsView::Asking::Nothing:
+    break;
+  }
+  return i18n::tr("launcher.actions.none");
+}
+
 void LauncherPanel::syncActionsPane() {
   if (m_ui.actionsPane == nullptr || !m_actions.open) {
     return;
@@ -378,7 +396,7 @@ void LauncherPanel::syncActionsPane() {
     if (!visible) {
       continue;
     }
-    const LauncherAction action = nothing ? LauncherAction{.title = i18n::tr("launcher.actions.none")} : m_actions.shown[index];
+    const LauncherAction action = nothing ? LauncherAction{.title = emptyActionsText()} : m_actions.shown[index];
     const bool current = !nothing && index == m_actions.current;
     const bool asking = m_confirm.armed() && m_confirm.id() == action.id;
     // Keys follow the unfiltered list, so an action keeps its key while the user types.
@@ -440,6 +458,7 @@ void LauncherPanel::closeActionsPane() {
   if (!m_actions.open) {
     return;
   }
+  stopAsking();
   const std::string query = std::move(m_actions.query);
   m_actions = {};
   m_confirm.clear();
@@ -460,7 +479,8 @@ void LauncherPanel::showActions(std::string title, std::vector<LauncherAction> a
 
 void LauncherPanel::filterActions(const std::string& text) {
   m_confirm.clear();
-  m_actions.shown = launcher_actions::filter(m_actions.all, text);
+  m_actions.shown = m_actions.asking == ActionsView::Asking::Nothing ? launcher_actions::filter(m_actions.all, text)
+                                                                     : habitAnswers(text);
   const auto inUse = std::ranges::find(m_actions.shown, true, &LauncherAction::checked);
   m_actions.current = inUse == m_actions.shown.end() ? 0 : static_cast<std::size_t>(inUse - m_actions.shown.begin());
   m_actions.first = 0;
@@ -477,6 +497,13 @@ void LauncherPanel::moveAction(int delta) {
   syncActionsPane();
 }
 
+std::vector<LauncherResult>::const_iterator LauncherPanel::actionsResult() const {
+  // A late answer may have moved the row since the actions opened.
+  return std::ranges::find_if(m_results, [&](const LauncherResult& r) {
+    return r.id == m_actions.resultId && r.providerId == m_actions.providerId;
+  });
+}
+
 void LauncherPanel::runShownAction(std::size_t shown) {
   if (shown >= m_actions.shown.size()) {
     return;
@@ -486,14 +513,14 @@ void LauncherPanel::runShownAction(std::size_t shown) {
     showActions(action.title, action.children);
     return;
   }
+  if (askHabit(action.id) || saveHabit(action.id)) {
+    return;
+  }
   if (action.askAgain && !m_confirm.pick(action.id)) {
     syncActionsPane();
     return;
   }
-  // A late answer may have moved the row since the actions opened.
-  const auto it = std::ranges::find_if(m_results, [&](const LauncherResult& r) {
-    return r.id == m_actions.resultId && r.providerId == m_actions.providerId;
-  });
+  const auto it = actionsResult();
   const std::size_t index = static_cast<std::size_t>(it - m_results.begin());
   const bool found = it != m_results.end();
   closeActionsPane();
@@ -508,7 +535,7 @@ bool LauncherPanel::handleActionsKey(std::uint32_t sym, std::uint32_t modifiers)
   const bool back = KeybindMatcher::matches(KeybindAction::Cancel, sym, modifiers)
       || (!typed && (sym == XKB_KEY_BackSpace || KeybindMatcher::matches(KeybindAction::Left, sym, modifiers)));
   if (back && !m_actions.submenu.empty() && !m_actions.choices) {
-    showActions({}, m_actions.root);
+    leaveHabit();
     return true;
   }
   if (toggle || back) {

@@ -32,6 +32,7 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
+  [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
 
   bool activate(const LauncherResult& result) override;
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;

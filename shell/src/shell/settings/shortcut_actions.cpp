@@ -71,6 +71,15 @@ namespace settings {
       const auto it = kPanels.find(panel);
       return it != kPanels.end() ? it->second : humanize(panel);
     }
+    if (verb == "launcher-run") {
+      // "launcher-run Files /home/me/Notes" reads as "Notes", a setting as the end of its key.
+      const std::size_t space = rest.find(' ');
+      std::string_view id = space == std::string_view::npos ? rest : rest.substr(space + 1);
+      id.remove_prefix(id.find_last_of("/.:") == std::string_view::npos ? 0 : id.find_last_of("/.:") + 1);
+      std::string name(id);
+      std::ranges::replace(name, '_', ' ');
+      return humanize(name);
+    }
     if (verb == "session") {
       return rest == "lock" ? "Lock Screen" : humanize(rest);
     }

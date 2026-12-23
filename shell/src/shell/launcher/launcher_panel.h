@@ -43,6 +43,7 @@ class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
 class Separator;
+class SettingsControl;
 class ScrollView;
 class VirtualGridView;
 class VirtualListView;
@@ -107,6 +108,11 @@ public:
   // Pictures of the files a search finds.
   void setThumbnails(ThumbnailService& thumbnails);
   // "Add to Desktop" in the app menu (shown while desktop icons are on) and app drags dropped on the desktop.
+  // The compositor's shortcuts, for "Set Key"; nullptr when it reports none.
+  void setCompositorKeys(std::function<SettingsControl*()> compositor) { m_compositorKeys = std::move(compositor); }
+  // Runs a result of an earlier search without opening the launcher, as its key does: a switch flips, the others do
+  // what Enter does. False when it is gone.
+  bool runResult(std::string_view providerId, const std::string& id);
   void setAddToDesktopCallback(std::function<void(const std::filesystem::path&)> callback) {
     m_addToDesktop = std::move(callback);
   }
@@ -196,6 +202,20 @@ private:
   // The search sheet's actions: they take the preview's place and the search field filters them.
   void openActionsPane(std::size_t index);
   void closeActionsPane();
+  // The result whose actions are open.
+  [[nodiscard]] std::vector<LauncherResult>::const_iterator actionsResult() const;
+  [[nodiscard]] std::string emptyActionsText() const;
+  // launcher_panel_habits.cpp: a nickname or a key for a result.
+  [[nodiscard]] std::string shortcutAction(const LauncherResult& result) const;
+  [[nodiscard]] std::string shortcutOf(const std::string& action) const;
+  [[nodiscard]] std::string nicknameOf(const LauncherResult& result) const;
+  void addHabitActions(const LauncherResult& result, std::vector<LauncherAction>& actions) const;
+  [[nodiscard]] static bool isHabit(std::string_view actionId);
+  bool askHabit(std::string_view actionId);
+  void leaveHabit();
+  void stopAsking();
+  [[nodiscard]] std::vector<LauncherAction> habitAnswers(const std::string& text) const;
+  bool saveHabit(std::string_view actionId);
   void showActions(std::string title, std::vector<LauncherAction> actions);
   void filterActions(const std::string& text);
   void moveAction(int delta);
@@ -429,6 +449,10 @@ private:
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
+    // The field asks for a nickname, or the next keys pressed (`chord`) become the result's.
+    enum class Asking : std::uint8_t { Nothing, Nickname, Key };
+    Asking asking = Asking::Nothing;
+    std::string chord;
   };
   ActionsView m_actions;
   std::string m_previewIconPath;
@@ -469,6 +493,7 @@ private:
   std::function<void(const std::filesystem::path&)> m_addToDesktop;
   launcher_actions::Confirm m_confirm;
   std::optional<LauncherResult> m_adjusting;
+  std::function<SettingsControl*()> m_compositorKeys;
   launcher_detail::LauncherRowControls m_rowControls{
       .move = [this](std::size_t index, double value) { (void)moveControl(index, value); },
       .settle =

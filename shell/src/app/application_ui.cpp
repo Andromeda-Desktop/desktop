@@ -976,6 +976,10 @@ void Application::initPanelManagerAndPanels() {
       });
     });
     launcherPanel->setThumbnails(m_thumbnailService);
+    launcherPanel->setCompositorKeys([this]() -> SettingsControl* {
+      SettingsControl* compositor = m_liveAppearance.settingsControl();
+      return compositor != nullptr && compositor->ready() ? compositor : nullptr;
+    });
     launcherPanel->setAddToDesktopCallback([this](const std::filesystem::path& entry) {
       m_desktopIcons.addShortcut(entry);
     });

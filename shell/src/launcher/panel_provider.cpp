@@ -62,6 +62,10 @@ std::vector<LauncherResult> PanelProvider::queryPrefixed(std::string_view text) 
   return panels(text, true);
 }
 
+std::optional<LauncherResult> PanelProvider::resultById(const std::string& id) const {
+  return resultWithId(panels({}, true), id);
+}
+
 std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool prefixed) const {
   if (m_panelManager == nullptr) {
     return {};

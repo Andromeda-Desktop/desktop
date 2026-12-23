@@ -379,6 +379,8 @@ std::vector<LauncherResult> AppProvider::query(std::string_view text) const {
   return results;
 }
 
+std::optional<LauncherResult> AppProvider::resultById(const std::string& id) const { return resultWithId(query({}), id); }
+
 std::optional<std::string> AppProvider::openAppId(const LauncherResult& result) const {
   if (m_platform == nullptr || result.desktopEntryPath.empty() || !result.desktopActionId.empty()) {
     return std::nullopt;

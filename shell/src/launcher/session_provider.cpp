@@ -187,6 +187,10 @@ std::vector<LauncherResult> SessionProvider::query(std::string_view text) const 
   return results;
 }
 
+std::optional<LauncherResult> SessionProvider::resultById(const std::string& id) const {
+  return resultWithId(query({}), id);
+}
+
 bool SessionProvider::activate(const LauncherResult& result) {
   if (m_actionRunner == nullptr) {
     return false;

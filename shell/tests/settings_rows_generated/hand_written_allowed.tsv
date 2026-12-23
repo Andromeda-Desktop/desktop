@@ -30,6 +30,7 @@ launcher	shell.launcher.providers.panels.global	per-provider rows over a runtime
 launcher	shell.launcher.providers.session.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.wallpaper.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.windows.global	per-provider rows over a runtime provider list
+launcher	shell.launcher.nicknames	a table of the user's own names; no schema row kind for one
 dock	shell.desktop_layout	preset select that writes many keys
 notifications	notification.filter	notification filter list control
 power	idle.behavior.dim	one part of the idle rule list

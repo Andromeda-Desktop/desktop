@@ -17,6 +17,7 @@ public:
   [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
 
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
 
   bool activate(const LauncherResult& result) override;
   [[nodiscard]] bool asksAgain(const LauncherResult& result) const override;

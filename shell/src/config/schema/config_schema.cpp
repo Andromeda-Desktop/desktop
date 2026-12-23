@@ -1886,6 +1886,7 @@ namespace noctalia::config::schema {
                   .tags = "launcher pinned apps",
               }
           ),
+          field(&ShellConfig::LauncherConfig::nicknames, "nicknames"),
           enumField(
               &ShellConfig::LauncherConfig::emojiSkinTone, "emoji_skin_tone", kEmojiSkinTones,
               RowSpec{

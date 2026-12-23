@@ -57,6 +57,7 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
   // The Files scope: the launcher routes every query here while its scope token shows.
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
+  [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
   // "~/Doc" lists that folder (launcher/typed_path.h).
   [[nodiscard]] bool answersPlace(std::string_view text) const override;
   // The line of a file that has the typed words, for a file found by its text.

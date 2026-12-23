@@ -73,7 +73,8 @@ std::vector<LauncherResult> MathProvider::evaluate(std::string_view text) const 
         if (result.status == desk_calc::Status::Success && result.value != m_expression
             && result.value != result.normalizedExpression) {
           m_results.push_back({
-              .id = "math", .title = "= " + result.display, .subtitle = m_expression, .glyphName = "calculator", .score = 10000,
+              .id = "math", .title = "= " + result.display, .subtitle = m_expression, .glyphName = "calculator",
+              .presentation = "answer", .score = 10000,
           });
         }
         if (m_resultsChanged) {

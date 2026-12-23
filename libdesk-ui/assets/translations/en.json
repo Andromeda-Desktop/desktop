@@ -1493,6 +1493,8 @@
       "close-window": "Close Window",
       "confirm": "{name}? Press Enter again",
       "copy-answer": "Copy Answer",
+      "change-key": "Change Key ({key})…",
+      "change-nickname": "Change Nickname “{name}”…",
       "copy-calculation": "Copy with Calculation",
       "copy-link": "Copy Link",
       "filter": "Filter actions",
@@ -1507,18 +1509,30 @@
       "quick-look": "Quick Look",
       "quit": "Quit",
       "reset-setting": "Put Back the Default",
+      "key-hint": "Press the keys for {name}",
+      "key-waiting": "Press the keys now, or Escape",
       "look-inside": "Look Inside",
+      "nickname-example": "A short name, like “ps”",
+      "nickname-hint": "Nickname for {name}",
+      "remove-key": "Remove Key ({key})",
+      "remove-nickname": "Remove Nickname “{name}”",
       "reveal": "Reveal in Files",
       "run-again": "{name} Now",
       "search-web": "Search",
       "send-to": "Send to {name}",
       "setting-failed": "Couldn’t change “{name}”",
+      "set-key": "Set Key…",
+      "set-nickname": "Set Nickname…",
       "skin-tone": "Skin Tone",
       "switch-to": "Switch To",
       "trash-failed": "Couldn’t move “{name}” to the Trash",
       "trashed": "“{name}” moved to the Trash",
       "turn-off": "Turn Off",
+      "take-key": "Use {key} instead of “{other}”",
+      "take-nickname": "Use “{name}” instead of “{other}”",
       "turn-on": "Turn On",
+      "use-key": "Use {key}",
+      "use-nickname": "Use “{name}”",
       "workspace": "Workspace {index}"
     },
     "commands": {
@@ -4576,6 +4590,10 @@
           "description": "How the Start layout shows all apps",
           "label": "All Apps View"
         },
+        "launcher-nicknames": {
+          "description": "Your own short names for results in search. Set one from a result with Ctrl+K",
+          "label": "Nicknames"
+        },
         "launcher-pinned-apps": {
           "description": "The apps of the Pinned view, in your order",
           "label": "Pinned Apps"
@@ -6145,6 +6163,7 @@
       "map-placeholders": {
         "key": "Key",
         "label": "Label",
+        "nickname": "Nickname",
         "value": "Value"
       },
       "options": {

@@ -65,6 +65,22 @@ std::optional<LauncherControl> launcher::settingControl(const settings::SettingE
 
 std::string SettingsProvider::displayName() const { return i18n::tr("launcher.browser.actions.settings"); }
 
+namespace {
+  LauncherResult entryResult(const settings::SettingEntry& entry, bool changeable, double score) {
+    const auto& page = settings::settingsPageForEntry(entry);
+    const std::string pageTitle = i18n::tr(settings::settingsPageLabelKey(page));
+    auto control = changeable ? launcher::settingControl(entry) : std::nullopt;
+    return {
+        .id = std::string(kEntry) + settings::settingEntryKey(entry),
+        .title = entry.title,
+        .subtitle = control.has_value() ? pageTitle : i18n::tr("launcher.browser.actions.settings") + " · " + pageTitle,
+        .glyphName = std::string(page.glyph),
+        .score = score,
+        .control = std::move(control),
+    };
+  }
+} // namespace
+
 std::vector<LauncherResult> launcher::settingsResults(
     const std::vector<settings::SettingEntry>& registry, const Config& config, std::string_view text, bool changeable
 ) {
@@ -94,18 +110,11 @@ std::vector<LauncherResult> launcher::settingsResults(
       if (results.size() >= 50) {
         break;
       }
-      const auto& page = settings::settingsPageForEntry(*hit.entry);
-      const std::string pageTitle = i18n::tr(settings::settingsPageLabelKey(page));
       // A row that stands for several bars opens the window, where the bar is chosen.
-      auto control = changeable && hit.bars.size() < 2 ? launcher::settingControl(*hit.entry) : std::nullopt;
-      results.push_back({
-          .id = std::string(kEntry) + settings::settingEntryKey(*hit.entry),
-          .title = hit.entry->title,
-          .subtitle = control.has_value() ? pageTitle : kind + " · " + pageTitle,
-          .glyphName = std::string(page.glyph),
-          .score = hit.rank == 0 ? 1600.0 : hit.rank == 1 ? 1300.0 : 5.0 - hit.rank,
-          .control = std::move(control),
-      });
+      results.push_back(entryResult(
+          *hit.entry, changeable && hit.bars.size() < 2,
+          hit.rank == 0 ? 1600.0 : hit.rank == 1 ? 1300.0 : 5.0 - hit.rank
+      ));
     }
   }
   return results;
@@ -129,6 +138,17 @@ std::vector<LauncherResult> SettingsProvider::query(std::string_view text) const
   return launcher::settingsResults(
       m_registry, m_config.config(), StringUtils::trim(text), static_cast<bool>(m_hooks.write)
   );
+}
+
+std::optional<LauncherResult> SettingsProvider::resultById(const std::string& id) const {
+  if (!id.starts_with(kEntry)) {
+    return resultWithId(launcher::settingsResults({}, m_config.config(), {}, false), id);
+  }
+  if (m_registry.empty()) {
+    buildRegistry();
+  }
+  const settings::SettingEntry* entry = entryFor({.id = id});
+  return entry == nullptr ? std::nullopt : std::optional(entryResult(*entry, static_cast<bool>(m_hooks.write), 0.0));
 }
 
 void SettingsProvider::reset() {

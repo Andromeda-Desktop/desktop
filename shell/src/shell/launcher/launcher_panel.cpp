@@ -108,6 +108,11 @@ void LauncherPanel::finishActivation(
   const bool trackUsage = m_config == nullptr || m_config->config().shell.launcher.trackUsage;
   if (trackUsage && provider.trackUsage()) {
     m_usageTracker.record(provider.id(), resultId);
+    // What this very text meant, for the main search only: a mode has its own order.
+    if (const std::string text = SearchBroker::foldedText(m_query);
+        !text.empty() && m_resultProviderId.empty() && m_scopedProviderId.empty()) {
+      m_usageTracker.recordPick(text, provider.id(), resultId);
+    }
   }
   const auto activated = std::ranges::find(m_results, resultId, &LauncherResult::id);
   const bool isImage = activated != m_results.end()
@@ -941,6 +946,7 @@ void LauncherPanel::onOpen(std::string_view context) {
 void LauncherPanel::onClose() {
   m_confirm.clear();
   endAdjusting(true);
+  stopAsking();
   m_actions = {};
   m_previewOpen = false;
   releasePreviewThumb();
@@ -1107,6 +1113,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
           || (usesStartLayout() && text.empty()),
       .trackUsage = trackUsage,
       .sortByUsage = trackUsage && m_config != nullptr && launcher.sortByUsage,
+      .nicknames = &launcher.nicknames,
   });
   if (outcome.providerViewMissing) {
     leaveProviderView();
