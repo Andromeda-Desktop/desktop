@@ -13,16 +13,27 @@ cat > "$RUNTIME/pw-config/wireplumber/wireplumber.conf.d/90-e2e.conf" << 'CONF'
 wireplumber.profiles = { main = { monitor.alsa = disabled, monitor.alsa-midi = disabled, monitor.bluez = disabled,
   monitor.bluez-midi = disabled, monitor.v4l2 = disabled, monitor.libcamera = disabled } }
 CONF
+# The sink is part of the daemon's own config, so it is there from the start.
+mkdir -p "$RUNTIME/pw-config/pipewire/pipewire.conf.d"
+cat > "$RUNTIME/pw-config/pipewire/pipewire.conf.d/90-e2e.conf" << 'CONF'
+context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-sink
+  node.description = e2e-sink media.class = Audio/Sink audio.position = [ FL FR ] monitor.channel-volumes = true } } ]
+CONF
 run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1 &
 poll_for 5 test -S "$RUNTIME/pipewire-0" || true
 run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
-sleep 1 # real time: WirePlumber connects and loads its policy
-run pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=e2e-sink media.class=Audio/Sink object.linger=true audio.position=[FL FR] }" > /dev/null
-sink_up() { run wpctl status 2> /dev/null | grep -q e2e-sink; }
-poll_for 5 sink_up || { echo "the null sink did not appear" >&2; exit 1; }
-sink=$(run pw-cli ls Node | awk "/^\tid / {id = \$2} /node.name = \"e2e-sink\"/ {print id}" | tr -d ,)
+sink_id() { run pw-cli ls Node 2> /dev/null | awk '/^\tid / {id = $2} /node.name = "e2e-sink"/ {sub(",", "", id); print id}'; }
+sink_up() { [[ -n $(sink_id) && $(run wpctl status 2> /dev/null) == *e2e-sink* ]]; }
+poll_for 10 sink_up || {
+  echo "the null sink did not appear" >&2
+  run pw-cli ls Node 2>&1 | head -n 4 >&2 || true
+  tail -n 4 "$OUT/pipewire.log" "$OUT/wireplumber.log" >&2
+  exit 1
+}
+sink=$(sink_id)
 run wpctl set-default "$sink"
 
+export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
