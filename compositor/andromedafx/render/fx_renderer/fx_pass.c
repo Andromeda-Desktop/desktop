@@ -2134,7 +2134,7 @@ int fx_glass_reach(const struct fx_glass* glass, float short_side, float scale) 
   const float enter = atanf(powf(q, 1.4f) * height / rest);
   const float turn = tanf(enter - asinf(sinf(enter) / 1.5f));
   const float bend = fminf(turn * (glass->bend * fminf(1.0f, side / 64.0f) + height * bezel), 0.8f * side);
-  return (int)ceilf(bend * glass->appear * scale) + 1;
+  return (int)ceilf(bend * glass->appear * glass->appear * scale) + 1;
 }
 
 // The shape the glass of these options bends (its liquid box, else its clip box) and how far it reads outside it.
