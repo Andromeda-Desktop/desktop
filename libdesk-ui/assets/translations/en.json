@@ -3149,7 +3149,8 @@
         "focus-styling": "Focus Styling",
         "formats": "Formats",
         "general": "General",
-        "glass": "Glass",
+        "glass": "Desktop Glass",
+        "window-glass": "Window Glass",
         "greeter": "Login Screen",
         "grouping": "Grouping",
         "history": "History",
@@ -5205,39 +5206,29 @@
           "label": "Reduce Transparency",
           "description": "Draw glass panels as solid surfaces and turn blur off"
         },
-        "appearance-glass": {
+        "appearance-glass-tint": {
           "label": "Tint",
-          "description": "How dense the colour of every glass surface is, from Clear to Frosted"
+          "description": "How frosted the bar, dock, menus and panels are, from Clear to Frosted"
         },
-        "appearance-frost": {
+        "appearance-glass-blur": {
           "label": "Blur",
-          "description": "How much glass blurs the background, from Light to Full"
+          "description": "How much desktop glass softens the background, from Soft to Strong"
         },
-        "appearance-glass-style": {
-          "label": "Style",
-          "description": "Clear and Liquid bend what is behind them like a lens; Tinted and Frosted are flat",
-          "options": {
-            "frosted": "Frosted",
-            "liquid": "Liquid",
-            "clear": "Clear",
-            "tinted": "Tinted"
-          }
+        "appearance-glass-lens": {
+          "label": "Lens",
+          "description": "How strongly glass edges bend the background, from Subtle to Strong"
         },
         "appearance-edge-reflection": {
           "label": "Edge Reflection",
           "description": "Light catches the glass edges and follows the pointer"
         },
-        "appearance-liquid-tint": {
+        "appearance-window-glass-tint": {
           "label": "Tint",
-          "description": "How dense the colour of liquid glass is, from Clear to Frosted"
+          "description": "How solid the glass of app windows is, from Clear to Solid"
         },
-        "appearance-liquid": {
-          "label": "Lens",
-          "description": "How strongly glass edges bend the background, from Subtle to Strong"
-        },
-        "appearance-liquid-blur": {
+        "appearance-window-glass-blur": {
           "label": "Blur",
-          "description": "How much liquid glass softens the background, from Soft to Strong"
+          "description": "How much the glass of app windows softens the background, from Soft to Strong"
         },
         "appearance-reduce-motion": {
           "label": "Reduce Motion",
@@ -6395,10 +6386,12 @@
       }
     },
     "sliders": {
-      "clearer": "Clearer",
-      "darker": "Darker",
+      "clear": "Clear",
+      "frosted": "Frosted",
       "soft": "Soft",
+      "solid": "Solid",
       "strong": "Strong",
+      "subtle": "Subtle",
       "fast": "Fast",
       "large": "Large",
       "long": "Long",

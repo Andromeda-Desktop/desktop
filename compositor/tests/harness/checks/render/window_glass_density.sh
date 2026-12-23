@@ -11,7 +11,7 @@ cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
 
 [appearance]
 scheme = "dark"
-glass_style = "liquid"
+window_glass_tint = 0.5
 edge_reflection = true
 [animation]
 enabled = false

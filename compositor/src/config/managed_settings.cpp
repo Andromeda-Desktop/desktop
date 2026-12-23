@@ -7,6 +7,7 @@
 #include "config/resolve.h"
 #include "config/store.h"
 #include "config/value_parse.h"
+#include "protocols/glass_material.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -35,7 +36,6 @@ namespace andromeda {
     constexpr std::array<std::string_view, 2> kTapMap = {"left_right_middle", "left_middle_right"};
     constexpr std::array<std::string_view, 3> kDragLock = {"off", "timeout", "sticky"};
     constexpr std::array<std::string_view, 2> kScheme = {"dark", "light"};
-    constexpr std::array<std::string_view, 4> kGlassStyle = {"frosted", "liquid", "clear", "tinted"};
     constexpr std::array<std::string_view, 5> kButtons = {
         "MouseLeft", "MouseRight", "MouseMiddle", "MouseBack", "MouseForward",
     };
@@ -110,7 +110,6 @@ namespace andromeda {
     std::string text(WindowDragToggle toggle) { return std::string(kDragToggle[static_cast<size_t>(toggle)]); }
     std::string text(TrackLayout track) { return track == TrackLayout::Global ? "global" : "window"; }
     std::string text(ColorScheme scheme) { return std::string(kScheme[static_cast<size_t>(scheme)]); }
-    std::string text(GlassStyle style) { return std::string(kGlassStyle[static_cast<size_t>(style)]); }
     std::string text(const std::optional<std::array<float, 4>>& color) {
       return color ? registry::formatColor(*color) : "";
     }
@@ -410,13 +409,12 @@ namespace andromeda {
         Spec{"appearance.opaque_fullscreen", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.opaqueFullscreen); }},
         Spec{"appearance.scheme", Kind::Choice, 0, 0, kScheme, [](const Config& c) { return text(c.appearance.scheme); }},
         Spec{"appearance.accent", Kind::Color, 0, 0, {}, [](const Config& c) { return text(c.appearance.accent); }},
-        Spec{"appearance.glass", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glass); }},
-        Spec{"appearance.frost", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.frost); }},
-        Spec{"appearance.liquid", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.liquid); }},
-        Spec{"appearance.glass_style", Kind::Choice, 0, 0, kGlassStyle, [](const Config& c) { return text(c.appearance.glassStyle); }},
+        Spec{"appearance.glass_tint", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glassTint); }},
+        Spec{"appearance.glass_blur", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glassBlur); }},
+        Spec{"appearance.glass_lens", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glassLens); }},
         Spec{"appearance.edge_reflection", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.edgeReflection); }},
-        Spec{"appearance.liquid_tint", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.liquidTint); }},
-        Spec{"appearance.liquid_blur", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.liquidBlur); }},
+        Spec{"appearance.window_glass_tint", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.windowGlassTint); }},
+        Spec{"appearance.window_glass_blur", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.windowGlassBlur); }},
         Spec{"appearance.reduce_transparency", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.reduceTransparency); }},
         Spec{"appearance.increase_contrast", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.increaseContrast); }},
         Spec{"appearance.pure_black", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.pureBlack); }},
@@ -568,7 +566,80 @@ namespace andromeda {
       }
     }
 
-    void applySetting(toml::table& root, std::string_view key, const ManagedSettingValue& value) {
+    constexpr std::array<std::string_view, 5> kGlassSliders{
+        "appearance.glass_tint", "appearance.glass_blur", "appearance.glass_lens", "appearance.window_glass_tint",
+        "appearance.window_glass_blur"
+    };
+
+    // One value per slider, in kGlassSliders order.
+    using GlassValues = std::array<double, kGlassSliders.size()>;
+
+    struct OldGlass {
+      glass::OldSettings settings;
+      // The sliders the old keys taken from a table stand for.
+      std::array<bool, kGlassSliders.size()> replaces{};
+    };
+
+    // Removes the old glass keys of `appearance`. One whose value the old reader refused stays, so the config reader
+    // still reports it.
+    OldGlass takeOldGlass(toml::table& appearance) {
+      glass::OldSettings old;
+      const auto takeReal = [&](std::string_view key, double& into) {
+        const auto number = appearance[key].value<double>();
+        if (!number) {
+          return false;
+        }
+        into = std::clamp(*number, 0.0, 1.0);
+        appearance.erase(key);
+        return true;
+      };
+      bool style = false;
+      if (const auto name = appearance["glass_style"].value<std::string>()) {
+        if (const auto parsed = glass::oldStyle(*name)) {
+          old.style = *parsed;
+          appearance.erase("glass_style");
+          style = true;
+        }
+      }
+      const bool liquidTint = takeReal("liquid_tint", old.liquidTint);
+      const bool liquidBlur = takeReal("liquid_blur", old.liquidBlur);
+      const bool tint = takeReal("glass", old.glass);
+      const bool frost = takeReal("frost", old.frost);
+      const bool lens = takeReal("liquid", old.liquid);
+      const bool tints = style || liquidTint || tint;
+      const bool blurs = style || liquidBlur || frost;
+      return {.settings = old, .replaces = {tints, blurs, lens, tints, blurs}};
+    }
+
+    void fillReplaced(toml::table& appearance, const OldGlass& old, const GlassValues& values) {
+      for (std::size_t i = 0; i < kGlassSliders.size(); ++i) {
+        const std::string_view leaf = kGlassSliders[i].substr(kGlassSliders[i].find('.') + 1);
+        if (old.replaces[i] && !appearance.contains(leaf)) {
+          appearance.insert(leaf, values[i]);
+        }
+      }
+    }
+
+    GlassValues glassValues(const Config& config) {
+      GlassValues values{};
+      for (std::size_t i = 0; i < kGlassSliders.size(); ++i) {
+        const std::string text = findSpec(kGlassSliders[i])->get(config);
+        std::from_chars(text.data(), text.data() + text.size(), values[i]);
+      }
+      return values;
+    }
+
+    // `running`: what the sliders are now, for the write that retires the old keys of the settings file. Their other
+    // inputs can sit in config.toml, so the file alone does not say. Unset for a document that holds no old keys.
+    void applySetting(
+        toml::table& root, std::string_view key, const ManagedSettingValue& value,
+        const std::optional<GlassValues>& running
+    ) {
+      if (running && std::ranges::find(kGlassSliders, key) != kGlassSliders.end()) {
+        if (toml::table* appearance = root["appearance"].as_table()) {
+          fillReplaced(*appearance, takeOldGlass(*appearance), *running);
+        }
+      }
       if (const std::optional<int64_t> index = workspaceLayoutIndex(key)) {
         applyWorkspaceLayout(root, *index, value);
         return;
@@ -592,6 +663,16 @@ namespace andromeda {
     }
 
   } // namespace
+
+  void convertOldGlass(toml::table& root) {
+    toml::table* appearance = root["appearance"].as_table();
+    if (appearance == nullptr) {
+      return;
+    }
+    const OldGlass old = takeOldGlass(*appearance);
+    const glass::Sliders sliders = glass::convert(old.settings);
+    fillReplaced(*appearance, old, {sliders.tint, sliders.blur, sliders.lens, sliders.windowTint, sliders.windowBlur});
+  }
 
   std::span<const std::string_view> managedSettingKeys() { return kKeys; }
 
@@ -669,7 +750,7 @@ namespace andromeda {
   void setManagedRuntimeOverlay(std::span<const std::pair<std::string, ManagedSettingValue>> values) {
     toml::table root;
     for (const auto& [key, value] : values) {
-      applySetting(root, key, value);
+      applySetting(root, key, value, std::nullopt);
     }
     std::ostringstream out;
     out << root;
@@ -751,27 +832,34 @@ namespace andromeda {
     return invalid("a valid value");
   }
 
-  std::string editManagedSetting(std::string_view existing, std::string_view key, const ManagedSettingValue& value) {
-    return editGeneratedToml(existing, kHeader, [&](toml::table& root) { applySetting(root, key, value); });
+  std::string editManagedSetting(
+      std::string_view existing, std::string_view key, const ManagedSettingValue& value, const Config& running
+  ) {
+    return editGeneratedToml(existing, kHeader, [&, glass = glassValues(running)](toml::table& root) {
+      applySetting(root, key, value, glass);
+    });
   }
 
   void saveManagedSetting(
-      const std::filesystem::path& file, std::string_view key, const ManagedSettingValue& value, WriteDone done
+      const std::filesystem::path& file, std::string_view key, const ManagedSettingValue& value, const Config& running,
+      WriteDone done
   ) {
     rewriteGeneratedTomlAsync(
-        file, kHeader, [&](toml::table& root) { applySetting(root, key, value); }, std::move(done)
+        file, kHeader,
+        [&, glass = glassValues(running)](toml::table& root) { applySetting(root, key, value, glass); },
+        std::move(done)
     );
   }
 
   void saveManagedSettings(
       const std::filesystem::path& file, const std::vector<std::pair<std::string, ManagedSettingValue>>& values,
-      WriteDone done
+      const Config& running, WriteDone done
   ) {
     rewriteGeneratedTomlAsync(
         file, kHeader,
-        [&](toml::table& root) {
+        [&, running = glassValues(running)](toml::table& root) {
           for (const auto& [key, value] : values) {
-            applySetting(root, key, value);
+            applySetting(root, key, value, running);
           }
         },
         std::move(done)
@@ -934,7 +1022,8 @@ namespace andromeda {
   std::vector<bool> documentSetsKeys(std::string_view root, std::span<const std::string_view> keys) {
     std::vector<bool> set(keys.size(), false);
     try {
-      const toml::table table = toml::parse(root);
+      toml::table table = toml::parse(root);
+      convertOldGlass(table);
       for (std::size_t i = 0; i < keys.size(); ++i) {
         set[i] = table.at_path(keys[i]).node() != nullptr;
       }

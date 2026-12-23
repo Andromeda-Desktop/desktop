@@ -206,8 +206,6 @@ extern Palette palette;
 [[nodiscard]] const Color& colorForRole(ColorRole role, PaletteTone tone) noexcept;
 // The role in `p`, for a surface that shows a scheme other than the active one.
 [[nodiscard]] const Color& colorForRole(ColorRole role, const Palette& p) noexcept;
-// The tone of `kind` at the current glass slider (glass::tone).
-[[nodiscard]] PaletteTone glassTone(glass::Kind kind) noexcept;
 // The palettes of PaletteTone::Dark and ::Light. Set them before setPalette(), which re-resolves every control.
 void setDarkPalette(const Palette& p);
 void setLightPalette(const Palette& p);

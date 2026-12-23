@@ -125,25 +125,17 @@ namespace settings {
       toggle(TextScale, "accessibility", "appearance.increase_contrast", "accessibility high contrast visually impaired");
       toggle(TextScale, "accessibility", "appearance.reduce_transparency", "reduce transparency glass solid opaque");
       if (!isOn("appearance.reduce_transparency")) {
-        choice(
-            Appearance, "glass", "appearance.glass_style", {"clear", "liquid", "tinted", "frosted"}, true,
-            "glass style frosted liquid clear tinted lens material"
-        );
-        const std::string style = compositor.value("appearance.glass_style");
-        if (style == "liquid") {
-          slider(Appearance, "glass", "appearance.liquid_tint", 0.0, 1.0, 0.05, false,
-                 "liquid glass tint clearer darker window opacity transparency");
-        }
-        if (style == "liquid" || style == "clear") {
-          slider(Appearance, "glass", "appearance.liquid_blur", 0.0, 1.0, 0.025, false,
-                 "glass blur backdrop soft strong window frost");
-        } else if (style == "frosted") {
-          slider(Appearance, "glass", "appearance.glass", 0.0, 1.0, 0.05, false,
-                 "glass tint clearer darker frosted window opacity transparency");
-          slider(Appearance, "glass", "appearance.frost", 0.0, 1.0, 0.05, false,
-                 "glass blur frost frosted backdrop soft strong");
-        }
+        slider(Appearance, "glass", "appearance.glass_tint", 0.0, 1.0, 0.05, false,
+               "desktop glass tint clear frosted opacity transparency");
+        slider(Appearance, "glass", "appearance.glass_blur", 0.0, 1.0, 0.025, false,
+               "desktop glass blur backdrop soft strong frost");
+        slider(Appearance, "glass", "appearance.glass_lens", 0.0, 1.0, 0.05, false,
+               "glass lens refraction bend subtle strong");
         toggle(Appearance, "glass", "appearance.edge_reflection", "glass edge reflection glow highlight rim shine pointer");
+        slider(Appearance, "window-glass", "appearance.window_glass_tint", 0.0, 1.0, 0.05, false,
+               "window glass tint clear solid opacity transparency");
+        slider(Appearance, "window-glass", "appearance.window_glass_blur", 0.0, 1.0, 0.025, false,
+               "window glass blur backdrop soft strong frost");
       }
       toggle(Motion, "motion", "appearance.reduce_motion", "accessibility reduce motion animations");
       // Captioned as the shell rows they replace: the compositor runs every animation on the desktop.

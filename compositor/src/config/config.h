@@ -83,14 +83,6 @@ namespace andromeda {
     Light,
   };
 
-  // glass::Style, same values: Frosted blurs and tints; Liquid bends the backdrop through a lens bezel.
-  enum class GlassStyle : uint8_t {
-    Frosted,
-    Liquid,
-    Clear,
-    Tinted,
-  };
-
   enum class TitleAlign : uint8_t {
     Left,
     Center,
@@ -873,21 +865,16 @@ namespace andromeda {
       ColorScheme scheme = ColorScheme::Dark;
       // Unset: the design-token accent.
       std::optional<std::array<float, 4>> accent;
-      // Tint slider: 0 Clear, 0.5 Tinted (the design values), 1 Frosted; reduceTransparency replaces glass with
-      // solids.
-      double glass = 0.35;
-      // Blur slider: 0 the lightest blur, 0.5 the design values, 1 full size.
-      double frost = 1.0;
-      GlassStyle glassStyle = GlassStyle::Liquid;
-      // The specular edge of every glass style.
+      // Desktop glass (glass::RoleSettings): 0 each role's clear glass to 1 frosted, 0.5 each role's own blur and bend.
+      double glassTint = 0.0;
+      double glassBlur = 0.5;
+      double glassLens = 0.5;
+      // The specular edge of all glass.
       bool edgeReflection = true;
-      // Shell glass (bar, dock, islands, panels) turns light or dark with the backdrop under it.
-      // Liquid Tint, on the Tint slider scale.
-      double liquidTint = 0.5;
-      // Liquid Blur: 0 None, 1 Light (the lightest Frosted blur).
-      double liquidBlur = 0.1;
-      // Liquid Lens: 0 Subtle, 0.5 the design values, 1 Strong (bezel width, refraction and specular rim).
-      double liquid = 0.5;
+      // App window glass, 0 to 1.
+      double windowGlassTint = 0.5;
+      double windowGlassBlur = 0.4;
+      // Replaces glass with solids.
       bool reduceTransparency = false;
       bool increaseContrast = false;
       // Rulebook §4.3: dark planes and tints keep their L* distance from view, and view sits on black.

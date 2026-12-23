@@ -59,9 +59,6 @@ namespace {
     return layer == "auto" ? LayerShellLayer::Overlay : layerShellLayerFromConfig(layer);
   }
 
-  // The sheet takes the light glass curve and light-scheme rules (glass::tone Scheme in the light scheme).
-  bool sheetLight() { return isLightPalette() && glassTone(glass::Kind::Shape) == PaletteTone::Scheme; }
-
   constexpr double kScaleOpenFrom = 0.92;
   constexpr double kSheetShadowLevel = 2.0; // elevation.e3: sheets are on the over plane
   constexpr float kMorphMarginRatio = 0.08F;
@@ -1783,14 +1780,15 @@ void PanelManager::closePanel(bool animateClose) {
     m_destroy.advance();
     const MotionService& motion = MotionService::instance();
     const bool moves = motion.enabled() && !motion.reduced();
-    // One Return (rulebook 7.4): the shape goes back on spring.close and takes its glass along, the content leaves it on
-    // fade_out from the same frame.
+    // One Return (rulebook 7.4): the shape goes back on spring.close, the content leaves it on fade_out from the same
+    // frame. Glass that reaches its source stays to the end; pieces and a scaled sheet fade with their content, so no
+    // empty box shows.
     if (moves && m_attachedToBar && m_attachedRevealClipNode != nullptr) {
       startAttachedClose();
       fadeContent(false);
-    } else if (moves && (startPiecesClose() || startDetachedMorphClose() || startDetachedScaleClose())) {
+    } else if (moves && (startPiecesClose() || startDetachedMorphClose())) {
       fadeContent(false);
-    } else {
+    } else if (!moves || !startDetachedScaleClose()) {
       m_closeMotion = CloseMotion::Fade;
       fadeSheet(false, closeEnd());
     }
@@ -2049,7 +2047,7 @@ void PanelManager::turnCloseAround() {
     }
     break;
   }
-  if (m_closeMotion != CloseMotion::Fade && !m_contentWaits) {
+  if (m_closeMotion != CloseMotion::Fade && m_closeMotion != CloseMotion::Scale && !m_contentWaits) {
     fadeContent(true);
   }
   if (m_cardClipRunning) {
@@ -3093,7 +3091,7 @@ ColorSpec PanelManager::detachedBorder(float backgroundOpacity) const {
   if (piecesActive() || roleGlass()) {
     return clearColorSpec();
   }
-  const float keep = sheetLight() ? 1.0F : 0.0F;
+  const float keep = isLightPalette() ? 1.0F : 0.0F;
   return scaleAlpha(shell::panel_surface::borderColor(m_config, backgroundOpacity), keep);
 }
 
@@ -3190,7 +3188,8 @@ void PanelManager::syncGlassPieces(bool material) {
       self(self, *child, x0, y0, x1, y1, alpha);
     }
   };
-  walk(walk, *m_sceneRoot, 0.0F, 0.0F, m_sceneRoot->width(), m_sceneRoot->height(), 1.0F);
+  const float present = m_closeMotion == CloseMotion::Pieces ? m_contentGate : 1.0F;
+  walk(walk, *m_sceneRoot, 0.0F, 0.0F, m_sceneRoot->width(), m_sceneRoot->height(), present);
   m_pieceRects = std::move(rects);
   if (offGrid) {
     // Deferred: this frame's own redraw ends with it, and a motion that ends here asks for no other.
@@ -3778,7 +3777,7 @@ bool PanelManager::startDetachedScaleClose() {
   m_closeMotion = CloseMotion::Scale;
   // A sheet whose pieces are gone (a detail page) has no shape to return to: it shrinks in place (rulebook 7.5).
   const ScaleFrom to = m_scaleFrom.value_or(ScaleFrom{kScaleOpenFrom, detachedScaleShift(kScaleOpenFrom)});
-  m_dsk->animate(Property::Opacity, Curve::SpringClose, {0.0, 0.0, 0.0, 0.0});
+  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Translate, Curve::SpringClose, to.shift);
   m_dsk->animate(Property::Scale, Curve::SpringClose, {to.scale, 0.0, 0.0, 0.0});
   m_closeEnd = m_animations->animateSpring(

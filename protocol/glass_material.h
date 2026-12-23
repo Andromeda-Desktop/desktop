@@ -1,12 +1,14 @@
 #pragma once
 
-// The Glass style and slider mapping (CLAUDE.md Decisions "Glass slider", "One glass system"), shared so the shell
+// The Glass slider mapping (CLAUDE.md Decisions "Glass slider", "One glass system"), shared so the shell
 // (through libdesk-ui Style::glassMaterial) and the compositor use the same values. No other code maps them. The
 // tuning values and the functions that read them live in glass_material.cpp, so a tuning change rebuilds one file.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace glass {
 
@@ -27,7 +29,7 @@ namespace glass {
     float clarity = 0.0F;
     // Blur size, 0 to 1: blurStrength(clarity).
     float blurStrength = 1.0F;
-    // dsk_surface_v1 liquid [3]: the fraction of the gap to opaque a full density closes (denser, denseLift).
+    // dsk_surface_v1 liquid [3]: the fraction of the gap to opaque a full density closes (denser).
     float dense = 0.0F;
 
     bool operator==(const Material&) const = default;
@@ -59,73 +61,59 @@ namespace glass {
   // Clarity 0 blurs at full size, 1 not at all.
   [[nodiscard]] constexpr float blurStrength(float clarity) noexcept { return 1.0F - clarity; }
 
-  // Frosted: blur and tint from the Tint and Blur sliders, an optional specular edge. Liquid: a soft blur with a lift, a
-  // convex lens bezel at the edge. Clear: Liquid with kClearTint, white content, and a light dim (denseLift) over
-  // bright backdrops. Tinted: Frosted at the design tint and blur (kTintedLevel).
-  // The values are the portal's glass-style numbers.
-  enum class Style : std::uint8_t { Frosted, Liquid, Clear, Tinted };
-
-  // Shape tints at the lowest and the middle Tint slider position: {light glass, dark glass}.
-  extern const float kLowestTint[2];
-  extern const float kTintedTint[2];
-  // Liquid shape tint at the middle Tint slider position (the lowest is kClearTint): the backdrop stays visible, and
-  // the density path (adaptDensity) adds the style's light overlay over a backdrop of the content's tone.
-  extern const float kLiquidTint[2];
-  // The tint alpha of Clear glass: enough to carry a tint colour, so the compositor can dim through the density.
-  extern const float kClearTint;
-
-  // Material::dense: the fraction of the gap to opaque a tint closes at full density; below 1, so the slider order holds.
-  [[nodiscard]] float denseLift(Kind kind, Style style, bool lightGlass) noexcept;
-
-  // Shell glass follows the scheme; Clear is dark glass with white content in both schemes (docs/design/deviations.md
-  // "Clear glass tone"). App windows keep the scheme (Style::glassMaterial with PaletteTone::Scheme).
-  [[nodiscard]] constexpr Tone tone(Kind kind, Style style) noexcept {
-    (void)kind;
-    return style == Style::Clear ? Tone::Dark : Tone::Scheme;
-  }
-
-  // The Glass settings (appearance.glass_style and the sliders of each style). Each style keeps its own tint and blur.
+  // The Glass settings (appearance.*), every slider 0 to 1.
   struct Settings {
-    Style style = Style::Liquid;
-    // Frosted Tint (appearance.glass): 0 Clear, kTintedLevel Tinted, 1 Frosted.
-    float tint = 0.35F;
-    // Frosted Blur (appearance.frost): 0 the lightest blur, kTintedLevel Tinted, 1 full size.
-    float frost = 1.0F;
-    // Specular edge of every style and its pointer light (appearance.edge_reflection).
-    bool edgeReflection = true;
-    // Liquid Tint (appearance.liquid_tint), on the Tint scale.
-    float liquidTint = 0.5F;
-    // Liquid Blur (appearance.liquid_blur): 0 Soft, 1 Strong (kLiquidClarity).
-    float liquidBlur = 0.1F;
-    // Liquid Lens (appearance.liquid): 0 Subtle, 0.5 the design values, 1 Strong.
+    // Desktop glass (appearance.glass_tint, glass_blur, glass_lens), as RoleSettings takes them.
+    float tint = 0.0F;
+    float blur = 0.5F;
     float lens = 0.5F;
+    // Specular edge and its pointer light (appearance.edge_reflection).
+    bool edgeReflection = true;
+    // App window glass (appearance.window_glass_tint, window_glass_blur).
+    float windowTint = 0.5F;
+    float windowBlur = 0.4F;
     bool reduceTransparency = false;
 
-    [[nodiscard]] float activeTint() const noexcept;
-    [[nodiscard]] float activeFrost() const noexcept;
     bool operator==(const Settings&) const = default;
   };
 
-  // App windows take Frosted when the style is Clear: Clear glass is for shell surfaces only. Clear shows only its own
-  // Blur slider, so that slider sets the window blur.
-  [[nodiscard]] constexpr Settings windowSettings(Settings settings) noexcept {
-    if (settings.style == Style::Clear) {
-      settings.style = Style::Frosted;
-      settings.frost = settings.liquidBlur;
-    }
-    return settings;
+  // The glass-style numbers an older portal and settings file hold.
+  enum class OldStyle : std::uint8_t { Frosted, Liquid, Clear, Tinted };
+  [[nodiscard]] std::optional<OldStyle> oldStyle(std::string_view name) noexcept;
+
+  // The removed glass keys at their old defaults.
+  struct OldSettings {
+    OldStyle style = OldStyle::Liquid;
+    double liquidTint = 0.5;
+    double liquidBlur = 0.1;
+    double glass = 0.35;
+    double frost = 1.0;
+    double liquid = 0.5;
+  };
+
+  struct Sliders {
+    double tint = 0.0;
+    double blur = 0.5;
+    double lens = 0.5;
+    double windowTint = 0.5;
+    double windowBlur = 0.4;
+  };
+
+  // The sliders that look like the old keys did.
+  [[nodiscard]] Sliders convert(const OldSettings& old) noexcept;
+
+  // The liquid-blur an older app reads to show `windowBlur`.
+  [[nodiscard]] constexpr double oldLiquidBlur(double windowBlur) noexcept {
+    const double a = windowBlur <= 0.5 ? 1.0 - 1.5 * windowBlur : 0.25 - (windowBlur - 0.5) / 2.0;
+    return std::clamp(1.0 - a * 0.7 / 0.3, 0.0, 1.0);
   }
 
   // Opacity a configured `opacity` of `kind` is relative to: tint_regular (0.70) for shapes, tint_thick otherwise.
   [[nodiscard]] float referenceOpacity(Kind kind, bool light) noexcept;
 
-  // The material of `kind` for `settings`. light: the glass takes the light curve (a light scheme surface whose tone is
-  // Scheme).
+  // The material of `kind` for `settings`. light: the glass takes the light curve. Sheet is app window glass and reads
+  // the window sliders; the other kinds read the desktop sliders.
   [[nodiscard]] Material material(Kind kind, const Settings& settings, bool light) noexcept;
-
-  // Shell popovers (menus, tooltips, window previews): the island glass; outside Liquid with the menu blur, so the backdrop does not
-  // show through their text; the lens bends that blurred backdrop at the bezel.
-  [[nodiscard]] Material popover(const Settings& settings, bool light) noexcept;
 
   // `t` of the way from a to b (a sheet that morphs from a shape).
   [[nodiscard]] inline Material mix(const Material& a, const Material& b, float t) noexcept {
@@ -159,7 +147,7 @@ namespace glass {
   [[nodiscard]] float adaptDensity(bool lightTint, float luminance) noexcept;
 
   // The tint for a backdrop of the tint's own tone, `density` (0 to 1) of the way to full density; `dense` is
-  // Material::dense (denseLift).
+  // Material::dense.
   [[nodiscard]] inline float denser(float tint, float density, float dense) noexcept {
     return tint + std::clamp(dense, 0.0F, 1.0F) * (1.0F - tint) * std::clamp(density, 0.0F, 1.0F);
   }

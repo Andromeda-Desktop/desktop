@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -45,6 +46,7 @@ private:
   void takeTable(bool backend, const sdbus::Variant& value);
   // Stores one setting; false for a namespace, key or type this class does not follow.
   bool take(const std::string& ns, const std::string& key, const sdbus::Variant& value);
+  bool takeGlass(const std::string& key, const sdbus::Variant& value);
   void apply();
 
   struct Waiting {};
@@ -77,6 +79,16 @@ private:
   bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
   // Style::setGlass inputs; the defaults match Style's.
   glass::Settings m_glass;
+  // The glass sliders the shell published; one it has not takes the converted old keys.
+  struct GlassKeys {
+    std::optional<float> tint;
+    std::optional<float> blur;
+    std::optional<float> lens;
+    std::optional<float> windowTint;
+    std::optional<float> windowBlur;
+  };
+  GlassKeys m_glassKeys;
+  std::optional<glass::OldSettings> m_oldGlass;
   bool m_compositorBlur = false;
   struct Applied {
     bool light = false;

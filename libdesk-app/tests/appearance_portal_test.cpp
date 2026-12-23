@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <print>
 #include <string>
 #include <thread>
@@ -172,6 +173,45 @@ int main() {
   }
   expectPureBlack("pure black after a shell restart");
 
+  // The shell's sliders reach apps, and the old keys an installed older app reads follow them.
+  const glass::Settings sliders{.tint = 0.6F, .blur = 0.75F, .lens = 0.9F, .windowTint = 0.8F, .windowBlur = 0.5F};
+  restarted.setGlass(sliders, true);
+  restarted.publish();
+  if (!pumpUntil(restartBus, appBus, [&sliders] {
+        return Style::glassMaterial(glass::Kind::Sheet, PaletteTone::Dark)
+                == glass::material(glass::Kind::Sheet, sliders, false)
+            && Style::glassMaterial(glass::Kind::Shape, PaletteTone::Dark)
+                == glass::material(glass::Kind::Shape, sliders, false);
+      })) {
+    std::println(stderr, "appearance_portal_test: the shell's glass sliders did not reach the app");
+    ++g_failures;
+  }
+  auto backend = sdbus::createProxy(
+      appBus.connection(), sdbus::ServiceName{"org.freedesktop.impl.portal.desktop.andromeda.shell"},
+      sdbus::ObjectPath{"/org/freedesktop/portal/desktop"}
+  );
+  const auto readNumber = [&](const std::string& key) {
+    std::optional<double> value;
+    backend->callMethodAsync("Read")
+        .onInterface("org.freedesktop.impl.portal.Settings")
+        .withArguments(std::string("org.andromeda.appearance"), key)
+        .uponReplyInvoke([&value](std::optional<sdbus::Error> error, const sdbus::Variant& raw) {
+          if (!error.has_value()) {
+            value = raw.containsValueOfType<std::uint32_t>() ? raw.get<std::uint32_t>() : raw.get<double>();
+          }
+        });
+    (void)pumpUntil(restartBus, appBus, [&value] { return value.has_value(); });
+    return value.value_or(-1.0);
+  };
+  for (const auto& [key, want] : {std::pair{"glass-style", 1.0}, std::pair{"liquid-tint", 0.8},
+                                  std::pair{"liquid-blur", glass::oldLiquidBlur(0.5)}, std::pair{"glass", 0.8},
+                                  std::pair{"frost", 0.5}, std::pair{"liquid", 0.9}}) {
+    if (const double got = readNumber(key); std::abs(got - want) > 1e-6) {
+      std::println(stderr, "appearance_portal_test: old key {} is {}, want {}", key, got, want);
+      ++g_failures;
+    }
+  }
+
   // A present frontend may filter out button-layout. Read the saved backend value on app startup.
   restarted.setButtonsLeft(true);
   restarted.publish();
@@ -192,6 +232,40 @@ int main() {
         return sawButtonLayoutRead && Style::windowButtonsLeft();
       })) {
     std::println(stderr, "appearance_portal_test: startup didn't fall back after frontend NotFound for button-layout");
+    ++g_failures;
+  }
+
+  // An older shell publishes only the old keys: the app takes the sliders that look the same.
+  frontend.reset();
+  frontend = sdbus::createObject(frontendBus.connection(), sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+  frontend->addVTable(sdbus::registerMethod("Read").implementedAs(
+      [](const std::string& ns, const std::string& key) -> sdbus::Variant {
+        if (ns == "org.andromeda.appearance") {
+          if (key == "glass-style") {
+            return sdbus::Variant{std::uint32_t{0}};
+          }
+          if (key == "glass") {
+            return sdbus::Variant{0.8};
+          }
+          if (key == "frost") {
+            return sdbus::Variant{0.6};
+          }
+          if (key == "liquid") {
+            return sdbus::Variant{0.7};
+          }
+        }
+        throw sdbus::Error(sdbus::Error::Name{"org.freedesktop.portal.Error.NotFound"}, "Setting not exported");
+      })).forInterface("org.freedesktop.portal.Settings");
+  const glass::Settings converted{.tint = 0.9F, .blur = 0.3F, .lens = 0.7F, .windowTint = 0.8F, .windowBlur = 0.6F};
+  SessionBus oldAppBus;
+  Appearance oldAppearance(oldAppBus, [] {});
+  if (!pumpUntil(frontendBus, oldAppBus, [&converted] {
+        return Style::glassMaterial(glass::Kind::Sheet, PaletteTone::Dark)
+                == glass::material(glass::Kind::Sheet, converted, false)
+            && Style::glassMaterial(glass::Kind::Shape, PaletteTone::Dark)
+                == glass::material(glass::Kind::Shape, converted, false);
+      })) {
+    std::println(stderr, "appearance_portal_test: an older shell's glass keys did not convert");
     ++g_failures;
   }
   return g_failures == 0 ? 0 : 1;
