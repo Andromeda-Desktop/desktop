@@ -45,14 +45,14 @@ int main(int argc, char** argv) {
   TEST_CHECK(writes(quickSettingWrite(magnification, 1.0), magnification, true));
   TEST_CHECK(writes(quickSettingWrite(magnification, 0.0), magnification, false));
 
-  auto spacing = entryOf(registry, "dock.item_spacing");
-  const auto level = quickSetting(spacing);
-  TEST_CHECK(level->kind == QuickSetting::Kind::Level && level->text == "8");
-  TEST_CHECK(writes(quickSettingWrite(spacing, 9.2), spacing, std::int64_t{9}));
-  TEST_CHECK(writes(quickSettingWrite(spacing, 1e6), spacing, static_cast<std::int64_t>(level->maxValue)));
-  TEST_CHECK(writes(quickSettingWrite(spacing, -1e6), spacing, static_cast<std::int64_t>(level->minValue)));
-  showQuickSetting(spacing, 11.0);
-  TEST_CHECK(quickSetting(spacing)->text == "11");
+  auto icon = entryOf(registry, "theme-overrides.dock.icon");
+  const auto level = quickSetting(icon);
+  TEST_CHECK(level->kind == QuickSetting::Kind::Level && level->text == "48");
+  TEST_CHECK(writes(quickSettingWrite(icon, 50.2), icon, std::int64_t{50}));
+  TEST_CHECK(writes(quickSettingWrite(icon, 1e6), icon, static_cast<std::int64_t>(level->maxValue)));
+  TEST_CHECK(writes(quickSettingWrite(icon, -1e6), icon, static_cast<std::int64_t>(level->minValue)));
+  showQuickSetting(icon, 52.0);
+  TEST_CHECK(quickSetting(icon)->text == "52");
 
   auto position = entryOf(registry, "dock.position");
   TEST_CHECK(quickSetting(position)->kind == QuickSetting::Kind::Choice);
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
   // tests/e2e/launcher_settings.sh presses Enter on the first row of these.
   for (const auto& [query, key] : {
            std::pair{"magnification", "entry:dock.magnification"},
-           std::pair{"item spacing", "entry:dock.item_spacing"},
+           std::pair{"magnified size", "entry:dock.magnification_scale"},
            std::pair{"dock position", "entry:dock.position"},
            std::pair{"lock before suspend", "entry:lockscreen.lock_before_suspend"},
        }) {
