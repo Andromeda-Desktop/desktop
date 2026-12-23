@@ -39,45 +39,12 @@ namespace noctalia::config {
 
     struct SettingsCountSet {
       std::size_t total = 0;
-      std::size_t visibleNormal = 0;
-      std::size_t visibleAdvanced = 0;
+      std::size_t visible = 0;
     };
-
-    bool passesVisibility(const Config& cfg, const settings::SettingEntry& entry) {
-      return !entry.visibleWhen || entry.visibleWhen(cfg);
-    }
-
-    bool visibleWithAdvanced(const Config& cfg, const settings::SettingEntry& entry, bool showAdvanced) {
-      return (showAdvanced || !entry.advanced) && passesVisibility(cfg, entry);
-    }
-
-    SettingsCountSet countSettingsEntries(const std::vector<settings::SettingEntry>& entries, const Config& cfg) {
-      SettingsCountSet out;
-      out.total = entries.size();
-      for (const auto& entry : entries) {
-        if (visibleWithAdvanced(cfg, entry, false)) {
-          ++out.visibleNormal;
-        }
-        if (visibleWithAdvanced(cfg, entry, true)) {
-          ++out.visibleAdvanced;
-        }
-      }
-      return out;
-    }
-
-    std::size_t countAdvancedMarked(const std::vector<settings::SettingEntry>& entries) {
-      return static_cast<std::size_t>(std::ranges::count(entries, true, &settings::SettingEntry::advanced));
-    }
-
-    std::size_t countConditionallyHidden(const std::vector<settings::SettingEntry>& entries, const Config& cfg) {
-      return static_cast<std::size_t>(std::ranges::count_if(entries, [&](const settings::SettingEntry& entry) {
-        return !passesVisibility(cfg, entry);
-      }));
-    }
 
     int runSettingsCount(int argc, char* argv[]) {
       auto parsed = cli::parseOrReport(
-          cli::kConfigSettingsCountCmd, "noctalia config settings-count",
+          cli::kConfigSettingsCountCmd, "andromeda-shell config settings-count",
           std::span<char* const>{argv + 3, static_cast<std::size_t>(argc - 3)}
       );
       if (!parsed)
@@ -93,14 +60,22 @@ namespace noctalia::config {
       if (parsed->has("--list")) {
         for (const auto& entry : registry) {
           std::println(
-              "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", settings::settingsSectionId(entry.section), entry.group,
-              StringUtils::join(entry.path, "."), settings::settingEntryIsExpert(entry) ? "expert" : "main",
-              entry.control.index(), settings::settingsPageForEntry(entry).id, entry.title, entry.subtitle
+              "{}\t{}\t{}\t{}\t{}\t{}\t{}", settings::settingsSectionId(entry.section), entry.group,
+              StringUtils::join(entry.path, "."), entry.control.index(), settings::settingsPageForEntry(entry).id,
+              entry.title, entry.subtitle
           );
         }
         return 0;
       }
-      const SettingsCountSet registryCounts = countSettingsEntries(registry, cfg);
+      SettingsCountSet all;
+      std::map<std::string_view, SettingsCountSet> sectionCounts;
+      for (const auto& entry : registry) {
+        const bool visible = !entry.visibleWhen || entry.visibleWhen(cfg);
+        for (auto* counts : {&all, &sectionCounts[settings::settingsSectionId(entry.section)]}) {
+          ++counts->total;
+          counts->visible += visible ? 1 : 0;
+        }
+      }
 
       std::println("Settings controls");
       std::println("Unit: one SettingEntry row/control. Dropdown options are not counted.");
@@ -108,42 +83,17 @@ namespace noctalia::config {
 
       std::println();
       std::println("Other totals");
-      std::println("  total registry controls:       {}", registryCounts.total);
-      std::println("  visible with Advanced off:     {}", registryCounts.visibleNormal);
-      std::println("  visible with Advanced on:      {}", registryCounts.visibleAdvanced);
-      std::println("  advanced-marked controls:      {}", countAdvancedMarked(registry));
-      std::println("  conditionally hidden controls: {}", countConditionallyHidden(registry, cfg));
-      std::println(
-          "  visible only with Advanced on: {}", registryCounts.visibleAdvanced - registryCounts.visibleNormal
-      );
-
-      std::map<std::string, SettingsCountSet> sectionCounts;
-      for (const auto& descriptor : settings::settingsSectionDescriptors()) {
-        sectionCounts.emplace(std::string(descriptor.id), SettingsCountSet{});
-      }
-      for (const auto& entry : registry) {
-        auto& counts = sectionCounts[std::string(settings::settingsSectionId(entry.section))];
-        ++counts.total;
-        if (visibleWithAdvanced(cfg, entry, false)) {
-          ++counts.visibleNormal;
-        }
-        if (visibleWithAdvanced(cfg, entry, true)) {
-          ++counts.visibleAdvanced;
-        }
-      }
+      std::println("  total registry controls:       {}", all.total);
+      std::println("  visible controls:              {}", all.visible);
+      std::println("  conditionally hidden controls: {}", all.total - all.visible);
 
       std::println();
       std::println("By section");
-      std::println("  {:<14} {:>8} {:>8} {:>8}", "section", "total", "normal", "advanced");
+      std::println("  {:<14} {:>8} {:>8}", "section", "total", "visible");
       for (const auto& descriptor : settings::settingsSectionDescriptors()) {
-        const auto it = sectionCounts.find(std::string(descriptor.id));
-        if (it == sectionCounts.end() || it->second.total == 0) {
-          continue;
+        if (const auto it = sectionCounts.find(descriptor.id); it != sectionCounts.end()) {
+          std::println("  {:<14} {:>8} {:>8}", descriptor.id, it->second.total, it->second.visible);
         }
-        std::println(
-            "  {:<14} {:>8} {:>8} {:>8}", descriptor.id, it->second.total, it->second.visibleNormal,
-            it->second.visibleAdvanced
-        );
       }
 
       return 0;
@@ -334,7 +284,7 @@ namespace noctalia::config {
 
     int runValidate(int argc, char* argv[]) {
       auto parsed = cli::parseOrReport(
-          cli::kConfigValidateCmd, "noctalia config validate",
+          cli::kConfigValidateCmd, "andromeda-shell config validate",
           std::span<char* const>{argv + 3, static_cast<std::size_t>(argc - 3)}
       );
       if (!parsed)
@@ -410,7 +360,7 @@ namespace noctalia::config {
 
     int runExport(int argc, char* argv[]) {
       auto parsed = cli::parseOrReport(
-          cli::kConfigExportCmd, "noctalia config export",
+          cli::kConfigExportCmd, "andromeda-shell config export",
           std::span<char* const>{argv + 3, static_cast<std::size_t>(argc - 3)}
       );
       if (!parsed)
@@ -450,7 +400,7 @@ namespace noctalia::config {
 
   int runCli(int argc, char* argv[]) {
     if (argc < 3 || std::strcmp(argv[2], "--help") == 0 || std::strcmp(argv[2], "-h") == 0) {
-      std::print("{}", cli::renderHelp(cli::kConfigCmd, "noctalia config"));
+      std::print("{}", cli::renderHelp(cli::kConfigCmd, "andromeda-shell config"));
       return argc < 3 ? 1 : 0;
     }
 
@@ -462,7 +412,7 @@ namespace noctalia::config {
       return runSettingsCount(argc, argv);
     if (std::strcmp(argv[2], "replay-report") == 0) {
       auto parsed = cli::parseOrReport(
-          cli::kConfigReplayReportCmd, "noctalia config replay-report",
+          cli::kConfigReplayReportCmd, "andromeda-shell config replay-report",
           std::span<char* const>{argv + 3, static_cast<std::size_t>(argc - 3)}
       );
       if (!parsed)
@@ -479,7 +429,7 @@ namespace noctalia::config {
     }
 
     std::println(stderr, "error: unknown command: {}", argv[2]);
-    std::println(stderr, "Run 'noctalia config --help' for usage.");
+    std::println(stderr, "Run 'andromeda-shell config --help' for usage.");
     return 1;
   }
 

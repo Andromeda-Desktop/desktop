@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "core/log.h"
+#include "input/cursor.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
@@ -55,7 +56,7 @@ namespace andromeda {
                {"accent_secondary", rgbaHex(colors.accentSecondary)},
                {"warning", rgbaHex(colors.warning)},
                {"error", rgbaHex(colors.error)},
-               {"insert_hint", rgbaHex(colors.insertHint)},
+               {"insert_hint", rgbaHex(insertHintColor(colors))},
                {"backdrop", rgbaHex(colors.backdrop)},
                {"shadow", rgbaHex(colors.shadow)},
                {"border",
@@ -483,6 +484,12 @@ namespace andromeda {
   }
 
   void Ipc::finishFrameWait(Connection& connection, std::string response) {
+#ifdef ANDROMEDA_TEST_IPC
+    if (connection.frameWait == FrameWait::Settled) {
+      // A check reads the log next; its lines are written on another thread.
+      flushLogs();
+    }
+#endif
     connection.frameWait = FrameWait::None;
     connection.waitOutputs.clear();
     connection.waitReply.clear();
@@ -689,6 +696,9 @@ namespace andromeda {
         return R"({"err":"audio feed could not start"})";
       }
       return R"({"ok":true})";
+    }
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
+      cursor->flushGrabMotion();
     }
     if (req.is_discarded() || !req.is_object() || !req.contains("cmd") || !req["cmd"].is_string()) {
       return R"({"err":"malformed request"})";

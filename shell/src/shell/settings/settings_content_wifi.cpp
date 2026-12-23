@@ -63,10 +63,9 @@ namespace settings {
       } else {
         status = i18n::tr("settings.wifi.not-connected");
       }
-      std::unique_ptr<Node> details;
+      std::function<void()> onOpen;
       if (state.connected && !state.ssid.empty()) {
-        details = plainButton(i18n::tr("settings.wifi.details"), ButtonVariant::Ghost, scale,
-                              [open = ctx.openDetail, ssid = state.ssid] { open("wifi:" + ssid); });
+        onOpen = [open = ctx.openDetail, ssid = state.ssid] { open("wifi:" + ssid); };
       }
       addHero(
           content,
@@ -75,8 +74,8 @@ namespace settings {
               .on = state.wirelessEnabled,
               .title = i18n::tr("settings.pages.wifi"),
               .status = std::move(status),
-              .action = std::move(details),
               .onToggle = [network = ctx.network](bool on) { network->setWirelessEnabled(on); },
+              .onOpen = std::move(onOpen),
           },
           scale
       );
@@ -116,6 +115,11 @@ namespace settings {
                                .color = colorSpecFromRole(ColorRole::DangerText), .maxLines = 2, .flexGrow = 1.0F}));
         card.addChild(std::move(e));
       }
+    }
+
+    // A network's row and what opens under it count as one row for the card's separators.
+    Flex& addNetworkEntry(Flex& card) {
+      return static_cast<Flex&>(*card.addChild(ui::column({.align = FlexAlign::Stretch, .gap = 0.0F, .fillWidth = true})));
     }
 
     // The 802.1X sheet under the network's row, when it is open for that network.
@@ -163,11 +167,13 @@ namespace settings {
                                         network->activateAccessPoint(ap);
                                       }
                                     }));
-          r->addChild(iconButton("chevron-right", i18n::tr("settings.wifi.details"), scale,
+          r->addChild(chevronButton(i18n::tr("settings.wifi.details"), scale,
                                    [open = ctx.openDetail, ssid = ap.ssid] { open("wifi:" + ssid); }));
-          card->addChild(std::move(r));
-          addSignInRow(*card, ap, ctx);
+          Flex& entry = addNetworkEntry(*card);
+          entry.addChild(std::move(r));
+          addSignInRow(entry, ap, ctx);
         }
+        addSettingsRowSeparators(*card, scale);
       }
 
       std::unique_ptr<Node> spinner;
@@ -192,8 +198,9 @@ namespace settings {
         addNetworkTrail(*r, ap, scale);
         const bool asksPassword = ap.requiresCredentials();
         const bool signIn = network_sign_in::EnterpriseSignIn::needsSheet(*ctx.network, ap);
+        Flex& entry = addNetworkEntry(*card);
         if (ap.isEnterprise() && !signIn) {
-          card->addChild(std::move(r));
+          entry.addChild(std::move(r));
           continue;
         }
         r->addChild(plainButton(
@@ -208,13 +215,14 @@ namespace settings {
               }
             }
         ));
-        card->addChild(std::move(r));
+        entry.addChild(std::move(r));
         if (signIn) {
-          addSignInRow(*card, ap, ctx);
+          addSignInRow(entry, ap, ctx);
         } else if (ctx.joinSsid == ap.ssid) {
-          addJoinRow(*card, ap, ctx);
+          addJoinRow(entry, ap, ctx);
         }
       }
+      addSettingsRowSeparators(*card, scale);
     }
 
     void addDetail(Flex& content, const SettingsWifiContext& ctx, const std::string& ssid) {
@@ -237,6 +245,7 @@ namespace settings {
           addValueRow(*card, i18n::tr("settings.wifi.interface"), state.interfaceName, scale);
         }
       }
+      addSettingsRowSeparators(*card, scale);
       auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .paddingH = Style::spaceLg * scale});
       if (current) {
         actions->addChild(plainButton(i18n::tr("settings.wifi.disconnect"), ButtonVariant::Default, scale,

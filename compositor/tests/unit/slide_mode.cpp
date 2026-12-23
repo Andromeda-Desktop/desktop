@@ -69,7 +69,7 @@ ANDROMEDA_TEST(randomSlideEventsHoldExactlyOneThawWhileASlideRuns) {
       Phase model = Phase::Idle;
       int base = 0;
       for (int step = 0; step < 500; ++step) {
-        switch (rng() % 6) {
+        switch (rng() % 7) {
           case 0: // slideBegin: a swipe starts, finishing whatever ran.
             mode.finish();
             CHECK(mode.track({.base = ++base}, CountingHold()));
@@ -99,6 +99,15 @@ ANDROMEDA_TEST(randomSlideEventsHoldExactlyOneThawWhileASlideRuns) {
             CHECK_EQ(mode.track({.base = -1}, CountingHold()), model == Phase::Idle);
             if (model == Phase::Idle) {
               model = Phase::Tracking;
+            }
+            break;
+          case 5: // A swipe takes over a settling slide and keeps its data.
+            CHECK_EQ(mode.grab(), model == Phase::Settling);
+            if (model == Phase::Settling) {
+              model = Phase::Tracking;
+            }
+            if (mode.data() != nullptr && mode.data()->base >= 0) {
+              CHECK_EQ(mode.data()->base, base);
             }
             break;
           default: // slideFinish from overview, reconcile, axis change, output loss.

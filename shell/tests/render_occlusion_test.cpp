@@ -219,6 +219,12 @@ namespace {
                                : y + (inY > 0 ? pick(rng, -4.0F, 40.0F) : -h - pick(rng, -4.0F, 40.0F)));
       return;
     }
+    if (scene.groups.size() > 1 && chance(rng, 0.1F)) {
+      // A layout resizes a group in place: its children keep their pixels, but the clip shows more or less of them.
+      Node* group = scene.groups[std::uniform_int_distribution<std::size_t>(1, scene.groups.size() - 1)(rng)];
+      group->setSize(group->width() * pick(rng, 0.4F, 1.6F), group->height() * pick(rng, 0.4F, 1.6F));
+      return;
+    }
     if (scene.groups.size() > 1 && chance(rng, 0.15F)) {
       // A group moves or resizes: what its clip showed before must repaint too.
       placeRandomly(rng, *scene.groups[std::uniform_int_distribution<std::size_t>(1, scene.groups.size() - 1)(rng)]);

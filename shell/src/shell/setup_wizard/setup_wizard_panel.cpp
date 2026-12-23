@@ -1159,7 +1159,6 @@ void SetupWizardPanel::syncPages() {
   ));
   const bool primaryOn = m_step != kPhone || m_phoneState == PhoneState::Paired;
   m_primaryButton->setEnabled(primaryOn);
-  m_primaryButton->setOpacity(primaryOn ? 1.0F : 0.38F);
 
   const bool linkUp = m_phoneState == PhoneState::Waiting || m_phoneState == PhoneState::Paired;
   show(m_phoneCard, linkUp);
@@ -1558,6 +1557,13 @@ void SetupWizardPanel::onSoftwareUpdateChanged() {
     syncPages();
     return;
   }
+  if (!updates->checkError().empty()) {
+    m_updateState = UpdateState::Failed;
+    m_updateTitle = i18n::tr("setup-wizard.update-failed");
+    m_updateSub = updates->checkError();
+    syncPages();
+    return;
+  }
   if (updates->checking() || updates->lastCheck() < m_updateCheckStart) {
     return;
   }
@@ -1568,12 +1574,11 @@ void SetupWizardPanel::onSoftwareUpdateChanged() {
       system.push_back(&update);
     }
   }
-  const auto& errors = updates->errors();
-  const auto failed = std::ranges::find_if(errors, [](const std::string& e) { return e.starts_with("system: "); });
-  if (failed != errors.end()) {
+  const SoftwareUpdateSource* source = updates->source("system");
+  if (source != nullptr && source->state == "failed") {
     m_updateState = UpdateState::Failed;
     m_updateTitle = i18n::tr("setup-wizard.update-failed");
-    m_updateSub = failed->substr(std::string_view("system: ").size());
+    m_updateSub = i18n::tr("settings.update.reason." + source->reason);
   } else if (system.empty()) {
     m_updateState = UpdateState::UpToDate;
     m_updateTitle = i18n::tr("setup-wizard.update-current");

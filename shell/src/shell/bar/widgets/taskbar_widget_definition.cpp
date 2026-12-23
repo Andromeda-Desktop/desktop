@@ -15,13 +15,11 @@ namespace {
   }
 
   settings::WidgetSettingPresentation presentation(
-      std::string group, std::optional<settings::WidgetSettingVisibility> visibleWhen = std::nullopt,
-      bool requiresWorkspaceGrouping = false, std::string descriptionKey = {}, std::string labelKey = {}
+      std::optional<settings::WidgetSettingVisibility> visibleWhen, bool requiresWorkspaceGrouping = false,
+      std::string labelKey = {}
   ) {
     settings::WidgetSettingPresentation result;
-    result.group = std::move(group);
     result.visibleWhen = std::move(visibleWhen);
-    result.descriptionKey = std::move(descriptionKey);
     result.labelKey = std::move(labelKey);
     if (requiresWorkspaceGrouping) {
       result.requiresCapability = settings::WidgetSettingCapability::TaskbarWorkspaceGrouping;
@@ -46,54 +44,46 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                       {
                           field<&Options::showAllOutputs>({
                               .key = "show_all_outputs",
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::showActiveIndicator>({
                               .key = "show_active_indicator",
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::activeIndicatorColor>({
                               .key = "active_indicator_color",
-                              .presentation =
-                                  presentation("taskbar.windows", matches("show_active_indicator", {"true"})),
+                              .presentation = presentation(matches("show_active_indicator", {"true"})),
                           }),
                           field<&Options::activeOpacity>({
                               .key = "active_opacity",
                               .minValue = 0.1,
                               .maxValue = 1.0,
                               .step = 0.01,
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::inactiveOpacity>({
                               .key = "inactive_opacity",
                               .minValue = 0.1,
                               .maxValue = 1.0,
                               .step = 0.01,
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::iconScale>({
                               .key = "icon_scale",
                               .minValue = 0.1,
                               .maxValue = 2.0,
                               .step = 0.05,
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::preferSymbolicIcons>({
                               .key = "prefer_symbolic_icons",
-                              .presentation = presentation("taskbar.windows"),
                           }),
                           field<&Options::itemSpacing>({
                               .key = "item_spacing",
                               .minValue = 0.0,
                               .maxValue = 48.0,
                               .step = 1.0,
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::pinned>({
                               .key = "pinned",
                               .presentation = presentation(
-                                  "taskbar.windows", matches("group_by_workspace", {"false"}), false,
-                                  "settings.widgets.settings.pinned.taskbar-description",
+                                  matches("group_by_workspace", {"false"}), false,
                                   "settings.widgets.settings.pinned.taskbar-label"
                               ),
                           }),
@@ -102,17 +92,14 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                               .minValue = 0.0,
                               .maxValue = 1.0,
                               .step = 0.01,
-                              .presentation = presentation(
-                                  "taskbar.windows",
-                                  all({
-                                      {"pinned", {}, true},
-                                      {"group_by_workspace", {"false"}},
-                                  })
-                              ),
+                              .presentation = presentation(all({
+                                  {"pinned", {}, true},
+                                  {"group_by_workspace", {"false"}},
+                              })),
                           }),
                           field<&Options::showWindowTitle>({
                               .key = "show_window_title",
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::windowTitleMaxWidth>(
                               {
@@ -120,16 +107,10 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                                   .minValue = 10.0,
                                   .maxValue = 200.0,
                                   .step = 1.0,
-                                  .presentation =
-                                      presentation(
-                                          "taskbar.windows",
-                                          all(
-                                              {
-                                                  {"show_window_title", {"true"}},
-                                                  {"group_by_workspace", {"false"}},
-                                              }
-                                          )
-                                      ),
+                                  .presentation = presentation(all({
+                                      {"show_window_title", {"true"}},
+                                      {"group_by_workspace", {"false"}},
+                                  })),
                               }
                           ),
                           field<&Options::taskbarMaxWidth>(
@@ -138,15 +119,10 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                                   .minValue = 10.0,
                                   .maxValue = 8192.0,
                                   .step = 1.0,
-                                  .presentation = presentation(
-                                      "taskbar.windows",
-                                      all(
-                                          {
-                                              {"show_window_title", {"true"}},
-                                              {"group_by_workspace", {"false"}},
-                                          }
-                                      )
-                                  ),
+                                  .presentation = presentation(all({
+                                      {"show_window_title", {"true"}},
+                                      {"group_by_workspace", {"false"}},
+                                  })),
                               }
                           ),
                           field<&Options::cellSize>({
@@ -154,11 +130,11 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                               .minValue = 0.0,
                               .maxValue = 64.0,
                               .step = 4.0,
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::windowPreviews>({
                               .key = "window_previews",
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::combineApps>({
                               .key = "combine_apps",
@@ -180,31 +156,31 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                                           .labelKey = "settings.widgets.options.never",
                                       },
                                   },
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::runningBar>({
                               .key = "running_bar",
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::showRunning>({
                               .key = "show_running",
-                              .presentation = presentation("taskbar.windows", matches("group_by_workspace", {"false"})),
+                              .presentation = presentation(matches("group_by_workspace", {"false"})),
                           }),
                           field<&Options::onlyActiveWorkspace>({
                               .key = "only_active_workspace",
-                              .presentation = presentation("taskbar.grouping", std::nullopt, true),
+                              .presentation = presentation(std::nullopt, true),
                           }),
                           field<&Options::groupByWorkspace>({
                               .key = "group_by_workspace",
-                              .presentation = presentation("taskbar.grouping", std::nullopt, true),
+                              .presentation = presentation(std::nullopt, true),
                           }),
                           field<&Options::hideEmptyWorkspaces>({
                               .key = "hide_empty_workspaces",
-                              .presentation = presentation("taskbar.grouping", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::hiddenWorkspaces>({
                               .key = "hidden_workspaces",
-                              .presentation = presentation("taskbar.grouping", std::nullopt, true),
+                              .presentation = presentation(std::nullopt, true),
                           }),
                           field<&Options::workspaceGroupContent>(
                               {
@@ -227,40 +203,34 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                                               .labelKey = "settings.widgets.options.dots",
                                           },
                                       },
-                                  .presentation = presentation("taskbar.grouping", groupedOnly(), true),
+                                  .presentation = presentation(groupedOnly(), true),
                               }
                           ),
                           field<&Options::workspaceGroupActiveBorderColor>({
                               .key = "workspace_group_active_border_color",
-                              .presentation = presentation("taskbar.grouping", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::workspaceGroupInactiveBorderColor>({
                               .key = "workspace_group_inactive_border_color",
-                              .presentation = presentation("taskbar.grouping", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::groupSingleIconPerApp>({
                               .key = "group_single_icon_per_app",
                               .presentation = presentation(
-                                  "taskbar.grouping",
-                                  all(
-                                      {
-                                          {"group_by_workspace", {"true"}},
-                                          {"workspace_group_content", {"icons"}},
-                                      }
-                                  ),
+                                  all({
+                                      {"group_by_workspace", {"true"}},
+                                      {"workspace_group_content", {"icons"}},
+                                  }),
                                   true
                               ),
                           }),
                           field<&Options::workspaceGroupCapsule>({
                               .key = "workspace_group_capsule",
-                              .presentation = presentation(
-                                  "taskbar.grouping", groupedOnly(), true,
-                                  "settings.widgets.settings.workspace-group-capsule.description"
-                              ),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::showWorkspaceLabel>({
                               .key = "show_workspace_label",
-                              .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::workspaceLabelPlacement>(
                               {
@@ -283,54 +253,40 @@ const noctalia::bar::WidgetDefinition<TaskbarWidgetOptions>& taskbarWidgetDefini
                                               .labelKey = "settings.widgets.options.workspace-label-inside",
                                           },
                                       },
-                                  .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                                  .presentation = presentation(groupedOnly(), true),
                               }
                           ),
                           field<&Options::minimal>({
                               .key = "minimal",
                               .presentation = presentation(
-                                  "taskbar.workspace-labels",
                                   all({
                                       {"group_by_workspace", {"true"}},
                                       {"show_workspace_label", {"true"}},
                                   }),
-                                  true, "settings.widgets.settings.minimal.taskbar-description"
+                                  true
                               ),
                           }),
                           field<&Options::focusedOutputOnly>({
                               .key = "focused_output_only",
-                              .presentation = presentation(
-                                  "taskbar.workspace-labels", groupedOnly(), true,
-                                  "settings.widgets.settings.focused-output-only.taskbar-description"
-                              ),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::focusedColor>({
                               .key = "focused_color",
-                              .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::occupiedColor>({
                               .key = "occupied_color",
-                              .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::emptyColor>({
                               .key = "empty_color",
-                              .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                           field<&Options::urgentColor>({
                               .key = "urgent_color",
-                              .presentation = presentation("taskbar.workspace-labels", groupedOnly(), true),
+                              .presentation = presentation(groupedOnly(), true),
                           }),
                       },
-                  .commonOverrides = {
-                      {
-                          .key = "capsule_radius",
-                          .descriptionKey = "settings.widgets.settings.capsule-radius.taskbar-description",
-                          .replaceVisibleWhen = settings::WidgetSettingVisibility{
-                              {"capsule", {"true"}},
-                              {"group_by_workspace", {"true"}},
-                          },
-                      },
-                  },
   };
   return definition;
 }

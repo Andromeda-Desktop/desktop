@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The shell's screen-off and screen-on use wlr-output-power-management: `noctalia msg dpms-off` powers both headless
+# The shell's screen-off and screen-on use wlr-output-power-management: `andromeda-shell msg dpms-off` powers both headless
 # outputs off and `dpms-on` powers them back on, and the shell's Wayland trace shows the set_mode requests. Writes
 # power.txt to $OUT (default ./artifacts/screen-power).
 set -euo pipefail

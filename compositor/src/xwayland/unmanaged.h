@@ -1,5 +1,9 @@
 #pragma once
 
+#include "core/animation.h"
+#include "scene/popup_motion.h"
+#include "util/scene_node_ref.h"
+
 #include <wayland-server-core.h>
 
 struct wlr_scene_tree;
@@ -13,11 +17,11 @@ namespace andromeda {
   // An X11 context menu, tooltip, combo dropdown, or drag icon, override-redirect or typed as one. The X client
   // positions it in layout coordinates and the compositor only shows it there, above every window. Its scene node
   // carries no view tag, so pointer hit tests find the surface without a view.
-  class XwaylandUnmanaged {
+  class XwaylandUnmanaged : public Animatable {
   public:
     // `xsurface` must be associated with a wl_surface.
     XwaylandUnmanaged(Server& server, wlr_xwayland_surface* xsurface);
-    ~XwaylandUnmanaged();
+    ~XwaylandUnmanaged() override;
 
     XwaylandUnmanaged(const XwaylandUnmanaged&) = delete;
     XwaylandUnmanaged& operator=(const XwaylandUnmanaged&) = delete;
@@ -27,6 +31,11 @@ namespace andromeda {
     void syncPosition();
     // X pixels per layout unit in the window's surface.
     [[nodiscard]] double scale() const { return m_scale; }
+
+    [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
+    bool tickAnimations(double nowMsec) override;
+    [[nodiscard]] bool hasActiveAnimations() const override { return m_motion.animating(); }
+    [[nodiscard]] bool animatesOn(const Output* output) const override;
 
   private:
     static void onMap(wl_listener* listener, void* data);
@@ -40,13 +49,20 @@ namespace andromeda {
     void handleSetGeometry();
     void handleRequestConfigure(const wlr_xwayland_surface_configure_event* event);
     void updateShape();
+    [[nodiscard]] PopupPlace place() const;
+    [[nodiscard]] Output* output() const;
     // Hand the keyboard back to the activated view when this window holds it.
     void releaseKeyboard();
 
     Server& m_server;
     wlr_xwayland_surface* m_xsurface = nullptr;
     wlr_scene_tree* m_tree = nullptr;
+    SceneNodeRef<wlr_scene_tree> m_surfaces;
     double m_scale = 1.0;
+    PopupMotion m_motion;
+    // The pointer when the window mapped, in layout coordinates: X11 names no anchor.
+    double m_anchorX = 0.0;
+    double m_anchorY = 0.0;
     wl_listener m_map{};
     wl_listener m_unmap{};
     wl_listener m_setGeometry{};

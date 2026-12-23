@@ -40,6 +40,7 @@ namespace term::agent {
         action.ended = std::chrono::system_clock::now();
       }
       action.status = status;
+      ++action.revision;
     }
   } // namespace
 
@@ -178,6 +179,7 @@ namespace term::agent {
   }
 
   void Session::applyTool(Action& action, const Json& fields) {
+    ++action.revision;
     if (const auto title = str(fields, "title"); !title.empty()) {
       action.title = title;
     }

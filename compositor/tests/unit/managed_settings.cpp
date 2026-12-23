@@ -26,8 +26,10 @@ using andromeda::parseManagedSetting;
 namespace {
   bool accepts(std::string_view key, std::string_view text) { return parseManagedSetting(key, text).value.has_value(); }
 
+  const andromeda::Config kRunning;
+
   // Values chosen to differ from every default, so a round trip proves the write took effect.
-  constexpr std::array<std::string_view, 25> kSamples = {
+  constexpr std::array<std::string_view, 24> kSamples = {
       "false",       "37",          "3",
       "0.5",         "flat",        "pinned",
       "window",      "clickfinger", "left_middle_right",
@@ -36,7 +38,6 @@ namespace {
       "Alt",         "light",       "#4a80ffff",
       "sticky",      "strip",       "hover",
       "macos",       "negotiated",  "sloppy",
-      "liquid",
   };
 
   // The config reader compiles the keymap, so XKB keys need names XKB knows.
@@ -97,16 +98,17 @@ ANDROMEDA_TEST(layoutTextCannotBreakTheDocument) {
 ANDROMEDA_TEST(emptyValueRemovesTheKey) {
   const auto parsed = parseManagedSetting("input.touchpad.tap", "");
   CHECK(parsed.value.has_value() && std::holds_alternative<std::monostate>(*parsed.value));
-  const std::string before = editManagedSetting("", "input.touchpad.tap", ManagedSettingValue{false});
+  const std::string before = editManagedSetting("", "input.touchpad.tap", ManagedSettingValue{false}, kRunning);
   CHECK(documentSetsKey(before, "input.touchpad.tap"));
-  const std::string after = editManagedSetting(before, "input.touchpad.tap", *parsed.value);
+  const std::string after = editManagedSetting(before, "input.touchpad.tap", *parsed.value, kRunning);
   CHECK(!documentSetsKey(after, "input.touchpad.tap"));
 }
 
 ANDROMEDA_TEST(editsKeepUnrelatedKeys) {
-  std::string doc =
-      editManagedSetting("[input.mouse]\nleft_handed = true\n", "input.touchpad.tap", ManagedSettingValue{false});
-  doc = editManagedSetting(doc, "input.keyboard.layout", ManagedSettingValue{std::string("us")});
+  std::string doc = editManagedSetting(
+      "[input.mouse]\nleft_handed = true\n", "input.touchpad.tap", ManagedSettingValue{false}, kRunning
+  );
+  doc = editManagedSetting(doc, "input.keyboard.layout", ManagedSettingValue{std::string("us")}, kRunning);
   CHECK(documentSetsKey(doc, "input.mouse.left_handed"));
   CHECK(documentSetsKey(doc, "input.touchpad.tap"));
   CHECK(documentSetsKey(doc, "input.keyboard.layout"));
@@ -144,7 +146,7 @@ ANDROMEDA_TEST(everyKeyRoundTripsThroughTheConfigReader) {
       }
     }
     CHECK(!sample.empty());
-    std::ofstream(path) << editManagedSetting("", key, value);
+    std::ofstream(path) << editManagedSetting("", key, value, kRunning);
     andromeda::ConfigStore& store = andromeda::configStore();
     store.load(path.c_str());
     if (!store.diagnostics().empty()) {
@@ -154,6 +156,74 @@ ANDROMEDA_TEST(everyKeyRoundTripsThroughTheConfigReader) {
     CHECK_EQ(managedSettingValue(store.config(), key), std::string(sample));
   }
   std::filesystem::remove(path);
+}
+
+ANDROMEDA_TEST(oldGlassKeysLoadAsSlidersAndANewKeyWins) {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / ("andromeda-old-glass-" + std::to_string(getpid()) + ".toml");
+  std::ofstream(path) << "[appearance]\nglass_style = \"frosted\"\nglass = 0.8\nfrost = 0.6\nliquid = 0.7\n"
+                         "window_glass_blur = 0.2\n";
+  andromeda::ConfigStore& store = andromeda::configStore();
+  store.load(path.c_str());
+  CHECK(store.diagnostics().empty());
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_tint"), std::string("0.9"));
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_blur"), std::string("0.3"));
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_lens"), std::string("0.7"));
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_tint"), std::string("0.8"));
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_blur"), std::string("0.2"));
+  std::filesystem::remove(path);
+}
+
+ANDROMEDA_TEST(writingASliderKeepsWhatTheOldGlassKeysSaid) {
+  const std::string old = "[appearance]\nglass_style = \"frosted\"\nglass = 0.8\nfrost = 0.6\n";
+  CHECK(documentSetsKey(old, "appearance.glass_blur"));
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / ("andromeda-old-glass-write-" + std::to_string(getpid()) + ".toml");
+  std::ofstream(path) << old;
+  andromeda::ConfigStore& store = andromeda::configStore();
+  store.load(path.c_str());
+  const andromeda::Config running = store.resolved();
+  std::filesystem::remove(path);
+  const std::string written = editManagedSetting(old, "appearance.glass_tint", ManagedSettingValue{0.25}, running);
+  for (const std::string_view key : {"appearance.glass_style", "appearance.glass", "appearance.frost"}) {
+    CHECK(!documentSetsKey(written, key));
+  }
+  CHECK(written.contains("glass_tint = 0.25"));
+  CHECK(written.contains("window_glass_blur = 0.6"));
+  // A reset gives the default, not the old value.
+  const std::string reset = editManagedSetting(old, "appearance.glass_tint", ManagedSettingValue{}, running);
+  CHECK(!documentSetsKey(reset, "appearance.glass_tint"));
+  CHECK(documentSetsKey(reset, "appearance.window_glass_tint"));
+}
+
+ANDROMEDA_TEST(writingASliderKeepsGlassWhoseOldKeysAreSplitOverTwoFiles) {
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / ("andromeda-split-glass-" + std::to_string(getpid()));
+  std::filesystem::create_directory(dir);
+  const std::filesystem::path root = dir / "config.toml";
+  const std::filesystem::path settings = andromeda::managedSettingsFile(root);
+  const std::string saved = "[appearance]\nfrost = 0.7\n";
+  std::ofstream(root) << "[appearance]\nglass_style = \"clear\"\n";
+  std::ofstream(settings) << saved;
+  andromeda::ConfigStore& store = andromeda::configStore();
+  store.load(root.c_str());
+  constexpr std::array<std::string_view, 4> kOthers{
+      "appearance.glass_blur", "appearance.glass_lens", "appearance.window_glass_tint", "appearance.window_glass_blur"
+  };
+  std::vector<std::string> before;
+  for (const std::string_view key : kOthers) {
+    before.push_back(managedSettingValue(store.resolved(), key));
+  }
+  const std::string written =
+      editManagedSetting(saved, "appearance.glass_tint", ManagedSettingValue{0.25}, store.resolved());
+  std::ofstream(settings) << written;
+  store.load(root.c_str());
+  CHECK(!documentSetsKey(written, "appearance.frost"));
+  CHECK_EQ(managedSettingValue(store.resolved(), "appearance.glass_tint"), std::string("0.25"));
+  for (std::size_t i = 0; i < kOthers.size(); ++i) {
+    CHECK_EQ(managedSettingValue(store.resolved(), kOthers[i]), before[i]);
+  }
+  std::filesystem::remove_all(dir);
 }
 
 ANDROMEDA_TEST(volatileKeysStayOutOfTheFileSet) {
@@ -237,7 +307,7 @@ ANDROMEDA_TEST(workspaceLayoutKeysWriteOneRulePerSlot) {
   CHECK(!accepts("workspace.2.layout.mode", "grid"));
   CHECK(!accepts("workspace.0.layout.mode", "master"));
   const auto set = [](const std::string& doc, std::string_view key, std::string_view text) {
-    return editManagedSetting(doc, key, *parseManagedSetting(key, text).value);
+    return editManagedSetting(doc, key, *parseManagedSetting(key, text).value, kRunning);
   };
   std::string doc = set("", "workspace.2.layout.mode", "master");
   doc = set(doc, "workspace.3.layout.mode", "floating");

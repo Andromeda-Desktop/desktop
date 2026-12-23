@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 namespace andromeda::index {
 
@@ -121,7 +122,8 @@ namespace andromeda::index {
 
   std::string QueryServer::answer(std::string_view line) const {
     const bool listing = line.starts_with("newest ");
-    const std::string_view kQuery = listing ? "newest " : "query ";
+    const bool scoped = line.starts_with("within ");
+    const std::string_view kQuery = listing ? "newest " : scoped ? "within " : "query ";
     if (!line.starts_with(kQuery)) {
       return "\n";
     }
@@ -131,7 +133,20 @@ namespace andromeda::index {
     if (error != std::errc{} || rest == line.data() + line.size() || *rest != ' ') {
       return "\n";
     }
-    const auto arg = line.substr(static_cast<std::size_t>(rest - line.data()) + 1);
+    auto arg = line.substr(static_cast<std::size_t>(rest - line.data()) + 1);
+    std::optional<std::int64_t> underId;
+    if (scoped) {
+      const std::size_t tab = arg.find('\t');
+      if (tab == std::string_view::npos) {
+        return "\n";
+      }
+      underId = m_db.idOf(arg.substr(0, tab));
+      arg.remove_prefix(tab + 1);
+      // A skipped folder (build output, a linked worktree) has a row and nothing below it, like an empty one.
+      if (!underId || !m_db.hasChildren(*underId)) {
+        return "unindexed\n\n";
+      }
+    }
     // A kind:<word> token filters by kind; the other words are the text.
     std::string text;
     FileKind kind = FileKind::Any;
@@ -153,7 +168,7 @@ namespace andromeda::index {
       kind = *parsed;
     }
     limit = std::clamp(limit, 1, kMaxLimit);
-    std::vector<FileRow> names = listing ? m_db.newestFiles(arg, limit) : m_db.queryNames(text, limit, kind);
+    std::vector<FileRow> names = listing ? m_db.newestFiles(arg, limit) : m_db.queryNames(text, limit, kind, underId);
     std::vector<std::string> named;
     named.reserve(names.size());
     for (const FileRow& row : names) {
@@ -164,7 +179,8 @@ namespace andromeda::index {
         >= kMinTextQuery;
     const bool kindHasText = kind != FileKind::Folder && kind != FileKind::Repo && kind != FileKind::Video;
     std::vector<FileRow> content =
-        searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named) : std::vector<FileRow>{};
+        searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named, underId)
+                                  : std::vector<FileRow>{};
     if (kind != FileKind::Any) {
       std::erase_if(content, [kind](const FileRow& row) { return !kindMatches(fileKind(row.name, row.type), kind); });
     }

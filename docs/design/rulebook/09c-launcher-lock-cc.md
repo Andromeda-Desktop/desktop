@@ -6,11 +6,11 @@ list.
 
 | Part | Spec |
 |---|---|
-| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; one glass piece, nothing floats beside it |
+| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
 | search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
 | grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back |
 | list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
-| preview | w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. A GIF plays there. Clipboard: w 320, the text in a fill_1 box or the picture |
+| preview | w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. Clipboard: w 320, the text in a fill_1 box or the picture |
 | actions | Ctrl+K, Shift+Enter or right-click: w 312 in the preview's place, rows h 37 r 11: symbol 19 label_2, title body, key cap fill_1 at the end, a chevron for a submenu; current = accent, destructive = danger. The field filters them ("Open With: Viewer" is found by "viewer"); the other rows of the list go to 42 %. Up and Down wrap; Esc, Backspace on an empty filter or Ctrl+K go back. 10 rows visible |
 | keys | Enter the first action, Ctrl+Enter the second; Ctrl+C copy, Ctrl+Y Quick Look, Ctrl+. pin, Ctrl+Delete trash or close: they work without opening the actions. Ctrl+C with text selected and Ctrl+Delete with text after the cursor stay text editing. Left and Right move the text cursor in a list, and the selection in a grid |
 | settings | a toggle (§9.6), a level (180 track, value 40 at its end) or a choice (its label, chevron) stands at the row's end and the page's name follows the title; on the current row it is on_accent. Enter flips the toggle; it starts a level, which Left and Right move by one step (Shift ten) between two chevrons while the hint reads "Keep ↩", Enter keeps and Esc puts back; it opens the choices in the actions' place, on the one in use, ticked. The sheet stays open, except after a change of the launcher itself. Ctrl+K adds Open in Settings and Put Back the Default. Text, lists, colours, shortcuts and everything on Privacy and Security and Lock Screen open Settings |
@@ -36,7 +36,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fonts | the one exception to §3: the clock uses its clock style's font; "Text font" (bundled OFL, Inter default) sets the date, name, cards and widgets at the §3 sizes, weights <= 600; the password field always stays Inter |
 | clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
 | date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
-| materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick |
+| materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 

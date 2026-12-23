@@ -79,7 +79,7 @@ void DesktopMediaPlayerWidget::create() {
 
   auto title = ui::label({
       .out = &m_title,
-      .fontWeight = FontWeight::Bold,
+      .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
       .color = m_color,
       .maxLines = 1,
   });

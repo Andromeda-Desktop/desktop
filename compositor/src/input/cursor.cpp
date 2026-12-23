@@ -706,12 +706,14 @@ namespace andromeda {
       beginDrag(grab);
     }
     processMotion(monotonicMsec(), m_cursor->x, m_cursor->y, false);
+    flushGrabMotion();
   }
 
   void Cursor::finishToplevelDrag(bool place) {
     if (!m_toplevelDrag) {
       return;
     }
+    flushGrabMotion();
     if (place && !m_server->sessionLocked()) {
       finishMove();
     } else {
@@ -789,6 +791,7 @@ namespace andromeda {
     // The client may already have crossed the threshold before requesting the move. Promote it now without another
     // motion event, keeping the current pointer grip instead of jumping back to the press position.
     processMotion(monotonicMsec(), m_cursor->x, m_cursor->y, false);
+    flushGrabMotion();
   }
 
   void Cursor::beginClientResize(View* view, wlr_seat_client* seatClient, uint32_t serial, uint32_t edges) {
@@ -1107,6 +1110,7 @@ namespace andromeda {
   }
 
   void Cursor::processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
+    flushGrabMotion();
     std::optional<Keybind> release;
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
       if (const auto it = m_releaseBinds.find(button); it != m_releaseBinds.end()) {
@@ -1600,6 +1604,7 @@ namespace andromeda {
   }
 
   void Cursor::handleAxis(void* data) {
+    flushGrabMotion();
     auto* event = static_cast<wlr_pointer_axis_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
@@ -1772,6 +1777,47 @@ namespace andromeda {
     wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
   }
 
+  void Cursor::deferGrabMotion() {
+    m_grabMotionPending = true;
+    const View* view = grabbedView();
+    bool drawn = false;
+    for (const auto& output : m_server->outputs()) {
+      const wlr_box screen = output->layoutBox();
+      wlr_box common{};
+      if (output->wlr()->enabled
+          && (wlr_box_contains_point(&screen, m_cursor->x, m_cursor->y)
+              || (view != nullptr && wlr_box_intersection(&common, &screen, &view->presentedBox())))) {
+        output->requestFrame();
+        drawn = true;
+      }
+    }
+    if (!drawn) {
+      flushGrabMotion();
+    }
+  }
+
+  void Cursor::flushGrabMotion() {
+    if (!std::exchange(m_grabMotionPending, false)) {
+      return;
+    }
+    if (m_server->sessionLocked()) {
+      resetMode();
+    } else if (std::holds_alternative<MoveGrab>(m_grab)) {
+      processMove();
+      updateDropTarget();
+      const auto* grab = std::get_if<MoveGrab>(&m_grab);
+      if (config().input.windowSnapping && grab != nullptr && grab->target == DragTarget::Floating && !m_toplevelDrag) {
+        updateSnapPreview();
+      } else {
+        clearSnapPreview();
+      }
+    } else if (std::holds_alternative<FloatingResizeGrab>(m_grab)) {
+      processResize();
+    } else if (std::holds_alternative<TiledResizeGrab>(m_grab)) {
+      processResizeTile();
+    }
+  }
+
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
@@ -1831,21 +1877,14 @@ namespace andromeda {
         resetMode();
       } else {
         if (grab->pending) {
-          constexpr double kDragThreshold = 10.0;
           const double dx = m_cursor->x - grab->startX;
           const double dy = m_cursor->y - grab->startY;
-          if (dx * dx + dy * dy < kDragThreshold * kDragThreshold) {
+          if (std::hypot(dx, dy) < Tokens::motionSlop) {
             return;
           }
           beginDrag(*grab);
         }
-        processMove();
-        updateDropTarget();
-        if (config().input.windowSnapping && grab->target == DragTarget::Floating && !m_toplevelDrag) {
-          updateSnapPreview();
-        } else {
-          clearSnapPreview();
-        }
+        deferGrabMotion();
         updateDataDragEdgeScroll();
         // A toplevel drag moves a real window while wlroots keeps delivering
         // data-device enter and motion to the surfaces underneath it.
@@ -1858,7 +1897,7 @@ namespace andromeda {
       if (m_server->sessionLocked()) {
         resetMode();
       } else {
-        processResize();
+        deferGrabMotion();
         return;
       }
     }
@@ -1866,7 +1905,7 @@ namespace andromeda {
       if (m_server->sessionLocked()) {
         resetMode();
       } else {
-        processResizeTile();
+        deferGrabMotion();
         return;
       }
     }
@@ -1951,8 +1990,13 @@ namespace andromeda {
       // it even when no workspace activates: a switch to a workspace already active elsewhere only warps the cursor.
       m_server->scheduleIpcWorkspacesEvent();
       wlr_seat* seat = m_server->seat()->wlr();
+      const WorkspaceGroup* group = under != nullptr ? under->workspaceGroup() : nullptr;
+      const Workspace* workspace = group != nullptr ? group->active() : nullptr;
+      const auto& focus = config().input.focus;
+      const bool follows =
+          workspace != nullptr ? focus.followsMouseIn(workspace->layoutMode()) : focus.followsMouseEnabled();
       if (allowFocusChange
-          && config().input.focus.followsMouseEnabled()
+          && follows
           && !wlr_seat_pointer_has_grab(seat)
           && !wlr_seat_keyboard_has_grab(seat)
           && !m_server->sessionLocked()
@@ -1978,6 +2022,9 @@ namespace andromeda {
       return view;
     }
     Workspace* workspace = view->workspace();
+    if (workspace != nullptr && !config().input.focus.followsMouseIn(workspace->layoutMode())) {
+      return view;
+    }
     const bool scrollRefocus = workspace != nullptr && workspace->scrollHoverFocusDeferred();
     if (scrollRefocus) {
       // Keep the refresh through rapid scroll retargets and zero-distance synthetic motion, such as button release.
@@ -2115,6 +2162,9 @@ namespace andromeda {
         || !view->mapped()) {
       return;
     }
+    if (view->workspace() != nullptr && !config().input.focus.followsMouseIn(view->workspace()->layoutMode())) {
+      return;
+    }
     m_hoverView = view;
     if (!view->placementRoot()->inputDelegate()->activated() && !hoverKeepsFocus(*view, false)) {
       m_server->focusView(view, FocusReason::PointerScene);
@@ -2240,16 +2290,66 @@ namespace andromeda {
       resetMode();
       return;
     }
-    grab->view->setDragPosition(
-        static_cast<int>(m_cursor->x - grab->offsetX), static_cast<int>(m_cursor->y - grab->offsetY),
-        grab->floatingLayout
-    );
+    const auto [x, y] = grabbedOrigin(*grab);
+    grab->view->setDragPosition(x, y, grab->floatingLayout);
     if (grab->physics) {
       grab->view->moveDragPhysics(m_cursor->x - grab->lastX, m_cursor->y - grab->lastY);
       grab->lastX = m_cursor->x;
       grab->lastY = m_cursor->y;
     }
     presentGrabbedViewSpanning();
+  }
+
+  std::array<double, 2> Cursor::shownGrip(const MoveGrab& grab) {
+    std::array<double, 2> grip{grab.offsetX, grab.offsetY};
+    const ViewPresentation& shown = grab.view->presentation();
+    const auto [width, height] = shown.targetSize();
+    if (grab.resized && shown.animating() && width > 0 && height > 0) {
+      grip[0] *= static_cast<double>(shown.width()) / width;
+      // A negative offset is in the title bar, whose height does not follow the window's.
+      if (grip[1] > 0) {
+        grip[1] *= static_cast<double>(shown.height()) / height;
+      }
+    }
+    return grip;
+  }
+
+  std::array<int, 2> Cursor::grabbedOrigin(const MoveGrab& grab) const {
+    const auto [x, y] = shownGrip(grab);
+    return {static_cast<int>(m_cursor->x - x), static_cast<int>(m_cursor->y - y)};
+  }
+
+  std::array<int, 2> Cursor::dropOrigin(const MoveGrab& grab) const {
+    if (grab.resized && grab.view->presentation().animating()) {
+      return {static_cast<int>(m_cursor->x - grab.offsetX), static_cast<int>(m_cursor->y - grab.offsetY)};
+    }
+    return {grab.view->layoutX(), grab.view->layoutY()};
+  }
+
+  void Cursor::resizeGrip(MoveGrab& grab, int width, int height) {
+    const std::array<double, 2> grip = shownGrip(grab);
+    const ViewPresentation& shown = grab.view->presentation();
+    if (shown.width() > 0 && shown.height() > 0 && width > 0 && height > 0) {
+      grab.offsetX = grip[0] * width / shown.width();
+      grab.offsetY = grip[1] > 0 ? grip[1] * height / shown.height() : grip[1];
+    }
+    grab.resized = true;
+  }
+
+  void Cursor::followGrabbedSize() {
+    auto* grab = std::get_if<MoveGrab>(&m_grab);
+    if (grab == nullptr || grab->view == nullptr) {
+      return;
+    }
+    if (grab->resized) {
+      const auto [x, y] = grabbedOrigin(*grab);
+      grab->view->setDragPosition(x, y, grab->floatingLayout);
+      if (grab->physics) {
+        const auto [gripX, gripY] = shownGrip(*grab);
+        grab->view->setDragPhysicsGrab(gripX, gripY);
+      }
+    }
+    grab->view->applyDragPresentation();
   }
 
   void Cursor::presentGrabbedViewSpanning() {
@@ -2264,20 +2364,32 @@ namespace andromeda {
   }
 
   void Cursor::beginDrag(MoveGrab& grab) {
-    if (grab.target == DragTarget::Floating && (grab.view->floatingMaximized() || grab.view->snapSpot())) {
+    // A fullscreen window keeps its size, and the maximized state under it, through a drag.
+    const bool fullscreen = grab.view->scheduledFullscreen() || grab.view->currentFullscreen();
+    if (grab.target == DragTarget::Floating
+        && !fullscreen
+        && (grab.view->floatingMaximized() || grab.view->snapSpot())) {
       View* view = grab.view;
-      const int width = view->floatingSize()[0];
-      const double fraction = width > 0 ? std::clamp((grab.startX - view->layoutX()) / width, 0.0, 1.0) : 0.5;
-      view->restoreMaximizedForMove();
-      view->unsnap(false);
+      grab.offsetX = grab.startX - view->layoutX();
+      grab.offsetY = grab.startY - view->layoutY();
+      const int shownWidth = view->presentation().width();
+      const int shownHeight = view->presentation().height();
+      view->restoreMaximizedForMove(true);
+      view->unsnap(true);
       grab.preDragX = view->layoutTargetX();
       grab.preDragY = view->layoutTargetY();
-      const auto restored = view->floatingSize();
-      grab.offsetX = fraction * restored[0];
-      const int h = view->titleBarHeight();
-      if (h > 0)
-        grab.offsetY = std::clamp(grab.offsetY, -static_cast<double>(h), -1.0);
-      view->setDragPosition(m_cursor->x - grab.offsetX, m_cursor->y - grab.offsetY, grab.floatingLayout);
+      // The restore animates the size; the pointer owns the position.
+      view->setLayoutTarget(grab.preDragX, grab.preDragY);
+      const auto [width, height] = view->floatingSize();
+      if (shownWidth > 0 && shownHeight > 0) {
+        grab.offsetX *= static_cast<double>(width) / shownWidth;
+        if (grab.offsetY > 0) {
+          grab.offsetY *= static_cast<double>(height) / shownHeight;
+        }
+      }
+      grab.resized = true;
+      const auto [x, y] = grabbedOrigin(grab);
+      view->setDragPosition(x, y, grab.floatingLayout);
     }
     m_lastTitleBarClick = {};
     grab.pending = false;
@@ -2285,7 +2397,8 @@ namespace andromeda {
       grab.sourceWorkspace->layoutDetach(grab.view);
     }
     grab.view->enterDragPresentation();
-    grab.physics = grab.view->beginDragPhysics(grab.offsetX, grab.offsetY);
+    const auto [gripX, gripY] = shownGrip(grab);
+    grab.physics = grab.view->beginDragPhysics(gripX, gripY);
     grab.lastX = m_cursor->x;
     grab.lastY = m_cursor->y;
     updateInteractiveCursor(grab.view);
@@ -2324,7 +2437,7 @@ namespace andromeda {
         }
     );
     if (grab->drop.hintBox.width > 0 && grab->drop.hintBox.height > 0) {
-      m_server->insertHint().show(output, grab->drop.hintBox, config().appearance.cornerRadius);
+      m_server->insertHint().show(output, grab->drop.hintBox, windowCornerRadius());
     } else {
       m_server->hideInsertHint();
     }
@@ -2385,9 +2498,10 @@ namespace andromeda {
     if (view == nullptr || self->m_ssdButtonPress.view != nullptr || !std::holds_alternative<PassthroughGrab>(self->m_grab)) {
       return 0;
     }
+    const int offset = scaledChrome(Tokens::componentPopoverOffset);
     const auto at = view->ssdButtonBox(TitleBarButton::Maximize)
         ? std::nullopt
-        : std::optional{std::pair{static_cast<int>(self->m_cursor->x), static_cast<int>(self->m_cursor->y) + 8}};
+        : std::optional{std::pair{static_cast<int>(self->m_cursor->x), static_cast<int>(self->m_cursor->y) + offset}};
     self->m_server->openSnapLayouts(*view, false, at);
     self->m_flyoutFromHover = self->m_server->snapFlyout() != nullptr && self->m_server->snapFlyout()->active();
     return 0;
@@ -2418,8 +2532,7 @@ namespace andromeda {
     // Where the drag left the window. Read before the state change: becoming
     // floating re-places the window at its remembered origin, immediately when
     // position animations are off.
-    const int dropX = view->layoutX();
-    const int dropY = view->layoutY();
+    const auto [dropX, dropY] = dropOrigin(*grab);
     // State first, placement second: a window that refused the drag's target
     // (a fullscreen window cannot be pinned) is still tiled here and drops back
     // into the layout rather than staying detached.
@@ -2533,16 +2646,12 @@ namespace andromeda {
     }
     // Keep the pointer's grip on the window: it stays over the same fraction of
     // the window it grabbed, whatever the drop resizes it to.
-    const int presentedWidth = view->presentation().width();
-    const int presentedHeight = view->presentation().height();
-    if (presentedWidth > 0 && presentedHeight > 0) {
-      grab.offsetX *= static_cast<double>(width) / presentedWidth;
-      grab.offsetY *= static_cast<double>(height) / presentedHeight;
-    }
+    resizeGrip(grab, width, height);
     view->requestFloatingSize(width, height);
     view->beginResizeAnimation(width, height);
     if (grab.physics) {
-      view->setDragPhysicsGrab(grab.offsetX, grab.offsetY);
+      const auto [gripX, gripY] = shownGrip(grab);
+      view->setDragPhysicsGrab(gripX, gripY);
     }
     processMove();
   }
@@ -2573,7 +2682,7 @@ namespace andromeda {
     if (view == nullptr || view->sceneTree() == nullptr) {
       return WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM;
     }
-    const wlr_box& geo = view->geometryBox();
+    const wlr_box& geo = view->committedContentBox();
     const int x = view->layoutX() + geo.x;
     const int y = view->layoutY() + geo.y;
     const wlr_box box{.x = x, .y = y, .width = geo.width, .height = geo.height};

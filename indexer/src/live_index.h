@@ -14,14 +14,14 @@
 
 namespace andromeda::index {
 
-  // Keeps an index current. inotify watches the folders changed in the last kRecentDays plus the root and its
+  // Keeps an index current. inotify watches the folders changed in the last kRecentDays plus each root and its
   // Desktop, Documents and Downloads; sweep() finds changes in every other folder by comparing folder times.
   // Events only mark a folder dirty; flush() rescans dirty folders against their rows.
   class LiveIndex {
   public:
     static constexpr int kRecentDays = 30;
 
-    LiveIndex(IndexDb& db, std::filesystem::path root);
+    LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots);
     ~LiveIndex();
     LiveIndex(const LiveIndex&) = delete;
     LiveIndex& operator=(const LiveIndex&) = delete;
@@ -51,11 +51,16 @@ namespace andromeda::index {
 
     void watch(std::int64_t id, const std::string& path);
     void unwatch(std::int64_t id);
+    struct Root {
+      std::string path;
+      dev_t device = 0;
+    };
+    // The longest root that holds path.
+    [[nodiscard]] const Root* rootOf(const std::string& path) const;
     void rescan(std::int64_t id, const std::string& path);
 
     IndexDb& m_db;
-    std::string m_root;
-    dev_t m_device = 0;
+    std::vector<Root> m_roots;
     int m_fd = -1;
     std::unordered_map<int, Watched> m_byWatch;
     std::unordered_map<std::int64_t, int> m_watchOf;

@@ -41,13 +41,13 @@ namespace {
       return m_id == "Emoji" ? std::vector<LauncherCategory>{{"Smileys", "mood-smile"}} : std::vector<LauncherCategory>{};
     }
     [[nodiscard]] std::string_view defaultPrefix() const override {
-      return m_id == "Clipboard" ? "clip" : m_id == "Emoji" ? "emo" : m_id == "Gifs" ? "gif" : "";
+      return m_id == "Clipboard" ? "clip" : m_id == "Emoji" ? "emo" : "";
     }
     [[nodiscard]] std::string_view id() const override { return m_id; }
     [[nodiscard]] std::string displayName() const override { return m_id; }
     [[nodiscard]] std::string_view defaultGlyphName() const override { return "file"; }
     [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override {
-      return text.empty() && m_id != "Clipboard" && m_id != "Emoji" && m_id != "Gifs" ? std::vector<LauncherResult>{} : m_results;
+      return text.empty() && m_id != "Clipboard" && m_id != "Emoji" ? std::vector<LauncherResult>{} : m_results;
     }
     bool activate(const LauncherResult& result) override {
       g_ran.push_back(result.id + " open");
@@ -81,9 +81,6 @@ public:
     }
   }
   static void mode(LauncherPanel& panel, std::string_view id) { panel.setMode(id); }
-  static std::size_t playGif(LauncherPanel& panel, Renderer& renderer, const std::string& path) {
-    return panel.playPreviewGif(renderer, path) ? panel.m_previewFrames.size() : 0;
-  }
   static bool actionsOpen(const LauncherPanel& panel) { return panel.m_actions.open; }
   static std::vector<std::string> shown(const LauncherPanel& panel) {
     std::vector<std::string> ids;
@@ -170,20 +167,6 @@ int main() {
     faces.push_back({.id = std::format("emoji-{}", i), .title = "face", .badge = "☺", .category = "Smileys"});
   }
   panel.addProvider(std::make_unique<CannedProvider>("Emoji", std::move(faces)));
-  // Two frames of 4 x 2: red, then blue.
-  constexpr std::array<unsigned char, 72> kGif{
-      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x02, 0x00, 0x80, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00,
-      0x00, 0xff, 0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
-      0x02, 0x00, 0x00, 0x02, 0x05, 0x04, 0x08, 0x10, 0x20, 0x50, 0x00, 0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00,
-      0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x02, 0x00, 0x00, 0x02, 0x05, 0x4c, 0x98, 0x30,
-      0x61, 0x52, 0x00, 0x3b
-  };
-  const std::filesystem::path gif = dir / "wave.gif";
-  std::ofstream(gif, std::ios::binary).write(reinterpret_cast<const char*>(kGif.data()), kGif.size());
-  panel.addProvider(std::make_unique<CannedProvider>(
-      "Gifs", std::vector<LauncherResult>{{.id = "gif-1", .title = "wave", .iconPath = gif.string(), .presentation = "gif"}}
-  ));
-
   RenderTarget target;
   target.createOffscreen(context);
   const char* shots = std::getenv("LAUNCHER_SHEET_SHOTS");
@@ -286,12 +269,6 @@ int main() {
   Access::mode(panel, "Emoji");
   draw("9-emoji");
   TEST_CHECK(!Access::preview(panel));
-
-  // A GIF is picked by how it moves, so its mode keeps the right side.
-  Access::mode(panel, "Gifs");
-  draw("10-gif");
-  TEST_CHECK(Access::preview(panel));
-  TEST_CHECK(Access::playGif(panel, renderer, gif.string()) == 2);
 
   panel.onClose();
   target.destroy();

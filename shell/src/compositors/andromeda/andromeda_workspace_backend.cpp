@@ -181,6 +181,8 @@ std::vector<WorkspaceWindow> AndromedaWorkspaceBackend::workspaceWindows(const s
             .title = window.title,
             .x = window.x,
             .y = window.y,
+            .width = window.width,
+            .height = window.height,
             .outputName = {},
             .minimizeState = window.minimizeState,
             .pid = window.pid,
@@ -316,6 +318,8 @@ void AndromedaWorkspaceBackend::handleEvent(std::string_view event, const nlohma
       window.active = entry.value("active", false);
       window.x = entry.value("x", 0);
       window.y = entry.value("y", 0);
+      window.width = entry.value("w", 0);
+      window.height = entry.value("h", 0);
       window.pid = entry.value("pid", 0);
       window.notResponding = entry.value("not_responding", false);
       window.minimizeState = parseMinimizeState(entry);

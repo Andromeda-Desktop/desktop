@@ -8,7 +8,6 @@
 
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 class Glyph;
 class Image;
@@ -29,10 +28,7 @@ public:
     KeyboardLayoutDisplayMode display = KeyboardLayoutDisplayMode::Short;
   };
 
-  KeyboardLayoutWidget(
-      CompositorPlatform& platform, const TrayService* tray, Options options,
-      std::unordered_map<std::string, std::string> customLabels
-  );
+  KeyboardLayoutWidget(CompositorPlatform& platform, const TrayService* tray, Options options);
 
   void create() override;
 
@@ -52,7 +48,6 @@ private:
   bool m_showGlyph = true;
   bool m_showLabel = true;
   bool m_hideWhenSingleLayout = false;
-  std::unordered_map<std::string, std::string> m_customLabels;
   std::string m_glyphName = "keyboard";
   WidgetCustomImage m_customImage;
 

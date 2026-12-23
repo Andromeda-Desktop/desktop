@@ -125,8 +125,10 @@ namespace andromeda {
 
     // Scroll state (horizontal 3-finger).
     Workspace* m_scrollWorkspace = nullptr;
-    double m_scrollStart = 0;
-    bool m_scrollStartCentered = false;
+    double m_scrollStart = 0; // on screen when the gesture took the strip
+    // Where the strip rested or was heading then; a cancel returns there.
+    double m_scrollRest = 0;
+    bool m_scrollRestCentered = false;
     double m_scrollLow = 0;
     double m_scrollHigh = 0;
     int m_viewportPrimary = 0;
@@ -149,8 +151,9 @@ namespace andromeda {
     // Where the slide was, in steps from its base, when the gesture took it over: nonzero only when the gesture started
     // while a settle was still running.
     double m_switchStart = 0;
-    bool m_hasPrev = false;
-    bool m_hasNext = false;
+    // The steps this gesture can land on.
+    int m_switchLow = 0;
+    int m_switchHigh = 0;
 
     // Overview state (vertical 4-finger): swipe up opens, swipe down closes.
     int m_overviewHeading = 0;

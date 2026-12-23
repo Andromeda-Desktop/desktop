@@ -2,6 +2,7 @@
 // it to stdout. Exit 1 with empty stdout on cancel, timeout or when no shell runs.
 
 #include "protocols/ipc_channel.h"
+#include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
 #include <cerrno>
 #include <chrono>
@@ -39,7 +40,7 @@ int main() {
   if (display == nullptr || display[0] == '\0') {
     display = "wayland-0";
   }
-  const std::string path = runtime + "/noctalia-" + display + ".sock";
+  const std::string path = shell_runtime::clientSocketPath(runtime, display);
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   const ipc::Fd connected = ipc::connectTo(path, deadline);

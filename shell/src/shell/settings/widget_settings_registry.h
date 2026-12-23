@@ -111,16 +111,11 @@ namespace settings {
     std::string literalLabel;       // when non-empty, used verbatim instead of tr(labelKey)
     std::string literalDescription; // when non-empty, used verbatim instead of tr(descriptionKey)
     bool literalLabels = false;     // when true, option.labelKey holds a literal label (not an i18n key)
-    // Section this setting renders under. Doubles as the i18n key suffix, resolved against
-    // settings.entities.widget.settings.groups.<group>. Shared across widgets: "widget", "presentation",
-    // "runtime". Anything meaningful to a single widget is prefixed with its type, e.g. "taskbar.grouping".
-    std::string group = "widget";
     // Statically declared select options. A non-static option source appends
     // runtime options, with these values taking precedence on duplicates.
     std::vector<WidgetSettingSelectOption> options;
     WidgetSettingOptionSource optionSource = WidgetSettingOptionSource::Static;
     std::optional<WidgetSettingCapability> requiresCapability;
-    bool visibleInInspector = true;
     bool advanced = false;
     bool segmented = false;              // applies when control == Select
     bool integerValue = false;           // applies when control == Select
@@ -150,15 +145,23 @@ namespace settings {
   [[nodiscard]] WidgetReferenceInfo
   widgetReferenceInfo(const Config& cfg, std::string_view name, bool includeManifestVersion = true);
   [[nodiscard]] std::vector<WidgetPickerEntry> widgetPickerEntries(const Config& cfg);
-  [[nodiscard]] std::vector<WidgetSettingSpec>
-  commonWidgetSettingSpecs(std::string_view shellFontFamily, bool populateFontCatalogs = true);
+  [[nodiscard]] std::vector<WidgetSettingSpec> commonWidgetSettingSpecs();
   // `config` resolves a plugin [[widget]] type to its manifest-driven settings, and supplies the
   // discriminator for types whose gesture defaults depend on a setting (a volume widget bound to
   // the microphone). May be null when neither applies.
-  [[nodiscard]] std::vector<WidgetSettingSpec> widgetSettingSpecs(
-      std::string_view type, const WidgetConfig* config, std::string_view shellFontFamily,
-      bool populateFontCatalogs = true
-  );
+  [[nodiscard]] std::vector<WidgetSettingSpec> widgetSettingSpecs(std::string_view type, const WidgetConfig* config);
+
+  enum class WidgetSheetCard : std::uint8_t { Options, Look, Actions };
+
+  struct WidgetSheetRow {
+    const WidgetSettingSpec* spec = nullptr;
+    WidgetSheetCard card = WidgetSheetCard::Options;
+    bool caption = false; // the row shows the setting's description
+  };
+
+  // The rows the bar widget sheet offers for `type`, in order, pointing into `specs`.
+  [[nodiscard]] std::vector<WidgetSheetRow>
+  widgetSheetRows(std::string_view type, const std::vector<WidgetSettingSpec>& specs);
   [[nodiscard]] bool widgetSettingIsVisible(
       const Config& config, std::string_view widgetName, const WidgetSettingSpec& spec,
       const std::vector<WidgetSettingSpec>& allSpecs, const WidgetSettingCapabilities& capabilities

@@ -55,4 +55,23 @@ grim "$RESET"
 restored=$(rmse "$RESET" "$PLAIN")
 awk -v r="$restored" 'BEGIN {exit !(r < 0.01)}' || { echo "zoom-reset did not bring the plain frame back ($restored)"; exit 1; }
 
+# Each step moves there: a second step and a reset in the middle go on from the factor on screen.
+"$ANDROMEDA" clock-freeze > /dev/null
+"$ANDROMEDA" msg zoom-in > /dev/null
+awk -v f="$(zoom_field factor)" 'BEGIN {exit !(f < 1.01)}' || { echo "a zoom step jumped to $(zoom_field factor)"; exit 1; }
+"$ANDROMEDA" clock-advance 50 > /dev/null
+middle=$(zoom_field factor)
+awk -v f="$middle" 'BEGIN {exit !(f > 1.01 && f < 1.24)}' || { echo "50 ms into a zoom step the factor is $middle"; exit 1; }
+for step in zoom-in zoom-reset; do
+  middle=$(zoom_field factor)
+  "$ANDROMEDA" msg "$step" > /dev/null
+  now=$(zoom_field factor)
+  awk -v a="$middle" -v b="$now" 'BEGIN {exit !(b - a < 0.01 && a - b < 0.01)}' \
+    || { echo "$step in the middle of a step jumped from $middle to $now"; exit 1; }
+  "$ANDROMEDA" clock-advance 50 > /dev/null
+done
+"$ANDROMEDA" clock-resume > /dev/null
+"$ANDROMEDA" settle
+awk -v f="$(zoom_field factor)" 'BEGIN {exit !(f == 1)}' || { echo "the interrupted zoom rests at $(zoom_field factor)"; exit 1; }
+
 echo "magnified view matched the enlarged crop ($magnified vs $unchanged unzoomed), and zoom-reset restored the frame"

@@ -10,6 +10,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/phone/phone_state.h"
 #include "ui/controls/glyph.h"
@@ -29,15 +30,6 @@ namespace {
 
   constexpr Logger kLog("lockscreen");
 
-  // The lock screen is always the dark scheme (rulebook 9.15): white labels, dark regular glass.
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  constexpr Color kRegular = rgba(28.0F / 255.0F, 28.0F / 255.0F, 32.0F / 255.0F, 0.40F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kFill1 = rgba(1.0F, 1.0F, 1.0F, 15.0F / 255.0F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 26.0F / 255.0F);
-  constexpr Color kWell = rgba(1.0F, 1.0F, 1.0F, 36.0F / 255.0F); // concept C --well, 14 %
-  constexpr Color kTextShadow = rgba(0.0F, 0.0F, 0.0F, 0.30F);
   constexpr float kCardH = 64.0F;
   constexpr const float& kCardGap = Tokens::spaceP8;
 
@@ -54,7 +46,7 @@ namespace {
     label->setFontWeight(weight);
     label->setEllipsize(TextEllipsize::End);
     if (shadow) {
-      label->setShadow(kTextShadow, 0.0F, 1.0F);
+      label->setShadow(lock_ink::textShadow(), 0.0F, 1.0F);
     }
     return static_cast<Label*>(parent.addChild(std::move(label)));
   }
@@ -75,7 +67,7 @@ namespace {
     bg->setVisible(true);
     bg->setPosition(rect.x, rect.y);
     bg->setSize(rect.w, rect.h);
-    bg->setStyle(RoundedRectStyle{.fill = kRegular, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR16, s), .borderWidth = 0.5F * s});
+    bg->setStyle(RoundedRectStyle{.fill = lock_ink::glass(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR16, s), .borderWidth = 0.5F * s});
   }
 
   // "now" within a minute, else the local hour and minute.
@@ -297,7 +289,7 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
           : slot == "notifications"            ? i18n::tr("lockscreen.cards.notifications-label")
                                                : i18n::tr("lockscreen.widgets.media");
       setText(renderer, card.title, i18n::tr("lockscreen.editor.bottom-slot") + " · " + name, Tokens::typeFootnote.size * s,
-              Tokens::typeFootnote.line * s, kLabel2, place.media.w - 32.0F * s);
+              Tokens::typeFootnote.line * s, lock_ink::ink2(), place.media.w - 32.0F * s);
       card.title->setPosition(snap(place.media.x + (place.media.w - card.title->width()) * 0.5F),
                               snap(place.media.y + (place.media.h - card.title->height()) * 0.5F));
     }
@@ -336,7 +328,7 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
     float total = 0.0F;
     for (std::size_t i = 0; i < chips.size(); ++i) {
       setText(renderer, m_chips[i].label, chips[i].text, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s,
-              kLabel2, place.chips.w);
+              lock_ink::ink2(), place.chips.w);
       total += m_chips[i].label->width() + lead + 16.0F * s;
     }
     total += 8.0F * s * static_cast<float>(chips.empty() ? 0 : chips.size() - 1);
@@ -346,11 +338,11 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
       m_chips[i].bg->setVisible(true);
       m_chips[i].bg->setPosition(x, place.chips.y);
       m_chips[i].bg->setSize(w, place.chips.h);
-      m_chips[i].bg->setStyle(RoundedRectStyle{.fill = kWell, .radius = place.chips.h * 0.5F});
+      m_chips[i].bg->setStyle(RoundedRectStyle{.fill = lock_ink::well(), .radius = place.chips.h * 0.5F});
       m_chips[i].glyph->setVisible(true);
       m_chips[i].glyph->setGlyph(chips[i].glyph);
       m_chips[i].glyph->setGlyphSize(symbol);
-      m_chips[i].glyph->setColor(kLabel2);
+      m_chips[i].glyph->setColor(lock_ink::ink2());
       m_chips[i].glyph->measure(renderer);
       m_chips[i].glyph->setPosition(
           x + 8.0F * s, snap(place.chips.y + (place.chips.h - m_chips[i].glyph->height()) * 0.5F)
@@ -375,8 +367,8 @@ void LockCards::layout(Renderer& renderer, const AuthPlacement& place, float sca
       Widget& widget = m_widgets[i];
       glassCard(widget.bg, rect, s);
       const float innerW = rect.w - 24.0F * s;
-      setText(renderer, widget.value, items[i].first, Tokens::typeTitle3.size * s, Tokens::typeTitle3.line * s, kLabel1, innerW);
-      setText(renderer, widget.label, items[i].second, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s, kLabel2, innerW);
+      setText(renderer, widget.value, items[i].first, Tokens::typeTitle3.size * s, Tokens::typeTitle3.line * s, lock_ink::ink1(), innerW);
+      setText(renderer, widget.label, items[i].second, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s, lock_ink::ink2(), innerW);
       const float textH = Tokens::typeTitle3.line * s + Tokens::typeFootnote.line * s;
       const float top = snap(rect.y + (rect.h - textH) * 0.5F);
       widget.value->setPosition(rect.x + 12.0F * s, top);
@@ -412,10 +404,12 @@ void LockCards::layoutMediaCard(Renderer& renderer, Card& card, const AuthRect& 
   } else {
     card.tile->setPosition(rect.x + pad, artY);
     card.tile->setSize(art, art);
-    card.tile->setStyle(RoundedRectStyle{.fill = kFill2, .radius = Style::scaledRadius(Tokens::radiusR8, s)});
+    card.tile->setStyle(
+        RoundedRectStyle{.fill = lock_ink::fill2(), .radius = Style::scaledRadius(Tokens::radiusR8, s)}
+    );
     card.glyph->setGlyph("music");
     card.glyph->setGlyphSize(20.0F * s);
-    card.glyph->setColor(kLabel2);
+    card.glyph->setColor(lock_ink::ink2());
     card.glyph->measure(renderer);
     card.glyph->setPosition(
         snap(rect.x + pad + (art - card.glyph->width()) * 0.5F), snap(artY + (art - card.glyph->height()) * 0.5F)
@@ -459,9 +453,11 @@ void LockCards::layoutMediaCard(Renderer& renderer, Card& card, const AuthRect& 
   // The card is one row high: a long title or artist ends in an ellipsis.
   card.title->setMaxLines(1);
   card.body->setMaxLines(1);
-  setText(renderer, card.title, media.title, Tokens::typeBody.size * s, Tokens::typeBody.line * s, kLabel1, textW);
+  setText(
+      renderer, card.title, media.title, Tokens::typeBody.size * s, Tokens::typeBody.line * s, lock_ink::ink1(), textW
+  );
   card.title->setFontWeight(FontWeight::SemiBold);
-  setText(renderer, card.body, media.subtitle, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s, kLabel2, textW);
+  setText(renderer, card.body, media.subtitle, Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s, lock_ink::ink2(), textW);
   const float textH = Tokens::typeBody.line * s + (media.subtitle.empty() ? 0.0F : Tokens::typeFootnote.line * s);
   const float top = snap(rect.y + (rect.h - textH) * 0.5F);
   card.title->setPosition(textX, top);
@@ -497,10 +493,10 @@ void LockCards::layoutNoticeCard(
   } else {
     card.tile->setPosition(rect.x + pad, iconY);
     card.tile->setSize(icon, icon);
-    card.tile->setStyle(RoundedRectStyle{.fill = kFill2, .radius = icon * 0.25F});
+    card.tile->setStyle(RoundedRectStyle{.fill = lock_ink::fill2(), .radius = icon * 0.25F});
     card.glyph->setGlyph(glyph);
     card.glyph->setGlyphSize(14.0F * s);
-    card.glyph->setColor(kLabel1);
+    card.glyph->setColor(lock_ink::ink1());
     card.glyph->measure(renderer);
     card.glyph->setPosition(
         snap(rect.x + pad + (icon - card.glyph->width()) * 0.5F), snap(iconY + (icon - card.glyph->height()) * 0.5F)
@@ -509,14 +505,17 @@ void LockCards::layoutNoticeCard(
 
   const float textX = rect.x + pad + icon + 12.0F * s;
   setText(renderer, card.trailing, timeLabel(group.newest), Tokens::typeFootnote.size * s, Tokens::typeFootnote.line * s,
-          kLabel2, 80.0F * s);
+          lock_ink::ink2(), 80.0F * s);
   const float trailingW = card.trailing->visible() ? card.trailing->width() + 12.0F * s : 0.0F;
   const float textW = rect.right() - pad - trailingW - textX;
-  setText(renderer, card.title, group.app, Tokens::typeBody.size * s, Tokens::typeBody.line * s, kLabel1, textW * 0.6F);
+  setText(
+      renderer, card.title, group.app, Tokens::typeBody.size * s, Tokens::typeBody.line * s, lock_ink::ink1(),
+      textW * 0.6F
+  );
   setText(renderer, card.titleRest, " · " + i18n::trp("lockscreen.cards.notifications", group.count),
-          Tokens::typeBody.size * s, Tokens::typeBody.line * s, kLabel1, textW - card.title->width());
+          Tokens::typeBody.size * s, Tokens::typeBody.line * s, lock_ink::ink1(), textW - card.title->width());
   setText(renderer, card.body, i18n::tr("lockscreen.cards.unlock-to-read"), Tokens::typeFootnote.size * s,
-          Tokens::typeFootnote.line * s, kLabel2, textW);
+          Tokens::typeFootnote.line * s, lock_ink::ink2(), textW);
   const float textH = Tokens::typeBody.line * s + Tokens::typeFootnote.line * s;
   const float top = snap(rect.y + (rect.h - textH) * 0.5F);
   card.title->setPosition(textX, top);
@@ -536,11 +535,11 @@ void LockCards::layoutPhoneCard(Renderer& renderer, Card& card, const AuthRect& 
   card.tile->setVisible(true);
   card.tile->setPosition(rect.x + pad, iconY);
   card.tile->setSize(icon, icon);
-  card.tile->setStyle(RoundedRectStyle{.fill = kFill2, .radius = icon * 0.25F});
+  card.tile->setStyle(RoundedRectStyle{.fill = lock_ink::fill2(), .radius = icon * 0.25F});
   card.glyph->setVisible(true);
   card.glyph->setGlyph(phone.glyph.empty() ? "device-mobile" : phone.glyph);
   card.glyph->setGlyphSize(14.0F * s);
-  card.glyph->setColor(kLabel1);
+  card.glyph->setColor(lock_ink::ink1());
   card.glyph->measure(renderer);
   card.glyph->setPosition(
       snap(rect.x + pad + (icon - card.glyph->width()) * 0.5F), snap(iconY + (icon - card.glyph->height()) * 0.5F)
@@ -548,9 +547,9 @@ void LockCards::layoutPhoneCard(Renderer& renderer, Card& card, const AuthRect& 
   const float textX = rect.x + pad + icon + 12.0F * s;
   const float textW = rect.right() - pad - textX;
   setText(renderer, card.title, std::format("{} · {} %", phone.name, phone.battery), Tokens::typeBody.size * s,
-          Tokens::typeBody.line * s, kLabel1, textW);
+          Tokens::typeBody.line * s, lock_ink::ink1(), textW);
   setText(renderer, card.body, i18n::tr("lockscreen.cards.phone"), Tokens::typeFootnote.size * s,
-          Tokens::typeFootnote.line * s, kLabel2, textW);
+          Tokens::typeFootnote.line * s, lock_ink::ink2(), textW);
   const float textH = Tokens::typeBody.line * s + Tokens::typeFootnote.line * s;
   const float top = snap(rect.y + (rect.h - textH) * 0.5F);
   card.title->setPosition(textX, top);

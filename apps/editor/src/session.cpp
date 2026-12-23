@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <glib.h>
 #include "core/blocking_pool.h"
+#include "i18n/i18n.h"
 
 #include "protocols/async_file_writer.h"
 
@@ -186,21 +187,22 @@ namespace editor {
   }
 
   std::string conflictNotice(bool deleted) {
-    return deleted ? "File deleted on disk. Your edits are still here."
-                   : "File changed on disk. Compare both copies before replacing it.";
+    return i18n::tr(deleted ? "editor.notice.deleted" : "editor.notice.changed");
   }
 
   std::string Page::status(bool autosaving) const {
     if (!requested.empty()) {
-      if (saving) return "Saving…";
-      if (modified || !explicitlySaved || path!=requested) return "Save to accept";
+      if (saving) return i18n::tr("editor.status.saving");
+      if (modified || !explicitlySaved || path!=requested) return i18n::tr("editor.status.save-to-accept");
     }
-    if (failed) return "Draft not saved";
-    if (readOnly) return "Read-only";
-    if (paused(autosaving)) return "Autosave paused";
-    if (!modified) return path.empty() ? "New draft" : "Saved";
-    return persisted == sequence ? "Draft saved" : "Saving draft…";
+    if (failed) return i18n::tr("editor.status.draft-failed");
+    if (readOnly) return i18n::tr("editor.status.read-only");
+    if (paused(autosaving)) return i18n::tr("editor.status.paused");
+    if (!modified) return i18n::tr(path.empty() ? "editor.status.new-draft" : "editor.status.saved");
+    return i18n::tr(persisted == sequence ? "editor.status.draft-saved" : "editor.status.saving-draft");
   }
+
+  std::string Page::title() const { return path.empty() ? i18n::tr("editor.untitled") : path.filename().string(); }
 
   bool Session::contains(const Tab& tab) const {
     return std::find(m_tabs.begin(), m_tabs.end(), tab) != m_tabs.end();
@@ -329,7 +331,9 @@ namespace editor {
     const auto views=m_store.get("/editor/views",Json::array());
     auto restored=std::make_shared<std::vector<Tab>>();
     auto active=std::make_shared<Tab>();
-    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen] {
+    andromeda::runFileOpAsync([folder=m_folder,views,restored,active,reopen=m_settings.reopen,
+                               recoveredNotice=i18n::tr("editor.notice.recovered"),
+                               changedNotice=i18n::tr("editor.notice.changed-since")] {
       bool ok=views.is_array();
       std::vector<Tab> recovered;
       for (const auto& journal : drafts(folder)) {
@@ -352,7 +356,7 @@ namespace editor {
         t->symbolVersion=Page::kNoOutline;
         if (!t->path.empty()) gatherIndent(*t,t->path);
         t->modified=true;
-        t->notice="Draft recovered. The original file is unchanged.";
+        t->notice=recoveredNotice;
         recovered.push_back(t);
       }
       auto budget=2*kEditableBytes;
@@ -401,7 +405,7 @@ namespace editor {
             if (entry.value("active",false)) *active=tab;
             if (tab->original.identity!=entry.value("identity","") || tab->original.digest!=entry.value("digest","") ||
                 tab->original.tag!=entry.value("tag","")) {
-              tab->notice="File changed since the last session. Opened the current disk copy.";
+              tab->notice=changedNotice;
               continue;
             }
           }
@@ -433,7 +437,7 @@ namespace editor {
           } else if (tab->modified) s->m_tabs.push_back(std::move(tab));
         }
         if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
-        if (!ok) s->warning="Some session files could not be restored. Drafts were not removed.";
+        if (!ok) s->warning=i18n::tr("editor.warning.restore");
         if (s->redraw) s->redraw();
       }
     });
@@ -454,7 +458,7 @@ namespace editor {
       if (!s || token.lock()!=s->project) return;
       if (found.root.empty()) {
         s->project.reset();
-        s->warning="Choose a readable local folder without symbolic links in its path.";
+        s->warning=i18n::tr("editor.warning.folder");
       } else *s->project=std::move(found);
       if (s->redraw) s->redraw();
     });
@@ -507,6 +511,7 @@ namespace editor {
     }
     auto result = std::make_shared<Result<Loaded>>();
     auto data = std::make_shared<Page>();
+    ++m_opening;
     andromeda::runFileOpAsync([path, chunk, result, data,projectRoot,byte,waiting=m_wait!=nullptr] {
       if (projectRoot && (!projectPath(*projectRoot,path) || !resolved(path))) {
         *result=std::unexpected(Failure::Denied);
@@ -523,7 +528,9 @@ namespace editor {
       return true;
     }, [self = weak_from_this(), path, into, result, data,projectRoot](bool ok) {
       auto s = self.lock();
-      if (!s || (projectRoot && (!s->project || s->project->root!=*projectRoot)) || (into && (!s->contains(into) || !into->readOnly || s->m_active!=into))) return;
+      if (!s) return;
+      if (--s->m_opening == 0 && s->m_tabs.empty() && s->redraw) s->redraw();
+      if ((projectRoot && (!s->project || s->project->root!=*projectRoot)) || (into && (!s->contains(into) || !into->readOnly || s->m_active!=into))) return;
       if (!into) {
         for (const auto& page : s->m_tabs) {
           if (page->path == path) {
@@ -533,7 +540,8 @@ namespace editor {
         }
       }
       if (!ok) {
-        s->warning = result->error() == Failure::Invalid ? "Unsupported or malformed text encoding" : "Could not open " + path.filename().string();
+        s->warning = result->error() == Failure::Invalid ? i18n::tr("editor.warning.encoding")
+                                                         : i18n::tr("editor.warning.open","name",path.filename().string());
         if (s->m_wait) {
           std::fprintf(stderr,"andromeda-editor: %s\n",s->warning.c_str());
           if (s->m_wait->complete(path,nullptr)) s->release();
@@ -544,7 +552,7 @@ namespace editor {
       auto tab = into ? into : data;
       Loaded& loaded = **result;
       if (into && (into->original != loaded.version || path!=into->path)) {
-        s->warning="The file changed on disk. Reopen it before switching chunks.";
+        s->warning=i18n::tr("editor.warning.chunk");
         if (s->redraw) s->redraw();
         return;
       }
@@ -633,7 +641,7 @@ namespace editor {
       if (!ok && !tab->discarded) {
         s->m_exit = false;
         tab->closePending=false;
-        tab->notice = "The draft could not be saved. Save a copy before closing.";
+        tab->notice = i18n::tr("editor.notice.draft-failed");
         if (s->redraw) s->redraw();
       } else {
         if (tab->sequence != rev) s->flush(tab);
@@ -649,7 +657,7 @@ namespace editor {
       return;
     }
     if (tab->original.bytes>kEditableBytes) {
-      tab->notice="Saving only the visible chunk would omit the rest of the file.";
+      tab->notice=i18n::tr("editor.notice.partial");
       if (redraw) redraw();
       if (done) done(false);
       return;
@@ -729,9 +737,8 @@ namespace editor {
           if (s->conflict && tab==s->m_active) s->conflict(tab, path, tab->external);
           else tab->notice=conflictNotice(!tab->external);
         } else if (error==Failure::Retained) {
-          tab->notice="Concurrent save. Check both the document and the retained copy: "+retained->string();
-        } else if (error==Failure::Invalid) tab->notice="Cannot encode the document within the supported file size and format.";
-        else tab->notice = "Could not save the file. Try Save as…";
+          tab->notice=i18n::tr("editor.notice.concurrent","path",retained->string());
+        } else tab->notice=i18n::tr(error==Failure::Invalid ? "editor.notice.encode" : "editor.notice.save-failed");
       }
       auto queued=std::exchange(tab->pending,{});
       if (ok && queued) {
@@ -777,8 +784,8 @@ namespace editor {
         }
         tab->secondary=tab->split=tab->preview=false;
         s->viewChanged();
-        tab->notice="Your edits on the left. Disk copy on the right.";
-      } else tab->notice="Disk copy unavailable or changed again. Save a copy instead.";
+        tab->notice=i18n::tr("editor.notice.compare");
+      } else tab->notice=i18n::tr("editor.notice.compare-failed");
       if (s->redraw) s->redraw();
     });
   }
@@ -891,7 +898,7 @@ namespace editor {
       if (entry.tab->readOnly || entry.tab->path!=entry.path || entry.tab->buffer->text()!=entry.before ||
           (entry.opened ? !contains(entry.tab) :
            std::ranges::any_of(m_tabs,[&](const auto& t){return t->path==entry.path;}))) {
-        warning="Documents changed. Review replacements again.";
+        warning=i18n::tr("editor.warning.review");
         reviewPlan.reset();
         if (redraw) redraw();
         return false;

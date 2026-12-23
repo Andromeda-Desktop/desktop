@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 #include "ui/style.h"
@@ -48,15 +49,27 @@ public:
   [[nodiscard]] bool wheelAdjustEnabled() const noexcept { return m_wheelAdjustEnabled; }
   [[nodiscard]] bool dragging() const noexcept;
   [[nodiscard]] InputArea* inputArea() const noexcept { return m_inputArea; }
+  // Where the knob's centre sits for a normalized value, in the slider's coordinates.
+  [[nodiscard]] float xAt(float normalized) const noexcept;
 
 private:
   void doLayout(Renderer& renderer) override;
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
+  // Where the value sits on the track, in the slider's coordinates: the knob's centre travels between its own two ends,
+  // a filled level uses the full width.
+  struct Travel {
+    float start = 0.0F;
+    float length = 0.0F;
+  };
+  [[nodiscard]] Travel travel() const noexcept;
+  [[nodiscard]] float thumbInset(float trackWidth) const noexcept;
+  [[nodiscard]] float valueX() const noexcept { return xAt(normalizedValue()); }
   [[nodiscard]] double valueAt(float x) const;
   void updateFromLocalX(float x);
   void preview(float x);
   void endPreview();
+  void syncFocusRing();
   void updateSections();
   void updateGeometry();
   void applyVisualState();
@@ -92,4 +105,6 @@ private:
   float m_thumbSizePx = Style::sliderThumbSize;
   float m_thumbPressScale = 1.0F;
   float m_controlHeightPx = Style::controlHeight;
+  float m_grabOffset = 0.0F; // pointer minus knob centre, while the knob is held
+  FocusRing m_focusRing;
 };

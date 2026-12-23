@@ -485,43 +485,34 @@ void IdleManager::handleIdled(void* data, ext_idle_notification_v1* /*notificati
     return;
   }
 
-  const float fadeSec = self.m_idleConfig.preActionFadeSeconds;
-  if (fadeSec > 0.0005F) {
-    assert(self.m_onGraceBegin);
-    if (self.hasActiveGrace()) {
-      self.joinActiveGrace(*behavior);
-      kLog.info("idle behavior '{}' joined active pre-action fade", behavior->config.name);
-      return;
-    }
-
-    const int fadeMs = static_cast<int>(std::lround(static_cast<double>(fadeSec) * 1000.0));
-    const auto fade = std::chrono::milliseconds(std::clamp(fadeMs, 1, 600000));
-    kLog.info("idle behavior '{}' pre-action fade {}ms", behavior->config.name, fade.count());
-    const bool willLockSession = idleKind == IdleActionKind::Lock || idleKind == IdleActionKind::LockAndSuspend;
-    const std::uint64_t generation = ++self.m_graceGeneration;
-    self.setGrace(GraceFading{.generation = generation});
+  assert(self.m_onGraceBegin);
+  if (self.hasActiveGrace()) {
     self.joinActiveGrace(*behavior);
-    self.m_graceFallbackTimer.start(fade + std::chrono::milliseconds(250), [&self, generation] {
-      if (!self.isGrace(generation)) {
-        return;
-      }
-      kLog.debug("idle pre-action fade fallback completed");
-      self.graceFadeComplete();
-    });
-    self.m_onGraceBegin(behavior->config.name, fade, willLockSession, [ptr = &self, generation] {
-      DeferredCall::callLater([ptr, generation] {
-        if (!ptr->isGrace(generation)) {
-          return;
-        }
-        ptr->graceFadeComplete();
-      });
-    });
+    kLog.info("idle behavior '{}' joined active pre-action fade", behavior->config.name);
     return;
   }
 
-  behavior->phase = BehaviorPhase::Idled;
-  kLog.info("idle behavior '{}' triggered", behavior->config.name);
-  self.runBehavior(*behavior);
+  constexpr std::chrono::milliseconds kFade{10'000};
+  kLog.info("idle behavior '{}' pre-action fade {}ms", behavior->config.name, kFade.count());
+  const bool willLockSession = idleKind == IdleActionKind::Lock || idleKind == IdleActionKind::LockAndSuspend;
+  const std::uint64_t generation = ++self.m_graceGeneration;
+  self.setGrace(GraceFading{.generation = generation});
+  self.joinActiveGrace(*behavior);
+  self.m_graceFallbackTimer.start(kFade + std::chrono::milliseconds(250), [&self, generation] {
+    if (!self.isGrace(generation)) {
+      return;
+    }
+    kLog.debug("idle pre-action fade fallback completed");
+    self.graceFadeComplete();
+  });
+  self.m_onGraceBegin(behavior->config.name, kFade, willLockSession, [ptr = &self, generation] {
+    DeferredCall::callLater([ptr, generation] {
+      if (!ptr->isGrace(generation)) {
+        return;
+      }
+      ptr->graceFadeComplete();
+    });
+  });
 }
 
 void IdleManager::handleResumed(void* data, ext_idle_notification_v1* /*notification*/) {

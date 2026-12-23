@@ -36,9 +36,8 @@ void AppPopover::open(Request request) {
 void AppPopover::buildCard(Node& root) {
   clearMotion();
   const float s = m_request.scale;
-  if (Style::popupShadowsEnabled()) {
-    m_panelShadow = popup_chrome::addShadow(root, m_chrome, shadowStyle(), Style::scaledMenuRadius(s));
-  }
+  m_panelShadow =
+      popup_chrome::addShadow(root, m_surface.get(), m_chrome, shadowStyle(), Style::scaledMenuRadius(s));
   // An app popover is an over-plane surface: the menu's thick glass and hairline (rulebook 5, 9.9 popover).
   m_bgNode = popup_chrome::addCardBackground(root, m_chrome, s, false);
   const popup_chrome::CardShape shape = popup_chrome::menuCardShape(m_chrome, s, false);
@@ -202,7 +201,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
       .gravity = PopupGravity::BottomLeft,
       .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
       .offsetX = 0,
-      .offsetY = 4,
+      .offsetY = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
       .serial = m_request.serial,
       .grab = true,
   };
@@ -421,7 +420,28 @@ void AppPopover::onSheetClose() {
   clearMotion();
   m_parent = nullptr;
   m_body = nullptr;
+}
+
+void AppPopover::onClosed() {
   if (m_closed) {
     m_closed();
   }
+}
+
+popup_return::Motion AppPopover::returnMotion() const {
+  // The corner the card grew from: m_request is already the next popover's when that one replaces this.
+  return {
+      .originX = m_sceneRoot->transformOriginX(),
+      .originY = m_sceneRoot->transformOriginY(),
+      .scale = m_openScale,
+      .opacity = m_openOpacity,
+      .scaleVelocity = m_animations.velocity(m_openScaleAnim),
+      .opacityVelocity = m_animations.velocity(m_openOpacityAnim),
+  };
+}
+
+std::optional<popup_chrome::CardShape> AppPopover::returnGlass() const {
+  popup_chrome::CardShape shape = popup_chrome::menuCardShape(m_chrome, m_settings.scale, false);
+  shape.rect = m_glassRect;
+  return shape;
 }

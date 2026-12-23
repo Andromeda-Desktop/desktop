@@ -427,6 +427,34 @@ void Node::setClipRadii(const Radii& radii) {
   markPaintDirty();
 }
 
+void Node::setClipOutset(float left, float right, float bottom) {
+  if (m_clipOutLeft == left && m_clipOutRight == right && m_clipOutBottom == bottom) {
+    return;
+  }
+  m_clipOutLeft = left;
+  m_clipOutRight = right;
+  m_clipOutBottom = bottom;
+  markPaintDirty();
+}
+
+DamageRect Node::clipBounds(const Mat3& world) const {
+  DamageRect box;
+  if (m_clipOutLeft == 0.0F && m_clipOutRight == 0.0F && m_clipOutBottom == 0.0F) {
+    transformedBounds(this, world, box.x0, box.y0, box.x1, box.y1);
+    return box;
+  }
+  const float left = -m_clipOutLeft;
+  const float right = std::max(left, m_width + m_clipOutRight);
+  const float bottom = std::max(0.0F, m_height + m_clipOutBottom);
+  const Vec2 first = world.transformPoint(left, 0.0F);
+  box = {first.x, first.y, first.x, first.y};
+  for (const Vec2 corner : {world.transformPoint(right, 0.0F), world.transformPoint(left, bottom),
+                            world.transformPoint(right, bottom)}) {
+    box = {std::min(box.x0, corner.x), std::min(box.y0, corner.y), std::max(box.x1, corner.x), std::max(box.y1, corner.y)};
+  }
+  return box;
+}
+
 void Node::setPaintContained(bool paintContained) { m_paintContained = paintContained; }
 
 void Node::setHitTestVisible(bool hitTestVisible) { m_hitTestVisible = hitTestVisible; }

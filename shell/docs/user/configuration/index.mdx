@@ -1,11 +1,11 @@
 ---
 title: How configuration works
-description: Where Noctalia reads config from, how files are merged, and when GUI settings win.
+description: Where Andromeda reads config from, how files are merged, and when GUI settings win.
 sidebar:
   order: 0
 ---
 
-Noctalia can be configured in two ways: files you write yourself, and settings the app saves for you.
+Andromeda can be configured in two ways: files you write yourself, and settings the app saves for you.
 
 For most people, the important rule is simple: put your own configuration in `~/.config/andromeda/shell/`. If something changed in the GUI and now seems to ignore your file, check `~/.local/state/andromeda/shell/overrides.toml`.
 
@@ -17,7 +17,7 @@ Your hand-written config lives in:
 - `$XDG_CONFIG_HOME/andromeda/shell/`
 - or `~/.config/andromeda/shell/`
 
-Noctalia reads every `*.toml` file in that folder, sorts them alphabetically, and merges them into one config. A single `config.toml` is the easiest setup:
+Andromeda reads every `*.toml` file in that folder, sorts them alphabetically, and merges them into one config. A single `config.toml` is the easiest setup:
 
 ```toml
 # ~/.config/andromeda/shell/config.toml
@@ -43,9 +43,9 @@ GUI-managed overrides live in:
 - `$XDG_STATE_HOME/andromeda/shell/overrides.toml`
 - or `~/.local/state/andromeda/shell/overrides.toml`
 
-Noctalia writes this file when you change settings through the UI, setup flows, IPC-backed controls, and other runtime actions that need to persist. If the file is a symbolic link, Noctalia writes through to the link target and keeps the link in place.
+Andromeda writes this file when you change settings through the UI, setup flows, IPC-backed controls, and other runtime actions that need to persist. If the file is a symbolic link, Andromeda writes through to the link target and keeps the link in place.
 
-`ANDROMEDA_CONFIG_HOME` and `ANDROMEDA_STATE_HOME` have the same "home root" shape as the XDG variables. For example, `ANDROMEDA_CONFIG_HOME=/tmp/profile` reads `/tmp/profile/andromeda/shell/`. Use these Noctalia-specific variables when you want a separate shell profile without changing the environment inherited by apps launched from Noctalia.
+`ANDROMEDA_CONFIG_HOME` and `ANDROMEDA_STATE_HOME` have the same "home root" shape as the XDG variables. For example, `ANDROMEDA_CONFIG_HOME=/tmp/profile` reads `/tmp/profile/andromeda/shell/`. Use these Andromeda-specific variables when you want a separate shell profile without changing the environment inherited by apps launched from Andromeda.
 
 ## Including extra files
 
@@ -94,13 +94,13 @@ files = ["profiles/work.toml"]
 
 ## Which value wins?
 
-Noctalia loads configuration in this order:
+Andromeda loads configuration in this order:
 
 1. Built-in defaults
 2. Your `*.toml` files in the resolved config directory - for each file, anything it pulls in via `[include]` first, then the file's own settings on top
 3. GUI-managed overrides in the resolved state directory's `overrides.toml`
 
-Because `overrides.toml` loads last, it wins when it contains the same setting as your hand-written config layer. When Settings writes a value that matches the parsed value from the lower layers, Noctalia removes that redundant key instead of keeping it as a GUI override.
+Because `overrides.toml` loads last, it wins when it contains the same setting as your hand-written config layer. When Settings writes a value that matches the parsed value from the lower layers, Andromeda removes that redundant key instead of keeping it as a GUI override.
 
 :::tip
 If you are confused about why a hand-written value is not taking effect, inspect or temporarily move `overrides.toml` from the resolved state directory.
@@ -112,25 +112,25 @@ Use `~/.config/andromeda/shell/` for curated config: the things you want to keep
 
 Treat `~/.local/state/andromeda/shell/overrides.toml` as an app-managed override file. It is useful to inspect when debugging GUI changes, and safe to delete when you want to clear those overrides. Keeping it outside `~/.config` also lets the GUI save changes when your config directory is read-only, for example on NixOS. Support reports include config sources and `overrides.toml`, but omit `state.toml` contents because they can contain private runtime data.
 
-Both layers are watched for changes and hot-reloaded. A save is applied about 150 ms after the file is written, so editors that save in several steps reload once; removing a config file also reloads. If neither layer exists, Noctalia uses its built-in defaults.
+Both layers are watched for changes and hot-reloaded. A save is applied about 150 ms after the file is written, so editors that save in several steps reload once; removing a config file also reloads. If neither layer exists, Andromeda uses its built-in defaults.
 
 ## Automatic configuration migrations
 
-When a release changes the shape of a setting, Noctalia migrates old values before parsing them so the running shell keeps the intended behavior. The app-owned `overrides.toml` is upgraded once and stamped with an internal `config_version`; Noctalia manages that marker and excludes it from exported user config.
+When a release changes the shape of a setting, Andromeda migrates old values before parsing them so the running shell keeps the intended behavior. The app-owned `overrides.toml` is upgraded once and stamped with an internal `config_version`; Andromeda manages that marker and excludes it from exported user config.
 
-Files under `~/.config/andromeda/shell/` are never rewritten. Values that need migration are normalized temporarily on every load, and Settings keeps a warning visible until you update the source TOML. The warning and notification identify the source file, line, column, and exact legacy key to edit. Noctalia sends the notification when it first finds an affected key, when a new affected key appears, and every three days while affected values remain.
+Files under `~/.config/andromeda/shell/` are never rewritten. Values that need migration are normalized temporarily on every load, and Settings keeps a warning visible until you update the source TOML. The warning and notification identify the source file, line, column, and exact legacy key to edit. Andromeda sends the notification when it first finds an affected key, when a new affected key appears, and every three days while affected values remain.
 
 Run the validator to list every affected key, its source location, and its canonical replacement:
 
 ```sh
-noctalia config validate
+andromeda-shell config validate
 ```
 
-Noctalia can keep using normalized values while you update a file, but migration warnings are intentionally not permanent compatibility promises. Treat them as required config maintenance.
+Andromeda can keep using normalized values while you update a file, but migration warnings are intentionally not permanent compatibility promises. Treat them as required config maintenance.
 
 ## File locations
 
-Where Noctalia keeps everything, by purpose:
+Where Andromeda keeps everything, by purpose:
 
 | What                           | Where                                                      | Purpose                                                        |
 | ------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------------- |
@@ -147,8 +147,8 @@ Where Noctalia keeps everything, by purpose:
 It comes down to **three storage owners**:
 
 - **Yours** - `~/.config/andromeda/shell/` (settings you write) and `~/.local/share/andromeda/shell/` (plugins you install).
-- **Noctalia's** - `~/.local/state/andromeda/shell/` (GUI overrides, UI state, plugin repo caches, exported plugin files, and downloaded catalogs).
-- **Credential provider's** - durable calendar credentials and the encrypted storage master key managed by Secret Service, or explicit credential/key files managed by an external provisioner such as agenix. Deleting Noctalia's state directory does not remove them.
+- **Andromeda's** - `~/.local/state/andromeda/shell/` (GUI overrides, UI state, plugin repo caches, exported plugin files, and downloaded catalogs).
+- **Credential provider's** - durable calendar credentials and the encrypted storage master key managed by Secret Service, or explicit credential/key files managed by an external provisioner such as agenix. Deleting Andromeda's state directory does not remove them.
 
 Every path honors the relevant standard `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_DATA_HOME` / `XDG_CACHE_HOME` variable (and the `ANDROMEDA_CONFIG_HOME` / `ANDROMEDA_STATE_HOME` / `ANDROMEDA_DATA_HOME` overrides where applicable).
 
@@ -157,13 +157,13 @@ Every path honors the relevant standard `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `
 Export the merged user config from the command line:
 
 ```sh
-noctalia config export > noctalia-config.toml
+andromeda-shell config export > andromeda-config.toml
 ```
 
 Export the full effective config, including built-in defaults:
 
 ```sh
-noctalia config export full > noctalia-full-config.toml
+andromeda-shell config export full > andromeda-full-config.toml
 ```
 
 Export stops with an error (and writes nothing) if a config file fails to parse or an `[include]` points at a file that does not exist, so a broken config never produces a misleading partial export. (The running shell is more forgiving: it loads what it can and surfaces the problem as a notification.)
@@ -171,15 +171,15 @@ Export stops with an error (and writes nothing) if a config file fails to parse 
 Because export writes TOML to stdout, you can pipe it into TOML-aware query tools. For example, with [`yq`](https://github.com/mikefarah/yq):
 
 ```sh
-noctalia config export full | yq -p toml -r '.theme.mode'
-noctalia config export full | yq -p toml -r '.shell.offline_mode'
-noctalia config export full | yq -p toml '.bar.default'
+andromeda-shell config export full | yq -p toml -r '.theme.mode'
+andromeda-shell config export full | yq -p toml -r '.shell.offline_mode'
+andromeda-shell config export full | yq -p toml '.bar.default'
 ```
 
 If you prefer normal `jq` filters, convert the TOML stream to JSON first:
 
 ```sh
-noctalia config export full | yq -p toml -o json '.' | jq -r '.theme.mode'
+andromeda-shell config export full | yq -p toml -o json '.' | jq -r '.theme.mode'
 ```
 
 The Settings actions menu includes **Export Config...**. It opens a chooser with two export modes:
@@ -194,19 +194,19 @@ The chooser warns that **both export modes may contain sensitive data**, such as
 Run the validator to catch problems before they silently take effect:
 
 ```sh
-noctalia config validate
+andromeda-shell config validate
 ```
 
 With no argument it checks the merged configuration exactly as the shell loads it: every `*.toml` in `~/.config/andromeda/shell/` (or `$ANDROMEDA_CONFIG_HOME`), then the `overrides.toml` overrides in `~/.local/state/andromeda/shell/`. Pass a directory to validate just that directory's `*.toml` files instead:
 
 ```sh
-noctalia config validate ./my-config-dir
+andromeda-shell config validate ./my-config-dir
 ```
 
 Pass a file to validate only that TOML file, without scanning default locations or merging `overrides.toml`. This is useful for generated configs, including NixOS-managed config files:
 
 ```sh
-noctalia config validate ./config.toml
+andromeda-shell config validate ./config.toml
 ```
 
 Every diagnostic is prefixed with the file, line, and column it came from, followed by the dotted config path:

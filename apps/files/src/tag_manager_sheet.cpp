@@ -236,8 +236,7 @@ std::unique_ptr<Node> TagManagerSheet::buildRow(std::size_t index, float s) {
   const TagDef& tag = m_tags[index];
   const bool selected = index == m_selected;
   auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP12 * s,
-                      .fill = selected ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                                       : clearColorSpec(),
+                      .fill = selected ? selectionTint() : clearColorSpec(),
                       .radius = Style::scaledRadius(Tokens::radiusR4, s), .width = kRowWidth * s, .height = kRow * s});
   row->addChild(ui::checkbox({.checked = tag.sidebar, .scale = s,
                               .onChange = [this, name = tag.name](bool on) { setSidebar(name, on); }}));

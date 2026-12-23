@@ -33,7 +33,7 @@ public:
         .fill = colorSpecFromRole(ColorRole::GlassCard),
         .border = colorSpecFromRole(ColorRole::GlassCardEdge),
         .borderWidth = 1.0F,
-        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+        .radius = Style::scaledRadius(Tokens::radiusR16, scale),
     }));
     for (auto& icon : m_icons) {
       addChild(ui::image({.out = &icon, .visible = false}));

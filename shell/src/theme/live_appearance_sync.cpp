@@ -47,17 +47,12 @@ LiveAppearance readLiveAppearance(const std::function<std::string(std::string_vi
       .accent = normalizeColor(value("appearance.accent")),
       .glass =
           glass::Settings{
-              .style = value("appearance.glass_style") == "liquid"    ? glass::Style::Liquid
-                  : value("appearance.glass_style") == "clear"   ? glass::Style::Clear
-                  : value("appearance.glass_style") == "frosted" ? glass::Style::Frosted
-                  : value("appearance.glass_style") == "tinted"  ? glass::Style::Tinted
-                                                                 : glass::Settings{}.style,
-              .tint = parseUnit(value("appearance.glass"), glass::Settings{}.tint),
-              .frost = parseUnit(value("appearance.frost"), glass::Settings{}.frost),
+              .tint = parseUnit(value("appearance.glass_tint"), glass::Settings{}.tint),
+              .blur = parseUnit(value("appearance.glass_blur"), glass::Settings{}.blur),
+              .lens = parseUnit(value("appearance.glass_lens"), glass::Settings{}.lens),
               .edgeReflection = value("appearance.edge_reflection") != "false",
-              .liquidTint = parseUnit(value("appearance.liquid_tint"), glass::Settings{}.liquidTint),
-              .liquidBlur = parseUnit(value("appearance.liquid_blur"), 0.1F),
-              .lens = parseUnit(value("appearance.liquid"), 0.5F),
+              .windowTint = parseUnit(value("appearance.window_glass_tint"), glass::Settings{}.windowTint),
+              .windowBlur = parseUnit(value("appearance.window_glass_blur"), glass::Settings{}.windowBlur),
               .reduceTransparency = value("appearance.reduce_transparency") == "true",
           },
       .increaseContrast = value("appearance.increase_contrast") == "true",

@@ -1,7 +1,6 @@
 #include "ui/controls/scrollbar.h"
 #include "core/input/pointer_axis.h"
 
-#include "core/input/cursor_shape.h"
 #include "render/animation/animation.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
@@ -61,7 +60,6 @@ Scrollbar::Scrollbar() {
   m_trackArea = static_cast<InputArea*>(addChild(std::move(trackArea)));
 
   auto thumbArea = std::make_unique<InputArea>();
-  thumbArea->setCursorShape(CursorShape::Pointer);
   thumbArea->setOnPress([this](const InputArea::PointerData& data) {
     if (data.button != BTN_LEFT) {
       return;

@@ -103,20 +103,14 @@ namespace andromeda {
           .markup = std::format("<span foreground='{}'>{}</span>", rgbaHex(colors.textPrimary), escapeMarkup(line)),
           .font = "monospace 10",
           .padding = kPadding,
-          .scale = std::max(1.0, std::ceil(static_cast<double>(wlr->scale))),
+          .scale = rasterScale(wlr),
           .bgR = colors.background[0],
           .bgG = colors.background[1],
           .bgB = colors.background[2],
           .bgA = 0.85,
       });
-      if (rendered.buffer == nullptr) {
-        continue;
-      }
       const wlr_box box = output->usableArea();
-      wlr_scene_buffer* buffer = wlr_scene_buffer_create(m_tree, rendered.buffer);
-      wlr_buffer_drop(rendered.buffer);
-      if (buffer != nullptr) {
-        wlr_scene_buffer_set_dest_size(buffer, rendered.logicalWidth, rendered.logicalHeight);
+      if (wlr_scene_buffer* buffer = addTextNode(m_tree, rendered); buffer != nullptr) {
         wlr_scene_node_set_position(
             &buffer->node, box.x + box.width - rendered.logicalWidth - kMargin, box.y + kMargin
         );

@@ -34,7 +34,7 @@ namespace greeter::passwordless_sync {
 
     constexpr char kRulesDirectory[] = "/etc/polkit-1/rules.d";
     constexpr char kManagedRuleName[] = "49-noctalia-greeter-passwordless-sync.rules";
-    constexpr char kLockPath[] = "/run/noctalia-greeter-passwordless-sync.lock";
+    constexpr char kLockPath[] = "/run/andromeda-greeter-passwordless-sync.lock";
     constexpr char kApplyHelperName[] = "andromeda-greeter-apply-appearance";
     constexpr char kActionId[] = "org.andromeda.greeter.sync-appearance";
     // Rules written before the rename; read as ours and rewritten with kActionId.
@@ -344,7 +344,7 @@ namespace greeter::passwordless_sync {
 
     [[nodiscard]] bool parseManagedRule(std::string_view contents, ManagedRule& ruleOut, std::string& errorOut) {
       if (!contents.starts_with(kManagedMarker)) {
-        errorOut = "the existing rule is not managed by noctalia-greeter";
+        errorOut = "the existing rule is not managed by andromeda-greeter";
         return false;
       }
 
@@ -401,7 +401,7 @@ namespace greeter::passwordless_sync {
             parsed.actionId = kLegacyActionId;
           }
           if (renderRule(parsed) != contents) {
-            errorOut = "the managed rule was modified outside noctalia-greeter";
+            errorOut = "the managed rule was modified outside andromeda-greeter";
             return false;
           }
           ruleOut = std::move(parsed);
@@ -527,7 +527,7 @@ namespace greeter::passwordless_sync {
       UniqueFd temporary;
       for (unsigned int attempt = 0; attempt < 100U; ++attempt) {
         temporaryName =
-            ".49-noctalia-greeter-passwordless-sync.tmp-" + std::to_string(::getpid()) + "-" + std::to_string(attempt);
+            ".49-andromeda-greeter-passwordless-sync.tmp-" + std::to_string(::getpid()) + "-" + std::to_string(attempt);
         temporary = UniqueFd(
             ::openat(
                 directoryFd, temporaryName.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
@@ -876,7 +876,7 @@ namespace greeter::passwordless_sync {
           << (alreadyEnabled ? "Refreshed" : "Enabled")
           << " passwordless appearance sync for '"
           << user
-          << "'.\nThe noctalia-greeter managed rule authorizes only the constrained appearance sync action, and only "
+          << "'.\nThe andromeda-greeter managed rule authorizes only the constrained appearance sync action, and only "
              "from an active local session.\n";
       return 0;
     }
@@ -920,9 +920,9 @@ namespace greeter::passwordless_sync {
         return reportError(error);
       }
 
-      std::cout << "Removed '" << user << "' from the passwordless sync rule managed by noctalia-greeter.\n";
+      std::cout << "Removed '" << user << "' from the passwordless sync rule managed by andromeda-greeter.\n";
       if (removedRule) {
-        std::cout << "Removed the now-empty rule managed by noctalia-greeter.\n";
+        std::cout << "Removed the now-empty rule managed by andromeda-greeter.\n";
       }
       std::cout << "Administrator-authenticated appearance sync remains available. Other Polkit rules may still "
                    "authorize this user.\n";
@@ -958,16 +958,16 @@ namespace greeter::passwordless_sync {
             << *requestedUser
             << ": "
             << (enabled ? "enabled" : "not enabled")
-            << " by the noctalia-greeter managed rule\n"
+            << " by the andromeda-greeter managed rule\n"
             << "Other administrator-authored Polkit rules are not included in this status.\n";
         return 0;
       }
       if (state == ManagedRuleState::Missing) {
-        std::cout << "No passwordless sync users are enabled by the noctalia-greeter managed rule.\n";
+        std::cout << "No passwordless sync users are enabled by the andromeda-greeter managed rule.\n";
         return 0;
       }
 
-      std::cout << "Passwordless appearance sync users managed by noctalia-greeter:\n";
+      std::cout << "Passwordless appearance sync users managed by andromeda-greeter:\n";
       for (const std::string& user : rule.users) {
         std::cout << "  " << user << '\n';
       }

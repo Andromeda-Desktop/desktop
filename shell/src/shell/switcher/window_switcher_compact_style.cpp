@@ -10,10 +10,8 @@ namespace {
   constexpr std::size_t kVisibleCards = 5;
   constexpr float kMinimumLayoutExtent = 1.0F;
 
-  [[nodiscard]] float previewFrameHeight(float cardWidth, float scale) noexcept {
-    const float frameInset = Style::spaceXs * scale;
-    const float previewWidth = std::max(0.0F, cardWidth - frameInset * 2.0F);
-    return previewWidth / Style::windowSwitcherPreviewAspect + frameInset * 2.0F;
+  [[nodiscard]] float previewFrameHeight(float cardWidth) noexcept {
+    return std::max(0.0F, cardWidth) / Style::windowSwitcherPreviewAspect;
   }
 
 } // namespace
@@ -40,13 +38,13 @@ WindowSwitcherStyleLayout computeWindowSwitcherCompactLayout(const WindowSwitche
       1.0F, std::max(kMinimumLayoutExtent, availableWidth - panelPadding * 2.0F - gapsWidth) / desiredCardsWidth
   );
   float cardWidth = Style::windowSwitcherCompactCardWidth * context.scale * widthScale;
-  float cardHeight = previewFrameHeight(cardWidth, context.scale) + captionGap + captionHeight;
+  float cardHeight = previewFrameHeight(cardWidth) + captionGap + captionHeight;
   const float maxPanelHeight = std::max(kMinimumLayoutExtent, context.screenHeight - outerMargin * 2.0F);
   const float fixedHeight = panelPadding * 2.0F + countHeight + sectionGap;
   if (fixedHeight + cardHeight > maxPanelHeight) {
     const float heightScale = std::max(kMinimumLayoutExtent, maxPanelHeight - fixedHeight) / cardHeight;
     cardWidth *= std::min(1.0F, heightScale);
-    cardHeight = previewFrameHeight(cardWidth, context.scale) + captionGap + captionHeight;
+    cardHeight = previewFrameHeight(cardWidth) + captionGap + captionHeight;
   }
 
   layout.stripWidth = cardWidth * static_cast<float>(layout.visibleCards) + gapsWidth;
@@ -76,7 +74,6 @@ WindowSwitcherStyleLayout computeWindowSwitcherCompactLayout(const WindowSwitche
     WindowSwitcherCardTarget& target = layout.cards[windowIndex];
     target.visible = true;
     target.showCaption = context.showCaption;
-    target.wideCaption = true;
     target.depth = distance == 0 ? WindowSwitcherTileDepth::Selected
                                  : (distance == 1 ? WindowSwitcherTileDepth::Near : WindowSwitcherTileDepth::Far);
     target.x = static_cast<float>(slot) * (cardWidth + cardGap);

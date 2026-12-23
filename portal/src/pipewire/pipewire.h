@@ -7,6 +7,7 @@
 #include <memory>
 
 struct pw_buffer;
+struct pw_context;
 struct pw_loop;
 
 class PollLoop;
@@ -24,6 +25,8 @@ namespace xdpu {
     PipeWireContext& operator=(const PipeWireContext&) = delete;
 
     struct pw_loop* pwLoop() const;
+    // Null when PipeWire could not start.
+    [[nodiscard]] pw_context* context() const;
 
     std::unique_ptr<PipeWireStream> createStream(
         uint32_t width, uint32_t height, const CaptureConstraints& constraints, uint32_t maxFps, bool cursorMetadata

@@ -83,9 +83,9 @@ int main() {
     scripting::ScriptRuntime runtime("test/enable:service", {}, api, {});
     runtime.start(
         "=enable",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onEnable()\n"
-        "  noctalia.state.set('enabled', true)\n"
+        "  andromeda.state.set('enabled', true)\n"
         "end\n",
         {}
     );
@@ -103,10 +103,10 @@ int main() {
     scripting::ScriptRuntime runtime("test/deactivate:service", {}, api, {});
     runtime.start(
         "=deactivate",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(signal, reason)\n"
-        "  noctalia.state.set('exit_signal', signal)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_signal', signal)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -129,10 +129,10 @@ int main() {
     scripting::ScriptRuntime runtime("test/remove:service", {}, api, {});
     runtime.start(
         "=remove",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(signal, reason)\n"
-        "  noctalia.state.set('exit_signal', signal)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_signal', signal)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -155,10 +155,10 @@ int main() {
     scripting::ScriptRuntime runtime("test/ordinary-stop:service", {}, api, {});
     runtime.start(
         "=ordinary-stop",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(signal, reason)\n"
-        "  noctalia.state.set('exit_signal', signal)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_signal', signal)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -178,9 +178,9 @@ int main() {
     scripting::ScriptRuntime runtime("test/non-service:widget", {}, api, {});
     runtime.start(
         "=non-service-disable",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(_signal, reason)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -198,15 +198,15 @@ int main() {
     scripting::ScriptRuntime runtime("test/reload:service", {}, api, {});
     runtime.start(
         "=before-reload",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(signal, reason)\n"
-        "  noctalia.state.set('exit_signal', signal)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_signal', signal)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
     ok = expect(waitForState("test/reload", "loaded"), "reload service did not load") && ok;
-    runtime.reload("=after-reload", "noctalia.state.set('reloaded', true)\n", {});
+    runtime.reload("=after-reload", "andromeda.state.set('reloaded', true)\n", {});
     ok = expect(waitForState("test/reload", "reloaded"), "service did not reload") && ok;
     ok = expect(
              scripting::PluginStateStore::instance().get("test/reload", "exit_signal") == "0"
@@ -220,10 +220,10 @@ int main() {
     scripting::ScriptRuntime runtime("test/shutdown:service", {}, api, {});
     runtime.start(
         "=shutdown",
-        "noctalia.state.set('loaded', true)\n"
+        "andromeda.state.set('loaded', true)\n"
         "function onExit(signal, reason)\n"
-        "  noctalia.state.set('exit_signal', signal)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_signal', signal)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -330,12 +330,12 @@ int main() {
         "local first = require('./modules/counter.luau')\n"
         // Same file by a non-normalized spelling: one cache slot, one dependency.
         "local second = require('./modules/../modules/counter.luau')\n"
-        "noctalia.state.set('value', first.value)\n"
-        "noctalia.state.set('cached', first == second and first.runs == 1)\n"
-        "noctalia.state.set('globals_isolated', moduleGlobal == nil and moduleRuns == nil)\n"
-        "noctalia.state.set('own_globals', first.ownG ~= _G)\n"
+        "andromeda.state.set('value', first.value)\n"
+        "andromeda.state.set('cached', first == second and first.runs == 1)\n"
+        "andromeda.state.set('globals_isolated', moduleGlobal == nil and moduleRuns == nil)\n"
+        "andromeda.state.set('own_globals', first.ownG ~= _G)\n"
         // Resolves against the module's own directory even though it runs from here.
-        "noctalia.state.set('deferred_base', first.deferredSibling())\n",
+        "andromeda.state.set('deferred_base', first.deferredSibling())\n",
         {}
     );
     ok = expect(
@@ -384,7 +384,7 @@ int main() {
     runtime.start(
         (modulePluginDir / "lazy-main.luau").string(),
         "function onIpc()\n"
-        "  noctalia.state.set('lazy', require('./modules/lazy.luau'))\n"
+        "  andromeda.state.set('lazy', require('./modules/lazy.luau'))\n"
         "end\n",
         {}
     );
@@ -414,10 +414,10 @@ int main() {
     runtime.start(
         (modulePluginDir / "missing-main.luau").string(),
         "local ok, err = pcall(function() require('./modules/absent.luau') end)\n"
-        "noctalia.state.set('missing_failed', ok == false)\n"
-        "noctalia.state.set('missing_message', string.find(err, 'cannot open') ~= nil)\n"
+        "andromeda.state.set('missing_failed', ok == false)\n"
+        "andromeda.state.set('missing_message', string.find(err, 'cannot open') ~= nil)\n"
         "local ok2, err2 = pcall(function() require('modules/value.luau') end)\n"
-        "noctalia.state.set('shape_message', string.find(err2, 'must be relative') ~= nil)\n",
+        "andromeda.state.set('shape_message', string.find(err2, 'must be relative') ~= nil)\n",
         {}
     );
     ok = expect(
@@ -472,8 +472,8 @@ int main() {
         (modulePluginDir / "speed-main.luau").string(),
         "local gated = require('./modules/gated.luau')\n"
         "local fast = require('./modules/ungated.luau')\n"
-        "noctalia.state.set('module_G_is_env', gated.sameEnv)\n"
-        "noctalia.state.set('module_G_shadow_visible', gated.shadowVisible)\n"
+        "andromeda.state.set('module_G_is_env', gated.sameEnv)\n"
+        "andromeda.state.set('module_G_shadow_visible', gated.shadowVisible)\n"
         "local buf = buffer.create(65536)\n"
         "local function pass()\n"
         "  local o = 0\n"
@@ -507,8 +507,8 @@ int main() {
         "  moduleBest = math.min(moduleBest, os.clock() - moduleAt)\n"
         "  agree = agree and entry == module\n"
         "end\n"
-        "noctalia.state.set('speed_loops_agree', agree)\n"
-        "noctalia.state.set('speed_ratio', moduleBest / entryBest)\n",
+        "andromeda.state.set('speed_loops_agree', agree)\n"
+        "andromeda.state.set('speed_ratio', moduleBest / entryBest)\n",
         {}
     );
     ok = expect(
@@ -603,18 +603,18 @@ int main() {
     scripting::ScriptRuntime runtime("test/sound-outcomes:service", {}, api, soundPluginDir);
     runtime.start(
         "=sound-outcomes",
-        "local successAccepted = noctalia.sound.load('click', 'sounds/click.wav', function(ok, err)\n"
-        "  noctalia.state.set('success_ok', ok)\n"
-        "  noctalia.state.set('success_error_nil', err == nil)\n"
-        "  if ok then noctalia.sound.play('click') end\n"
+        "local successAccepted = andromeda.sound.load('click', 'sounds/click.wav', function(ok, err)\n"
+        "  andromeda.state.set('success_ok', ok)\n"
+        "  andromeda.state.set('success_error_nil', err == nil)\n"
+        "  if ok then andromeda.sound.play('click') end\n"
         "end)\n"
-        "noctalia.state.set('success_accepted', successAccepted)\n"
-        "local failureAccepted = noctalia.sound.load('broken', 'sounds/broken.wav', function(ok, err)\n"
-        "  noctalia.state.set('failure_ok', ok)\n"
-        "  noctalia.state.set('failure_error', err)\n"
-        "  if ok then noctalia.sound.play('broken') end\n"
+        "andromeda.state.set('success_accepted', successAccepted)\n"
+        "local failureAccepted = andromeda.sound.load('broken', 'sounds/broken.wav', function(ok, err)\n"
+        "  andromeda.state.set('failure_ok', ok)\n"
+        "  andromeda.state.set('failure_error', err)\n"
+        "  if ok then andromeda.sound.play('broken') end\n"
         "end)\n"
-        "noctalia.state.set('failure_accepted', failureAccepted)\n",
+        "andromeda.state.set('failure_accepted', failureAccepted)\n",
         {}
     );
     ok =
@@ -673,15 +673,15 @@ int main() {
         "=sound-limits",
         "local accepted = 0\n"
         "for index = 1, 8 do\n"
-        "  if noctalia.sound.load('pending' .. index, 'sound.wav', function() end) then\n"
+        "  if andromeda.sound.load('pending' .. index, 'sound.wav', function() end) then\n"
         "    accepted = accepted + 1\n"
         "  end\n"
         "end\n"
-        "local duplicate = noctalia.sound.load('pending1', 'other.wav', function() end)\n"
-        "local ninth = noctalia.sound.load('pending9', 'sound.wav', function() end)\n"
-        "noctalia.state.set('accepted_count', accepted)\n"
-        "noctalia.state.set('duplicate_accepted', duplicate)\n"
-        "noctalia.state.set('ninth_accepted', ninth)\n",
+        "local duplicate = andromeda.sound.load('pending1', 'other.wav', function() end)\n"
+        "local ninth = andromeda.sound.load('pending9', 'sound.wav', function() end)\n"
+        "andromeda.state.set('accepted_count', accepted)\n"
+        "andromeda.state.set('duplicate_accepted', duplicate)\n"
+        "andromeda.state.set('ninth_accepted', ninth)\n",
         {}
     );
     ok = expect(waitForState("test/sound-limits", "ninth_accepted"), "sound pending-limit script did not run") && ok;
@@ -708,14 +708,14 @@ int main() {
     runtime.start(
         "=sound-unhealthy",
         "for index = 1, 5 do\n"
-        "  noctalia.sound.load('failure' .. index, 'sound.wav', function()\n"
+        "  andromeda.sound.load('failure' .. index, 'sound.wav', function()\n"
         "    error('deliberate callback failure')\n"
         "  end)\n"
         "end\n"
-        "local accepted = noctalia.sound.load('after-errors', 'sound.wav', function(ok, err)\n"
-        "  noctalia.state.set('completion_after_unhealthy', ok and err == nil)\n"
+        "local accepted = andromeda.sound.load('after-errors', 'sound.wav', function(ok, err)\n"
+        "  andromeda.state.set('completion_after_unhealthy', ok and err == nil)\n"
         "end)\n"
-        "noctalia.state.set('after_errors_accepted', accepted)\n",
+        "andromeda.state.set('after_errors_accepted', accepted)\n",
         {}
     );
     ok = expect(
@@ -750,8 +750,8 @@ int main() {
   {
     scripting::ScriptRuntime first("test/sound-isolation:service", {}, api, root / "sound-first");
     scripting::ScriptRuntime second("test/sound-isolation:service", {}, api, root / "sound-second");
-    const std::string source = "noctalia.sound.load('click', 'click.wav', function(ok)\n"
-                               "  if ok then noctalia.sound.play('click') end\n"
+    const std::string source = "andromeda.sound.load('click', 'click.wav', function(ok)\n"
+                               "  if ok then andromeda.sound.play('click') end\n"
                                "end)\n";
     first.start("=sound-first", source, {});
     second.start("=sound-second", source, {});
@@ -803,15 +803,15 @@ int main() {
     onSoundLoad = [&runtime] {
       runtime.reload(
           "=sound-replacement",
-          "noctalia.state.set('replacement_loaded', true)\n"
-          "noctalia.state.set('stale_callback_reached', false)\n",
+          "andromeda.state.set('replacement_loaded', true)\n"
+          "andromeda.state.set('stale_callback_reached', false)\n",
           {}
       );
     };
     runtime.start(
         "=sound-stale",
-        "noctalia.sound.load('stale', 'stale.wav', function()\n"
-        "  noctalia.state.set('stale_callback_reached', true)\n"
+        "andromeda.sound.load('stale', 'stale.wav', function()\n"
+        "  andromeda.state.set('stale_callback_reached', true)\n"
         "end)\n",
         {}
     );
@@ -858,9 +858,9 @@ int main() {
            )
                && writeText(
                    root / "path-plugins/api16/service.luau",
-                   "noctalia.state.set('loaded', true)\n"
+                   "andromeda.state.set('loaded', true)\n"
                    "function onEnable()\n"
-                   "  noctalia.state.set('enabled', true)\n"
+                   "  andromeda.state.set('enabled', true)\n"
                    "end\n"
                )
                && writeText(
@@ -875,9 +875,9 @@ int main() {
                )
                && writeText(
                    root / "path-plugins/api17/service.luau",
-                   "noctalia.state.set('loaded', true)\n"
+                   "andromeda.state.set('loaded', true)\n"
                    "function onEnable()\n"
-                   "  noctalia.state.set('enabled', true)\n"
+                   "  andromeda.state.set('enabled', true)\n"
                    "end\n"
                ),
            "failed to create service API fixtures"
@@ -990,9 +990,9 @@ int main() {
         std::make_unique<scripting::ScriptRuntime>("test/plugin:widget", scripting::ScriptSettings{}, api, root);
     lifecycleRuntime->start(
         "=manager-disable",
-        "noctalia.state.set('disable_loaded', true)\n"
+        "andromeda.state.set('disable_loaded', true)\n"
         "function onExit(_signal, reason)\n"
-        "  noctalia.state.set('disable_reason', reason)\n"
+        "  andromeda.state.set('disable_reason', reason)\n"
         "end\n",
         {}
     );
@@ -1019,9 +1019,9 @@ int main() {
         std::make_unique<scripting::ScriptRuntime>("test/plugin:panel", scripting::ScriptSettings{}, api, root);
     lifecycleRuntime->start(
         "=manager-uninstall",
-        "noctalia.state.set('uninstall_loaded', true)\n"
+        "andromeda.state.set('uninstall_loaded', true)\n"
         "function onExit(_signal, reason)\n"
-        "  noctalia.state.set('uninstall_reason', reason)\n"
+        "  andromeda.state.set('uninstall_reason', reason)\n"
         "end\n",
         {}
     );
@@ -1053,9 +1053,9 @@ int main() {
         std::make_unique<scripting::ScriptRuntime>("test/api16:widget", scripting::ScriptSettings{}, api, root);
     lifecycleRuntime->start(
         "=legacy-disable",
-        "noctalia.state.set('legacy_loaded', true)\n"
+        "andromeda.state.set('legacy_loaded', true)\n"
         "function onExit(_signal, reason)\n"
-        "  noctalia.state.set('exit_reason', reason)\n"
+        "  andromeda.state.set('exit_reason', reason)\n"
         "end\n",
         {}
     );
@@ -1105,14 +1105,14 @@ int main() {
     scripting::ScriptRuntime runtime("test/wallpaper-mask:service", {}, api, maskPluginDir);
     runtime.start(
         "=wallpaper-mask",
-        "assert(noctalia.getSetting('shell.offline_mode'))\n"
-        "assert(noctalia.wallpaperPath('DP-1') == '/wallpapers/current.png')\n"
-        "assert(noctalia.wallpaperPath('missing') == nil)\n"
-        "noctalia.setWallpaperMask('DP-1', {\n"
+        "assert(andromeda.getSetting('shell.offline_mode'))\n"
+        "assert(andromeda.wallpaperPath('DP-1') == '/wallpapers/current.png')\n"
+        "assert(andromeda.wallpaperPath('missing') == nil)\n"
+        "andromeda.setWallpaperMask('DP-1', {\n"
         "  path = 'cache/mask.png',\n"
         "  wallpaperPath = '/wallpapers/current.png',\n"
         "})\n"
-        "noctalia.setWallpaperMask('DP-1', nil)\n",
+        "andromeda.setWallpaperMask('DP-1', nil)\n",
         {}
     );
     ok = expect(

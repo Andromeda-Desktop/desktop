@@ -24,6 +24,17 @@ namespace andromeda {
 
   inline constexpr uint64_t kStartupRuleDurationMs = 60'000;
 
+  // The shell's layer namespaces start with kShellNamespacePrefix; users' layer rules and older shells use the other.
+  inline constexpr std::string_view kShellNamespacePrefix = "andromeda-";
+  inline constexpr std::string_view kOldShellNamespacePrefix = "noctalia-";
+
+  [[nodiscard]] inline std::string currentLayerNamespace(std::string_view name) {
+    if (!name.starts_with(kOldShellNamespacePrefix)) {
+      return std::string(name);
+    }
+    return std::string(kShellNamespacePrefix) + std::string(name.substr(kOldShellNamespacePrefix.size()));
+  }
+
   // A qos rule an app gets before any user rule; `name` is its config value.
   struct BuiltInQosRule {
     std::string_view appIdPattern;

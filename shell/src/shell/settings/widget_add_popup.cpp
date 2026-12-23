@@ -7,6 +7,7 @@
 #include "render/render_target.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/style.h"
@@ -24,19 +25,6 @@
 
 namespace settings {
   namespace {
-
-    std::string laneLabel(std::string_view lane) {
-      if (lane == "start") {
-        return i18n::tr("settings.entities.widget.lanes.start");
-      }
-      if (lane == "center") {
-        return i18n::tr("settings.entities.widget.lanes.center");
-      }
-      if (lane == "end") {
-        return i18n::tr("settings.entities.widget.lanes.end");
-      }
-      return std::string(lane);
-    }
 
     void sortSearchOptions(std::vector<SearchPickerOption>& options) {
       std::ranges::sort(options, [](const SearchPickerOption& a, const SearchPickerOption& b) {
@@ -335,7 +323,7 @@ namespace settings {
   void WidgetAddPopup::populateContent(Node* contentParent, std::uint32_t /*width*/, std::uint32_t /*height*/) {
     const float panelPadding = Style::spaceSm * m_scale;
     const float panelGap = Style::spaceSm * m_scale;
-    const std::string lane = laneLabel(m_lanePath.empty() ? "" : m_lanePath.back());
+    const std::string lane = m_config != nullptr ? barLaneLabel(*m_config, m_lanePath) : std::string{};
     const std::string title = m_createFormVisible
         ? instanceFormTitle()
         : i18n::tr("settings.entities.widget.inspector.add-title", "lane", lane);
@@ -577,7 +565,7 @@ namespace settings {
   }
 
   std::string WidgetAddPopup::instanceFormTitle() const {
-    const std::string lane = laneLabel(m_lanePath.empty() ? "" : m_lanePath.back());
+    const std::string lane = m_config != nullptr ? barLaneLabel(*m_config, m_lanePath) : std::string{};
     return i18n::tr("settings.entities.widget.inspector.add-instance-title", "widget", m_createLabel, "lane", lane);
   }
 

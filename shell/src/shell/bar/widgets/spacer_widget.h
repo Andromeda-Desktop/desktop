@@ -21,6 +21,7 @@ public:
   bool noGapAroundMe() const noexcept override { return m_line == nullptr; }
   bool isBarClickThrough() const noexcept override { return true; }
 
+  [[nodiscard]] bool isDivider() const noexcept { return m_drawLine; }
   [[nodiscard]] bool isIslandBreak() const noexcept { return m_islandBreak; }
   // Main-axis extent of an island break; 0 hides it. Returns whether it changed.
   bool setBreakExtent(float extent) noexcept;

@@ -1,5 +1,5 @@
 [Unit]
-Description=Andromeda file index, names of the files in the home folder for the launcher
+Description=Andromeda file index, the user's files on local drives for Files and the launcher
 PartOf=andromeda-session.target
 After=andromeda-session.target
 Requires=andromeda-index.socket

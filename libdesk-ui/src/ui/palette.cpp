@@ -5,6 +5,7 @@
 #include "render/scene/node.h"
 #include "design_tokens.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "protocols/pure_black.h"
 #include "util/string_utils.h"
 
@@ -201,10 +202,6 @@ const Color& colorForRole(ColorRole role, const Palette& p) noexcept { return ro
 
 const Color& colorForRole(ColorRole role, PaletteTone tone) noexcept { return roleIn(paletteForTone(tone), role); }
 
-PaletteTone glassTone(glass::Kind kind) noexcept {
-  return glass::tone(kind, Style::glassStyle()) == glass::Tone::Dark ? PaletteTone::Dark : PaletteTone::Scheme;
-}
-
 const Color& colorForRole(ColorRole role, const Node* node) noexcept {
   return roleIn(node != nullptr ? paletteForTone(node->paletteTone()) : palette, role);
 }
@@ -295,8 +292,9 @@ Color resolveColorSpec(const ColorSpec& color, const Node* node) noexcept {
           resolved.a = std::max(resolved.a, glass::kGlassInk2);
         }
         // Labels are black or white at an opacity: light ink sits on dark glass.
-        const int tone = resolved.r + resolved.g + resolved.b > 1.5F ? 1 : 0;
-        const float legible = role == ColorRole::Label2 ? glass::kLegibleInk2[tone] : glass::kLegibleInk3[tone];
+        const bool white = resolved.r + resolved.g + resolved.b > 1.5F;
+        const float legible = role == ColorRole::Label2 ? glass::secondaryAlpha(white ? glass::Ink::White : glass::Ink::Black)
+                                                        : glass::kLegibleInk3[white ? 1 : 0];
         resolved.a = std::max(resolved.a, std::lerp(resolved.a, legible, *lift));
       }
     }
@@ -310,6 +308,12 @@ bool isLightPalette() noexcept { return relativeLuminance(palette.solidRegular) 
 bool isResolvedLightTheme() noexcept { return g_resolvedThemeLight; }
 
 void setResolvedThemeLight(bool light) noexcept { g_resolvedThemeLight = light; }
+
+float selectionTintAlpha() noexcept { return g_resolvedThemeLight ? 0.32F : 0.24F; }
+
+ColorSpec selectionTint() { return colorSpecFromRole(ColorRole::Accent, selectionTintAlpha()); }
+
+ColorSpec dropTint() { return colorSpecFromRole(ColorRole::Accent, 0.16F); }
 
 Signal<>& paletteChanged() {
   static Signal<> signal;
