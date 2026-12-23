@@ -502,8 +502,7 @@ void LauncherPanel::filterActions(const std::string& text) {
   m_confirm.clear();
   m_actions.shown = m_actions.asking == ActionsView::Asking::Nothing ? launcher_actions::filter(m_actions.all, text)
                                                                      : habitAnswers(text);
-  const auto inUse = std::ranges::find(m_actions.shown, true, &LauncherAction::checked);
-  m_actions.current = inUse == m_actions.shown.end() ? 0 : static_cast<std::size_t>(inUse - m_actions.shown.begin());
+  m_actions.current = launcher_actions::firstPick(m_actions.shown, !StringUtils::trim(text).empty());
   m_actions.first = 0;
   syncActionsPane();
 }
