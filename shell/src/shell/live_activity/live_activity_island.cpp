@@ -121,6 +121,8 @@ namespace {
   constexpr const float& kActionHeight = Tokens::spaceP32;
   constexpr const float& kActionGap = Tokens::spaceP8;
   constexpr const float& kActionTop = Tokens::spaceP12;
+  // The strips of the waiting banners have no glass behind them, so the material alone carries them.
+  constexpr std::array<float, 2> kPeekOpacity{0.72F, 0.5F};
   float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight; }
   constexpr float kCaptionGap = 8.0F;
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
@@ -449,6 +451,12 @@ void LiveActivityIsland::apply(Queue::Step step) {
   }
   syncReply();
   syncBannerPause();
+  if (std::exchange(m_waiting, m_queue.waiting()) != m_queue.waiting() && !step.changed) {
+    for (auto& inst : m_instances) {
+      placeBannerPeeks(*inst);
+      inst->surface->requestRedraw();
+    }
+  }
   if (step.changed) {
     updateAllFaces();
     for (auto& inst : m_instances) {
@@ -1613,6 +1621,21 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.sceneRoot->setScale(inst.scale);
   inst.surface->setSceneRoot(inst.sceneRoot.get());
   auto* instPtr = &inst;
+
+  // The farthest edge first: every edge draws under the one in front of it, and all under the card.
+  for (std::size_t i = inst.bannerPeeks.size(); i-- > 0;) {
+    auto strip = ui::node({});
+    strip->setClipChildren(true);
+    strip->setVisible(false);
+    auto card = ui::box({
+        .out = &inst.bannerPeeks[i].card,
+        .fill = colorSpecFromRole(materialRole(), kPeekOpacity[i]),
+    });
+    card->setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F);
+    strip->addChild(std::move(card));
+    inst.bannerPeeks[i].strip = strip.get();
+    inst.sceneRoot->addChild(std::move(strip));
+  }
 
   auto shadowBox = ui::box({.out = &inst.shadow});
   shadowBox->setStyle(ui::surface_shadow::style(
@@ -2910,6 +2933,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     }
   }
 
+  placeBannerPeeks(inst);
+
   // The pill follows the bar's auto-hide fade; an expanded face stays.
   const float shown = lerp(inst.space.restless ? 0.0F : inst.space.opacity, 1.0F, 1.0F - restMix);
   if (inst.dsk != nullptr) {
@@ -3025,7 +3050,9 @@ void LiveActivityIsland::syncContentRegion(Instance& inst, bool shown, std::opti
     const Rect& f = inst.from;
     const Rect& t = inst.to;
     const Rect& c = inst.cur;
-    add(lo(f.x, t.x, c.x), lo(f.y, t.y, c.y), hi(f.x + f.w, t.x + t.w, c.x + c.w), hi(f.y + f.h, t.y + t.h, c.y + c.h));
+    const float peeks = Tokens::componentNotificationStackOffset * static_cast<float>(bannerPeekCount(inst));
+    add(lo(f.x, t.x, c.x), lo(f.y, t.y, c.y) - (inst.space.bottom ? peeks : 0.0F), hi(f.x + f.w, t.x + t.w, c.x + c.w),
+        hi(f.y + f.h, t.y + t.h, c.y + c.h) + (inst.space.bottom ? 0.0F : peeks));
     if (pill.has_value()) {
       add(pill->x, pill->y, pill->x + pill->w, pill->y + pill->h);
     }
@@ -3329,6 +3356,37 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
   inst.dragVelocity = 0.0F;
 }
 
+std::size_t LiveActivityIsland::bannerPeekCount(const Instance& inst) const {
+  return inst.morph.shown() == Face::Banner ? std::min(m_queue.waiting(), inst.bannerPeeks.size()) : 0;
+}
+
+void LiveActivityIsland::placeBannerPeeks(Instance& inst) {
+  const std::size_t count = bannerPeekCount(inst);
+  const float step = Tokens::componentNotificationStackOffset;
+  // A card swiped away vertically leaves the waiting ones where they are.
+  const float swipe = inst.sceneRoot->y() / inst.scale;
+  const Rect& r = inst.cur;
+  for (std::size_t i = 0; i < inst.bannerPeeks.size(); ++i) {
+    const auto [strip, card] = inst.bannerPeeks[i];
+    strip->setVisible(i < count);
+    if (i >= count) {
+      continue;
+    }
+    const auto depth = static_cast<float>(i + 1);
+    const float s = 1.0F - (1.0F - Tokens::componentNotificationStackScale) * depth;
+    const float w = r.w * s;
+    const float h = r.h * s;
+    const float y = inst.space.bottom ? r.y - step * depth : r.y + r.h + step * (depth - 1.0F);
+    strip->setPosition(r.x + (r.w - w) * 0.5F, y - swipe);
+    strip->setFrameSize(w, step);
+    // The edges come with the card's content, not before it.
+    strip->setOpacity(inst.faceNode[static_cast<std::size_t>(Face::Banner)]->opacity());
+    card->setPosition(0.0F, inst.space.bottom ? 0.0F : step - h);
+    card->setFrameSize(w, h);
+    card->setRadius(std::min(r.radius * s, h * 0.5F));
+  }
+}
+
 float LiveActivityIsland::bannerLimit(const Instance& inst) const {
   const Rect banner = faceRect(inst, Face::Banner);
   if (inst.dragAxis != BannerSwipeAxis::Horizontal) {
@@ -3360,6 +3418,7 @@ void LiveActivityIsland::applyBannerOffset(Instance& inst, float offset) {
       DskSurfaceClient::Property::Translate, {horizontal ? surfaceOffset : 0.0, horizontal ? 0.0 : surfaceOffset, 0.0, 0.0}
   );
   inst.sceneRoot->setPosition(0.0F, cardOnly ? offset : 0.0F);
+  placeBannerPeeks(inst);
   if (cardOnly) {
     const double k = inst.scale;
     const Rect r = faceRect(inst, Face::Banner);

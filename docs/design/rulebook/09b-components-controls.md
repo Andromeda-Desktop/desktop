@@ -96,7 +96,7 @@ Buttons in a row: g 8, primary last (trailing). One primary per surface.
 
 | Part | Spec |
 |---|---|
-| banner | §9.2; timeout 5 s, hover pauses, calls stay until answered; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes |
+| banner | §9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes |
 | notification center | sheet from the center island: w 360, r 28, p 12; cards r 16 (R7), p 12, fill_1; same anatomy as a banner; app groups collapse to 2 peeking cards 8 lower each; "Clear" plain button small per group |
 | toast (in an app) | h 40 capsule, thick glass, E3; symbol 16 inset 12 (R5), g 8, body, text end 16 (R5); 24 above the window's bottom edge, centred |
 | tooltip | h 24, r 8, p 4 / 8, thick glass, E3, footnote; 8 from the target; after 600 ms hover, at once while another tooltip shows |

@@ -298,6 +298,12 @@ private:
     Label* bannerReplyNoteLabel = nullptr;
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
+    // The edges of the banners that wait behind the shown one, nearest first: a strip that clips a card.
+    struct BannerPeek {
+      Node* strip = nullptr;
+      Box* card = nullptr;
+    };
+    std::array<BannerPeek, 2> bannerPeeks{};
     bool bannerHover = false;
     // The pointer is over the island (rest area or close button), whatever face it shows.
     bool pointerOver = false;
@@ -435,6 +441,9 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
+  // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
+  [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
+  void placeBannerPeeks(Instance& inst);
   void startBannerSpring(Instance& inst, bool dismiss);
   void stepBannerSpring(Instance& inst, float deltaMs);
   [[nodiscard]] bool bannerDragStale(const Instance& inst) const;
@@ -571,6 +580,7 @@ private:
   // Read-only views: only m_queue changes the OSD and the banners.
   const std::optional<OsdContent>& m_osd = m_queue.osd();
   const std::optional<BannerItem>& m_banner = m_queue.banner();
+  std::size_t m_waiting = 0; // banners behind the shown one at the last apply()
   Timer m_callTimer;
   IconResolver m_iconResolver;
   int m_notificationToken = -1;
