@@ -129,10 +129,17 @@ namespace {
   void initLogLevelOnce() {
     [[maybe_unused]] static const bool done = (initLogLevelFromEnvironment(), true);
   }
+
+  // The reports carry the command's name: andromeda-files.
+  void installCrashReportsOnce(const char* command) {
+    [[maybe_unused]] static const bool done =
+        (sys::installCrashReports(std::filesystem::path(command != nullptr ? command : "app").filename().string()), true);
+  }
 } // namespace
 
 std::optional<int> DeskApp::forwardToRunning(const std::string& appId, int argc, char* argv[]) {
   initLogLevelOnce();
+  installCrashReportsOnce(argv[0]);
   const LaunchArgs args = parseLaunchArgs(argc, argv);
   if (args.serviceStart) {
     return std::nullopt;
@@ -174,6 +181,7 @@ void DeskApp::acceptDocumentOpens(std::function<bool(const std::vector<std::stri
 int DeskApp::run(int argc, char* argv[]) { return run(argc, argv, {}); }
 
 int DeskApp::run(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
+  installCrashReportsOnce(argv[0]);
   std::optional<int> exit;
   try {
     exit = start(argc, argv, serviceTimeout);

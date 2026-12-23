@@ -78,9 +78,15 @@ fn ring_snapshot() -> Option<Vec<String>> {
     }
 }
 
-/// Installs the `andromeda_rt::log_builder` logger behind the ring, and the panic hook.
+/// The release this was built for (the packages set `ANDROMEDA_VERSION`): `tools/trace-report.py` finds its symbols by it.
+pub const VERSION: &str = match option_env!("ANDROMEDA_VERSION") {
+    Some(version) if !version.is_empty() => version,
+    _ => "dev",
+};
+
+/// Installs the `log_builder` logger behind the ring, and the panic hook. `component` names the program.
 pub fn init(component: &'static str) {
-    let inner = andromeda_rt::log_builder().build();
+    let inner = crate::log_builder().build();
     let filter = inner.filter();
     if log::set_boxed_logger(Box::new(RingLogger { inner })).is_ok() {
         log::set_max_level(filter);
@@ -92,14 +98,17 @@ pub fn init(component: &'static str) {
     }));
 }
 
+/// A root helper without a state directory of its own reports beside the system service, where the user can read it.
 fn crash_dir() -> Option<PathBuf> {
-    if let Some(state) = std::env::var_os("STATE_DIRECTORY") {
-        return Some(PathBuf::from(state).join("crashes"));
+    let set = |name| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    if let Some(state) = set("STATE_DIRECTORY") {
+        return Some(state.join("crashes"));
     }
-    if let Some(state) = std::env::var_os("XDG_STATE_HOME").filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(state).join("andromeda/crashes"));
+    if nix::unistd::geteuid().is_root() {
+        return Some("/var/lib/andromeda-system/crashes".into());
     }
-    std::env::var_os("HOME").filter(|s| !s.is_empty()).map(|h| PathBuf::from(h).join(".local/state/andromeda/crashes"))
+    let state = set("XDG_STATE_HOME").or_else(|| Some(set("HOME")?.join(".local/state")));
+    state.map(|state| state.join("andromeda/crashes"))
 }
 
 fn write_report(component: &str, info: &PanicHookInfo<'_>) {
@@ -124,8 +133,7 @@ fn write_report(component: &str, info: &PanicHookInfo<'_>) {
 fn build_report(component: &str, time: u64, message: &str, location: &str) -> String {
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
     let log = ring_snapshot().unwrap_or_else(|| vec!["(log ring held by another thread; lines omitted)".to_owned()]);
-    let report =
-        Report { component, version: env!("CARGO_PKG_VERSION"), pid: std::process::id(), time, message, location };
+    let report = Report { component, version: VERSION, pid: std::process::id(), time, message, location };
     report.format(&backtrace, &log)
 }
 

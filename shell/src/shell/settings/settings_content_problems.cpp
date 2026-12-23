@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 
@@ -23,7 +24,7 @@ namespace settings {
 
   namespace {
 
-    // Apps shown; each row is one app with its newest crash.
+    // Rows shown; each is one app and one kind of problem, with the newest.
     constexpr std::size_t kMaxRows = 20;
 
     // Units the desktop starts: the session services it ships and the app units it launches (app-*.scope, app-*.service).
@@ -39,6 +40,13 @@ namespace settings {
       }
       if (base == "andromeda-shell" || base == "noctalia") {
         return i18n::tr("settings.problems.shell");
+      }
+      // The system service's reports: a boot that never shut down, a kernel crash, a graphics hang.
+      if (base == "boot" || base == "kernel") {
+        return i18n::tr("settings.problems.pc");
+      }
+      if (base == "devcoredump") {
+        return i18n::tr("settings.problems.graphics");
       }
       return base;
     }
@@ -65,6 +73,17 @@ namespace settings {
       char date[32];
       std::strftime(date, sizeof(date), "%d %b %H:%M", &thenTm);
       return date;
+    }
+
+    // "settings.problems.froze" and, for several, "settings.problems.froze-times".
+    std::string whatText(const CrashRecord& newest, std::size_t times) {
+      const char* what = newest.kind == ProblemKind::Froze ? "froze"
+          : newest.kind == ProblemKind::PowerOff           ? "power-off"
+                                                           : "stopped";
+      const std::string key = std::string("settings.problems.") + what;
+      return times == 1 ? i18n::tr(key, "when", whenText(newest.timeUs))
+                        : i18n::tr(key + "-times", "count", std::to_string(times), "when",
+                                   whenText(newest.timeUs));
     }
 
   } // namespace
@@ -101,6 +120,37 @@ namespace settings {
     return records;
   }
 
+  void addReportRecords(std::vector<CrashRecord>& records, std::string_view json) {
+    constexpr std::int64_t kSameCrashUs = 120'000'000;
+    const nlohmann::json list = nlohmann::json::parse(json, nullptr, false);
+    if (!list.is_array()) {
+      return;
+    }
+    for (const auto& entry : list) {
+      // A core dump without a report of ours is in the journal's list, where its unit says whether it counts.
+      if (!entry.is_object() || entry.value("file", std::string()).empty()) {
+        continue;
+      }
+      const std::string signal = entry.value("signal", std::string());
+      const CrashRecord record{
+          .exe = entry.value("component", std::string()),
+          .pid = entry.value("pid", 0),
+          .timeUs = entry.value("epoch", std::int64_t{0}) * 1'000'000,
+          .kind = signal == "freeze" || signal == "devcoredump"  ? ProblemKind::Froze
+              : signal == "power-off" || signal == "kernel-crash" ? ProblemKind::PowerOff
+                                                                  : ProblemKind::Stopped,
+      };
+      const bool known = std::ranges::any_of(records, [&record](const CrashRecord& other) {
+        return other.pid == record.pid && other.kind == record.kind
+            && std::abs(other.timeUs - record.timeUs) <= kSameCrashUs;
+      });
+      if (!known) {
+        records.push_back(record);
+      }
+    }
+    std::ranges::sort(records, std::ranges::greater{}, &CrashRecord::timeUs);
+  }
+
   void addSettingsProblems(
       Flex& content, float scale, const std::optional<std::vector<CrashRecord>>& records, bool available
   ) {
@@ -118,8 +168,9 @@ namespace settings {
       std::vector<std::pair<const CrashRecord*, std::size_t>> apps;
       for (const CrashRecord& record : *records) {
         // By shown name: the shell's binaries share one name.
-        const auto it = std::ranges::find(apps, displayName(record.exe),
-                                          [](const auto& app) { return displayName(app.first->exe); });
+        const auto it = std::ranges::find_if(apps, [&record](const auto& app) {
+          return app.first->kind == record.kind && displayName(app.first->exe) == displayName(record.exe);
+        });
         if (it != apps.end()) {
           ++it->second;
         } else if (apps.size() < kMaxRows) {
@@ -128,7 +179,7 @@ namespace settings {
       }
       for (const auto& [newest, times] : apps) {
         const CrashRecord& record = *newest;
-        const int pid = record.pid;
+        const std::int64_t at = record.timeUs / 1'000'000;
         list->addChild(ui::row(
             {.align = FlexAlign::Center,
              .gap = Style::spaceMd * scale,
@@ -146,10 +197,7 @@ namespace settings {
                     FontWeight::Bold
                 ),
                 makeLabel(
-                    times == 1 ? i18n::tr("settings.problems.stopped", "when", whenText(record.timeUs))
-                               : i18n::tr("settings.problems.stopped-times", "count", std::to_string(times), "when",
-                                          whenText(record.timeUs)),
-                    Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
+                    whatText(record, times), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
                 )
             ),
             ui::button({
@@ -157,7 +205,7 @@ namespace settings {
                 .fontSize = Style::fontSizeBody * scale,
                 .controlHeight = Style::controlHeight * scale,
                 .variant = ButtonVariant::Default,
-                .onClick = [pid]() { crash_report::save(pid); },
+                .onClick = [at]() { crash_report::save(at); },
             })
         ));
       }

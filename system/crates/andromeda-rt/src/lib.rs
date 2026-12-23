@@ -4,6 +4,7 @@
 pub mod backoff;
 #[cfg(feature = "bus")]
 pub mod bus;
+pub mod crash;
 pub mod ipc;
 pub mod logged;
 #[cfg(feature = "notify")]
@@ -111,7 +112,7 @@ pub fn log_builder() -> env_logger::Builder {
     builder
 }
 
-/// Installs `log_builder` as the process logger.
+/// Installs `log_builder` as the process logger. A process of ours installs it with a crash report: `crash::init`.
 pub fn init_log() {
     log_builder().init();
 }

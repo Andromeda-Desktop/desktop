@@ -6820,11 +6820,17 @@
       "shell": "Bar and panels",
       "stopped": "Stopped unexpectedly, {when}",
       "stopped-times": "Stopped unexpectedly {count} times, last {when}",
+      "froze": "Stopped responding, {when}",
+      "froze-times": "Stopped responding {count} times, last {when}",
+      "power-off": "The PC restarted or lost power, {when}",
+      "power-off-times": "The PC restarted or lost power {count} times, last {when}",
+      "pc": "This PC",
+      "graphics": "Graphics",
       "today": "Today {time}",
       "yesterday": "Yesterday {time}",
       "save-report": "Save report",
       "open-folder": "Open reports folder",
-      "empty": "No crashes in the last 30 days.",
+      "empty": "No problems in the last 30 days.",
       "unavailable": "Crash records are not available on this system."
     },
     "update": {

@@ -1030,6 +1030,18 @@ ANDROMEDA_TEST(shelfPeriodDefaults) {
   }
 }
 
+ANDROMEDA_TEST(reportSaveDefault) {
+  const auto binds = andromeda::defaultKeybinds();
+  const auto it = std::ranges::find_if(binds, [](const Keybind& b) {
+    return b.useMod && b.keysym == XKB_KEY_r && b.modifiers == WLR_MODIFIER_ALT;
+  });
+  CHECK(it != binds.end());
+  if (it != binds.end()) {
+    const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
+    CHECK(it->action == KeybindAction::Shell && !it->repeat && arg != nullptr && arg->command == "report-save");
+  }
+}
+
 ANDROMEDA_TEST(defaultKeybindsAreUsable) {
   const auto binds = andromeda::defaultKeybinds();
   CHECK(!binds.empty());

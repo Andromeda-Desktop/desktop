@@ -1068,6 +1068,10 @@ namespace andromeda {
     auto& emoji = add(KeybindAction::Shell, XKB_KEY_period, WLR_MODIFIER_ALT);
     emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
     emoji.repeat = false;
+    // Keeps the trail of a wrong behaviour that crashed nothing, while it is still in the logs.
+    auto& report = add(KeybindAction::Shell, XKB_KEY_r, WLR_MODIFIER_ALT);
+    report.payload = SpawnArg{.command = "report-save"};
+    report.repeat = false;
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);

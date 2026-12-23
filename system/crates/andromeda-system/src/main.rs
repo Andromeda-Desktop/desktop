@@ -4,7 +4,6 @@
 mod battery;
 mod boot_report;
 mod bus;
-mod crash;
 mod crashes;
 mod diagnostics;
 mod display;
@@ -69,7 +68,7 @@ fn main() -> Result<()> {
         return crashes::save_and_free(&name, &PathBuf::from(STATE).join("crashes"));
     }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
-    crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
+    andromeda_rt::crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
         if session {
             // It ends on `shutdown` itself, after the memory guard resumes a job it holds.

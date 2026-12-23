@@ -2,10 +2,14 @@
 #include "protocols/crash_capture.h"
 
 #include <atomic>
+#include <cassert>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -70,7 +74,47 @@ namespace {
     _exit(0);
   }
 
+  // The report of a child that installs the handler and ends in `end`.
+  std::string reportOf(void (*end)()) {
+    char pattern[] = "/tmp/crash-capture-XXXXXX";
+    const std::string stateHome = mkdtemp(pattern);
+    const pid_t pid = fork();
+    if (pid == 0) {
+      const rlimit noCore{0, 0};
+      setrlimit(RLIMIT_CORE, &noCore);
+      setenv("XDG_STATE_HOME", stateHome.c_str(), 1);
+      andromeda::crash::install("crash-test", "1");
+      end();
+      _exit(0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    std::string report;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(stateHome + "/andromeda/crashes", ec)) {
+      report += readFile(entry.path());
+    }
+    std::filesystem::remove_all(stateHome);
+    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT ? report : "no abort: " + report;
+  }
+
 } // namespace
+
+ANDROMEDA_TEST(anAbortSaysWhy) {
+  CHECK(reportOf([] { throw std::runtime_error("no such output:\nHDMI-A-1"); })
+            .contains("\nmessage: uncaught std::runtime_error: no such output: HDMI-A-1\nbacktrace:\n"));
+  CHECK(reportOf([] { throw 7; }).contains("\nmessage: uncaught int\n"));
+  CHECK(reportOf([] { std::terminate(); }).contains("\nmessage: std::terminate() without an exception\n"));
+  const std::string assertion = reportOf([] { __assert_fail("width > 0", "scene.cpp", 42, "resize"); });
+  CHECK(assertion.contains("\nmessage: ") && assertion.contains("scene.cpp:42: resize: Assertion `width > 0' failed."));
+  const std::string heap = reportOf([] {
+    void* volatile block = std::malloc(32);
+    std::free(block);
+    std::free(block);
+  });
+  CHECK(heap.contains("\nmessage: free(): double free"));
+  CHECK(!reportOf([] { std::abort(); }).contains("message:"));
+}
 
 ANDROMEDA_TEST(twoThreadsCrashingAtOnceWriteOneCleanReport) {
   for (int round = 0; round < 20; ++round) {
@@ -160,6 +204,23 @@ ANDROMEDA_TEST(fatalSignalWritesReportAndStillDies) {
   }
   CHECK(frames >= 3);
   CHECK(firstFrameInTest);
+
+  // The build ID of this very file, as `readelf -n` prints it.
+  char self[4096];
+  const ssize_t length = readlink("/proc/self/exe", self, sizeof(self));
+  const std::string module = "\n" + std::string(self, static_cast<std::size_t>(length)) + " ";
+  const auto modules = report.find("modules:\n");
+  const auto own = report.find(module, modules);
+  CHECK(modules != std::string::npos && own != std::string::npos);
+  const std::string id = report.substr(own + module.size(), report.find('\n', own + 1) - own - module.size());
+  FILE* readelf = popen(("readelf -n " + std::string(self, static_cast<std::size_t>(length))).c_str(), "r");
+  std::string notes(64 * 1024, '\0');
+  notes.resize(readelf != nullptr ? std::fread(notes.data(), 1, notes.size(), readelf) : 0);
+  if (readelf != nullptr) {
+    pclose(readelf);
+  }
+  CHECK_EQ(id.size(), std::size_t{40});
+  CHECK(notes.contains("Build ID: " + id));
 
   const auto logAt = report.find("log:\n");
   CHECK(logAt != std::string::npos);
