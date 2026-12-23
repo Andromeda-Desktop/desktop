@@ -59,14 +59,14 @@ namespace andromeda::index {
       ipc::Fd conn;
       ipc::LineReader reader;
       ipc::ClientSlots::Slot slot;
-      std::uint64_t waiting = 0; // the ticket of its passage; 0 = none
+      LatestRequest::Ticket waiting; // for its passage; the default = none
     };
 
     const IndexDb& m_db;
     int m_listen = -1;
     ipc::ClientSlots m_slots{32};
     std::unordered_map<int, Client> m_clients; // by conn fd
-    std::uint64_t m_lastTicket = 0;
+    LatestRequest m_tickets; // one series for all clients: a new client can get the fd of one that hung up
     PassageReader m_passages;
   };
 

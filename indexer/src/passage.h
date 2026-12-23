@@ -1,9 +1,9 @@
 #pragma once
 
 #include "protocols/ipc_channel.h"
+#include "protocols/latest_request.h"
 
 #include <condition_variable>
-#include <cstdint>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -24,7 +24,7 @@ namespace andromeda::index {
   class PassageReader {
   public:
     struct Answer {
-      std::uint64_t ticket = 0;
+      LatestRequest::Ticket ticket;
       std::string text;
     };
 
@@ -33,14 +33,14 @@ namespace andromeda::index {
     PassageReader(const PassageReader&) = delete;
     PassageReader& operator=(const PassageReader&) = delete;
 
-    void ask(std::uint64_t ticket, std::string path, std::string words);
+    void ask(LatestRequest::Ticket ticket, std::string path, std::string words);
     // Readable when answers wait.
     [[nodiscard]] int fd() const { return m_ready.get(); }
     [[nodiscard]] std::vector<Answer> take();
 
   private:
     struct Request {
-      std::uint64_t ticket = 0;
+      LatestRequest::Ticket ticket;
       std::string path;
       std::string words;
     };

@@ -3,9 +3,7 @@
 #include "extract.h"
 #include "extractor.h"
 #include "name_fold.h"
-
-#include <sys/eventfd.h>
-#include <unistd.h>
+#include "protocols/event_fd.h"
 
 #include <algorithm>
 #include <cctype>
@@ -104,7 +102,7 @@ namespace andromeda::index {
     return best > 0 ? cut(bestLine, bestAt) : std::string();
   }
 
-  PassageReader::PassageReader() : m_ready(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)), m_thread([this] { run(); }) {}
+  PassageReader::PassageReader() : m_ready(event_fd::open()), m_thread([this] { run(); }) {}
 
   PassageReader::~PassageReader() {
     {
@@ -115,7 +113,7 @@ namespace andromeda::index {
     m_thread.join();
   }
 
-  void PassageReader::ask(std::uint64_t ticket, std::string path, std::string words) {
+  void PassageReader::ask(LatestRequest::Ticket ticket, std::string path, std::string words) {
     {
       const std::lock_guard lock(m_mutex);
       m_requests.push_back({.ticket = ticket, .path = std::move(path), .words = std::move(words)});
@@ -124,8 +122,7 @@ namespace andromeda::index {
   }
 
   std::vector<PassageReader::Answer> PassageReader::take() {
-    eventfd_t count = 0;
-    (void)eventfd_read(m_ready.get(), &count);
+    event_fd::drain(m_ready.get());
     const std::lock_guard lock(m_mutex);
     return std::exchange(m_answers, {});
   }
@@ -156,7 +153,7 @@ namespace andromeda::index {
         const std::lock_guard lock(m_mutex);
         m_answers.push_back({.ticket = request.ticket, .text = passage(text.value_or(""), request.words)});
       }
-      (void)eventfd_write(m_ready.get(), 1);
+      event_fd::signal(m_ready.get());
     }
   }
 
