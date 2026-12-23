@@ -27,13 +27,16 @@ def main():
     exec(compile(data,str(f),"exec"),mod.__dict__)
     # Recompute the complete inspection inside this invocation. A changed graph stops.
     report,ctx=mod.review(a.helper_head,a.audit,False)
-    repo,s,src,c,build,audit,env,baseline,wraplock=ctx
+    repo,s,src,c,build,audit,env,baseline,wraplock,rsp,secondary=ctx
     require(not report["issues"],"static inspection problems remain; do not build")
     require(not report["lexical_paths"].get("REVIEW_OTHER"),"unaccounted lexical path; re-review")
     require(s.digest(s.raw_json(report))==a.review_sha256,
             "manual review receipt digest does not match current graph/tool inventory")
     require(Path(__file__).resolve()==repo/mod.BUILD,"wrong build helper path")
     require(mod.wraplock_receipt(s,src)==wraplock,"wraplock changed before build")
+    require(not (build/mod.RSP_FILE).exists() and not (build/mod.RSP_FILE).is_symlink(),
+            "response file already exists before build")
+    require(mod.secondary_receipt(s,src,env)==secondary,"secondary tools or generators changed before build")
     s.capacity(audit.parent)
     target=build/s.TARGET
     tmp=audit/"tmp-build"; tmp.mkdir(mode=0o700)
@@ -63,7 +66,9 @@ def main():
         require(s.digest(s.raw_json(s.manifest(c)[1]))==mod.FILES["vendor-source-manifest.json"][1],"vendor source changed during build")
         # Static ELF inspection only. ldd and all target execution remain forbidden.
         readelf=Path("/usr/bin/readelf").resolve(strict=True)
-        require(readelf.is_relative_to("/usr/bin") and stat.S_ISREG(readelf.lstat().st_mode),"unexpected readelf")
+        require(str(readelf)==secondary["tools"]["readelf"]["canonical"] and
+                s.fingerprint_file(readelf)==secondary["tools"]["readelf"]["sha256"] and
+                stat.S_ISREG(readelf.lstat().st_mode),"unexpected or changed readelf")
         for name,args in (("stage2-target-elf-header.txt",["-hW"]),
                           ("stage2-target-elf-dynamic.txt",["-dW"]),
                           ("stage2-target-elf-program.txt",["-lW"]),
@@ -73,6 +78,8 @@ def main():
             if name=="stage2-target-elf-dynamic.txt":
                 s.emit("ELF_DYNAMIC",text=payload.decode(errors="strict"),readelf_sha256=s.fingerprint_file(readelf))
         require(mod.wraplock_receipt(s,src)==wraplock,"wraplock changed during build")
+        require(not (build/mod.RSP_FILE).exists() and not (build/mod.RSP_FILE).is_symlink(),
+                "unexpected response file retained after successful build")
         s.emit("STAGE2_BUILD_ONLY",target=str(target),sha256=s.fingerprint_file(target),
                bytes=target.stat().st_size,head=s.CAND,runtime_executed=False,
                next="independent static load/constructor review before any execution")
