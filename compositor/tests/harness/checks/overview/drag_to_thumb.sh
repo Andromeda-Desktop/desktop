@@ -115,29 +115,33 @@ inside_thumb() {
   }
 }
 
-# escape_card <predicate> <scale>: holds that card 100 px below its slot and presses Escape there.
-escape_card() {
+# hold_card <predicate> <scale>: holds that card 100 px below its slot; pointer_release presses Escape there.
+hold_card() {
   local predicate=$1 scale=$2 x y w h
   read -r x y w h < <(probe "$scale" blob "$predicate")
   x=$((x + w / 2))
   y=$((y + h / 2))
-  "$ANDROMEDA_POINTER_CLIENT" "$W" "$H" move "$x" "$y" press "$BTN_LEFT" move "$x" $((y + 4)) move "$x" $((y + 9)) \
-    move "$x" $((y + 100)) tap "$KEY_ESC" release "$BTN_LEFT"
+  pointer_hold "$W" "$H" move "$x" "$y" press "$BTN_LEFT" move "$x" $((y + 4)) move "$x" $((y + 9)) \
+    move "$x" $((y + 100)) -- tap "$KEY_ESC" release "$BTN_LEFT"
 }
 
 # return_check <scale>: Escape returns the held red card to its slot and the overview stays open (the slot is an
-# overview card). Animated, blue cancelled while red still returns leaves red on its own path, sampled over frames.
+# overview card). Animated, red goes on from where it is on screen when blue is cancelled while red still returns,
+# sampled over frames.
 return_check() {
   local scale=$1 x0 y0 w0 h0 x1 y1 x2 y2 x3 y3 x y w h
   read -r x0 y0 w0 h0 < <(probe "$scale" blob "$RED")
   ((w0 > 0 && w0 < 600)) || { echo "scale $scale: no red overview card before Escape (${w0}x${h0})"; exit 1; }
   if [[ $ANIMATED == true ]]; then
     "$ANDROMEDA" clock-freeze > /dev/null
-    escape_card "$RED" "$scale"
+    hold_card "$RED" "$scale"
+    pointer_release
     "$ANDROMEDA" clock-advance 48 > /dev/null
     read -r x1 y1 _ _ < <(probe "$scale" blob "$RED")
     ((y1 > y0 + 8)) || { "$ANDROMEDA" clock-resume > /dev/null; echo "scale $scale: red was not returning (y $y0 -> $y1)"; exit 1; }
-    escape_card "$BLUE" "$scale"
+    hold_card "$BLUE" "$scale"
+    read -r x1 y1 _ _ < <(probe "$scale" blob "$RED")
+    pointer_release
     read -r x2 y2 _ _ < <(probe "$scale" blob "$RED")
     "$ANDROMEDA" clock-advance 16 > /dev/null
     read -r x3 y3 _ _ < <(probe "$scale" blob "$RED")
@@ -149,7 +153,8 @@ return_check() {
     ((y3 < y2 && y3 > y0)) || { echo "scale $scale: red stopped returning after the second drop: y $y0, $y1, $y2, $y3"; exit 1; }
     echo "scale $scale: red keeps returning while blue returns: y $y1 -> $y2 -> $y3 -> slot $y0"
   else
-    escape_card "$RED" "$scale"
+    hold_card "$RED" "$scale"
+    pointer_release
   fi
   "$ANDROMEDA" settle > /dev/null
   read -r x y w h < <(probe "$scale" blob "$RED")

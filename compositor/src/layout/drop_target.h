@@ -22,6 +22,8 @@ namespace andromeda {
     bool clipHintToUsable = true;
     bool reserveScrollingViewportEdges = true;
     bool endpointGapsOutsideColumns = false;
+    // The share of a scrolling column at each side that opens a new column beside it; between them a drop stacks.
+    double columnSideShare = 0.2;
   };
   // Captures the width owned by a single-view scrolling column before a drag
   // detaches it. Stacked views do not own their destination column width.

@@ -277,7 +277,6 @@ namespace andromeda {
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
     [[nodiscard]] wlr_scene_tree* xdgTree() const { return m_xdgTree; }
-    [[nodiscard]] wlr_scene_tree* scratchpadTree() const { return m_scratchpadTree; }
     [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
     // Between layer-shell background and bottom: overview wallpaper blur renders
     // before bottom-layer surfaces so they remain sharp.
@@ -735,6 +734,9 @@ namespace andromeda {
     [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
     // End a held snapshot; it is reaped at the end of the current animation tick.
     void releaseCloseSnapshot(CloseSnapshotId id);
+    // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
+    // owner's tree and reaped at the end of that tick; outside one it is freed at once.
+    void dropCloseSnapshot(CloseSnapshotId id);
     // The snapshot moves and scales into `box` (layout coordinates) and fades as it arrives, instead of shrinking in
     // place. `speed` is the window's own when it was captured (WindowMotion::speed).
     void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
@@ -1058,6 +1060,7 @@ namespace andromeda {
       bool launchClaimed = false;
       // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
       std::string openTarget;
+      bool opensUnknown = false; // input-backed and names no other app: QoS keeps every app thawed while it lives
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
       using DocumentOrigin = FirstMapLaunchReceipt<View, Workspace, Output>::Origin;
@@ -1142,7 +1145,6 @@ namespace andromeda {
   private:
     wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
     wlr_scene_tree* m_xdgTree = nullptr;
-    wlr_scene_tree* m_scratchpadTree = nullptr;
     wlr_scene_tree* m_overviewBlurTree = nullptr;
     wlr_scene_tree* m_blurCacheTree = nullptr;
     wlr_scene_tree* m_overviewTree = nullptr;
@@ -1205,6 +1207,8 @@ namespace andromeda {
 
       [[nodiscard]] CloseSnapshotId id() const { return m_id; }
       void release() { m_hold = Hold::None; }
+      // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
+      void drop(wlr_scene_tree* parking);
       // Minimize: move and scale into the dock icon box on spring.close, and fade once most of the way is done
       // (rulebook P16 Return).
       void setTarget(const wlr_box& box, const std::array<double, 4>& speed);
@@ -1222,6 +1226,7 @@ namespace andromeda {
       [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
 
     private:
+      void end();
       void applyPresentation();
       [[nodiscard]] bool targeted() const;
       // The target, or the box the close style shrinks to, in the tree's parent coordinates.
@@ -1295,6 +1300,7 @@ namespace andromeda {
     CloseSnapshotId m_nextCloseSnapshotId = 1;
     std::vector<Animatable*> m_animatables;
     std::vector<Animatable*> m_animatablesScratch;
+    bool m_tickingAnimations = false;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;

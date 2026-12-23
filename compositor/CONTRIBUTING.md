@@ -108,6 +108,8 @@ A check that needs deterministic Xcursor images declares `# harness: xcursor-the
 
 A headless session starts with no keyboard, so the harness connects a keyboard-only helper to each instance before its check runs and keeps it through teardown, the way a real session always has one. Without it the seat's keyboard capability would come and go with each pointer-client run, and clients would bind `wl_keyboard` too late for the first keys. A check about how keyboards themselves arrive opts out with `# harness: keyboard=none` in its header, as `input/input_method_wheel` and `input/keyboard_keymap` do.
 
+A check that asserts on the frame log (`ANDROMEDA_FRAME_LOG`: per-frame damage and extents) declares `# harness: frame-log`; the harness then boots its instance with the log on, so the check never skips for lack of it, as `overview/deck_idle` does.
+
 A check that stops making progress is killed after 120 seconds, so the suite reports instead of hanging. Set `CHECK_TIMEOUT` to change the cap, and `CHECK_VERBOSE=1` (or `-v`) to keep the full output of passing checks. Passing checks emit completion messages, summarized to a single dimmed line unless verbose output is enabled. Failing checks print their whole output and keep their runtime directory (compositor log, config, and per-client logs), with its path in the report.
 
 ### Writing regression checks

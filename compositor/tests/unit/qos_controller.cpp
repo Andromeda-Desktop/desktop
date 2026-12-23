@@ -435,4 +435,37 @@ ANDROMEDA_TEST(anOpenThatNamesAFrozenAppThawsItUntilTheOpenEnds) {
   registry().freezeHidden = false;
 }
 
+// A memory.relief freeze: a launch that names the app reaches a process that must answer it, and a window the user sees
+// must draw. The hold still freezes the app once it is hidden and nobody opens it.
+ANDROMEDA_TEST(aFreezeHoldEndsWhileTheAppIsOpenedOrVisible) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(600, true, Rule::Normal, false, "org.example.Browser")};
+  write(fixture.root / "power/BAT0/status", "Charging\n");
+  CHECK(registry().holds.holdFreeze(":1.5", kBrowser, "memory.relief", true).has_value());
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  const auto frozenWith = [&] {
+    controller.schedule();
+    fixture.run(10);
+    return registry().apps.at(kBrowser).frozen;
+  };
+  CHECK(frozenWith());
+  snapshot.openTargets = {"org.example.Browser"};
+  CHECK(!frozenWith());
+  snapshot.openTargets.clear();
+  CHECK(frozenWith());
+  snapshot.windows.front().hidden = false;
+  CHECK(!frozenWith());
+  snapshot.windows.clear();
+  CHECK(frozenWith());
+  snapshot.openTargets = {"org.example.Browser"};
+  CHECK(!frozenWith());
+  snapshot.openTargets.clear();
+  CHECK(frozenWith());
+  snapshot.opensUnknown = true;
+  CHECK(!frozenWith());
+  registry().holds.releaseOwner(":1.5");
+}
+
 int main() { return RUN_TESTS(); }

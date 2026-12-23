@@ -18,6 +18,7 @@
 #include "view/registry.h"
 #include "view/size_hints.h"
 #include "view/view.h"
+#include "workspace/scratchpad.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
@@ -270,12 +271,15 @@ namespace andromeda {
       markArrange(false);
       m_group->output()->updateVrr();
       m_group->output()->updateHdr();
+      if (ScratchpadManager* scratchpad = m_group->server()->scratchpadManager()) {
+        scratchpad->syncStacking(m_group->output());
+      }
     }
     m_group->server()->scheduleIpcWorkspacesEvent();
   }
 
   void Workspace::updateUrgent() {
-    const bool urgent = std::ranges::any_of(m_views, [](const View* view) { return view->urgent(); });
+    const bool urgent = std::ranges::any_of(m_views, [](const View* view) { return view->wantsAttention(); });
     wlr_ext_workspace_handle_v1_set_urgent(m_handle, urgent);
     m_group->server()->scheduleIpcWorkspacesEvent();
   }
@@ -580,10 +584,19 @@ namespace andromeda {
       }
       return;
     }
-    if (origin == LayoutAttachOrigin::OpeningView || origin == LayoutAttachOrigin::MovedView) {
+    const bool arriving = origin == LayoutAttachOrigin::OpeningView || origin == LayoutAttachOrigin::MovedView;
+    if (arriving) {
       exitFullscreenForIncomingView(view);
     }
     ScrollingLayout* scrolling = scrollingLayout();
+    if (arriving && scrolling == nullptr) {
+      // The strip can scroll to a new tile; elsewhere a maximized tile would stay behind it, covering the others.
+      for (View* other : m_views) {
+        if (other != view && other->mapped() && other->tiled() && other->maximizedToEdges()) {
+          other->setMaximizedToEdges(false);
+        }
+      }
+    }
     const std::optional<std::string>& name = view->namedScrollingColumnName();
     const std::optional<NamedScrollingColumnPlacement> placement = scrolling != nullptr && name
         ? namedScrollingColumnPlacement(*scrolling, view, *name, view->namedScrollingColumnOrder())
@@ -1389,12 +1402,14 @@ namespace andromeda {
           .bottom = member.from.y != member.to.y
               && member.from.y + member.from.height == member.to.y + member.to.height,
       };
+      const bool slidingIn = running != m_motion.views.end() && running->slidingIn;
       views.push_back({
           .view = member.view,
           .from = member.from,
           .to = member.to,
           .direction = motionDirection(member.from, member.to),
-          .anchor = running != m_motion.views.end() ? running->anchor : still,
+          .anchor = slidingIn ? running->anchor : still,
+          .slidingIn = slidingIn,
       });
     }
 
@@ -1412,9 +1427,13 @@ namespace andromeda {
     // only hides it until this arrange places it. A member that merely rejoins the layout, from floating or from
     // another workspace, keeps whatever it is already showing.
     std::vector<MotionBox> yielding;
-    yielding.reserve(views.size());
+    yielding.reserve(views.size() + stableViews.size());
     for (const LayoutMotion::ViewEntry& entry : views) {
       yielding.push_back({.from = entry.from, .to = entry.to});
+    }
+    // The members standing still tell a tile inserted between others from a strip that scrolls as a whole.
+    for (const Member& member : stableViews) {
+      yielding.push_back({.from = member.from, .to = member.to});
     }
     const bool customOpen = effectRegistry().animationEffect(AnimationEvent::WindowsIn) != nullptr;
     std::vector<View*> openingViews;
@@ -1436,6 +1455,7 @@ namespace andromeda {
             .to = member.to,
             .direction = motionDirection(slide->from, member.to),
             .anchor = slide->anchor,
+            .slidingIn = true,
         });
         continue;
       }
