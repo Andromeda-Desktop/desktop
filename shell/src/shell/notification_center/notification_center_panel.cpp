@@ -583,6 +583,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
               .onCancel = [this] { closeReply(); },
           })
       ));
+      fadeInSwapped(n.id, *text->children().back());
     } else if (!named.empty()) {
       auto row = ui::row({.wrap = true, .gap = Tokens::spaceP8 * scale, .paddingV = Tokens::spaceP4 * scale,
                           .fillWidth = true});
@@ -604,6 +605,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
         row->addChild(std::move(button));
       }
       text->addChild(std::move(row));
+      fadeInSwapped(n.id, *text->children().back());
     }
   }
   content->addChild(std::move(text));
@@ -820,15 +822,22 @@ bool NotificationCenterPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t m
   }
 }
 
+void NotificationCenterPanel::fadeInSwapped(std::uint32_t id, Node& part) {
+  if (id == m_swappedId) {
+    m_swappedId = 0;
+    fadeInReplyPart(part, m_animations);
+  }
+}
+
 void NotificationCenterPanel::openReply(std::uint32_t id) {
-  m_replyId = id;
+  m_replyId = m_swappedId = id;
   m_replyDraft.clear();
   m_focusReply = true;
   requestRebuild();
 }
 
 void NotificationCenterPanel::closeReply() {
-  m_replyId = 0;
+  m_swappedId = std::exchange(m_replyId, 0);
   m_replyDraft.clear();
   m_focusReply = false;
   requestRebuild();

@@ -225,6 +225,7 @@ struct PanelSheet {
     // Height the content asked for; the card animates toward it. 0 until first measured.
     std::uint32_t targetHeight = 0;
     AnimationManager::Id animation = 0;
+    AnimationManager::Id slide = 0; // of the content, whose top moves with the card's
   };
   ContentFit m_contentFit;
   struct ModeCardSlot {
@@ -558,7 +559,7 @@ private:
   void bindTrackerOpen(const DskSurfaceClient::Value& islandClip);
   void settleDetachedMorph();
   bool startDetachedMorphClose();
-  void animateMorphClip();
+  void animateMorphClip(DskSurfaceClient::Curve curve);
   // The compositor draws the sheet's hairline while a clip cuts the bg box edge, in the bg border's colour.
   void sendSheetStroke();
   [[nodiscard]] bool sheetShadowOn() const;
@@ -566,8 +567,10 @@ private:
   [[nodiscard]] bool ownShadowOn() const;
   void setSheetElevation(bool on);
   void restSheetClip();
-  // Grows or shrinks a detached card as one compositor clip on the open spring; false = no dsk surface.
-  bool morphCardHeight(std::uint32_t target);
+  // Grows or shrinks a detached card as one compositor clip on the move spring; false = no dsk surface.
+  // `slide`: how much lower the content rested before.
+  bool morphCardHeight(std::uint32_t target, float slide = 0.0F);
+  void slideContent(float by, const desk::motion::SpringConfig& spring);
   [[nodiscard]] InputRect modeCardRect(std::int32_t width, std::int32_t height) const;
   void configureModeCardSlot(std::uint32_t backingWidth, std::uint32_t backingHeight);
   void applyModeCardRect(InputRect rect);
@@ -599,6 +602,10 @@ private:
   void fadeSheet(bool in, std::function<void()> onDone = {});
   void showContentGate();
   [[nodiscard]] DskSurfaceClient::Value detachedSheetRect() const;
+  // detachedSheetRect() once a content-fitted card has its target height.
+  [[nodiscard]] DskSurfaceClient::Value targetSheetRect() const;
+  // How far below its slot's top a content-fitted card of this height sits.
+  [[nodiscard]] std::int32_t cardOffset(std::uint32_t height) const;
   [[nodiscard]] DskSurfaceClient::Curve openCurve() const;
   [[nodiscard]] const Tokens::Spring& openSpringToken() const;
   // Floating panel material: the island's glass for a panel grown from one, else shell.panel transparency.

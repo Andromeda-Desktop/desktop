@@ -185,6 +185,7 @@ namespace settings {
         {"lockscreen.transition", "lock-look"},
         {"lockscreen.owner_message", "lock-look", true},
         {"lockscreen.notification_content", "lock-look"},
+        {"lockscreen.logo", "lock-look", true},
         {"lockscreen_widgets.enabled", "lock-look"},
         {"lockscreen.greeting", "lock-greeting", true},
         {"lockscreen.greeting_text", "lock-greeting", true},

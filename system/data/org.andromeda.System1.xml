@@ -239,6 +239,7 @@
     <property name="PerformanceDegraded" type="s" access="read" />
     <property name="Profile" type="s" access="read" />
     <property name="ProfileChoices" type="as" access="read" />
+    <property name="SleepFault" type="(tss)" access="read" />
   </interface>
   <interface name="org.andromeda.System1.Sensors">
     <method name="ReadLight">

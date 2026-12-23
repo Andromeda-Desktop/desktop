@@ -131,6 +131,8 @@ private:
   // The Reply pill opens the card's reply field (rulebook §9.2 banner reply); Esc or a sent reply closes it.
   void openReply(std::uint32_t id);
   void closeReply();
+  // `part`: the reply field or the action pills of the card; fades in when it took the other's place.
+  void fadeInSwapped(std::uint32_t id, Node& part);
   void sendReply(std::uint32_t id, const std::string& text);
   // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
   void copyCode(std::uint32_t id);
@@ -169,6 +171,7 @@ private:
   bool m_revealSelected = false;
   std::string m_key;
   std::uint32_t m_replyId = 0;
+  std::uint32_t m_swappedId = 0; // its buttons and reply field just took each other's place
   std::uint32_t m_copiedId = 0; // its Copy pill reads "Copied" until the center closes
   Input* m_reply = nullptr;
   std::string m_replyDraft;

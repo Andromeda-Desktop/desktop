@@ -21,7 +21,7 @@ pub fn pre(action: &str, mode: &str) {
     let read = || crate::thermal::cpu_package_c(sys);
     let Some(start) = read().filter(|c| *c > TARGET_C) else { return };
     // SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=false (NVIDIA drop-ins) leaves the workload running: waiting cannot cool it.
-    if !frozen(&sys.join("fs/cgroup/user.slice/cgroup.events")) {
+    if !frozen(Path::new(USER_SESSIONS)) {
         eprintln!("sleep cooldown: CPU {start:.0} °C but user sessions are not frozen; not waiting");
         return;
     }
@@ -33,8 +33,11 @@ pub fn pre(action: &str, mode: &str) {
     );
 }
 
+/// `cgroup.events` of every user session, which systemd-sleep freezes across a sleep.
+pub const USER_SESSIONS: &str = "/sys/fs/cgroup/user.slice/cgroup.events";
+
 /// The cgroup's `cgroup.events` reports it frozen.
-fn frozen(events: &Path) -> bool {
+pub fn frozen(events: &Path) -> bool {
     std::fs::read_to_string(events).is_ok_and(|s| s.lines().any(|l| l.trim() == "frozen 1"))
 }
 
