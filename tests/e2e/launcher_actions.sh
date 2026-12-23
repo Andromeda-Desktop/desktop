@@ -8,7 +8,8 @@ E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 export E2E_DIR
 source "$E2E_DIR/lib.sh"
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
-export INDEX
+FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
+export INDEX FILEOPS
 boot_headless 1
 home=$RUNTIME/home
 mkdir -p "$home/Documents"
@@ -21,10 +22,18 @@ with_noctalia '
   WAIT_S=5
   "$INDEX" serve > "$OUT/index.log" 2>&1 &
   wait_for "the index daemon did not start" eval "grep -q watching \"$OUT/index.log\""
+  # The Trash is its work.
+  "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
+  wait_for "the FileOps1 daemon is not on the bus" gdbus introspect --session -d org.andromeda.FileOps1 -o /org/andromeda/FileOps1
   wtype -s 3600000 &
+  answers() { grep -c "\] 1 files for \"$1\"" "$OUT/noctalia.log" || true; }
+  # An answer to this open, not to an earlier one for the same text.
+  answered() { (( $(answers "$1") > $2 )); }
   search() {
+    local before
+    before=$(answers "$1")
     "$NOCTALIA" msg panel-open launcher "$1" > /dev/null
-    wait_for "the index gave no file for $1" eval "grep -q \"\] 1 files for \\\"$1\\\"\" \"$OUT/noctalia.log\""
+    wait_for "the index gave no file for $1" answered "$1" "$before"
     "$ANDROMEDA" settle > /dev/null
   }
   ran() { grep -q "launcher action $1 on Files result: [1-4]" "$OUT/noctalia.log"; }
