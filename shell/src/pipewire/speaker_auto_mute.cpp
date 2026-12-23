@@ -63,7 +63,8 @@ namespace noctalia::pipewire {
   SpeakerAutoMute::~SpeakerAutoMute() { update(-1); }
 
   void SpeakerAutoMute::update(int runningSpeakerCard) {
-    if (m_card == runningSpeakerCard) {
+    // While the speaker plays and nothing is held, look again: headphones may have been plugged in since.
+    if (m_card == runningSpeakerCard && (m_card < 0 || m_fd >= 0)) {
       return;
     }
     if (m_fd >= 0) {

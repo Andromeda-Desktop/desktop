@@ -93,4 +93,15 @@ int main() {
     guard.update(-1);
     TEST_CHECK(mixer.writes == 0 && mixer.opens == 0);
   }
+
+  // Headphones go in while the speakers play.
+  {
+    mixer = Mixer{.jack = false};
+    SpeakerAutoMute guard;
+    guard.update(3);
+    mixer.jack = true;
+    guard.update(3);
+    TEST_CHECK(mixer.mode == 0 && mixer.writes == 1 && mixer.opens == 1);
+  }
+  TEST_CHECK(mixer.mode == 1 && mixer.opens == 0);
 }
