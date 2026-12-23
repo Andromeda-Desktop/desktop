@@ -43,5 +43,5 @@ pub fn main(init:std.process.Init) !void{
  else{for(0..n)|i|{var cnt:usize=0;errdefer {for(rows[i][0..cnt])|s|a.free(s);}for(0..6)|f|{const l=length(i,f);const s=try a.alloc(u8,l);rows[i][f]=s;cnt+=1;for(0..l)|j|s[j]=byte(i,f,j);}initialized+=1;}}
  const built=try elapsedNs(init.io,begin);const warm=if(is_flat) scan(true,n,1,rows,flat,pool) else scan(false,n,1,rows,flat,pool);const start=try nowNs(init.io);
  const res=if(is_flat) scan(true,n,rounds,rows,flat,pool) else scan(false,n,rounds,rows,flat,pool);const elapsed=try elapsedNs(init.io,start);if(elapsed==0)return error.ClockResolutionTooCoarse;
- std.debug.print("zig,{s},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d}\n",.{args[1],n,rounds,warm.hits,warm.hash,res.hits,res.hash,built,elapsed,if(is_flat) @sizeOf(Flat) else @sizeOf(Owned),payload});
+ std.debug.print("zig,{s},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d}\n",.{args[1],n,rounds,warm.hits,warm.hash,res.hits,res.hash,built,elapsed,if(is_flat) @as(usize,@sizeOf(Flat)) else @as(usize,@sizeOf(Owned)),payload});
 }
