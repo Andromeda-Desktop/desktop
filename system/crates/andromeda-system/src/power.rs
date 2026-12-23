@@ -31,6 +31,8 @@ pub struct PowerData {
     pub charge_limit_supported: bool,
     /// The last sleep of this boot: unix seconds it ended (0 before one), hardware sleep in % (NaN where unknown).
     pub last_sleep: (u64, f64),
+    /// The last sleep that went wrong (`sleep_report.rs`): unix seconds it was found (0 without one), kind, driver.
+    pub sleep_fault: (u64, String, String),
 }
 
 impl Default for PowerData {
@@ -44,6 +46,7 @@ impl Default for PowerData {
             learned_unplug_min: -1,
             charge_limit_supported: false,
             last_sleep: (0, f64::NAN),
+            sleep_fault: (0, String::new(), String::new()),
         }
     }
 }
@@ -141,6 +144,14 @@ impl Power {
     fn last_sleep(&self) -> (u64, f64) {
         self.data.last_sleep
     }
+
+    /// The last sleep that went wrong: unix seconds it was found (0 without one); `stuck` (the wake hangs in a driver
+    /// or a sleep hook) or `unfinished` (an earlier boot ended in the sleep); and the kernel module that hangs, empty
+    /// where unknown. The report is in the crash store.
+    #[zbus(property)]
+    fn sleep_fault(&self) -> (u64, String, String) {
+        self.data.sleep_fault.clone()
+    }
 }
 
 /// Applies `change` and emits `PropertiesChanged` for the fields that differ.
@@ -178,6 +189,9 @@ pub async fn update(conn: &Connection, change: impl FnOnce(&mut PowerData)) -> z
     let bits = |(at, pct): (u64, f64)| (at, pct.to_bits());
     if bits(old.last_sleep) != bits(new.last_sleep) {
         power.last_sleep_changed(emitter).await?;
+    }
+    if old.sleep_fault != new.sleep_fault {
+        power.sleep_fault_changed(emitter).await?;
     }
     Ok(())
 }

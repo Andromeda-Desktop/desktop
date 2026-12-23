@@ -83,6 +83,8 @@ public:
   void releaseSampling();
   // Keeps sampling for 10 s, for readers with no lifetime to tie a reference to.
   void touchSampling();
+  // From false to true no GPU driver session is open: a query blocks in a driver that suspends or resumes.
+  void setDriversAwake(bool awake);
   [[nodiscard]] SystemStats latest() const;
   [[nodiscard]] std::vector<SystemStats> history(int windowSize = kHistorySize) const;
   [[nodiscard]] std::chrono::steady_clock::duration historySampleInterval() const noexcept;
@@ -181,6 +183,7 @@ private:
   std::atomic<bool> m_running{false};
   int m_samplingRefs = 0;                                   // guarded by m_wakeMutex
   std::chrono::steady_clock::time_point m_samplingLeaseEnd; // guarded by m_wakeMutex
+  std::atomic<bool> m_driversAwake{true};
   std::atomic<int> m_cpuTempRefs{0};
   std::atomic<int> m_cpuCoreRefs{0};
   std::atomic<int> m_gpuTempRefs{0};

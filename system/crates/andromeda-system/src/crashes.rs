@@ -251,21 +251,21 @@ pub fn save_devcoredump(dev: &Path, store: &Path, time: u64, max: u64) -> Result
     }
     let path = stem.with_extension("txt");
     std::fs::write(&path, report).context("write report")?;
-    prune(store, KEEP_DUMPS);
+    prune(store, "devcoredump-", ".dump", KEEP_DUMPS);
     Ok(Saved::Report(path))
 }
 
 const KEEP_DUMPS: usize = 5;
 
-/// Deletes all but the newest `keep` devcoredump dumps and their reports; file names sort by time.
-fn prune(store: &Path, keep: usize) {
+/// Deletes all but the newest `keep` files named `<prefix>…<suffix>` and their `.txt` reports; file names sort by time.
+pub fn prune(store: &Path, prefix: &str, suffix: &str, keep: usize) {
     let Ok(entries) = std::fs::read_dir(store) else { return };
     let mut dumps: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
             let name = p.file_name().unwrap_or_default().to_string_lossy();
-            name.starts_with("devcoredump-") && name.ends_with(".dump")
+            name.starts_with(prefix) && name.ends_with(suffix)
         })
         .collect();
     dumps.sort();
@@ -377,7 +377,7 @@ mod tests {
             std::fs::write(root.join(format!("{stem}.txt")), "t").unwrap();
         }
         std::fs::write(root.join("andromeda-20200101T000000Z-1.txt"), "t").unwrap();
-        prune(&root, 5);
+        prune(&root, "devcoredump-", ".dump", 5);
         let mut left: Vec<String> =
             std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();

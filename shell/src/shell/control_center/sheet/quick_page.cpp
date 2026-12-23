@@ -151,6 +151,13 @@ namespace {
 
   // A Button's own hit area has z-index 1 and covers its children; nested buttons must sit above it.
   constexpr std::int32_t kAboveCardArea = 2;
+  // The ids of the title and the hint below the tiles in a flip; no control has them.
+  constexpr std::string_view kFlipTitle = "#title";
+  constexpr std::string_view kFlipHint = "#hint";
+
+  bool isHeadphones(const AudioNode& sink) {
+    return sink.name.starts_with("bluez_output.") || sink.portType == "headphones";
+  }
 
   std::string percent(float value) { return std::to_string(static_cast<int>(std::lround(value * 100.0F))); }
 
@@ -768,6 +775,8 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_tileDragging = false;
   m_swallowClick = false;
   m_flipFrom.clear();
+  m_galleryTitle = nullptr;
+  m_editHint = nullptr;
   m_staggerPending = true;
   m_editMotion.clear();
   m_editReflowPending = false;
@@ -897,6 +906,7 @@ std::unique_ptr<Flex> QuickPage::create() {
     }
     if (m_services.audio != nullptr) {
       if (const AudioNode* sink = m_services.audio->defaultSink(); sink != nullptr) {
+        showVolumeIcon(*sink, static_cast<float>(value));
         m_services.audio->setSinkVolume(sink->id, static_cast<float>(value));
       }
     }
@@ -1534,20 +1544,29 @@ void QuickPage::animateScale(Flex& card, float to) {
   );
 }
 
+QuickPage::FlipFrom QuickPage::flipFrom(std::string id, const Node& node) const {
+  FlipFrom from{.id = std::move(id), .x = offsetIn(&node, m_root, false) + node.translationX(),
+                .y = offsetIn(&node, m_root, true) + node.translationY()};
+  const AnimationManager* manager = node.animationManager();
+  if (const auto motion = m_editMotion.find(&node); motion != m_editMotion.end() && manager != nullptr) {
+    from.speedX = manager->velocity(motion->second.x);
+    from.speedY = manager->velocity(motion->second.y);
+  }
+  return from;
+}
+
 void QuickPage::captureFlip() {
   if (m_editRebuildPending) {
     return; // the cells are still those of the first change
   }
   m_flipFrom.clear();
   const auto capture = [this](const std::string& id, const Flex* node) {
-    const Flex* card = static_cast<const EditCell*>(node)->card;
-    FlipFrom from{.id = id, .x = offsetIn(node, m_root, false) + node->translationX(),
-                  .y = offsetIn(node, m_root, true) + node->translationY(), .width = card->width(), .height = card->height()};
-    const AnimationManager* manager = node->animationManager();
-    if (const auto motion = m_editMotion.find(node); motion != m_editMotion.end() && manager != nullptr) {
-      from.speedX = manager->velocity(motion->second.x);
-      from.speedY = manager->velocity(motion->second.y);
-    }
+    const BadgedCard* card = static_cast<const EditCell*>(node)->card;
+    FlipFrom from = flipFrom(id, *node);
+    from.width = card->width();
+    from.height = card->height();
+    from.opacity = card->opacity();
+    from.addMode = card->addMode;
     m_flipFrom.push_back(std::move(from));
   };
   for (std::size_t i = 0; i < m_editCards.size(); ++i) {
@@ -1556,10 +1575,35 @@ void QuickPage::captureFlip() {
   for (std::size_t i = 0; i < m_galleryCards.size(); ++i) {
     capture(m_galleryIds[i], m_galleryCards[i]);
   }
+  for (const auto& [id, label] : {std::pair{kFlipTitle, m_galleryTitle}, std::pair{kFlipHint, m_editHint}}) {
+    if (label != nullptr) {
+      m_flipFrom.push_back(flipFrom(std::string(id), *label));
+    }
+  }
+}
+
+// Slides `node` from where it was to where layout put it; one still on its way keeps its speed.
+void QuickPage::slideFrom(Node& node, const FlipFrom& from) {
+  AnimationManager* manager = node.animationManager();
+  const float dx = from.x - offsetIn(&node, m_root, false);
+  const float dy = from.y - offsetIn(&node, m_root, true);
+  if (manager == nullptr || (std::abs(dx) < 0.5F && std::abs(dy) < 0.5F)) {
+    return;
+  }
+  EditMotion& motion = m_editMotion[&node];
+  const auto slide = [manager, target = &node](
+                         AnimationManager::Id& id, float offset, float speed, std::function<void(float)> apply
+                     ) {
+    manager->cancel(id);
+    apply(offset);
+    id = manager->animateSpring(offset, 0.0F, springOf(Tokens::springMove), std::move(apply), {}, target, speed, Unit::Px);
+  };
+  slide(motion.x, dx, from.speedX, [target = &node](float v) { target->setTranslation(v, target->translationY()); });
+  slide(motion.y, dy, from.speedY, [target = &node](float v) { target->setTranslation(target->translationX(), v); });
 }
 
 // The tiles that changed place or size move from where they were to where layout put them; a tile that was added or
-// removed comes from the other list, and one still on its way keeps its speed.
+// removed comes from the other list and takes its new look on the way. The title and hint below slide along.
 void QuickPage::animateFlip() {
   const auto cellOf = [this](const std::string& id) -> Flex* {
     if (const auto it = std::ranges::find(m_editOrder, id, &quick_tiles::Tile::id); it != m_editOrder.end()) {
@@ -1570,6 +1614,11 @@ void QuickPage::animateFlip() {
     return it != m_galleryIds.end() ? m_galleryCards[static_cast<std::size_t>(it - m_galleryIds.begin())] : nullptr;
   };
   for (const FlipFrom& from : m_flipFrom) {
+    if (Label* label = from.id == kFlipTitle ? m_galleryTitle : from.id == kFlipHint ? m_editHint : nullptr;
+        label != nullptr) {
+      slideFrom(*label, from);
+      continue;
+    }
     auto* cell = static_cast<EditCell*>(cellOf(from.id));
     if (cell == nullptr) {
       continue;
@@ -1581,19 +1630,12 @@ void QuickPage::animateFlip() {
       cell->setTranslation(0.0F, 0.0F);
       continue;
     }
-    const float dx = from.x - offsetIn(cell, m_root, false);
-    const float dy = from.y - offsetIn(cell, m_root, true);
-    if (std::abs(dx) >= 0.5F || std::abs(dy) >= 0.5F) {
-      EditMotion& motion = m_editMotion[cell];
-      const auto slide = [manager, cell](AnimationManager::Id& id, float offset, float speed, std::function<void(float)> apply) {
-        manager->cancel(id);
-        apply(offset);
-        id = manager->animateSpring(offset, 0.0F, springOf(Tokens::springMove), std::move(apply), {}, cell, speed, Unit::Px);
-      };
-      slide(motion.x, dx, from.speedX, [cell](float v) { cell->setTranslation(v, cell->translationY()); });
-      slide(motion.y, dy, from.speedY, [cell](float v) { cell->setTranslation(cell->translationX(), v); });
-    }
+    slideFrom(*cell, from);
     BadgedCard* card = cell->card;
+    if (from.addMode != card->addMode) {
+      fadeIn(*card, from.opacity, card->opacity());
+      fadeIn(*card->badge);
+    }
     const float toW = card->width();
     const float toH = card->height();
     if (std::abs(from.width - toW) < 1.0F || from.width <= 0.0F) {
@@ -1617,17 +1659,22 @@ void QuickPage::animateFlip() {
         0.0F, 1.0F, springOf(Tokens::springMove), apply, [cell] { cell->setZIndex(0); }, cell, 0.0F, Unit::Progress
     );
   }
+  // The title comes with the first control that is left to add.
+  if (m_galleryTitle != nullptr && !m_flipFrom.empty()
+      && std::ranges::find(m_flipFrom, kFlipTitle, &FlipFrom::id) == m_flipFrom.end()) {
+    fadeIn(*m_galleryTitle);
+  }
   m_flipFrom.clear();
 }
 
-void QuickPage::fadeIn(Node& node) {
+void QuickPage::fadeIn(Node& node, float from, float to) {
   AnimationManager* manager = node.animationManager();
   if (manager == nullptr) {
     return;
   }
   Node* target = &node;
-  target->setOpacity(0.0F);
-  manager->animateSpring(0.0F, 1.0F, springOf(Tokens::springFade), [target](float v) { target->setOpacity(v); }, {}, target, 0.0F, Unit::Progress);
+  target->setOpacity(from);
+  manager->animateSpring(from, to, springOf(Tokens::springFade), [target](float v) { target->setOpacity(v); }, {}, target, 0.0F, Unit::Progress);
 }
 
 void QuickPage::startStagger() {
@@ -1753,6 +1800,12 @@ void QuickPage::syncFooter() {
   }
 }
 
+// Headphones keep their own symbol while they sound; silence shows on every output.
+void QuickPage::showVolumeIcon(const AudioNode& sink, float volume) {
+  const std::string_view level = audioVolumeGlyph(volume, sink.muted, false);
+  m_volumeIcon->setGlyph(isHeadphones(sink) && level != "volume-mute" ? "headphones" : level);
+}
+
 void QuickPage::syncSliders() {
   if (m_services.config != nullptr) {
     m_brightnessIcon->setGlyph(m_services.config->config().brightness.automatic ? "brightness-auto" : "sun");
@@ -1780,9 +1833,8 @@ void QuickPage::syncSliders() {
   m_volumeRow->setVisible(sink != nullptr);
   m_volumeSlider->setValue(sink != nullptr ? sink->volume : 0.0);
   if (sink != nullptr) {
-    const bool headphones = sink->name.starts_with("bluez_output.") || sink->portType == "headphones";
-    m_volumeIcon->setGlyph(headphones ? "headphones" : "volume");
-    m_volumeChip->setGlyph(headphones ? "headphones" : "device-speaker");
+    showVolumeIcon(*sink, sink->volume);
+    m_volumeChip->setGlyph(isHeadphones(*sink) ? "headphones" : "device-speaker");
     const std::string device =
         sink->available ? audioDeviceLabel(*sink) : i18n::tr("control-center.audio.no-output-selected");
     if (m_volumeChipText != device) {
@@ -2245,6 +2297,8 @@ bool QuickPage::pastLastSlot(float x, float y) const {
 
 void QuickPage::rebuildEdit() {
   const float s = contentScale();
+  m_galleryTitle = nullptr;
+  m_editHint = nullptr;
   m_extras.clear();
   m_editMotion.clear(); // the cells it moves are built again
   m_galleryCards.clear();
@@ -2301,18 +2355,16 @@ void QuickPage::rebuildEdit() {
     gallery.push_back(std::move(cell));
   }
   if (!gallery.empty()) {
-    Label* title = nullptr;
-    auto titleLabel = makeLabel(title, Tokens::typeFootnote, s, ColorRole::Label1);
-    title->setText(i18n::tr("control-center.quick.add-controls"));
+    auto titleLabel = makeLabel(m_galleryTitle, Tokens::typeFootnote, s, ColorRole::Label1);
+    m_galleryTitle->setText(i18n::tr("control-center.quick.add-controls"));
     m_editGallery->addChild(std::move(titleLabel));
     for (auto& page : layCells(offered, std::move(gallery), FlexAlign::Start, m_galleryGridCells)) {
       m_editGallery->addChild(std::move(page));
     }
   }
-  Label* hint = nullptr;
-  auto hintLabel = makeLabel(hint, Tokens::typeFootnote, s, ColorRole::Label3);
-  hint->setText(i18n::tr("control-center.quick.edit-hint"));
-  hint->setMaxLines(2);
+  auto hintLabel = makeLabel(m_editHint, Tokens::typeFootnote, s, ColorRole::Label2);
+  m_editHint->setText(i18n::tr("control-center.quick.edit-hint"));
+  m_editHint->setMaxLines(2);
   m_editGallery->addChild(std::move(hintLabel));
   syncExtras();
   m_editReflowPending = true;
@@ -2378,6 +2430,10 @@ void QuickPage::setEditing(bool editing) {
     m_extras.clear();
     clearChildren(*m_editGrid, m_editArea);
     clearChildren(*m_editGallery, m_galleryArea);
+    m_flipFrom.clear();
+    m_editMotion.clear();
+    m_galleryTitle = nullptr;
+    m_editHint = nullptr;
     m_editCards.clear();
     m_editGridCells = {};
     m_galleryGridCells = {};

@@ -71,6 +71,9 @@ void flushLogs();
 // Does not wait: the writer flushes the file once the lines queued before this call are written. For a moment after
 // which the process may not run again to flush its buffer, such as a system sleep that may not resume.
 void requestLogFlush();
+// As requestLogFlush, and the writer then forces the file to disk: flushed lines alone are lost when the machine is
+// powered off within the kernel's writeback delay (about 30 s). For the end of a sleep, where a freeze ends that way.
+void requestLogSync();
 // For `window` from now, every file line is flushed as it is written, so a crash in that time keeps the lines that
 // came before it (a buffered line is lost with the process, or cut where the buffer filled). For startup.
 void flushLogFileEachLineFor(std::chrono::steady_clock::duration window);
