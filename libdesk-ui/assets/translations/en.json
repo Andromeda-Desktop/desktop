@@ -4397,6 +4397,10 @@
           "description": "Turn on Do Not Disturb while the screen is locked; one already on stays on after unlock",
           "label": "Do Not Disturb While Locked"
         },
+        "lock-after-screen-off": {
+          "description": "Lock the session 5 seconds after the screen turns off, so waking it needs the password",
+          "label": "Require Password After Screen Off"
+        },
         "lock-before-suspend": {
           "description": "The computer locks before it sleeps, also when you close the lid",
           "label": "Lock Before Sleep"

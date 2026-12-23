@@ -170,6 +170,7 @@ namespace settings {
         // Lock Screen
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},
+        {"lockscreen.lock_after_screen_off", "~lock"},
         {"lockscreen.grace_period_seconds", "~lock", true},
         {"lockscreen.dnd", "~lock"},
         {"lockscreen.face", "unlock"},
