@@ -93,6 +93,9 @@ int main() {
     int other = 0;
     TimerCard card(timers, {.refresh = [&refreshed] { ++refreshed; }, .redraw = [] {}, .other = [&other] { ++other; }});
     const auto node = card.create(1.0F);
+    // Once, as the calendar does: the fill stays through every change of the rows.
+    node->setFill(colorSpecFromRole(ColorRole::SolidRegular));
+    node->setRadius(Tokens::radiusR24);
     card.setActive(true);
 
     // What is drawn in a button with words stands in its middle, to 1.5 px (a symbol has an empty edge in its box).
@@ -143,8 +146,6 @@ int main() {
       TEST_CHECK(std::abs(node->width() - kWidth) < 0.5F && node->height() > 0.0F);
       for (const bool light : {false, true}) {
         setPalette(tokenPalette(light));
-        node->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-        node->setRadius(Tokens::radiusR24);
         node->layout(renderer);
         const auto w = static_cast<std::uint32_t>(kWidth * kScale);
         const auto h = static_cast<std::uint32_t>(std::ceil(node->height()) * kScale);
@@ -154,6 +155,8 @@ int main() {
         TEST_CHECK(context.renderScene(target, node.get()));
         std::vector<std::uint8_t> pixels(std::size_t{w} * h * 4);
         TEST_CHECK(context.readPixels(target, pixels));
+        const std::size_t edge = (std::size_t{h / 2} * w + static_cast<std::size_t>(4.0F * kScale)) * 4;
+        TEST_CHECK(pixels[edge + 3] == 255);
         checkButtons(pixels, w);
         if (shots == nullptr) {
           continue;
