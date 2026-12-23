@@ -11,12 +11,11 @@ with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
   wtype -s 3600000 &
-  open_search() { "$NOCTALIA" msg panel-open launcher "$1" > /dev/null; settle_shell; }
   layer() { "$ANDROMEDA" layers --json | jq -e "[.. | objects | select(.namespace? == \"$1\" and .mapped == true)] | $2" > /dev/null; }
   saved() { [[ -f $conf ]] && grep -q "$1" "$conf"; }
 
   wait_for "the dock is not at the bottom" layer andromeda-dock "any(.width > .height)"
-  open_search magnification
+  open_launcher magnification
   wtype -k Return
   wait_for "Enter did not turn Magnification off" saved "^magnification = false"
   layer andromeda-panel "length > 0" || { echo "the sheet closed on a switch" >&2; exit 1; }
@@ -24,7 +23,7 @@ with_noctalia '
   wtype -k Return
   wait_for "a second Enter did not turn Magnification on" eval "! grep -q \"^magnification = false\" \"$conf\""
 
-  open_search "magnified size"
+  open_launcher "magnified size"
   wtype -k Return; wtype -k Right; wtype -k Right
   wait_for "Right did not move Magnified Size" saved "^magnification_scale = 1.55"
   settle_shell; grim "$OUT/level.png"
@@ -32,7 +31,7 @@ with_noctalia '
   wait_for "Esc did not put Magnified Size back" eval "! grep -q \"^magnification_scale\" \"$conf\""
   layer andromeda-panel "length > 0" || { echo "Esc on a level closed the sheet" >&2; exit 1; }
 
-  open_search "dock position"
+  open_launcher "dock position"
   wtype -k Return
   settle_shell; grim "$OUT/choices.png"
   wtype -k Down; wtype -k Return
@@ -40,7 +39,7 @@ with_noctalia '
   wait_for "the dock did not move to the left edge" layer andromeda-dock "any(.width < .height and .x == 0)"
   settle_shell; grim "$OUT/left.png"
 
-  open_search "lock before suspend"
+  open_launcher "lock before suspend"
   wtype -k Return
   wait_for "Lock Before Suspend did not open Settings" eval \
     "\"$ANDROMEDA\" windows --json | jq -e '"'"'any(.[]; .title | test(\"Settings\"))'"'"' > /dev/null"
