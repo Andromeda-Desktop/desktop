@@ -2,7 +2,8 @@
 # The trail of what the user did (protocol/action_trail.h), which a wrong behaviour without a crash is traced from:
 # A1: a shortcut leaves its action and chord in the compositor's log, and the shell logs the same id with the command.
 # A2: a command from a program leaves its name, never what it was given.
-# A3: a press leaves the control that took it.
+# A3: a click on the bar leaves the widget and what it ran.
+# A4: the control that takes a key or a press in a window leaves its kind, and its label when it is one of our texts.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/action-trail}
 source "$(dirname "$0")/lib.sh"
@@ -41,7 +42,15 @@ with_noctalia '
   "$NOCTALIA" msg panel-close > /dev/null
 
   "$POINTER" 1280 720 move 1262 20 click 272 > /dev/null
-  wait_for "A3: no line of the press" shell_log "\[input\] pressed (the|a) "
+  wait_for "A3: no line of the click" shell_log "\[bar.actions\] panel-toggle control-center.* \(widget control-center, left\)$"
+  "$NOCTALIA" msg panel-close > /dev/null
+
+  "$NOCTALIA" msg settings-open > /dev/null
+  poll_for 10 eval "\"$ANDROMEDA\" windows --json | jq -e \".[] | select(.active)\" > /dev/null" || fail "A4: no Settings window"
+  "$ANDROMEDA" settle > /dev/null
+  confirmed() { wtype -k Tab; wtype -k Return; shell_log "\[input\] confirmed (the|a) "; }
+  export -f confirmed
+  WAIT_S=5 wait_for "A4: no line of the control" confirmed
 '
-sed "s/\x1b\[[0-9;]*m//g" "$OUT/andromeda.log" "$OUT/noctalia.log" | grep -E "\[(action|ipc|input|desktop-shell)\]" | head -n 40
-echo "PASS: a shortcut, a command and a press leave a trail"
+sed "s/\x1b\[[0-9;]*m//g" "$OUT/andromeda.log" "$OUT/noctalia.log" | grep -E "\[(action|ipc|input|desktop-shell|bar.actions)\]" | grep -v "actions\] widget\." | head -n 40
+echo "PASS: a shortcut, a command, a click and a key leave a trail"
