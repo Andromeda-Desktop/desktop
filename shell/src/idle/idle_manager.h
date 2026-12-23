@@ -43,6 +43,7 @@ public:
   void reload(const IdleConfig& config);
   /// D-Bus screensaver inhibits (e.g. Chrome video playback). Suppresses idle actions while > 0; a
   /// release restarts waiting countdowns once it outlasts a short debounce that absorbs inhibit renewals.
+  /// A locked session ignores them, as the compositor does for its own inhibitors; Caffeine still counts.
   void setScreenSaverInhibitLocks(std::int64_t locks);
   /// Caffeine suppresses idle actions like an app inhibit, but leaves liveIdleSeconds counting.
   void setCaffeine(bool on);
@@ -78,7 +79,8 @@ private:
   /// True while media holds an inhibit, including the debounce that absorbs inhibit renewals.
   [[nodiscard]] bool screenSaverInhibited() const noexcept { return !std::holds_alternative<InhibitReleased>(m_inhibit); }
   // An app inhibit; Caffeine alone is not one. A pending release still counts, to absorb renewals.
-  [[nodiscard]] bool appInhibited() const noexcept { return screenSaverInhibited() && !(m_caffeine && m_appInhibitLocks == 0); }
+  [[nodiscard]] bool appInhibited() const noexcept { return screenSaverInhibited() && !(m_caffeine && activeAppLocks() == 0); }
+  [[nodiscard]] std::int64_t activeAppLocks() const noexcept { return m_sessionLocked ? 0 : m_appInhibitLocks; }
   void applyInhibitLocks();
   void applyScreenSaverInhibitRelease();
   void clearBehaviors();

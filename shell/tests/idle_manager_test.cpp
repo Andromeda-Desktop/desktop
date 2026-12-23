@@ -430,6 +430,43 @@ namespace {
     TEST_CHECK(fixture.actions == std::vector<Action>({{"screen-off", IdleActionKind::ScreenOff, ""}}));
   }
 
+  // A browser that plays a video behind the lock screen must not keep the screen on; Caffeine may.
+  void checkLockedSessionIgnoresAppInhibits() {
+    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}});
+    fixture.idle.setScreenSaverInhibitLocks(1);
+    const auto screen = fixture.server.notification(60000);
+    fixture.send(screen);
+    TEST_CHECK(fixture.actions.empty());
+
+    // It idled while inhibited, so the lock has to re-arm it.
+    fixture.idle.setSessionLocked(true);
+    outlastInhibitReleaseDebounce(fixture);
+    const auto locked = fixture.server.notification(60000);
+    TEST_CHECK(locked != screen);
+    // An app that renews its inhibit while locked changes nothing.
+    fixture.idle.setScreenSaverInhibitLocks(0);
+    fixture.idle.setScreenSaverInhibitLocks(2);
+    fixture.send(locked);
+    TEST_CHECK(fixture.actions == std::vector<Action>({{"screen-off", IdleActionKind::ScreenOff, ""}}));
+
+    // The inhibit counts again after the unlock.
+    fixture.idle.setSessionLocked(false);
+    fixture.sync();
+    fixture.actions.clear();
+    fixture.send(fixture.server.notification(60000));
+    TEST_CHECK(fixture.actions.empty());
+  }
+
+  void checkCaffeineHoldsWhileLocked() {
+    Fixture fixture({{.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off"}});
+    fixture.idle.setCaffeine(true);
+    fixture.idle.setScreenSaverInhibitLocks(1);
+    fixture.idle.setSessionLocked(true);
+    outlastInhibitReleaseDebounce(fixture);
+    fixture.send(fixture.server.notification(60000));
+    TEST_CHECK(fixture.actions.empty());
+  }
+
 } // namespace
 
 int main() {
@@ -440,4 +477,6 @@ int main() {
   checkLockDuringFade();
   checkLockDuringCancelledFade();
   checkScreenSaverInhibitCancelsFadeAndRestartsAfterRelease();
+  checkLockedSessionIgnoresAppInhibits();
+  checkCaffeineHoldsWhileLocked();
 }
