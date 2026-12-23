@@ -41,9 +41,12 @@ namespace settings {
       if (base == "andromeda-shell" || base == "noctalia") {
         return i18n::tr("settings.problems.shell");
       }
-      // The system service's report of a boot that never shut down.
-      if (base == "boot") {
+      // The system service's reports: a boot that never shut down, a kernel crash, a graphics hang.
+      if (base == "boot" || base == "kernel") {
         return i18n::tr("settings.problems.pc");
+      }
+      if (base == "devcoredump") {
+        return i18n::tr("settings.problems.graphics");
       }
       return base;
     }
@@ -133,9 +136,9 @@ namespace settings {
           .exe = entry.value("component", std::string()),
           .pid = entry.value("pid", 0),
           .timeUs = entry.value("epoch", std::int64_t{0}) * 1'000'000,
-          .kind = signal == "freeze"      ? ProblemKind::Froze
-              : signal == "power-off" ? ProblemKind::PowerOff
-                                      : ProblemKind::Stopped,
+          .kind = signal == "freeze" || signal == "devcoredump"  ? ProblemKind::Froze
+              : signal == "power-off" || signal == "kernel-crash" ? ProblemKind::PowerOff
+                                                                  : ProblemKind::Stopped,
       };
       const bool known = std::ranges::any_of(records, [&record](const CrashRecord& other) {
         return other.pid == record.pid && other.kind == record.kind

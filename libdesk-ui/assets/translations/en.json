@@ -6825,6 +6825,7 @@
       "power-off": "The PC restarted or lost power, {when}",
       "power-off-times": "The PC restarted or lost power {count} times, last {when}",
       "pc": "This PC",
+      "graphics": "Graphics",
       "today": "Today {time}",
       "yesterday": "Yesterday {time}",
       "save-report": "Save report",
