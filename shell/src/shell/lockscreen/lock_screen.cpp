@@ -2086,7 +2086,10 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
     // A faillock lockout rejects even the right password; PAM's notice says so and for how long, and it stays under
     // the field until the next attempt.
     const bool sensor = m_fingerprintListened && m_fingerprint != nullptr && !m_fingerprint->lockedOut();
+    // The last one PAM still checks: from the next on its lockout notice takes the line.
+    const bool forgotten = m_rejectedPasswords + 1 >= kMaxRejectedPasswords;
     m_status = !result.message.empty() ? result.message
+        : forgotten                    ? i18n::tr("lockscreen.wrong-password-forgotten")
         : sensor                       ? i18n::tr("lockscreen.wrong-password-or-sensor")
                                        : i18n::tr("lockscreen.wrong-password");
     m_accountNotice = result.message;
