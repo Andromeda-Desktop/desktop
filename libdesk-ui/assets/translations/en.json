@@ -1889,6 +1889,8 @@
     "ended": "Ended",
     "on-call": "On call, {time}",
     "place-recording": "Recording",
+    "sharing": "Sharing",
+    "call": "Call",
     "place-items": "{count} item",
     "place-items-plural": "{count} items",
     "place-copying": "Copying, {percent}%",

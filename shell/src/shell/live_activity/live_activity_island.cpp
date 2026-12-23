@@ -177,6 +177,7 @@ namespace {
   constexpr float kBarGap = 2.0F;
   constexpr float kBarWidth = 3.0F;
   constexpr auto kCollapseDelay = std::chrono::milliseconds(300);
+  constexpr auto kPointDelay = std::chrono::milliseconds(150); // a card that drops from the pill
   constexpr auto kOsdTime = std::chrono::milliseconds(1500);
   constexpr std::string_view kInlineReplyKey = "inline-reply";
 
@@ -596,7 +597,7 @@ void LiveActivityIsland::ensureSurfaces() {
       return output.output == inst->output;
     });
     if (outputGone || !space.has_value() || space->bottom != inst->space.bottom || space->end != inst->space.end
-        || space->lane != inst->space.lane || inst->cornerScale != Style::cornerRadiusScale()
+        || space->lane != inst->space.lane || wantsDrop(*space) != wantsDrop(inst->space) || inst->cornerScale != Style::cornerRadiusScale()
         || (space->height > 0.0F
             && (std::abs(islandScale(*space) - inst->scale) > 0.001F || (inLane(*inst) && space->height != inst->space.height)))) {
       inst->animations.cancelAll();
@@ -727,7 +728,7 @@ void LiveActivityIsland::ensureSurfaces() {
       if (inst->dsk->hasShapes()) {
         // Glass shapes stack in creation order, first lowest: the media bars' flat shapes, created later, draw over
         // the pill.
-        if (inLane(*inst)) {
+        if (inLane(*inst) || wantsDrop(inst->space)) {
           inst->pillShape = std::make_unique<DskShapeClient>(*inst->dsk);
         }
         inst->cardShape = std::make_unique<DskShapeClient>(*inst->dsk);
@@ -903,9 +904,23 @@ void LiveActivityIsland::beginArrival(Instance& instance) {
 
 bool LiveActivityIsland::inLane(const Instance& inst) { return inst.space.lane != IslandLane::Row; }
 
+bool LiveActivityIsland::wantsDrop(const CenterIslandSpace& space) {
+  return space.lane == IslandLane::Row && space.livePlaces && !space.restless;
+}
+
+bool LiveActivityIsland::dropsDown(const Instance& inst) { return inst.pillShape != nullptr && !inLane(inst); }
+
+bool LiveActivityIsland::insidePill(const Instance& inst, Face face) {
+  return dropsDown(inst) && face == Face::Osd && inst.faceWidth[static_cast<std::size_t>(Face::Osd)] <= inst.restWidth;
+}
+
 // In the lane the card hangs from the top of the centred pill: twice the tallest card always holds it.
 float LiveActivityIsland::surfaceHeight(const Instance& inst) {
-  return inLane(inst) ? 2.0F * maxCardHeight() : maxCardHeight() + static_cast<float>(kShadowPad) / inst.scale;
+  if (inLane(inst)) {
+    return 2.0F * maxCardHeight();
+  }
+  const float drop = wantsDrop(inst.space) ? restPillHeight(inst.space, inst.scale) + island_lane::kCardGap : 0.0F;
+  return drop + maxCardHeight() + static_cast<float>(kShadowPad) / inst.scale;
 }
 
 // In the lane: the shadow pad, the pill, the gap and the widest card.
@@ -1007,6 +1022,14 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
     const island_lane::Box pill =
         island_lane::pill(sw, sh, inst.pad, pillW, std::max(pillW, inst.restLength), right);
     const island_lane::Box b = face == Face::Rest ? pill : island_lane::card(pill, sh, w, h, right);
+    return Rect{.x = b.x, .y = b.y, .w = b.w, .h = b.h, .radius = radius};
+  }
+  if (dropsDown(inst) && face != Face::Rest) {
+    const Rect pill = faceRect(inst, Face::Rest);
+    if (insidePill(inst, face)) {
+      return pill;
+    }
+    const auto b = island_lane::dropCard(island_lane::Box{pill.x, pill.y, pill.w, pill.h}, w, h, inst.space.bottom);
     return Rect{.x = b.x, .y = b.y, .w = b.w, .h = b.h, .radius = radius};
   }
   return Rect{
@@ -1128,7 +1151,7 @@ void LiveActivityIsland::updateFace(Instance& inst) {
     return;
   }
   if (m_cover) {
-    m_cover(inst.output, face != Face::Rest);
+    m_cover(inst.output, face != Face::Rest && !dropsDown(inst));
   }
   // An interrupted morph keeps its speed: project the old px/s onto the new span.
   float velocity = 0.0F;
@@ -1159,6 +1182,20 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   if (inst.hovered || (inLane(inst) && !laneGlass(inst)) || (m_hoverGate && !m_hoverGate())) {
     return;
   }
+  if (dropsDown(inst)) {
+    if (!inst.point.active()) {
+      inst.point.start(kPointDelay, [this, &inst] { openHover(inst); });
+    }
+    return;
+  }
+  openHover(inst);
+}
+
+void LiveActivityIsland::openHover(Instance& inst) {
+  inst.point.stop();
+  if (inst.hovered) {
+    return;
+  }
   const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
   const bool playing =
@@ -1177,6 +1214,7 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
 }
 
 void LiveActivityIsland::endHover(Instance& inst) {
+  inst.point.stop();
   inst.collapse.stop();
   const bool hovered = std::exchange(inst.hovered, false);
   if (!std::exchange(inst.privacyOpen, false) && !hovered) {
@@ -1187,6 +1225,7 @@ void LiveActivityIsland::endHover(Instance& inst) {
 }
 
 void LiveActivityIsland::hoverLeave(Instance& inst) {
+  inst.point.stop();
   if (!inst.hovered && !inst.privacyOpen) {
     return;
   }
@@ -1406,7 +1445,8 @@ bool LiveActivityIsland::restingStatus(const Instance& inst) const {
 bool LiveActivityIsland::compactActivity(const Instance& inst) const {
   return showsActivity(inst)
       && activityRestsCompact(
-             m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call, inLane(inst),
+             m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call,
+             inLane(inst) || wantsDrop(inst.space),
              m_activity->compact == LiveActivity::Compact::Status
       );
 }
@@ -1478,7 +1518,7 @@ void LiveActivityIsland::syncLanePill(Instance& inst, bool shown) const {
 
 void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool continueMirror, bool grow) {
   const double k = inst.scale;
-  const bool expanded = face != Face::Rest;
+  const bool expanded = face != Face::Rest && !insidePill(inst, face);
   // The surface clip spans the surface, so it cuts neither shape and draws no glass of its own.
   inst.dsk->set(DskSurfaceClient::Property::Clip, {0.0, 0.0, surfaceWidth(inst) * k, surfaceHeight(inst) * k});
   inst.dsk->set(DskSurfaceClient::Property::Radius, {});
@@ -1495,6 +1535,7 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
   const bool level = inst.dsk->hasElevationProperty();
   const std::optional<CardLook> look = cardLook(inst, face);
   DskShapeClient& card = *inst.cardShape;
+  inst.cardWanted = expanded;
   if (jump) {
     card.set(DskSurfaceClient::Property::Clip, expanded ? clip : DskSurfaceClient::Value{});
     card.set(DskSurfaceClient::Property::Radius, radius);
@@ -1530,7 +1571,7 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
       DskSurfaceClient::Property::Clip, curve, clip,
       [instPtr](DskSurfaceClient::EndReason reason) {
         // Shrunk into the pill: the card stops drawing a second glass there.
-        if (reason == DskSurfaceClient::EndReason::Finished && instPtr->morph.shown() == Face::Rest && instPtr->cardOpen) {
+        if (reason == DskSurfaceClient::EndReason::Finished && !instPtr->cardWanted && instPtr->cardOpen) {
           instPtr->cardShape->set(DskSurfaceClient::Property::Clip, {});
           instPtr->cardOpen = false;
           instPtr->surface->requestRedraw();
@@ -1816,6 +1857,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .maxLines = lane ? 2 : 1,
       .textAlign = lane ? std::optional<TextAlign>(TextAlign::Center) : std::nullopt,
   }));
+  clockRow->addChild(ui::box({
+      .out = &inst.between,
+      .fill = colorSpecFromRole(ColorRole::Label3),
+      .width = 1.0F,
+      .height = Tokens::componentIslandDividerHeight,
+      .visible = false,
+  }));
   clockRow->addChild(ui::label({
       .out = &inst.time,
       .fontSize = restFont,
@@ -1847,8 +1895,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   {
     std::size_t i = 0;
     for (Node* part : std::initializer_list<Node*>{
-             inst.mediaGroup, inst.callGlyph, inst.recordDot, inst.date, inst.time, inst.divider, inst.micDot,
-             inst.cameraDot, inst.screenDot
+             inst.mediaGroup, inst.callGlyph, inst.recordDot, inst.date, inst.between, inst.time, inst.divider,
+             inst.micDot, inst.cameraDot, inst.screenDot
          }) {
       inst.restParts[i++] = RestPart{.node = part, .shown = part->visible()};
     }
@@ -2307,6 +2355,10 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               return;
             }
+            if (!fromBanner && dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
+              openHover(*instPtr); // a press does not wait for the pointer to rest
+              return;
+            }
             const bool mediaFace = instPtr->morph.shown() == Face::HoverMedia;
             if (!fromBanner && (mediaFace || (inLane(*instPtr) && instPtr->mediaGroup->visible()))) {
               const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
@@ -2476,19 +2528,25 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
   const bool recording = timed && m_activity->compact == LiveActivity::Compact::Recording;
-  inst.callGlyph->setVisible(compactCall && !recording);
-  if (compactCall && !recording) {
+  // Between its live pills the clock stays: "04:12 | 14:20", in the clock's own width.
+  const bool drop = wantsDrop(inst.space);
+  const bool sharing = drop && screen && !timed;
+  inst.callGlyph->setVisible((compactCall && !recording) || sharing);
+  if (sharing) {
+    inst.callGlyph->setGlyph("screen-share");
+    inst.callGlyph->setColor(colorSpecFromRole(ColorRole::Danger));
+  } else if (compactCall && !recording) {
     inst.callGlyph->setGlyph(resting ? m_activity->glyph : "phone-call");
     inst.callGlyph->setColor(colorSpecFromRole(resting ? ColorRole::Warning : ColorRole::Success));
   }
   inst.recordDot->setVisible(recording);
   const bool clock = !playing;
-  inst.date->setVisible(lane ? clock || timed : clock && !timed);
+  inst.date->setVisible(lane ? clock || timed : clock && (!timed || drop));
   inst.time->setVisible(!lane);
   inst.clockRow->setVisible(inst.date->visible() || inst.time->visible());
   // In the lane the elapsed time takes the activity's colour: green for a call, red for a recording.
   inst.date->setColor(colorSpecFromRole(
-      !lane || !timed ? ColorRole::Label1
+      !(lane || drop) || !timed ? ColorRole::Label1
           : recording ? ColorRole::Danger
                       : ColorRole::Success
   ));
@@ -2498,13 +2556,24 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.weekday->setText(date.weekday);
     inst.date->setText(timed ? stackedElapsedText(*m_activity->since) : date.day);
   } else {
-    inst.date->setText(dateText(nepaliCalendar()) + " ");
-    inst.time->setText(timed ? elapsedText(*m_activity->since) : clockTime());
+    const bool two = drop && (timed || sharing);
+    inst.date->setText(
+        two && timed  ? elapsedText(*m_activity->since)
+            : sharing ? i18n::tr("live-activity.sharing")
+                      : dateText(nepaliCalendar()) + " "
+    );
+    inst.time->setText(timed && !drop ? elapsedText(*m_activity->since) : clockTime());
+    inst.between->setVisible(two);
+    static_cast<Flex*>(inst.clockRow)->setGap(two ? Tokens::spaceP8 : 0.0F);
+    static_cast<Flex*>(inst.faceNode[static_cast<std::size_t>(Face::Rest)])
+        ->setGap(two ? Tokens::spaceP8 : Tokens::componentIslandSymbolGap);
   }
-  inst.divider->setVisible(mic || camera || screen);
+  // One red mark for the screen is enough: a recording and a share already show theirs.
+  const bool screenMark = screen && !(drop && (recording || sharing));
+  inst.divider->setVisible((mic || camera || screenMark) && !inst.between->visible());
   inst.micDot->setVisible(mic);
   inst.cameraDot->setVisible(camera);
-  inst.screenDot->setVisible(screen);
+  inst.screenDot->setVisible(screenMark);
   // With no player the art stays loaded, so the media part leaves with its art.
   if (player.has_value()) {
     loadArt(inst, renderer, mpris::effectiveArtUrl(*player));
@@ -2514,6 +2583,15 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.artPlaceholder->setVisible(!hasArt);
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
+  if (drop) {
+    // The pill never grows here: what does not fit beside the time of day leaves, or in a long call the time of day.
+    Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
+    rest->layout(renderer);
+    if (rest->width() > kRestWidth - 2.0F * Tokens::spaceP12) {
+      (timed ? inst.time : inst.date)->setVisible(false);
+      inst.between->setVisible(false);
+    }
+  }
   const float lastRestWidth = inst.restWidth;
   const bool restChanged = prepareRestChange(inst, before, lane);
   Node* restNode = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
@@ -2540,19 +2618,21 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       restNode->layout(renderer);
     }
     const float minWidth = media ? 0.0F : static_cast<float>(kRestWidth);
-    inst.restWidth = std::min({restCap, std::max(minWidth, restNode->width() + pads)});
+    inst.restWidth = drop ? static_cast<float>(kRestWidth) : std::min({restCap, std::max(minWidth, restNode->width() + pads)});
   }
   if (restChanged) {
     startRestChange(inst, lastRestWidth);
   }
-  inst.liveWidth = std::min(inst.width, static_cast<float>(kExpandedWidth));
+  // Under the clock a card is as wide as the clock and the nearer half of both its neighbours.
+  inst.liveWidth = std::min(inst.width, drop ? 2.0F * kRestWidth + Tokens::spaceP16 : static_cast<float>(kExpandedWidth));
 
   // Live card.
   const LiveActivity& a = m_shown;
   if (!a.glyph.empty()) {
     inst.icon->setGlyph(a.glyph);
   }
-  inst.title->setText(a.title);
+  // Whoever watches the shared screen reads no names on it.
+  inst.title->setText(drop && screen && a.compact == LiveActivity::Compact::Call ? i18n::tr("live-activity.call") : a.title);
   // A timed activity with no status (a recording) shows its elapsed time there (rulebook: title + status).
   const std::string status = a.subtitle.empty() && a.since.has_value() ? elapsedText(*a.since) : a.subtitle;
   inst.subtitle->setText(status);
@@ -2673,7 +2753,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   {
     // A level OSD keeps its fixed width; a text OSD hugs glyph and text and ellipsizes at the expanded width.
-    float osdW = static_cast<float>(kOsdWidth);
+    float osdW = dropsDown(inst) ? inst.restWidth : static_cast<float>(kOsdWidth);
     const bool textOnly = m_osd.has_value() && !m_osd->showProgress;
     const float osdFixed = Tokens::spaceP12 + Tokens::spaceP16 + Tokens::componentIslandIcon + Tokens::spaceP12;
     inst.osdValue->setMaxWidth(textOnly ? std::max(0.0F, inst.liveWidth - osdFixed) : 0.0F);
@@ -3037,7 +3117,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     float opacity = inst.presence[i] * (f == Face::Banner ? inst.bannerSwap.text() : 1.0F);
     float scale = kFaceScale + (1.0F - kFaceScale) * opacity;
     if (lane && f == Face::Rest) {
-      opacity = 1.0F;
+      // The pill's own words stay, except while a level has their place.
+      opacity = insidePill(inst, Face::Osd) ? 1.0F - inst.presence[static_cast<std::size_t>(Face::Osd)] : 1.0F;
       scale = 1.0F;
     }
     const Rect r = cardRect(inst, f);
@@ -3133,7 +3214,9 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
         inst.morph.shown() != Face::Rest || (!inst.morph.settled() && inst.morph.from() != Face::Rest);
     for (const auto& b : island_lane::inputBoxes(
              box(cur), box(inst.to), lane ? std::optional{box(restR)} : std::nullopt, cardOut,
-             inst.space.lane == IslandLane::Right
+             !inLane(inst)                              ? (inst.space.bottom ? island_lane::Opens::Above : island_lane::Opens::Below)
+                 : inst.space.lane == IslandLane::Right ? island_lane::Opens::Left
+                                                        : island_lane::Opens::Right
          )) {
       const auto [x, y, w, h] = island_lane::inputPixels(b, k);
       if (w > 0 && h > 0) {

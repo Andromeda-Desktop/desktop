@@ -23,6 +23,15 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 | privacy | opened by a tap on the rest pill's privacy dots (target: the pill's full height over the dots, at least `size_control_s` wide; while the pointer rests there the hover face waits; the rest of the pill keeps its tap); w 360, h = 12 + rows + 12 on the 4 grid, r 24 (a 56 card is a capsule), p 12, g 8; up to 3 rows, one per app (Link: one per phone in remote control), screen before camera before microphone, the rest folded into "N more apps"; row h 32: round icon 32 in the dot's colour (screen danger, else accent) with symbol `island_icon` on_accent, g 12, name headline + what it uses footnote label_2 ("Link · Screen · Microphone"), one line each, ellipsis; Stop h 32 capsule, destructive, trailing, only where the desktop can end the capture (Link remote control, the shell recorder); closes on pointer leave, a tap on the card, or when nothing captures |
 | media | w 240 to 360 (content), h 88 (12 + art 48 + 12 + progress 4 + 12), r 24, p 12; art 48 r 12 (R7: 24 - 12), g 12, title headline + artist footnote; controls 32 round, g 8; progress h 4 capsule full width, 12 above. Every expanded state changes size on morph / collapse and retargets without a jump when its content changes |
 
+**Between live pills** (the clock pill of an islands bar on the top or bottom edge; user, 2026-12-23): the clock pill keeps
+its 160 and its place, and every expanded state is a card of its own, 8 under it (over it on a bottom bar), centred on it,
+336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
+"phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
+the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
+call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+itself grows, as elsewhere, and the live pills step back.
+
 ### 9.3 Control center sheet
 
 | Part | Spec |

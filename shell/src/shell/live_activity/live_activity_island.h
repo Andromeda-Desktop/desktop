@@ -177,7 +177,7 @@ private:
     float fromOpacity = 0.0F;
     float fromScale = 1.0F;
   };
-  static constexpr std::size_t kRestParts = 9;
+  static constexpr std::size_t kRestParts = 10;
 
   struct Instance {
     wl_output* output = nullptr;
@@ -207,6 +207,7 @@ private:
     std::unique_ptr<DskShapeClient> pillShape;
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
+    bool cardWanted = false; // the shown face has a card beside the pill
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
     // Rest-face waveform drawn by the compositor as flat looping shapes; after `dsk`, so destroyed first.
     std::array<std::unique_ptr<DskShapeClient>, 3> barShape;
@@ -243,6 +244,7 @@ private:
     Glyph* callGlyph = nullptr;
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
     Box* divider = nullptr;
+    Box* between = nullptr; // in a row with live pills: the hairline of "04:12 | 14:20"
     Glyph* icon = nullptr;
     Label* title = nullptr;
     Label* subtitle = nullptr;
@@ -300,7 +302,7 @@ private:
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
-    // mediaGroup, callGlyph, recordDot, date, time, divider, micDot, cameraDot, screenDot.
+    // mediaGroup, callGlyph, recordDot, date, between, time, divider, micDot, cameraDot, screenDot.
     std::array<RestPart, kRestParts> restParts{};
     AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
     float restChange = 1.0F;               // its spring value, 0..1 with overshoot
@@ -321,6 +323,7 @@ private:
     };
     std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
+    Timer point; // a pointer that only brushes past the pill opens nothing
     float reveal = 1.0F; // 0..1 from `from` to `to`
     FacePresence<kFaceCount> presence{static_cast<std::size_t>(Face::Rest)};
     std::array<Rect, kFaceCount> leftRect{}; // each face's card when it last began to leave
@@ -495,6 +498,12 @@ private:
   // The morph just settled: the layer, elevation and swipe offset of the shown face.
   void finishReveal(Instance& inst);
   [[nodiscard]] static bool inLane(const Instance& inst);
+  // The clock pill of a bar row with live pills beside it: it stays, and its cards open under it (over it on a bottom
+  // bar) as a shape of their own. Needs glass shapes; without them the pill itself grows and the live pills step back.
+  [[nodiscard]] static bool wantsDrop(const CenterIslandSpace& space);
+  [[nodiscard]] static bool dropsDown(const Instance& inst);
+  // A level shows inside the clock pill, in the clock's place, for its moment.
+  [[nodiscard]] static bool insidePill(const Instance& inst, Face face);
   [[nodiscard]] static float surfaceWidth(const Instance& inst);
   [[nodiscard]] static float surfaceHeight(const Instance& inst);
   // The bars' box height: the art beside them in the row, the level group in the lane.
@@ -512,6 +521,8 @@ private:
   void hoverLeave(Instance& inst);
   // Closes the hover card now, without the collapse delay.
   void endHover(Instance& inst);
+  // The hover face, when there is one to show.
+  void openHover(Instance& inst);
   // The rest pill's divider and privacy dots, as a tap target at least a control wide, in scene coordinates.
   [[nodiscard]] std::vector<island_privacy::Row> privacyRowsNow();
   [[nodiscard]] bool hitsPrivacyDots(const Instance& inst, float sceneX, float sceneY) const;

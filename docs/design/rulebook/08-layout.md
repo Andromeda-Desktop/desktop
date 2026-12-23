@@ -22,7 +22,7 @@
   a running Focus, then how long it stays free or dry, with a Focus of 25 min one press away (user, 2026-12-23). A pill
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
   words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
-  screen is shared or recorded. The clock keeps a call and a recording. A bar narrower than 1224 has the clock alone.
+  screen is shared or recorded. The clock keeps a call and a recording, and its cards open under it (§9.2). A bar narrower than 1224 has the clock alone.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
