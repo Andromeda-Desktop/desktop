@@ -3,6 +3,10 @@
 - **Bar:** islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.
 - **Islands:** left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
   glass capsule; no full-width bar.
+- **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
+  Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
+  180, 4 apart, 12 from the edge: none below 1064, one from there, two from 1248, three from 1432, four from 1616.
+  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
 - **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the

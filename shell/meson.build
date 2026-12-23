@@ -1292,6 +1292,7 @@ if build_tests
     'hdmi_audio_switch',
     'speaker_sound',
     'ambient_brightness',
+    'bar_fixed_start',
     'bar_ink',
     'bar_scrim',
     'battery_tone',

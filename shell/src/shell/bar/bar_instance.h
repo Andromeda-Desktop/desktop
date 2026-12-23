@@ -161,6 +161,8 @@ struct BarInstance {
   ShadowDirectionOffset islandShadowOffset{};
   std::array<float, 6> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
+  // The Windows taskbar's Start button, from the bar's leading edge (bar_fixed_start.h).
+  float fixedStart = 0.0F;
   Box* shadow = nullptr;
   Node* shadowLeftClip = nullptr;
   Node* shadowRightClip = nullptr;
