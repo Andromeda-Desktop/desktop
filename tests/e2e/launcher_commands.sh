@@ -31,7 +31,7 @@ poll_for 10 sink_up || {
   exit 1
 }
 sink=$(sink_id)
-run wpctl set-default "$sink"
+poll_for 5 run wpctl set-default "$sink" || { echo "the null sink did not become the default" >&2; exit 1; }
 
 export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
