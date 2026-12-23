@@ -37,7 +37,8 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
-    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp'),
+    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
+    'src/files_settings.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -52,6 +53,7 @@ _files_app = shared_library('andromeda-files',
     'src/tag_manager_sheet.cpp',
     'src/terminal_pane.cpp',
     'src/select_pattern_sheet.cpp',
+    'src/settings_window.cpp',
     'src/folder_compare.cpp',
     'src/smart_folders.cpp',
     'src/smart_folder_sheet.cpp',
@@ -61,6 +63,8 @@ _files_app = shared_library('andromeda-files',
     'src/admin_process.cpp',
     'src/admin_view.cpp',
     'src/starred.cpp',
+    'src/folder_sizes.cpp',
+    'src/git_status.cpp',
     'src/file_manager1.cpp',
     'src/phone_page.cpp',
     'src/storage_page.cpp',
@@ -147,6 +151,12 @@ test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('vaults', executable('vaults_test', 'tests/vaults_test.cpp', 'src/vaults.cpp', link_with: _files_lib,
   dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
+test('settings', executable('settings_test', 'tests/settings_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('git_status', executable('git_status_test', 'tests/git_status_test.cpp', 'src/git_status.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings), timeout: 60)
+test('folder_sizes', executable('folder_sizes_test', 'tests/folder_sizes_test.cpp', 'src/folder_sizes.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('service_menus', executable('service_menus_test', 'tests/service_menus_test.cpp', 'src/service_menus.cpp',
   link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),
   cpp_args: _warnings))

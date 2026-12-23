@@ -33,6 +33,7 @@
 #include "ui/files/file_columns.h"
 #include "ui/files/file_gallery.h"
 #include "ui/files/file_icon.h"
+#include "ui/files/path_fold.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
@@ -154,6 +155,7 @@ namespace {
   constexpr auto kSkeletonDelay = std::chrono::milliseconds(200);
   constexpr auto kSkeletonHold = std::chrono::milliseconds(0); // content replaces the skeleton the moment it lands
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
+  constexpr float kColumnMin = 48.0F; // logical px of the narrowest list column a drag leaves
   constexpr auto kSpringLoad = std::chrono::milliseconds(700); // FILES-UX §2.3
   const float& kSidebarRow = Tokens::componentSidebarRow;
   const float& kPathBar = Tokens::sizeRowCompact; // FILES-UX §0.2: compact row, not 28
@@ -168,12 +170,12 @@ namespace {
   }
 
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
-  std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir) {
+  std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
     const fs::path home = g_get_home_dir();
     fs::path p = dir;
     while (true) {
-      if (p == home) {
+      if (p == home && !full) {
         out.emplace_back(homeName(), p);
         break;
       }
@@ -491,6 +493,14 @@ struct FileBrowser::Page {
   Button* whereHeader = nullptr; // search results (mockup §5): Where after Name
   std::array<Button*, 3> extraHeaders{}; // Dimensions, Duration, Artist (View Options columns)
   Node* listRule = nullptr;
+  Flex* listHeader = nullptr;
+  std::array<InputArea*, ListColumnLayout::kCount> columnGrips{}; // by column, over its leading edge
+  Box* columnLine = nullptr;                                      // where a dragged column would land
+  std::array<std::uint8_t, ListColumnLayout::kCount> headerOrder = ListColumnLayout{}.order;
+
+  [[nodiscard]] Button* columnHeader(std::uint8_t column) const {
+    return column < 3 ? sortButtons[column + 1] : extraHeaders[column - 3];
+  }
 
   [[nodiscard]] ListLine headerLine() const {
     return {.name = sortButtons[0], .columns = {whereHeader, sortButtons[1], sortButtons[2], sortButtons[3],
@@ -521,6 +531,10 @@ struct FileBrowser::Ui {
   bool showEmptyDropHint = true;
   bool pathBarWanted = false;
   bool pathBarAbove = false;
+  bool pathInHeader = false;
+  std::optional<std::pair<std::string, float>> pathShown; // what the path row was built for, and at which scale
+  std::function<std::size_t()> pathFolded;                // header path: how many leading parts are behind "…"
+  std::function<float(Renderer&)> accessoryPreferred;
   Flex* crumbRow = nullptr; // split pane only
   bool crumbs = false;      // the layout has the crumb row; it is still drawn while it leaves
   // The pane moves to the width of its layout (beginSlide, showSlide).
@@ -552,9 +566,12 @@ struct FileBrowser::Ui {
   bool searchFocused = false;
   std::vector<std::pair<Node*, Place>> sidebarRows;           // drop targets
   std::vector<std::pair<Node*, fs::path>> segments;           // path-bar drop targets
+  std::vector<std::pair<Node*, fs::path>> chevrons;           // after a part in the header; for the geometry log
   Node* renameBox = nullptr;
   Node* columnsNode = nullptr;
   Flex* tabStrip = nullptr;
+  std::vector<Node*> tabs; // the strip's tabs in order
+  Node* tabLine = nullptr; // where a dragged tab would land
   Flex* chips = nullptr; // search scope + kind chips (FILES-UI-SPEC §15)
   std::vector<std::pair<Node*, std::string>> chipNodes;
   FileGallery* gallery = nullptr;
@@ -594,9 +611,18 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         }
         if (searchingHost()) {
           state.where = whereLabel(pathOf(info).parent_path());
+          if (info.textMatch) {
+            state.where = "Text inside · " + state.where; // the name alone does not say why it is here
+          }
         }
         state.match = m_filter;
         state.hideExtension = !m_extensions;
+        if (m_options.view == View::List) {
+          state.columnLayout = m_listLayout;
+          if (info.isDir && m_host.folderSize && !m_listing.has_value() && !searchingHost()) {
+            state.folderSize = m_host.folderSize(state.path, info.mtimeNs);
+          }
+        }
         if (m_listColumns != 0 && m_options.view == View::List && !info.isDir) {
           state.extraColumns = m_listColumns;
           const std::string& type = info.contentType;
@@ -728,6 +754,20 @@ namespace {
     std::size_t hostEnd = 1;
     bool keepFirstAction = false;
 
+    // Every tool and the search at its full width: what the header gives the accessory when there is room.
+    [[nodiscard]] float preferred(Renderer& renderer) {
+      float sum = gap() + searchMax;
+      if (tools == nullptr || *tools == nullptr) {
+        return sum;
+      }
+      int n = 0;
+      for (const auto& kid : (*tools)->children()) {
+        sum += kid->measure(renderer, {}).width;
+        ++n;
+      }
+      return sum + (*tools)->gap() * static_cast<float>(std::max(0, n - 1));
+    }
+
     void setCollapsed(bool collapsed) {
       if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
         return;
@@ -849,6 +889,68 @@ namespace {
 
     bool m_collapsed = false;
   };
+
+  // The header path: [… chevron] part chevron part … current. Layout hides the leading parts that do not fit.
+  class HeaderPath final : public Flex {
+  public:
+    std::vector<Button*> parts;
+    std::vector<Node*> chevrons; // chevrons[i] stands after parts[i]
+    Node* more = nullptr;
+    std::size_t first = 0;
+
+    void forget() {
+      parts.clear();
+      chevrons.clear();
+      more = nullptr;
+      first = 0;
+    }
+
+  protected:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      showFrom(0);
+      return Flex::doMeasure(renderer, constraints);
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      if (!parts.empty() && more != nullptr) {
+        showFrom(0);
+        parts.back()->setMaxWidth(0.0F);
+        std::vector<float> widths;
+        widths.reserve(parts.size());
+        for (Button* part : parts) {
+          widths.push_back(static_cast<Node*>(part)->measure(renderer, {}).width);
+        }
+        more->setVisible(true);
+        more->setParticipatesInLayout(true);
+        const float moreWidth = more->measure(renderer, {}).width;
+        const float chevron = chevrons.empty() ? 0.0F : chevrons.front()->measure(renderer, {}).width;
+        const float available = rect.width - paddingLeft() - paddingRight();
+        first = path_fold::firstShown(widths, chevron, moreWidth, available);
+        showFrom(first);
+        const float before = first > 0 ? moreWidth + chevron : 0.0F;
+        if (first + 1 == parts.size() && before + widths.back() > available) {
+          parts.back()->setMaxWidth(std::max(1.0F, available - before)); // the folder's name ellipsizes
+        }
+      }
+      Flex::doArrange(renderer, rect);
+    }
+
+  private:
+    void showFrom(std::size_t from) {
+      const auto show = [](Node* node, bool visible) {
+        if (node != nullptr) {
+          node->setVisible(visible);
+          node->setParticipatesInLayout(visible);
+        }
+      };
+      show(more, from > 0);
+      for (std::size_t i = 0; i < parts.size(); ++i) {
+        show(parts[i], i >= from);
+      }
+      for (std::size_t i = 0; i < chevrons.size(); ++i) {
+        show(chevrons[i], i + 1 >= from); // the one after the last hidden part follows "…"
+      }
+    }
+  };
 } // namespace
 
 std::unique_ptr<Node> FileBrowser::buildHeaderAccessory() { return buildHeaderAccessory(false); }
@@ -873,6 +975,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
   row->tools = &m_ui->tools;
   row->search = &m_ui->search;
   row->searchMode = [this] { return m_ui->searchMode; };
+  m_ui->accessoryPreferred = [accessory = row.get()](Renderer& renderer) { return accessory->preferred(renderer); };
   auto tools = ui::row({.out = &m_ui->tools, .align = FlexAlign::Center, .gap = gap});
   // Mockup .seg: 32 high r16 fill_1, padding 2, gap 2; items 36 x 28 r14; the current one = lens + 0.5 stroke.
   const float itemH = Tokens::componentFilesViewItemHeight * s;
@@ -1184,7 +1287,7 @@ bool FileBrowser::searchingEverywhere() const {
 }
 
 bool FileBrowser::searchingHost() const {
-  return m_host.search && !m_filter.empty() && (searchingEverywhere() || !m_listing.has_value());
+  return m_host.search && !m_filter.empty() && (searchingEverywhere() || (!m_listing.has_value() && m_searchScope == SearchScope::Folder));
 }
 
 void FileBrowser::setSearchScope(SearchScope scope) {
@@ -1194,7 +1297,7 @@ void FileBrowser::setSearchScope(SearchScope scope) {
   m_searchScope = scope;
   m_searchRows.clear();
   m_searchText.clear();
-  kLog.debug("search scope {}", scope == SearchScope::Everywhere ? "pc" : "folder");
+  kLog.debug("search scope {}", scope == SearchScope::Everywhere ? "pc" : scope == SearchScope::Level ? "level" : "folder");
   refreshChips();
   querySearch();
   if (m_modelView != nullptr && !m_listing.has_value()) {
@@ -1226,13 +1329,16 @@ void FileBrowser::setSearchResults(const fs::path& folder, const std::string& te
   m_searchText = text;
   m_searchRows = std::move(rows);
   kLog.debug("search results {}", m_searchRows.size());
+  if (const auto inside = std::ranges::count_if(m_searchRows, [](const auto& row) { return row->textMatch; }); inside > 0) {
+    kLog.debug("search text matches {}", inside);
+  }
   refreshRows();
   refreshChrome();
 }
 
 void FileBrowser::refreshSearch() { querySearch(); }
 
-// Adds the host's rows to the folder's own matches, which show at once; This PC shows the host's rows alone.
+// Adds the host's rows to the folder's own matches, which show at once; Home shows the host's rows alone.
 void FileBrowser::addSearchRows() {
   if (searchingEverywhere()) {
     m_rows.clear();
@@ -1313,21 +1419,29 @@ void FileBrowser::refreshChips() {
   if (m_host.search) {
     const bool pcPage = m_listingId == "this-pc";
     std::vector<ui::SegmentedOption> places;
-    if (!pcPage) { // a list such as Recents is no folder: its segment carries its name
-      places.push_back({.label = m_listing.has_value() ? m_listing->title : "This Folder"});
+    std::vector<SearchScope> scopes;
+    const auto offer = [&](std::string label, SearchScope what) {
+      places.push_back({.label = std::move(label)});
+      scopes.push_back(what);
+    };
+    if (m_listing.has_value() && !pcPage) { // a list such as Recents is no folder: its segment carries its name
+      offer(m_listing->title, SearchScope::Folder);
+    } else if (!pcPage) {
+      offer("This Level", SearchScope::Level);
+      offer("This Folder", SearchScope::Folder);
     }
-    places.push_back({.label = "This PC"});
-    const bool everywhere = !pcPage && m_searchScope == SearchScope::Everywhere;
+    offer("Home", SearchScope::Everywhere); // what the index covers
+    const auto picked = std::ranges::find(scopes, m_searchScope);
     auto scope = ui::segmented({
         .options = places,
-        .selectedIndex = everywhere ? 1 : 0,
+        .selectedIndex = picked == scopes.end() ? 0 : static_cast<std::size_t>(picked - scopes.begin()),
         .scale = s,
         // The new scope rebuilds this control, so it waits until the control's own click has ended.
         .onChange =
-            [this, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
-              DeferredCall::callLater([this, alive, index] {
+            [this, scopes, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
+              DeferredCall::callLater([this, alive, scope = scopes[index]] {
                 if (const auto live = alive.lock(); live != nullptr && *live) {
-                  setSearchScope(index == 0 ? SearchScope::Folder : SearchScope::Everywhere);
+                  setSearchScope(scope);
                 }
               });
             },
@@ -1460,6 +1574,19 @@ void FileBrowser::releaseChrome() {
   m_ui->searchClear = nullptr;
   m_ui->tools = nullptr;
   m_ui->searchBack = nullptr;
+  m_ui->accessoryPreferred = {};
+  releaseHeaderPath();
+}
+
+void FileBrowser::releaseHeaderPath() {
+  if (!m_ui->pathInHeader) {
+    return;
+  }
+  m_ui->pathRow = nullptr;
+  m_ui->segments.clear(); // drop targets
+  m_ui->chevrons.clear();
+  m_ui->pathFolded = {};
+  m_ui->pathShown.reset();
 }
 
 void FileBrowser::refreshSidebar() {
@@ -1474,17 +1601,31 @@ void FileBrowser::refreshSidebar() {
   std::vector<Entry> entries;
   const auto row = [&](Place place) { entries.push_back({.caption = {}, .place = std::move(place)}); };
   const auto caption = [&](const char* text) { entries.push_back({.caption = text, .place = std::nullopt}); };
-  const auto rowsOf = [&](Place::Group group) {
+  // Group rows the user did not hide; a group with none has no title either.
+  const auto shown = [&](Place::Group group) {
+    return [this, group](const Place& place) {
+      return place.group == group && !m_behavior.hiddenPlaces.contains(group == Place::Group::Tags ? std::string("tags") : place.id);
+    };
+  };
+  const auto rowsOf = [&](Place::Group group, const char* title) {
+    if (!std::ranges::any_of(m_options.extraPlaces, shown(group))) {
+      return;
+    }
+    if (title != nullptr) {
+      caption(title);
+    }
     for (const Place& place : m_options.extraPlaces) {
-      if (place.group == group) {
+      if (shown(group)(place)) {
         row(place);
       }
     }
   };
   caption("Favourites");
-  rowsOf(Place::Group::Favourites);
+  rowsOf(Place::Group::Favourites, nullptr);
   const fs::path home = g_get_home_dir();
-  row({.label = homeName(), .glyph = "home", .path = home, .art = "home"});
+  if (!m_behavior.hiddenPlaces.contains("home")) {
+    row({.label = homeName(), .glyph = "home", .path = home, .art = "home", .group = Place::Group::Favourites});
+  }
   const std::pair<GUserDirectory, std::pair<const char*, const char*>> dirs[] = {
       {G_USER_DIRECTORY_DESKTOP, {"Desktop", "desktop"}},
       {G_USER_DIRECTORY_DOCUMENTS, {"Documents", "documents"}},
@@ -1497,22 +1638,16 @@ void FileBrowser::refreshSidebar() {
     const char* path = g_get_user_special_dir(dir);
     std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
-    if (path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
-      row({.label = label.first, .glyph = "folder", .path = path, .art = label.second});
+    if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
+      row({.label = label.first, .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
     }
   }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Locations; })) {
-    caption("Locations");
-    rowsOf(Place::Group::Locations);
+  if (entries.size() == 1) {
+    entries.clear(); // every row under the title is hidden
   }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Tags; })) {
-    caption("Tags");
-    rowsOf(Place::Group::Tags);
-  }
-  if (std::ranges::any_of(m_options.extraPlaces, [](const Place& p) { return p.group == Place::Group::Last; })) {
-    caption(""); // a gap: the last group has no title
-    rowsOf(Place::Group::Last);
-  }
+  rowsOf(Place::Group::Locations, "Locations");
+  rowsOf(Place::Group::Tags, "Tags");
+  rowsOf(Place::Group::Last, ""); // a gap: the last group has no title
   std::vector<std::string> keys;
   for (const Entry& entry : entries) {
     keys.push_back(entry.place.has_value() ? std::format("{}\n{}", entry.place->id, entry.place->path.string())
@@ -1773,7 +1908,7 @@ void FileBrowser::fillSidebarRow(Node& node, const Place& place) {
     }));
     eject->setZIndex(1); // above the row's input area
   }
-  if (place.onReorder && !rail) {
+  if (place.group == Place::Group::Favourites && !rail) {
     Box* line = nullptr;
     row.addChild(ui::box({.out = &line,
                           .fill = colorSpecFromRole(ColorRole::Accent),
@@ -1815,6 +1950,30 @@ void FileBrowser::selectSidebarRow(bool animate) {
 }
 
 void FileBrowser::setPathBarAbove(bool above) { m_ui->pathBarAbove = above; }
+
+void FileBrowser::setPathInHeader(bool header) { m_ui->pathInHeader = header; }
+
+float FileBrowser::headerAccessoryPreferred(Renderer& renderer) const {
+  return m_ui->accessoryPreferred ? m_ui->accessoryPreferred(renderer) : 0.0F;
+}
+
+std::unique_ptr<Node> FileBrowser::buildHeaderPath() {
+  const float s = m_ui->scale;
+  // One 32 high field (fill_1, r8) in the title's place; its empty end belongs to the host's title click.
+  auto field = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * s, .fill = colorSpecFromRole(ColorRole::Fill1),
+                        .radius = Style::scaledRadius(Tokens::radiusR8, s), .minHeight = Tokens::sizeControlM * s,
+                        .maxHeight = Tokens::sizeControlM * s, .clipChildren = true});
+  auto path = std::make_unique<HeaderPath>(); // its own row: a new place replaces all of its children
+  path->setDirection(FlexDirection::Horizontal);
+  path->setAlign(FlexAlign::Center);
+  path->setFlexGrow(1.0F);
+  m_ui->pathRow = path.get();
+  m_ui->pathFolded = [row = path.get()] { return row->first; };
+  m_ui->pathShown.reset();
+  refreshPath();
+  field->addChild(std::move(path));
+  return field;
+}
 
 std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   const float s = m_ui->scale;
@@ -1881,7 +2040,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 
     auto listBox = ui::column({.out = &page.listBox, .align = FlexAlign::Stretch});
     // Mockup .thead: 32 high, text 16 from the pane edge like the rows, 500 12 label_2, columns as FileListRow.
-    auto header = ui::row({.align = FlexAlign::Center, .paddingH = FileListRow::textInset(s), .height = kListHeader * s});
+    auto header = ui::row({.out = &page.listHeader, .align = FlexAlign::Center, .paddingH = FileListRow::textInset(s), .height = kListHeader * s});
     const std::array<std::pair<const char*, FileSortKey>, 4> cols{
         {{"Name", FileSortKey::Name}, {"Date Modified", FileSortKey::Modified}, {"Size", FileSortKey::Size},
          {"Kind", FileSortKey::Kind}}};
@@ -1899,7 +2058,11 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
           .paddingLeft = c == 3 ? Tokens::componentFilesColumnKindPad * s : 0.0F,
           .height = kListHeader * s,
           .flexGrow = c == 0 ? 1.0F : 0.0F,
-          .onClick = [this, key = cols[c].second] { setSort(key); },
+          .onClick = [this, key = cols[c].second] {
+            if (!std::exchange(m_headerDragged, false)) {
+              setSort(key);
+            }
+          },
       }));
       if (Label* text = page.sortButtons[c]->label(); text != nullptr) {
         text->setFontWeight(FontWeight::Medium);
@@ -1947,6 +2110,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       page.extraHeaders[c]->setOnRightClickWithPointer(
           [this](float x, float y, std::uint32_t, std::uint32_t) { columnsMenu(x, y); });
     }
+    page.headerOrder = ListColumnLayout{}.order;
+    addColumnGrips(page, *header);
     listBox->addChild(std::move(header));
     page.listRule = listBox->addChild(ui::separator({.gradientEdges = false}));
     // Mockup .trows: 4 above the first row.
@@ -2132,6 +2297,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       if (m_ui->columnsFrom != nullptr) {
         layoutLeavingColumns(renderer, page.headerLine(), *m_ui->columnsFrom);
       }
+      placeColumnGrips(page);
       if (m_ui->slideFrom > w) { // it spans every width the motion shows
         page.listRule->arrange(renderer, LayoutRect{.x = Style::rtl() ? w - m_ui->slideFrom : 0.0F, .y = page.listRule->y(),
                                                     .width = m_ui->slideFrom, .height = page.listRule->height()});
@@ -2192,11 +2358,15 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                });
                              }}));
   path->addChild(std::move(chip));
-  path->addChild(ui::row({.out = &m_ui->pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s, .clipChildren = true,
-                          .flexGrow = 1.0F}));
+  if (!m_ui->pathInHeader) {
+    path->addChild(ui::row({.out = &m_ui->pathRow, .align = FlexAlign::Center, .gap = Tokens::spaceP4 * s,
+                            .clipChildren = true, .flexGrow = 1.0F}));
+    m_ui->pathShown.reset();
+  }
   path->addChild(ui::label({.out = &m_ui->status, .fontSize = Style::fontSizeCaption * s,
                             .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
-  path->addChild(ui::row({.out = &m_ui->selGrow, .flexGrow = 1.0F, .visible = false}));
+  // With the path in the header the status leads the bar and this takes the free width in every state.
+  path->addChild(ui::row({.out = &m_ui->selGrow, .flexGrow = 1.0F, .visible = m_ui->pathInHeader}));
   path->addChild(ui::slider({
       .out = &m_ui->zoom,
       .minValue = Tokens::componentFilesIconMin,
@@ -2424,19 +2594,28 @@ void FileBrowser::restoreRename() {
 
 FileBrowser::HistoryEntry FileBrowser::current() const { return {.path = m_location, .listing = m_listing}; }
 
-void FileBrowser::newTab() {
-  m_tabs[m_tab] = Tab{.entry = current(), .back = m_back, .forward = m_forward,
-                      .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
-  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab) + 1, Tab{.entry = current()});
-  ++m_tab;
-  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
-  m_back.clear();
-  m_forward.clear();
-  navigate(current(), Motion::None);
+FileBrowser::Tab FileBrowser::tabNow() const {
+  return Tab{.entry = current(), .back = m_back, .forward = m_forward,
+             .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
+}
+
+void FileBrowser::showTab(Tab tab) {
+  m_back = std::move(tab.back);
+  m_forward = std::move(tab.forward);
+  navigate(std::move(tab.entry), Motion::None, std::move(tab.selected));
   refreshTabs();
 }
 
-std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
+void FileBrowser::newTab() {
+  m_tabs[m_tab] = tabNow();
+  const std::size_t at = m_behavior.newTabAtEnd ? m_tabs.size() : m_tab + 1;
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(at), Tab{.entry = current()});
+  m_tab = at;
+  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
+  showTab(Tab{.entry = current()});
+}
+
+FileBrowser::SavedTab FileBrowser::savedTab(std::size_t index) const {
   const auto folders = [](const std::vector<HistoryEntry>& history) {
     std::vector<fs::path> out;
     for (const HistoryEntry& entry : history) {
@@ -2447,15 +2626,19 @@ std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
     out.erase(out.begin(), out.end() - static_cast<std::ptrdiff_t>(std::min(out.size(), kSavedHistory)));
     return out;
   };
+  const bool open = index == m_tab;
+  const HistoryEntry& entry = open ? current() : m_tabs[index].entry;
+  std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[index].forward);
+  return {.folder = entry.listing.has_value() ? fs::path() : entry.path,
+          .back = folders(open ? m_back : m_tabs[index].back),
+          .forward = std::move(forward)};
+}
+
+std::vector<FileBrowser::SavedTab> FileBrowser::savedTabs() const {
   std::vector<SavedTab> out;
   out.reserve(m_tabs.size());
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
-    const bool open = i == m_tab;
-    const HistoryEntry& entry = open ? current() : m_tabs[i].entry;
-    std::vector<fs::path> forward = folders(open ? m_forward : m_tabs[i].forward);
-    out.push_back({.folder = entry.listing.has_value() ? fs::path() : entry.path,
-                   .back = folders(open ? m_back : m_tabs[i].back),
-                   .forward = std::move(forward)});
+    out.push_back(savedTab(i));
   }
   return out;
 }
@@ -2510,39 +2693,143 @@ void FileBrowser::openInNewTab(std::size_t index) {
   if (m_waiting || index >= m_rows.size() || !m_rows[index]->isDir || !rowEnabled(*m_rows[index])) {
     return;
   }
-  const fs::path dir = pathOf(*m_rows[index]);
+  openPathInNewTab(pathOf(*m_rows[index]));
+}
+
+void FileBrowser::openPathInNewTab(const fs::path& dir) {
   newTab();
   jump(dir);
+}
+
+void FileBrowser::rememberClosed(Tab tab, std::size_t index) {
+  m_closedTabs.push_back({.tab = std::move(tab), .index = index});
+  if (m_closedTabs.size() > kClosedTabs) {
+    m_closedTabs.erase(m_closedTabs.begin());
+  }
 }
 
 bool FileBrowser::closeTab() {
   if (m_tabs.size() < 2) {
     return false;
   }
+  rememberClosed(tabNow(), m_tab);
   m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab));
   m_tab = std::min(m_tab, m_tabs.size() - 1);
   kLog.debug("tab close, now {} of {}", m_tab + 1, m_tabs.size());
-  Tab next = std::move(m_tabs[m_tab]);
-  m_back = std::move(next.back);
-  m_forward = std::move(next.forward);
-  navigate(std::move(next.entry), Motion::None, std::move(next.selected));
-  refreshTabs();
+  showTab(std::move(m_tabs[m_tab]));
   return true;
+}
+
+void FileBrowser::closeTabAt(std::size_t index) {
+  if (index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  if (index == m_tab) {
+    (void)closeTab();
+    return;
+  }
+  rememberClosed(std::move(m_tabs[index]), index);
+  m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(index));
+  m_tab -= index < m_tab ? 1 : 0;
+  kLog.debug("tab close, now {} of {}", m_tab + 1, m_tabs.size());
+  tabsChanged();
+}
+
+void FileBrowser::closeOtherTabs(std::size_t index) {
+  if (index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  selectTab(index);
+  for (std::size_t i = 0; i < m_tabs.size(); ++i) {
+    if (i != m_tab) {
+      rememberClosed(std::move(m_tabs[i]), i);
+    }
+  }
+  m_tabs.assign(1, Tab{});
+  m_tab = 0;
+  kLog.debug("tab close, now 1 of 1");
+  tabsChanged();
+}
+
+void FileBrowser::duplicateTab(std::size_t index) {
+  if (index >= m_tabs.size()) {
+    return;
+  }
+  m_tabs[m_tab] = tabNow();
+  Tab copy = m_tabs[index];
+  m_tab = index + 1;
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab), Tab{});
+  kLog.debug("tab new {} of {}", m_tab + 1, m_tabs.size());
+  showTab(std::move(copy));
+}
+
+void FileBrowser::moveTab(std::size_t from, std::size_t to) {
+  if (from >= m_tabs.size() || to >= m_tabs.size() || from == to) {
+    return;
+  }
+  Tab moved = std::move(m_tabs[from]);
+  m_tabs.erase(m_tabs.begin() + static_cast<std::ptrdiff_t>(from));
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+  if (m_tab == from) {
+    m_tab = to;
+  } else {
+    m_tab -= from < m_tab ? 1 : 0;
+    m_tab += to <= m_tab ? 1 : 0;
+  }
+  kLog.debug("tab move {} to {}", from + 1, to + 1);
+  tabsChanged();
+}
+
+void FileBrowser::moveTabToWindow(std::size_t index) {
+  if (!m_host.tabToWindow || index >= m_tabs.size() || m_tabs.size() < 2) {
+    return;
+  }
+  const SavedTab tab = savedTab(index);
+  if (tab.folder.empty()) {
+    return; // Recents, the Trash: a window opens on a folder
+  }
+  kLog.debug("tab to window {}", tab.folder.string());
+  closeTabAt(index);
+  m_closedTabs.pop_back(); // it lives on in its window
+  m_host.tabToWindow(tab);
+}
+
+bool FileBrowser::reopenTab() {
+  if (m_closedTabs.empty()) {
+    return false;
+  }
+  ClosedTab closed = std::move(m_closedTabs.back());
+  m_closedTabs.pop_back();
+  m_tabs[m_tab] = tabNow();
+  m_tab = std::min(closed.index, m_tabs.size());
+  m_tabs.insert(m_tabs.begin() + static_cast<std::ptrdiff_t>(m_tab), Tab{});
+  kLog.debug("tab reopen {} of {}", m_tab + 1, m_tabs.size());
+  showTab(std::move(closed.tab));
+  return true;
+}
+
+void FileBrowser::setTabsAlways(bool always) {
+  if (m_tabsAlways != always) {
+    m_tabsAlways = always;
+    refreshTabs();
+  }
+}
+
+void FileBrowser::tabsChanged() {
+  refreshTabs();
+  if (m_host.changed) {
+    m_host.changed(); // the host saves the tabs
+  }
 }
 
 void FileBrowser::selectTab(std::size_t index) {
   if (index >= m_tabs.size() || index == m_tab) {
     return;
   }
-  m_tabs[m_tab] = Tab{.entry = current(), .back = m_back, .forward = m_forward,
-                      .selected = std::vector<std::string>(m_selected.begin(), m_selected.end())};
+  m_tabs[m_tab] = tabNow();
   m_tab = index;
   kLog.debug("tab select {} of {}", m_tab + 1, m_tabs.size());
-  Tab next = std::move(m_tabs[m_tab]);
-  m_back = std::move(next.back);
-  m_forward = std::move(next.forward);
-  navigate(std::move(next.entry), Motion::None, std::move(next.selected));
-  refreshTabs();
+  showTab(std::move(m_tabs[m_tab]));
 }
 
 void FileBrowser::stepTab(int delta) {
@@ -2553,16 +2840,32 @@ void FileBrowser::stepTab(int delta) {
   selectTab(static_cast<std::size_t>(((static_cast<int>(m_tab) + delta) % n + n) % n));
 }
 
+std::string FileBrowser::tabTitle(std::size_t index) const {
+  const HistoryEntry entry = index == m_tab ? current() : m_tabs[index].entry;
+  if (entry.listing.has_value()) {
+    return entry.listing->title;
+  }
+  return entry.path == fs::path(g_get_home_dir()) ? homeName()
+      : entry.path.has_filename()                 ? entry.path.filename().string()
+                                                  : entry.path.string(); // "/"
+}
+
 void FileBrowser::refreshTabs() {
   Flex* strip = m_ui->tabStrip;
   if (strip == nullptr) {
     return;
   }
   const float s = m_ui->scale;
+  if (std::ranges::contains(m_ui->tabs, m_placeCue)) {
+    m_placeCue = nullptr;
+  }
+  m_ui->tabs.clear();
+  m_ui->tabLine = nullptr;
   while (!strip->children().empty()) {
     (void)strip->removeChild(strip->children().back().get());
   }
-  const bool shown = m_tabs.size() >= 2;
+  // The Gallery is full-bleed: there the strip shows only when there is a choice.
+  const bool shown = m_tabs.size() >= 2 || (m_tabsAlways && m_options.view != View::Gallery);
   strip->setVisible(shown);
   strip->setParticipatesInLayout(shown);
   if (!shown) {
@@ -2571,13 +2874,6 @@ void FileBrowser::refreshTabs() {
     }
     return;
   }
-  const auto titleOf = [this](std::size_t i) {
-    const HistoryEntry& e = i == m_tab ? current() : m_tabs[i].entry;
-    if (e.listing.has_value()) {
-      return e.listing->title;
-    }
-    return e.path == fs::path(g_get_home_dir()) ? homeName() : e.path.filename().string();
-  };
   // Mockup .tab: 32 high r8, padding 0 8, gap 8, 500 12; off = fill_1 label_2, on = lens + 0.5 stroke label_1.
   for (std::size_t i = 0; i < m_tabs.size(); ++i) {
     const bool on = i == m_tab;
@@ -2597,22 +2893,79 @@ void FileBrowser::refreshTabs() {
     tab->setClipChildren(true);
     const ColorSpec ink = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2);
     tab->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbolInline * s, .color = ink}));
-    tab->addChild(ui::label({.text = titleOf(i), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
+    tab->addChild(ui::label({.text = tabTitle(i), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
                              .color = ink, .maxLines = 1, .ellipsize = TextEllipsize::Middle, .flexGrow = 1.0F}));
     auto areaOwned = ui::inputArea({.cursorShape = CursorShape::Default, .participatesInLayout = false});
     tab->area = areaOwned.get();
-    areaOwned->setOnClick([this, i](const InputArea::PointerData&) {
-      DeferredCall::callLater([this, i, alive = std::weak_ptr<bool>(m_alive)] {
+    // Left selects, or drags: along the strip to a new place, off it into a window. Middle closes, right has the menu.
+    struct Drag {
+      bool down = false;
+      bool moving = false;
+      float x = 0.0F;
+      float y = 0.0F;
+    };
+    auto drag = std::make_shared<Drag>();
+    const auto later = [this](std::function<void()> run) { // the strip is built again, which destroys this tab
+      DeferredCall::callLater([run = std::move(run), alive = std::weak_ptr<bool>(m_alive)] {
         if (!alive.expired()) {
-          selectTab(i);
+          run();
         }
       });
+    };
+    areaOwned->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}));
+    areaOwned->setOnPress([this, i, drag, later, body = tab.get()](const InputArea::PointerData& d) {
+      if (d.button != BTN_LEFT) {
+        return;
+      }
+      if (d.pressed) {
+        *drag = {.down = true, .moving = false, .x = d.sceneX, .y = d.sceneY};
+        return;
+      }
+      drag->down = false;
+      if (!drag->moving) {
+        return;
+      }
+      body->setOpacity(1.0F);
+      const auto to = markTabDrop(i, std::pair{d.sceneX, d.sceneY});
+      (void)markTabDrop(i, std::nullopt);
+      if (to.has_value()) {
+        later([this, i, to = *to] { moveTab(i, to); });
+      } else {
+        later([this, i] { moveTabToWindow(i); });
+      }
+    });
+    areaOwned->setOnMotion([this, i, drag, s, body = tab.get()](const InputArea::PointerData& d) {
+      if (drag->down && !drag->moving && m_tabs.size() > 1 &&
+          std::hypot(d.sceneX - drag->x, d.sceneY - drag->y) > Style::dragStartThreshold * s) {
+        drag->moving = true;
+      }
+      if (drag->moving) {
+        // Off the strip the tab fades: a release there gives it a window of its own.
+        body->setOpacity(markTabDrop(i, std::pair{d.sceneX, d.sceneY}).has_value() ? 1.0F : 0.5F);
+      }
+    });
+    areaOwned->setOnClick([this, i, drag, later](const InputArea::PointerData& d) {
+      if (std::exchange(drag->moving, false)) {
+        return;
+      }
+      if (d.button == BTN_RIGHT) {
+        tabMenu(i, d.sceneX, d.sceneY);
+      } else if (d.button == BTN_MIDDLE) {
+        later([this, i] { closeTabAt(i); });
+      } else {
+        later([this, i] { selectTab(i); });
+      }
     });
     Accessible& a = areaOwned->accessibleState();
     a.role = AccessibleRole::Tab;
-    a.name = titleOf(i);
+    a.name = tabTitle(i);
     a.selected = on;
     tab->addChild(std::move(areaOwned));
+    m_ui->tabs.push_back(tab.get());
+    if (m_tabs.size() < 2) { // closing the last tab closes the window, which has its own button
+      strip->addChild(std::move(tab));
+      break;
+    }
     Button* close = nullptr;
     tab->addChild(ui::button({
         .out = &close,
@@ -2627,8 +2980,7 @@ void FileBrowser::refreshTabs() {
             [this, i] {
               DeferredCall::callLater([this, i, alive = std::weak_ptr<bool>(m_alive)] {
                 if (!alive.expired()) {
-                  selectTab(i);
-                  (void)closeTab();
+                  closeTabAt(i);
                 }
               });
             },
@@ -2650,9 +3002,86 @@ void FileBrowser::refreshTabs() {
                    }
                  }); },
   }));
+  Box* line = nullptr;
+  strip->addChild(ui::box({.out = &line, .fill = colorSpecFromRole(ColorRole::Accent),
+                           .radius = Style::focusRingWidth * s / 2.0F, .width = Style::focusRingWidth * s,
+                           .height = Tokens::sizeControlM * s, .visible = false, .participatesInLayout = false}));
+  m_ui->tabLine = line;
   if (m_host.invalidate) {
     m_host.invalidate();
   }
+}
+
+std::optional<std::size_t> FileBrowser::markTabDrop(std::size_t from, std::optional<std::pair<float, float>> scene) {
+  const Flex* strip = m_ui->tabStrip;
+  std::optional<std::size_t> to;
+  bool move = false;
+  float x = 0.0F;
+  float y = 0.0F;
+  const float s = m_ui->scale;
+  // Half a strip of slack above and below: a drag along the strip is rarely level.
+  if (scene.has_value() && strip != nullptr && from < m_ui->tabs.size() &&
+      [&] {
+        (void)Node::mapFromScene(strip, scene->first, scene->second, x, y); // false off the strip, with x and y set
+        return y > -strip->height() / 2.0F && y < strip->height() * 1.5F;
+      }()) {
+    std::size_t before = m_ui->tabs.size();
+    for (std::size_t i = 0; i < m_ui->tabs.size(); ++i) {
+      if (x < m_ui->tabs[i]->x() + m_ui->tabs[i]->width() / 2.0F) {
+        before = i;
+        break;
+      }
+    }
+    to = before > from ? before - 1 : before;
+    move = *to != from;
+    if (move && m_ui->tabLine != nullptr) {
+      const Node* next = before < m_ui->tabs.size() ? m_ui->tabs[before] : m_ui->tabs.back();
+      const float edge = before < m_ui->tabs.size() ? next->x() : next->x() + next->width() + Tokens::spaceP4 * s;
+      m_ui->tabLine->setPosition(edge - (Tokens::spaceP4 * s + m_ui->tabLine->width()) / 2.0F, next->y());
+    }
+  }
+  if (m_ui->tabLine != nullptr) {
+    m_ui->tabLine->setVisible(move);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+  return to;
+}
+
+void FileBrowser::tabMenu(std::size_t index, float sceneX, float sceneY) {
+  if (!m_host.contextMenu || index >= m_tabs.size()) {
+    return;
+  }
+  enum Id : std::int32_t { New = 1, Duplicate, ToWindow, Reopen, Close, CloseOthers };
+  const bool several = m_tabs.size() > 1;
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = New, .label = "New Tab", .shortcut = "Ctrl+T", .glyph = "plus"});
+  entries.push_back({.id = Duplicate, .label = "Duplicate Tab", .glyph = "copy"});
+  if (m_host.tabToWindow) {
+    entries.push_back({.id = ToWindow, .label = "Move to New Window",
+                       .enabled = several && !savedTab(index).folder.empty(), .glyph = "app-window"});
+  }
+  entries.push_back({.id = Reopen, .label = "Reopen Closed Tab", .shortcut = "Ctrl+Shift+T",
+                     .enabled = canReopenTab(), .glyph = "history"});
+  entries.push_back({.separator = true});
+  entries.push_back({.id = Close, .label = "Close Tab", .shortcut = "Ctrl+W", .enabled = several, .glyph = "x"});
+  entries.push_back({.id = CloseOthers, .label = "Close Other Tabs", .enabled = several});
+  kLog.debug("menu tab {}", index + 1);
+  m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, index](std::int32_t id) {
+    switch (id) {
+    case New:
+      selectTab(index); // the new tab opens beside this one
+      newTab();
+      break;
+    case Duplicate: duplicateTab(index); break;
+    case ToWindow: moveTabToWindow(index); break;
+    case Reopen: (void)reopenTab(); break;
+    case Close: closeTabAt(index); break;
+    case CloseOthers: closeOtherTabs(index); break;
+    default: break;
+    }
+  });
 }
 
 void FileBrowser::pushHistory() {
@@ -2746,6 +3175,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
     if (const auto v = m_host.viewFor(m_location)) {
       m_applyingView = true;
       m_sort = v->sort;
+      m_sort.foldersFirst = m_behavior.foldersFirst;
       m_options.showHidden = v->showHidden;
       m_group = v->group;
       m_extensions = v->extensions;
@@ -2786,7 +3216,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   kLog.debug("location {}", m_listing.has_value() ? m_listingId : m_location.string());
   attachModel();
   refreshSidebar();
-  if (m_tabs.size() > 1) {
+  if (m_tabs.size() > 1 || m_tabsAlways) {
     refreshTabs();
   }
   notifyChanged();
@@ -3288,7 +3718,7 @@ void FileBrowser::refreshRows() {
       std::unique_ptr<Node> action;
       if (searchAll) {
         // The wider search shows another empty view or none: it starts after the click returns.
-        action = ui::button({.text = std::string("Search This PC"), .variant = ButtonVariant::Default, .onClick = [this] {
+        action = ui::button({.text = std::string("Search Home"), .variant = ButtonVariant::Default, .onClick = [this] {
                                DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
                              }});
       }
@@ -3297,7 +3727,7 @@ void FileBrowser::refreshRows() {
     };
     if (page.status == "empty" && !m_filter.empty()) {
       setEmpty("search", std::format("No results for “{}”", m_filter),
-               searchingEverywhere() ? std::string("Searched This PC.")
+               searchingEverywhere() ? std::string("Searched your home folder.")
                : searchingHost()     ? std::format("Searched {} and the folders inside it.", title())
                                      : std::format("Searched {}.", title()),
                m_host.search && !searchingEverywhere());
@@ -3470,7 +3900,19 @@ void FileBrowser::syncListHeader() {
   static constexpr std::array kNames{"Name", "Date Modified", "Size", "Kind"};
   const bool where = searchingHost();
   const FileListRow::Columns cols =
-      FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns);
+      FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns, m_listLayout.get());
+  if (const auto order = m_listLayout != nullptr ? m_listLayout->order : ListColumnLayout{}.order;
+      page.listHeader != nullptr && order != page.headerOrder) {
+    page.headerOrder = order;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      page.listHeader->insertChildAt(2 + i, page.listHeader->removeChild(page.columnHeader(order[i]))); // after Name and Where
+    }
+  }
+  for (std::uint8_t c = 0; c < ListColumnLayout::kCount; ++c) {
+    if (Button* b = page.columnHeader(c); b != nullptr) {
+      b->setPadding(0.0F, 0.0F, 0.0F, FileListRow::leadPad(c, cols, m_listLayout.get(), ui.scale));
+    }
+  }
   const std::array<float, 4> widths{0.0F, cols.date, cols.size, cols.kind};
   const std::array<float, 3> extra{cols.dimensions, cols.duration, cols.artist};
   for (std::size_t c = 0; c < extra.size(); ++c) {
@@ -3521,68 +3963,22 @@ void FileBrowser::refreshChrome() {
   if (ui.selChip != nullptr) {
     const bool chip = selecting && !ui.pathBarAbove;
     ui.selChip->setVisible(chip);
-    ui.selGrow->setVisible(chip || ownCrumbs);
-    ui.pathRow->setVisible(!chip && !ownCrumbs);
+    ui.selGrow->setVisible(chip || ui.pathInHeader || ownCrumbs);
+    if (ui.pathRow != nullptr && !ui.pathInHeader) {
+      ui.pathRow->setVisible(!chip && !ownCrumbs);
+    }
     ui.selCount->setText(std::format("{} selected", m_selected.size()));
   }
   syncListHeader();
 
-  if (ui.pathRow != nullptr) {
-    while (!ui.pathRow->children().empty()) {
-      (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
-    }
-    ui.segments.clear();
-    if (!ownCrumbs && m_listing.has_value()) {
-      ui.pathRow->addChild(ui::label({.text = m_listing->title, .fontSize = Style::fontSizeCaption * s,
-                                      .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label1)}));
-    } else if (!ownCrumbs) {
-      const auto segments = pathSegments(m_location);
-      for (std::size_t i = 0; i < segments.size(); ++i) {
-        if (i > 0) {
-          ui.pathRow->addChild(ui::glyph({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbolInline * s,
-                                          .color = colorSpecFromRole(ColorRole::Label1)}));
-        }
-        const bool last = i + 1 == segments.size();
-        Button* segment = nullptr;
-        const Button::ButtonStateColors text{.bg = clearColorSpec(), .border = clearColorSpec(),
-                                             .label = colorSpecFromRole(last ? ColorRole::Label1 : ColorRole::Label2)};
-        Button::ButtonStateColors hover = text;
-        hover.bg = colorSpecFromRole(ColorRole::Fill1);
-        ui.pathRow->addChild(ui::button({
-            .out = &segment,
-            .text = segments[i].first,
-            .fontSize = Style::fontSizeCaption * s,
-            .variant = ButtonVariant::Ghost,
-            .customPalette = Button::ButtonPalette{.normal = text, .hover = last ? text : hover, .pressed = text,
-                                                   .disabled = text},
-            .paddingH = Tokens::spaceP4 * s,
-            .radius = Style::scaledRadius(Tokens::radiusR4, s),
-            .height = Tokens::sizeControlS * s,
-            .onClick = [this, path = segments[i].second, last] {
-              if (last) {
-                return;
-              }
-              DeferredCall::callLater([this, path, alive = std::weak_ptr<bool>(m_alive)] {
-                if (!alive.expired()) {
-                  go(path);
-                }
-              });
-            },
-        }));
-        if (Label* label = segment->label(); label != nullptr) {
-          label->setFontWeight(FontWeight::Medium);
-        }
-        ui.segments.emplace_back(segment, segments[i].second);
-      }
-    }
-  }
+  refreshPath();
   if (ownCrumbs) {
     // Mockup .crumb: 500 12 label_2, 12 px chevrons; the last part 600 label_1, accent text in the active pane.
     while (!ui.crumbRow->children().empty()) {
       (void)ui.crumbRow->removeChild(ui.crumbRow->children().back().get());
     }
     const auto parts = m_listing.has_value() ? std::vector<std::pair<std::string, fs::path>>{{m_listing->title, {}}}
-                                             : pathSegments(m_location);
+                                             : pathSegments(m_location, m_behavior.fullPath);
     for (std::size_t i = 0; i < parts.size(); ++i) {
       const bool last = i + 1 == parts.size();
       if (i > 0) {
@@ -3617,6 +4013,9 @@ void FileBrowser::refreshChrome() {
         text += " · Not updating live";
       }
     }
+    if (!m_statusNote.empty() && !selecting) {
+      text += "   " + m_statusNote;
+    }
     if (!m_statusSuffix.empty()) {
       text += "   " + m_statusSuffix;
     }
@@ -3625,6 +4024,238 @@ void FileBrowser::refreshChrome() {
   if (m_host.invalidate) {
     m_host.invalidate();
   }
+}
+
+void FileBrowser::refreshPath() {
+  Ui& ui = *m_ui;
+  if (ui.pathRow == nullptr) {
+    return;
+  }
+  // A selection change keeps the parts: only another place or scale builds them again.
+  std::pair<std::string, float> key{m_listing.has_value() ? "listing:" + m_listing->title : m_location.string(), ui.scale};
+  if (ui.pathShown == key) {
+    return;
+  }
+  ui.pathShown = std::move(key);
+  const float s = ui.scale;
+  const bool header = ui.pathInHeader;
+  auto* field = header ? static_cast<HeaderPath*>(ui.pathRow) : nullptr;
+  while (!ui.pathRow->children().empty()) {
+    (void)ui.pathRow->removeChild(ui.pathRow->children().back().get());
+  }
+  ui.segments.clear();
+  ui.chevrons.clear();
+  if (field != nullptr) {
+    field->forget();
+  }
+  const float fontSize = (header ? Style::fontSizeBody : Style::fontSizeCaption) * s;
+  if (m_listing.has_value()) {
+    auto title = ui::label({.text = m_listing->title, .fontSize = fontSize,
+                            .fontWeight = header ? FontWeight::SemiBold : FontWeight::Medium,
+                            .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End});
+    if (header) {
+      auto pad = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * s});
+      pad->addChild(std::move(title));
+      ui.pathRow->addChild(std::move(pad));
+    } else {
+      ui.pathRow->addChild(std::move(title));
+    }
+    return;
+  }
+  const ColorSpec clear = clearColorSpec();
+  const auto partColors = [&clear](ColorRole ink, bool lit) {
+    const Button::ButtonStateColors rest{.bg = clear, .border = clear, .label = colorSpecFromRole(ink)};
+    Button::ButtonStateColors over = rest;
+    over.bg = colorSpecFromRole(ColorRole::Fill1);
+    return Button::ButtonPalette{.normal = rest, .hover = lit ? over : rest, .pressed = rest, .disabled = rest};
+  };
+  // A press on a part may end in a navigation that builds the path again: every action runs after the callback.
+  const auto later = [this](std::function<void()> run) {
+    DeferredCall::callLater([run = std::move(run), alive = std::weak_ptr<bool>(m_alive)] {
+      if (!alive.expired()) {
+        run();
+      }
+    });
+  };
+  const auto segments = pathSegments(m_location, m_behavior.fullPath);
+  if (field != nullptr) {
+    Button* more = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &more,
+        .text = std::string("…"),
+        .fontSize = fontSize,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(ColorRole::Label2, true),
+        .tooltip = std::string("Show the Folders Above"),
+        .paddingH = Tokens::spaceP4 * s,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .height = Tokens::sizeControlS * s,
+    }));
+    more->setOnClick([this, more] { foldedMenu(more); });
+    field->more = more;
+  }
+  for (std::size_t i = 0; i < segments.size(); ++i) {
+    const bool last = i + 1 == segments.size();
+    const fs::path& dir = segments[i].second;
+    if (i > 0 && !header) {
+      ui.pathRow->addChild(ui::glyph({.glyph = std::string("chevron-right"), .glyphSize = Tokens::sizeSymbolInline * s,
+                                      .color = colorSpecFromRole(ColorRole::Label1)}));
+    }
+    Button* part = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &part,
+        .text = segments[i].first,
+        .fontSize = fontSize,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(last ? ColorRole::Label1 : ColorRole::Label2, !last || (header && m_host.pathTyped)),
+        .paddingH = Tokens::spaceP4 * s,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .height = Tokens::sizeControlS * s,
+        .onClick = [this, later, dir, last] {
+          if (!last) {
+            later([this, dir] { go(dir); });
+          } else if (m_ui->pathInHeader && m_host.pathTyped) {
+            m_host.pathTyped({}); // a long path leaves no empty end to click
+          }
+        },
+    }));
+    if (Label* label = part->label(); label != nullptr) {
+      label->setFontWeight(header && last ? FontWeight::SemiBold : FontWeight::Medium);
+    }
+    ui.segments.emplace_back(part, dir);
+    if (field == nullptr) {
+      continue;
+    }
+    field->parts.push_back(part);
+    part->setOnRightClickWithPointer(
+        [this, dir](float x, float y, std::uint32_t, std::uint32_t) { partMenu(dir, x, y); });
+    // Middle click opens the part in a new tab, as on a folder in the view.
+    part->setOnMiddleClick([this, later, dir] { later([this, dir] { openPathInNewTab(dir); }); });
+    if (last) {
+      continue;
+    }
+    Button* chevron = nullptr;
+    ui.pathRow->addChild(ui::button({
+        .out = &chevron,
+        .glyph = std::string("chevron-right"),
+        .glyphSize = Tokens::sizeSymbolInline * s,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = partColors(ColorRole::Label2, true),
+        .tooltip = "Folders in " + segments[i].first,
+        .paddingH = 0.0F,
+        .radius = Style::scaledRadius(Tokens::radiusR4, s),
+        .width = Tokens::spaceP20 * s,
+        .height = Tokens::sizeControlS * s,
+    }));
+    chevron->setOnClick([this, dir, child = segments[i + 1].second, chevron] { subfolderMenu(dir, child, chevron); });
+    chevron->setTabStop(false); // Tab walks the parts; the menu is a shortcut for the pointer
+    field->chevrons.push_back(chevron);
+    ui.chevrons.emplace_back(chevron, dir);
+  }
+}
+
+void FileBrowser::partMenu(const fs::path& dir, float sceneX, float sceneY) {
+  if (!m_host.contextMenu) {
+    return;
+  }
+  std::vector<ContextMenuControlEntry> entries;
+  entries.push_back({.id = 0, .label = "Open", .enabled = dir != m_location, .glyph = "folder-open"});
+  constexpr std::int32_t kOpenIn = 10;
+  if (m_host.openInEntry) {
+    entries.push_back(m_host.openInEntry(dir, kOpenIn));
+  } else {
+    entries.push_back({.id = 1, .label = "Open in New Tab", .glyph = "plus"});
+  }
+  if (m_host.copyPath) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = 2, .label = "Copy Path", .glyph = "copy"});
+  }
+  m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, dir](std::int32_t id) {
+    if (id == 0) {
+      go(dir);
+    } else if (id == 1) {
+      openPathInNewTab(dir);
+    } else if (id == 2) {
+      m_host.copyPath(dir);
+    } else if (id >= kOpenIn) {
+      m_host.openIn(dir, id - kOpenIn);
+    }
+  });
+}
+
+void FileBrowser::foldedMenu(const Node* anchor) {
+  const std::size_t hidden = m_ui->pathFolded ? m_ui->pathFolded() : 0;
+  if (hidden == 0 || !m_host.contextMenu) {
+    return;
+  }
+  const auto segments = pathSegments(m_location, m_behavior.fullPath);
+  std::vector<ContextMenuControlEntry> entries;
+  std::vector<fs::path> dirs;
+  for (std::size_t i = std::min(hidden, segments.size()); i-- > 0;) { // the nearest folder first
+    entries.push_back({.id = static_cast<std::int32_t>(dirs.size()), .label = segments[i].first, .glyph = "folder"});
+    dirs.push_back(segments[i].second);
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(anchor, x, y);
+  m_host.contextMenu(std::move(entries), x, y + anchor->height(), [this, dirs = std::move(dirs)](std::int32_t id) {
+    if (id >= 0 && static_cast<std::size_t>(id) < dirs.size()) {
+      go(dirs[static_cast<std::size_t>(id)]);
+    }
+  });
+}
+
+void FileBrowser::subfolderMenu(const fs::path& dir, const fs::path& child, const Node* anchor) {
+  if (!m_host.contextMenu) {
+    return;
+  }
+  // The names are read on a worker: a folder on a hung mount must not freeze the window. The place is taken now, as
+  // the path may be built again before they are in.
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(anchor, x, y);
+  y += anchor->height();
+  BlockingPool::instance().run([this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    constexpr std::size_t kRead = 16384; // entries looked at
+    constexpr std::size_t kShown = 500;
+    std::vector<std::string> names;
+    std::error_code ec;
+    std::size_t read = 0;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end && read++ < kRead; it.increment(ec)) {
+      std::error_code entry; // its own code: a broken link must not end the walk
+      std::string name = it->path().filename().string();
+      if ((hidden || !name.starts_with('.')) && it->is_directory(entry)) {
+        names.push_back(std::move(name));
+      }
+    }
+    std::ranges::sort(names, [](const std::string& a, const std::string& b) {
+      const std::string foldedA = TypeAhead::fold(a);
+      const std::string foldedB = TypeAhead::fold(b);
+      return foldedA != foldedB ? foldedA < foldedB : a < b;
+    });
+    names.resize(std::min(names.size(), kShown));
+    DeferredCall::callLater([this, dir, child, x, y, from, names = std::move(names), alive]() mutable {
+      if (alive.expired() || m_location != from) {
+        return; // the window went elsewhere while the folder was read
+      }
+      std::vector<ContextMenuControlEntry> entries;
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        entries.push_back({.id = static_cast<std::int32_t>(i), .label = names[i], .checkmark = true,
+                           .toggleState = dir / names[i] == child ? 1 : 0, .ellipsize = TextEllipsize::Middle});
+      }
+      if (entries.empty()) {
+        entries.push_back({.id = -1, .label = "No Folders", .enabled = false});
+      }
+      kLog.debug("path menu {} {}", dir.string(), names.size());
+      m_host.contextMenu(std::move(entries), x, y, [this, dir, names = std::move(names)](std::int32_t id) {
+        if (id >= 0 && static_cast<std::size_t>(id) < names.size()) {
+          go(dir / names[static_cast<std::size_t>(id)]);
+        }
+      });
+    });
+  });
 }
 
 void FileBrowser::readFreeSpace() {
@@ -3649,6 +4280,13 @@ void FileBrowser::readFreeSpace() {
       }
     });
   });
+}
+
+void FileBrowser::setStatusNote(std::string note) {
+  if (note != m_statusNote) {
+    m_statusNote = std::move(note);
+    refreshChrome();
+  }
 }
 
 void FileBrowser::setStatusSuffix(std::string suffix) {
@@ -4024,6 +4662,222 @@ void FileBrowser::setListColumns(std::uint8_t columns) {
   saveView();
 }
 
+void FileBrowser::setListLayout(const ListColumnLayout& layout) {
+  if (layout == (m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{})) {
+    return;
+  }
+  m_listLayout = layout == ListColumnLayout{} ? nullptr : std::make_shared<const ListColumnLayout>(layout);
+  syncListHeader();
+  rebindPages();
+}
+
+void FileBrowser::columnsSettled() {
+  const ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+  std::string text;
+  for (const std::uint8_t column : layout.order) {
+    text += std::format("{}{}:{:.0f}", text.empty() ? "" : " ", column, layout.width[column]);
+  }
+  kLog.debug("list layout {}", text);
+  if (m_host.listLayoutChanged) {
+    m_host.listLayoutChanged(layout);
+  }
+}
+
+void FileBrowser::folderSizesChanged() {
+  if (m_options.view == View::List) {
+    rebindPages();
+  }
+}
+
+// A drag of a column's title moves the column; a plain click still sorts.
+void FileBrowser::wireColumnHeader(Page& page, std::uint8_t column) {
+  struct Drag {
+    bool down = false;
+    bool moving = false;
+    float from = 0.0F;
+    std::size_t to = 0; // among the columns shown
+  };
+  auto drag = std::make_shared<Drag>();
+  Button* button = page.columnHeader(column);
+  const auto shown = [&page] {
+    std::vector<std::uint8_t> out;
+    for (const std::uint8_t c : page.headerOrder) {
+      if (const Button* b = page.columnHeader(c); b->visible() && b->participatesInLayout()) {
+        out.push_back(c);
+      }
+    }
+    return out;
+  };
+  button->setOnPointerMotion([this, &page, drag, button, shown](float x, float) {
+    if (!drag->down) {
+      return;
+    }
+    if (!drag->moving && std::abs(x - drag->from) <= Style::dragStartThreshold * m_ui->scale) {
+      return;
+    }
+    drag->moving = true;
+    const float at = button->x() + x;
+    drag->to = 0;
+    for (const std::uint8_t c : shown()) {
+      const Button* b = page.columnHeader(c);
+      const float middle = b->x() + b->width() / 2.0F;
+      drag->to += (Style::rtl() ? at < middle : at > middle) ? 1U : 0U;
+    }
+    showColumnLine(page, drag->to);
+  });
+  button->setOnPress([this, &page, drag, shown, column](float x, float, bool pressed) {
+    if (pressed) {
+      *drag = {.down = !searchingHost(), .from = x};
+      m_headerDragged = false;
+      return;
+    }
+    const bool moved = drag->moving;
+    drag->down = drag->moving = false;
+    if (!moved) {
+      return;
+    }
+    m_headerDragged = true;
+    showColumnLine(page, std::nullopt);
+    const auto now = shown();
+    ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+    std::vector<std::uint8_t> order(layout.order.begin(), layout.order.end());
+    // Before the column that is there now; past the last one shown: right after it.
+    const std::optional<std::uint8_t> next = drag->to < now.size() ? std::optional(now[drag->to]) : std::nullopt;
+    if (next == column || (!next.has_value() && now.back() == column)) {
+      return;
+    }
+    std::erase(order, column);
+    order.insert(next.has_value() ? std::ranges::find(order, *next) : std::next(std::ranges::find(order, now.back())), column);
+    std::ranges::copy(order, layout.order.begin());
+    DeferredCall::callLater([this, layout, alive = std::weak_ptr<bool>(m_alive)] { // the button that moves is in this event
+      if (!alive.expired()) {
+        setListLayout(layout);
+        columnsSettled();
+      }
+    });
+  });
+}
+
+// The line between two columns takes a drag: it follows the pointer, so what one side gains the other gives. The name
+// takes the rest of the row, so beside it only the column changes. A double click gives both their own width again.
+void FileBrowser::addColumnGrips(Page& page, Flex& header) {
+  const float s = m_ui->scale;
+  header.addChild(ui::box({.out = &page.columnLine, .fill = colorSpecFromRole(ColorRole::Accent),
+                           .radius = Style::focusRingWidth * s / 2.0F, .width = Style::focusRingWidth * s,
+                           .height = Tokens::spaceP20 * s, .visible = false, .participatesInLayout = false}));
+  for (std::uint8_t c = 0; c < ListColumnLayout::kCount; ++c) {
+    wireColumnHeader(page, c);
+    struct Drag {
+      bool down = false;
+      float from = 0.0F;
+      float width = 0.0F;
+      float nameRoom = 0.0F; // what the name can give
+      std::optional<std::uint8_t> before;
+      float beforeWidth = 0.0F;
+      std::uint32_t pressed = 0; // when, for the double click
+    };
+    auto drag = std::make_shared<Drag>();
+    auto grip = ui::inputArea({.out = &page.columnGrips[c], .cursorShape = CursorShape::ColResize, .focusable = false,
+                               .width = Tokens::spaceP8 * s, .height = kListHeader * s, .zIndex = 1, .visible = false,
+                               .participatesInLayout = false});
+    grip->setOnPress([this, &page, drag, c](const InputArea::PointerData& d) {
+      if (d.button != BTN_LEFT) {
+        return;
+      }
+      const float scale = m_ui->scale;
+      if (!d.pressed) {
+        if (std::exchange(drag->down, false)) {
+          columnsSettled();
+        }
+        return;
+      }
+      drag->before.reset();
+      for (const std::uint8_t other : page.headerOrder) {
+        if (other == c) {
+          break;
+        }
+        drag->before = page.columnHeader(other)->visible() ? std::optional(other) : drag->before;
+      }
+      if (drag->pressed != 0 && d.time - drag->pressed < static_cast<std::uint32_t>(kDoubleClick.count())) {
+        ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+        layout.width[c] = 0.0F;
+        if (drag->before.has_value()) {
+          layout.width[*drag->before] = 0.0F;
+        }
+        setListLayout(layout);
+      }
+      drag->pressed = d.time;
+      drag->down = true;
+      drag->from = d.sceneX;
+      drag->width = page.columnHeader(c)->width() / scale;
+      drag->beforeWidth = drag->before.has_value() ? page.columnHeader(*drag->before)->width() / scale : 0.0F;
+      drag->nameRoom = std::max(0.0F, page.sortButtons[0]->width() - FileListRow::nameMin(scale)) / scale;
+    });
+    grip->setOnMotion([this, drag, c](const InputArea::PointerData& d) {
+      if (!drag->down) {
+        return;
+      }
+      const float moved = std::round((Style::rtl() ? drag->from - d.sceneX : d.sceneX - drag->from) / m_ui->scale);
+      if (moved == 0.0F && m_listLayout == nullptr) {
+        return;
+      }
+      ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+      const float most = std::max(0.0F, drag->width - kColumnMin);
+      if (drag->before.has_value()) {
+        const float by = std::clamp(moved, -std::max(0.0F, drag->beforeWidth - kColumnMin), most);
+        layout.width[*drag->before] = drag->beforeWidth + by;
+        layout.width[c] = drag->width - by;
+      } else {
+        layout.width[c] = drag->width - std::clamp(moved, -drag->nameRoom, most);
+      }
+      setListLayout(layout);
+    });
+    header.addChild(std::move(grip));
+  }
+}
+
+void FileBrowser::placeColumnGrips(Page& page) {
+  const bool on = !m_ui->sliding && m_ui->columnsFrom == nullptr && !searchingHost();
+  for (std::uint8_t c = 0; c < page.columnGrips.size(); ++c) {
+    InputArea* grip = page.columnGrips[c];
+    const Button* b = page.columnHeader(c);
+    if (grip == nullptr || b == nullptr) {
+      continue;
+    }
+    grip->setVisible(on && b->visible() && b->participatesInLayout());
+    grip->setPosition((Style::rtl() ? b->x() + b->width() : b->x()) - grip->width() / 2.0F, 0.0F);
+  }
+}
+
+void FileBrowser::showColumnLine(Page& page, std::optional<std::size_t> at) {
+  if (page.columnLine == nullptr) {
+    return;
+  }
+  page.columnLine->setVisible(at.has_value());
+  if (at.has_value()) {
+    const bool rtl = Style::rtl();
+    std::size_t i = 0;
+    float x = 0.0F;
+    for (const std::uint8_t c : page.headerOrder) {
+      const Button* b = page.columnHeader(c);
+      if (!b->visible() || !b->participatesInLayout()) {
+        continue;
+      }
+      if (i == *at) {
+        x = rtl ? b->x() + b->width() : b->x();
+        break;
+      }
+      x = rtl ? b->x() : b->x() + b->width(); // past the last one: its far edge
+      ++i;
+    }
+    const float clear = Tokens::spaceP4 * m_ui->scale; // of the title after it
+    page.columnLine->setPosition((rtl ? x + clear : x - clear) - page.columnLine->width() / 2.0F, (page.listHeader->height() - page.columnLine->height()) / 2.0F);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+}
+
 void FileBrowser::columnsMenu(float sceneX, float sceneY) {
   if (!m_host.contextMenu) {
     return;
@@ -4035,9 +4889,15 @@ void FileBrowser::columnsMenu(float sceneX, float sceneY) {
   for (const auto& [label, bit] : kItems) {
     entries.push_back({.id = bit, .label = label, .checkmark = true, .toggleState = (m_listColumns & bit) != 0 ? 1 : 0});
   }
+  constexpr std::int32_t kReset = 100;
+  entries.push_back({.separator = true});
+  entries.push_back({.id = kReset, .label = "Reset Order and Widths", .enabled = m_listLayout != nullptr});
   kLog.debug("columns menu");
   m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-    if (!alive.expired() && id > 0) {
+    if (!alive.expired() && id == kReset) {
+      setListLayout({});
+      columnsSettled();
+    } else if (!alive.expired() && id > 0) {
       setListColumns(static_cast<std::uint8_t>(m_listColumns ^ static_cast<std::uint8_t>(id)));
     }
   });
@@ -4119,9 +4979,48 @@ void FileBrowser::saveView() {
   m_host.viewSaved(m_location, viewState());
 }
 
+void FileBrowser::setBehavior(Behavior behavior) {
+  if (behavior == m_behavior) {
+    return;
+  }
+  const Behavior old = std::exchange(m_behavior, std::move(behavior));
+  if (old.foldersFirst != m_behavior.foldersFirst) {
+    m_sort.foldersFirst = m_behavior.foldersFirst; // not a view of the folder: nothing to save
+    applySort();
+  }
+  if (old.fullPath != m_behavior.fullPath) {
+    m_ui->pathShown.reset();
+    refreshChrome();
+  }
+  if (old.hiddenPlaces != m_behavior.hiddenPlaces) {
+    refreshSidebar();
+  }
+}
+
+void FileBrowser::reloadView() {
+  const auto v = !m_listing.has_value() && m_host.viewFor && !m_location.empty() ? m_host.viewFor(m_location) : std::nullopt;
+  if (!v || m_galleryTransient || !m_filter.empty()) {
+    return;
+  }
+  m_applyingView = true;
+  setSortOrder(v->sort);
+  setShowHidden(v->showHidden);
+  setGroupBy(v->group);
+  setShowExtensions(v->extensions);
+  setListColumns(v->columns);
+  setIconSize(v->iconSize);
+  setView(static_cast<View>(v->view));
+  m_applyingView = false;
+}
+
 void FileBrowser::setSortOrder(FileSort sort) {
   m_sort = sort;
+  m_sort.foldersFirst = m_behavior.foldersFirst;
   saveView();
+  applySort();
+}
+
+void FileBrowser::applySort() {
   for (auto& [name, e] : m_expanded) {
     e.view->setSort(m_sort);
   }
@@ -4415,6 +5314,10 @@ void FileBrowser::onItemPress(std::size_t index) {
   // A plain press on a selected item keeps the selection, so the whole selection can be dragged; a release without a
   // drag then selects only that item (Finder).
   m_collapseOnRelease.reset();
+  m_openOnRelease.reset();
+  if (m_behavior.singleClick && mods == 0) {
+    m_openOnRelease = name;
+  }
   if (!second && mods == 0 && m_selected.contains(name) && m_selected.size() > 1) {
     m_collapseOnRelease = name;
     setCursor(index, false);
@@ -4422,19 +5325,20 @@ void FileBrowser::onItemPress(std::size_t index) {
     select(index, mods);
   }
   // The second press opens, as Finder and Explorer do: waiting for its release adds the click's hold time.
-  if (second) {
-    DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), name] {
-      if (alive.expired() || m_waiting) {
-        return;
-      }
-      for (std::size_t i = 0; i < m_rows.size(); ++i) {
-        if (m_rows[i]->name == name) {
-          onItemActivate(i);
-          return;
-        }
-      }
-    });
+  if (second && !m_behavior.singleClick) {
+    openSoon(name);
   }
+}
+
+void FileBrowser::openSoon(const std::string& name) {
+  DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive), name] {
+    if (alive.expired() || m_waiting) {
+      return;
+    }
+    if (const auto index = indexOf(name)) {
+      onItemActivate(*index);
+    }
+  });
 }
 
 void FileBrowser::pressItem(std::optional<std::size_t> index) {
@@ -4555,6 +5459,9 @@ void FileBrowser::setActive(bool active) {
 void FileBrowser::onItemRelease(std::size_t index) {
   if (auto name = std::exchange(m_collapseOnRelease, std::nullopt); name && index < m_rows.size() && m_rows[index]->name == *name) {
     select(index, 0);
+  }
+  if (auto name = std::exchange(m_openOnRelease, std::nullopt); name && index < m_rows.size() && m_rows[index]->name == *name) {
+    openSoon(*name);
   }
 }
 
@@ -4747,6 +5654,13 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     newTab();
     return true;
   }
+  if ((event.sym == XKB_KEY_T || event.sym == XKB_KEY_t) && mods == (KeyMod::Ctrl | KeyMod::Shift)) {
+    return reopenTab();
+  }
+  if (event.sym >= XKB_KEY_1 && event.sym <= XKB_KEY_9 && mods == KeyMod::Alt) {
+    selectTab(event.sym - XKB_KEY_1);
+    return true;
+  }
   if ((event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab) && (mods & KeyMod::Ctrl) != 0 && m_tabs.size() > 1) {
     stepTab((mods & KeyMod::Shift) != 0 ? -1 : 1);
     return true;
@@ -4839,7 +5753,17 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
   case XKB_KEY_KP_Enter:
     if (m_selected.size() == 1 || !m_selected.empty()) {
       const auto rows = selectedRows();
-      if (rows.size() == 1) {
+      if (ctrl) { // the folders, each in a tab
+        std::vector<fs::path> folders;
+        for (const auto& row : rows) {
+          if (row->isDir) {
+            folders.push_back(pathOf(*row));
+          }
+        }
+        for (const fs::path& folder : folders) {
+          openPathInNewTab(folder);
+        }
+      } else if (rows.size() == 1) {
         if (const auto i = indexOf(rows.front()->name)) {
           onItemActivate(*i);
         }
@@ -4922,6 +5846,14 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     if (event.utf32 == U' ' && !m_typeAhead.active()) {
       return false; // Quick Look (FB2)
     }
+    if (m_behavior.typeToSearch && m_ui->searchField != nullptr) {
+      std::array<char, 6> typed{};
+      const std::string text(typed.data(), static_cast<std::size_t>(g_unichar_to_utf8(event.utf32, typed.data())));
+      focusSearch();
+      m_ui->searchField->setValue(text);
+      setFilter(text);
+      return true;
+    }
     const auto hit = m_typeAhead.feed(
         static_cast<char32_t>(event.utf32), m_rows.size(),
         [this](std::size_t i) -> std::string_view { return m_rows[i]->displayName(); }, cursorIndex()
@@ -4995,7 +5927,7 @@ void FileBrowser::logGeometry() {
     for (const auto& child : strip->children()) {
       if (dynamic_cast<const SidebarRow*>(child.get()) != nullptr) {
         const auto [x, y] = centre(child.get());
-        out += std::format("tab {} {} {}\n", t, x, y);
+        out += std::format("tab {} {} {} {}\n", t, tabTitle(t), x, y);
         for (const auto& part : child->children()) {
           if (dynamic_cast<const Button*>(part.get()) != nullptr) {
             const auto [cx, cy] = centre(part.get());
@@ -5014,6 +5946,13 @@ void FileBrowser::logGeometry() {
     if (const Button* b = m_ui->cur().sortButtons[c]; b != nullptr && b->visible() && m_options.view == View::List) {
       const auto [x, y] = centre(b);
       out += std::format("sort-header {} {} {}\n", kHeaderNames[c], x, y);
+    }
+  }
+  static constexpr std::array kColumnNames{"Date", "Size", "Kind", "Dimensions", "Duration", "Artist"};
+  for (std::size_t c = 0; c < kColumnNames.size(); ++c) {
+    if (const InputArea* grip = m_ui->cur().columnGrips[c]; grip != nullptr && grip->visible() && m_options.view == View::List) {
+      const auto [x, y] = centre(grip);
+      out += std::format("column-grip {} {} {}\n", kColumnNames[c], x, y);
     }
   }
   if (const Node* banner = m_ui->cur().banner; banner != nullptr) {
@@ -5037,6 +5976,12 @@ void FileBrowser::logGeometry() {
     const auto [x, y] = centre(node);
     out += std::format("segment {} {} {}\n", path.string(), x, y);
   }
+  for (const auto& [node, path] : m_ui->chevrons) {
+    if (node->visible()) {
+      const auto [x, y] = centre(node);
+      out += std::format("chevron {} {} {}\n", path.string(), x, y);
+    }
+  }
   if (out == m_geometry) {
     return;
   }
@@ -5053,6 +5998,7 @@ void FileBrowser::logGeometry() {
 
 void FileBrowser::onItemDrag(std::size_t index) {
   m_collapseOnRelease.reset();
+  m_openOnRelease.reset();
   if (m_waiting || index >= m_rows.size() || !m_host.startDrag || m_rename.has_value()) {
     return;
   }
@@ -5065,6 +6011,8 @@ void FileBrowser::onItemDrag(std::size_t index) {
     m_dragPaths.clear();
     return;
   }
+  // Not from the Trash or an archive: a row there would point at a place that goes away.
+  m_dragFolders = !m_listing.has_value() && std::ranges::all_of(selectedRows(), [](const auto& row) { return row->isDir; });
   kLog.debug("drag {} items", m_dragPaths.size());
 }
 
@@ -5140,6 +6088,63 @@ namespace {
   }
 } // namespace
 
+// Dragged folders over the favourites: the space between two rows takes them as new rows, and so does a row that is no
+// folder (Recents); the middle of a folder's row still means into that folder.
+std::optional<FileBrowser::DropTarget> FileBrowser::pinDrop(const Node& row, const Place& place, float sceneX, float sceneY) const {
+  if (!m_dragFolders || place.group != Place::Group::Favourites || sidebarRail()) {
+    return std::nullopt;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  (void)Node::mapFromScene(&row, sceneX, sceneY, x, y);
+  const float edge = Tokens::spaceP8 * m_ui->scale;
+  if (!place.path.empty() && y >= edge && y < row.height() - edge) {
+    return std::nullopt;
+  }
+  if (!place.onReorder) {
+    return DropTarget{.kind = DropTarget::Kind::Pin};
+  }
+  if (std::ranges::contains(m_dragPaths, place.path)) {
+    return std::nullopt;
+  }
+  return DropTarget{.kind = DropTarget::Kind::Pin, .folder = place.path, .after = y >= row.height() / 2.0F};
+}
+
+// The insertion line where the new row lands.
+void FileBrowser::markPinDrop(const std::optional<DropTarget>& target) {
+  const bool on = target.has_value() && target->kind == DropTarget::Kind::Pin;
+  if (!on && !std::exchange(m_pinMarked, false)) {
+    return;
+  }
+  m_pinMarked = on;
+  Node* at = nullptr;
+  bool after = true;
+  if (on && !target->folder.empty()) {
+    after = target->after;
+    for (const auto& [node, place] : m_ui->sidebarRows) {
+      if (place.onReorder && place.path == target->folder) {
+        at = node;
+      }
+    }
+  } else if (on) { // after the last pinned row, else under Recents and Starred, else on top
+    for (const auto& [node, place] : m_ui->sidebarRows) {
+      if (place.group == Place::Group::Favourites && (place.onReorder || place.id == "recents" || place.id == "starred")) {
+        at = node;
+      }
+    }
+    if (at == nullptr && !m_ui->sidebarRows.empty()) {
+      at = m_ui->sidebarRows.front().first;
+      after = false;
+    }
+  }
+  for (const auto& [node, place] : m_ui->sidebarRows) {
+    static_cast<SidebarRow*>(node)->showDropLine(node == at ? std::optional(after) : std::nullopt);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+}
+
 std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float sceneY) {
   // A listing that takes drops writes through its host (as root), so the user's write access does not matter.
   const bool listingDrops = m_listing.has_value() && !m_listing->dropFolder.empty();
@@ -5165,8 +6170,27 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
   std::optional<Spring> spring;
   Node* placeCue = nullptr;
 
+  if (m_ui->tabStrip != nullptr && m_ui->tabStrip->visible()) {
+    for (std::size_t i = 0; i < m_ui->tabs.size(); ++i) {
+      if (contains(m_ui->tabs[i], sceneX, sceneY)) {
+        const HistoryEntry& entry = i == m_tab ? current() : m_tabs[i].entry;
+        if (!entry.listing.has_value()) {
+          target = accept(entry.path);
+        }
+        if (i != m_tab) { // a hold opens the tab; the shown one is the view's own folder and gets no cue
+          placeCue = target.has_value() ? m_ui->tabs[i] : nullptr;
+          spring = Spring{.target = DropTarget{.folder = entry.path}, .tab = i};
+        }
+        goto found;
+      }
+    }
+  }
   for (const auto& [node, place] : m_ui->sidebarRows) {
     if (contains(node, sceneX, sceneY)) {
+      if (auto pin = pinDrop(*node, place, sceneX, sceneY)) {
+        target = std::move(pin);
+        goto found;
+      }
       if (place.dropFiles) {
         target = DropTarget{.kind = DropTarget::Kind::Place, .place = place.id};
         placeCue = node;
@@ -5216,10 +6240,12 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
     }
   }
 found:
+  markPinDrop(target);
   updateEdgeScroll(sceneX, sceneY);
   setDropCue(item);
   setPlaceCue(placeCue);
-  const bool sameSpring = spring.has_value() && m_springTarget.has_value() && spring->target == m_springTarget->target;
+  const bool sameSpring = spring.has_value() && m_springTarget.has_value() && spring->target == m_springTarget->target &&
+                          spring->tab == m_springTarget->tab;
   if (!sameSpring) {
     m_springTimer.stop();
     m_springTarget = spring;
@@ -5232,6 +6258,8 @@ found:
     kLog.debug("drop target {}", !target.has_value() ? std::string("none")
                                  : target->kind == DropTarget::Kind::Trash ? std::string("trash")
                                  : target->kind == DropTarget::Kind::Place ? target->place
+                                 : target->kind == DropTarget::Kind::Pin
+                                     ? std::format("pin {} {}", target->after ? "after" : "before", target->folder.string())
                                                          : target->folder.string());
   }
   return target;
@@ -5272,10 +6300,14 @@ void FileBrowser::springLoad() {
   const Spring spring = *std::exchange(m_springTarget, std::nullopt);
   m_springTimer.stop();
   if (!m_springFrom.has_value()) {
-    m_springFrom = SpringFrom{.entry = current(), .back = m_back, .forward = m_forward};
+    m_springFrom = SpringFrom{.entry = current(), .back = m_back, .forward = m_forward, .tabs = m_tabs, .tab = m_tab};
   }
   setDropCue(std::nullopt);
   kLog.debug("spring-load {}", spring.target.folder.string());
+  if (spring.tab.has_value()) {
+    selectTab(*spring.tab);
+    return;
+  }
   if (spring.sidebar) {
     jump(spring.target.folder);
   } else {
@@ -5291,7 +6323,10 @@ void FileBrowser::updateEdgeScroll(float sceneX, float sceneY) {
   }
 }
 
-void FileBrowser::dragLeave() {
+void FileBrowser::dragLeave(bool gone) {
+  if (gone && m_dragPaths.empty()) {
+    m_springFrom.reset(); // another app's drag left the window: what it opened stays open
+  }
   m_dropWritable.clear();
   m_edgeScroll.reset();
   m_springTimer.stop();
@@ -5299,17 +6334,19 @@ void FileBrowser::dragLeave() {
   m_lastDrop.reset();
   setDropCue(std::nullopt);
   setPlaceCue(nullptr);
+  markPinDrop(std::nullopt);
 }
 
 void FileBrowser::dragEnded() {
   dragLeave();
   m_dragPaths.clear();
+  m_dragFolders = false;
   if (auto from = std::exchange(m_springFrom, std::nullopt); from.has_value()) {
     kLog.debug("spring-load returns to {}", from->entry.path.string());
     // D15: back where the drag started, with the history it had; the spring-loaded hops leave none.
-    m_back = std::move(from->back);
-    m_forward = std::move(from->forward);
-    navigate(std::move(from->entry), Motion::None);
+    m_tabs = std::move(from->tabs);
+    m_tab = from->tab;
+    showTab(Tab{.entry = std::move(from->entry), .back = std::move(from->back), .forward = std::move(from->forward)});
   }
 }
 

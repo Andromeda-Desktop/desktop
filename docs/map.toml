@@ -1267,6 +1267,78 @@ build = "shell"
 notes = "apps/files has its own meson tree (apps/files/meson.build); no just build module."
 
 [[feature]]
+name = "apps: Files path bar and sidebar toggle"
+keywords = ["path bar", "breadcrumb", "location bar", "go to folder", "sidebar toggle", "address bar"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/path_fold.h", "libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_path.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files everyday actions"
+keywords = ["copy to", "move to", "duplicate", "new empty file", "paste picture"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_more_actions.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files sidebar and split view"
+keywords = ["sidebar width", "resize sidebar", "hide from sidebar", "pin folder", "split divider", "split view"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/pane_stack.cpp", "libdesk-app/src/app/app_window.cpp", "libdesk-ui/src/ui/files/file_browser.cpp"]
+test = "tests/e2e/files_sidebar.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files list columns and folder sizes"
+keywords = ["list columns", "column width", "column order", "folder size", "list header"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-ui/src/ui/files/file_cells.cpp", "apps/files/src/folder_sizes.cpp"]
+test = "tests/e2e/files_columns.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files scripts and git marks"
+keywords = ["scripts folder", "actions menu", "git marks", "git status", "run script"]
+module = "shell"
+entry = ["apps/files/src/service_menus.cpp", "apps/files/src/git_status.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_scripts_git.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files search"
+keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-system/src/system/index_search.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_search.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files tabs and Open In"
+keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+test = "tests/e2e/files_tabs.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files command palette, More menu and shortcut list"
+keywords = ["find a command", "command palette", "more menu", "keyboard shortcuts", "shortcut list"]
+module = "shell"
+entry = ["libdesk-app/src/app/command_palette.cpp", "libdesk-app/src/app/app_window.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_commands.sh"
+build = "shell"
+
+[[feature]]
+name = "apps: Files settings"
+keywords = ["files settings", "files preferences", "files.toml", "single click", "start folder", "change shortcut"]
+module = "shell"
+entry = ["apps/files/src/settings_window.cpp", "apps/files/src/files_settings.cpp"]
+test = "tests/e2e/files_prefs.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files file operations and jobs"
 keywords = ["file copy", "job pill", "file job", "conflict", "file transfer"]
 module = "shell"

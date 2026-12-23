@@ -5,6 +5,7 @@
 #include "render/core/color.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/files/file_cells.h"
 #include "ui/files/file_gallery.h"
 #include "ui/files/type_ahead.h"
 #include "ui/palette.h"
@@ -46,6 +47,14 @@ struct FileBrowserViewState {
   FileGroupBy group = FileGroupBy::None;
   bool extensions = true; // false: names show without their extension (folders keep theirs)
   std::uint8_t columns = 0; // file_columns bits (file_cells.h)
+};
+
+// A tab for restore at the next launch or in another window: its folder (empty for a listing tab such as Recents) and
+// the folders of its history, oldest first.
+struct FileBrowserSavedTab {
+  std::filesystem::path folder;
+  std::vector<std::filesystem::path> back;
+  std::vector<std::filesystem::path> forward;
 };
 
 class FileBrowser {
@@ -110,6 +119,16 @@ public:
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
     std::function<void(const std::filesystem::path&, const struct FileBrowserViewState&)> viewSaved;
+    std::function<void(const std::filesystem::path&)> copyPath; // set: a path part's menu offers Copy Path
+    // Set: a path part's menu has the host's "Open In" submenu for the folder, with entry ids from `firstId`; openIn
+    // runs a chosen one (id - firstId).
+    std::function<ContextMenuControlEntry(const std::filesystem::path& dir, std::int32_t firstId)> openInEntry;
+    std::function<void(const std::filesystem::path& dir, std::int32_t choice)> openIn;
+    // Set: a tab can leave for a window of its own (its menu, or a drag off the strip).
+    std::function<void(const struct FileBrowserSavedTab& tab)> tabToWindow;
+    // List view: the size of a folder as text, or "" while the host does not know it.
+    std::function<std::string(const std::filesystem::path& folder, std::int64_t mtimeNs)> folderSize;
+    std::function<void(const ListColumnLayout& layout)> listLayoutChanged;
     std::function<void(const Node* anchor)> viewOptions; // set: the header sort button opens View Options here
     // Search mode starts (field focused or text) or ends: the window hides or shows its own header items.
     std::function<void(bool on)> searchMode;
@@ -162,6 +181,17 @@ public:
     std::function<std::unique_ptr<Node>(float scale)> banner;
   };
 
+  // The user's choices for the whole app (Files Settings); the defaults are what pickers and Photos do.
+  struct Behavior {
+    bool singleClick = false;  // a plain click opens; Ctrl and Shift clicks and the keys still select
+    bool newTabAtEnd = false;  // else next to the shown one
+    bool fullPath = false;     // the path starts at "/", not at the home folder
+    bool foldersFirst = true;
+    bool typeToSearch = false; // a typed letter starts a search instead of jumping to a name
+    std::set<std::string> hiddenPlaces; // sidebar rows that do not show: a Place id, "tags", or an art name ("music")
+    bool operator==(const Behavior&) const = default;
+  };
+
   FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations, Host host, Options options);
   ~FileBrowser();
   FileBrowser(const FileBrowser&) = delete;
@@ -173,6 +203,14 @@ public:
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(bool keepFirstAction);
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory(); // view switch + sort (rulebook 9.12 header)
   void setPathBarAbove(bool above); // keep navigation visible above the listing, even during selection
+  // The host shows the path in its window header (buildHeaderPath): the bar under the listing keeps status and actions.
+  void setPathInHeader(bool header);
+  // The clickable path for the host's header: a click on a part goes there, on the chevron after it picks a folder in
+  // it, and files drop on it. The first parts fold into "…" when it is narrow.
+  [[nodiscard]] std::unique_ptr<Node> buildHeaderPath();
+  void releaseHeaderPath(); // the host took the path out of its header (it shows a text field there): forget its nodes
+  // The header accessory with every tool and the search at its full width.
+  [[nodiscard]] float headerAccessoryPreferred(class Renderer& renderer) const;
   // The listing and, with `pathBar`, the path bar under it (split view: only the active pane has one). `crumbs` adds
   // the split-pane crumb row on top (FILES-UI-SPEC §13).
   [[nodiscard]] std::unique_ptr<Node> buildContent(bool pathBar = true, bool crumbs = false);
@@ -200,6 +238,7 @@ public:
   void focusRename(); // a running rename field takes the keys back
   // Text after the status ("N items · free"), e.g. the other split pane's folder; empty = none.
   void setStatusSuffix(std::string suffix);
+  void setStatusNote(std::string note); // about the folder itself, before the suffix; "" = none
   void setCrumbAccent(bool accent); // the active split pane shows its last crumb in accent text
   [[nodiscard]] InputArea* focusArea() const noexcept;
   void setScale(float scale);
@@ -218,21 +257,25 @@ public:
   // Tabs (FB4, mockup §1): the strip shows with 2 or more. A new tab opens the current folder (Finder).
   void newTab();
   void openInNewTab(std::size_t index); // a folder row; files are ignored
+  void openPathInNewTab(const std::filesystem::path& dir);
   // False with one tab left: the host closes the window (Ctrl+W).
   bool closeTab();
   void selectTab(std::size_t index);
   void stepTab(int delta); // Ctrl+Tab, Ctrl+Shift+Tab
+  void closeTabAt(std::size_t index); // the shown tab stays when another one closes
+  void closeOtherTabs(std::size_t index);
+  void duplicateTab(std::size_t index);
+  void moveTab(std::size_t from, std::size_t to);
+  void moveTabToWindow(std::size_t index);
+  bool reopenTab(); // the tab closed last, with its history; false when none was closed
+  [[nodiscard]] bool canReopenTab() const noexcept { return !m_closedTabs.empty(); }
+  // The strip shows with one tab too (a Files window); else from two tabs on (pickers, Photos).
+  void setTabsAlways(bool always);
   [[nodiscard]] std::size_t tabCount() const noexcept { return m_tabs.size(); }
   [[nodiscard]] std::size_t currentTab() const noexcept { return m_tab; }
   // Each tab's listing id (empty for a folder tab).
   [[nodiscard]] std::vector<std::string> tabListingIds() const;
-  // A tab for restore at the next launch: its folder (empty for a listing tab such as Recents) and the folders of its
-  // Back and Forward history, oldest first, at most kSavedHistory each (listings are left out).
-  struct SavedTab {
-    std::filesystem::path folder;
-    std::vector<std::filesystem::path> back;
-    std::vector<std::filesystem::path> forward;
-  };
+  using SavedTab = FileBrowserSavedTab; // at most kSavedHistory folders each way; listings are left out
   static constexpr std::size_t kSavedHistory = 30;
   [[nodiscard]] std::vector<SavedTab> savedTabs() const;
   // Tab 0 is the open one; one tab per later entry follows it (missing folders are skipped). Each gets its saved
@@ -246,6 +289,8 @@ public:
   void setSort(FileSortKey key); // the current key again flips the direction
   void setSortOrder(FileSort sort);
   [[nodiscard]] FileSort sortOrder() const noexcept { return m_sort; }
+  void setBehavior(Behavior behavior);
+  void reloadView(); // Host::viewFor may answer differently for the folder shown
   [[nodiscard]] struct FileBrowserViewState viewState() const;
   [[nodiscard]] bool searchMode() const noexcept; // the search field has focus or text: the header shows only search
   [[nodiscard]] const Node* viewOptionsAnchor() const; // the header sort button; null before the header is built
@@ -256,6 +301,9 @@ public:
   void setShowExtensions(bool show);
   [[nodiscard]] bool showExtensions() const noexcept { return m_extensions; }
   void setListColumns(std::uint8_t columns); // file_columns bits
+  // The order and widths of the list's columns. A drag in the header changes them too, then Host::listLayoutChanged runs.
+  void setListLayout(const ListColumnLayout& layout);
+  void folderSizesChanged(); // Host::folderSize has new answers
   [[nodiscard]] std::uint8_t listColumns() const noexcept { return m_listColumns; }
   // Coloured bars on rows by name (split-view folder compare); an empty map clears them, and so does a location change.
   void setRowMarks(std::map<std::string, ColorSpec> marks);
@@ -271,7 +319,9 @@ public:
     void setEnabledPredicate(std::function<bool(const FileInfo&)> enabled);
   // Shows only the items whose name contains `text` (case and accents folded); cleared when the folder changes.
   void setFilter(std::string text);
-  enum class SearchScope : std::uint8_t { Folder, Everywhere };
+  // Folder: this one and those inside it. Everywhere: the home folder, which the index covers. Level: a filter of the
+  // rows shown, which keeps the view.
+  enum class SearchScope : std::uint8_t { Folder, Everywhere, Level };
   enum class SearchKind : std::uint8_t { All, Pdf, Image, Doc, Sheet, Recent };
   void setSearchScope(SearchScope scope);
   void setSearchKind(SearchKind kind);
@@ -330,14 +380,16 @@ public:
   // returns where a drop there goes; nullopt = no drop (a dragged item, a descendant, a file, a read-only folder).
   struct DropTarget {
     // Listing: into a Listing::dropFolder or a folder row of that listing; the host makes the change.
-    enum class Kind : std::uint8_t { Folder, Listing, Trash, Place };
+    // Pin: a folder dropped between sidebar rows gets a row there.
+    enum class Kind : std::uint8_t { Folder, Listing, Trash, Place, Pin };
     Kind kind = Kind::Folder;
-    std::filesystem::path folder; // Folder and Listing
+    std::filesystem::path folder; // Folder and Listing; Pin: the pinned folder beside it, empty = after the last one
     std::string place;            // Place: a Place::dropFiles row's id
+    bool after = false;           // Pin
     bool operator==(const DropTarget&) const = default;
   };
   std::optional<DropTarget> dragOver(float sceneX, float sceneY);
-  void dragLeave();
+  void dragLeave(bool gone = false); // gone: the pointer left the window, not only this browser
   // The drag dropped or was cancelled: the cue clears and a spring-loaded navigation returns (D15).
   void dragEnded();
   [[nodiscard]] const std::vector<std::filesystem::path>& draggedPaths() const noexcept { return m_dragPaths; }
@@ -405,9 +457,14 @@ private:
   void moveCursor(std::ptrdiff_t delta, std::uint32_t modifiers);
   void setCursor(std::size_t index, bool scroll);
   void refreshChrome();
+  void refreshPath(); // the parts of the path bar or header path, when they changed
+  void partMenu(const std::filesystem::path& dir, float sceneX, float sceneY);
+  void foldedMenu(const Node* anchor); // the parts behind "…"
+  void subfolderMenu(const std::filesystem::path& dir, const std::filesystem::path& child, const Node* anchor);
   void syncListHeader(); // the list header columns follow the stage width, as FileListRow does
   void refreshViewButtons();
   void refreshTabs();
+  [[nodiscard]] std::string tabTitle(std::size_t index) const;
   void setSearchFocused(bool focused);
   void syncSearchMode();
   void closeSearch(); // clears the text and leaves search mode
@@ -460,6 +517,9 @@ private:
   Host m_host;
   Options m_options;
 
+  Behavior m_behavior;
+  std::optional<std::string> m_openOnRelease; // single click: the pressed row, unless a drag starts
+
   std::filesystem::path m_location;
   std::string m_listingId;
   std::string m_filter; // the header search text
@@ -473,6 +533,8 @@ private:
   bool m_galleryTransient = false; // the Gallery opened on one photo: leaving it restores the view, nothing is saved
   bool m_applyingView = false;             // navigate applies the folder's stored view: nothing to save
   void saveView();
+  void applySort();
+  void openSoon(const std::string& name); // after the running input callback
   std::vector<std::filesystem::path> m_galleryItems; // what the Gallery shows, in view order
   std::shared_ptr<FileGallery::State> m_galleryState = std::make_shared<FileGallery::State>(); // across rebuilds
   std::size_t m_galleryCurrent = 0;
@@ -522,6 +584,21 @@ private:
     std::vector<HistoryEntry> forward;
     std::vector<std::string> selected;
   };
+  struct ClosedTab {
+    Tab tab;
+    std::size_t index = 0; // its place in the strip
+  };
+  static constexpr std::size_t kClosedTabs = 20;
+  std::vector<ClosedTab> m_closedTabs; // the last one closed is at the back
+  bool m_tabsAlways = false;
+  [[nodiscard]] Tab tabNow() const;         // the shown tab with its history and selection
+  void showTab(Tab tab);                    // m_tab's place and history become the shown ones
+  void rememberClosed(Tab tab, std::size_t index);
+  [[nodiscard]] SavedTab savedTab(std::size_t index) const;
+  void tabsChanged(); // the strip changed around the shown tab
+  void tabMenu(std::size_t index, float sceneX, float sceneY);
+  // The place a dragged tab would take under the pointer, with its insertion line; nullopt off the strip.
+  std::optional<std::size_t> markTabDrop(std::size_t from, std::optional<std::pair<float, float>> scene);
   std::vector<Tab> m_tabs{Tab{}}; // the current tab's slot is stale until a switch saves into it
   std::size_t m_tab = 0; // list view: expanded folder rows by row name (relative path)
   [[nodiscard]] bool expandable() const;
@@ -544,11 +621,16 @@ private:
   bool m_skeletonHeld = false;
 
   std::vector<std::filesystem::path> m_dragPaths; // our own drag; empty for other apps' drags
+  bool m_dragFolders = false; // every dragged item is a folder that can get a sidebar row
+  bool m_pinMarked = false;
+  [[nodiscard]] std::optional<DropTarget> pinDrop(const Node& row, const Place& place, float sceneX, float sceneY) const;
+  void markPinDrop(const std::optional<DropTarget>& target);
   // Write access per drop folder for the drag in progress: one access() per folder, not per motion (NFS, FUSE).
   std::map<std::filesystem::path, bool> m_dropWritable;
   Node* m_placeCue = nullptr;                    // the Place::dropFiles row with the drop cue
   std::optional<std::string> m_dropItem;         // the folder row with the drop cue
   std::string m_statusSuffix;
+  std::string m_statusNote;
   // The status bar's free space, read off the UI thread (statvfs blocks on a hung network mount); one read at a time.
   void startMediaWorker();
   void readFreeSpace();
@@ -570,12 +652,15 @@ private:
   struct Spring {
     DropTarget target;
     bool sidebar = false;
+    std::optional<std::size_t> tab; // set: the hovered tab opens instead of a folder
   };
   std::optional<Spring> m_springTarget;
   struct SpringFrom {
     HistoryEntry entry; // where the drag started before spring-loaded navigation
     std::vector<HistoryEntry> back;
     std::vector<HistoryEntry> forward;
+    std::vector<Tab> tabs; // as they were, with the one shown
+    std::size_t tab = 0;
   };
   std::optional<SpringFrom> m_springFrom;
   Timer m_springTimer;
@@ -601,6 +686,13 @@ private:
   FileGroupBy m_group = FileGroupBy::None;
   bool m_extensions = true;
   std::uint8_t m_listColumns = 0;
+  std::shared_ptr<const ListColumnLayout> m_listLayout; // null = the columns' own
+  bool m_headerDragged = false; // the click at the end of a header drag does not sort
+  void wireColumnHeader(Page& page, std::uint8_t column);
+  void addColumnGrips(Page& page, Flex& header);
+  void placeColumnGrips(Page& page);
+  void showColumnLine(Page& page, std::optional<std::size_t> at);
+  void columnsSettled();
   // Optional list columns: header facts per absolute path, read off the main thread (wantMedia).
   struct MediaText {
     std::string dimensions;

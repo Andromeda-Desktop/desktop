@@ -41,6 +41,7 @@ class Renderer;
 class ShaderSceneNode;
 class Subsurface;
 class StateStore;
+struct KeyChord;
 struct KeyboardEvent;
 struct PinchEvent;
 struct PointerEvent;
@@ -82,7 +83,11 @@ public:
     bool headerWhenFullscreen = true;
     bool header = true; // false: a chromeless window (picture in picture); the content is the whole window
     bool moreMenu = false; // a More (…) circle before the window buttons: the commands by group (File, Edit, View, Go)
-    bool sidebarToggle = false; // contentCard: a sidebar button before the caption title; it runs view.toggle-sidebar
+    // Set: the More menu starts with these commands (ids), and the groups are submenus under them.
+    std::vector<std::string> moreTop;
+    // A sidebar button that runs view.toggle-sidebar: before the caption title of a content card, else first in the header.
+    bool sidebarToggle = false;
+    bool sidebarResizable = false; // a drag on the sidebar's edge sets its width, a double click sets it back; saved
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
     // interactive resize ends.
     bool contentFollowsSize = false;
@@ -132,6 +137,29 @@ public:
   void setHeaderAccessoryWidths(std::function<HeaderAccessoryWidths(Renderer&)> widths) {
     m_headerAccessoryWidths = std::move(widths);
   }
+  // The command palette over the content (Ctrl+Shift+P): every command of the table by name, with its keys. Opened again,
+  // it closes. `closed` runs when it leaves with the keys, for the app to give them back to its content. The command that
+  // opens it has the id kFindCommand, so it does not list itself.
+  static constexpr std::string_view kFindCommand = "window.find-command";
+  void openCommandPalette(std::function<void()> closed = {});
+  void closeCommandPalette();
+  // A sheet that lists every command with a shortcut, by group. `extra`: keys the app handles outside its command table.
+  struct ShortcutRow {
+    std::string group; // a menu section id
+    std::string label;
+    std::vector<std::string> keys; // keycap texts
+  };
+  void openShortcuts(std::vector<ShortcutRow> extra = {});
+  [[nodiscard]] static std::vector<std::string> keycapTexts(const KeyChord& chord); // one per key
+  // An app node in the title's place (the Files path), as wide as the room the accessory leaves. The window title stays
+  // the surface's title. A press on an empty part of the slot goes to the title click and drag. With a slot,
+  // HeaderAccessoryWidths::keep is the width the accessory takes when there is room, and floor its last button's.
+  void setTitleSlotBuilder(std::function<std::unique_ptr<Node>()> builder) { m_titleSlotBuilder = std::move(builder); }
+  // Builds only the slot again, in place. Not from inside one of its nodes' callbacks: defer it.
+  void refreshTitleSlot();
+  // A panel under the title slot, as wide as it, above the content (path suggestions); nullptr removes it. A window
+  // rebuild drops it: the owner shows it again.
+  void setTitlePanel(std::unique_ptr<Node> panel);
   // The Solid main pane's plane, header included: the content's surface, so the header and the content read as one
   // plane. nullopt = solid_regular. Glass keeps its sheet tint.
   void setMainFill(std::optional<ColorSpec> fill);
@@ -390,6 +418,7 @@ private:
   [[nodiscard]] std::string key(const char* field) const;
   void openMoreMenu();
   void applyHeaderSearchMode();
+  void wireTitleArea(InputArea& area); // the title click, and a drag that moves the window
 
   AppLoop& m_loop;
   CommandTable& m_commands;
@@ -402,6 +431,7 @@ private:
   Node* m_updateButtons[2] = {nullptr, nullptr}; // the header's labelled button and its fold
   std::function<void()> m_onUpdateRestart;
   std::function<HeaderAccessoryWidths(Renderer&)> m_headerAccessoryWidths;
+  std::function<std::unique_ptr<Node>()> m_titleSlotBuilder;
   std::function<bool(const KeyboardEvent&)> m_keyHandler;
   std::function<bool(const KeyboardEvent&)> m_firstKeyHandler;
   std::function<void(bool)> m_onActive;
@@ -455,6 +485,14 @@ private:
   bool m_compact = false; // narrow window: icon-rail sidebar
   void swapSidebar(Renderer& renderer, float height);
   Node* m_titleRow = nullptr;
+  Button* m_sidebarButton = nullptr;
+  std::shared_ptr<class CommandPalette> m_palette; // open; shared, as the close motion outlives it here
+  Node* m_paletteLayer = nullptr;                  // in m_root
+  std::function<void()> m_paletteClosed;
+  void attachCommandPalette(Renderer& renderer);
+  Node* m_titleSlotArea = nullptr; // in m_titleRow, with a slot builder
+  Node* m_titleSlot = nullptr;     // in m_titleSlotArea
+  Node* m_panelLayer = nullptr; // over the content: the title panel
   bool m_headerSearch = false;
   bool m_contentCards = false;
   bool m_buildingHeader = false;
@@ -472,6 +510,10 @@ private:
   float m_floatingSidebarBuildHeight = 0.0F;
   Flex* m_sidebarNode = nullptr;
   Flex* m_sidebarList = nullptr;
+  InputArea* m_sidebarGrip = nullptr; // over the sidebar's edge (config sidebarResizable)
+  float m_sidebarWide = 0.0F;         // the full sidebar's width in logical px
+  void buildSidebarGrip();
+  void setSidebarWidth(float width);
   Flex* m_bodyNode = nullptr;
   [[nodiscard]] std::optional<PaletteTone> chromeTone() const;
   [[nodiscard]] ColorSpec sidebarGlass(const ColorSpec& glassFill) const;

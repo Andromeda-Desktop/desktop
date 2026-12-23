@@ -208,7 +208,7 @@ wait_log "$m" "terminal in $SRC/Alpha\$" || fail "Shift+F4 did not open the term
 poll_for 2 test -s "$OUT/terminal-cwd" || true
 [[ $(cat "$OUT/terminal-cwd" 2> /dev/null) == "$SRC/Alpha" ]] || fail "the terminal did not start in Alpha"
 
-# FB4 context menu (mockup §4): a right click on Beta selects it and opens the menu with no highlight; Down, Down, Enter runs Get Info (the row after Open).
+# FB4 context menu (mockup §4): a right click on Beta selects it and opens the menu with no highlight; Down three times and Enter runs Get Info (the row after Open and Open In).
 m=$(mark); keys mod control tap 2 mod none       # Ctrl+1: icons
 wait_log "$m" "view icons" || fail "Ctrl+1 did not switch to icons"
 run "$ANDROMEDA" settle > /dev/null
@@ -216,8 +216,8 @@ m=$(mark); run "$POINTER" 1280 720 move $(at "item Beta") click 273 > /dev/null
 wait_log "$m" "selected 1 of " || fail "the right click did not select Beta"
 run "$ANDROMEDA" settle > /dev/null
 shot 3e-menu
-m=$(mark); keys tap 108 tap 108 tap 28          # Down, Down, Enter
-wait_log "$m" "menu file.info" || fail "Down, Down, Enter in the menu did not run Get Info"
+m=$(mark); keys tap 108 tap 108 tap 108 tap 28  # Down, Down, Down, Enter
+wait_log "$m" "menu file.info" || fail "Down, Down, Down, Enter in the menu did not run Get Info"
 run "$ANDROMEDA" settle > /dev/null
 shot 3f-info
 keys tap 1                                       # Esc closes Get Info

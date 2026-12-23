@@ -89,11 +89,22 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       break
     fi
   done
+  # The job log says why a script failed: the end of its own log and of the app and daemon logs it wrote.
+  why() {
+    {
+      tail -n 20 "$d/$1.log" | cut -c 1-400
+      find artifacts -name "*.log" -size +0 -newer "$d/started" | sort | while read -r f; do
+        echo "-- $f"
+        sed "s/\x1b\[[0-9;]*m//g" "$f" | grep -avE "geometry (place|segment|chevron|chip|item|header-row|tab|view|surface)|\[(motion|render|surface)\]" | tail -n 40 | cut -c 1-200
+      done
+    } 2> /dev/null | sed "s/^/  /"
+  }
   d=/tmp/andromeda-e2e; mkdir -p "$d"; : > /src/e2e-failed.txt
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
+    touch "$d/started"
     rc=0; bash "$t" > "$d/$n.log" 2>&1 || rc=$?
-    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; echo "$n" >> /src/e2e-failed.txt; tail -n 20 "$d/$n.log" | cut -c 1-400 ;; esac
+    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
   mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11

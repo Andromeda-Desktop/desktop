@@ -16,14 +16,18 @@
   row in it appears or folds.
 - **Document apps** (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
-  document name (user, 2026-11-16).
+  document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
+  which shows with one tab too, so opening a second never moves the files.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
 - **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.
 - **Pane commands:** a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
   that pane: a 40 line (r 8, inset 8), results card above it (r 12, p 4, rows 32 r 8, lens on the current row), list
-  read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width.
+  read upward; only that pane dims. A pane narrower than 400 docks the line to the window bottom at full width. Where one table holds
+  a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.
+- **The More menu ("…") is short:** up to six commands people open it for, then one submenu per group with something
+  to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.
 - **Settings More options:** rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width >= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.

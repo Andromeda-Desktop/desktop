@@ -11,6 +11,7 @@
 #include <vector>
 
 class Box;
+class InputArea;
 
 // The file panes of a window side by side: 0 leads and 1 trails, with a rule between them; pane 0 is alone without a
 // split. The layout is the one a pane's motion ends at; show() draws the panes where the motion is, without a layout.
@@ -26,6 +27,12 @@ public:
 
   void setPane(std::size_t slot, std::unique_ptr<Node> pane);
   void setRule(std::unique_ptr<Box> rule, float width);
+  // The leading pane's share of a split view; each pane keeps at least `least` px while the view has room for both.
+  void setShare(float share, float least);
+  [[nodiscard]] float share() const noexcept { return m_share; }
+  // A drag on the rule: `moved` gets the new share while it moves, `settled` runs at its end and after a double click,
+  // which makes the panes equal.
+  void setGrip(float width, std::function<void(float share)> moved, std::function<void()> settled);
   [[nodiscard]] Node* pane(std::size_t slot) const noexcept { return m_panes[slot].content; }
   // Whether both panes have room in the layout, or `leaving` gives its room to the other one and takes no input.
   void dock(std::optional<std::size_t> leaving);
@@ -54,6 +61,9 @@ private:
   std::optional<std::size_t> m_leaving;
   Box* m_rule = nullptr;
   float m_ruleWidth = 0.0F;
+  InputArea* m_grip = nullptr;
+  float m_share = 0.5F;
+  float m_least = 0.0F;
 };
 
 // The content of a Files window: the file view, the details pane at its trailing edge and the terminal pane under it.

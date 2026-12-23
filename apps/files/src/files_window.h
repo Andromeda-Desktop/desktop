@@ -19,6 +19,7 @@
 #include "get_info_sheet.h"
 #include "job_pill.h"
 #include "share/link_share.h"
+#include "git_status.h"
 #include "service_menus.h"
 #include "system/launch_context.h"
 #include "phone_page.h"
@@ -87,6 +88,10 @@ public:
   bool closeTab(); // false with one tab left: the caller closes the window
   void stepTab(int delta);
   [[nodiscard]] std::size_t tabCount() const;
+  void reopenTab();
+  void findCommand();   // Ctrl+Shift+P
+  void showShortcuts(); // F1
+  [[nodiscard]] bool canReopenTab() const;
   void openConnect(const std::string& address); // Connect to Server sheet; "" = empty address
   void openWith(); // Open With sheet for the selected files (one content type)
   void toggleDetails(); // the details pane at the right edge (Alt+P)
@@ -117,6 +122,13 @@ public:
   // items to the other pane through one copy job (conflicts ask as usual).
   void toggleCompare();
   void toggleSplitView() { toggleSplit(); } // F3
+  void applyListLayout(const ListColumnLayout& layout);
+  void openScripts();
+  void reloadGit();
+  void folderSizesChanged();
+  void toggleSidebar();                     // F9
+  void applySettings();                     // the app's settings changed
+  void newViewChanged();                    // the view of folders without their own changed
   void activatePane(std::size_t index) {
     if (m_panes[1] != nullptr && index < m_panes.size()) {
       setActivePane(index);
@@ -137,11 +149,23 @@ public:
                     AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Pointer); // right click on an item (mockup §4)
   // A menu row id: share.device:<id>, share.email, open.app:<desktop id>, or a command id.
   void runMenuCommand(const std::string& command, const std::vector<std::filesystem::path>& paths);
+  void addScriptRows(ContextMenuControlEntry& actions, std::vector<std::string>& ids);
+  void runScript(std::size_t index, const std::vector<std::filesystem::path>& paths);
+  void syncGit();
+  void showGit(FileBrowser& pane, const git_status::Status* status);
   [[nodiscard]] struct ContextMenuControlEntry shareEntry(std::vector<std::string>& ids);
   [[nodiscard]] struct ContextMenuControlEntry openWithEntry(const std::vector<std::filesystem::path>& paths,
                                                              std::vector<std::string>& ids);
   void showBackgroundMenu(float sceneX, float sceneY);              // right click on empty view space
+  // The "Open In" submenu of a folder (item, sidebar row, path part); the entry ids are firstId + OpenIn.
+  enum class OpenIn : std::int32_t { NewTab, OtherPane, NewWindow, Terminal, Administrator };
+  static constexpr std::size_t kOpenInCount = 5;
+  [[nodiscard]] static ContextMenuControlEntry openInEntry(std::int32_t firstId);
+  void openIn(const std::filesystem::path& dir, OpenIn where);
+  void openAsAdmin(const std::filesystem::path& dir);
   void showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY); // right click on a sidebar row
+  [[nodiscard]] static std::string hideableRow(const FileBrowser::Place& place);
+  void hidePlace(const FileBrowser::Place& place); // off the sidebar, with an Undo
   void copyPaths(const std::vector<std::filesystem::path>& paths);
   void showOperationError(const std::string& reason, std::function<void()> retry);
   [[nodiscard]] bool detailsOpen() const noexcept { return m_detailsOpen; }
@@ -168,7 +192,8 @@ public:
   [[nodiscard]] bool canForward() const noexcept;
   [[nodiscard]] bool inTrash() const noexcept;
   void rememberPlace();
-  void restoreTabs(const nlohmann::json& saved); // the tabs rememberPlace saved
+  void restoreTabs(const nlohmann::json& saved); // the tabs rememberPlace saved, and the split view
+  static void restoreTabs(FileBrowser& pane, const nlohmann::json& saved);
   // A real folder, not a listing (Trash, Recents, Search, Tag, Starred, archive): paste and new items land in it.
   [[nodiscard]] bool inFolder() const;
   // A real folder or an administrator listing: new items and pastes can land here.
@@ -206,6 +231,9 @@ public:
   // New › Document templates (~/Templates) and making a file from one, then renaming it.
   [[nodiscard]] static std::vector<std::filesystem::path> templates();
   void newFromTemplate(const std::filesystem::path& file);
+  void newEmptyFile();
+  void duplicateSelection();        // a copy of each selected item next to it
+  void sendToFolder(bool move);     // Copy To / Move To: asks for the folder, then starts the job
   // Share › (mockup §4): each paired Link phone, Email…; the selection goes.
   [[nodiscard]] std::vector<LinkShare::Device> shareDevices() const;
   void shareTo(const std::string& deviceId);
@@ -250,6 +278,7 @@ public:
   [[nodiscard]] std::string formatTarget() const;
   void askFormat();
   void eraseDrive(); // the Erase button of the open Format sheet
+  void deleteSelection(); // asks unless the settings say not to; an administrator folder always asks
   void askDeleteSelection(); // Shift+Del: delete for good after a confirm, no Trash, no undo
   [[nodiscard]] bool trashHasItems() const noexcept { return !m_trash.empty(); }
   void extractSelection(bool here);
@@ -294,6 +323,8 @@ private:
   void buildPlaces();
   void presentEmptyTrashSheet();
   void rebuild();
+  // A sheet with Cancel and a red button that runs `run`.
+  void confirmRemoval(const std::string& question, const std::string& body, const std::string& button, std::function<void()> run);
   // `started` gets the job path once the daemon accepted it; `refused` runs when it did not.
   void startJob(const char* verb, std::size_t count, std::function<void(FileOpsClient&, FileOpsClient::Started)> start,
                 std::function<void(const std::string& job)> started = {}, std::function<void()> refused = {},
@@ -318,6 +349,9 @@ private:
   void drop(const FileBrowser::DropTarget& target, const std::string& uriList, std::uint32_t action,
             DropReceipt done);
   void dropData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, DropReceipt done);
+  // Writes data another app gave, by drop or paste, to a new file in the folder, then opens it in rename.
+  void saveData(const std::filesystem::path& folder, const std::string& mime, const std::string& data, bool pasted,
+                std::function<void(bool)> done);
 
   FilesApp& m_app;
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
@@ -397,6 +431,8 @@ private:
   LatestRequest m_trashRequest;
   std::vector<std::function<void()>> m_trashThen; // run when the newest Trash read applies
   std::vector<service_menus::Action> m_serviceActions; // the last item menu's Actions rows
+  std::vector<service_menus::Script> m_scripts; // of the item menu that is open
+  std::map<FileBrowser*, std::unique_ptr<GitWatch>> m_git; // [view] git_marks
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // D-Bus replies skip a closed window
   std::set<std::string> m_jobs; // started by this window, not finished
   enum class HistoryStep : std::uint8_t { Undo, Redo };
@@ -460,19 +496,34 @@ private:
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
   float m_splitAway = 1.0F; // FilePanes::show: 1 while there is no split
+  std::filesystem::path m_sizesFor; // the folder whose rows ask for folder sizes
+  std::string m_splitGeometry; // the last DESK_FILES_GEOMETRY line of the divider
   AnimationManager::Id m_splitAnim = 0;
   bool m_resizeJobs = false;
+  // Files shows the path in its header, where it is also typed; the pickers keep the Go to Folder sheet, and Photos has
+  // no path.
+  [[nodiscard]] bool headerPath() const noexcept { return !m_photos && !m_picker.has_value(); }
+  bool m_sidebarWanted = true; // the user's choice (F9, the header button); the Gallery hides it on top of that
+  bool m_pathEditing = false;  // the header path is a text field
+  bool m_pathSelectAll = false; // the field opens with its text selected (Ctrl+L), else with the caret at the end
+  class Input* m_pathInput = nullptr; // the field while it shows
+  int m_pathPick = -1;                // the suggestion the arrow keys chose
+  [[nodiscard]] std::unique_ptr<Node> buildPathField(float scale);
+  void showPathField(bool selectAll);
+  void focusPathField();
+  void closePathField(bool focusList); // the sheet, or the header field back to the clickable path
+  void refreshPathMatches();           // the typed text or its folder's names changed
   std::string m_pathText;  // Go to Folder field
   std::string m_pathError;
   static constexpr std::size_t kPathMatchScan = 4096; // subfolders kept per completion; 16 times as many entries read at most
   static constexpr std::size_t kPathMatchesShown = 8;
   [[nodiscard]] std::string absolutePathText() const;
-  [[nodiscard]] std::vector<std::string> pathMatches() const;
+  [[nodiscard]] std::vector<std::string> pathMatches(); // asks for the typed folder's names when they are not in yet
   // Go to Folder completion: the typed folder's subfolder names, listed on a worker (a hung mount must not freeze
   // typing); the sheet rebuilds when they are in.
-  mutable std::filesystem::path m_pathListDir;
-  mutable std::vector<std::string> m_pathListNames;
-  mutable std::filesystem::path m_pathListAsked; // the newest folder asked for; a hung older listing is ignored
+  std::filesystem::path m_pathListDir;
+  std::vector<std::string> m_pathListNames;
+  std::filesystem::path m_pathListAsked; // the newest folder asked for; a hung older listing is ignored
   void completePath();
   void submitPath();
   [[nodiscard]] std::unique_ptr<Node> buildPathSheet(float scale);
