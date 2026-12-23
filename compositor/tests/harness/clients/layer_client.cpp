@@ -10,7 +10,8 @@
 // prints done after its frame callbacks arrive.
 // LAYER_IMAGE names a raw width x height BGRA file (magick ... bgra:file) that replaces the fill of every buffer.
 // LAYER_NAMESPACE sets the layer surface namespace. `token-on-click` behaves like the shell dock: each left press
-// requests an xdg-activation token with that press serial and no surface, and prints `token NAME`.
+// requests an xdg-activation token with that press serial and no surface, and prints `token NAME`. TOKEN_APP_ID is the
+// app id that token names.
 
 #include <wayland-client.h>
 
@@ -843,6 +844,9 @@ namespace {
       xdg_activation_token_v1* token = xdg_activation_v1_get_activation_token(state.activation);
       xdg_activation_token_v1_add_listener(token, &kTokenListener, nullptr);
       xdg_activation_token_v1_set_serial(token, serial, state.seat);
+      if (const char* target = std::getenv("TOKEN_APP_ID"); target != nullptr) {
+        xdg_activation_token_v1_set_app_id(token, target);
+      }
       xdg_activation_token_v1_commit(token);
     }
     if (state.popupOnClick

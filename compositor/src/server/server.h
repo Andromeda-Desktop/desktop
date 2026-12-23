@@ -1047,6 +1047,7 @@ namespace andromeda {
       bool launchClaimed = false;
       // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
       std::string openTarget;
+      bool opensUnknown = false; // input-backed and names no other app: QoS keeps every app thawed while it lives
       pid_t launchPid = 0;
       std::shared_ptr<WorkspaceLaunchAnchor> launchWorkspace;
       using DocumentOrigin = FirstMapLaunchReceipt<View, Workspace, Output>::Origin;
