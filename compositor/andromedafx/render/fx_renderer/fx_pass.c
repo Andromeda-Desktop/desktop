@@ -2297,15 +2297,15 @@ static bool liquid_outline_clips(
 }
 
 static struct tex_shader* select_tex_shader(
-    struct fx_renderer* renderer, const struct fx_texture* texture, bool use_effects, bool use_clamp,
+    struct fx_renderer* renderer, const struct fx_texture* texture, bool has_alpha, bool use_effects, bool use_clamp,
     bool use_perspective
 ) {
   switch (texture->target) {
   case GL_TEXTURE_2D:
     if (use_perspective) {
-      return texture->has_alpha ? &renderer->shaders.tex_persp_rgba : &renderer->shaders.tex_persp_rgbx;
+      return has_alpha ? &renderer->shaders.tex_persp_rgba : &renderer->shaders.tex_persp_rgbx;
     }
-    if (texture->has_alpha) {
+    if (has_alpha) {
       return use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgba : &renderer->shaders.tex_clamp_rgba)
                        : (use_effects ? &renderer->shaders.tex_effects_rgba : &renderer->shaders.tex_rgba);
     }
@@ -2459,7 +2459,10 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   // the same fetch as before the clamp existed, so a driver only ever sees
   // the extra uniform on fractionally cropped surfaces.
   bool use_clamp = !wlr_fbox_empty(&fx_options->sample_box);
-  struct tex_shader* shader = select_tex_shader(renderer, texture, use_effects, use_clamp, false);
+  // The external shaders have no variant without alpha.
+  const bool texture_alpha =
+      texture->has_alpha && !(fx_options->ignore_alpha && texture->target == GL_TEXTURE_2D);
+  struct tex_shader* shader = select_tex_shader(renderer, texture, texture_alpha, use_effects, use_clamp, false);
   // Glass of a joined shape: a blur texture has no sample box; the strength and optimized blur buffers are RGBX.
   if (corners_flared(&fx_options->corners)) {
     if (shader == &renderer->shaders.tex_effects_rgba) {
@@ -2519,7 +2522,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     return;
   }
 
-  bool has_alpha = texture->has_alpha || alpha < 1.0 || use_effects;
+  bool has_alpha = texture_alpha || alpha < 1.0 || use_effects;
   TRACY_ZONE_TEXT_f("Has Alpha: %d", has_alpha);
   setup_blending(!has_alpha ? WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
 
@@ -2779,7 +2782,7 @@ void fx_render_pass_add_perspective_texture(
   const struct wlr_render_texture_options* base = &options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = fx_get_texture(base->texture);
-  struct tex_shader* shader = select_tex_shader(renderer, texture, false, true, true);
+  struct tex_shader* shader = select_tex_shader(renderer, texture, texture->has_alpha, false, true, true);
   if (!ensure_tex_program(shader)) {
     return;
   }
