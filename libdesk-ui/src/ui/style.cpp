@@ -86,11 +86,9 @@ namespace Style {
 
   bool compositorDrawsTint() noexcept { return g_compositorBlur && !g_glass.reduceTransparency; }
 
-  glass::Style glassStyle() noexcept { return g_glass.style; }
-
   bool reduceTransparency() noexcept { return g_glass.reduceTransparency; }
 
-  glass::Material glassMaterial(glass::Kind kind) noexcept { return glassMaterial(kind, glassTone(kind)); }
+  glass::Material glassMaterial(glass::Kind kind) noexcept { return glassMaterial(kind, PaletteTone::Scheme); }
 
   namespace {
     bool lightTone(PaletteTone tone) noexcept {
@@ -109,20 +107,15 @@ namespace Style {
     return material;
   }
 
-  glass::Material popoverMaterial() noexcept {
-    return glass::popover(g_glass, lightTone(glassTone(glass::Kind::Shape)));
-  }
-
   ColorSpec windowGlassFill(std::optional<float> alpha) noexcept {
-    const glass::Material material = glass::material(glass::Kind::Sheet, glass::windowSettings(g_glass), isLightPalette());
+    const glass::Material material = glass::material(glass::Kind::Sheet, g_glass, isLightPalette());
     ColorSpec fill = colorSpecFromRole(panelMaterialRole(), alpha.value_or(material.tint));
     fill.dense = material.dense;
     return fill;
   }
 
   float glassTint(glass::Kind kind, float opacity) noexcept {
-    const bool light = isLightPalette() && glassTone(kind) == PaletteTone::Scheme;
-    return glass::tintFor(glassMaterial(kind), kind, light, opacity);
+    return glass::tintFor(glassMaterial(kind), kind, isLightPalette(), opacity);
   }
 
   bool closeButtonsEnabled() noexcept { return g_closeButtonsEnabled; }

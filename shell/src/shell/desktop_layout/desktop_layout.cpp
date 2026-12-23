@@ -3,6 +3,7 @@
 #include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "protocols/glass_material.h"
 #include "render/scene/rect_node.h"
 #include "ui/builders.h"
 #include "shell/settings/settings_registry.h"
@@ -13,6 +14,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -23,6 +26,10 @@
 namespace desktop_layout {
 
   namespace {
+
+    constexpr std::array<std::string_view, 2> kGlassKeys{"appearance.glass_tint", "appearance.window_glass_tint"};
+    // A saved state can hold these.
+    constexpr std::array<std::string_view, 2> kOldGlassKeys{"appearance.glass_style", "appearance.glass"};
 
     struct Preset {
       bool islands;
@@ -406,7 +413,7 @@ namespace desktop_layout {
           now.workspaceModes.push_back(key);
         }
       }
-      for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
+      for (const std::string_view key : kGlassKeys) {
         if (compositor->customized(key)) {
           now.glass.emplace_back(std::string(key), compositor->value(key));
         }
@@ -486,10 +493,10 @@ namespace desktop_layout {
     for (const auto& [key, value] : compositorParts(*p)) {
       out.emplace_back(settings::compositorSettingPath(key), std::string(value));
     }
-    // Windows opens with Frosted glass at 84 %.
+    // Windows opens with frosted desktop and window glass.
     if (preset == "windows") {
-      out.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string("frosted"));
-      out.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string("0.84"));
+      out.emplace_back(settings::compositorSettingPath("appearance.glass_tint"), std::string("0.92"));
+      out.emplace_back(settings::compositorSettingPath("appearance.window_glass_tint"), std::string("0.84"));
     }
     return out;
   }
@@ -509,8 +516,9 @@ namespace desktop_layout {
       std::ranges::move(rowPaths(now.bars.front().name), std::back_inserter(out));
     }
     if (now.glassStashed && preset != "windows") {
-      out.push_back(settings::compositorSettingPath("appearance.glass_style"));
-      out.push_back(settings::compositorSettingPath("appearance.glass"));
+      for (const std::string_view key : kGlassKeys) {
+        out.push_back(settings::compositorSettingPath(key));
+      }
     }
     if (!hasDesktopIcons(preset)) {
       out.push_back(Path{"desktop_icons", "start_corner"});
@@ -539,14 +547,62 @@ namespace desktop_layout {
           .owner = std::string(kGlassStash),
       };
       if (toWindows) {
-        for (const auto& [key, value] : now.glass) {
-          glass.outside.emplace_back(settings::compositorSettingPath(key), value);
+        // Every key, empty when not customized: a state without them was saved under the old keys.
+        for (const std::string_view key : kGlassKeys) {
+          const auto own = std::ranges::find(now.glass, key, &std::pair<std::string, std::string>::first);
+          glass.outside.emplace_back(
+              settings::compositorSettingPath(key), own != now.glass.end() ? own->second : std::string{}
+          );
         }
       } else {
-        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass_style"), std::string{});
-        glass.outside.emplace_back(settings::compositorSettingPath("appearance.glass"), std::string{});
+        for (const std::string_view key : kGlassKeys) {
+          glass.outside.emplace_back(settings::compositorSettingPath(key), std::string{});
+        }
+        for (const std::string_view key : kOldGlassKeys) {
+          glass.outside.emplace_back(settings::compositorSettingPath(key), std::string{});
+        }
       }
       out.push_back(std::move(glass));
+    }
+    return out;
+  }
+
+  std::vector<std::pair<std::string, std::string>>
+  restoredCompositor(const ConfigService& config, const OverrideStash& stash) {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (stash.owner != kGlassStash) {
+      return out;
+    }
+    glass::OldSettings old;
+    bool hasOld = false;
+    bool hasNew = false;
+    for (const auto& [path, value] : config.stashedOutside(stash)) {
+      const auto key = settings::compositorSettingKey(path);
+      if (!key.has_value()) {
+        continue;
+      }
+      if (*key == kOldGlassKeys[0]) {
+        old.style = glass::oldStyle(value).value_or(old.style);
+        hasOld = true;
+      } else if (*key == kOldGlassKeys[1]) {
+        (void)std::from_chars(value.data(), value.data() + value.size(), old.glass);
+        hasOld = true;
+      } else {
+        hasNew = true;
+        out.emplace_back(*key, value);
+      }
+    }
+    // Windows entered under the old keys set a blur of its own, which only a reset takes back.
+    if (!hasNew && !hasOld) {
+      out.emplace_back("appearance.glass_blur", std::string{});
+      out.emplace_back("appearance.window_glass_blur", std::string{});
+    }
+    if (hasOld) {
+      const glass::Sliders sliders = glass::convert(old);
+      out.emplace_back("appearance.glass_tint", std::format("{:g}", sliders.tint));
+      out.emplace_back("appearance.glass_blur", std::format("{:g}", sliders.blur));
+      out.emplace_back("appearance.window_glass_tint", std::format("{:g}", sliders.windowTint));
+      out.emplace_back("appearance.window_glass_blur", std::format("{:g}", sliders.windowBlur));
     }
     return out;
   }
@@ -576,11 +632,7 @@ namespace desktop_layout {
     });
     for (const OverrideStash& s : stashes) {
       if (s.op == OverrideStash::Op::Restore) {
-        for (const auto& [path, value] : config.stashedOutside(s)) {
-          if (const auto key = settings::compositorSettingKey(path)) {
-            compositorWrites.emplace_back(*key, value);
-          }
-        }
+        std::ranges::move(restoredCompositor(config, s), std::back_inserter(compositorWrites));
       }
     }
     if (!config.mutateOverrides(shellWrites, shellClears, nullptr, stashes)) {

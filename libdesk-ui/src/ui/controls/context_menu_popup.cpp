@@ -127,7 +127,6 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   m_output = request.parent.output;
   m_shellLayer = m_parentMenu != nullptr ? m_parentMenu->m_shellLayer
                                          : request.parent.surface == nullptr || request.parent.surface->isShellLayer();
-  m_tone = m_shellLayer ? glassTone(glass::Kind::Shape) : PaletteTone::Scheme;
   m_scrollState = {};
   m_scrollView = nullptr;
   m_menu = nullptr;
@@ -192,7 +191,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     ));
     self->m_surface->requestLayout();
   });
-  // A glass style change rebuilds the card, so its material follows the new style.
+  // A glass change rebuilds the card, so its material follows.
   m_glassConn = Style::glassChanged().connect([self] {
     if (self->m_surface != nullptr) {
       self->m_surface->requestLayout();
@@ -232,7 +231,6 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
     const auto fh = static_cast<float>(height);
 
     self->m_sceneRoot = std::make_unique<Node>();
-    self->m_sceneRoot->setPaletteTone(self->m_tone);
     self->m_sceneRoot->setAnimationManager(&self->m_animations);
     self->m_sceneRoot->setSize(fw, fh);
     self->m_sceneRoot->setTransformOrigin(self->m_originX, self->m_originY);

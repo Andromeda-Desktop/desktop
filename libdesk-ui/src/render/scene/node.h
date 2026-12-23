@@ -91,7 +91,7 @@ struct LayoutConstraints {
 struct Accessible;
 
 // The palette a subtree resolves colour roles from. Scheme: the light or dark scheme. Dark: the dark palette in either
-// scheme (small liquid shapes, glass::tone).
+// scheme (white ink on glass).
 enum class PaletteTone : std::uint8_t { Scheme, Dark, Light };
 
 class Node {

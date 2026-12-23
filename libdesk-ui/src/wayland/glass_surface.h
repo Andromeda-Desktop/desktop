@@ -68,8 +68,8 @@ void sendPlainGlass(
   }
 }
 
-// Sets the island tone on `node`, the root of a surface that carries the island glass.
-template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(glassTone(glass::Kind::Shape)); }
+// Sets the island tone, the scheme's, on `node`, the root of a surface that carries the island glass.
+template <typename N> void applyIslandTone(N& node) { node.setPaletteTone(PaletteTone::Scheme); }
 
 // The ink of one piece of role glass, as the compositor named it (dsk_surface_v1.ink), for the content on it. Until then
 // it is the one the role has with nothing measured.

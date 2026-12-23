@@ -28,7 +28,7 @@ pages=(appearance wallpaper notifications desktop-dock launcher windows keyboard
   screenshot services automation about wifi sound)
 for section in $(cut -f1 "$OUT/registry.txt" | sort -u); do
   [[ $section == bar ]] && continue
-  printf '%s\n' "${sections[@]}" | grep -qx "$section" || { echo "FAIL: entries in unlisted section $section" >&2; exit 1; }
+  [[ " ${sections[*]} " == *" $section "* ]] || { echo "FAIL: entries in unlisted section $section" >&2; exit 1; }
 done
 
 # One setting changed from Settings, so the Style page shows a row's reset control.

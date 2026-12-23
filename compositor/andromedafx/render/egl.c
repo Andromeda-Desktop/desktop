@@ -505,6 +505,20 @@ static bool egl_init(struct wlr_egl* egl, EGLenum platform, void* remote_display
   return true;
 }
 
+EGLContext wlr_egl_create_shared_context(struct wlr_egl* egl) {
+  EGLint attribs[5] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+  if (egl->exts.EXT_create_context_robustness) {
+    attribs[2] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
+    attribs[3] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+    attribs[4] = EGL_NONE;
+  }
+  const EGLContext context = eglCreateContext(egl->display, EGL_NO_CONFIG_KHR, egl->context, attribs);
+  if (context == EGL_NO_CONTEXT) {
+    wlr_log(WLR_ERROR, "Failed to create a shared EGL context");
+  }
+  return context;
+}
+
 static bool device_has_name(const drmDevice* device, const char* name);
 
 static EGLDeviceEXT get_egl_device_from_drm_fd(struct wlr_egl* egl, int drm_fd) {

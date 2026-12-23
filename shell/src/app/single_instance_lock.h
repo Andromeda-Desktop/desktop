@@ -33,9 +33,11 @@ public:
 
 private:
   void release() noexcept;
-  static bool heldElsewhere(const std::string& path);
+  // False only when another live instance holds `path`; `held` stays unset when the file cannot be locked at all.
+  static bool acquire(const std::string& path, int& held);
   static std::string resolveLockPath(std::string (*name)(std::string_view, std::string_view));
 
   int m_fd = -1;
+  int m_oldFd = -1;
   std::string m_path;
 };

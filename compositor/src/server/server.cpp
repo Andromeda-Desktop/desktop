@@ -1918,11 +1918,9 @@ namespace andromeda {
 
   void Server::applyBlurData() {
     const Config::Appearance::Blur& blur = config().appearance.blur;
-    const bool clear = config().appearance.glassStyle == GlassStyle::Liquid || config().appearance.glassStyle == GlassStyle::Clear;
+    // Glass shows the backdrop's own light: no noise, brightness or contrast change.
     wlr_scene_set_blur_data(
-        m_scene, blur.passes, blur.radius, clear ? 0.0F : static_cast<float>(blur.noise),
-        clear ? 1.0F : static_cast<float>(blur.brightness), clear ? 1.0F : static_cast<float>(blur.contrast),
-        static_cast<float>(blur.saturation)
+        m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)
     );
   }
 
@@ -2333,9 +2331,9 @@ namespace andromeda {
     if (!notifySocket.empty() && !startEnvironmentImport()) {
       return false;
     }
-    // After the import fork, so the shell starts while the shaders link (80-160 ms), still before the first frame.
+    // After the import fork: the child must not inherit the locks of a thread that links.
     if (!fx_renderer_warm_programs(m_renderer, !config().appearance.reduceTransparency)) {
-      kLog.warn("could not link the glass and texture shaders at startup; they link on first draw");
+      kLog.warn("could not start to link the glass and texture shaders; they link on first draw");
     }
 
     // These are delivered through the event loop, not a signal handler, so the shutdown path is ordinary code. Note the

@@ -629,7 +629,8 @@ namespace andromeda {
     applyStroke(tree, clipped ? &clipBox : nullptr, radius);
 
     updateBlur();
-    // dsk_shape_v1 elevation: one shadow per shape, under its clip, moved with the surface.
+    const double surfaceOpacity = std::clamp(motion.value(Property::Opacity)[0], 0.0, 1.0);
+    // dsk_shape_v1 elevation: one shadow per shape, under its clip; it moves and fades with the surface.
     std::size_t shadowCount = 0;
     for (const SurfaceMotion* shapeMotion : state->shapes) {
       if (!castsShadow(*shapeMotion)) {
@@ -640,14 +641,13 @@ namespace andromeda {
       }
       drawDskShapeShadow(
           *m_shapeShadows[shadowCount++], *shapeMotion, m_scene->tree, tree->node.x, tree->node.y, scale,
-          static_cast<float>(shapeOpacity(*state, *shapeMotion)), m_backdropLuminance
+          static_cast<float>(surfaceOpacity * shapeOpacity(*state, *shapeMotion)), m_backdropLuminance
       );
     }
     for (std::size_t i = shadowCount; i < m_shapeShadows.size(); ++i) {
       m_shapeShadows[i]->hide();
     }
     // dsk_shape_v1 fill: a flat rounded rect over the glass and under the content; it fades with the surface.
-    const double surfaceOpacity = std::clamp(motion.value(Property::Opacity)[0], 0.0, 1.0);
     std::size_t fillCount = 0;
     for (const SurfaceMotion* shapeMotion : state->shapes) {
       const auto& c = shapeMotion->value(Property::Clip);

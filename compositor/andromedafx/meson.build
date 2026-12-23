@@ -37,6 +37,7 @@ andromedafx_sources = files(
   'render/fx_renderer/fx_texture.c',
   'render/fx_renderer/effect_shader.c',
   'render/fx_renderer/pixel_format.c',
+  'render/fx_renderer/program_warmup.c',
   'render/fx_renderer/shaders.c',
   'render/fx_renderer/tracy.c',
   'render/fx_renderer/util.c',

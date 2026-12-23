@@ -95,14 +95,14 @@ namespace {
       const auto it = compositor.find(key);
       return it != compositor.end() ? it->second : std::string("-");
     };
-    return std::format("{}/{}", get("appearance.glass_style"), get("appearance.glass"));
+    return std::format("{}/{}", get("appearance.glass_tint"), get("appearance.window_glass_tint"));
   }
 
   // Settings › Desktop Layout: compositor keys go over IPC, so only the shell's own keys reach the config here.
   void pick(ConfigService& config, std::string_view preset, std::map<std::string, std::string>& compositor) {
     desktop_layout::Snapshot now =
         desktop_layout::snapshot(config.config(), nullptr, config.hasStash(desktop_layout::kGlassStash));
-    for (const std::string_view key : {"appearance.glass_style", "appearance.glass"}) {
+    for (const std::string_view key : {"appearance.glass_tint", "appearance.window_glass_tint"}) {
       if (const auto it = compositor.find(std::string(key)); it != compositor.end()) {
         now.glass.emplace_back(it->first, it->second);
       }
@@ -126,14 +126,10 @@ namespace {
       }
     }
     const auto stashes = desktop_layout::stash(preset, now);
-    std::vector<std::pair<std::string, std::string>> restoredCompositor;
+    std::vector<std::pair<std::string, std::string>> restored;
     for (const OverrideStash& s : stashes) {
       if (s.op == OverrideStash::Op::Restore) {
-        for (const auto& [path, value] : config.stashedOutside(s)) {
-          if (const auto key = settings::compositorSettingKey(path)) {
-            restoredCompositor.emplace_back(*key, value);
-          }
-        }
+        std::ranges::move(desktop_layout::restoredCompositor(config, s), std::back_inserter(restored));
       }
     }
     bool changed = false;
@@ -141,11 +137,13 @@ namespace {
     for (const std::string& key : compositorClears) {
       compositor.erase(key);
     }
+    std::ranges::move(restored, std::back_inserter(compositorWrites));
     for (const auto& [key, value] : compositorWrites) {
-      compositor.insert_or_assign(key, value);
-    }
-    for (const auto& [key, value] : restoredCompositor) {
-      compositor.insert_or_assign(key, value);
+      if (value.empty()) {
+        compositor.erase(key);
+      } else {
+        compositor.insert_or_assign(key, value);
+      }
     }
   }
 
@@ -185,8 +183,8 @@ int main() {
         resetState(root);
         ConfigService config;
         std::map<std::string, std::string> compositor{
-            {"appearance.glass_style", "liquid"},
-            {"appearance.glass", "0.35"},
+            {"appearance.glass_tint", "0.3"},
+            {"appearance.window_glass_tint", "0.35"},
         };
         expect(config.setOverrides(own), "own bar writes");
         std::string history;
@@ -198,15 +196,15 @@ int main() {
               got == expected[std::string(preset)],
               std::format("after {}\n  got  {}\n  want {}", history, got, expected[std::string(preset)])
           );
-          const std::string wantGlass = preset == "windows" ? "frosted/0.84" : "liquid/0.35";
+          const std::string wantGlass = preset == "windows" ? "0.92/0.84" : "0.3/0.35";
           const std::string gotGlass = glassState(compositor);
           expect(
               gotGlass == wantGlass,
               std::format("after {} glass\n  got  {}\n  want {}", history, gotGlass, wantGlass)
           );
           expect(
-              !config.hasOverride({"andromeda", "appearance", "glass_style"})
-                  && !config.hasOverride({"andromeda", "appearance", "glass"}),
+              !config.hasOverride({"andromeda", "appearance", "glass_tint"})
+                  && !config.hasOverride({"andromeda", "appearance", "window_glass_tint"}),
               std::format("after {} outside paths stayed out of overrides", history)
           );
         }
@@ -224,11 +222,64 @@ int main() {
     std::map<std::string, std::string> compositor;
     expect(config.setOverrides(own), "own bar writes");
     pick(config, "windows", compositor);
-    expect(glassState(compositor) == "frosted/0.84", "no own glass: windows sets frosted/0.84");
+    expect(glassState(compositor) == "0.92/0.84", "no own glass: windows sets 0.92/0.84");
     pick(config, preset, compositor);
     expect(
-        !compositor.contains("appearance.glass_style") && !compositor.contains("appearance.glass"),
+        !compositor.contains("appearance.glass_tint") && !compositor.contains("appearance.window_glass_tint"),
         std::format("no own glass: windows > {} clears both keys", preset)
+    );
+  }
+
+  // Own glass saved under the old style keys comes back as the sliders that look the same.
+  {
+    resetState(root);
+    ConfigService config;
+    std::map<std::string, std::string> compositor;
+    expect(config.setOverrides(own), "own bar writes");
+    pick(config, "windows", compositor);
+    const OverrideStash saved{
+        .op = OverrideStash::Op::Save,
+        .owner = std::string(desktop_layout::kGlassStash),
+        .outside = {
+            {settings::compositorSettingPath("appearance.glass_style"), "clear"},
+            {settings::compositorSettingPath("appearance.glass"), "0.2"},
+        },
+    };
+    expect(config.mutateOverrides({}, {}, nullptr, std::vector<OverrideStash>{saved}), "old saved glass");
+    pick(config, "andromeda", compositor);
+    expect(
+        glassState(compositor) == "0/0.2",
+        std::format("old saved glass: windows > andromeda got {}", glassState(compositor))
+    );
+    expect(compositor["appearance.glass_blur"] == "0.5", "old saved glass: desktop blur comes back");
+    expect(compositor["appearance.window_glass_blur"] == "0.1", "old saved glass: window blur comes back");
+  }
+
+  // Windows entered under the old keys with no glass of its own left an empty stash, and a blur that leaving takes back.
+  // Entered now, only the tints are the layout's: a blur set while in Windows stays.
+  for (const bool old : {true, false}) {
+    resetState(root);
+    std::map<std::string, std::string> compositor;
+    {
+      ConfigService config;
+      expect(config.setOverrides(own), "own bar writes");
+      pick(config, "windows", compositor);
+      if (old) {
+        const OverrideStash saved{.op = OverrideStash::Op::Save, .owner = std::string(desktop_layout::kGlassStash)};
+        expect(config.mutateOverrides({}, {}, nullptr, std::vector<OverrideStash>{saved}), "old empty stash");
+      }
+      const std::filesystem::path state = FileUtils::stateDir();
+      expect(waitFileWritten(state / "overrides.toml") && waitFileWritten(state / "state.toml"), "stash landed");
+    }
+    ConfigService config;
+    compositor.insert_or_assign("appearance.glass_blur", "0.8");
+    compositor.insert_or_assign("appearance.window_glass_blur", "0.9");
+    pick(config, "andromeda", compositor);
+    expect(glassState(compositor) == "-/-", std::format("empty stash (old {}): tints cleared", old));
+    expect(
+        compositor.contains("appearance.glass_blur") != old
+            && compositor.contains("appearance.window_glass_blur") != old,
+        std::format("empty stash (old {}): blur", old)
     );
   }
 
@@ -236,13 +287,13 @@ int main() {
   {
     resetState(root);
     ConfigService config;
-    std::map<std::string, std::string> compositor{{"appearance.glass_style", "liquid"}};
+    std::map<std::string, std::string> compositor{{"appearance.glass_tint", "0.3"}};
     expect(config.setOverrides(own), "own bar writes");
     pick(config, "windows", compositor);
-    expect(glassState(compositor) == "frosted/0.84", "partial own glass: windows sets frosted/0.84");
+    expect(glassState(compositor) == "0.92/0.84", "partial own glass: windows sets 0.92/0.84");
     pick(config, "andromeda", compositor);
     expect(
-        glassState(compositor) == "liquid/-",
+        glassState(compositor) == "0.3/-",
         std::format("partial own glass: windows > andromeda got {}", glassState(compositor))
     );
   }
@@ -251,7 +302,9 @@ int main() {
   for (const std::string_view preset : presets) {
     resetState(root);
     ConfigService config;
-    std::map<std::string, std::string> compositor{{"appearance.glass_style", "liquid"}, {"appearance.glass", "0.35"}};
+    std::map<std::string, std::string> compositor{
+        {"appearance.glass_tint", "0.3"}, {"appearance.window_glass_tint", "0.35"}
+    };
     pick(config, "windows", compositor);
     expect(
         config.setOverrides({{{"bar", "default", "end"}, std::vector<std::string>{"tray", "windows_clock"}}}),
@@ -259,11 +312,11 @@ int main() {
     );
     pick(config, preset, compositor);
     if (preset == "windows") {
-      expect(glassState(compositor) == "frosted/0.84", "changed taskbar > windows keeps frosted/0.84");
+      expect(glassState(compositor) == "0.92/0.84", "changed taskbar > windows keeps 0.92/0.84");
       pick(config, "andromeda", compositor);
     }
     expect(
-        glassState(compositor) == "liquid/0.35",
+        glassState(compositor) == "0.3/0.35",
         std::format("changed taskbar > {} got {}", preset, glassState(compositor))
     );
   }

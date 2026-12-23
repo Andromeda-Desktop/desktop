@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Glass style matrix: every wallpaper x glass setting x surface gets a screenshot and its frame cost while text scrolls
+# Glass matrix: every wallpaper x glass setting x surface gets a screenshot and its frame cost while text scrolls
 # behind the glass. Inside a Wayland session it runs nested in a window (that session's GPU and vsync); without one
 # (over SSH on the test laptop) it runs headless at MODE on this machine's GPU.
 # Usage: tests/glass-style-matrix.sh. Env: OUT, SECONDS_PER (default 4), MODE (headless, default 1920x1080@60), WALLS,
@@ -16,7 +16,7 @@ ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
 NOCTALIA=${NOCTALIA:-$ROOT/shell/build-f7/andromeda-shell}
 SECONDS_PER=${SECONDS_PER:-4}
 WALLS=${WALLS:-"light dark colour text"}
-CONFIGS=${CONFIGS:-"rt frosted frosted-noedge frosted-user liquid liquid-clear liquid-tinted"}
+CONFIGS=${CONFIGS:-"rt default tinted frosted frosted-noedge soft strong"}
 SURFACES=${SURFACES:-"desktop launcher cc settings toast"}
 MODE=${MODE:-1920x1080@60}
 SCHEME=${SCHEME:-dark}
@@ -64,15 +64,12 @@ printf '\n[idle]\nbehaviors = []\n%s\n' "${SHELL_CONFIG:-}" >> "$RUNTIME/home/.c
 cat > "$RUNTIME/configs" <<'CFG'
 rt reduce_transparency = true
 contrast increase_contrast = true
-frosted glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = true
-frosted-noedge glass_style = "frosted"|glass = 0.5|frost = 0.5|edge_reflection = false
-frosted-user glass_style = "frosted"|glass = 0.45|frost = 0.05|edge_reflection = true
-liquid glass_style = "liquid"|liquid_tint = 0.15|liquid_blur = 0.1|liquid = 0.5
-liquid-clear glass_style = "liquid"|liquid_tint = 0.0|liquid_blur = 0.0|liquid = 1.0
-liquid-tinted glass_style = "liquid"|liquid_tint = 0.5|liquid_blur = 1.0|liquid = 0.5
-liquid-light glass_style = "liquid"|liquid_tint = 0.8|liquid_blur = 0.1|liquid = 0.5
-clear glass_style = "clear"|liquid = 0.5
-tinted glass_style = "tinted"|edge_reflection = true
+default glass_tint = 0.0|glass_blur = 0.5|glass_lens = 0.5
+tinted glass_tint = 0.5|window_glass_tint = 0.75
+frosted glass_tint = 1.0|window_glass_tint = 1.0|window_glass_blur = 0.6
+frosted-noedge glass_tint = 1.0|window_glass_tint = 1.0|window_glass_blur = 0.6|edge_reflection = false
+soft glass_blur = 0.0|window_glass_tint = 0.0|window_glass_blur = 0.0
+strong glass_blur = 1.0|glass_lens = 1.0|window_glass_blur = 1.0
 CFG
 export RUNTIME WALLDIR WALLS CONFIGS SURFACES SECONDS_PER SCHEME FOOT POINTER MODE
 with_noctalia '

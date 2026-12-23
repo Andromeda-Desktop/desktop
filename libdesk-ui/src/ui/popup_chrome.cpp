@@ -194,7 +194,7 @@ namespace popup_chrome {
     const GlassCard card{
         .rect = GlassRect::from({roundedInt(r.x), roundedInt(r.y), roundedInt(r.width), roundedInt(r.height)}),
         .radius = m_shape.radius,
-        .material = m_shape.shellLayer ? Style::popoverMaterial() : glass::kBlurOnly,
+        .material = m_shape.shellLayer ? Style::islandGlass() : glass::kBlurOnly,
         .node = m_shape.shellLayer ? m_root : nullptr,
         .role = m_shape.role,
         .shadow = Style::popupShadowsEnabled(),

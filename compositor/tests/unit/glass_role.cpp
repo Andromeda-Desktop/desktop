@@ -70,6 +70,27 @@ ANDROMEDA_TEST(moreTintNeverMakesTextHarderToRead) {
   }
 }
 
+// The tip is one fixed tone, so Tint leaves it.
+ANDROMEDA_TEST(everyStepOfTintAndBlurMovesTheGlassOneWay) {
+  for (const Role role : kRoles) {
+    Recipe tint = recipe(role, {.tint = 0.0F});
+    Recipe blur = recipe(role, {.blur = 0.0F});
+    for (int i = 1; i <= 20; ++i) {
+      const float v = static_cast<float>(i) / 20.0F;
+      const Recipe tinted = recipe(role, {.tint = v});
+      if (role != Role::Tip) {
+        CHECK(tinted.blur > tint.blur);
+        CHECK(tinted.white.hi < tint.white.hi);
+        CHECK(tinted.black.lo > tint.black.lo);
+      }
+      tint = tinted;
+      const Recipe blurred = recipe(role, {.blur = v});
+      CHECK(blurred.blur > blur.blur);
+      blur = blurred;
+    }
+  }
+}
+
 ANDROMEDA_TEST(increaseContrastHoldsSecondaryText) {
   for (const Role role : kRoles) {
     for (RoleSettings s : everySetting()) {

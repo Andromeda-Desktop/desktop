@@ -18,7 +18,7 @@ class ShellWaylandConnection;
 struct LiveAppearance {
   std::string scheme;
   std::string accent; // "#rrggbb"; empty when unset
-  // appearance.glass_style, its sliders and appearance.reduce_transparency.
+  // The appearance glass sliders and appearance.reduce_transparency.
   glass::Settings glass;
   bool increaseContrast = false;
   bool reduceMotion = false;

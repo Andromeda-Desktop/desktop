@@ -3,23 +3,35 @@
 namespace glass {
 
   namespace {
-  // Over a low-contrast backdrop each style's glass moves at least this fraction of its gap to opaque, in its own
-  // colour, by Style: {light glass, dark glass}. Light glass over black thickens to read as light, dark glass over white
-  // to read as dark (Liquid about 65 % white or black, ink near 7:1).
-  // Clear is always dark glass; its full step keeps white ink at 3:1 over white, cyan and yellow backdrops.
-  constexpr float kDenseOverlay[4][2] = {{0.6F, 0.6F}, {0.6F, 0.6F}, {0.6F, 0.6F}, {0.3F, 0.45F}};
-  // Clarity 0 blurs at full size, 1 not at all: Frosted stops at 0.7 (a 30 % blur); Liquid spans 0.85 (Soft) to 0.45
-  // (Strong): every Liquid surface keeps a real blur, like Apple's Regular glass.
-  constexpr float kLiquidClarity[2] = {0.85F, 0.45F};
-  // Liquid sheets and menus sit over windows and text, so they blur about 4x a shape at the default (Soft 0.30 to
-  // Strong 0): text under them does not show through.
-  constexpr float kLiquidSheetClarity[2] = {0.30F, 0.0F};
-  // Specular rim strength of frosted glass with edge reflection on: a soft glow that marks the edge without a line.
-  constexpr float kFrostedRim = 0.6F;
-  // The Tint and Blur slider position Tinted glass takes.
-  constexpr float kTintedLevel = 0.5F;
+  // The least tint desktop glass takes: enough to carry a tint colour, so the compositor can dim through the density.
+  constexpr float kClearTint = 0.04F;
+  // Shape tint at the lowest Tint position: {light glass, dark glass}. The backdrop stays visible, and the density path
+  // (adaptDensity) adds the light overlay over a backdrop of the content's tone.
+  constexpr float kShapeTint[2] = {0.10F, 0.16F};
+  // Over a low-contrast backdrop glass moves at least this fraction of its gap to opaque, in its own colour: light glass
+  // over black thickens to read as light, dark glass over white to read as dark (about 65 % white or black, ink near 7:1).
+  constexpr float kDenseOverlay = 0.6F;
+  // Clarity 0 blurs at full size, 1 not at all: shapes span 0.85 (Soft) to 0.45 (Strong), so every surface keeps a real
+  // blur, like Apple's Regular glass.
+  constexpr float kShapeClarity[2] = {0.85F, 0.45F};
+  // Menus sit over windows and text, so they blur about 4x a shape at the default (Soft 0.30 to Strong 0): text under
+  // them does not show through.
+  constexpr float kMenuClarity[2] = {0.30F, 0.0F};
   // Backdrop luminance of full density (toward the tint's own tone) and of none.
   constexpr float kAdaptLuminance[2] = {0.2F, 0.75F};
+  // The old Liquid Blur default.
+  constexpr double kOldLiquidBlur = 0.1;
+
+  float at(float v, float low, float mid, float high) noexcept {
+    v = std::clamp(v, 0.0F, 1.0F);
+    return v < 0.5F ? std::lerp(low, mid, v * 2.0F) : std::lerp(mid, high, v * 2.0F - 1.0F);
+  }
+
+  // The window Blur slider position that looks like Liquid Blur `liquidBlur` did.
+  double oldSheetBlur(double liquidBlur) noexcept {
+    const double a = 0.3 * (1.0 - liquidBlur) / 0.7;
+    return a >= 0.25 ? (1.0 - a) / 1.5 : 0.5 + 2.0 * (0.25 - a);
+  }
   } // namespace
 
   const float kLegibleInk2[2] = {0.80F, 0.86F};
@@ -28,10 +40,6 @@ namespace glass {
   const float kGlassInk2 = 0.75F;
   const float kMergeReach = 24.0F;
   const float kPointerLightReach = 128.0F;
-  const float kLowestTint[2] = {0.20F, 0.30F};
-  const float kTintedTint[2] = {0.34F, 0.56F};
-  const float kClearTint = 0.04F;
-  const float kLiquidTint[2] = {0.10F, 0.16F};
   const float kAdaptDeadband = 0.04F;
 
   Tone compactTone(Tone current, float luminance) noexcept {
@@ -47,21 +55,53 @@ namespace glass {
     return current;
   }
 
-  float denseLift(Kind kind, Style style, bool lightGlass) noexcept {
-    const float lift = kDenseOverlay[static_cast<int>(style)][lightGlass ? 0 : 1];
-    return kind == Kind::Tooltip ? 0.5F * lift : lift;
+  std::optional<OldStyle> oldStyle(std::string_view name) noexcept {
+    if (name == "frosted") {
+      return OldStyle::Frosted;
+    }
+    if (name == "liquid") {
+      return OldStyle::Liquid;
+    }
+    if (name == "clear") {
+      return OldStyle::Clear;
+    }
+    if (name == "tinted") {
+      return OldStyle::Tinted;
+    }
+    return std::nullopt;
   }
 
-  float Settings::activeTint() const noexcept {
-      switch (style) {
-      case Style::Liquid: return liquidTint;
-      case Style::Clear: return 0.0F;
-      case Style::Tinted: return kTintedLevel;
-      case Style::Frosted: break;
-      }
-      return tint;
+  Sliders convert(const OldSettings& old) noexcept {
+    const double blur = 0.5 + 0.5 * std::max(0.0, old.liquidBlur - kOldLiquidBlur) / (1.0 - kOldLiquidBlur);
+    Sliders out{.lens = old.liquid};
+    switch (old.style) {
+    case OldStyle::Liquid:
+      out.tint = std::max(0.0, 2.0 * (old.liquidTint - 0.5));
+      out.blur = blur;
+      out.windowTint = old.liquidTint;
+      out.windowBlur = oldSheetBlur(old.liquidBlur);
+      break;
+    case OldStyle::Clear:
+      out.tint = 0.0;
+      out.blur = blur;
+      out.windowTint = old.glass;
+      out.windowBlur = old.liquidBlur;
+      break;
+    case OldStyle::Tinted:
+      out.tint = 0.5;
+      out.blur = 0.5;
+      out.windowTint = 0.5;
+      out.windowBlur = 0.5;
+      break;
+    case OldStyle::Frosted:
+      out.tint = 0.5 + 0.5 * old.glass;
+      out.blur = 0.5 * old.frost;
+      out.windowTint = old.glass;
+      out.windowBlur = old.frost;
+      break;
     }
-  float Settings::activeFrost() const noexcept { return style == Style::Tinted ? kTintedLevel : frost; }
+    return out;
+  }
 
   float referenceOpacity(Kind kind, bool light) noexcept {
     return kind == Kind::Shape ? 0.70F : light ? 0.88F : 0.92F;
@@ -71,66 +111,39 @@ namespace glass {
     if (settings.reduceTransparency) {
       return {};
     }
-    const auto at = [](float v, float low, float mid, float high) {
-      v = std::clamp(v, 0.0F, 1.0F);
-      return v < 0.5F ? std::lerp(low, mid, v * 2.0F) : std::lerp(mid, high, v * 2.0F - 1.0F);
-    };
-    const float g = std::clamp(settings.activeTint(), 0.0F, 1.0F);
+    const bool sheet = kind == Kind::Sheet;
+    // Desktop Tint 0 to 1 spans the middle to the frosted end of the tint curve.
+    const float g = sheet ? settings.windowTint : 0.5F + 0.5F * std::clamp(settings.tint, 0.0F, 1.0F);
     const auto curve = [&](float clear, float tinted, float frosted) { return at(g, clear, tinted, frosted); };
+    // Desktop Blur 0.5 is each surface's own blur; below it the blur goes on softening, above it strengthens to full.
+    const float desktopBlur = std::clamp(settings.blur, 0.0F, 1.0F);
+    const float softness = desktopBlur < 0.5F ? 0.2F * desktopBlur : 0.1F + 1.8F * (desktopBlur - 0.5F);
     float tint = 0.0F;
+    float clarity = 0.0F;
     switch (kind) {
     case Kind::Shape:
-      if (settings.style == Style::Liquid) {
-        tint = light ? curve(kClearTint, kLiquidTint[0], 0.84F) : curve(kClearTint, kLiquidTint[1], 0.70F);
-      } else {
-        tint = light ? curve(kLowestTint[0], kTintedTint[0], 0.84F) : curve(kLowestTint[1], kTintedTint[1], 0.70F);
-      }
+      tint = light ? curve(kClearTint, kShapeTint[0], 0.84F) : curve(kClearTint, kShapeTint[1], 0.70F);
+      clarity = std::lerp(kShapeClarity[0], kShapeClarity[1], softness);
       break;
     case Kind::Sheet:
+      tint = light ? curve(0.60F, 0.84F, 0.97F) : curve(0.46F, 0.66F, 0.99F);
+      clarity = 0.7F * at(settings.windowBlur, 1.0F, 0.25F, 0.0F);
+      break;
     case Kind::Menu:
       tint = light ? curve(0.60F, 0.84F, 0.97F) : curve(0.46F, 0.66F, 0.99F);
+      clarity = std::lerp(kMenuClarity[0], kMenuClarity[1], softness);
       break;
     case Kind::Tooltip:
       tint = light ? curve(0.70F, 0.84F, 0.95F) : curve(0.80F, 0.88F, 0.99F);
+      clarity = std::lerp(kShapeClarity[0], kShapeClarity[1], softness);
       break;
     }
-    const bool shape = kind == Kind::Shape;
-    if (settings.style == Style::Clear) {
-      tint = kClearTint;
-    }
-    if (settings.style == Style::Liquid || settings.style == Style::Clear) {
-      const bool sheet = settings.style == Style::Liquid && (kind == Kind::Sheet || kind == Kind::Menu);
-      const float* range = sheet ? kLiquidSheetClarity : kLiquidClarity;
-      // Clear shapes show the backdrop sharp through the lens, like Apple's Clear; Clear sheets and menus keep the blur
-      // under their text.
-      const float clarity = settings.style == Style::Clear && shape
-                                ? 1.0F
-                                : std::lerp(range[0], range[1], std::clamp(settings.liquidBlur, 0.0F, 1.0F));
-      const float level = std::lerp(0.1F, 1.0F, std::clamp(settings.lens, 0.0F, 1.0F));
-      // No sharp lens layer: the bezel bends the blurred backdrop, so the blur reaches the edge with no hard band.
-      return {
-          .tint = tint, .level = level, .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F, .lens = 0.0F, .clarity = clarity,
-          .blurStrength = blurStrength(clarity), .dense = denseLift(kind, settings.style, light && settings.style != Style::Clear)
-      };
-    }
-    // Sheets blur a step less than shapes at the middle and match them at both ends.
-    const float frost = settings.activeFrost();
-    const float clarity = 0.7F * (shape ? at(frost, 1.0F, 0.5F, 0.0F) : at(frost, 1.0F, 0.25F, 0.0F));
+    // No sharp lens layer: the bezel bends the blurred backdrop, so the blur reaches the edge with no hard band.
     return {
-        .tint = tint, .level = 0.0F, .rim = settings.edgeReflection ? kFrostedRim : 0.0F, .lens = 0.0F, .clarity = clarity,
-        .blurStrength = blurStrength(clarity), .dense = denseLift(kind, settings.style, light && settings.style != Style::Clear)
+        .tint = tint, .level = std::lerp(0.1F, 1.0F, std::clamp(settings.lens, 0.0F, 1.0F)),
+        .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F, .lens = 0.0F, .clarity = clarity,
+        .blurStrength = blurStrength(clarity), .dense = kind == Kind::Tooltip ? 0.5F * kDenseOverlay : kDenseOverlay
     };
-  }
-
-  Material popover(const Settings& settings, bool light) noexcept {
-    Material m = material(Kind::Shape, settings, light);
-    const Material menu = material(Kind::Menu, settings, light);
-    // Liquid keeps the island blur, so backdrop shapes and the lens bend show; the near-black dark tint keeps text legible.
-    if (settings.style != Style::Liquid) {
-      m.clarity = menu.clarity;
-      m.blurStrength = menu.blurStrength;
-    }
-    return m;
   }
 
   float tintFor(const Material& m, Kind kind, bool light, float opacity) noexcept {

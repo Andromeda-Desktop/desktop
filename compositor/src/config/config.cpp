@@ -180,6 +180,7 @@ namespace andromeda {
         configmerge::deepMerge(result.merged, toml::parse(layers));
       }
       configoverrides::overlay(result.merged, store.overrides());
+      convertOldGlass(result.merged);
       declareOverrideEffects(result, store.overrides());
       store.setMissingIncludes(result.missingIncludes);
       for (auto& diagnostic : result.diagnostics) {
