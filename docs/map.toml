@@ -1186,6 +1186,14 @@ test = "tests/e2e/files_more_actions.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files sidebar and split view"
+keywords = ["sidebar width", "resize sidebar", "hide from sidebar", "pin folder", "split divider", "split view"]
+module = "shell"
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/pane_stack.cpp", "libdesk-app/src/app/app_window.cpp", "libdesk-ui/src/ui/files/file_browser.cpp"]
+test = "tests/e2e/files_sidebar.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files search"
 keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
 module = "shell"

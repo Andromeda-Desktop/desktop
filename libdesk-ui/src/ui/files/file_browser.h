@@ -372,10 +372,12 @@ public:
   // returns where a drop there goes; nullopt = no drop (a dragged item, a descendant, a file, a read-only folder).
   struct DropTarget {
     // Listing: into a Listing::dropFolder or a folder row of that listing; the host makes the change.
-    enum class Kind : std::uint8_t { Folder, Listing, Trash, Place };
+    // Pin: a folder dropped between sidebar rows gets a row there.
+    enum class Kind : std::uint8_t { Folder, Listing, Trash, Place, Pin };
     Kind kind = Kind::Folder;
-    std::filesystem::path folder; // Folder and Listing
+    std::filesystem::path folder; // Folder and Listing; Pin: the pinned folder beside it, empty = after the last one
     std::string place;            // Place: a Place::dropFiles row's id
+    bool after = false;           // Pin
     bool operator==(const DropTarget&) const = default;
   };
   std::optional<DropTarget> dragOver(float sceneX, float sceneY);
@@ -611,6 +613,10 @@ private:
   bool m_skeletonHeld = false;
 
   std::vector<std::filesystem::path> m_dragPaths; // our own drag; empty for other apps' drags
+  bool m_dragFolders = false; // every dragged item is a folder that can get a sidebar row
+  bool m_pinMarked = false;
+  [[nodiscard]] std::optional<DropTarget> pinDrop(const Node& row, const Place& place, float sceneX, float sceneY) const;
+  void markPinDrop(const std::optional<DropTarget>& target);
   // Write access per drop folder for the drag in progress: one access() per folder, not per motion (NFS, FUSE).
   std::map<std::filesystem::path, bool> m_dropWritable;
   Node* m_placeCue = nullptr;                    // the Place::dropFiles row with the drop cue

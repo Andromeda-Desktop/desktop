@@ -64,6 +64,12 @@ namespace {
 
   // Rulebook §9.12 app header.
   constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail
+  // The narrowest and the widest a drag makes the sidebar: names stay readable, and at the compact width the content
+  // keeps more than half the window.
+  constexpr float kSidebarMin = 180.0F;
+  constexpr float kSidebarMax = 360.0F;
+  constexpr float kSidebarGrip = 8.0F;
+  constexpr std::uint32_t kGripDoubleClickMs = 400;
   constexpr float kRailWidth = 56.0F;
   constexpr float kNavInset = 8.0F;
   constexpr float kHeaderGap = 8.0F;
@@ -400,6 +406,10 @@ AppWindow::AppWindow(AppLoop& loop, CommandTable& commands, StateStore& state, C
     : m_loop(loop), m_commands(commands), m_state(state), m_config(std::move(config)) {
   m_sidebarVisible = m_state.get<bool>(key("sidebar"), true);
   m_sidebarMix = m_sidebarVisible ? 1.0F : 0.0F;
+  m_sidebarWide = m_config.sidebarWidth;
+  if (m_config.sidebarResizable) {
+    m_sidebarWide = std::clamp(m_state.get<float>(key("sidebar_width"), m_config.sidebarWidth), kSidebarMin, kSidebarMax);
+  }
 }
 
 AppWindow::~AppWindow() { close(); }
@@ -1137,6 +1147,7 @@ void AppWindow::close() {
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
+  m_sidebarGrip = nullptr;
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
@@ -2004,8 +2015,48 @@ void AppWindow::rebuildHeaderAccessory() {
   });
 }
 
+void AppWindow::setSidebarWidth(float width) {
+  const float next = std::round(std::clamp(width, kSidebarMin, kSidebarMax));
+  if (next != m_sidebarWide) {
+    m_sidebarWide = next;
+    rebuildSidebar();
+  }
+}
+
+void AppWindow::buildSidebarGrip() {
+  struct Drag {
+    std::optional<std::pair<float, float>> from; // the pointer's x and the width at the press
+    std::uint32_t pressed = 0;                   // when, for the double click
+  };
+  auto drag = std::make_shared<Drag>();
+  auto grip = ui::inputArea({.out = &m_sidebarGrip, .cursorShape = CursorShape::ColResize, .focusable = false,
+                             .width = kSidebarGrip * m_uiScale, .zIndex = 3, .participatesInLayout = false});
+  grip->setOnPress([this, drag](const InputArea::PointerData& d) {
+    if (d.button != BTN_LEFT) {
+      return;
+    }
+    if (d.pressed) {
+      if (drag->pressed != 0 && d.time - drag->pressed < kGripDoubleClickMs) {
+        setSidebarWidth(m_config.sidebarWidth);
+      }
+      drag->pressed = d.time;
+      drag->from = std::pair{d.sceneX, m_sidebarWide};
+    } else if (std::exchange(drag->from, std::nullopt).has_value()) {
+      m_state.set(key("sidebar_width"), m_sidebarWide);
+      kLog.debug("sidebar width {}", m_sidebarWide);
+    }
+  });
+  grip->setOnMotion([this, drag](const InputArea::PointerData& d) {
+    if (drag->from.has_value()) {
+      const float moved = (d.sceneX - drag->from->first) / m_uiScale;
+      setSidebarWidth(drag->from->second + (Style::rtl() ? -moved : moved));
+    }
+  });
+  m_bodyNode->addChild(std::move(grip));
+}
+
 float AppWindow::sidebarFullWidth() const noexcept {
-  return m_sidebarBuilder ? (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale : 0.0F;
+  return m_sidebarBuilder ? (m_compact ? kRailWidth : m_sidebarWide) * m_uiScale : 0.0F;
 }
 
 float AppWindow::dockWidth() const noexcept {
@@ -2057,6 +2108,11 @@ void AppWindow::showSidebar() {
   }
   const bool rtl = Style::rtl();
   const float dock = full * m_sidebarMix;
+  if (m_sidebarGrip != nullptr) {
+    m_sidebarGrip->setVisible(m_sidebarVisible && m_sidebarMix == 1.0F && !m_compact);
+    m_sidebarGrip->setSize(m_sidebarGrip->width(), height);
+    m_sidebarGrip->setPosition((rtl ? width - dock : dock) - m_sidebarGrip->width() / 2.0F, 0.0F);
+  }
   if (m_sidebarUnder != nullptr) {
     // Concave edge: the pane's corners at the sidebar round into it, as far as the sidebar is out.
     const float edge = m_sidebarUnder->width();
@@ -2569,6 +2625,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_floatingSidebar = nullptr;
   m_sidebarNode = nullptr;
   m_sidebarList = nullptr;
+  m_sidebarGrip = nullptr;
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
@@ -2718,6 +2775,9 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     body->addChild(std::move(frame));
   } else {
     body->addChild(std::move(main));
+  }
+  if (m_config.sidebarResizable && sidebarWidth > 0.0F && !m_sidebarFloating) {
+    buildSidebarGrip();
   }
   body->setSize(width, height);
   body->setPosition(margin, margin);
@@ -3055,7 +3115,7 @@ void AppWindow::placeFloatingSidebar(float height, float margin) {
   if (m_floatingSidebar == nullptr) {
     return;
   }
-  const float wide = (m_compact ? kRailWidth : m_config.sidebarWidth) * m_uiScale;
+  const float wide = (m_compact ? kRailWidth : m_sidebarWide) * m_uiScale;
   const float tall = floatingSidebarHeight(height);
   m_floatingSidebar->setPosition(margin + m_cardGap, margin + floatingSidebarTop());
   m_floatingSidebar->setSize(wide, tall);

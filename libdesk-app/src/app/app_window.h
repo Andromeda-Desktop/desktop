@@ -87,6 +87,7 @@ public:
     std::vector<std::string> moreTop;
     // A sidebar button that runs view.toggle-sidebar: before the caption title of a content card, else first in the header.
     bool sidebarToggle = false;
+    bool sidebarResizable = false; // a drag on the sidebar's edge sets its width, a double click sets it back; saved
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
     // interactive resize ends.
     bool contentFollowsSize = false;
@@ -509,6 +510,10 @@ private:
   float m_floatingSidebarBuildHeight = 0.0F;
   Flex* m_sidebarNode = nullptr;
   Flex* m_sidebarList = nullptr;
+  InputArea* m_sidebarGrip = nullptr; // over the sidebar's edge (config sidebarResizable)
+  float m_sidebarWide = 0.0F;         // the full sidebar's width in logical px
+  void buildSidebarGrip();
+  void setSidebarWidth(float width);
   Flex* m_bodyNode = nullptr;
   [[nodiscard]] std::optional<PaletteTone> chromeTone() const;
   [[nodiscard]] ColorSpec sidebarGlass(const ColorSpec& glassFill) const;

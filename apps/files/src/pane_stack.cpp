@@ -2,14 +2,19 @@
 
 #include "app/pane_slide.h"
 #include "render/animation/motion_service.h"
+#include "render/scene/input_area.h"
 #include "ui/controls/box.h"
+#include "ui/builders.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
+#include <linux/input-event-codes.h>
 #include <utility>
 
 namespace {
+  constexpr std::uint32_t kDoubleClickMs = 400;
+
   void takesInput(Node& pane, bool on) {
     pane.setHitTestVisible(on);
     pane.setExcludeSubtreeFromTabOrder(!on);
@@ -34,6 +39,53 @@ void FilePanes::setRule(std::unique_ptr<Box> rule, float width) {
   m_ruleWidth = width;
 }
 
+void FilePanes::setShare(float share, float least) {
+  share = std::clamp(share, 0.0F, 1.0F);
+  if (share != m_share || least != m_least) {
+    m_share = share;
+    m_least = least;
+    markLayoutDirty();
+  }
+}
+
+void FilePanes::setGrip(float width, std::function<void(float share)> moved, std::function<void()> settled) {
+  struct Drag {
+    std::optional<float> offset; // from the rule to the pointer
+    std::uint32_t pressed = 0;   // when, for the double click
+  };
+  auto drag = std::make_shared<Drag>();
+  auto grip = ui::inputArea({.out = &m_grip, .cursorShape = CursorShape::ColResize, .focusable = false, .width = width,
+                             .zIndex = 2, .participatesInLayout = false});
+  const auto at = [this](const InputArea::PointerData& d) {
+    float x = 0.0F;
+    float y = 0.0F;
+    (void)Node::mapFromScene(this, d.sceneX, d.sceneY, x, y);
+    return Style::rtl() ? this->width() - x : x;
+  };
+  grip->setOnPress([this, drag, at, moved, settled = std::move(settled)](const InputArea::PointerData& d) {
+    if (d.button != BTN_LEFT) {
+      return;
+    }
+    if (!d.pressed) {
+      if (std::exchange(drag->offset, std::nullopt).has_value()) {
+        settled();
+      }
+      return;
+    }
+    if (drag->pressed != 0 && d.time - drag->pressed < kDoubleClickMs) {
+      moved(0.5F);
+    }
+    drag->pressed = d.time;
+    drag->offset = at(d) - leadWidth(this->width());
+  });
+  grip->setOnMotion([this, drag, at, moved = std::move(moved)](const InputArea::PointerData& d) {
+    if (const float room = this->width() - m_ruleWidth; drag->offset.has_value() && room > 0.0F) {
+      moved((at(d) - *drag->offset) / room);
+    }
+  });
+  addChild(std::move(grip));
+}
+
 void FilePanes::dock(std::optional<std::size_t> leaving) {
   m_leaving = leaving;
   for (std::size_t slot = 0; slot < m_panes.size(); ++slot) {
@@ -52,6 +104,9 @@ std::vector<std::unique_ptr<Node>> FilePanes::take(std::size_t slot) {
   }
   out.push_back(removeChild(m_panes[slot].clip));
   out.push_back(removeChild(std::exchange(m_rule, nullptr)));
+  if (m_grip != nullptr) {
+    out.push_back(removeChild(std::exchange(m_grip, nullptr)));
+  }
   m_panes[0] = m_panes[1 - slot];
   m_panes[1] = {};
   dock(std::nullopt);
@@ -63,7 +118,9 @@ LayoutSize FilePanes::doMeasure(Renderer& /*renderer*/, const LayoutConstraints&
 }
 
 float FilePanes::leadWidth(float viewWidth) const noexcept {
-  return std::max(0.0F, std::round((viewWidth - m_ruleWidth) / 2.0F));
+  const float room = std::max(0.0F, viewWidth - m_ruleWidth);
+  const float least = std::min(m_least, room / 2.0F);
+  return std::round(std::clamp(room * m_share, least, room - least));
 }
 
 void FilePanes::doLayout(Renderer& renderer) {
@@ -104,6 +161,11 @@ void FilePanes::show(float viewWidth, float height, float away) {
   };
   if (m_panes[0].clip == nullptr) {
     return;
+  }
+  if (m_grip != nullptr) {
+    m_grip->setVisible(away == 0.0F);
+    m_grip->setFrameSize(m_grip->width(), height);
+    place(*m_grip, leadWidth(viewWidth) + (m_ruleWidth - m_grip->width()) / 2.0F, 1.0F);
   }
   if (m_panes[1].clip == nullptr) {
     placePane(0, 0.0F, viewWidth, 0.0F, 1.0F);

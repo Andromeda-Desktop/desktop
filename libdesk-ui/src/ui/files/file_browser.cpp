@@ -1609,7 +1609,7 @@ void FileBrowser::refreshSidebar() {
   rowsOf(Place::Group::Favourites, nullptr);
   const fs::path home = g_get_home_dir();
   if (!m_behavior.hiddenPlaces.contains("home")) {
-    row({.label = homeName(), .glyph = "home", .path = home, .art = "home"});
+    row({.label = homeName(), .glyph = "home", .path = home, .art = "home", .group = Place::Group::Favourites});
   }
   const std::pair<GUserDirectory, std::pair<const char*, const char*>> dirs[] = {
       {G_USER_DIRECTORY_DESKTOP, {"Desktop", "desktop"}},
@@ -1624,7 +1624,7 @@ void FileBrowser::refreshSidebar() {
     std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
     if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
-      row({.label = label.first, .glyph = "folder", .path = path, .art = label.second});
+      row({.label = label.first, .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
     }
   }
   if (entries.size() == 1) {
@@ -1893,7 +1893,7 @@ void FileBrowser::fillSidebarRow(Node& node, const Place& place) {
     }));
     eject->setZIndex(1); // above the row's input area
   }
-  if (place.onReorder && !rail) {
+  if (place.group == Place::Group::Favourites && !rail) {
     Box* line = nullptr;
     row.addChild(ui::box({.out = &line,
                           .fill = colorSpecFromRole(ColorRole::Accent),
@@ -5738,6 +5738,8 @@ void FileBrowser::onItemDrag(std::size_t index) {
     m_dragPaths.clear();
     return;
   }
+  // Not from the Trash or an archive: a row there would point at a place that goes away.
+  m_dragFolders = !m_listing.has_value() && std::ranges::all_of(selectedRows(), [](const auto& row) { return row->isDir; });
   kLog.debug("drag {} items", m_dragPaths.size());
 }
 
@@ -5813,6 +5815,63 @@ namespace {
   }
 } // namespace
 
+// Dragged folders over the favourites: the space between two rows takes them as new rows, and so does a row that is no
+// folder (Recents); the middle of a folder's row still means into that folder.
+std::optional<FileBrowser::DropTarget> FileBrowser::pinDrop(const Node& row, const Place& place, float sceneX, float sceneY) const {
+  if (!m_dragFolders || place.group != Place::Group::Favourites || sidebarRail()) {
+    return std::nullopt;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  (void)Node::mapFromScene(&row, sceneX, sceneY, x, y);
+  const float edge = Tokens::spaceP8 * m_ui->scale;
+  if (!place.path.empty() && y >= edge && y < row.height() - edge) {
+    return std::nullopt;
+  }
+  if (!place.onReorder) {
+    return DropTarget{.kind = DropTarget::Kind::Pin};
+  }
+  if (std::ranges::contains(m_dragPaths, place.path)) {
+    return std::nullopt;
+  }
+  return DropTarget{.kind = DropTarget::Kind::Pin, .folder = place.path, .after = y >= row.height() / 2.0F};
+}
+
+// The insertion line where the new row lands.
+void FileBrowser::markPinDrop(const std::optional<DropTarget>& target) {
+  const bool on = target.has_value() && target->kind == DropTarget::Kind::Pin;
+  if (!on && !std::exchange(m_pinMarked, false)) {
+    return;
+  }
+  m_pinMarked = on;
+  Node* at = nullptr;
+  bool after = true;
+  if (on && !target->folder.empty()) {
+    after = target->after;
+    for (const auto& [node, place] : m_ui->sidebarRows) {
+      if (place.onReorder && place.path == target->folder) {
+        at = node;
+      }
+    }
+  } else if (on) { // after the last pinned row, else under Recents and Starred, else on top
+    for (const auto& [node, place] : m_ui->sidebarRows) {
+      if (place.group == Place::Group::Favourites && (place.onReorder || place.id == "recents" || place.id == "starred")) {
+        at = node;
+      }
+    }
+    if (at == nullptr && !m_ui->sidebarRows.empty()) {
+      at = m_ui->sidebarRows.front().first;
+      after = false;
+    }
+  }
+  for (const auto& [node, place] : m_ui->sidebarRows) {
+    static_cast<SidebarRow*>(node)->showDropLine(node == at ? std::optional(after) : std::nullopt);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+}
+
 std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float sceneY) {
   // A listing that takes drops writes through its host (as root), so the user's write access does not matter.
   const bool listingDrops = m_listing.has_value() && !m_listing->dropFolder.empty();
@@ -5855,6 +5914,10 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
   }
   for (const auto& [node, place] : m_ui->sidebarRows) {
     if (contains(node, sceneX, sceneY)) {
+      if (auto pin = pinDrop(*node, place, sceneX, sceneY)) {
+        target = std::move(pin);
+        goto found;
+      }
       if (place.dropFiles) {
         target = DropTarget{.kind = DropTarget::Kind::Place, .place = place.id};
         placeCue = node;
@@ -5904,6 +5967,7 @@ std::optional<FileBrowser::DropTarget> FileBrowser::dragOver(float sceneX, float
     }
   }
 found:
+  markPinDrop(target);
   updateEdgeScroll(sceneX, sceneY);
   setDropCue(item);
   setPlaceCue(placeCue);
@@ -5921,6 +5985,8 @@ found:
     kLog.debug("drop target {}", !target.has_value() ? std::string("none")
                                  : target->kind == DropTarget::Kind::Trash ? std::string("trash")
                                  : target->kind == DropTarget::Kind::Place ? target->place
+                                 : target->kind == DropTarget::Kind::Pin
+                                     ? std::format("pin {} {}", target->after ? "after" : "before", target->folder.string())
                                                          : target->folder.string());
   }
   return target;
@@ -5995,11 +6061,13 @@ void FileBrowser::dragLeave(bool gone) {
   m_lastDrop.reset();
   setDropCue(std::nullopt);
   setPlaceCue(nullptr);
+  markPinDrop(std::nullopt);
 }
 
 void FileBrowser::dragEnded() {
   dragLeave();
   m_dragPaths.clear();
+  m_dragFolders = false;
   if (auto from = std::exchange(m_springFrom, std::nullopt); from.has_value()) {
     kLog.debug("spring-load returns to {}", from->entry.path.string());
     // D15: back where the drag started, with the history it had; the spring-loaded hops leave none.

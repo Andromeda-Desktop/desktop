@@ -155,6 +155,8 @@ public:
   void openIn(const std::filesystem::path& dir, OpenIn where);
   void openAsAdmin(const std::filesystem::path& dir);
   void showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY); // right click on a sidebar row
+  [[nodiscard]] static std::string hideableRow(const FileBrowser::Place& place);
+  void hidePlace(const FileBrowser::Place& place); // off the sidebar, with an Undo
   void copyPaths(const std::vector<std::filesystem::path>& paths);
   void showOperationError(const std::string& reason, std::function<void()> retry);
   [[nodiscard]] bool detailsOpen() const noexcept { return m_detailsOpen; }
@@ -181,7 +183,8 @@ public:
   [[nodiscard]] bool canForward() const noexcept;
   [[nodiscard]] bool inTrash() const noexcept;
   void rememberPlace();
-  void restoreTabs(const nlohmann::json& saved); // the tabs rememberPlace saved
+  void restoreTabs(const nlohmann::json& saved); // the tabs rememberPlace saved, and the split view
+  static void restoreTabs(FileBrowser& pane, const nlohmann::json& saved);
   // A real folder, not a listing (Trash, Recents, Search, Tag, Starred, archive): paste and new items land in it.
   [[nodiscard]] bool inFolder() const;
   // A real folder or an administrator listing: new items and pastes can land here.
@@ -482,6 +485,7 @@ private:
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
   float m_splitAway = 1.0F; // FilePanes::show: 1 while there is no split
+  std::string m_splitGeometry; // the last DESK_FILES_GEOMETRY line of the divider
   AnimationManager::Id m_splitAnim = 0;
   bool m_resizeJobs = false;
   // Files shows the path in its header, where it is also typed; the pickers keep the Go to Folder sheet, and Photos has

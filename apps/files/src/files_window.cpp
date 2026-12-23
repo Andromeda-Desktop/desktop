@@ -245,6 +245,9 @@ namespace {
   constexpr std::string_view kOpenInCommand = "open-in:"; // + FilesWindow::OpenIn
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
 
+  constexpr const char* kSplitShare = "/files/split_share";
+  constexpr float kPaneMin = 200.0F; // logical px of the narrowest pane a drag of the divider leaves
+
   // The picture types a drop or a paste saves, the one that loses nothing first, with the new file's ending.
   constexpr std::array kPictures{std::pair<std::string_view, std::string_view>{"image/png", ".png"},
                                  std::pair<std::string_view, std::string_view>{"image/webp", ".webp"},
@@ -791,6 +794,9 @@ FilesWindow::DropOp FilesWindow::dropOp(const FileBrowser::DropTarget& target, c
   if (target.kind == FileBrowser::DropTarget::Kind::Trash) {
     return DropOp::Trash;
   }
+  if (target.kind == FileBrowser::DropTarget::Kind::Pin) {
+    return DropOp::Copy; // the folder stays where it is
+  }
   if (target.kind == FileBrowser::DropTarget::Kind::Place) {
     return DropOp::Copy; // a phone gets a copy
   }
@@ -901,6 +907,15 @@ void FilesWindow::drop(const FileBrowser::DropTarget& target, const std::string&
       done(false);
       return;
     }
+  }
+  if (target.kind == FileBrowser::DropTarget::Kind::Pin) {
+    if (done.take()) {
+      kLog.debug("drop pins {} folders", sources.size());
+      m_app.pins().put(sources, target.folder, target.after);
+      m_app.refreshPlaces();
+      done(true);
+    }
+    return;
   }
   if (target.kind == FileBrowser::DropTarget::Kind::Place && target.place.starts_with("phone:")) {
     kLog.debug("drop {} items onto {}", sources.size(), target.place);
@@ -1200,6 +1215,18 @@ void FilesWindow::showPanes() {
         pane->showSlide(shown.width, shown.split);
       }
     }
+    // E2E: where the divider is, as the browser's DESK_FILES_GEOMETRY lines.
+    static const bool geometry = std::getenv("DESK_FILES_GEOMETRY") != nullptr;
+    if (geometry && m_panes[1] != nullptr && m_splitAway == 0.0F) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(m_filePanes, x, y);
+      std::string line = std::format("geometry split {:.0f} {:.0f}", x + m_filePanes->shown(0).width, y + m_filePanes->height() / 2.0F);
+      if (line != m_splitGeometry) {
+        kLog.debug("{}", line);
+        m_splitGeometry = std::move(line);
+      }
+    }
   }
 }
 
@@ -1475,8 +1502,10 @@ void FilesWindow::onBrowserChanged() {
 
 void FilesWindow::rememberPlace() {
   // A plain launch reopens the last place (folder, This PC, Recents or Starred); other listings fall back to home.
-  const std::string& id = m_browser->listingId();
-  std::string place = id.empty() ? location().string() : id;
+  // Of a split view: the left pane's, as the right one comes back on its own. With no tabs to come back, the active one's.
+  const FileBrowser& first = m_panes[1] != nullptr && m_app.settings().restoreTabs ? *m_panes[0] : *m_browser;
+  const std::string& id = first.listingId();
+  std::string place = id.empty() ? first.location().string() : id;
   if (m_photos || m_picker.has_value() || (!id.empty() && id != "recents" && id != "starred" && id != "this-pc")
       || place.empty()) {
     return;
@@ -1492,11 +1521,18 @@ void FilesWindow::rememberPlace() {
     }
     return out;
   };
-  nlohmann::json tabs = nlohmann::json::array();
-  for (const FileBrowser::SavedTab& tab : m_browser->savedTabs()) {
-    tabs.push_back({{"folder", tab.folder.string()}, {"back", paths(tab.back)}, {"forward", paths(tab.forward)}});
+  const auto tabsOf = [&](const FileBrowser& pane) {
+    nlohmann::json tabs = nlohmann::json::array();
+    for (const FileBrowser::SavedTab& tab : pane.savedTabs()) {
+      tabs.push_back({{"folder", tab.folder.string()}, {"back", paths(tab.back)}, {"forward", paths(tab.forward)}});
+    }
+    return nlohmann::json{{"tabs", tabs}, {"current", pane.currentTab()}};
+  };
+  nlohmann::json saved = tabsOf(first);
+  if (m_panes[1] != nullptr) {
+    saved["split"] = tabsOf(*m_panes[1]);
+    saved["split_active"] = m_activePane == 1;
   }
-  const nlohmann::json saved = {{"tabs", tabs}, {"current", m_browser->currentTab()}};
   if (m_app.state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) != saved) {
     m_app.state().set("/files/tabs", saved);
   }
@@ -1506,6 +1542,27 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
   if (!saved.is_object()) {
     return;
   }
+  restoreTabs(*m_browser, saved);
+  const auto split = saved.find("split");
+  if (split == saved.end() || !split->is_object() || m_panes[1] != nullptr || isPicker()) {
+    return;
+  }
+  // Before the first frame: the window is built with both panes in place.
+  makePane(1);
+  m_panes[1]->jump(m_browser->location());
+  restoreTabs(*m_panes[1], *split);
+  buildPlaces();
+  m_splitAway = 0.0F;
+  kLog.debug("split view restored");
+  if (saved.value("split_active", false)) {
+    setActivePane(1);
+  } else {
+    m_panes[0]->setCrumbAccent(true);
+    rememberPlace(); // the first pane's own changes saved it without a split
+  }
+}
+
+void FilesWindow::restoreTabs(FileBrowser& pane, const nlohmann::json& saved) {
   const auto paths = [](const nlohmann::json& list) {
     std::vector<fs::path> out;
     if (list.is_array()) {
@@ -1532,7 +1589,7 @@ void FilesWindow::restoreTabs(const nlohmann::json& saved) {
     }
   }
   if (!tabs.empty()) {
-    m_browser->restoreTabs(tabs, saved.value("current", std::size_t{0}));
+    pane.restoreTabs(tabs, saved.value("current", std::size_t{0}));
   }
 }
 
@@ -1817,6 +1874,7 @@ void FilesWindow::closePane(std::size_t slot) {
   m_hoverStale = true;
   animateSplit(slot == 1 ? 1.0F : -1.0F);
   refreshHeader();
+  rememberPlace();
   m_browser->focusRename();
 }
 
@@ -1845,6 +1903,7 @@ void FilesWindow::reopenPane() {
   } else {
     refreshSplitStatus();
     refreshHeader();
+    rememberPlace();
   }
   if (back.compared) {
     m_compareOn = true;
@@ -2008,6 +2067,18 @@ void FilesWindow::addPane(FileBrowser& pane, std::size_t slot) {
   }
   if (slot == 1) {
     m_filePanes->setRule(ui::box({.fill = colorSpecFromRole(ColorRole::Separator)}), 0.5F * m_window.uiScale());
+    const float least = kPaneMin * m_window.uiScale();
+    m_filePanes->setShare(m_app.state().get<float>(kSplitShare, 0.5F), least);
+    m_filePanes->setGrip(
+        Tokens::spaceP8 * m_window.uiScale(),
+        [this, least](float share) {
+          m_filePanes->setShare(share, least);
+          m_window.invalidate();
+        },
+        [this] {
+          m_app.state().set(kSplitShare, m_filePanes->share());
+          kLog.debug("split share {:.2f}", m_filePanes->share());
+        });
   }
   m_filePanes->setPane(slot, std::move(content));
 }
@@ -2802,7 +2873,7 @@ void FilesWindow::openIn(const fs::path& dir, OpenIn where) {
 }
 
 void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, float sceneY) {
-  enum Id : std::int32_t { Open = 1, CopyPath, Unpin, Eject, EmptyTrash, Info, OpenInFirst };
+  enum Id : std::int32_t { Open = 1, CopyPath, Unpin, Hide, Eject, EmptyTrash, Info, OpenInFirst };
   const bool folder = !place.path.empty();
   const bool trash = place.id == "trash";
   std::vector<ContextMenuControlEntry> entries{{.id = Open, .label = i18n::tr("files.menu.open"), .glyph = "folder-open"}};
@@ -2821,6 +2892,10 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
   } else if (trash) {
     entries.push_back({.separator = true});
     entries.push_back({.id = EmptyTrash, .label = i18n::tr("files.menu.empty-trash"), .enabled = !m_trash.empty(), .glyph = "trash-x"});
+  }
+  if (const std::string row = hideableRow(place); !row.empty()) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = Hide, .label = i18n::tr(row == "tags" ? "files.menu.hide-tags" : "files.menu.hide-place"), .glyph = "eye-off"});
   }
   kLog.debug("menu place {}", place.id.empty() ? place.path.string() : place.id);
   m_window.openContextMenu(std::move(entries), sceneX, sceneY,
@@ -2841,6 +2916,7 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                m_app.pins().toggle({place.path});
                                m_app.refreshPlaces();
                                break;
+                             case Hide: hidePlace(place); break;
                              case Eject: eject(place.path); break;
                              case EmptyTrash: emptyTrash(); break;
                              case Info: getInfo({place.path}); break;
@@ -2851,6 +2927,34 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
                                break;
                              }
                            });
+}
+
+// The name in files.toml of the row the sidebar can hide: the user's own rows go by Unpin, a drive when it is ejected.
+std::string FilesWindow::hideableRow(const FileBrowser::Place& place) {
+  if (place.id.starts_with("tag:")) {
+    return "tags";
+  }
+  const std::string& name = !place.id.empty() ? place.id : place.art;
+  return std::ranges::contains(files_settings::kSidebarRows, std::string_view(name)) ? name : std::string();
+}
+
+void FilesWindow::hidePlace(const FileBrowser::Place& place) {
+  const std::string row = hideableRow(place);
+  const auto show = [this, row](bool shown) {
+    m_app.changeSettings([&](FilesSettings& next) {
+      if (shown) {
+        next.hidden.erase(row);
+      } else {
+        next.hidden.insert(row);
+      }
+    });
+  };
+  show(false);
+  kLog.debug("sidebar hides {}", row);
+  m_toast.show(i18n::tr("files.toast.place-hidden", "name", row == "tags" ? i18n::tr("files.menu.tags") : place.label),
+               i18n::tr("files.window.undo"), [show] { show(true); });
+  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  syncToast();
 }
 
 void FilesWindow::showBackgroundMenu(float sceneX, float sceneY) {

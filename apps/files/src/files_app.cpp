@@ -683,6 +683,7 @@ AppWindow& FilesApp::createWindow() {
       .moreMenu = true,
       .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
       .sidebarToggle = !photos,
+      .sidebarResizable = !photos,
       .contentFollowsSize = true,
       .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
