@@ -4,7 +4,7 @@
 set -eu
 
 _installed_shell="$(command -v andromeda-shell || echo /usr/bin/andromeda-shell)"
-NOCTALIA_BIN="${NOCTALIA_BIN:-${_installed_shell}}"
+SHELL_BIN="${ANDROMEDA_SHELL_BIN:-${NOCTALIA_BIN:-${_installed_shell}}}"
 COMPOSITOR_BIN="${ANDROMEDA_GREETER_COMPOSITOR_BIN:-$(command -v andromeda || echo /usr/bin/andromeda)}"
 # Outputs, cursor and keyboard for andromeda --greeter; unset = its own default (/etc/andromeda/greeter.toml).
 GREETER_CONFIG="${ANDROMEDA_GREETER_ANDROMEDA_CONFIG:-}"
@@ -16,7 +16,7 @@ stderr) ;;
 *) exec >>"${ANDROMEDA_GREETER_LOG}" 2>&1 ;;
 esac
 
-XDG_RUNTIME_DIR="/tmp/noctalia-runtime-$(id -u)"
+XDG_RUNTIME_DIR="/tmp/andromeda-greeter-runtime-$(id -u)"
 export XDG_RUNTIME_DIR
 mkdir -p "${XDG_RUNTIME_DIR}"
 chmod 700 "${XDG_RUNTIME_DIR}"
@@ -27,7 +27,7 @@ if [ -z "${XDG_CACHE_HOME:-}" ] && [ -w /var/cache/andromeda-greeter ]; then
   export XDG_CACHE_HOME
 fi
 
-for bin in "${COMPOSITOR_BIN}" "${NOCTALIA_BIN}"; do
+for bin in "${COMPOSITOR_BIN}" "${SHELL_BIN}"; do
   if [ ! -x "${bin}" ]; then
     echo "error: ${bin} not found"
     exit 1
@@ -36,14 +36,14 @@ done
 
 # andromeda runs -s through /bin/sh: quote the binary and each argument greetd passed.
 _quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-_cmd="$(_quote "${NOCTALIA_BIN}") greeter"
+_cmd="$(_quote "${SHELL_BIN}") greeter"
 for _arg in "$@"; do
   _cmd="${_cmd} $(_quote "${_arg}")"
 done
 set -- --greeter -s "${_cmd}"
-# The compositor grants the greeter globals only to its installed shell; a NOCTALIA_BIN override (dev, tests) is trusted by path.
-if [ "${NOCTALIA_BIN}" != "${_installed_shell}" ]; then
-  set -- "$@" --trust-binary "${NOCTALIA_BIN}"
+# The compositor grants the greeter globals only to its installed shell; an ANDROMEDA_SHELL_BIN override (dev, tests) is trusted by path.
+if [ "${SHELL_BIN}" != "${_installed_shell}" ]; then
+  set -- "$@" --trust-binary "${SHELL_BIN}"
 fi
 if [ -n "${GREETER_CONFIG}" ]; then
   set -- "$@" -c "${GREETER_CONFIG}"

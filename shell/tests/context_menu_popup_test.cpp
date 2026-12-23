@@ -9,7 +9,6 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#include <chrono>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -30,16 +29,7 @@ public:
   }
 
   static ContextMenuPopup& child(ContextMenuPopup& popup) { return *popup.m_child; }
-
-  static void finishFade(ContextMenuPopup& popup) {
-    static auto now = std::chrono::steady_clock::now();
-    for (int frame = 0; frame < 240; ++frame) {
-      now += std::chrono::milliseconds(16);
-      for (auto* menu = &popup; menu != nullptr && menu->isOpen(); menu = menu->m_child.get()) {
-        menu->m_animations.tickAt(now);
-      }
-    }
-  }
+  static std::size_t highlighted(const ContextMenuPopup& popup) { return popup.m_menu->highlightedIndex(); }
 };
 
 namespace {
@@ -103,10 +93,7 @@ namespace {
     [[nodiscard]] float preferredWidth() const override { return 1.0F; }
     [[nodiscard]] float preferredHeight() const override { return 1.0F; }
 
-    void queueActivation() {
-      press(XKB_KEY_Return);
-      ContextMenuPopupTestAccess::finishFade(m_popup);
-    }
+    void queueActivation() { press(XKB_KEY_Return); }
 
   protected:
     void doLayout(Renderer&, float, float) override {}
@@ -139,9 +126,9 @@ int main() {
     drainDeferredCalls();
     TEST_CHECK(popup.isOpen() && picked.empty());
 
-    // The replacement still accepts a selection, exactly once after closing.
+    // The replacement still accepts a selection, exactly once after closing. No animation frame runs in this test:
+    // the pick must not wait for the way out.
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     drainDeferredCalls();
     TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{2});
     picked.clear();
@@ -152,7 +139,6 @@ int main() {
     popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
     openMenu(popup, context, first);
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     openMenu(popup, context, replacement);
     drainDeferredCalls();
     TEST_CHECK(popup.isOpen() && picked.empty());
@@ -201,7 +187,6 @@ int main() {
     auto& child = ContextMenuPopupTestAccess::child(popup);
     ContextMenuPopupTestAccess::mountRows(child, context, first);
     press(XKB_KEY_Return);
-    ContextMenuPopupTestAccess::finishFade(popup);
     if (dismiss) {
       dynamic_cast<MenuTestSurface*>(child.surface())->compositorDismiss();
     }
@@ -225,8 +210,37 @@ int main() {
     TEST_CHECK(!popup.isOpen() && display.createdPopups == before);
   }
 
-  // Plugin unregistration destroys its popup before the completed fade's
-  // deferred activation, which must neither dereference it nor invoke its action.
+  // An app adds a row above the highlighted one while its submenu is open: both stay with their row, and a pick
+  // returns the id the app sent last.
+  {
+    ContextMenuPopup popup(display, context);
+    std::vector<int> closed;
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    popup.setSubmenuLoader(
+        [&](int, auto ready) { ready(first); }, [&](int id) { closed.push_back(id); }
+    );
+    openMenu(popup, context, submenu);
+    press(XKB_KEY_Right);
+    popup.updateEntries({{.id = 9, .label = "New"}, submenu.front()});
+    TEST_CHECK(ContextMenuPopupTestAccess::highlighted(popup) == 1);
+    auto& child = ContextMenuPopupTestAccess::child(popup);
+    TEST_CHECK(child.isOpen() && closed.empty());
+    ContextMenuPopupTestAccess::mountRows(child, context, first);
+    popup.updateSubmenu(3, {{.id = 7, .label = "Copy"}});
+    ContextMenuPopupTestAccess::mountRows(child, context, {{.id = 7, .label = "Copy"}});
+
+    // The row that owns the submenu goes away: the submenu goes with it, the menu stays.
+    popup.updateEntries({{.id = 9, .label = "New"}});
+    TEST_CHECK(popup.isOpen() && !child.isOpen() && closed == std::vector<int>{3});
+    press(XKB_KEY_Down);
+    press(XKB_KEY_Return);
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{9});
+    picked.clear();
+  }
+
+  // Plugin unregistration destroys its popup before the deferred activation,
+  // which must neither dereference it nor invoke its action.
   int activations = 0;
   {
     PanelManager panels;

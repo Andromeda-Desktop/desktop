@@ -1,5 +1,7 @@
 #include "andromedafx/types/fx/blur_data.h"
 
+#include <math.h>
+
 struct blur_data blur_data_get_default(void) {
   return (struct blur_data){
       .radius = 5,
@@ -11,9 +13,9 @@ struct blur_data blur_data_get_default(void) {
   };
 }
 
-bool is_scene_blur_enabled(struct blur_data* blur_data) { return blur_data->radius > 0 && blur_data->num_passes > 0; }
+bool is_scene_blur_enabled(const struct blur_data* blur_data) { return blur_data->radius > 0 && blur_data->num_passes > 0; }
 
-bool blur_data_should_parameters_blur_effects(struct blur_data* blur_data) {
+bool blur_data_should_parameters_blur_effects(const struct blur_data* blur_data) {
   return blur_data->brightness != 1.0f
       || blur_data->saturation != 1.0f
       || blur_data->contrast != 1.0f
@@ -31,7 +33,7 @@ static void adjust_post_effects(struct blur_data* blur_data, float strength) {
   blur_data->saturation = lerp(1.0, blur_data->saturation, strength);
 }
 
-struct blur_data blur_data_apply_strength(struct blur_data* ref_blur_data, float strength) {
+struct blur_data blur_data_apply_strength(const struct blur_data* ref_blur_data, float strength) {
   struct blur_data blur_data = *ref_blur_data;
 
   if (strength >= 1.0f) {
@@ -53,4 +55,56 @@ struct blur_data blur_data_apply_strength(struct blur_data* ref_blur_data, float
   adjust_post_effects(&blur_data, strength);
 
   return blur_data;
+}
+
+struct blur_data blur_data_at_scale(const struct blur_data* ref_blur_data, float scale) {
+  struct blur_data blur_data = *ref_blur_data;
+  if (scale == 1.0f || scale <= 0.0f || !is_scene_blur_enabled(&blur_data)) {
+    return blur_data;
+  }
+  const float size = blur_data_calc_size(ref_blur_data) * scale;
+  blur_data.num_passes += (int)fmax(0.0, ceil(log2(scale) - 0.01));
+  blur_data.radius = size / pow(2, blur_data.num_passes + 1);
+  return blur_data;
+}
+
+struct blur_data blur_data_ungraded(const struct blur_data* blur_data) {
+  return (struct blur_data){
+      .num_passes = blur_data->num_passes,
+      .radius = blur_data->radius,
+      .noise = 0.0f,
+      .brightness = 1.0f,
+      .contrast = 1.0f,
+      .saturation = 1.0f,
+  };
+}
+
+float blur_data_sigma(const struct blur_data* blur_data) {
+  // The variance the downsample and upsample kernels (blur1.frag, blur2.frag) add over all passes, plus that of their
+  // bilinear reads: within 0.35 px of the drawn step response at every size.
+  const float levels = powf(4.0f, blur_data->num_passes) - 1.0f;
+  return blur_data->radius > 0.0f ? sqrtf(levels * (5.0f / 18.0f * blur_data->radius * blur_data->radius + 0.3f)) : 0.0f;
+}
+
+float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma) {
+  const int full = blur_data_calc_size(ref_blur_data);
+  float best = 0.0f;
+  float error = sigma;
+  // The size where each pass count comes closest; a count draws the sizes from 2^(count-1) to 2^count radii.
+  for (int passes = 1; passes <= ref_blur_data->num_passes && full > 0; passes++) {
+    const float variance = (sigma * sigma / (powf(4.0f, passes) - 1.0f) - 0.3f) * 18.0f / 5.0f;
+    const float radius = sqrtf(fmaxf(variance, 0.0f));
+    const int most = passes == ref_blur_data->num_passes ? full : (int)(ref_blur_data->radius * powf(2.0f, passes));
+    const int least = (int)(ref_blur_data->radius * powf(2.0f, passes - 1)) + 1;
+    const int size = (int)fminf(fmaxf(roundf(radius * powf(2.0f, passes + 1)), (float)least), (float)most);
+    // Half a size step keeps blur_data_apply_strength's truncation on this size.
+    const float strength = fminf(((float)size + 0.5f) / (float)full, 1.0f);
+    const struct blur_data applied = blur_data_apply_strength(ref_blur_data, strength);
+    const float miss = fabsf(blur_data_sigma(&applied) - sigma);
+    if (miss < error) {
+      error = miss;
+      best = strength;
+    }
+  }
+  return best;
 }

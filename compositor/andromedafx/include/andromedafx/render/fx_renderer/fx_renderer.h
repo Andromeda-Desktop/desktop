@@ -36,8 +36,8 @@ bool fx_renderer_work_pending(struct wlr_renderer* renderer);
 int64_t fx_renderer_busy_since_ns(struct wlr_renderer* renderer);
 // False while the render thread holds the GL context: no GL call may start on the caller's thread until a kick's done.
 bool fx_renderer_context_home(struct wlr_renderer* renderer);
-// Links the RGBA/RGBX texture variants, and the glass composite when `glass`, now instead of on their first draw: each
-// costs up to a frame to link. False if the context is away.
+// Starts to link the RGBA/RGBX texture variants, and the glass ones when `glass`, on threads of its own: after an update
+// each takes up to 0.4 s. A draw waits only for the programs it uses. False when they all link on their first draw.
 bool fx_renderer_warm_programs(struct wlr_renderer* renderer, bool glass);
 // Test hook: the next render-thread job sleeps `ms` first. False without a render thread.
 bool fx_renderer_inject_submit_stall(struct wlr_renderer* renderer, int ms);

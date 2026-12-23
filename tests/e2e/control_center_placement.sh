@@ -11,7 +11,6 @@ cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'TOML'
 
 [shell.panel]
 control_center_placement = "attached"
-control_center_position = "auto"
 open_near_click_control_center = true
 
 [bar.main]
@@ -36,7 +35,7 @@ position = "left"
 thickness = 64
 margin_ends = 0
 margin_edge = 0
-reserve_space = true
+hide = "never"
 shadow = false
 islands = false
 start = ["clock"]
@@ -47,10 +46,10 @@ TOML
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   panel() {
-    "$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"noctalia-attached-panel\" and .mapped)][0] // empty"
+    "$ANDROMEDA" layers --json | jq -ce "[.[] | select(.namespace == \"andromeda-attached-panel\" and .mapped)][0] // empty"
   }
   reserve_left() {
-    "$ANDROMEDA" layers --json | jq -e "any(.[]; .namespace == \"noctalia-bar-left_test\" and .mapped and .exclusive_zone > 0)" >/dev/null
+    "$ANDROMEDA" layers --json | jq -e "any(.[]; .namespace == \"andromeda-bar-left_test\" and .mapped and .exclusive_zone > 0)" >/dev/null
   }
   panel_open() { panel >/dev/null; }
   panel_closed() { ! panel_open; }
@@ -62,7 +61,7 @@ with_noctalia '
     wait_for "Control Center did not close" panel_closed
   }
   wait_for "the test left bar did not reserve space" reserve_left
-  click_y=$("$ANDROMEDA" layers --json | jq -er "[.[] | select(.namespace == \"noctalia-bar-main\" and .mapped)][0] | .y + (.h / 2 | floor)")
+  click_y=$("$ANDROMEDA" layers --json | jq -er "[.[] | select(.namespace == \"andromeda-bar-main\" and .mapped)][0] | .y + (.h / 2 | floor)")
   middle=$(open_at 700)
   edge=$(open_at 1150) # the empty bar left of the Control Center button, which ends the bar
   [[ $(jq -r ".x" <<< "$middle") != $(jq -r ".x" <<< "$edge") ]] ||

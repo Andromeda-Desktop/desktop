@@ -50,6 +50,9 @@ private:
   // host. Sets m_grabHost when we registered with the host.
   void wireGrab();
   void unenrollFromGrabHost();
+  // The initial commit, then the first configure; negative when the display failed. An inert popup waits on a queue of
+  // its own, so no other event runs.
+  int commitAndAwaitConfigure();
 
   PopupSurfaceConfig m_config;
   xdg_surface* m_xdgSurface = nullptr;

@@ -205,8 +205,8 @@ if [[ $(field_of "$MUSIC" active) == true ]]; then
   exit 1
 fi
 
-# Starting a drag from maximize-to-edges restores the dragged member's
-# floating box. The whole scratchpad still follows it to the destination.
+# Starting a drag from maximize-to-edges restores the dragged member's floating size with the pointer over the same
+# fraction of it (a quarter across, half down). The whole scratchpad still follows it to the destination.
 focus_window "$TERM_A"
 "$ANDROMEDA" msg window-toggle-maximize-to-edges > /dev/null
 await_field "$TERM_A" x 1280
@@ -215,8 +215,8 @@ await_field "$TERM_A" w 1280
 await_field "$TERM_A" h 720
 "$POINTER" 2560 720 \
   move 1600 360 mod logo press "$BTN_LEFT" move 500 360 release "$BTN_LEFT" mod none
-await_field "$TERM_A" x 240
-await_field "$TERM_A" y 300
+await_field "$TERM_A" x 410
+await_field "$TERM_A" y 250
 await_field "$TERM_A" w 360
 await_field "$TERM_A" h 220
 await_field "$TERM_B" x 520
@@ -231,8 +231,8 @@ await_field "$TERM_A" w 1260
 await_field "$TERM_A" h 700
 "$POINTER" 2560 720 \
   move 320 360 mod logo press "$BTN_LEFT" move 1500 360 release "$BTN_LEFT" mod none
-await_field "$TERM_A" x 1420
-await_field "$TERM_A" y 300
+await_field "$TERM_A" x 1411
+await_field "$TERM_A" y 250
 await_field "$TERM_A" w 360
 await_field "$TERM_A" h 220
 await_field "$TERM_B" x 1800
@@ -266,8 +266,8 @@ await_field "$TERM_A" y 10
 await_field "$TERM_A" w 1260
 await_field "$TERM_A" h 700
 "$ANDROMEDA" msg window-toggle-maximize > /dev/null
-await_field "$TERM_A" x 140
-await_field "$TERM_A" y 300
+await_field "$TERM_A" x 131
+await_field "$TERM_A" y 250
 await_field "$TERM_A" w 360
 await_field "$TERM_A" h 220
 

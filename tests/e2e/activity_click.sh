@@ -14,7 +14,14 @@ pos=$(target "$1" "${2:-0}")
 read -r bx by <<< "$pos"
 if (( by > wh - 24 )); then
   "$POINTER" 1280 720 move $((wx + bx)) $((wy + wh / 2)) axis vertical $((by - wh / 2)) axis-stop vertical > /dev/null
-  button_in_view() { read -r bx by <<< "$(target "$1" "${2:-0}")"; (( by <= wh - 24 )); }
-  poll_for 2 button_in_view "$1" "${2:-0}" || true
+  # At its end the column stretches and springs back: the button's place counts once two reads 100 ms apart agree.
+  button_at_rest() {
+    local first
+    first=$(target "$1" "$2")
+    sleep 0.1
+    pos=$(target "$1" "$2")
+    [[ $pos == "$first" ]] && read -r bx by <<< "$pos" && (( by <= wh - 24 ))
+  }
+  poll_for 3 button_at_rest "$1" "${2:-0}" || true
 fi
 "$POINTER" 1280 720 move $((wx + bx)) $((wy + by)) click 272 > /dev/null

@@ -13,6 +13,7 @@
 #include "platform/surface.h"
 #include "protocols/uri.h"
 #include "protocols/xdg_dirs.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/text/cairo_text_renderer.h"
 #include "ui/controls/input.h"
 #include "ui/tooltip/tooltip_manager.h"
@@ -304,8 +305,9 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
     }
   });
   m_loop.display().setAxisStopCallback([this](Surface* surface, std::uint32_t axis) {
+    InputDispatcher::axisStopped(axis);
     if (AppWindow* window = windowFor(surface != nullptr ? surface : m_pointerSurface)) {
-      window->onAxisStop(axis);
+      window->onAxisStop();
     }
   });
   m_loop.display().setKeyboardEventCallback([this](const KeyboardEvent& event) { routeKey(event); });

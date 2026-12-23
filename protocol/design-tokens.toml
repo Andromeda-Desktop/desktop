@@ -259,12 +259,6 @@ rim_shade = 0.12
 # The least key light any standard rim pixel gets: the fill light's level on a straight edge, so the corners between
 # the key and fill lights keep a continuous line and read as curves, not a cut.
 rim_ambient = 0.375
-# Soft rim (dsk_surface_v1 soft_rim; the top bar's pills, the live activity island, OSDs): no hairline and no rim shade,
-# only the glow, at this strength (the standard glow peaks at 0.5).
-soft_rim_glow = 0.58
-# The soft rim's key and fill lights are as wide as this, degrees either side of their direction: the bright peaks
-# soften and the weak diagonal curves fill, a straight edge keeps its light.
-soft_rim_spread = 30.0
 # Pointer light added to the rim right at the pointer (the key glint peaks at 1), a Gaussian to 2 % at kPointerLightReach.
 rim_pointer_boost = 0.9
 # Colour fringe: red bends this fraction of the lens shift less, blue more (Apple's lens shows yellow/magenta edges).
@@ -370,6 +364,9 @@ damping = 1.00
 stiffness = 246.7
 damping = 1.00
 
+[state]  # rulebook 6: states of any item
+disabled_opacity = 0.38
+
 [motion]  # rulebook 7.4 / 7.7
 content_gate = 0.35      # content fades in after this fraction of the shape's travel
 face_gate = 0.5          # Morph: the incoming face fades in after this fraction
@@ -381,6 +378,7 @@ chrome_bar_delay_ms = 60    # a look change: new bars arrive this long after the
 chrome_dock_delay_ms = 120  # ... and the new dock this long
 decoration_scale = 0.95     # the center island fades in from and out to this scale on a look change
 face_scale = 0.92
+return_scale = 0.96  # P10: a menu or popover leaves toward its anchor at this scale
 pour_x_share = 0.15  # panel pieces pour in from face_scale, this share of their x distance to the anchor (proto openCC)
 pour_y_share = 0.2   # ... and this share of their y distance to the surface top; above ~0.25 rows overlap at face_scale
 grow_min_scale = 0.05  # Grow: the piece group never scales below this toward a tiny source rect
@@ -391,6 +389,11 @@ slop = 8.0
 rubber_band = 0.55
 projection_decay = 0.998
 projection_decay_stepped = 0.997  # stepped pagers (workspaces): a moderate swipe advances one step (§7.7)
+wheel_memory_ms = 150.0  # a wheel's speed counts the notches of about this long
+wheel_free_notches = 1.0 # up to this many within the memory a notch scrolls its plain distance
+wheel_gain = 0.7         # ... and each one more adds this share of it
+wheel_gain_max = 5.0
+page_gap = 32.0         # px between two pages or workspaces while they slide (P12)
 swipe_dim = 0.2         # workspace swipe: content opacity loss at one page of sidebar travel
 open_velocity = 300.0    # px/s toward open
 loading_delay_ms = 200
@@ -403,9 +406,11 @@ spinner_arc = 270.0      # degrees of the spinner ring that draw
 # expression so it cannot drift from its container.
 [component.island]  # 9.1
 height = 32.0
-inset_symbol = 8.0   # R5: (32 - 16) / 2
-inset_text = 12.0    # R5: 32 x 3/8
-gap = 8.0            # inside a group
+end_inset = 14.0     # bar island end to its first or last item
+symbol_gap = 12.0    # between two bar items
+inset_symbol = 8.0   # R5: (32 - 16) / 2, a widget capsule
+inset_text = 12.0    # R5: 32 x 3/8, a widget capsule
+gap = 8.0            # a symbol and its label; two islands side by side
 group_gap = 12.0     # between groups (R3)
 icon = 16.0
 cell = 24.0          # workspace cell, capsule
@@ -620,8 +625,11 @@ danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at 
 
 [component.sidebar]
 width = 240.0
+width_wide = 280.0  # Settings: beside a two-column page
 padding = 8.0
 row = 32.0
+row_tall = 36.0  # Settings: beside a two-column page, in a window at least tall_from high (every row still fits)
+tall_from = 1240.0
 row_radius = 8.0
 row_inset = 8.0
 group_top = 16.0
@@ -653,11 +661,13 @@ sidebar_drop_line = 2.0  # accent line where a dragged row lands in the sidebar 
 workspace_dot = 6.0  # failed / running dot at a foot-bar workspace symbol's top end, inset by its own size
 split_min_columns = 20.0  # a divider stops where a pane would show fewer columns
 split_min_rows = 5.0  # and fewer rows
-palette_dim = 0.55  # shadow alpha over the pane the command palette acts on (design-palette B)
-palette_header = 24.0  # the palette's "Sessions", "Recent" and "N more" lines
-palette_rows = 8  # palette results shown at once; the rest scroll
-palette_narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
-palette_off_opacity = 0.38  # a palette row that cannot run now
+
+[component.command_palette]  # the command palette of Terminal and the Text Editor (libdesk-app CommandPalette)
+dim = 0.55  # shadow alpha over the pane the palette acts on (design-palette B)
+header = 24.0  # the "Sessions", "Recent" and "N more" lines
+rows = 8  # results shown at once; the rest scroll
+narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
+off_opacity = 0.38  # a row that cannot run now
 
 [component.prefs]  # the Preferences inspector of Terminal and the Text Editor (libdesk-app PrefsInspector)
 column = 360.0  # the settings column beside the live preview (design-terminal-prefs A)
@@ -704,7 +714,8 @@ icon_plate_width = 72.0  # icons view plate (mockup .icw)
 icon_plate_height = 68.0
 icon_plate_top = 4.0
 label_width = 88.0       # icons view name, 2 lines
-details_min_browse_width = 560.0
+details_min_browse_width = 320.0  # the files beside the details pane; with less room the pane covers them
+picker_narrow_width = 560.0  # the Open and Save dialogs stack their footer below this
 picker_open_width = 1040.0
 picker_open_height = 600.0
 first_min_width = 960.0
@@ -784,6 +795,30 @@ reveal_scale = 0.95
 radius = 12.0  # radius set B (user, 2026-11-08)
 padding = 12.0
 offset = 8.0
+
+[component.snap_flyout]  # radius set B: a popover of small screens, their zones the drop targets
+radius = "= component.popover.radius"
+padding = 8.0
+mini_width = 64.0
+mini_height = 40.0
+gap = 8.0
+zone_gap = 4.0
+zone_radius = "= component.snap_flyout.radius - component.snap_flyout.padding"
+bridge = 12.0  # the way from the button that opened it down to the flyout
+
+[component.snap_assist]  # the scrim takes the snapped window's own corner
+sole_padding = 24.0
+padding = 16.0
+gap = 8.0
+card_max = 200.0
+card_min = 96.0
+thumb_radius = 4.0
+icon = 16.0
+icon_gap = 8.0
+label = 16.0
+label_gap = 8.0
+lens_padding = 4.0
+lens_radius = "= component.snap_assist.thumb_radius + component.snap_assist.lens_padding"
 
 [component.dialog]  # 9.10
 alert_width = 320.0
@@ -955,6 +990,23 @@ row_avatar = 56.0
 row_selected = 0.12
 row_dim = 0.6
 idle_warning_dim = 0.6  # idle warning: the black overlay alpha the screen dims to before the idle action
+# White ink and dark glass over the wallpaper, in both schemes; what is not here comes from scheme.dark (lock_ink.h).
+ink_1 = "#fffffff5"
+ink_2 = "#ffffffb3"
+ink_3 = "#ffffff75"
+glass = "#1c1c2066"         # chips, cards and the password capsule
+glass_thick = "#2020248f"   # menus, the call card
+glass_editor = "#2020249e"  # editor panels: the preview behind them is the same surface, out of the blur's reach
+edge = "#ffffff24"
+well = "#ffffff24"          # a well inside a card
+row_on = "#ffffff1f"        # the highlighted row of a corner menu
+picked = "#ffffffeb"        # the picked editor chip, and its ink
+picked_ink = "#141418ff"
+slot_edge = "#ffffff8c"     # a free editor slot's dashed edge
+zone_edge = "#ffffff4d"
+text_shadow = "#0000004d"
+avatar_from = "#8c85ffff"
+avatar_to = "#ff5fa2ff"
 
 [component.player]  # D9, labeled Tracks
 capsule_width = 720.0
@@ -1116,4 +1168,7 @@ level_gap = 12.0     # Home: gap between the media tile and the two level pills
 padding = 24.0
 padding_compact = 16.0
 column = 640.0
-column_wide = 960.0  # Settings: the column's cap in a wide window (maximized, fullscreen), centred in the pane
+column_settings = 720.0  # Settings: the cap of a page column, alone or as one of two
+column_pair_min = 480.0  # Settings: two columns from the width that gives each this much
+column_wide = 960.0  # Settings: the cap of picture and chart pages with one column, and of a page with a single card
+margin_max = 72.0  # Settings: a two-column page's side margin; past it the sidebar and the page centre as one block

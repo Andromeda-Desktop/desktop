@@ -68,6 +68,9 @@ struct wlr_egl {
 // Marks the context lent to (or back from) another thread; the calling thread is the lender.
 void wlr_egl_set_lent(struct wlr_egl* egl, bool lent);
 
+// A context in the share group of egl's, for the calling thread. The caller destroys it. EGL_NO_CONTEXT on failure.
+EGLContext wlr_egl_create_shared_context(struct wlr_egl* egl);
+
 struct wlr_egl_context {
   EGLDisplay display;
   EGLContext context;

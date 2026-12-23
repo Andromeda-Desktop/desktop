@@ -252,7 +252,7 @@ void StatusRow::applyState() {
   // The chip's ink follows its fill, not the sidebar's scheme.
   setPaletteTone(m_data.chip ? std::optional(toneOn(resolveColorSpec(*m_data.chip))) : std::nullopt);
   const ColorSpec label1 = colorSpecFromRole(ColorRole::Label1);
-  m_symbol->setColor(m_data.symbolDanger ? colorSpecFromRole(ColorRole::Danger)
+  m_symbol->setColor(m_data.symbolDanger ? colorSpecFromRole(ColorRole::DangerText)
                                          : (m_data.selected ? label1 : colorSpecFromRole(ColorRole::Label2)));
   m_name->setColor(label1);
   m_name->setFontWeight(m_data.unseen || m_data.chip ? FontWeight::SemiBold : FontWeight::Normal);

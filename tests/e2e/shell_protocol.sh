@@ -11,7 +11,7 @@ boot_headless 1
 with_noctalia '
   layer_present() { "$ANDROMEDA" layers | grep -q "$1"; }
   "$ANDROMEDA" msg "shell:panel-open launcher" > /dev/null
-  WAIT_S=5 wait_for "shell action did not open the launcher panel" layer_present noctalia-panel
+  WAIT_S=5 wait_for "shell action did not open the launcher panel" layer_present andromeda-panel
   "$NOCTALIA" msg panel-close > /dev/null
 
   pid=$(pgrep -f "^$NOCTALIA\$" | head -1)
@@ -26,12 +26,12 @@ with_noctalia '
   ((idle <= 10)) || { echo "FAIL: idle shell woke $idle times per second"; exit 1; }
 
   # Lock state comes from physical keyboards only, and headless has none: the harness command sets it.
-  # The OSD shows in the center island (noctalia-osd is only the fallback for outputs without one).
+  # The OSD shows in the center island (andromeda-osd is only the fallback for outputs without one).
   grim -g "440,0 400x64" "$OUT/island-before.png"
   "$ANDROMEDA" lock-keys-test caps > /dev/null
   shown=0
   island_changed() { grim -g "440,0 400x64" "$OUT/island-caps.png"; ! cmp -s "$OUT/island-before.png" "$OUT/island-caps.png"; }
   poll_for 5 island_changed && shown=1
-  ((shown)) || layer_present noctalia-osd || { echo "FAIL: Caps Lock did not reach the shell"; exit 1; }
+  ((shown)) || layer_present andromeda-osd || { echo "FAIL: Caps Lock did not reach the shell"; exit 1; }
 '
 echo "PASS; artifacts: $OUT"

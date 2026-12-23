@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/animation.h"
+#include "scene/grow_motion.h"
 #include "util/tracked.h"
 #include "view/snap.h"
 
@@ -11,7 +12,6 @@
 #include <optional>
 #include <vector>
 
-struct wlr_output;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
 
@@ -38,14 +38,14 @@ namespace andromeda {
     // `animate` false hides at once (interruptions: lock, output removal, workspace switch).
     void close(bool animate = true);
     [[nodiscard]] bool active() const { return m_tree != nullptr && m_open; }
-    // GlassPanel::pollBackdrop of the open panel; 0 when closed.
-    int pollBackdrop();
     [[nodiscard]] View* view() const { return m_view.get(); }
 
     [[nodiscard]] std::optional<SnapZone> zoneAt(double lx, double ly) const;
     [[nodiscard]] bool contains(double lx, double ly) const;
-    // The sheet plus the 8 px bridge above it to the button that opened it.
+    // The sheet plus the bridge above it to the button that opened it.
     [[nodiscard]] bool reaches(double lx, double ly) const;
+    // At the sheet's height or above it, on its way in from the top edge.
+    [[nodiscard]] bool beside(double ly) const;
     // Lights the zone under the point (none outside a zone); returns it.
     std::optional<SnapZone> hover(double lx, double ly);
     // A press snaps to the zone under it and closes; inside the sheet it is kept, outside it closes and passes on.
@@ -73,12 +73,11 @@ namespace andromeda {
     // Starts each zone's fill toward its colour for the lit zone; `animate` false jumps.
     void retargetZones(bool animate);
     void scheduleFrame();
+    [[nodiscard]] bool shownOn(const Output& output) const;
 
     Server& m_server;
     wlr_scene_tree* m_tree = nullptr;
-    wlr_output* m_output = nullptr;
-    AnimatedValue m_scale{1.0};
-    AnimatedValue m_opacity{0.0};
+    GrowMotion m_grow;
     // One premultiplied RGBA per zone rect, in m_zoneRects order.
     std::vector<std::array<AnimatedValue, 4>> m_zoneFill;
     std::unique_ptr<GlassPanel> m_panel;

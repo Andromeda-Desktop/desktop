@@ -158,7 +158,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
         .variant = ButtonVariant::Tonal,
         .paddingH = Tokens::spaceP8 * scale,
         .gap = Tokens::spaceP4 * scale,
-        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
         .onClick = std::move(onClick),
         .configure = [trailing](Button& button) { button.setGlyphTrailing(trailing); },
     });
@@ -173,7 +173,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
   }));
   content->addChild(std::move(pinnedHead));
 
-  LauncherListStyle tileStyle = launcherListStyleFrom(false, true, m_config, scale, panelCardOpacity());
+  LauncherListStyle tileStyle = launcherListStyleFrom(false, true, m_config, scale);
   m_startPinnedAdapter = std::make_unique<LauncherAppGridAdapter>(tileStyle);
   m_startPinnedAdapter->setResults(&m_startPinned);
   // Pinned tiles stand for rows of the home list: the home shows every app, so each pin is one of m_results.
@@ -244,7 +244,12 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
   container->addChild(std::move(content));
 
   // Footer: hairline, fill_1, avatar 32 and the full name leading; Files, Settings and Power trailing.
-  auto footer = ui::column({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::Fill1), .fillWidth = true});
+  auto footer = ui::column({
+      .out = &m_ui.startFooter,
+      .align = FlexAlign::Stretch,
+      .fill = colorSpecFromRole(ColorRole::Fill1),
+      .fillWidth = true,
+  });
   footer->addChild(ui::separator({.color = colorSpecFromRole(ColorRole::Separator), .thickness = 1.0F, .spacing = 0.0F}));
   auto row = ui::row({
       .align = FlexAlign::Center,
@@ -303,7 +308,7 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
         .tooltip = std::move(tooltip),
         .minWidth = Tokens::sizeControlM * scale,
         .minHeight = Tokens::sizeControlM * scale,
-        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
         .onClick = std::move(onClick),
     });
   };

@@ -62,13 +62,10 @@ protected:
   void cancelToFacade() override {}
   [[nodiscard]] InputArea* initialFocusArea() override { return nullptr; }
   [[nodiscard]] float computePadding(float /*scale*/) const override { return 0.0F; }
-  // The card's right edge lines up with the control's; above it, the card's bottom (not its shadow's) keeps the gap.
-  [[nodiscard]] popup_chrome::Attachment chromeAttachment() const override {
-    return {.horizontal = popup_chrome::HorizontalAttachment::Right,
-            .vertical = m_request.side == Side::Above ? popup_chrome::VerticalAttachment::Bottom
-                                                      : popup_chrome::VerticalAttachment::Center};
-  }
   void onSheetClose() override;
+  void onClosed() override;
+  [[nodiscard]] popup_return::Motion returnMotion() const override;
+  [[nodiscard]] std::optional<popup_chrome::CardShape> returnGlass() const override;
   bool preDispatchKeyboard(const KeyboardEvent& event) override;
   void buildCard(Node& root) override;
   [[nodiscard]] popup_motion::Rect cardRect() const override;

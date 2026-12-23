@@ -19,8 +19,6 @@ namespace ui {
     m_dragDropController->setScale(scale);
   }
 
-  void UiTreeReconciler::setFontScale(float scale) { m_fontScale = scale; }
-
   void UiTreeReconciler::setDragDropEnabled(bool enabled) {
     if (m_dragDropEnabled == enabled) {
       return;

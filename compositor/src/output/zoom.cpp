@@ -1,8 +1,41 @@
 #include "output/zoom.h"
 
+#include "config/config.h"
+#include "output/output.h"
+#include "server/server.h"
+
 #include <algorithm>
+#include <cmath>
 
 namespace andromeda {
+
+  ZoomMotion::ZoomMotion(Server& server, Output& output) : m_server(server), m_output(output) {
+    m_server.registerAnimatable(this);
+  }
+
+  ZoomMotion::~ZoomMotion() { m_server.unregisterAnimatable(this); }
+
+  void ZoomMotion::to(double factor) {
+    m_target = factor;
+    const double target = std::log(factor);
+    if (!config().animation.enabled || config().appearance.reduceMotion) {
+      m_log.snap(target);
+      return;
+    }
+    // Leaving the magnifier must not bounce against the whole screen.
+    m_log.steerSpring(target, motionSpring(factor > 1.0 ? Tokens::springZoom : Tokens::springClose));
+  }
+
+  double ZoomMotion::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }
+
+  bool ZoomMotion::tickAnimations(double nowMsec) {
+    if (!m_log.tick(nowMsec)) {
+      return false;
+    }
+    static_cast<void>(m_log.finishSpringTail(m_output.layoutBox().width));
+    m_output.showZoom();
+    return m_log.animating();
+  }
 
   wlr_fbox zoomBox(double pointerX, double pointerY, double width, double height, double factor) {
     const double w = width / factor;

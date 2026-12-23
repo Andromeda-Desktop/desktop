@@ -245,7 +245,7 @@ std::unique_ptr<Node> AppChooserSheet::build(float s) {
   const float cardPad = Tokens::componentListCardPadding * s;
   const float twoLine = Tokens::sizeRowTwo * s;
   const float compact = Tokens::sizeRowTwoCompact * s;
-  const ColorSpec selectedFill = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F);
+  const ColorSpec selectedFill = selectionTint();
 
   const std::string needle = TypeAhead::fold(m_search);
   const auto shown = [&](const App& app) {

@@ -38,18 +38,18 @@ namespace {
   [[nodiscard]] SplitPaneFocusResult
   handleTab(InputDispatcher& dispatcher, const SplitPaneFocusConfig& config, bool reverse) {
     auto focusSidebar = [&] {
-      dispatcher.setFocus(config.sidebarFocus);
+      dispatcher.setKeyboardFocus(config.sidebarFocus);
       return SplitPaneFocusResult::Consumed;
     };
     auto focusContentFirst = [&] {
       if (InputArea* area = dispatcher.firstTabFocusUnder(const_cast<Node*>(config.contentRoot))) {
-        dispatcher.setFocus(area);
+        dispatcher.setKeyboardFocus(area);
       }
       return SplitPaneFocusResult::Consumed;
     };
     auto focusContentLast = [&] {
       if (InputArea* area = dispatcher.lastTabFocusUnder(const_cast<Node*>(config.contentRoot))) {
-        dispatcher.setFocus(area);
+        dispatcher.setKeyboardFocus(area);
       }
       return SplitPaneFocusResult::Consumed;
     };
@@ -104,7 +104,7 @@ SplitPaneFocusResult handleSplitPaneFocusNavigation(
     if (!isArrowKey(sym, modifiers)) {
       return SplitPaneFocusResult::NotHandled;
     }
-    dispatcher.setFocus(config.sidebarFocus);
+    dispatcher.setKeyboardFocus(config.sidebarFocus);
     return SplitPaneFocusResult::NotHandled;
   }
 
@@ -113,14 +113,14 @@ SplitPaneFocusResult handleSplitPaneFocusNavigation(
     const bool down = KeybindMatcher::matches(KeybindAction::Down, sym, modifiers);
     if (up) {
       if (InputArea* area = dispatcher.lastTabFocusUnder(const_cast<Node*>(config.contentRoot))) {
-        dispatcher.setFocus(area);
+        dispatcher.setKeyboardFocus(area);
         return SplitPaneFocusResult::Consumed;
       }
       return SplitPaneFocusResult::NotHandled;
     }
     if (down) {
       if (InputArea* area = dispatcher.firstTabFocusUnder(const_cast<Node*>(config.contentRoot))) {
-        dispatcher.setFocus(area);
+        dispatcher.setKeyboardFocus(area);
         return SplitPaneFocusResult::Consumed;
       }
       return SplitPaneFocusResult::NotHandled;
@@ -130,6 +130,9 @@ SplitPaneFocusResult handleSplitPaneFocusNavigation(
   if (isInContent(focused, config)) {
     const bool up = KeybindMatcher::matches(KeybindAction::Up, sym, modifiers);
     const bool down = KeybindMatcher::matches(KeybindAction::Down, sym, modifiers);
+    if ((up || down) && focused->dispatchFocusMoveKey(sym, modifiers)) {
+      return SplitPaneFocusResult::Consumed;
+    }
     if (up && dispatcher.cycleTabFocusInSubtree(const_cast<Node*>(config.contentRoot), true)) {
       return SplitPaneFocusResult::Consumed;
     }

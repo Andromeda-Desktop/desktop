@@ -181,7 +181,7 @@ namespace andromeda {
         {.presented = presented(),
          .sessionLocked = m_server->sessionLocked(),
          .outputsOff = outputsOff(),
-         .covered = culledOnScene(),
+         .covered = culledOnScene() && !m_arriving,
          .drawnOffscreen = m_server->viewDrawnOffscreen(*this),
          .backgroundRender = backgroundRender()}
     );

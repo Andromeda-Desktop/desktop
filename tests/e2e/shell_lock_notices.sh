@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# org.andromeda.Shell1.LockNotices: the unseen notification groups for the `noctalia lock` process. Two notifications
+# org.andromeda.Shell1.LockNotices: the unseen notification groups for the `andromeda-shell lock` process. Two notifications
 # from one app and one from another give two groups (counts 2 and 1, newest first) with no body text.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/shell-lock-notices}
@@ -23,7 +23,7 @@ with_noctalia '
   get | grep -q "secret-body" && fail "body text leaked: $(get)"
   echo "LockNotices: $(get)"
 
-  # Delegated: `noctalia lock` reads the same two groups from Shell1 and the glyph from NetworkManager, then locks.
+  # Delegated: `andromeda-shell lock` reads the same two groups from Shell1 and the glyph from NetworkManager, then locks.
   MOCK_NM_PRIMARY=802-3-ethernet python3 '"$NM_MOCK"' "$OUT/nm-calls.txt" > "$OUT/nm-mock.log" 2>&1 &
   mockpid=$!
   poll_for 5 grep -q ready "$OUT/nm-mock.log" || fail "the NetworkManager mock did not start"

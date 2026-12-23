@@ -3,6 +3,7 @@
 #include "cli/help.h"
 #include "cli/schema_msg.h"
 #include "core/log.h"
+#include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -469,5 +470,5 @@ std::string IpcService::resolveSocketPath() {
   if (display == nullptr || display[0] == '\0') {
     display = "wayland-0";
   }
-  return runtime + "/noctalia-" + display + ".sock";
+  return shell_runtime::socketPath(runtime, display);
 }

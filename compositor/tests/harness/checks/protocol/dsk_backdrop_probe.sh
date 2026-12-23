@@ -63,8 +63,8 @@ echo "ok: white $bright, black $dark"
 # set_backdrop_probe_rect: a white source under the bottom of the surface (y 60..100), black above it. Each step moves
 # only the probe rectangle and must flip the reading, so a value held from an earlier step cannot pass it: the white
 # block reads bright, the black strip above it dark, and a cleared rectangle the whole, mostly black surface. The
-# probe samples the blurred backdrop, so a small block reads below its own white: bright is past the bar's ink flip
-# (tokens ink_flip 0.15) by glass::kAdaptDeadband (0.04), dark is within that deadband of the black reading above.
+# probe samples the blurred backdrop, so a small block reads below its own white and the strip picks up some of it:
+# bright and dark are the two sides of the bar's ink flip (tokens ink_flip 0.45, glass::kAdaptDeadband 0.04 each way).
 layer "dsk-probe off 0"
 layer "color make-source-white FFFFFFFF"
 layer "source bleed 0 60"
@@ -80,14 +80,13 @@ expect_reading() {
     exit 1
   }
 }
-expect_reading '>' 0.19 "the probe rectangle on the white block"
+expect_reading '>' 0.49 "the probe rectangle on the white block"
 white=$(latest)
 layer "dsk-probe-rect strip 0 0 100 20"
-black=$(awk -v d="$dark" 'BEGIN { print d + 0.04 }')
-expect_reading '<' "$black" "the probe rectangle on the black strip above the white block"
+expect_reading '<' 0.41 "the probe rectangle on the black strip above the white block"
 strip=$(latest)
 layer "dsk-probe-rect white-again 0 62 100 38"
-expect_reading '>' 0.19 "the probe rectangle back on the white block"
+expect_reading '>' 0.49 "the probe rectangle back on the white block"
 layer "dsk-probe-rect clear-probe 0 0 0 0"
-expect_reading '<' "$black" "a cleared probe rectangle (the whole, mostly black surface)"
+expect_reading '<' 0.41 "a cleared probe rectangle (the whole, mostly black surface)"
 echo "ok: white block $white, black strip $strip, cleared $(latest)"
