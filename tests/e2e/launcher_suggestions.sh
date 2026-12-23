@@ -7,6 +7,7 @@ OUT=${OUT:-$(pwd)/artifacts/launcher-suggestions}
 source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
+export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   state=$HOME/.local/state/andromeda/shell
