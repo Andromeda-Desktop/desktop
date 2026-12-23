@@ -1870,6 +1870,7 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
         options.attempt = launch.attempt;
         if (!desktop_entry_launch::launchEntry(entry, options)) {
           launch.attempt->stage = Attempt::Stage::NotSent;
+          tryFulfillPendingLaunchFocus();
         }
       });
 }
