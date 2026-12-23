@@ -1,0 +1,17 @@
+# Only on this scratch branch: builds the desktop's own debs as a release does and checks their symbols. Publishes
+# nothing (pipeline: build only).
+name: trial-core-symbols
+on:
+  push:
+    branches: [tests/core-symbols-trial]
+permissions:
+  contents: write
+jobs:
+  ubuntu:
+    uses: ./.github/workflows/release-ubuntu.yml
+    secrets: inherit
+    with: { tag: v2026.12.9997, ref: tests/core-symbols-trial, pipeline: true }
+  debian:
+    uses: ./.github/workflows/release-debian.yml
+    secrets: inherit
+    with: { tag: v2026.12.9997, ref: tests/core-symbols-trial, pipeline: true }
