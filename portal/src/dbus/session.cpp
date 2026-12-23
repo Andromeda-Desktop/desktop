@@ -20,6 +20,7 @@ namespace xdpu {
     enum class Phase { Open, Started, Closed };
 
     constexpr char kSessionInterface[] = "org.freedesktop.impl.portal.Session";
+    constexpr uint32_t kCursorHidden = 1;
     constexpr uint64_t kNsecPerSec = 1000000000ull;
 
     uint32_t sourceType(Session::SourceKind kind) { return kind == Session::SourceKind::Monitor ? 1u : 2u; }
@@ -403,6 +404,9 @@ namespace xdpu {
     uint32_t selectedCursorMode = 1;
     uint32_t selectedPersistMode = 0;
     std::vector<Selection> restore;
+    Choices restoreChoices;
+    bool shareSound = false;
+    std::shared_ptr<void> soundHold;
     std::vector<Selection> currentSelections;
     std::vector<std::shared_ptr<StreamState>> streams;
 
@@ -447,6 +451,7 @@ namespace xdpu {
     }
 
     void clearStreams() {
+      soundHold.reset();
       for (auto& stream : streams) {
         if (stream) {
           stream->stop();
@@ -497,6 +502,16 @@ namespace xdpu {
   void Session::setRestoreSelections(std::vector<Selection> restoreSelections) {
     m_impl->restore = std::move(restoreSelections);
   }
+
+  void Session::setRestoreChoices(const Choices& choices) { m_impl->restoreChoices = choices; }
+
+  const Session::Choices& Session::restoreChoices() const { return m_impl->restoreChoices; }
+
+  bool Session::shareSound() const { return m_impl->shareSound; }
+
+  void Session::setShareSound(bool shareSound) { m_impl->shareSound = shareSound; }
+
+  void Session::setSoundHold(std::shared_ptr<void> hold) { m_impl->soundHold = std::move(hold); }
 
   bool Session::sourcesSelected() const { return m_impl->sourcesSelected; }
 
@@ -625,6 +640,8 @@ namespace xdpu {
       PortalResults entry;
       entry.emplace("kind", sdbus::Variant{kindName(selection.kind)});
       entry.emplace("title", sdbus::Variant{selection.title});
+      entry.emplace("show_pointer", sdbus::Variant{m_impl->selectedCursorMode != kCursorHidden});
+      entry.emplace("share_sound", sdbus::Variant{m_impl->shareSound});
       if (selection.kind == SourceKind::Monitor) {
         entry.emplace("output", sdbus::Variant{selection.output});
       } else {

@@ -187,7 +187,7 @@ namespace calendar {
       }
 
       // An explicit empty list (the source says "no reminder") stays silent; nullopt uses the default.
-      const bool useEventLeads = config.useEventReminders && event.reminderLeadSeconds.has_value();
+      const bool useEventLeads = event.reminderLeadSeconds.has_value();
       if (useEventLeads) {
         for (const std::int32_t lead : *event.reminderLeadSeconds) {
           const auto due = event.start - seconds{lead};
@@ -254,11 +254,11 @@ namespace calendar {
       shown = group;
     }
 
-    // All-day digest: once per local date, and still fires when the shell starts after the configured
-    // time, since the events are relevant for the whole day. Once today's time has passed, the next
-    // local day's instant is armed so the digest does not wait for a calendar sync.
+    // All-day digest: once per local date, and still fires when the shell starts after its time, since
+    // the events are relevant for the whole day. Once today's time has passed, the next local day's
+    // instant is armed so the digest does not wait for a calendar sync.
     if (const auto day = localDayOf(now); day.has_value()) {
-      if (const auto digestAt = digestInstantOn(*day, config.allDayDigestTime); digestAt.has_value()) {
+      if (const auto digestAt = digestInstantOn(*day, kAllDayDigestTime); digestAt.has_value()) {
         if (now < *digestAt) {
           considerWake(*digestAt);
         } else {
@@ -271,7 +271,7 @@ namespace calendar {
             }
             plan.digestDue = !plan.digest.empty();
           }
-          if (const auto next = digestInstantOn(*day + days{1}, config.allDayDigestTime); next.has_value()) {
+          if (const auto next = digestInstantOn(*day + days{1}, kAllDayDigestTime); next.has_value()) {
             considerWake(*next);
           }
         }

@@ -133,14 +133,7 @@ void Flex::setSize(float width, float height) {
     setExplicitSize(width > 0.0F, height > 0.0F);
   }
   Node::setSize(width, height);
-  if (m_background != nullptr) {
-    m_background->setPosition(0.0F, 0.0F);
-    m_background->setFrameSize(width, height);
-  }
-  if (m_cover != nullptr) {
-    m_cover->setPosition(0.0F, 0.0F);
-    m_cover->setSize(width, height);
-  }
+  placeBackgroundAndCover();
   applyElevation();
 }
 
@@ -149,15 +142,23 @@ void Flex::setFrameSize(float width, float height) {
     setExplicitSize(width > 0.0F, height > 0.0F);
   }
   Node::setFrameSize(width, height);
-  if (m_background != nullptr) {
-    m_background->setPosition(0.0F, 0.0F);
-    m_background->setFrameSize(width, height);
-  }
-  if (m_cover != nullptr) {
-    m_cover->setPosition(0.0F, 0.0F);
-    m_cover->setSize(width, height);
-  }
+  placeBackgroundAndCover();
   applyElevation();
+}
+
+void Flex::showFrameSize(float width, float height) {
+  m_sizingFromLayout = true;
+  setFrameSize(width, height);
+  m_sizingFromLayout = false;
+}
+
+void Flex::showPaddingRing(const RectInsets& insets) {
+  if (!m_paddingRing || m_background == nullptr) {
+    return;
+  }
+  auto style = m_background->style();
+  style.logicalInset = insets;
+  m_background->setStyle(style);
 }
 
 void Flex::setCover(std::unique_ptr<Node> cover) {
@@ -165,8 +166,27 @@ void Flex::setCover(std::unique_ptr<Node> cover) {
   cover->setParticipatesInLayout(false);
   cover->setZIndex(1);
   m_cover = addChild(std::move(cover));
-  m_cover->setPosition(0.0F, 0.0F);
-  m_cover->setSize(width(), height());
+  placeBackgroundAndCover();
+}
+
+void Flex::setRowOutset(float outset) {
+  if (m_rowOutset == outset) {
+    return;
+  }
+  m_rowOutset = outset;
+  placeBackgroundAndCover();
+}
+
+void Flex::placeBackgroundAndCover() {
+  const float boxWidth = width() + 2.0F * m_rowOutset;
+  if (m_background != nullptr) {
+    m_background->setPosition(-m_rowOutset, 0.0F);
+    m_background->setFrameSize(boxWidth, height());
+  }
+  if (m_cover != nullptr) {
+    m_cover->setPosition(-m_rowOutset, 0.0F);
+    m_cover->setSize(boxWidth, height());
+  }
 }
 
 void Flex::setDirection(FlexDirection direction) {
@@ -520,7 +540,7 @@ void Flex::ensureBackground() {
   m_background->setParticipatesInLayout(false);
   m_background->setZIndex(-1);
   m_background->setParticipatesInLayout(false);
-  m_background->setFrameSize(width(), height());
+  placeBackgroundAndCover();
   applyPalette();
 }
 

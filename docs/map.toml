@@ -1194,6 +1194,14 @@ test = "tests/e2e/files_commands.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files settings"
+keywords = ["files settings", "files preferences", "files.toml", "single click", "start folder", "change shortcut"]
+module = "shell"
+entry = ["apps/files/src/settings_window.cpp", "apps/files/src/files_settings.cpp"]
+test = "tests/e2e/files_prefs.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files file operations and jobs"
 keywords = ["file copy", "job pill", "file job", "conflict", "file transfer"]
 module = "shell"

@@ -1,3 +1,4 @@
+#include "clipboard/clipboard_service.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "protocols/async_file_writer.h"
@@ -18,6 +19,7 @@ namespace {
 void SettingsWindow::addSoftwareUpdateContent(float scale) {
   if (m_selectedSection != "software-update") {
     m_softwareUpdateRead = false;
+    m_softwareUpdateDetails.clear();
     return;
   }
   SoftwareUpdateService* service = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -26,13 +28,16 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
     m_softwareUpdateRead = true;
     service->refresh();
   }
-  const std::string group = m_detail.starts_with("update:") ? m_detail.substr(7) : std::string();
+  // "update:<title>\t<what>"
+  const auto tab = m_detail.find('\t');
+  const std::string detail =
+      m_detail.starts_with("update:") && tab != std::string::npos ? m_detail.substr(tab + 1) : std::string();
   // andromeda-update-check.service skips its run while this file exists.
   const std::filesystem::path checkOff = FileUtils::expandXdgBaseDir("$XDG_CONFIG_HOME/andromeda/update-check-off");
   std::error_code ec;
   const bool checkDaily = !std::filesystem::exists(checkOff, ec);
   settings::addSoftwareUpdate(
-      *m_contentContainer, scale, service, group,
+      *m_contentContainer, scale, service, detail, m_softwareUpdateDetails,
       m_hookFailuresProvider ? m_hookFailuresProvider() : std::vector<std::pair<std::string, std::string>>{},
       checkDaily,
       settings::SoftwareUpdateActions{
@@ -49,7 +54,14 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
             }
           },
           .openLink = [](const std::string& url) { (void)process::runAsync(std::vector<std::string>{"xdg-open", url}); },
-          .openGroup = [this](const std::string& g) { openDetail("update:" + g); },
+          .openDetail = [this](const std::string& title, const std::string& what) {
+            openDetail("update:" + title + "\t" + what);
+          },
+          .copy = [this](const std::string& text) {
+            if (m_clipboardService != nullptr) {
+              (void)m_clipboardService->copyText(text);
+            }
+          },
           .setCheckDaily =
               [this, checkOff](bool on) {
                 andromeda::runFileOpAsync(
@@ -72,6 +84,11 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
                       requestContentRebuild();
                     }
                 );
+              },
+          .toggleDetails =
+              [this](const std::string& failure) {
+                m_softwareUpdateDetails = m_softwareUpdateDetails == failure ? std::string() : failure;
+                requestContentRebuild();
               },
       }
   );

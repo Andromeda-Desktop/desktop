@@ -142,7 +142,7 @@ pub fn parse_psi(text: &str) -> (f64, f64) {
 /// (`MemAvailable` in bytes, used share of RAM) from /proc/meminfo; unreadable counts as full, so PSI alone decides.
 fn ram(meminfo: &str) -> (u64, f64) {
     let available = jobs::meminfo_kb(meminfo, "MemAvailable:").map_or(0, |kb| kb * 1024);
-    let used = jobs::pressure(meminfo, false).map_or(1.0, |p| p.ram_used);
+    let used = jobs::pressure(meminfo, false, 0.0).map_or(1.0, |p| p.ram_used);
     (available, used)
 }
 

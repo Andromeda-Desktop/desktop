@@ -1,7 +1,9 @@
 #include "platform/popup_place.h"
 #include "ui/controls/context_menu_popup.h"
+#include "ui/popup_chrome.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 
 namespace {
@@ -70,6 +72,76 @@ int main() {
     } else {
       check(box.y == anchorBottom, "a menu stays below its anchor unless flipping makes it fit", c, box);
     }
+  }
+  const auto shadowed = [&pick] {
+    popup_chrome::Geometry chrome{.contentWidth = 160.0F, .contentHeight = 60.0F};
+    chrome.bleed = {.left = pick(0, 24), .right = pick(0, 24), .up = pick(0, 24), .down = pick(0, 24)};
+    chrome.surfaceWidth = 160U + static_cast<std::uint32_t>(chrome.bleed.left + chrome.bleed.right);
+    chrome.surfaceHeight = 60U + static_cast<std::uint32_t>(chrome.bleed.up + chrome.bleed.down);
+    return chrome;
+  };
+  // A card with its shadow, right-aligned under a control of any size: it keeps its gap below and above.
+  for (int i = 0; i < 20000; ++i) {
+    const popup_chrome::Geometry chrome = shadowed();
+    const int gap = pick(0, 8);
+    const PopupSurfaceConfig control{
+        .anchorX = pick(300, 1600), .anchorY = pick(200, 1000), .anchorWidth = pick(1, 200), .anchorHeight = pick(1, 60),
+        .anchor = PopupAnchor::BottomRight, .gravity = PopupGravity::BottomLeft,
+        .constraintAdjustment = PopupConstraint::FlipY, .offsetY = gap,
+    };
+    PopupSurfaceConfig c = control;
+    popup_chrome::applyToConfig(c, chrome);
+    check(c.offsetX == 0 && c.offsetY == 0, "a flip has no offset to carry to the wrong side", c, {});
+    const PopupBox box = placePopup(c, 0, 0, bounds);
+    const int top = box.y + chrome.bleed.up;
+    const int below = control.anchorY + control.anchorHeight + gap;
+    check(box.x + chrome.bleed.left + 160 == control.anchorX + control.anchorWidth, "right edges line up", c, box);
+    check(top == below || std::abs(top + 60 - (control.anchorY - gap)) <= 1, "the gap holds above and below", c, box);
+  }
+  // A right-click menu with its shadow: a corner of the card stays at the pointer on every side of the screen.
+  for (int i = 0; i < 20000; ++i) {
+    const popup_chrome::Geometry chrome = shadowed();
+    const auto place = ContextMenuPopup::pointerPlacement();
+    const int x = pick(200, 1880);
+    const int y = pick(200, 1040);
+    const auto at = ContextMenuPopup::pointerAnchor(x, y);
+    PopupSurfaceConfig c{
+        .anchorX = at.x, .anchorY = at.y, .anchorWidth = at.width, .anchorHeight = at.height,
+        .anchor = place.anchor, .gravity = place.gravity,
+        .constraintAdjustment = PopupConstraint::FlipX | PopupConstraint::FlipY,
+        .offsetX = place.offsetX, .offsetY = place.offsetY,
+    };
+    popup_chrome::applyToConfig(c, chrome);
+    const PopupBox box = placePopup(c, 0, 0, bounds);
+    const int left = box.x + chrome.bleed.left;
+    const int top = box.y + chrome.bleed.up;
+    check(left == x || std::abs(left + 160 - x) <= 1, "the card's side is at the pointer", c, box);
+    check(top == y || std::abs(top + 60 - y) <= 1, "the card's top or bottom is at the pointer", c, box);
+  }
+  // A submenu card with its shadow beside a row: the card keeps its gap from the row on either side.
+  for (int i = 0; i < 20000; ++i) {
+    const popup_chrome::Geometry chrome = shadowed();
+    const int gap = pick(0, 8);
+    const popup_chrome::Attachment attachment{
+        .horizontal = popup_chrome::HorizontalAttachment::Left, .vertical = popup_chrome::VerticalAttachment::Top
+    };
+    const PopupSurfaceConfig row{
+        .anchorX = pick(300, 1700), .anchorY = 400, .anchorWidth = 200, .anchorHeight = 28,
+        .anchor = PopupAnchor::TopRight, .gravity = PopupGravity::BottomRight,
+        .constraintAdjustment = PopupConstraint::FlipX, .offsetX = gap,
+    };
+    PopupSurfaceConfig c = row;
+    popup_chrome::applyToConfig(c, chrome);
+    const PopupBox box = placePopup(c, 0, 0, bounds);
+    const int cardLeft = box.x + chrome.bleed.left;
+    const bool right = popup_chrome::drawnAttachment(row, chrome, attachment, box.x, box.y).horizontal
+        == popup_chrome::HorizontalAttachment::Left;
+    check(right == (cardLeft >= row.anchorX + row.anchorWidth), "the card grows from the row's side", c, box);
+    check(
+        right ? cardLeft == row.anchorX + row.anchorWidth + gap : cardLeft + 160 == row.anchorX - gap,
+        "a flipped submenu keeps its gap from the row", c, box
+    );
+    check(box.y + chrome.bleed.up == row.anchorY, "the card stays level with its row", c, box);
   }
   const auto p = ContextMenuPopup::pointerPlacement();
   const auto at = ContextMenuPopup::pointerAnchor(950, 500);

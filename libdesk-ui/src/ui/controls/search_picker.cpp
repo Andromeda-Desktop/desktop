@@ -74,7 +74,7 @@ namespace {
 
       if (highlighted) {
         setFill(colorSpecFromRole(ColorRole::Accent));
-      } else if (hovered) {
+      } else if (hovered && option.enabled) {
         setFill(colorSpecFromRole(ColorRole::Fill3));
       } else if (selected) {
         setFill(colorSpecFromRole(ColorRole::Fill1));
@@ -82,13 +82,12 @@ namespace {
         setFill(clearColorSpec());
       }
 
-      ColorSpec foreground =
-          option.enabled ? colorSpecFromRole(ColorRole::Label1) : colorSpecFromRole(ColorRole::Label1, 0.55F);
-      ColorSpec detailForeground = colorSpecFromRole(ColorRole::Label2, option.enabled ? 1.0F : 0.55F);
+      ColorSpec foreground = colorSpecFromRole(ColorRole::Label1, Style::enabledOpacity(option.enabled));
+      ColorSpec detailForeground = colorSpecFromRole(ColorRole::Label2, Style::enabledOpacity(option.enabled));
       if (highlighted) {
         foreground = colorSpecFromRole(ColorRole::OnAccent);
         detailForeground = colorSpecFromRole(ColorRole::OnAccent);
-      } else if (hovered) {
+      } else if (hovered && option.enabled) {
         foreground = colorSpecFromRole(ColorRole::Label1);
         detailForeground = colorSpecFromRole(ColorRole::Label1);
       } else if (selected && option.enabled) {
@@ -252,8 +251,9 @@ void SearchPicker::setEnabled(bool enabled) {
   ++m_revision;
   if (m_list != nullptr) {
     m_list->notifyDataChanged();
+    // The field dims itself.
+    m_list->setOpacity(Style::enabledOpacity(enabled));
   }
-  setOpacity(enabled ? 1.0F : 0.55F);
 }
 
 void SearchPicker::doLayout(Renderer& renderer) { Flex::doLayout(renderer); }

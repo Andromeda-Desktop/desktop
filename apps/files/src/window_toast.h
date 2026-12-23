@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+class AnimationManager;
+class Flex;
+class Node;
+class Renderer;
+
+// The window's short message: a capsule over the content, 44 above the bottom edge, with an optional button. It opens
+// and leaves on its own; the rest of the window is not built again.
+class WindowToast {
+public:
+  // changed: the capsule moved a step, repaint. left: it is gone, call sync().
+  WindowToast(AnimationManager& animations, std::function<void()> changed, std::function<void()> left);
+
+  // A message while one shows replaces its text; one that is leaving turns around. sync() puts it in the scene.
+  void show(std::string text, std::string actionLabel, std::function<void()> action);
+  void hide();
+  // Adds the capsule to a newly built content of width x height.
+  void attach(Flex& content, Renderer& renderer, float scale, float width, float height);
+  void detach();
+  // Matches the capsule to the message. Returns the old nodes: drop them after the input forgot them.
+  [[nodiscard]] std::unique_ptr<Node> sync(Renderer& renderer);
+
+private:
+  void addCapsule(Renderer& renderer);
+  void animate();
+  void apply();
+
+  AnimationManager& m_animations;
+  std::function<void()> m_changed;
+  std::function<void()> m_left;
+  std::string m_text;
+  std::string m_actionLabel;
+  std::function<void()> m_action;
+  bool m_wanted = false;
+  float m_opacity = 0.0F;
+  float m_grown;
+  std::uint32_t m_fadeAnim = 0;
+  std::uint32_t m_growAnim = 0;
+  Flex* m_content = nullptr;
+  Node* m_capsule = nullptr;
+  float m_scale = 1.0F;
+  float m_width = 0.0F;
+  float m_height = 0.0F;
+};

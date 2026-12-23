@@ -100,6 +100,11 @@ namespace term {
   namespace {
     constexpr Logger kLog("terminal");
 
+    // The broken-settings line beside its symbol and button.
+    float bannerTextWidth(float width, float s) {
+      return width - (Tokens::spaceP12 * 2.0F + Tokens::sizeSymbolInline + Tokens::spaceP64 + Tokens::spaceP8 * 3.0F) * s;
+    }
+
     // The status comes first, so truncation removes the command, never the outcome.
     std::string withCommand(const std::string& status, const std::string& command) {
       return command.empty() ? status : status + " · " + command;
@@ -152,8 +157,6 @@ namespace term {
       m_split.repaintFocus();
     });
     m_window.setSceneSource([this] { return windowScene(m_settings); });
-    // Split cards are placed for the content width at build: the settled sidebar width needs a new layout.
-    m_window.setSidebarSettled([this] { m_window.requestRebuild(); });
     // The content is a slot: a session switch swaps the view inside it in place, so the sidebar keeps its nodes.
     m_window.setContentBuilder([this](Renderer& renderer, float width, float height) -> std::unique_ptr<Node> {
       m_bandStatus = nullptr; // the header rebuilds after the content and sets it again
@@ -170,24 +173,26 @@ namespace term {
       m_contentWidth = width;
       m_contentHeight = height - bannerH;
       m_bannerHeight = bannerH;
+      m_bannerText = nullptr;
       fillSlot(renderer);
       registerDropTarget();
       if (invalid == nullptr) {
         return slot;
       }
       // A broken terminal.toml: one line above the sessions until the file parses again.
-      const float pad = Tokens::spaceP12 * s;
       const std::string name = m_settings.path().filename().string();
-      auto banner = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = pad, .width = width, .height = bannerH});
+      auto banner = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = Tokens::spaceP12 * s, .width = width,
+                             .height = bannerH});
       banner->setFill(colorSpecFromRole(ColorRole::SolidRegular));
       banner->addChild(ui::glyph({.glyph = "alert-triangle",
                                   .glyphSize = Tokens::sizeSymbolInline * s,
                                   .color = colorSpecFromRole(ColorRole::DangerText)}));
-      banner->addChild(ui::label({.text = i18n::tr(invalid->error.line > 0 ? "terminal.window.settings-error-line" : "terminal.window.settings-error",
+      banner->addChild(ui::label({.out = &m_bannerText,
+                                  .text = i18n::tr(invalid->error.line > 0 ? "terminal.window.settings-error-line" : "terminal.window.settings-error",
                                           "name", name, "line", invalid->error.line, "message", invalid->error.message),
                                   .fontSize = Tokens::typeFootnote.size * s,
                                   .color = colorSpecFromRole(ColorRole::Label1),
-                                  .maxWidth = width - pad * 2.0F - (Tokens::sizeSymbolInline + Tokens::spaceP64 + Tokens::spaceP8 * 3.0F) * s,
+                                  .maxWidth = bannerTextWidth(width, s),
                                   .maxLines = 1,
                                   .ellipsize = TextEllipsize::End,
                                   .flexGrow = 1.0F}));
@@ -240,7 +245,7 @@ namespace term {
       auto list = std::make_unique<SelectionList>(s);
       const themes::ThemeSpec theme = themes::resolveTheme(m_settings.settings().theme, m_settings.themes());
       const ThemePalette colors = themes::themePalette(theme);
-      list->setTint(fixedColorSpec(withAlpha(themes::hasScene(theme) ? colors.label1 : colors.accent, SelectionList::selectionTintAlpha())));
+      list->setTint(fixedColorSpec(withAlpha(themes::hasScene(theme) ? colors.label1 : colors.accent, selectionTintAlpha())));
       list->setGap(Tokens::spaceP4 * s);
       m_rows.clear();
       m_groups.clear();
@@ -464,12 +469,17 @@ namespace term {
         }
       }
     });
-    // A window size change keeps the scene: the slot's size moves to the split (its cards settle their views) or to
+    // A new content size keeps the scene: the slot's size moves to the split (its cards settle their views) or to
     // the view that shows alone.
-    m_window.setLayoutCallback([this] {
-      const AppWindow::Rect rect = m_window.contentRect();
-      m_contentWidth = rect.width;
-      m_contentHeight = std::max(0.0F, rect.height - m_bannerHeight);
+    m_window.setContentSizeCallback([this](float width, float height) {
+      // Both are placed over the panes for the size they opened at.
+      closePalette();
+      closeBrowse();
+      if (m_bannerText != nullptr) {
+        m_bannerText->setMaxWidth(bannerTextWidth(width, m_window.uiScale()));
+      }
+      m_contentWidth = width;
+      m_contentHeight = std::max(0.0F, height - m_bannerHeight);
       m_split.resize(m_contentWidth, m_contentHeight);
       if (m_split.split()) {
         return;
@@ -2262,14 +2272,14 @@ fi)", {path, prompt})});
     focusGrid();
   }
 
-  std::vector<palette::Item> TerminalWindow::paletteItems(PaletteTarget target,
-                                                          std::unordered_map<std::string, std::function<void()>>& runs) {
-    std::vector<palette::Item> items;
+  std::vector<desk::palette::Item>
+  TerminalWindow::paletteItems(PaletteTarget target, std::unordered_map<std::string, std::function<void()>>& runs) {
+    std::vector<desk::palette::Item> items;
     const std::uint64_t shown = m_sessions.shown().value_or(0);
     const auto sessionItem = [&](TerminalWindow& window, std::uint64_t id, std::string trailing) {
       const SessionInfo* info = window.m_sessions.find(id);
       const StatusRow::Data data = window.rowData(*info);
-      items.push_back({.kind = palette::Kind::Session, .id = std::format("session:{}", id), .label = data.name,
+      items.push_back({.kind = desk::palette::Kind::Session, .id = std::format("session:{}", id), .label = data.name,
                        .sub = data.status, .trailing = std::move(trailing),
                        .glyph = data.spinning ? std::string("loader") : data.symbol, .danger = data.symbolDanger});
       return items.back().id;
@@ -2298,7 +2308,7 @@ fi)", {path, prompt})});
     const Keybindings& keys = m_settings.settings().keys;
     const auto addAction = [&](std::string id, std::string label, std::vector<std::string> caps, std::string off,
                                std::function<void()> run) {
-      items.push_back({.kind = palette::Kind::Action, .id = id, .label = std::move(label), .keys = std::move(caps),
+      items.push_back({.kind = desk::palette::Kind::Action, .id = id, .label = std::move(label), .keys = std::move(caps),
                        .off = std::move(off), .glyph = "player-play"});
       runs[std::move(id)] = std::move(run);
     };
@@ -2377,7 +2387,7 @@ fi)", {path, prompt})});
     for (const themes::ThemeChoice& choice : themes::themeChoices(m_settings.themes())) {
       const ThemePalette colours = themes::themePalette(choice.spec);
       std::string id = "theme:" + choice.id;
-      items.push_back({.kind = palette::Kind::Theme, .id = id, .label = choice.name,
+      items.push_back({.kind = desk::palette::Kind::Theme, .id = id, .label = choice.name,
                        .trailing = choice.id == current ? "current" : "",
                        .swatch = {pack(colours.view), pack(colours.accent), pack(colours.ansi[3])}});
       runs[std::move(id)] = [this, theme = choice.id] {
@@ -2401,23 +2411,13 @@ fi)", {path, prompt})});
       closeFind();
     }
     PaletteOpen open;
-    std::vector<palette::Item> items = paletteItems(target, open.runs);
+    std::vector<desk::palette::Item> items = paletteItems(target, open.runs);
     const bool any = target == PaletteTarget::Any;
     open.ui = std::make_shared<CommandPalette>(
         m_window.animations(), std::move(items), any && m_loadRecent ? m_loadRecent() : std::vector<std::string>{},
-        CommandPalette::Labels{
-            .placeholder = i18n::tr("terminal.palette.placeholder"),
-            .recent = i18n::tr("terminal.palette.recent"),
-            .rest = i18n::tr("terminal.palette.sessions"),
-            .show = i18n::tr("terminal.palette.show"),
-            .apply = i18n::tr("terminal.palette.apply"),
-            .run = i18n::tr("terminal.palette.run"),
-            .noMatch = [](const std::string& query) { return i18n::tr("terminal.palette.no-match", "query", query); },
-            .noMatchHint = [](const std::string& query) { return i18n::tr("terminal.palette.new-named", "query", query); },
-        },
         CommandPalette::Host{
             .run =
-                [this, any](const palette::Item& item) {
+                [this, any](const desk::palette::Item& item) {
                   auto* now = std::get_if<PaletteOpen>(&m_palette);
                   if (now == nullptr) {
                     return;
@@ -2428,7 +2428,7 @@ fi)", {path, prompt})});
                   }
                   std::function<void()> run = std::move(it->second);
                   // Session ids are per run: a saved one could name another session after a restart.
-                  if (any && item.kind != palette::Kind::Session && m_loadRecent && m_saveRecent) {
+                  if (any && item.kind != desk::palette::Kind::Session && m_loadRecent && m_saveRecent) {
                     std::vector<std::string> recent = m_loadRecent();
                     std::erase(recent, item.id);
                     recent.insert(recent.begin(), item.id);
@@ -2444,14 +2444,19 @@ fi)", {path, prompt})});
                   const std::uint64_t id = openSession(NewShell{});
                   apply(session_event::Rename{id, query});
                 },
+            .noMatch =
+                [](const std::string& query) {
+                  return CommandPalette::NoMatch{.title = i18n::tr("terminal.palette.no-match", "query", query),
+                                                 .hint = i18n::tr("terminal.palette.new-named", "query", query)};
+                },
             .current =
-                [this](const palette::Item* item) {
+                [this](const desk::palette::Item* item) {
                   auto* now = std::get_if<PaletteOpen>(&m_palette);
                   if (now == nullptr) {
                     return;
                   }
                   std::optional<std::string> preview;
-                  if (item != nullptr && item->kind == palette::Kind::Theme) {
+                  if (item != nullptr && item->kind == desk::palette::Kind::Theme) {
                     preview = item->id.substr(std::string_view("theme:").size());
                   }
                   if (preview != now->preview) {
@@ -2470,6 +2475,7 @@ fi)", {path, prompt})});
                   });
                   m_window.invalidate();
                 },
+            .placeholder = i18n::tr("terminal.palette.placeholder"),
         });
     const float s = m_window.uiScale();
     const CommandPalette::Rect slot{0.0F, 0.0F, m_contentWidth, m_contentHeight};
@@ -2480,7 +2486,7 @@ fi)", {path, prompt})});
       const PaneRect& r = *card;
       const float caption = Tokens::componentWindowCaption * s;
       dim = {r.x, r.y + caption, r.width, r.height - caption};
-      if (r.width >= Tokens::componentTerminalPaletteNarrow * s) {
+      if (r.width >= Tokens::componentCommandPaletteNarrow * s) {
         dock = {r.x, r.y, r.width, r.height};
       }
     }
@@ -3221,7 +3227,7 @@ fi)", {path, prompt})});
       StatusRow::Data data = rowData(*session);
       data.status = captionState(*session, data.status);
       lockSymbol(id, data);
-      const ColorSpec ink = colorSpecFromRole(data.symbolDanger ? ColorRole::Danger : ColorRole::Label2);
+      const ColorSpec ink = colorSpecFromRole(data.symbolDanger ? ColorRole::DangerText : ColorRole::Label2);
       changed = m_split.setCaption(id, data.name, data.status, ink) || changed;
       Glyph* symbolGlyph = lead->second.symbol;
       Spinner* spinner = lead->second.spinner;

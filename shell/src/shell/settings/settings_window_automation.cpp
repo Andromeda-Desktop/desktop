@@ -2,6 +2,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "core/deferred_call.h"
 #include "core/process/process.h"
+#include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_content_automation.h"
@@ -37,7 +38,7 @@ namespace {
   }
 
   // The event data HookManager passes for each kind, with sample values, so a Test run sees what a real one sees.
-  std::vector<process::EnvOverride> sampleHookEnv(HookKind kind) {
+  std::vector<process::EnvOverride> sampleHookValues(HookKind kind) {
     switch (kind) {
     case HookKind::WallpaperChanged:
       return {{"ANDROMEDA_WALLPAPER_PATH", "/usr/share/backgrounds/andromeda.png"}, {"ANDROMEDA_WALLPAPER_CONNECTOR", "eDP-1"}};
@@ -56,6 +57,16 @@ namespace {
     default:
       return {};
     }
+  }
+
+  std::vector<process::EnvOverride> sampleHookEnv(HookKind kind) {
+    std::vector<process::EnvOverride> env = sampleHookValues(kind);
+    for (std::size_t i = 0, count = env.size(); i < count; ++i) {
+      if (auto old = hook_env::legacy(env[i].name, *env[i].value)) {
+        env.push_back({std::move(old->first), std::move(old->second)});
+      }
+    }
+    return env;
   }
 
   std::string lowered(std::string text) {

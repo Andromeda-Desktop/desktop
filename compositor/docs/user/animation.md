@@ -72,6 +72,8 @@ enabled = false
 
 Each event other than `windows_drag` also accepts `enabled`, `duration_ms`, and `curve`. A spring curve chooses its own duration, so `duration_ms` has no effect on that event.
 
+Without a `curve`, every event uses the matching spring of the desktop's design. `windows_out`, `dialogs`, `dim_unfocused`, and `layers` run on a duration instead when you set `duration_ms` for them, or under `[animation]`, without a curve. `scratchpad` and `layers` hide on a quicker spring than they show on; a `curve` you set drives both ways.
+
 ## Event tables
 
 | Table                        | Additional fields                                                   | Transition                                                 |
@@ -91,9 +93,9 @@ Each event other than `windows_drag` also accepts `enabled`, `duration_ms`, and 
 
 `windows_in` accepts `popin`, `zoom`, `slide`, `fade`, or `none`. `windows_out` accepts `fade`, `slide`, `popin`, or `zoom`. `workspaces` accepts `slide` or `reveal` (see [Workspace reveal](#workspace-reveal)). `scale` applies to `popin`: an opening window grows from it to full size, and a closing window shrinks toward it, while both fade. A window that opens fullscreen only grows: it covers what a fade would reveal, and the fade costs two full-screen passes per frame.
 
-`windows_move` moves a window while `windows_resize` changes its size, so a slow move can still resize quickly. While the size animates, the window's latest frame is stretched to fit. With `windows_resize` disabled, the size changes at once while the window still moves. When the two timelines differ, a window can briefly overlap its neighbours during a reflow.
+`windows_move` moves a window while `windows_resize` changes its size, so a slow move can still resize quickly. While the size animates, a tiled window's latest frame keeps its scale: it is cropped to the box, or its edge pixels fill the rest until the window redraws. With `windows_resize` disabled, the size changes at once while the window still moves. When the two timelines differ, a window can briefly overlap its neighbours during a reflow.
 
-A client needs a few frames to redraw at a new size, so with `windows_resize` disabled its previous frame is briefly stretched to the new size. Set `wait_for_redraw = true` to make a layout change that resizes windows a single switch instead: the screen keeps showing every window as it was, with a newly opened window not yet visible, until each resized window has redrawn, at its new size or at a nearby size it picks itself, as terminals that size to whole character cells do; then every window appears in its final place and size in the same frame, without moving there. Layout changes that only move windows still animate with `windows_move`. Resizing a tile with the mouse works the same way, one step at a time: each step waits for the resized windows to redraw before the next one follows the pointer, so the edge may trail a fast drag slightly, but no window is ever stretched or squeezed. A slow or unresponsive client is waited for at most 150 ms, after which the switch happens anyway and that window's frame is stretched until it redraws. It is off by default. `wait_for_redraw` only applies while the size does not animate: with `windows_resize` or all animation disabled.
+A client needs a few frames to redraw at a new size, so with `windows_resize` disabled its previous frame is briefly shown in the new box. Set `wait_for_redraw = true` to make a layout change that resizes windows a single switch instead: the screen keeps showing every window as it was, with a newly opened window not yet visible, until each resized window has redrawn, at its new size or at a nearby size it picks itself, as terminals that size to whole character cells do; then every window appears in its final place and size in the same frame, without moving there. Layout changes that only move windows still animate with `windows_move`. Resizing a tile with the mouse works the same way, one step at a time: each step waits for the resized windows to redraw before the next one follows the pointer, so the edge may trail a fast drag slightly, but no window is ever stretched or squeezed. A slow or unresponsive client is waited for at most 150 ms, after which the switch happens anyway and that window's edge pixels fill the rest of its box until it redraws. It is off by default. `wait_for_redraw` only applies while the size does not animate: with `windows_resize` or all animation disabled.
 
 ```toml
 [animation.windows_resize]
@@ -107,7 +109,7 @@ When a tiled window closes while `windows_out` is disabled, its last frame stays
 
 Scratchpad `dim` and `blur` remain active without a fade when animation is disabled. `dim` is the opacity of the black layer over the output behind a visible scratchpad; `blur` blurs it when `[appearance.blur]` is enabled.
 
-Dialogs `dim` works the same way: it is the opacity, 0.0 to 1.0 and `0.3` by default, of the black shade over a window while a modal dialog is attached to it (see [Dialogs](layout.md#dialogs)). The shade fades in when the dialog attaches and out when it leaves, and stays without a fade when animation is disabled.
+Dialogs `dim` works the same way: it is the opacity, 0.0 to 1.0, of the black shade over a window while a modal dialog is attached to it (see [Dialogs](layout.md#dialogs)). Unset, it follows the color scheme: 0.2 in light, 0.4 in dark. The shade fades in when the dialog attaches and out when it leaves, and stays without a fade when animation is disabled.
 
 ## Curves
 

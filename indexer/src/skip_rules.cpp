@@ -13,8 +13,10 @@ namespace andromeda::index {
   bool skipMarkerName(std::string_view name) {
     // Build output is found by what it holds, not by name: "build-tools" or a "target" folder can be documents.
     // CACHEDIR.TAG marks Cargo and Meson output and caches; build.ninja and CMakeCache.txt mark Ninja and CMake trees.
+    // .knownPackages marks an Android SDK.
     static constexpr std::array<std::string_view, 8> kMarkers{
-        ".git", ".hg", ".nomedia", ".andromedaignore", ".trackerignore", "CACHEDIR.TAG", "build.ninja", "CMakeCache.txt",
+        ".knownPackages",
+        ".hg", ".nomedia", ".andromedaignore", ".trackerignore", "CACHEDIR.TAG", "build.ninja", "CMakeCache.txt",
     };
     return std::ranges::contains(kMarkers, name);
   }

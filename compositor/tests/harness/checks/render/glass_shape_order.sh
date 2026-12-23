@@ -28,7 +28,7 @@ layer_command() {
   local action=$1 label=$2
   shift 2
   printf '%s %s %s\n' "$action" "$label" "$*" >&"$layer_fd"
-  await_lines "$LAYER_LOG" "done $label" 1
+  await_lines "$LAYER_LOG" "done $label callbacks" 1
 }
 # An opaque tint (r g b) over the clip x 50 200 100.
 tinted_shape() {

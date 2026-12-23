@@ -115,7 +115,8 @@ int main() {
   expect(open.results.contains("current_filter")
              && open.results["current_filter"].get<FilterStruct>().get<0>() == "Text",
          "current_filter returned");
-  expect(portal.idle(), "answered call leaves no pending request");
+  // The portal retires a request on the pass after its reply.
+  expect(pumpUntil(bus, [&] { return portal.idle(); }), "answered call leaves no pending request");
 
   // SaveFile: multiple never applies; a cancel returns response 1 and no uris.
   Reply save;
@@ -145,7 +146,7 @@ int main() {
   expect(pumpUntil(bus, [&] { return dropped.done.load() && closed.size() == 1; }), "Close ended the call");
   expect(dropped.response == 2, "Close returns response 2");
   expect(closed.size() == 1 && closed.front() == requests.back().first, "window told which request closed");
-  expect(portal.idle(), "closed call leaves no pending request");
+  expect(pumpUntil(bus, [&] { return portal.idle(); }), "closed call leaves no pending request");
 
   // Different handles may finish in either order. Reusing a live handle must not create a second window.
   constexpr const char* firstHandle = "/org/freedesktop/portal/desktop/request/1_1/first";
@@ -168,13 +169,15 @@ int main() {
   }
   expect(pumpUntil(bus, [&] { return first.done.load() && second.done.load(); }), "independent replies delivered");
   expect(first.response == 0 && second.response == 1, "out-of-order replies kept separate");
+  expect(pumpUntil(bus, [&] { return portal.idle(); }), "both handles are free again");
 
   Reply abandoned;
   call("SaveFile", firstHandle, {}, abandoned);
   expect(pumpUntil(bus, [&] { return requests.size() == 6; }), "old frontend owns a live request");
   client->releaseName(sdbus::ServiceName{busname::kPortalFrontend});
   expect(pumpUntil(bus, [&] { return abandoned.done.load() && closed.size() == 2; }), "frontend loss retired its request");
-  expect(abandoned.response == 2 && !abandoned.results.contains("uris") && portal.idle(), "abandoned request returned no paths");
+  expect(abandoned.response == 2 && !abandoned.results.contains("uris"), "abandoned request returned no paths");
+  expect(pumpUntil(bus, [&] { return portal.idle(); }), "abandoned call leaves no pending request");
   if (requests.size() == 6)
     expect(!portal.answer(requests.back().first, {.response = 0}), "late acceptance cannot complete a retired request");
   client->leaveEventLoop();

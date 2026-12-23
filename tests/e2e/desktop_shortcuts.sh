@@ -8,7 +8,7 @@
 #     rename it,
 #   - with Snap to Grid off, a dragged icon does not keep the exact drop point (saved as [col, row, x, y]),
 #   - Ctrl+C then Ctrl+V on the desktop does not paste a copy of the folder,
-#   - `noctalia msg config-unset` does not bring back a default, or accepts an unknown key.
+#   - `andromeda-shell msg config-unset` does not bring back a default, or accepts an unknown key.
 # Shots (launcher drag, desktop menu, item menu) and logs go to $OUT (default ./artifacts/desktop-shortcuts).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/desktop-shortcuts}
@@ -122,7 +122,7 @@ with_noctalia '
   "$NOCTALIA" msg panel-open launcher > /dev/null
   wait_for "the launcher did not open again" bash -c "[[ \$(grep -c \"opened \\\"launcher\\\"\" \"$OUT/noctalia.log\") -ge 2 ]]"
   settle_shell
-  [[ $(layer noctalia-panel-click-shield) == null ]] || fail "the panel still put a full-screen click shield up"
+  [[ $(layer andromeda-panel-click-shield) == null ]] || fail "the panel still put a full-screen click shield up"
   # The shortcut sits in cell [1,3] (96 x 104, 16 from the edge), left of the launcher pill.
   SCX=$((DX + 16 + 96 + 48)); SCY=$((DY + 16 + 3 * 104 + 36))
   presses=$(grep -c "desktop press dropcatch.desktop" "$OUT/noctalia.log" || true)

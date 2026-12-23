@@ -15,7 +15,6 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/settings/color_spec_picker.h"
-#include "shell/settings/font_weight_catalog.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/theme_store.h"
@@ -53,18 +52,6 @@ namespace settings {
       // The vocabulary is compiled in; the registry check names a row whose key it lacks.
       const auto& key = noctalia::theme::shippedVocabulary().keys.find(themeKey)->second;
       return SliderSetting{value, key.min, key.max, step, integer};
-    }
-
-
-    // What the dead zone does for a gesture nobody has bound, shown as the row's placeholder so an
-    // empty field never reads as "does nothing".
-    [[nodiscard]] std::string deadZoneDefault(noctalia::bar::Gesture gesture) {
-      for (const auto& binding : noctalia::bar::deadZoneGestureDefaults()) {
-        if (binding.gesture == gesture) {
-          return std::string(binding.action);
-        }
-      }
-      return {};
     }
 
 
@@ -109,37 +96,6 @@ namespace settings {
         opts.push_back(SelectOption{std::string(value), i18n::tr(labelKey)});
       }
       return SelectSetting{std::move(opts), std::string(selected)};
-    }
-
-
-    [[nodiscard]] std::string_view barAutoHideMode(bool autoHide, bool smartAutoHide) {
-      if (smartAutoHide) {
-        return "smart";
-      }
-      if (autoHide) {
-        return "on";
-      }
-      return "off";
-    }
-
-
-    [[nodiscard]] SelectSetting autoHideModeSelect(std::string_view mode, std::vector<std::string> smartPath) {
-      auto select = asSegmented(plainSelect(
-          {{"off", "settings.options.bar.auto-hide.off"},
-           {"on", "settings.options.bar.auto-hide.on"},
-           {"smart", "settings.options.bar.auto-hide.smart"}},
-          mode
-      ));
-      select.linkedPath = std::move(smartPath);
-      select.groupedCommit = [](std::string_view value, const std::vector<std::string>& primaryPath) {
-        auto companionPath = primaryPath;
-        companionPath.back() = "smart_auto_hide";
-        return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
-            {primaryPath, ConfigOverrideValue{value == "on"}},
-            {std::move(companionPath), ConfigOverrideValue{value == "smart"}},
-        };
-      };
-      return select;
     }
 
 
@@ -217,10 +173,9 @@ namespace settings {
       return out;
     }
 
-
     SettingEntry makeEntry(
         SettingsSection section, std::string group, std::string title, std::string subtitle,
-        std::vector<std::string> path, SettingControl control, const std::string& tags, bool advanced
+        std::vector<std::string> path, SettingControl control, const std::string& tags
     ) {
       std::string searchText = std::string(settingsSectionId(section))
           + " "
@@ -233,9 +188,6 @@ namespace settings {
           + pathText(path)
           + " "
           + tags;
-      if (advanced) {
-        searchText += " advanced";
-      }
       return SettingEntry{
           .section = section,
           .group = std::move(group),
@@ -243,7 +195,6 @@ namespace settings {
           .subtitle = std::move(subtitle),
           .path = std::move(path),
           .control = std::move(control),
-          .advanced = advanced,
           .searchText = StringUtils::foldForSearch(searchText),
       };
     }

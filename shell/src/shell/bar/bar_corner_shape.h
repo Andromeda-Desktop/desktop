@@ -62,7 +62,7 @@ struct BarConcaveShape {
       radius(cfg.radiusBottomLeft),
   };
 
-  if (!cfg.concaveEdgeCorners || cfg.marginEdge > 0) {
+  if (cfg.marginEdge > 0) {
     return g;
   }
 

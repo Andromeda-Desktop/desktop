@@ -1,5 +1,6 @@
 #include "ui/controls/radio_button.h"
 
+#include "core/input/keybind_matcher.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
@@ -11,29 +12,39 @@
 
 RadioButton::RadioButton() {
   setAccessible({.role = AccessibleRole::RadioButton, .checked = false, .actionName = "select"});
-  auto outer = std::make_unique<Box>();
-  m_outer = static_cast<Box*>(addChild(std::move(outer)));
-
-  auto inner = std::make_unique<Box>();
-  m_inner = static_cast<Box*>(addChild(std::move(inner)));
+  m_outer = static_cast<Box*>(addChild(std::make_unique<Box>()));
+  // The checked look lies over the empty circle, so the two cross on one opacity.
+  m_checkedOuter = static_cast<Box*>(addChild(std::make_unique<Box>()));
+  m_dot = static_cast<Box*>(addChild(std::make_unique<Box>()));
 
   auto area = std::make_unique<InputArea>();
+  area->setFocusable(true);
   area->setOnEnter([this](const InputArea::PointerData& /*data*/) { applyState(); });
   area->setOnLeave([this] { applyState(); });
   area->setOnPress([this](const InputArea::PointerData& /*data*/) { applyState(); });
-  area->setOnClick([this](const InputArea::PointerData& /*data*/) {
-    if (!m_enabled || m_checked) {
-      return;
-    }
-    m_checked = true;
-    applyState();
-    if (m_onChange) {
-      m_onChange(true);
+  area->setOnFocusGain([this] { syncFocusRing(); });
+  area->setOnFocusLoss([this] { syncFocusRing(); });
+  area->setOnFocusVisibleChange([this] { syncFocusRing(); });
+  area->setOnKeyDown([this](const InputArea::KeyData& key) {
+    if (key.pressed && KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
+      selectFromInput();
     }
   });
+  area->setOnClick([this](const InputArea::PointerData& /*data*/) { selectFromInput(); });
   m_inputArea = static_cast<InputArea*>(addChild(std::move(area)));
 
   applyState();
+  applyMark();
+}
+
+void RadioButton::selectFromInput() {
+  if (!m_enabled || m_checked) {
+    return;
+  }
+  setChecked(true);
+  if (m_onChange) {
+    m_onChange(true);
+  }
 }
 
 void RadioButton::setChecked(bool checked) {
@@ -42,7 +53,7 @@ void RadioButton::setChecked(bool checked) {
     return;
   }
   m_checked = checked;
-  applyState();
+  m_mark.set(*this, checked, [this] { applyMark(); });
 }
 
 void RadioButton::setEnabled(bool enabled) {
@@ -55,6 +66,7 @@ void RadioButton::setEnabled(bool enabled) {
     m_inputArea->setEnabled(enabled);
   }
   applyState();
+  syncFocusRing();
 }
 
 void RadioButton::setOnChange(std::function<void(bool)> callback) { m_onChange = std::move(callback); }
@@ -71,53 +83,48 @@ bool RadioButton::pressed() const noexcept { return m_inputArea != nullptr && m_
 
 void RadioButton::doLayout(Renderer& /*renderer*/) {
   const float touchSize = Style::controlHeight * m_scale;
-  const float indicatorSize = (Style::fontSizeTitle + Style::spaceXs) * m_scale;
-  const float indicatorInset = (touchSize - indicatorSize) * 0.5F;
-  const float innerInset = (Style::spaceXs + Style::borderWidth) * m_scale;
-  const float innerSize = indicatorSize - innerInset * 2.0F;
+  const float circle = Tokens::componentCheckSize * m_scale;
+  const float dot = Tokens::componentCheckRadioDot * m_scale;
 
   setSize(touchSize, touchSize);
 
-  if (m_outer != nullptr) {
-    m_outer->setPosition(indicatorInset, indicatorInset);
-    m_outer->setFrameSize(indicatorSize, indicatorSize);
-    m_outer->setRadius(indicatorSize * 0.5F);
-  }
+  const auto place = [touchSize](Box& box, float size) {
+    box.setPosition((touchSize - size) * 0.5F, (touchSize - size) * 0.5F);
+    box.setFrameSize(size, size);
+    box.setRadius(size * 0.5F);
+  };
+  place(*m_outer, circle);
+  place(*m_checkedOuter, circle);
+  place(*m_dot, dot);
 
-  if (m_inner != nullptr) {
-    m_inner->setPosition(indicatorInset + innerInset, indicatorInset + innerInset);
-    m_inner->setFrameSize(innerSize, innerSize);
-    m_inner->setRadius(innerSize * 0.5F);
-  }
-
-  if (m_inputArea != nullptr) {
-    m_inputArea->setPosition(0.0F, 0.0F);
-    m_inputArea->setFrameSize(width(), height());
-  }
+  m_inputArea->setPosition(0.0F, 0.0F);
+  m_inputArea->setFrameSize(width(), height());
+  syncFocusRing();
 }
 
 void RadioButton::applyState() {
-  if (m_outer == nullptr || m_inner == nullptr) {
-    return;
-  }
+  const float borderWidth = Style::borderWidth * m_scale;
+  m_outer->setFill(colorSpecFromRole(m_enabled && hovered() ? ColorRole::Fill1 : ColorRole::SolidRegular));
+  m_outer->setBorder(colorSpecFromRole(ColorRole::Label3), borderWidth);
+  m_checkedOuter->setFill(colorSpecFromRole(ColorRole::Accent));
+  m_dot->setFill(colorSpecFromRole(ColorRole::OnAccent));
+  setOpacity(Style::enabledOpacity(m_enabled));
+}
 
-  ColorSpec fill = colorSpecFromRole(ColorRole::SolidRegular);
-  ColorSpec border = colorSpecFromRole(ColorRole::Stroke);
-  if (m_checked) {
-    fill = colorSpecFromRole(ColorRole::Accent);
-    border = colorSpecFromRole(ColorRole::Accent);
-  } else if (hovered()) {
-    border = colorSpecFromRole(ColorRole::Fill3);
-  }
+void RadioButton::applyMark() {
+  const float opacity = m_mark.opacity();
+  m_outer->setVisible(opacity < 1.0F);
+  m_checkedOuter->setVisible(opacity > 0.0F);
+  m_checkedOuter->setOpacity(opacity);
+  m_dot->setVisible(opacity > 0.0F);
+  m_dot->setOpacity(opacity);
+  m_dot->setScale(m_mark.scale());
+}
 
-  m_outer->setFill(fill);
-  m_outer->setBorder(border, Style::borderWidth * m_scale);
-
-  const ColorSpec innerFill =
-      m_checked ? colorSpecFromRole(ColorRole::OnAccent) : colorSpecFromRole(ColorRole::SolidRegular);
-  m_inner->setFill(innerFill);
-  m_inner->setBorder(innerFill, 0.0F);
-  m_inner->setVisible(m_checked);
-
-  setOpacity(m_enabled ? 1.0F : 0.55F);
+void RadioButton::syncFocusRing() {
+  m_focusRing.sync(
+      *this, m_enabled && FocusRing::wanted(m_inputArea),
+      {.x = m_outer->x(), .y = m_outer->y(), .width = m_outer->width(), .height = m_outer->height(),
+       .radius = m_outer->width() * 0.5F}
+  );
 }

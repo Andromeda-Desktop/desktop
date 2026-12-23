@@ -10,7 +10,6 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
-#include <array>
 #include <format>
 
 namespace {
@@ -47,17 +46,12 @@ LiveAppearance readLiveAppearance(const std::function<std::string(std::string_vi
       .accent = normalizeColor(value("appearance.accent")),
       .glass =
           glass::Settings{
-              .style = value("appearance.glass_style") == "liquid"    ? glass::Style::Liquid
-                  : value("appearance.glass_style") == "clear"   ? glass::Style::Clear
-                  : value("appearance.glass_style") == "frosted" ? glass::Style::Frosted
-                  : value("appearance.glass_style") == "tinted"  ? glass::Style::Tinted
-                                                                 : glass::Settings{}.style,
-              .tint = parseUnit(value("appearance.glass"), glass::Settings{}.tint),
-              .frost = parseUnit(value("appearance.frost"), glass::Settings{}.frost),
+              .tint = parseUnit(value("appearance.glass_tint"), glass::Settings{}.tint),
+              .blur = parseUnit(value("appearance.glass_blur"), glass::Settings{}.blur),
+              .lens = parseUnit(value("appearance.glass_lens"), glass::Settings{}.lens),
               .edgeReflection = value("appearance.edge_reflection") != "false",
-              .liquidTint = parseUnit(value("appearance.liquid_tint"), glass::Settings{}.liquidTint),
-              .liquidBlur = parseUnit(value("appearance.liquid_blur"), 0.1F),
-              .lens = parseUnit(value("appearance.liquid"), 0.5F),
+              .windowTint = parseUnit(value("appearance.window_glass_tint"), glass::Settings{}.windowTint),
+              .windowBlur = parseUnit(value("appearance.window_glass_blur"), glass::Settings{}.windowBlur),
               .reduceTransparency = value("appearance.reduce_transparency") == "true",
           },
       .increaseContrast = value("appearance.increase_contrast") == "true",
@@ -165,14 +159,10 @@ void LiveAppearanceSync::sendLayers() {
           ? std::string{}
           : std::format("{}", std::lround(Tokens::componentWindowRadius))
   );
-  // Blur recipe per scheme (glass tokens): the user's scheme's in the "style" layer, a Focus scheme's in its layer.
-  const auto recipe = [](std::string_view scheme) {
-    const bool light = scheme == "light";
-    return std::array<std::pair<std::string, std::string>, 3>{{
-        {"appearance.blur.saturation", std::format("{:g}", light ? Tokens::blurLightSaturation : Tokens::blurSaturation)},
-        {"appearance.blur.brightness", std::format("{:g}", light ? Tokens::blurLightBrightness : Tokens::blurBrightness)},
-        {"appearance.blur.contrast", std::format("{:g}", light ? Tokens::blurLightContrast : Tokens::blurContrast)},
-    }};
+  // Blur saturation per scheme (glass tokens): the user's scheme's in the "style" layer, a Focus scheme's in its layer.
+  const std::string saturationKey = "appearance.blur.saturation";
+  const auto saturation = [](std::string_view scheme) {
+    return std::format("{:g}", scheme == "light" ? Tokens::blurLightSaturation : Tokens::blurSaturation);
   };
   if (m_focusScheme != m_layerScheme) {
     m_layerScheme = m_focusScheme;
@@ -183,14 +173,12 @@ void LiveAppearanceSync::sendLayers() {
       return;
     }
     m_control->setInLayer("focus", "appearance.scheme", m_focusScheme);
-    for (const auto& [key, value] : recipe(m_focusScheme)) {
-      m_control->setInLayer("focus", key, value);
-    }
+    m_control->setInLayer("focus", saturationKey, saturation(m_focusScheme));
   }
   if (m_scheme.empty()) {
     return; // publish() has not run yet
   }
-  dropShellSaves(recipe(m_scheme));
+  dropShellSave(saturationKey, saturation(m_scheme));
   if (m_focusScheme.empty()) {
     if (m_schemeOrigin == SchemeOrigin::Derived) {
       if (m_scheme != m_layerDerivedScheme) {
@@ -210,10 +198,8 @@ void LiveAppearanceSync::sendLayers() {
         m_control->setInLayer("style", "appearance.scheme", "");
       }
     }
-    // The blur recipe follows the scheme in the "style" layer; a value the user saved is never masked.
-    for (const auto& [key, value] : recipe(m_scheme)) {
-      setStyleLayer(key, m_control->customized(key) ? std::string{} : value);
-    }
+    // The blur saturation follows the scheme in the "style" layer; a value the user saved is never masked.
+    setStyleLayer(saturationKey, m_control->customized(saturationKey) ? std::string{} : saturation(m_scheme));
   }
   // The shell owns the accent (theme.accent_source): its layer masks a value saved in the compositor.
   setStyleLayer("appearance.accent", m_accentOrigin == AccentOrigin::Wallpaper ? m_wallpaperAccent : m_accent);
@@ -228,25 +214,19 @@ void LiveAppearanceSync::setStyleLayer(const std::string& key, const std::string
   m_control->setInLayer("style", key, value);
 }
 
-// Earlier shells saved the blur recipe as if the user had chosen it, so Settings marked those rows changed and a reset
-// was written back. Before the first flush no layer of ours masks the saved values: a saved
-// value equal to the one the shell derives is ours, and dropping it changes nothing on screen.
-void LiveAppearanceSync::dropShellSaves(const std::array<std::pair<std::string, std::string>, 3>& recipe) {
+// Earlier shells saved the blur saturation as if the user had chosen it, so Settings marked its row changed and a reset
+// was written back. Before the first flush no layer of ours masks the saved value: one equal to what the shell derives
+// is ours, and dropping it changes nothing on screen.
+void LiveAppearanceSync::dropShellSave(const std::string& key, const std::string& derived) {
   if (m_droppedShellSaves) {
     return;
   }
   m_droppedShellSaves = true;
   if (!m_focusScheme.empty()) {
-    return; // the Focus layer masks the saved values
+    return; // the Focus layer masks the saved value
   }
-  const auto drop = [this](const std::string& key, const std::string& derived) {
-    const std::string saved = m_control->value(key);
-    if (!derived.empty() && m_control->customized(key) && saved == derived) {
-      m_control->set(key, "");
-    }
-  };
-  for (const auto& [key, value] : recipe) {
-    drop(key, value);
+  if (m_control->customized(key) && m_control->value(key) == derived) {
+    m_control->set(key, "");
   }
 }
 

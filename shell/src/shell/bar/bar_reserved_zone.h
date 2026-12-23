@@ -1,6 +1,7 @@
 #pragma once
 
 #include "design_tokens.h"
+#include "shell/chrome_hiding.h"
 #include "ui/surface_shadow.h"
 
 #include <algorithm>
@@ -9,7 +10,7 @@
 
 /// A bar with no surface (macOS layout): its ink sits on the wallpaper over the edge scrim.
 [[nodiscard]] inline bool barIsBare(const BarConfig& barConfig) {
-  return !barConfig.islands && barConfig.backgroundOpacity <= 0.0F;
+  return !barConfig.islands && barConfig.solidOpacity.has_value() && *barConfig.solidOpacity <= 0.0F;
 }
 
 /// Room the bar surface keeps past the bar: the shadow bleed, and on the inner side of a bare bar the scrim.
@@ -36,28 +37,27 @@ barSurfaceBleed(const BarConfig& barConfig, const ShellConfig::ShadowConfig& sha
 [[nodiscard]] inline std::int32_t
 reservedBarExclusiveZone(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
   const std::int32_t mEdge = barConfig.marginEdge;
-  const std::int32_t mOpposite = std::max<std::int32_t>(0, barConfig.marginOppositeEdge);
   // Auto-hide folds the edge margin into the surface as a gutter and sets the
   // layer margin to 0, so the compositor adds no margin to the exclusive zone.
   // The zone must then cover the full edge gap itself (thickness + edge margin);
   // the edge-side shadow is allowed to bleed beyond, matching the layer-margin path.
-  if ((barConfig.autoHide || barConfig.smartAutoHide) && mEdge > 0) {
-    return barConfig.thickness + mEdge + mOpposite;
+  if (!shell::chromeReservesEdge(barConfig.hide) && mEdge > 0) {
+    return barConfig.thickness + mEdge;
   }
   const auto sb = barSurfaceBleed(barConfig, shadowConfig);
   if (barConfig.position == "bottom") {
-    return barConfig.thickness + std::min(mEdge, sb.down) + mOpposite;
+    return barConfig.thickness + std::min(mEdge, sb.down);
   }
   if (barConfig.position == "top") {
-    return std::min(mEdge, sb.up) + barConfig.thickness + mOpposite;
+    return std::min(mEdge, sb.up) + barConfig.thickness;
   }
   if (barConfig.position == "right") {
-    return barConfig.thickness + std::min(mEdge, sb.right) + mOpposite;
+    return barConfig.thickness + std::min(mEdge, sb.right);
   }
   if (barConfig.position == "left") {
-    return std::min(mEdge, sb.left) + barConfig.thickness + mOpposite;
+    return std::min(mEdge, sb.left) + barConfig.thickness;
   }
-  return barConfig.thickness + mOpposite;
+  return barConfig.thickness;
 }
 
 /// Layer-shell margin the bar applies on its anchored screen edge. The edge gap
@@ -67,7 +67,7 @@ reservedBarExclusiveZone(const BarConfig& barConfig, const ShellConfig::ShadowCo
 [[nodiscard]] inline std::int32_t
 barEdgeLayerMargin(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
   const std::int32_t mEdge = std::max<std::int32_t>(0, barConfig.marginEdge);
-  if ((barConfig.autoHide || barConfig.smartAutoHide) && mEdge > 0) {
+  if (!shell::chromeReservesEdge(barConfig.hide) && mEdge > 0) {
     return 0;
   }
   const auto sb = barSurfaceBleed(barConfig, shadowConfig);

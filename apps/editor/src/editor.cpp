@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
+#include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "system/launch_context.h"
 #include "ui/builders.h"
@@ -38,7 +39,9 @@ namespace editor {
 
   Editor::Editor(WaitRequest* wait)
       : DeskApp({.id=wait ? isolatedId() : id,
-                 .name="Text Editor",.singleInstance=wait==nullptr}),m_wait(wait) {}
+                 .name="Text Editor",.singleInstance=wait==nullptr}),m_wait(wait) {
+    i18n::Service::instance().addDomain("editor", ANDROMEDA_TRANSLATIONS_DIR);
+  }
 
   Editor::~Editor() { loop().removeSource(&m_dirs); }
 
@@ -47,8 +50,12 @@ namespace editor {
     m_chooser = std::make_unique<desk::FileChooser>(bus());
     loadSettings();
     m_configChanged = m_config.changed().connect([this] { loadSettings(); apply(); });
-    m_themesChanged = m_themes.changed().connect([this] { applyLook(); });
-    m_paletteChanged = paletteChanged().connect([this] { applyLook(); });
+    const auto themed = [this] {
+      applyLook();
+      if (m_window) m_window->requestRebuild();
+    };
+    m_themesChanged = m_themes.changed().connect(themed);
+    m_paletteChanged = paletteChanged().connect(themed);
     setupCommands();
     apply();
   }
@@ -83,6 +90,7 @@ namespace editor {
     applyKeys();
     if (m_session) m_session->setSettings(m_settings);
     applyLook();
+    redraw();
   }
 
   void Editor::applyKeys() {
@@ -104,10 +112,7 @@ namespace editor {
   void Editor::applyLook() {
     m_scheme = desk::themes::resolveTheme(m_settings.scheme, m_themes);
     if (m_prefs) m_prefs->refresh();
-    if (m_window) {
-      m_window->setMainFill(mainFill());
-      redraw();
-    }
+    if (m_window) m_window->setMainFill(mainFill());
   }
 
   ColorSpec Editor::mainFill() const {
@@ -153,7 +158,7 @@ namespace editor {
 
   void Editor::openPreferences(const std::string& token) {
     if (m_prefsWindow == nullptr) {
-      m_prefsWindow = &addWindow({.appId = id, .title = "Preferences", .stateKey = "preferences", .width = 1120, .height = 660,
+      m_prefsWindow = &addWindow({.appId = id, .title = i18n::tr("editor.prefs.title"), .stateKey = "preferences", .width = 1120, .height = 660,
                                   .minWidth = 560, .minHeight = 400});
       m_prefs = std::make_unique<PrefsWindow>(
           *m_prefsWindow,
@@ -178,18 +183,15 @@ namespace editor {
     auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true,
-                         .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true, .contentFollowsSize=true});
+                         .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true});
     m_window = &w;
+    m_syncing = false;
     w.setMainFill(mainFill());
     m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline);
     m_session->setSettings(m_settings);
     m_session->redraw = [this] { redraw(); };
     m_session->update = [this] { update(); };
-    m_session->outlineChanged=[this] {
-      if (!m_window) return;
-      if (m_panel==Panel::Quick && m_query.starts_with('@')) { remember(); redraw(); }
-      else if (m_sidebar==2) m_window->rebuildSidebar();
-    };
+    m_session->outlineChanged=[this] { scheduleSync(); };
     m_session->finish = [this] { m_window->finishClose(); };
     m_session->conflict = [this](Tab t, Path path, auto version) { conflict(t, path, version); };
     w.setFirstKeyHandler([this](const KeyboardEvent& key) {
@@ -198,8 +200,7 @@ namespace editor {
         if (m_panel!=Panel::None) return commands().run("view.dismiss");
         for (auto* focus=static_cast<Node*>(m_window->input().focusedArea()); focus; focus=focus->parent()) {
           if (focus==m_chip) {
-            auto* field=m_secondary && m_second ? m_second : m_primary;
-            if (field) m_window->input().setFocus(field->inputArea());
+            if (auto* field=focusedField()) m_window->input().setFocus(field->inputArea());
             return true;
           }
         }
@@ -213,16 +214,28 @@ namespace editor {
     w.setContentBuilder([this](Renderer&, float width, float height) { return content(width, height); });
     w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
     w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
-    w.setSidebarSettled([this] { m_window->requestRebuild(); });
+    w.setContentSizeCallback([this](float width, float height) { resizeContent(width, height); });
+    w.setContentSlide([this](float shown, float) { return slideContent(shown); });
     w.setLayoutCallback([this] {
       layoutChip();
+      layoutPalette();
+      if (std::exchange(m_renumber,false)) {
+        number(false);
+        number(true);
+        m_window->invalidate();
+      }
+      if (std::exchange(m_hoverStale,false)) m_window->input().syncPointerHover();
       if (!m_focus) return;
       m_focus = false;
+      if (m_palette) {
+        m_window->input().setFocus(m_palette->ui->focusArea());
+        return;
+      }
       if (std::exchange(m_focusMetadata,false) && m_position && m_chip && m_chip->visible()) {
         m_window->input().setKeyboardFocus(m_position->inputArea());
         return;
       }
-      if (auto* field=m_prompt ? m_prompt : m_secondary && m_second ? m_second : m_primary) m_window->input().setFocus(field->inputArea());
+      if (Input* field=m_prompt ? m_prompt : focusedField()) m_window->input().setFocus(field->inputArea());
     });
     if (m_wait) m_session->startWait(*m_wait);
     else m_session->restore();
@@ -235,15 +248,14 @@ namespace editor {
       m_prefsWindow = nullptr;
       return;
     }
-    m_previewDelay.stop(); m_chipDelay.stop(); m_position=nullptr; m_lastStatus.clear();
+    m_chipDelay.stop(); m_lastStatus.clear();
     m_built.reset();
     m_search.reset();
     m_session.reset();
     m_window = nullptr;
-    m_primary = m_second = nullptr;
-    m_prompt = nullptr;
-    m_chip = nullptr;
-    m_preview = nullptr;
+    m_findTool = nullptr;
+    forgetContent();
+    forgetSidebar();
     if (m_prefsWindow != nullptr) closeWindow(*m_prefsWindow);
   }
 
@@ -259,6 +271,9 @@ namespace editor {
       viewport=input->viewport();
       m_session->viewChanged();
     }
+    auto& shown=m_panes[second ? 1 : 0];
+    shown.view=stored;
+    shown.viewport=viewport;
   }
 
   void Editor::remember() {
@@ -297,14 +312,28 @@ namespace editor {
     const auto status=t ? t->status(m_settings.autosave) : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;
-      DeferredCall::callLaterIfAlive(m_session,[this]{ if (m_window) m_window->rebuildSidebar(); });
+      scheduleSync();
     }
   }
 
   void Editor::redraw() {
     if (!m_window) return;
     update();
-    m_window->requestRebuild();
+    scheduleSync();
+  }
+
+  void Editor::focusText() {
+    m_focus=true;
+    scheduleSync();
+  }
+
+  void Editor::scheduleSync() {
+    if (!m_window || std::exchange(m_syncing,true)) return;
+    DeferredCall::callLaterIfAlive(m_session,[this] {
+      m_syncing=false;
+      if (!m_window || !m_column) return; // the first build shows the state as it is then
+      m_window->updateInPlace([this](Renderer&) { sync(); });
+    });
   }
 
   void Editor::choose(bool save, Tab target, Done done) {
@@ -329,8 +358,9 @@ namespace editor {
         if (save) session->saveChosen(t, *path, done);
         else session->open(*path);
       };
-      if (save) m_chooser->saveFile(parent, "Save as", t->path.empty() ? "Untitled.txt" : t->title(), picked);
-      else m_chooser->openFile(parent, "Open file", picked);
+      if (save) m_chooser->saveFile(parent, i18n::tr("editor.choose.save-title"),
+                                    t->path.empty() ? t->title() + ".txt" : t->title(), picked);
+      else m_chooser->openFile(parent, i18n::tr("editor.choose.open-title"), picked);
     });
   }
 
@@ -351,12 +381,11 @@ namespace editor {
         respond(answer);
       };
     };
-    m_window->presentAlert({.title="Save changes to “" + page->title() + "”?", .titleEllipsize=TextEllipsize::Middle,
-      .body=m_wait ? "Closing without saving cancels this edit for the program waiting for it."
-                   : "Your changes are lost if you close without saving.",
-      .buttons={{"Save", ButtonVariant::Primary, reply(Answer::Save)},
-                {"Don’t Save", ButtonVariant::Destructive, reply(Answer::Discard)},
-                {"Cancel", ButtonVariant::Default, reply(Answer::Cancel)}}},
+    m_window->presentAlert({.title=i18n::tr("editor.save.title","name",page->title()), .titleEllipsize=TextEllipsize::Middle,
+      .body=i18n::tr(m_wait ? "editor.save.body-wait" : "editor.save.body"),
+      .buttons={{i18n::tr("editor.commands.save"), ButtonVariant::Primary, reply(Answer::Save)},
+                {i18n::tr("editor.save.discard"), ButtonVariant::Destructive, reply(Answer::Discard)},
+                {i18n::tr("editor.save.cancel"), ButtonVariant::Default, reply(Answer::Cancel)}}},
       reply(Answer::Cancel));
   }
 
@@ -366,10 +395,10 @@ namespace editor {
       redraw();
       return;
     }
-    m_window->presentAlert({.title="Replace the newer file?", .body=path.filename().string() + " changed on disk. Replacing it will remove those edits.",
-      .buttons={{"Cancel", ButtonVariant::Default, [this] { m_window->dismissSheet(); }},
-                {"Save as…", ButtonVariant::Default, [this] { m_window->dismissSheet(); choose(true); }},
-                {"Replace file", ButtonVariant::Destructive, [this, page, path, latest] {
+    m_window->presentAlert({.title=i18n::tr("editor.conflict.title"), .body=i18n::tr("editor.conflict.body","name",path.filename().string()),
+      .buttons={{i18n::tr("editor.save.cancel"), ButtonVariant::Default, [this] { m_window->dismissSheet(); }},
+                {i18n::tr("editor.commands.save-as"), ButtonVariant::Default, [this] { m_window->dismissSheet(); choose(true); }},
+                {i18n::tr("editor.conflict.replace-file"), ButtonVariant::Destructive, [this, page, path, latest] {
                    m_window->dismissSheet();
                    m_session->write(page, path, latest);
                 }}}, .scale=m_window->uiScale()}, [] {});
@@ -378,56 +407,56 @@ namespace editor {
   void Editor::setupCommands() {
     const auto add = [this](const char* name, const char* label, const char* group, std::uint32_t sym,
                              std::uint32_t modifiers, std::function<void()> run, bool document = true) {
-      commands().add({.id=name, .label=label, .group=group,
+      commands().add({.id=name, .label=i18n::tr(std::string("editor.commands.")+label), .group=group,
         .shortcut=sym ? std::optional<KeyChord>{{sym,modifiers}} : std::nullopt,
         .enabled=[this, document] { return m_session && !inPreferences() && (!document || m_session->active()); }, .run=std::move(run)});
     };
     constexpr auto ctrl = KeyMod::Ctrl, shift = KeyMod::Shift;
     const auto always = [this](const char* name, const char* label, const char* group, std::optional<KeyChord> shortcut,
                                std::optional<KeyChord> alternate, std::function<void()> run) {
-      commands().add({.id=name, .label=label, .group=group, .shortcut=shortcut,
+      commands().add({.id=name, .label=i18n::tr(std::string("editor.commands.")+label), .group=group, .shortcut=shortcut,
         .enabled=[this] { return m_session != nullptr; }, .run=std::move(run), .alternate=alternate});
     };
-    always("window.close","Close window","Window",std::nullopt,std::nullopt,[this]{
+    always("window.close","close-window","Window",std::nullopt,std::nullopt,[this]{
       if (auto* window=activeWindow()) closeWindow(*window);
     });
-    always("app.preferences","Preferences…","File",KeyChord{XKB_KEY_comma,ctrl},std::nullopt,[this]{
+    always("app.preferences","preferences","File",KeyChord{XKB_KEY_comma,ctrl},std::nullopt,[this]{
       auto* window=activeWindow();
       openPreferences(window ? window->activationToken() : std::string{});
     });
-    always("view.zoom-in","Increase text size","View",KeyChord{XKB_KEY_plus,ctrl},KeyChord{XKB_KEY_equal,ctrl},[this]{ zoom(1); });
-    always("view.zoom-out","Decrease text size","View",KeyChord{XKB_KEY_minus,ctrl},std::nullopt,[this]{ zoom(-1); });
-    always("view.zoom-reset","Reset text size","View",KeyChord{'0',ctrl},std::nullopt,[this]{ zoom(0); });
-    if (!m_wait) add("file.new","New draft","File",'n',ctrl,[this]{ remember(); m_session->create(); },false);
-    if (!m_wait) add("file.open","Open…","File",'o',ctrl,[this]{ choose(false); },false);
-    if (!m_wait) add("file.project","Choose project folder…","File",0,0,[this] {
+    always("view.zoom-in","zoom-in","View",KeyChord{XKB_KEY_plus,ctrl},KeyChord{XKB_KEY_equal,ctrl},[this]{ zoom(1); });
+    always("view.zoom-out","zoom-out","View",KeyChord{XKB_KEY_minus,ctrl},std::nullopt,[this]{ zoom(-1); });
+    always("view.zoom-reset","zoom-reset","View",KeyChord{'0',ctrl},std::nullopt,[this]{ zoom(0); });
+    if (!m_wait) add("file.new","new-draft","File",'n',ctrl,[this]{ remember(); m_session->create(); },false);
+    if (!m_wait) add("file.open","open","File",'o',ctrl,[this]{ choose(false); },false);
+    if (!m_wait) add("file.project","project","File",0,0,[this] {
       remember();
       m_window->exportHandle([this,weak=std::weak_ptr<Session>(m_session)](const std::string& parent) {
         if (weak.expired() || !m_chooser) return;
-        m_chooser->chooseFolder(parent,"Choose project folder",[weak](std::optional<Path> root){
+        m_chooser->chooseFolder(parent,i18n::tr("editor.choose.project-title"),[weak](std::optional<Path> root){
           if (const auto session=weak.lock(); session && root) session->chooseProject(*root);
         });
       });
     },false);
-    add("file.save","Save","File",'s',ctrl,[this]{ saveActive(); });
-    add("file.save-as","Save as…","File",'s',ctrl|shift,[this]{ choose(true); });
-    add("file.close","Close document","File",'w',ctrl,[this]{ remember(); m_session->requestClose(m_session->active()); });
-    add("view.toggle-sidebar","Toggle sidebar","View",XKB_KEY_F9,0,[this]{ m_window->toggleSidebar(); },false);
-    add("view.next","Next document","View",XKB_KEY_Tab,ctrl,[this] {
+    add("file.save","save","File",'s',ctrl,[this]{ saveActive(); });
+    add("file.save-as","save-as","File",'s',ctrl|shift,[this]{ choose(true); });
+    add("file.close","close","File",'w',ctrl,[this]{ remember(); m_session->requestClose(m_session->active()); });
+    add("view.toggle-sidebar","toggle-sidebar","View",XKB_KEY_F9,0,[this]{ m_window->toggleSidebar(); },false);
+    add("view.next","next","View",XKB_KEY_Tab,ctrl,[this] {
       remember();
       const auto& tabs = m_session->tabs();
       auto next = std::ranges::find(tabs, m_session->active());
       if (next != tabs.end() && ++next != tabs.end()) m_session->focus(*next);
       else m_session->focus(tabs.front());
     });
-    add("view.previous","Previous document","View",XKB_KEY_Tab,ctrl|shift,[this] {
+    add("view.previous","previous","View",XKB_KEY_Tab,ctrl|shift,[this] {
       remember();
       const auto& tabs = m_session->tabs();
       const auto current = std::ranges::find(tabs, m_session->active());
       if (current != tabs.end() && current != tabs.begin()) m_session->focus(*std::prev(current));
       else m_session->focus(tabs.back());
     });
-    add("view.split","Split view","View",0,0,[this] {
+    add("view.split","split","View",0,0,[this] {
       remember();
       auto t = m_session->active();
       t->comparison.reset();
@@ -441,7 +470,7 @@ namespace editor {
       m_session->viewChanged();
       redraw();
     });
-    add("view.preview","Markdown preview","View",0,0,[this] {
+    add("view.preview","preview","View",0,0,[this] {
       remember();
       auto t = m_session->active();
       t->comparison.reset();
@@ -454,28 +483,28 @@ namespace editor {
       m_session->viewChanged();
       redraw();
     });
-    add("edit.undo","Undo","Edit",'z',ctrl,[this]{ if (auto* input = m_secondary && m_second ? m_second : m_primary) input->history(false); });
-    add("edit.redo","Redo","Edit",'z',ctrl|shift,[this]{ if (auto* input = m_secondary && m_second ? m_second : m_primary) input->history(true); });
-    add("edit.find","Find","Edit",'f',ctrl,[this]{ show(Panel::Find,m_query); });
-    add("edit.replace","Replace","Edit",'h',ctrl,[this]{ show(Panel::Replace,m_query); });
-    add("edit.next-occurrence","Select next occurrence","Edit",'d',ctrl,[this]{
-      if (auto* input=m_secondary && m_second ? m_second : m_primary) input->selectNext();
+    add("edit.undo","undo","Edit",'z',ctrl,[this]{ if (auto* input=focusedField()) input->history(false); });
+    add("edit.redo","redo","Edit",'z',ctrl|shift,[this]{ if (auto* input=focusedField()) input->history(true); });
+    add("edit.find","find","Edit",'f',ctrl,[this]{ show(Panel::Find,m_query); });
+    add("edit.replace","replace","Edit",'h',ctrl,[this]{ show(Panel::Replace,m_query); });
+    add("edit.next-occurrence","next-occurrence","Edit",'d',ctrl,[this]{
+      if (auto* input=focusedField()) input->selectNext();
     });
-    add("edit.comment","Toggle line comment","Edit",XKB_KEY_slash,ctrl,[this]{ changeLine(0); });
-    add("edit.up","Move line up","Edit",XKB_KEY_Up,KeyMod::Alt,[this]{ changeLine(-1); });
-    add("edit.down","Move line down","Edit",XKB_KEY_Down,KeyMod::Alt,[this]{ changeLine(1); });
-    add("go.line","Go to line…","Go",'g',ctrl,[this]{ show(Panel::Quick,":"); });
-    add("go.quick","Quick open…","Go",'p',ctrl,[this]{ show(Panel::Quick); },false);
-    add("go.commands","Command palette","Go",'p',ctrl|shift,[this]{ show(Panel::Commands); },false);
-    add("view.metadata","Focus document properties","View",0,0,[this]{
+    add("edit.comment","comment","Edit",XKB_KEY_slash,ctrl,[this]{ changeLine(0); });
+    add("edit.up","move-up","Edit",XKB_KEY_Up,KeyMod::Alt,[this]{ changeLine(-1); });
+    add("edit.down","move-down","Edit",XKB_KEY_Down,KeyMod::Alt,[this]{ changeLine(1); });
+    add("go.line","go-line","Go",'g',ctrl,[this]{ show(Panel::Quick,":"); });
+    add("go.quick","quick-open","Go",'p',ctrl,[this]{ show(Panel::Quick); },false);
+    add("go.commands","palette","Go",'p',ctrl|shift,[this]{ show(Panel::Commands); },false);
+    add("view.metadata","properties","View",0,0,[this]{
       m_chipDelay.stop();
       m_focusMetadata = true;
       show(Panel::None);
     });
-    add("view.shortcuts","Keyboard shortcuts","View",0,0,[this]{ show(Panel::Keys); },false);
-    add("view.dismiss","Dismiss","View",XKB_KEY_Escape,0,[this]{
+    add("view.shortcuts","shortcuts","View",0,0,[this]{ show(Panel::Keys); },false);
+    add("view.dismiss","dismiss","View",XKB_KEY_Escape,0,[this]{
       if (m_panel!=Panel::None) show(Panel::None);
-      else if (auto* input=m_secondary && m_second ? m_second : m_primary) input->clearMatches();
+      else if (auto* input=focusedField()) input->clearMatches();
     },false);
   }
 
@@ -494,8 +523,11 @@ namespace editor {
 
   void Editor::show(Panel panel, std::string query) {
     remember();
+    if (m_palette) m_palette->ui->detach();
     m_panel = panel;
     m_query = std::move(query);
+    m_queryShown = false;
+    m_focus = true;
     redraw();
   }
 
@@ -510,7 +542,7 @@ namespace editor {
       g_free(escaped);
     }
     if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
-    if (!SafeRegex::compile(pattern,!m_case)) { page->notice = "Invalid regular expression"; redraw(); return; }
+    if (!SafeRegex::compile(pattern,!m_case)) { page->notice = i18n::tr("editor.find.invalid"); redraw(); return; }
     struct Outcome { Found state = Found::None; Selection hit; std::vector<Selection> matches; };
     constexpr std::size_t kMaxEdits=10000;
     const auto token=std::make_shared<int>(0);
@@ -538,13 +570,13 @@ namespace editor {
           if (!m_window || !m_primary || m_session->active()!=page || page->buffer->revision()!=revision ||
               page->activeView()!=selected || out.state==Found::Stopped) return;
           if (out.state!=Found::Hit) {
-            page->notice = out.state==Found::None ? "No matches" : "Search exceeded its limit";
+            page->notice = i18n::tr(out.state==Found::None ? "editor.find.none" : "editor.find.limit");
             redraw();
             return;
           }
           auto& focused=page->activeView();
           if (replace) {
-            if (out.matches.size()>kMaxEdits) { page->notice="Replace exceeded 10,000 edits. Narrow the search."; redraw(); return; }
+            if (out.matches.size()>kMaxEdits) { page->notice=i18n::tr("editor.find.too-many"); redraw(); return; }
             // Preserve the independent pane's offsets between matches. Treating Replace All as a
             // single whole-buffer edit would land every inactive selection at end-of-file.
             if (all ? page->buffer->replaceMany(out.matches,m_replacement,focused)
@@ -554,13 +586,10 @@ namespace editor {
             }
           } else focused=out.hit;
           page->activeViewport().reset();
-          if (m_second && page->secondary) {
-            m_second->reveal(focused);
-            if (replace) m_primary->reveal(page->view,page->viewport);
-          } else {
-            m_primary->reveal(focused);
-            if (m_second && replace) m_second->reveal(page->other,page->otherViewport);
-          }
+          const bool second=m_second && page->secondary;
+          showView(second);
+          if (replace && m_second) showView(!second);
+          if (replace) scheduleSync(); // the preview follows the text
           m_window->invalidate();
         });
   }
@@ -572,16 +601,5 @@ namespace editor {
     const auto parsed=std::from_chars(m_query.data()+1,end,line);
     if (parsed.ec!=std::errc{} || parsed.ptr!=end || !line || line>t->buffer->text().lines()) return {};
     return t->buffer->text().lineStart(line-1);
-  }
-
-  void Editor::jump() {
-    auto t=m_session->active();
-    const auto target=lineTarget(t);
-    if (!target) return;
-    m_panel=Panel::None;
-    t->activeView()={*target,*target};
-    t->activeViewport().reset();
-    m_session->viewChanged();
-    redraw();
   }
 }

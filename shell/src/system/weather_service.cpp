@@ -481,7 +481,7 @@ void WeatherService::onConfigReload() {
     loadCache();
     requestRefresh();
   } else if (m_snapshot.valid) {
-    m_nextRefreshAt = m_snapshot.fetchedAt + std::chrono::minutes(std::max(5, m_activeConfig.refreshMinutes));
+    m_nextRefreshAt = m_snapshot.fetchedAt + std::chrono::minutes(30);
   } else {
     requestRefresh();
   }
@@ -675,7 +675,7 @@ void WeatherService::handleWeatherResponse(
     m_snapshot = std::move(next);
     m_error.clear();
     m_retry.reset();
-    m_nextRefreshAt = Clock::now() + std::chrono::minutes(std::max(5, m_activeConfig.refreshMinutes));
+    m_nextRefreshAt = Clock::now() + std::chrono::minutes(30);
     saveCache();
     notifyChanged();
   } catch (const std::exception& e) {
@@ -810,7 +810,7 @@ void WeatherService::loadCache() {
     m_locationName = m_snapshot.locationName;
     m_locationSource = m_snapshot.sourceLabel;
     m_hasLocation = coordinatesValid();
-    m_nextRefreshAt = m_snapshot.fetchedAt + std::chrono::minutes(std::max(5, m_activeConfig.refreshMinutes));
+    m_nextRefreshAt = m_snapshot.fetchedAt + std::chrono::minutes(30);
 
     kLog.info("loaded cached weather data");
   } catch (const std::exception& e) {

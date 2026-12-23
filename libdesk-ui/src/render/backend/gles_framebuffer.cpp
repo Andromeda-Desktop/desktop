@@ -76,6 +76,11 @@ bool GlesFramebuffer::create(TextureManager& textures, std::uint32_t width, std:
 }
 
 void GlesFramebuffer::destroy() {
+  // After a GPU reset the names belong to objects of the new share group.
+  if (m_textures != nullptr && m_color.id != 0 && m_color.generation != m_textures->generation()) {
+    abandon();
+    return;
+  }
   if (m_id != 0) {
     glDeleteFramebuffers(1, &m_id);
     m_id = 0;

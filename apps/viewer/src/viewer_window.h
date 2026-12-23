@@ -10,7 +10,9 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/zoom_area.h"
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -32,6 +34,7 @@ class Node;
 class Renderer;
 class LinkShare;
 class ScrollView;
+class Segmented;
 class SelectionList;
 class StateStore;
 struct KeyboardEvent;
@@ -95,18 +98,26 @@ namespace viewer {
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
     void onLayout(bool active);
     void resizeUnlock(float width, float height);
+    // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
+    void resizePane(float width);
     void retainNoteEditor();
     [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
-    // Rebuilds only this document's pages (zoom, fit, a new pane size); unset: the whole window rebuilds.
-    void setContentRebuild(std::function<void()> rebuild) { m_contentRebuild = std::move(rebuild); }
+    // The parts of the window a document draws; a change builds again only the ones it touches.
+    enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
+    // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
+    void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
+    // The caption shows a find button while the sidebar is hidden.
+    void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
     [[nodiscard]] bool widthBound() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] float builtWidth() const { return m_areaWidth; }
     [[nodiscard]] float builtHeight() const { return m_areaHeight; }
     // A photo takes a new pane size in place: it keeps its fit, or its zoom around the view's centre.
     void followSize(float width, float height);
+    // Shows a photo as its pane changes width on screen, without a layout. False: this document is no photo.
+    bool showWidth(float width);
     // Another tab shows: this one's scene nodes are about to go; its next build makes them again.
     void detach();
     // Sends queued render jobs while the window's budget has room.
@@ -140,6 +151,9 @@ namespace viewer {
       std::uint32_t w = 0;
       std::uint32_t h = 0;
       std::uint64_t key = 0;
+      // The order in the queue: a page without pixels is blank, a page without tiles only soft.
+      enum class Need : std::uint8_t { PageInView, TileInView, PageAhead, PageBehind, TileNear, Thumb };
+      Need need = Need::PageInView;
     };
     struct Tile {
       std::size_t page = 0;
@@ -170,6 +184,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildThumbs(Renderer& renderer, float width);
     [[nodiscard]] std::unique_ptr<Node> buildNoteField(std::size_t page, annot::Point at, float pageWidth);
     [[nodiscard]] float pageAreaWidth() const;
+    [[nodiscard]] float pagesWidth(float paneWidth) const; // without the padding beside the pages
     float m_areaWidth = 0.0F; // the width of the last build: the window's content or this document's pane
     float m_areaHeight = 0.0F;
     [[nodiscard]] std::unique_ptr<Node> buildOutline(float width);
@@ -193,6 +208,7 @@ namespace viewer {
     void highlightSelection();
     void fail(std::string reason);
     void dropHelper();
+    void unloadTextures();
     void requestVisiblePages();
     void requestThumbs();
     void queueTiles();
@@ -220,8 +236,7 @@ namespace viewer {
     void beginSelect(std::size_t page, float x, float y);
     void updateSelect(float x, float y);
     void requestSelect();
-    void rebuild();
-    void rebuildContent();
+    void rebuild(unsigned parts = kAllParts);
     [[nodiscard]] std::size_t currentPage() const;
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
@@ -305,6 +320,18 @@ namespace viewer {
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
+    // The switch and the list under it follow m_sidebarView and the views there are; the rest of the sidebar stays.
+    void refreshSidebarList();
+    void fillSidebarList(Renderer& renderer);
+    void forgetLists();
+    Flex* m_sidebarColumn = nullptr; // holds the switch and the list
+    float m_sidebarWidth = 0.0F;
+    Segmented* m_viewSwitch = nullptr; // null while there is one view
+    std::vector<SidebarView> m_views; // the switch's options
+    Node* m_listNode = nullptr;
+    SidebarView m_listView = SidebarView::Pages; // what m_listNode shows
+    bool m_listFilled = false; // the next layout asks for what the new list shows
+    std::array<Button*, 2> m_searchArrows{}; // previous, next: shown while a search is open
     // Result rows of the last sidebar build, in page order: at most kMaxResultRows from the first hit.
     struct ResultRow {
       std::size_t page = 0;
@@ -327,6 +354,8 @@ namespace viewer {
     void follow(const Link& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
     std::vector<Job> m_jobs;
+    float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
+    bool m_scrollsUp = false;
     int m_inFlight = 0; // this document's share of m_budget.inFlight
     RenderBudget& m_budget;
     void takeJob();
@@ -351,23 +380,34 @@ namespace viewer {
     Button* m_zoomLabel = nullptr;
     Button* m_zoomOut = nullptr;
     Button* m_zoomIn = nullptr;
+    Button* m_findButton = nullptr;
+    Segmented* m_toolSwitch = nullptr; // the tools of a caption with room for all; null in a split pane
+    Button* m_toolButton = nullptr;    // the current tool in a split pane's caption
     void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
     float m_hOffset = 0.0F;
-    float m_zoomFrom = 1.0F; // the next page column starts at this scale and springs to 1
-    AnimationManager::Id m_zoomAnim = 0;
-    // (anchorX, anchorY): the viewport point that stays in place (negative = the middle); animate springs the column
-    // from the old size to the new one.
-    void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F, bool animate = true);
+    // The page column as a pinch or a zoom spring shows it; at rest the scale is 1 and nothing is shifted. Its scrolls are
+    // m_hOffset and m_scrollOffset, set for each use.
+    ColumnAxis m_columnX;
+    ColumnAxis m_columnY;
+    float m_columnScale = 1.0F;
+    float m_columnScaleSpeed = 0.0F;
+    std::array<AnimationManager::Id, 3> m_columnAnims{}; // scale, shift x, shift y
+    bool m_columnSettles = false; // the next page column springs to rest
+    void holdColumn();
+    void settleColumn();
+    void showColumn();
+    void resetColumn();
+    // `apply` changes the model's zoom or width for a view `viewWidth` px wide. False: there is no page geometry yet.
+    bool relayoutColumn(const std::function<void()>& apply, float viewWidth, float anchorX, float anchorY);
+    // (anchorX, anchorY): the viewport point that stays in place (negative = the middle).
+    void zoomTo(const std::function<void()>& apply, float anchorX = -1.0F, float anchorY = -1.0F);
     void pinch(const InputArea::PinchData& data);
     [[nodiscard]] bool wheelZoom(const InputArea::PointerData& data);
-    float m_zoomAnchorX = 0.0F;   // viewport point of the column's scale origin
-    float m_zoomAnchorY = 0.0F;
-    float m_pinchStart = 1.0F;    // model zoom when the pinch began
-    float m_pinchScale = 1.0F;
+    std::optional<float> m_pinchScale; // the column's scale when the running pinch began
     float m_pinchX = 0.0F;        // viewport point under the fingers at the pinch start
-    float m_pinchY = 0.0F;    // live pinch scale on the column, clamped to the zoom limits
+    float m_pinchY = 0.0F;
     float m_scrollOffset = 0.0F;
     bool m_restoreScroll = false;
     Input* m_searchInput = nullptr;
@@ -411,6 +451,10 @@ namespace viewer {
       std::unique_ptr<Node> editor = nullptr;
     };
     std::optional<PendingNote> m_pendingNote;
+    Node* m_noteCard = nullptr; // the note field on its page
+    // The note's pin and field join its page, or leave it, in place.
+    void showNote();
+    void endNote();
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;
@@ -427,7 +471,7 @@ namespace viewer {
     };
     std::optional<StampFocus> m_stamp;
     std::function<void()> m_titleChanged;
-    std::function<void()> m_contentRebuild;
+    std::function<void(unsigned)> m_rebuild;
     std::string m_shownTitle;
     bool m_signing = false;
     std::vector<annot::Stroke> m_padStrokes;
@@ -435,24 +479,36 @@ namespace viewer {
     // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
     bool m_highlightOnSelect = false;
 
+    struct Photo {
+      std::filesystem::path path;
+      std::optional<FileId> version;
+      preview::Pixels pixels; // until the next build uploads them
+      TextureHandle texture;
+      float width = 0.0F;
+      float height = 0.0F;
+    };
     preview::ImageDecoder m_decoder;
-    preview::Pixels m_image;
-    ImageViewport m_photo;
-    ImageViewport m_beforePinch;
+    std::filesystem::path m_decoding;  // the file it works on; empty = none
+    Photo m_photo;                     // on screen; the one before stays until the next is decoded
+    std::optional<Photo> m_photoAhead; // the next one in the direction of the last step
+    int m_photoDirection = 1;
+    ZoomPan::Place m_photoPlace{.fits = true};
+    void decodePhoto(const std::filesystem::path& path);
+    void showPhoto(Photo photo);
+    void dropPhoto();
+    void layoutPhoto();
+    [[nodiscard]] TextureHandle photoTexture(Renderer& renderer);
     Image* m_photoNode = nullptr;
-    float m_pointerX = -1.0F;
-    float m_pointerY = -1.0F;
-    Node* m_photoCanvas = nullptr;
+    ZoomArea* m_photoCanvas = nullptr;
     Node* m_photoArrows = nullptr;
     Node* m_photoPrev = nullptr;
     Node* m_photoNext = nullptr;
     AnimationManager::Id m_arrowFade = 0;
     void showPhotoArrows(bool show);
-    void placePhoto();
+    void placePhoto(const ZoomPan::Box& box);
     void placePhotoArrows();
     [[nodiscard]] std::string zoomText() const;
     void refreshZoom();
-    void zoomPhoto(float scale);
     [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;

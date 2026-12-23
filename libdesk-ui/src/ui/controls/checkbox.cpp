@@ -14,8 +14,9 @@
 
 Checkbox::Checkbox() {
   setAccessible({.role = AccessibleRole::CheckBox, .checked = false, .actionName = "toggle"});
-  auto box = std::make_unique<Box>();
-  m_box = static_cast<Box*>(addChild(std::move(box)));
+  m_box = static_cast<Box*>(addChild(std::make_unique<Box>()));
+  // The checked look lies over the empty box, so the two cross on one opacity.
+  m_checkedBox = static_cast<Box*>(addChild(std::make_unique<Box>()));
 
   auto checkGlyph = std::make_unique<Glyph>();
   checkGlyph->setGlyph("check");
@@ -26,36 +27,30 @@ Checkbox::Checkbox() {
   area->setOnEnter([this](const InputArea::PointerData& /*data*/) { applyState(); });
   area->setOnLeave([this] { applyState(); });
   area->setOnPress([this](const InputArea::PointerData& /*data*/) { applyState(); });
-  area->setOnFocusGain([this] { applyState(); });
-  area->setOnFocusLoss([this] { applyState(); });
+  area->setOnFocusGain([this] { syncFocusRing(); });
+  area->setOnFocusLoss([this] { syncFocusRing(); });
+  area->setOnFocusVisibleChange([this] { syncFocusRing(); });
   area->setOnKeyDown([this](const InputArea::KeyData& key) {
-    if (!key.pressed || !m_enabled) {
-      return;
-    }
-    if (!KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
-      return;
-    }
-    const bool next = !m_checked;
-    m_checked = next;
-    applyState();
-    if (m_onChange) {
-      m_onChange(next);
+    if (key.pressed && KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
+      toggleFromInput();
     }
   });
-  area->setOnClick([this](const InputArea::PointerData& /*data*/) {
-    if (!m_enabled) {
-      return;
-    }
-    const bool next = !m_checked;
-    m_checked = next;
-    applyState();
-    if (m_onChange) {
-      m_onChange(next);
-    }
-  });
+  area->setOnClick([this](const InputArea::PointerData& /*data*/) { toggleFromInput(); });
   m_inputArea = static_cast<InputArea*>(addChild(std::move(area)));
 
   applyState();
+  applyMark();
+}
+
+void Checkbox::toggleFromInput() {
+  if (!m_enabled) {
+    return;
+  }
+  const bool next = !m_checked;
+  setChecked(next);
+  if (m_onChange) {
+    m_onChange(next);
+  }
 }
 
 void Checkbox::setChecked(bool checked) {
@@ -64,7 +59,7 @@ void Checkbox::setChecked(bool checked) {
     return;
   }
   m_checked = checked;
-  applyState();
+  m_mark.set(*this, checked, [this] { applyMark(); });
 }
 
 void Checkbox::setEnabled(bool enabled) {
@@ -77,6 +72,7 @@ void Checkbox::setEnabled(bool enabled) {
     m_inputArea->setEnabled(enabled);
   }
   applyState();
+  syncFocusRing();
 }
 
 void Checkbox::setOnChange(std::function<void(bool)> callback) { m_onChange = std::move(callback); }
@@ -102,63 +98,53 @@ bool Checkbox::pressed() const noexcept { return m_inputArea != nullptr && m_inp
 
 void Checkbox::doLayout(Renderer& renderer) {
   const float touchSize = Style::controlHeight * m_scale;
-  const float boxSize = Tokens::sizeSymbol * m_scale;
+  const float boxSize = Tokens::componentCheckSize * m_scale;
   const float boxInset = (touchSize - boxSize) * 0.5F;
 
   setSize(touchSize, touchSize);
 
-  if (m_box != nullptr) {
-    m_box->setPosition(boxInset, boxInset);
-    m_box->setFrameSize(boxSize, boxSize);
-    m_box->setRadius(Style::scaledRadius(Tokens::radiusR4, m_scale));
+  for (Box* box : {m_box, m_checkedBox}) {
+    box->setPosition(boxInset, boxInset);
+    box->setFrameSize(boxSize, boxSize);
+    box->setRadius(Style::scaledRadius(Tokens::componentCheckRadius, m_scale));
   }
 
-  if (m_checkGlyph != nullptr) {
-    m_checkGlyph->setGlyphSize(Tokens::sizeSymbolInline * m_scale);
-    m_checkGlyph->measure(renderer);
-    m_checkGlyph->setPosition(
-        std::round(boxInset + (boxSize - m_checkGlyph->width()) * 0.5F),
-        std::round(boxInset + (boxSize - m_checkGlyph->height()) * 0.5F)
-    );
-  }
+  m_checkGlyph->setGlyphSize(Tokens::sizeSymbolInline * m_scale);
+  m_checkGlyph->measure(renderer);
+  m_checkGlyph->setPosition(
+      std::round(boxInset + (boxSize - m_checkGlyph->width()) * 0.5F),
+      std::round(boxInset + (boxSize - m_checkGlyph->height()) * 0.5F)
+  );
 
-  if (m_inputArea != nullptr) {
-    m_inputArea->setPosition(0.0F, 0.0F);
-    m_inputArea->setFrameSize(width(), height());
-  }
+  m_inputArea->setPosition(0.0F, 0.0F);
+  m_inputArea->setFrameSize(width(), height());
+  syncFocusRing();
 }
 
 void Checkbox::applyState() {
-  if (m_box == nullptr || m_checkGlyph == nullptr) {
-    return;
-  }
+  const float borderWidth = Style::borderWidth * m_scale;
+  m_box->setFill(colorSpecFromRole(m_enabled && hovered() ? ColorRole::Fill1 : ColorRole::SolidRegular));
+  m_box->setBorder(colorSpecFromRole(ColorRole::Label3), borderWidth);
+  m_checkedBox->setFill(m_checkedFill.value_or(colorSpecFromRole(ColorRole::Accent)));
+  m_checkedBox->setBorder(m_checkedBorder.value_or(colorSpecFromRole(ColorRole::Accent)), borderWidth);
+  m_checkGlyph->setColor(m_checkedGlyph.value_or(colorSpecFromRole(ColorRole::OnAccent)));
+  setOpacity(Style::enabledOpacity(m_enabled));
+}
 
-  ColorSpec fill = colorSpecFromRole(ColorRole::SolidRegular);
-  ColorSpec border = colorSpecFromRole(ColorRole::Label3);
-  ColorSpec glyph = colorSpecFromRole(ColorRole::OnAccent);
-  float borderWidth = Style::borderWidth * m_scale;
-  const bool focused = (m_inputArea != nullptr && m_inputArea->focused());
-  if (m_checked) {
-    fill = m_checkedFill.value_or(colorSpecFromRole(ColorRole::Accent));
-    border = m_checkedBorder.value_or(colorSpecFromRole(ColorRole::Accent));
-    glyph = m_checkedGlyph.value_or(colorSpecFromRole(ColorRole::OnAccent));
-    if (focused) {
-      border = colorSpecFromRole(ColorRole::Accent);
-      borderWidth = Style::emphasizedBorderWidth * m_scale;
-    }
-  } else if (focused) {
-    fill = colorSpecFromRole(ColorRole::Fill1);
-    border = colorSpecFromRole(ColorRole::Accent);
-    borderWidth = Style::emphasizedBorderWidth * m_scale;
-  } else if (hovered()) {
-    border = colorSpecFromRole(ColorRole::Fill3);
-  }
+void Checkbox::applyMark() {
+  const float opacity = m_mark.opacity();
+  m_box->setVisible(opacity < 1.0F);
+  m_checkedBox->setVisible(opacity > 0.0F);
+  m_checkedBox->setOpacity(opacity);
+  m_checkGlyph->setVisible(opacity > 0.0F);
+  m_checkGlyph->setOpacity(opacity);
+  m_checkGlyph->setScale(m_mark.scale());
+}
 
-  m_box->setFill(fill);
-  m_box->setBorder(border, borderWidth);
-
-  m_checkGlyph->setColor(glyph);
-  m_checkGlyph->setVisible(m_checked);
-
-  setOpacity(m_enabled ? 1.0F : 0.55F);
+void Checkbox::syncFocusRing() {
+  m_focusRing.sync(
+      *this, m_enabled && FocusRing::wanted(m_inputArea),
+      {.x = m_box->x(), .y = m_box->y(), .width = m_box->width(), .height = m_box->height(),
+       .radius = Style::scaledRadius(Tokens::componentCheckRadius, m_scale)}
+  );
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The shell serves org.freedesktop.impl.portal.GlobalShortcuts on a compositor session: a stand-in frontend binds a
-# shortcut that [global_shortcuts] assigns Ctrl+F9 (no approval page), `noctalia msg global-shortcuts` lists it, and a
+# shortcut that [global_shortcuts] assigns Ctrl+F9 (no approval page), `andromeda-shell msg global-shortcuts` lists it, and a
 # Ctrl+F9 press emits Activated then Deactivated for that session. A caller that does not own
 # org.freedesktop.portal.Desktop is refused. Writes frontend.txt and list.txt to $OUT (default ./artifacts/global-shortcuts).
 set -euo pipefail

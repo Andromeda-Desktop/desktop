@@ -133,6 +133,14 @@ int main() {
              keys.find("view.zoom-in")->shortcut == ctrlEqual,
          "a user's chord replaces the alternate");
 
+  const KeyChord f5{XKB_KEY_F5, 0};
+  keys.add({.id = "copy.other", .label = "Copy to Other Pane", .shortcut = f5, .enabled = [] { return false; }, .run = [] {}});
+  keys.add({.id = "view.reload", .label = "Reload", .shortcut = f5, .enabled = [] { return true; }, .run = [] {}});
+  expect(keys.setShortcut("copy.other", std::nullopt), "one of two commands that share a chord can be unbound");
+  keys.resetShortcut("copy.other");
+  expect(keys.find("copy.other")->shortcut == f5 && keys.find("view.reload")->shortcut == f5,
+         "reset gives back a chord that enabled rules share");
+
   int previous = 0;
   table.add({.id = "view.previous", .label = "Previous", .shortcut = KeyChord{XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift},
              .run = [&] { ++previous; }});

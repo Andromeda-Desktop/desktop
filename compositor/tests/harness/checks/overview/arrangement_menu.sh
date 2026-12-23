@@ -13,8 +13,8 @@ pointer() {
   "$POINTER" "$OUTPUT_W" "$OUTPUT_H" "$@"
 }
 
-# The chrome takes its ink and fills from the scheme tokens (dark here): the chip is found by its thin fill, the menu by
-# its solid fill.
+# The chrome takes its ink and fills from the scheme tokens (dark here): the chip is found by its thin fill, the menu,
+# which is clear glass, by the ink of its rows.
 cat >> "$ANDROMEDA_CONFIG" <<'EOF2'
 
 [layout]
@@ -43,13 +43,13 @@ done
 layout() { "$ANDROMEDA" workspaces --json | jq -r '.[] | select(.active) | .layout'; }
 ink='r > 0.8 && g > 0.8 && b > 0.8'
 thin='r > 0.08 && r < 0.2 && b > r'
-# solid_regular at .97: the window cards are 0xFF203040, so under the chip only the menu is this neutral grey.
-solid='r > 0.11 && r < 0.16 && g > 0.11 && g < 0.16 && b > 0.12 && b < 0.17'
-menu_box() { "$ANDROMEDA_PIXEL_PROBE" "$IMAGE" blob "$solid" "370x240+$((cx - 8))+$((cy + ch))"; }
-# Height of the menu panel; 0 when the menu is closed.
+# The menu starts 6 px under the chip: 4 px pad, 24 px header, then four rows of 44 px. The text of its rows is the only
+# label ink inside the row frame there: the window cards are 0xFF203040 and carry no title.
+menu_text() { "$ANDROMEDA_PIXEL_PROBE" "$IMAGE" bbox "$ink" "300x176+$((mx + 60))+$((my + 4 + 24))"; }
+# Height the text of the rows spans; 0 when the menu is closed.
 menu_height() {
   grim -o HEADLESS-1 "$IMAGE"
-  menu_box | awk '{print $4}'
+  menu_text | awk '{print $4}'
 }
 
 grim -o HEADLESS-1 "$IMAGE"
@@ -60,12 +60,16 @@ if ((cw == 0)); then
   echo "no layout chip on the Strip row name"
   exit 1
 fi
+mx=$cx
+my=$((cy + ch + 6))
+(($(menu_height) == 0)) || { echo "label ink shows where the menu opens before it is open"; exit 1; }
 pointer move $((cx + cw / 2)) $((cy + ch / 2)) click "$BTN_LEFT"
 "$ANDROMEDA" settle
 grim -o HEADLESS-1 "$IMAGE"
-read -r mx my mw mh < <(menu_box)
-if ((mh < 200 || mw > 300)); then
-  echo "clicking the chip did not open the menu (panel ${mw}x${mh})"
+read -r _ _ tw th < <(menu_text)
+# Text in the first and the last row, and none past the menu's 280 px.
+if ((th < 3 * 44 || tw > 280 - 60)); then
+  echo "clicking the chip did not open the menu (the text of its rows spans ${tw}x${th})"
   exit 1
 fi
 
@@ -75,10 +79,10 @@ pointer move $((OUTPUT_W - 40)) $((OUTPUT_H - 40)) click "$BTN_LEFT"
 (($(menu_height) == 0)) || { echo "a click outside left the menu open"; exit 1; }
 [[ $(layout) == scrolling ]] || { echo "a click outside changed the arrangement to $(layout)"; exit 1; }
 
-# Rows: 6 px pad, 26 px header, then 48 px each; the fourth is Main + Stack.
+# The fourth row is Main + Stack.
 pointer move $((cx + cw / 2)) $((cy + ch / 2)) click "$BTN_LEFT"
 "$ANDROMEDA" settle
-pointer move $((mx + 60)) $((my + 6 + 26 + 3 * 48 + 24)) click "$BTN_LEFT"
+pointer move $((mx + 60)) $((my + 4 + 24 + 3 * 44 + 22)) click "$BTN_LEFT"
 "$ANDROMEDA" settle
 [[ $(layout) == master ]] || { echo "picking Main + Stack set the arrangement to $(layout)"; exit 1; }
 pointer move $((OUTPUT_W - 40)) $((OUTPUT_H - 40))

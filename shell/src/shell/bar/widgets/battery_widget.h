@@ -9,7 +9,6 @@
 #include <chrono>
 #include <string>
 
-class Box;
 class PowerProfilesService;
 class Glyph;
 class Label;
@@ -40,7 +39,7 @@ private:
   void onFrameTick(float deltaMs) override;
   [[nodiscard]] bool needsFrameTick() const override;
   void syncState(Renderer& renderer);
-  void updateFillGeometry();
+  void updateLevelClip();
   void syncPalette();
   [[nodiscard]] std::string buildLabelText(int pct, const UPowerState& state) const;
   [[nodiscard]] ColorSpec toneColor(const ColorSpec& normal) const;
@@ -67,12 +66,13 @@ private:
   Glyph* m_glyph = nullptr;
   Label* m_label = nullptr;
 
-  // Graphic mode nodes
-  Box* m_bodyBg = nullptr;
-  Box* m_fillRect = nullptr;
-  Box* m_terminalNub = nullptr;
+  // Graphic mode nodes: the unlit body, the same body lit up to the level by a clip, and the state mark in its cut-out.
+  Glyph* m_body = nullptr;
+  Node* m_levelClip = nullptr;
+  Glyph* m_level = nullptr;
+  Glyph* m_nub = nullptr;
   Label* m_overlayLabel = nullptr;
-  Glyph* m_overlayGlyph = nullptr;
+  Glyph* m_stateMark = nullptr;
 
   // Animated fill
   float m_animatedPct = 0.0F;

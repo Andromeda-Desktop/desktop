@@ -4,6 +4,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "ui/controls/multi_click.h"
+#include "ui/controls/scroll_motion.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
 #include "ui/style.h"
@@ -25,8 +26,9 @@ class InputArea;
 class Box;
 class Label;
 class RectNode;
+class Scrollbar;
 
-class Input : public Node, public TextInputClient {
+class Input: public Node, public TextInputClient {
 public:
   enum class PasswordMaskStyle : std::uint8_t {
     CircleFilled = 0,
@@ -90,6 +92,7 @@ public:
     float height = 0.0F;
     ColorSpec fill;
     float radius = 0.0F;
+    bool bleeds = false; // runs on past the field's right edge, up to the clip of the field's parent
   };
   // Replaces the underlays; each is clipped to the field. A caller sets them again when the viewport changes.
   void setUnderlays(std::vector<Underlay> rects);
@@ -159,12 +162,44 @@ protected:
   // Document views decorate the existing shaped label only. Selection, IME and AT-SPI always use plain bytes.
   virtual std::string displayMarkup(std::string_view) { return {}; }
   virtual void viewportChanged() {}
-  virtual bool scrollBeyondPage(bool) { return false; }
+  // After the user scrolled, and after a layout for which missingText() is true.
+  virtual void scrolled() {}
+  // The viewport reaches an end of the loaded text, and the document goes on there.
+  [[nodiscard]] virtual bool missingText() const { return false; }
   virtual void pointerSelectionStarted() {}
   virtual bool extendPastPage(bool) { return false; }
   virtual std::string selectedText() const { return m_value.substr(selectionStart(),selectionEnd()-selectionStart()); }
   [[nodiscard]] float verticalScroll() const { return m_restoreScroll.value_or(m_scrollOffsetY); }
   void restoreVerticalScroll(float y) { m_restoreScroll=y; markLayoutDirty(); }
+  // The rows on screen as byte offsets of the value, and the first one's y in the scroll space: the coordinates of
+  // the scroll motion, which stay the same when a view loads another part of its document. nullopt until laid out.
+  struct VisibleRows {
+    std::size_t first = 0;
+    std::size_t last = 0;
+    float y = 0.0F;
+  };
+  [[nodiscard]] std::optional<VisibleRows> visibleRows() const;
+  // The next layout puts the row with `byte` at `y` of the scroll space.
+  void keepRow(std::size_t byte, float y);
+  // The user takes the view elsewhere: ends a running scroll. Returns the y of the viewport's top in the scroll space.
+  float stopScroll();
+  // How much laid out text lies above and below the viewport; negative below when it does not fill it.
+  [[nodiscard]] float textAbove() const noexcept { return m_scrollOffsetY; }
+  [[nodiscard]] float textBelow() const noexcept {
+    return contentTextHeight() - textViewportHeight() - m_scrollOffsetY;
+  }
+  [[nodiscard]] float textViewportHeight() const noexcept;
+  [[nodiscard]] float currentLineHeight() const noexcept;
+  // The first byte of the row that holds `bytePos`.
+  [[nodiscard]] std::size_t lineStartForByte(std::size_t bytePos) const;
+  // What the scrollbar shows, and where it sends the view.
+  struct ScrollExtent {
+    float viewport = 0.0F;
+    float content = 0.0F;
+    float offset = 0.0F;
+  };
+  [[nodiscard]] virtual ScrollExtent scrollExtent() const;
+  virtual void scrollTo(float offset);
   void refreshDecorations();
   [[nodiscard]] std::optional<TextCursorStop> visibleStop(std::size_t byte) const;
   void revealCursorAfterLayout() {
@@ -172,14 +207,16 @@ protected:
     // Reveal immediately if the current stops are usable, and after shaping on a new page.
     if (multilineStopsValid()) requestCaretUpdate();
     m_restoreScroll.reset();
-    m_revealOnLayout=true;
+    m_followCaret=true;
     markLayoutDirty();
   }
 
 private:
   float m_coveredRight=0.0F, m_coveredBottom=0.0F;
-  bool m_revealOnLayout=false;
+  // Multiline: a layout brings the caret into view. Set by a caret move or an edit, cleared when the user scrolls.
+  bool m_followCaret=false;
   std::optional<float> m_restoreScroll;
+  std::optional<std::pair<std::size_t, float>> m_keptRow; // byte, y in the scroll space
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);
   enum class EditCoalesceKind : std::uint8_t {
@@ -214,6 +251,7 @@ private:
   void clearFromButton();
   void updateCursorVisibility();
   void revealCursor();
+  void restartCursorBlink();
   void startCursorBlink();
   void stopCursorBlink();
   void ensureCursorVisible();
@@ -268,14 +306,17 @@ private:
   [[nodiscard]] bool multilineStopsValid() const noexcept;
   [[nodiscard]] std::size_t stopIndexForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t pointToByteOffset(float localX, float localY) const;
-  [[nodiscard]] std::size_t lineStartForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t lineEndForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t byteForVerticalMove(std::size_t from, int lineDelta);
   [[nodiscard]] float contentTextHeight() const noexcept;
-  [[nodiscard]] float textViewportHeight() const noexcept;
-  [[nodiscard]] float currentLineHeight() const noexcept;
+  // The caret on both axes; waits for the layout when the text changed.
+  void ensureCaretVisible();
   void ensureCursorVisibleY();
+  void placeScrollY(float y);
   void clampScrollOffsetY();
+  void scrollShown();
+  void showScrollOffsets();
+  void updateScrollbar();
   void updateMultilineSelection();
   void syncSelectionLineRects(std::size_t count);
 
@@ -335,8 +376,14 @@ private:
   std::vector<GlyphNode*> m_passwordGlyphs;
   std::vector<RectNode*> m_selectionLineRects;
   std::vector<Box*> m_underlays;
+  // Where the text is drawn. Multiline: m_scrollX and m_scrollY own the position; these are its device-pixel steps.
   float m_scrollOffset = 0.0F;
   float m_scrollOffsetY = 0.0F;
+  ScrollMotion m_scrollX; // NoWrap only
+  ScrollMotion m_scrollY;
+  float m_textTop = 0.0F; // y of the value's first row in the scroll space
+  float m_pixelScale = 1.0F;
+  Scrollbar* m_scrollbar = nullptr; // from the first setLines() to a multiline mode
   // Sticky caret column for Up/Down runs; negative = unset.
   float m_goalCaretX = -1.0F;
   bool m_cursorBlinkVisible = true;

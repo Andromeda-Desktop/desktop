@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # A background child surface that changes under a blurred window re-renders only the cached blur it touches: the child's
 # box grown by the blur reach, inside the blurred window's grown box. It never re-renders the output, and a change
-# outside the reach re-renders nothing. The output scale is 0.5, so the reach is twice as large in layout pixels as
-# the kernel is in device pixels. Background layers that fade out and close must leave no tracked node behind.
+# outside the reach re-renders nothing. The blur keeps its layout size at every output scale, so at scale 0.5 its reach is
+# half as many device pixels. Background layers that fade out and close must leave no tracked node behind.
 set -euo pipefail
 
 source "$ANDROMEDA_HARNESS_LIB"
@@ -11,8 +11,8 @@ readonly LAYER_LOG="$ANDROMEDA_RUNTIME_DIR/blur-rect-layer.log"
 readonly BAR_W=1200
 readonly BAR_H=400
 readonly CHILD=200
-readonly REACH=32 # 2^(passes + 1) * radius, in device pixels
 readonly SCALE_DIV=2 # output scale 0.5
+readonly REACH=$((32 / SCALE_DIV)) # 2^(passes + 1) * radius layout pixels, in device pixels
 readonly OUTPUT_AREA=$((1280 * 720))
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
@@ -29,9 +29,6 @@ enabled = true
 optimized = true
 passes = 2
 radius = 4
-noise = 0.0
-brightness = 1.0
-contrast = 1.0
 saturation = 1.0
 [animation.layers]
 enabled = false

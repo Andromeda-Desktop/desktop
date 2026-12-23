@@ -38,8 +38,9 @@ namespace andromeda {
     void moveTo(double target, const desk::motion::SpringConfig& spring, uint32_t timeMs);
     // Moves at once and rests there: a move_to with curve none, or any move under reduce motion.
     void jumpTo(double target, uint32_t timeMs);
-    // Advances inertia to `nowMs`. Returns true when the position changed.
-    bool tick(uint32_t nowMs);
+    // Advances inertia to `nowMs`, the frame clock, which can lie before the release. Returns true when the position
+    // changed.
+    bool tick(double nowMs);
     std::vector<Event> takeEvents();
 
   private:
@@ -55,7 +56,8 @@ namespace andromeda {
     double m_origin = 0.0;
     SwipeTracker m_tracker;
     desk::motion::Spring m_spring;
-    std::optional<uint32_t> m_lastTickMs;
+    std::optional<uint32_t> m_releaseMs; // a release no tick has followed yet
+    std::optional<double> m_lastTickMs;  // the last tick of this inertia
     std::vector<Event> m_events;
   };
 

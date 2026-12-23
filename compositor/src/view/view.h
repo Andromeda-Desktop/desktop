@@ -399,6 +399,8 @@ namespace andromeda {
     // Scratchpad membership: selects the scratchpad border palette and animation event, and matches is_scratchpad.
     void setInScratchpad(bool scratchpad);
     void animateTo(int x, int y);
+    // Continues a running animateTo on `spring` at this speed, px per second.
+    void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
     // True once a placement has put the node somewhere; an unpositioned tile is opening and has no `from` box.
     [[nodiscard]] bool positioned() const { return m_positioned; }
@@ -419,12 +421,14 @@ namespace andromeda {
     void slideTiledOpening();
     [[nodiscard]] bool tiledOpeningDeferred() const { return m_lifecycle == Lifecycle::OpeningDeferred; }
     // windows_move owns this view's box until endLayoutMotion, which draws the client buffer 1:1 cropped to the box.
-    // `direction` feeds its custom shader.
-    void beginLayoutMotion(float direction, MotionAnchor anchor = {});
+    // `direction` feeds its custom shader. `arrives`: the motion brings the view onto its output from outside it.
+    void beginLayoutMotion(float direction, MotionAnchor anchor, bool arrives);
     // Finish at the workspace target without falling back to an older committed client buffer. If the configure that
     // supplies the target buffer is still outstanding, compositor presentation remains authoritative until it lands.
     void completeLayoutMotion(const wlr_box& target);
     void endLayoutMotion();
+    // The pointer let go of a tiled resize: keep the box until the client has drawn at its size.
+    void finishTiledResize();
     // Where the frame is now in layout coordinates, mid-animation included, without the workspace slide offset. Frames
     // sit directly under trees anchored at the layout origin (a workspace tree moves only by its slide offset), so this
     // is the frame node's own position; an attached dialog's frame sits at an offset inside its parent's.
@@ -555,7 +559,7 @@ namespace andromeda {
     void setMaximizedLikeClientRequest(bool maximized);
     // Restore a floating maximized window to its saved box before a pointer
     // move takes ownership of its position.
-    void restoreMaximizedForMove();
+    void restoreMaximizedForMove(bool animate);
     // Leave maximized or edges-maximized state without restoring the pre-maximize
     // box: the caller assigns its own size next. Floating windows only; tiled
     // windows clear their full-width state through the layout.
@@ -609,6 +613,8 @@ namespace andromeda {
     friend class Output;
     friend class Server;
     friend class Popup;
+    // Ends a move drag of this window where it is: one that fills the screen no longer follows the pointer.
+    void leaveDrag();
     // Size and place a maximized float in `box`, sliding there when `animate`, and remember it as its maximized box.
     void placeFloatingMaximized(const wlr_box& box, bool animate);
     friend class Overview;
@@ -748,8 +754,10 @@ namespace andromeda {
     [[nodiscard]] ClientSize chromeContentSize() const;
     // Lay the chrome attachment out around content of that size, which is remembered for later relayouts.
     void layoutChromeAttachment(int contentWidth, int contentHeight);
+    // The title bar, tab bar and shadow at the current focus level.
+    void applyFocusLevel();
     [[nodiscard]] float chromeAlpha() const {
-      return (fadeComposited() ? 1.0F : m_fadeAlpha) * m_dragOpacity * overlayOpacity();
+      return (fadeComposited() ? 1.0F : m_fadeAlpha) * static_cast<float>(m_dragOpacity.current()) * overlayOpacity();
     }
     // The opacity the overview and a peek apply over everything else.
     [[nodiscard]] float overlayOpacity() const {
@@ -802,6 +810,22 @@ namespace andromeda {
     // The windows_in fade (and popin or zoom scale) from transparent, as at map.
     // `from`: the launch icon's layout box a popin or zoom open grows from (rulebook P15).
     void startOpenAnimation(std::optional<wlr_box> from = std::nullopt);
+    // Minimize flies a snapshot into the dock icon, when a dock set one, and leaves the window at rest behind it. A
+    // restore takes a snapshot still on its way over, box, alpha and speed, else grows out of the icon.
+    void minimizeIntoDock();
+    void restoreFromDock();
+    // The box an opening ends in, and how fast the box on screen moves (x, y, width, height, px per second).
+    [[nodiscard]] wlr_box openingRestBox() const;
+    [[nodiscard]] std::array<double, 4> shownSpeed() const;
+    // The running m_fade fades from what a minimize snapshot still showed, not from nothing.
+    [[nodiscard]] bool restoresAlpha() const {
+      return m_restoreTransition != 0 && m_restoreTransition == m_fade.transitionId();
+    }
+    // The alpha of the opening at `nowMsec`, after m_fade ticked.
+    [[nodiscard]] float openingAlpha(double nowMsec);
+    void fadeDragOpacity(double opacity);
+    // True while the drag opacity still moves.
+    bool tickDragOpacity(double nowMsec);
     // A floating window's open tween of its own box: from `icon`, else from its centre at `scale`.
     void growFloatingOpen(std::optional<wlr_box> icon, double scale);
     void applyPresentedSize();
@@ -819,8 +843,8 @@ namespace andromeda {
     void applyPresentedCrop(const wlr_box& content, const wlr_box& surfaceClip);
     // True while the presented size is programmed into the buffers rather than clipped 1:1.
     [[nodiscard]] bool programsPresentedBuffers() const;
-    // A tile whose box the layout motion owns draws its buffer 1:1, cropped to the box, never scaled to it.
-    [[nodiscard]] bool cropsLayoutMotion() const;
+    // The client buffer draws 1:1 in the presented box (a layout motion, an edge resize) instead of scaling to it.
+    [[nodiscard]] bool cropsPresentedSize() const;
     [[nodiscard]] wlr_box presentedSurfaceClip(const wlr_box& content) const;
     // A subsurface's own commit resets its buffer to its natural size; put it back at the presented scale.
     void refreshSubsurfaceCrop();
@@ -838,6 +862,10 @@ namespace andromeda {
     [[nodiscard]] bool settleTiledSizeRequest();
     // A layout size configure the client has not yet answered with a commit at that size.
     [[nodiscard]] bool tiledSizeRequestPending() const { return m_tiledSizeRequest.has_value(); }
+    // The last layout size configure is not acknowledged by a commit yet.
+    [[nodiscard]] bool tiledSizeRequestInFlight() const {
+      return m_tiledSizeRequest && !configureSettled(m_tiledSizeRequest->serial);
+    }
     // While windows_in owns a freshly admitted tiled view, presentation follows its final layout slot rather than the
     // client's possibly stale committed geometry. A later arrange can move its cached logical box independently.
     [[nodiscard]] bool tiledOpeningActive() const;
@@ -925,6 +953,8 @@ namespace andromeda {
     void resizeFloating(const wlr_box& box);
     void finishFloatingResize();
     void sendFloatingSize(int width, int height);
+    // Spots a client that redraws at a new size and leaves its window geometry at the old one (Electron).
+    void trackDeclaredGeometry();
     void commitFloatingSize();
     void clearFloatingSizeRequest();
     bool openingAnimationActive() const;
@@ -1216,6 +1246,9 @@ namespace andromeda {
     bool m_positioned = false;
     // The workspace's layout motion currently drives the presented box.
     bool m_layoutMotion = false;
+    // That motion brings the view onto its output, so it is about to show even while no pixel of it does.
+    bool m_arriving = false;
+    void stopLayoutMotion();
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
     struct TiledSizeRequest {
@@ -1227,6 +1260,11 @@ namespace andromeda {
       ClientSize baseBuffer;
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
+    // The declared geometry a redraw at another size left behind; void once the client declares another.
+    std::optional<wlr_box> m_staleGeometry;
+    // The window geometry and surface size of the last commit.
+    wlr_box m_declaredGeometry{};
+    ClientSize m_drawnSize{};
     float m_layoutMotionDirection = 1.0F;
     MotionAnchor m_layoutMotionAnchor{};
     // Inset a built-in windows_in style starts an opener at, interpolated to rest by the fade: a popin or zoom scale
@@ -1242,6 +1280,9 @@ namespace andromeda {
     // The dock icon a taskbar set for this window (foreign-toplevel set_rectangle), in layout coordinates: minimize
     // shrinks into it and restore grows out of it.
     std::optional<wlr_box> m_dockIconBox;
+    CloseSnapshotId m_minimizeSnapshot = kInvalidCloseSnapshot;
+    AnimatedValue m_restoreAlpha{1.0};
+    uint64_t m_restoreTransition = 0;
     // Changed only through transitionPlacement.
     Placement m_placement;
     std::optional<FloatRestore> m_snapRestore;
@@ -1269,6 +1310,8 @@ namespace andromeda {
     bool m_customFade = false;
     AnimatedColor m_borderColorAnim;
     AnimatedValue m_focusDim{1.0};
+    // 1 with focus, 0 without: what the title bar, tab bar and shadow cross on.
+    AnimatedValue m_focusLevel;
     float m_fadeAlpha = 1.0F;
     bool m_borderFocusedState = false;
     bool m_focusDimInitialized = false;
@@ -1281,7 +1324,7 @@ namespace andromeda {
     PresenceFacts m_presence;
     qos::Rule m_qosRule = qos::Rule::Normal;
     bool m_allowShortcutsInhibit = true;
-    float m_dragOpacity = 1.0F;
+    AnimatedValue m_dragOpacity{1.0};
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;

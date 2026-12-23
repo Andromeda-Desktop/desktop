@@ -17,8 +17,8 @@ struct ToplevelSurfaceConfig {
   std::uint32_t minHeight = 0;
   std::uint32_t maxWidth = 0; // 0: no maximum
   std::uint32_t maxHeight = 0;
-  std::string title = "Noctalia";
-  const char* appId = "dev.noctalia.Noctalia";
+  std::string title = "Andromeda";
+  const char* appId = "dev.andromeda.Settings";
   bool maximized = false; // asked before the first commit, so the first configure is already maximized
   // Transparent band around the window, outside its window geometry, for client-side resize (the GTK way).
   // Only while the window is free: maximized and fullscreen windows have none.

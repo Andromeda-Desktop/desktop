@@ -1,5 +1,6 @@
 #include "shell/bar/widgets/launcher_widget.h"
 
+#include "compositors/compositor_platform.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
@@ -13,8 +14,8 @@
 #include <cmath>
 #include <memory>
 
-LauncherWidget::LauncherWidget(wl_output* /*output*/, Options options)
-    : m_barGlyphId(std::move(options.glyph)),
+LauncherWidget::LauncherWidget(const CompositorPlatform& platform, Target target, Options options)
+    : m_platform(platform), m_target(target), m_barGlyphId(std::move(options.glyph)),
       m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)),
       m_iconSize(options.iconSize), m_cellSize(options.cellSize), m_pillWidth(options.pillWidth) {}
 
@@ -105,11 +106,19 @@ void LauncherWidget::fitCell(Node& node, Node& icon) const {
   icon.setPosition(std::round((w - icon.width()) * 0.5F), std::round((h - icon.height()) * 0.5F));
   node.setSize(w, h);
   m_lens->setSize(w, h);
-  m_lens->setRadius(std::min(w, h) * 0.5F);
+  m_lens->setRadius(resolvedBarCapsuleRadius(w, h));
+}
+
+bool LauncherWidget::targetOpen() const {
+  switch (m_target) {
+  case Target::Launcher: return PanelManager::instance().isOpenPanel("launcher");
+  case Target::Overview: return m_platform.hasOverviewState() && m_platform.isOverviewOpen();
+  }
+  return false;
 }
 
 void LauncherWidget::doUpdate(Renderer& /*renderer*/) {
-  const bool open = PanelManager::instance().isOpenPanel("launcher");
+  const bool open = targetOpen();
   if (m_label != nullptr) {
     // The pill keeps its capsule; an open launcher deepens it.
     if (open != m_pillOpen) {

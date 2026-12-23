@@ -76,12 +76,6 @@ public:
   [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
 
 private:
-  enum class TransitionRedirect {
-    Unrelated,
-    AlreadyTargeting,
-    Redirected,
-  };
-
   enum class PickWallpaper {
     Random,
     Previous,
@@ -128,13 +122,17 @@ private:
   [[nodiscard]] TextureCoverage textureCoverage(const WallpaperInstance& instance) const;
   // Re-targets every leased image of the instance after an output or fill mode change.
   void refreshTextureCoverage(WallpaperInstance& instance);
-  TransitionRedirect redirectActiveTransition(WallpaperInstance& instance, const std::string& path);
+  // Turns a running transition that has `path` at one of its ends towards it; false when it has not.
+  bool redirectActiveTransition(WallpaperInstance& instance, const std::string& path);
+  // Makes the picture on screen the source of the next transition.
+  void freezeTransition(WallpaperInstance& instance);
+  void releaseFrozenFrame(WallpaperInstance& instance);
   void startTransition(WallpaperInstance& instance);
   void startTransitionAnimation(WallpaperInstance& instance, float fromTime, WallpaperTransitionDirection direction);
   void finishTransition(WallpaperInstance& instance);
+  void settleTransition(WallpaperInstance& instance);
   void promotePendingWallpaper(WallpaperInstance& instance);
   void discardPendingWallpaper(WallpaperInstance& instance);
-  void runQueuedWallpaper(WallpaperInstance& instance);
   void updateRendererState(WallpaperInstance& instance);
   void releaseInstanceTextures(WallpaperInstance& inst);
 

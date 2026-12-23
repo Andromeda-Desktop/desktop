@@ -256,48 +256,14 @@ std::string Bar::toggleBarIpc(std::string_view args) {
   return "ok\n";
 }
 
-std::string Bar::toggleBarReserveSpaceIpc(std::string_view args) {
-  std::optional<std::string> barName;
-  std::optional<std::string> monitorSelector;
-  if (const auto parseError = parseBarVisibilityIpcArgs("bar-reserve-toggle", args, barName, monitorSelector)) {
-    return *parseError;
-  }
-
-  std::vector<BarInstance*> targets;
-  if (const auto collectError = collectBarIpcInstances(barName, monitorSelector, targets)) {
-    return *collectError;
-  }
-
-  for (BarInstance* instance : targets) {
-    if (instance != nullptr) {
-      instance->barConfig.reserveSpace = !instance->barConfig.reserveSpace;
-      syncBarExclusiveZone(*instance);
-    }
-  }
-  return "ok\n";
-}
-
-std::string Bar::setBarAutoHideIpc(std::string_view args) {
+std::string Bar::setBarHideIpc(std::string_view args) {
   if (m_config == nullptr) {
     return "error: config service not initialized\n";
   }
-
   const auto parts = noctalia::ipc::splitWords(args);
-  if (parts.empty() || parts.size() > 3) {
-    return "error: usage: bar-auto-hide-set <on|off|smart|true|false|1|0> [bar-name] [monitor-selector]\n";
-  }
-
-  const std::string& value = parts[0];
-  bool enabled = false;
-  bool smart = false;
-  if (value == "on" || value == "true" || value == "1") {
-    enabled = true;
-  } else if (value == "off" || value == "false" || value == "0") {
-    enabled = false;
-  } else if (value == "smart") {
-    smart = true;
-  } else {
-    return "error: invalid value (use on/off/smart, true/false, 1/0)\n";
+  const auto hide = parts.empty() || parts.size() > 3 ? std::nullopt : enumFromKey(kChromeHidings, parts[0]);
+  if (!hide.has_value()) {
+    return "error: usage: bar-hide-set <never|covered|always> [bar-name] [monitor-selector]\n";
   }
 
   std::optional<std::string> barName;
@@ -314,92 +280,28 @@ std::string Bar::setBarAutoHideIpc(std::string_view args) {
     return *collectError;
   }
 
-  auto applyTransientAutoHide = [this, enabled, smart](BarInstance& instance) {
-    auto applySurfaceSpec = [this](BarInstance& inst) {
-      if (inst.surface == nullptr) {
-        return;
-      }
-      const auto spec = computeBarSurfaceSpec(inst.barConfig, m_config->config().shell.shadow);
-      inst.surface->setMargins(spec.marginTop, spec.marginRight, spec.marginBottom, spec.marginLeft);
-      inst.surface->requestSize(spec.surfaceWidth, spec.surfaceHeight);
-    };
-
-    instance.ipcLayoutReleased = false;
-    instance.autoHideDisablePending = false;
-    instance.autoHideDelayTimer.stop();
-    instance.animations.cancelForOwner(instance.slideRoot);
-
-    const bool wasAutoHide = instance.barConfig.autoHide;
-    instance.barConfig.autoHide = enabled;
-    instance.barConfig.smartAutoHide = smart;
-
-    if (enabled || smart) {
-      applySurfaceSpec(instance);
-      if (instance.slideRoot != nullptr) {
-        instance.slideRoot->setOpacity(1.0F);
-      }
-      const bool suppressAutoHide =
-          (m_autoHideSuppressionCallback != nullptr) ? m_autoHideSuppressionCallback(instance) : false;
-      if (instance.pointerInside || instance.attachedPopupCount > 0 || suppressAutoHide) {
-        revealAutoHideBar(instance);
-      } else {
-        startHideFadeOut(instance, true);
-      }
-      return;
-    }
-
-    // A hidden auto-hide bar slides in first and turns auto-hide off once shown; until then it stays an auto-hide bar.
-    if (wasAutoHide && !barSettledShown(instance)) {
-      const float current = instance.hideOpacity;
-      instance.barConfig.autoHide = true;
-      instance.autoHideDisablePending = true;
-      const auto settled = [this, inst = &instance, applySurfaceSpec] {
-        inst->autoHideDisablePending = false;
-        inst->barConfig.autoHide = false;
-        applySurfaceSpec(*inst);
-        syncBarSlideLayerTransform(*inst);
-        syncBarAutoHideInputRegion(*inst);
-        syncBarSurfaceChrome(*inst);
-        if (inst->surface != nullptr) {
-          inst->surface->requestRedraw();
-        }
-        finishAutoLayerTransition(*inst);
-      };
-      autoLayerMotionStarted(instance);
-      if (!slideOnCompositor(instance, true, settled)) {
-        instance.slideAnimId = instance.animations.drive(
-            instance.slideAnimId, current, 1.0F, Style::spring(Tokens::springMove),
-            [this, inst = &instance](float v) {
-              inst->hideOpacity = v;
-              syncBarSlideLayerTransform(*inst);
-              syncBarSurfaceChrome(*inst);
-            },
-            settled, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
-        );
-      }
-      if (instance.surface != nullptr) {
-        instance.surface->requestRedraw();
-      }
-      return;
-    }
-
-    instance.barConfig.autoHide = false;
-    instance.autoHideDisablePending = false;
-    instance.hideOpacity = 1.0F;
-    if (instance.slideRoot != nullptr) {
-      instance.slideRoot->setOpacity(1.0F);
-    }
-    applySurfaceSpec(instance);
-    syncBarSlideLayerTransform(instance);
-    syncBarAutoHideInputRegion(instance);
-    syncBarSurfaceChrome(instance);
-    if (instance.surface != nullptr) {
-      instance.surface->requestRedraw();
-    }
-  };
-
   for (BarInstance* instance : targets) {
-    applyTransientAutoHide(*instance);
+    if (instance->surface == nullptr || instance->barConfig.hide == *hide) {
+      continue;
+    }
+    instance->ipcLayoutReleased = false;
+    instance->animations.cancelForOwner(instance->slideRoot);
+    instance->barConfig.hide = *hide;
+    instance->forcedHidden = false;
+    instance->hideOpacity = 1.0F;
+    for (auto& piece : instance->pieces) {
+      piece.anim = 0;
+      piece.wanted = true;
+      piece.shown = 1.0F;
+    }
+    const auto spec = computeBarSurfaceSpec(instance->barConfig, m_config->config().shell.shadow);
+    instance->surface->setMargins(spec.marginTop, spec.marginRight, spec.marginBottom, spec.marginLeft);
+    instance->surface->requestSize(spec.surfaceWidth, spec.surfaceHeight);
+    instance->surface->requestLayout();
+    syncBarSlideLayerTransform(*instance);
+    syncBarAutoHideInputRegion(*instance);
+    syncBarSurfaceChrome(*instance);
+    updateHiding(*instance);
   }
   return "ok\n";
 }
@@ -522,12 +424,8 @@ void Bar::registerIpc(IpcService& ipc) {
     return toggleBarIpc(args);
   });
 
-  ipc.bind(noctalia::cli::msg::barReserveToggle, [this](const std::string& args) -> std::string {
-    return toggleBarReserveSpaceIpc(args);
-  });
-
-  ipc.bind(noctalia::cli::msg::barAutoHideSet, [this](const std::string& args) -> std::string {
-    return setBarAutoHideIpc(args);
+  ipc.bind(noctalia::cli::msg::barHideSet, [this](const std::string& args) -> std::string {
+    return setBarHideIpc(args);
   });
 
   ipc.bind(noctalia::cli::msg::barLayerSet, [this](const std::string& args) -> std::string {

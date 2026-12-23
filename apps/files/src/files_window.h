@@ -23,6 +23,7 @@
 #include "system/launch_context.h"
 #include "phone_page.h"
 #include "storage_page.h"
+#include "window_toast.h"
 #include "ui/files/file_browser.h"
 
 #include <nlohmann/json_fwd.hpp>
@@ -71,7 +72,8 @@ public:
     buildPlaces();
     loadTrash();
   }
-  void searchAnswered(const std::string& text, const std::vector<std::shared_ptr<const FileInfo>>& rows);
+  void searchAnswered(const std::filesystem::path& folder, const std::string& text,
+                      const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
   void goTag(const std::string& tag);
   void openTagManager(); // the Tags sheet (mockup §17)
@@ -337,8 +339,11 @@ private:
   std::string m_tagShown; // the tag whose listing shows, re-listed when the index walks again
   std::shared_ptr<class TagManagerSheet> m_tagManager;
   std::unique_ptr<class TerminalPane> m_terminal; // kept while hidden, as Dolphin keeps its session
-  // An exited pane whose nodes are still in the scene: their input callbacks reach it until the next build replaces them.
+  // An ended pane that still slides out: its nodes' input callbacks reach it until they leave the scene.
   std::unique_ptr<class TerminalPane> m_terminalRetired;
+  void addTerminal(Renderer& renderer, float width, float height);
+  void dropTerminal();
+  void closeTerminal();
   // Tag renames and deletes on files run one at a time, each after a fresh walk, so a second edit sees the first.
   struct TagFileOp {
     std::string tag;
@@ -367,15 +372,39 @@ private:
   // Split view (F3, FILES-UI-SPEC §13): pane 1 exists only while split. m_browser is the active pane: it takes the
   // keys, the header accessory, the title, the path bar and the status.
   std::array<std::unique_ptr<FileBrowser>, 2> m_panes;
-  std::unique_ptr<FileBrowser> m_retiredPane;
+  // A pane that slides out. It lives until its nodes have left the scene, so its listeners (folder peeks, thumbnails)
+  // never reach freed ones; until then F3 brings it back. m_panes[0] is the pane that stays.
+  struct ClosingPane {
+    std::unique_ptr<FileBrowser> pane;
+    std::size_t slot = 1;  // its side in the scene
+    bool active = false;   // it was the active pane
+    bool compared = false; // Compare was on
+  };
+  std::optional<ClosingPane> m_closingPane;
+  std::optional<std::size_t> m_arrivingPane; // slides in: F3 sends it back out
+  [[nodiscard]] std::vector<FileBrowser*> browsers() const; // with the one that slides out
+  [[nodiscard]] FileBrowser* paneIn(std::size_t slot) const; // by its side in the scene
   FileBrowser* m_browser = nullptr;
   std::size_t m_activePane = 0;
   FileBrowser::Host m_host; // copied into each pane, with its own `pressed`
   void makePane(std::size_t index);
   void toggleSplit();
+  void closePane(std::size_t slot);
+  void reopenPane();
+  void dropClosedPane();
+  void animateSplit(float target);
+  void beginPaneSlide();
   void setActivePane(std::size_t index);
   void refreshSplitStatus();
-  [[nodiscard]] std::unique_ptr<Node> buildPanes(float scale);
+  [[nodiscard]] std::unique_ptr<class PaneStack> buildPanes();
+  void addPane(FileBrowser& pane, std::size_t slot);
+  void refreshHeader();
+  void releaseFocus(const Node* part);
+  // The scene's panes, set by buildPanes().
+  class PaneStack* m_stack = nullptr;
+  class FilePanes* m_filePanes = nullptr;
+  Flex* m_paneBars = nullptr; // the path bars, one per pane; the active one shows
+  bool m_hoverStale = false; // the next layout finds what is under the pointer
   // Drops: the pane under the point; our own drag's paths, whichever pane started it.
   std::optional<FileBrowser::DropTarget> dragOver(float x, float y);
   [[nodiscard]] const std::vector<std::filesystem::path>& draggedPaths() const;
@@ -433,19 +462,21 @@ private:
   bool m_detailsFits = false;
   bool m_detailsMeasured = false;
   bool m_detailsOverlay = false;
-  float m_detailsSlideWidth = 0.0F;
   std::string_view m_detailsKey = "/files/show_details";
   void animateDetails(float target);
+  void addDetails(float width);
+  void syncDetails();
+  void showPanes();
+  void syncPaneButtons();
+  std::weak_ptr<Button*> m_detailsButton; // live while the header has them
+  std::weak_ptr<Button*> m_terminalButton;
   float m_detailsMix = 1.0F;    // the shown share of the details pane (slide)
   float m_detailsTarget = 1.0F;
   AnimationManager::Id m_detailsAnim = 0;
-  class SlideClip* m_detailsClip = nullptr;
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
-  class SlideClip* m_terminalClip = nullptr;
-  float m_splitMix = 1.0F;
+  float m_splitAway = 1.0F; // FilePanes::show: 1 while there is no split
   AnimationManager::Id m_splitAnim = 0;
-  Node* m_splitNode = nullptr;
   bool m_resizeJobs = false;
   // Files shows the path in its header, where it is also typed; the pickers keep the Go to Folder sheet, and Photos has
   // no path.
@@ -493,9 +524,10 @@ private:
   // Per job, the k of the last question this window closed: its State can read "conflict" until the daemon moves on.
   std::map<std::string, std::uint64_t> m_conflictClosed;
   bool m_applyToAll = false;
-  std::string m_toast;
-  std::function<void()> m_toastAction;
-  std::string m_toastActionLabel;
+  WindowToast m_toast;
+  void syncToast();
+  void refreshSearches();
+  Timer m_searchTimer;
   Timer m_toastTimer;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.
   static constexpr auto kPillDelay = std::chrono::milliseconds(500);

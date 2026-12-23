@@ -1,5 +1,5 @@
 // The validator and the settings GUI must agree on which keys a plugin widget accepts.
-// Generic bar-widget settings (scale, color, anchor, capsule_*, ...) are applied to plugin
+// Generic bar-widget settings (scale, color, capsule, ...) are applied to plugin
 // widgets at runtime and written by the GUI, so the validator schema has to list them too,
 // or `noctalia config validate` warns "unknown setting" about its own output.
 #include "scripting/plugin_registry.h"
@@ -79,8 +79,7 @@ int main() {
   ok = expect(hasKey(schema, "metric"), "manifest setting should stay in the schema") && ok;
   ok = expect(hasKey(schema, "enable_scroll"), "host scroll gate should stay in the schema") && ok;
   for (const std::string_view key :
-       {"enabled", "anchor", "interactive", "scale", "font_scale", "color", "icon_color", "capsule", "capsule_fill",
-        "capsule_padding", "actions"}) {
+       {"enabled", "interactive", "scale", "color", "capsule", "capsule_fill", "actions"}) {
     ok = expect(hasKey(schema, key), "common widget setting missing from the plugin widget schema") && ok;
     if (!hasKey(schema, key)) {
       std::println(stderr, "  missing key: {}", key);

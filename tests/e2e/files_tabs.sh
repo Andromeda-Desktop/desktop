@@ -50,6 +50,11 @@ settle() { run "$ANDROMEDA" settle > /dev/null; }
 wait_log 0 "geometry tab 0 " || fail "one tab shows no tab strip"
 wait_log 0 "geometry tab-add " || fail "the strip has no + button"
 ! grep -q "geometry tab-close" "$LOG" || fail "the only tab has a close button"
+m=$(mark); keys tap 102 tap 28 # Home, Enter
+wait_log "$m" "geometry tab 0 beta " || fail "the only tab does not follow the folder"
+keys mod alt tap 105 mod none
+wait_log "$m" "geometry tab 0 alpha " || fail "the only tab does not go back with the folder"
+settle
 
 # Ctrl+Enter opens the selected folder in a tab beside this one; the menu's Duplicate Tab copies one.
 P move $(at "item beta") click 272

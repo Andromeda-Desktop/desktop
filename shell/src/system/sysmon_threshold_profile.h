@@ -23,9 +23,6 @@ namespace noctalia::sysmon {
   struct ThresholdProfile {
     double activityDefault = 50.0;
     double criticalDefault = 100.0;
-    double minValue = 0.0;
-    double maxValue = 100.0;
-    double step = 1.0;
   };
 
   [[nodiscard]] constexpr ThresholdProfile thresholdProfile(Stat stat) {
@@ -35,7 +32,7 @@ namespace noctalia::sysmon {
     case Stat::CpuTemp:
       return ThresholdProfile{.activityDefault = 60.0, .criticalDefault = 85.0};
     case Stat::CpuFreq:
-      return ThresholdProfile{.activityDefault = 2.5, .criticalDefault = 4.5, .maxValue = 8.0, .step = 0.1};
+      return ThresholdProfile{.activityDefault = 2.5, .criticalDefault = 4.5};
     case Stat::GpuTemp:
       return ThresholdProfile{.activityDefault = 60.0, .criticalDefault = 85.0};
     case Stat::GpuUsage:
@@ -54,9 +51,7 @@ namespace noctalia::sysmon {
       return ThresholdProfile{.activityDefault = 80.0, .criticalDefault = 95.0};
     case Stat::NetRx:
     case Stat::NetTx:
-      return ThresholdProfile{
-          .activityDefault = 1.0, .criticalDefault = 50.0, .minValue = 0.0, .maxValue = 100.0, .step = 0.1
-      };
+      return ThresholdProfile{.activityDefault = 1.0, .criticalDefault = 50.0};
     }
     return ThresholdProfile{};
   }

@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace command_palette {
+namespace desk::palette {
 
   namespace {
 
@@ -22,10 +22,10 @@ namespace command_palette {
     return Fuzzy{static_cast<float>(found->score), std::move(found->positions)};
   }
 
-  std::vector<Match> rank(std::string_view query, std::span<const Item> items) {
+  std::vector<Match> rank(std::string_view query, std::span<const Item> items, bool themePrefix) {
     constexpr std::string_view kThemePrefix = "theme";
     bool themesOnly = false;
-    if (query.size() >= kThemePrefix.size() &&
+    if (themePrefix && query.size() >= kThemePrefix.size() &&
         std::ranges::equal(query.substr(0, kThemePrefix.size()), kThemePrefix, [](char a, char b) {
           return lower(static_cast<unsigned char>(a)) == static_cast<char32_t>(b);
         })) {
@@ -41,15 +41,17 @@ namespace command_palette {
       if (auto m = fuzzy(query, item.label)) {
         out.push_back({.item = i, .score = m->score, .hits = std::move(m->hits)});
       } else if (auto s = item.sub.empty() ? std::nullopt : fuzzy(query, item.sub)) {
-        out.push_back({.item = i, .score = s->score - 1.0F, .subHits = std::move(s->hits)});
+        out.push_back({.item = i, .score = s->score - 1.0F, .subHits = std::move(s->hits), .tier = item.subAtEnd ? 1 : 0});
+      } else if (const auto t = item.terms.empty() ? std::nullopt : fuzzy(query, item.terms)) {
+        out.push_back({.item = i, .score = t->score, .tier = 2});
       }
     }
     std::ranges::stable_sort(out, [&](const Match& a, const Match& b) {
       const bool aOff = !items[a.item].off.empty();
       const bool bOff = !items[b.item].off.empty();
-      return aOff != bOff ? bOff : a.score > b.score;
+      return aOff != bOff ? bOff : a.tier != b.tier ? a.tier < b.tier : a.score > b.score;
     });
     return out;
   }
 
-} // namespace command_palette
+} // namespace desk::palette

@@ -15,7 +15,7 @@ namespace andromeda {
   class GesturePhysics {
   public:
     // Travel in either direction before a gesture commits to one axis.
-    static constexpr double kAxisLock = 16.0;
+    [[nodiscard]] static double axisLock() { return Tokens::motionSlop; }
 
     // Past either end of a step the fingers keep moving while the content lags further and further behind: the extra
     // travel approaches `limit` steps without ever reaching it, and the derivative of that curve is how much of the
