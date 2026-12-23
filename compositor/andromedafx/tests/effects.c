@@ -3279,8 +3279,8 @@ static bool test_blur_backdrop_damage(struct fixture* fixture) {
   return ok;
 }
 
-// Two glass nodes at one strength over a still backdrop share one whole-output blur. A small backdrop change far from
-// one node, then a move of that node, blurs only what the change touched: not the whole output again.
+// Two glass nodes at one strength over a still backdrop share one stored blur. A small backdrop change far from one
+// node, then a move of that node, blurs only what the change touched.
 static bool test_blur_strength_partial(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
@@ -3301,7 +3301,7 @@ static bool test_blur_strength_partial(struct fixture* fixture) {
   }
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
   bool ok = true;
-  // Settle, then a move at the held strength over the still backdrop fills the whole output once.
+  // Settle, then a move at the held strength over the still backdrop blurs a margin around the node, here all of it.
   for (int f = 0; ok && f < 4; f++) {
     ok = blur_model_render(fixture, output, pixels);
   }
