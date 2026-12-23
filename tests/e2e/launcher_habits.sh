@@ -14,6 +14,7 @@ if [[ -e $ROOT/compositor/build-debug/andromeda_data_dir.h ]] &&
 fi
 boot_headless 1
 
+export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '
   WAIT_S=5
   conf=$HOME/.local/state/andromeda/shell/overrides.toml
