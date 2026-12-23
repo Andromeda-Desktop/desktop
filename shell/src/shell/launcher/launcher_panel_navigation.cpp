@@ -960,6 +960,12 @@ std::vector<LauncherResult> LauncherPanel::providerOverviewResults(std::string_v
 void LauncherPanel::applyActiveCategory() {
   m_confirm.clear(); // the rows are rebuilt, the asking one too
   m_results.clear();
+  if (m_browserMode && !pillExpanded()) {
+    // The bare field lists nothing, so Enter must not open the first app of a list nobody sees.
+    m_selectedIndex = 0;
+    refreshResults();
+    return;
+  }
   if (m_view.providerViewId() == kSessionProviderId || suggesting()) {
     m_results = m_allResults;
     m_selectedIndex = 0;
