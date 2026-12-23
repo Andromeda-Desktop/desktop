@@ -85,8 +85,8 @@ echo "pass field"
 
 # A folder dragged onto a part of the path.
 read -r x y <<< "$(at "item gamma")"
-m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" pause 80 press 272 pause 80 move $((x + 20)) $((y - 10)) pause 60 \
-  move $((x + 40)) $((y - 40)) pause 60 move $(seg "$A") pause 200 release 272 > /dev/null
+m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" pause 80 press 272 pause 200 move $((x + 20)) $((y - 10)) pause 200 \
+  move $((x + 40)) $((y - 40)) pause 200 move $(seg "$A") pause 450 release 272 > /dev/null
 wait_log "$m" "drop target $A\$" || fail "alpha in the path is no drop target"
 echo "pass drop"
 
