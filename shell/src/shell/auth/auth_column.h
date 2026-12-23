@@ -6,6 +6,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
 #include "shell/auth/greeting_line.h"
+#include "shell/auth/logo_mark.h"
 
 #include <array>
 #include <cstddef>
@@ -145,6 +146,13 @@ public:
     bool greetingMotion = true;
     // A play is on its way: the greeting stays hidden until greetingPlay moves.
     bool greetingWaiting = false;
+    // The Andromeda logo above the clock (logo_mark.h). A new logoPlay plays it once from the start, with logoPeeks the
+    // login screen's longer version; logoMotion off fades it in instead. logoWaiting hides it until logoPlay moves.
+    bool logo = false;
+    std::uint32_t logoPlay = 0;
+    bool logoPeeks = false;
+    bool logoMotion = true;
+    bool logoWaiting = false;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -174,8 +182,8 @@ public:
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
   // Empty unless the state asks for glass and a clock line shows (after layout()).
   [[nodiscard]] GlassMask clockGlassMask(Renderer& renderer) const;
-  // A key press or touch: a playing greeting jumps to its end.
-  void finishGreeting();
+  // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
+  void finishIntro();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
@@ -299,6 +307,10 @@ private:
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;
+  LogoMark m_logo;
+  std::uint32_t m_logoPlayed = 0;
+  // The greeting's play waits for its turn in the logo's.
+  bool m_greetingAfterLogo = false;
   Rect m_capsuleRect;
   float m_shakeAmplitude = 8.0F;
 };

@@ -30,6 +30,14 @@ std::string lockFontFamily(std::string_view file, std::string_view family) {
 
 std::string clockFontFamily(const ClockStyle& clock) { return lockFontFamily(clock.file, clock.family); }
 
+void fillAuthLogo(AuthColumn::State& state, const AuthLogoOptions& options) {
+  state.logo = options.enabled;
+  state.logoPlay = options.play;
+  state.logoPeeks = options.peeks;
+  state.logoMotion = options.motion;
+  state.logoWaiting = options.waiting;
+}
+
 void fillAuthGreeting(AuthColumn::State& state, const AuthGreetingOptions& options) {
   state.greetingText = options.enabled ? greetingTextClean(options.text) : std::string{};
   if (state.greetingText.empty()) {

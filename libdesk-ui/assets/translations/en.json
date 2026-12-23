@@ -4421,6 +4421,10 @@
           "label": "Owner Message",
           "description": "Shown under the password field, for example a phone number if the device is lost"
         },
+        "logo": {
+          "label": "Andromeda Logo",
+          "description": "Above the clock; it comes to life at startup and after sleep"
+        },
         "greeting": {
           "label": "Greeting",
           "description": "Your own short text between the clock and the password field, played with an animation"

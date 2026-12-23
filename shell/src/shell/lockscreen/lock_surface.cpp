@@ -777,8 +777,8 @@ void LockSurface::setLockedState(bool locked) {
     }
     focusPasswordField();
   } else {
-    m_greetingAfterEnter = false;
-    m_greetingHeld = false;
+    m_introAfterEnter = {};
+    m_introHeld = {};
     m_inputDispatcher.setFocus(nullptr);
   }
   requestUpdate();
@@ -1112,7 +1112,7 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     const auto x = static_cast<float>(event.sx);
     const auto y = static_cast<float>(event.sy);
     if (m_locked && pressed) {
-      finishGreeting();
+      finishIntro();
     }
     // The inhibitor alert is modal: it takes every press until Cancel or the destructive button.
     if (m_locked && pressed && m_alert.shown()) {
@@ -1227,7 +1227,7 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
     wakeGlance();
     // A modifier still held from the lock shortcut, or a key's repeat, does not end the greeting; a typed key does.
     if (!event.repeat && !KeySymbol::isModifier(event.sym)) {
-      finishGreeting();
+      finishIntro();
     }
   }
   if (m_locked
@@ -1358,15 +1358,14 @@ void LockSurface::beginEnterAnimation() {
 }
 
 void LockSurface::notifyTransitionStateChanged() {
-  if (m_greetingAfterEnter && !enterTransitionShowing()) {
-    m_greetingAfterEnter = false;
+  if (m_introAfterEnter.any() && !enterTransitionShowing()) {
+    const LockIntro intro = std::exchange(m_introAfterEnter, {});
     // An unlock that ends the transition drops the waiting play.
     if (m_locked
         && m_transitionPhase != TransitionPhase::Exiting
         && m_transitionPhase != TransitionPhase::ExitEndpoint
         && m_transitionPhase != TransitionPhase::ExitComplete) {
-      ++m_greetingPlay;
-      requestLayout();
+      startIntro(intro);
     }
   }
   if (m_transitionCallback) {
@@ -1915,10 +1914,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                                      : "lockscreen.glance-hint-face"
     );
     fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
-    fillAuthGreeting(state, lockGreetingOptions(lock, m_greetingPlay, m_greetingHeld || m_greetingAfterEnter));
-    // Typing (on any display) ends a playing greeting at once.
+    fillAuthGreeting(
+        state, lockGreetingOptions(lock, m_greetingPlay, m_introHeld.greeting || m_introAfterEnter.greeting)
+    );
+    fillAuthLogo(state, lockLogoOptions(lock, m_logoPlay, m_introHeld.logo || m_introAfterEnter.logo));
+    // Typing (on any display) ends a playing greeting and logo at once.
     if (typing) {
-      andromeda.column.finishGreeting();
+      andromeda.column.finishIntro();
     }
     if (m_authExtras.passwordOnly) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
@@ -1973,6 +1975,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .scale = scale,
       .pointerMoved = m_pointerMoved,
       .greeting = !state.greetingText.empty(),
+      .logo = state.logo,
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
   };
@@ -2194,25 +2197,37 @@ AuthGreetingOptions lockGreetingOptions(const LockscreenConfig& lock, std::uint3
   };
 }
 
-void LockSurface::playGreeting() {
-  m_greetingHeld = false;
-  // Under the enter transition the greeting would play behind the cover; it starts once the lock screen shows, and
-  // stays hidden until then.
+AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting) {
+  return {
+      .enabled = lock.logo,
+      .motion = MotionService::instance().enabled() && !MotionService::instance().reduced(),
+      .play = play,
+      .waiting = waiting,
+  };
+}
+
+void LockSurface::playIntro(LockIntro intro) {
+  m_introHeld = {};
+  // Under the enter transition it would play behind the cover; it starts once the lock screen shows, and stays hidden
+  // until then.
   if (enterTransitionShowing()) {
-    m_greetingAfterEnter = true;
+    m_introAfterEnter = intro;
     requestLayout();
     return;
   }
-  m_greetingAfterEnter = false;
-  ++m_greetingPlay;
+  m_introAfterEnter = {};
+  startIntro(intro);
+}
+
+void LockSurface::startIntro(LockIntro intro) {
+  m_greetingPlay += intro.greeting ? 1U : 0U;
+  m_logoPlay += intro.logo ? 1U : 0U;
   requestLayout();
 }
 
-void LockSurface::holdGreeting() {
-  if (!m_greetingHeld) {
-    m_greetingHeld = true;
-    requestLayout();
-  }
+void LockSurface::holdIntro(LockIntro intro) {
+  m_introHeld = intro;
+  requestLayout();
 }
 
 bool LockSurface::enterTransitionShowing() const noexcept {
@@ -2228,9 +2243,9 @@ bool LockSurface::enterTransitionShowing() const noexcept {
   }
 }
 
-void LockSurface::finishGreeting() {
+void LockSurface::finishIntro() {
   if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene)) {
-    andromeda->column.finishGreeting();
+    andromeda->column.finishIntro();
   }
 }
 
