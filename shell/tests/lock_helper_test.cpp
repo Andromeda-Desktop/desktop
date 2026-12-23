@@ -221,6 +221,13 @@ int main(int argc, char* argv[]) {
   TEST_CHECK(top[2] > 180 && top[0] < 80);
   TEST_CHECK(bottom[0] > 180 && bottom[2] < 80);
 
+  // The video is one second at 10 fps: 25 frames need two loops.
+  for (int frame = 0; frame < 25; ++frame) {
+    clients[3].releaseFrame();
+    pump(clients, deadline, [&] { return clients[3].frame().has_value(); });
+    TEST_CHECK(clients[3].frame().has_value());
+  }
+
   // A paused slot sends nothing, even when asked; resuming brings the next frame.
   clients[1].setPaused(true);
   clients[1].releaseFrame();
