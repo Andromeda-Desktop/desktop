@@ -222,6 +222,7 @@ int main() {
     // A cleared card goes at once and comes back with Undo; so does the whole list.
     TEST_CHECK(center.label("Undo") == nullptr);
     center.hover(*center.label("Sita"));
+    center.settle();
     center.click(*center.glyph("x"));
     TEST_CHECK(center.label("Sita") == nullptr && center.label("Undo") != nullptr && notifications.history().size() == 2);
     center.click(*center.label("Undo"));
