@@ -29,10 +29,11 @@ done
 DEV_TERMINAL=$ROOT/apps/terminal/build/andromeda-terminal
 TERMINAL=${NESTED_TERMINAL:-$([[ -x $DEV_TERMINAL ]] && echo "$DEV_TERMINAL" || command -v foot || command -v andromeda-terminal || true)}
 [[ -n $TERMINAL ]] || { echo "no terminal to open inside the nested desktop (foot or andromeda-terminal)" >&2; exit 1; }
-# This build's own launcher files and shell command come first: the installed ones can carry another app id or speak to
-# another socket, and then the dock and the launcher open nothing.
+# This build's own launcher files and shell command, the old name included, come first: the installed ones can carry
+# another app id or speak to another socket, and then the dock and the launcher open nothing.
 mkdir -p "$RUNTIME/bin" "$RUNTIME/share/applications"
 ln -s "$NOCTALIA" "$RUNTIME/bin/andromeda-shell"
+ln -s "$NOCTALIA" "$RUNTIME/bin/noctalia"
 ln -s "$ROOT"/libdesk-ui/assets/*.desktop "$RUNTIME/share/applications/"
 # The user's compositor config without its autostart (the shell starts below). The compositor reads settings.toml
 # beside its -c config, so the glass style and sliders need a copy there too.

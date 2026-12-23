@@ -219,6 +219,7 @@ namespace andromeda::ov {
       int itemHeight = 0;
       std::string header; // markup; empty: none
       std::vector<MenuItem> items{};
+      bool symbols = false; // some row has a symbol: every text leaves room for one
     };
     // One menu on its own glass. Its parts are kept at rest, relative to the box, and drawn through `grow`, so the
     // last content Returns after its owner closed it.
