@@ -136,6 +136,7 @@ namespace andromeda {
         SD_BUS_PROPERTY("Presenting", "b", getPresenting, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Idle", "b", getIdle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_PROPERTY("Activity", "s", getActivity, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+        SD_BUS_PROPERTY("DriversAwake", "b", getDriversAwake, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
         SD_BUS_VTABLE_END,
     };
     const auto named = [](sd_bus_message* reply, void* /*data*/, sd_bus_error* /*error*/) -> int {
@@ -213,6 +214,22 @@ namespace andromeda {
       (void)sd_bus_emit_properties_changed(m_bus.get(), kPath, kInterface, "Activity", nullptr);
       m_bus.sent();
     }
+  }
+
+  void AppsBus::setDriversAwake(bool awake) {
+    if (awake == m_driversAwake) {
+      return;
+    }
+    m_driversAwake = awake;
+    if (m_bus.get() != nullptr) {
+      (void)sd_bus_emit_properties_changed(m_bus.get(), kPath, kInterface, "DriversAwake", nullptr);
+      m_bus.sent();
+    }
+  }
+
+  int AppsBus::getDriversAwake(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                               const char* /*property*/, sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {
+    return sd_bus_message_append(reply, "b", static_cast<int>(static_cast<AppsBus*>(data)->m_driversAwake));
   }
 
   int AppsBus::getActivity(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,

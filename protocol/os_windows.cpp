@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <io.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -49,6 +51,8 @@ namespace andromeda::os {
   void atFork(void (*/*prepare*/)(), void (*/*parent*/)(), void (*/*child*/)()) {}
 
   std::FILE* openAppend(const std::filesystem::path& path) { return _wfopen(path.c_str(), L"abN"); }
+
+  void syncToDisk(std::FILE* file) { (void)_commit(_fileno(file)); }
 
   bool makeDirectory(const std::filesystem::path& dir, unsigned /*mode*/) {
     return CreateDirectoryW(dir.c_str(), nullptr) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;

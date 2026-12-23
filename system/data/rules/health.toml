@@ -102,3 +102,22 @@ params = { min_pct = 80, margin_pct = 5 }
 when = "sleep.hw_sleep_pct < min_pct"
 clear = "sleep.hw_sleep_pct >= min_pct + margin_pct"
 alert = { urgency = "low", text = "sleep_shallow" }
+
+# The machine woke, but a driver or a sleep script did not finish the wake; the desktop took its session back
+# (sleep_stall.rs).
+[[rule]]
+id = "power.sleep_stuck"
+scope = "session"
+priority = "automatic"
+when = "sleep.fault == 'stuck'"
+clear = "sleep.fault != 'stuck'"
+alert = { urgency = "normal", text = "sleep_stuck" }
+
+# An earlier boot went to sleep and never came back (sleep_report.rs).
+[[rule]]
+id = "power.sleep_unfinished"
+scope = "session"
+priority = "automatic"
+when = "sleep.fault == 'unfinished'"
+clear = "sleep.fault != 'unfinished'"
+alert = { urgency = "normal", text = "sleep_unfinished" }
