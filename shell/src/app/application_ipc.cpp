@@ -540,9 +540,7 @@ void Application::initIpc() {
 
   m_ipcService.bind(noctalia::cli::msg::notificationClearHistory, [this](const std::string&) -> std::string {
     m_notificationManager.clearHistory();
-    if (m_panelManager.isOpenPanel("control-center")) {
-      m_panelManager.refresh();
-    }
+    scheduleNotificationShellRefresh();
     return "ok\n";
   });
 

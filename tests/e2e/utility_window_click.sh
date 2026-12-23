@@ -80,6 +80,7 @@ with_noctalia '
   sleep 0.4
   grim "$OUT/desktop-menu.png"
   wtype -k End
+  wtype -k Up
   wtype -k Return
   raised "the desktop menu pick"
 '
