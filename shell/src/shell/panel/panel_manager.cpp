@@ -3130,7 +3130,7 @@ void PanelManager::syncGlassPieces(bool material) {
     }
     sendSheetStroke();
     reapplyBodyGlass();
-    if (m_sheetElevated && m_morphSettled && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
+    if (m_sheetElevated && (active || m_morphSettled) && !m_morphClipRunning && !m_cardClipRunning && !closing()) {
       restSheetClip();
     }
   }
@@ -4003,6 +4003,16 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   if (m_contentFit.animation != 0) {
     m_animations->cancel(m_contentFit.animation);
     m_contentFit.animation = 0;
+  }
+  if (piecesActive()) {
+    // No sheet shows an edge that could move, and the clip and shadow of the sheet before would cut and frame the pieces.
+    m_cardClipRunning = false;
+    restSheetClip();
+    if (setCardHeight(target)) {
+      placePanelChrome();
+    }
+    slideContent(slide, Style::spring(Tokens::springMove));
+    return true;
   }
   // Spring move, as the rows inside reflow (ListReflow).
   constexpr auto kCurve = DskSurfaceClient::Curve::SpringStandard;
