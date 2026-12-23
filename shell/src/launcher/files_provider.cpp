@@ -453,7 +453,7 @@ void FilesProvider::onPassage(std::string text) const {
   if (!m_passageAsked.has_value()) {
     return;
   }
-  kLog.debug("the line of a {} file: {} bytes", std::filesystem::path(m_passageAsked->first).extension().string(), text.size());
+  kLog.debug("the line of {}: {} bytes", Private{std::filesystem::path(m_passageAsked->first).filename().string()}, text.size());
   const bool found = !text.empty();
   m_passages.insert_or_assign(*std::exchange(m_passageAsked, std::nullopt), std::move(text));
   if (m_passageWanted.has_value() && m_passages.contains(*m_passageWanted)) {
