@@ -1,4 +1,7 @@
 #include "shell/live_activity/live_activity_island.h"
+
+#include "shell/notification_center/quiet_menu.h"
+#include "ui/controls/context_menu_popup.h"
 #include "i18n/i18n.h"
 #include "time/time_format.h"
 #include "shell/panel/panel_manager.h"
@@ -385,6 +388,8 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .body = n.hideContent ? std::string{} : n.body,
         .defaultAction = hasAction(n, "default"),
         .appName = shown == nullptr || shown->showAppName ? notificationDisplayAppName(n) : std::string{},
+        .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
+                .untilEpochSec = {}},
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
@@ -633,6 +638,7 @@ void LiveActivityIsland::ensureSurfaces() {
   for (auto it = m_instances.begin(); it != m_instances.end();) {
     if (dropInstance(*it)) {
       dropped.push_back(std::move(*it));
+      m_quietMenu.reset(); // it may hang from this surface
       it = m_instances.erase(it);
     } else {
       ++it;
@@ -780,6 +786,7 @@ void LiveActivityIsland::destroySurfaces() {
     m_transition.forget(inst->transitionId);
   }
   m_transition.flushRetiring();
+  m_quietMenu.reset();
   m_instances.clear();
   syncReply();
   syncBars();
@@ -2124,6 +2131,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   // The stroke lies over every face; it must not take the hits meant for the face buttons.
   ring->setHitTestVisible(false);
   auto restArea = ui::inputArea({
+      .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
       .onEnter =
           [this, instPtr](const InputArea::PointerData& d) {
             instPtr->onPrivacyDots = hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY);
@@ -2150,11 +2158,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           [this, instPtr](const InputArea::PointerData& d) {
             if (d.button == BTN_LEFT) {
               d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY) : bannerDragEnd(*instPtr);
+            } else if (d.button == BTN_RIGHT && d.pressed) {
+              openQuietMenu(*instPtr, d.sceneX, d.sceneY);
             }
           },
       .onClick =
           [this, instPtr](const InputArea::PointerData& d) {
-            if (std::exchange(instPtr->dragMoved, false)) {
+            if (d.button != BTN_LEFT || std::exchange(instPtr->dragMoved, false)) {
               return;
             }
             if (instPtr->morph.shown() == Face::Privacy) {
@@ -3972,7 +3982,39 @@ void LiveActivityIsland::syncBarShapes(Instance& inst) {
   }
 }
 
+void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
+  if (inst.morph.shown() != Face::Banner || !m_banner.has_value() || m_notifications == nullptr) {
+    return;
+  }
+  if (m_quietMenu == nullptr) {
+    m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setOnActivate([this, app = m_banner->app](const ContextMenuControlEntry& entry) {
+    if (entry.id < 0) {
+      return;
+    }
+    if (!quiet_menu::apply(*m_notifications, app, entry.id)) {
+      PanelManager::instance().openSettingsWindow("notifications", true);
+    } else if (m_notifications->appMute(app.app) != nullptr) {
+      // Its banners go now; the notification center keeps the notifications.
+      apply(m_queue.dropIf([&app](const BannerItem& b) { return !b.critical && b.app.app == app.app; }));
+    }
+  });
+  m_quietMenu->open(ContextMenuPopupRequest{
+      .entries = quiet_menu::entries(*m_notifications, m_banner->app),
+      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
+      .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
+      .pointerParentSurface = inst.surface.get(),
+      .placement = ContextMenuPopup::pointerPlacement(),
+  });
+}
+
 bool LiveActivityIsland::onPointerEvent(const PointerEvent& event) {
+  if (m_quietMenu != nullptr && m_quietMenu->isOpen() && m_quietMenu->onPointerEvent(event)) {
+    return true;
+  }
   bool consumed = false;
   for (auto& inst : m_instances) {
     if (inst->surface == nullptr || inst->sceneRoot == nullptr) {

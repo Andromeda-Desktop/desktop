@@ -1,5 +1,7 @@
 #include "shell/notification_center/notification_center_panel.h"
 
+#include "shell/notification_center/quiet_menu.h"
+
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -22,6 +24,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
 
+#include <linux/input-event-codes.h>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -61,6 +64,11 @@ namespace {
         .radius = Tokens::sizeControlS * 0.5F * scale,
         .onClick = std::move(onClick),
     });
+  }
+
+  // What a mute of this notification's app would hold.
+  AppMute muteOf(const Notification& n) {
+    return {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n), .untilEpochSec = {}};
   }
 
 } // namespace
@@ -168,6 +176,9 @@ std::string NotificationCenterPanel::contentKey() const {
   }
   for (const std::string& group : m_openGroups) {
     key += "+" + group;
+  }
+  for (const AppMute& mute : m_notifications->mutedApps()) {
+    key += std::format("!{}{}", mute.app, mute.untilEpochSec.value_or(0));
   }
   for (const std::uint32_t id : m_expanded) {
     key += std::format("~{}", id);
@@ -409,6 +420,24 @@ void NotificationCenterPanel::addGroup(Flex& list, const nc::Group& group) {
   list.addChild(std::move(column));
 }
 
+void NotificationCenterPanel::openQuietMenu(std::uint32_t id, const Node& anchor) {
+  const NotificationHistoryEntry* entry = m_notifications != nullptr ? m_notifications->findHistoryEntry(id) : nullptr;
+  if (entry == nullptr) {
+    return;
+  }
+  const AppMute app = muteOf(entry->notification);
+  PanelManager::instance().openPanelMenu(
+      quiet_menu::entries(*m_notifications, app), anchor, Tokens::componentMenuFixedWidth * contentScale(),
+      [this, app](std::int32_t choice) {
+        if (quiet_menu::apply(*m_notifications, app, choice)) {
+          requestRebuild();
+        } else {
+          PanelManager::instance().openSettingsWindow("notifications", true);
+        }
+      }
+  );
+}
+
 std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   const float scale = contentScale();
   const float tile = Tokens::sizeControlM * scale;
@@ -444,9 +473,14 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   entry.hover = std::make_shared<CardHover>();
   const float small = Tokens::typeFootnote.size * scale;
   const bool showAppName = m_config == nullptr || m_config->config().notification.showAppName;
+  // A quiet app says so on its cards, so its missing banners are no riddle.
+  std::string source = showAppName ? notificationDisplayAppName(n) : std::string{};
+  if (const AppMute* mute = m_notifications != nullptr ? m_notifications->appMute(muteOf(n).app) : nullptr; mute != nullptr) {
+    source += (source.empty() ? "" : " · ") + quiet_menu::untilText(*mute);
+  }
   auto top = ui::row(
       {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true},
-      ui::label({.text = showAppName ? notificationDisplayAppName(n) : std::string{}, .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
+      ui::label({.text = std::move(source), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1,
                  .flexGrow = 1.0F}),
       ui::label({.out = &entry.age, .text = nc::ageText(n), .fontSize = small, .color = colorSpecFromRole(ColorRole::Label2)})
   );
@@ -532,23 +566,36 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
                         ui::glyph({.glyph = entry.expanded ? "chevron-up" : "chevron-down", .glyphSize = Tokens::sizeSymbol * scale,
                                    .color = colorSpecFromRole(ColorRole::Label1)}));
   card->addChild(std::move(expand));
+  auto quiet = ui::row({.out = &entry.quiet, .align = FlexAlign::Center, .justify = FlexJustify::Center,
+                        .fill = colorSpecFromRole(ColorRole::Fill1), .radius = mark * 0.5F, .width = mark, .height = mark,
+                        .visible = false, .participatesInLayout = false},
+                       ui::glyph({.glyph = "bell-off", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
+  card->addChild(std::move(quiet));
   auto area = std::make_unique<InputArea>();
   area->setParticipatesInLayout(false);
   area->setCursorShape(CursorShape::Pointer);
+  area->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT));
   entry.area = area.get();
   Flex* clearPtr = entry.clear;
   Flex* expandPtr = entry.expand;
+  Flex* quietPtr = entry.quiet;
   Label* agePtr = entry.age;
-  const auto show = [clearPtr, expandPtr, agePtr, state = entry.hover](bool hover) {
+  const auto show = [clearPtr, expandPtr, quietPtr, agePtr, gap = Tokens::spaceP4 * scale, state = entry.hover](bool hover) {
     state->hovered = hover;
     clearPtr->setVisible(hover);
     expandPtr->setVisible(hover && state->expandable);
+    quietPtr->setVisible(hover);
+    quietPtr->setPosition((expandPtr->visible() ? expandPtr : clearPtr)->x() - gap - quietPtr->width(), clearPtr->y());
     agePtr->setOpacity(hover ? 0.0F : 1.0F);
     PanelManager::instance().requestRedraw();
   };
   area->setOnEnter([show](const InputArea::PointerData&) { show(true); });
   area->setOnLeave([show] { show(false); });
-  area->setOnClick([this, areaPtr = entry.area, clearPtr, expandPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
+  area->setOnClick([this, areaPtr = entry.area, clearPtr, expandPtr, quietPtr, actions = std::move(actions), id = n.id](const InputArea::PointerData& p) {
+    if (p.button == BTN_RIGHT) {
+      openQuietMenu(id, *quietPtr);
+      return;
+    }
     const auto on = [&p, areaPtr](const Node* node) {
       if (node == nullptr || !node->visible()) {
         return false;
@@ -568,6 +615,8 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
       requestRebuild();
     } else if (on(expandPtr)) {
       toggleExpanded(id);
+    } else if (on(quietPtr)) {
+      openQuietMenu(id, *quietPtr);
     } else {
       for (const auto& [button, key] : actions) {
         if (on(button)) {
@@ -694,11 +743,17 @@ void NotificationCenterPanel::doLayout(Renderer& renderer, float width, float he
     card.area->setPosition(0.0F, 0.0F);
     card.area->setSize(card.node->width(), card.node->height());
     const float inset = Tokens::spaceP8 * scale;
+    for (Flex* mark : {card.clear, card.expand, card.quiet}) {
+      mark->layout(renderer); // out of the card's flow, so nothing else centres its symbol
+    }
     card.clear->setPosition(card.node->width() - inset - card.clear->width(), inset);
     card.expand->setPosition(card.clear->x() - Tokens::spaceP4 * scale - card.expand->width(), inset);
     // Whether the text was cut is known only after this layout.
     card.hover->expandable = card.expanded || card.title->ellipsized() || (card.body != nullptr && card.body->ellipsized());
     card.expand->setVisible(card.hover->hovered && card.hover->expandable);
+    card.quiet->setPosition(
+        (card.expand->visible() ? card.expand : card.clear)->x() - Tokens::spaceP4 * scale - card.quiet->width(), inset
+    );
   }
   for (const Peek& peek : m_peeks) {
     // A back card `depth` steps deep: scaled about its bottom centre, its bottom edge `depth` steps under the front card's.

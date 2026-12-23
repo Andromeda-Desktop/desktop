@@ -1951,6 +1951,17 @@
       "button": "Copy {code}",
       "copied": "Copied"
     },
+    "quiet": {
+      "always": "Until I Turn It Back On",
+      "apps": "Quiet apps",
+      "hour": "For 1 Hour",
+      "on": "quiet",
+      "title": "Quiet {app}",
+      "tomorrow": "Until Tomorrow",
+      "unmute": "Show Its Pop-ups Again",
+      "unmute-short": "Unmute",
+      "until": "quiet until {time}"
+    },
     "inline-reply": {
       "button": "Reply",
       "failed": "Couldn't send",

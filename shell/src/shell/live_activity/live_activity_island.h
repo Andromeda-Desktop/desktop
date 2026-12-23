@@ -10,6 +10,7 @@
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
+#include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
@@ -28,6 +29,7 @@
 #include <unordered_set>
 #include <vector>
 
+class ContextMenuPopup;
 class Box;
 class Button;
 class CalendarService;
@@ -373,6 +375,7 @@ private:
     std::string body;
     bool defaultAction = false;
     std::string appName;
+    AppMute app; // the app as the quiet menu holds it
     std::string time;
     std::string icon;
     std::string desktopEntry;
@@ -441,6 +444,8 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
+  // The secondary click on a banner: quiet its app.
+  void openQuietMenu(Instance& inst, float x, float y);
   // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
   [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
   void placeBannerPeeks(Instance& inst);
@@ -583,6 +588,7 @@ private:
   std::size_t m_waiting = 0; // banners behind the shown one at the last apply()
   Timer m_callTimer;
   IconResolver m_iconResolver;
+  std::unique_ptr<ContextMenuPopup> m_quietMenu;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

@@ -1426,6 +1426,8 @@ if build_tests
     'network_qr',
     'focus',
     'focus_triggers',
+    'app_mutes',
+    'notification_center_panel',
     'notification_dnd',
     'notification_filter',
     'notification_history_dismiss',

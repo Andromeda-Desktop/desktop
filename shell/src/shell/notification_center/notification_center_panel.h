@@ -65,6 +65,7 @@ private:
     Flex* node = nullptr;
     InputArea* area = nullptr;
     Flex* clear = nullptr;
+    Flex* quiet = nullptr; // the bell mark beside the chevron: the menu that quiets this app
     Flex* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
     Label* age = nullptr;
     Label* title = nullptr;
@@ -104,6 +105,7 @@ private:
   void sendReply(std::uint32_t id, const std::string& text);
   // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
   void copyCode(std::uint32_t id);
+  void openQuietMenu(std::uint32_t id, const Node& anchor);
   void loadIcons(Renderer& renderer);
 
   NotificationManager* m_notifications = nullptr;
