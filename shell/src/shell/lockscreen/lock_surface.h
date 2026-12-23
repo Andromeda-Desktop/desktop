@@ -95,6 +95,8 @@ public:
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
+    // What the PAM stack asks for now in place of the password ("Verification code"); empty = the password.
+    std::string prompt;
     // The last error was a wrong password (shake), not a PAM error.
     bool rejected = false;
     bool face = false;

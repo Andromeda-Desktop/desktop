@@ -2,6 +2,7 @@
 
 #include "auth/biometric_activity.h"
 #include "auth/pam_authenticator.h"
+#include "auth/pam_prompt_channel.h"
 #include "capture/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
@@ -214,6 +215,11 @@ private:
   void handlePasswordEdited(const std::string& value);
   void tryAuthenticate();
   void handleAuthResult(LatestRequest::Ticket request, const PamAuthenticator::Result& result);
+  // The stack asks for more than the password: the field takes that answer next.
+  void showPamPrompt(
+      LatestRequest::Ticket request, const PamAuthenticator::Prompt& prompt, std::shared_ptr<PamPromptChannel> channel
+  );
+  void answerPamPrompt();
   void acceptBiometric();
   void invalidatePendingAuthentication();
   void startFingerprint();
@@ -280,6 +286,12 @@ private:
   std::uint32_t m_faceMisses = 0;
   std::uint32_t m_fingerprintMisses = 0;
   bool m_authenticating = false;
+  // A password check that waits for the user's answer to a prompt of the PAM stack.
+  struct PamPrompt {
+    std::string text;
+    std::shared_ptr<PamPromptChannel> channel;
+  };
+  std::optional<PamPrompt> m_pamPrompt;
   LatestRequest m_authRequest;
   LockLifecycle m_lifecycle;
   bool m_desktopCapturesPrimed = false;
