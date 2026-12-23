@@ -52,7 +52,7 @@ namespace andromeda {
   int Popup::pollBackdrops(const Output* output) {
     int recheckMs = 0;
     for (Popup* popup : livePopups()) {
-      if (popup->glassState() != nullptr && popup->parentOutput() == output) {
+      if ((popup->glassState() != nullptr || popup->m_look.running()) && popup->parentOutput() == output) {
         const int ms = popup->pollBackdrop();
         recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs;
       }
@@ -74,6 +74,52 @@ namespace andromeda {
     return state != nullptr && !state->shapes.empty() ? state : nullptr;
   }
 
+  void Popup::syncInks() {
+    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_popup->base->surface) : nullptr;
+    if (state == nullptr) {
+      return;
+    }
+    const wlr_box& geometry = m_popup->base->geometry;
+    const RolePieces read = readRolePieces(state, geometry, m_announced);
+    m_inks.sync(read.pieces, configInkRules());
+    if (read.goesOnOver) {
+      m_inks.choose(*read.goesOnOver);
+    }
+    if (m_inks.choosing()) {
+      const auto parent = std::ranges::find_if(livePopups(), [this](const Popup* other) {
+        return other->m_popup->base->surface == m_popup->parent;
+      });
+      const LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent);
+      const RoleInks* from = parent != livePopups().end() ? &(*parent)->m_inks : layer != nullptr ? &layer->inks() : nullptr;
+      if (from == nullptr || !m_inks.adopt(*from)) {
+        // The scene node takes the place the popup is configured with only once the client acks it.
+        wlr_scene_tree* tree = static_cast<wlr_scene_tree*>(m_popup->base->data)->node.parent;
+        const wlr_box& at = m_popup->scheduled.geometry;
+        wlr_box behind = read.opening;
+        int x = 0;
+        int y = 0;
+        wlr_scene_node_coords(&tree->node, &x, &y);
+        behind.x += x + at.x - geometry.x;
+        behind.y += y + at.y - geometry.y;
+        m_look.start(parentOutput(), behind);
+      }
+    }
+    sendInks();
+  }
+
+  void Popup::sendInks() {
+    if (DskSurfaceManager::State* state = m_server->dskSurfaces()->state(m_popup->base->surface)) {
+      state->openedOver = m_inks.openedOver();
+    }
+    for (const RoleInks::Change& change : m_inks.takeChanges()) {
+      m_server->dskSurfaces()->sendInk(m_popup->base->surface, change.identity, change.ink, change.animate);
+    }
+    if (Output* out = m_inks.animating() ? parentOutput() : nullptr) {
+      out->requestFrame();
+    }
+  }
+
   bool Popup::updateShapeGlass(const SurfaceBlurOptions& options) {
     const DskSurfaceManager::State* state = glassState();
     if (state == nullptr) {
@@ -81,17 +127,6 @@ namespace andromeda {
       return false;
     }
     const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
-    std::vector<RoleInks::Piece> pieces;
-    if (const auto role = readRoleGlass(shape)) {
-      pieces.push_back({.identity = shape.identity, .glass = *role});
-    }
-    m_inks.sync(pieces, config().appearance.scheme == ColorScheme::Light);
-    for (const RoleInks::Change& change : m_inks.takeChanges()) {
-      m_server->dskSurfaces()->sendInk(m_popup->base->surface, change.identity, change.ink, change.animate);
-    }
-    if (Output* out = m_inks.animating() ? parentOutput() : nullptr) {
-      out->requestFrame();
-    }
     const wlr_box& geometry = m_popup->base->geometry;
     auto* tree = static_cast<wlr_scene_tree*>(m_popup->base->data);
     m_glass = drawDskShape(
@@ -111,6 +146,13 @@ namespace andromeda {
   }
 
   int Popup::pollBackdrop() {
+    if (const auto bright = m_look.poll(parentOutput())) {
+      m_inks.choose(*bright);
+      sendInks();
+      if (m_popup->base->surface->mapped) {
+        updateGlass();
+      }
+    }
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
       densityChanged(m_density.sample(m_glass, sample.lower, sample.upper));
@@ -257,6 +299,8 @@ namespace andromeda {
     m_blur.hide();
     m_density.reset();
     m_inks.reset();
+    m_look.reset();
+    m_announced.reset();
     m_repositions.clear();
     refreshWindowCapture();
   }
@@ -324,6 +368,7 @@ namespace andromeda {
     }
 
     unconstrain();
+    syncInks();
   }
 
   PopupGlass Popup::popupGlass() const {
@@ -358,6 +403,10 @@ namespace andromeda {
   }
 
   void Popup::updateGlass() {
+    // The first commit has no place yet: handleCommit reads its glass once it is unconstrained.
+    if (!m_popup->base->initial_commit) {
+      syncInks();
+    }
     const PopupGlass glass = popupGlass();
     if (!updateShapeGlass(glass.options)) {
       drawPopupGlass(

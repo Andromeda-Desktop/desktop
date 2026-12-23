@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "ui/signal.h"
 
 #include <cstdint>
@@ -159,6 +160,8 @@ namespace Style {
   // root's ink lift (Surface::setGlassDensity).
   [[nodiscard]] ColorSpec windowGlassFill(std::optional<float> alpha = std::nullopt) noexcept;
   [[nodiscard]] bool reduceTransparency() noexcept;
+  // The ink of glass that chooses at open (glass::choosesAtOpen) until the compositor tells the one it chose.
+  [[nodiscard]] glass::Ink openingInk() noexcept;
 
   [[nodiscard]] bool closeButtonsEnabled() noexcept;
   void setCloseButtonsEnabled(bool enabled);

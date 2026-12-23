@@ -1182,6 +1182,21 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     activateClickShield(panelLayer);
   }
 
+  InputRect openingRect{detachedShadowBleed.left, detachedShadowBleed.up, static_cast<int>(panelWidth),
+                        static_cast<int>(panelHeight)};
+  if (m_modeCard) {
+    m_modeCard->bleedLeft = openingRect.x;
+    m_modeCard->bleedTop = openingRect.y;
+    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
+    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
+    const int width = std::min(m_modeCard->preferredWidth, openingRect.width);
+    const int height = std::min(m_modeCard->preferredHeight, openingRect.height);
+    openingRect.x += static_cast<int>(std::lround((openingRect.width - width) * m_modeCard->anchorX));
+    openingRect.y += static_cast<int>(std::lround((openingRect.height - height) * m_modeCard->anchorY));
+    openingRect.width = width;
+    openingRect.height = height;
+  }
+
   auto surfaceConfig = LayerSurfaceConfig{
       .nameSpace = "andromeda-panel",
       .layer = floatingPanelLayer,
@@ -1199,6 +1214,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       .defaultWidth = fallbackSurfaceWidth,
       .defaultHeight = fallbackSurfaceHeight,
       .prewarmBlur = true,
+      .opening = OpeningGlass{.role = sheetRole(), .rect = openingRect},
   };
 
   const auto configureSurfaceCallbacks = [this](Surface& surface) {
@@ -1455,6 +1471,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
         .defaultWidth = surfaceWidth,
         .defaultHeight = surfaceHeight,
         .prewarmBlur = true,
+        .opening = OpeningGlass{
+            .role = sheetRole(),
+            .rect = {m_panelInsetX, m_panelInsetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)},
+        },
     };
 
     auto layerSurfaceUnique = std::make_unique<LayerSurface>(m_platform->wayland(), std::move(attachedConfig));
@@ -1543,12 +1563,6 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
                           static_cast<float>(detachedPanelInputRect.y) - static_cast<float>(m_panelInsetY)};
   m_panelVisualWidth = panelWidth;
   m_panelVisualHeight = panelHeight;
-  if (m_modeCard) {
-    m_modeCard->bleedLeft = m_panelInsetX;
-    m_modeCard->bleedTop = m_panelInsetY;
-    m_modeCard->anchorX = panelPosition.ends_with("_left") ? 0.0F : panelPosition.ends_with("_right") ? 1.0F : 0.5F;
-    m_modeCard->anchorY = detachedCardAlign == CardAlign::End ? 1.0F : detachedCardAlign == CardAlign::Center ? 0.5F : 0.0F;
-  }
   m_contentFit.align = detachedCardAlign;
   m_contentFit.slotInsetY = m_panelInsetY;
   m_contentFit.slotHeight = panelHeight;
@@ -3253,6 +3267,7 @@ void PanelManager::syncGlassPieces(bool material) {
   }
   while (m_pieceShapes.size() < pieces.size()) {
     auto shape = std::make_unique<DskShapeClient>(*m_dsk);
+    shape->setOnInk(onSheet([this](glass::Ink ink, bool animate) { takeSheetInk(ink, animate); }));
     m_pieceShapes.push_back(std::move(shape));
     m_pieceClips.push_back({});
   }
@@ -3299,13 +3314,7 @@ void PanelManager::bindBackdrop() {
   m_dsk->setOnHasClip(onSheet([this] { reapplyBodyGlass(); }));
   if (roleGlass()) {
     m_sheetInk = {};
-    m_dsk->setOnInk(onSheet([this](glass::Ink ink, bool animate) {
-      m_sheetInk.take(ink);
-      showSheetInk(animate);
-      if (m_surface != nullptr) {
-        m_surface->requestRedraw();
-      }
-    }));
+    m_dsk->setOnInk(onSheet([this](glass::Ink ink, bool animate) { takeSheetInk(ink, animate); }));
     showSheetInk();
   }
   sendSheetGlass();
@@ -3326,6 +3335,14 @@ bool PanelManager::roleGlass() const {
 
 glass::Role PanelManager::sheetRole() const {
   return m_activePanel != nullptr ? m_activePanel->glassRole() : glass::Role::Panel;
+}
+
+void PanelManager::takeSheetInk(glass::Ink ink, bool animate) {
+  m_sheetInk.take(ink);
+  showSheetInk(animate);
+  if (m_surface != nullptr) {
+    m_surface->requestRedraw();
+  }
 }
 
 void PanelManager::showSheetInk(bool animate) {
