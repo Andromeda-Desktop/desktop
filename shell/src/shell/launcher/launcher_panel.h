@@ -1,10 +1,11 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "launcher/launcher_actions.h"
 #include "launcher/launcher_provider.h"
 #include "launcher/search_broker.h"
 #include "launcher/usage_tracker.h"
-#include "render/core/texture_handle.h"
+#include "render/core/thumbnail_service.h"
 #include "shell/launcher/launcher_view.h"
 #include "shell/panel/panel.h"
 #include "system/desktop_entry.h"
@@ -27,6 +28,7 @@ class DragIconSurface;
 class AccountsService;
 class Button;
 class Flex;
+class InputArea;
 class Glyph;
 class Image;
 class Input;
@@ -87,8 +89,14 @@ public:
   void setDefaultFilesResolver(std::function<std::optional<DefaultApp>()> resolver) {
     m_defaultFiles = std::move(resolver);
   }
-  // Open windows of the app behind a desktop entry path, for the top hit's subtitle.
+  // Open windows of the app behind a desktop entry path; none hides Quit.
   void setWindowCounter(std::function<std::size_t(const std::string&)> counter) { m_windowCounter = std::move(counter); }
+  // Closes every window of the app behind a desktop entry path; `force` ends the app at once.
+  void setQuitAppCallback(std::function<void(const std::string& entryPath, bool force)> callback) {
+    m_quitApp = std::move(callback);
+  }
+  // Pictures of the files a search finds.
+  void setThumbnails(ThumbnailService& thumbnails);
   // "Add to Desktop" in the app menu (shown while desktop icons are on) and app drags dropped on the desktop.
   void setAddToDesktopCallback(std::function<void(const std::filesystem::path&)> callback) {
     m_addToDesktop = std::move(callback);
@@ -99,7 +107,7 @@ public:
   [[nodiscard]] bool fitsContentHeight() const noexcept override { return usesBrowserLayout() || usesStartLayout(); }
   [[nodiscard]] float centerTopFraction() const noexcept override { return usesBrowserLayout() ? 0.2F : 0.0F; }
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
-  // Concept C: the search capsule, each mode drop and the results are separate glass pieces.
+  // The search sheet is one glass piece: the search line, the list and what stands beside it.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
@@ -141,7 +149,6 @@ private:
   void onProviderResultsChanged(const LauncherProvider& provider);
   void refreshResults();
   void activateAt(std::size_t index);
-  void activateNewWindow(std::size_t index);
   void openDefaultFiles(const Node& source);
   void activateSelected();
   bool handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers);
@@ -152,7 +159,28 @@ private:
   void applyProviderConfig(LauncherProvider& provider) const;
   void finishActivation(LauncherProvider& provider, const std::string& resultId, bool copied, bool appLaunch = false);
   [[nodiscard]] std::vector<LauncherResult> providerOverviewResults(std::string_view text) const;
-  [[nodiscard]] bool openAppActionsMenu(std::size_t index, float anchorX, float anchorY);
+  // What the result at `index` can do, the Enter action first; an app's own actions come from its desktop entry.
+  [[nodiscard]] std::vector<LauncherAction> actionsFor(std::size_t index) const;
+  // Runs one of actionsFor(index). False when it did nothing.
+  bool runAction(std::size_t index, std::string_view actionId);
+  LauncherActionOutcome runAppAction(const LauncherResult& result, std::string_view actionId);
+  bool runSecondAction(std::size_t index);
+  bool runActionKey(std::size_t index, LauncherActionKey key);
+  // An action that cannot be undone: the first pick asks in the row's title, the second returns true.
+  bool confirmPick(std::size_t index, std::string_view id);
+  void clearConfirm();
+  // The actions of a result: beside the list in the search sheet, a context menu at the point in the other layouts.
+  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
+  // The search sheet's actions: they take the preview's place and the search field filters them.
+  void openActionsPane(std::size_t index);
+  void closeActionsPane();
+  void showActions(std::string title, std::vector<LauncherAction> actions);
+  void filterActions(const std::string& text);
+  void moveAction(int delta);
+  void runShownAction(std::size_t shown);
+  bool handleActionsKey(std::uint32_t sym, std::uint32_t modifiers);
+  void syncActionsPane();
+  void syncSearchHint();
   // Opens the launcher's one context menu at a point in panel coordinates.
   bool openMenu(
       std::vector<ContextMenuControlEntry> entries, float anchorX, float anchorY,
@@ -198,19 +226,18 @@ private:
   void syncKindTabs();
   void syncModeTabs();
   void syncModeDrops();
+  std::unique_ptr<Flex> createModeRow();
+  std::unique_ptr<Flex> createSearchHint();
+  std::unique_ptr<Flex> createPreviewPane();
+  std::unique_ptr<Flex> createActionsPane();
   [[nodiscard]] bool modeDropOn(std::size_t index) const;
   void toggleModeDrop(std::size_t index);
   void syncEmojiStrip();
   void syncPackStrip();
   [[nodiscard]] bool pillExpanded() const;
-  void activatePreviewAction();
   [[nodiscard]] FilesProvider* filesProvider() const;
   [[nodiscard]] KlipyProvider* stickersProvider() const;
   void setStickerPack(std::size_t index);
-  void deleteSelectedClipboardEntry();
-  void openSelectedClipboardImage();
-  void copySelectedClipboardPaths();
-  void activateEmojiVariant(std::size_t tone);
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;
@@ -249,7 +276,7 @@ private:
     std::string category;
     Button* button = nullptr;
   };
-  // The mode drops right of the capsule: Apps, Files, Clipboard, Emoji.
+  // The mode buttons in the search line: Apps, Files, Clipboard, Emoji.
   struct ModeDrop {
     Flex* node = nullptr;
     Glyph* glyph = nullptr;
@@ -289,46 +316,47 @@ private:
     Glyph* emptyGlyph = nullptr;
     Label* emptyLabel = nullptr;
     Label* emptyHint = nullptr;
-    Flex* pillFooter = nullptr;
-    Flex* resultsPiece = nullptr;
+    Flex* results = nullptr;
+    // Right end of the search line: the mode buttons while the field is empty, else the actions key or the way back.
+    Flex* modeRow = nullptr;
+    Flex* hint = nullptr;
+    Label* hintText = nullptr;
+    Label* hintKey = nullptr;
+    Flex* actionsPane = nullptr;
+    struct ActionRow {
+      InputArea* area = nullptr;
+      Flex* row = nullptr;
+      Glyph* glyph = nullptr;
+      Label* title = nullptr;
+      Flex* keyBox = nullptr;
+      Label* key = nullptr;
+      Glyph* chevron = nullptr;
+    };
+    std::vector<ActionRow> actionRows;
     // Media modes (DESIGN.md "Launcher media modes"): the provider the tabs scope the search to; empty = search.
     Flex* modeTabs = nullptr;
     Flex* emojiStrip = nullptr;
     Flex* packStrip = nullptr;
-    // Direction C preview pane (right of the result list).
+    // Beside the list: a file's picture, name, size and age, or a clipboard entry's content.
     Flex* previewPane = nullptr;
     Image* previewImage = nullptr;
     Glyph* previewGlyph = nullptr;
-    Glyph* pillSearchGlyph = nullptr;
-    Label* previewEmoji = nullptr;
-    Flex* previewTones = nullptr;
     Label* previewTitle = nullptr;
     Label* previewKind = nullptr;
-    Button* previewOpen = nullptr;
-    Button* previewOpenImage = nullptr;
-    Button* previewCopyPath = nullptr;
-    Button* previewAction = nullptr;
-    Button* previewDelete = nullptr;
+    Label* previewAge = nullptr;
     Label* previewBody = nullptr;
     Flex* previewBodyBox = nullptr;
     Image* previewShot = nullptr;
-    Label* pillCount = nullptr;
-    Label* pillOpenHint = nullptr;
-    Flex* pillBackHint = nullptr;
+    Glyph* pillSearchGlyph = nullptr;
     // Files view ("Show all files"): a "Files" token in the field; every query goes to Files only (50 rows, newest first).
     Flex* filesToken = nullptr;
     Label* filesTokenLabel = nullptr;
     // Kind chips of the Files scope (DESIGN.md "Show all" B, kind filter A).
     Flex* kindTabs = nullptr;
-    Flex* pillKindHint = nullptr;
     std::vector<AppsCategoryRow> appsCategoryRows;
     std::vector<Flex*> pageDots;
     std::array<ModeDrop, 4> modeDrops{};
     std::vector<std::pair<std::string, Flex*>> modeTabItems;
-    std::array<Label*, 5> previewToneLabels{};
-    std::array<Flex*, 3> previewMetaRows{};
-    std::array<Label*, 3> previewMetaKeys{};
-    std::array<Label*, 3> previewMetaValues{};
     std::vector<Flex*> kindTabItems;
   };
   Nodes m_ui;
@@ -359,9 +387,15 @@ private:
   std::size_t m_selectedIndex = 0;
   std::size_t m_activeCategorySlotIndex = 0;
   bool m_browserMode = false;
-  float m_modeTabsWidth = 0.0F; // the mode tabs' natural width, measured in the clipboard split
   std::string m_previewShotId;
-  // Last liquid strength sent to the panel surface; -1 = none since open.
+  // The pane opens on the first file the user reaches and stays for that search, so the list changes width once.
+  bool m_previewOpen = false;
+  // The held thumbnail of the previewed file; empty = none.
+  std::string m_previewThumb;
+  int m_previewThumbPx = 0;
+  ThumbnailService* m_thumbnails = nullptr;
+  ThumbnailService::Subscription m_thumbnailUploads;
+  void releasePreviewThumb();
   // Frames of the animated GIF preview; the textures belong to the panel and unload on change or close.
   struct PreviewFrame {
     TextureHandle handle;
@@ -375,6 +409,19 @@ private:
   bool playPreviewGif(Renderer& renderer, const std::string& path);
   void stopPreviewGif();
   void showNextPreviewFrame();
+  struct ActionsView {
+    bool open = false;
+    std::string providerId;
+    std::string resultId;
+    std::vector<LauncherAction> root;
+    std::vector<LauncherAction> all;   // root, or the submenu entered
+    std::vector<LauncherAction> shown; // `all` through the typed filter
+    std::string submenu;               // its title; empty at the root
+    std::size_t current = 0;
+    std::size_t first = 0; // first drawn row
+    std::string query;     // the search text to put back
+  };
+  ActionsView m_actions;
   std::string m_previewIconPath;
   std::size_t m_kindIndex = 0; // index into kFileKinds
   std::size_t m_packIndex = 0;
@@ -382,8 +429,8 @@ private:
   [[nodiscard]] bool filesScope() const noexcept { return m_view.is<launcher_view::Files>(); }
   [[nodiscard]] bool appsView() const noexcept { return m_view.is<launcher_view::Apps>(); }
   [[nodiscard]] bool previewSplit() const noexcept {
-    return !m_results.empty()
-        && (m_view.mediaProviderId() == "Clipboard" || m_results.front().presentation == "quick-toggle");
+    const std::string_view mode = modeProviderId();
+    return !m_results.empty() && (mode == "Clipboard" || mode == "Gifs" || (m_previewOpen && mode.empty()));
   }
   [[nodiscard]] std::string_view modeProviderId() const noexcept { return m_view.mediaProviderId(); }
   // A paste mode (clipboard, emoji, ...) shows the mode tabs and pastes; the power mode runs its rows.
@@ -411,7 +458,10 @@ private:
   std::function<void()> m_onAppLaunch;
   std::function<std::optional<DefaultApp>()> m_defaultFiles;
   std::function<std::size_t(const std::string&)> m_windowCounter;
+  std::function<void(const std::string&, bool)> m_quitApp;
   std::function<void(const std::filesystem::path&)> m_addToDesktop;
+  launcher_actions::Confirm m_confirm;
+  std::string m_confirmTitle; // the asking row's own title
   // An app row pressed and dragged out of the launcher becomes a system drag of its .desktop file (text/uri-list),
   // so the desktop makes a shortcut where it is dropped.
   bool m_dragArmed = false;

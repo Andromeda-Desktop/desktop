@@ -1,5 +1,6 @@
 #include "launcher/web_search_provider.h"
 
+#include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
@@ -119,6 +120,12 @@ namespace {
     return out;
   }
 
+  std::string searchUrl(std::string_view text) {
+    const std::string query = percentEncode(text);
+    const auto tmpl = browserSearchTemplate();
+    return tmpl ? expandTemplate(*tmpl, query) : "https://duckduckgo.com/?q=" + query;
+  }
+
 } // namespace
 
 std::string WebSearchProvider::displayName() const { return i18n::tr("launcher.providers.web.title"); }
@@ -135,9 +142,7 @@ std::vector<LauncherResult> WebSearchProvider::query(std::string_view text) cons
 }
 
 bool WebSearchProvider::activate(const LauncherResult& result) {
-  const std::string query = percentEncode(result.id);
-  const auto tmpl = browserSearchTemplate();
-  std::string url = tmpl ? expandTemplate(*tmpl, query) : "https://duckduckgo.com/?q=" + query;
+  std::string url = searchUrl(result.id);
   // A token from the launcher surface lets the browser raise its window, also on another workspace.
   if (m_platform == nullptr || !m_platform->hasXdgActivation()) {
     return net::openInBrowser(url);
@@ -146,4 +151,19 @@ bool WebSearchProvider::activate(const LauncherResult& result) {
     (void)net::openInBrowser(url, token);
   });
   return true;
+}
+
+std::vector<LauncherAction> WebSearchProvider::actions(const LauncherResult& /*result*/) const {
+  std::vector<LauncherAction> out{{.id = "open", .title = i18n::tr("launcher.actions.search-web"), .glyph = "world"}};
+  if (m_clipboard != nullptr) {
+    out.push_back({.id = "copy-link", .title = i18n::tr("launcher.actions.copy-link"), .glyph = "link",
+                   .key = LauncherActionKey::Copy});
+  }
+  return out;
+}
+
+LauncherActionOutcome WebSearchProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  return actionId == "copy-link" && m_clipboard != nullptr && m_clipboard->copyText(searchUrl(result.id))
+      ? LauncherActionOutcome::Close
+      : LauncherActionOutcome::Ignored;
 }

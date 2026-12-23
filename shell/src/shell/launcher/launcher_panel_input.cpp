@@ -20,8 +20,15 @@
 
 
 bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) {
-  if (!pressed || preedit) {
+  if (!pressed) {
+    m_confirm.keyReleased();
     return false;
+  }
+  if (preedit) {
+    return false;
+  }
+  if (m_actions.open) {
+    return handleActionsKey(sym, modifiers);
   }
 
   const bool nextCategory = KeybindMatcher::matches(KeybindAction::CategoryNext, sym, modifiers);
@@ -48,150 +55,6 @@ bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, 
   }
 
   return handleKeyEvent(sym, modifiers);
-}
-
-bool LauncherPanel::openAppActionsMenu(std::size_t index, float anchorX, float anchorY) {
-  if (index >= m_results.size()) {
-    return false;
-  }
-  const LauncherResult& base = m_results[index];
-
-  const DesktopEntry* match = nullptr;
-  for (const auto& e : desktopEntries()) {
-    if (e.path == base.desktopEntryPath) {
-      match = &e;
-      break;
-    }
-  }
-  if (match == nullptr) {
-    return false;
-  }
-
-  std::vector<DesktopAction> actionsCopy = match->actions;
-  const bool launcherPinned =
-      m_config != nullptr && shell::dock::pinned_apps::containsEntry(m_config->config().shell.launcher.pinned, *match);
-  const bool canPin = m_config != nullptr && !launcherPinned;
-  const bool canUnpin = m_config != nullptr && launcherPinned;
-  const bool dockPinned =
-      m_config != nullptr && shell::dock::pinned_apps::containsEntry(m_config->config().dock.pinned, *match);
-
-  constexpr std::int32_t kActionOpen = -1;
-  constexpr std::int32_t kActionPin = -2;
-  constexpr std::int32_t kActionUnpin = -3;
-  constexpr std::int32_t kActionAddToDesktop = -4;
-  constexpr std::int32_t kActionDockPin = -5;
-
-  std::vector<ContextMenuControlEntry> entries;
-  entries.reserve(actionsCopy.size() + 2);
-  entries.push_back(
-      ContextMenuControlEntry{
-          .id = kActionOpen,
-          .label = i18n::tr("launcher.context-menu.open"),
-          .enabled = true,
-          .separator = false,
-          .hasSubmenu = false,
-      }
-  );
-  // Desktop actions sit above pin/unpin so pin stays last in the menu.
-  for (std::int32_t i = 0; i < static_cast<std::int32_t>(actionsCopy.size()); ++i) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = i,
-            .label = actionsCopy[static_cast<std::size_t>(i)].name,
-            .enabled = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
-  }
-  if (canPin) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = kActionPin,
-            .label = i18n::tr("launcher.context-menu.pin"),
-            .enabled = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
-  } else if (canUnpin) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = kActionUnpin,
-            .label = i18n::tr("launcher.context-menu.unpin"),
-            .enabled = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
-  }
-
-  if (m_config != nullptr && !match->id.empty()) {
-    entries.push_back(
-        ContextMenuControlEntry{
-            .id = kActionDockPin,
-            .label = i18n::tr(dockPinned ? "launcher.context-menu.unpin-from-dock" : "launcher.context-menu.pin-to-dock"),
-            .enabled = true,
-            .separator = false,
-            .hasSubmenu = false,
-        }
-    );
-  }
-
-  if (m_addToDesktop && m_config != nullptr && m_config->config().desktopIcons.enabled) {
-    entries.push_back(ContextMenuControlEntry{.id = kActionAddToDesktop, .label = i18n::tr("launcher.context-menu.add-to-desktop")});
-  }
-
-  return openMenu(std::move(entries), anchorX, anchorY, [this, base, actionsCopy = std::move(actionsCopy), entryForPin = *match,
-                                dockPinned](const ContextMenuControlEntry& entry) {
-    LauncherResult result = base;
-    if (entry.id == kActionAddToDesktop) {
-      if (m_addToDesktop) {
-        m_addToDesktop(entryForPin.path);
-      }
-      return;
-    }
-    if (entry.id == kActionPin || entry.id == kActionUnpin) {
-      if (m_config == nullptr) {
-        return;
-      }
-      std::vector<std::string> pinned = m_config->config().shell.launcher.pinned;
-      if (shell::dock::pinned_apps::setEntryPinned(pinned, entryForPin, entry.id == kActionPin)
-          && m_config->setOverride({"shell", "launcher", "pinned"}, std::move(pinned))) {
-        reapplyCurrentQuery();
-      }
-      return;
-    }
-    if (entry.id == kActionDockPin) {
-      if (m_config == nullptr) {
-        return;
-      }
-      std::vector<std::string> pinned = m_config->config().dock.pinned;
-      if (shell::dock::pinned_apps::setEntryPinned(pinned, entryForPin, !dockPinned)) {
-        (void)m_config->setOverride({"dock", "pinned"}, std::move(pinned));
-      }
-      return;
-    }
-    if (entry.id >= 0 && entry.id < static_cast<std::int32_t>(actionsCopy.size())) {
-      const DesktopAction& action = actionsCopy[static_cast<std::size_t>(entry.id)];
-      result.id = AppProvider::actionResultId(result.desktopEntryPath, action.id);
-      result.desktopActionId = action.id;
-    } else if (entry.id != kActionOpen) {
-      return;
-    }
-
-    for (auto& provider : m_providers) {
-      if (provider->id() != std::string_view(result.providerId)) {
-        continue;
-      }
-      if (!provider->activate(result)) {
-        return;
-      }
-      finishActivation(*provider, result.id, provider->supportsAutoPaste(), !result.desktopEntryPath.empty());
-      return;
-    }
-    return;
-  });
 }
 
 bool LauncherPanel::openMenu(
@@ -257,19 +120,6 @@ void LauncherPanel::activateAt(std::size_t index) {
   activateSelected();
 }
 
-void LauncherPanel::activateNewWindow(std::size_t index) {
-  if (index >= m_results.size()) {
-    return;
-  }
-  LauncherResult result = m_results[index];
-  result.desktopActionId = "new-window";
-  result.id = AppProvider::actionResultId(result.desktopEntryPath, result.desktopActionId);
-  const auto provider = std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
-  if (provider != m_providers.end() && (*provider)->activate(result)) {
-    finishActivation(**provider, result.id, (*provider)->supportsAutoPaste(), true);
-  }
-}
-
 void LauncherPanel::openDefaultFiles(const Node& source) {
   if (!m_defaultFiles) {
     return;
@@ -326,6 +176,9 @@ void LauncherPanel::activateSelected() {
       continue;
     }
 
+    if (provider->asksAgain(result) && !confirmPick(m_selectedIndex, result.id)) {
+      return;
+    }
     if (provider->opensWindow(result)) {
       const Node* cell = m_ui.launcherSections != nullptr && m_ui.launcherSections->visible()
           ? sectionCellForResult(*m_ui.launcherSections, m_selectedIndex)
@@ -356,6 +209,9 @@ void LauncherPanel::showKeyFocus() {
 }
 
 bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
+  if (m_actions.open) {
+    return handleActionsKey(sym, modifiers);
+  }
   const bool sectionNav =
       shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr;
   const bool gridNav = !sectionNav && m_usingAppGrid && m_ui.grid != nullptr;
@@ -382,17 +238,20 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
     selectResult(static_cast<std::size_t>(next), true);
   };
 
+  // False when the selection stayed, so Left and Right can move the text cursor instead.
   const auto moveSectionSelection = [this](bool vertical, int direction, std::size_t rows) {
     if (m_launcherSectionsAdapter == nullptr || m_results.empty()) {
-      return;
+      return false;
     }
     const std::optional<std::size_t> next = vertical
         ? m_launcherSectionsAdapter->moveVertical(m_selectedIndex, direction, rows)
         : m_launcherSectionsAdapter->moveHorizontal(m_selectedIndex, direction);
-    if (next.has_value()) {
-      showKeyFocus();
-      selectResult(*next, true);
+    if (!next.has_value() || *next == m_selectedIndex) {
+      return false;
     }
+    showKeyFocus();
+    selectResult(*next, true);
+    return true;
   };
 
   if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) {
@@ -464,23 +323,21 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
 
   if ((gridNav || sectionNav) && KeybindMatcher::matches(KeybindAction::Left, sym, modifiers)) {
     if (sectionNav) {
-      moveSectionSelection(false, -1, 1);
-    } else {
-      moveSelection(-1);
+      return moveSectionSelection(false, -1, 1);
     }
+    moveSelection(-1);
     return true;
   }
 
   if ((gridNav || sectionNav) && KeybindMatcher::matches(KeybindAction::Right, sym, modifiers)) {
     if (sectionNav) {
-      moveSectionSelection(false, 1, 1);
-    } else {
-      moveSelection(1);
+      return moveSectionSelection(false, 1, 1);
     }
+    moveSelection(1);
     return true;
   }
 
-  // Validate+Shift or Ctrl+K (the footer hint) opens the app context menu. Menu navigation uses the
+  // Validate+Shift or Ctrl+K (the key hint) opens the actions of the selected result. Menu navigation uses the
   // Up/Down/Validate/Cancel keybinds.
   if (((modifiers & KeyMod::Shift) != 0
        && KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers & ~KeyMod::Shift))
@@ -497,16 +354,20 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
       anchorY += m_ui.grid->height() * 0.5F;
     }
 
-    return openAppActionsMenu(m_selectedIndex, anchorX, anchorY);
+    return openActionsMenu(m_selectedIndex, anchorX, anchorY);
   }
 
-  // Ctrl+Y, not Space: Space types into the query.
-  if (sym == XKB_KEY_y && (modifiers & ~KeyMod::Shift) == KeyMod::Ctrl && m_selectedIndex < m_results.size()
-      && m_results[m_selectedIndex].providerId == "Files" && m_results[m_selectedIndex].id != FilesProvider::kShowAllId) {
-    if (auto* files = filesProvider(); files != nullptr) {
-      files->quickLook(m_results[m_selectedIndex]);
-    }
-    return true;
+  // Validate+Ctrl runs the second action; Ctrl+C, Ctrl+Y, Ctrl+. and Ctrl+Delete run the action that carries the key.
+  if ((modifiers & KeyMod::Ctrl) != 0
+      && KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers & ~KeyMod::Ctrl)) {
+    return runSecondAction(m_selectedIndex);
+  }
+  const launcher_actions::TextState text{
+      .selection = m_ui.input != nullptr && m_ui.input->hasSelection(),
+      .caretAtEnd = m_ui.input == nullptr || m_ui.input->caret() >= m_ui.input->value().size(),
+  };
+  if (const LauncherActionKey key = launcher_actions::keyFor(sym, modifiers, text); key != LauncherActionKey::None) {
+    return runActionKey(m_selectedIndex, key);
   }
 
   if (KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers)) {
@@ -519,6 +380,9 @@ bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {
 
 bool LauncherPanel::interceptPointerEvent(const PointerEvent& event, float width, float height) {
   if (event.type == PointerEvent::Type::Button && event.button == BTN_LEFT) {
+    if (event.pressed) {
+      m_confirm.keyReleased(); // a new press, not a held one
+    }
     // Only a press on a result row arms it (not the search field); the scene selects that row after this, and the
     // first motion reads it.
     const auto onResults = [&](const Node* view) {

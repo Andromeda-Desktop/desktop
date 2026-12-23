@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "launcher/launcher_provider.h"
+
+#include <functional>
 
 class CompositorPlatform;
 
@@ -19,8 +22,13 @@ public:
 
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
+  void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
 private:
   CompositorPlatform* m_platform = nullptr;
+  std::function<void()> m_onResultsChanged;
+  Timer m_afterClose;
 };

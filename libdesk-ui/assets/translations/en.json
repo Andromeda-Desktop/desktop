@@ -1492,6 +1492,30 @@
     }
   },
   "launcher": {
+    "actions": {
+      "close-window": "Close Window",
+      "confirm": "{name}? Press Enter again",
+      "copy-answer": "Copy Answer",
+      "copy-calculation": "Copy with Calculation",
+      "copy-link": "Copy Link",
+      "filter": "Filter actions",
+      "float-or-tile": "Float or Tile",
+      "force-close": "Force Close",
+      "force-quit": "Force Quit",
+      "minimize": "Minimize",
+      "none": "No matching action",
+      "open-terminal": "Open Terminal Here",
+      "quick-look": "Quick Look",
+      "quit": "Quit",
+      "reveal": "Reveal in Files",
+      "run-again": "{name} Now",
+      "search-web": "Search",
+      "send-to": "Send to {name}",
+      "skin-tone": "Skin Tone",
+      "switch-to": "Switch To",
+      "trash-failed": "Couldn’t move “{name}” to the Trash",
+      "trashed": "“{name}” moved to the Trash"
+    },
     "start": {
       "all": "All",
       "back": "All apps",
@@ -1505,9 +1529,7 @@
       "view": "View: {view}"
     },
     "top-hit": {
-      "application": "Application",
-      "windows-open": "{count} window open",
-      "windows-open-plural": "{count} windows open"
+      "application": "Application"
     },
     "browser": {
       "actions": {
@@ -1529,10 +1551,8 @@
         "use-default-order": "Use Default Ordering"
       },
       "sections": {
-        "actions": "Actions",
         "all-apps": "All Apps",
         "commands": "Commands",
-        "controls": "Controls",
         "other-apps": "Other Apps",
         "pinned": "Pinned",
         "providers": "Providers",
@@ -1682,25 +1702,12 @@
       "open-controls": "Open in Control Center",
       "actions-hint": "Actions",
       "back-hint": "Back",
-      "kind-hint": "Kind",
-      "category": "Category",
-      "close-hint": "Close",
       "open": "Open",
-      "last-opened": "Last opened",
       "open-hint": "Open ↩",
-      "opened": "Opened",
       "paste": "Paste",
-      "paste-hint": "Paste ↩",
       "recent": "Recent",
-      "result-count": "{count} result",
-      "result-count-plural": "{count} results",
       "results": "Results",
-      "search-web": "Search the web for “{query}”",
-      "times": "{count} time",
-      "times-plural": "{count} times",
-      "unicode": "Unicode",
-      "used": "Used",
-      "new-window": "New Window"
+      "search-web": "Search the web for “{query}”"
     },
     "search-placeholder": "Search",
     "mode-placeholder": {
@@ -1726,9 +1733,8 @@
       }
     },
     "files": {
+      "changed": "Changed {time}",
       "copy-path": "Copy Path",
-      "count": "{count} file",
-      "count-plural": "{count} files",
       "kinds": {
         "all": "All",
         "audio": "Audio",
@@ -1740,10 +1746,7 @@
         "slides": "Slides",
         "video": "Videos"
       },
-      "modified": "Modified",
-      "reveal": "Reveal",
       "show-all": "Show all files",
-      "size": "Size",
       "title": "Files"
     },
     "klipy": {

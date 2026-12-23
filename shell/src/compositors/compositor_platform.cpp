@@ -554,6 +554,27 @@ std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(const
   return std::nullopt;
 }
 
+std::optional<WindowMinimizeState> CompositorPlatform::windowMinimizeState(std::string_view windowId) const {
+  return m_workspaceMetadataBackend != nullptr ? m_workspaceMetadataBackend->windowMinimizeState(windowId) : std::nullopt;
+}
+
+bool CompositorPlatform::commandWindow(const std::string& windowId, WindowCommand command) const {
+  if (m_workspaceMetadataBackend == nullptr || windowId.empty()) {
+    return false;
+  }
+  switch (command) {
+  case WindowCommand::Close:
+    return m_workspaceMetadataBackend->closeWindowById(windowId);
+  case WindowCommand::Minimize:
+    return m_workspaceMetadataBackend->minimizeWindowById(windowId);
+  case WindowCommand::ToggleFloating:
+    return m_workspaceMetadataBackend->toggleFloatingById(windowId);
+  case WindowCommand::Kill:
+    return m_workspaceMetadataBackend->killWindowById(windowId);
+  }
+  return false;
+}
+
 bool CompositorPlatform::minimizeToplevelInfo(const ToplevelInfo& window) {
   const auto state = windowMinimizeState(window);
   if (!state.has_value() || !state->minimizable || state->minimized) {

@@ -177,3 +177,46 @@ bool WindowProvider::activate(const LauncherResult& result) {
   m_platform->focusCompositorWindow(result.id);
   return true;
 }
+
+std::vector<LauncherAction> WindowProvider::actions(const LauncherResult& result) const {
+  std::vector<LauncherAction> out{
+      {.id = "open", .title = i18n::tr("launcher.actions.switch-to"), .glyph = "arrow-right"},
+      {.id = "close", .title = i18n::tr("launcher.actions.close-window"), .glyph = "x", .key = LauncherActionKey::Delete},
+  };
+  const auto state = m_platform != nullptr ? m_platform->windowMinimizeState(result.id) : std::nullopt;
+  if (state.has_value() && state->minimizable && !state->minimized) {
+    out.push_back({.id = "minimize", .title = i18n::tr("launcher.actions.minimize"), .glyph = "minus"});
+  }
+  out.push_back({.id = "float", .title = i18n::tr("launcher.actions.float-or-tile"), .glyph = "picture-in-picture"});
+  out.push_back({.id = "force-close", .title = i18n::tr("launcher.actions.force-close"), .glyph = "alert-triangle",
+                 .danger = true, .askAgain = true});
+  return out;
+}
+
+LauncherActionOutcome WindowProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  using Command = CompositorPlatform::WindowCommand;
+  if (m_platform == nullptr) {
+    return LauncherActionOutcome::Ignored;
+  }
+  std::optional<Command> command;
+  if (actionId == "close") {
+    command = Command::Close;
+  } else if (actionId == "minimize") {
+    command = Command::Minimize;
+  } else if (actionId == "float") {
+    command = Command::ToggleFloating;
+  } else if (actionId == "force-close") {
+    command = Command::Kill;
+  }
+  if (!command.has_value() || !m_platform->commandWindow(result.id, *command)) {
+    return LauncherActionOutcome::Ignored;
+  }
+  // The launcher stays: closing several windows in a row is the point. The window leaves the list once it is gone; an
+  // app that asks to save keeps it.
+  m_afterClose.start(std::chrono::milliseconds(250), [this] {
+    if (m_onResultsChanged) {
+      m_onResultsChanged();
+    }
+  });
+  return LauncherActionOutcome::Stay;
+}

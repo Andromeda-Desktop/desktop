@@ -208,3 +208,19 @@ bool PanelProvider::activate(const LauncherResult& result) {
   );
   return true;
 }
+
+std::vector<LauncherAction> PanelProvider::actions(const LauncherResult& result) const {
+  if (result.presentation != "quick-toggle") {
+    return {};
+  }
+  return {
+      {.id = "open", .title = i18n::tr("launcher.pill.toggle"), .glyph = "toggle-right"},
+      {.id = "controls", .title = i18n::tr("launcher.pill.open-controls"), .glyph = "adjustments"},
+  };
+}
+
+LauncherActionOutcome PanelProvider::runAction(const LauncherResult& /*result*/, std::string_view actionId) {
+  return actionId == "controls" && activate(LauncherResult{.id = "control-center", .providerId = std::string(id())})
+      ? LauncherActionOutcome::Close
+      : LauncherActionOutcome::Ignored;
+}

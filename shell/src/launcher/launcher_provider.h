@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -44,6 +45,28 @@ struct LauncherResult {
   double score = 0.0;
   int recentlyUsedIndex = 0; // Higher is more recent. <=0 means no record or too old.
   bool pinned = false;       // Set by LauncherPanel for launcher-owned pinned applications.
+};
+
+// A direct key of an action, live while its result is selected. launcher_actions.h maps it to keys and key text.
+enum class LauncherActionKey : std::uint8_t { None, Copy, QuickLook, Pin, Delete };
+
+// One thing a result can do. A provider lists the Enter action first (id "open"), then the Ctrl+Enter action.
+struct LauncherAction {
+  std::string id;
+  std::string title;
+  std::string glyph;
+  LauncherActionKey key = LauncherActionKey::None;
+  bool danger = false;
+  bool askAgain = false; // cannot be undone: runs on a second pick
+  std::vector<LauncherAction> children;
+};
+
+enum class LauncherActionOutcome : std::uint8_t {
+  Ignored,  // unknown action, or it could not start
+  Close,    // done: the launcher closes
+  Paste,    // copied text for auto-paste: the launcher closes and pastes
+  Stay,     // the launcher stays as it is, or closes through the activation done callback
+  Refresh,  // the launcher stays and asks its providers again
 };
 
 class LauncherProvider {
@@ -134,6 +157,14 @@ public:
   [[nodiscard]] virtual std::vector<LauncherResult> queryPrefixed(std::string_view text) const { return query(text); }
 
   virtual bool activate(const LauncherResult& result) = 0;
+  // What `result` can do, read when its actions show. Empty: only the Enter action.
+  [[nodiscard]] virtual std::vector<LauncherAction> actions(const LauncherResult& /*result*/) const { return {}; }
+  // Runs an action of actions() other than the first, which is activate().
+  virtual LauncherActionOutcome runAction(const LauncherResult& /*result*/, std::string_view /*actionId*/) {
+    return LauncherActionOutcome::Ignored;
+  }
+  // True when activating `result` cannot be undone (restart): the launcher asks for a second pick.
+  [[nodiscard]] virtual bool asksAgain(const LauncherResult& /*result*/) const { return false; }
   // False when activating `result` brings an open window forward: the launcher zooms no new window from its icon.
   [[nodiscard]] virtual bool opensWindow(const LauncherResult& result) const { return !result.desktopEntryPath.empty(); }
 

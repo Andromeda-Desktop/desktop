@@ -227,6 +227,14 @@ bool AndromedaWorkspaceBackend::minimizeWindowById(const std::string& windowId) 
   return m_runtime.requestAction("window-minimize:" + windowId);
 }
 
+bool AndromedaWorkspaceBackend::toggleFloatingById(const std::string& windowId) {
+  return m_runtime.requestAction("window-toggle-floating:" + windowId);
+}
+
+bool AndromedaWorkspaceBackend::killWindowById(const std::string& windowId) {
+  return m_runtime.requestAction("window-kill:" + windowId);
+}
+
 void AndromedaWorkspaceBackend::cleanup() { m_runtime.cleanup(); }
 
 void AndromedaWorkspaceBackend::handleStreamReset() {

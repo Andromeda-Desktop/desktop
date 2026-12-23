@@ -224,6 +224,9 @@ namespace compositors {
       return std::nullopt;
     }
     virtual bool minimizeWindowById(const std::string& /*windowId*/) { return false; }
+    virtual bool toggleFloatingById(const std::string& /*windowId*/) { return false; }
+    // Ends the window's client at once; unsaved work is lost.
+    virtual bool killWindowById(const std::string& /*windowId*/) { return false; }
     [[nodiscard]] virtual bool canTrackOverviewState() const noexcept { return false; }
     [[nodiscard]] virtual bool hasOverviewState() const noexcept { return false; }
     [[nodiscard]] virtual bool isOverviewOpen() const noexcept { return true; }

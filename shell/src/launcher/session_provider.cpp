@@ -214,3 +214,10 @@ bool SessionProvider::activate(const LauncherResult& result) {
     return false;
   });
 }
+
+bool SessionProvider::asksAgain(const LauncherResult& result) const {
+  std::size_t index = 0;
+  std::string_view action;
+  return parseResultId(result.id, index, action)
+      && (action == "logout" || action == "reboot" || action == "reboot_uefi" || action == "shutdown");
+}

@@ -58,7 +58,17 @@ public:
   // Kind filter of the Files scope: a daemon kind word (pdf, image, ...) or empty for all. With a kind, an empty
   // query lists the newest files of that kind.
   void setScopeKind(std::string kind) { m_scopeKind = std::move(kind); }
+  // What the shell does for a file outside this provider. An unset one hides its actions.
+  struct Hooks {
+    std::function<void(const std::filesystem::path&)> trash;
+    // Connected phones that take files, as (device id, name).
+    std::function<std::vector<std::pair<std::string, std::string>>()> phones;
+    std::function<void(const std::string& deviceId, const std::filesystem::path&)> send;
+  };
+  void setHooks(Hooks hooks) { m_hooks = std::move(hooks); }
   bool activate(const LauncherResult& result) override;
+  [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
+  LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
   // Opens the folder of a result with the file selected.
   void reveal(const LauncherResult& result) const;
@@ -96,6 +106,7 @@ private:
   mutable std::optional<std::string> m_answered;
   mutable std::optional<std::string> m_answeredScope;
   std::string m_scopeKind;
+  Hooks m_hooks;
   mutable std::vector<LauncherResult> m_results;
   // recently-used.xbel paths, newest use first, parsed again only when the file's mtime changes.
   mutable LatestRequest m_recentRequest;

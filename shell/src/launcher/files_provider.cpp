@@ -10,10 +10,14 @@
 #include "net/uri.h"
 #include "net/url_open.h"
 #include "shell/panel/panel_manager.h"
+#include "system/default_apps.h"
+#include "system/launch_context.h"
 #include "system/open_terminal_here.h"
 #include "util/string_utils.h"
 
 #include <mutex>
+#include <gio/gdesktopappinfo.h>
+#include <gio/gio.h>
 #include <glib.h>
 
 #include <algorithm>
@@ -97,6 +101,33 @@ namespace {
         break;
     }
     return r;
+  }
+
+  // The type by name only: a menu must not wait for a slow disk.
+  std::string contentTypeOf(const LauncherResult& r) {
+    if (r.presentation == "folder" || r.presentation == kRepoPresentation) {
+      return "inode/directory";
+    }
+    gchar* type = g_content_type_guess(r.title.c_str(), nullptr, 0, nullptr);
+    std::string out = type != nullptr ? type : "";
+    g_free(type);
+    return out;
+  }
+
+  void openWith(const std::string& desktopId, const std::string& path, const std::string& token) {
+    GDesktopAppInfo* app = g_desktop_app_info_new(desktopId.c_str());
+    if (app == nullptr) {
+      return;
+    }
+    GList* files = g_list_append(nullptr, g_file_new_for_path(path.c_str()));
+    GError* error = nullptr;
+    const app_launch::Context context = app_launch::context(token);
+    if (!g_app_info_launch(G_APP_INFO(app), files, context.get(), &error)) {
+      kLog.warn("open with {} failed: {}", desktopId, error != nullptr ? error->message : "");
+      g_clear_error(&error);
+    }
+    g_list_free_full(files, g_object_unref);
+    g_object_unref(app);
   }
 
   // The shared GTK/Qt recent-files list (Files > Recents), local paths, newest use (else change) first.
@@ -431,4 +462,92 @@ void FilesProvider::copyPath(const LauncherResult& result) const {
   if (m_clipboard != nullptr) {
     (void)m_clipboard->copyText(result.id);
   }
+}
+
+std::vector<LauncherAction> FilesProvider::actions(const LauncherResult& result) const {
+  if (result.id == kShowAllId) {
+    return {};
+  }
+  constexpr std::size_t kMaxApps = 8;
+  std::vector<LauncherAction> out{
+      {.id = "open", .title = i18n::tr("launcher.pill.open"), .glyph = "file"},
+      {.id = "reveal", .title = i18n::tr("launcher.actions.reveal"), .glyph = "folder-open"},
+  };
+  if (m_bus != nullptr) {
+    out.push_back({.id = "quick-look", .title = i18n::tr("launcher.actions.quick-look"), .glyph = "eye",
+                   .key = LauncherActionKey::QuickLook});
+  }
+  LauncherAction apps{.id = "open-with", .title = i18n::tr("desktop-icons.open-with"), .glyph = "apps"};
+  if (const std::string type = contentTypeOf(result); !type.empty()) {
+    for (const auto& app : default_apps::handlersFor(type)) {
+      if (apps.children.size() == kMaxApps) {
+        break;
+      }
+      apps.children.push_back({.id = "open-with:" + app.id, .title = app.name});
+    }
+  }
+  if (!apps.children.empty()) {
+    out.push_back(std::move(apps));
+  }
+  out.push_back({.id = "copy-path", .title = i18n::tr("launcher.files.copy-path"), .glyph = "copy",
+                 .key = LauncherActionKey::Copy});
+  if (m_hooks.phones && m_hooks.send && std::ranges::none_of(std::array{"folder", "repo"}, [&](const char* p) {
+        return result.presentation == p;
+      })) {
+    for (const auto& [device, name] : m_hooks.phones()) {
+      out.push_back({.id = "send:" + device, .title = i18n::tr("launcher.actions.send-to", "name", name),
+                     .glyph = "device-mobile"});
+    }
+  }
+  out.push_back({.id = "terminal", .title = i18n::tr("launcher.actions.open-terminal"), .glyph = "terminal-2"});
+  if (m_hooks.trash) {
+    out.push_back({.id = "trash", .title = i18n::tr("desktop-icons.move-to-trash"), .glyph = "trash",
+                   .key = LauncherActionKey::Delete, .danger = true});
+  }
+  return out;
+}
+
+LauncherActionOutcome FilesProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  if (actionId == "reveal") {
+    reveal(result);
+    return LauncherActionOutcome::Close;
+  }
+  if (actionId == "quick-look") {
+    quickLook(result);
+    return LauncherActionOutcome::Stay;
+  }
+  if (actionId == "copy-path") {
+    copyPath(result);
+    return LauncherActionOutcome::Close;
+  }
+  if (actionId == "terminal") {
+    // A folder opens itself, a file the folder it is in.
+    const bool folder = result.presentation == "folder" || result.presentation == kRepoPresentation;
+    const std::filesystem::path path(result.id);
+    PanelManager::instance().requestActivationToken(
+        "launcher", [dir = folder ? path : path.parent_path()](const std::string& token) {
+          if (!openTerminalIn(dir, token)) {
+            kLog.warn("no terminal opened in {}", dir.string());
+          }
+        }
+    );
+    return LauncherActionOutcome::Close;
+  }
+  if (constexpr std::string_view kWith = "open-with:"; actionId.starts_with(kWith)) {
+    PanelManager::instance().requestActivationToken(
+        "launcher", [app = std::string(actionId.substr(kWith.size())), path = result.id](const std::string& token) {
+          openWith(app, path, token);
+        }
+    );
+    return LauncherActionOutcome::Close;
+  }
+  if (constexpr std::string_view kSend = "send:"; actionId.starts_with(kSend) && m_hooks.send) {
+    m_hooks.send(std::string(actionId.substr(kSend.size())), result.id);
+    return LauncherActionOutcome::Close;
+  }
+  if (actionId == "trash" && m_hooks.trash) {
+    m_hooks.trash(result.id);
+    return LauncherActionOutcome::Close;
+  }
+  return LauncherActionOutcome::Ignored;
 }

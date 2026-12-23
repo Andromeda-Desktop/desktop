@@ -3,7 +3,6 @@
 Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Literal and duration debt lives in
 `design_lint_baseline.txt` (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.
 
-- 2026-11-27 launcher (§9.14): the pill and grow rows describe one growing surface; the live launcher and the 11-19 rule use separate pieces (field capsule, mode buttons, results panel). Update the table from the live launcher.
 - Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.
 
 ## Files v2 (2026-11-07)
@@ -92,7 +91,6 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 
 - 2026-11-19 panel pour (proto openCC pour_y_share 0.5, openNC 0.4): pieces start at face_scale 0.92 with their spacing cut by the share, so rows and cards overlap in the first frames (laptop recording, CC rows ~60 apart and ~48 tall). Shares are 0.2 (CC, motion.pour_y_share) and 0.15 (NC, calendar): the rows keep their gaps the whole way. The pour moves pieces by Node::setTranslation, so a layout pass during the pour no longer snaps rows to rest for a frame.
 - 2026-11-19 launcher clipboard preview (proto surfaces.js: Paste, Paste as Text, Pin, Delete): no Paste as Text. The history stores text only as text/plain (clipboard_service.cpp kTextMimeTypes), so Paste already pastes plain text; a second button would do the same.
-- 2026-11-19 launcher clipboard list card (proto .s-clip 360): the card is at least list_pane wide and grows to fit the mode tab row (kept by the user), so longer languages fit.
 - 2026-11-19 notification center (proto overlays.css .o-nc: header capsule and cards as separate glass pieces): one glass sheet (rulebook 9.11, user: separate pills looked worse). Cards are fill_2 with a 1 px separator edge, not fill_1: on the sheet glass fill_1 cards and their stack blended into one area (user). A back card shows only its strip under the card in front (clipped), so translucent fills never stack. The group toggle carries a chevron (down: "N More", up: "Show Less"; user asked for a "v" expand control).
 - 2026-11-19 island media hover: with no album art the tile stays the neutral Label3 tile with a music glyph; the mockup gradient (overlays.css .o-art) stands in for real art and is not built as a fallback.
 - 2026-11-19 island incoming call: Silence (bell-off) and Decline, not Accept and Decline: link cannot answer a call on the desktop (call audio stays on the phone).

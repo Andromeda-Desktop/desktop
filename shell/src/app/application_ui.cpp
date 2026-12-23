@@ -848,7 +848,7 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SettingsProvider>(
         m_panelManager, m_configService, [this] { return m_settingsWindow.buildRegistryEnvironment(); }));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
-    launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform));
+    launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
@@ -865,6 +865,44 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SymbolProvider>(&m_clipboardService));
     auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
     m_filesProvider = files.get();
+    files->setHooks({
+        .trash =
+            [this](const std::filesystem::path& path) {
+              const std::string name = path.filename().string();
+              DesktopFileOps* ops = m_desktopIcons.fileOps();
+              const bool started = ops != nullptr && ops->trash({path}, [this, name](bool done) {
+                if (!done) {
+                  return; // the job's own error is shown by setOnError
+                }
+                m_toastOverlay.show(i18n::tr("launcher.actions.trashed", "name", name), [this] {
+                  if (DesktopFileOps* undo = m_desktopIcons.fileOps(); undo != nullptr) {
+                    (void)undo->undo();
+                  }
+                });
+              });
+              if (!started) {
+                m_toastOverlay.show(i18n::tr("launcher.actions.trash-failed", "name", name));
+              }
+            },
+        .phones =
+            [this] {
+              std::vector<std::pair<std::string, std::string>> phones;
+              if (m_linkService != nullptr) {
+                for (const LinkDevice& device : m_linkService->devices()) {
+                  if (device.connected) {
+                    phones.emplace_back(device.id, device.name);
+                  }
+                }
+              }
+              return phones;
+            },
+        .send =
+            [this](const std::string& device, const std::filesystem::path& path) {
+              if (m_linkService != nullptr) {
+                (void)m_linkService->sendFiles(device, {path.string()});
+              }
+            },
+    });
     launcherPanel->addProvider(std::move(files));
     launcherPanel->setCopiedActivationCallback([this](bool isImage) {
       const ClipboardAutoPasteMode mode = m_configService.config().shell.launcher.autoPaste;
@@ -880,6 +918,7 @@ void Application::initPanelManagerAndPanels() {
         });
       });
     });
+    launcherPanel->setThumbnails(m_thumbnailService);
     launcherPanel->setAddToDesktopCallback([this](const std::filesystem::path& entry) {
       m_desktopIcons.addShortcut(entry);
     });
@@ -891,6 +930,20 @@ void Application::initPanelManagerAndPanels() {
         }
       }
       return windows;
+    });
+    launcherPanel->setQuitAppCallback([this](const std::string& entryPath, bool force) {
+      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), windowDesktopEntries())) {
+        if (run.entry.path != entryPath) {
+          continue;
+        }
+        for (const ToplevelInfo& window : m_compositorPlatform.windowsForApp(run.runningLower, run.runningLower)) {
+          if (!force) {
+            m_compositorPlatform.closeToplevelInfo(window);
+          } else if (window.exactIdentity) {
+            (void)m_compositorPlatform.commandWindow(window.identifier, CompositorPlatform::WindowCommand::Kill);
+          }
+        }
+      }
     });
     launcherPanel->setOnAppLaunchCallback([this] {
       if (!overviewCloseOnLaunchEnabled(m_configService)) {

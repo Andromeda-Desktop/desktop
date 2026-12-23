@@ -45,32 +45,32 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
   if (!pillExpanded()) {
     return field;
   }
+  const float edge = Tokens::componentLauncherResultsPadding * scale;
   if (m_browserMode && m_results.empty() && m_ui.emptyState && m_ui.emptyGlyph && m_ui.emptyGlyph->visible()) {
     const float strip = m_ui.emojiStrip && m_ui.emojiStrip->visible() ? Tokens::componentLauncherTabs : 0.0F;
-    return field + (Tokens::spaceP8 + 2.0F * Tokens::componentLauncherResultsPadding
-        + Tokens::componentLauncherTabs + strip + Tokens::componentLauncherFooter
+    return field + edge + (Tokens::componentLauncherTabs + strip
         + 2.0F * Tokens::spaceP24 + Tokens::componentLauncherRowIcon + 2.0F * Tokens::spaceP8
         + Tokens::typeBody.line + Tokens::typeFootnote.line) * scale;
   }
   if (!shouldUseLauncherSections() || m_launcherSectionsAdapter == nullptr || m_results.empty()) {
     return usesBrowserLayout() ? scaled(launcherSheetHeight()) : preferredHeight();
   }
-  // Field, the taller of the list (p 8, 8 rows visible) and the preview, footer (rulebook 9.14, direction C).
+  // Under the field: the tallest of the list (8 rows visible), the preview and the actions.
   const bool strip = (m_ui.emojiStrip != nullptr && m_ui.emojiStrip->visible()) || (m_ui.packStrip != nullptr && m_ui.packStrip->visible());
-  const bool split = previewSplit();
-  const float list = m_launcherSectionsAdapter->pillContentHeight(8)
-      + (strip ? Tokens::componentLauncherTabs * scale : 0.0F);
-  // A clipboard image replaces the 64 icon with a 160 high picture.
-  const bool picture = m_selectedIndex < m_results.size()
-      && (m_results[m_selectedIndex].presentation == "clipboard-image" || isMediaPresentation(m_results[m_selectedIndex]));
-  const float previewHeight = !split ? 0.0F : (Tokens::componentLauncherPreviewMin
-                               + (picture ? Tokens::componentLauncherPreviewMedia - Tokens::componentLauncherIcon : 0.0F))
-      * scale;
-  // Mode tabs and the chip row (file kinds, sticker packs) each add a row inside the results piece.
-  const float rows = (pasteModeActive() ? 1.0F : 0.0F) + (m_ui.kindTabs != nullptr && m_ui.kindTabs->visible() ? 1.0F : 0.0F);
-  return field + Tokens::spaceP8 * scale + 2.0F * Tokens::componentLauncherResultsPadding * scale
-      + rows * Tokens::componentLauncherTabs * scale + std::max(list, previewHeight)
-      + (split ? 0.0F : Tokens::componentLauncherFooter * scale);
+  // The mode or kind tabs stand over both sides; the sticker packs and emoji groups under the list alone.
+  const float tabs = pasteModeActive() || (m_ui.kindTabs != nullptr && m_ui.kindTabs->visible())
+      ? Tokens::componentLauncherTabs * scale
+      : 0.0F;
+  const float list = m_launcherSectionsAdapter->pillContentHeight(8) + (strip ? Tokens::componentLauncherTabs * scale : 0.0F);
+  float side = 0.0F;
+  if (m_actions.open) {
+    side = static_cast<float>(std::clamp<std::size_t>(m_actions.all.size(), 1, m_ui.actionRows.size()))
+        * Tokens::componentLauncherActionRow * scale;
+  } else if (previewSplit()) {
+    side = (Tokens::spaceP8 + Tokens::componentLauncherPreviewMedia + Tokens::spaceP20 + 2.0F * Tokens::typeBody.line
+            + 2.0F * Tokens::typeFootnote.line) * scale;
+  }
+  return field + tabs + std::max(list, side) + edge;
 }
 
 PanelPlacement LauncherPanel::panelPlacement() const noexcept {
@@ -197,9 +197,6 @@ void LauncherPanel::warmModeText() {
   for (std::size_t i = 0; i < std::min(emoji.size(), kRows * kEmojiColumns); ++i) {
     m_textWarmup.emplace_back(emoji[i].badge, Tokens::componentLauncherEmoji * scale);
   }
-  if (!emoji.empty()) {
-    m_textWarmup.emplace_back(emoji.front().badge, Tokens::componentLauncherEmojiPreview * scale);
-  }
   const auto symbols = firstPage("Symbols");
   for (std::size_t i = 0; i < std::min<std::size_t>(symbols.size(), 3 * kRows); ++i) {
     m_textWarmup.emplace_back(symbols[i].title, Style::fontSizeCaption * scale);
@@ -278,6 +275,10 @@ void LauncherPanel::create() {
       .surfaceOpacity = panelCardOpacity(),
       .onChange =
           [this](const std::string& text) {
+            if (m_actions.open) {
+              filterActions(text);
+              return;
+            }
             leaveProviderView();
             onInputChanged(text);
             if (m_ui.input == nullptr) {
@@ -290,6 +291,10 @@ void LauncherPanel::create() {
           },
       .onSubmit =
           [this](const std::string& /*text*/) {
+            if (m_actions.open) {
+              runShownAction(m_actions.current);
+              return;
+            }
             // The Start home with category cards has no current result: Enter waits for a query.
             if (m_ui.startCardGrid == nullptr || !m_ui.startCardGrid->visible()) {
               activateSelected();
@@ -344,16 +349,28 @@ void LauncherPanel::create() {
   m_gridAdapter = std::make_unique<LauncherAppGridAdapter>(initialStyle);
   m_listAdapter->setResults(&m_results);
   m_gridAdapter->setResults(&m_results);
-  const auto onActivate = [this](std::size_t index) { activateAt(index); };
+  const auto onActivate = [this](std::size_t index) {
+    // The list behind the open actions is the way back.
+    if (m_actions.open) {
+      closeActionsPane();
+      return;
+    }
+    activateAt(index);
+  };
   const auto onSecondaryActivate = [this](std::size_t index, float ax, float ay) {
-    (void)openAppActionsMenu(index, ax, ay);
+    (void)openActionsMenu(index, ax, ay);
   };
   m_launcherSectionsAdapter = std::make_unique<LauncherSectionsAdapter>(
-      initialStyle, [this](std::size_t index) { selectResult(index, false); }, onActivate,
+      initialStyle,
+      [this](std::size_t index) {
+        if (!m_actions.open) {
+          selectResult(index, false);
+        }
+      },
+      onActivate,
       onSecondaryActivate
   );
   m_launcherSectionsAdapter->setResults(&m_results);
-  m_launcherSectionsAdapter->setOnNewWindow([this](std::size_t index) { activateNewWindow(index); });
   m_listAdapter->setOnActivate(onActivate);
   m_listAdapter->setOnSecondaryActivate(onSecondaryActivate);
   m_listAdapter->setOnReorder([this](std::size_t sourceIndex, std::size_t targetIndex) {
@@ -522,16 +539,14 @@ void LauncherPanel::create() {
     createStartSheet(std::move(input), std::move(body));
     m_ui.categoryFilter = nullptr;
   } else if (m_browserMode) {
-    // The panel does not pad this content (padsContent): the field fills the 56 pill edge to edge.
+    // One sheet of glass, edge to edge (the panel does not pad this content).
     auto container = ui::column({
         .out = &m_ui.container,
         .align = FlexAlign::Stretch,
-        .gap = Tokens::spaceP8 * scale,
         .fillWidth = true,
         .fillHeight = true,
     });
-
-    // Rulebook 9.14: pill h 56, symbol 20 label_2 at inset 20, g 12, title-3 field.
+    styleGlassPiece(*container, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), scale, panelCardOpacity());
     input->setFlexGrow(1.0F);
     // DESIGN.md "Show all" B: fill_1 capsule h 24, footnote label_1, x symbol; a click leaves the scope.
     const auto filesToken = [this, scale] {
@@ -560,12 +575,13 @@ void LauncherPanel::create() {
       token->addChild(std::move(area));
       return token;
     };
-    // Concept C search row: the capsule (h 56, symbol 20 label_2 at inset 20, g 12) and four round mode drops, each its own glass.
-    auto capsule = ui::row(
+    // The search line: symbol 20 label_2 at inset 24, the field, and at the right end the mode buttons or the key hint.
+    auto searchRow = ui::row(
         {.align = FlexAlign::Center,
          .gap = Tokens::spaceP12 * scale,
-         .paddingH = Tokens::spaceP20 * scale,
-         .minHeight = Tokens::componentLauncherSearch * scale},
+         .paddingH = Tokens::spaceP24 * scale,
+         .minHeight = Tokens::componentLauncherSearch * scale,
+         .fillWidth = true},
         ui::glyph(
             {.out = &m_ui.pillSearchGlyph,
              .glyph = "search",
@@ -575,311 +591,47 @@ void LauncherPanel::create() {
         filesToken(),
         std::move(input)
     );
-    capsule->setFlexGrow(1.0F);
-    styleGlassPiece(*capsule, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), scale, panelCardOpacity());
-    auto searchRow = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-    searchRow->addChild(std::move(capsule));
-    constexpr std::array<std::string_view, 4> kDropGlyphs{"layout-grid", "folder", "clipboard", "mood-smile"};
-    constexpr std::array<std::string_view, 4> kDropTips{"launcher.mode.apps", "launcher.mode.files", "launcher.mode.clipboard", "launcher.mode.emoji"};
-    const float drop = Tokens::componentLauncherModeDrop * scale;
-    for (std::size_t i = 0; i < m_ui.modeDrops.size(); ++i) {
-      auto node = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .minHeight = drop});
-      node->setMinWidth(drop);
-      node->setMaxWidth(drop);
-      styleGlassPiece(*node, drop * 0.5F, scale, panelCardOpacity());
-      node->addChild(ui::glyph({
-          .out = &m_ui.modeDrops[i].glyph,
-          .glyph = std::string(kDropGlyphs[i]),
-          .glyphSize = Tokens::sizeSymbolL * scale,
-          .color = colorSpecFromRole(ColorRole::Label1),
-      }));
-      auto area = std::make_unique<InputArea>();
-      area->setParticipatesInLayout(false);
-      area->setCursorShape(CursorShape::Pointer);
-      area->setSize(drop, drop);
-      area->setTooltip(i18n::tr(std::string(kDropTips[i])));
-      area->setOnClick([this, i](const InputArea::PointerData&) { toggleModeDrop(i); });
-      node->addChild(std::move(area));
-      m_ui.modeDrops[i].node = node.get();
-      searchRow->addChild(std::move(node));
-    }
-    if (m_config == nullptr || m_config->config().shell.launcher.showSessionButton) {
-      // Power: Lock, Log Out, Sleep, Restart, Shut Down, one click from the launcher as in a Start menu.
-      auto node = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .minHeight = drop});
-      node->setMinWidth(drop);
-      node->setMaxWidth(drop);
-      styleGlassPiece(*node, drop * 0.5F, scale, panelCardOpacity());
-      node->addChild(ui::glyph({
-          .glyph = "power",
-          .glyphSize = Tokens::sizeSymbolL * scale,
-          .color = colorSpecFromRole(ColorRole::Label1),
-      }));
-      auto area = std::make_unique<InputArea>();
-      area->setParticipatesInLayout(false);
-      area->setCursorShape(CursorShape::Pointer);
-      area->setSize(drop, drop);
-      area->setTooltip(i18n::tr("launcher.mode.power"));
-      area->setOnClick([this](const InputArea::PointerData&) { setMode(kSessionProviderId); });
-      node->addChild(std::move(area));
-      searchRow->addChild(std::move(node));
-    }
+    searchRow->addChild(createModeRow());
+    searchRow->addChild(createSearchHint());
     container->addChild(std::move(searchRow));
 
-    // The results: one glass piece under the search row (r 28, p 8); it shows only once the pill expands.
+    // Tabs over the list and what stands beside it: the paste modes, or the file kinds.
+    for (Flex** tabs : {&m_ui.modeTabs, &m_ui.kindTabs}) {
+      container->addChild(ui::row({
+          .out = tabs,
+          .align = FlexAlign::Center,
+          .gap = Tokens::spaceP4 * scale,
+          .paddingH = Tokens::componentLauncherResultsPadding * scale,
+          .minHeight = Tokens::componentLauncherTabs * scale,
+          .fillWidth = true,
+          .visible = false,
+          .participatesInLayout = false,
+      }));
+    }
+    m_ui.modeTabItems.clear();
+    m_ui.kindTabItems.clear();
+
+    // The list, shown once something is typed or a mode is on.
     auto results = ui::column({
-        .out = &m_ui.resultsPiece,
+        .out = &m_ui.results,
         .align = FlexAlign::Stretch,
-        .padding = Tokens::componentLauncherResultsPadding * scale,
         .fillWidth = true,
+        .flexGrow = 1.0F,
         .visible = false,
         .participatesInLayout = false,
     });
-    styleGlassPiece(*results, Style::scaledRadius(Tokens::componentLauncherResultsRadius, scale), scale, panelCardOpacity());
-    results->setFlexGrow(1.0F);
-    results->addChild(ui::row({
-        .out = &m_ui.modeTabs,
-        .align = FlexAlign::Center,
-        .gap = Tokens::spaceP4 * scale,
-        .paddingH = Tokens::spaceP12 * scale,
-        .minHeight = Tokens::componentLauncherTabs * scale,
-        .fillWidth = true,
-        .visible = false,
-        .participatesInLayout = false,
-    }));
-    m_ui.modeTabItems.clear();
-    results->addChild(ui::row({
-        .out = &m_ui.kindTabs,
-        .align = FlexAlign::Center,
-        .gap = Tokens::spaceP4 * scale,
-        .paddingH = Tokens::spaceP12 * scale,
-        .minHeight = Tokens::componentLauncherTabs * scale,
-        .fillWidth = true,
-        .visible = false,
-        .participatesInLayout = false,
-    }));
-    m_ui.kindTabItems.clear();
     body->setPadding(0.0F);
     body->setVisible(false);
     body->setParticipatesInLayout(false);
 
-    // Direction C: list | preview. The preview shows the current row: icon 64, title-3, kind, actions, details.
-    body->setDirection(FlexDirection::Horizontal);
-    body->setAlign(FlexAlign::Stretch);
-    body->setGap(0.0F);
-    // Clipboard: the preview is its own glass piece beside the list card (proto surfaces.css .s-clip, .s-prev).
-    auto preview = ui::column({
-        .out = &m_ui.previewPane,
-        .align = FlexAlign::Stretch,
-        .gap = Tokens::spaceP8 * scale,
-        .padding = Tokens::spaceP16 * scale,
-        .flexGrow = 1.0F,
-        .visible = false,
-        .participatesInLayout = false,
-    });
-    styleGlassPiece(*preview, Style::scaledRadius(Tokens::componentLauncherResultsRadius, scale), scale, panelCardOpacity());
-    const float previewIcon = Tokens::componentLauncherIcon * scale;
-    preview->addChild(ui::image({.out = &m_ui.previewImage, .width = previewIcon, .height = previewIcon, .visible = false}));
-    preview->addChild(ui::glyph({
-        .out = &m_ui.previewGlyph,
-        .glyphSize = previewIcon * 0.75F,
-        .color = colorSpecFromRole(ColorRole::Label1),
-        .visible = false,
-    }));
-    preview->addChild(ui::label({
-        .out = &m_ui.previewEmoji,
-        .fontSize = Tokens::componentLauncherEmojiPreview * scale,
-        .color = colorSpecFromRole(ColorRole::Label1),
-        .maxLines = 1,
-        .visible = false,
-        .participatesInLayout = false,
-    }));
-    preview->addChild(ui::label({
-        .out = &m_ui.previewTitle,
-        .fontSize = Tokens::typeTitle3.size * scale,
-        .fontWeight = FontWeight::SemiBold,
-        .color = colorSpecFromRole(ColorRole::Label1),
-        .maxLines = 2,
-        .ellipsize = TextEllipsize::End,
-    }));
-    preview->addChild(ui::label({
-        .out = &m_ui.previewKind,
-        .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Label2),
-        .maxLines = 1,
-        .ellipsize = TextEllipsize::End,
-    }));
-    // A new preview image holds no picture yet: the next selection decodes again.
-    m_previewShotId.clear();
-    preview->addChild(ui::image({
-        .out = &m_ui.previewShot,
-        .width = Tokens::componentLauncherPreviewMedia * scale * 1.75F,
-        .height = Tokens::componentLauncherPreviewMedia * scale,
-        .visible = false,
-        .participatesInLayout = false,
-        .configure = [scale](Image& image) {
-          image.setFit(ImageFit::Contain);
-          image.setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
-        },
-    }));
-    // Clipboard text: monospace in a fill_1 box (.agent/mockups/launcher-media.html clipboard).
-    preview->addChild(ui::column(
-        {
-            .out = &m_ui.previewBodyBox,
-            .align = FlexAlign::Start,
-            .padding = Tokens::spaceP12 * scale,
-            .fill = colorSpecFromRole(ColorRole::Fill1),
-            .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-            .minHeight = Tokens::componentLauncherPreviewMedia * 0.75F * scale,
-            .fillWidth = true,
-            .visible = false,
-            .participatesInLayout = false,
-        },
-        ui::label({
-            .out = &m_ui.previewBody,
-            .fontSize = Style::fontSizeCaption * scale,
-            .fontFamily = std::string("monospace"),
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .maxLines = 6,
-            .ellipsize = TextEllipsize::End,
-        })
-    ));
-    // The text box fills the card down to the actions (proto .s-prev pre flex 1).
-    m_ui.previewBodyBox->setFlexGrow(1.0F);
-    auto tones = ui::row({
-        .out = &m_ui.previewTones,
-        .align = FlexAlign::Center,
-        .gap = Tokens::spaceP4 * scale,
-        .visible = false,
-        .participatesInLayout = false,
-    });
-    for (std::size_t i = 0; i < m_ui.previewToneLabels.size(); ++i) {
-      auto cell = ui::row({
-          .align = FlexAlign::Center,
-          .justify = FlexJustify::Center,
-          .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-          .minWidth = Tokens::sizeControlM * scale,
-          .minHeight = Tokens::sizeControlM * scale,
-      });
-      cell->addChild(ui::label({.out = &m_ui.previewToneLabels[i], .fontSize = Tokens::componentLauncherEmoji * scale, .maxLines = 1}));
-      auto area = std::make_unique<InputArea>();
-      area->setParticipatesInLayout(false);
-      area->setCursorShape(CursorShape::Pointer);
-      area->setFrameSize(Tokens::sizeControlM * scale, Tokens::sizeControlM * scale);
-      area->setOnClick([this, i](const InputArea::PointerData&) { activateEmojiVariant(i); });
-      cell->addChild(std::move(area));
-      tones->addChild(std::move(cell));
-    }
-    preview->addChild(std::move(tones));
-    auto actions = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-    actions->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
-    actions->addChild(ui::button({
-        .out = &m_ui.previewOpen,
-        .text = i18n::tr("launcher.pill.open-hint"),
-        .controlHeight = Tokens::sizeControlM * scale,
-        .variant = ButtonVariant::Primary,
-        .onClick = [this] { activateSelected(); },
-    }));
-    actions->addChild(ui::button({
-        .out = &m_ui.previewOpenImage,
-        .text = i18n::tr("launcher.clipboard.open"),
-        .controlHeight = Tokens::sizeControlM * scale,
-        .variant = ButtonVariant::Default,
-        .visible = false,
-        .participatesInLayout = false,
-        .onClick = [this] { openSelectedClipboardImage(); },
-    }));
-    actions->addChild(ui::button({
-        .out = &m_ui.previewCopyPath,
-        .text = i18n::tr("launcher.files.copy-path"),
-        .controlHeight = Tokens::sizeControlM * scale,
-        .variant = ButtonVariant::Default,
-        .visible = false,
-        .participatesInLayout = false,
-        .onClick = [this] { copySelectedClipboardPaths(); },
-    }));
-    actions->addChild(ui::button({
-        .out = &m_ui.previewAction,
-        .controlHeight = Tokens::sizeControlM * scale,
-        .variant = ButtonVariant::Default,
-        .visible = false,
-        .participatesInLayout = false,
-        .onClick = [this] { activatePreviewAction(); },
-    }));
-    actions->addChild(ui::button({
-        .out = &m_ui.previewDelete,
-        .text = i18n::tr("launcher.clipboard.delete"),
-        .controlHeight = Tokens::sizeControlM * scale,
-        .variant = ButtonVariant::Default,
-        .visible = false,
-        .participatesInLayout = false,
-        .onClick = [this] { deleteSelectedClipboardEntry(); },
-    }));
-    preview->addChild(std::move(actions));
-    auto meta = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
-    meta->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
-    for (std::size_t i = 0; i < m_ui.previewMetaRows.size(); ++i) {
-      auto metaRow = ui::row({
-          .out = &m_ui.previewMetaRows[i],
-          .align = FlexAlign::Center,
-          .justify = FlexJustify::SpaceBetween,
-          .minHeight = Tokens::sizeControlM * scale,
-          .fillWidth = true,
-          .visible = false,
-          .participatesInLayout = false,
-      });
-      metaRow->addChild(ui::label({.out = &m_ui.previewMetaKeys[i], .fontSize = Style::fontSizeCaption * scale, .color = colorSpecFromRole(ColorRole::Label2)}));
-      metaRow->addChild(ui::label({.out = &m_ui.previewMetaValues[i], .fontSize = Style::fontSizeCaption * scale, .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-      meta->addChild(std::move(metaRow));
-    }
-    preview->addChild(std::move(meta));
     results->addChild(std::move(body));
-
-    // Rulebook 9.14 footer: hairline, h 36, count leading, key hints trailing.
-    const auto keyHint = [scale](std::string text, std::string key, Label** out = nullptr) {
-      return ui::row(
-          {.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale},
-          ui::label({.out = out, .text = std::move(text), .fontSize = Style::fontSizeCaption * scale, .color = colorSpecFromRole(ColorRole::Label2)}),
-          ui::row(
-              {.align = FlexAlign::Center,
-               .paddingH = Tokens::spaceP4 * scale,
-               .fill = colorSpecFromRole(ColorRole::Fill1),
-               .radius = Style::scaledRadius(Tokens::radiusR4, scale)},
-              ui::label({.text = std::move(key), .fontSize = Style::fontSizeCaption * scale, .color = colorSpecFromRole(ColorRole::Label2)})
-          )
-      );
-    };
-    auto footer = ui::column({.out = &m_ui.pillFooter, .align = FlexAlign::Stretch, .visible = false, .participatesInLayout = false});
-    // The hairline is part of the footer's height.
-    constexpr float kHairline = 1.0F;
-    footer->addChild(ui::separator({.color = colorSpecFromRole(ColorRole::Separator), .thickness = kHairline, .spacing = 0.0F}));
-    auto footerRow = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Tokens::spaceP12 * scale,
-        .paddingH = Tokens::spaceP12 * scale,
-        .minHeight = Tokens::componentLauncherFooter * scale - kHairline,
-        .fillWidth = true,
-    });
-    footerRow->addChild(ui::label({
-        .out = &m_ui.pillCount,
-        .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Label3),
-        .flexGrow = 1.0F,
-    }));
-    footerRow->addChild(keyHint(i18n::tr("launcher.pill.open"), "↩", &m_ui.pillOpenHint));
-    footerRow->addChild(keyHint(i18n::tr("launcher.pill.actions-hint"), "Ctrl K"));
-    auto kindHint = keyHint(i18n::tr("launcher.pill.kind-hint"), "⇥");
-    m_ui.pillKindHint = kindHint.get();
-    footerRow->addChild(std::move(kindHint));
-    auto backHint = keyHint(i18n::tr("launcher.pill.back-hint"), "⌫");
-    m_ui.pillBackHint = backHint.get();
-    footerRow->addChild(std::move(backHint));
-    footerRow->addChild(keyHint(i18n::tr("launcher.pill.close-hint"), "Esc"));
-    footer->addChild(std::move(footerRow));
-    results->addChild(std::move(footer));
-    auto stage = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    auto stage = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
     stage->setFlexGrow(1.0F);
+    const float edge = Tokens::componentLauncherResultsPadding * scale;
+    stage->setPadding(0.0F, edge, edge, edge);
     stage->addChild(std::move(results));
-    stage->addChild(std::move(preview));
+    stage->addChild(createPreviewPane());
+    stage->addChild(createActionsPane());
     container->addChild(std::move(stage));
     setRoot(std::move(container));
     // The rulebook 9.14 sheet has no category tabs: the filter is not in the tree and dies with this scope.
@@ -1195,6 +947,10 @@ void LauncherPanel::onOpen(std::string_view context) {
 }
 
 void LauncherPanel::onClose() {
+  m_confirm.clear();
+  m_actions = {};
+  m_previewOpen = false;
+  releasePreviewThumb();
   stopPreviewGif();
   m_iconPrefetchTimer.start(std::chrono::seconds(1), [this] { prefetchAppIcons(); });
   if (m_actionsMenu != nullptr && m_actionsMenu->isOpen()) {
@@ -1333,6 +1089,9 @@ void LauncherPanel::onInputChanged(const std::string& text) {
     m_desktopEntriesVersion = desktopVersion;
   }
 
+  if (text != m_query) {
+    m_previewOpen = false;
+  }
   m_query = text;
   m_resultProviderId.clear();
   if (showingProviderOverview()) {
@@ -1480,7 +1239,13 @@ void LauncherPanel::selectResult(std::size_t index, bool scrollToSelection) {
   if (index >= m_results.size()) {
     return;
   }
+  if (index != m_selectedIndex) {
+    clearConfirm();
+  }
   m_selectedIndex = index;
+  if (m_results[index].providerId == "Files" && m_results[index].presentation.starts_with("file")) {
+    m_previewOpen = true;
+  }
   if (shouldUseLauncherSections() && m_launcherSectionsAdapter != nullptr && m_ui.launcherSections != nullptr) {
     m_ui.grid->setSelectedIndex(std::nullopt);
     m_launcherSectionsAdapter->setSelectedResultIndex(index);
@@ -1518,36 +1283,20 @@ void LauncherPanel::applyEmptyState() {
   m_ui.emptyState->setParticipatesInLayout(empty);
   syncEmojiStrip();
   syncPackStrip();
-  if (m_browserMode && m_ui.body != nullptr && m_ui.resultsPiece != nullptr && m_ui.pillFooter != nullptr) {
+  if (m_browserMode && m_ui.body != nullptr && m_ui.results != nullptr) {
     const bool expanded = pillExpanded();
     m_ui.body->setVisible(expanded);
     m_ui.body->setParticipatesInLayout(expanded);
-    m_ui.resultsPiece->setVisible(expanded);
-    m_ui.resultsPiece->setParticipatesInLayout(expanded);
+    m_ui.results->setVisible(expanded);
+    m_ui.results->setParticipatesInLayout(expanded);
     syncModeDrops();
-    const bool footer = expanded && !previewSplit();
-    m_ui.pillFooter->setVisible(footer);
-    m_ui.pillFooter->setParticipatesInLayout(footer);
-    m_ui.pillCount->setText(
-        filesScope() ? i18n::trp("launcher.files.count", static_cast<long>(m_results.size()))
-                     : i18n::trp("launcher.pill.result-count",
-                                 static_cast<long>(std::ranges::count_if(m_results, [](const LauncherResult& r) {
-                                   return r.id != FilesProvider::kShowAllId;
-                                 })))
-    );
-    m_ui.pillBackHint->setVisible(filesScope());
-    m_ui.pillBackHint->setParticipatesInLayout(filesScope());
-    m_ui.pillKindHint->setVisible(filesScope());
-    m_ui.pillKindHint->setParticipatesInLayout(filesScope());
+    syncSearchHint();
     syncKindTabs();
     if (m_ui.filesToken != nullptr) {
       if (auto* area = dynamic_cast<InputArea*>(m_ui.filesToken->children().back().get())) {
         area->setFrameSize(m_ui.filesToken->width(), m_ui.filesToken->height());
       }
     }
-    const bool pasteMode = pasteModeActive();
-    const bool toggle = m_selectedIndex < m_results.size() && m_results[m_selectedIndex].presentation == "quick-toggle";
-    m_ui.pillOpenHint->setText(i18n::tr(toggle ? "launcher.pill.toggle" : pasteMode ? "launcher.pill.paste" : "launcher.pill.open"));
   }
   if (empty) {
     std::string glyph;

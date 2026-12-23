@@ -86,3 +86,17 @@ std::vector<LauncherResult> MathProvider::evaluate(std::string_view text) const 
 bool MathProvider::activate(const LauncherResult& result) {
   return result.id == "math" && m_clipboard != nullptr && m_clipboard->copyText(result.title.substr(2));
 }
+
+std::vector<LauncherAction> MathProvider::actions(const LauncherResult& /*result*/) const {
+  return {
+      {.id = "open", .title = i18n::tr("launcher.actions.copy-answer"), .glyph = "copy", .key = LauncherActionKey::Copy},
+      {.id = "copy-all", .title = i18n::tr("launcher.actions.copy-calculation"), .glyph = "calculator"},
+  };
+}
+
+LauncherActionOutcome MathProvider::runAction(const LauncherResult& result, std::string_view actionId) {
+  // The subtitle is the calculation as typed, the title "= answer".
+  return actionId == "copy-all" && m_clipboard != nullptr && m_clipboard->copyText(result.subtitle + " " + result.title)
+      ? LauncherActionOutcome::Paste
+      : LauncherActionOutcome::Ignored;
+}

@@ -1,18 +1,23 @@
 ### 9.14 Launcher
 
-A Spotlight-style capsule (user 2026-11-03; direction A in `.agent/DESIGN.md`). Super+Space opens the field
-only; typing Grows it down into results.
-The launcher is separate glass pieces: the field capsule, round mode buttons beside it and the results panel under
-it; never merge them into one surface (user, 2026-11-19). The pill and grow rows below predate this rule
-(deviations.md).
+One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
+buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
+list.
 
 | Part | Spec |
 |---|---|
-| pill | w 680, h 56 capsule (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; symbol 20 label_2 at inset 20 (R5), g 12, field title-3, placeholder "Search" label_3 |
-| grow | typing Grows the shape down, top edge fixed (P19); content fades in at the 35 % gate (7.4); an empty field shrinks it back |
-| results | hairline stroke under the field; section header footnote label_3 at inset 20, h 28; rows h 40: icon 24 at inset 20, g 12, title body label_1, kind footnote label_2 after g 8; current row = lens r 12 at inset 8 with "Open ↩" footnote label_2 at inset 20; 8 rows visible, then the list scrolls; height follows content (R2) |
-| footer | h 36, hairline above; result count footnote label_3; key hints footnote label_2 with key caps fill_1 r 4: "Open ↩", "Actions Ctrl K", "Close Esc" |
-| apps | the query "apps" or the dock launcher button shows the grid under the field: 6 columns x 3 rows of 96 x 112 cells, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; thick glass (§5.2), E3; one glass piece, nothing floats beside it |
+| search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
+| grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back |
+| list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
+| preview | w 212, no box: a file's picture (max 212 x 158) or icon 64, name body 600, size and age footnote label_2, centred. It opens on the first file the user reaches and stays for that search, so the list changes width once; a search with no file reached has no right side. A GIF plays there. Clipboard: w 320, the text in a fill_1 box or the picture |
+| actions | Ctrl+K, Shift+Enter or right-click: w 312 in the preview's place, rows h 37 r 11: symbol 19 label_2, title body, key cap fill_1 at the end, a chevron for a submenu; current = accent, destructive = danger. The field filters them ("Open With: Viewer" is found by "viewer"); the other rows of the list go to 42 %. Up and Down wrap; Esc, Backspace on an empty filter or Ctrl+K go back. 10 rows visible |
+| keys | Enter the first action, Ctrl+Enter the second; Ctrl+C copy, Ctrl+Y Quick Look, Ctrl+. pin, Ctrl+Delete trash or close: they work without opening the actions. Ctrl+C with text selected and Ctrl+Delete with text after the cursor stay text editing. Left and Right move the text cursor in a list, and the selection in a grid |
+| ask twice | an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo |
+| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+
+The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
+opens a submenu with the one confirming row.
 
 ### 9.15 Lock screen
 

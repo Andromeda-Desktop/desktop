@@ -58,6 +58,8 @@ public:
   bool closeWindowById(const std::string& windowId) override;
   [[nodiscard]] std::optional<WindowMinimizeState> windowMinimizeState(std::string_view windowId) const override;
   bool minimizeWindowById(const std::string& windowId) override;
+  bool toggleFloatingById(const std::string& windowId) override;
+  bool killWindowById(const std::string& windowId) override;
   void cleanup() override;
 
 private:

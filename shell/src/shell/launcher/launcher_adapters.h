@@ -317,7 +317,6 @@ public:
         m_onSecondaryActivate(std::move(onSecondaryActivate)) {}
 
   void setListStyle(LauncherListStyle style) { m_style = style; }
-  void setOnNewWindow(ActivateCallback onNewWindow) { m_onNewWindow = std::move(onNewWindow); }
   void setResults(const std::vector<LauncherResult>* results) { m_results = results; }
   void setSelectedResultIndex(std::optional<std::size_t> index) { m_selectedResultIndex = index; }
   [[nodiscard]] bool setGridView(bool gridView) {
@@ -367,14 +366,7 @@ public:
     rebuildSections(sections);
   }
 
-  // The best app match shown above the sections, and whether its entry has a "new-window" action.
-  struct TopHit {
-    std::size_t resultIndex = 0;
-    bool newWindow = false;
-    std::string subtitle;
-  };
-
-  void rebuildSections(const std::vector<Section>& sections, std::optional<TopHit> topHit = std::nullopt) {
+  void rebuildSections(const std::vector<Section>& sections) {
     m_rows.clear();
     m_visualResultOrder.clear();
     m_resultPositions.assign(m_results == nullptr ? 0U : m_results->size(), std::nullopt);
@@ -382,26 +374,9 @@ public:
     if (m_results == nullptr) {
       return;
     }
-    if (topHit.has_value() && topHit->resultIndex >= m_results->size()) {
-      topHit.reset();
-    }
-    m_topHitNewWindow = topHit.has_value() && topHit->newWindow;
-    m_topHitSubtitle = topHit.has_value() ? topHit->subtitle : std::string{};
-    if (topHit.has_value()) {
-      LauncherSectionRowData row;
-      row.kind = LauncherSectionRowData::Kind::TopHit;
-      row.resultCount = 1;
-      row.resultIndices[0] = topHit->resultIndex;
-      m_resultPositions[topHit->resultIndex] = ResultPosition{.row = 0, .column = 0, .visualOrder = 0};
-      m_visualResultOrder.push_back(topHit->resultIndex);
-      m_rows.push_back(std::move(row));
-    }
     const std::size_t columns =
         m_cellGrid != CellGrid::None ? cellColumns(m_cellGrid) : (m_gridView ? kAppGridColumns : 1);
-    for (Section section : sections) {
-      if (topHit.has_value()) {
-        std::erase(section.resultIndices, topHit->resultIndex);
-      }
+    for (const Section& section : sections) {
       if (section.resultIndices.empty() && section.emptyMessage.empty()) {
         continue;
       }
@@ -443,7 +418,7 @@ public:
     }
   }
 
-  // Rulebook 9.14 sections: plain footnote headers h 28, rows h 40.
+  // Rulebook 9.14 sections: plain footnote headers h 28, rows h 50.
   void setPillStyle(bool pill) {
     if (m_pillStyle != pill) {
       m_pillStyle = pill;
@@ -470,10 +445,8 @@ public:
     );
     for (const auto& row : m_rows) {
       if (row.kind == LauncherSectionRowData::Kind::Header) {
-        height += (row.emptyMessage.empty() ? Tokens::componentLauncherSectionHeader : Tokens::componentLauncherTopHit)
+        height += (row.emptyMessage.empty() ? Tokens::componentLauncherSectionHeader : Tokens::componentLauncherSectionHeader + Tokens::componentLauncherRow)
             * m_style.scale;
-      } else if (row.kind == LauncherSectionRowData::Kind::TopHit) {
-        height += Tokens::componentLauncherTopHit * m_style.scale;
       } else if (rows++ < maxRows) {
         height += resultRowHeight(row) * m_style.scale;
       } else {
@@ -569,12 +542,11 @@ public:
     }
     if (m_pillStyle) {
       if (!m_rows[index].emptyMessage.empty()) {
-        return Tokens::componentLauncherTopHit * m_style.scale;
+        return (Tokens::componentLauncherSectionHeader + Tokens::componentLauncherRow) * m_style.scale;
       }
       const auto kind = m_rows[index].kind;
-      return (kind == LauncherSectionRowData::Kind::Header   ? Tokens::componentLauncherSectionHeader
-                  : kind == LauncherSectionRowData::Kind::TopHit ? Tokens::componentLauncherTopHit
-                                                                 : resultRowHeight(m_rows[index]))
+      return (kind == LauncherSectionRowData::Kind::Header ? Tokens::componentLauncherSectionHeader
+                                                           : resultRowHeight(m_rows[index]))
           * m_style.scale;
     }
     if (m_rows[index].kind == LauncherSectionRowData::Kind::Header) {
@@ -589,7 +561,7 @@ public:
 
   [[nodiscard]] std::unique_ptr<Node> createItem() override {
     return std::make_unique<LauncherSectionRow>(
-        m_style, m_onSelect, m_onActivate, m_onSecondaryActivate, m_onNewWindow
+        m_style, m_onSelect, m_onActivate, m_onSecondaryActivate
     );
   }
 
@@ -602,7 +574,7 @@ public:
     row->setGridView(m_gridView);
     row->setCellGrid(m_cellGrid);
     row->setPillStyle(m_pillStyle);
-    row->bind(m_rows[index], *m_results, m_selectedResultIndex, width, item.height(), m_topHitNewWindow, m_topHitSubtitle);
+    row->bind(m_rows[index], *m_results, m_selectedResultIndex, width, item.height());
   }
 
 private:
@@ -616,9 +588,6 @@ private:
   SelectCallback m_onSelect;
   ActivateCallback m_onActivate;
   SecondaryActivateCallback m_onSecondaryActivate;
-  ActivateCallback m_onNewWindow;
-  bool m_topHitNewWindow = false;
-  std::string m_topHitSubtitle;
   const std::vector<LauncherResult>* m_results = nullptr;
   std::vector<LauncherSectionRowData> m_rows;
   std::vector<std::optional<ResultPosition>> m_resultPositions;
