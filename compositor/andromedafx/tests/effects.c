@@ -3,6 +3,7 @@
 // returns 77 without an FP16-capable render node.
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
+#include "render/pass.h"
 #include "render_fixture.h"
 #include "andromedafx/render/effect.h"
 #include "andromedafx/render/frame_stats.h"
@@ -4520,6 +4521,477 @@ static bool test_output_effects(struct fixture* fixture) {
   return ok;
 }
 
+static void persp_project(const float h[9], float u, float v, float* out_x, float* out_y) {
+  const float w = h[6] * u + h[7] * v + h[8];
+  *out_x = (h[0] * u + h[1] * v + h[2]) / w;
+  *out_y = (h[3] * u + h[4] * v + h[5]) / w;
+}
+
+static bool persp_unproject(const float h[9], float x, float y, float* out_u, float* out_v) {
+  const double c00 = (double)h[4] * h[8] - (double)h[5] * h[7];
+  const double c01 = (double)h[5] * h[6] - (double)h[3] * h[8];
+  const double c02 = (double)h[3] * h[7] - (double)h[4] * h[6];
+  const double det = (double)h[0] * c00 + (double)h[1] * c01 + (double)h[2] * c02;
+  if (fabs(det) <= 1e-12) {
+    return false;
+  }
+  const double inv[9] = {
+      c00 / det,
+      ((double)h[2] * h[7] - (double)h[1] * h[8]) / det,
+      ((double)h[1] * h[5] - (double)h[2] * h[4]) / det,
+      c01 / det,
+      ((double)h[0] * h[8] - (double)h[2] * h[6]) / det,
+      ((double)h[2] * h[3] - (double)h[0] * h[5]) / det,
+      c02 / det,
+      ((double)h[1] * h[6] - (double)h[0] * h[7]) / det,
+      ((double)h[0] * h[4] - (double)h[1] * h[3]) / det,
+  };
+  const double w = inv[6] * x + inv[7] * y + inv[8];
+  if (w <= 1e-6) {
+    return false;
+  }
+  *out_u = (float)((inv[0] * x + inv[1] * y + inv[2]) / w);
+  *out_v = (float)((inv[3] * x + inv[4] * y + inv[5]) / w);
+  return true;
+}
+
+static bool render_persp_case(
+    struct fixture* fixture, struct wlr_texture* src, const float h[9], float card_size, float corner_r,
+    float hairline_w, struct wlr_render_color hairline_col, float border_w, struct wlr_render_color border_col,
+    float halo_w, struct wlr_render_color halo_col, struct wlr_render_color clear_col,
+    enum wl_output_transform transform, const pixman_region32_t* clip, bool hollow, uint8_t out[128 * 128 * 4]
+) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 128, 128);
+  if (!check(target != NULL, "perspective target buffer")) {
+    return false;
+  }
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL);
+  if (!check(pass != NULL, "perspective render pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.x = 0, .y = 0, .width = 128, .height = 128},
+          .color = clear_col,
+          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+      }
+  );
+  struct wlr_render_texture_options base = {
+      .texture = src,
+      .filter_mode = WLR_SCALE_FILTER_BILINEAR,
+      .transform = transform,
+      .clip = clip,
+      .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+  };
+  struct fx_render_perspective_texture_options opts = fx_render_perspective_texture_options_default(&base);
+  memcpy(opts.homography, h, sizeof(opts.homography));
+  opts.card_width = card_size;
+  opts.card_height = card_size;
+  opts.corners = (struct fx_corner_fradii){corner_r, corner_r, corner_r, corner_r};
+  opts.hairline_width = hairline_w;
+  opts.hairline_color = hairline_col;
+  opts.border_width = border_w;
+  opts.border_color = border_col;
+  opts.halo_width = halo_w;
+  opts.halo_color = halo_col;
+  opts.hollow = hollow;
+  fx_render_pass_add_perspective_texture(fx_get_render_pass(pass), &opts);
+
+  bool ok = check(wlr_render_pass_submit(pass), "perspective pass submit");
+  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 128 * 4, out), "perspective pixel readback");
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+static int worst_channel_difference(const uint8_t* a, const uint8_t* b, size_t size) {
+  int worst = 0;
+  for (size_t i = 0; i < size; i++) {
+    worst = abs((int)a[i] - (int)b[i]) > worst ? abs((int)a[i] - (int)b[i]) : worst;
+  }
+  return worst;
+}
+
+static bool test_perspective_quad(struct fixture* fixture) {
+  static uint8_t src_pixels[64 * 64 * 4];
+  for (int y = 0; y < 64; y++) {
+    for (int x = 0; x < 64; x++) {
+      uint8_t* p = &src_pixels[(y * 64 + x) * 4];
+      p[0] = (uint8_t)lroundf(((float)x + 0.5f) / 64.0f * 255.0f);
+      p[1] = (uint8_t)lroundf(((float)y + 0.5f) / 64.0f * 255.0f);
+      p[2] = 40;
+      p[3] = 255;
+    }
+  }
+  struct wlr_texture* src = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 64 * 4, 64, 64, src_pixels);
+  if (!check(src != NULL, "perspective gradient texture")) {
+    return false;
+  }
+
+  const float theta = -0.68f;
+  const float k = 0.29f * sinf(theta);
+  const float cos_t = cosf(theta);
+  const float half = 40.0f;
+  const float cx = 64.0f;
+  const float cy = 64.0f;
+  const float H[9] = {
+      2.0f * k * cx + 2.0f * half * cos_t, 0.0f, (1.0f - k) * cx - half * cos_t,
+      2.0f * k * cy, 2.0f * half, (1.0f - k) * cy - half,
+      2.0f * k, 0.0f, 1.0f - k,
+  };
+
+  static uint8_t clear_out[128 * 128 * 4];
+  static uint8_t ring_out[128 * 128 * 4];
+  static uint8_t clip_out[128 * 128 * 4];
+  static uint8_t rot_out[128 * 128 * 4];
+
+  const struct wlr_render_color kNoColor = {0};
+  const struct wlr_render_color kTransparent = {0, 0, 0, 0};
+  const struct wlr_render_color kBlack = {0, 0, 0, 1};
+  const struct wlr_render_color kMagenta = {1, 0, 1, 1};
+  const struct wlr_render_color kRed = {1, 0, 0, 1};
+  const struct wlr_render_color kCyan = {0, 1, 1, 1};
+  const struct wlr_render_color kGreen = {0, 1, 0, 1};
+
+  bool ok = render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+      WL_OUTPUT_TRANSFORM_NORMAL, NULL, false, clear_out
+  );
+
+  // True 1/w perspective interpolation across both quad triangles: check multiple points against H^{-1}.
+  static const float kProbes[][2] = {{0.22f, 0.25f}, {0.50f, 0.20f}, {0.50f, 0.50f}, {0.50f, 0.80f}, {0.80f, 0.72f}};
+  for (size_t i = 0; ok && i < sizeof(kProbes) / sizeof(kProbes[0]); i++) {
+    float sx, sy, eu, ev;
+    persp_project(H, kProbes[i][0], kProbes[i][1], &sx, &sy);
+    const int px = (int)floorf(sx);
+    const int py = (int)floorf(sy);
+    ok &= check(persp_unproject(H, (float)px + 0.5f, (float)py + 0.5f, &eu, &ev), "unproject sample pixel");
+    const uint8_t* p = &clear_out[(py * 128 + px) * 4];
+    const int err_r = abs((int)p[0] - (int)lroundf(eu * 255.0f));
+    const int err_g = abs((int)p[1] - (int)lroundf(ev * 255.0f));
+    ok &= check(err_r <= 4 && err_g <= 4 && p[3] == 255, "1/w perspective UV matches exact inverse homography");
+  }
+  // At screen center (64, 64), affine interpolation would read u ≈ 0.41 (R ≈ 104), while 1/w reads u ≈ 0.506 (R ≈ 129).
+  ok &= check(clear_out[(64 * 128 + 64) * 4 + 0] >= 123, "screen center avoids affine shearing");
+
+  // Card-local rounded corners clear pixels inside the unrounded quad corner.
+  float corner_x, corner_y;
+  persp_project(H, 0.02f, 0.02f, &corner_x, &corner_y);
+  ok &= check(clear_out[((int)floorf(corner_y) * 128 + (int)floorf(corner_x)) * 4 + 3] == 0,
+              "card-local rounded corner cuts out corner");
+
+  // Derivative AA along the tilted left edge around row y = 64 produces fractional coverage.
+  bool saw_aa = false;
+  for (int x = 34; x < 44; x++) {
+    const uint8_t a = clear_out[(64 * 128 + x) * 4 + 3];
+    if (a > 0 && a < 255) {
+      saw_aa = true;
+      break;
+    }
+  }
+  ok &= check(saw_aa, "tilted edge shows smooth derivative antialiasing");
+
+  // Outward concentric border (cyan) + inward hairline (red) over opaque black.
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kBlack, WL_OUTPUT_TRANSFORM_NORMAL, NULL,
+      false, ring_out
+  );
+  float bx, by, hx, hy, ox, oy, gx, gy;
+  persp_project(H, -5.5f / 80.0f, 0.5f, &gx, &gy);
+  persp_project(H, -2.0f / 80.0f, 0.5f, &bx, &by);
+  persp_project(H, 1.5f / 80.0f, 0.5f, &hx, &hy);
+  persp_project(H, -10.0f / 80.0f, 0.5f, &ox, &oy);
+  const uint8_t* pb = &ring_out[((int)floorf(by) * 128 + (int)floorf(bx)) * 4];
+  const uint8_t* ph = &ring_out[((int)floorf(hy) * 128 + (int)floorf(hx)) * 4];
+  const uint8_t* po = &ring_out[((int)floorf(oy) * 128 + (int)floorf(ox)) * 4];
+  ok &= check(pb[0] < 30 && pb[1] > 210 && pb[2] > 210, "outward border draws outside card edge");
+  ok &= check(ph[0] > 210 && ph[1] < 30 && ph[2] < 30, "inward hairline draws inside card edge");
+  ok &= check(po[0] == 0 && po[1] == 0 && po[2] == 0, "backdrop outside padded border stays untouched");
+  const uint8_t* pg = &ring_out[((int)floorf(gy) * 128 + (int)floorf(gx)) * 4];
+  ok &= check(pg[0] < 30 && pg[1] > 210 && pg[2] < 30, "halo draws in a band outside the border");
+
+  // Scissored partial damage confines draws to clip rects while keeping 1/w exact across clips.
+  pixman_region32_t clip;
+  pixman_region32_init_rect(&clip, 24, 24, 44, 34);
+  pixman_region32_union_rect(&clip, &clip, 64, 68, 44, 36);
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kMagenta,
+      WL_OUTPUT_TRANSFORM_NORMAL, &clip, false, clip_out
+  );
+  pixman_region32_fini(&clip);
+  float unclipped_x, unclipped_y, in_a_x, in_a_y, in_b_x, in_b_y;
+  persp_project(H, 0.25f, 0.80f, &unclipped_x, &unclipped_y);
+  persp_project(H, 0.35f, 0.30f, &in_a_x, &in_a_y);
+  persp_project(H, 0.78f, 0.82f, &in_b_x, &in_b_y);
+  const uint8_t* pu = &clip_out[((int)floorf(unclipped_y) * 128 + (int)floorf(unclipped_x)) * 4];
+  ok &= check(pu[0] == 255 && pu[1] == 0 && pu[2] == 255 && pu[3] == 255,
+              "pixels outside scissored damage clip remain untouched");
+  const int ax = (int)floorf(in_a_x), ay = (int)floorf(in_a_y);
+  const int bx_c = (int)floorf(in_b_x), by_c = (int)floorf(in_b_y);
+  ok &= check(
+      abs((int)clip_out[(ay * 128 + ax) * 4 + 0] - (int)clear_out[(ay * 128 + ax) * 4 + 0]) <= 1
+          && abs((int)clip_out[(by_c * 128 + bx_c) * 4 + 0] - (int)clear_out[(by_c * 128 + bx_c) * 4 + 0]) <= 1,
+      "clipped fragments match full-quad 1/w projection"
+  );
+
+  // An opaque texture draws its body apart from its rim, and it looks like the one quad of a texture with alpha.
+  static uint8_t split_out[128 * 128 * 4];
+  struct wlr_texture* opaque =
+      wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_XBGR8888, 64 * 4, 64, 64, src_pixels);
+  if (check(opaque != NULL, "opaque perspective texture")) {
+    ok &= render_persp_case(
+        fixture, opaque, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+        WL_OUTPUT_TRANSFORM_NORMAL, NULL, false, split_out
+    );
+    ok &= check(worst_channel_difference(split_out, clear_out, sizeof(clear_out)) <= 2,
+                "an opaque card's body meets its rim without a seam");
+    ok &= render_persp_case(
+        fixture, opaque, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kBlack, WL_OUTPUT_TRANSFORM_NORMAL,
+        NULL, false, split_out
+    );
+    ok &= check(worst_channel_difference(split_out, ring_out, sizeof(ring_out)) <= 2,
+                "an opaque card keeps its hairline, border and halo");
+    wlr_texture_destroy(opaque);
+  } else {
+    ok = false;
+  }
+
+  // The box reported as solid hides what lies under it.
+  struct wlr_box solid;
+  ok &= check(fx_perspective_solid_box(H, 80.0f, 80.0f, 14.0f, &solid), "a tilted card has a solid box");
+  bool covered = solid.width >= 24 && solid.height >= 32;
+  for (int y = solid.y; covered && y < solid.y + solid.height; y++) {
+    for (int x = solid.x; x < solid.x + solid.width; x++) {
+      covered = covered && clear_out[(y * 128 + x) * 4 + 3] == 255;
+    }
+  }
+  ok &= check(covered, "every pixel of the solid box is opaque");
+
+  // A hollow card draws the edge a clear texture would, and leaves its inside alone.
+  static const uint8_t clear_pixel[4] = {0, 0, 0, 0};
+  static uint8_t clear_ring_out[128 * 128 * 4];
+  struct wlr_texture* clear = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 4, 1, 1, clear_pixel);
+  if (check(clear != NULL, "clear perspective texture")) {
+    for (int hollow = 0; hollow < 2; hollow++) {
+      ok &= render_persp_case(
+          fixture, clear, H, 80.0f, 14.0f, 3.0f, kRed, 4.0f, kCyan, 3.0f, kGreen, kMagenta, WL_OUTPUT_TRANSFORM_NORMAL,
+          NULL, hollow == 1, hollow == 1 ? split_out : clear_ring_out
+      );
+    }
+    ok &= check(worst_channel_difference(split_out, clear_ring_out, sizeof(clear_ring_out)) <= 2,
+                "a hollow card looks like one with a clear texture");
+    wlr_texture_destroy(clear);
+  } else {
+    ok = false;
+  }
+
+  // 90-degree source transform swaps U/V gradients via tex_proj and clamped sample_bounds.
+  ok &= render_persp_case(
+      fixture, src, H, 80.0f, 14.0f, 0.0f, kNoColor, 0.0f, kNoColor, 0.0f, kNoColor, kTransparent,
+      WL_OUTPUT_TRANSFORM_90, NULL, false, rot_out
+  );
+  float rx, ry, ru, rv;
+  persp_project(H, 0.25f, 0.70f, &rx, &ry);
+  const int rpx = (int)floorf(rx), rpy = (int)floorf(ry);
+  ok &= check(persp_unproject(H, (float)rpx + 0.5f, (float)rpy + 0.5f, &ru, &rv), "unproject rotated sample");
+  const uint8_t* pr = &rot_out[(rpy * 128 + rpx) * 4];
+  ok &= check(abs((int)pr[0] - (int)lroundf((1.0f - rv) * 255.0f)) <= 5
+                  && abs((int)pr[1] - (int)lroundf(ru * 255.0f)) <= 5,
+              "90-degree transform maps U/V across tilted quad");
+
+  wlr_texture_destroy(src);
+  return ok;
+}
+
+static bool render_persp_shadow(
+    struct fixture* fixture, const float h[9], float card_width, float card_height, float radius, float sigma,
+    float offset_y, bool cached, float alpha, uint8_t out[256 * 256 * 4]
+) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 256, 256);
+  if (!check(target != NULL, "perspective shadow target buffer")) {
+    return false;
+  }
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL);
+  if (!check(pass != NULL, "perspective shadow render pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  // Without the effect buffers the shadow has no cache and the shader integrates it.
+  bool ok = !cached
+      || check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "perspective shadow buffers");
+  wlr_render_pass_add_rect(
+      pass,
+      &(struct wlr_render_rect_options){
+          .box = {.x = 0, .y = 0, .width = 256, .height = 256},
+          .color = {0, 0, 0, 0},
+          .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+      }
+  );
+  struct fx_render_perspective_shadow_options shadow = {
+      .card_width = card_width,
+      .card_height = card_height,
+      .offset_y = offset_y,
+      .corner_radius = radius,
+      .blur_sigma = sigma,
+      .color = {0.0f, 0.0f, 0.0f, alpha},
+  };
+  memcpy(shadow.homography, h, sizeof(shadow.homography));
+  fx_render_pass_add_perspective_box_shadow(fx_get_render_pass(pass), &shadow);
+  ok &= check(wlr_render_pass_submit(pass), "perspective shadow pass submit");
+  ok &= check(read_buffer(fixture, target, DRM_FORMAT_ABGR8888, 256 * 4, out), "perspective shadow readback");
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+static int filled_persp_shadow_slots(struct fixture* fixture) {
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  int filled = 0;
+  for (size_t i = 0; fbos != NULL && i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]); i++) {
+    filled += fbos->shadows[i].filled && fbos->shadows[i].key.inset == 24.0f;
+  }
+  return filled;
+}
+
+// The baked shadow of a card (a 9-slice in sigma units, filled on its first use) matches the integral the shader takes
+// without the cache, on a card much wider than its slices and tilted in perspective.
+static bool test_perspective_shadow_bake(struct fixture* fixture) {
+  const float theta = -0.5f;
+  const float k = 0.2f * sinf(theta);
+  const float cos_t = cosf(theta);
+  const float half_x = 80.0f;
+  const float half_y = 50.0f;
+  const float c = 128.0f;
+  const float H[9] = {
+      2.0f * k * c + 2.0f * half_x * cos_t, 0.0f, (1.0f - k) * c - half_x * cos_t,
+      2.0f * k * c, 2.0f * half_y, (1.0f - k) * c - half_y,
+      2.0f * k, 0.0f, 1.0f - k,
+  };
+  static uint8_t direct[256 * 256 * 4];
+  static uint8_t filled[256 * 256 * 4];
+  static uint8_t baked[256 * 256 * 4];
+
+  bool ok = render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, false, 0.6f, direct);
+  ok &= check(filled_persp_shadow_slots(fixture) == 0, "the shadow without the cache bakes nothing");
+  ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, true, 0.6f, filled);
+  ok &= check(filled_persp_shadow_slots(fixture) == 1, "the first use fills a baked shadow slot");
+  ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 8.0f, 4.0f, 6.0f, true, 0.6f, baked);
+
+  int drawn = 0;
+  int worst_filled = 0;
+  int worst_baked = 0;
+  for (int i = 0; ok && i < 256 * 256; i++) {
+    const int a = direct[i * 4 + 3];
+    drawn += a > 8;
+    worst_filled = abs(a - (int)filled[i * 4 + 3]) > worst_filled ? abs(a - (int)filled[i * 4 + 3]) : worst_filled;
+    worst_baked = abs(a - (int)baked[i * 4 + 3]) > worst_baked ? abs(a - (int)baked[i * 4 + 3]) : worst_baked;
+  }
+  ok &= check(drawn > 800, "the direct shadow is drawn around the card");
+  ok &= check(worst_filled <= 2, "the shadow drawn as it is baked matches the integral");
+  ok &= check(worst_baked <= 2, "the baked shadow matches the integral");
+
+  // The deck's open and close grow the radius every frame: one pass over 17 radii leaves one baked slot per ladder
+  // rung (radius 2..10 at sigma 4 is 4..20 texels, 9 rungs of 2), each used once, so every later pass hits.
+  for (int i = 0; ok && i <= 16; i++) {
+    ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 2.0f + 0.5f * (float)i, 4.0f, 6.0f, true, 0.6f, baked);
+  }
+  ok &= check(filled_persp_shadow_slots(fixture) == 9, "a sweep of radii bakes one slot per ladder rung, once");
+
+  // A shadow under half an 8-bit step is not drawn, so it bakes no slot for a radius nothing else uses.
+  ok &= render_persp_shadow(fixture, H, 200.0f, 125.0f, 11.0f, 4.0f, 6.0f, true, 0.001f, baked);
+  ok &= check(filled_persp_shadow_slots(fixture) == 9, "a shadow too faint to show bakes nothing");
+  return ok;
+}
+
+// A perspective card in a scene lands where the logical layout puts it on every output transform: its four
+// quadrants keep their orientation and nothing it draws leaves the node bounds that damage follows.
+static bool test_perspective_output_transforms(struct fixture* fixture) {
+  static const enum wl_output_transform transforms[] = {
+      WL_OUTPUT_TRANSFORM_NORMAL,     WL_OUTPUT_TRANSFORM_90,         WL_OUTPUT_TRANSFORM_180,
+      WL_OUTPUT_TRANSFORM_270,        WL_OUTPUT_TRANSFORM_FLIPPED,    WL_OUTPUT_TRANSFORM_FLIPPED_90,
+      WL_OUTPUT_TRANSFORM_FLIPPED_180, WL_OUTPUT_TRANSFORM_FLIPPED_270,
+  };
+  static const char* const names[] = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+
+  struct wlr_buffer* content = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, 8, 4);
+  struct wlr_render_pass* pass =
+      content != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, content, NULL) : NULL;
+  if (!check(pass != NULL, "perspective quadrant source")) {
+    if (content != NULL) {
+      wlr_buffer_drop(content);
+    }
+    return false;
+  }
+  static const struct wlr_render_color quadrant_colours[4] = {
+      {1, 0, 0, 1}, {0, 1, 0, 1}, {1, 1, 0, 1}, {1, 1, 1, 1}
+  };
+  for (int quadrant = 0; quadrant < 4; quadrant++) {
+    wlr_render_pass_add_rect(
+        pass,
+        &(struct wlr_render_rect_options){
+            .box = {.x = (quadrant % 2) * 4, .y = (quadrant / 2) * 2, .width = 4, .height = 2},
+            .color = quadrant_colours[quadrant],
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+        }
+    );
+  }
+  bool ok = check(wlr_render_pass_submit(pass), "perspective quadrant source submit");
+
+  // An untilted 12x6 card at (2,5): quadrants are 6x3 logical pixels.
+  struct wlr_scene_buffer_perspective perspective = {
+      .homography = {12, 0, 2, 0, 6, 5, 0, 0, 1},
+      .card_width = 12,
+      .card_height = 6,
+  };
+  static const int probes[4][2] = {{4, 6}, {11, 6}, {4, 9}, {11, 9}};
+  static const char* const quadrant_names[4] = {"top left", "top right", "bottom left", "bottom right"};
+  const float blue[4] = {0, 0, 1, 1};
+  for (size_t t = 0; ok && t < sizeof(transforms) / sizeof(transforms[0]); t++) {
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, blue);
+    struct wlr_scene_buffer* card = wlr_scene_buffer_create(&scene->tree, content);
+    ok &= check(wlr_scene_buffer_set_perspective(card, &perspective), "perspective card accepted");
+    struct wlr_buffer* rendered = render_transformed(fixture, scene_output, 1, transforms[t]);
+    ok &= check(rendered != NULL, names[t]);
+    if (rendered != NULL) {
+      char message[96];
+      for (int quadrant = 0; quadrant < 4; quadrant++) {
+        struct wlr_box box = {.x = probes[quadrant][0], .y = probes[quadrant][1], .width = 1, .height = 1};
+        wlr_box_transform(&box, &box, wlr_output_transform_invert(transforms[t]), TEST_WIDTH, TEST_HEIGHT);
+        uint8_t pixel[4];
+        snprintf(message, sizeof(message), "%s output: the card's %s quadrant keeps its place", names[t], quadrant_names[quadrant]);
+        ok &= fixture_read_pixel(fixture, rendered, box.x, box.y, pixel)
+            && is_colour(
+                pixel, (int)(quadrant_colours[quadrant].r * 255), (int)(quadrant_colours[quadrant].g * 255),
+                (int)(quadrant_colours[quadrant].b * 255), message
+            );
+      }
+      int outside = 0;
+      for (int y = 0; y < TEST_HEIGHT; y++) {
+        for (int x = 0; x < TEST_WIDTH; x++) {
+          struct wlr_box box = {.x = x, .y = y, .width = 1, .height = 1};
+          wlr_box_transform(&box, &box, wlr_output_transform_invert(transforms[t]), TEST_WIDTH, TEST_HEIGHT);
+          uint8_t pixel[4];
+          ok &= fixture_read_pixel(fixture, rendered, box.x, box.y, pixel);
+          const bool background = pixel[2] == 0 && pixel[1] == 0 && pixel[0] == 255;
+          const bool in_bounds = x >= card->node.x && x < card->node.x + card->dst_width && y >= card->node.y
+              && y < card->node.y + card->dst_height;
+          if (!background && !in_bounds) {
+            outside++;
+          }
+        }
+      }
+      snprintf(message, sizeof(message), "%s output: the card draws only inside its damage bounds", names[t]);
+      ok &= check(outside == 0, message);
+      wlr_buffer_unlock(rendered);
+    }
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  wlr_buffer_drop(content);
+  return ok;
+}
+
 #include "workspace_reveal.h"
 
 int main(int argc, char* argv[]) {
@@ -4644,6 +5116,11 @@ int main(int argc, char* argv[]) {
     ok = test_glass_rotated_probe(&fixture);
   } else if (strcmp(argv[1], "glass-turned-output-probe") == 0) {
     ok = test_glass_turned_output_probe(&fixture);
+  } else if (strcmp(argv[1], "perspective-quad") == 0) {
+    ok = test_perspective_quad(&fixture);
+    ok &= test_perspective_output_transforms(&fixture);
+  } else if (strcmp(argv[1], "perspective-shadow") == 0) {
+    ok = test_perspective_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
     ok = test_glass_split_full_corners(&fixture);
   } else if (strcmp(argv[1], "glass-role-tone") == 0) {

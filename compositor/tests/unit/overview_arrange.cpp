@@ -2,7 +2,10 @@
 #include "overview/arrange.h"
 #include "overview/style.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 using namespace andromeda::ov;
 
@@ -288,6 +291,262 @@ ANDROMEDA_TEST(spacesThumbsReachFullOpacityOnAConstrainedPlacement) {
   CHECK_EQ(thumbReveal(Style::Spaces, p, p.filter->y, 1.0), 0.0);
   CHECK_EQ(thumbReveal(Style::Spaces, p, p.filter->y + 4.0, 1.0), 0.5);
   CHECK_EQ(thumbReveal(Style::Spaces, p, p.main->y, 1.0), 1.0);
+}
+
+namespace {
+  Input deckInput(double w, double h, size_t workspaces, double ui = 1.0, size_t current = 0) {
+    Input in;
+    in.width = w;
+    in.height = h;
+    in.usable = {0.0, 44.0 * ui, w, h - 44.0 * ui};
+    in.workspaces.resize(workspaces);
+    in.current = current;
+    in.ui = ui;
+    return in;
+  }
+} // namespace
+
+ANDROMEDA_TEST(deckStyleRegistersNameAndPlaceDeck) {
+  CHECK_EQ(styleName(Style::Deck), std::string_view{"deck"});
+  CHECK(styleNamed("deck") == Style::Deck);
+  const Placement p = place(Style::Deck, sample(Arrangement::Scrolling));
+  CHECK_EQ(p.cards.size(), size_t{3});
+  CHECK(p.plus.has_value());
+  CHECK(p.filter.has_value());
+}
+
+ANDROMEDA_TEST(deckRestingSizeAndNeighborsFitAt16By9) {
+  struct Mode {
+    double w;
+    double h;
+    double ui;
+    bool expectFullRest;
+  };
+  for (const Mode& mode : std::array<Mode, 5>{{
+           {1280.0, 720.0, 1.0, true},
+           {1280.0, 720.0, 1.5, false},
+           {1920.0, 1080.0, 1.0, true},
+           {2560.0, 1440.0, 1.0, true},
+           {3840.0, 2160.0, 1.0, true},
+       }}) {
+    const Input in = deckInput(mode.w, mode.h, 5, mode.ui, 2);
+    const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+    CHECK_EQ(deck.cards.size(), size_t{5});
+    if (mode.expectFullRest) {
+      CHECK(std::abs(deck.restScale - 0.38) < 1e-9);
+    } else {
+      CHECK(deck.restScale > 0.30 && deck.restScale < 0.38);
+    }
+    const DeckCard& center = deck.cards[2];
+    CHECK(std::abs(center.angle) < 1e-12);
+    CHECK(std::abs(center.centerX - 0.5 * mode.w) < 1e-9);
+    CHECK(std::abs(center.width - mode.w * deck.restScale) < 1e-6);
+    CHECK(std::abs(center.height - mode.h * deck.restScale) < 1e-6);
+    CHECK(center.visible);
+
+    const DeckCard& left1 = deck.cards[1];
+    const DeckCard& right1 = deck.cards[3];
+    CHECK(left1.visible && right1.visible);
+    CHECK(left1.angle > 0.5 && right1.angle < -0.5);
+    CHECK(left1.bounds.x >= 0.0 && left1.bounds.x + left1.bounds.w < center.bounds.x);
+    CHECK(right1.bounds.x > center.bounds.x + center.bounds.w && right1.bounds.x + right1.bounds.w <= mode.w);
+    CHECK(std::abs((mode.w - right1.centerX) - left1.centerX) < 1e-6);
+    // Outer vertical edge projects taller than the inner edge converging toward screen center.
+    const double leftOuterH = left1.corners[3].y - left1.corners[0].y;
+    const double leftInnerH = left1.corners[2].y - left1.corners[1].y;
+    CHECK(leftOuterH > leftInnerH);
+
+    // Adjacent visual edge gap along the horizontal center matches Tokens::spaceP32 * ui_scale.
+    const double expectedGap = 32.0 * mode.ui;
+    CHECK(std::abs((center.corners[0].x - left1.corners[1].x) - expectedGap) < 1e-6);
+    CHECK(std::abs((right1.corners[0].x - center.corners[1].x) - expectedGap) < 1e-6);
+    CHECK(left1.bounds.y >= in.usable.y && center.bounds.y >= in.usable.y);
+  }
+}
+
+ANDROMEDA_TEST(deckVisibleWindowUnfoldZeroAndPlusSlot) {
+  const Input in = deckInput(1920.0, 1080.0, 10);
+
+  const DeckPlacement flat = placeDeck(in, 0.0, 0.0);
+  CHECK(flat.cards[0].visible);
+  CHECK(std::abs(flat.cards[0].bounds.x) < 1e-9 && std::abs(flat.cards[0].bounds.y) < 1e-9);
+  CHECK(std::abs(flat.cards[0].bounds.w - 1920.0) < 1e-6 && std::abs(flat.cards[0].bounds.h - 1080.0) < 1e-6);
+  for (size_t i = 1; i < flat.cards.size(); ++i) {
+    CHECK(!flat.cards[i].visible);
+  }
+  CHECK(flat.plus.has_value() && !flat.plus->visible);
+
+  const DeckPlacement mid = placeDeck(in, 4.0, 1.0);
+  for (size_t i = 0; i < mid.cards.size(); ++i) {
+    CHECK_EQ(mid.cards[i].visible, i >= 2 && i <= 6);
+  }
+  CHECK(mid.plus.has_value() && !mid.plus->visible);
+
+  const DeckPlacement end = placeDeck(in, 8.0, 1.0);
+  CHECK(end.plus.has_value() && end.plus->visible);
+  CHECK(end.plus->bounds.x >= end.cards[9].bounds.x + end.cards[9].bounds.w);
+  CHECK(std::abs((end.plus->corners[0].x - end.cards[9].corners[1].x) - 32.0) < 1e-6);
+}
+
+ANDROMEDA_TEST(deckContinuousAcrossFractionalGlideAndRowJump) {
+  Input in = deckInput(1920.0, 1080.0, 5);
+
+  const DeckPlacement before = placeDeck(in, 0.9999, 1.0);
+  const DeckPlacement exact = placeDeck(in, 1.0, 1.0);
+  const DeckPlacement after = placeDeck(in, 1.0001, 1.0);
+  for (size_t i = 0; i < 5; ++i) {
+    CHECK(std::abs(before.cards[i].centerX - exact.cards[i].centerX) < 1.0);
+    CHECK(std::abs(after.cards[i].centerX - exact.cards[i].centerX) < 1.0);
+  }
+  for (double row = 0.0; row <= 4.0; row += 0.125) {
+    const DeckPlacement d = placeDeck(in, row, 1.0);
+    for (size_t i = 0; i + 1 < d.cards.size(); ++i) {
+      CHECK(std::abs((d.cards[i + 1].corners[0].x - d.cards[i].corners[1].x) - 32.0) < 1e-6);
+    }
+    CHECK(d.plus.has_value() && std::abs((d.plus->corners[0].x - d.cards.back().corners[1].x) - 32.0) < 1e-6);
+  }
+
+  // A move that passes no row outside the cards in view at either end is the plain glide.
+  in.jump = RowJump{.from = 0.0, .to = 4.0};
+  for (double row = 0.0; row <= 4.0; row += 0.25) {
+    Input plain = in;
+    plain.jump.reset();
+    const DeckPlacement jumping = placeDeck(in, row, 1.0);
+    const DeckPlacement gliding = placeDeck(plain, row, 1.0);
+    for (size_t i = 0; i < 5; ++i) {
+      CHECK(std::abs(jumping.cards[i].centerX - gliding.cards[i].centerX) < 1e-9);
+      CHECK_EQ(jumping.cards[i].visible, gliding.cards[i].visible);
+    }
+  }
+  CHECK_EQ(shownRow(in.jump, 1.0, Style::Deck), 1.0);
+  CHECK_EQ(shownRow(in.jump, 1.0, Style::Spaces), 0.0);
+}
+
+// A multi-row move keeps every card in view where it is and slides it off with the glide; the cards in view at the end
+// slide in from beyond the far edge; only the rows outside both bands collapse. Nothing pops: a card appears or
+// disappears only where its distance fades it, and no two cards share a pose.
+ANDROMEDA_TEST(deckRowJumpSlidesCardsOffAndInFromBeyondTheEdge) {
+  for (const double width : {1280.0, 1920.0}) {
+    for (const auto& [from, to] :
+         {std::pair{0.0, 10.0}, std::pair{11.0, 1.0}, std::pair{2.4, 9.0}, std::pair{0.0, 6.0}}) {
+      Input in = deckInput(width, width * 9.0 / 16.0, 12);
+      in.jump = RowJump{.from = from, .to = to};
+      Input plain = in;
+      plain.jump.reset();
+
+      const auto sameAsPlain = [&](double row, const DeckPlacement& jumping, const DeckPlacement& gliding) {
+        for (size_t i = 0; i < jumping.cards.size(); ++i) {
+          CHECK_EQ(jumping.cards[i].visible, gliding.cards[i].visible);
+          if (gliding.cards[i].visible) {
+            CHECK(std::abs(jumping.cards[i].centerX - gliding.cards[i].centerX) < 1e-6);
+            CHECK(std::abs(jumping.cards[i].opacity - gliding.cards[i].opacity) < 1e-9);
+          }
+        }
+        (void)row;
+      };
+      sameAsPlain(from, placeDeck(in, from, 1.0), placeDeck(plain, from, 1.0));
+      sameAsPlain(to, placeDeck(in, to, 1.0), placeDeck(plain, to, 1.0));
+
+      constexpr int kSteps = 400;
+      DeckPlacement prev = placeDeck(in, from, 1.0);
+      for (int step = 1; step <= kSteps; ++step) {
+        const double row = from + (to - from) * step / kSteps;
+        const DeckPlacement cur = placeDeck(in, row, 1.0);
+        std::vector<double> poses;
+        for (size_t i = 0; i < cur.cards.size(); ++i) {
+          const DeckCard& a = prev.cards[i];
+          const DeckCard& b = cur.cards[i];
+          if (a.visible && b.visible) {
+            CHECK(std::abs(a.centerX - b.centerX) < 0.03 * width);
+            CHECK(std::abs(a.opacity - b.opacity) < 0.1);
+          } else if (a.visible != b.visible) {
+            const DeckCard& edge = a.visible ? a : b;
+            const bool atScreenEdge = edge.bounds.x + edge.bounds.w < 0.03 * width || edge.bounds.x > 0.97 * width;
+            CHECK(atScreenEdge || (std::abs(edge.distance) >= 2.0 && edge.opacity < 0.5));
+          }
+          if (b.visible) {
+            poses.push_back(b.centerX);
+          }
+        }
+        std::ranges::sort(poses);
+        for (size_t i = 1; i < poses.size(); ++i) {
+          CHECK(poses[i] - poses[i - 1] > 1.0);
+        }
+        prev = cur;
+      }
+    }
+  }
+}
+
+ANDROMEDA_TEST(deckHomographyAndInverseRoundTrip) {
+  const Input in = deckInput(1920.0, 1080.0, 5, 1.0, 2);
+  const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+  for (const DeckCard& card : deck.cards) {
+    for (const double u : {0.0, 0.25, 0.5, 0.75, 1.0, -0.1, 1.1}) {
+      for (const double v : {0.0, 0.3, 0.5, 0.8, 1.0}) {
+        const auto pt = projectDeckPoint(card, u, v);
+        CHECK(pt.has_value());
+        const auto back = unprojectDeckPoint(card, pt->x, pt->y);
+        CHECK(back.has_value());
+        CHECK(std::abs(back->x - u) < 1e-9);
+        CHECK(std::abs(back->y - v) < 1e-9);
+      }
+    }
+  }
+  // Behind the vanishing horizon of the left card (H[6]*u + H[8] = 0 -> x to the far right).
+  const DeckCard& tiltedLeft = deck.cards[0];
+  CHECK(!unprojectDeckPoint(tiltedLeft, tiltedLeft.centerX + 50000.0, tiltedLeft.centerY).has_value());
+}
+
+ANDROMEDA_TEST(deckPickHitsTheQuadAndNothingBesideIt) {
+  const double w = 1920.0;
+  const double h = 1080.0;
+  const Input in = deckInput(w, h, 5, 1.0, 2);
+  const DeckPlacement deck = placeDeck(in, 2.0, 1.0);
+  for (const DeckCard& card : deck.cards) {
+    const auto centre = projectDeckPoint(card, 0.5, 0.5);
+    CHECK(centre.has_value());
+    const auto hit = pickDeckCard(card, w, h, 0.0, centre->x, centre->y);
+    CHECK(hit.has_value());
+    CHECK(std::abs(hit->x - 0.5 * w) < 1e-6 && std::abs(hit->y - 0.5 * h) < 1e-6);
+    const auto inner = projectDeckPoint(card, 0.02, 0.02);
+    CHECK(inner.has_value());
+    CHECK(pickDeckCard(card, w, h, 0.0, inner->x, inner->y).has_value());
+    CHECK(!pickDeckCard(card, w, h, 0.0, card.bounds.x - 5.0, card.bounds.y - 5.0).has_value());
+  }
+  // A tilted card's bounding box has two corners that no part of the card reaches.
+  for (const DeckCard* tilted : {&deck.cards[1], &deck.cards[3]}) {
+    int missed = 0;
+    for (const double x : {tilted->bounds.x + 1.0, tilted->bounds.x + tilted->bounds.w - 1.0}) {
+      for (const double y : {tilted->bounds.y + 1.0, tilted->bounds.y + tilted->bounds.h - 1.0}) {
+        missed += pickDeckCard(*tilted, w, h, 0.0, x, y).has_value() ? 0 : 1;
+      }
+    }
+    CHECK_EQ(missed, 2);
+  }
+  // A corner point inside the quad but outside the rounded corner hits nothing.
+  const DeckCard& centre = deck.cards[2];
+  const auto corner = projectDeckPoint(centre, 0.001, 0.001);
+  CHECK(corner.has_value());
+  CHECK(pickDeckCard(centre, w, h, 0.0, corner->x, corner->y).has_value());
+  CHECK(!pickDeckCard(centre, w, h, 40.0, corner->x, corner->y).has_value());
+  // Behind the horizon of a tilted card.
+  const DeckCard& left = deck.cards[0];
+  CHECK(!pickDeckCard(left, w, h, 0.0, left.centerX + 50000.0, left.centerY).has_value());
+}
+
+ANDROMEDA_TEST(deckCardsOutsideTheBandAreNotInIt) {
+  const Input in = deckInput(1920.0, 1080.0, 12, 1.0, 0);
+  for (const double row : {0.0, 0.4, 3.0, 5.5, 11.0}) {
+    const DeckPlacement deck = placeDeck(in, row, 1.0);
+    for (const DeckCard& card : deck.cards) {
+      CHECK_EQ(card.inBand, std::abs(card.distance) <= kDeckVisibleCutoff);
+      CHECK(!card.visible || card.inBand);
+    }
+  }
+  const DeckPlacement rest = placeDeck(in, 0.0, 1.0);
+  CHECK(rest.cards[2].inBand);
+  CHECK(!rest.cards[3].inBand);
 }
 
 int main() { return RUN_TESTS(); }

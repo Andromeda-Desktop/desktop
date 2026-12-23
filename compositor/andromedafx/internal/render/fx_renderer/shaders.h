@@ -143,12 +143,21 @@ struct quad_grad_round_shader {
 
 bool link_quad_grad_round_program(struct quad_grad_round_shader* shader, int max_len);
 
+// What a perspective program draws: the whole card with its rounded edge, ring and hairline, or only the plain texture
+// of the part clear of them.
+enum fx_tex_perspective {
+  FX_TEX_FLAT,
+  FX_TEX_PERSPECTIVE_CARD,
+  FX_TEX_PERSPECTIVE_BODY,
+};
+
 // Link parameters of a variant that links on its first draw (0 program until then).
 struct tex_shader_variant {
   enum fx_tex_shader_source source;
   bool effects;
   bool sample_clamp;
   bool flares;
+  enum fx_tex_perspective perspective;
   _Atomic(enum program_state) state;
 };
 
@@ -156,6 +165,7 @@ struct tex_shader {
   GLuint program;
   struct tex_shader_variant variant;
   GLint proj;
+  GLint mvp;
   GLint tex_proj;
   GLint tex;
   GLint alpha;
@@ -203,6 +213,17 @@ struct tex_shader {
     GLint liquid_radii;
     GLint liquid_merge;
   } effects;
+
+  struct {
+    GLint card_size;
+    struct shader_corner_radii radius;
+    GLint border_width;
+    GLint border_color;
+    GLint halo_width;
+    GLint halo_color;
+    GLint hairline_width;
+    GLint hairline_color;
+  } persp;
 };
 
 // Links the recorded variant if it has no program yet: each linked variant holds about 0.6 MiB of driver memory.
@@ -232,6 +253,7 @@ struct box_shadow_shader {
   GLint position;
   GLint size;
   GLint blur_sigma;
+  GLint inset;
   GLint corner_radius;
 
   GLint clip_position;
@@ -240,6 +262,26 @@ struct box_shadow_shader {
 };
 
 bool link_box_shadow_program(struct box_shadow_shader* shader);
+
+// Shadow evaluated in card-local pixels on the perspective quad.
+struct box_shadow_persp_shader {
+  GLuint program;
+  GLint mvp;
+  GLint color;
+  GLint pos_attrib;
+  GLint card_size;
+  GLint shadow_offset;
+  GLint blur_sigma;
+  GLint corner_radius;
+  GLint shadow_mask;
+  GLint mask_scale;
+  GLint slice_half;
+  GLint mask_reach;
+  GLint mask_extent;
+  GLint mask_buffer;
+};
+
+bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader);
 
 struct blur_shader {
   GLuint program;

@@ -145,6 +145,7 @@ struct fx_render_texture_options {
   const struct wlr_box* clip_box; // Used to clip csd. Ignored if NULL
   struct fx_corner_fradii corners;
   float discard_transparent; // discard pixels with alpha < this; 0.0 discards nothing
+  bool ignore_alpha; // draw every texel opaque, as if the format had no alpha
   struct clipped_fregion clipped_region;
   // Texels the draw may sample, in buffer coordinates. A source box snapped to
   // whole texels can reach past the region a cropped surface actually owns;
@@ -312,6 +313,54 @@ bool fx_render_pass_wait_timeline(
  */
 void fx_render_pass_add_texture(
     struct fx_gles_render_pass* render_pass, const struct fx_render_texture_options* options
+);
+
+struct fx_render_perspective_texture_options {
+  struct wlr_render_texture_options base;
+  // Row-major 3x3 homography mapping normalized card coords [0, 1]^2 -> buffer coords.
+  float homography[9];
+  float card_width;
+  float card_height;
+  struct fx_corner_fradii corners;
+  float border_width;
+  struct wlr_render_color border_color;
+  // A band outside the border.
+  float halo_width;
+  struct wlr_render_color halo_color;
+  float hairline_width;
+  struct wlr_render_color hairline_color;
+  float discard_transparent;
+  // The texture is clear: draw the edge alone.
+  bool hollow;
+  struct wlr_fbox sample_box;
+  const struct wlr_color_luminances* luminances;
+  bool map_hdr_to_sdr;
+};
+
+void fx_render_pass_add_perspective_texture(
+    struct fx_gles_render_pass* render_pass, const struct fx_render_perspective_texture_options* options
+);
+
+struct fx_render_perspective_shadow_options {
+  /* Clip region in buffer coords, leave NULL to disable clipping */
+  const pixman_region32_t* clip;
+  // Row-major 3x3 homography mapping card pixels / card size -> buffer coords, as for the perspective texture.
+  float homography[9];
+  float card_width;
+  float card_height;
+  // The shadow's caster is the card rectangle shifted by this many card pixels.
+  float offset_x;
+  float offset_y;
+  float corner_radius;
+  float blur_sigma;
+  struct wlr_render_color color;
+};
+
+/**
+ * Render the gaussian shadow of a card through the card's homography, drawn only inside the quad's padded bounds.
+ */
+void fx_render_pass_add_perspective_box_shadow(
+    struct fx_gles_render_pass* render_pass, const struct fx_render_perspective_shadow_options* options
 );
 
 /**
