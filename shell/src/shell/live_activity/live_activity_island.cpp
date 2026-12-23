@@ -1,5 +1,9 @@
 #include "shell/live_activity/live_activity_island.h"
+
+#include "shell/notification_center/quiet_menu.h"
+#include "ui/controls/context_menu_popup.h"
 #include "i18n/i18n.h"
+#include "net/url_open.h"
 #include "time/time_format.h"
 #include "shell/panel/panel_manager.h"
 #include "core/input/cursor_shape.h"
@@ -24,6 +28,7 @@
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "notification/notification.h"
+#include "notification/notification_link.h"
 #include "notification/verification_code.h"
 #include "pipewire/pipewire_spectrum.h"
 #include "shell/chrome_motion.h"
@@ -130,7 +135,11 @@ namespace {
   constexpr const float& kActionHeight = Tokens::spaceP32;
   constexpr const float& kActionGap = Tokens::spaceP8;
   constexpr const float& kActionTop = Tokens::spaceP12;
-  float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight; }
+  // The strips of the waiting banners have no glass behind them, so the material alone carries them.
+  constexpr std::array<float, 2> kPeekOpacity{0.72F, 0.5F};
+  constexpr float kBannerBar = 4.0F;
+  float progressRow() { return Tokens::spaceP8 + kBannerBar; }
+  float maxCardHeight() { return Tokens::spaceP48 * 2.0F + kActionTop + kActionHeight + progressRow(); }
   constexpr float kCaptionGap = 8.0F;
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
   // The island lays out in tokens px; the surface, clip, blur and input regions are that times the bar's content scale.
@@ -380,9 +389,14 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
     // A one-time code in the text puts a Copy action first; the shell takes it, the app never sees it.
     const std::optional<VerificationCode> code =
         m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-    auto actions = namedActions(n, code.has_value() ? 2 : 3);
+    // A web link in the text puts an Open action last. It names the site it goes to, so it shares the row with one other.
+    const std::optional<NotificationLink> link = notificationLink(n);
+    auto actions = namedActions(n, (link.has_value() ? 2U : 3U) - (code.has_value() ? 1U : 0U) - (link.has_value() ? 1U : 0U));
     if (code.has_value()) {
       actions.insert(actions.begin(), {std::string(kCopyCodeAction), i18n::tr("notifications.copy-code.button", "code", code->code)});
+    }
+    if (link.has_value()) {
+      actions.emplace_back(std::string(kOpenLinkAction), i18n::tr("notifications.open-link", "site", link->site));
     }
     return BannerItem{
         .id = n.id,
@@ -390,6 +404,10 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .body = n.hideContent ? std::string{} : n.body,
         .defaultAction = hasAction(n, "default"),
         .appName = notificationDisplayAppName(n),
+        .sentName = n.appName,
+        .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
+                .untilEpochSec = {}},
+        .progress = n.hideContent ? std::nullopt : n.progress,
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
@@ -456,6 +474,12 @@ void LiveActivityIsland::apply(Queue::Step step) {
   }
   syncReply();
   syncBannerPause();
+  if (std::exchange(m_waiting, m_queue.waiting()) != m_queue.waiting() && !step.changed) {
+    for (auto& inst : m_instances) {
+      placeBannerPeeks(*inst);
+      inst->surface->requestRedraw();
+    }
+  }
   if (step.changed) {
     updateAllFaces();
     for (auto& inst : m_instances) {
@@ -619,6 +643,7 @@ void LiveActivityIsland::ensureSurfaces() {
   for (auto it = m_instances.begin(); it != m_instances.end();) {
     if (dropInstance(*it)) {
       dropped.push_back(std::move(*it));
+      m_quietMenu.reset(); // it may hang from this surface
       it = m_instances.erase(it);
     } else {
       ++it;
@@ -765,6 +790,7 @@ void LiveActivityIsland::destroySurfaces() {
     m_transition.forget(inst->transitionId);
   }
   m_transition.flushRetiring();
+  m_quietMenu.reset();
   m_instances.clear();
   syncReply();
   syncBars();
@@ -1664,6 +1690,21 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.surface->setSceneRoot(inst.sceneRoot.get());
   auto* instPtr = &inst;
 
+  // The farthest edge first: every edge draws under the one in front of it, and all under the card.
+  for (std::size_t i = inst.bannerPeeks.size(); i-- > 0;) {
+    auto strip = ui::node({});
+    strip->setClipChildren(true);
+    strip->setVisible(false);
+    auto card = ui::box({
+        .out = &inst.bannerPeeks[i].card,
+        .fill = colorSpecFromRole(materialRole(), kPeekOpacity[i]),
+    });
+    card->setBorder(colorSpecFromRole(ColorRole::GlassCardEdge), 0.5F);
+    strip->addChild(std::move(card));
+    inst.bannerPeeks[i].strip = strip.get();
+    inst.sceneRoot->addChild(std::move(strip));
+  }
+
   auto shadowBox = ui::box({.out = &inst.shadow});
   shadowBox->setStyle(ui::surface_shadow::style(
       m_config->config().shell.shadow, Style::islandGlass().tint, ui::surface_shadow::Shape{}
@@ -2116,6 +2157,17 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
        .width = inst.width,
        .height = kBannerHeight},
       std::move(bannerText),
+      ui::row(
+          {.out = &inst.bannerProgressRow, .align = FlexAlign::End, .height = progressRow(), .visible = false},
+          ui::progressBar({
+              .out = &inst.bannerProgress,
+              .fill = colorSpecFromRole(ColorRole::Accent),
+              .track = colorSpecFromRole(ColorRole::Fill2),
+              .radius = kBannerBar * 0.5F,
+              .height = kBannerBar,
+              .flexGrow = 1.0F,
+          })
+      ),
       bannerActionRow(inst)
   );
   inst.bannerGlyph->setGlyph("bell");
@@ -2159,6 +2211,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   // The stroke lies over every face; it must not take the hits meant for the face buttons.
   ring->setHitTestVisible(false);
   auto restArea = ui::inputArea({
+      .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
       .onEnter =
           [this, instPtr](const InputArea::PointerData& d) {
             instPtr->onPrivacyDots = hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY);
@@ -2189,11 +2242,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               d.pressed ? bannerDragStart(*instPtr, d.sceneX, d.sceneY)
                         : bannerDragEnd(*instPtr, InputClock::now);
+            } else if (d.button == BTN_RIGHT && d.pressed) {
+              openQuietMenu(*instPtr, d.sceneX, d.sceneY);
             }
           },
       .onClick =
           [this, instPtr](const InputArea::PointerData& d) {
-            if (std::exchange(instPtr->dragMoved, false)) {
+            if (d.button != BTN_LEFT || std::exchange(instPtr->dragMoved, false)) {
               return;
             }
             if (instPtr->morph.shown() == Face::Privacy) {
@@ -2229,7 +2284,11 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 }
                 m_notifications->popupEnded(id);
               } else {
+                const BannerItem ended = *m_banner;
                 endBanner();
+                if (m_openApp && (m_openApp(ended.desktopEntry) || m_openApp(ended.sentName))) {
+                  return;
+                }
               }
             }
             // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.
@@ -2652,6 +2711,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerTitle->setText(m_banner->title);
     inst.bannerBody->setText(m_banner->body);
     inst.bannerBody->setVisible(!m_banner->body.empty());
+    inst.bannerProgressRow->setVisible(m_banner->progress.has_value());
+    inst.bannerProgress->setProgress(m_banner->progress.value_or(0.0F));
     inst.bannerApp->setText(m_banner->appName);
     inst.bannerTime->setText(m_banner->time);
   }
@@ -2727,9 +2788,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerBody->setMaxWidth(w - fixed);
     inst.bannerApp->setMaxWidth(w - fixed - inst.bannerTime->width() - kCaptionGap);
     const float body = inst.bannerBody->visible() ? std::min(2.0F * Tokens::typeFootnote.line, inst.bannerBody->height()) : 0.0F;
+    const float progress = m_banner.has_value() && m_banner->progress.has_value() ? progressRow() : 0.0F;
     const float actions = m_banner.has_value() && !m_banner->actions.empty() ? kActionTop + kActionHeight : 0.0F;
     inst.faceHeight[static_cast<std::size_t>(Face::Banner)] =
-        ceil4(2.0F * kBannerPad + Tokens::typeCaption.line + Tokens::typeHeadline.line + body + actions);
+        ceil4(2.0F * kBannerPad + Tokens::typeCaption.line + Tokens::typeHeadline.line + body + progress + actions);
   }
 
   layoutPrivacy(inst, renderer);
@@ -2995,6 +3057,8 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
     }
   }
 
+  placeBannerPeeks(inst);
+
   // The pill follows the bar's auto-hide fade; an expanded face stays.
   const float shown = lerp(inst.space.restless ? 0.0F : inst.space.opacity, 1.0F, 1.0F - restMix);
   if (inst.dsk != nullptr) {
@@ -3102,7 +3166,9 @@ void LiveActivityIsland::syncContentRegion(Instance& inst, bool shown, std::opti
     const Rect& f = inst.from;
     const Rect& t = inst.to;
     const Rect& c = inst.cur;
-    add(lo(f.x, t.x, c.x), lo(f.y, t.y, c.y), hi(f.x + f.w, t.x + t.w, c.x + c.w), hi(f.y + f.h, t.y + t.h, c.y + c.h));
+    const float peeks = Tokens::componentNotificationStackOffset * static_cast<float>(bannerPeekCount(inst));
+    add(lo(f.x, t.x, c.x), lo(f.y, t.y, c.y) - (inst.space.bottom ? peeks : 0.0F), hi(f.x + f.w, t.x + t.w, c.x + c.w),
+        hi(f.y + f.h, t.y + t.h, c.y + c.h) + (inst.space.bottom ? 0.0F : peeks));
     if (pill.has_value()) {
       add(pill->x, pill->y, pill->x + pill->w, pill->y + pill->h);
     }
@@ -3362,6 +3428,16 @@ void LiveActivityIsland::bannerAction(Instance& inst, std::size_t index) {
   const std::string key = m_banner->actions[index].first;
   const std::string token = m_wayland->requestActivationToken(inst.surface->wlSurface());
   const std::uint32_t id = takeBanner();
+  if (key == kOpenLinkAction) {
+    const Notification* notification = m_notifications != nullptr ? m_notifications->findNotification(id) : nullptr;
+    if (const auto link = notification != nullptr ? notificationLink(*notification) : std::nullopt; link.has_value()) {
+      (void)net::openInBrowser(link->url, token);
+    }
+    if (m_notifications != nullptr) {
+      m_notifications->popupEnded(id);
+    }
+    return;
+  }
   // A taken action closes the notification as Dismissed; one that could not run lets it end as the banner did.
   if (m_notifications != nullptr && !m_notifications->invokeAction(id, key, token, true)) {
     m_notifications->popupEnded(id);
@@ -3414,6 +3490,37 @@ void LiveActivityIsland::bannerDragStart(Instance& inst, float x, float y) {
   pushDragSpeed(inst, caught ? inst.dragOffset : 0.0F);
 }
 
+std::size_t LiveActivityIsland::bannerPeekCount(const Instance& inst) const {
+  return inst.morph.shown() == Face::Banner ? std::min(m_queue.waiting(), inst.bannerPeeks.size()) : 0;
+}
+
+void LiveActivityIsland::placeBannerPeeks(Instance& inst) {
+  const std::size_t count = bannerPeekCount(inst);
+  const float step = Tokens::componentNotificationStackOffset;
+  // A card swiped away vertically leaves the waiting ones where they are.
+  const float swipe = inst.sceneRoot->y() / inst.scale;
+  const Rect& r = inst.cur;
+  for (std::size_t i = 0; i < inst.bannerPeeks.size(); ++i) {
+    const auto [strip, card] = inst.bannerPeeks[i];
+    strip->setVisible(i < count);
+    if (i >= count) {
+      continue;
+    }
+    const auto depth = static_cast<float>(i + 1);
+    const float s = 1.0F - (1.0F - Tokens::componentNotificationStackScale) * depth;
+    const float w = r.w * s;
+    const float h = r.h * s;
+    const float y = inst.space.bottom ? r.y - step * depth : r.y + r.h + step * (depth - 1.0F);
+    strip->setPosition(r.x + (r.w - w) * 0.5F, y - swipe);
+    strip->setFrameSize(w, step);
+    // The edges come with the card's content, not before it.
+    strip->setOpacity(inst.faceNode[static_cast<std::size_t>(Face::Banner)]->opacity());
+    card->setPosition(0.0F, inst.space.bottom ? 0.0F : step - h);
+    card->setFrameSize(w, h);
+    card->setRadius(std::min(r.radius * s, h * 0.5F));
+  }
+}
+
 float LiveActivityIsland::bannerLimit(const Instance& inst) const {
   const Rect banner = faceRect(inst, Face::Banner);
   if (inst.dragAxis != BannerSwipeAxis::Horizontal) {
@@ -3445,6 +3552,7 @@ void LiveActivityIsland::applyBannerOffset(Instance& inst, float offset) {
       DskSurfaceClient::Property::Translate, {horizontal ? surfaceOffset : 0.0, horizontal ? 0.0 : surfaceOffset, 0.0, 0.0}
   );
   inst.sceneRoot->setPosition(0.0F, cardOnly ? offset : 0.0F);
+  placeBannerPeeks(inst);
   if (cardOnly) {
     const double k = inst.scale;
     const Rect r = faceRect(inst, Face::Banner);
@@ -4020,7 +4128,39 @@ void LiveActivityIsland::syncBarShapes(Instance& inst) {
   }
 }
 
+void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
+  if (inst.morph.shown() != Face::Banner || !drawsBanner(inst) || m_notifications == nullptr) {
+    return; // no banner, or another one is taking the card
+  }
+  if (m_quietMenu == nullptr) {
+    m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setOnActivate([this, app = m_banner->app](const ContextMenuControlEntry& entry) {
+    if (entry.id < 0) {
+      return;
+    }
+    if (!quiet_menu::apply(*m_notifications, app, entry.id)) {
+      PanelManager::instance().openSettingsWindow("notifications", true);
+    } else if (m_notifications->appMute(app.app) != nullptr) {
+      // Its banners go now; the notification center keeps the notifications.
+      apply(m_queue.dropIf([&app](const BannerItem& b) { return !b.critical && b.app.app == app.app; }));
+    }
+  });
+  m_quietMenu->open(ContextMenuPopupRequest{
+      .entries = quiet_menu::entries(*m_notifications, m_banner->app),
+      .minMenuWidth = Tokens::componentMenuFixedWidth,
+      .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
+      .parent = PopupParent{.surface = inst.surface.get(), .output = m_wayland->outputId(inst.output)},
+      .pointerParentSurface = inst.surface.get(),
+      .placement = ContextMenuPopup::pointerPlacement(),
+  });
+}
+
 bool LiveActivityIsland::onPointerEvent(const PointerEvent& event) {
+  if (m_quietMenu != nullptr && m_quietMenu->isOpen() && m_quietMenu->onPointerEvent(event)) {
+    return true;
+  }
   bool consumed = false;
   for (auto& inst : m_instances) {
     if (inst->surface == nullptr || inst->sceneRoot == nullptr) {

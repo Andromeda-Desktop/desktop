@@ -41,6 +41,7 @@
 #include "shell/panel/panel_button_style.h"
 #include "render/core/color.h"
 #include "shell/notification_center/notification_reply_field.h"
+#include "shell/notification_center/quiet_menu.h"
 #include "shell/control_center/charge_limit.h"
 #include "shell/control_center/battery_reading.h"
 #include "ui/controls/progress_bar.h"
@@ -2326,15 +2327,22 @@ namespace control_center {
   }
 
   std::string FocusDetailPage::structureKey() const {
-    if (m_notifications == nullptr || !m_notifications->focus().active().has_value()) {
+    if (m_notifications == nullptr) {
       return "off";
+    }
+    std::string quiet;
+    for (const AppMute& mute : m_notifications->mutedApps()) {
+      quiet += std::format("|{}{}", mute.app, mute.untilEpochSec.value_or(0));
+    }
+    if (!m_notifications->focus().active().has_value()) {
+      return "off" + quiet;
     }
     const auto& active = *m_notifications->focus().active();
     int held = 0;
     for (const auto& [app, count] : m_notifications->heldByApp()) {
       held += count;
     }
-    return std::format("{}|{}|{}", active.focusId, active.untilEpochSec.value_or(0), held);
+    return std::format("{}|{}|{}{}", active.focusId, active.untilEpochSec.value_or(0), held, quiet);
   }
 
   void FocusDetailPage::build() {
@@ -2408,6 +2416,21 @@ namespace control_center {
               },
       }));
       card->addChild(std::move(durations));
+    }
+    if (const std::vector<AppMute> quiet = m_notifications->mutedApps(); !quiet.empty()) {
+      Flex* apps = addGroup(tr("notifications.quiet.apps"));
+      for (const AppMute& mute : quiet) {
+        DetailRow row;
+        row.glyph = "bell-off";
+        row.title = mute.name;
+        row.secondary = quiet_menu::untilText(mute);
+        row.action = tr("notifications.quiet.unmute-short");
+        row.onAction = [this, app = mute.app] {
+          m_notifications->unmuteApp(app);
+          requestRebuild();
+        };
+        addRow(*apps, row);
+      }
     }
   }
 

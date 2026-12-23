@@ -231,6 +231,11 @@ namespace settings {
         // Notifications
         {"notification.enable_daemon", "~notifications"},
         {"notification.show_app_name", "~notifications"},
+        {"notification.focus.dnd", "focus", true},
+        {"notification.focus.work", "focus", true},
+        {"notification.focus.personal", "focus", true},
+        {"notification.focus.sleep", "focus", true},
+        {"notification.focus.gaming", "focus", true},
         {"notification.keep_dismissed_in_history", "history"},
         {"notification.history_retention_hours", "history"},
         {"notification.filter", "apps"},

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/list_reflow.h"
 #include "shell/notification_center/notification_center_model.h"
 #include "shell/panel/panel.h"
@@ -19,6 +20,7 @@ class Flex;
 class Glyph;
 class HoverFade;
 class Image;
+class ProgressBar;
 class Input;
 class Label;
 class NotificationManager;
@@ -51,6 +53,10 @@ public:
   // auto: it hangs under the bell like the tray drawer (user, 2026-11-19); a call without a click anchors top centre.
   [[nodiscard]] std::string panelScreenPosition() const override { return "auto"; }
 
+  // Up and Down go through the cards, Enter opens one, Delete clears it, Right and Left open and close it or its
+  // stack, Ctrl+Z takes the last clear back.
+  [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
+
 protected:
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
@@ -60,6 +66,7 @@ private:
   struct CardMarks {
     Button* clear = nullptr;
     Button* expand = nullptr; // the chevron mark beside the clear mark: shows the whole title and body, or two lines again
+    Button* quiet = nullptr;  // the bell mark beside them: the menu that quiets this app
     Label* age = nullptr;     // the clear mark takes its place
     bool expandable = false;
     float shown = 0.0F;
@@ -67,6 +74,8 @@ private:
   };
   struct Card {
     std::uint32_t id = 0;
+    std::string group;
+    bool stacked = false; // one of a group with a footer
     Flex* node = nullptr;
     Label* title = nullptr;
     Label* body = nullptr;
@@ -89,14 +98,36 @@ private:
     std::shared_ptr<const NotificationImageData> raw;
     bool done = false;
   };
+  // A picture under the text; it takes the card's text width and its own height at layout.
+  struct Picture {
+    Image* image = nullptr;
+    std::shared_ptr<const NotificationImageData> raw;
+    bool done = false;
+  };
+  struct Progress {
+    std::uint32_t id = 0;
+    ProgressBar* bar = nullptr;
+    Label* value = nullptr;
+  };
 
   [[nodiscard]] std::string contentKey() const;
   void rebuild();
   void toggleExpanded(std::uint32_t id);
   void requestRebuild();
   void addGroup(Flex& list, const notification_center::Group& group);
+  void addHeading(Flex& list, std::string text);
+  // What the running Focus kept from showing, with the way to end it; nothing while it held none.
+  void addFocusCard(Flex& list);
+  // Takes notifications off the list at once; they are removed for good after a time, on the next clear or on close.
+  void clearItems(std::vector<std::uint32_t> ids);
+  void commitClear();
+  void undoClear();
+  void select(std::uint32_t id);
+  void styleSelected();
   [[nodiscard]] std::unique_ptr<Flex> makeCard(const Notification& n);
   void activate(std::uint32_t id, const std::string& action);
+  // The click on a card: the app's own "default" action, else the app itself, else the whole text.
+  void openCard(std::uint32_t id);
   // The Reply pill opens the card's reply field (rulebook §9.2 banner reply); Esc or a sent reply closes it.
   void openReply(std::uint32_t id);
   void closeReply();
@@ -105,7 +136,11 @@ private:
   void sendReply(std::uint32_t id, const std::string& text);
   // The card's Copy action: its one-time code to the clipboard, kept out of clipboard history.
   void copyCode(std::uint32_t id);
+  void openLink(std::uint32_t id);
+  void openQuietMenu(std::uint32_t id, const Node& anchor);
   void loadIcons(Renderer& renderer);
+  // Moves the bars of running tasks in place: a rebuild for each step would drop the hover and the reply field.
+  void syncProgress();
 
   NotificationManager* m_notifications = nullptr;
   CompositorPlatform* m_platform = nullptr;
@@ -115,6 +150,7 @@ private:
   std::optional<int> m_eventToken;
 
   Button* m_clearAll = nullptr;
+  Button* m_undo = nullptr;
   Flex* m_column = nullptr;
   ScrollView* m_scroll = nullptr;
   Flex* m_list = nullptr;
@@ -123,9 +159,16 @@ private:
   // Every card, peek and footer; an expanded stack slides out from under its group's front card and folds back under it.
   ListReflow m_reflow;
   std::vector<IconSlot> m_icons;
+  std::vector<Picture> m_pictures;
+  std::vector<Progress> m_progress;
   std::set<std::string> m_openGroups;
   // Cards showing their whole title and body; the rest keep one title line and two body lines.
   std::set<std::uint32_t> m_expanded;
+  // Cleared, but still there to take back.
+  std::set<std::uint32_t> m_hidden;
+  Timer m_undoTimer;
+  std::uint32_t m_selected = 0; // the card the keys act on; 0 = none
+  bool m_revealSelected = false;
   std::string m_key;
   std::uint32_t m_replyId = 0;
   std::uint32_t m_swappedId = 0; // its buttons and reply field just took each other's place

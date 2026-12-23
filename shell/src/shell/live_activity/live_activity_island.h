@@ -11,6 +11,7 @@
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
 #include "shell/live_activity/island_privacy_rows.h"
+#include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
@@ -29,6 +30,7 @@
 #include <unordered_set>
 #include <vector>
 
+class ContextMenuPopup;
 class Box;
 class Button;
 class CalendarService;
@@ -118,6 +120,8 @@ public:
   void setOpenPlayer(std::function<void(const std::string& busName, const std::string& desktopEntry)> openPlayer) {
     m_openPlayer = std::move(openPlayer);
   }
+  // Opens the app a banner without a default action came from, by desktop id or name; false when there is none.
+  void setOpenApp(std::function<bool(const std::string& app)> openApp) { m_openApp = std::move(openApp); }
   // False while hover cards must stay closed: a sheet is open beside the island.
   void setHoverGate(std::function<bool()> gate) { m_hoverGate = std::move(gate); }
   // Sources of the rest content, and the click on the rest pill.
@@ -292,6 +296,8 @@ private:
     Label* bannerTime = nullptr;
     Label* bannerTitle = nullptr;
     Label* bannerBody = nullptr;
+    Flex* bannerProgressRow = nullptr;
+    ProgressBar* bannerProgress = nullptr;
     Node* bannerActionRow = nullptr;
     Node* bannerButtons = nullptr;
     Flex* bannerReplyField = nullptr;
@@ -301,6 +307,12 @@ private:
     Label* bannerReplyNoteLabel = nullptr;
     std::array<Button*, 3> bannerActions{};
     Button* bannerClose = nullptr;
+    // The edges of the banners that wait behind the shown one, nearest first: a strip that clips a card.
+    struct BannerPeek {
+      Node* strip = nullptr;
+      Box* card = nullptr;
+    };
+    std::array<BannerPeek, 2> bannerPeeks{};
     bool bannerHover = false;
     // The pointer is over the island (rest area or close button), whatever face it shows.
     bool pointerOver = false;
@@ -382,6 +394,9 @@ private:
     std::string body;
     bool defaultAction = false;
     std::string appName;
+    std::string sentName; // the app name as sent, to find the app by
+    AppMute app; // the app as the quiet menu holds it
+    std::optional<float> progress; // 0..1: a bar under the text
     std::string time;
     std::string icon;
     std::string desktopEntry;
@@ -458,6 +473,11 @@ private:
   void syncBannerHover(Instance& inst);
   void syncBannerClose(Instance& inst, bool animate = true);
   void closeBanner();
+  // The secondary click on a banner: quiet its app.
+  void openQuietMenu(Instance& inst, float x, float y);
+  // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
+  [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
+  void placeBannerPeeks(Instance& inst);
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
@@ -602,8 +622,11 @@ private:
   // Read-only views: only m_queue changes the OSD and the banners.
   const std::optional<OsdContent>& m_osd = m_queue.osd();
   const std::optional<BannerItem>& m_banner = m_queue.banner();
+  std::size_t m_waiting = 0; // banners behind the shown one at the last apply()
   Timer m_callTimer;
   IconResolver m_iconResolver;
+  std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.
   std::unordered_set<std::uint32_t> m_consumed;

@@ -109,5 +109,12 @@ int main() {
   service.restore({.focusId = "dnd"});
   ok &= check(service.current(0) != nullptr && service.current(0)->id == "dnd", "restore: a saved Focus comes back");
 
+  focus::RecentCalls calls;
+  ok &= check(!calls.note("98", 100), "calls: the first call is no repeat");
+  ok &= check(!calls.note("97", 110), "calls: another caller is no repeat");
+  ok &= check(calls.note("98", 280), "calls: the same caller within 3 minutes repeats");
+  ok &= check(!calls.note("97", 400), "calls: later than 3 minutes is no repeat");
+  ok &= check(!calls.note("", 401) && !calls.note("", 402), "calls: a hidden number never repeats");
+
   return ok ? 0 : 1;
 }

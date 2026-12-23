@@ -124,4 +124,8 @@ void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {
       std::string(settings::settingsPageForEntry(entry).id), std::move(bar),
       settings::settingEntryKey(entry), std::move(monitor)
   );
+  if (!entry.detail.empty()) {
+    openDetail(entry.detail);
+    m_highlightKey = settings::settingEntryKey(entry);
+  }
 }

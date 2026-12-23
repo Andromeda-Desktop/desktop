@@ -111,6 +111,7 @@
 #include "system/desktop_entry_launch.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
+#include "system/app_open.h"
 #include "system/media_player_open.h"
 #include "system/system_monitor_service.h"
 #include "ui/app_icon_colorization.h"
@@ -1051,6 +1052,7 @@ void Application::initNotificationAndOsd() {
   applyDismissedHistory();
   m_configService.addReloadCallback(applyDismissedHistory);
   auto applyFocusTriggerConfig = [this] {
+    m_notificationManager.configureFocuses(focus::focusesFromConfig(m_configService.config().notification.focusFilters));
     m_focusTriggers = focus::triggersFromConfig(m_configService.config().notification.focusTriggers);
     scheduleFocusUpdate();
   };
@@ -1115,6 +1117,7 @@ void Application::initNotificationAndOsd() {
       );
     }
   });
+  m_liveActivity.setOpenApp([this](const std::string& app) { return app_open::open(&m_compositorPlatform, app); });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });
   m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &m_calendarService);
   m_liveActivity.setPrivacyActions({

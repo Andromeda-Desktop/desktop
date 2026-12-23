@@ -667,11 +667,17 @@
         "clear": "Clear",
         "clear-all": "Clear All",
         "days": "{count} d",
+        "earlier": "Earlier",
         "empty": "No notifications",
+        "end-focus": "Turn Off",
+        "focus-on": "{focus} is on",
+        "held": "{count} held: {apps}",
+        "held-plural": "{count} held: {apps}",
         "hours": "{count} h",
         "minutes": "{count} min",
         "now": "now",
-        "title": "Notifications"
+        "title": "Notifications",
+        "undo": "Undo"
       },
       "phone": {
         "files": "Send files...",
@@ -1927,6 +1933,18 @@
       "button": "Copy {code}",
       "copied": "Copied"
     },
+    "open-link": "Open {site}",
+    "quiet": {
+      "always": "Until I Turn It Back On",
+      "apps": "Quiet apps",
+      "hour": "For 1 Hour",
+      "on": "quiet",
+      "title": "Quiet {app}",
+      "tomorrow": "Until Tomorrow",
+      "unmute": "Show Its Pop-ups Again",
+      "unmute-short": "Unmute",
+      "until": "quiet until {time}"
+    },
     "inline-reply": {
       "button": "Reply",
       "failed": "Couldn't send",
@@ -2336,6 +2354,19 @@
       "placeholder": "Search apps…",
       "remove": "Remove",
       "title": "Add App"
+    },
+    "focus": {
+      "choose": "Choose…",
+      "summary-apps": "{count} app breaks through",
+      "summary-apps-plural": "{count} apps break through",
+      "summary-none": "No apps break through",
+      "apps": {"label": "Apps that break through", "description": "Their notifications show while this focus is on"},
+      "calls": {"label": "Phone calls", "description": "Whose calls to a linked phone show here", "everyone": "Everyone", "contacts": "Contacts", "nobody": "Nobody"},
+      "days": {"label": "Days", "description": "The days the schedule starts on", "sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"},
+      "end": {"label": "Turn off at", "description": "An end before the start is on the next day"},
+      "repeated-calls": {"label": "Repeated calls", "description": "A second call from the same number within 3 minutes shows"},
+      "start": {"label": "Turn on at", "description": "Both times set turn this focus on by itself"},
+      "time-sensitive": {"label": "Alarms and critical alerts", "description": "They show in every case"}
     },
     "privacy": {
       "manage-biometrics": "Faces and Fingerprints",
@@ -3141,6 +3172,9 @@
         "dock-indicators": "Running indicators",
         "dock-launcher": "Launcher button",
         "dock-surface": "Background and border",
+        "focus": "Focus",
+        "focus-breaks": "Breaks Through",
+        "focus-schedule": "Schedule",
         "notification-more": "Notifications",
         "osd-placement": "OSD placement",
         "osd-look": "OSD look",
