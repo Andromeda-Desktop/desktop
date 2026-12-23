@@ -235,8 +235,7 @@ std::unique_ptr<Node> ConflictSheet::build(float s) {
   const auto card = [&](const std::optional<FileInfo>& info, const fs::path& path, bool isNew) {
     const bool on = m_keepNew == isNew;
     auto c = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP8 * s,
-                         .fill = on ? colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F)
-                                    : colorSpecFromRole(ColorRole::GlassCard),
+                         .fill = on ? selectionTint() : colorSpecFromRole(ColorRole::GlassCard),
                          .radius = Style::scaledRadius(Tokens::radiusR8, 2.0F) * s,
                          .border = on ? colorSpecFromRole(ColorRole::Accent) : colorSpecFromRole(ColorRole::GlassCardEdge),
                          .borderWidth = on ? 2.0F * s : std::max(1.0F, 0.5F * s)});

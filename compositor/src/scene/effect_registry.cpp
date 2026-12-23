@@ -462,7 +462,7 @@ vec4 animation(vec2 uv) {
   }
 
   void bindAnimationEffect(wlr_scene_node* node, AnimationEvent event, const AnimatedColor& value, float direction) {
-    bind(node, event, value, static_cast<float>(evaluateCurve(value.curve(), value.progress())), direction);
+    bind(node, event, value, static_cast<float>(value.travelled()), direction);
   }
 
 } // namespace andromeda

@@ -45,12 +45,13 @@ if ((bw == 0)); then
   echo "the blue window's card is not on screen"
   exit 1
 fi
-# The button is 26 px, centred 4 px inside the card's top-right corner.
+# The button is 24 px, centred 4 px inside the card's top-right corner.
 cx=$((bx + bw - 4))
 cy=$((by + 4))
-button="26x26+$((cx - 13))+$((cy - 13))"
+button="24x24+$((cx - 12))+$((cy - 12))"
 light='r > 0.7 && g > 0.7 && b > 0.7'
-red='r > 0.8 && g > 0.18 && g < 0.4 && b > 0.18 && b < 0.42'
+# The danger token, #d93025.
+red='r > 0.82 && r < 0.88 && g > 0.15 && g < 0.22 && b > 0.11 && b < 0.18'
 
 idle=$("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" count "$light" "$button")
 if ((idle > 0)); then

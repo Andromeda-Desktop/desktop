@@ -20,6 +20,7 @@
 #include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
+#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_content_about.h"
@@ -27,6 +28,8 @@
 #include "shell/settings/settings_sheet_modal.h"
 #include "shell/settings/widget_add_popup.h"
 #include "shell/settings/wifi_join_form.h"
+#include "shell/wallpaper/panel/wallpaper_scanner.h"
+#include "shell/wallpaper/wallpaper_selection.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/roving_list_nav.h"
@@ -85,7 +88,6 @@ class FileDialogPresenter;
 class Flex;
 class GlyphPickerDialogPresenter;
 class IdleInhibitor;
-class IdleManager;
 class Input;
 class Label;
 class RenderContext;
@@ -100,11 +102,10 @@ struct wl_output;
 struct wl_surface;
 
 namespace noctalia::theme {
-  struct GeneratedPalette;
-}
+  class ThemeService;
+} // namespace noctalia::theme
 
 namespace settings {
-  class PaletteInspectorContent;
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsPage;
@@ -118,7 +119,7 @@ public:
 
   void initialize(
       ShellWaylandConnection& wayland, ConfigService* config, RenderContext* renderContext, DependencyService* dependencies,
-      UPowerService* upower, IdleManager* idleManager, CompositorPlatform* platform, AccountsService* accounts = nullptr
+      UPowerService* upower, CompositorPlatform* platform, AccountsService* accounts = nullptr
   );
 
   // A token from the user's own click or key press brings an open window forward (un-minimized, on its workspace). Without
@@ -155,10 +156,11 @@ public:
   void onWindowButtonsChanged();
   // Settings › Glass or Reduce Transparency changed: the window glass follows at once.
   void onGlassChanged();
-  void setResolvedPalette(const noctalia::theme::GeneratedPalette& generated, std::string_view mode);
   void onFontChanged();
   void requestRedraw();
   void onExternalOptionsChanged();
+  // A setting changed anywhere: the open page shows the new value.
+  void onConfigReloaded();
   void onPluginsChanged();
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
@@ -167,6 +169,11 @@ public:
     m_openLockscreenWidgetEditor = std::move(callback);
   }
   void setOpenWallpaperPanel(std::function<void()> callback) { m_openWallpaperPanel = std::move(callback); }
+  // For the picture picker on the Wallpaper page.
+  void setWallpaperSources(ThumbnailService* thumbnails, const noctalia::theme::ThemeService* theme) {
+    m_thumbnails = thumbnails;
+    m_themeService = theme;
+  }
   void setPluginManager(scripting::PluginManager* manager) { m_pluginManager = manager; }
   void setSyncGreeterAppearance(std::function<void()> callback) { m_syncGreeterAppearance = std::move(callback); }
   // The From Wallpaper accent ("#rrggbb"), or empty before it is picked.
@@ -198,7 +205,6 @@ public:
   }
   void setPowerConfigProvider(std::function<PowerConfigService*()> config) { m_powerConfigProvider = std::move(config); }
   void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
-  void setKeyboardBacklightProbe(std::function<bool()> available) { m_keyboardBacklightProbe = std::move(available); }
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
                              ScreenTimeService* screenTime, std::function<void(const std::string&)> openActivity) {
@@ -242,10 +248,6 @@ public:
   [[nodiscard]] GlyphPickerDialogPresenter* glyphPickerDialogPresenter() noexcept;
   [[nodiscard]] FileDialogPresenter* fileDialogPresenter() noexcept;
 
-  void onSecondTick();
-  // True while the idle settings pane renders a live seconds counter.
-  [[nodiscard]] bool wantsSecondTicks() const noexcept;
-  void onIdleLiveStatusChanged();
   void markSettingsWriteSuccess(bool requestRebuild = true);
   void markSettingsWriteError(std::string message);
   void warnOnUnusableSchedule(const std::vector<std::string>& path);
@@ -259,10 +261,14 @@ private:
     std::string page;
     std::string bar;
     std::string monitor;
-    bool expert = false;
     // A detail page inside the page, "kind:name" (a Wi-Fi network, a Bluetooth device); empty for the page itself.
     std::string detail;
     bool operator==(const NavEntry&) const = default;
+  };
+  struct NavStep {
+    NavEntry entry;
+    // Where the page was scrolled when the user left it; going back returns there.
+    float scroll = 0.0F;
   };
   void destroyWindow();
   void openBrowserUrl(std::string url);
@@ -275,7 +281,6 @@ private:
   void refreshSettingsRegistry(const Config& cfg);
   void syncSelectedBarState(const Config& cfg, const std::vector<std::string>& availableBars);
   [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale);
-  [[nodiscard]] std::unique_ptr<Flex> buildExpertSearchRow(float scale, std::size_t optionCount, std::string_view pageLabel);
   [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(
       float scale, const std::string& resetPageScope, std::vector<std::vector<std::string>> resetPagePaths
   );
@@ -301,10 +306,12 @@ private:
   void rebuildFilterRow(float scale);
   void applyNavEntry(const NavEntry& entry);
   void navigateTo(
-      std::string page, std::string bar = {}, bool expert = false, std::string highlight = {},
-      std::string monitor = {}
+      std::string page, std::string bar = {}, std::string highlight = {}, std::string monitor = {}
   );
   void navigateHistory(int delta);
+  // From a sub-page to the page it belongs to; false on a page of the sidebar.
+  bool navigateUp();
+  void keepNavScroll();
   void openSearchResult(const settings::SettingEntry& entry);
   void requestSceneRebuild();
   void requestResetPageConfirmation();
@@ -325,12 +332,13 @@ private:
   void setCompositorSetting(const std::string& key, const std::string& value);
   // One compositor change: one reload, one batch for subscribers.
   void setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes);
-  void addDateTimeContent(float scale);
+  void addDateTimeContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onDateTimeChanged();
   void addLanguageContent(float scale);
   void onLanguageChanged();
   void addDefaultAppsContent(float scale);
   void addDevicesContent(float scale);
+  void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale);
   void addSoftwareUpdateContent(float scale);
   void addWifiContent(float scale);
@@ -374,6 +382,8 @@ private:
   void applyPendingContentScrollTarget(float margin);
   void scrollFocusedAreaIntoView(class InputArea* area);
   void scrollSidebarNodeIntoView(const Node* node);
+  // The open page's row is on screen, as of the last layout.
+  [[nodiscard]] bool sidebarSelectionInView() const;
   void clearStatusMessage();
   void clearTransientSettingsState();
   void finishSettingsWrite(
@@ -389,22 +399,17 @@ private:
   void openMonitorOverrideCreateDialog(std::optional<std::string> barName);
   void openSessionActionEntryEditor(std::size_t index);
   void syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row);
-  void openIdleBehaviorEntryEditor(std::size_t index);
-  void openIdleBehaviorCreateEditor();
   void openNotificationFilterEntryEditor(std::size_t index);
-  void openNotificationFilterCreateEditor();
   void openCalendarAccountEditor(std::optional<std::string> accountId);
   void openWidgetInspectorEditor(std::vector<std::string> laneListPath, std::string widgetName);
   void openCapsuleGroupEditor(std::vector<std::string> laneListPath, std::string groupId);
   void openPluginSourceCreateEditor(std::optional<PluginSourceConfig> existing = std::nullopt);
   void openPluginSettingsEditor(std::string pluginId);
   void openPluginStore();
-  void openPaletteInspector();
   void openBarWidgetEditorSheet(
       std::string title, std::function<void(Flex&)> populate, std::function<void()> removeAction = nullptr
   );
   void closeWidgetInspectorPopup();
-  void refreshIdleLiveStatusText();
   void saveSupportReport();
   void saveConfigExport(settings::ConfigExportMode mode);
   [[nodiscard]] bool headerDragRegionContains(float sceneX, float sceneY) const;
@@ -440,7 +445,11 @@ private:
   ShellWaylandConnection* m_wayland = nullptr;
   zwp_keyboard_shortcuts_inhibitor_v1* m_shortcutsInhibitor = nullptr;
   CompositorPlatform* m_platform = nullptr;
-  IdleManager* m_idleManager = nullptr;
+  ThumbnailService* m_thumbnails = nullptr;
+  const noctalia::theme::ThemeService* m_themeService = nullptr;
+  WallpaperScanner m_wallpaperScanner;
+  std::string m_wallpaperDisplay;
+  std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
   scripting::PluginManager* m_pluginManager = nullptr;
   // Expires with the window; worker completions posted through DeferredCall check it first.
@@ -467,12 +476,8 @@ private:
   std::uint64_t m_calendarSyncStatusRevision = 0;
   NotificationManager* m_notificationManager = nullptr;
   ClipboardService* m_clipboardService = nullptr;
-  std::unordered_map<std::string, std::uint32_t> m_templateColors;
-  std::string m_templateColorMode;
-  std::shared_ptr<settings::PaletteInspectorContent> m_paletteInspectorContent;
   IpcService* m_ipcService = nullptr;
   AsyncTextureCache* m_asyncTextures = nullptr;
-  Label* m_idleLiveStatusLabel = nullptr;
   std::vector<Label*> m_sessionActionSummaryLabels;
   std::shared_ptr<std::vector<SessionPanelActionConfig>> m_sessionActionsEditState;
 
@@ -486,12 +491,20 @@ private:
   bool m_glassSidebar = false;
   void applyBackgroundFill(Box& box) const;
   Node* m_sidebarNode = nullptr;
+  const Node* m_sidebarSelected = nullptr;
+  // The page the sidebar last scrolled to; a rebuild of the same page keeps the user's own scroll position.
+  std::string m_sidebarScrolledPage;
   // Last blur region sent; nullopt = none.
   std::optional<InputRect> m_sidebarBlurSent;
   void syncSidebarBlur();
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
-  Flex* m_contentContainer = nullptr;
+  // The sidebar beside the page; its side padding keeps both together in a very wide window.
+  Flex* m_bodyRow = nullptr;
+  settings::PageColumnsState m_pageColumns;
+  settings::PageColumns* m_contentContainer = nullptr;
+  // Puts metrics::livePageLayout() on the scene.
+  void applyPageLayout(float scale);
   // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
   Flex* m_pageFooter = nullptr;
   Flex* m_groupJumpRow = nullptr;
@@ -525,6 +538,7 @@ private:
   bool m_contentRebuildRequested = false;
   bool m_settingsRegistryRefreshRequested = false;
   bool m_filterRowRefreshRequested = false;
+  bool m_outsideConfigChange = false;
   bool m_deferredRebuildQueued = false;
   bool m_deferredSceneRebuild = false;
   bool m_deferredRefreshRegistry = false;
@@ -580,7 +594,6 @@ private:
   std::string m_pendingOpenPluginSettingsId;
   std::string m_editingWidgetName;
   std::string m_editingCapsuleGroupId;
-  std::vector<std::string> m_selectedLaneWidgets;
   std::string m_pendingDeleteWidgetSettingPath;
   std::string m_renamingWidgetName;
   // Gesture action row (by its config path, so per widget) whose chosen command still needs its argument typed.
@@ -591,10 +604,8 @@ private:
   // other widget.
   std::string m_actionsExpandedFor;
   // Expanded setting groups per page, keyed by content section key (pageScopeKey).
-  // A page gets its default expansion (first group, or all with settings_expand_all_groups) when first
-  // rendered; changing settings_expand_all_groups drops this state so every page re-seeds.
+  // A page gets its default expansion (first group) when first rendered.
   std::unordered_map<std::string, std::unordered_set<std::string>> m_expandedSettingGroups;
-  bool m_expandedSettingGroupsSeededExpandAll = false;
   std::string m_creatingBarName;
   std::string m_renamingBarName;
   std::string m_renamingMonitorOverrideBarName;
@@ -604,10 +615,8 @@ private:
   std::string m_selectedMonitorOverride;
   std::string m_selectedSection;
   // Back/forward history of visited pages; m_navIndex is the current entry.
-  std::vector<NavEntry> m_navHistory;
+  std::vector<NavStep> m_navHistory;
   std::size_t m_navIndex = 0;
-  // True while the page's expert options are open instead of the page itself.
-  bool m_expertOpen = false;
   std::string m_detail;
   std::function<INetworkService*()> m_networkProvider;
   std::function<BluetoothService*()> m_bluetoothProvider;
@@ -618,7 +627,6 @@ private:
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
-  std::function<bool()> m_keyboardBacklightProbe;
   std::function<SystemHealthService*()> m_systemHealthProvider;
   std::function<SoftwareUpdateService*()> m_softwareUpdateProvider;
   std::function<std::vector<std::pair<std::string, std::string>>()> m_hookFailuresProvider;
@@ -649,6 +657,8 @@ private:
   bool m_crashRecordsLoading = false;
   bool m_crashRecordsAvailable = true;
   bool m_softwareUpdateRead = false;
+  // The failure whose technical text Software Update shows; empty = none.
+  std::string m_softwareUpdateDetails;
   std::vector<std::pair<std::uint32_t, Slider*>> m_soundProgramSliders;
   std::string m_renameError;
   // About: hostname1 properties (async GetAll, kept current by PropertiesChanged) and hardware read on the worker.
@@ -698,7 +708,6 @@ private:
   // Settings › Users › Login Screen: result of the last switch, shown under the select.
   std::string m_loginScreenStatus;
   bool m_loginScreenError = false;
-  std::string m_expertQuery;
   // Config path (or "section/title" for pathless rows) of the row a search result opened; shown highlighted.
   std::string m_highlightKey;
   // A section id that settings-open named: its first group scrolls to the top of the page once it is built.
@@ -713,22 +722,6 @@ private:
   std::function<void()> m_openLockscreenWidgetEditor;
   bool m_sidebarMoreExpanded = false;
   settings::metrics::SidebarMode m_sidebarMode = settings::metrics::SidebarMode::Full;
-  settings::metrics::MorePlacement m_morePlacement = settings::metrics::MorePlacement::BesideSidebar;
-  // More options: the open page's clusters, the filter, the index (Changed row, then one row per cluster).
-  std::vector<settings::MoreGroup> m_moreGroups;
-  settings::MoreFilter m_moreFilter = settings::MoreFilter::All;
-  Flex* m_moreIndex = nullptr;
-  ScrollView* m_moreIndexScroll = nullptr;
-  ScrollViewState m_moreIndexScrollState;
-  std::vector<Button*> m_moreIndexRows;
-  std::size_t m_moreCurrent = 0;
-  // A cluster picked while the Changed filter hid it: scrolled to once the rebuilt rows are laid out.
-  std::string m_morePendingJump;
-  std::unique_ptr<Flex> buildMoreIndex(float scale);
-  void fillMoreIndex(float scale);
-  void markMoreIndexCurrent();
-  void styleMoreIndexRows();
-  void scrollToMoreGroup(const settings::MoreGroup& group);
   // Stack mode shows the page list or one page; a page pick shows the page, the back button the list.
   bool m_stackShowsPage = false;
   [[nodiscard]] bool stackShowsPage() const noexcept { return m_stackShowsPage || !m_searchQuery.empty(); }

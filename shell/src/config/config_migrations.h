@@ -88,6 +88,8 @@ namespace noctalia::config {
   inline constexpr std::string_view kLegacyCompositorAccentKey = "appearance.accent";
   // Removes each kLegacyThemeKeys entry from `root`; returns the ones it held.
   std::vector<LegacyThemeKey> eraseLegacyThemeKeys(toml::table& root);
+  // True when `path` names a removed setting (including monitor-override and subtable forms).
+  [[nodiscard]] bool isRetiredConfigPath(std::string_view path);
 
   [[nodiscard]] std::string legacyConfigIssueFingerprint(const LegacyConfigIssues& issues);
   [[nodiscard]] bool

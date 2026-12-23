@@ -54,7 +54,7 @@ void PhonePanel::create() {
               ui::label({
                   .out = &m_name,
                   .fontSize = Style::fontSizeTitle * scale,
-                  .fontWeight = FontWeight::Bold,
+                  .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
                   .color = colorSpecFromRole(ColorRole::Label1),
                   .maxLines = 1,
               }),

@@ -106,6 +106,10 @@ pub const WATCH: &[crate::db_watch::Watch] = &[
     crate::db_watch::Watch { dir: "/var/lib/apt/lists", names: &[], suffix: "_Packages" },
 ];
 
+pub fn history() -> std::io::Result<Vec<andromeda_update::history::Entry>> {
+    Ok(andromeda_update::history::apt(&andromeda_update::history::tail(Path::new("/var/log/apt/history.log"))?))
+}
+
 /// Lists upgrades after a refresh of the private lists in `db`, and the held-back packages (size 0).
 pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     tokio::fs::create_dir_all(db.join("lists/partial")).await?;

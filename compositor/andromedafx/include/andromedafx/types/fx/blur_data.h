@@ -15,12 +15,25 @@ struct blur_data {
 
 struct blur_data blur_data_get_default(void);
 
-bool is_scene_blur_enabled(struct blur_data* blur_data);
+bool is_scene_blur_enabled(const struct blur_data* blur_data);
 
-bool blur_data_should_parameters_blur_effects(struct blur_data* blur_data);
+bool blur_data_should_parameters_blur_effects(const struct blur_data* blur_data);
 
-int blur_data_calc_size(const struct blur_data* blur_data);
+struct blur_data blur_data_apply_strength(const struct blur_data* blur_data, float strength);
 
-struct blur_data blur_data_apply_strength(struct blur_data* blur_data, float strength);
+// The blur whose size in buffer px on an output of `scale` matches this one's at scale 1.
+struct blur_data blur_data_at_scale(const struct blur_data* blur_data, float scale);
+
+// The same kernel without the colour grade: role glass sets its own colour.
+struct blur_data blur_data_ungraded(const struct blur_data* blur_data);
+
+// The Gaussian sigma, in buffer px, that this blur looks like.
+float blur_data_sigma(const struct blur_data* blur_data);
+
+// How far, in buffer px, a change under this blur can still be seen in it; 0 when it does not blur.
+int blur_data_reach(const struct blur_data* blur_data);
+
+// The strength whose blur comes closest to a Gaussian of `sigma` buffer px; 1 when that is past the full blur.
+float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma);
 
 #endif

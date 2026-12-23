@@ -112,7 +112,9 @@ void Appearance::readKeys(bool backend) {
       {kAndromeda, "ui-scale"},     {kAndromeda, "text-scale"},     {kAndromeda, "corner-radius-scale"}, {kAndromeda, "glass"},
       {kAndromeda, "frost"},        {kAndromeda, "liquid"},       {kAndromeda, "reduce-transparency"}, {kAndromeda, "compositor-blur"},
       {kAndromeda, "glass-style"},  {kAndromeda, "edge-reflection"}, {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
-      {kAndromeda, "language"},     {kAndromeda, "pure-black"},
+      {kAndromeda, "glass-tint"},   {kAndromeda, "glass-blur"},      {kAndromeda, "glass-lens"},      {kAndromeda, "window-glass-tint"},
+      {kAndromeda, "window-glass-blur"},
+      {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
   };
   for (const auto& [ns, key] : keys) {
     proxy->callMethodAsync("Read")
@@ -190,12 +192,62 @@ void Appearance::takeTable(bool backend, const sdbus::Variant& value) {
     if (values == table.end() || !values->second.containsValueOfType<Map>()) {
       continue;
     }
-    for (const auto& [key, v] : values->second.get<Map>()) {
+    const Map entries = values->second.get<Map>();
+    // A shell that publishes only the old glass keys replaces the sliders an earlier one published.
+    if (entries.contains("glass-style") && !entries.contains("glass-tint")) {
+      m_glassKeys = {};
+    }
+    for (const auto& [key, v] : entries) {
       (void)take(ns, key, unwrap(v));
     }
   }
   m_source = next;
   apply();
+}
+
+bool Appearance::takeGlass(const std::string& key, const sdbus::Variant& value) {
+  std::optional<float>* slider = key == "glass-tint"          ? &m_glassKeys.tint
+                                 : key == "glass-blur"        ? &m_glassKeys.blur
+                                 : key == "glass-lens"        ? &m_glassKeys.lens
+                                 : key == "window-glass-tint" ? &m_glassKeys.windowTint
+                                 : key == "window-glass-blur" ? &m_glassKeys.windowBlur
+                                                              : nullptr;
+  if (slider != nullptr) {
+    if (!value.containsValueOfType<double>()) {
+      return false;
+    }
+    *slider = static_cast<float>(std::clamp(value.get<double>(), 0.0, 1.0));
+  } else if (key == "glass-style") {
+    if (!value.containsValueOfType<std::uint32_t>()) {
+      return false;
+    }
+    const auto last = static_cast<std::uint32_t>(glass::OldStyle::Tinted);
+    if (!m_oldGlass) {
+      m_oldGlass.emplace();
+    }
+    m_oldGlass->style = static_cast<glass::OldStyle>(std::min(value.get<std::uint32_t>(), last));
+  } else if (key == "glass" || key == "frost" || key == "liquid" || key == "liquid-tint" || key == "liquid-blur") {
+    if (!value.containsValueOfType<double>()) {
+      return false;
+    }
+    if (!m_oldGlass) {
+      m_oldGlass.emplace();
+    }
+    (key == "glass"         ? m_oldGlass->glass
+     : key == "frost"       ? m_oldGlass->frost
+     : key == "liquid"      ? m_oldGlass->liquid
+     : key == "liquid-tint" ? m_oldGlass->liquidTint
+                            : m_oldGlass->liquidBlur) = std::clamp(value.get<double>(), 0.0, 1.0);
+  } else {
+    return false;
+  }
+  const glass::Sliders old = m_oldGlass ? glass::convert(*m_oldGlass) : glass::Sliders{};
+  m_glass.tint = m_glassKeys.tint.value_or(static_cast<float>(old.tint));
+  m_glass.blur = m_glassKeys.blur.value_or(static_cast<float>(old.blur));
+  m_glass.lens = m_glassKeys.lens.value_or(static_cast<float>(old.lens));
+  m_glass.windowTint = m_glassKeys.windowTint.value_or(static_cast<float>(old.windowTint));
+  m_glass.windowBlur = m_glassKeys.windowBlur.value_or(static_cast<float>(old.windowBlur));
+  return true;
 }
 
 bool Appearance::take(const std::string& ns, const std::string& key, const sdbus::Variant& value) {
@@ -206,31 +258,16 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     m_buttonsLeft = Style::buttonLayoutLeft(value.get<std::string>());
     return true;
   }
-  if (ns == kAndromeda
-      && (key == "glass" || key == "frost" || key == "liquid" || key == "liquid-tint" || key == "liquid-blur")) {
-    if (!value.containsValueOfType<double>()) {
-      return false;
-    }
-    const auto unit = static_cast<float>(std::clamp(value.get<double>(), 0.0, 1.0));
-    (key == "glass"         ? m_glass.tint
-     : key == "frost"       ? m_glass.frost
-     : key == "liquid"      ? m_glass.lens
-     : key == "liquid-tint" ? m_glass.liquidTint
-                            : m_glass.liquidBlur) = unit;
+  if (ns == kAndromeda && takeGlass(key, value)) {
     return true;
   }
   if (ns == kAndromeda
-      && (key == "reduce-transparency" || key == "compositor-blur" || key == "glass-style" || key == "edge-reflection"
-          || key == "pure-black")) {
+      && (key == "reduce-transparency" || key == "compositor-blur" || key == "edge-reflection" || key == "pure-black")) {
     if (!value.containsValueOfType<std::uint32_t>()) {
       return false;
     }
-    const std::uint32_t raw = value.get<std::uint32_t>();
-    const bool on = raw == 1;
-    if (key == "glass-style") {
-      m_glass.style = raw <= static_cast<std::uint32_t>(glass::Style::Tinted) ? static_cast<glass::Style>(raw)
-                                                                            : glass::Style::Tinted;
-    } else if (key == "edge-reflection") {
+    const bool on = value.get<std::uint32_t>() == 1;
+    if (key == "edge-reflection") {
       m_glass.edgeReflection = on;
     } else if (key == "reduce-transparency") {
       m_glass.reduceTransparency = on;
@@ -255,6 +292,10 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     const double scale = value.get<double>();
     if (key == "corner-radius-scale") {
       m_cornerRadiusScale = std::clamp(scale, 0.0, 2.0);
+      return true;
+    }
+    if (key == "animation-speed") {
+      m_animationSpeed = std::max(scale, 0.0);
       return true;
     }
     if (scale < 0.5 || scale > 4.0) {
@@ -314,14 +355,20 @@ void Appearance::apply() {
   setLightPalette(paletteFor(true));
   setResolvedThemeLight(light);
   setPalette(paletteFor(light));
-  MotionService::instance().setReduced(m_reducedMotion);
+  auto& motion = MotionService::instance();
+  const bool animates = m_animationSpeed > 0.0;
+  if (animates) {
+    motion.setSpeed(static_cast<float>(m_animationSpeed));
+  }
+  motion.setEnabled(animates);
+  motion.setReduced(m_reducedMotion);
   Style::setGlass(m_glass, m_compositorBlur);
   Style::setCornerRadiusScale(static_cast<float>(m_cornerRadiusScale));
   Style::setWindowButtonsLeft(m_buttonsLeft);
   i18n::Service::instance().setLanguage(m_language);
   kLog.debug("scheme {}{}", light ? "light" : "dark", m_hasAccent ? " accent" : "");
   const Applied now{
-      light,     m_hasAccent, m_reducedMotion, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
+      light,     m_hasAccent, m_reducedMotion, animates, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
       m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft
   };
   if (now == m_applied) {

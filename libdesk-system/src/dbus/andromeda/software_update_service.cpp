@@ -32,6 +32,9 @@ namespace {
 
   using VariantMap = std::map<std::string, sdbus::Variant>;
   using UpdateRow = sdbus::Struct<std::string, std::string, std::string, std::string, std::uint64_t>;
+  using SourceRow = sdbus::Struct<std::string, std::string, std::int64_t, std::string, std::string>;
+  using HistoryRow =
+      sdbus::Struct<std::int64_t, std::vector<sdbus::Struct<std::string, std::string, std::string>>>;
   using NewsRow = sdbus::Struct<std::string, std::string, std::int64_t>;
 
   void markNewsFailed(const sdbus::Error& e) {
@@ -82,6 +85,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           if (m_run.state() == RunState::Running) {
             m_run.stopped(false);
             m_resultMessage = "the update service stopped";
+            m_resultFailure = {.name = {}, .message = m_resultMessage};
             notify();
           }
           releaseWaiters();
@@ -106,6 +110,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           }
           m_tonight = false;
           m_resultMessage = message;
+          m_resultFailure = {.name = {}, .message = message};
           m_choice = Choice{.questions = questions, .andromeda = andromeda};
           m_lastAndromeda = andromeda;
           m_run.runSeen();
@@ -122,6 +127,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           releaseWaiters();
           notify();
           if (ok) {
+            loadHistory();
             check();
           }
         });
@@ -130,8 +136,69 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
 
 SoftwareUpdateService::~SoftwareUpdateService() = default;
 
+const SoftwareUpdateSource* SoftwareUpdateService::source(std::string_view name) const {
+  const auto it = std::ranges::find(m_sources, name, &SoftwareUpdateSource::name);
+  return it != m_sources.end() && it->state != "absent" ? &*it : nullptr;
+}
+
+void SoftwareUpdateService::loadHistory() {
+  const std::weak_ptr<int> alive = m_lifetimeToken;
+  try {
+    m_update->callMethodAsync("History").onInterface(kUpdateName).uponReplyInvoke(
+        [this, alive](std::optional<sdbus::Error> error, const std::vector<HistoryRow>& rows) {
+          if (alive.expired()) {
+            return;
+          }
+          if (error.has_value()) {
+            kLog.warn("update history: {}", error->what());
+            return;
+          }
+          m_history.clear();
+          for (const auto& row : rows) {
+            auto& entry = m_history.emplace_back();
+            entry.time = row.get<0>();
+            for (const auto& package : row.get<1>()) {
+              entry.packages.push_back({.group = "system", .name = package.get<0>(), .oldVersion = package.get<1>(),
+                                        .newVersion = package.get<2>()});
+            }
+          }
+          notify();
+        }
+    );
+  } catch (const sdbus::Error& e) {
+    kLog.warn("update history: {}", e.what());
+  }
+}
+
+void SoftwareUpdateService::checkFailed(const sdbus::Error& error) {
+  kLog.warn("check: {}", error.what());
+  m_checking = false;
+  m_checkError = service_notice::failureReason(error.getName(), error.getMessage());
+  m_checkFailure = {.name = error.getName(), .message = error.getMessage()};
+  notify();
+}
+
 void SoftwareUpdateService::refresh() {
   load();
+  loadHistory();
+  const std::weak_ptr<int> checkAlive = m_lifetimeToken;
+  try {
+    m_update->callMethodAsync("CheckIfOld").onInterface(kUpdateName).uponReplyInvoke(
+        [this, checkAlive](std::optional<sdbus::Error> error) {
+          if (checkAlive.expired() || !error.has_value()) {
+            return;
+          }
+          // The service of an older package still runs until the next login; Check works there too.
+          if (error->getName() == "org.freedesktop.DBus.Error.UnknownMethod") {
+            kLog.info("the running update service has no CheckIfOld");
+            return;
+          }
+          checkFailed(*error);
+        }
+    );
+  } catch (const sdbus::Error& e) {
+    checkFailed(e);
+  }
   if (m_helper == nullptr) {
     return;
   }
@@ -197,7 +264,12 @@ void SoftwareUpdateService::load() {
             m_newsBlocksSystem = props.at("NewsBlocksSystem").get<bool>();
             m_lastCheck = props.at("LastCheck").get<std::int64_t>();
             m_checking = props.at("Checking").get<bool>();
-            m_errors = props.at("Errors").get<std::vector<std::string>>();
+            m_sources.clear();
+            if (const auto it = props.find("Sources"); it != props.end()) {
+              for (const auto& row : it->second.get<std::vector<SourceRow>>()) {
+                m_sources.push_back({row.get<0>(), row.get<1>(), row.get<2>(), row.get<3>(), row.get<4>()});
+              }
+            }
           } catch (const std::exception& e) {
             kLog.warn("Update1 properties: {}", e.what());
           }
@@ -219,6 +291,10 @@ void SoftwareUpdateService::load() {
 }
 
 void SoftwareUpdateService::check() {
+  // The page answers the press at once; the service's own state follows.
+  m_checking = true;
+  m_checkError.clear();
+  notify();
   const std::weak_ptr<int> alive = m_lifetimeToken;
   try {
     m_update->callMethodAsync("Check").onInterface(kUpdateName).uponReplyInvoke(
@@ -227,13 +303,14 @@ void SoftwareUpdateService::check() {
             return;
           }
           if (error.has_value()) {
-            kLog.warn("check: {}", error->what());
+            checkFailed(*error);
+            return;
           }
           load();
         }
     );
   } catch (const sdbus::Error& e) {
-    kLog.warn("check: {}", e.what());
+    checkFailed(e);
   }
 }
 
@@ -377,6 +454,7 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
     const bool cancelled = service_notice::cancelled(error.getName());
     m_run.stopped(cancelled);
     m_resultMessage = cancelled ? std::string() : service_notice::failureReason(error.getName(), error.getMessage());
+    m_resultFailure = {.name = error.getName(), .message = error.getMessage()};
     notify();
   };
   try {

@@ -1,7 +1,6 @@
 #include "ui/files/file_gallery.h"
 #include "core/input/pointer_axis.h"
 
-#include "core/input/cursor_shape.h"
 
 #include "core/log.h"
 #include "render/core/renderer.h"
@@ -111,7 +110,7 @@ namespace {
     c->setMinHeight(side);
     c->setMaxHeight(side);
     c->addChild(ui::glyph({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .color = role(ColorRole::Label1)}));
-    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer, .participatesInLayout = false});
+    auto area = ui::inputArea({.participatesInLayout = false});
     area->setOnClick([onClick = std::move(onClick)](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT) {
         onClick();
@@ -135,7 +134,7 @@ namespace {
     c->setMaxHeight(side);
     c->addChild(ui::glyph({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s,
                            .color = role(ColorRole::Label1)}));
-    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer, .participatesInLayout = false});
+    auto area = ui::inputArea({.participatesInLayout = false});
     area->setOnClick([onClick = std::move(onClick)](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT) {
         onClick(data.sceneX, data.sceneY);
@@ -158,7 +157,14 @@ namespace {
 
 FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationManager& animations, Host host,
                          std::shared_ptr<State> state)
-    : m_scale(scale), m_thumbs(thumbnails), m_host(std::move(host)), m_animations(animations), m_state(std::move(state)) {
+    : m_scale(scale), m_thumbs(thumbnails), m_host(std::move(host)), m_zoom(*this, [this] {
+        placePhoto();
+        if (zoomPercent() != m_shownPercent) {
+          refresh(); // the zoom chip
+        } else if (m_host.invalidate) {
+          m_host.invalidate();
+        }
+      }), m_state(std::move(state)), m_animations(animations) {
   const float s = scale;
   m_bg = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::SolidRegular)})));
   m_ambientOld = static_cast<Image*>(addChild(std::make_unique<Image>()));
@@ -179,22 +185,11 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
   hover->setOnEnter([this](const InputArea::PointerData&) { showChrome(); });
   hover->setOnMotion([this](const InputArea::PointerData& data) {
     showChrome();
-    if (!m_dragging || !m_hover->pressed()) {
-      return;
+    if (m_dragging) {
+      m_zoom.drag(data.localX - m_pointerX, data.localY - m_pointerY);
     }
-    const auto now = std::chrono::steady_clock::now();
-    const float dt = std::chrono::duration<float, std::milli>(now - m_dragAt).count();
-    if (dt > 0.0F && dt < 80.0F) {
-      m_velX = (data.localX - m_dragX) / dt;
-      m_velY = (data.localY - m_dragY) / dt;
-    }
-    m_panX += data.localX - m_dragX;
-    m_panY += data.localY - m_dragY;
-    m_dragX = data.localX;
-    m_dragY = data.localY;
-    m_dragAt = now;
-    clampPan();
-    refresh();
+    m_pointerX = data.localX;
+    m_pointerY = data.localY;
   });
   // Left presses zoom and pan the photo; a right press goes on to the stage (menus). An unused scroll goes on too.
   hover->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
@@ -204,43 +199,47 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
       return;
     }
     if (data.pressed) {
+      m_pointerX = data.localX;
+      m_pointerY = data.localY;
       const auto now = std::chrono::steady_clock::now();
       // Double-click: fit <-> 100 % at the pointer (mockup section 15).
       if (now - m_lastClickAt < kDoubleClick) {
         m_lastClickAt = {};
-        m_wantHundred = m_zoom <= 1.01F;
+        m_wantHundred = !zoomed();
         m_hundredSteps = 1.0F;
-        zoomAt(data.localX, data.localY, m_zoom > 1.01F ? 1.0F : std::max(zoom100(), kZoomStep));
+        const float fit = m_zoom.fitScale();
+        zoomPhoto(data.localX, data.localY, zoomed() ? fit : std::max(zoom100(), fit * kZoomStep));
         return;
       }
       m_lastClickAt = now;
-      m_animations.cancel(m_panAnimX);
-      m_animations.cancel(m_panAnimY);
-      m_dragging = m_zoom > 1.0F;
-      m_dragX = data.localX;
-      m_dragY = data.localY;
-      m_velX = m_velY = 0.0F;
-      m_dragAt = now;
+      m_dragging = zoomed();
+      if (m_dragging) {
+        m_zoom.grab();
+      }
       return;
     }
     if (m_dragging) {
       m_dragging = false;
-      kLog.debug("gallery pan {} {}", std::lround(m_panX), std::lround(m_panY)); // tests/e2e/files_gallery.sh
-      const float idleMs =
-          std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_dragAt).count();
-      flingPan(idleMs > 80.0F ? 0.0F : m_velX, idleMs > 80.0F ? 0.0F : m_velY);
+      const ZoomPan::Box box = m_zoom.box();
+      kLog.debug("gallery pan {} {}", std::lround(box.x), std::lround(box.y)); // tests/e2e/files_gallery.sh
+      m_zoom.release();
+    }
+  });
+  hover->setOnCancel([this] {
+    if (m_dragging) {
+      m_dragging = false;
+      m_zoom.release();
     }
   });
   hover->setOnAxisHandler([this](const InputArea::PointerData& data) {
     const bool finger = data.axisSource == AxisSource::Finger;
     if (finger) {
       // A two-finger scroll pans a zoomed photo; at fit it is not ours.
-      if (m_zoom <= 1.0F) {
+      if (!zoomed()) {
         return false;
       }
-      (data.axis == PointerAxis::Vertical ? m_panY : m_panX) -= static_cast<float>(data.axisValue);
-      clampPan();
-      refresh();
+      const float delta = -data.scrollDelta(1.0F);
+      m_zoom.drag(data.axis == PointerAxis::Horizontal ? delta : 0.0F, data.axis == PointerAxis::Vertical ? delta : 0.0F);
       return true;
     }
     if (data.axis != PointerAxis::Vertical) {
@@ -251,26 +250,36 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
     if (m_wantHundred) {
       m_hundredSteps *= factor; // applied again on the true 100 % once the full decode tells the size
     }
-    zoomAt(data.localX, data.localY, m_zoom * factor);
+    zoomPhoto(data.localX, data.localY, m_zoom.target() * factor);
     return true;
   });
+  hover->setOnAxisStop([this](std::uint32_t axis) { return !m_dragging && m_zoom.releaseAxis(axis); });
   hover->setOnPinch([this](const InputArea::PinchData& data) {
-    if (data.phase == InputArea::PinchData::Phase::Begin) {
-      m_pinchStartZoom = m_zoom;
+    using Phase = InputArea::PinchData::Phase;
+    if (data.phase == Phase::Begin) {
+      m_pinching = canZoom();
       // The pinch now sets the zoom: a double-click's 100 % still waiting for the full decode no longer applies.
       m_wantHundred = false;
       m_hundredSteps = 1.0F;
-      return;
-    }
-    if (data.phase == InputArea::PinchData::Phase::End) {
-      if (m_zoom < 1.0F) {
-        zoomAt(m_stageCx, m_stageCy, 1.0F); // a pinch below fit springs back
+      if (m_pinching) {
+        m_zoom.pinchBegin();
       }
       return;
     }
-    // Below fit only a little (rubber band), so the spring back reads as one.
-    const float target = m_pinchStartZoom * static_cast<float>(data.scale);
-    zoomAt(data.localX, data.localY, target < 1.0F ? 1.0F - (1.0F - target) * 0.3F : target);
+    if (!m_pinching) {
+      return;
+    }
+    const bool before = zoomed();
+    if (data.phase == Phase::Update) {
+      m_zoom.pinch(data.scale, data.localX, data.localY);
+    } else {
+      m_pinching = false;
+      m_zoom.pinchEnd(data.cancelled, data.localX, data.localY);
+      zoomPhoto(data.localX, data.localY, m_zoom.target());
+    }
+    if (before != zoomed()) {
+      showChrome();
+    }
   });
   m_hover = static_cast<InputArea*>(addChild(std::move(hover)));
 
@@ -396,9 +405,7 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
   m_scrub = static_cast<Flex*>(addChild(std::move(scrub)));
   setClipChildren(true); // a zoomed photo is larger than the stage
   if (m_state != nullptr && !m_state->item.empty()) {
-    m_zoom = m_state->zoom;
-    m_panX = m_state->panX;
-    m_panY = m_state->panY;
+    m_zoom.setPlace(m_state->zoom);
     m_infoOpen = m_state->infoOpen;
     m_infoFor = m_state->infoFor;
     m_info = std::move(m_state->info);
@@ -422,65 +429,125 @@ float FileGallery::zoom100() const {
   return m_fitW > 0.0F && m_photoTexW > 0 ? static_cast<float>(m_photoTexW) / m_fitW : 1.0F;
 }
 
-void FileGallery::zoomAt(float x, float y, float zoom) {
-  if (currentIsVideo() || m_videoActive) {
-    return; // a playing video sits on its own subsurface at fit
-  }
-  zoom = std::clamp(zoom, 0.5F, std::max(kZoomMax, zoom100()));
-  if (m_fitW <= 0.0F || zoom == m_zoom) {
+// A playing video sits on its own subsurface at fit.
+bool FileGallery::canZoom() const { return m_fitW > 0.0F && !currentIsVideo() && !m_videoActive; }
+
+bool FileGallery::zoomed() const { return !m_zoom.fits() && m_zoom.target() > m_zoom.fitScale() * 1.001F; }
+
+long FileGallery::zoomPercent() const { return std::lround(m_zoom.scale() / zoom100() * 100.0F); }
+
+void FileGallery::zoomPhoto(float x, float y, float zoom) {
+  if (!canZoom()) {
     return;
   }
-  // The photo point under (x, y) stays there: its offset from the photo centre scales with the zoom.
-  const float k = zoom / m_zoom;
-  const float ox = x - (m_stageCx + m_panX);
-  const float oy = y - (m_stageCy + m_panY);
-  m_panX -= ox * (k - 1.0F);
-  m_panY -= oy * (k - 1.0F);
-  const bool crossed = (m_zoom > 1.0F) != (zoom > 1.0F);
-  m_zoom = zoom;
-  clampPan();
-  if (m_zoom <= 1.0F) {
-    kLog.debug("gallery zoom fit"); // tests/e2e/files_gallery.sh
+  const bool before = zoomed();
+  if (zoom > m_zoom.fitScale() * 1.001F) {
+    m_zoom.zoomTo(zoom, x, y);
+    kLog.debug("gallery zoom {}", std::lround(m_zoom.target() * 100.0F / zoom100())); // tests/e2e/files_gallery.sh
   } else {
-    kLog.debug("gallery zoom {}", std::lround(m_zoom * 100.0F / zoom100()));
+    m_zoom.fit();
+    kLog.debug("gallery zoom fit"); // tests/e2e/files_gallery.sh
   }
-  if (crossed) {
+  if (before != zoomed()) {
     showChrome(); // the filmstrip leaves for the navigator, or comes back
   }
   refresh();
 }
 
 void FileGallery::resetZoom() {
-  m_animations.cancel(m_panAnimX);
-  m_animations.cancel(m_panAnimY);
-  m_zoom = 1.0F;
+  m_zoom.setPlace({.fits = true});
   m_wantHundred = false;
-  m_panX = m_panY = 0.0F;
+  m_pinching = false;
   m_dragging = false;
 }
 
-void FileGallery::clampPan() {
-  // The photo may not leave a gap at an edge it overflows; a photo smaller than the stage stays centred.
-  const float overX = std::max(0.0F, (m_fitW * m_zoom - m_stageCx * 2.0F) / 2.0F);
-  const float overY = std::max(0.0F, (m_fitH * m_zoom - m_stageCy * 2.0F) / 2.0F);
-  m_panX = std::clamp(m_panX, -overX, overX);
-  m_panY = std::clamp(m_panY, -overY, overY);
+void FileGallery::placePhoto() {
+  const ZoomPan::Box box = m_zoom.box();
+  if (box.width <= 0.0F) {
+    return;
+  }
+  // The photo grows out of what the chrome leaves free into the whole stage.
+  const float fit = m_zoom.fitScale();
+  const float grown = fit < 1.0F ? std::clamp((m_zoom.scale() - fit) / (1.0F - fit), 0.0F, 1.0F) : 1.0F;
+  const float y = box.y + m_fitShift * (1.0F - grown);
+  m_photo->setPosition(box.x, y);
+  m_photo->setSize(box.width, box.height);
+  m_photoShadow->setPosition(box.x, y + Tokens::spaceP24 * m_scale);
+  m_photoShadow->setSize(box.width, box.height);
+  placeVideo();
+  const float fx0 = std::clamp(-box.x / box.width, 0.0F, 1.0F);
+  const float fx1 = std::clamp((m_stageW - box.x) / box.width, 0.0F, 1.0F);
+  const float fy0 = std::clamp(-y / box.height, 0.0F, 1.0F);
+  const float fy1 = std::clamp((m_stageH - y) / box.height, 0.0F, 1.0F);
+  m_navigatorFrame->setPosition(m_navigator->x() + fx0 * m_navigator->width(),
+                                m_navigator->y() + fy0 * m_navigator->height());
+  const float minFrame = Tokens::spaceP4 * m_scale;
+  m_navigatorFrame->setSize(std::max(minFrame, (fx1 - fx0) * m_navigator->width()),
+                            std::max(minFrame, (fy1 - fy0) * m_navigator->height()));
 }
 
-void FileGallery::flingPan(float vx, float vy) {
-  // Inertia: the pan glides on in the release direction for about 300 ms of travel, then stops at the edge.
-  const auto glide = [this](AnimationManager::Id& id, float& pan, float v, float limit) {
-    if (std::abs(v) < 0.05F) {
-      return;
-    }
-    const float target = std::clamp(pan + v * 300.0F, -limit, limit);
-    id = m_animations.drive(id, pan, target, Style::spring(Tokens::springFollow), [this, &pan](float value) {
-      pan = value;
-      refresh();
-    }, {}, this, v * 1000.0F, Unit::Px);
-  };
-  glide(m_panAnimX, m_panX, vx, std::max(0.0F, (m_fitW * m_zoom - m_stageCx * 2.0F) / 2.0F));
-  glide(m_panAnimY, m_panY, vy, std::max(0.0F, (m_fitH * m_zoom - m_stageCy * 2.0F) / 2.0F));
+// The video subsurface covers the photo exactly; a video with no poster frame yet fits the free stage, keeping its own
+// aspect. Its first placement starts it.
+void FileGallery::placeVideo() {
+  if (!m_videoActive || !m_host.placeVideo) {
+    return;
+  }
+  const bool poster = m_photo->visible();
+  const Node* on = poster ? static_cast<const Node*>(m_photo) : this;
+  const LayoutRect local = poster ? LayoutRect{.width = m_photo->width(), .height = m_photo->height()} : m_free;
+  float x0 = 0.0F;
+  float y0 = 0.0F;
+  float x1 = 0.0F;
+  float y1 = 0.0F;
+  Node::mapToScene(on, local.x, local.y, x0, y0);
+  Node::mapToScene(on, local.x + local.width, local.y + local.height, x1, y1);
+  const std::array<float, 4> rect{x0, y0, x1 - x0, y1 - y0};
+  if (rect != m_videoRect) {
+    m_videoRect = rect;
+    m_host.placeVideo(rect);
+  }
+}
+
+void FileGallery::showRoom(float room, float below) {
+  const bool rtl = Style::rtl();
+  const float left = rtl ? -room : 0.0F;
+  const float right = rtl ? 0.0F : room;
+  const float middle = (left + right) / 2.0F;
+  const float half = below / 2.0F;
+  const float out = std::max(0.0F, room);
+  const float deeper = std::max(0.0F, below);
+  setClipOutset(rtl ? out : 0.0F, rtl ? 0.0F : out, deeper);
+  m_bg->setFrameSize(width() + out, height() + deeper);
+  m_bg->setTranslation(rtl ? -out : 0.0F, 0.0F);
+  m_title->setTranslation(left, 0.0F);
+  m_prev->setTranslation(left, half);
+  m_zoomChip->setTranslation(left, below);
+  m_actions->setTranslation(right, 0.0F);
+  m_infoCard->setTranslation(right, 0.0F);
+  m_next->setTranslation(right, half);
+  m_navigator->setTranslation(right, below);
+  m_navigatorFrame->setTranslation(right, below);
+  for (Node* n : {static_cast<Node*>(m_film), static_cast<Node*>(m_filmRing), static_cast<Node*>(m_scrub)}) {
+    n->setTranslation(middle, below);
+  }
+  for (Node* n : {static_cast<Node*>(m_photo), static_cast<Node*>(m_photoShadow), static_cast<Node*>(m_ambient),
+                  static_cast<Node*>(m_ambientOld)}) {
+    n->setTranslation(middle, half);
+  }
+  const float wide = width() > 0.0F ? (width() + out) / width() : 1.0F;
+  const float tall = height() > 0.0F ? (height() + deeper) / height() : 1.0F;
+  m_ambient->setScale(wide, tall);
+  m_ambientOld->setScale(wide, tall);
+  float fits = 1.0F;
+  if (!zoomed() && m_photoAspect > 0.0F && m_free.width > 0.0F) {
+    const auto contain = [this](float freeWidth, float freeHeight) {
+      return std::min(std::max(1.0F, freeWidth), std::max(1.0F, freeHeight) * m_photoAspect);
+    };
+    fits = contain(m_free.width + room, m_free.height + below) / contain(m_free.width, m_free.height);
+  }
+  m_photo->setScale(fits);
+  m_photoShadow->setScale(fits);
+  placeVideo();
 }
 
 FileGallery::~FileGallery() {
@@ -489,11 +556,10 @@ FileGallery::~FileGallery() {
   // A rebuild replaces this node: the next one takes over (the video keeps playing on the host's subsurface).
   if (m_state != nullptr) {
     *m_state = State{.item = m_items.empty() ? fs::path() : m_items[m_current],
-                     .zoom = m_zoom,
-                     .panX = m_panX,
-                     .panY = m_panY,
+                     .zoom = m_zoom.place(),
                      .infoOpen = m_infoOpen,
-                     .infoFor = m_infoFor,
+                     // An answer still on its way is lost with this node: the next one asks again.
+                     .infoFor = m_infoPending ? fs::path() : m_infoFor,
                      .info = std::move(m_info),
                      .videoActive = m_videoActive,
                      .scrubPlaying = m_scrubPlaying,
@@ -504,8 +570,6 @@ FileGallery::~FileGallery() {
   }
   m_animations.cancel(m_chromeAnim);
   m_animations.cancel(m_washAnim);
-  m_animations.cancel(m_panAnimX);
-  m_animations.cancel(m_panAnimY);
   releaseAll(m_held);
 }
 
@@ -536,6 +600,7 @@ void FileGallery::requestInfo() {
     return;
   }
   m_infoFor = m_items[m_current];
+  m_infoPending = true;
   const float s = m_scale;
   const int mapW = static_cast<int>(std::lround((kInfoW - Tokens::spaceP16 * 2.0F) * s));
   const int mapH = static_cast<int>(std::lround(kMapH * s));
@@ -545,6 +610,7 @@ void FileGallery::requestInfo() {
     }
     kLog.debug("gallery info for {} map {}", path.filename().string(), info.mapBgra.empty() ? "none" : info.place);
     m_info = std::move(info);
+    m_infoPending = false;
     m_mapDirty = true;
     buildInfoCard();
     refresh();
@@ -823,7 +889,7 @@ void FileGallery::rebuildFilm() {
       mark->setZIndex(1);
       cell->addChild(std::move(mark));
     }
-    auto area = ui::inputArea({.cursorShape = CursorShape::Pointer, .participatesInLayout = false});
+    auto area = ui::inputArea({.participatesInLayout = false});
     area->setOnClick([this, i](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT && m_host.select) {
         m_host.select(i);
@@ -863,7 +929,9 @@ void FileGallery::doLayout(Renderer& renderer) {
   // Hidden chrome takes no input: a click on the photo where a capsule was must not pick a neighbour.
   const bool chrome = m_chrome > 0.01F;
   // Zoomed, the navigator and the zoom chip take the filmstrip's and the arrows' place (mockup section 15 right).
-  const bool zoomed = m_zoom > 1.0F;
+  const bool zoomed = this->zoomed();
+  // Until the way back to fit ends, the photo is still larger than its stage-size decode.
+  const bool enlarged = zoomed || m_zoom.scale() > m_zoom.fitScale() * 1.01F;
   for (Node* n : {static_cast<Node*>(m_title), static_cast<Node*>(m_actions), static_cast<Node*>(m_film),
                   static_cast<Node*>(m_filmRing), static_cast<Node*>(m_prev), static_cast<Node*>(m_next),
                   static_cast<Node*>(m_navigator), static_cast<Node*>(m_navigatorFrame), static_cast<Node*>(m_zoomChip)}) {
@@ -896,7 +964,7 @@ void FileGallery::doLayout(Renderer& renderer) {
   const std::string current = m_items[m_current].string();
   const int photoPx = photoBucket(std::ceil(std::max(w, h) * s));
   hold(current, photoPx, next, true);
-  if (zoomed) {
+  if (enlarged) {
     hold(current, kZoomPx, next, true); // full resolution while zoomed; the stage-size one shows until it is ready
   }
   hold(current, kAmbientPx, next);
@@ -920,21 +988,21 @@ void FileGallery::doLayout(Renderer& renderer) {
     if (std::abs(aspect - m_photoAspect) > 0.01F) {
       m_photoAspect = aspect;
       m_photoTexW = photo.width;
-      const bool zoomedIn = m_zoom > 1.0F;
       resetZoom();
-      if (zoomedIn) {
+      if (zoomed) {
         showChrome(); // the navigator leaves for the filmstrip, as a zoom back to fit does
       }
       kLog.debug("gallery photo aspect {:.2f}", aspect); // tests/e2e/files_gallery.sh
     }
   }
-  if (const TextureHandle full = zoomed ? texture(current, kZoomPx) : TextureHandle{}; full.id != 0) {
+  if (const TextureHandle full = enlarged ? texture(current, kZoomPx) : TextureHandle{}; full.id != 0) {
     photo = full;
     m_photoTexW = full.width;
     if (m_wantHundred) {
-      // The full decode gave the real size: settle the double-click on true 100 %, the view centre kept.
+      // The full decode gave the real size: the double-click goes on to true 100 %.
       m_wantHundred = false;
-      zoomAt(m_stageCx, m_stageCy, std::max(zoom100(), kZoomStep) * m_hundredSteps);
+      m_zoom.setLimits(m_zoom.fitScale(), std::max(kZoomMax, zoom100()));
+      zoomPhoto(m_pointerX, m_pointerY, std::max(zoom100(), m_zoom.fitScale() * kZoomStep) * m_hundredSteps);
       m_hundredSteps = 1.0F;
     }
   } else if (photo.id != 0 && m_photoTexW < photo.width) {
@@ -1001,60 +1069,32 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_loggedFull = true;
     kLog.debug("gallery photo full size in {:.1f} ms", sinceAsked());
   }
-  // Zoomed, the fit ignores the chrome: its fade must not resize a photo the user is looking into.
-  const float side = zoomed ? kEdge * s : mix(kEdge * s, inset);
+  const float side = mix(kEdge * s, inset);
   // Mockup .photo top 96: the title row plus a 40 gap.
-  const float top = zoomed ? kEdge * s : mix(kEdge * s, (kEdge + kCapsuleH + Tokens::spaceP40) * s);
-  const float bottom = zoomed ? kEdge * s : mix(kEdge * s, (kFilmH + kEdge + kEdge) * s);
+  const float top = mix(kEdge * s, (kEdge + kCapsuleH + Tokens::spaceP40) * s);
+  const float bottom = mix(kEdge * s, (kFilmH + kEdge + kEdge) * s);
   // The open Info card takes the right edge: the photo centres in what is left (mockup section 15).
   const float card = m_infoOpen ? (kInfoW + kEdge) * s : 0.0F;
   const float availW = std::max(1.0F, w - side - side - card);
   const float availH = std::max(1.0F, h - top - bottom);
   m_photo->setVisible(photo.id != 0);
   m_photoShadow->setVisible(photo.id != 0);
-  if (photo.id == 0 && m_videoActive && m_host.placeVideo) {
-    // A video with no poster frame yet: it fits the free stage, keeping its own aspect.
-    float vx = 0.0F;
-    float vy = 0.0F;
-    Node::mapToScene(this, side, top, vx, vy);
-    const std::array<float, 4> rect{vx, vy, availW, availH};
-    if (rect != m_videoRect) {
-      m_videoRect = rect;
-      m_host.placeVideo(rect);
-    }
+  m_free = {.x = side, .y = top, .width = availW, .height = availH};
+  if (photo.id == 0) {
+    placeVideo();
   }
   if (photo.id != 0) {
     const float aspect = static_cast<float>(photo.width) / static_cast<float>(std::max(1, photo.height));
-    float pw = availW;
-    float ph = pw / aspect;
-    if (ph > availH) {
-      ph = availH;
-      pw = ph * aspect;
-    }
-    m_fitW = pw;
-    m_fitH = ph;
-    m_stageCx = (w - card) / 2.0F;
-    m_stageCy = top + availH / 2.0F;
-    clampPan();
-    const float zw = pw * m_zoom;
-    const float zh = ph * m_zoom;
+    const auto contain = [aspect](float width, float height) { return std::min(width, height * aspect); };
+    m_stageW = w - card;
+    m_stageH = h;
+    m_fitShift = top + availH / 2.0F - h / 2.0F;
+    m_fitW = contain(std::max(1.0F, m_stageW - 2.0F * kEdge * s), std::max(1.0F, h - 2.0F * kEdge * s));
+    const float fit = std::min(1.0F, contain(availW, availH) / m_fitW);
+    m_zoom.setLimits(fit, std::max(kZoomMax, zoom100()));
+    m_zoom.layout(m_fitW, m_fitW / aspect, m_stageW, m_stageH, fit);
+    m_shownPercent = zoomPercent();
     m_photo->setExternalTexture(renderer, photo);
-    m_photo->setPosition(std::round(m_stageCx + m_panX - zw / 2.0F), std::round(m_stageCy + m_panY - zh / 2.0F));
-    m_photo->setSize(std::round(zw), std::round(zh));
-    m_photo->layout(renderer);
-    m_photoShadow->setPosition(m_photo->x(), m_photo->y() + Tokens::spaceP24 * s);
-    m_photoShadow->setSize(m_photo->width(), m_photo->height());
-    if (m_videoActive && m_host.placeVideo) {
-      // The video subsurface covers the photo exactly; its first placement starts it.
-      float vx = 0.0F;
-      float vy = 0.0F;
-      Node::mapToScene(m_photo, 0.0F, 0.0F, vx, vy);
-      const std::array<float, 4> rect{vx, vy, m_photo->width(), m_photo->height()};
-      if (rect != m_videoRect) {
-        m_videoRect = rect;
-        m_host.placeVideo(rect);
-      }
-    }
     if (zoomed && chrome) {
       // Navigator: the whole photo contained in 96 x 72, a frame on the part in view.
       float nw = kNavW * s;
@@ -1070,21 +1110,15 @@ void FileGallery::doLayout(Renderer& renderer) {
       m_navigator->setPosition(std::round(nx), std::round(ny));
       m_navigator->setSize(std::round(nw), std::round(nh));
       m_navigator->layout(renderer);
-      const float left = m_stageCx + m_panX - zw / 2.0F;
-      const float topEdge = m_stageCy + m_panY - zh / 2.0F;
-      const float fx0 = std::clamp((0.0F - left) / zw, 0.0F, 1.0F);
-      const float fx1 = std::clamp((w - card - left) / zw, 0.0F, 1.0F);
-      const float fy0 = std::clamp((0.0F - topEdge) / zh, 0.0F, 1.0F);
-      const float fy1 = std::clamp((h - topEdge) / zh, 0.0F, 1.0F);
       m_navigatorFrame->setVisible(true);
-      m_navigatorFrame->setPosition(std::round(nx + fx0 * nw), std::round(ny + fy0 * nh));
-      m_navigatorFrame->setSize(std::max(4.0F, std::round((fx1 - fx0) * nw)), std::max(4.0F, std::round((fy1 - fy0) * nh)));
-      m_zoomLabel->setText(std::format("{} %", std::lround(m_zoom / zoom100() * 100.0F)));
+      m_zoomLabel->setText(std::format("{} %", m_shownPercent));
       m_zoomChip->setVisible(true);
       const LayoutSize chipSize = m_zoomChip->measure(renderer, LayoutConstraints::available(w, Tokens::spaceP32 * s));
       m_zoomChip->arrange(renderer, LayoutRect{.x = kEdge * s, .y = h - (kEdge + Tokens::spaceP32) * s,
                                                .width = chipSize.width, .height = Tokens::spaceP32 * s});
     }
+    placePhoto();
+    m_photo->layout(renderer);
   }
 
   // Mockup .gt: the place once the Info read found one, else the file name.

@@ -248,7 +248,7 @@ void QuickShareService::onOffer(
   request.summary = i18n::tr("quick-share.offer", "device", sender);
   request.body = std::move(body);
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:share");
+  request.icon = std::string("andromeda-glyph:share");
   request.timeout = kOfferTimeoutMs;
   request.actions = {"accept", i18n::tr("quick-share.accept"), "decline", i18n::tr("quick-share.decline")};
   if (const std::uint32_t notification = m_notifications.addOrReplace(std::move(request)); notification != 0) {
@@ -282,7 +282,7 @@ void QuickShareService::onFinished(
     request.summary = i18n::tr(link ? "quick-share.received-link" : "quick-share.received-text", "device", sender);
     request.body = text;
     request.origin = NotificationOrigin::Internal;
-    request.icon = std::string("noctalia-glyph:share");
+    request.icon = std::string("andromeda-glyph:share");
     request.actions = {"default", action, link ? "open" : "copy", action};
     if (const std::uint32_t notification = m_notifications.addOrReplace(std::move(request)); notification != 0) {
       m_results[notification] = Result{.text = text, .link = link};
@@ -300,7 +300,7 @@ void QuickShareService::onFinished(
   request.summary = i18n::tr("quick-share.received-files", "device", sender);
   request.body = StringUtils::trim(body);
   request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("noctalia-glyph:share");
+  request.icon = std::string("andromeda-glyph:share");
   request.persistInHistory = true;
   request.actions = {
       "default", i18n::tr("quick-share.open"),           "open", i18n::tr("quick-share.open"),

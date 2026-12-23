@@ -3,6 +3,7 @@
 #include "render/backend/render_backend.h"
 #include "render/core/box_blur.h"
 #include "render/core/texture_manager.h"
+#include "symbols.h"
 
 #include <cairo-ft.h>
 #include <cairo.h>
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -67,6 +69,84 @@ namespace {
         .top = static_cast<float>(extents.y_bearing) * invScale,
         .bottom = static_cast<float>(extents.y_bearing + extents.height) * invScale,
     };
+  }
+
+  const symbol_data::Entry* findSymbol(char32_t codepoint) {
+    const auto& entries = symbol_data::kEntries;
+    const auto it = std::ranges::lower_bound(entries, static_cast<std::uint32_t>(codepoint), {}, &symbol_data::Entry::codepoint);
+    return it != entries.end() && it->codepoint == codepoint ? &*it : nullptr;
+  }
+
+  // A symbol measures as its whole square, so it centres on its drawing grid and its strokes land on whole pixels.
+  CairoGlyphRenderer::TextMetrics symbolMetrics(float fontSize) {
+    return {.width = fontSize, .left = 0.0F, .right = fontSize, .top = -fontSize, .bottom = 0.0F};
+  }
+
+  void drawSymbol(cairo_t* cr, const symbol_data::Entry& symbol) {
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    for (std::uint32_t i = 0; i < symbol.opCount; ++i) {
+      const symbol_data::Op& op = symbol_data::kOps[symbol.op + i];
+      const float* c = symbol_data::kCoords.data() + op.coord;
+      cairo_new_path(cr);
+      for (std::uint32_t v = 0; v < op.verbCount; ++v) {
+        switch (symbol_data::kVerbs[op.verb + v]) {
+        case 'M':
+          cairo_move_to(cr, c[0], c[1]);
+          c += 2;
+          break;
+        case 'L':
+          cairo_line_to(cr, c[0], c[1]);
+          c += 2;
+          break;
+        case 'C':
+          cairo_curve_to(cr, c[0], c[1], c[2], c[3], c[4], c[5]);
+          c += 6;
+          break;
+        default: cairo_close_path(cr); break;
+        }
+      }
+      const bool outlined = op.kind != 0;
+      const bool filled = op.kind != 1;
+      // Fill and outline overlap: a faded one composites as a single shape.
+      const bool grouped = outlined && filled && op.alpha < 1.0F;
+      if (grouped) {
+        cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA);
+      }
+      cairo_set_operator(cr, op.cut != 0 ? CAIRO_OPERATOR_DEST_OUT : CAIRO_OPERATOR_OVER);
+      cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, grouped ? 1.0 : op.alpha);
+      if (outlined) {
+        cairo_set_line_width(cr, op.width);
+        filled ? cairo_stroke_preserve(cr) : cairo_stroke(cr);
+      }
+      if (filled) {
+        cairo_fill(cr);
+      }
+      if (grouped) {
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, op.alpha);
+      }
+    }
+  }
+
+  // An A8 (alpha coverage) image `draw` painted on; the shader tints it, so the cache is colour-independent.
+  template <typename Draw>
+  std::vector<unsigned char> rasterizeCoverage(int width, int height, Draw&& draw) {
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, width, height);
+    cairo_t* cr = cairo_create(surface);
+    draw(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(surface);
+    // Repack tightly: cairo's stride is 4-byte aligned.
+    const auto stride = static_cast<std::size_t>(cairo_image_surface_get_stride(surface));
+    const unsigned char* data = cairo_image_surface_get_data(surface);
+    const auto row = static_cast<std::size_t>(width);
+    std::vector<unsigned char> tight(row * static_cast<std::size_t>(height));
+    for (std::size_t y = 0; y < static_cast<std::size_t>(height); ++y) {
+      std::memcpy(tight.data() + y * row, data + y * stride, row);
+    }
+    cairo_surface_destroy(surface);
+    return tight;
   }
 
 } // namespace
@@ -152,6 +232,9 @@ CairoGlyphRenderer::measureGlyph(float contentScale, char32_t codepoint, float f
   if (m_face == nullptr || codepoint == 0 || fontSize <= 0.0F) {
     return {};
   }
+  if (findSymbol(codepoint) != nullptr) {
+    return symbolMetrics(fontSize);
+  }
 
   const CacheKey key{.codepoint = codepoint, .sizeQ = quantizeSize(fontSize), .scaleQ = quantizeScale(contentScale)};
   if (const auto it = m_metrics.find(key); it != m_metrics.end()) {
@@ -202,6 +285,43 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
   }
 
   const float rasterSize = std::max(1.0F, fontSize * contentScale);
+  // A 1 px margin protects antialiased edges from clipping, plus the blur's reach.
+  const int pad = 1 + blurReach(blurPx);
+  const auto store = [&](CacheEntry entry, std::vector<unsigned char> pixels) -> CacheEntry* {
+    blurAlpha(pixels, entry.pixelWidth, entry.pixelHeight, blurPx);
+    if (m_textureManager == nullptr) {
+      return nullptr;
+    }
+    entry.texture = m_textureManager->loadFromPixels(
+        pixels.data(), entry.pixelWidth, entry.pixelHeight, TextureDataFormat::Alpha, TextureFilter::Linear
+    );
+    if (entry.texture.id == 0) {
+      return nullptr;
+    }
+    entry.bytes = pixels.size();
+    return &m_cache.put(key, entry);
+  };
+
+  if (const symbol_data::Entry* symbol = findSymbol(codepoint)) {
+    const int extent = static_cast<int>(std::ceil(rasterSize)) + pad * 2;
+    return store(
+        CacheEntry{
+            .pixelWidth = extent,
+            .pixelHeight = extent,
+            .baselineXPx = static_cast<float>(pad),
+            .baselinePx = static_cast<float>(pad) + rasterSize,
+            .inkOffsetXPx = static_cast<float>(pad),
+            .inkOffsetYPx = static_cast<float>(pad),
+            .metrics = symbolMetrics(fontSize),
+        },
+        rasterizeCoverage(extent, extent, [&](cairo_t* cr) {
+          cairo_translate(cr, pad, pad);
+          cairo_scale(cr, rasterSize, rasterSize);
+          drawSymbol(cr, *symbol);
+        })
+    );
+  }
+
   FT_Set_Pixel_Sizes(m_face, 0, static_cast<FT_UInt>(std::round(rasterSize)));
 
   const FT_UInt glyphIndex = FT_Get_Char_Index(m_face, codepoint);
@@ -225,9 +345,6 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
   cairo_text_extents_t extents;
   cairo_scaled_font_glyph_extents(scaledFont, &glyph, 1, &extents);
 
-  // Surface size: ceil the ink rect and add a 1px margin to protect antialiased
-  // edges from clipping, plus the blur's reach.
-  const int pad = 1 + blurReach(blurPx);
   const int pxWidth = std::max(1, static_cast<int>(std::ceil(extents.width)) + pad * 2);
   const int pxHeight = std::max(1, static_cast<int>(std::ceil(extents.height)) + pad * 2);
 
@@ -245,52 +362,15 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
   entry.inkOffsetXPx = static_cast<float>(pad);
   entry.inkOffsetYPx = static_cast<float>(pad);
 
-  // A8 (alpha coverage) rasterization: color gets applied in the shader via
-  // u_tint, so the cache is color-independent. cairo draws coverage by setting
-  // an opaque source on the A8 surface (rgb is ignored for A8).
-  cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, pxWidth, pxHeight);
-  cairo_t* cr = cairo_create(surface);
-  cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
-  cairo_paint(cr);
-  cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-  cairo_set_scaled_font(cr, scaledFont);
-  cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
-  cairo_show_glyphs(cr, &glyph, 1);
-  cairo_destroy(cr);
-  cairo_surface_flush(surface);
+  entry.metrics = metrics_from_extents(extents, 1.0F / contentScale);
 
-  const int stride = cairo_image_surface_get_stride(surface);
-  unsigned char* data = cairo_image_surface_get_data(surface);
-
-  // Repack tightly to pxWidth bytes per row (cairo's stride is 4-byte aligned).
-  std::vector<unsigned char> tight(static_cast<std::size_t>(pxWidth) * static_cast<std::size_t>(pxHeight));
-  for (int y = 0; y < pxHeight; ++y) {
-    const auto row = static_cast<std::size_t>(y);
-    std::memcpy(
-        tight.data() + row * static_cast<std::size_t>(pxWidth), data + row * static_cast<std::size_t>(stride),
-        static_cast<std::size_t>(pxWidth)
-    );
-  }
-  cairo_surface_destroy(surface);
+  std::vector<unsigned char> pixels = rasterizeCoverage(pxWidth, pxHeight, [&](cairo_t* cr) {
+    cairo_set_scaled_font(cr, scaledFont);
+    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
+    cairo_show_glyphs(cr, &glyph, 1);
+  });
   cairo_scaled_font_destroy(scaledFont);
-  blurAlpha(tight, pxWidth, pxHeight, blurPx);
-
-  if (m_textureManager == nullptr) {
-    return nullptr;
-  }
-
-  entry.texture = m_textureManager->loadFromPixels(
-      tight.data(), pxWidth, pxHeight, TextureDataFormat::Alpha, TextureFilter::Linear
-  );
-  if (entry.texture.id == 0) {
-    return nullptr;
-  }
-  entry.bytes = static_cast<std::size_t>(pxWidth) * static_cast<std::size_t>(pxHeight);
-
-  const float invScale = 1.0F / contentScale;
-  entry.metrics = metrics_from_extents(extents, invScale);
-
-  return &m_cache.put(key, entry);
+  return store(entry, std::move(pixels));
 }
 
 void CairoGlyphRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) { m_cache.evictUnusedBefore(cutoff); }

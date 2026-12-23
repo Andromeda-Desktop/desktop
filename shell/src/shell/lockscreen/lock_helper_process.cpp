@@ -130,7 +130,7 @@ std::vector<int> LockHelperProcess::start(const std::vector<Slot>& slots, const 
   }
   std::optional<process::Child> child;
   if (ok) {
-    process::SpawnSpec spec{.argv = {"noctalia", "lock-helper", "--start-fd", "3"}, .path = "/proc/self/exe"};
+    process::SpawnSpec spec{.argv = {"andromeda-shell", "lock-helper", "--start-fd", "3"}, .path = "/proc/self/exe"};
     spec.fds = {{alive[0], STDIN_FILENO}, {startFd, kStartFd}};
     for (std::size_t i = 0; i < helperEnds.size(); ++i) {
       spec.fds.emplace_back(helperEnds[i], kFirstSlotFd + static_cast<int>(i));

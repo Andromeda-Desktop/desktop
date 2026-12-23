@@ -542,7 +542,7 @@
     "wildcard": "Wildcard"
   },
   "phone": {
-    "all-imported": "Every photo is imported.",
+    "all-imported": "Every photo is imported",
     "away": "away",
     "away-plain": "Away",
     "browse-off": "Browsing Is Off",
@@ -703,7 +703,8 @@
     "per-sheet": "Per sheet",
     "portrait": "Portrait",
     "preview-loading": "Preparing preview…",
-    "preview-none": "No preview for this file. It prints as usual.",
+    "preview-none": "No preview for this file",
+    "preview-none-body": "It prints as usual.",
     "print": "Print",
     "printer": "Printer",
     "printing": "Printing",

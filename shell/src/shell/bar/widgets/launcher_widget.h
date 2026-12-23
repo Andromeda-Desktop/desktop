@@ -7,11 +7,11 @@
 #include <string>
 
 class Box;
+class CompositorPlatform;
 class Glyph;
 class Image;
 class Label;
 class Node;
-struct wl_output;
 
 class LauncherWidget : public Widget {
 public:
@@ -27,7 +27,10 @@ public:
     int pillWidth = 0;
   };
 
-  LauncherWidget(wl_output* output, Options options);
+  // The surface a tap opens; the button stays lit while it is open.
+  enum class Target : std::uint8_t { Launcher, Overview };
+
+  LauncherWidget(const CompositorPlatform& platform, Target target, Options options);
 
   void create() override;
   void compactSearch(bool compact) { m_compactSearch = compact; }
@@ -37,6 +40,9 @@ private:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
   void doUpdate(Renderer& renderer) override;
   void fitCell(Node& node, Node& icon) const;
+  [[nodiscard]] bool targetOpen() const;
+  const CompositorPlatform& m_platform;
+  Target m_target;
   std::string m_barGlyphId;
   WidgetCustomImage m_customImage;
   int m_iconSize = 0;

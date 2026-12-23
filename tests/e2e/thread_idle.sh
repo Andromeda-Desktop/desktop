@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Counts the threads the shell created ("dsk-" prefix, via `noctalia msg debug-threads`) on an idle desktop (a headless
+# Counts the threads the shell created ("dsk-" prefix, via `andromeda-shell msg debug-threads`) on an idle desktop (a headless
 # Andromeda, a clock-only bar). Library threads are not counted. Allowed at idle: none. The IPC call answers only after
 # startup, so the check polls it until the count settles (two equal answers in a row) or a timeout, then asserts 0.
 # On-demand workers (dsk-worker) exit after their idle timeout, so the poll runs up to 60 s. Writes threads.txt to $OUT

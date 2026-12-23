@@ -264,8 +264,8 @@ namespace {
     throw std::runtime_error(std::format("{}: {}", operation, wayland.describeDisplayError(operationErrno)));
   }
 
-  // EPIPE/ECONNRESET: the compositor closed the display (log out or crash). noctalia.service restarts on this exit
-  // code, so after a compositor restart the shell reconnects to the same socket.
+  // EPIPE/ECONNRESET: the compositor closed the display (log out or crash). andromeda-shell.service restarts on this
+  // exit code, so after a compositor restart the shell reconnects to the same socket.
   bool isWaylandDisconnectErrno(int operationErrno) { return operationErrno == EPIPE || operationErrno == ECONNRESET; }
 
   bool handleWaylandDisconnect(const WaylandConnection& wayland, std::string_view operation, int operationErrno) {

@@ -69,18 +69,20 @@ test('editor_highlight', executable('highlight_test', 'tests/highlight_test.cpp'
 test('editor_outline', executable('outline_test', 'tests/outline_test.cpp', link_with: syntax,
   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
   args: meson.current_source_dir() / 'tests' / 'outline')
+translations = ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 module = shared_library('andromeda-editor',
   'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp', 'src/prefs_window.cpp', 'src/text_style.cpp',
-  link_with: [model,syntax], dependencies: syntax_deps, cpp_args: warnings,
+  link_with: [model,syntax], dependencies: syntax_deps, cpp_args: warnings + translations,
   install: true, install_dir: app_dir, install_rpath: app_dir)
 executable('andromeda-editor', 'src/main.cpp', link_with: module,
   dependencies: desk.partial_dependency(includes: true),
   install: true, install_rpath: app_dir)
 install_data('data/dev.andromeda.TextEditor.desktop', install_dir: get_option('datadir') / 'applications')
+install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'editor')
 configure_file(input: 'data/dev.andromeda.TextEditor.service.in', output: 'dev.andromeda.TextEditor.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
 
 client = executable('recovery_client', 'tests/recovery_client.cpp', link_with: syntax,
-   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings)
+   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings + translations)
 test('editor_recovery', find_program('python3'), args: [files('tests/recovery_test.py'), client], timeout: 120)

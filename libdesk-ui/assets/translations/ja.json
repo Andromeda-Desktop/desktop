@@ -862,7 +862,7 @@
       "calendar-reminder-open": "開く",
       "calendar-reminder-untitled": "無題の予定",
       "calendar-reminder-with-location": "{when}\n{location}",
-      "config-migration-body": "ソースファイル内の{path}を更新してください。Noctaliaはこの置換を一時的にのみ適用しています。必要な変更をすべて確認するには、noctalia config validateを実行してください。",
+      "config-migration-body": "ソースファイル内の{path}を更新してください。Andromedaはこの置換を一時的にのみ適用しています。必要な変更をすべて確認するには、andromeda-shell config validateを実行してください。",
       "config-migration-title": "設定の更新が必要です",
       "dbus-disabled": "DBus通知は無効です",
       "desktop-widgets-editor": "ウィジェット編集",
@@ -871,12 +871,12 @@
       "greeter-sync-pending": "外観設定をグリーターに同期しています。管理者の認証画面が表示された場合は承認してください。パスワード不要の認証はシステムポリシーに従います。",
       "greeter-sync-pending-console": "外観設定をグリーターに同期しています。認証が必要な場合は、Andromeda、TTY、またはコンソールに表示されるpolkitの認証要求を承認してください。",
       "greeter-sync-pending-legacy": "認証済みの従来方式ヘルパーを使用して同期しています。管理者の承認が必要です。",
-      "greeter-sync-pending-manual": "認証済みの従来方式の同期用ファイルを準備しました。ターミナルで位置引数形式の適用ヘルパーを実行してください。独自の保存先を使用している場合はNOCTALIA_GREETER_STATE_DIRを引き継ぐか、shell.greeter_sync.privilege_commandを設定してから、もう一度同期してください。",
-      "greeter-sync-pending-manual-pkexec": "外観設定をグリーターに同期しています。管理者の認証が必要なのに認証要求が表示されない場合は、ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-pending-manual": "認証済みの従来方式の同期用ファイルを準備しました。ターミナルで位置引数形式の適用ヘルパーを実行してください。独自の保存先を使用している場合はANDROMEDA_GREETER_STATE_DIRを引き継ぐか、shell.greeter_sync.privilege_commandを設定してから、もう一度同期してください。",
+      "greeter-sync-pending-manual-pkexec": "外観設定をグリーターに同期しています。管理者の認証が必要なのに認証要求が表示されない場合は、ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "greeter-sync-success": "外観設定を同期しました。変更は次回のログイン画面から反映されます。",
       "greeter-sync-timeout": "グリーターの同期は、まだ認証待ちです。TTYまたはコンソールでpolkitの認証要求を確認するか、セキュリティ設定でpolkitエージェントを有効にするか、pkexecを手動で実行してください。",
-      "greeter-sync-timeout-manual": "認証済みの従来方式の同期には、引き続き管理者の承認が必要です。ターミナルで位置引数形式の適用ヘルパーを実行し、独自の保存先を使用している場合はNOCTALIA_GREETER_STATE_DIRを引き継いでください",
-      "greeter-sync-timeout-manual-pkexec": "グリーターの同期には、まだ認証が必要です。ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "greeter-sync-timeout-manual": "認証済みの従来方式の同期には、引き続き管理者の承認が必要です。ターミナルで位置引数形式の適用ヘルパーを実行し、独自の保存先を使用している場合はANDROMEDA_GREETER_STATE_DIRを引き継いでください",
+      "greeter-sync-timeout-manual-pkexec": "グリーターの同期には、まだ認証が必要です。ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "keybind-app": "Andromeda",
       "keybind-invalid-modifier": "このショートカットには、修飾キーを使わない単一のキーを指定できます。",
       "keybind-invalid-printable": "文字入力キー（英字、数字、記号）を使用するには、CtrlやAltなどの修飾キーが必要です。",
@@ -952,7 +952,7 @@
     },
     "enable-failed": {
       "body-error": "{plugin}：{error}",
-      "body-incompatible": "{plugin}はプラグインAPI{version}を対象としています。このNoctaliaが対応しているAPIは{oldest}～{current}です。",
+      "body-incompatible": "{plugin}はプラグインAPI{version}を対象としています。このAndromedaが対応しているAPIは{oldest}～{current}です。",
       "body-timeout": "{plugin}のインストールに時間がかかりすぎました。",
       "title": "プラグインが有効になっていません"
     }
@@ -1150,10 +1150,10 @@
       },
       "reset-page": "一部の設定をリセットできませんでした。",
       "support-report": "サポートレポートを保存できませんでした。",
-      "sync-greeter": "外観設定をNoctalia Greeterに同期できませんでした。",
+      "sync-greeter": "外観設定をAndromeda Greeterに同期できませんでした。",
       "sync-greeter-timeout": "グリーターの同期は、まだ認証待ちです。TTYまたはコンソールでpolkitの認証要求を確認するか、セキュリティ設定でpolkitエージェントを有効にするか、pkexecを手動で実行してください。",
-      "sync-greeter-timeout-manual": "認証済みの従来方式の同期には、引き続き管理者の承認が必要です。ターミナルで位置引数形式の適用ヘルパーを実行し、独自の保存先を使用している場合はNOCTALIA_GREETER_STATE_DIRを引き継いでください",
-      "sync-greeter-timeout-manual-pkexec": "グリーターの同期には、まだ認証が必要です。ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/noctalia-greeter-sync\"",
+      "sync-greeter-timeout-manual": "認証済みの従来方式の同期には、引き続き管理者の承認が必要です。ターミナルで位置引数形式の適用ヘルパーを実行し、独自の保存先を使用している場合はANDROMEDA_GREETER_STATE_DIRを引き継いでください",
+      "sync-greeter-timeout-manual-pkexec": "グリーターの同期には、まだ認証が必要です。ターミナルで次のコマンドを実行してください：pkexec andromeda-greeter-apply-appearance --sync \"/run/user/$(id -u)/andromeda-greeter-sync\"",
       "widget": {
         "rename": "名前付きウィジェットの名前を変更できませんでした。"
       },
@@ -1271,13 +1271,6 @@
       }
     },
     "options": {
-      "bar": {
-        "auto-hide": {
-          "off": "オフ",
-          "on": "オン",
-          "smart": "スマート"
-        }
-      },
       "clipboard": {
         "auto-paste": {
           "ctrl-shift-v": "Ctrl+Shift+V",
@@ -1427,7 +1420,7 @@
         "deprecated": "非推奨",
         "empty": "有効なプラグインはありません。",
         "held-back": "旧バージョン",
-        "held-back-hint": "v{version}にはプラグインAPI{required}が必要ですが、このNoctaliaが対応しているのは{current}までです。利用するにはNoctaliaを更新してください。",
+        "held-back-hint": "v{version}にはプラグインAPI{required}が必要ですが、このAndromedaが対応しているのは{current}までです。利用するにはAndromedaを更新してください。",
         "incompatible-plugin-api": "互換性のないプラグインAPI",
         "remove": "プラグインを削除",
         "requires": "必要な依存関係：{dependencies}",
@@ -1460,8 +1453,8 @@
         },
         "kind-label": "種類",
         "location-label": "位置情報",
-        "location-placeholder-git": "https://github.com/me/noctalia-plugins",
-        "location-placeholder-path": "~/dev/noctalia-plugins",
+        "location-placeholder-git": "https://github.com/me/andromeda-plugins",
+        "location-placeholder-path": "~/dev/andromeda-plugins",
         "name-label": "配布元ID",
         "name-placeholder": "my-plugins",
         "precedence-hint": "同じプラグインがある場合、下にある配布元が上の配布元より優先されます。",
@@ -1471,15 +1464,15 @@
         "update": "配布元を更新"
       },
       "store": {
-        "add": "Noctaliaに追加",
+        "add": "Andromedaに追加",
         "back-to-catalog": "プラグインカタログに戻る",
         "categories": "カテゴリ",
         "category-all": "すべて",
         "empty": "プラグインが見つかりません",
         "held-back": "旧バージョン",
-        "held-back-hint": "プラグインAPI{resolved}向けのv{version}をインストールします。最新版v{latest}にはプラグインAPI{latestRequired}が必要ですが、このNoctaliaは{current}まで対応しています。",
+        "held-back-hint": "プラグインAPI{resolved}向けのv{version}をインストールします。最新版v{latest}にはプラグインAPI{latestRequired}が必要ですが、このAndromedaは{current}まで対応しています。",
         "incompatible": "互換性なし",
-        "incompatible-hint": "プラグインAPI{required}が必要ですが、このNoctaliaが対応しているのは{oldest}～{current}です。",
+        "incompatible-hint": "プラグインAPI{required}が必要ですが、このAndromedaが対応しているのは{oldest}～{current}です。",
         "installed": "インストール済み",
         "loading": "カタログを読み込み中…",
         "no-readme": "説明がありません。",
@@ -1533,7 +1526,7 @@
           "label": "角の丸み"
         },
         "custom-palette": {
-          "description": "~/.config/noctalia/palettes/から配色を選択"
+          "description": "~/.config/andromeda/shell/palettes/から配色を選択"
         },
         "export-wallpaper-palette": {
           "button": "独自の配色として保存",
@@ -1562,7 +1555,7 @@
           "description": "暗いサーフェスを完全な黒に固定し、OLEDパネルでのバンディングを防止（ダークモードのみ）"
         },
         "shell-theme-mode": {
-          "description": "Noctalia独自のライトまたはダークモードに固定します。「追従」ではテーマモードと同期します",
+          "description": "Andromeda独自のライトまたはダークモードに固定します。「追従」ではテーマモードと同期します",
           "label": "シェルのテーマモード"
         },
         "theme-mode": {
@@ -1585,9 +1578,6 @@
         }
       },
       "bar": {
-        "auto-hide": {
-          "description": "オフではバーを常に表示。オンではポインターを画面端に移動するまで非表示。スマートでは空のワークスペースでバーを表示し、ウィンドウが開いているときは非表示"
-        },
         "background-opacity": {
           "description": "バーの背景不透明度"
         },
@@ -1707,15 +1697,8 @@
         "position": {
           "description": "バーを配置する画面端"
         },
-        "reserve-space": {
-          "description": "バー側の画面端からウィンドウを離す"
-        },
         "shadow": {
           "description": "バーから全体のサーフェスシャドウを表示"
-        },
-        "show-on-workspace-switch": {
-          "description": "アクティブなワークスペースが切り替わったときにバーを一時的に表示",
-          "label": "ワークスペース切替時に表示"
         },
         "start-widgets": {
           "description": "バー始端側（左／上）のウィジェット",
@@ -1807,9 +1790,6 @@
         "active-monitor-only": {
           "description": "使用中の画面で実行中のアプリのみ表示",
           "label": "使用中の画面のみ"
-        },
-        "auto-hide": {
-          "description": "オフではドックを常に表示。オンではポインターを画面端に移動するまで非表示。スマートでは空のワークスペースでドックを表示し、ウィンドウが開いているときは非表示"
         },
         "background-opacity": {
           "description": "ドックの背景不透明度"
@@ -1908,9 +1888,6 @@
         "position": {
           "description": "ドックを配置する画面端"
         },
-        "reserve-space": {
-          "description": "ウィンドウがドックに重ならないようにする"
-        },
         "shadow": {
           "description": "ドックに全体の影を表示"
         },
@@ -1976,14 +1953,14 @@
             "label": "シャットダウン時"
           },
           "started": {
-            "description": "Noctalia起動後に実行するコマンド"
+            "description": "Andromeda起動後に実行するコマンド"
           },
           "theme-mode-changed": {
             "description": "確定したテーマモードがライトとダークの間で切り替わったときに実行するコマンドです",
             "label": "テーマモード変更時"
           },
           "wallpaper-changed": {
-            "description": "壁紙変更時に実行するコマンド。NOCTALIA_WALLPAPER_PATHとNOCTALIA_WALLPAPER_CONNECTORが利用できます。",
+            "description": "壁紙変更時に実行するコマンド。ANDROMEDA_WALLPAPER_PATHとANDROMEDA_WALLPAPER_CONNECTORが利用できます。",
             "label": "壁紙変更時"
           },
           "wifi-disabled": {
@@ -2492,7 +2469,7 @@
           "placeholder": "都市名、国名"
         },
         "location-auto-locate": {
-          "description": "noctalia.devを利用してIPアドレスから現在地を自動検出",
+          "description": "システムの位置情報サービス（GeoClue）を使用",
           "label": "現在地を自動検出（IP）"
         },
         "longitude": {
@@ -2619,9 +2596,6 @@
         "ends-margin": {
           "label": "両端の余白"
         },
-        "reserve-space": {
-          "label": "予約領域"
-        },
         "shadow-direction": {
           "label": "影の方向"
         }
@@ -2667,10 +2641,6 @@
         "date-format": {
           "description": "個別設定のないシェルUIで使用する既定の日付形式"
         },
-        "external-ip": {
-          "description": "接続のパブリックWAN IPアドレスを（api.noctalia.dev経由で）取得し、コントロールセンターのネットワークタブに表示します",
-          "label": "WAN IPを表示"
-        },
         "greeter-sync-auto": {
           "description": "壁紙、配色、テーマモード、またはシェルフォントの変更時に、グリーターを自動同期します。認証は引き続きシステムの方針に従います。この設定でパスワードなしの同期が有効になることはありません。"
         },
@@ -2678,9 +2648,9 @@
           "description": "グリーターの「今すぐ同期」で使用する権限昇格コマンドを上書きします。レガシーモード（旧ヘルパーまたはカスタムのグリーター状態ディレクトリ）では、別の管理者権限昇格ツールも使用できます。制限付き同期では--syncが追加され、指定したプレフィックスが最終的にpkexecを起動する必要があります（例：ghostty -e pkexec）"
         },
         "launch-apps-as-systemd-services": {
-          "description": "アプリを個別のsystemdサービスとして起動し、Noctaliaのcgroupを共有しないようにします。",
+          "description": "アプリを個別のsystemdサービスとして起動し、Andromedaのcgroupを共有しないようにします。",
           "label": "アプリをsystemdサービスとして起動",
-          "requires-systemd-session": "Noctaliaをsystemdユーザーサービスとして実行する必要があります（uwsmまたはsystemdユーザーユニット）"
+          "requires-systemd-session": "Andromedaをsystemdユーザーサービスとして実行する必要があります（uwsmまたはsystemdユーザーユニット）"
         },
         "launch-apps-custom-command": {
           "description": "ランチャー、ドック、タスクバーから起動するアプリをこのコマンド経由で起動し、$CMDを元のコマンドに置き換えます",
@@ -2864,7 +2834,7 @@
           "label": "位置情報を表示"
         },
         "sync-greeter": {
-          "description": "現在の外観設定と画面配置をNoctalia Greeterにコピーします。システムポリシーでユーザーのパスワードなし同期が許可されていない場合は、管理者の承認を求めます。"
+          "description": "現在の外観設定と画面配置をAndromeda Greeterにコピーします。システムポリシーでユーザーのパスワードなし同期が許可されていない場合は、管理者の承認を求めます。"
         },
         "telemetry": {
           "description": "バージョン、OS、コンポジター、画面解像度、RAM、UI倍率を含む匿名の起動時通信を送信します。"
@@ -3166,7 +3136,7 @@
             "label": "画面の電源を入れる"
           },
           "greeter-sync": {
-            "description": "壁紙、配色、画面配置をNoctalia Greeterに同期"
+            "description": "壁紙、配色、画面配置をAndromeda Greeterに同期"
           },
           "keyboard-backlight-down": {
             "description": "すべてのキーボードバックライトを1段階暗くする",
@@ -3626,7 +3596,7 @@
     "no-wallpaper-selected": "壁紙が選択されていません",
     "select-wallpaper": "壁紙を選択",
     "subtitle": "いくつかの簡単な設定を選んで始めましょう。",
-    "title": "Noctaliaへようこそ",
+    "title": "Andromedaへようこそ",
     "wallpaper": "壁紙",
     "wallpaper-scheme": "壁紙配色"
   },

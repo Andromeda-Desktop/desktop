@@ -92,7 +92,6 @@ private:
   void navigateUp();
   void applyWallpaperFromEntry(const WallpaperEntry& entry);
   void applyWallpaperPath(const std::string& path, const WallpaperFavorite* applyTheme);
-  [[nodiscard]] const WallpaperFavorite* favoriteThemeToApply(std::string_view path) const;
   void toggleFavoriteForPath(const std::string& path);
   [[nodiscard]] std::string selectedWallpaperPath() const;
   void appendFilteredFavoriteEntries(
@@ -118,7 +117,6 @@ private:
   [[nodiscard]] std::filesystem::path activeDirectoryForSelection() const;
   [[nodiscard]] std::filesystem::path rootDirectoryForSelection() const;
   [[nodiscard]] std::string currentWallpaperPathForSelection() const;
-  [[nodiscard]] std::vector<std::string> allMonitorConnectors() const;
   [[nodiscard]] std::optional<Color> selectedFillColor() const;
   [[nodiscard]] static std::string displayNameForWallpaperPath(std::string_view path);
 

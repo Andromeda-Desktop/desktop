@@ -366,7 +366,6 @@ namespace settings {
           .subtitle = spec.literalDescription,
           .path = path,
           .control = TextSetting{},
-          .advanced = spec.advanced,
           .searchText = {},
       };
       if (spec.control == WidgetControlKind::StringList) {

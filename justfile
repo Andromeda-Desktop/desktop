@@ -178,7 +178,7 @@ check-all: modules core-check test link system
 
 # Incremental: pkg/src and its build dirs stay; the PKGBUILD wipes them when a meson file changes. `just package -C` builds clean.
 package *flags:
-    # flock: runs share pkg/src, so a second session's run waits. Normal priority on cores 0-11, as tools/build.sh.
+    # flock: runs share pkg/src, so a second session's run waits, outside tools/build.sh so that it holds no build slot.
     # One makepkg per release unit, as CI: each package takes its own unit's version, so a local build sorts above that
     # unit's last release and below its next one (one run would give every app the core version).
     # makepkg writes the resolved pkgver into the script it runs: it runs a copy, made under the lock, so edits in the
@@ -186,7 +186,7 @@ package *flags:
     cd pkg && for unit in core libdesk; do \
       if [ "$unit" = core ]; then sel=ANDROMEDA_CORE=1; else sel=ANDROMEDA_APP=$unit; fi; \
       env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
-        sh -c 'cp PKGBUILD .PKGBUILD.run && taskset -c 0-11 makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
+        sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
     done
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
@@ -221,7 +221,7 @@ dev-live:
 
 # Back to the packaged shell.
 dev-live-off:
-    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf ~/.config/systemd/user/noctalia.service.d/dev-live.conf
+    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
     ! grep -qs 'ExecStart=/usr/bin/andromeda ' ~/.config/systemd/user/andromeda.service.d/dev-live.conf || rm ~/.config/systemd/user/andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
 

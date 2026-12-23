@@ -315,9 +315,15 @@ assert_not_backdrop_pixel "$SCREENSHOT" 1281 0
 assert_not_backdrop_pixel "$SCREENSHOT" 1281 699
 
 # Fully anchored layer surfaces round outward on both axes, allowing a
-# fractional-scale buffer to cover every physical output pixel.
+# fractional-scale buffer to cover every physical output pixel. The window
+# leaves first: a surface it covers gets no frame, so it is never ready.
 write_config without-struts horizontal 1.4 1282x702
 "$ANDROMEDA" msg config-reload > /dev/null
+"$ANDROMEDA" msg window-toggle-fullscreen > /dev/null
+for _ in $(seq 40); do
+  "$ANDROMEDA" msg window-minimize > /dev/null 2>&1 && break
+  sleep 0.1
+done
 "$LAYER_CLIENT" HEADLESS-1 0 log-configures > "$BACKGROUND_LOG" 2>&1 &
 for _ in $(seq 80); do
   if grep -q '^configured-size=916x502$' "$BACKGROUND_LOG" && grep -q '^ready$' "$BACKGROUND_LOG"; then

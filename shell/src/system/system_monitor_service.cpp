@@ -119,33 +119,13 @@ namespace {
 
   constexpr auto kSamplingLease = std::chrono::seconds(10);
 
-  // 0 disables a metric; any other value is clamped to the supported poll range.
-  [[nodiscard]] float clampPollSeconds(float seconds) noexcept {
-    if (seconds <= 0.0F) {
-      return SystemConfig::MonitorConfig::kDisabledPollSeconds;
-    }
-    return std::clamp(
-        seconds, SystemConfig::MonitorConfig::kMinPollSeconds, SystemConfig::MonitorConfig::kMaxPollSeconds
-    );
-  }
-
-  // Graph history snapshots and scroll timing follow the fastest enabled metric poll so users
-  // only configure how often each stat is read, not a separate graph-only cadence. Disabled
-  // metrics (0) are ignored; if every metric is disabled the history is disabled too.
-  [[nodiscard]] float effectiveHistoryPollSeconds(const SystemConfig::MonitorConfig& config) noexcept {
-    float fastest = SystemConfig::MonitorConfig::kDisabledPollSeconds;
-    for (const float seconds :
-         {config.cpuPollSeconds, config.gpuPollSeconds, config.memoryPollSeconds, config.networkPollSeconds,
-          config.diskPollSeconds}) {
-      if (seconds <= 0.0F) {
-        continue;
-      }
-      if (fastest <= 0.0F || seconds < fastest) {
-        fastest = seconds;
-      }
-    }
-    return fastest;
-  }
+  constexpr auto kCpuInterval = std::chrono::seconds(2);
+  constexpr auto kGpuInterval = std::chrono::seconds(5);
+  constexpr auto kMemoryInterval = std::chrono::seconds(2);
+  constexpr auto kNetworkInterval = std::chrono::seconds(3);
+  constexpr auto kDiskInterval = std::chrono::seconds(10);
+  // Graph history snapshots and scroll timing follow the fastest metric poll.
+  constexpr auto kHistoryInterval = std::min({kCpuInterval, kGpuInterval, kMemoryInterval, kNetworkInterval, kDiskInterval});
 
   [[nodiscard]] double netRxFromStats(const SystemStats& stats, std::string_view interfaceName) {
     if (interfaceName.empty()) {
@@ -167,19 +147,6 @@ namespace {
       return it->second.txBytesPerSec;
     }
     return 0.0;
-  }
-
-  [[nodiscard]] SystemConfig::MonitorConfig sanitizeMonitorConfig(SystemConfig::MonitorConfig config) {
-    config.cpuPollSeconds = clampPollSeconds(config.cpuPollSeconds);
-    config.gpuPollSeconds = clampPollSeconds(config.gpuPollSeconds);
-    config.memoryPollSeconds = clampPollSeconds(config.memoryPollSeconds);
-    config.networkPollSeconds = clampPollSeconds(config.networkPollSeconds);
-    config.diskPollSeconds = clampPollSeconds(config.diskPollSeconds);
-    return config;
-  }
-
-  [[nodiscard]] std::chrono::steady_clock::duration pollDuration(float seconds) {
-    return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
   }
 
   void mergeGpuVram(GpuVramReading& target, const GpuVramReading& source) {
@@ -413,9 +380,9 @@ namespace {
     return total;
   }
 
-  noctalia::system::cpu_temp::ProbeResult readCpuTempSensor(const SystemConfig::MonitorConfig& config) {
+  noctalia::system::cpu_temp::ProbeResult readCpuTempSensor() {
     try {
-      return noctalia::system::cpu_temp::read("/sys/class/hwmon", "/sys/class/thermal", config.cpuTempSensorPath);
+      return noctalia::system::cpu_temp::read("/sys/class/hwmon", "/sys/class/thermal");
     } catch (const std::filesystem::filesystem_error&) {
       return noctalia::system::cpu_temp::ProbeResult{
           .reading = std::nullopt, .error = "CPU temperature sensor scan failed"
@@ -998,57 +965,15 @@ private:
   std::unordered_map<std::string, noctalia::system::intel_gpu::UsageSampler> m_samplers;
 };
 
-SystemMonitorService::SystemMonitorService(const SystemConfig::MonitorConfig& config) {
+SystemMonitorService::SystemMonitorService() {
   m_latest = makeInitialHistoryStats();
   m_history.fill(m_latest);
-  applyConfig(config);
 }
 
 SystemMonitorService::~SystemMonitorService() { stop(); }
 
-bool SystemMonitorService::isRunning() const noexcept { return m_enabled; }
-
-SystemConfig::MonitorConfig SystemMonitorService::pollConfig() const {
-  std::scoped_lock lock{m_configMutex};
-  return m_pollConfig;
-}
-
 std::chrono::steady_clock::duration SystemMonitorService::historySampleInterval() const noexcept {
-  std::scoped_lock lock{m_configMutex};
-  return m_historyInterval;
-}
-
-void SystemMonitorService::applyConfig(const SystemConfig::MonitorConfig& config) {
-  const SystemConfig::MonitorConfig sanitized = sanitizeMonitorConfig(config);
-  {
-    std::scoped_lock lock{m_configMutex};
-    m_pollConfig = sanitized;
-    m_historyInterval = pollDuration(effectiveHistoryPollSeconds(sanitized));
-  }
-  {
-    // The generation must be published under the wake mutex, or the increment can land after the
-    // sampling thread evaluated its predicate but before it blocks, losing the wakeup.
-    std::scoped_lock wakeLock{m_wakeMutex};
-    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
-  }
-  m_wakeCv.notify_all();
-  setEnabled(sanitized.enabled);
-}
-
-void SystemMonitorService::setEnabled(bool enabled) {
-  m_enabled = enabled;
-  if (!enabled) {
-    stop();
-    return;
-  }
-  bool wanted = false;
-  {
-    std::scoped_lock wakeLock{m_wakeMutex};
-    wanted = m_samplingRefs > 0 || std::chrono::steady_clock::now() < m_samplingLeaseEnd;
-  }
-  if (wanted) {
-    start();
-  }
+  return kHistoryInterval;
 }
 
 void SystemMonitorService::retainSampling() {
@@ -1056,9 +981,7 @@ void SystemMonitorService::retainSampling() {
     std::scoped_lock wakeLock{m_wakeMutex};
     ++m_samplingRefs;
   }
-  if (m_enabled) {
-    start();
-  }
+  start();
 }
 
 void SystemMonitorService::releaseSampling() {
@@ -1077,9 +1000,7 @@ void SystemMonitorService::touchSampling() {
     std::scoped_lock wakeLock{m_wakeMutex};
     m_samplingLeaseEnd = std::chrono::steady_clock::now() + kSamplingLease;
   }
-  if (m_enabled) {
-    start();
-  }
+  start();
 }
 
 SystemStats SystemMonitorService::latest() const {
@@ -1274,7 +1195,6 @@ void SystemMonitorService::stop() {
 }
 
 void SystemMonitorService::logDetectedSources() {
-  const SystemConfig::MonitorConfig pollCfg = pollConfig();
   const auto cpu = noctalia::system::cpu_stat::readTotals();
   const auto mem = readMemoryKb();
   const auto net = readNetBytes();
@@ -1287,7 +1207,7 @@ void SystemMonitorService::logDetectedSources() {
       load.has_value() ? "/proc/loadavg" : "unavailable"
   );
 
-  const auto cpuTemp = readCpuTempSensor(pollCfg);
+  const auto cpuTemp = readCpuTempSensor();
   if (cpuTemp.reading.has_value()) {
     kLog.info("detected CPU temperature source: {} ({:.0F}C)", cpuTemp.reading->source, cpuTemp.reading->tempC);
   } else if (!cpuTemp.error.empty()) {
@@ -1295,12 +1215,8 @@ void SystemMonitorService::logDetectedSources() {
   } else {
     kLog.info("detected CPU temperature source: unavailable");
   }
-
   // GPU sources are reported from the sampling thread on the first probe: detecting them here would
   // wake a discrete GPU at startup even when nothing displays a GPU stat.
-  if (pollCfg.gpuPollSeconds <= 0.0F) {
-    kLog.info("GPU monitoring disabled");
-  }
 }
 
 void SystemMonitorService::samplingLoop() {
@@ -1323,19 +1239,8 @@ void SystemMonitorService::samplingLoop() {
 
   while (m_running.load()) {
     const std::uint64_t wakeGeneration = m_wakeGeneration.load();
-    const SystemConfig::MonitorConfig pollCfg = pollConfig();
-    const float historyPollSeconds = effectiveHistoryPollSeconds(pollCfg);
-
-    // A poll value of 0 disables that metric: it is never sampled and never schedules a wakeup.
-    const bool cpuEnabled = pollCfg.cpuPollSeconds > 0.0F;
-    const bool gpuEnabled = pollCfg.gpuPollSeconds > 0.0F;
-    const bool memoryEnabled = pollCfg.memoryPollSeconds > 0.0F;
-    const bool networkEnabled = pollCfg.networkPollSeconds > 0.0F;
-    const bool diskEnabled = pollCfg.diskPollSeconds > 0.0F;
-    const bool historyEnabled = historyPollSeconds > 0.0F;
-    // Per-core is opt-in via retainCpuCores() and runs on a fixed 1s cadence, deliberately
-    // independent of cpu_poll_seconds (default 2s): consumers want per-second resolution, and
-    // pinning it here leaves aggregate CPU behavior untouched whatever the user configures.
+    // Per-core is opt-in via retainCpuCores() and runs on a 1 s cadence, apart from the 2 s aggregate:
+    // its consumers want per-second resolution.
     const bool cpuCoresEnabled = m_cpuCoreRefs.load(std::memory_order_relaxed) > 0;
     // Resuming after a pause: the previous sample predates the gap, so a delta against it would
     // cover the whole pause rather than one second. Drop it and seed afresh.
@@ -1349,27 +1254,17 @@ void SystemMonitorService::samplingLoop() {
     const bool pollGpuVram = m_gpuVramRefs.load(std::memory_order_relaxed) > 0;
     const bool gpuRetained = pollGpuTemp || pollGpuUsage || pollGpuVram;
 
-    if (!gpuEnabled) {
-      releaseGpuReaders();
-      m_gpuSourcesLogged = false;
-    } else if (!gpuRetained) {
+    if (!gpuRetained) {
       // An initialized NVML or ROCm SMI session is a live handle on the GPU, which on hybrid
       // graphics can hold a discrete card awake on its own. Drop the readers once nothing displays
       // a GPU stat; the next consumer re-creates them.
       releaseGpuReaders();
     }
 
-    const auto cpuInterval = pollDuration(pollCfg.cpuPollSeconds);
-    const auto gpuInterval = pollDuration(pollCfg.gpuPollSeconds);
-    const auto memoryInterval = pollDuration(pollCfg.memoryPollSeconds);
-    const auto networkInterval = pollDuration(pollCfg.networkPollSeconds);
-    const auto diskInterval = pollDuration(pollCfg.diskPollSeconds);
-    const auto historyInterval = pollDuration(historyPollSeconds);
-
     const auto now = Clock::now();
     bool statsTouched = false;
 
-    if (cpuEnabled && now >= nextCpu) {
+    if (now >= nextCpu) {
       const auto currentCpu = cpu_stat::readTotals();
       if (prevCpu.has_value() && currentCpu.has_value()) {
         if (const auto usage = cpu_stat::usageBetween(*prevCpu, *currentCpu); usage.has_value()) {
@@ -1392,7 +1287,7 @@ void SystemMonitorService::samplingLoop() {
       }
 
       if (m_cpuTempRefs.load(std::memory_order_relaxed) > 0) {
-        std::optional<double> cpuTemp = readCpuTempCelsius(pollCfg);
+        std::optional<double> cpuTemp = readCpuTempCelsius();
         std::scoped_lock lock{m_statsMutex};
         if (cpuTemp.has_value()) {
           m_latest.cpuTempC = cpuTemp;
@@ -1403,7 +1298,7 @@ void SystemMonitorService::samplingLoop() {
         }
       }
 
-      nextCpu = now + cpuInterval;
+      nextCpu = now + kCpuInterval;
       const auto freq = noctalia::system::cpu_freq::readFreqs();
       {
         std::scoped_lock lock{m_statsMutex};
@@ -1445,7 +1340,7 @@ void SystemMonitorService::samplingLoop() {
       // this off-cadence tick would restart their scroll mid-sweep once a second.
     }
 
-    if (memoryEnabled && now >= nextMemory) {
+    if (now >= nextMemory) {
       if (const auto memKb = readMemoryKb(); memKb.has_value()) {
         std::scoped_lock lock{m_statsMutex};
         m_latest.ramTotalMb = memKb->totalKb / 1024;
@@ -1461,14 +1356,13 @@ void SystemMonitorService::samplingLoop() {
         m_latest.zramAvailable = zramBytes.has_value();
         m_latest.zramUsedMb = zramBytes.value_or(0) / (1024 * 1024);
       }
-      nextMemory = now + memoryInterval;
+      nextMemory = now + kMemoryInterval;
       statsTouched = true;
     }
 
-    if (networkEnabled && now >= nextNetwork) {
+    if (now >= nextNetwork) {
       if (const auto currentNetBytes = readNetBytes(); currentNetBytes.has_value()) {
-        const double intervalSeconds = std::chrono::duration<double>(networkInterval).count();
-        const double scale = intervalSeconds > 0.0 ? 1.0 / intervalSeconds : 1.0;
+        const double scale = 1.0 / std::chrono::duration<double>(kNetworkInterval).count();
         double totalRx = 0.0;
         double totalTx = 0.0;
         double virtualRx = 0.0;
@@ -1507,11 +1401,11 @@ void SystemMonitorService::samplingLoop() {
         m_latest.netTxBytesPerSec = totalTx;
         m_latest.netThroughputByInterface = std::move(byInterface);
       }
-      nextNetwork = now + networkInterval;
+      nextNetwork = now + kNetworkInterval;
       statsTouched = true;
     }
 
-    if (gpuEnabled && now >= nextGpu) {
+    if (now >= nextGpu) {
       if (gpuRetained) {
         const NvidiaDisplayDeviceState nvidiaDisplayState = detectNvidiaPciDisplayDeviceState();
         // The first probe doubles as source detection: it reports what each retained stat resolved to.
@@ -1571,11 +1465,11 @@ void SystemMonitorService::samplingLoop() {
           }
         }
       }
-      nextGpu = now + gpuInterval;
+      nextGpu = now + kGpuInterval;
       statsTouched = true;
     }
 
-    if (diskEnabled && now >= nextDisk) {
+    if (now >= nextDisk) {
       if (const auto memKb = readMemoryKb(); memKb.has_value()) {
         std::scoped_lock lock{m_statsMutex};
         m_latest.swapTotalMb = memKb->swapTotalKb / 1024;
@@ -1602,7 +1496,7 @@ void SystemMonitorService::samplingLoop() {
           it->second.latestAvailBytes = data.availBytes;
         }
       }
-      nextDisk = now + diskInterval;
+      nextDisk = now + kDiskInterval;
     }
 
     if (statsTouched) {
@@ -1611,7 +1505,7 @@ void SystemMonitorService::samplingLoop() {
       m_latest.sampledAtWall = std::chrono::system_clock::now();
     }
 
-    if (historyEnabled && now >= nextHistory) {
+    if (now >= nextHistory) {
       std::scoped_lock lock{m_statsMutex};
       const auto writeIndex = static_cast<std::size_t>(m_historyHead);
       m_history[writeIndex] = m_latest;
@@ -1627,30 +1521,21 @@ void SystemMonitorService::samplingLoop() {
         disk.history[writeIndex] = disk.latestPercent;
       }
       m_historyHead = (m_historyHead + 1) % kHistorySize;
-      nextHistory = now + historyInterval;
+      nextHistory = now + kHistoryInterval;
     }
 
-    // Only enabled metrics schedule a wakeup; if all are disabled we sleep until stopped or
-    // until a config change re-enables one (applyConfig notifies the wake cv).
-    auto nextWake = Clock::time_point::max();
-    const auto considerWake = [&](bool enabled, Clock::time_point at) {
-      if (enabled) {
-        nextWake = std::min(nextWake, at);
-      }
-    };
-    considerWake(cpuEnabled, nextCpu);
-    considerWake(cpuCoresEnabled, nextCpuCores);
-    considerWake(gpuEnabled, nextGpu);
-    considerWake(memoryEnabled, nextMemory);
-    considerWake(networkEnabled, nextNetwork);
-    considerWake(diskEnabled, nextDisk);
-    considerWake(historyEnabled, nextHistory);
+    auto nextWake = std::min({nextCpu, nextGpu, nextMemory, nextNetwork, nextDisk, nextHistory});
+    if (cpuCoresEnabled) {
+      nextWake = std::min(nextWake, nextCpuCores);
+    }
 
     std::unique_lock wakeLock{m_wakeMutex};
     // A release can land during a sample or while parked on a long metric deadline.
     const auto wanted = [this]() { return m_samplingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
     if (wanted()) {
-      considerWake(m_samplingRefs == 0, m_samplingLeaseEnd);
+      if (m_samplingRefs == 0) {
+        nextWake = std::min(nextWake, m_samplingLeaseEnd);
+      }
       m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {
         return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
       });
@@ -1763,8 +1648,8 @@ std::optional<std::uint64_t> SystemMonitorService::readZramUsedBytes() {
   return total;
 }
 
-std::optional<double> SystemMonitorService::readCpuTempCelsius(const SystemConfig::MonitorConfig& config) {
-  const auto reading = readCpuTempSensor(config);
+std::optional<double> SystemMonitorService::readCpuTempCelsius() {
+  const auto reading = readCpuTempSensor();
   return reading.reading.has_value() ? std::optional<double>{reading.reading->tempC} : std::nullopt;
 }
 

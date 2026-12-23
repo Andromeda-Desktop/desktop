@@ -5,8 +5,6 @@ libdesk-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kHueThumbSize = 1
 libdesk-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kStripHeight = 12.0F;
 libdesk-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kSvThumbSize = 18.0F;
 libdesk-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kSwatchSize = 24.0F;
-libdesk-ui/src/ui/controls/context_menu.cpp|S1|constexpr float kMenuPadding = 6.0F;
-libdesk-ui/src/ui/controls/context_menu.cpp|S1|constexpr float kSeparatorHeight = 10.0F;
 libdesk-ui/src/ui/controls/countdown_ring.cpp|S1|constexpr float kDefaultRingSize = 64.0F;
 libdesk-ui/src/ui/controls/countdown_ring.cpp|S1|constexpr float kDefaultThickness = 6.0F;
 libdesk-ui/src/ui/controls/glyph_picker.cpp|S1|.width = 180.0F * m_chromeScale,
@@ -25,7 +23,6 @@ libdesk-ui/src/ui/controls/list_editor.cpp|S1|constexpr float kVerticalGap = 2.0
 libdesk-ui/src/ui/controls/scroll_view.cpp|S1|constexpr float kDefaultWidth = 260.0F;
 libdesk-ui/src/ui/controls/search_picker.cpp|S1|constexpr float kDefaultHeight = 360.0F;
 libdesk-ui/src/ui/controls/search_picker.cpp|S1|constexpr float kDefaultWidth = 320.0F;
-libdesk-ui/src/ui/controls/segmented.cpp|S1|button.setMinHeight((Style::controlHeight - 4.0F) * m_scale);
 libdesk-ui/src/ui/controls/select.cpp|S1|setMinWidth(80.0F);
 libdesk-ui/src/ui/controls/separator.cpp|S1|setSize(m_thickness + 2.0F * m_spacing, lineH);
 libdesk-ui/src/ui/controls/separator.cpp|S1|setSize(w, m_thickness + 2.0F * m_spacing);
@@ -39,23 +36,13 @@ shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, 2.0F * (halfFree - kGap))
 shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
 shell/src/shell/bar/bar.cpp|S1|constexpr float kGap = 12.0F;
 shell/src/shell/bar/bar_internal.h|S1|constexpr float kGroupHoverCrossInset = 2.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicBodyHeight = 14.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicBodyWidth = 22.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicCornerRadius = 4.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicHorizontalBodyHeight = 15.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicHorizontalBodyWidth = 25.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicTerminalHeight = 7.0F;
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|constexpr float kGraphicTerminalWidth = 2.5F;
 shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setRadius(4.4F * s);
 shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_bodyBg->setSize(21.8F * s, 13.8F * s);
 shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_fillRect->setRadius(1.5F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_fillRect->setSize(12.0F * s * fraction, 7.0F * s);
 shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setRadius(0.9F * s);
 shell/src/shell/bar/widgets/battery_widget.cpp|S1|m_terminalNub->setSize(1.8F * s, 5.8F * s);
-shell/src/shell/bar/widgets/battery_widget.cpp|S1|rootNode->setSize(boxW, 24.0F * s);
 shell/src/shell/bar/widgets/notification_widget.cpp|S1|constexpr float kDotBaseSize = 6.0F;
 shell/src/shell/bar/widgets/screenshot_widget.cpp|S1|constexpr float kMenuWidth = 246.0F;
-shell/src/shell/bar/widgets/sysmon_widget.cpp|S1|constexpr float kGraphLineWidth = 0.75F;
 shell/src/shell/bar/widgets/taskbar_widget.cpp|S1|constexpr float kTaskMenuWidth = 240.0F;
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kListGlyphSize = 24.0F;
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kListPinGlyphSize = 16.0F;
@@ -64,19 +51,8 @@ shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kPreviewImageHe
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kPreviewPlaceholderGlyphSize = 64.0F;
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kRowHeightEstimate = 46.0F;
 shell/src/shell/control_center/detail/detail_page.cpp|S1|constexpr float kEmptyBodyMaxWidth = 320.0F; // rulebook 9.13
-shell/src/shell/control_center/tabs/audio_tab.cpp|S1|constexpr float kCompactSliderControlHeight = 20.0F;
-shell/src/shell/control_center/tabs/audio_tab.cpp|S1|constexpr float kIconSizeSm = 28.0F;
 shell/src/shell/control_center/sheet/calendar_page.cpp|S1|constexpr float kCalendarWeekColumnMinFontScale = 1.45F;
-shell/src/shell/control_center/tabs/notifications_tab.cpp|S1|constexpr float kHistoryIconGlyphSize = 22.0F;
-shell/src/shell/control_center/tabs/notifications_tab.cpp|S1|constexpr float kHistoryIconReferenceSize = 36.0F;
-shell/src/shell/control_center/tabs/notifications_tab.cpp|S1|constexpr float kHistoryIconSize = 36.0F;
 shell/src/shell/control_center/sheet/quick_page.cpp|S1|strip->setGap(2.0F * Tokens::componentSheetPadding * s);
-shell/src/shell/control_center/tabs/screen_time_tab.cpp|S1|constexpr float kAppIconSize = 28.0F;
-shell/src/shell/control_center/tabs/screen_time_tab.cpp|S1|constexpr float kBarGap = 2.0F;
-shell/src/shell/control_center/tabs/screen_time_tab.cpp|S1|constexpr float kChartHeight = 132.0F;
-shell/src/shell/control_center/tabs/screen_time_tab.cpp|S1|constexpr float kUsageBarHeight = 4.0F;
-shell/src/shell/control_center/tabs/screen_time_tab.cpp|S1|constexpr float kUsageDurationFontScale = 0.85F;
-shell/src/shell/control_center/tabs/system_tab.cpp|S1|constexpr float kGraphLineWidth = 0.75F;
 shell/src/shell/desktop/desktop_widget_factory.cpp|S1|constexpr float kDefaultBgPadding = 10.0F;
 shell/src/shell/desktop/desktop_widget_factory.cpp|S1|constexpr float kDefaultBgRadius = 12.0F;
 shell/src/shell/desktop/editor/desktop_widgets_editor.cpp|S1|.configure = [](Select& select) { select.setMinWidth(200.0F); },
@@ -128,15 +104,9 @@ shell/src/shell/display_mode/display_mode_panel.cpp|S1|constexpr float kButtonWi
 shell/src/shell/dock/dock_context_menu.cpp|S1|constexpr float kMenuWidth = 240.0F;
 shell/src/shell/dock/dock_geometry.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
-shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotGap = 3.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotMinSize = 4.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotSizeRatio = 0.09F;
-shell/src/shell/dock/dock_items.cpp|S1|constexpr float kLauncherGlyphSizeRatio = 0.8F;
-shell/src/shell/dock/dock_items.cpp|S1|constexpr float kMinimizedIndicatorThickness = 2.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|.fontSize = 22.0F,
-shell/src/shell/live_activity/live_activity_island.cpp|S1|.height = 14.0F,
 shell/src/shell/live_activity/live_activity_island.cpp|S1|auto bar = ui::box({.out = &inst.barBox[i], .fill = colorSpecFromRole(ColorRole::Accent), .radius = 1.5F});
-shell/src/shell/live_activity/live_activity_island.cpp|S1|auto bars = ui::node({.width = 3.0F * kBarWidth + 2.0F * kBarGap, .height = kArt});
 shell/src/shell/live_activity/live_activity_island.cpp|S1|bar->setSize(kBarWidth, 6.0F);
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kBarGap = 2.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kBarWidth = 3.0F;
@@ -144,7 +114,6 @@ shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kCapti
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kCompactWidth = 360.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kHoverButtonGap = 8.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kHoverGap = 12.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMaxCardHeight = 96.0F; // surface bound: banner with caption, title and two body lines is 88
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardHeight = 56.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardWidth = 240.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kOsdBarHeight = 4.0F;
@@ -153,10 +122,7 @@ shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kRestP
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kTitleMaxWidth = 158.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kWidth = 440.0F;
 shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = 16.0F, .width = inst.width, .height = kHeight},
-shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = kBannerPad, .width = inst.width, .height = kBannerHeight},
-shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 12.0F, .paddingH = 12.0F, .width = inst.width, .height = kOsdHeight},
 shell/src/shell/lockscreen/lock_phone_row.cpp|S1|constexpr float kMaxPlayerWidth = 320.0F;
-shell/src/shell/lockscreen/lock_surface.cpp|D1|0.0F, 1.0F, m_transitionDurationMs, Easing::EaseInOutCubic,
 shell/src/shell/lockscreen/lock_surface.cpp|D1|m_transitionProgress, 0.0F, durationMs, Easing::EaseInOutCubic,
 shell/src/shell/lockscreen/lock_surface.cpp|S1|.gap = 2.0F,
 shell/src/shell/lockscreen/lock_surface.cpp|S1|.gap = 2.0F,
@@ -171,28 +137,13 @@ shell/src/shell/lockscreen/lockscreen_login_box.h|S1|constexpr float kRegularFor
 shell/src/shell/lockscreen/lockscreen_login_box.h|S1|constexpr float kRegularMaxPanelHeight = 320.0F;
 shell/src/shell/lockscreen/lockscreen_login_box.h|S1|constexpr float kRegularMediaArtSize = 40.0F;
 shell/src/shell/lockscreen/lockscreen_login_box.h|S1|constexpr float kRegularMinPanelWidth = 720.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kCloseButtonSize = 20.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kCloseGlyphSize = 12.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kNotificationIconGlyphSize = 24.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kNotificationIconGlyphSizeCompact = 20.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kNotificationIconReferenceSize = 36.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kNotificationIconSize = 45.0F;
-shell/src/shell/notification/notification_toast.cpp|S1|constexpr float kNotificationIconSizeCompact = 38.0F;
-shell/src/shell/panel/panel_manager.cpp|S1|constexpr float kContactShadowBaseThickness = 16.0F;
 shell/src/shell/panel/plugin_panel.cpp|S1|constexpr float kDefaultPanelHeight = 400.0F;
 shell/src/shell/panel/plugin_panel.cpp|S1|constexpr float kDefaultPanelWidth = 480.0F;
 shell/src/shell/phone/phone_panel.cpp|S1|constexpr float kActionHeight = 64.0F;
-shell/src/shell/session/session_panel.cpp|S1|ring->setFontSize(22.0F * scale);
-shell/src/shell/session/session_panel.cpp|S1|ring->setThickness(std::max(5.0F, 5.5F * scale));
-shell/src/shell/session/session_panel.h|S1|static constexpr float kActionButtonMinHeight = 112.0F;
-shell/src/shell/session/session_panel.h|S1|static constexpr float kButtonMinWidth = 152.0F;
-shell/src/shell/settings/bar_widget_editor.cpp|S1|.gap = 2.0F * ctx.scale,
 shell/src/shell/settings/bar_widget_editor.cpp|S1|.radius = std::max(1.0F, 1.5F * ctx.scale),
 shell/src/shell/settings/bar_widget_editor.cpp|S1|.radius = std::max(1.0F, 1.5F * ctx.scale),
-shell/src/shell/settings/bar_widget_editor.cpp|S1|.radius = std::max(1.0F, 2.0F * ctx.scale),
 shell/src/shell/settings/bar_widget_editor.cpp|S1|.width = 140.0F * ctx.scale,
 shell/src/shell/settings/bar_widget_editor.cpp|S1|.width = 50.0F * ctx.scale,
-shell/src/shell/settings/bar_widget_editor.cpp|S1|group.padding = std::clamp(static_cast<float>(*ovr->widgetCapsulePadding), 0.0F, 48.0F);
 shell/src/shell/settings/bar_widget_editor.cpp|S1|group.radius = static_cast<float>(std::clamp(*ovr->widgetCapsuleRadius, 0.0, 80.0));
 shell/src/shell/settings/bar_widget_editor.cpp|S1|opts.width = 190.0F * ctx.scale;
 shell/src/shell/settings/keybind_recorder.cpp|S1|constexpr float kRecorderMinWidth = 220.0F;
@@ -208,28 +159,13 @@ shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * ctx.sc
 shell/src/shell/settings/settings_bar_management.cpp|S1|.width = 190.0F * ctx.scale,
 shell/src/shell/settings/settings_content_common.cpp|S1|constexpr float kPreviewHeight = 120.0F;
 shell/src/shell/settings/settings_content_common.cpp|S1|constexpr float kPreviewInset = 12.0F;
-shell/src/shell/settings/settings_content_datetime.cpp|S1|constexpr float kSelectWidth = 260.0F;
 shell/src/shell/settings/settings_content_default_apps.cpp|S1|constexpr float kSelectWidth = 260.0F;
 shell/src/shell/settings/settings_content_displays.cpp|S1|.height = 2.0F * scale}));
 shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kCanvasInset = 16.0F;
-shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kCanvasWidth = 560.0F;
-shell/src/shell/settings/settings_content_displays.cpp|S1|constexpr float kSelectWidth = 190.0F;
 shell/src/shell/settings/settings_content_input.cpp|S1|constexpr float kSelectWidth = 220.0F;
 shell/src/shell/settings/settings_content_input.cpp|S1|constexpr float kSliderWidth = 200.0F;
-shell/src/shell/settings/settings_content_language.cpp|S1|constexpr float kSelectWidth = 260.0F;
 shell/src/shell/settings/settings_content_plugins.cpp|S1|.width = 190.0F,
-shell/src/shell/settings/settings_content_plugins.cpp|S1|.width = 300.0F * scale,
-shell/src/shell/settings/settings_content_plugins.cpp|S1|auto autoInfo = ui::column({.align = FlexAlign::Start, .gap = 2.0F * scale, .flexGrow = 1.0F});
-shell/src/shell/settings/settings_content_plugins.cpp|S1|auto info = ui::column({.align = FlexAlign::Start, .gap = 2.0F * scale, .flexGrow = 1.0F});
-shell/src/shell/settings/settings_content_plugins.cpp|S1|auto info = ui::column({.align = FlexAlign::Start, .gap = 2.0F * scale, .flexGrow = 1.0F});
-shell/src/shell/settings/settings_content_shortcuts.cpp|S1|constexpr float kActionSelectWidth = 280.0F;
-shell/src/shell/settings/settings_content_shortcuts.cpp|S1|constexpr float kArgumentWidth = 220.0F;
-shell/src/shell/settings/settings_control_factory.cpp|S1|.width = 190.0F * scale,
-shell/src/shell/settings/settings_control_factory.cpp|S1|.width = 190.0F * scale,
 shell/src/shell/settings/settings_control_factory.cpp|S1|.width = 220.0F * scale,
-shell/src/shell/settings/settings_control_factory.cpp|S1|.width = 50.0F * scale,
-shell/src/shell/settings/settings_control_factory.cpp|S1|.width = 50.0F * scale,
-shell/src/shell/settings/settings_control_factory.cpp|S1|constexpr float kSuffixSlotWidth = 36.0F;
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.height = std::max(1.0F, panelHeight - 2.0F * padding),
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.height = std::max(1.0F, panelHeight - 2.0F * padding),
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.height = std::max(1.0F, panelHeight - 2.0F * padding),
@@ -237,9 +173,6 @@ shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F, panelWidth - 2.0F * padding),
 shell/src/shell/settings/settings_dialog_presenter.cpp|S1|.width = std::max(1.0F, panelWidth - 2.0F * padding),
 shell/src/shell/settings/settings_registry_helpers.cpp|S1|constexpr float kBarCornerRadiusMax = 80.0F;
-shell/src/shell/settings/settings_registry_shell.cpp|S1|.width = 320.0F,
-shell/src/shell/settings/settings_registry_shell.cpp|S1|.width = 320.0F,
-shell/src/shell/settings/settings_registry_shell.cpp|S1|.width = 320.0F,
 shell/src/shell/settings/settings_registry_system.cpp|S1|.width = 320.0F,
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kEmptyStateMinHeight = 160.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kKeycapHeight = 20.0F;
@@ -263,14 +196,9 @@ shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kT
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kTitleBarHeight = 40.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowHeight = 600.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowMinHeight = 500.0F;
-shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowMinWidth = 1020.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowWidth = 1280.0F;
-shell/src/shell/settings/settings_window_palette.cpp|S1|.height = 52.0F * scale},
-shell/src/shell/settings/settings_window_palette.cpp|S1|{.align = FlexAlign::Center, .gap = Style::spaceXs * scale, .fillWidth = true, .height = 28.0F * scale},
-shell/src/shell/settings/settings_window_palette.cpp|S1|{.align = FlexAlign::Center, .gap = Style::spaceXs * scale, .fillWidth = true, .height = 32.0F * scale},
 shell/src/shell/settings/settings_window_popups.cpp|S1|.gap = 2.0F * scale,
 shell/src/shell/settings/settings_window_popups.cpp|S1|.width = 280.0F * scale,
-shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kCreateHeight = 190.0F;
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kCreateMaxWidth = 640.0F;
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kCreateMinWidth = 360.0F;
 shell/src/shell/settings/widget_add_popup.cpp|S1|constexpr float kPickerHeight = 420.0F;
@@ -289,10 +217,4 @@ shell/src/shell/test/test_panel.cpp|S1|.width = 28.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|.width = 280.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|.width = 360.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|grid->setSize(300.0F * scale, 0.0F);
-shell/src/shell/tooltip/tooltip_manager.cpp|S1|constexpr float kMaxContentWidth = 280.0F;
-shell/src/shell/tooltip/tooltip_manager.cpp|S1|constexpr float kTableMinPeerColumnWidth = 80.0F;
-shell/src/shell/tray/tray_menu.cpp|S1|constexpr float kMenuWidth = 246.0F;
-shell/src/shell/wallpaper/panel/wallpaper_panel.cpp|S1|.width = 210.0F * scale,
-shell/src/shell/wallpaper/panel/wallpaper_panel.cpp|S1|constexpr float kFavoriteSelectMinWidth = 168.0F;
 shell/src/shell/wallpaper/panel/wallpaper_panel.cpp|S1|constexpr float kMinTileWidth = 180.0F;
-shell/src/shell/wallpaper/panel/wallpaper_panel.cpp|S1|constexpr float kMonitorSelectMinWidth = 136.0F;

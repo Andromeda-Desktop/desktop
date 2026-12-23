@@ -1,19 +1,19 @@
 ---
 title: Andromeda
-description: Configure Andromeda for the best experience with Noctalia.
+description: Configure Andromeda for the best experience with Andromeda.
 sidebar:
   order: 3
 ---
 
 Add the following settings to your Andromeda configuration file, usually located at `~/.config/andromeda/config.toml`. Andromeda's packaged [`examples/config.toml`](https://github.com/noctalia-dev/andromeda/blob/main/examples/config.toml) is a useful reference for the complete configuration. Andromeda also provides dedicated documentation for [configuration](/andromeda/configuration/), [window rules](/andromeda/window-rules/), and [layer rules](/andromeda/layer-rules/).
 
-## Autostart Noctalia
+## Autostart Andromeda
 
-Add `noctalia` to the `autostart` array under `[general]`. Preserve any commands that are already in the array:
+Add `andromeda-shell` to the `autostart` array under `[general]`. Preserve any commands that are already in the array:
 
 ```toml
 [general]
-autostart = ["noctalia"]
+autostart = ["andromeda-shell"]
 ```
 
 Andromeda runs these commands once after startup and does not run them again when its configuration is reloaded.
@@ -33,9 +33,6 @@ enabled = true
 optimized = true
 passes = 2
 radius = 3
-noise = 0.02
-brightness = 0.9
-contrast = 0.9
 saturation = 1.1
 ```
 
@@ -43,7 +40,7 @@ Adjust these values to match your preferred appearance. The full list of options
 
 ## Window Rules
 
-Use a `window_rule` to configure Noctalia's settings window as floating with a predictable size. Andromeda combines matching rules in file order, so add this to your existing rules or to a dedicated included file:
+Use a `window_rule` to configure Andromeda's settings window as floating with a predictable size. Andromeda combines matching rules in file order, so add this to your existing rules or to a dedicated included file:
 
 ```toml
 # Blur all windows
@@ -51,28 +48,28 @@ Use a `window_rule` to configure Noctalia's settings window as floating with a p
 blur = true
 blur_optimized = true
 
-# Float Noctalia's settings window
+# Float Andromeda's settings window
 [[window_rule]]
-match.app_id = "^dev.noctalia.Noctalia$"
+match.app_id = "^dev.andromeda.Settings$"
 default_floating = true
 default_size = [1020, 900]
 ```
 
-`match.app_id` is an ECMAScript regular expression. The `^` and `$` anchors make this rule apply only to Noctalia's settings window. See Andromeda's [Window Rules](/andromeda/window-rules/) reference for placement, workspace, opacity, blur, and focus options.
+`match.app_id` is an ECMAScript regular expression. The `^` and `$` anchors make this rule apply only to Andromeda's settings window. See Andromeda's [Window Rules](/andromeda/window-rules/) reference for placement, workspace, opacity, blur, and focus options.
 
 ## Layer Rules and Blur
 
-Noctalia publishes blur regions for its layer-shell surfaces when the compositor supports the `ext-background-effects` protocol. Enable blur for the bar, notifications, dock, panels, and OSD with the layer rule from Andromeda's example configuration:
+Andromeda publishes blur regions for its layer-shell surfaces when the compositor supports the `ext-background-effects` protocol. Enable blur for the bar, notifications, dock, panels, and OSD with the layer rule from Andromeda's example configuration:
 
 ```toml
 [[layer_rule]]
-match.namespace = "^noctalia-(bar-[^\"]+|notification|dock|panel|attached-panel|osd)$"
+match.namespace = "^andromeda-(bar-[^\"]+|notification|dock|panel|attached-panel|osd)$"
 blur = true
 blur_ignore_alpha = 0.6
 blur_optimized = false
 ```
 
-The namespace expression targets Noctalia's standard surfaces without matching unrelated layer-shell clients. `blur_ignore_alpha = 0.6` avoids blurring highly transparent parts of a surface. `blur_optimized = false` makes this rule use the regular blur path instead of the optimized mode configured globally under `[appearance.blur]`.
+The namespace expression targets Andromeda's standard surfaces without matching unrelated layer-shell clients. `blur_ignore_alpha = 0.6` avoids blurring highly transparent parts of a surface. `blur_optimized = false` makes this rule use the regular blur path instead of the optimized mode configured globally under `[appearance.blur]`.
 
 Layer-surface blur is disabled by default in Andromeda. Inspect active namespaces with:
 
@@ -84,7 +81,7 @@ For the complete set of layer-rule options, see Andromeda's [Layer Rules](/andro
 
 ## IPC Keybinds
 
-Andromeda can launch Noctalia IPC commands directly from its `[keybinds]` table. Add these bindings to `~/.config/andromeda/config.toml`:
+Andromeda can launch Andromeda IPC commands directly from its `[keybinds]` table. Add these bindings to `~/.config/andromeda/config.toml`:
 
 ```toml
 [keybinds]
@@ -107,13 +104,13 @@ Andromeda can launch Noctalia IPC commands directly from its `[keybinds]` table.
 "XF86AudioPrev" = "spawn:andromeda-shell msg media previous"
 ```
 
-`Mod` uses Andromeda's configured modifier from `general.mod_key` and defaults to Super in a native session. See [Keybinds](/andromeda/keybinds/) for more Noctalia IPC examples and the complete action reference.
+`Mod` uses Andromeda's configured modifier from `general.mod_key` and defaults to Super in a native session. See [Keybinds](/andromeda/keybinds/) for more Andromeda IPC examples and the complete action reference.
 
 ## Window minimisation
 
-Noctalia tracks Andromeda's minimise state in the [taskbar](/noctalia/bar/widgets/taskbar/), [dock](/noctalia/dock/), window switcher, and launcher window results. Clicking a focused single-window taskbar or dock icon minimises it when Andromeda marks it as eligible. Clicking a minimised window restores and focuses it; multi-window icons continue cycling.
+Andromeda tracks Andromeda's minimise state in the [taskbar](/noctalia/bar/widgets/taskbar/), [dock](/noctalia/dock/), window switcher, and launcher window results. Clicking a focused single-window taskbar or dock icon minimises it when Andromeda marks it as eligible. Clicking a minimised window restores and focuses it; multi-window icons continue cycling.
 
-Use an Andromeda build that includes both boolean fields `minimized` and `minimizable` in its window IPC snapshots. If those fields are missing or invalid, or the IPC connection is unavailable, minimise state and controls remain unavailable. Missing or invalid fields are reported in Noctalia's logs; update Andromeda when using an older build.
+Use an Andromeda build that includes both boolean fields `minimized` and `minimizable` in its window IPC snapshots. If those fields are missing or invalid, or the IPC connection is unavailable, minimise state and controls remain unavailable. Missing or invalid fields are reported in Andromeda's logs; update Andromeda when using an older build.
 
 ## Typing in the Overview
 
@@ -135,11 +132,11 @@ Only launching an application (a desktop entry or one of its desktop actions) cl
 
 ## Audio-reactive Effects
 
-Enable **Provide Audio to Andromeda** in the Audio group of **Settings → Services** to let Andromeda's audio-reactive effects respond to your audio. This is disabled by default. You can also enable it in Noctalia's configuration:
+Enable **Provide Audio to Andromeda** in the Audio group of **Settings → Services** to let Andromeda's audio-reactive effects respond to your audio. This is disabled by default. You can also enable it in Andromeda's configuration:
 
 ```toml
 [shell]
 andromeda_audio_provider_enabled = true
 ```
 
-Enable an audio-reactive effect in Andromeda to see a response. No Noctalia visualizer widget is required.
+Enable an audio-reactive effect in Andromeda to see a response. No Andromeda visualizer widget is required.

@@ -38,7 +38,8 @@ namespace andromeda {
     ViewChromeAttachment& operator=(const ViewChromeAttachment&) = delete;
 
     virtual void layout(const ViewChromeGeometry& geometry) = 0;
-    virtual void setFocused(bool focused) = 0;
+    // 1 for a focused view, 0 for another, between them while a focus change fades. The view owns the motion.
+    virtual void setFocusLevel(float level) = 0;
     // The view's fade, drag, and overview opacity, with shader-composited fades applied by the shared tree.
     virtual void setAlpha(float alpha) = 0;
     // The configuration was reloaded.

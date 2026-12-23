@@ -91,7 +91,7 @@ struct LayoutConstraints {
 struct Accessible;
 
 // The palette a subtree resolves colour roles from. Scheme: the light or dark scheme. Dark: the dark palette in either
-// scheme (small liquid shapes, glass::tone).
+// scheme (white ink on glass).
 enum class PaletteTone : std::uint8_t { Scheme, Dark, Light };
 
 class Node {
@@ -179,6 +179,10 @@ public:
   void setClipChildren(bool clipChildren);
   // Clips children to this node's box with rounded corners (turns clipping on).
   void setClipRadii(const Radii& radii);
+  // Moves the sides of the clip out (negative: in) by this many local px while the box is not the size on screen.
+  void setClipOutset(float left, float right, float bottom);
+  // Where a clipping node clips its children, for this world transform of the node.
+  [[nodiscard]] DamageRect clipBounds(const Mat3& world) const;
   // Promises that every node in this subtree paints within its own bounds (plus a small slack).
   // Lets the renderer skip subtrees entirely outside the active clip.
   void setPaintContained(bool paintContained);
@@ -340,6 +344,9 @@ private:
   std::unique_ptr<DamageRegion> m_partialDamage;
   std::optional<float> m_glassPiece;
   std::optional<Radii> m_clip; // children clip to this node's box with these corner radii; nullopt = no clip
+  float m_clipOutLeft = 0.0F;
+  float m_clipOutRight = 0.0F;
+  float m_clipOutBottom = 0.0F;
   bool m_paintContained = false;
   float m_edgeFadeTop = 0.0F;
   float m_edgeFadeBottom = 0.0F;

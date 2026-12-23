@@ -386,31 +386,32 @@ namespace {
         && ok;
     ok = expect(
              process::cgroupIndicatesSystemdUserManager(
-                 "0::/user.slice/user-1000.slice/user@1000.service/app.slice/noctalia.service\n", 1000
+                 "0::/user.slice/user-1000.slice/user@1000.service/app.slice/andromeda-shell.service\n", 1000
              ),
-             "noctalia user service should be detected as user-manager managed"
+             "shell user service should be detected as user-manager managed"
          )
         && ok;
     ok = expect(
              !process::cgroupIndicatesSystemdUserManager(
-                 "0::/user.slice/user-1000.slice/session-2.scope/noctalia\n", 1000
+                 "0::/user.slice/user-1000.slice/session-2.scope/andromeda-shell\n", 1000
              ),
              "login session scope should not be detected as user-manager managed"
          )
         && ok;
     ok = expect(
              !process::cgroupIndicatesSystemdUserManager(
-                 "0::/user.slice/user-1001.slice/user@1001.service/app.slice/noctalia.service\n", 1000
+                 "0::/user.slice/user-1001.slice/user@1001.service/app.slice/andromeda-shell.service\n", 1000
              ),
              "another user's manager should not be detected as ours"
          )
         && ok;
-    ok = expect(
-             process::cgroupIndicatesSystemdUserManager(
-                 "1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/noctalia.service\n", 1000
-             ),
-             "legacy cgroup v1 dump should be detected as user-manager managed"
-         )
+    ok =
+        expect(
+            process::cgroupIndicatesSystemdUserManager(
+                "1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/andromeda-shell.service\n", 1000
+            ),
+            "legacy cgroup v1 dump should be detected as user-manager managed"
+        )
         && ok;
     ok = expect(!process::cgroupIndicatesSystemdUserManager("", 1000), "empty cgroup dump should not be managed") && ok;
     return ok;

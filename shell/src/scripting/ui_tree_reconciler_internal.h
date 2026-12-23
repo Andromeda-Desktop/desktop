@@ -640,7 +640,6 @@ namespace ui {
     std::string lastText;               // markdown source cache - setMarkdown re-parses, only call on change
     std::string revealKey;              // last-applied scroll revealKey, empty while no child carries it
     float lastMarkdownScale = 0.0F;     // content scale baked into the parsed markdown
-    float lastMarkdownFontScale = 0.0F; // text-only multiplier baked into the parsed markdown
     float imageTargetSize = 0.0F;
     // Controlled-with-change-detection: a value-driven control (toggle/slider/
     // select) only re-applies its declared value when it differs from the last

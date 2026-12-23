@@ -18,6 +18,7 @@ namespace editor {
     int width = 4;
     int tabWidth = 4; // columns one tab character displays as
     Source source = Source::Default;
+    bool operator==(const ResolvedIndent&) const = default;
   };
 
   // Chain: the pick for this document > .editorconfig (when settings.editorconfig and it sets indent_style or

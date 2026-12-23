@@ -843,12 +843,7 @@ namespace term {
     }
     if (scroll.offset != m_viewRow) {
       // Ghostty moved the viewport (output at the bottom, a jump to the bottom, pruned history): back to a whole row.
-      if (m_scrollAnim != 0 && m_area != nullptr && m_area->animationManager() != nullptr) {
-        m_area->animationManager()->cancel(m_scrollAnim);
-      }
-      m_scrollAnim = 0;
-      m_scrollMotion = ScrollMotion::Rest;
-      m_scrollSamples.clear();
+      stopScrollAnimation();
       m_viewRow = scroll.offset;
       m_scrollPx = static_cast<float>(scroll.offset) * m_grid->cellHeight();
       placeGrid();
@@ -2325,11 +2320,7 @@ namespace term {
       return;
     }
     m_dragScrollRows -= rows;
-    if (m_scrollAnim != 0 && m_area != nullptr && m_area->animationManager() != nullptr) {
-      m_area->animationManager()->cancel(m_scrollAnim);
-    }
-    m_scrollAnim = 0;
-    m_scrollMotion = ScrollMotion::Rest;
+    stopScrollAnimation();
     const float cellH = m_grid->cellHeight();
     setScrollPx((std::round(m_scrollPx / cellH) + std::copysign(rows, overshoot)) * cellH);
     extendDrag(m_pointerX, m_pointerY);
@@ -2516,22 +2507,19 @@ namespace term {
       return true;
     }
     if (d.axisSource == AxisSource::Finger) {
-      if (m_scrollMotion == ScrollMotion::Settling && m_area->animationManager() != nullptr) {
-        m_area->animationManager()->cancel(m_scrollAnim);
-        m_scrollAnim = 0;
-      }
       if (m_scrollMotion != ScrollMotion::Finger) {
-        m_scrollSamples.clear();
+        stopScrollAnimation();
+        m_fingerSpeed.clear();
       }
       m_scrollMotion = ScrollMotion::Finger;
       setScrollPx(m_scrollPx + d.scrollDelta(cellH * rowsPerNotch));
-      m_scrollSamples.push_back({.time = d.time, .px = m_scrollPx});
-      std::erase_if(m_scrollSamples, [&](const ScrollSample& s) { return d.time - s.time > 100; });
+      m_fingerSpeed.push(m_scrollPx, d.time);
       return true;
     }
     if (notches != 0) {
       const float from = m_scrollMotion == ScrollMotion::Settling ? m_scrollTarget : std::round(m_scrollPx / cellH) * cellH;
-      animateScroll(from + static_cast<float>(notches * rowsPerNotch) * cellH, Tokens::springMove, 0.0F, true);
+      const float gain = m_wheelGain.next(static_cast<float>(notches), d.time);
+      animateScroll(from + static_cast<float>(notches * rowsPerNotch) * cellH * gain, Tokens::springMove, 0.0F, true);
     }
     return true;
   }
@@ -2565,12 +2553,19 @@ namespace term {
     }
   }
 
-  // Springs toward `target`, snapped to a whole row; a later wheel notch or fling retargets the running spring.
+  void TerminalView::stopScrollAnimation() {
+    if (m_scrollAnim != 0 && m_area != nullptr && m_area->animationManager() != nullptr) {
+      m_area->animationManager()->cancel(m_scrollAnim);
+    }
+    m_scrollAnim = 0;
+    m_scrollMotion = ScrollMotion::Rest;
+  }
+
+  // Springs toward `target`, snapped to a whole row; a later wheel notch retargets the running spring.
   void TerminalView::animateScroll(float target, const Tokens::Spring& spring, float velocity, bool spatial) {
     const float cellH = m_grid->cellHeight();
     const float maxPx = static_cast<float>(m_scrollState.total - m_scrollState.len) * cellH;
     m_scrollTarget = std::clamp(std::round(target / cellH) * cellH, 0.0F, std::max(0.0F, maxPx));
-    m_scrollSamples.clear();
     AnimationManager* animations = m_area != nullptr ? m_area->animationManager() : nullptr;
     m_scrollMotion = ScrollMotion::Settling;
     if (animations != nullptr) {
@@ -2589,41 +2584,31 @@ namespace term {
     }
   }
 
-  // Rulebook 7.7: project the finger's velocity, snap to the nearest row, settle on `page` with that velocity.
-  // Reduced motion (7.8): settle on `close` from the current position, no velocity carry.
+  // Rulebook 7.7: the view glides on from the finger's velocity and comes to rest on a row. Reduced motion (7.8) and a
+  // finger that rested settle on `close`, without velocity.
   void TerminalView::settleScroll() {
-    if (MotionService::instance().reduced()) {
-      animateScroll(m_scrollPx, Tokens::springClose, 0.0F, false);
+    const float velocity =
+        static_cast<float>(m_fingerSpeed.velocity(InputClock::now)) / MotionService::instance().speed();
+    if (AnimationManager* animations = m_area->animationManager(); animations != nullptr) {
+      m_scrollAnim = animations->animateGlide(
+          m_scrollPx, velocity,
+          [this](float px) {
+            setScrollPx(px);
+            if (m_scrollPx != px) {
+              stopScrollAnimation();
+            }
+          },
+          [this] {
+            m_scrollAnim = 0;
+            animateScroll(m_scrollPx, Tokens::springMove, 0.0F, true);
+          },
+          this, m_grid->cellHeight());
+    }
+    if (m_scrollAnim != 0) {
+      m_scrollMotion = ScrollMotion::Gliding;
       return;
     }
-    const float v = fingerVelocity();
-    const auto travel = static_cast<float>(desk::motion::projectedDistance(v / 1000.0F, Tokens::motionProjectionDecay));
-    animateScroll(m_scrollPx + travel, Tokens::springPage, v, true);
-  }
-
-  // px/s: least squares over the samples of the last 100 ms.
-  float TerminalView::fingerVelocity() const {
-    if (m_scrollSamples.size() < 2) {
-      return 0.0F;
-    }
-    double meanT = 0.0;
-    double meanP = 0.0;
-    const std::uint32_t t0 = m_scrollSamples.front().time;
-    for (const ScrollSample& s : m_scrollSamples) {
-      meanT += static_cast<double>(s.time - t0);
-      meanP += s.px;
-    }
-    const auto n = static_cast<double>(m_scrollSamples.size());
-    meanT /= n;
-    meanP /= n;
-    double num = 0.0;
-    double den = 0.0;
-    for (const ScrollSample& s : m_scrollSamples) {
-      const double dt = static_cast<double>(s.time - t0) - meanT;
-      num += dt * (s.px - meanP);
-      den += dt * dt;
-    }
-    return den > 0.0 ? static_cast<float>(num / den * 1000.0) : 0.0F;
+    animateScroll(m_scrollPx, Tokens::springClose, 0.0F, false);
   }
 
   bool TerminalView::selectAround(GhosttyPointCoordinate cell, int count) {

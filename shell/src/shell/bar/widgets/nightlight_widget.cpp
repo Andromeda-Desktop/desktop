@@ -59,31 +59,27 @@ void NightLightWidget::syncState(Renderer& renderer) {
   }
 
   const bool enabled = m_nightLight != nullptr && m_nightLight->enabled();
-  const bool active = m_nightLight != nullptr && m_nightLight->active();
   const bool forced = m_nightLight != nullptr && m_nightLight->forceEnabled();
 
-  if (enabled == m_lastEnabled && active == m_lastActive && forced == m_lastForced) {
+  if (enabled == m_lastEnabled && forced == m_lastForced) {
     return;
   }
 
   m_lastEnabled = enabled;
-  m_lastActive = active;
   m_lastForced = forced;
 
   m_glyph->setGlyph(glyphForState(enabled, forced));
   m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
 
-  if (forced || (enabled && active)) {
+  if (enabled) {
     m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::AccentText)));
-  } else if (enabled) {
-    m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   } else {
     m_glyph->setColor(colorSpecFromRole(ColorRole::Label2));
   }
 
   m_glyph->measure(renderer);
   if (auto* node = root(); node != nullptr) {
-    node->setOpacity(enabled || forced ? 1.0F : 0.55F);
+    node->setOpacity(enabled ? 1.0F : 0.55F);
   }
   requestRedraw();
 }

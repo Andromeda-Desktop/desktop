@@ -2,17 +2,10 @@
 
 #include "core/timer_manager.h"
 #include "dbus/tray/tray_service.h"
-#include "render/scene/input_dispatcher.h"
-#include "render/scene/node.h"
-#include "ui/controls/context_menu.h"
-#include "ui/controls/scroll_view.h"
-#include "ui/popup_chrome.h"
-#include "wayland/hyprland/focus_grab_service.h"
-#include "wayland/popup_surface.h"
-#include "ui/signal.h"
+#include "ui/controls/context_menu_popup.h"
 
 #include <chrono>
-#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,63 +15,44 @@
 class ConfigService;
 class RenderContext;
 class WaylandConnection;
-struct KeyboardEvent;
 struct PointerEvent;
-struct wl_surface;
 
+// The dbusmenu of a tray item in the shell's menu: it loads the rows, keeps them current while the menu is open and
+// tells the app what opened, closed and was picked.
 class TrayMenu {
 public:
   TrayMenu() = default;
+  ~TrayMenu();
+  TrayMenu(const TrayMenu&) = delete;
+  TrayMenu& operator=(const TrayMenu&) = delete;
 
   void initialize(WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext);
   void onTrayChanged();
 
-  void toggleForItem(const std::string& itemId, float contentScale = 1.0F);
+  void toggleForItem(const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor);
   void close();
-  void onFontChanged();
-  void onThemeChanged();
-  void requestLayout();
   void setClosedCallback(std::function<void()> callback);
-  [[nodiscard]] bool isOpen() const noexcept { return m_visible; }
+  [[nodiscard]] bool isOpen() const noexcept { return m_open; }
 
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
-  // Consumes keys while the menu is open (modal grab); Cancel closes it.
-  [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
-  [[nodiscard]] bool ownsSurface(wl_surface* surface) const;
 
 private:
-  struct MenuInstance {
-    wl_output* output = nullptr;
-    std::unique_ptr<PopupSurface> surface;
-    std::unique_ptr<Node> sceneRoot;
-    Signal<>::ScopedConnection glassConn;
-    popup_chrome::Geometry chrome;
-    InputDispatcher inputDispatcher;
-    wl_surface* wlSurface = nullptr;
-    bool pointerInside = false;
-    ContextSubmenuDirection submenuDirection = ContextSubmenuDirection::Right;
-    ScrollViewState scrollState;
+  // A submenu row the user opened: its rows on screen, or the call that shows them once the app sends some.
+  struct Submenu {
+    std::int32_t parentId = 0;
+    std::vector<TrayMenuEntry> rows;
+    ContextMenuPopup::SubmenuReady waiting;
   };
 
-  void refreshEntries();
-  void scheduleEntryRetry(int attempt);
-  [[nodiscard]] uint32_t surfaceHeightPx() const;
-  [[nodiscard]] uint32_t submenuHeightPx(const std::vector<TrayMenuEntry>& submenuEntries) const;
-  [[nodiscard]] float contentScale() const noexcept;
-  [[nodiscard]] float menuWidth() const noexcept;
-  void ensureSurface();
-  void resizeMainSurfaceToEntries();
-  void destroySurface();
-  void restoreBarKeyboardInteractivity();
-  void rebuildScenes();
-  void prepareMainMenuFrame(MenuInstance& inst, bool needsUpdate, bool needsLayout);
-  void buildScene(MenuInstance& inst, uint32_t width, uint32_t height);
-  void openSubmenu(std::int32_t parentEntryId, float rowCenterY);
-  void openSubmenuAtLevel(std::size_t levelIndex, std::int32_t parentEntryId, float rowCenterY);
-  void closeSubmenu();
-  void closeSubmenusFrom(std::size_t levelIndex);
-  void prepareSubmenuFrame(std::size_t levelIndex, MenuInstance& inst, bool needsUpdate, bool needsLayout);
-  void buildSubmenuScene(std::size_t levelIndex, MenuInstance& inst, uint32_t width, uint32_t height);
+  [[nodiscard]] std::vector<TrayMenuEntry> loadRows();
+  void refreshRows();
+  void retryRows(int attempt);
+  void openPopup(float contentScale, const TrayMenuAnchor& anchor);
+  void loadSubmenu(std::int32_t parentId, ContextMenuPopup::SubmenuReady ready);
+  void submenuClosed(std::int32_t parentId);
+  void dismissed();
+  void activate(std::int32_t entryId);
+  void notifyClosed(std::int32_t entryId);
   [[nodiscard]] std::optional<TrayItemInfo> activeTrayItem() const;
   [[nodiscard]] bool activeItemPinned() const;
   bool toggleActiveItemPinned();
@@ -88,33 +62,13 @@ private:
   TrayService* m_tray = nullptr;
   RenderContext* m_renderContext = nullptr;
 
+  std::unique_ptr<ContextMenuPopup> m_menu;
+  bool m_open = false;
   std::string m_activeItemId;
-  std::vector<TrayMenuEntry> m_entries;
-  std::unique_ptr<MenuInstance> m_instance;
-
-  // Bar layer surface (owned by the bar) whose keyboard interactivity is flipped
-  // to OnDemand while the menu is open so the grabbing popup inherits keyboard
-  // focus, then restored to None on close.
-  zwlr_layer_surface_v1* m_keyboardBarLayerSurface = nullptr;
-  wl_surface* m_keyboardBarWlSurface = nullptr;
-  float m_contentScale = 1.0F;
-  bool m_visible = false;
+  std::vector<TrayMenuEntry> m_rows;
+  std::vector<Submenu> m_submenus;
   std::string m_lastClosedItemId;
   std::chrono::steady_clock::time_point m_lastCloseTime;
-
-  struct SubmenuLevel {
-    std::vector<TrayMenuEntry> entries;
-    std::int32_t parentEntryId = 0;
-    std::int32_t pendingParentEntryId = 0;
-    float pendingRowCenterY = 0.0F;
-    std::unique_ptr<MenuInstance> instance;
-  };
-  std::vector<SubmenuLevel> m_submenuLevels;
-
-  // With focus_grab: keeps the popup surfaces in the focus whitelist so motion
-  // events (hover) reach the popup eagerly instead of waiting for a click to
-  // transfer focus from the bar's OnDemand layer surface.
-  std::unique_ptr<FocusGrab> m_focusGrab;
 
   Timer m_retryTimer;
   std::function<void()> m_closedCallback;

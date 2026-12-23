@@ -3,7 +3,7 @@
 #   - a click on a part of the path does not go to that folder,
 #   - a click on the chevron after a part does not open the menu of its subfolders,
 #   - a middle click on a part does not open it in a new tab,
-#   - Ctrl+L, or a click on the empty end of the path, does not turn the path into a text field in place,
+#   - Ctrl+L, or a click on the end of the path (its empty part, or the current folder), does not turn the path into a text field in place,
 #   - Tab does not complete a typed folder, or Enter after it does not go there, or the location keeps a trailing slash,
 #   - Escape does not bring the path back, or a folder that does not exist changes the location,
 #   - dragging a folder onto a part does not make that part the drop target,
@@ -78,7 +78,7 @@ m=$(mark); keys tap 1
 wait_log "$m" "path field closed" || fail "Escape did not close the field"
 m=$(mark); IFS=: read -r _ tx tw <<< "$half"
 run "$POINTER" 1280 720 move $((WX + tx + tw - 6)) "$y" click 272 > /dev/null
-wait_log "$m" "path field open" || fail "a click on the empty end of the path opened no field"
+wait_log "$m" "path field open" || fail "a click on the end of the path opened no field"
 keys tap 1
 wait_log "$m" "path field closed" || fail "Escape did not close the field the second time"
 echo "pass field"
@@ -90,6 +90,24 @@ m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" pause 80 press 272 pause 80 mo
 wait_log "$m" "drop target $A\$" || fail "alpha in the path is no drop target"
 echo "pass drop"
 
+# Split view: the header path is the active pane's, and a pane that closes takes nothing with it.
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); keys tap 61
+wait_log "$m" "split active pane right" || fail "F3 opened no second pane"
+m=$(mark); action go "[<'file://$HOME_DIR'>]"
+wait_log "$m" "location $HOME_DIR\$" || fail "the right pane did not open home"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); run "$POINTER" 1280 720 move $((WX + 400)) $((WY + 420)) click 272 > /dev/null
+wait_log "$m" "split active pane left" || fail "a click did not make the left pane active"
+run "$ANDROMEDA" settle > /dev/null
+run grim "$OUT/3-split.png"
+m=$(mark); run "$POINTER" 1280 720 move $(seg "$A") click 272 > /dev/null
+wait_log "$m" "location $A\$" || fail "the header path did not follow the left pane"
+m=$(mark); keys tap 61
+wait_log "$m" "split view off" || fail "F3 did not close the second pane"
+run "$ANDROMEDA" settle > /dev/null
+echo "pass split"
+
 # F9: the sidebar goes, the header takes its width, F9 brings it back.
 title_x() { grep -oE "geometry header-row .*" "$LOG" | tail -n 1 | grep -oE "title:[0-9]+" | cut -d: -f2; }
 before=$(title_x)
@@ -97,7 +115,7 @@ m=$(mark); keys tap 67
 wait_log "$m" "sidebar hidden" || fail "F9 did not hide the sidebar"
 moved() { (( $(title_x) < before )); }
 WAIT_S=3 wait_for "the header kept its place without the sidebar" moved
-run grim "$OUT/3-no-sidebar.png"
+run grim "$OUT/4-no-sidebar.png"
 m=$(mark); keys tap 67
 wait_log "$m" "sidebar shown" || fail "F9 did not bring the sidebar back"
 echo "pass sidebar"

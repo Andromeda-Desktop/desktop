@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "util/scene_node_ref.h"
 
 #include <pixman.h>
@@ -51,17 +52,22 @@ namespace andromeda {
   // The glass material of compositor-drawn glass from the appearance glass settings. The tint
   // is the dark scheme's: the compositor draws no tint of its own.
   [[nodiscard]] glass::Material configGlass(glass::Kind kind);
-  // `light`: the light curve, for a surface whose glass takes the light scheme (configGlassLight).
-  [[nodiscard]] glass::Material configGlass(glass::Kind kind, bool light);
-  // The material of shell popovers (glass::popover).
-  [[nodiscard]] glass::Material configPopoverGlass();
-  // The glass of `kind` takes the light scheme: its tone follows the scheme (Clear glass is always dark, glass::tone).
-  [[nodiscard]] bool configGlassLight(glass::Kind kind);
-  // The material of app windows and their overview cards (glass::windowSettings).
+  // The material of app windows and their overview cards.
   [[nodiscard]] glass::Material configWindowGlass();
-  // `light`: the light curve, for window glass that takes the light scheme (configWindowGlassLight).
+  // `light`: the light curve, for window glass in the light scheme.
   [[nodiscard]] glass::Material configWindowGlass(bool light);
-  [[nodiscard]] bool configWindowGlassLight();
+
+  // The role table's settings from the appearance settings.
+  [[nodiscard]] glass::RoleSettings configRoleSettings();
+
+  // How one piece of role glass looks now.
+  struct GlassLook {
+    glass::Recipe recipe;
+    // 0 white ink to 1 black ink.
+    float ink = 0.0F;
+
+    bool operator==(const GlassLook&) const = default;
+  };
 
   // True when the surface's opaque region does not cover surfaceBox, given in surface-local coordinates.
   [[nodiscard]] bool surfaceTransparent(wlr_surface* surface, const wlr_box& surfaceBox);
@@ -86,17 +92,19 @@ namespace andromeda {
         const pixman_region32_t* clipRegion = nullptr, const pixman_region32_t* occlusion = nullptr
     );
     // Opacity of the blur effect itself. Keep this independent from surface
-    // opacity so compositor opacity matches equivalent client alpha.
+    // opacity so compositor opacity matches equivalent client alpha. For role glass, how much of it exists: lens, blur,
+    // brightness curve and light grow with it from the bare backdrop, and setFade has no effect.
     void setAlpha(float alpha);
+    // Role glass, which replaces liquid, clarity, rim, lens and tint mix; nullopt goes back to them. Its dark edge line
+    // lies one px outside an exact or merged shape, so the clip box should leave that px around it.
+    void setGlass(const std::optional<GlassLook>& look);
     // Rim refraction strength, 0 to 1 (dsk_surface_v1 liquid [0]).
     void setLiquid(float liquid);
     // How much lighter the blur is, 0 to 1 (glass::Material::clarity, dsk_surface_v1 blur [0]).
     void setClarity(float clarity);
     // Specular rim alone (frosted sheets): no refraction, no lighter blur.
     void setRim(float rim);
-    // One wide edge reflection instead of the hairline and its shade (dsk_surface_v1 soft_rim).
-    void setSoftRim(bool soft);
-    // Liquid, rim and lens of a glass material, with the standard rim.
+    // Liquid, clarity, rim and lens of a glass material.
     void setMaterial(const glass::Material& material);
     // Lens strength, 0 to 1 (dsk_surface_v1 liquid [2] since v9).
     void setLens(float lens);
@@ -150,16 +158,18 @@ namespace andromeda {
 
   private:
     void applyStrength();
+    // Alpha, role look and strength: the three follow setAlpha together.
+    void applyGlass();
 
     SceneNodeRef<wlr_scene_blur> m_node;
     bool m_masked = false;
     bool m_optimized = false;
     bool m_live = false;
     float m_alpha = 1.0F;
+    std::optional<GlassLook> m_look;
     float m_liquid = 0.0F;
     float m_clarity = 0.0F;
     float m_rim = 0.0F;
-    bool m_softRim = false;
     float m_lens = 0.0F;
     std::array<float, 3> m_tintRgb{};
     float m_tintAmount = 0.0F;

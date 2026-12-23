@@ -6,6 +6,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "shell/auth/lock_ink.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
@@ -15,16 +16,6 @@
 #include <tuple>
 
 namespace {
-
-  constexpr Color kLabel1 = rgba(1.0F, 1.0F, 1.0F, 0.96F);
-  constexpr Color kLabel2 = rgba(1.0F, 1.0F, 1.0F, 0.70F);
-  // Dark scheme popover and danger (protocol/design-tokens.toml).
-  constexpr Color kPopover = rgba(40.0F / 255.0F, 40.0F / 255.0F, 44.0F / 255.0F, 1.0F);
-  constexpr Color kDanger = rgba(217.0F / 255.0F, 48.0F / 255.0F, 37.0F / 255.0F, 1.0F);
-  constexpr Color kFill2 = rgba(1.0F, 1.0F, 1.0F, 26.0F / 255.0F);
-  constexpr Color kStroke = rgba(1.0F, 1.0F, 1.0F, 0.14F);
-  constexpr Color kScrim = rgba(0.0F, 0.0F, 0.0F, 0.40F);
-  constexpr Color kFocusRing = rgba(140.0F / 255.0F, 133.0F / 255.0F, 1.0F, 1.0F);
 
   float snap(float v) { return std::round(v); }
 
@@ -75,18 +66,18 @@ void LockAlert::layout(Renderer& renderer, float sw, float sh, float scale) {
   const float inner = w - pad * 2.0F;
   m_scrim->setPosition(0.0F, 0.0F);
   m_scrim->setSize(sw, sh);
-  m_scrim->setStyle(RoundedRectStyle{.fill = kScrim});
+  m_scrim->setStyle(RoundedRectStyle{.fill = lock_ink::scrim()});
 
   m_title->setFontSize(Tokens::typeTitle3.size * s);
   m_title->setLineHeight(Tokens::typeTitle3.line * s);
-  m_title->setColor(kLabel1);
+  m_title->setColor(lock_ink::ink1());
   (void)m_title->setText(m_state.title);
   m_title->setMaxWidth(inner);
   m_title->setMaxLines(2);
   m_title->measure(renderer);
   m_body->setFontSize(Tokens::typeBody.size * s);
   m_body->setLineHeight(20.0F * s);
-  m_body->setColor(kLabel2);
+  m_body->setColor(lock_ink::ink2());
   (void)m_body->setText(m_state.body);
   m_body->setMaxWidth(inner);
   m_body->setMaxLines(4);
@@ -96,7 +87,7 @@ void LockAlert::layout(Renderer& renderer, float sw, float sh, float scale) {
   m_panelRect = {snap((sw - w) * 0.5F), snap((sh - h) * 0.5F), w, snap(h)};
   m_panel->setPosition(m_panelRect.x, m_panelRect.y);
   m_panel->setSize(m_panelRect.w, m_panelRect.h);
-  m_panel->setStyle(RoundedRectStyle{.fill = kPopover, .border = kStroke, .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
+  m_panel->setStyle(RoundedRectStyle{.fill = lock_ink::popover(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
   const float x = m_panelRect.x + pad;
   float y = m_panelRect.y + pad;
   m_title->setPosition(x, y);
@@ -111,17 +102,17 @@ void LockAlert::layout(Renderer& renderer, float sw, float sh, float scale) {
   m_cancel->setSize(bw, button);
   const float ring = 2.0F * s;
   m_cancel->setStyle(RoundedRectStyle{
-      .fill = kFill2, .border = kFocusRing, .radius = Style::scaledRadius(Tokens::radiusR8, s), .borderWidth = m_state.confirmFocused ? 0.0F : ring
+      .fill = lock_ink::fill2(), .border = lock_ink::accentText(), .radius = Style::scaledRadius(Tokens::radiusR8, s), .borderWidth = m_state.confirmFocused ? 0.0F : ring
   });
   m_confirm->setPosition(m_confirmRect.x, y);
   m_confirm->setSize(bw, button);
   m_confirm->setStyle(RoundedRectStyle{
-      .fill = kDanger, .border = kFocusRing, .radius = button * 0.5F, .borderWidth = m_state.confirmFocused ? ring : 0.0F
+      .fill = lock_ink::danger(), .border = lock_ink::accentText(), .radius = button * 0.5F, .borderWidth = m_state.confirmFocused ? ring : 0.0F
   });
   for (auto [label, rect, text] : {std::tuple{m_cancelLabel, m_cancelRect, i18n::tr("lockscreen.alert.cancel")},
                                    std::tuple{m_confirmLabel, m_confirmRect, m_state.confirm}}) {
     label->setFontSize(Tokens::typeBody.size * s);
-    label->setColor(kLabel1);
+    label->setColor(lock_ink::ink1());
     (void)label->setText(text);
     label->setMaxWidth(bw - 16.0F * s);
     label->measure(renderer);

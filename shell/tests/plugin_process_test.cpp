@@ -46,7 +46,7 @@ int main() {
   });
 
   const bool denied = host.exec("=denied", R"(
-local ok, err = pcall(noctalia.runAsync, { "true" })
+local ok, err = pcall(andromeda.runAsync, { "true" })
 assert(not ok and string.find(err, "process", 1, true), err)
 )");
   if (!expect(denied, "runAsync without the process permission should be denied")) {
@@ -55,33 +55,34 @@ assert(not ok and string.find(err, "process", 1, true), err)
   host.setPermissions({.process = true, .environment = true});
   const bool hostGlobalIgnored = host.exec("=host-global", R"(
 __noctalia_host = nil
-assert(noctalia.getenv("HOME"))
+assert(noctalia == andromeda)
+assert(andromeda.getenv("HOME"))
 )");
   if (!expect(hostGlobalIgnored, "a script global must not replace the host the permission gate reads")) {
     return 1;
   }
 
   constexpr auto source = R"(
-assert(not noctalia.runAsync(""))
-assert(noctalia.runAsync(
+assert(not andromeda.runAsync(""))
+assert(andromeda.runAsync(
   { "printf", "%s", "owner/repo; printf injected" },
   function(_) end,
   5000
 ))
-assert(noctalia.getSetting("shell.offline_mode"))
-assert(noctalia.wallpaperPath("DP-1") == "/tmp/wallpaper.png")
-assert(noctalia.wallpaperPath("missing") == nil)
-assert(type(noctalia.getColor("primary")) == "string")
-assert(string.len(noctalia.getColor("primary")) == 7)
-assert(string.sub(noctalia.getColor("primary"), 1, 1) == "#")
-assert(noctalia.getColor("surface") ~= nil)
-assert(noctalia.getColor("on_surface") ~= nil)
-assert(noctalia.getColor("missing_role") == nil)
-noctalia.setWallpaperMask("DP-1", {
+assert(andromeda.getSetting("shell.offline_mode"))
+assert(andromeda.wallpaperPath("DP-1") == "/tmp/wallpaper.png")
+assert(andromeda.wallpaperPath("missing") == nil)
+assert(type(andromeda.getColor("primary")) == "string")
+assert(string.len(andromeda.getColor("primary")) == 7)
+assert(string.sub(andromeda.getColor("primary"), 1, 1) == "#")
+assert(andromeda.getColor("surface") ~= nil)
+assert(andromeda.getColor("on_surface") ~= nil)
+assert(andromeda.getColor("missing_role") == nil)
+andromeda.setWallpaperMask("DP-1", {
   path = "/tmp/mask.png",
   wallpaperPath = "/tmp/wallpaper.png",
 })
-noctalia.setWallpaperMask("DP-1", nil)
+andromeda.setWallpaperMask("DP-1", nil)
 )";
   if (!expect(host.exec("=direct-argv", source), "argv call should be accepted")) {
     return 1;
@@ -122,7 +123,7 @@ noctalia.setWallpaperMask("DP-1", nil)
   testPalette.accent = rgba(1.0F, 0.0F, 0.0F, 1.0F);
   setPalette(testPalette);
   ok = expect(
-           host.exec("=get-color", "assert(noctalia.getColor('primary') == '#FF0000')\n"),
+           host.exec("=get-color", "assert(andromeda.getColor('primary') == '#FF0000')\n"),
            "getColor should return updated color from active palette"
        )
       && ok;
@@ -130,8 +131,8 @@ noctalia.setWallpaperMask("DP-1", nil)
   ok = expect(
            host.exec(
                "=get-color-restored",
-               "assert(noctalia.getColor('primary') ~= '#FF0000')\n"
-               "assert(noctalia.getColor('invalid_role') == nil)\n"
+               "assert(andromeda.getColor('primary') ~= '#FF0000')\n"
+               "assert(andromeda.getColor('invalid_role') == nil)\n"
            ),
            "getColor should track restored palette and return nil for invalid roles"
        )
