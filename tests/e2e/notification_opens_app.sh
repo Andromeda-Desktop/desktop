@@ -13,6 +13,9 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" windows --json; "$NOCTALIA" msg panel-state; exit 1; }
   focused() { "$ANDROMEDA" windows --json | jq -e --arg id "$1" "[..|objects|select(.app_id?==\$id and .focused==true)]|length>0" > /dev/null; }
   terminal() { foot --config=/dev/null --app-id="$1" --title="$1" sh -c "sleep 120" > "$OUT/$1.log" 2>&1 & }
+  # A pointer that stays: the shell binds one after it appears, so a click from a client of its own can come first and be lost.
+  "$POINTER" 1280 720 pause 300000 > /dev/null 2>&1 &
+  poll_for 5 grep -q "pointer: bound" "$OUT/noctalia.log" || fail "the shell did not bind the held pointer"
   terminal mailer
   poll_for 10 focused mailer || fail "the app has no window"
   terminal decoy
