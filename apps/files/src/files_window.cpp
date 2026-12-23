@@ -1487,6 +1487,9 @@ void FilesWindow::onBrowserChanged() {
   m_window.refreshNavigation();
   refreshSplitStatus();
   rememberPlace();
+  if (std::exchange(m_sizesFor, location()) != location()) {
+    m_app.folderSizes().restart();
+  }
   if (m_terminalOpen && m_terminal != nullptr && m_browser->listingId().empty()) {
     m_terminal->followFolder(location());
   }
@@ -1706,6 +1709,12 @@ void FilesWindow::makePane(std::size_t index) {
   };
   host.starred = [this](const fs::path& path) { return m_app.starred().contains(path); };
   host.copyPath = [this](const fs::path& path) { copyPaths({path}); };
+  if (!m_picker) {
+    host.folderSize = [this](const fs::path& folder, std::int64_t mtimeNs) {
+      return m_app.settings().folderSizes ? m_app.folderSizes().text(folder, mtimeNs) : std::string();
+    };
+    host.listLayoutChanged = [this](const ListColumnLayout& layout) { m_app.setListLayout(layout); };
+  }
   if (headerPath()) {
     host.openInEntry = [this](const fs::path&, std::int32_t firstId) { return openInEntry(firstId); };
     host.openIn = [this](const fs::path& dir, std::int32_t choice) { openIn(dir, static_cast<OpenIn>(choice)); };
@@ -1782,6 +1791,9 @@ void FilesWindow::makePane(std::size_t index) {
     (*self)->setPathBarAbove(true);
   }
   (*self)->setPathInHeader(headerPath());
+  if (!m_picker) {
+    (*self)->setListLayout(m_app.listLayout());
+  }
   applySettings();
 }
 
@@ -1800,6 +1812,18 @@ void FilesWindow::applySettings() {
                          .typeToSearch = settings.typing == FilesSettings::Typing::Search,
                          .hiddenPlaces = settings.hidden});
     }
+  }
+}
+
+void FilesWindow::applyListLayout(const ListColumnLayout& layout) {
+  for (FileBrowser* pane : browsers()) {
+    pane->setListLayout(layout);
+  }
+}
+
+void FilesWindow::folderSizesChanged() {
+  for (FileBrowser* pane : browsers()) {
+    pane->folderSizesChanged();
   }
 }
 

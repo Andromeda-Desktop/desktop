@@ -46,6 +46,7 @@ int main() {
   all.newTab = FilesSettings::NewTab::End;
   all.fullPath = true;
   all.foldersFirst = false;
+  all.folderSizes = false;
   all.typing = FilesSettings::Typing::Search;
   all.askTrash = true;
   all.askDelete = false;

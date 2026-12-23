@@ -155,6 +155,7 @@ namespace {
   constexpr auto kSkeletonDelay = std::chrono::milliseconds(200);
   constexpr auto kSkeletonHold = std::chrono::milliseconds(0); // content replaces the skeleton the moment it lands
   constexpr auto kDoubleClick = std::chrono::milliseconds(400);
+  constexpr float kColumnMin = 48.0F; // logical px of the narrowest list column a drag leaves
   constexpr auto kSpringLoad = std::chrono::milliseconds(700); // FILES-UX §2.3
   const float& kSidebarRow = Tokens::componentSidebarRow;
   const float& kPathBar = Tokens::sizeRowCompact; // FILES-UX §0.2: compact row, not 28
@@ -492,6 +493,14 @@ struct FileBrowser::Page {
   Button* whereHeader = nullptr; // search results (mockup §5): Where after Name
   std::array<Button*, 3> extraHeaders{}; // Dimensions, Duration, Artist (View Options columns)
   Node* listRule = nullptr;
+  Flex* listHeader = nullptr;
+  std::array<InputArea*, ListColumnLayout::kCount> columnGrips{}; // by column, over its leading edge
+  Box* columnLine = nullptr;                                      // where a dragged column would land
+  std::array<std::uint8_t, ListColumnLayout::kCount> headerOrder = ListColumnLayout{}.order;
+
+  [[nodiscard]] Button* columnHeader(std::uint8_t column) const {
+    return column < 3 ? sortButtons[column + 1] : extraHeaders[column - 3];
+  }
 
   [[nodiscard]] ListLine headerLine() const {
     return {.name = sortButtons[0], .columns = {whereHeader, sortButtons[1], sortButtons[2], sortButtons[3],
@@ -608,6 +617,12 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         }
         state.match = m_filter;
         state.hideExtension = !m_extensions;
+        if (m_options.view == View::List) {
+          state.columnLayout = m_listLayout;
+          if (info.isDir && m_host.folderSize && !m_listing.has_value() && !searchingHost()) {
+            state.folderSize = m_host.folderSize(state.path, info.mtimeNs);
+          }
+        }
         if (m_listColumns != 0 && m_options.view == View::List && !info.isDir) {
           state.extraColumns = m_listColumns;
           const std::string& type = info.contentType;
@@ -2025,7 +2040,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 
     auto listBox = ui::column({.out = &page.listBox, .align = FlexAlign::Stretch});
     // Mockup .thead: 32 high, text 16 from the pane edge like the rows, 500 12 label_2, columns as FileListRow.
-    auto header = ui::row({.align = FlexAlign::Center, .paddingH = FileListRow::textInset(s), .height = kListHeader * s});
+    auto header = ui::row({.out = &page.listHeader, .align = FlexAlign::Center, .paddingH = FileListRow::textInset(s), .height = kListHeader * s});
     const std::array<std::pair<const char*, FileSortKey>, 4> cols{
         {{"Name", FileSortKey::Name}, {"Date Modified", FileSortKey::Modified}, {"Size", FileSortKey::Size},
          {"Kind", FileSortKey::Kind}}};
@@ -2043,7 +2058,11 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
           .paddingLeft = c == 3 ? Tokens::componentFilesColumnKindPad * s : 0.0F,
           .height = kListHeader * s,
           .flexGrow = c == 0 ? 1.0F : 0.0F,
-          .onClick = [this, key = cols[c].second] { setSort(key); },
+          .onClick = [this, key = cols[c].second] {
+            if (!std::exchange(m_headerDragged, false)) {
+              setSort(key);
+            }
+          },
       }));
       if (Label* text = page.sortButtons[c]->label(); text != nullptr) {
         text->setFontWeight(FontWeight::Medium);
@@ -2091,6 +2110,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       page.extraHeaders[c]->setOnRightClickWithPointer(
           [this](float x, float y, std::uint32_t, std::uint32_t) { columnsMenu(x, y); });
     }
+    page.headerOrder = ListColumnLayout{}.order;
+    addColumnGrips(page, *header);
     listBox->addChild(std::move(header));
     page.listRule = listBox->addChild(ui::separator({.gradientEdges = false}));
     // Mockup .trows: 4 above the first row.
@@ -2276,6 +2297,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       if (m_ui->columnsFrom != nullptr) {
         layoutLeavingColumns(renderer, page.headerLine(), *m_ui->columnsFrom);
       }
+      placeColumnGrips(page);
       if (m_ui->slideFrom > w) { // it spans every width the motion shows
         page.listRule->arrange(renderer, LayoutRect{.x = Style::rtl() ? w - m_ui->slideFrom : 0.0F, .y = page.listRule->y(),
                                                     .width = m_ui->slideFrom, .height = page.listRule->height()});
@@ -3878,7 +3900,19 @@ void FileBrowser::syncListHeader() {
   static constexpr std::array kNames{"Name", "Date Modified", "Size", "Kind"};
   const bool where = searchingHost();
   const FileListRow::Columns cols =
-      FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns);
+      FileListRow::columnsFor(ui.stageWidth > 0.0F ? ui.stageWidth : 1000.0F, ui.scale, where, m_listColumns, m_listLayout.get());
+  if (const auto order = m_listLayout != nullptr ? m_listLayout->order : ListColumnLayout{}.order;
+      page.listHeader != nullptr && order != page.headerOrder) {
+    page.headerOrder = order;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      page.listHeader->insertChildAt(2 + i, page.listHeader->removeChild(page.columnHeader(order[i]))); // after Name and Where
+    }
+  }
+  for (std::uint8_t c = 0; c < ListColumnLayout::kCount; ++c) {
+    if (Button* b = page.columnHeader(c); b != nullptr) {
+      b->setPadding(0.0F, 0.0F, 0.0F, FileListRow::leadPad(c, cols, m_listLayout.get(), ui.scale));
+    }
+  }
   const std::array<float, 4> widths{0.0F, cols.date, cols.size, cols.kind};
   const std::array<float, 3> extra{cols.dimensions, cols.duration, cols.artist};
   for (std::size_t c = 0; c < extra.size(); ++c) {
@@ -4618,6 +4652,222 @@ void FileBrowser::setListColumns(std::uint8_t columns) {
   saveView();
 }
 
+void FileBrowser::setListLayout(const ListColumnLayout& layout) {
+  if (layout == (m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{})) {
+    return;
+  }
+  m_listLayout = layout == ListColumnLayout{} ? nullptr : std::make_shared<const ListColumnLayout>(layout);
+  syncListHeader();
+  rebindPages();
+}
+
+void FileBrowser::columnsSettled() {
+  const ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+  std::string text;
+  for (const std::uint8_t column : layout.order) {
+    text += std::format("{}{}:{:.0f}", text.empty() ? "" : " ", column, layout.width[column]);
+  }
+  kLog.debug("list layout {}", text);
+  if (m_host.listLayoutChanged) {
+    m_host.listLayoutChanged(layout);
+  }
+}
+
+void FileBrowser::folderSizesChanged() {
+  if (m_options.view == View::List) {
+    rebindPages();
+  }
+}
+
+// A drag of a column's title moves the column; a plain click still sorts.
+void FileBrowser::wireColumnHeader(Page& page, std::uint8_t column) {
+  struct Drag {
+    bool down = false;
+    bool moving = false;
+    float from = 0.0F;
+    std::size_t to = 0; // among the columns shown
+  };
+  auto drag = std::make_shared<Drag>();
+  Button* button = page.columnHeader(column);
+  const auto shown = [&page] {
+    std::vector<std::uint8_t> out;
+    for (const std::uint8_t c : page.headerOrder) {
+      if (const Button* b = page.columnHeader(c); b->visible() && b->participatesInLayout()) {
+        out.push_back(c);
+      }
+    }
+    return out;
+  };
+  button->setOnPointerMotion([this, &page, drag, button, shown](float x, float) {
+    if (!drag->down) {
+      return;
+    }
+    if (!drag->moving && std::abs(x - drag->from) <= Style::dragStartThreshold * m_ui->scale) {
+      return;
+    }
+    drag->moving = true;
+    const float at = button->x() + x;
+    drag->to = 0;
+    for (const std::uint8_t c : shown()) {
+      const Button* b = page.columnHeader(c);
+      const float middle = b->x() + b->width() / 2.0F;
+      drag->to += (Style::rtl() ? at < middle : at > middle) ? 1U : 0U;
+    }
+    showColumnLine(page, drag->to);
+  });
+  button->setOnPress([this, &page, drag, shown, column](float x, float, bool pressed) {
+    if (pressed) {
+      *drag = {.down = !searchingHost(), .from = x};
+      m_headerDragged = false;
+      return;
+    }
+    const bool moved = drag->moving;
+    drag->down = drag->moving = false;
+    if (!moved) {
+      return;
+    }
+    m_headerDragged = true;
+    showColumnLine(page, std::nullopt);
+    const auto now = shown();
+    ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+    std::vector<std::uint8_t> order(layout.order.begin(), layout.order.end());
+    // Before the column that is there now; past the last one shown: right after it.
+    const std::optional<std::uint8_t> next = drag->to < now.size() ? std::optional(now[drag->to]) : std::nullopt;
+    if (next == column || (!next.has_value() && now.back() == column)) {
+      return;
+    }
+    std::erase(order, column);
+    order.insert(next.has_value() ? std::ranges::find(order, *next) : std::next(std::ranges::find(order, now.back())), column);
+    std::ranges::copy(order, layout.order.begin());
+    DeferredCall::callLater([this, layout, alive = std::weak_ptr<bool>(m_alive)] { // the button that moves is in this event
+      if (!alive.expired()) {
+        setListLayout(layout);
+        columnsSettled();
+      }
+    });
+  });
+}
+
+// The line between two columns takes a drag: it follows the pointer, so what one side gains the other gives. The name
+// takes the rest of the row, so beside it only the column changes. A double click gives both their own width again.
+void FileBrowser::addColumnGrips(Page& page, Flex& header) {
+  const float s = m_ui->scale;
+  header.addChild(ui::box({.out = &page.columnLine, .fill = colorSpecFromRole(ColorRole::Accent),
+                           .radius = Style::focusRingWidth * s / 2.0F, .width = Style::focusRingWidth * s,
+                           .height = Tokens::spaceP20 * s, .visible = false, .participatesInLayout = false}));
+  for (std::uint8_t c = 0; c < ListColumnLayout::kCount; ++c) {
+    wireColumnHeader(page, c);
+    struct Drag {
+      bool down = false;
+      float from = 0.0F;
+      float width = 0.0F;
+      float nameRoom = 0.0F; // what the name can give
+      std::optional<std::uint8_t> before;
+      float beforeWidth = 0.0F;
+      std::uint32_t pressed = 0; // when, for the double click
+    };
+    auto drag = std::make_shared<Drag>();
+    auto grip = ui::inputArea({.out = &page.columnGrips[c], .cursorShape = CursorShape::ColResize, .focusable = false,
+                               .width = Tokens::spaceP8 * s, .height = kListHeader * s, .zIndex = 1, .visible = false,
+                               .participatesInLayout = false});
+    grip->setOnPress([this, &page, drag, c](const InputArea::PointerData& d) {
+      if (d.button != BTN_LEFT) {
+        return;
+      }
+      const float scale = m_ui->scale;
+      if (!d.pressed) {
+        if (std::exchange(drag->down, false)) {
+          columnsSettled();
+        }
+        return;
+      }
+      drag->before.reset();
+      for (const std::uint8_t other : page.headerOrder) {
+        if (other == c) {
+          break;
+        }
+        drag->before = page.columnHeader(other)->visible() ? std::optional(other) : drag->before;
+      }
+      if (drag->pressed != 0 && d.time - drag->pressed < static_cast<std::uint32_t>(kDoubleClick.count())) {
+        ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+        layout.width[c] = 0.0F;
+        if (drag->before.has_value()) {
+          layout.width[*drag->before] = 0.0F;
+        }
+        setListLayout(layout);
+      }
+      drag->pressed = d.time;
+      drag->down = true;
+      drag->from = d.sceneX;
+      drag->width = page.columnHeader(c)->width() / scale;
+      drag->beforeWidth = drag->before.has_value() ? page.columnHeader(*drag->before)->width() / scale : 0.0F;
+      drag->nameRoom = std::max(0.0F, page.sortButtons[0]->width() - FileListRow::nameMin(scale)) / scale;
+    });
+    grip->setOnMotion([this, drag, c](const InputArea::PointerData& d) {
+      if (!drag->down) {
+        return;
+      }
+      const float moved = std::round((Style::rtl() ? drag->from - d.sceneX : d.sceneX - drag->from) / m_ui->scale);
+      if (moved == 0.0F && m_listLayout == nullptr) {
+        return;
+      }
+      ListColumnLayout layout = m_listLayout != nullptr ? *m_listLayout : ListColumnLayout{};
+      const float most = std::max(0.0F, drag->width - kColumnMin);
+      if (drag->before.has_value()) {
+        const float by = std::clamp(moved, -std::max(0.0F, drag->beforeWidth - kColumnMin), most);
+        layout.width[*drag->before] = drag->beforeWidth + by;
+        layout.width[c] = drag->width - by;
+      } else {
+        layout.width[c] = drag->width - std::clamp(moved, -drag->nameRoom, most);
+      }
+      setListLayout(layout);
+    });
+    header.addChild(std::move(grip));
+  }
+}
+
+void FileBrowser::placeColumnGrips(Page& page) {
+  const bool on = !m_ui->sliding && m_ui->columnsFrom == nullptr && !searchingHost();
+  for (std::uint8_t c = 0; c < page.columnGrips.size(); ++c) {
+    InputArea* grip = page.columnGrips[c];
+    const Button* b = page.columnHeader(c);
+    if (grip == nullptr || b == nullptr) {
+      continue;
+    }
+    grip->setVisible(on && b->visible() && b->participatesInLayout());
+    grip->setPosition((Style::rtl() ? b->x() + b->width() : b->x()) - grip->width() / 2.0F, 0.0F);
+  }
+}
+
+void FileBrowser::showColumnLine(Page& page, std::optional<std::size_t> at) {
+  if (page.columnLine == nullptr) {
+    return;
+  }
+  page.columnLine->setVisible(at.has_value());
+  if (at.has_value()) {
+    const bool rtl = Style::rtl();
+    std::size_t i = 0;
+    float x = 0.0F;
+    for (const std::uint8_t c : page.headerOrder) {
+      const Button* b = page.columnHeader(c);
+      if (!b->visible() || !b->participatesInLayout()) {
+        continue;
+      }
+      if (i == *at) {
+        x = rtl ? b->x() + b->width() : b->x();
+        break;
+      }
+      x = rtl ? b->x() : b->x() + b->width(); // past the last one: its far edge
+      ++i;
+    }
+    const float clear = Tokens::spaceP4 * m_ui->scale; // of the title after it
+    page.columnLine->setPosition((rtl ? x + clear : x - clear) - page.columnLine->width() / 2.0F, (page.listHeader->height() - page.columnLine->height()) / 2.0F);
+  }
+  if (m_host.invalidate) {
+    m_host.invalidate();
+  }
+}
+
 void FileBrowser::columnsMenu(float sceneX, float sceneY) {
   if (!m_host.contextMenu) {
     return;
@@ -4629,9 +4879,15 @@ void FileBrowser::columnsMenu(float sceneX, float sceneY) {
   for (const auto& [label, bit] : kItems) {
     entries.push_back({.id = bit, .label = label, .checkmark = true, .toggleState = (m_listColumns & bit) != 0 ? 1 : 0});
   }
+  constexpr std::int32_t kReset = 100;
+  entries.push_back({.separator = true});
+  entries.push_back({.id = kReset, .label = "Reset Order and Widths", .enabled = m_listLayout != nullptr});
   kLog.debug("columns menu");
   m_host.contextMenu(std::move(entries), sceneX, sceneY, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-    if (!alive.expired() && id > 0) {
+    if (!alive.expired() && id == kReset) {
+      setListLayout({});
+      columnsSettled();
+    } else if (!alive.expired() && id > 0) {
       setListColumns(static_cast<std::uint8_t>(m_listColumns ^ static_cast<std::uint8_t>(id)));
     }
   });
@@ -5680,6 +5936,13 @@ void FileBrowser::logGeometry() {
     if (const Button* b = m_ui->cur().sortButtons[c]; b != nullptr && b->visible() && m_options.view == View::List) {
       const auto [x, y] = centre(b);
       out += std::format("sort-header {} {} {}\n", kHeaderNames[c], x, y);
+    }
+  }
+  static constexpr std::array kColumnNames{"Date", "Size", "Kind", "Dimensions", "Duration", "Artist"};
+  for (std::size_t c = 0; c < kColumnNames.size(); ++c) {
+    if (const InputArea* grip = m_ui->cur().columnGrips[c]; grip != nullptr && grip->visible() && m_options.view == View::List) {
+      const auto [x, y] = centre(grip);
+      out += std::format("column-grip {} {} {}\n", kColumnNames[c], x, y);
     }
   }
   if (const Node* banner = m_ui->cur().banner; banner != nullptr) {

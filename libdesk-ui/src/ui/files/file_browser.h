@@ -5,6 +5,7 @@
 #include "render/core/color.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/files/file_cells.h"
 #include "ui/files/file_gallery.h"
 #include "ui/files/type_ahead.h"
 #include "ui/palette.h"
@@ -125,6 +126,9 @@ public:
     std::function<void(const std::filesystem::path& dir, std::int32_t choice)> openIn;
     // Set: a tab can leave for a window of its own (its menu, or a drag off the strip).
     std::function<void(const struct FileBrowserSavedTab& tab)> tabToWindow;
+    // List view: the size of a folder as text, or "" while the host does not know it.
+    std::function<std::string(const std::filesystem::path& folder, std::int64_t mtimeNs)> folderSize;
+    std::function<void(const ListColumnLayout& layout)> listLayoutChanged;
     std::function<void(const Node* anchor)> viewOptions; // set: the header sort button opens View Options here
     // Search mode starts (field focused or text) or ends: the window hides or shows its own header items.
     std::function<void(bool on)> searchMode;
@@ -296,6 +300,9 @@ public:
   void setShowExtensions(bool show);
   [[nodiscard]] bool showExtensions() const noexcept { return m_extensions; }
   void setListColumns(std::uint8_t columns); // file_columns bits
+  // The order and widths of the list's columns. A drag in the header changes them too, then Host::listLayoutChanged runs.
+  void setListLayout(const ListColumnLayout& layout);
+  void folderSizesChanged(); // Host::folderSize has new answers
   [[nodiscard]] std::uint8_t listColumns() const noexcept { return m_listColumns; }
   // Coloured bars on rows by name (split-view folder compare); an empty map clears them, and so does a location change.
   void setRowMarks(std::map<std::string, ColorSpec> marks);
@@ -677,6 +684,13 @@ private:
   FileGroupBy m_group = FileGroupBy::None;
   bool m_extensions = true;
   std::uint8_t m_listColumns = 0;
+  std::shared_ptr<const ListColumnLayout> m_listLayout; // null = the columns' own
+  bool m_headerDragged = false; // the click at the end of a header drag does not sort
+  void wireColumnHeader(Page& page, std::uint8_t column);
+  void addColumnGrips(Page& page, Flex& header);
+  void placeColumnGrips(Page& page);
+  void showColumnLine(Page& page, std::optional<std::size_t> at);
+  void columnsSettled();
   // Optional list columns: header facts per absolute path, read off the main thread (wantMedia).
   struct MediaText {
     std::string dimensions;

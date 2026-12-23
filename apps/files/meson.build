@@ -63,6 +63,7 @@ _files_app = shared_library('andromeda-files',
     'src/admin_process.cpp',
     'src/admin_view.cpp',
     'src/starred.cpp',
+    'src/folder_sizes.cpp',
     'src/file_manager1.cpp',
     'src/phone_page.cpp',
     'src/storage_page.cpp',
@@ -150,6 +151,8 @@ test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files
 test('vaults', executable('vaults_test', 'tests/vaults_test.cpp', 'src/vaults.cpp', link_with: _files_lib,
   dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings))
 test('settings', executable('settings_test', 'tests/settings_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('folder_sizes', executable('folder_sizes_test', 'tests/folder_sizes_test.cpp', 'src/folder_sizes.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('service_menus', executable('service_menus_test', 'tests/service_menus_test.cpp', 'src/service_menus.cpp',
   link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),

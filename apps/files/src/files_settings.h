@@ -28,6 +28,7 @@ struct FilesSettings {
   bool fullPath = false; // the path starts at "/" inside the home folder too
   // [view]; the view new folders open with is "Use as Defaults" (view_store)
   bool foldersFirst = true;
+  bool folderSizes = true; // the list's Size column counts folders in the background
   Typing typing = Typing::Jump;
   // [ask]
   bool askTrash = false;

@@ -325,15 +325,49 @@ std::pair<float, float> FileListRow::disclosureSpan(int depth, float scale) {
   return {x - Tokens::spaceP4 * scale, x + (Tokens::sizeSymbolInline + Tokens::spaceP4) * scale};
 }
 
-FileListRow::Columns FileListRow::columnsFor(float width, float scale, bool where, std::uint8_t extra) {
+float FileListRow::Columns::at(std::uint8_t column) const noexcept {
+  switch (column) {
+  case ListColumnLayout::Date: return date;
+  case ListColumnLayout::Size: return size;
+  case ListColumnLayout::Kind: return kind;
+  case ListColumnLayout::Dimensions: return dimensions;
+  case ListColumnLayout::Duration: return duration;
+  case ListColumnLayout::Artist: return artist;
+  default: return 0.0F;
+  }
+}
+
+float FileListRow::nameMin(float scale) { return kNameMin * scale; }
+
+float FileListRow::leadPad(std::uint8_t column, const Columns& columns, const ListColumnLayout* layout, float scale) {
+  if (column == ListColumnLayout::Kind || column == ListColumnLayout::Artist) {
+    return kKindPad * scale;
+  }
+  static constexpr ListColumnLayout kOwn;
+  std::optional<std::uint8_t> before;
+  for (const std::uint8_t other : (layout != nullptr ? layout : &kOwn)->order) {
+    if (other == column) {
+      break;
+    }
+    before = columns.at(other) > 0.0F ? std::optional(other) : before;
+  }
+  const bool startsLeft = column == ListColumnLayout::Date || column == ListColumnLayout::Dimensions;
+  return startsLeft && (before == ListColumnLayout::Size || before == ListColumnLayout::Duration) ? kKindPad * scale : 0.0F;
+}
+
+FileListRow::Columns FileListRow::columnsFor(float width, float scale, bool where, std::uint8_t extra,
+                                             const ListColumnLayout* layout) {
+  const auto wide = [&](ListColumnLayout::Column column, float own) {
+    return (layout != nullptr && layout->width[column] > 0.0F ? layout->width[column] : own) * scale;
+  };
   // Row insets and paddings, then Name >= 120; drop the optional columns (last first), then Kind, then Date.
   const float fixed = 2.0F * textInset(scale);
   if (!where && extra != 0) {
-    Columns c = columnsFor(1.0e6F, scale);
+    Columns c = columnsFor(1.0e6F, scale, false, 0, layout);
     const auto fits = [&] { return fixed + kNameMin * scale + c.date + c.size + c.kind + c.dimensions + c.duration + c.artist <= width; };
-    c.dimensions = (extra & file_columns::kDimensions) != 0 ? kDimensionsWidth * scale : 0.0F;
-    c.duration = (extra & file_columns::kDuration) != 0 ? kDurationWidth * scale : 0.0F;
-    c.artist = (extra & file_columns::kArtist) != 0 ? kArtistWidth * scale : 0.0F;
+    c.dimensions = (extra & file_columns::kDimensions) != 0 ? wide(ListColumnLayout::Dimensions, kDimensionsWidth) : 0.0F;
+    c.duration = (extra & file_columns::kDuration) != 0 ? wide(ListColumnLayout::Duration, kDurationWidth) : 0.0F;
+    c.artist = (extra & file_columns::kArtist) != 0 ? wide(ListColumnLayout::Artist, kArtistWidth) : 0.0F;
     for (float* drop : {&c.artist, &c.duration, &c.dimensions, &c.kind, &c.date}) {
       if (fits()) {
         break;
@@ -349,13 +383,17 @@ FileListRow::Columns FileListRow::columnsFor(float width, float scale, bool wher
     }
     return c;
   }
-  Columns c{.date = kDateWidth * scale, .size = kSizeWidth * scale, .kind = kKindWidth * scale};
+  Columns c{.date = wide(ListColumnLayout::Date, kDateWidth), .size = wide(ListColumnLayout::Size, kSizeWidth),
+            .kind = wide(ListColumnLayout::Kind, kKindWidth)};
   const auto used = [&] { return fixed + kNameMin * scale + c.date + c.size + c.kind; };
   if (used() > width) {
     c.kind = 0.0F;
   }
   if (used() > width) {
     c.date = 0.0F;
+  }
+  if (used() > width) {
+    c.size = std::min(c.size, kSizeWidth * scale);
   }
   return c;
 }
@@ -394,13 +432,17 @@ FileListRow::FileListRow(float scale) : m_scale(scale) {
     })));
   };
   m_where = column(m_row, TextAlign::Start, "");
-  m_date = column(m_row, TextAlign::Start, "");
+  m_dateBox = static_cast<Flex*>(m_row->addChild(ui::row({.align = FlexAlign::Center})));
+  m_date = column(m_dateBox, TextAlign::Start, "");
+  m_date->setFlexGrow(1.0F);
   m_size = column(m_row, TextAlign::End, "tnum");
   m_kindBox = static_cast<Flex*>(m_row->addChild(ui::row({.align = FlexAlign::Center})));
   m_kindBox->setPadding(0.0F, 0.0F, 0.0F, kKindPad * scale);
   m_kind = column(m_kindBox, TextAlign::Start, "");
   m_kind->setFlexGrow(1.0F);
-  m_dimensions = column(m_row, TextAlign::Start, "tnum");
+  m_dimensionsBox = static_cast<Flex*>(m_row->addChild(ui::row({.align = FlexAlign::Center})));
+  m_dimensions = column(m_dimensionsBox, TextAlign::Start, "tnum");
+  m_dimensions->setFlexGrow(1.0F);
   m_duration = column(m_row, TextAlign::End, "tnum");
   // Duration is right aligned like Size; Artist starts one column gap after it.
   m_artistBox = static_cast<Flex*>(m_row->addChild(ui::row({.align = FlexAlign::Center})));
@@ -418,7 +460,15 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
   const float h = std::ceil(Tokens::sizeRowCompact * s);
   setSize(width, h);
   setOpacity(itemOpacity(state));
-  const Columns cols = state.nameOnly ? Columns{} : columnsFor(width, s, !state.where.empty(), state.extraColumns);
+  const ListColumnLayout* layout = state.columnLayout.get();
+  const Columns cols = state.nameOnly ? Columns{} : columnsFor(width, s, !state.where.empty(), state.extraColumns, layout);
+  if (const auto order = layout != nullptr ? layout->order : ListColumnLayout{}.order; order != m_order) {
+    m_order = order;
+    const std::array<Node*, ListColumnLayout::kCount> nodes{m_dateBox, m_size, m_kindBox, m_dimensionsBox, m_duration, m_artistBox};
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      m_row->insertChildAt(2 + i, m_row->removeChild(nodes[order[i]])); // after the name and Where
+    }
+  }
 
   m_icon->bind(renderer, info, state.path, state.thumbnails);
   // Mockup .hit b: the matched text 500 on an accent 20 % r2 pill.
@@ -463,15 +513,20 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
     label->setColor(colorSpecFromRole(ColorRole::Label2));
   };
   // Until the background stat reaches this row, Date and Size stay blank (FB-SPEED).
-  setColumn(m_date, m_date, cols.date, info.pendingStat ? std::string() : formatFileDate(info.mtimeNs));
-  setColumn(m_size, m_size, cols.size, info.isDir ? std::string("—") : info.pendingStat ? std::string() : formatFileSize(info.size));
+  const auto setPadded = [&](Flex* box, Label* label, ListColumnLayout::Column column, const std::string& text) {
+    const float w = cols.at(column);
+    const float pad = leadPad(column, cols, layout, s);
+    box->setPadding(0.0F, 0.0F, 0.0F, pad);
+    setColumn(box, label, w, text);
+    label->setMaxWidth(std::max(0.0F, w - pad));
+  };
+  setPadded(m_dateBox, m_date, ListColumnLayout::Date, info.pendingStat ? std::string() : formatFileDate(info.mtimeNs));
+  setColumn(m_size, m_size, cols.size, info.isDir ? (state.folderSize.empty() ? std::string("—") : state.folderSize) : info.pendingStat ? std::string() : formatFileSize(info.size));
   setColumn(m_where, m_where, cols.where, state.where);
-  setColumn(m_kindBox, m_kind, cols.kind, fileKindLabel(info));
-  m_kind->setMaxWidth(std::max(0.0F, cols.kind - kKindPad * s));
-  setColumn(m_dimensions, m_dimensions, cols.dimensions, state.dimensions);
+  setPadded(m_kindBox, m_kind, ListColumnLayout::Kind, fileKindLabel(info));
+  setPadded(m_dimensionsBox, m_dimensions, ListColumnLayout::Dimensions, state.dimensions);
   setColumn(m_duration, m_duration, cols.duration, state.duration);
-  setColumn(m_artistBox, m_artist, cols.artist, state.artist);
-  m_artist->setMaxWidth(std::max(0.0F, cols.artist - kKindPad * s));
+  setPadded(m_artistBox, m_artist, ListColumnLayout::Artist, state.artist);
   const bool chevron = state.nameOnly && info.isDir;
   m_chevron->setVisible(chevron);
   m_chevron->setParticipatesInLayout(chevron);
@@ -523,7 +578,7 @@ void FileListRow::bind(Renderer& renderer, const FileInfo& info, float width, Fi
 }
 
 ListLine FileListRow::line() const {
-  return {.name = m_nameBox, .columns = {m_where, m_date, m_size, m_kindBox, m_dimensions, m_duration, m_artistBox}};
+  return {.name = m_nameBox, .columns = {m_where, m_dateBox, m_size, m_kindBox, m_dimensionsBox, m_duration, m_artistBox}};
 }
 
 void FileListRow::slide(const ListLinePlaces& from, float left, float room) {

@@ -796,6 +796,8 @@
     "error": "{file} has an error",
     "error-kept": "The last good settings stay in use.",
     "file": "Settings file",
+    "folder-sizes": "Count folder sizes",
+    "folder-sizes-detail": "In the list’s Size column. Never on network drives.",
     "folders-first": "Folders before files",
     "full-path": "Show the full path",
     "full-path-detail": "From the root, not from your home folder",

@@ -55,6 +55,8 @@ namespace {
   constexpr std::uint32_t kWallpaperWidth = 400;
   constexpr std::uint32_t kWallpaperHeight = 420;
 
+  constexpr std::array<std::string_view, ListColumnLayout::kCount> kListColumnNames{"date", "size", "kind", "dimensions", "duration", "artist"};
+
   // Only explicit folder creation may change the filesystem; the picker has its own guarded handler.
   bool allowedInPicker(std::string_view id) {
     return (id.starts_with("go.") && id != "go.trash") || id.starts_with("view.") || id.starts_with("picker.")
@@ -112,7 +114,11 @@ namespace {
 } // namespace
 
 FilesApp::FilesApp(bool picker)
-    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker) {
+    : DeskApp({.id = picker ? kPickerAppId : kAppId, .name = "Files"}), m_picker(picker), m_folderSizes([this] {
+        for (auto& [window, files] : m_windows) {
+          files->folderSizesChanged();
+        }
+      }) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
 }
@@ -1414,6 +1420,40 @@ void FilesApp::applySettings() {
   }
   if (m_settingsWindow != nullptr) {
     m_settingsWindow->refresh();
+  }
+}
+
+ListColumnLayout FilesApp::listLayout() {
+  ListColumnLayout layout;
+  const auto saved = state().get<nlohmann::json>("/files/list_columns", nlohmann::json{});
+  if (!saved.is_array()) {
+    return layout;
+  }
+  // Each column once, in its order; a list that is not one of ours keeps the columns' own.
+  std::set<std::size_t> seen;
+  std::size_t at = 0;
+  ListColumnLayout read;
+  for (const auto& entry : saved) {
+    const auto name = entry.is_object() ? entry.value("column", std::string()) : std::string();
+    const auto it = std::ranges::find(kListColumnNames, name);
+    if (it == kListColumnNames.end() || !seen.insert(static_cast<std::size_t>(it - kListColumnNames.begin())).second) {
+      return layout;
+    }
+    const auto column = static_cast<std::uint8_t>(it - kListColumnNames.begin());
+    read.order[at++] = column;
+    read.width[column] = std::clamp(entry.value("width", 0.0F), 0.0F, 2000.0F);
+  }
+  return at == ListColumnLayout::kCount ? read : layout;
+}
+
+void FilesApp::setListLayout(const ListColumnLayout& layout) {
+  nlohmann::json saved = nlohmann::json::array();
+  for (const std::uint8_t column : layout.order) {
+    saved.push_back({{"column", kListColumnNames[column]}, {"width", layout.width[column]}});
+  }
+  state().set("/files/list_columns", saved);
+  for (auto& [window, files] : m_windows) {
+    files->applyListLayout(layout);
   }
 }
 

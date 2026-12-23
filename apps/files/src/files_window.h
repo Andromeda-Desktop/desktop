@@ -121,6 +121,8 @@ public:
   // items to the other pane through one copy job (conflicts ask as usual).
   void toggleCompare();
   void toggleSplitView() { toggleSplit(); } // F3
+  void applyListLayout(const ListColumnLayout& layout);
+  void folderSizesChanged();
   void toggleSidebar();                     // F9
   void applySettings();                     // the app's settings changed
   void newViewChanged();                    // the view of folders without their own changed
@@ -485,6 +487,7 @@ private:
   float m_terminalMix = 1.0F;
   AnimationManager::Id m_terminalAnim = 0;
   float m_splitAway = 1.0F; // FilePanes::show: 1 while there is no split
+  std::filesystem::path m_sizesFor; // the folder whose rows ask for folder sizes
   std::string m_splitGeometry; // the last DESK_FILES_GEOMETRY line of the divider
   AnimationManager::Id m_splitAnim = 0;
   bool m_resizeJobs = false;

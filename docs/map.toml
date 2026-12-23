@@ -1194,6 +1194,14 @@ test = "tests/e2e/files_sidebar.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files list columns and folder sizes"
+keywords = ["list columns", "column width", "column order", "folder size", "list header"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-ui/src/ui/files/file_cells.cpp", "apps/files/src/folder_sizes.cpp"]
+test = "tests/e2e/files_columns.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files search"
 keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
 module = "shell"

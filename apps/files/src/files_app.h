@@ -7,6 +7,7 @@
 #include "app/config_file.h"
 #include "files/file_ops_client.h"
 #include "files_settings.h"
+#include "folder_sizes.h"
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
@@ -70,6 +71,10 @@ public:
   [[nodiscard]] bool keyFreed(std::uint32_t sym, std::uint32_t modifiers) const;
 
   FilesWindow& openWindow(const std::filesystem::path& location);
+  [[nodiscard]] FolderSizes& folderSizes() noexcept { return m_folderSizes; }
+  // The order and widths of the list's columns, the same in every window; saved.
+  [[nodiscard]] ListColumnLayout listLayout();
+  void setListLayout(const ListColumnLayout& layout);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
@@ -151,6 +156,7 @@ private:
   std::unique_ptr<EmailPortal> m_emailPortal;
   std::unique_ptr<PrintPortal> m_printPortal;
   IndexSearch m_index;
+  FolderSizes m_folderSizes;
   // By pane; each lives as long as its search is the pane's newest: a walk for an older one stops.
   std::map<const void*, std::shared_ptr<bool>> m_searchWalks;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
