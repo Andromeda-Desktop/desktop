@@ -248,7 +248,8 @@ ANDROMEDA_TEST(themeLooksKeepTheOverviewAndLayoutFieldsCloseIt) {
   Config theme;
   theme.appearance.scheme = andromeda::ColorScheme::Light;
   theme.appearance.accent = std::array<float, 4>{0.95F, 0.78F, 0.47F, 1.0F};
-  theme.appearance.glassStyle = andromeda::GlassStyle::Liquid;
+  theme.appearance.glassTint = 0.6;
+  theme.appearance.windowGlassBlur = 0.8;
   theme.appearance.cornerRadius += 4;
   theme.appearance.blur.saturation += 0.2;
   theme.appearance.shadow.softness += 8;

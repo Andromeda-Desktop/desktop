@@ -1652,9 +1652,9 @@ void Application::initWidgetControllersAndCallbacks() {
   });
   m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
     kLog.info(
-        "live appearance: glass_style={} glass={:.2f} frost={:.2f} liquid_tint={:.2f} liquid_blur={:.2f} liquid={:.2f} reduce_transparency={} increase_contrast={} reduce_motion={} accent={}",
-        static_cast<int>(appearance.glass.style), appearance.glass.tint, appearance.glass.frost,
-        appearance.glass.liquidTint, appearance.glass.liquidBlur, appearance.glass.lens, appearance.glass.reduceTransparency,
+        "live appearance: glass_tint={:.2f} glass_blur={:.2f} glass_lens={:.2f} window_glass_tint={:.2f} window_glass_blur={:.2f} reduce_transparency={} increase_contrast={} reduce_motion={} accent={}",
+        appearance.glass.tint, appearance.glass.blur, appearance.glass.lens, appearance.glass.windowTint,
+        appearance.glass.windowBlur, appearance.glass.reduceTransparency,
         appearance.increaseContrast, appearance.reduceMotion, appearance.accent
     );
     Style::setGlass(appearance.glass, appearance.blurEnabled);
@@ -1671,9 +1671,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setHighContrast(appearance.increaseContrast);
       m_settingsPortal->setReducedMotion(appearance.reduceMotion);
       m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
-      const glass::Settings& g = appearance.glass;
-      m_settingsPortal->setGlass(g.tint, g.frost, g.lens, g.reduceTransparency, appearance.blurEnabled);
-      m_settingsPortal->setGlassStyle(static_cast<std::uint32_t>(g.style), g.edgeReflection, g.liquidTint, g.liquidBlur);
+      m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
       m_settingsPortal->publish();
     }

@@ -1187,10 +1187,11 @@ namespace {
     }
 
     const std::string joined = joinSettingPath(path);
-    // The glass tint has a detent at 0.5, the design value.
-    const bool tintDetent = joined == "andromeda.appearance.liquid_tint";
-    slider->setOnDragEnd([commitValue, sliderPtr, tintDetent] {
-      if (tintDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
+    // These glass sliders have a detent at 0.5, the design value.
+    const bool glassDetent = joined == "andromeda.appearance.glass_blur" || joined == "andromeda.appearance.glass_lens"
+        || joined == "andromeda.appearance.window_glass_tint";
+    slider->setOnDragEnd([commitValue, sliderPtr, glassDetent] {
+      if (glassDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
         sliderPtr->setValue(0.5);
       }
       commitValue(sliderPtr->value());
@@ -1206,10 +1207,14 @@ namespace {
       ends = {"A", "A"};
     } else if (joined == "accessibility.ui_scale") {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
-    } else if (joined == "andromeda.appearance.liquid_tint" || joined == "andromeda.appearance.glass") {
-      ends = {i18n::tr("settings.sliders.clearer"), i18n::tr("settings.sliders.darker")};
-    } else if (joined == "andromeda.appearance.liquid_blur" || joined == "andromeda.appearance.frost") {
+    } else if (joined == "andromeda.appearance.glass_tint") {
+      ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.frosted")};
+    } else if (joined == "andromeda.appearance.window_glass_tint") {
+      ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.solid")};
+    } else if (joined == "andromeda.appearance.glass_blur" || joined == "andromeda.appearance.window_glass_blur") {
       ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
+    } else if (joined == "andromeda.appearance.glass_lens") {
+      ends = {i18n::tr("settings.sliders.subtle"), i18n::tr("settings.sliders.strong")};
     } else if (joined == "theme-overrides.dock.icon" || (path.front() == "bar" && path.back() == "thickness")) {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};
     }

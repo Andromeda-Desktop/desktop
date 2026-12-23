@@ -140,7 +140,7 @@ namespace {
   TOKENS_LIVE(kRestWidth, Tokens::componentIslandCenterRestWidth);
   constexpr float kArt = 20.0F;
   constexpr float kArtRadius = kArt * 0.5F;
-  constexpr float kRestPadding = 8.0F;
+  TOKENS_LIVE(kRestPadding, Tokens::componentIslandEndInset);
   constexpr float kRestMaxWidth = 280.0F;
   const std::int32_t kShadowPad = ui::surface_shadow::blurRadius() + 2;
   TOKENS_LIVE(kBannerHeight, Tokens::componentIslandCenterBannerHeight);
@@ -1730,7 +1730,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   inst.mediaGroup = mediaGroup.get();
   const float restFont = Tokens::typeBody.size;
   const auto restWeight = FontWeight::SemiBold;
-  auto restContent = ui::flex(restDirection, {.align = FlexAlign::Center, .gap = Style::spaceSm});
+  auto restContent = ui::flex(
+      restDirection, {.align = FlexAlign::Center, .gap = lane ? Style::spaceSm : Tokens::componentIslandSymbolGap}
+  );
   restContent->addChild(std::move(mediaGroup));
   restContent->addChild(ui::glyph({
       .out = &inst.callGlyph,

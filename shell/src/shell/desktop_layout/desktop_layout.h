@@ -54,6 +54,9 @@ namespace desktop_layout {
   // The user's own bar across a row and own glass across Windows: saved when a pick enters, put back when a pick
   // leaves.
   [[nodiscard]] std::vector<OverrideStash> stash(std::string_view preset, const Snapshot& now);
+  // The compositor values a Restore stash puts back; old glass keys saved in it come back as the sliders they meant.
+  [[nodiscard]] std::vector<std::pair<std::string, std::string>>
+  restoredCompositor(const ConfigService& config, const OverrideStash& stash);
   // Applies `preset` in one config commit (writes, clears and stashes), then writes its compositor keys. False for an
   // unknown preset or a refused commit.
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor);

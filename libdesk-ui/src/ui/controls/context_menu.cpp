@@ -44,9 +44,13 @@ namespace {
   TOKENS_LIVE(kSymbolGap, Tokens::spaceP8);
   constexpr float kDotCell = 24.0F; // .qtags .tagd: 24 cells, 12 dots
   constexpr float kDot = 12.0F;
+  // A destructive row is known by its red symbol, so it always has one.
+  std::string_view symbolOf(const ContextMenuControlEntry& entry) {
+    return entry.glyph.empty() && entry.danger ? std::string_view("circle-x") : std::string_view(entry.glyph);
+  }
   bool hasSymbolColumn(const std::vector<ContextMenuControlEntry>& entries) {
     return std::ranges::any_of(entries, [](const ContextMenuControlEntry& e) {
-      return !e.glyph.empty() || !e.iconFile.empty();
+      return !symbolOf(e).empty() || !e.iconFile.empty();
     });
   }
   float symbolSlot(float scale) { return (Tokens::sizeSymbol + kSymbolGap) * scale; }
@@ -62,12 +66,11 @@ namespace {
     return toggles ? kToggleSlot * scale : 0.0F;
   }
   ColorSpec itemColor(const ContextMenuControlEntry& entry, bool interactive) {
-    return inkFor(
-        entry.danger       ? ColorRole::DangerText
-            : entry.accent ? ColorRole::AccentText
-                           : ColorRole::Label1,
-        interactive
-    );
+    return inkFor(entry.accent ? ColorRole::AccentText : ColorRole::Label1, interactive);
+  }
+  // Red text has no steady contrast on clear glass: only the symbol is red.
+  ColorSpec symbolColor(const ContextMenuControlEntry& entry) {
+    return entry.danger ? inkFor(ColorRole::DangerText, entry.enabled) : itemColor(entry, entry.enabled);
   }
   // Rulebook 9.9: check symbol accent_text; header caption 600 label_3.
   ColorSpec checkColor(bool interactive) { return inkFor(ColorRole::AccentText, interactive); }
@@ -475,8 +478,10 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
                            (rowHeight - check->height()) * 0.5F);
         row->addChild(std::move(check));
       }
-      const std::string leadingGlyph =
-          !entry.glyph.empty() ? entry.glyph : checkColumn > 0.0F ? std::string() : std::string(toggleGlyph);
+      const std::string_view symbol = symbolOf(entry);
+      const std::string leadingGlyph(
+          !symbol.empty() ? symbol : checkColumn > 0.0F ? std::string_view() : std::string_view(toggleGlyph)
+      );
       if (!entry.iconFile.empty()) {
         const float size = Tokens::sizeSymbol * scale;
         auto icon = std::make_unique<AppIconNode>(entry.iconFile, size);
@@ -484,13 +489,13 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
         row->addChild(std::move(icon));
       } else if (!leadingGlyph.empty()) {
         // In the symbol column a check mark centres on the 16 cell.
-        const float size = !entry.glyph.empty() ? Tokens::sizeSymbol * scale : kMenuGlyphSize * scale;
-        // A symbol follows the row's ink when highlighted; a check stays accent.
+        const float size = !symbol.empty() ? Tokens::sizeSymbol * scale : kMenuGlyphSize * scale;
+        // A symbol follows the row's ink when highlighted; a check stays accent, a destructive symbol red.
         auto glyph = ui::glyph({
-            .out = entry.glyph.empty() ? nullptr : &togglePtr,
+            .out = symbol.empty() || entry.danger ? nullptr : &togglePtr,
             .glyph = leadingGlyph,
             .glyphSize = size,
-            .color = entry.glyph.empty() ? toggleColor(entry) : itemColor(entry, entry.enabled),
+            .color = symbol.empty() ? toggleColor(entry) : symbolColor(entry),
         });
         glyph->measure(renderer);
         const float x = 8.0F * scale + indent + (Tokens::sizeSymbol * scale - glyph->width()) * 0.5F;

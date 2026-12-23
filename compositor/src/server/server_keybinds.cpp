@@ -525,8 +525,8 @@ namespace andromeda {
       if (sessionLocked() && !bind.allowWhenLocked) {
         continue;
       }
-      // Non-mouse binds carry 0 here, which never equals a BTN_* code.
-      if (bind.mouseButton != canonicalMouseButton(button)) {
+      // Key and wheel binds carry 0 here, and a virtual pointer can send button 0.
+      if (bind.mouseButton == 0 || bind.mouseButton != canonicalMouseButton(button)) {
         continue;
       }
       const uint32_t expected = bind.modifiers | (bind.useMod ? modKey() : 0);

@@ -28,6 +28,10 @@ namespace service_notice {
     if (name == "org.freedesktop.DBus.Error.NoReply" || name == "org.freedesktop.DBus.Error.Timeout") {
       return i18n::tr("notifications.internal.action-no-reply");
     }
+    if (name == "org.freedesktop.DBus.Error.ServiceUnknown" || name == "org.freedesktop.DBus.Error.NameHasNoOwner"
+        || name.starts_with("org.freedesktop.DBus.Error.Spawn.")) {
+      return i18n::tr("notifications.internal.action-no-service");
+    }
     if (name == "org.freedesktop.UDisks2.Error.DeviceBusy") {
       return i18n::tr("notifications.internal.drive-busy");
     }

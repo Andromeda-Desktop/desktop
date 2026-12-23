@@ -74,6 +74,9 @@ int main() {
   writeEntry(applications / "symlink-probe-plain.desktop", "Plain Probe");
   writeEntry(applications / "nested/symlink-probe-nested.desktop", "Nested Probe");
   writeEntry(elsewhere / "symlink-probe-linked.desktop", "Linked Probe");
+  writeEntry(applications / "dev.noctalia.Noctalia.desktop", "Settings");
+  writeEntry(applications / "dev.andromeda.Settings.desktop", "Settings");
+  writeEntry(applications / "dev.noctalia.Noctalia.Annotator.desktop", "Annotator");
 
   fs::create_directory_symlink(elsewhere, applications / "linked");
   fs::create_directory_symlink(elsewhere, applications / "linked-again");
@@ -88,6 +91,10 @@ int main() {
   TEST_CHECK(countId(entries, "symlink-probe-plain") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-nested") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-linked") == 1);
+  // A renamed entry gives way to its new name, and stays while that one is not installed.
+  TEST_CHECK(countId(entries, "dev.andromeda.Settings") == 1);
+  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia") == 0);
+  TEST_CHECK(countId(entries, "dev.noctalia.Noctalia.Annotator") == 1);
 
   DirectoryWatcher dirs;
   std::optional<DesktopEntryWatch> watch(std::in_place, dirs);

@@ -471,6 +471,18 @@ namespace {
       );
     }
 
+    // A copy of an entry the desktop has renamed (one the user made or edited) would show the app twice and start it by a
+    // command that may be gone.
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> kRenamed{{
+        {"dev.noctalia.Noctalia", "dev.andromeda.Settings"},
+        {"dev.noctalia.Noctalia.Annotator", "dev.andromeda.Annotator"},
+    }};
+    for (const auto& [old, current] : kRenamed) {
+      if (seenIds.contains(std::string(current))) {
+        std::erase_if(entries, [&](const DesktopEntry& entry) { return entry.id == old; });
+      }
+    }
+
     // Collate lowercased names so ordering follows LC_COLLATE and stays case-insensitive under the C locale.
     std::ranges::sort(entries, [](const DesktopEntry& a, const DesktopEntry& b) {
       return std::strcoll(a.nameLower.c_str(), b.nameLower.c_str()) < 0;

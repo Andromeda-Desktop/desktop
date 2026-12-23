@@ -136,18 +136,15 @@ namespace Style {
   [[nodiscard]] bool popupShadowsEnabled() noexcept;
   void setPopupShadowsEnabled(bool enabled);
 
-  // The glass style and its sliders (glass::Settings); reduce transparency makes every glass surface solid.
+  // The glass sliders (glass::Settings); reduce transparency makes every glass surface solid.
   // compositorBlur: the compositor blurs and draws glass tints (Andromeda appearance.blur.enabled).
   void setGlass(const glass::Settings& settings, bool compositorBlur = false);
   // Emitted by setGlass when a glass setting changes, before the palette change that follows it:
-  // surfaces set their glass::tone here so no paletteChanged handler reads a stale tone.
+  // surfaces set their tone here so no paletteChanged handler reads a stale tone.
   Signal<>& glassChanged();
   // True when the compositor draws the glass tint a surface sends (dsk v9): the client then paints no material fill.
   [[nodiscard]] bool compositorDrawsTint() noexcept;
-  // The active glass style.
-  [[nodiscard]] glass::Style glassStyle() noexcept;
-  // The one glass mapping (protocols/glass_material.h) for the current slider, scheme and reduce transparency.
-  // Shell glass: the tone of glass::tone.
+  // The one glass mapping (protocols/glass_material.h) for the current sliders, scheme and reduce transparency.
   [[nodiscard]] glass::Material glassMaterial(glass::Kind kind) noexcept;
   // Glass of a surface in `tone` (app windows: PaletteTone::Scheme).
   [[nodiscard]] glass::Material glassMaterial(glass::Kind kind, PaletteTone tone) noexcept;
@@ -155,8 +152,6 @@ namespace Style {
   [[nodiscard]] glass::Material islandGlass() noexcept;
   // Island glass under a surface that paints its own fill: blur, rim and lens, tint 0.
   [[nodiscard]] glass::Material islandGlassUntinted() noexcept;
-  // Shell popover glass (glass::popover) in the island tone.
-  [[nodiscard]] glass::Material popoverMaterial() noexcept;
   // Tint alpha for a configured `opacity` relative to glass::referenceOpacity (1 = solid).
   [[nodiscard]] float glassTint(glass::Kind kind, float opacity) noexcept;
   // The tint of a glass app window (scheme tone): the sheet tint.

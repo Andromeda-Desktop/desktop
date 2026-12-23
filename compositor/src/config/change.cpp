@@ -193,13 +193,12 @@ namespace andromeda {
       Config::Appearance look = before;
       look.scheme = after.scheme;
       look.accent = after.accent;
-      look.glass = after.glass;
-      look.frost = after.frost;
-      look.glassStyle = after.glassStyle;
+      look.glassTint = after.glassTint;
+      look.glassBlur = after.glassBlur;
+      look.glassLens = after.glassLens;
       look.edgeReflection = after.edgeReflection;
-      look.liquidTint = after.liquidTint;
-      look.liquidBlur = after.liquidBlur;
-      look.liquid = after.liquid;
+      look.windowGlassTint = after.windowGlassTint;
+      look.windowGlassBlur = after.windowGlassBlur;
       look.reduceTransparency = after.reduceTransparency;
       look.increaseContrast = after.increaseContrast;
       look.pureBlack = after.pureBlack;
@@ -257,12 +256,11 @@ namespace andromeda {
         || !sameDynamicWorkspaceDeclarations(before, after);
     const bool outputLayout = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLayout);
     const bool sceneBlur =
-        before.appearance.blur != after.appearance.blur || before.appearance.glassStyle != after.appearance.glassStyle
-        || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
+        before.appearance.blur != after.appearance.blur || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
     // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
     const auto roleGlass = [](const Config::Appearance& a) {
-      return std::tie(a.scheme, a.glass, a.frost, a.liquidTint, a.liquidBlur, a.liquid, a.edgeReflection,
-                      a.reduceTransparency, a.increaseContrast);
+      return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.reduceTransparency,
+                      a.increaseContrast);
     };
     const bool focusDim = before.animation.enabled != after.animation.enabled
         || before.animation.dimUnfocused != after.animation.dimUnfocused;

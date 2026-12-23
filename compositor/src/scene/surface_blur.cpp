@@ -116,30 +116,10 @@ namespace andromeda {
 
   glass::RoleSettings configRoleSettings() {
     const Config::Appearance& a = config().appearance;
-    const auto tint = [&a]() -> double {
-      switch (static_cast<glass::Style>(a.glassStyle)) {
-      case glass::Style::Clear: return 0.0;
-      case glass::Style::Liquid: return std::max(0.0, 2.0 * (a.liquidTint - 0.5));
-      case glass::Style::Tinted: return 0.5;
-      case glass::Style::Frosted: return 0.5 + 0.5 * a.glass;
-      }
-      return 0.0;
-    };
-    // Each style's Blur slider at its default gives each role its own blur; Tinted shows no slider.
-    const auto blur = [&a]() -> double {
-      constexpr double kDefaultBlur = 0.1;
-      switch (static_cast<glass::Style>(a.glassStyle)) {
-      case glass::Style::Clear:
-      case glass::Style::Liquid: return 0.5 + 0.5 * std::max(0.0, a.liquidBlur - kDefaultBlur) / (1.0 - kDefaultBlur);
-      case glass::Style::Frosted: return 0.5 * a.frost;
-      case glass::Style::Tinted: break;
-      }
-      return 0.5;
-    };
     return {
-        .tint = static_cast<float>(tint()),
-        .blur = static_cast<float>(blur()),
-        .lens = static_cast<float>(a.liquid),
+        .tint = static_cast<float>(a.glassTint),
+        .blur = static_cast<float>(a.glassBlur),
+        .lens = static_cast<float>(a.glassLens),
         .edgeLight = a.edgeReflection,
         .reduceTransparency = a.reduceTransparency || !a.blur.enabled,
         .increaseContrast = a.increaseContrast,
@@ -149,37 +129,22 @@ namespace andromeda {
   static glass::Settings configGlassSettings() {
     const Config::Appearance& a = config().appearance;
     return {
-        .style = static_cast<glass::Style>(a.glassStyle),
-        .tint = static_cast<float>(a.glass),
-        .frost = static_cast<float>(a.frost),
+        .tint = static_cast<float>(a.glassTint),
+        .blur = static_cast<float>(a.glassBlur),
+        .lens = static_cast<float>(a.glassLens),
         .edgeReflection = a.edgeReflection,
-        .liquidTint = static_cast<float>(a.liquidTint),
-        .liquidBlur = static_cast<float>(a.liquidBlur),
-        .lens = static_cast<float>(a.liquid),
+        .windowTint = static_cast<float>(a.windowGlassTint),
+        .windowBlur = static_cast<float>(a.windowGlassBlur),
         .reduceTransparency = a.reduceTransparency,
     };
   }
 
   glass::Material configGlass(glass::Kind kind) { return glass::material(kind, configGlassSettings(), false); }
 
-  glass::Material configGlass(glass::Kind kind, bool light) { return glass::material(kind, configGlassSettings(), light); }
-
-  glass::Material configPopoverGlass() { return glass::popover(configGlassSettings(), false); }
-
-  bool configGlassLight(glass::Kind kind) {
-    return glass::tone(kind, configGlassSettings().style) == glass::Tone::Scheme
-        && config().appearance.scheme == ColorScheme::Light;
-  }
-
   glass::Material configWindowGlass() { return configWindowGlass(false); }
 
   glass::Material configWindowGlass(bool light) {
-    return glass::material(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()), light);
-  }
-
-  bool configWindowGlassLight() {
-    return glass::tone(glass::Kind::Sheet, glass::windowSettings(configGlassSettings()).style) == glass::Tone::Scheme
-        && config().appearance.scheme == ColorScheme::Light;
+    return glass::material(glass::Kind::Sheet, configGlassSettings(), light);
   }
 
   bool surfaceTransparent(wlr_surface* surface, const wlr_box& surfaceBox) {

@@ -20,6 +20,8 @@
 #include <vector>
 #include <wlr/util/box.h>
 
+typedef struct _cairo cairo_t;
+
 struct wlr_buffer;
 struct wlr_scene_border;
 struct wlr_scene_buffer;
@@ -206,6 +208,7 @@ namespace andromeda::ov {
     struct MenuItem {
       std::string markup;
       int art = -1; // the row of the arrangement drawings beside the text; -1: none
+      bool danger = false; // a destructive action: a red symbol before the text
     };
     struct MenuContent {
       MenuId id;
@@ -230,6 +233,10 @@ namespace andromeda::ov {
         wlr_box box{};
         float alpha = 0.0F;
       };
+      struct Symbol {
+        wlr_scene_buffer* node = nullptr;
+        wlr_box box{};
+      };
       MenuId id;
       wlr_scene_tree* tree = nullptr;
       std::unique_ptr<GlassPanel> glass;
@@ -241,6 +248,8 @@ namespace andromeda::ov {
       size_t textCount = 0;
       std::vector<Block> blocks;
       size_t blockCount = 0;
+      std::vector<Symbol> symbols;
+      size_t symbolCount = 0;
       std::vector<wlr_box> rows; // layout coordinates
     };
 
@@ -275,9 +284,15 @@ namespace andromeda::ov {
     double m_ui = 1; // ChromeFrame::ui of the last update
     // A design size in logical px at the current ui_scale.
     [[nodiscard]] int u(double px) const { return static_cast<int>(std::lround(px * m_ui)); }
-    wlr_buffer* m_searchIcon = nullptr; // filter field glyph, drawn at m_searchIconPx in m_searchIconColor
-    int m_searchIconPx = 0;
-    std::array<float, 4> m_searchIconColor{};
+    // A drawn symbol, kept until its size or colour changes.
+    struct Icon {
+      wlr_buffer* buffer = nullptr;
+      int px = 0;
+      std::array<float, 4> color{};
+      void fit(void (*draw)(cairo_t*), int newPx, const std::array<float, 4>& newColor);
+    };
+    Icon m_searchIcon; // filter field glyph
+    Icon m_dangerIcon; // before a destructive menu row
     Label m_noMatch;
     std::vector<Label> m_empties; // one per workspace card
     std::vector<std::unique_ptr<GlassPanel>> m_emptyGlass; // the island glass under each m_empties capsule

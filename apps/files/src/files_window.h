@@ -23,6 +23,7 @@
 #include "system/launch_context.h"
 #include "phone_page.h"
 #include "storage_page.h"
+#include "window_toast.h"
 #include "ui/files/file_browser.h"
 
 #include <nlohmann/json_fwd.hpp>
@@ -494,9 +495,8 @@ private:
   // Per job, the k of the last question this window closed: its State can read "conflict" until the daemon moves on.
   std::map<std::string, std::uint64_t> m_conflictClosed;
   bool m_applyToAll = false;
-  std::string m_toast;
-  std::function<void()> m_toastAction;
-  std::string m_toastActionLabel;
+  WindowToast m_toast;
+  void syncToast();
   void refreshSearches();
   Timer m_searchTimer;
   Timer m_toastTimer;

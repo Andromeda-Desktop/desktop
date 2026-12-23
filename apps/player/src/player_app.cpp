@@ -1007,7 +1007,6 @@ std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
                             .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
-  controls->setPaletteTone(glassTone(glass::Kind::Shape));
   const float side = Tokens::sizeControlL * s;
   const float small = Tokens::sizeControlM * s;
   const float gap = Tokens::spaceP8 * s;
@@ -2419,7 +2418,6 @@ std::unique_ptr<Node> PlayerWindow::buildCapsule(float scale, float width, float
                                  .visible = m_controlsVisible || m_controlsMix > 0.0F,
                                  .onMotion = [this](const auto&) { showControls(); }});
   m_controlsBar = capsule.get();
-  capsule->setPaletteTone(glassTone(glass::Kind::Shape));
   capsule->addChild(ui::box({.out = &m_capsuleFill, .radius = Style::scaledRadius(Tokens::radiusR16, scale), .width = w, .height = h,
                              .configure = [](Box& box) { box.setGlassFill(glass::Kind::Shape); }}));
   auto seek = buildSeek(scale, false);

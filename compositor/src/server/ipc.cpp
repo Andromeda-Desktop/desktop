@@ -484,6 +484,12 @@ namespace andromeda {
   }
 
   void Ipc::finishFrameWait(Connection& connection, std::string response) {
+#ifdef ANDROMEDA_TEST_IPC
+    if (connection.frameWait == FrameWait::Settled) {
+      // A check reads the log next; its lines are written on another thread.
+      flushLogs();
+    }
+#endif
     connection.frameWait = FrameWait::None;
     connection.waitOutputs.clear();
     connection.waitReply.clear();

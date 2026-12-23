@@ -44,6 +44,11 @@ namespace {
       {kAndromeda, "ui-scale", [](const Values& v) -> Value { return v.uiScale; }},
       {kAndromeda, "text-scale", [](const Values& v) -> Value { return v.textScale; }},
       {kAndromeda, "corner-radius-scale", [](const Values& v) -> Value { return v.cornerRadiusScale; }},
+      {kAndromeda, "glass-tint", [](const Values& v) -> Value { return v.glassTint; }},
+      {kAndromeda, "glass-blur", [](const Values& v) -> Value { return v.glassBlur; }},
+      {kAndromeda, "glass-lens", [](const Values& v) -> Value { return v.glassLens; }},
+      {kAndromeda, "window-glass-tint", [](const Values& v) -> Value { return v.windowGlassTint; }},
+      {kAndromeda, "window-glass-blur", [](const Values& v) -> Value { return v.windowGlassBlur; }},
       {kAndromeda, "glass", [](const Values& v) -> Value { return v.glass; }},
       {kAndromeda, "frost", [](const Values& v) -> Value { return v.frost; }},
       {kAndromeda, "liquid", [](const Values& v) -> Value { return v.liquid; }},
@@ -200,23 +205,25 @@ void SettingsPortal::setScales(double uiScale, double textScale, double cornerRa
   }
 }
 
-void SettingsPortal::setGlass(double glass, double frost, double liquid, bool reduceTransparency, bool compositorBlur) {
-  m_staged.glass = glass;
-  m_staged.frost = frost;
-  m_staged.liquid = liquid;
-  m_staged.reduceTransparency = reduceTransparency ? 1 : 0;
+void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBlur) {
+  m_staged.glassTint = settings.tint;
+  m_staged.glassBlur = settings.blur;
+  m_staged.glassLens = settings.lens;
+  m_staged.windowGlassTint = settings.windowTint;
+  m_staged.windowGlassBlur = settings.windowBlur;
+  m_staged.edgeReflection = settings.edgeReflection ? 1 : 0;
+  m_staged.reduceTransparency = settings.reduceTransparency ? 1 : 0;
   m_staged.compositorBlur = compositorBlur ? 1 : 0;
-  for (const char* key : {"glass", "frost", "liquid", "reduce-transparency", "compositor-blur"}) {
-    stage(key);
-  }
-}
-
-void SettingsPortal::setGlassStyle(std::uint32_t style, bool edgeReflection, double liquidTint, double liquidBlur) {
-  m_staged.glassStyle = style;
-  m_staged.edgeReflection = edgeReflection ? 1 : 0;
-  m_staged.liquidTint = liquidTint;
-  m_staged.liquidBlur = liquidBlur;
-  for (const char* key : {"glass-style", "edge-reflection", "liquid-tint", "liquid-blur"}) {
+  m_staged.glass = settings.windowTint;
+  m_staged.frost = settings.windowBlur;
+  m_staged.liquid = settings.lens;
+  m_staged.glassStyle = static_cast<std::uint32_t>(glass::OldStyle::Liquid);
+  m_staged.liquidTint = settings.windowTint;
+  m_staged.liquidBlur = glass::oldLiquidBlur(settings.windowBlur);
+  for (const char* key :
+       {"glass-tint", "glass-blur", "glass-lens", "window-glass-tint", "window-glass-blur", "edge-reflection",
+        "reduce-transparency", "compositor-blur", "glass", "frost", "liquid", "glass-style", "liquid-tint",
+        "liquid-blur"}) {
     stage(key);
   }
 }

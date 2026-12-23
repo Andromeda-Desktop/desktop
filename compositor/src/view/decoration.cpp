@@ -240,7 +240,7 @@ namespace andromeda {
   namespace {
     // Window glass as GlassDensity reads it: the client draws a tint of the glass tone at the Sheet alpha.
     DskGlass windowDensityGlass() {
-      const bool light = configWindowGlassLight();
+      const bool light = config().appearance.scheme == ColorScheme::Light;
       const glass::Material material = configWindowGlass(light);
       const float tone = light ? 1.0F : 0.0F;
       return {

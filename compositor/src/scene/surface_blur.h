@@ -52,17 +52,10 @@ namespace andromeda {
   // The glass material of compositor-drawn glass from the appearance glass settings. The tint
   // is the dark scheme's: the compositor draws no tint of its own.
   [[nodiscard]] glass::Material configGlass(glass::Kind kind);
-  // `light`: the light curve, for a surface whose glass takes the light scheme (configGlassLight).
-  [[nodiscard]] glass::Material configGlass(glass::Kind kind, bool light);
-  // The material of shell popovers (glass::popover).
-  [[nodiscard]] glass::Material configPopoverGlass();
-  // The glass of `kind` takes the light scheme: its tone follows the scheme (Clear glass is always dark, glass::tone).
-  [[nodiscard]] bool configGlassLight(glass::Kind kind);
-  // The material of app windows and their overview cards (glass::windowSettings).
+  // The material of app windows and their overview cards.
   [[nodiscard]] glass::Material configWindowGlass();
-  // `light`: the light curve, for window glass that takes the light scheme (configWindowGlassLight).
+  // `light`: the light curve, for window glass in the light scheme.
   [[nodiscard]] glass::Material configWindowGlass(bool light);
-  [[nodiscard]] bool configWindowGlassLight();
 
   // The role table's settings from the appearance settings.
   [[nodiscard]] glass::RoleSettings configRoleSettings();

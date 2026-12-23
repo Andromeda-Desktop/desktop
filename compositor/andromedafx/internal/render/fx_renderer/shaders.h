@@ -4,6 +4,7 @@
 #include "types/fx/clipped_region.h"
 
 #include <GLES2/gl2.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <andromedafx/types/fx/clipped_region.h>
 #include <wayland-server-core.h>
@@ -15,6 +16,10 @@ struct fx_renderer;
 GLuint compile_shader(GLuint type, const GLchar* src);
 
 GLuint link_program(const GLchar* frag_src);
+
+// A program linked on demand: by the thread that draws with it or by the warm-up (program_warmup.h), whichever claims
+// it first. The other fields of its shader belong to that thread until the state is ready.
+enum program_state { PROGRAM_UNLINKED, PROGRAM_LINKING, PROGRAM_READY, PROGRAM_FAILED };
 
 // Needs the renderer's context current.
 void program_cache_init(const char* exts);
@@ -144,7 +149,7 @@ struct tex_shader_variant {
   bool effects;
   bool sample_clamp;
   bool flares;
-  bool link_failed;
+  _Atomic(enum program_state) state;
 };
 
 struct tex_shader {
@@ -200,10 +205,6 @@ struct tex_shader {
   } effects;
 };
 
-// `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
-bool link_tex_program(
-    struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares
-);
 // Links the recorded variant if it has no program yet: each linked variant holds about 0.6 MiB of driver memory.
 // A failed link is logged once and never retried.
 bool ensure_tex_program(struct tex_shader* shader);
@@ -274,7 +275,7 @@ struct blur2_composite_variant {
   bool flares;
   bool glass;
   bool interior; // glass only: draws just the part past its rim band and corners (glass_interior)
-  bool link_failed;
+  _Atomic(enum program_state) state;
 };
 
 struct blur2_composite_shader {
@@ -316,21 +317,20 @@ struct blur2_composite_shader {
   } glass;
 };
 
-bool link_blur2_composite_program(
-    struct blur2_composite_shader* shader, bool effects, bool corners, bool flares, bool glass, bool interior
-);
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
 
 enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_INTERIOR };
+// What glass reads: a finished blur, the half-resolution level, or that level with the glass's own colours in it.
+enum glass_source { GLASS_FINISHED, GLASS_LEVEL, GLASS_TONED };
 
 // glass.frag. The uniforms past `linear` are -1 in the interior variants.
 struct glass_shader {
   GLuint program;
   struct {
-    bool upsample; // reads the half-resolution level, else a finished blur
+    enum glass_source source;
     bool flares;
     bool interior; // the flat face past the bezel and corners (glass_interior)
-    bool link_failed;
+    _Atomic(enum program_state) state;
   } variant;
   GLint proj;
   GLint tex_proj;

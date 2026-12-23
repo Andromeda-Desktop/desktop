@@ -208,7 +208,7 @@ namespace settings {
             .height = m_chrome.contentHeight,
         },
         .radius = radius,
-        .material = Style::popoverMaterial(),
+        .material = Style::islandGlass(),
         .node = m_sceneRoot.get(),
         .role = glass::Role::Panel,
         .shadow = Style::popupShadowsEnabled(),

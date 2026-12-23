@@ -274,8 +274,10 @@ namespace andromeda {
   }
 
   glass::Material Popup::glassMaterial() const {
-    glass::Material material = LayerSurface::fromSurface(m_popup->parent) != nullptr ? configPopoverGlass()
-                                                                                       : configGlass(glass::Kind::Menu);
+    // A shell popover takes the island glass.
+    glass::Material material = configGlass(
+        LayerSurface::fromSurface(m_popup->parent) != nullptr ? glass::Kind::Shape : glass::Kind::Menu
+    );
     // Without a dsk shape the card edge is unknown: a rim or lens would trace the square buffer box.
     material.rim = 0.0F;
     material.lens = 0.0F;

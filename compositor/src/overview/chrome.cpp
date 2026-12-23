@@ -92,19 +92,34 @@ namespace andromeda::ov {
       return std::format("<span foreground='{}' weight='{}'>{}</span>", rgbaHex(color), weight, escapeMarkup(text));
     }
 
-    // Tabler "search" (24-unit grid, stroke 2, round caps) at px device pixels square.
-    wlr_buffer* searchIcon(int px, const std::array<float, 4>& color) {
+    // Tabler "search" and "circle-x" on their 24-unit grid.
+    void drawSearch(cairo_t* cr) {
+      cairo_arc(cr, 10.0, 10.0, 7.0, 0.0, 2.0 * M_PI);
+      cairo_stroke(cr);
+      cairo_move_to(cr, 21.0, 21.0);
+      cairo_line_to(cr, 15.0, 15.0);
+      cairo_stroke(cr);
+    }
+
+    void drawCircleX(cairo_t* cr) {
+      cairo_arc(cr, 12.0, 12.0, 9.0, 0.0, 2.0 * M_PI);
+      cairo_stroke(cr);
+      cairo_move_to(cr, 10.0, 10.0);
+      cairo_line_to(cr, 14.0, 14.0);
+      cairo_move_to(cr, 14.0, 10.0);
+      cairo_line_to(cr, 10.0, 14.0);
+      cairo_stroke(cr);
+    }
+
+    // A symbol with stroke 2 and round caps, px device pixels square.
+    wlr_buffer* strokeIcon(void (*draw)(cairo_t*), int px, const std::array<float, 4>& color) {
       cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
       cairo_t* cr = cairo_create(surface);
       cairo_scale(cr, px / 24.0, px / 24.0);
       cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
       cairo_set_line_width(cr, 2.0);
       cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-      cairo_arc(cr, 10.0, 10.0, 7.0, 0.0, 2.0 * M_PI);
-      cairo_stroke(cr);
-      cairo_move_to(cr, 21.0, 21.0);
-      cairo_line_to(cr, 15.0, 15.0);
-      cairo_stroke(cr);
+      draw(cr);
       cairo_destroy(cr);
       cairo_surface_flush(surface);
       wlr_buffer* buffer = imageBuffer(surface);
@@ -134,9 +149,23 @@ namespace andromeda::ov {
   }
 
   Chrome::~Chrome() {
-    if (m_searchIcon != nullptr) {
-      wlr_buffer_drop(m_searchIcon);
+    for (const Icon& icon : {m_searchIcon, m_dangerIcon}) {
+      if (icon.buffer != nullptr) {
+        wlr_buffer_drop(icon.buffer);
+      }
     }
+  }
+
+  void Chrome::Icon::fit(void (*draw)(cairo_t*), int newPx, const std::array<float, 4>& newColor) {
+    if (buffer != nullptr && px == newPx && color == newColor) {
+      return;
+    }
+    if (buffer != nullptr) {
+      wlr_buffer_drop(buffer);
+    }
+    buffer = strokeIcon(draw, newPx, newColor);
+    px = newPx;
+    color = newColor;
   }
 
   void Chrome::raise() {
@@ -474,15 +503,7 @@ namespace andromeda::ov {
     if (placement.filter.has_value() && filterAlpha > 0.004F) {
       // Fading out after the filter clears, the field keeps the last text instead of flashing a placeholder.
       const std::string markup = span(l1, "normal", m_shownFilter);
-      const int iconPx = rasterPixels(u(kSearchIcon), scale);
-      if (m_searchIcon == nullptr || m_searchIconPx != iconPx || m_searchIconColor != l2) {
-        if (m_searchIcon != nullptr) {
-          wlr_buffer_drop(m_searchIcon);
-        }
-        m_searchIcon = searchIcon(iconPx, l2);
-        m_searchIconPx = iconPx;
-        m_searchIconColor = l2;
-      }
+      m_searchIcon.fit(drawSearch, rasterPixels(u(kSearchIcon), scale), l2);
       setLabel(
           m_filter, markup,
           {.font = tokenFont(Tokens::typeBody, m_ui),
@@ -491,7 +512,7 @@ namespace andromeda::ov {
            .maxWidth = u(kFilterWidth),
            .width = u(kFilterWidth),
            .fill = {},
-           .icon = m_searchIcon,
+           .icon = m_searchIcon.buffer,
            .iconSize = u(kSearchIcon)},
           scale
       );
@@ -785,9 +806,8 @@ namespace andromeda::ov {
     };
     for (size_t row = 0; row < source.rows.size(); ++row) {
       const bool danger = source.dangerFrom >= 0 && static_cast<int>(row) >= source.dangerFrom;
-      menu.items.push_back(
-          {.markup = span(tokenColor(danger ? scheme.dangerText : scheme.label1), "normal", source.rows[row])}
-      );
+      menu.items.push_back({.markup = span(tokenColor(scheme.label1), "normal", source.rows[row]), .danger = danger});
+      menu.symbols = menu.symbols || danger;
     }
     // At the pointer, kept on the output.
     const int width = u(Tokens::componentMenuFixedWidth);
@@ -851,6 +871,7 @@ namespace andromeda::ov {
     panel.rows.clear();
     panel.textCount = 0;
     panel.blockCount = 0;
+    panel.symbolCount = 0;
     const int pad = u(Tokens::componentMenuPadding);
     const int inset = u(Tokens::componentMenuItemInset);
     const auto addText = [&](const std::string& markup, const Tokens::Type& type, int x, int top, int height, bool wrap) {
@@ -889,6 +910,21 @@ namespace andromeda::ov {
           piece.alpha = block.alpha;
         }
         x += u(kMenuArtWidth) + inset;
+      }
+      if (content.symbols) {
+        const int size = u(Tokens::sizeSymbol);
+        if (item.danger) {
+          if (panel.symbolCount == panel.symbols.size()) {
+            panel.symbols.push_back({.node = wlr_scene_buffer_create(panel.tree, nullptr)});
+          }
+          MenuPanel::Symbol& symbol = panel.symbols[panel.symbolCount++];
+          symbol.box = {x, top + (content.itemHeight - size) / 2, size, size};
+          m_dangerIcon.fit(drawCircleX, rasterPixels(size, scale), tokenColor(activeScheme().dangerText));
+          if (symbol.node != nullptr) {
+            wlr_scene_buffer_set_buffer(symbol.node, m_dangerIcon.buffer);
+          }
+        }
+        x += size + u(Tokens::spaceP8);
       }
       addText(item.markup, item.art >= 0 ? Tokens::typeFootnote : Tokens::typeBody, x, top, content.itemHeight, item.art >= 0);
       top += content.itemHeight;
@@ -935,6 +971,17 @@ namespace andromeda::ov {
       wlr_scene_rect_set_size(block.rect, box.width, box.height);
       wlr_scene_rect_set_corner_radius(block.rect, scaledRadius(kMenuArtRadius, m_ui));
       wlr_scene_rect_set_color(block.rect, color.data());
+    }
+    for (size_t index = 0; index < panel.symbols.size(); ++index) {
+      const MenuPanel::Symbol& symbol = panel.symbols[index];
+      if (symbol.node == nullptr) {
+        continue;
+      }
+      wlr_scene_node_set_enabled(&symbol.node->node, index < panel.symbolCount);
+      const wlr_box box = placed(symbol.box);
+      wlr_scene_node_set_position(&symbol.node->node, box.x, box.y);
+      wlr_scene_buffer_set_dest_size(symbol.node, box.width, box.height);
+      wlr_scene_buffer_set_opacity(symbol.node, opacity);
     }
     for (size_t index = 0; index < panel.texts.size(); ++index) {
       MenuPanel::Text& text = panel.texts[index];

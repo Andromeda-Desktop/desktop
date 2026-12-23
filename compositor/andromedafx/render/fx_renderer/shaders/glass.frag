@@ -1,6 +1,8 @@
 #define UPSAMPLE % d
 // 0 draws only the flat face, past the bezel and the corners (glass_interior).
 #define EDGE % d
+// The half-resolution level already holds the face's colours (GLASS_TONED).
+#define TONED % d
 
 // Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
 // protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
@@ -173,11 +175,13 @@ float glass_bend(float t) {
     return 0.0;
   }
   float q = 1.0 - clamp(t / bezel, 0.02, 1.0);
-  float rest = max(1.0 - pow(q, 2.4), 1e-4);
+  float curve = pow(q, 1.4);
+  float rest = max(1.0 - curve * q, 1e-4);
   float height = pow(rest, 1.0 / 2.4);
-  float slope = pow(q, 1.4) * height / rest;
-  float enter = atan(slope);
-  float turn = tan(enter - asin(sin(enter) / 1.5));
+  float slope = curve * height / rest;
+  // tan(atan(slope) - asin(sin(atan(slope)) / 1.5)) without a trigonometric call.
+  float inner = slope * inversesqrt(2.25 + 1.25 * slope * slope);
+  float turn = (slope - inner) / (1.0 + slope * inner);
   return min(turn * (glass_edge.y * min(1.0, glass_line.y / 64.0) + height * bezel), 0.8 * glass_line.y) * glass_state.y;
 }
 
@@ -242,8 +246,12 @@ void main() {
   vec4 color = backdrop(v_texcoord);
 #endif
 
-  float opaque = max(color.a, 1e-4);
-  vec3 face = glass_face(glass_encoded(color.rgb / opaque));
+#if EDGE || !TONED
+  vec3 face = glass_encoded(color.rgb / max(color.a, 1e-4));
+#endif
+#if !TONED
+  face = glass_face(face);
+#endif
 
 #if EDGE
   float dark = 0.0;
@@ -266,6 +274,8 @@ void main() {
     over = cover + (1.0 - cover) * dark;
   }
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
+#elif TONED
+  gl_FragColor = color * alpha;
 #else
   gl_FragColor = vec4(glass_decoded(face), 1.0) * alpha * color.a;
 #endif
