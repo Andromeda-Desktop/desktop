@@ -84,7 +84,7 @@ public:
   [[nodiscard]] Vaults& vaults() noexcept { return m_vaults; }
   [[nodiscard]] Drives* drives() noexcept { return m_drives.get(); } // null until shortly after the first window
   [[nodiscard]] PhotoImport& imports() noexcept { return m_imports; }
-  // Search This PC: every window pane gets the answer (FILES-UI-SPEC §15).
+  // Search in Home: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
   [[nodiscard]] bool pickerQuitting() const { return quitting(); }

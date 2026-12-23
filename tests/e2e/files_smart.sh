@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Files v2 FB-POWER smart folders (mockup files-v2-live.html §16): saved searches as sidebar places.
 # Fails when:
-#   - "Kind is Image · Modified in the last 30 days · in This PC" does not save to smart-folders.json and the sidebar,
+#   - "Kind is Image · Modified in the last 30 days · in Home" does not save to smart-folders.json and the sidebar,
 #     or its listing is not the one recent image,
 #   - a new matching file does not show after Reload (the search runs again),
 #   - a folder-scoped smart folder finds files outside its folder,
@@ -62,7 +62,7 @@ sleep 0.3
 run grim "$OUT/smart-sheet.png"
 action smart.save
 wait_for "the smart folder did not save" \
-  logged "smart folder saved Recent Images: Kind is Image · Modified in the last 30 days · in This PC"
+  logged "smart folder saved Recent Images: Kind is Image · Modified in the last 30 days · in Home"
 wait_for "the listing is not the one recent image" logged "smart folder Recent Images: 1 results"
 [[ $(jq -r '.[0].kind + " " + (.[0].days|tostring)' "$CONFIG") == "image 30" ]] || fail "smart-folders.json: $(cat "$CONFIG")"
 wait_for "the sidebar does not show it" eval '[[ $(sidebar) == "sidebar smart [Recent Images]" ]]'

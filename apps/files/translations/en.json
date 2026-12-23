@@ -860,11 +860,11 @@
     "sentence-folder": "in {name}",
     "sentence-kind": "Kind is {kind}",
     "sentence-name": "Name contains “{text}”",
-    "sentence-pc": "in This PC",
+    "sentence-pc": "in Home",
     "sentence-today": "Modified today",
     "sentence-year": "Modified in the last year",
     "sheets": "Sheets",
-    "this-pc": "This PC",
+    "this-pc": "Home",
     "title": "Smart Folder",
     "year": "Year"
   },

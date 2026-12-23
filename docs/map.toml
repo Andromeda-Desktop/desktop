@@ -1178,6 +1178,14 @@ test = "tests/e2e/files_path.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Files search"
+keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-system/src/system/index_search.cpp", "apps/files/src/files_app.cpp"]
+test = "tests/e2e/files_search.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files tabs and Open In"
 keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
 module = "shell"

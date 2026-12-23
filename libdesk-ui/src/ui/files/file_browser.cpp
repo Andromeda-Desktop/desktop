@@ -602,6 +602,9 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         }
         if (searchingHost()) {
           state.where = whereLabel(pathOf(info).parent_path());
+          if (info.textMatch) {
+            state.where = "Text inside · " + state.where; // the name alone does not say why it is here
+          }
         }
         state.match = m_filter;
         state.hideExtension = !m_extensions;
@@ -1269,7 +1272,7 @@ bool FileBrowser::searchingEverywhere() const {
 }
 
 bool FileBrowser::searchingHost() const {
-  return m_host.search && !m_filter.empty() && (searchingEverywhere() || !m_listing.has_value());
+  return m_host.search && !m_filter.empty() && (searchingEverywhere() || (!m_listing.has_value() && m_searchScope == SearchScope::Folder));
 }
 
 void FileBrowser::setSearchScope(SearchScope scope) {
@@ -1279,7 +1282,7 @@ void FileBrowser::setSearchScope(SearchScope scope) {
   m_searchScope = scope;
   m_searchRows.clear();
   m_searchText.clear();
-  kLog.debug("search scope {}", scope == SearchScope::Everywhere ? "pc" : "folder");
+  kLog.debug("search scope {}", scope == SearchScope::Everywhere ? "pc" : scope == SearchScope::Level ? "level" : "folder");
   refreshChips();
   querySearch();
   if (m_modelView != nullptr && !m_listing.has_value()) {
@@ -1311,13 +1314,16 @@ void FileBrowser::setSearchResults(const fs::path& folder, const std::string& te
   m_searchText = text;
   m_searchRows = std::move(rows);
   kLog.debug("search results {}", m_searchRows.size());
+  if (const auto inside = std::ranges::count_if(m_searchRows, [](const auto& row) { return row->textMatch; }); inside > 0) {
+    kLog.debug("search text matches {}", inside);
+  }
   refreshRows();
   refreshChrome();
 }
 
 void FileBrowser::refreshSearch() { querySearch(); }
 
-// Adds the host's rows to the folder's own matches, which show at once; This PC shows the host's rows alone.
+// Adds the host's rows to the folder's own matches, which show at once; Home shows the host's rows alone.
 void FileBrowser::addSearchRows() {
   if (searchingEverywhere()) {
     m_rows.clear();
@@ -1398,21 +1404,29 @@ void FileBrowser::refreshChips() {
   if (m_host.search) {
     const bool pcPage = m_listingId == "this-pc";
     std::vector<ui::SegmentedOption> places;
-    if (!pcPage) { // a list such as Recents is no folder: its segment carries its name
-      places.push_back({.label = m_listing.has_value() ? m_listing->title : "This Folder"});
+    std::vector<SearchScope> scopes;
+    const auto offer = [&](std::string label, SearchScope what) {
+      places.push_back({.label = std::move(label)});
+      scopes.push_back(what);
+    };
+    if (m_listing.has_value() && !pcPage) { // a list such as Recents is no folder: its segment carries its name
+      offer(m_listing->title, SearchScope::Folder);
+    } else if (!pcPage) {
+      offer("This Level", SearchScope::Level);
+      offer("This Folder", SearchScope::Folder);
     }
-    places.push_back({.label = "This PC"});
-    const bool everywhere = !pcPage && m_searchScope == SearchScope::Everywhere;
+    offer("Home", SearchScope::Everywhere); // what the index covers
+    const auto picked = std::ranges::find(scopes, m_searchScope);
     auto scope = ui::segmented({
         .options = places,
-        .selectedIndex = everywhere ? 1 : 0,
+        .selectedIndex = picked == scopes.end() ? 0 : static_cast<std::size_t>(picked - scopes.begin()),
         .scale = s,
         // The new scope rebuilds this control, so it waits until the control's own click has ended.
         .onChange =
-            [this, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
-              DeferredCall::callLater([this, alive, index] {
+            [this, scopes, alive = std::weak_ptr<bool>(m_alive)](std::size_t index) {
+              DeferredCall::callLater([this, alive, scope = scopes[index]] {
                 if (const auto live = alive.lock(); live != nullptr && *live) {
-                  setSearchScope(index == 0 ? SearchScope::Folder : SearchScope::Everywhere);
+                  setSearchScope(scope);
                 }
               });
             },
@@ -3682,7 +3696,7 @@ void FileBrowser::refreshRows() {
       std::unique_ptr<Node> action;
       if (searchAll) {
         // The wider search shows another empty view or none: it starts after the click returns.
-        action = ui::button({.text = std::string("Search This PC"), .variant = ButtonVariant::Default, .onClick = [this] {
+        action = ui::button({.text = std::string("Search Home"), .variant = ButtonVariant::Default, .onClick = [this] {
                                DeferredCall::callLaterIfAlive(m_alive, [this] { setSearchScope(SearchScope::Everywhere); });
                              }});
       }
@@ -3691,7 +3705,7 @@ void FileBrowser::refreshRows() {
     };
     if (page.status == "empty" && !m_filter.empty()) {
       setEmpty("search", std::format("No results for “{}”", m_filter),
-               searchingEverywhere() ? std::string("Searched This PC.")
+               searchingEverywhere() ? std::string("Searched your home folder.")
                : searchingHost()     ? std::format("Searched {} and the folders inside it.", title())
                                      : std::format("Searched {}.", title()),
                m_host.search && !searchingEverywhere());

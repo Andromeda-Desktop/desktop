@@ -3230,7 +3230,7 @@ void FilesWindow::newSmartFolder(bool fromSearch) {
                   : state->kind == Kind::Sheet ? "sheet"
                                                : "";
     folder.days = state->kind == Kind::Recent ? 30 : 0;
-    if (state->scope == FileBrowser::SearchScope::Folder && m_browser->listingId().empty()) {
+    if (state->scope != FileBrowser::SearchScope::Everywhere && m_browser->listingId().empty()) {
       folder.folder = location();
     }
     folder.name = !folder.text.empty() ? folder.text : i18n::tr("files.listing.saved-search");

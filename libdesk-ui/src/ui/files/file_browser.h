@@ -311,7 +311,9 @@ public:
     void setEnabledPredicate(std::function<bool(const FileInfo&)> enabled);
   // Shows only the items whose name contains `text` (case and accents folded); cleared when the folder changes.
   void setFilter(std::string text);
-  enum class SearchScope : std::uint8_t { Folder, Everywhere };
+  // Folder: this one and those inside it. Everywhere: the home folder, which the index covers. Level: a filter of the
+  // rows shown, which keeps the view.
+  enum class SearchScope : std::uint8_t { Folder, Everywhere, Level };
   enum class SearchKind : std::uint8_t { All, Pdf, Image, Doc, Sheet, Recent };
   void setSearchScope(SearchScope scope);
   void setSearchKind(SearchKind kind);
